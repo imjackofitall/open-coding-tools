@@ -70,6 +70,8 @@ open-coding-tools/
   shared/
     question-format.md     linked into each planning skill folder
   hooks/                   PreToolUse guard hooks; _common.sh is the shared setup each one sources
+  tools/
+    webstorm-format.sh     WebStorm Reformat Code from the CLI, even with the IDE open
 ```
 
 Each skill folder is installed whole: symlink it into `~/.claude/skills/<skill-name>`.
