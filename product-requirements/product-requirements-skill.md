@@ -58,6 +58,9 @@ point for a new PRD. A complete PRD has these sections (in order):
 ## Overview
 One paragraph: what the product is, who it's for, and the core problem it solves.
 
+## Task
+Plain-language task title and 2–4 sentence non-technical task description (see below).
+
 ## Tech Stack
 Framework, database, auth, any third-party services. Match existing monorepo patterns unless there's a reason not to.
 
@@ -182,6 +185,26 @@ Send the user a terse message (≤120 words) summarising:
 - One unilateral decision you made if you had to make one — flag it so they can override
 
 Then stop. The user will either answer the new questions (another cycle begins) or sign off.
+
+## Task
+
+Directly below `## Overview`, keep a `## Task` block with a title and description the user can paste into a task
+tracker:
+
+```markdown
+## Task
+
+**Title:** {short, plain-language name of the product — no IDs, no jargon}
+
+**Description:** {2–4 sentences in non-technical terms: what problem it solves, who it's for, and what will be
+different once it exists}
+```
+
+Rules:
+
+- Write for a non-technical stakeholder. No frameworks, libraries, data-model, or code terms.
+- Fill it in as soon as the Overview has substance, and rewrite it whenever answers change the scope — it must always
+  match the current PRD.
 
 ## Managing the decision trail
 

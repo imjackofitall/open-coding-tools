@@ -10,6 +10,12 @@
 
 ## Problem Description
 
+## Task
+
+**Title:**
+
+**Description:**
+
 ## Potential Solution
 
 1.

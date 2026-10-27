@@ -14,6 +14,14 @@ reading time, and the article shows up in their inbox. Tags and an archive let a
 keep a few hundred articles organised without it becoming a swamp. Single-user MVP — no
 sharing, no social features.
 
+## Task
+
+**Title:** Build a personal read-later list
+
+**Description:** People save interesting articles in scattered bookmarks and open tabs, then lose track of them. This
+gives each person one place to save an article in a click, see its title and how long it takes to read, and keep things
+organised with tags and an archive. The first version is for individuals only, with no sharing.
+
 ## Tech Stack
 
 - **Frontend**: a server-rendered web framework with file-system routing and a

@@ -26,6 +26,14 @@ Power users have asked for a way to narrow the inbox to a single topic. Today th
 filter is "unread / archived", and a 200-article inbox is unreadable without grouping.
 Tags already exist on the article record; this work makes them filterable.
 
+## Task
+
+**Title:** Filter the reading list by topic
+
+**Description:** People with large reading lists can't find articles on a particular topic, because the only filter
+today is read or archived. This lets them pick one or more topics and see only the matching articles. The choice is
+kept in the page link, so it can be bookmarked or shared.
+
 ## Reference
 
 The product behaviour is specified in PRD-002 (reading-list). When this FD disagrees with

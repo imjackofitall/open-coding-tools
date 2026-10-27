@@ -7,7 +7,7 @@ A PRD workflow for turning a rough product idea into a complete product specific
 - **Control type:** guide (feedforward)
 - **Regulation category:** behaviour
 - **Lifecycle stage:** pre-design — the leftmost control in the lifecycle
-- See the [harness frame](../readme.md#the-harness-frame) for vocabulary. The deterministic gate is declared later by FDs; this skill is purely inferential.
+- See the [harness frame](../readme.md#the-harness-frame) for vocabulary. The deterministic gates (typecheck, tests, lint) run during the per-phase implementation; this planning skill is purely inferential.
 
 ## Files
 
@@ -31,6 +31,7 @@ A PRD workflow for turning a rough product idea into a complete product specific
 | Section             | Purpose                                                     |
 |---------------------|-------------------------------------------------------------|
 | Overview            | What the product is, who it is for, and the problem it solves. |
+| Task                | Plain-language task title and description for non-technical readers. |
 | Tech Stack          | Framework, runtime, auth, storage, and services.            |
 | Users               | Roles, access model, and authentication expectations.       |
 | Features            | Capabilities grouped by product area.                       |

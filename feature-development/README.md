@@ -33,6 +33,7 @@ A planning workflow for turning a feature or fix into a signed-off implementatio
 | Status              | Tracks whether the FD is open, in progress, partly implemented, or done.  |
 | Reason              | Why the work exists.                                                       |
 | Problem Description | The behaviour, bug, or need being addressed.                               |
+| Task                | Plain-language task title and description for non-technical readers.       |
 | Potential Solution  | The proposed approach in concrete steps.                                   |
 | Files to Modify     | Expected implementation touch points.                                      |
 | Verification        | Checks that prove the plan worked.                                         |

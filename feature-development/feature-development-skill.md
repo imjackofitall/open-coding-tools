@@ -146,6 +146,26 @@ Send the user a terse message (≤120 words) summarising:
 
 Then stop. The user will either answer the new questions (another cycle begins) or sign off.
 
+## Task
+
+Directly below `## Problem Description`, keep a `## Task` block with a title and description the user can paste into
+a task tracker:
+
+```markdown
+## Task
+
+**Title:** {short, plain-language name of the work — no IDs, no jargon}
+
+**Description:** {2–4 sentences in non-technical terms: what's wrong or missing today, who it affects, and what will be
+different once it's done}
+```
+
+Rules:
+
+- Write for a non-technical stakeholder. No file names, frameworks, libraries, or code terms.
+- Fill it in as soon as the Problem Description has substance, and rewrite it whenever answers change the scope — it
+  must always match the current FD.
+
 ## Managing the decision trail
 
 Over multiple cycles the plan accumulates answered questions. Keep them visible but compact so the document doesn't
