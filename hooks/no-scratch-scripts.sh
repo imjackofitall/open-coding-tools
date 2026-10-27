@@ -8,45 +8,24 @@
 # reviewable artifact, skips the harness's file tracking, and routes around the
 # other hooks rather than fixing the call.
 #
-# Two halves, both blocked:
-#   1. Writing an executable script into a scratch directory.
-#   2. Running an interpreter against a scratch path, or feeding one a heredoc.
+# Blocks running an interpreter against a scratch path, or feeding one a
+# heredoc. Writing the script there in the first place is already stopped by
+# keep-paths-in-repo.sh, which blocks every write outside the tree.
 #
 # There is deliberately no escape hatch. A hatch the agent can invoke itself is
 # not a constraint on the agent. When this hook blocks something that genuinely
 # needs to happen, that is a decision for the user.
 set -uo pipefail
-
-input=$(cat)
-tool=$(jq -r '.tool_name // empty' <<<"$input")
-
-# Exit 2 blocks outside the permission flow: the reason on stderr goes to the
-# agent as the blocking message, and the user is never prompted about it.
-deny() {
-  printf '%s\n' "$1" >&2
-  exit 2
-}
+. "$(dirname "$0")/_common.sh"
 
 # Paths that are scratch space rather than the working tree.
 SCRATCH_RE='(^|[[:space:]"'\''=(])(\$\{?TMPDIR\}?|\$\{?CLAUDE_JOB_DIR\}?|/tmp/|/private/tmp/|/private/var/folders/|/var/folders/|[^[:space:]"'\'']*/\.claude/jobs/)'
 SCRIPT_EXT='js|mjs|cjs|ts|mts|cts|py|rb|pl|sh|bash|zsh|php|lua'
-# For a file_path the extension ends the string; in a command line it is
-# followed by whatever comes next (redirects, pipes, more arguments).
-SCRIPT_RE="\.($SCRIPT_EXT)\$"
+# The extension is followed by whatever comes next (redirects, pipes, more
+# arguments) or ends the line.
 SCRIPT_IN_CMD_RE="\.($SCRIPT_EXT)([[:space:]\"'\`;|&)]|\$)"
 
 case "$tool" in
-  Write|Edit|MultiEdit|NotebookEdit)
-    file=$(jq -r '.tool_input.file_path // empty' <<<"$input")
-    [ -n "$file" ] || exit 0
-
-    grep -qE "$SCRATCH_RE" <<<" $file" || exit 0
-    grep -qE "$SCRIPT_RE" <<<"$file" || exit 0
-
-    deny "Blocked: don't write throwaway scripts into scratch space ($file).
-A one-off script in \$TMPDIR or the job dir leaves nothing reviewable and usually means a tool call is being routed around. Use the tool that does the job: Read/Grep/Glob to inspect files, Edit/Write to change them in the repo. If the work genuinely needs a script, commit it somewhere real (the project's own tools/ or scripts/ dir) so it can be read and reused."
-    ;;
-
   Bash)
     cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
     [ -n "$cmd" ] || exit 0

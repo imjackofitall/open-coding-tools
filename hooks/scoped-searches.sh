@@ -14,22 +14,11 @@
 #
 # There is deliberately no escape hatch.
 set -uo pipefail
+. "$(dirname "$0")/_common.sh"
 
-input=$(cat)
-[ "$(jq -r '.tool_name // empty' <<<"$input")" = "Bash" ] || exit 0
+[ "$tool" = "Bash" ] || exit 0
 cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
 [ -n "$cmd" ] || exit 0
-
-cwd=$(jq -r '.cwd // empty' <<<"$input")
-[ -n "$cwd" ] || cwd=$PWD
-root=${CLAUDE_PROJECT_DIR:-$cwd}
-
-# Exit 2 blocks outside the permission flow: the reason on stderr goes to the
-# agent as the blocking message, and the user is never prompted about it.
-deny() {
-  printf '%s\n' "$1" >&2
-  exit 2
-}
 
 REASON='Blocked: scope the search. Root it at apps/, packages/, docs/, supabase/, tests/ or a named file, and name the extensions (--include=*.ts). Never / or ~ or .. (outside the repo), and never a bare . or the repo root, which looks able to reach .env files and drags in .next build output.'
 
@@ -80,8 +69,8 @@ while IFS= read -r seg; do
     fi
 
     case "$arg" in
-      # Pseudo-filesystems are not the working tree (same carve-out as
-      # no-shell-reads.sh), and a URL is not a directory.
+      # Pseudo-filesystems are not the working tree, and a URL is not a
+      # directory.
       /dev/*|/proc/*|/sys/*) continue ;;
       *://*|*'?'*|*=*) continue ;;
     esac

@@ -24,20 +24,7 @@
 # needs to happen, that is a decision for the user, not a comment the agent
 # writes to talk its way past the check.
 set -uo pipefail
-
-input=$(cat)
-tool=$(jq -r '.tool_name // empty' <<<"$input")
-cwd=$(jq -r '.cwd // empty' <<<"$input")
-[ -n "$cwd" ] || cwd=$PWD
-
-root=${CLAUDE_PROJECT_DIR:-$cwd}
-
-# Exit 2 blocks outside the permission flow: the reason on stderr goes to the
-# agent as the blocking message, and the user is never prompted about it.
-deny() {
-  printf '%s\n' "$1" >&2
-  exit 2
-}
+. "$(dirname "$0")/_common.sh"
 
 # Resolve ~, make relative paths absolute, collapse . and .., and follow the two
 # macOS symlinks that would otherwise make an in-tree comparison miss (/tmp and

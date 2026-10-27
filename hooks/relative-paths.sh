@@ -19,32 +19,20 @@
 #
 # There is deliberately no escape hatch.
 set -uo pipefail
+. "$(dirname "$0")/_common.sh"
 
-input=$(cat)
-[ "$(jq -r '.tool_name // empty' <<<"$input")" = "Bash" ] || exit 0
+[ "$tool" = "Bash" ] || exit 0
 cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
 [ -n "$cmd" ] || exit 0
-
-cwd=$(jq -r '.cwd // empty' <<<"$input")
-[ -n "$cwd" ] || cwd=$PWD
-root=${CLAUDE_PROJECT_DIR:-$cwd}
 
 # $CLAUDE_PROJECT_DIR is how a hook command legitimately names the root, and an
 # export of it is how this hook gets tested.
 stripped=${cmd//\$CLAUDE_PROJECT_DIR/}
 stripped=${stripped//CLAUDE_PROJECT_DIR=/}
 
-case "$stripped" in
-  *"$root"/*) ;;
-  *) exit 0 ;;
-esac
-
 hit=$(grep -oE "$root/[^[:space:]\"'\`;|&)]*" <<<"$stripped" | head -1)
 [ -n "$hit" ] || exit 0
 
-# Exit 2 blocks outside the permission flow: the reason on stderr goes to the
-# agent as the blocking message, and the user is never prompted about it.
-printf '%s\n' "Blocked: use the repo-relative path, not the absolute one.
+deny "Blocked: use the repo-relative path, not the absolute one.
 Use: ${hit#"$root"/}
-Run from the repo root and name the path from there. An absolute path is also one the permission analyser cannot check against the read block, so it costs an approval prompt." >&2
-exit 2
+Run from the repo root and name the path from there. An absolute path is also one the permission analyser cannot check against the read block, so it costs an approval prompt."
