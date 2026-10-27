@@ -6,11 +6,11 @@
 
 ## Layer rubric
 
-| Layer                                  | What it proves | When to reach for it | Speed     | Example file path                                |
-|----------------------------------------|----------------|----------------------|-----------|--------------------------------------------------|
-| **Unit** (`tests/unit/`)               |                |                      | <100ms    | `tests/unit/<module>.test.ts`                    |
-| **Integration** (`tests/integration/`) |                |                      | 100–500ms | `tests/integration/<area>/<name>.test.ts`        |
-| **E2E** (`tests/e2e/`)                 |                |                      | seconds   | `tests/e2e/<flow>.spec.ts`                       |
+| Layer                                  | What it proves | When to reach for it | Speed     | Example file path                         |
+|----------------------------------------|----------------|----------------------|-----------|-------------------------------------------|
+| **Unit** (`tests/unit/`)               |                |                      | <100ms    | `tests/unit/<module>.test.ts`             |
+| **Integration** (`tests/integration/`) |                |                      | 100–500ms | `tests/integration/<area>/<name>.test.ts` |
+| **E2E** (`tests/e2e/`)                 |                |                      | seconds   | `tests/e2e/<flow>.spec.ts`                |
 
 ## Surface area / Findings
 
@@ -22,15 +22,15 @@
 
 ### Integration
 
-| Behaviour | Layer       | Test file (proposed)                | Notes |
-|-----------|-------------|-------------------------------------|-------|
-|           | integration | `tests/integration/<name>.test.ts`  |       |
+| Behaviour | Layer       | Test file (proposed)               | Notes |
+|-----------|-------------|------------------------------------|-------|
+|           | integration | `tests/integration/<name>.test.ts` |       |
 
 ### E2E
 
-| Behaviour | Layer | Test file (proposed)        | Notes |
-|-----------|-------|-----------------------------|-------|
-|           | e2e   | `tests/e2e/<name>.spec.ts`  |       |
+| Behaviour | Layer | Test file (proposed)       | Notes |
+|-----------|-------|----------------------------|-------|
+|           | e2e   | `tests/e2e/<name>.spec.ts` |       |
 
 ## Open questions
 
@@ -41,9 +41,10 @@
 - [ ] Option A — {description}
 - [ ] Option B — {description} **(recommended — {one-line reason})**
 - [ ] Other — notes:
-  - _{your note here}_
+    - _{your note here}_
 
 **Notes / reasoning:**
+
 - _{anything else}_
 
 ## Decisions

@@ -7,7 +7,8 @@ Status: open
 
 ## Overview
 
-_One paragraph: what this scope is, what kind of system it is (UI / API / batch / data), and which characteristics matter most for it._
+_One paragraph: what this scope is, what kind of system it is (UI / API / batch / data), and which characteristics
+matter most for it._
 
 ## Characteristics
 
@@ -16,16 +17,17 @@ _One paragraph: what this scope is, what kind of system it is (UI / API / batch 
 | AF1 |                |                |           |                  |               |                   |       |
 | AF2 |                |                |           |                  |               |                   |       |
 
-_Enforcement state is one of: `enforced ✓` (cite the config path), `gap` (no automation yet), `accepted gap (deferred to YYYY-Q)`, or `out of scope (reason)`. No silent gaps._
+_Enforcement state is one of: `enforced ✓` (cite the config path), `gap` (no automation yet),
+`accepted gap (deferred to YYYY-Q)`, or `out of scope (reason)`. No silent gaps._
 
 ## Open Questions
 
-_Use the in-file question format from `architecture-fitness-skill.md`. Cap at ~3 per round._
+_Use the in-file question format from `SKILL.md`. Cap at ~3 per round._
 
 ## Decisions
 
-| ✅   | Question | Decision | Why |
-|-----|----------|----------|-----|
+| ✅ | Question | Decision | Why |
+|----|----------|----------|-----|
 
 ## Out of Scope
 

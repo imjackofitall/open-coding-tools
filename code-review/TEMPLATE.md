@@ -16,8 +16,8 @@ Each finding is a card. Decisions collapse to a one-line `**Decision:**` once ma
 cards still awaiting an answer, and the open questions are surfaced near the top with full context so you don't have
 to scroll.
 
-When everything is decided, say "address the review" and I'll work the accepted findings in priority order
-(Blocker → Major → Minor → Nit), mirroring each into TaskCreate and updating the card + status table as fixes land.
+When everything is decided, say "address the review" and I'll work the accepted findings in priority order (Blocker →
+Major → Minor → Nit), mirroring each into TaskCreate and updating the card + status table as fixes land.
 
 ## Open questions — please answer
 
@@ -52,13 +52,13 @@ _Delete this whole section if there are no open questions or only one trivial on
 
 ## Quick status
 
-| ID    | Sev      | File                                          | Status                |
-|-------|----------|-----------------------------------------------|-----------------------|
-| B-01  | Blocker  | `path/to/file.ts` — short hook                | pending               |
-| M-01  | Major    | `path/to/file.tsx` — short hook               | pending — see reply   |
-| MI-01 | Minor    | `path/to/file.tsx` — short hook               | accept                |
-| MI-02 | Minor    | `path/to/file.tsx` — short hook               | withdrawn             |
-| N-01  | Nit      | `path/to/file.ts` — short hook                | accept                |
+| ID    | Sev     | File                            | Status              |
+|-------|---------|---------------------------------|---------------------|
+| B-01  | Blocker | `path/to/file.ts` — short hook  | pending             |
+| M-01  | Major   | `path/to/file.tsx` — short hook | pending — see reply |
+| MI-01 | Minor   | `path/to/file.tsx` — short hook | accept              |
+| MI-02 | Minor   | `path/to/file.tsx` — short hook | withdrawn           |
+| N-01  | Nit     | `path/to/file.ts` — short hook  | accept              |
 
 _Status vocabulary: `pending`, `pending — see reply`, `accept`, `reject`, `defer`, `withdrawn`, `done`. Plain text
 only — markdown task-list checkboxes don't render inside table cells._
@@ -71,8 +71,8 @@ _2–3 sentences: what changed and the reviewer's read on it._
 
 _Omit this section entirely if no spec was found._
 
-| Scenario        | Status            | Notes |
-|-----------------|-------------------|-------|
+| Scenario        | Status           | Notes |
+|-----------------|------------------|-------|
 | {scenario name} | ✅ / ⚠️ / ❌ / — |       |
 
 ---

@@ -52,7 +52,7 @@ _None — all resolved._
 ## Decisions
 
 | ✅ | Question                        | Decision                                                | Why                                                                                       |
-|---|---------------------------------|---------------------------------------------------------|-------------------------------------------------------------------------------------------|
+|----|---------------------------------|---------------------------------------------------------|-------------------------------------------------------------------------------------------|
 | ✅ | Q1 — Extraction client stubbing | Network-level interceptor in `tests/msw/handlers.ts`    | Same code path as production fetch; doubles as a contract record                          |
 | ✅ | Q2 — DB stubbing strategy       | Module-mock the typed client                            | Cheaper than spinning a real DB; no row-level-security branches worth exercising in tests |
 | ✅ | Q3 — Test runner config split   | Single config covers unit + integration                 | CI is fast enough; revisit if integration grows past ~5s                                  |
@@ -62,15 +62,15 @@ _None — all resolved._
 
 | File                                                                | Pass | Type (create/modify/done) | Notes                                                             |
 |---------------------------------------------------------------------|------|---------------------------|-------------------------------------------------------------------|
-| `apps/reading-list/package.json`                                    | P1   | ✓ done                    | Test deps + `test`/`test:unit`/`test:integration` scripts         |
-| `apps/reading-list/test-setup.ts`                                   | P1   | ✓ done                    | jest-dom + interceptor lifecycle                                  |
-| `apps/reading-list/tests/msw/{server,handlers}.ts`                  | P1   | ✓ done                    | Default empty handlers                                            |
-| `apps/reading-list/tests/unit/*.test.ts`                            | P1   | ✓ done                    | 5 files, 22 tests                                                 |
-| `apps/reading-list/tests/integration/route-handlers/*.test.ts`      | P2   | ✓ done                    | 2 files, 9 tests                                                  |
-| `apps/reading-list/tests/integration/extraction-client.test.ts`     | P2   | ✓ done                    | 4 tests, contract for the upstream extractor                      |
-| `apps/reading-list/tests/integration/components/TagFilter.test.tsx` | P2   | ✓ done                    | 4 tests including the error-banner branch (covers FD-012 R2 / V3) |
-| `apps/reading-list/tests/e2e/save-article-happy-path.spec.ts`       | P3   | ✓ done                    | Stubbed extraction; runs against a hermetic DB seed               |
-| `apps/reading-list/tests/e2e/magic-link-sign-in.spec.ts`            | P3   | ✓ done                    | Magic-link token short-circuited via a test-only env flag         |
+| `apps/reading-list/package.json`                                    | P1   | ✓ done                   | Test deps + `test`/`test:unit`/`test:integration` scripts         |
+| `apps/reading-list/test-setup.ts`                                   | P1   | ✓ done                   | jest-dom + interceptor lifecycle                                  |
+| `apps/reading-list/tests/msw/{server,handlers}.ts`                  | P1   | ✓ done                   | Default empty handlers                                            |
+| `apps/reading-list/tests/unit/*.test.ts`                            | P1   | ✓ done                   | 5 files, 22 tests                                                 |
+| `apps/reading-list/tests/integration/route-handlers/*.test.ts`      | P2   | ✓ done                   | 2 files, 9 tests                                                  |
+| `apps/reading-list/tests/integration/extraction-client.test.ts`     | P2   | ✓ done                   | 4 tests, contract for the upstream extractor                      |
+| `apps/reading-list/tests/integration/components/TagFilter.test.tsx` | P2   | ✓ done                   | 4 tests including the error-banner branch (covers FD-012 R2 / V3) |
+| `apps/reading-list/tests/e2e/save-article-happy-path.spec.ts`       | P3   | ✓ done                   | Stubbed extraction; runs against a hermetic DB seed               |
+| `apps/reading-list/tests/e2e/magic-link-sign-in.spec.ts`            | P3   | ✓ done                   | Magic-link token short-circuited via a test-only env flag         |
 
 ## Out of scope
 

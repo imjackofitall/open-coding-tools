@@ -1,40 +1,22 @@
 ---
 name: prd-plan
 description: Iteratively plan a Product Requirements Document (PRD) with the user via in-file checkbox Q&A, folding answers into the spec until signed off. Use when the user asks to "plan PRD-XXX", "create a PRD for X", "work on PRD-003", "iterate on PRD-XXX", or to turn a rough product idea into a fully specified PRD. PRDs are numbered sequentially (PRD-001, PRD-002, …).
-metadata:
-  argument-hint: <PRD-XXX id, product name, or plan file path>
+argument-hint: <PRD-XXX id, product name, or plan file path>
 ---
 
 # PRD Plan Iteration
 
-## Harness role
-
-- **Control type:** guide (feedforward)
-- **Regulation category:** behaviour
-- **Lifecycle stage:** pre-design
-- **Computational checks:** none — PRDs are upstream of code; the deterministic gates (typecheck, tests, lint) run during the per-phase implementation, not in the planning loop
-- **Inferential checks:** structured in-file Q&A on users, scope, data model, UX, and phasing — every question with concrete options and a recommendation
-- **Frame:** [*Harness Engineering*](https://martinfowler.com/articles/harness-engineering.html) by Birgitta Böckeler
-
 This skill runs a tight, in-file question-and-answer loop that builds and refines a Product Requirements Document (PRD)
 until the user has signed it off. No code is written while this skill is running. The goal is a spec where every product
 decision is explicit, every open question is closed, and every user correction has been folded back into the relevant
-section(s) of the document — not just recorded as an answer.
+section (s) of the document — not just recorded as an answer.
 
 A PRD is a complete product spec: who uses it, what it does, what the data model looks like, how the UX works, and how
 the build is phased. It is written once, up front, and is the authoritative reference for the entire product build.
 
-## When to use
+"I answered the open questions, review and update" is the middle of this loop; resume it.
 
-Invoke this skill when:
-
-- The user says "plan PRD-XXX", "create a PRD for X", "let's work on PRD-XXX", "iterate on PRD-XXX", "flesh out
-  PRD-XXX", or similar.
-- The user has a rough product idea or an existing `.plans/product-requirements-document/` file they want to fully
-  specify.
-- The user says "I answered the open questions, review and update" — that's the middle of this loop; resume it.
-
-Do NOT invoke this skill when:
+## When not to use
 
 - The user is asking a quick question about an existing PRD. Just read it and answer.
 - The user has asked for code changes directly. This skill never writes code.
@@ -43,8 +25,8 @@ Do NOT invoke this skill when:
 
 Every PRD lives under `.plans/product-requirements-document/PRD-XXX - {slug}.md`, where `XXX` is a zero-padded
 sequential number (PRD-001, PRD-002, …). Check the existing files in `.plans/product-requirements-document/` and pick
-the next number. A template lives at `.plans/product-requirements-document/001-TEMPLATE.md` — copy it as the starting
-point for a new PRD. A complete PRD has these sections (in order):
+the next number. Copy [TEMPLATE.md](TEMPLATE.md) as the starting point for a new PRD; [EXAMPLE.md](EXAMPLE.md) shows a
+finished one. A complete PRD has these sections (in order):
 
 ```
 # PRD-XXX: {Product Name}
@@ -62,7 +44,7 @@ One paragraph: what the product is, who it's for, and the core problem it solves
 Plain-language task title and 2–4 sentence non-technical task description (see below).
 
 ## Tech Stack
-Framework, database, auth, any third-party services. Match existing monorepo patterns unless there's a reason not to.
+Framework, database, auth, any third-party services. Match the project's existing patterns unless there's a reason not to.
 
 ## Users
 Who uses this? What role(s) do they have? Is there public access? Authentication approach?
@@ -102,7 +84,7 @@ Table of resolved decisions (columns: ✅, Question, Decision, Why).
 3. If no file exists yet:
     - Look at existing `PRD-XXX - *.md` files in `.plans/product-requirements-document/` and pick the next sequential
       number (zero-padded to three digits).
-    - Read `.plans/product-requirements-document/001-TEMPLATE.md` and use it as the skeleton.
+    - Read [TEMPLATE.md](TEMPLATE.md) and use it as the skeleton.
     - Create the new file at `.plans/product-requirements-document/PRD-XXX - {slug}.md`, filling in what you know from
       the user's description, and leaving sections as `_TBD_` placeholders where you need answers.
 4. Confirm the file path and the assigned PRD number in your first reply so the user can correct you before you start
@@ -138,40 +120,8 @@ If the user has answered questions since last time:
 ### Beat 3 — Raise new questions
 
 Surface new questions **in the PRD file** — NOT just in chat. The user works through these in their IDE and the PRD is
-the durable artefact.
+the durable artefact. Use the format and rules in [question-format.md](question-format.md), plus:
 
-**In-file question format:**
-
-For a question with discrete options, use checkboxes the user can tick directly in the file:
-
-```markdown
-#### QX. {short question title}
-
-{One or two sentences explaining the question and why it matters for the product.}
-
-- [ ] Option A — {short description of what this option means and when it's right}
-- [ ] Option B — {short description}
-- [ ] Option C — {short description}
-- [ ] Other — notes:
-    - _{your note here}_
-
-**Notes / reasoning:**
-
-- _{anything you want me to know about the pick}_
-```
-
-Rules for writing questions:
-
-- **Every question gets a "Notes" slot.** The user can always fill it with an alternative or a reason.
-- **Give your current recommendation inline.** If you think Option B is right, say so in Option B's description and
-  explain the tradeoff in one line.
-- **Never ask the user to pick between options you haven't described.** Vague questions like "how should we handle X?"
-  are a failure mode — always offer concrete options.
-- **Don't ask questions whose answers are already derivable from the codebase.** Read existing apps first. Ask only for
-  judgement calls (scope, UX direction, priorities, business rules), not facts you can grep for.
-- **Questions have IDs** (Q1, Q1a, Q1b, Q2, ...) so conversation can reference them precisely.
-- **Cap one round at ~3 questions.** More than that is a survey, not iteration. Pick the ones that unblock the most
-  other decisions first.
 - **PRD questions focus on product decisions**, not implementation detail. Good PRD questions: "Should this be
   single-user or multi-role?", "Is archive soft-delete or hard-delete?", "Should filters persist across sessions?". Bad
   PRD questions: "Which framework primitive should we use for this?", "Should this run on the server or the client?"
@@ -217,15 +167,26 @@ Rules:
 
 ## Implementation handoff (kicking off the build)
 
-A PRD is the full MVP spec — its `## Implementation Plan` phases get built directly from the PRD, not delegated into separate FDs. The PRD already contains everything the build needs: data model, UX wireframes, and phased steps. When the user signals the PRD is ready to start building (phrases like "start building", "kick off Phase 1", "let's begin"):
+A PRD is the full MVP spec — its `## Implementation Plan` phases get built directly from the PRD, not delegated into
+separate FDs. The PRD already contains everything the build needs: data model, UX wireframes, and phased steps. When the
+user signals the PRD is ready to start building (phrases like "start building", "kick off Phase 1", "let's begin"):
 
-1. **Re-read the PRD end-to-end** — wireframes, data model, and Implementation Plan must agree before any code is written. Reconcile any drift before starting the phase.
-2. **Pick the active phase** by walking `## Implementation Plan` top-to-bottom. The next un-shipped phase is the scope. Do not skip ahead.
-3. **Mirror the phase's steps into visible task tracking** using `TaskCreate` — one task per step in the phase. Each task description names the step's deliverable.
-4. **Execute the steps in order.** Delegate a step only when it genuinely fans out or is purely mechanical, and tell any subagent to escalate — return without guessing — if it hits a non-trivial decision. Otherwise do the work in the main loop.
-5. **Update tasks live.** Flip a step's task to `in_progress` when work starts on it and `completed` when it lands and the deterministic gates (typecheck, tests, lint) pass. Do not batch updates.
-6. **Mirror status back into the PRD.** Tick the phase's checkbox in `## Implementation Plan` when every step in that phase is `completed`. Update `## Status` at the top (`Open` → `In-progress` → `Partly implemented` → `Done`) as phases land.
-7. **Done means both surfaces agree.** A PRD is fully implemented only when every phase's steps are `completed` AND the `## Status` checkbox shows `Done`.
+1. **Re-read the PRD end-to-end** — wireframes, data model, and Implementation Plan must agree before any code is
+   written. Reconcile any drift before starting the phase.
+2. **Pick the active phase** by walking `## Implementation Plan` top-to-bottom. The next un-shipped phase is the scope.
+   Do not skip ahead.
+3. **Mirror the phase's steps into visible task tracking** using `TaskCreate` — one task per step in the phase. Each
+   task description names the step's deliverable.
+4. **Execute the steps in order.** Delegate a step only when it genuinely fans out or is purely mechanical, and tell any
+   subagent to escalate — return without guessing — if it hits a non-trivial decision. Otherwise do the work in the main
+   loop.
+5. **Update tasks live.** Flip a step's task to `in_progress` when work starts on it and `completed` when it lands and
+   the deterministic gates (typecheck, tests, lint) pass. Do not batch updates.
+6. **Mirror status back into the PRD.** Tick the phase's checkbox in `## Implementation Plan` when every step in that
+   phase is `completed`. Update `## Status` at the top (`Open` → `In-progress` → `Partly implemented` → `Done`) as
+   phases land.
+7. **Done means both surfaces agree.** A PRD is fully implemented only when every phase's steps are `completed` AND the
+   `## Status` checkbox shows `Done`.
 
 ## Sign-off gate
 

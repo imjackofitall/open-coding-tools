@@ -1,6 +1,7 @@
 # PRD-XXX: {Product Name}
 
 ## Status
+
 - [x] Open
 - [ ] In-progress
 - [ ] Partly implemented
@@ -76,7 +77,7 @@
 - [ ] Option A — {description}
 - [ ] Option B — {description}
 - [ ] Other — notes:
-  - _{your note here}_
+    - _{your note here}_
 
 **Notes / reasoning:**
 -

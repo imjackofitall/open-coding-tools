@@ -7,15 +7,16 @@ A planning and audit workflow for deciding what to test, where to test it, and w
 - **Control type:** guide (feedforward)
 - **Regulation category:** behaviour
 - **Lifecycle stage:** pre-implementation + post-implementation / on cadence
-- See the [harness frame](../readme.md#the-harness-frame) for vocabulary. The plan it produces becomes part of the project's computational gate; the layer-fit and bloat judgements are the inferential half.
+- See the [harness frame](../readme.md#the-harness-frame) for vocabulary. The plan it produces becomes part of the
+  project's computational gate; the layer-fit and bloat judgements are the inferential half.
 
 ## Files
 
-| File                                   | Purpose                                                       |
-|----------------------------------------|---------------------------------------------------------------|
-| `testing-pyramid-skill.md`             | The agent skill prompt for planning or auditing test coverage. |
-| `TP-000 - testing-pyramid TEMPLATE.md` | Starter template for test plans and audits.                   |
-| `EXAMPLE - testing-pyramid.md`         | Example testing pyramid artefact.                             |
+| File          | Purpose                                                        |
+|---------------|----------------------------------------------------------------|
+| `SKILL.md`    | The agent skill prompt for planning or auditing test coverage. |
+| `TEMPLATE.md` | Starter template for test plans and audits.                    |
+| `EXAMPLE.md`  | Example testing pyramid artefact.                              |
 
 ## When To Use It
 
@@ -36,11 +37,11 @@ A planning and audit workflow for deciding what to test, where to test it, and w
 
 ## Output Modes
 
-| Mode       | Use it for                   | Output                           |
-|------------|------------------------------|----------------------------------|
+| Mode       | Use it for                     | Output                          |
+|------------|--------------------------------|---------------------------------|
 | Plan       | New feature or planned change. | `TP-XXX - <scope> - <topic>.md` |
-| Audit      | Existing test suite.         | `TP-XXX - <scope> - audit.md`   |
-| Layer pick | One assertion or behaviour.  | Inline answer only.              |
+| Audit      | Existing test suite.           | `TP-XXX - <scope> - audit.md`   |
+| Layer pick | One assertion or behaviour.    | Inline answer only.             |
 
 ## Core Rules
 

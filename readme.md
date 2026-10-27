@@ -29,44 +29,50 @@ what they are: controls in a feedforward/feedback system around a probabilistic 
 
 ## What's Inside
 
-| Area                                                   | Use it when                                                                    | Main files                                                                                                              |
-|--------------------------------------------------------|--------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------|
-| [Architecture Fitness](architecture-fitness/README.md) | You want fitness functions for perf, layering, a11y, or other characteristics. | `architecture-fitness/architecture-fitness-skill.md`, `architecture-fitness/AF-000 - architecture-fitness TEMPLATE.md`  |
-| [Code Review](code-review/README.md)                   | You want a sharp PR, diff, or branch review before merging.                    | `code-review/code-review-skill.md`, `code-review/CR-000 - code-review TEMPLATE.md`                                      |
-| [Dependency Audit](dependency-audit/README.md)         | You want to find vulnerabilities or trim unused npm dependencies.              | `dependency-audit/dependency-audit-skill.md`, `dependency-audit/DA-000 - dependency-audit TEMPLATE.md`                  |
-| [Feature Development](feature-development/README.md)   | You need to plan a specific feature or fix before code starts.                 | `feature-development/feature-development-skill.md`, `feature-development/FD-000 - feature-development TEMPLATE.md`      |
-| [Product Requirements](product-requirements/README.md) | You want to turn a product idea into a complete PRD.                           | `product-requirements/product-requirements-skill.md`, `product-requirements/PRD-000 - product-requirements TEMPLATE.md` |
-| [Testing Pyramid](testing-pyramid/README.md)           | You need to plan or audit test coverage at the right layer.                    | `testing-pyramid/testing-pyramid-skill.md`, `testing-pyramid/TP-000 - testing-pyramid TEMPLATE.md`                      |
+| Area                                                   | Use it when                                                                    | Main files                                                          |
+|--------------------------------------------------------|--------------------------------------------------------------------------------|---------------------------------------------------------------------|
+| [Architecture Fitness](architecture-fitness/README.md) | You want fitness functions for perf, layering, a11y, or other characteristics. | `architecture-fitness/SKILL.md`, `architecture-fitness/TEMPLATE.md` |
+| [Code Review](code-review/README.md)                   | You want a sharp PR, diff, or branch review before merging.                    | `code-review/SKILL.md`, `code-review/TEMPLATE.md`                   |
+| [Dependency Audit](dependency-audit/README.md)         | You want to find vulnerabilities or trim unused npm dependencies.              | `dependency-audit/SKILL.md`, `dependency-audit/TEMPLATE.md`         |
+| [Feature Development](feature-development/README.md)   | You need to plan a specific feature or fix before code starts.                 | `feature-development/SKILL.md`, `feature-development/TEMPLATE.md`   |
+| [Product Requirements](product-requirements/README.md) | You want to turn a product idea into a complete PRD.                           | `product-requirements/SKILL.md`, `product-requirements/TEMPLATE.md` |
+| [Testing Pyramid](testing-pyramid/README.md)           | You need to plan or audit test coverage at the right layer.                    | `testing-pyramid/SKILL.md`, `testing-pyramid/TEMPLATE.md`           |
 
 ## Repo Structure
 
 ```text
 open-coding-tools/
   architecture-fitness/
-    architecture-fitness-skill.md
-    AF-000 - architecture-fitness TEMPLATE.md
-    EXAMPLE - architecture-fitness.md
+    SKILL.md
+    TEMPLATE.md
+    EXAMPLE.md
   code-review/
-    code-review-skill.md
-    CR-000 - code-review TEMPLATE.md
-    EXAMPLE - code-review.md
+    SKILL.md
+    TEMPLATE.md
+    EXAMPLE.md
   dependency-audit/
-    dependency-audit-skill.md
-    DA-000 - dependency-audit TEMPLATE.md
-    EXAMPLE - dependency-audit.md
+    SKILL.md
+    TEMPLATE.md
+    EXAMPLE.md
   feature-development/
-    feature-development-skill.md
-    FD-000 - feature-development TEMPLATE.md
-    EXAMPLE - feature-development.md
+    SKILL.md
+    TEMPLATE.md
+    EXAMPLE.md
+    implementation-notes.md
   product-requirements/
-    product-requirements-skill.md
-    PRD-000 - product-requirements TEMPLATE.md
-    EXAMPLE - product-requirements.md
+    SKILL.md
+    TEMPLATE.md
+    EXAMPLE.md
   testing-pyramid/
-    testing-pyramid-skill.md
-    TP-000 - testing-pyramid TEMPLATE.md
-    EXAMPLE - testing-pyramid.md
+    SKILL.md
+    TEMPLATE.md
+    EXAMPLE.md
+  shared/
+    question-format.md     linked into each planning skill folder
+  hooks/                   PreToolUse guard hooks; _common.sh is the shared setup each one sources
 ```
+
+Each skill folder is installed whole: symlink it into `~/.claude/skills/<skill-name>`.
 
 ## How I Use This Repo
 
@@ -80,8 +86,8 @@ open-coding-tools/
 
 ## Harness Map
 
-Each step is labelled by **control type** (guide ↪ feedforward, sensor ↩ feedback) and **regulation category** (
-maintainability / architecture fitness / behaviour).
+Each step is labelled by **control type** (guide ↪ feedforward, sensor ↩ feedback) and **regulation category**
+(maintainability / architecture fitness / behaviour).
 
 ```text
 Idea

@@ -39,12 +39,12 @@
 
 ## Open questions
 
-_Use the in-file question format from `dependency-audit-skill.md`. Cap at ~3 per round._
+_Use the in-file question format from `SKILL.md`. Cap at ~3 per round._
 
 ## Decisions
 
-| ✅   | Question | Decision | Why |
-|-----|----------|----------|-----|
+| ✅ | Question | Decision | Why |
+|----|----------|----------|-----|
 
 ## Prioritised action list
 

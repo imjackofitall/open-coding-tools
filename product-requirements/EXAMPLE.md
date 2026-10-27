@@ -1,6 +1,7 @@
 # PRD-002: Reading List
 
 ## Status
+
 - [x] Open
 - [ ] In-progress
 - [ ] Partly implemented
@@ -87,19 +88,19 @@ behind the magic-link sign-in.
 
 ### article
 
-| Field                | Type        | Details                  |
-|----------------------|-------------|--------------------------|
-| id                   | uuid        | PK                       |
-| user_id              | uuid        | FK → user.id             |
-| url                  | text        | unique per user          |
-| title                | text        |                          |
-| excerpt              | text        |                          |
-| reading_time_minutes | int         | nullable                 |
-| lead_image_url       | text        | nullable                 |
-| status               | enum        | `inbox` \| `archived`   |
-| starred              | bool        | default false            |
-| created_at           | timestamptz |                          |
-| read_at              | timestamptz | nullable                 |
+| Field                | Type        | Details               |
+|----------------------|-------------|-----------------------|
+| id                   | uuid        | PK                    |
+| user_id              | uuid        | FK → user.id          |
+| url                  | text        | unique per user       |
+| title                | text        |                       |
+| excerpt              | text        |                       |
+| reading_time_minutes | int         | nullable              |
+| lead_image_url       | text        | nullable              |
+| status               | enum        | `inbox` \| `archived` |
+| starred              | bool        | default false         |
+| created_at           | timestamptz |                       |
+| read_at              | timestamptz | nullable              |
 
 ### tag
 

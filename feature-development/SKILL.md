@@ -1,42 +1,25 @@
 ---
 name: fd-plan
 description: Iteratively plan a feature/fix design (FD) document with the user via in-file checkbox Q&A, folding answers into the spec until signed off. Use when the user asks you to "plan FD-XXX", "work on FD-XXX", "iterate on FD-XXX", or to turn a rough plan document into a fully specified one before any code is written.
-metadata:
-  argument-hint: <FD-id or plan file path>
+argument-hint: <FD-id or plan file path>
 ---
 
 # FD Plan Iteration
 
-## Harness role
-
-- **Control type:** guide (feedforward)
-- **Regulation category:** behaviour + maintainability
-- **Lifecycle stage:** pre-implementation
-- **Computational checks:** the FD declares the gate in its `## Computational gate` block — tests, type checks, lint at minimum, plus any perf budget, bundle ceiling, or accessibility budget the work touches. Keep quality left: name the cheap deterministic checks before generation starts
-- **Inferential checks:** structured in-file Q&A on design, scope, and risk, with a recommendation per question and a notes slot
-- **Frame:** [*Harness Engineering*](https://martinfowler.com/articles/harness-engineering.html) by Birgitta Böckeler
-
 This skill runs a tight, in-file question-and-answer loop that refines a plan document (an "FD" — feature design / fix
 design) until the user has signed it off. No implementation code is written while this skill is running. The goal is to
 reach a spec where every decision is explicit, every open question is closed, and every user correction has been folded
-back into the relevant section(s) of the document — not just recorded as an answer.
+back into the relevant section (s) of the document — not just recorded as an answer.
 
 The FD is also a **living record**, not just a planning artefact. Once implementation begins (in a separate task), the
 FD continues to evolve: each phase that ships gets an Implementation Notes block appended, capturing what actually
-changed, deviations from the plan, and follow-ups. See "Phases and the implementation template" below — that template
+changed, deviations from the plan, and follow-ups. See [implementation-notes.md](implementation-notes.md) — that
+template
 applies during implementation, not during planning, but the FD's structure must accommodate it from day one.
 
-## When to use
+"I answered the open questions, review and update" is the middle of this loop; resume it.
 
-Invoke this skill when:
-
-- The user says "plan FD-XXX", "let's work on FD-XXX", "iterate on FD-XXX", "flesh out FD-XXX", "review my answers in
-  FD-XXX", or similar.
-- A plan document exists under `.plans/feature-development/FD-XXX - ....md` and the user wants to refine it before
-  implementing.
-- The user says "I answered the open questions, review and update" — that's the middle of this loop, resume it.
-
-Do NOT invoke this skill when:
+## When not to use
 
 - The user has asked for code changes directly. This skill never writes code.
 - The user is asking a quick question about an existing FD. Just read it and answer.
@@ -47,6 +30,7 @@ Do NOT invoke this skill when:
 2. If they passed an ID (e.g. `FD-005`, `005`), glob for it under `.plans/feature-development/` and pick the matching
    file. Ignore `*TEMPLATE*` files.
 3. If nothing matches or there are multiple candidates, ask the user which file they meant. Do not guess.
+   To start a new FD, copy [TEMPLATE.md](TEMPLATE.md); [EXAMPLE.md](EXAMPLE.md) shows a finished one.
 4. Always confirm the file path in your first reply so the user can correct you before you start editing.
 
 ## The iteration loop
@@ -92,6 +76,7 @@ uses:
 ```
 
 Rules:
+
 - One scenario per key behaviour — not one per code path.
 - Write scenarios a tester could execute against the running app, not against the implementation.
 - Scenarios must be consistent with the rest of the spec. If an answer changes a behaviour, rewrite its scenario.
@@ -100,41 +85,9 @@ Rules:
 
 ### Beat 3 — Raise new questions
 
-Answers almost always raise new questions. Surface them **in the plan file** using the in-file format below — NOT just
-in chat. The user works through these in their IDE and the plan is the durable artefact.
-
-**In-file question format:**
-
-For a question with discrete options, use checkboxes the user can tick directly in the file:
-
-```markdown
-#### QX. {short question title}
-
-{One or two sentences explaining the question and why it matters.}
-
-- [ ] Option A — {short description of what this option means and when it's right}
-- [ ] Option B — {short description}
-- [ ] Option C — {short description}
-- [ ] Other — notes:
-    - _{your note here}_
-
-**Notes / reasoning:**
-
-- _{anything you want me to know about the pick}_
-```
-
-Rules for writing questions:
-
-- **Every question gets a "Notes" slot.** The user can always fill it with an alternative or a reason.
-- **Give your current recommendation inline.** If you think Option B is right, say so in Option B's description and
-  explain the tradeoff in one line. The user is busy; don't make them derive your opinion from scratch.
-- **Never ask the user to pick between options you haven't described.** Vague questions like "how should we handle X?"
-  are a failure mode — always offer concrete options.
-- **Don't ask questions whose answers are already derivable from the codebase.** Read the code first. Ask the user only
-  for judgement calls (UX choices, priorities, scope), not facts you could grep for.
-- **Questions have IDs** (Q1, Q1a, Q1b, Q2, ...) so subsequent conversation can reference them precisely.
-- **Cap one round at ~3 questions.** More than that and you're not iterating, you're running a survey. If you have more,
-  pick the ones that unblock the most other decisions first.
+Answers almost always raise new questions. Surface them **in the plan file** — NOT just in chat — using the format and
+rules in [question-format.md](question-format.md). The user works through these in their IDE and the plan is the
+durable artefact.
 
 ### Beat 4 — Report back and wait
 
@@ -230,7 +183,7 @@ Watch for risks in these categories:
 - **Performance cliffs under cold cache / rate limits**.
 - **Backward compatibility with saved user state** (password managers, sessionStorage, URL params).
 
-## Phases and the implementation template
+## Phases
 
 Most FDs deliver a single feature in one go. Some span multiple visible-to-the-user phases (e.g. ship Phase 1 minimal,
 review, then ship Phase 2 logos). When an FD has phases, surface them as the dominant structure of the document — a
@@ -303,79 +256,33 @@ across the document.
 **Risk and verification IDs are unique across the whole FD**, even though they live inside phase blocks (so R3 in Phase
 1, R4 in Phase 2 — never two R3s). Phase-2 IDs continue from where Phase 1 left off.
 
-### The implementation template
+### Implementation notes
 
-Once a phase ships, fill in its `#### Implementation notes` block using this template. It is intentionally more verbose
-than the Plan block — a reviewer with no session context should be able to reconstruct the change from these notes
-alone.
-
-```markdown
-#### Implementation notes
-
-##### Files touched
-
-- `path/to/file.ts` — {what changed, in one line. Reference the function or section if non-obvious.}
-- `path/to/other.ts` (new) — {what it is and why.}
-
-(No new dependencies / Added dep `foo@1.2`. / No env vars added. / No DB changes.)
-
-##### Deviations from the plan
-
-- **{Heading of the deviation}.** {One short paragraph: what the plan said, what was actually done, why the change was
-  made, whether it was reversible. If a deviation should have looped back to the user but didn't, flag that explicitly.}
-
-(Use `_None._` if the implementation matched the plan exactly.)
-
-##### How to test (manual, this session)
-
-1. {Concrete step a reviewer can run.}
-2. {Next step.}
-3. {What to look for to confirm the phase is good.}
-
-##### Verification status
-
-- V1 — {pass / fail / pending user manual test}.
-- V2 — …
-
-##### Follow-ups deferred
-
-- {Anything the implementation surfaced that didn't ship in this phase. If big enough to warrant its own FD, say so.}
-
-(Use `_None._` if nothing was deferred.)
-```
-
-Verbosity rule: **Plan blocks stay terse, Implementation notes get verbose.** During planning, riff at the Plan
-density. During implementation, the notes are the durable record of what actually happened.
-
-### When implementation notes get written
-
-Implementation notes are NOT written by the planning loop. They're written:
-
-- During the implementation task, immediately after each phase's code lands (or in tight increments as code lands).
-- Or retroactively, when the user asks ("update the FD with what you did", "add implementation notes for Phase N").
-
-The planning skill's job is to (a) decide whether the FD has phases, (b) lay out the per-phase Plan blocks, and (c)
-leave the Implementation notes placeholder so the structure is ready when implementation starts.
-
-### Updating the Decisions table during implementation
-
-If a unilateral decision was made during implementation (e.g. "coalesce horizontal runs in the EPS writer"), append it
-to the existing Decisions table with an `(impl)` tag in the Question column so the audit trail captures decisions made
-outside the planning loop. Keep the table chronological — implementation decisions go at the bottom.
+The planning loop's job is to (a) decide whether the FD has phases, (b) lay out the per-phase Plan blocks, and (c)
+leave the empty `#### Implementation notes` placeholder. Filling the notes in, and logging decisions made during
+implementation, follows [implementation-notes.md](implementation-notes.md) — read it when implementing a phase.
 
 ## Implementation handoff
 
-When the user signals the FD is ready to implement or fix (phrases like "ship it", "implement", "go", "start coding", "fix", "do it"):
+When the user signals the FD is ready to implement or fix (phrases like "ship it", "implement", "go", "start coding",
+"fix", "do it"):
 
 1. **Read the latest FD end-to-end** before touching any code. The user may have edited it since the last cycle.
 2. **Pick the active scope**:
-   - **Phased FD:** the next phase whose `Status` is not yet `Shipped`. Implement one phase at a time; do not jump ahead.
-   - **Flat FD:** the whole `## Files to Modify` list, ordered by the dependency between items.
-3. **Mirror the chosen scope into visible task tracking** using `TaskCreate` — one task per discrete unit (one task per file-to-modify, or one task per `Vn` verification check, whichever the FD lists more concretely). Use the same wording the FD uses so the two surfaces line up.
-4. **Update tasks live as work proceeds.** Mark each task `in_progress` before starting it, `completed` the moment the change lands. Do not batch — the user reads task state to know where you are.
-5. **Mirror status back into the FD.** Update `## Status`, the per-phase `Status` checkboxes, and any `Files to Modify` / `Verification` rows as their referenced task completes. The FD and the task list must agree.
-6. **Block on red.** If a `Vn` verification fails, leave the corresponding task `in_progress`, append a note to the phase's `## Implementation notes` block, and surface the failure in chat — don't silently mark the task complete.
-7. **Done means both surfaces agree.** Only declare the implementation done when every task is `completed` AND the FD's overall `Status` and per-phase `Status` reflect "shipped".
+    - **Phased FD:** the next phase whose `Status` is not yet `Shipped`. Implement one phase at a time; do not jump
+      ahead.
+    - **Flat FD:** the whole `## Files to Modify` list, ordered by the dependency between items.
+3. **Mirror the chosen scope into visible task tracking** using `TaskCreate` — one task per discrete unit (one task per
+   file-to-modify, or one task per `Vn` verification check, whichever the FD lists more concretely). Use the same
+   wording the FD uses so the two surfaces line up.
+4. **Update tasks live as work proceeds.** Mark each task `in_progress` before starting it, `completed` the moment the
+   change lands. Do not batch — the user reads task state to know where you are.
+5. **Mirror status back into the FD.** Update `## Status`, the per-phase `Status` checkboxes, and any
+   `Files to Modify` / `Verification` rows as their referenced task completes. The FD and the task list must agree.
+6. **Block on red.** If a `Vn` verification fails, leave the corresponding task `in_progress`, append a note to the
+   phase's `## Implementation notes` block, and surface the failure in chat — don't silently mark the task complete.
+7. **Done means both surfaces agree.** Only declare the implementation done when every task is `completed` AND the FD's
+   overall `Status` and per-phase `Status` reflect "shipped".
 
 ## Sign-off gate
 
@@ -418,6 +325,7 @@ questions all stay in the FD):
 ```
 
 Rules for the spec file:
+
 - Keep it short — purpose + acceptance criteria only. The FD has the reasoning.
 - If a `/specs/{scope}/spec.md` already exists, merge the new scenarios in; do not overwrite the whole file.
 - Update the spec when an FD changes existing behaviour, not for internal refactors.
@@ -448,8 +356,7 @@ Rules for the spec file:
   toward a lazier path. Don't lean on caveats like "biggest refactor", "non-trivial", or "meaningful restructure" to
   nudge the user toward the smaller option. If the bigger one is genuinely better, recommend it without softening; if
   it's not, say why plainly. KISS means the simplest implementation of the **right** design, never picking a worse
-  design because it's smaller. This rule has a memory companion (`feedback_no_lazy_scoping.md`) that surfaces when
-  this pattern recurs — the FD itself should not need to learn it again.
+  design because it's smaller.
 - **Risks are a table, not prose, and every row cites a test.** See "Risks section" above. Failing to tie each risk to a
   `Vn` test ID in the Verification section is a failure mode — the whole point of documenting the risk is to ensure it
   gets tested.
