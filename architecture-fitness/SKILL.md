@@ -51,10 +51,10 @@ most for it.
 
 | ID  | Characteristic   | Why it matters                         | Threshold                  | Fitness function                                 | Where it runs                   | Enforcement state           | Owner |
 |-----|------------------|----------------------------------------|----------------------------|--------------------------------------------------|---------------------------------|-----------------------------|-------|
-| AF1 | LCP on /booking  | Conversion drops past 2.5s             | LCP ≤ 2.5s p75 (mobile)    | Lighthouse CI assertion in `lighthouserc.json`   | CI (per PR) + nightly synthetic | enforced ✓ / gap / missing | Web   |
+| AF1 | LCP on /inbox    | Conversion drops past 2.5s             | LCP ≤ 2.5s p75 (mobile)    | Lighthouse CI assertion in `lighthouserc.json`   | CI (per PR) + nightly synthetic | enforced ✓ / gap / missing | Web   |
 | AF2 | Route JS bundle  | First-load cost on mobile              | ≤ 180KB gzipped per route  | `next build` + size-limit config                 | pre-commit + CI                 | …                           | Web   |
 | AF3 | Layering         | UI must not import server-only modules | zero violations            | ESLint `no-restricted-imports` boundaries config | pre-commit + CI                 | …                           | Web   |
-| AF4 | a11y on /booking | Legal + ethical floor                  | axe: 0 serious, 0 critical | Playwright + axe-core in e2e suite               | CI                              | …                           | Web   |
+| AF4 | a11y on /inbox   | Legal + ethical floor                  | axe: 0 serious, 0 critical | Playwright + axe-core in e2e suite               | CI                              | …                           | Web   |
 | AF5 | API error budget | Reliability SLO                        | ≤ 0.1% 5xx over 7d rolling | Prom alert on the SLO recording rule             | continuous (Prometheus)         | …                           | API   |
 
 ## Open questions

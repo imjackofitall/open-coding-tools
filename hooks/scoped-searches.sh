@@ -5,10 +5,10 @@
 # Two corrections this enforces: "stop running commands which will search
 # outside of the repo", and "dont read envs". The second is not about any
 # particular --include filter being wrong, it is that the user should not have
-# to audit the filter each time to satisfy himself that .env.local is out of
+# to audit the filter each time to satisfy themselves that .env.local is out of
 # reach. A hook audits it every time, for free.
 #
-# Root a search at apps/, packages/, docs/, supabase/, tests/ or a named file.
+# Root a search at src/, apps/, packages/, docs/, tests/ or a named file.
 # Never at /, ~, $HOME, .., or a bare dot. A bare dot also drags in .next build
 # output, which has already returned a 3.3MB result from a one-line grep.
 #
@@ -20,7 +20,7 @@ set -uo pipefail
 cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
 [ -n "$cmd" ] || exit 0
 
-REASON='Blocked: scope the search. Root it at apps/, packages/, docs/, supabase/, tests/ or a named file, and name the extensions (--include=*.ts). Never / or ~ or .. (outside the repo), and never a bare . or the repo root, which looks able to reach .env files and drags in .next build output.'
+REASON='Blocked: scope the search. Root it at src/, apps/, packages/, docs/, tests/ or a named file, and name the extensions (--include=*.ts). Never / or ~ or .. (outside the repo), and never a bare . or the repo root, which looks able to reach .env files and drags in .next build output.'
 
 # Split on control operators so each command in a chain is judged on its own.
 segments=$(awk '{ gsub(/\|\||&&|;|\|/, "\n"); print }' <<<"$cmd")

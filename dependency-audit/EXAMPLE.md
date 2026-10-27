@@ -1,9 +1,9 @@
-# Dependency audit — apps/booking-web
+# Dependency audit — apps/reading-list
 
 ## Header
 
 - **ID:** DA-003
-- **Scope:** apps/booking-web
+- **Scope:** apps/reading-list
 - **Date:** 2026-04-22
 - **Node engine:** 22.4.0 (`.nvmrc`)
 - **Status:** done
@@ -24,7 +24,7 @@
 - **Current → proposed:** `4.15.1` → `5.2.1`
 - **Breaking changes:** dropped Node 14/16 support (we're on 22, fine); `setupMiddlewares` API replaces deprecated
   `before`/`after` hooks; default host changed from `localhost` to `0.0.0.0`.
-- **Affected files in this repo:** `apps/booking-web/dev-server.config.ts` (uses the `before` hook), `package.json`
+- **Affected files in this repo:** `apps/reading-list/dev-server.config.ts` (uses the `before` hook), `package.json`
   script `dev:proxy`.
 - **Risk:** low — one config file, one option to migrate, dev-only dependency. Recommend approve.
 

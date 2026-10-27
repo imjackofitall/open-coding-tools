@@ -23,12 +23,12 @@ deterministic, repeatable check that fails when the characteristic regresses.
 
 ## When To Use It
 
-| Trigger                                     | Output                                                                |
-|---------------------------------------------|-----------------------------------------------------------------------|
-| "Audit our architectural characteristics"   | A fitness spec naming each characteristic, threshold, and check.      |
-| "Set a perf budget for the booking app"     | A fitness function (where it runs, what it fails on) for that budget. |
-| "Are our layering rules actually enforced?" | A spec entry mapping the rule to an enforcement mechanism (or a gap). |
-| "Add an accessibility budget"               | A fitness function for a11y on the named view(s).                     |
+| Trigger                                      | Output                                                                |
+|----------------------------------------------|-----------------------------------------------------------------------|
+| "Audit our architectural characteristics"    | A fitness spec naming each characteristic, threshold, and check.      |
+| "Set a perf budget for the reading-list app" | A fitness function (where it runs, what it fails on) for that budget. |
+| "Are our layering rules actually enforced?"  | A spec entry mapping the rule to an enforcement mechanism (or a gap). |
+| "Add an accessibility budget"                | A fitness function for a11y on the named view(s).                     |
 
 ## Fitness Spec Shape
 

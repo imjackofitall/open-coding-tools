@@ -2,8 +2,8 @@
 #
 # Name paths relative to the repo root in shell commands.
 #
-# `grep -n foo apps/booking-ui/lib/x.ts`, never
-# `grep -n foo /Users/you/src/app/apps/web/lib/x.ts`. An
+# `grep -n foo apps/web/lib/x.ts`, never
+# `grep -n foo /Users/you/src/project/apps/web/lib/x.ts`. An
 # absolute path is one the permission analyser cannot check against the read
 # block, so it costs the user an approval prompt on top of the correction.
 #
