@@ -20,3 +20,9 @@ CLAUDE.md
 .scratch
 # Personal tooling
 tools/
+
+# Node
+node_modules/
+
+# nodeterm canvas state
+.nodeterm/
