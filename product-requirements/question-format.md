@@ -1,1 +1,0 @@
-../shared/question-format.md
