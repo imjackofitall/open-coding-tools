@@ -1,0 +1,5 @@
+node_modules/
+_site/
+test-results/
+playwright-report/
+_site-e2e/

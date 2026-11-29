@@ -1,0 +1,13 @@
+---
+permalink: /llms.txt
+layout: false
+eleventyExcludeFromCollections: true
+---
+# {{ design.title }}
+
+> How this repo runs coding agents like a Michelin kitchen, in Lauren Tan's words. pstack is her kitchen, jstack is the interface built from it, and mstack and psstack are kitchens built from jstack. Each page below links to its Markdown source.
+{% for s in design.sections %}
+## {{ s.name }}
+{% for p in collections.pages | inSection(s.id) %}
+- [{{ p.data.title | safe }}]({{ p.url | mdUrl }}): {{ p.data.summary | safe }}{% endfor %}
+{% endfor %}
