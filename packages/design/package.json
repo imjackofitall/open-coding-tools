@@ -1,0 +1,24 @@
+{
+  "name": "@open-coding-tools/design",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The three-scheme documentation look (Sketchbook, Blue, Clean), self-hosted fonts, Pele diagrams and the glossary, with an Eleventy plugin.",
+  "type": "module",
+  "exports": {
+    "./eleventy": "./eleventy/index.js",
+    "./glossary": "./js/glossary-parse.js",
+    "./css/*": "./css/*",
+    "./js/*": "./js/*",
+    "./fonts/*": "./fonts/*"
+  },
+  "files": ["css", "fonts", "js", "eleventy", "README.md"],
+  "dependencies": {
+    "pele": "1.9.0"
+  },
+  "peerDependencies": {
+    "@11ty/eleventy": "^3.1.8"
+  },
+  "peerDependenciesMeta": {
+    "@11ty/eleventy": { "optional": true }
+  }
+}

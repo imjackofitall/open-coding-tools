@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" data-scheme="sketchbook" data-store="{{ design.store }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; script-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<!-- connect-src 'self': the page itself fetches nothing; Eleventy's dev server reloads it over its own origin. -->
+
+<meta name="referrer" content="no-referrer">
+<title>{{ title }}{% if page.url != "/" %} · {{ design.title }}{% endif %}</title>
+{%- if summary %}
+<meta name="description" content="{{ summary | striptags | trim }}">
+{%- endif %}
+{%- if design.twins %}
+<link rel="alternate" type="text/markdown" href="{{ page.url | mdUrl }}">
+{%- endif %}
+<link rel="stylesheet" href="/assets/design/css/themes.css">
+<link rel="stylesheet" href="/assets/design/css/docs.css">
+<!-- Ben's Sketchbook design system styles bare elements, so it is switched on only in the Sketchbook scheme. -->
+<link rel="stylesheet" href="/assets/design/css/fonts.css" class="sketchbook-only">
+<link rel="stylesheet" href="/assets/design/css/sketchbook.css" class="sketchbook-only">
+<link rel="stylesheet" href="/assets/design/css/sketchbook-docs.css">
+<link rel="stylesheet" href="/assets/design/css/components.css">
+<script src="/assets/design/js/appearance-early.js"></script>
+<script src="/assets/design/js/appearance.js" defer></script>
+<script src="/assets/design/js/glossary.js" defer></script>
+</head>
+<body class="dots">
+<svg class="filters" aria-hidden="true">
+  <defs>
+    <filter id="w1">
+      <feTurbulence type="fractalNoise" baseFrequency="0.019" numOctaves="3" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.6" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="w2">
+      <feTurbulence type="fractalNoise" baseFrequency="0.026" numOctaves="2" seed="21" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.4" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+</svg>
+<header class="top">
+  <button class="menu btn small" type="button" aria-expanded="false" aria-controls="sections"><span>Menu</span></button>
+  <a class="brand" href="/">{{ design.title }}{% if design.label %} <small>{{ design.label }}</small>{% endif %}</a>
+  <details class="look">
+    <summary class="btn small" aria-label="Appearance"><span><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg><span class="look-now"></span></span></summary>
+    <div class="look-menu sk">
+      <fieldset><legend>Colour scheme</legend>
+        <label><input type="radio" name="look-scheme" value="sketchbook">Sketchbook</label>
+        <label><input type="radio" name="look-scheme" value="classic">Blue</label>
+        <label><input type="radio" name="look-scheme" value="clean">Clean</label>
+      </fieldset>
+      <fieldset><legend>Light or dark</legend>
+        <label><input type="radio" name="look-mode" value="">Auto (as this device)</label>
+        <label><input type="radio" name="look-mode" value="light">Light</label>
+        <label><input type="radio" name="look-mode" value="dark">Dark</label>
+      </fieldset>
+    </div>
+  </details>
+</header>
+<div class="wrap">
+  <nav class="side" id="sections" aria-label="Sections">
+    {%- for s in design.sections %}
+    {%- set inSection = collections.pages | inSection(s.id) %}
+    {%- if inSection.length %}
+    <h2>{{ s.name }}</h2>
+    {%- for p in inSection %}
+    <a href="{{ p.url }}"{% if p.data.parent %} class="sub"{% endif %}{% if p.url == page.url %} aria-current="page"{% endif %}>{{ p.data.nav or p.data.title }}</a>
+    {%- endfor %}
+    {%- endif %}
+    {%- endfor %}
+  </nav>
+  <main>
+    {%- if eyebrow %}<p class="eyebrow">{{ eyebrow }}</p>{% endif %}
+    <h1>{% if swipe %}{{ title | escape | replace(swipe, '<span class="swipe">' ~ swipe ~ '</span>') | safe }}{% else %}{{ title }}{% endif %}</h1>
+    {%- if summary %}<p class="lede">{{ summary }}</p>{% endif %}
+    {{ content | safe }}
+    {%- if design.twins %}
+    <p class="foot"><span>Markdown for agents: <a href="{{ page.url | mdUrl }}">{{ page.url | mdUrl }}</a></span><span><a href="/llms.txt">llms.txt</a></span></p>
+    {%- endif %}
+  </main>
+  <nav class="toc" aria-label="On this page"><h2>On this page</h2><!--toc--></nav>
+</div>
+</body>
+</html>

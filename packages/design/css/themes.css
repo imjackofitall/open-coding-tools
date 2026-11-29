@@ -1,0 +1,203 @@
+/* The three colour schemes, light and dark: Sketchbook, Blue (`classic`) and Clean. The values
+   began as an iPad app's palettes; this file is now their source in open-coding-tools. A page picks
+   one with data-scheme on <html>, and a mode with data-mode (none = follow the device). */
+:root[data-scheme="clean"] {
+  --accent: #0A5CD6;
+  --action: #111111;
+  --axisX: #B3261E;
+  --axisY: #1E6B34;
+  --axisZ: #0A5CD6;
+  --backgroundBottom: #E9E9EC;
+  --backgroundTop: #FFFFFF;
+  --canvas: #FFFFFF;
+  --destructive: #B3261E;
+  --highlight: #111111;
+  --inset: #EFEFF1;
+  --onAction: #FFFFFF;
+  --outline: #767679;
+  --panel: #FFFFFF;
+  --primary: #111111;
+  --secondary: #5C5C5F;
+  --shadow: #000000;
+  --snap: #7A3FB0;
+  --success: #1E6B34;
+  --warning: #8A5300;
+}
+:root[data-mode="dark"][data-scheme="clean"] {
+  --accent: #4C9BFF;
+  --action: #FFFFFF;
+  --axisX: #FF8A80;
+  --axisY: #6FD08C;
+  --axisZ: #4C9BFF;
+  --backgroundBottom: #0B0B0C;
+  --backgroundTop: #1C1C1E;
+  --canvas: #111113;
+  --destructive: #FF8A80;
+  --highlight: #FFFFFF;
+  --inset: #2C2C2E;
+  --onAction: #111111;
+  --outline: #8E8E93;
+  --panel: #1C1C1E;
+  --primary: #FFFFFF;
+  --secondary: #A1A1A6;
+  --shadow: #000000;
+  --snap: #D0A6FF;
+  --success: #6FD08C;
+  --warning: #FFC266;
+}
+:root[data-scheme="classic"] {
+  --accent: #006396;
+  --action: #005A89;
+  --axisX: #A52B28;
+  --axisY: #25633D;
+  --axisZ: #006396;
+  --backgroundBottom: #DEE3EA;
+  --backgroundTop: #F5F6F8;
+  --canvas: #F5F6F8;
+  --destructive: #A52B28;
+  --highlight: #005A89;
+  --inset: #E4E8ED;
+  --onAction: #FFFFFF;
+  --outline: #637180;
+  --panel: #FFFFFF;
+  --primary: #26313D;
+  --secondary: #515D69;
+  --shadow: #000000;
+  --snap: #7841A0;
+  --success: #25633D;
+  --warning: #80500A;
+}
+:root[data-mode="dark"][data-scheme="classic"] {
+  --accent: #39B9FF;
+  --action: #00A8FF;
+  --axisX: #FF7066;
+  --axisY: #6EE49A;
+  --axisZ: #66B7FF;
+  --backgroundBottom: #161618;
+  --backgroundTop: #2A2B2F;
+  --canvas: #1C1C1E;
+  --destructive: #FF928A;
+  --highlight: #00A8FF;
+  --inset: #414144;
+  --onAction: #00121C;
+  --outline: #8A929D;
+  --panel: #2C2C2E;
+  --primary: #F2F2F7;
+  --secondary: #B5BAC4;
+  --shadow: #000000;
+  --snap: #D4A1FF;
+  --success: #6EE49A;
+  --warning: #FFD08A;
+}
+:root[data-scheme="sketchbook"] {
+  --accent: #32664A;
+  --action: #B4E2C5;
+  --axisX: #A52B47;
+  --axisY: #32664A;
+  --axisZ: #285F85;
+  --backgroundBottom: #E6E1CF;
+  --backgroundTop: #F7F2E8;
+  --canvas: #F7F2E8;
+  --destructive: #A52B47;
+  --highlight: #F0E49B;
+  --inset: #F1EDDF;
+  --onAction: #26313D;
+  --outline: #616D7A;
+  --panel: #FFFDF7;
+  --primary: #26313D;
+  --secondary: #515D69;
+  --shadow: #26313D;
+  --snap: #754899;
+  --success: #32664A;
+  --warning: #80500A;
+}
+:root[data-mode="dark"][data-scheme="sketchbook"] {
+  --accent: #B4E2C5;
+  --action: #B4E2C5;
+  --axisX: #F6B8C7;
+  --axisY: #B4E2C5;
+  --axisZ: #A6D3EF;
+  --backgroundBottom: #1C2430;
+  --backgroundTop: #293337;
+  --canvas: #1C2430;
+  --destructive: #F6B8C7;
+  --highlight: #F0E49B;
+  --inset: #323E41;
+  --onAction: #26313D;
+  --outline: #A6B0BA;
+  --panel: #293337;
+  --primary: #FBF9F1;
+  --secondary: #C4CFD3;
+  --shadow: #000000;
+  --snap: #CBBEE8;
+  --success: #B4E2C5;
+  --warning: #FBD1A2;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode="light"])[data-scheme="clean"] {
+    --accent: #4C9BFF;
+    --action: #FFFFFF;
+    --axisX: #FF8A80;
+    --axisY: #6FD08C;
+    --axisZ: #4C9BFF;
+    --backgroundBottom: #0B0B0C;
+    --backgroundTop: #1C1C1E;
+    --canvas: #111113;
+    --destructive: #FF8A80;
+    --highlight: #FFFFFF;
+    --inset: #2C2C2E;
+    --onAction: #111111;
+    --outline: #8E8E93;
+    --panel: #1C1C1E;
+    --primary: #FFFFFF;
+    --secondary: #A1A1A6;
+    --shadow: #000000;
+    --snap: #D0A6FF;
+    --success: #6FD08C;
+    --warning: #FFC266;
+  }
+  :root:not([data-mode="light"])[data-scheme="classic"] {
+    --accent: #39B9FF;
+    --action: #00A8FF;
+    --axisX: #FF7066;
+    --axisY: #6EE49A;
+    --axisZ: #66B7FF;
+    --backgroundBottom: #161618;
+    --backgroundTop: #2A2B2F;
+    --canvas: #1C1C1E;
+    --destructive: #FF928A;
+    --highlight: #00A8FF;
+    --inset: #414144;
+    --onAction: #00121C;
+    --outline: #8A929D;
+    --panel: #2C2C2E;
+    --primary: #F2F2F7;
+    --secondary: #B5BAC4;
+    --shadow: #000000;
+    --snap: #D4A1FF;
+    --success: #6EE49A;
+    --warning: #FFD08A;
+  }
+  :root:not([data-mode="light"])[data-scheme="sketchbook"] {
+    --accent: #B4E2C5;
+    --action: #B4E2C5;
+    --axisX: #F6B8C7;
+    --axisY: #B4E2C5;
+    --axisZ: #A6D3EF;
+    --backgroundBottom: #1C2430;
+    --backgroundTop: #293337;
+    --canvas: #1C2430;
+    --destructive: #F6B8C7;
+    --highlight: #F0E49B;
+    --inset: #323E41;
+    --onAction: #26313D;
+    --outline: #A6B0BA;
+    --panel: #293337;
+    --primary: #FBF9F1;
+    --secondary: #C4CFD3;
+    --shadow: #000000;
+    --snap: #CBBEE8;
+    --success: #B4E2C5;
+    --warning: #FBD1A2;
+  }
+}

@@ -1,0 +1,175 @@
+/* Pieces docs.css does not draw: code blocks, quotes, link cards, the page foot, and diagrams.
+   Each is a panel card in Blue and Clean; sketchbook-docs.css and the Sketchbook block below draw
+   them as the system's sketched surfaces. */
+
+/* Code blocks: a card; the inline key-cap pill is undone inside one. */
+pre {
+  margin: 1.25rem 0; padding: .9rem 1.1rem; overflow-x: auto; font: .86rem/1.55 var(--mono);
+  background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow);
+}
+pre code { font: inherit; padding: 0; border: 0; box-shadow: none; background: none; white-space: pre; }
+
+blockquote { margin: 1.25rem 0; padding: .1rem 0 .1rem 1.1rem; border-left: 3px solid var(--accent); color: var(--secondary); }
+
+/* Link cards: a grid of destinations. */
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1.4rem; margin: 1.75rem 0 2.25rem; }
+.cards .card {
+  display: block; padding: 1rem 1.15rem; color: var(--primary); text-decoration: none;
+  background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow);
+}
+.cards .card:hover { border-color: var(--accent); }
+.cards .card strong { display: block; margin-bottom: .2rem; font: 750 1.15rem/1.25 var(--font-round); color: var(--accent); }
+.cards .card span { font-size: .93rem; color: var(--secondary); }
+
+/* The page foot: where the Markdown is, for agents. */
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-top: 3.5rem; padding-top: 1rem;
+  border-top: 1px solid var(--hairline); font-size: .86rem; color: var(--secondary); }
+
+/* Diagrams: SVG drawn at build time by Pele, themed through its --pele-* variables. --pele-bg is
+   the card's own colour, so edge labels mask the line they sit on.
+   Size: full size when it fits, else the column's width, but never below 80% of full size
+   (--natural, from the plugin), where the words get too small; past that the drawing scrolls
+   sideways inside .drawing, and the figure's own frame stays whole. Pele's inline max-width is
+   what this overrides. */
+figure.diagram { position: relative; margin: 1.5rem 0 1.75rem; padding: 1.1rem;
+  background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); }
+figure.diagram .drawing { overflow-x: auto; scrollbar-color: var(--outline) transparent; }
+figure.diagram .drawing:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+/* A visible scrollbar on a drawing that scrolls: overlay scrollbars hide until you scroll. */
+figure.diagram .drawing::-webkit-scrollbar { height: 8px; }
+figure.diagram .drawing::-webkit-scrollbar-thumb { background: var(--outline); border-radius: 4px; }
+figure.diagram .scroll-hint { margin: 0 0 .6rem; font-size: .8rem; color: var(--secondary); text-align: right; }
+:root[data-scheme="sketchbook"] figure.diagram .scroll-hint { font: 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+:root[data-scheme="sketchbook"] figure.diagram .drawing { scrollbar-color: var(--ink-faint) transparent; }
+:root[data-scheme="sketchbook"] figure.diagram .drawing::-webkit-scrollbar-thumb { background: var(--ink-faint); }
+figure.diagram svg { display: block; height: auto; margin: 0 auto;
+  max-width: none !important; width: min(var(--natural), max(100%, calc(var(--natural) * .8))); }
+figure.diagram figcaption { max-width: none; text-align: center; }
+.pele {
+  --pele-bg: var(--panel); --pele-fg: var(--primary); --pele-muted: var(--secondary);
+  --pele-line: var(--outline); --pele-border: var(--outline); --pele-accent: var(--accent);
+  --pele-surface: var(--panel); --pele-surface-alt: var(--inset);
+  --pele-font: var(--font); --pele-font-mono: var(--mono);
+}
+
+/* Statechart groups and marks (pstack's statechart): tints of the scheme's own colours. */
+.pele .blue rect { fill: color-mix(in srgb, var(--axisZ) 22%, var(--panel)); }
+.pele .teal rect { fill: color-mix(in srgb, var(--success) 20%, var(--panel)); }
+.pele .orange rect { fill: color-mix(in srgb, var(--warning) 22%, var(--panel)); }
+.pele .purple rect { fill: color-mix(in srgb, var(--snap) 20%, var(--panel)); }
+.pele .yellow rect { fill: color-mix(in srgb, var(--highlight) 35%, var(--panel)); }
+.pele .pink rect { fill: color-mix(in srgb, var(--destructive) 14%, var(--panel)); }
+.pele .tan rect { fill: var(--inset); }
+.pele .breaks rect { fill: color-mix(in srgb, var(--destructive) 16%, var(--panel)) !important; stroke: var(--destructive) !important; stroke-width: 2.5px !important; }
+.pele .breaks text { fill: var(--destructive) !important; }
+.pele .mayBreak rect { fill: color-mix(in srgb, var(--warning) 16%, var(--panel)) !important; stroke: var(--warning) !important; stroke-width: 2.5px !important; }
+.pele .mayBreak text { fill: var(--warning) !important; }
+.pele .bugPath rect { stroke: var(--accent) !important; stroke-width: 2.5px !important; }
+.pele .repeats rect { stroke: var(--snap) !important; stroke-width: 2.5px !important; stroke-dasharray: 6 3; }
+
+/* Sketchbook: cards and diagrams are the system's sketched surfaces (`sk`), statechart groups take
+   its pastels with dark ink, and every node and line goes through the same wobble as the page. */
+:root[data-scheme="sketchbook"] .cards .card,
+:root[data-scheme="sketchbook"] figure.diagram,
+:root[data-scheme="sketchbook"] pre { background: none; border: 0; box-shadow: none; border-radius: 0; }
+:root[data-scheme="sketchbook"] .cards { gap: 1.9rem; }
+:root[data-scheme="sketchbook"] .cards .card strong { font: 800 22px/1.15 var(--display); letter-spacing: -.02em; color: var(--ink); }
+:root[data-scheme="sketchbook"] .cards .card:hover { --lift: 2px; }
+:root[data-scheme="sketchbook"] pre { padding: 16px 20px; }
+:root[data-scheme="sketchbook"] blockquote { border-left: 1.4px dashed var(--ink-faint); }
+:root[data-scheme="sketchbook"] .foot { border-top: 1.4px dashed var(--ink-faint); font: 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+:root[data-scheme="sketchbook"] .pele {
+  --pele-bg: var(--paper); --pele-fg: var(--ink); --pele-muted: var(--ink-soft); --pele-line: var(--ink); --pele-border: var(--ink);
+  --pele-surface: var(--paper); --pele-surface-alt: var(--paper-shade); --pele-font: var(--body); --pele-font-mono: var(--mono);
+  --pele-accent: var(--sky);
+}
+/* Boxes wobble; lines and chart bars do not. An SVG filter's region comes from the element's
+   bounding box, so a straight line (zero width or height) drawn through one vanishes, leaving only
+   its arrowhead; a tall bar's edge turns to noise. */
+:root[data-scheme="sketchbook"] .pele:not(.pele-xychart) rect { filter: url(#w1); }
+:root[data-scheme="sketchbook"] .pele .blue rect { fill: var(--sky); }
+:root[data-scheme="sketchbook"] .pele .teal rect { fill: var(--mint); }
+:root[data-scheme="sketchbook"] .pele .orange rect { fill: var(--apricot); }
+:root[data-scheme="sketchbook"] .pele .purple rect { fill: var(--lilac); }
+:root[data-scheme="sketchbook"] .pele .yellow rect { fill: var(--lemon); }
+:root[data-scheme="sketchbook"] .pele .pink rect { fill: var(--rose); }
+:root[data-scheme="sketchbook"] .pele .tan rect { fill: var(--paper-shade); }
+:root[data-scheme="sketchbook"] .pele :is(.blue, .teal, .orange, .purple, .yellow, .pink) text { fill: var(--ink-on-pastel); }
+:root[data-scheme="sketchbook"] .pele .breaks rect { fill: var(--rose) !important; stroke: var(--ink) !important; }
+:root[data-scheme="sketchbook"] .pele .breaks text { fill: var(--ink-on-pastel) !important; }
+:root[data-scheme="sketchbook"] .pele .mayBreak rect { fill: var(--apricot) !important; stroke: var(--ink) !important; }
+:root[data-scheme="sketchbook"] .pele .mayBreak text { fill: var(--ink-on-pastel) !important; }
+:root[data-scheme="sketchbook"] .pele .bugPath rect { stroke: var(--ink) !important; stroke-width: 3px !important; stroke-dasharray: 7 3; }
+
+/* The glossary: a filter bar (search, source pills, a count), then one card per term. */
+.glossary-filter { display: grid; gap: .8rem; margin: 1.5rem 0 1rem; }
+.glossary-filter .field { margin: 0; }
+/* `.wrap` is also the page's three-column grid in docs.css: reset it inside a field. */
+.glossary-filter .field .wrap { display: block; max-width: 28rem; margin: 0; padding: 0; grid-template-columns: none; }
+.glossary-filter .lbl { display: block; margin-bottom: .35rem; font: 700 .72rem var(--font); letter-spacing: .07em; text-transform: uppercase; color: var(--secondary); }
+.glossary-filter input[type="search"] {
+  width: 100%; padding: .55rem .8rem; font: inherit; color: var(--primary);
+  background: var(--panel); border: var(--card-border); border-radius: var(--radius-s);
+}
+/* Under 1180 px "On this page" is hidden, so the glossary shows its own A to Z row instead. */
+.glossary-letters { display: none; flex-wrap: wrap; gap: .25rem .4rem; margin: 0 0 1rem; font: 600 .9rem var(--mono); }
+.glossary-letters a { padding: .1rem .35rem; text-decoration: none; }
+.glossary-letters a[hidden] { display: none; }
+@media (max-width: 1180px) { .glossary-letters { display: flex; } }
+.glossary-filter fieldset { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; border: 0; }
+.glossary-filter legend { width: 100%; margin-bottom: .35rem; padding: 0; font: 700 .72rem var(--font); letter-spacing: .07em; text-transform: uppercase; color: var(--secondary); }
+.glossary-filter .pill { display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .75rem; border: var(--card-border); border-radius: 999px; background: var(--panel); font-size: .88rem; cursor: pointer; }
+.glossary-filter .pill input { margin: 0; accent-color: var(--accent); }
+.glossary-count { margin: 0; font-size: .88rem; color: var(--secondary); }
+.glossary-terms { display: grid; gap: .9rem; }
+.term { padding: .9rem 1.1rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
+.term[hidden] { display: none; }
+.term h3 { margin: 0 0 .35rem; display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+.term .source { font: 700 .7rem var(--font); letter-spacing: .07em; text-transform: uppercase; color: var(--accent); }
+.term p { margin: 0; }
+.term dl { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .2rem .8rem; margin: .55rem 0 0; font-size: .92rem; }
+.term dt { color: var(--secondary); font-weight: 650; }
+.term dd { margin: 0; }
+:root[data-scheme="sketchbook"] .glossary-filter .lbl,
+:root[data-scheme="sketchbook"] .glossary-filter legend,
+:root[data-scheme="sketchbook"] .term .source,
+:root[data-scheme="sketchbook"] .term dt { font: 600 11px/1.4 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-soft); }
+:root[data-scheme="sketchbook"] .glossary-filter .pill { border: 0; background: none; border-radius: 0; font-family: var(--mono); }
+/* A checked source is filled sky: its words and tick take the dark ink that sits on a pastel, in
+   light and dark paper alike. The search box is a shade of the paper, never a white wash. */
+:root[data-scheme="sketchbook"] .glossary-filter .pill:has(input:checked) { --fill: var(--sky); color: var(--ink-on-pastel); }
+:root[data-scheme="sketchbook"] .glossary-filter .pill:has(input:checked) input { accent-color: var(--ink-on-pastel); }
+:root[data-scheme="sketchbook"] .glossary-filter .pill:not(:has(input:checked))::after { background: var(--paper); }
+/* The pill's tick is drawn in the pill's own ink: a hollow box, filled when the source is on. */
+:root[data-scheme="sketchbook"] .glossary-filter .pill input {
+  appearance: none; width: .8rem; height: .8rem; margin: 0; border: 1.3px solid currentColor; border-radius: 3px 4px 2px 4px; background: none;
+}
+:root[data-scheme="sketchbook"] .glossary-filter .pill input:checked { background: currentColor; box-shadow: inset 0 0 0 2px var(--sky); }
+/* The search box's fill sits under the drawn frame, so the frame shows on either paper. */
+:root[data-scheme="sketchbook"] .glossary-filter .field .wrap { background: var(--paper-shade); border-radius: 11px; }
+:root[data-scheme="sketchbook"] .glossary-filter input[type="search"] { background: none; color: var(--ink); border: 0; border-radius: 11px; }
+:root[data-scheme="sketchbook"] .term { background: none; border: 0; border-radius: 0; box-shadow: none; border-bottom: 1px dashed var(--ink-faint); padding: .9rem 0; }
+:root[data-scheme="sketchbook"] .glossary-terms { gap: 0; }
+:root[data-scheme="sketchbook"] main .term h3 { margin: 0 0 .35rem; }
+
+/* "On this page": the entry the reader is in is highlighted, a marker swipe in Sketchbook and a
+   tinted pill elsewhere. The glossary's term list is tighter, one line per term. */
+.toc a.here { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--primary); border-radius: 6px; }
+.toc .toc-term a { padding: .14rem .6rem; font-size: .86rem; }
+.toc li[hidden] { display: none; }
+:root[data-scheme="sketchbook"] .toc a.here { background: var(--lemon); color: var(--ink-on-pastel); border-radius: 3px 7px 4px 6px; }
+
+/* Steps inside a step: its own circle, numbered with the parent's number and a letter (2a, 2b).
+   The outer step counter is left alone, so the next outer step keeps counting. */
+main ol ol { counter-reset: substep; margin: .6rem 0 0; }
+main ol ol > li { counter-increment: substep; }
+main ol ol > li::before { content: counter(step) counter(substep, lower-alpha); font-size: .8rem; letter-spacing: -.02em; }
+:root[data-scheme="sketchbook"] main ol ol > li::before { font-size: 13px; }
+
+/* An idea callout: a tangent or a thought worth keeping, beside the Tip and Heads up callouts.
+   Its edge is the scheme's violet (lilac in Sketchbook), with a small bulb before its label. */
+.callout.idea { border-left-color: var(--snap); }
+.callout.idea strong:first-child { color: var(--snap); }
+.callout.idea strong:first-child::before { content: "💡\FE0E "; }
+:root[data-scheme="sketchbook"] .callout.idea { --edge: var(--lilac); }
+:root[data-scheme="sketchbook"] .callout.idea strong:first-child { color: var(--ink); }

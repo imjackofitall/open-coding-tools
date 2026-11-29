@@ -1,0 +1,492 @@
+/* Ben's Sketchbook design system, copied from imjackofitall-monorepo's
+   design-systems/sketchbook/src/sketchbook.css. Keep it verbatim below this comment: copy it again
+   from there to update it. Fonts are self-hosted in fonts.css, never fetched from a font service.
+   It styles bare elements, so the layout switches it on only in the Sketchbook scheme. */
+
+/* ============================================================
+   Sketchbook page CSS — verbatim from sketchbook-design-system.html
+   ============================================================ */
+/* ============================================================
+   TOKENS
+   ============================================================ */
+:root{
+  /* paper */
+  --paper:        #FBF9F1;
+  --paper-shade:  #F1EDDF;
+  --paper-deep:   #E6E1CF;
+  --grid-dot:     #E9EDF2;  /* faint: the grid sits under dense body text, not just short marketing copy */
+
+  /* ink */
+  --ink:          #26313D;
+  --ink-soft:     #616D7A;  /* 5.0:1 on paper, 4.5:1 on paper-shade — AA for body text on both.
+                               4.0:1 on paper-deep, so NOT AA there: text on paper-deep uses --ink. */
+  --ink-quiet:    #76818D;  /* 3.8/3.4/3.0:1 on paper/shade/deep — clears 3:1 everywhere.
+                               Small non-essential text: counts, line numbers, breadcrumbs. */
+  --ink-faint:    #A6B0BA;  /* 2.1:1 — rules, dashes and disabled only, never text */
+
+  /* pastels */
+  --rose:    #F6B8C7;
+  --apricot: #FBD1A2;
+  --lemon:   #F0E49B;
+  --mint:    #B4E2C5;
+  --sky:     #A6D3EF;
+  --lilac:   #CBBEE8;
+
+  /* type */
+  --display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --body:    "Karla", ui-sans-serif, system-ui, sans-serif;
+  --hand:    "Caveat", ui-rounded, cursive;
+  --mono:    "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* structure */
+  --gutter: 92px;
+  --line: 1.6px;
+  --radius: 12px 16px 11px 15px;
+  --lift: 5px;
+}
+
+/* ============================================================
+   PAPER
+   ============================================================ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  font-family:var(--body);
+  font-size:16px;
+  line-height:1.65;
+  color:var(--ink);
+  background-color:var(--paper);
+  background-attachment:fixed;
+}
+body.dots{
+  background-image:radial-gradient(var(--grid-dot) 1.4px, transparent 1.5px);
+  background-size:26px 26px;
+  background-position:13px 13px;
+}
+.filters{position:absolute;width:0;height:0;overflow:hidden}
+
+.page{
+  max-width:1080px;
+  margin:0 auto;
+  padding:0 28px 120px;
+  display:grid;
+  grid-template-columns:var(--gutter) minmax(0,1fr);
+  column-gap:34px;
+  position:relative;
+}
+.gutter{
+  padding-top:70px;
+  text-align:right;
+}
+.gutter .note{
+  font-family:var(--hand);
+  font-size:20px;
+  line-height:1.25;
+  color:var(--ink-soft);
+  display:block;
+  transform:rotate(-3deg);
+}
+.col{min-width:0}
+
+/* ============================================================
+   SKETCH SURFACE
+   ============================================================ */
+.sk{position:relative;padding:22px 24px}
+.sk::before,.sk::after{
+  content:"";position:absolute;inset:0;
+  border-radius:var(--radius);
+}
+.sk::before{                       /* the shadow, offset like a second pen pass */
+  background:var(--paper-deep);
+  transform:translate(var(--lift), calc(var(--lift) + 1px));
+  filter:url(#w2);
+}
+.sk::after{                        /* the drawn surface */
+  background:var(--paper);
+  border:var(--line) solid var(--ink);
+  filter:url(#w1);
+}
+.sk > *{position:relative;z-index:1}
+.sk.tint::after{background:var(--tint,var(--paper))}
+.sk.flat::before{display:none}
+
+/* ============================================================
+   TYPE
+   ============================================================ */
+h1,h2,h3{font-family:var(--display);font-weight:800;margin:0;line-height:1.02}
+h1{font-size:clamp(52px,10vw,116px);letter-spacing:-.045em}
+h2{font-size:clamp(28px,4.2vw,42px);letter-spacing:-.03em}
+h3{font-size:20px;letter-spacing:-.015em;font-weight:600}
+p{margin:0 0 14px}
+p:last-child{margin-bottom:0}
+a{color:var(--ink)}
+
+.eyebrow{
+  font-family:var(--mono);
+  font-size:11px;font-weight:600;
+  letter-spacing:.22em;text-transform:uppercase;
+  color:var(--ink-soft);
+  margin:0 0 10px;
+}
+.lede{font-size:19px;max-width:56ch;color:var(--ink)}
+.muted{color:var(--ink-soft)}
+.hand{font-family:var(--hand);font-size:22px;line-height:1.3;color:var(--ink-soft)}
+
+/* ------------------------------------------------------------
+   SWIPE — the highlighter mark on a word
+
+   Two overlapping marker passes behind the text, multiply-blended so the
+   overlap darkens the way real ink does, and both passes wobbled through the
+   same filter as every other drawn edge.
+
+   Rules, because a highlighter stops meaning anything if it is everywhere:
+     - One word, or at most two. It marks the word that matters, not a phrase.
+     - One swipe per heading, and rarely more than one per paragraph.
+     - It is a FILL, like every other pastel: the text on top stays --ink and
+       the swipe never carries meaning on its own.
+     - Lemon is the default because it is the one that reads as a highlighter.
+       The other five are available for when the swipe has to agree with a
+       nearby fill; pick with .swipe--<pastel> rather than an inline style.
+   ------------------------------------------------------------ */
+.swipe{
+  position:relative;
+  display:inline-block;
+  padding:0 .06em;
+  color:var(--ink);
+}
+
+/* The named pastels. --swipe is still honoured directly for the rare case
+   that needs a colour the palette does not name. */
+.swipe--rose   { --swipe:var(--rose); }
+.swipe--apricot{ --swipe:var(--apricot); }
+.swipe--lemon  { --swipe:var(--lemon); }
+.swipe--mint   { --swipe:var(--mint); }
+.swipe--sky    { --swipe:var(--sky); }
+.swipe--lilac  { --swipe:var(--lilac); }
+.swipe::before,.swipe::after{
+  content:"";position:absolute;
+  mix-blend-mode:multiply;
+  pointer-events:none;
+  filter:url(#w1);
+  border-radius:3px 7px 4px 6px;
+}
+.swipe::before{                    /* first pass, chisel tip dragged left to right */
+  left:-.02em;right:-.05em;top:15%;bottom:11%;
+  background:linear-gradient(94deg,
+    var(--swipe,var(--lemon)) 0%,
+    var(--swipe,var(--lemon)) 90%,
+    transparent 100%);
+  transform:rotate(-.9deg);
+  opacity:.72;
+}
+.swipe::after{                     /* second pass, overlaps and darkens like real ink */
+  left:.05em;right:-.11em;top:30%;bottom:4%;
+  background:linear-gradient(88deg,
+    transparent 0%,
+    var(--swipe,var(--lemon)) 7%,
+    var(--swipe,var(--lemon)) 94%,
+    transparent 100%);
+  transform:rotate(.7deg);
+  opacity:.55;
+}
+
+/* ============================================================
+   MASTHEAD
+   ============================================================ */
+.masthead{padding:78px 0 8px}
+.masthead h1{margin-bottom:8px}
+.masthead .sub{
+  font-family:var(--mono);
+  font-size:12px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--ink-soft);
+  margin-bottom:26px;
+}
+.masthead .lede{margin-bottom:26px}
+
+/* ============================================================
+   SECTIONS
+   ============================================================ */
+.band{padding:56px 0 0}
+.band > h2{margin-bottom:6px}
+.band > .intro{max-width:52ch;color:var(--ink-soft);margin-bottom:26px}
+
+.grid{display:grid;gap:26px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.row{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.stack{display:flex;flex-direction:column;gap:16px}
+
+/* ============================================================
+   SWATCHES
+   ============================================================ */
+.swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.chip{
+  position:relative;
+  border:0;padding:0;margin:0;
+  background:none;
+  font:inherit;text-align:left;
+  cursor:pointer;
+  display:block;
+}
+.chip .paint{
+  display:block;
+  height:76px;
+  border:var(--line) solid var(--ink);
+  border-radius:14px 18px 12px 16px;
+  filter:url(#w1);
+  background:var(--c);
+}
+.chip .tape{
+  position:absolute;top:-9px;left:22px;
+  /* left-anchored rather than centred, so the centring pull-back has to go */
+  width:56px;height:19px;margin-left:0;
+  background:rgba(255,255,255,.62);
+  border:1px dashed rgba(38,49,61,.35);
+  transform:rotate(-4deg);
+  filter:url(#w2);
+}
+.chip .meta{display:flex;justify-content:space-between;gap:10px;margin-top:9px;align-items:baseline}
+.chip .name{font-family:var(--mono);font-size:12px;font-weight:600}
+.chip .hex{font-family:var(--mono);font-size:12px;color:var(--ink-soft)}
+.chip .copied{
+  font-family:var(--hand);font-size:19px;color:var(--ink);
+  position:absolute;right:2px;top:78px;
+  opacity:0;transform:translateY(4px) rotate(-4deg);
+  transition:opacity .18s ease, transform .18s ease;
+  pointer-events:none;
+}
+.chip.is-copied .copied{opacity:1;transform:translateY(0) rotate(-4deg)}
+.chip:hover .paint{transform:translate(-1px,-2px)}
+.chip .paint{transition:transform .14s ease}
+
+/* ============================================================
+   TYPE SPECIMEN
+   ============================================================ */
+.spec{display:grid;grid-template-columns:118px minmax(0,1fr);gap:18px;align-items:baseline;padding:14px 0;border-bottom:1px dashed var(--ink-faint)}
+.spec:last-child{border-bottom:0}
+.spec .k{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
+.spec .d1{font-family:var(--display);font-weight:800;font-size:46px;letter-spacing:-.04em;line-height:1.05}
+.spec .d2{font-family:var(--display);font-weight:600;font-size:28px;letter-spacing:-.025em}
+.spec .b1{font-family:var(--body);font-size:17px}
+.spec .m1{font-family:var(--mono);font-weight:400;font-size:12.5px}
+.spec .h1s{font-family:var(--hand);font-size:26px}
+
+/* ============================================================
+   BUTTONS
+   ============================================================ */
+.btn{
+  position:relative;
+  font-family:var(--body);font-weight:700;font-size:15px;
+  letter-spacing:.005em;
+  color:var(--ink);
+  background:none;border:0;
+  padding:11px 20px;
+  cursor:pointer;
+  --lift:4px;
+}
+.btn::before,.btn::after{content:"";position:absolute;inset:0;border-radius:10px 14px 9px 13px}
+.btn::before{background:var(--ink);opacity:.22;transform:translate(var(--lift),var(--lift));filter:url(#w2)}
+.btn::after{background:var(--fill,var(--paper));border:var(--line) solid var(--ink);filter:url(#w1)}
+.btn span{position:relative;z-index:1;display:inline-flex;align-items:center;gap:8px}
+.btn:hover{--lift:2px}
+.btn:hover span{transform:translate(1px,1px)}
+.btn:active{--lift:0px}
+.btn:active span{transform:translate(2px,2px)}
+.btn.primary{--fill:var(--mint)}
+.btn.accent{--fill:var(--rose)}
+.btn.ghost::before{display:none}
+.btn.ghost::after{background:none;border-style:dashed}
+.btn.small{font-size:13px;padding:7px 14px}
+.btn:disabled{cursor:not-allowed;color:var(--ink-faint)}
+.btn:disabled::after{border-color:var(--ink-faint);background:var(--paper-shade)}
+.btn:disabled::before{display:none}
+
+:focus-visible{outline:2.5px dashed var(--ink);outline-offset:4px;border-radius:4px}
+
+/* ============================================================
+   FIELDS
+   ============================================================ */
+.field{display:block;margin-bottom:18px}
+.field .lbl{
+  display:block;font-family:var(--mono);font-size:11px;font-weight:600;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--ink-soft);margin-bottom:7px;
+}
+.field .wrap{position:relative;display:block}
+.field .wrap::after{
+  content:"";position:absolute;inset:0;
+  border:var(--line) solid var(--ink);
+  border-radius:10px 13px 9px 12px;
+  filter:url(#w1);pointer-events:none;
+}
+.field input,.field textarea{
+  position:relative;z-index:1;
+  width:100%;
+  font-family:var(--body);font-size:16px;color:var(--ink);
+  background:rgba(255,255,255,.5);
+  border:0;outline:0;
+  padding:11px 14px;
+  border-radius:11px;
+}
+.field textarea{min-height:92px;resize:vertical}
+.field input::placeholder,.field textarea::placeholder{color:var(--ink-soft)}
+.field .help{font-family:var(--body);font-size:13px;color:var(--ink-soft);margin-top:6px}
+.field.warn .wrap::after{border-color:#C4788B}
+.field.warn .help{color:#B0637A}
+
+.check{display:flex;gap:11px;align-items:flex-start;cursor:pointer;margin-bottom:12px}
+.check input{position:absolute;opacity:0;width:0;height:0}
+.check .box{
+  flex:0 0 auto;width:22px;height:22px;margin-top:1px;
+  border:var(--line) solid var(--ink);
+  border-radius:6px 8px 5px 7px;
+  filter:url(#w1);
+  display:grid;place-items:center;
+  background:var(--paper);
+}
+.check .box svg{width:15px;height:15px;opacity:0;transform:scale(.6) rotate(-8deg);transition:opacity .12s ease,transform .16s cubic-bezier(.2,1.4,.4,1)}
+.check input:checked + .box{background:var(--sky)}
+.check input:checked + .box svg{opacity:1;transform:scale(1) rotate(0)}
+.check input:focus-visible + .box{outline:2.5px dashed var(--ink);outline-offset:3px}
+.check .txt{font-size:15px}
+
+.switch{display:flex;align-items:center;gap:12px;cursor:pointer}
+.switch input{position:absolute;opacity:0;width:0;height:0}
+.switch .track{
+  width:56px;height:30px;
+  border:var(--line) solid var(--ink);
+  border-radius:16px 18px 15px 17px;
+  filter:url(#w2);
+  background:var(--paper-shade);
+  position:relative;
+  transition:background .18s ease;
+}
+.switch .track::after{
+  content:"";position:absolute;top:3px;left:3px;
+  width:20px;height:20px;
+  border:var(--line) solid var(--ink);
+  border-radius:50%;
+  background:var(--paper);
+  transition:transform .2s cubic-bezier(.3,1.3,.5,1);
+}
+.switch input:checked + .track{background:var(--lilac)}
+.switch input:checked + .track::after{transform:translateX(24px)}
+.switch input:focus-visible + .track{outline:2.5px dashed var(--ink);outline-offset:4px}
+
+/* ============================================================
+   PILLS, CARDS, CALLOUT, PROGRESS
+   ============================================================ */
+.pill{
+  position:relative;display:inline-block;
+  font-family:var(--mono);font-size:11px;font-weight:600;
+  letter-spacing:.12em;text-transform:uppercase;
+  padding:5px 12px;color:var(--ink);
+}
+.pill::after{
+  content:"";position:absolute;inset:0;
+  background:var(--fill);
+  border:1.3px solid var(--ink);
+  border-radius:20px;
+  filter:url(#w1);z-index:-1;
+}
+.pill{z-index:0}
+
+.card{--lift:6px}
+/* Any sheet can be taped to the page, not just a card. The strip is centred by
+   pulling it back half its own width, so any variant that repositions it must
+   clear that margin — `.chip .tape` below is the one that does. */
+.tape{
+  position:absolute;top:-13px;left:50%;
+  width:96px;height:26px;margin-left:-48px;
+  background:rgba(255,255,255,.6);
+  border:1px dashed rgba(38,49,61,.32);
+  transform:rotate(-2.2deg);
+  filter:url(#w2);
+  z-index:2;
+}
+.card .thumb{
+  height:118px;
+  border-radius:9px 12px 8px 11px;
+  border:1.3px dashed var(--ink-faint);
+  background-color:var(--c,var(--lemon));
+  background-image:radial-gradient(rgba(38,49,61,.16) 1.2px, transparent 1.3px);
+  background-size:14px 14px;
+  margin-bottom:14px;
+  display:grid;place-items:center;
+}
+.card .thumb span{font-family:var(--hand);font-size:20px;color:var(--ink-soft)}
+.card h3{margin-bottom:5px}
+.card p{font-size:14.5px;color:var(--ink-soft)}
+.card .foot{display:flex;justify-content:space-between;align-items:center;margin-top:16px}
+
+.callout{--lift:0px;padding-left:26px}
+.callout::after{border-left-width:8px;border-left-color:var(--edge,var(--apricot))}
+.callout h3{margin-bottom:4px}
+
+.bar{position:relative;height:18px;margin:6px 0 4px}
+.bar::after{
+  content:"";position:absolute;inset:0;
+  border:1.4px dashed var(--ink-faint);
+  border-radius:12px;filter:url(#w2);
+}
+.bar i{
+  position:absolute;top:2px;left:2px;bottom:2px;
+  width:var(--v,50%);
+  background:var(--fill,var(--mint));
+  border:1.3px solid var(--ink);
+  border-radius:10px;
+  filter:url(#w1);
+}
+
+/* ============================================================
+   TOKEN TABLE
+   ============================================================ */
+.tokens{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12.5px}
+.tokens th{
+  text-align:left;font-weight:600;font-size:11px;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--ink-soft);
+  padding:0 14px 10px 0;border-bottom:1.4px solid var(--ink);
+}
+.tokens td{padding:9px 14px 9px 0;border-bottom:1px dashed var(--ink-faint);vertical-align:middle}
+.tokens .dot{display:inline-block;width:15px;height:15px;border:1.2px solid var(--ink);border-radius:4px;vertical-align:-3px;margin-right:9px}
+.tokens tr:last-child td{border-bottom:0}
+
+/* ============================================================
+   ANNOTATION
+   ============================================================ */
+.anno{position:relative;display:inline-flex;align-items:center;gap:6px;margin-left:14px}
+.anno svg{width:52px;height:30px;color:var(--ink-soft)}
+.anno .t{font-family:var(--hand);font-size:21px;color:var(--ink-soft);white-space:nowrap}
+
+.colophon{
+  margin-top:64px;padding-top:22px;
+  border-top:1.4px dashed var(--ink-faint);
+  display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;
+  font-family:var(--mono);font-size:11px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--ink-soft);
+}
+
+/* ============================================================
+   RESPONSIVE
+   ============================================================ */
+@media (max-width:860px){
+  .g3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .swatches{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:700px){
+  .page{grid-template-columns:minmax(0,1fr);padding:0 18px 90px}
+    .gutter{text-align:left;padding-top:38px}
+  .gutter .note{transform:none}
+  .g2,.g3{grid-template-columns:minmax(0,1fr)}
+  .spec{grid-template-columns:minmax(0,1fr);gap:4px}
+  .anno{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important;animation:none !important}
+}
+
+/* ============================================================
+   React-wrapper shim (additive): dot-grid paper on a wrapper div
+   (designs cannot class <body>; mirrors body.dots)
+   ============================================================ */
+.sb-paper{min-height:100%;background-color:var(--paper);color:var(--ink);font-family:var(--body);background-image:radial-gradient(var(--grid-dot) 1.4px, transparent 1.5px);background-size:26px 26px;background-position:13px 13px}

@@ -1,0 +1,59 @@
+# @open-coding-tools/design
+
+The documentation look every kitchen's site and dashboard shares, self-contained and internal for
+now (`private: true`, used through the repo's npm workspace).
+
+- **Three schemes, light and dark.** Sketchbook (Ben's Sketchbook design system, drawn edges and
+  wobble filters), Blue (`classic`, a faint grid and soft shadows) and Clean (plain, hairlines).
+  The reader picks with the Appearance menu; `?scheme=` and `?mode=` work in links.
+- **Self-hosted fonts.** Bricolage Grotesque, Karla, Caveat and JetBrains Mono, Latin subset,
+  OFL 1.1 (licences in `fonts/`). No font service, analytics or CDN is ever asked for anything.
+- **Diagrams at build time.** Every `mermaid` block and every `{% chart %}` becomes SVG through
+  Pele, themed from the scheme's tokens; statechart groups and broken-rule marks take the
+  scheme's colours (Sketchbook's pastels in that scheme). A diagram wider than the column is
+  laid out again to fit; one that still does not fit is drawn at no less than 80% of full size
+  and scrolls sideways, so its words stay readable. No diagram script runs in the browser.
+- **The glossary.** `{% glossary "path/terms.md" %}` draws a filterable glossary from a Markdown
+  source: `## Term`, then `- Definition:`, `- Source:`, `- Kitchen:`, `- Synonyms:`.
+  `@open-coding-tools/design/glossary` exports the parser for other tools, such as a dashboard.
+- **For agents.** With `twins: true`, every Markdown page is published beside its HTML.
+
+## Use it in an Eleventy site
+
+```js
+// eleventy.config.js
+import design from "@open-coding-tools/design/eleventy";
+
+export default function (config) {
+  config.addPlugin(design, {
+    title: "My kitchen",
+    label: "Docs",
+    store: "my-kitchen.docs",       // localStorage prefix for the reader's scheme and mode
+    twins: true,                     // publish each page's Markdown beside it
+    base: import.meta.dirname,       // where {% chart %} and {% glossary %} paths are read from
+    sections: [{ id: "home", name: "Start here" }, { id: "guide", name: "Guide" }],
+  });
+  return { markdownTemplateEngine: "njk" };
+}
+```
+
+A page joins the sidebar with `section` and `order` in its frontmatter; `nav` shortens its sidebar
+name, `parent` indents it, `eyebrow` adds a label over the title, `swipe` marks one word of the
+title with the Sketchbook highlighter, and `summary` is the lede.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `css/themes.css` | the three schemes' colour tokens, light and dark |
+| `css/docs.css` | page layout: header, Appearance menu, sidebar, "On this page", type, tables, callouts |
+| `css/sketchbook.css` | Ben's Sketchbook design system, verbatim (switched on only in that scheme) |
+| `css/sketchbook-docs.css` | the documentation's rules for Sketchbook, including its dark paper |
+| `css/fonts.css` | the self-hosted font faces (loaded only in Sketchbook) |
+| `css/components.css` | code blocks, link cards, the page foot, diagrams and the glossary |
+| `js/appearance-early.js` | picks the scheme and mode before the first paint |
+| `js/appearance.js` | the Appearance menu, the phone menu and "On this page" |
+| `js/glossary.js`, `js/glossary-parse.js` | the glossary filter, and its Markdown parser |
+| `eleventy/` | the plugin and its page layout |
+
+Pages need a content security policy that allows only their own origin; the layout sets one.
