@@ -1,0 +1,24 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: owner
+    lg1: verify
+  }
+  class lg0 tan
+  class lg1 teal
+  s0: Owner building
+  s1: Being verified
+  s2: Swarm or CI found a problem
+  s3: Swarm passed, CI running
+  s4: Verified and green
+  [*] --> s0
+  s0 --> s1: the owner reports the code-ready head
+  s1 --> s2: CI goes red or the swarm finds a bug
+  s1 --> s3: the swarm passes
+  s2 --> s0: a fix round, new head
+  s3 --> s4: CI goes green
+  s3 --> s2: CI goes red
+  class s0 tan
+  class s1 teal
+  class s2 teal
+  class s3 teal
+  class s4 teal

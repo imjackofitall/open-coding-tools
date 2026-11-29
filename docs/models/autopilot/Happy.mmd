@@ -1,0 +1,27 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: owner
+    lg1: verify
+    lg2: land
+  }
+  class lg0 tan
+  class lg1 teal
+  class lg2 blue
+  s0: Owner building
+  s1: Being verified
+  s2: Swarm passed, CI running
+  s3: Verified and green
+  s4: Merge-ready
+  s5: Merged
+  [*] --> s0
+  s0 --> s1: the owner reports the code-ready head
+  s1 --> s2: the swarm passes
+  s2 --> s3: CI goes green
+  s3 --> s4: verified and green: merge-ready
+  s4 --> s5: the owner merges
+  class s0 tan
+  class s1 teal
+  class s2 teal
+  class s3 teal
+  class s4 blue
+  class s5 blue

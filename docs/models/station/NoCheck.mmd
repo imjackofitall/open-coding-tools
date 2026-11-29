@@ -1,0 +1,56 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: normal
+    lg1: recovery
+    lg2: Breaks OnlyTheHolderEdits
+    lg3: Breaks OnlyTheHolderEdits in some cases
+    lg4: Path to the OnlyTheHolderEdits bug
+  }
+  class lg0 teal
+  class lg1 orange
+  class lg2 breaks
+  class lg3 mayBreak
+  class lg4 bugPath
+  s0: Station free
+  s1: Cook A cooking
+  s2: Cook A quiet, lease held
+  s3: Plate done, station free
+  s4: Lease reclaimed, A quiet
+  s5: Cook B cooking, A quiet
+  s6: Cook A editing a station it lost
+  s7: Cooks A and B both editing
+  s8: Plate done, A still quiet
+  [*] --> s0
+  s0 --> s1: cook A takes the station
+  s1 --> s2: cook A goes quiet
+  s1 --> s3: cook A plates it
+  s2 --> s1: cook A wakes, lease still held
+  s2 --> s4: the executive chef reclaims the lease
+  s4 --> s5: cook B takes it with the same brief
+  s4 --> s6: cook A wakes and edits without checking
+  s5 --> s7: cook A wakes and edits without checking
+  s5 --> s8: cook B plates it
+  s6 --> s4: cook A goes quiet
+  s7 --> s5: cook A goes quiet
+  s7 --> s3: cook B plates it
+  s8 --> s3: cook A wakes and edits without checking
+  s3 --> s8: cook A goes quiet
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 teal
+  class s0 bugPath
+  class s1 teal
+  class s1 bugPath
+  class s2 orange
+  class s2 bugPath
+  class s3 teal
+  class s3 mayBreak
+  class s4 orange
+  class s4 bugPath
+  class s5 orange
+  class s6 teal
+  class s6 breaks
+  class s6 bugPath
+  class s7 teal
+  class s7 breaks
+  class s8 orange

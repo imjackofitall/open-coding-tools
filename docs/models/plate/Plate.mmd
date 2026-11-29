@@ -1,0 +1,35 @@
+---
+title: "A plate's life"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: kitchen
+    lg1: tasting
+    lg2: chef
+  }
+  class lg0 tan
+  class lg1 teal
+  class lg2 blue
+  s0: Ordered
+  s1: Cook at the station
+  s2: Lanes tasting the plate
+  s3: Cook gone quiet
+  s4: Every lane passed
+  s5: Integrated, waiting on the chef
+  s6: Served
+  [*] --> s0
+  s0 --> s1: the executive chef briefs a cook
+  s1 --> s2: the cook plates it
+  s1 --> s3: the cook goes quiet
+  s2 --> s1: a lane finds an issue
+  s2 --> s4: every lane passes
+  s3 --> s1: a fresh cook takes the same brief
+  s4 --> s5: the executive chef integrates
+  s5 --> s6: the chef says go
+  class s0 tan
+  class s1 tan
+  class s2 teal
+  class s3 tan
+  class s4 teal
+  class s5 blue
+  class s6 blue

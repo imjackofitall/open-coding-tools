@@ -1,0 +1,20 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: normal
+    lg1: recovery
+  }
+  class lg0 teal
+  class lg1 orange
+  s0: Station free
+  s1: Cook A cooking
+  s2: Cook A quiet, lease held
+  s3: Plate done, station free
+  [*] --> s0
+  s0 --> s1: cook A takes the station
+  s1 --> s2: cook A goes quiet
+  s1 --> s3: cook A plates it
+  s2 --> s1: cook A wakes, lease still held
+  class s0 teal
+  class s1 teal
+  class s2 orange
+  class s3 teal
