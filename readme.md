@@ -1,185 +1,61 @@
 # Open Coding Tools
 
-Reusable coding workflows, agent skills, and planning templates for shipping software with less guesswork.
+How I run coding agents like a Michelin kitchen.
 
-This repo is my personal toolbox for working with AI coding agents: structured prompts, repeatable planning artefacts,
-review rubrics, and templates that help turn vague ideas into reviewable work. The goal is simple: make the agent do the
-boring scaffolding, keep the important decisions visible, and leave a clear paper trail for future me.
-
-## The Harness Frame
-
-The vocabulary in this repo follows Birgitta Böckeler's article [*Harness
-Engineering*](https://martinfowler.com/articles/harness-engineering.html) (martinfowler.com). In her framing, an agent
-is `Model + Harness`, and the harness is everything around the model that makes its output trustworthy. This repo is a
-personal slice of that outer harness — the part the user owns, not the part the agent vendor ships.
-
-| Term                         | What it means here                                                                                                 |
-|------------------------------|--------------------------------------------------------------------------------------------------------------------|
-| Harness                      | Everything around the model that steers, checks, and corrects its work — these skills, templates, and rules.       |
-| Guide (feedforward)          | Anticipatory control that steers the agent **before** it acts — PRDs, FDs, test plans, fitness specs.              |
-| Sensor (feedback)            | Observational control that catches issues **after** the agent acts — code review, dependency audit.                |
-| Computational check          | Deterministic and fast — tests, linters, type checkers, `npm audit`, perf budgets. Run these as early as possible. |
-| Inferential check            | Probabilistic and semantic — review prose, layer-fit judgement, necessity triage. Slower, richer, fallible.        |
-| Maintainability harness      | Regulates internal code quality. Most mature today.                                                                |
-| Architecture fitness harness | Enforces architectural characteristics with fitness functions (perf budgets, layering rules, a11y budgets).        |
-| Behaviour harness            | Guides functional correctness — what the product is supposed to do.                                                |
-
-The point of using Böckeler's vocabulary is to stop pretending these artefacts are rails or scaffolding and call them
-what they are: controls in a feedforward/feedback system around a probabilistic worker.
+This repo holds **jstack**, the abstract kitchen every one of my repos builds its kitchen from, and the documentation
+site that explains it. The vocabulary is Lauren Tan's, from [pstack](https://github.com/cursor/plugins): the chef sets
+the standard and tastes, an executive chef agent splits the order and checks plates, and cooks work one slice each at
+their own station. A kitchen copies jstack, adds its own knives, map and dashboard modules, and sends back what it
+sharpens, so every kitchen in the restaurant group gets better together.
 
 ## What's Inside
 
-| Area                                                   | Use it when                                                                    | Main files                                                          |
-|--------------------------------------------------------|--------------------------------------------------------------------------------|---------------------------------------------------------------------|
-| [Architecture Fitness](architecture-fitness/README.md) | You want fitness functions for perf, layering, a11y, or other characteristics. | `architecture-fitness/SKILL.md`, `architecture-fitness/TEMPLATE.md` |
-| [Code Review](code-review/README.md)                   | You want a sharp PR, diff, or branch review before merging.                    | `code-review/SKILL.md`, `code-review/TEMPLATE.md`                   |
-| [Dependency Audit](dependency-audit/README.md)         | You want to find vulnerabilities or trim unused npm dependencies.              | `dependency-audit/SKILL.md`, `dependency-audit/TEMPLATE.md`         |
-| [Feature Development](feature-development/README.md)   | You need to plan a specific feature or fix before code starts.                 | `feature-development/SKILL.md`, `feature-development/TEMPLATE.md`   |
-| [Product Requirements](product-requirements/README.md) | You want to turn a product idea into a complete PRD.                           | `product-requirements/SKILL.md`, `product-requirements/TEMPLATE.md` |
-| [Testing Pyramid](testing-pyramid/README.md)           | You need to plan or audit test coverage at the right layer.                    | `testing-pyramid/SKILL.md`, `testing-pyramid/TEMPLATE.md`           |
+| Area                                   | What it holds                                                                                        |
+|----------------------------------------|------------------------------------------------------------------------------------------------------|
+| [`docs/`](docs/)                       | The site: pstack, jstack (the source of truth for the interface), two example kitchens, a glossary. |
+| [`packages/design/`](packages/design/) | `@open-coding-tools/design`: the three-scheme look, fonts, Pele diagrams and glossary, as a package. |
+| [`jstack/`](jstack/)                   | The parts kitchens copy. Today: the guard hooks every kitchen keeps. More as the interface is built. |
+| [`archive/`](archive/)                 | The deprecated planning and review skills (PRD, FD, code review, testing pyramid, and so on).       |
 
 ## Repo Structure
 
 ```text
 open-coding-tools/
-  architecture-fitness/
-    SKILL.md
-    TEMPLATE.md
-    EXAMPLE.md
-  code-review/
-    SKILL.md
-    TEMPLATE.md
-    EXAMPLE.md
-  dependency-audit/
-    SKILL.md
-    TEMPLATE.md
-    EXAMPLE.md
-  feature-development/
-    SKILL.md
-    TEMPLATE.md
-    EXAMPLE.md
-    implementation-notes.md
-  product-requirements/
-    SKILL.md
-    TEMPLATE.md
-    EXAMPLE.md
-  testing-pyramid/
-    SKILL.md
-    TEMPLATE.md
-    EXAMPLE.md
-  shared/
-    question-format.md     linked into each planning skill folder
-  hooks/                   PreToolUse guard hooks; _common.sh is the shared setup each one sources
+  docs/
+    index.md               start here
+    pstack/                Lauren Tan's kitchen: overview, mental models, automatic mode, source notes
+    jstack/                the interface: parts, executive chef and cooks, sous chef, diagrams, dashboard
+    kitchens/              mstack and psstack, as abstract examples
+    glossary/              every term, its kitchen word and synonyms (terms.md is the source)
+    models/                TLA+ models; their statecharts are generated and checked
+    eleventy.config.js     the site's sections; everything else comes from the design package
+  packages/
+    design/                @open-coding-tools/design: CSS, self-hosted fonts, scripts, Eleventy plugin
+  jstack/
+    hooks/                 PreToolUse guard hooks; _common.sh is the shared setup each one sources
+  archive/                 deprecated skills, each kept as its SKILL.md only
 ```
 
-Each skill folder is installed whole: symlink it into `~/.claude/skills/<skill-name>`.
+## Reading the Docs
 
-## How I Use This Repo
-
-| Step | Action                                                                                         | Output                                              |
-|-----:|------------------------------------------------------------------------------------------------|-----------------------------------------------------|
-|    1 | Pick the workflow that matches the work: PRD, FD, fitness spec, code review, or test planning. | A clear starting point instead of a blank page.     |
-|    2 | Copy or invoke the relevant skill prompt in the coding agent.                                  | The agent follows the same rules every time.        |
-|    3 | Create a numbered markdown artefact from the matching template.                                | A durable spec, review, or test plan.               |
-|    4 | Iterate in the file with checkboxes, decisions, and tables.                                    | Decisions are folded back into the source of truth. |
-|    5 | Implement, review, or test from the signed-off artefact.                                       | Less context loss and fewer surprise requirements.  |
-
-## Harness Map
-
-Each step is labelled by **control type** (guide ↪ feedforward, sensor ↩ feedback) and **regulation category**
-(maintainability / architecture fitness / behaviour).
-
-```text
-Idea
-  |
-  v
-Product Requirements (PRD)            ↪ guide  |  behaviour
-  |
-  v
-Feature Development (FD)              ↪ guide  |  behaviour + maintainability
-  |
-  +--> Architecture Fitness (AF)      ↪ guide + ↩ sensor  |  architecture fitness
-  |
-  v
-Implementation
-  |
-  +--> Testing Pyramid plan/audit     ↪ guide  |  behaviour
-  |
-  v
-Dependency Audit (cadence)            ↩ sensor |  maintainability
-  |
-  v
-Code Review                           ↩ sensor |  maintainability + behaviour
-  |
-  v
-Ship
+```sh
+npm install        # at the repo root: an npm workspace of packages/* and docs
+cd docs
+npm run serve      # http://localhost:8080
+npm run check      # statecharts match their models, the site builds, links resolve, nothing loads from the internet
 ```
 
-## Skill Classification
+Every page's Markdown is published beside it for agents, and `/llms.txt` lists every page with its summary. The site
+loads nothing from the internet and sends nothing anywhere.
 
-| Skill                   | Control type   | Regulation category         | Computational checks it triggers / expects                 | Inferential checks it performs        | Lifecycle stage                 |
-|-------------------------|----------------|-----------------------------|------------------------------------------------------------|---------------------------------------|---------------------------------|
-| `prd-plan`              | guide          | behaviour                   | —                                                          | structured Q&A on product scope       | pre-design                      |
-| `fd-plan`               | guide          | behaviour + maintainability | declares the gate (tests, types, lint, perf budget)        | structured Q&A on design + risks      | pre-implementation              |
-| `architecture-fitness`  | guide + sensor | architecture fitness        | fitness-function suite (perf, bundle, layering, a11y, SLO) | architectural-characteristic review   | pre-implementation + continuous |
-| `testing-pyramid`       | guide          | behaviour                   | the test plan it produces; lint of test files              | layer-fit and bloat review            | pre + post-implementation       |
-| `dependency-audit`      | sensor         | maintainability             | `npm audit`, lockfile diff, bundle-size delta              | necessity / native-replacement triage | on cadence + pre-release        |
-| `principal-code-review` | sensor         | maintainability + behaviour | typecheck, test, lint output the reviewer reads first      | severity-grouped semantic review      | pre-merge                       |
+## Why It Exists
 
-## Keep Quality Left
-
-Böckeler's "keep quality left" point: spread checks across the lifecycle by cost, with the cheapest, most deterministic
-ones running first. Concretely in this repo:
-
-| Stage               | What runs                                                                      | Why                                                                    |
-|---------------------|--------------------------------------------------------------------------------|------------------------------------------------------------------------|
-| Pre-design          | `prd-plan` (guide)                                                             | Cheapest possible check — disagree on paper before anyone writes code. |
-| Pre-implementation  | `fd-plan`, `architecture-fitness` (guide), `testing-pyramid` plan (guide)      | Steer the model before it generates; declare the gate up front.        |
-| Author's local loop | The computational gate the FD declared (tests, types, lint, perf budget, a11y) | Deterministic, milliseconds-to-seconds, runs every save / commit.      |
-| Pre-merge           | `principal-code-review` (sensor)                                               | Inferential pass after the computational gate is green.                |
-| On cadence          | `dependency-audit`, `architecture-fitness` continuous checks (sensor)          | Catches drift the per-PR loop won't see.                               |
-
-If a check is cheap and computational, it belongs as far left as it'll fit. The skills here exist to be precise about
-*which* check belongs *where*.
-
-## Skill Index
-
-| Skill                   | What it enforces                                                                          | Best for                                                                  |
-|-------------------------|-------------------------------------------------------------------------------------------|---------------------------------------------------------------------------|
-| `prd-plan`              | Product-level requirements, users, features, data model, UX, phases, and decision trail.  | New products, side projects, and larger product changes.                  |
-| `fd-plan`               | In-file Q&A, explicit decisions, risks tied to verification, and no code before sign-off. | Feature or fix designs where implementation details matter.               |
-| `architecture-fitness`  | Fitness functions for architectural characteristics (perf, bundle, layering, a11y, SLOs). | Setting and policing perf budgets, layering rules, accessibility budgets. |
-| `testing-pyramid`       | Coverage by behaviour and layer, avoiding slow or duplicate tests.                        | Test plans, test suite audits, and layer-picking decisions.               |
-| `dependency-audit`      | Security-first then necessity audit; outputs a report before touching any files.          | Vulnerability triage, dep trimming, native-replacement checks.            |
-| `principal-code-review` | Findings-first reviews grouped by severity, with direct merge guidance.                   | Pre-merge reviews, branch sanity checks, pasted diffs.                    |
-
-## Naming Conventions
-
-| Artefact             | Pattern                                  | Example                           |
-|----------------------|------------------------------------------|-----------------------------------|
-| Architecture fitness | `AF-XXX - <scope> - <characteristic>.md` | `AF-001 - web - bundle-budget.md` |
-| Code review          | `CR-XXX - <scope> - <change-slug>.md`    | `CR-001 - web - auth-flow.md`     |
-| Dependency audit     | `DA-XXX - <scope> - <topic>.md`          | `DA-001 - api - q1-deps.md`       |
-| Feature design       | `FD-XXX - <scope> - <short-title>.md`    | `FD-002 - app - invite-flow.md`   |
-| Product requirements | `PRD-XXX - <product-name>.md`            | `PRD-003 - motivation-map.md`     |
-| Testing plan/audit   | `TP-XXX - <scope> - <topic>.md`          | `TP-004 - api - billing-audit.md` |
-
-## Why These Exist
-
-AI coding tools generate fast and probabilistically. Without a harness around the model, momentum produces work that
-looks plausible but drifts from what was intended. These skills exist to be the user's outer harness — explicit
-feedforward guides before the model acts, explicit feedback sensors after, and a clear story for which checks are
-deterministic vs inferential. The frame is borrowed from [Birgitta Böckeler's *Harness
-Engineering*](https://martinfowler.com/articles/harness-engineering.html); the artefacts here are how I apply it to my
-own work.
-
-In practice that means:
-
-- **Decisions explicit**: judgement calls get recorded instead of disappearing into chat history.
-- **Plans executable**: a developer should be able to pick up the artefact cold and know what to do next.
-- **Reviews useful**: review output should focus on risk, behaviour, and merge readiness.
-- **Tests proportional**: test the behaviour at the cheapest layer that proves the claim.
-- **Context portable**: the important work lives in markdown files that can move between tools.
+AI coding tools generate fast and probabilistically. Volume without trust is a factory; volume with trust is a
+kitchen. jstack exists to make trust structural: verification lanes run by cooks who did not cook the plate,
+invariants as tests and Bend 2 laws, statecharts generated from checked models, and a sous chef who turns every
+repeated mistake into a rule in the kitchen rather than a line in someone's memory. The broader frame, an agent as
+`Model + Harness`, comes from Birgitta Böckeler's [*Harness
+Engineering*](https://martinfowler.com/articles/harness-engineering.html).
 
 ## Interpretable Context
 
@@ -188,8 +64,8 @@ Architecture*](https://arxiv.org/abs/2603.16021) by Jake Van Clief and David McD
 
 The point is not to let tools abstract away the work so completely that we stop understanding what is happening. If all
 of the reasoning, planning, and project knowledge lives inside one vendor's hidden workflow, the result is lock-in and
-lost learning. I want the opposite: plain folders, readable markdown, reusable templates, and context that a human or
-agent can inspect without needing a specific platform.
+lost learning. I want the opposite: plain folders, readable markdown, and context that a human or agent can inspect
+without needing a specific platform.
 
 That is why these tools are stored as files instead of magic buttons. The structure is part of the architecture:
 
@@ -219,5 +95,5 @@ how I think about building: useful, practical, and a bit playful.
 
 ## Notes
 
-This is a living repo. The templates are intentionally opinionated because the value is in having a repeatable default.
-When a workflow earns its keep, it can get its own folder, example, and README.
+This is a living repo. jstack is opinionated because the value is in having one repeatable default every kitchen
+shares. When a kitchen sharpens a knife that a second kitchen needs, it moves into jstack.
