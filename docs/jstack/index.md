@@ -57,6 +57,7 @@ Then the restaurant group: every kitchen is built from jstack and feeds back wha
 | [Diagrams of state](/jstack/diagrams/) | Lauren's rules for showing application and architecture state |
 | [The kitchen display](/jstack/dashboard/) | the chef's view of the kitchen, its dashboard: one core, modules, speed budgets |
 | [Building a kitchen](/jstack/adopting/) | how a repo builds from jstack, and how kitchens improve it |
+| [Prep's artist brief](/jstack/prep-brief/) | the look and voice Prep's screens are reviewed against, and which screens are frozen |
 | [Decision: formal tool](/jstack/decisions/formal-tool/) | why Bend 2 is the one formal tool, how it installs, and who reads a law |
 
 jstack replaced the older planning and review skills in this repo. They are archived in their simplest form in `archive/`.
