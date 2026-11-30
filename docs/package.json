@@ -5,8 +5,7 @@
   "scripts": {
     "build": "rm -rf _site && eleventy",
     "serve": "eleventy --serve",
-    "charts": "node scripts/charts.js",
-    "check": "node scripts/charts.js --check && rm -rf _site && eleventy && node scripts/check.js",
+    "check": "rm -rf _site && eleventy && node scripts/check.js",
     "test:e2e": "playwright test"
   },
   "devDependencies": {

@@ -58,4 +58,4 @@ The guide ends with [prompts to copy and common mistakes](https://github.com/cur
 |---|---|
 | [Lauren Tan](/pstack/lauren-tan/) | who she is, her public work, her ideas in her own words |
 | [Mental models](/pstack/mental-models/) | the ideas: the kitchen, the trust ladder, the loops, the gardener, hands and eyes, measure twice |
-| [Automatic mode](/pstack/automatic-mode/) | running unattended: autonomous-run, autopilot and their statecharts |
+| [Automatic mode](/pstack/automatic-mode/) | running unattended: autonomous-run, autopilot and the rules they keep |

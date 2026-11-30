@@ -61,7 +61,7 @@ export default defineModule({
 });
 ```
 
-Each module folder also holds `README.md` (frontmatter `title`, `summary`), `derive.test.ts`, one Playwright spec, and, where `derive` encodes a rule, `LAWS.bend` and `PROOF.bend` (Bend 2) with a conformance test running the law's cases through `derive`.
+Each module folder also holds `README.md` (frontmatter `title`, `summary`), `derive.test.ts`, one Playwright spec, and, where `derive` encodes a rule, a Bend 2 law for it, linked from the rule's requirement with `Proved: <file>!<law>`, and a conformance test running the law's cases through `derive`.
 
 ## Readable by agents
 
@@ -73,14 +73,14 @@ Each module folder also holds `README.md` (frontmatter `title`, `summary`), `der
 
 ## Speed budgets
 
-Checked by `dash check` in each kitchen's Gates lane on the kitchen's real data. A miss fails the check. The baseline is the source dashboard today.
+Checked by `dash check` in each kitchen's Gates lane on the kitchen's real data. A miss fails the check. The baseline is makersketch's dashboard, measured on 30 November 2026 by `jstack/dashboard/baseline/measure.mjs` into `baseline/baseline.json`. The machine was busy with other agents (load average 35), so its times read high.
 
-| Measure | Budget | Baseline today |
+| Measure | Budget | Baseline |
 |---|---|---|
-| server start, built | 2 s | runs as `next dev` |
-| page HTML | 100 ms, 50 KB | 133 ms, 24 KB |
-| first stream frame, any module | 100 ms, 150 KB | 86 ms, 867 KB (all 20 sections at once) |
-| sampler CPU per tick | 50 ms | not measured; every section is serialised every second |
+| server start, built | 2 s | 0.83 s to listening, as `next dev` |
+| page HTML | 100 ms, 50 KB | 24 ms, 24 KB |
+| first stream frame, any module | 100 ms, 150 KB | 575 ms median, 868 KB (all 20 sections at once) |
+| sampler CPU per tick | 50 ms | 69 ms; every section is serialised every second |
 | new source data on the page | 2 s | 2 s (existing requirement) |
 | write to page | 200 ms | 200 ms (existing requirement) |
 | module switch | 100 ms | not measured |
@@ -88,16 +88,16 @@ Checked by `dash check` in each kitchen's Gates lane on the kitchen's real data.
 
 The largest wins: send only the open module and the badges, send summaries and load a record's detail when it is opened, tick each module at its own rate, and skip derive when inputs are unchanged.
 
-Where the 867 KB goes, measured on 29 November 2026 by reading the first stream frame and serialising each section on its own (Python's JSON separators, so each bar reads about 2% high):
+Where the 868 KB goes, from the same run:
 
 ```mermaid
 xychart-beta
   accTitle: First stream frame by section
-  accDescr: invariants 265, quality 245, board 206, tests 108, CI pool 24, locks 16, git 14 KB.
+  accDescr: invariants 247, quality 238, board 201, tests 101, CI pool 22, locks 15, git 13 KB.
   title "First stream frame by section (KB)"
   x-axis ["invariants", "quality", "board", "tests", "CI pool", "locks", "git"]
-  y-axis "KB" 0 --> 280
-  bar [265, 245, 206, 108, 24, 16, 14]
+  y-axis "KB" 0 --> 260
+  bar [247, 238, 201, 101, 22, 15, 13]
 ```
 
 Invariants, quality and the board each miss the budget on their own today. Under the budget, a module sends summaries: a card's title, state and slices, or a requirement's ID and verdict.
@@ -113,14 +113,13 @@ Generic modules live in jstack and are copied like the core. Kitchen modules liv
 | `ci` | latest run per check, queue, runners, failures, flaky, durations | the `ci-status` JSON contract |
 | `cooks` | the executive chef, each cook, its station, lease, heartbeat and what it runs | station and lease paths |
 | `git` | main, cooks' branches ahead and behind, unpushed, remotes | remotes to compare |
-| `invariants` | requirements, their tests, Bend 2 proof state per part | requirement reader |
-| `states` | statecharts generated from checked models, each card, lease, run and slice drawn in its current state, broken states marked | the kitchen's TLA+ models and a view per chart |
+| `invariants` | requirements, their tests, and each `Proved:` law's last result | requirement reader |
 | `architecture` | the kitchen's parts and how they connect, drawn from `kitchen.config` and the code, built up one part at a time | none |
 | `trail` | decision-trail rows per slice | trail paths |
 | `faults` | the sous chef's fault log, grouped by cause, and the kitchen changes made | fault log path |
 | `machine` | load, swap, disk, simulators | none |
 
-`states` and `architecture` follow jstack's [diagram rules](/jstack/diagrams/): generated, never hand-drawn; the reader's words; about 20 arrows at most; a drifted chart fails `dash check`.
+`architecture` follows jstack's [diagram rules](/jstack/diagrams/): generated, never hand-drawn; the reader's words; about 20 arrows at most; a drifted chart fails `dash check`.
 
 ## Install the display in a kitchen
 

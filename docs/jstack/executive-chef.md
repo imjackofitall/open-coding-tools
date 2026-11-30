@@ -1,7 +1,7 @@
 ---
 title: Executive chef and cooks
 nav: Executive chef and cooks
-summary: The loop the coordinator runs, the verification lanes every plate passes, and two statecharts drawn from checked TLA+ models. A plate never reaches main untasted, and a cook that loses its station stops.
+summary: The loop the coordinator runs, the verification lanes every plate passes, a plate's life, and what happens to a station when its cook goes quiet. A plate never reaches main untasted, and a cook that loses its station stops.
 order: 2
 ---
 
@@ -21,9 +21,11 @@ Generic playbooks fill in the kitchen's steps: resume a slice, integrate, releas
 
 ## A plate's life
 
-Generated from `models/plate/Plate.tla` by pstack's `statechart`. TLC checked every reachable state: nothing reaches main until every lane passed, only the chef sends a plate out, and no stuck cook is waited on after plating.
+A plate is ordered, and the executive chef briefs a cook. The cook plates it, and the lanes taste it. A lane that finds an issue sends it back to the cook. When every lane has passed, the executive chef integrates it, and it waits for the chef's go.
 
-{% chart "models/plate/Plate.mmd", "A plate's life. Tan: in the kitchen. Orange: a cook gone quiet. Teal: tasting. Blue: the chef's part." %}
+A cook can go quiet at its station. A fresh cook then takes the same brief.
+
+Three rules hold all the way: nothing reaches main until every lane has passed, only the chef sends a plate out, and nobody waits on a stuck cook once the plate is made.
 
 ## Verification lanes
 
@@ -32,7 +34,7 @@ Every lane reports `PASS`, `ISSUES` or `BLOCKED` with the commit and the command
 | Lane | Always runs |
 |---|---|
 | Gates | the kitchen's `check` |
-| Invariants | Requirement tests and Bend 2 proofs for the touched parts |
+| Invariants | Requirement tests, and `bend --verdict` on every [Bend 2 law](/jstack/decisions/formal-tool/) the touched parts link with `Proved:` |
 | Live | the verification skill drives the real surface |
 | Review | a cook who did not write it audits the diff, briefed without the author's conclusions |
 
@@ -42,24 +44,12 @@ Kitchens add their own lanes: validators, audio, a simulator, a DAW.
 
 A station is a worktree with a lease. When a cook goes quiet, the executive chef reclaims the lease and gives the station to a fresh cook with the same brief. The rule: only the cook holding the lease edits the station.
 
-The charts below tell one model, `models/station/Station.tla`, one scene at a time, so no chart has more than six states. TLC checks each scene against that rule, and also checks the whole model, both cooks from a free station.
+Told one scene at a time:
 
-One cook, and nobody steps in. It can go quiet and wake while it still holds the lease:
+1. One cook, and nobody steps in. Cook A takes the free station. It can go quiet and wake while it still holds the lease, then carry on and plate it.
+2. The executive chef reclaims a quiet cook's lease, and cook A has no guard: it wakes and carries on without checking its lease. The rule breaks in four steps.
 
-{% chart "models/station/OneCook.mmd", "One cook. Tan: the normal path. Orange: recovery." %}
+   > Shortest path to the break: the station is free. Cook A takes the station. Cook A goes quiet. The executive chef reclaims the lease. Cook A wakes and edits without checking, on a station it no longer holds.
 
-The executive chef reclaims a quiet cook's lease. First without the guard: the cook wakes and carries on without checking its lease. TLC finds the break in four steps.
-
-{% chart "models/station/ReclaimNoCheck.mmd", "Without the lease check. Red: a state that breaks the rule. Dashed blue border: the shortest path to it." %}
-
-> Shortest path to the break: the station is free. Cook A takes the station. Cook A goes quiet. The executive chef reclaims the lease. Cook A wakes and edits without checking, on a station it no longer holds.
-
-The same scene with the guard that jstack's `worker.md` requires: a cook checks its lease before its next edit, and stops when the lease is gone.
-
-{% chart "models/station/Reclaim.mmd", "With the lease check. Tan: the normal path. Orange: recovery. The cook stops; no state breaks the rule." %}
-
-Last, a fresh cook takes the station, starting where the lease was reclaimed. Whichever wakes or plates first, cook A never edits again.
-
-{% chart "models/station/Replace.mmd", "A fresh cook takes over. Orange: recovery. Every state keeps the rule." %}
-
-`npm run charts -- --check` regenerates every chart from its model and fails if a committed chart has drifted.
+3. The same scene with the guard `worker.md` requires (rule 7): a cook checks its lease before its next edit, and stops when the lease is gone. Nothing breaks the rule.
+4. A fresh cook, B, takes the station with the same brief. Whichever happens first, A waking or B plating, A sees the lease gone and stops. A never edits again.

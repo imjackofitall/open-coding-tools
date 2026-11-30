@@ -7,7 +7,6 @@ export default function (config) {
   config.setOutputDirectory("_site");
   config.ignores.add("node_modules/**");
   config.ignores.add("README.md");
-  config.ignores.add("models/**");
   config.ignores.add("glossary/terms.md");
   config.setTemplateFormats(["md", "njk"]);
   config.addPassthroughCopy("glossary/terms.md");

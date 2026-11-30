@@ -77,7 +77,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: show-me-your-work, trail
 
 ## Statechart
-- Definition: A Mermaid picture of the states a system moves through, generated from a TLA+ model so the two cannot drift.
+- Definition: A Mermaid picture of the states a system moves through. pstack's `statechart` generates one from a TLA+ model; jstack proves the rules behind states with Bend 2 laws instead.
 - Source: pstack
 - Kitchen: Flow diagram
 - Synonyms: state diagram
@@ -335,16 +335,16 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: requirement
 
 ## Bend 2
-- Definition: A language whose laws are types a proof must inhabit; `bend PROOF.bend` checks every accepted law.
+- Definition: jstack's one formal tool: a language whose laws are types a proof must inhabit; `bend <file> --verdict` checks every proof.
 - Source: verification
 - Kitchen: none
 - Synonyms: Bend
 
 ## Law
-- Definition: A requirement stated in LAWS.bend, owned by the chef and never weakened to pass.
+- Definition: A pure decision rule stated in Bend 2 and proved, linked from its requirement with `Proved: <file>!<law>`; never weakened to pass.
 - Source: verification
 - Kitchen: Critical limit
-- Synonyms: LAWS.bend
+- Synonyms: Proved
 
 ## Conformance test
 - Definition: A test that runs a law's cases through the real code, so the Bend model and the code cannot drift.
@@ -353,8 +353,8 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms:
 
 ## TLA+
-- Definition: A language for modelling how a system moves between states; TLC checks every reachable state against its invariants.
-- Source: verification
+- Definition: A language for modelling how a system moves between states; TLC, its checker, runs on Java. pstack's `statechart` draws from it; jstack uses Bend 2 instead.
+- Source: pstack
 - Kitchen: none
 - Synonyms: TLC
 

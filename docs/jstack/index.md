@@ -52,10 +52,11 @@ Then the restaurant group: every kitchen is built from jstack and feeds back wha
 | [Orchestrator and agent harness](/jstack/orchestrator/) | the two layers under every kitchen, and what jstack asks of each |
 | [The interface](/jstack/interface/) | what a kitchen must provide: layout and prep, knives, the kitchen rules, gates, budgets |
 | [Where cooking happens](/jstack/where-to-cook/) | sandboxes, build servers on your own machines, when to use the cloud, how a plate reaches main, CI local and remote |
-| [Executive chef and cooks](/jstack/executive-chef/) | the loop, the verification lanes, and statecharts of a plate's life and a station |
+| [Executive chef and cooks](/jstack/executive-chef/) | the loop, the verification lanes, a plate's life, and a station when its cook goes quiet |
 | [The sous chef](/jstack/sous-chef/) | the fault log, the order for changing the kitchen, the trust ladder |
 | [Diagrams of state](/jstack/diagrams/) | Lauren's rules for showing application and architecture state |
 | [The kitchen display](/jstack/dashboard/) | the chef's view of the kitchen, its dashboard: one core, modules, speed budgets |
 | [Building a kitchen](/jstack/adopting/) | how a repo builds from jstack, and how kitchens improve it |
+| [Decision: formal tool](/jstack/decisions/formal-tool/) | why Bend 2 is the one formal tool, how it installs, and who reads a law |
 
 jstack replaced the older planning and review skills in this repo. They are archived in their simplest form in `archive/`.

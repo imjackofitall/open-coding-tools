@@ -19,7 +19,7 @@ This site is how I run coding agents. It starts from [Lauren Tan's pstack](/psta
 
 - Birgitta Böckeler's [*Harness Engineering*](https://martinfowler.com/articles/harness-engineering.html): an agent is a model plus a harness, and the harness is the part you own.
 - Jake Van Clief and David McDermott's [*Interpretable Context Methodology*](https://arxiv.org/abs/2603.16021): plain folders and readable Markdown over hidden state.
-- [Bend 2](https://bend2.dev/learn/types-as-specifications/) laws for the rules every part of an app must keep, and TLA+ with pstack's `statechart` for the states it moves through.
+- [Bend 2](https://bend2.dev/learn/types-as-specifications/) laws for the rules every part of an app must keep, [chosen over TLA+ and Quint](/jstack/decisions/formal-tool/).
 - My own agent sessions: about fifty Claude Code and omp sessions across two repos, mined for the corrections I gave more than once.
 
 **jstack** is an interface every repo's kitchen is built from, with my own two kitchens as examples. It fits how I work: one developer, Apple hardware, private repos, no paid services beyond GitHub Pro, and a strong dislike of being the meat proxy between my tools.
@@ -73,6 +73,6 @@ Then the kitchens feed back what they sharpen:
 
 ## Reading this site
 
-Written for people first. Every page's Markdown is published next to it for agents (the link at the foot of each page), and [`/llms.txt`](/llms.txt) lists every page with its summary. Pictures of how things connect are drawn by hand. Charts are drawn at build time by Pele, the Mermaid renderer pstack's `statechart` uses, and statecharts are generated from TLA+ models that TLC checked. The site loads nothing from the internet and sends nothing anywhere.
+Written for people first. Every page's Markdown is published next to it for agents (the link at the foot of each page), and [`/llms.txt`](/llms.txt) lists every page with its summary. Pictures of how things connect are drawn by hand. Charts are drawn at build time by Pele, the Mermaid renderer pstack's `statechart` uses. The site loads nothing from the internet and sends nothing anywhere.
 
 The planning and review skills this repo used to hold are deprecated and archived in `archive/`.

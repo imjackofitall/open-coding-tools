@@ -1,6 +1,6 @@
 ---
 title: mstack
-summary: An example kitchen for an iPad CAD app. Most of it existed before jstack, so mstack adds the missing knives, lanes run by other cooks, Bend 2 invariants, statecharts and the sous chef's review, and gives jstack its dashboard core.
+summary: An example kitchen for an iPad CAD app. Most of it existed before jstack, so mstack adds the missing knives, lanes run by other cooks, Bend 2 invariants and the sous chef's review, and gives jstack its dashboard core.
 order: 1
 ---
 
@@ -51,8 +51,8 @@ xychart-beta horizontal
 | Knives | jstack's fixed verbs on the workspace CLI; a sync repair; staging new files from a sandboxed cook; a hook output cap |
 | Lanes | Review and Live, run by cooks that did not cook the plate |
 | Invariants | Bend 2 laws per part (engine, app, API, dashboard, site, harness), each carrying its Requirement ID |
-| Diagrams | TLA+ statecharts of a card, a lease, a merge-queue batch and a pool send |
-| Kitchen display | per-module streaming, so a frame drops from 867 KB to under 150 KB; the modules move into jstack |
+| State rules | Bend 2 laws for how a card, a lease, a merge-queue batch and a pool send may move |
+| Kitchen display | per-module streaming, so a frame drops from 868 KB to under 150 KB; the modules move into jstack |
 | Sous chef | the fault log grouped by cause, each entry linked to its kitchen change |
 
 The dashboard's measured frame is on [The kitchen display](/jstack/dashboard/).

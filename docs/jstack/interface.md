@@ -1,6 +1,6 @@
 ---
 title: The interface
-summary: What a kitchen must provide to be built from jstack. Fixed names for the parts and the verbs, so any executive chef can work in any kitchen. `jstack check` (planned) verifies each part.
+summary: What a kitchen must provide to be built from jstack. Fixed names for the parts and the verbs, so any executive chef can work in any kitchen. `jstack check` refuses a copied part that was edited in place.
 order: 1
 ---
 
@@ -17,7 +17,7 @@ Then what keeps them honest:
 ## 1. Kitchen layout and prep
 
 - One rules file the cooks read (`AGENTS.md`, with `CLAUDE.md` importing it). It points at enforcement and never restates it.
-- Invariants for each part of the app, in two forms. A Requirement ID with one test. And [Bend 2](https://bend2.dev/learn/types-as-specifications/) laws for the part's pure decision rules: `LAWS.bend` (the chef accepts each law), `SPEC.bend`, and `PROOF.bend`, which the cooks write. A conformance test runs each law's cases through the real code, so the model and the code cannot drift. No cook deletes or weakens an accepted law to pass.
+- Invariants for each part of the app, in two forms. A requirement block with one test (`Relied on:`). And, for the part's pure decision rules, a [Bend 2](/jstack/decisions/formal-tool/) law the block links with `Proved: <file>!<law>`. The chef accepts the requirement's words; the cooks write the model, the law and its proof, and `bend <file> --verdict` checks it. The block's test runs the law's cases through the real code, so the model and the code cannot drift. No cook deletes or weakens an accepted requirement or its law to pass.
 - `kitchen.config`: paths, stations, verification lanes, the gate map, budgets, and the [orchestrator and agent harnesses](/jstack/orchestrator/) the kitchen runs on. Every script reads paths from it. Nothing hard-codes a home folder or a repo name.
 
 ## 2. Knives
@@ -30,7 +30,7 @@ Every kitchen ships one small CLI with at least these verbs. The names are fixed
 | `status` | per repo: branch, uncommitted, unlanded, unpushed, last tag |
 | `check [--base REF]` | the kitchen's gates for the changed paths, under its locks; one JSON result keyed by tree |
 | `ci-status` | runs, queue and failures: local results first, GitHub only with ETag reads and a poll budget |
-| `station new <slice>`, `station list`, `station reclaim <slice>`, `station done [<slice>]` | a worktree with a lease; each lease's holder and heartbeat; taking a quiet cook's lease back; cleanup |
+| `station new <slice>`, `station take <slice>`, `station list`, `station release <slice>`, `station done [<slice>]` | a worktree with a lease; giving a free station to a cook; each lease's holder and heartbeat; taking a quiet or finished cook's lease back; cleanup |
 | `snapshot`, `screenshot` | hands and eyes: the app's state and its picture |
 | `handover` | a short, task-only file, copied to the clipboard |
 | `archive <path>` | move aside instead of `rm -rf` |
@@ -75,6 +75,8 @@ All of them ship in `jstack/hooks/`. A tool-call gate exits 2 to block, with the
 | No paid route without the chef's approval in `kitchen.config` | `no-paid-route.sh` |
 | No new telemetry (the names are in `telemetry-packages.txt`) | `no-telemetry.sh` |
 | Status claims: a reply that states run, queue, push or build state cites a command run this turn | `status-claim.sh` (a Stop hook) |
+| Orders still hold after an edit under `.plans/`: the cards and plan files keep their format and rules | `orders-check.sh` (after the edit) |
+| A fix commit names the requirement it restores, or adds one | `invariants-commit.sh` |
 | A cap on hook output: a reason over 4 KB is cut and kept whole in `.scratch/hooks/` | `_common.sh`, which every gate sources |
 | The same hooks under every agent runtime | `_common.sh` reads Claude Code's and omp's tool names; the kitchen wires the hooks into each runtime |
 

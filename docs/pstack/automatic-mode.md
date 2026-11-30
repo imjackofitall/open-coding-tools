@@ -32,13 +32,10 @@ autopilot-stack stacks a PR only when it builds on another. A PR whose `git patc
 
 ## A PR under autopilot-full
 
-Three scenes of `models/autopilot/Autopilot.tla`. TLC checks each, and the whole model, against the same rules.
-
-{% chart "models/autopilot/Happy.mmd", "Nothing goes wrong. Tan: the owner. Teal: verification. Blue: landing." %}
-
-{% chart "models/autopilot/Problems.mmd", "A bug or a red CI. Tan: the owner. Teal: verification. Orange: a problem found. A fix round makes a new head, so the verdict and CI start again." %}
-
-{% chart "models/autopilot/Landing.mmd", "Landing. Teal: verification. Blue: landing. A rebase means CI again; the operator's PR never merges." %}
+1. The owner builds, then reports the code-ready head. The swarm verifies it while CI runs.
+2. When the swarm passes and CI goes green, the PR is merge-ready, and the owner merges it.
+3. When CI goes red or the swarm finds a bug, the owner runs a fix round. That makes a new head, so the verdict and CI start again.
+4. When trunk moves before the merge, the owner rebases and CI runs again.
 
 Two rules hold in every state: a PR merges only with the swarm's pass and green CI on the head that lands, and an operator's PR never merges.
 

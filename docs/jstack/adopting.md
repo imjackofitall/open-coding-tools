@@ -12,7 +12,7 @@ order: 6
 | 2 | Knives: the fixed verbs, mapped onto what the repo already has | a fresh session reaches its first edit with no step from the chef |
 | 3 | Hands, eyes and the map: the verification skill and its Feature Map | a cook drives one mapped feature end to end and keeps the evidence |
 | 4 | The kitchen display: jstack's core, the kitchen's adapters and modules | `dash check` passes on the kitchen's real data |
-| 5 | Invariants and statecharts: Bend 2 laws per part, TLA+ models for the kitchen's own states | proofs pass, charts regenerate, the chef accepted each law |
+| 5 | Invariants: a requirement and its test for every rule, and a [Bend 2](/jstack/decisions/formal-tool/) law for each pure decision rule | `invariants.ts --check` passes, every `Proved:` law passes `bend --verdict`, the chef accepted each requirement |
 | 6 | The executive chef's loop on one real order with two cooks | every plate passes every lane, with a trail row each |
 | 7 | Unattended runs | one night with no step from the chef; the report shows trails and charts |
 | 8 | The sous chef's review | every new fault links the kitchen change that removed it |
