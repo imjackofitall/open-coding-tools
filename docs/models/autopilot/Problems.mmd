@@ -2,9 +2,11 @@ stateDiagram-v2
   state "Legend" as legend {
     lg0: owner
     lg1: verify
+    lg2: recovery
   }
   class lg0 tan
   class lg1 teal
+  class lg2 orange
   s0: Owner building
   s1: Being verified
   s2: Swarm or CI found a problem
@@ -19,6 +21,6 @@ stateDiagram-v2
   s3 --> s2: CI goes red
   class s0 tan
   class s1 teal
-  class s2 teal
+  class s2 orange
   class s3 teal
   class s4 teal

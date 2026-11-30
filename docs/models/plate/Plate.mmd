@@ -1,15 +1,14 @@
----
-title: "A plate's life"
----
 stateDiagram-v2
   state "Legend" as legend {
     lg0: kitchen
-    lg1: tasting
-    lg2: chef
+    lg1: recovery
+    lg2: tasting
+    lg3: chef
   }
   class lg0 tan
-  class lg1 teal
-  class lg2 blue
+  class lg1 orange
+  class lg2 teal
+  class lg3 blue
   s0: Ordered
   s1: Cook at the station
   s2: Lanes tasting the plate
@@ -29,7 +28,7 @@ stateDiagram-v2
   class s0 tan
   class s1 tan
   class s2 teal
-  class s3 tan
+  class s3 orange
   class s4 teal
   class s5 blue
   class s6 blue

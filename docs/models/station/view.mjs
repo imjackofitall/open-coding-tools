@@ -17,7 +17,8 @@ export const state = (v) => {
 };
 
 export const group = (v) => (v.a === "quiet" || v.a === "stopped" ? "recovery" : "normal");
-export const colors = { normal: "teal", recovery: "orange" };
+// Hues as in docs/colours.json: the cooks' work is tan, recovery orange.
+export const colors = { normal: "tan", recovery: "orange" };
 
 const steps = {
   AClaims: "cook A takes the station",

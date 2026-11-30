@@ -24,7 +24,7 @@ When nothing goes wrong:
 
 What goes wrong before landing: a bug or a red CI sends the PR back to its owner for a fix round, with a new head that is verified again.
 
-{% chart "models/autopilot/Problems.mmd", "A bug or a red CI. Tan: the owner. Teal: verification. A fix round makes a new head, so the verdict and CI start again." %}
+{% chart "models/autopilot/Problems.mmd", "A bug or a red CI. Tan: the owner. Teal: verification. Orange: a problem found. A fix round makes a new head, so the verdict and CI start again." %}
 
 Landing, from a verified, green PR: trunk can move under it, and the operator's own PR stops at merge-ready.
 

@@ -23,7 +23,7 @@ Generic playbooks fill in the kitchen's steps: resume a slice, integrate, releas
 
 Generated from `models/plate/Plate.tla` by pstack's `statechart`. TLC checked every reachable state: nothing reaches main until every lane passed, only the chef sends a plate out, and no stuck cook is waited on after plating.
 
-{% chart "models/plate/Plate.mmd", "A plate's life. Tan: in the kitchen. Teal: tasting. Blue: the chef's part." %}
+{% chart "models/plate/Plate.mmd", "A plate's life. Tan: in the kitchen. Orange: a cook gone quiet. Teal: tasting. Blue: the chef's part." %}
 
 ## Verification lanes
 
@@ -46,17 +46,17 @@ One model, `models/station/Station.tla`, told one part at a time. Each chart is 
 
 One cook, and nobody steps in. The cook can go quiet and wake while it still holds the lease:
 
-{% chart "models/station/OneCook.mmd", "One cook. Teal: the normal path. Orange: recovery." %}
+{% chart "models/station/OneCook.mmd", "One cook. Tan: the normal path. Orange: recovery." %}
 
 The executive chef reclaims the lease of a quiet cook. First without the guard: the cook wakes and carries on without checking its lease. TLC finds the break in four steps.
 
-{% chart "models/station/ReclaimNoCheck.mmd", "Without the lease check. Red: a state that breaks the rule. Blue border: the shortest path to it." %}
+{% chart "models/station/ReclaimNoCheck.mmd", "Without the lease check. Red: a state that breaks the rule. Dashed blue border: the shortest path to it." %}
 
 > Shortest path to the break: the station is free. Cook A takes the station. Cook A goes quiet. The executive chef reclaims the lease. Cook A wakes and edits without checking, on a station it no longer holds.
 
 The same scene with the guard that jstack's `worker.md` requires: a cook checks its lease before its next edit, and stops when the lease is gone.
 
-{% chart "models/station/Reclaim.mmd", "With the lease check. The cook stops; no state breaks the rule." %}
+{% chart "models/station/Reclaim.mmd", "With the lease check. Tan: the normal path. Orange: recovery. The cook stops; no state breaks the rule." %}
 
 Last, a fresh cook takes the station, starting where the lease was reclaimed. Whichever wakes or plates first, cook A never edits again.
 

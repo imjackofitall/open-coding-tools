@@ -1,5 +1,4 @@
-// The chef's words for each state and step of a plate's life.
-export const title = "A plate's life";
+// The chef's words for each state and step of a plate's life. No title: the caption says it.
 
 export const state = (v) => {
   if (v.phase === "ordered") return "Ordered";
@@ -10,9 +9,11 @@ export const state = (v) => {
 };
 
 export const group = (v) =>
-  v.phase === "ordered" || v.phase === "cooking" ? "kitchen" : v.phase === "tasting" ? "tasting" : "chef";
+  v.phase === "cooking" && v.cook === "stuck" ? "recovery"
+    : v.phase === "ordered" || v.phase === "cooking" ? "kitchen" : v.phase === "tasting" ? "tasting" : "chef";
 
-export const colors = { kitchen: "tan", tasting: "teal", chef: "blue" };
+// Hues as in docs/colours.json.
+export const colors = { kitchen: "tan", recovery: "orange", tasting: "teal", chef: "blue" };
 
 const steps = {
   Brief: "the executive chef briefs a cook",

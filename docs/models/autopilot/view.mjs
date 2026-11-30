@@ -16,8 +16,10 @@ export const state = (v) => {
 };
 
 export const group = (v) =>
-  v.stage === "building" ? "owner" : v.stage === "merged" || v.stage === "mergeReady" ? "land" : "verify";
-export const colors = { owner: "tan", verify: "teal", land: "blue" };
+  v.stage === "building" ? "owner" : v.stage === "merged" || v.stage === "mergeReady" ? "land"
+    : v.verdict === "fail" || v.ci === "red" ? "recovery" : "verify";
+// Hues as in docs/colours.json.
+export const colors = { owner: "tan", verify: "teal", recovery: "orange", land: "blue" };
 
 const steps = {
   CodeReady: "the owner reports the code-ready head",
