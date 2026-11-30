@@ -34,7 +34,7 @@ jstack/
   worker.md            the kitchen rules every cook reads first
   executive-chef/      the loop skill and ten generic playbooks
   hooks/               the gates every kitchen keeps, with their tests
-  cli/                 the verb contract and jstack.py (sync, check, hooks)
+  cli/                 the verb contract and jstack.py (sync, check, hooks, card)
   trail/               the decision-trail script and its header
   dashboard/           the kitchen display: core, app, generic modules and bin/dash
   test.sh              runs every hook and Python test suite

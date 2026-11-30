@@ -37,6 +37,18 @@ Every kitchen ships one small CLI with at least these verbs. The names are fixed
 
 The verification skill wraps `snapshot` and `screenshot` with launch, drive, evidence and cleanup steps, and owns the Feature Map: `features/README.md` plus one file per feature, each saying what the feature is, how a user reaches it, how to drive it and what proves it works. Both follow pstack's `create-verification-skill`.
 
+Agents work the board through `kitchen/cli/jstack.py card`, which every kitchen gets from jstack. A card is one file, `.plans/<area>/cards/<ID>.md`. Humans write the idea and the acceptance items, and only a human moves a card to Ready or Done.
+
+| Verb | Does |
+|---|---|
+| `card list [--ready]` | every card, or only the ones a human marked Ready |
+| `card show <id>` | one card: the human's words, its acceptance items, claims, suggestions and log |
+| `card take <id> --agent <name>` | takes a Ready card and moves it to Doing |
+| `card claim <id> <item> --result pass\|fail --evidence <ref> --note <line>` | says an acceptance item passes or fails, and points at the proof |
+| `card suggest <id> <text>` | proposes a change for a human to accept or reject |
+| `card review <id>` | hands a Doing card back to a human once every item has a claim |
+| `card log <id> <text>` | adds one line to the card's log |
+
 ## 3. The kitchen rules
 
 `worker.md` is the first line of every brief: `Read <path>/worker.md before anything else.`
@@ -47,6 +59,7 @@ The verification skill wraps `snapshot` and `screenshot` with launch, drive, evi
 - Never claim a state without a command run in this turn.
 - Return text: what changed, commands with their output, what is unverified. The executive chef saves it.
 - Touch only your station. Files change through edit tools.
+- Work only cards a human marked Ready. Never write a card's body or acceptance items, and never verify your own work: report with claims and suggestions.
 
 ## 4. Gates every kitchen keeps
 

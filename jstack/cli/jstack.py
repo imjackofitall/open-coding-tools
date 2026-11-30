@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""jstack sync, check and hooks: copy jstack's shared parts into a kitchen,
-keep the copies honest, and wire the gates into an agent runtime.
+"""jstack sync, check, hooks and card: copy jstack's shared parts into a kitchen,
+keep the copies honest, wire the gates into an agent runtime, and work the board's cards.
 
 Kitchens copy jstack rather than link it (docs/jstack/adopting.md). sync
 copies the shared parts into <kitchen>/kitchen/ and the kitchen display's
@@ -8,10 +8,11 @@ into <kitchen>/dashboard/, and records a sha256 per copied file in
 kitchen/jstack.lock. check refuses a copy
 whose hash no longer matches, because a change to a shared part lands in
 jstack first. sync refuses too rather than overwrite a local edit. hooks
-merges the copied gates into <kitchen>/.claude/settings.json.
+merges the copied gates into <kitchen>/.claude/settings.json. card is the
+agent's side of the board (cards.py): list, show, take, claim, suggest, review, log.
 
-Usable as a library: sync(src, kitchen), check(kitchen) and hooks(kitchen)
-return the envelope described in CONTRACT.md. Python 3 stdlib only.
+Usable as a library: sync(src, kitchen), check(kitchen), hooks(kitchen) and
+card(verb, kitchen, args) return the envelope described in CONTRACT.md. Python 3 stdlib only.
 """
 import argparse
 import datetime
@@ -22,6 +23,8 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+
+import cards
 
 PARTS = ("worker.md", "hooks", "trail", "executive-chef", "cli")
 # The display's shared parts, copied to <kitchen>/dashboard/. The kitchen's own files there
@@ -246,6 +249,78 @@ def hooks(kitchen, dry_run=False):
     return _envelope("hooks", DONE, data, [], sources)
 
 
+def _fix(fix, kitchen):
+    """A cards.py fix as a command to run from here."""
+    if not fix.startswith("jstack.py "):
+        return fix
+    return f"python3 {SELF} {fix[len('jstack.py '):]}" + ("" if kitchen == "." else f" --kitchen {shlex.quote(kitchen)}")
+
+
+def _summary(c, rel):
+    items = c["acceptance"]
+    return {"id": c["id"], "title": c["title"], "area": c["area"], "status": c["status"], "owner": c["owner"],
+            "agent": c["agent"], "size": c["size"], "updated": c["updated"], "path": rel,
+            "acceptance": {"items": len(items), "claimed": sum(1 for i in items if i.get("claim")),
+                           "verified": sum(1 for i in items if (i.get("verified") or {}).get("result") == "pass")}}
+
+
+def card(verb, kitchen, a, argv=()):
+    """The agent's side of a card. `a` holds the verb's arguments (argparse names)."""
+    root = Path(kitchen).resolve()
+    name = f"card {verb}"
+    sources, errors = [], []
+    rerun = f"python3 {SELF} " + shlex.join(argv)
+    try:
+        if verb == "list":
+            rows = []
+            for p in cards.all_cards(root):
+                rel = str(p.relative_to(root))
+                sources.append({"source": rel, "readAt": _now()})
+                try:
+                    c = cards.read(p)
+                except cards.CardError as e:
+                    errors.append(_err(e.code, e.message, f"git diff -- {shlex.quote(rel)}"))
+                    continue
+                if not a.ready or c["status"] == "ready":
+                    rows.append(_summary(c, rel))
+            return _envelope(name, ISSUES if errors else DONE, {"cards": rows}, errors, sources)
+        path = cards.find(root, a.id)
+        rel = str(path.relative_to(root))
+        sources.append({"source": rel, "readAt": _now()})
+        if verb == "show":
+            c = cards.read(path)
+            return _envelope(name, DONE, {**c, "path": rel}, [], sources)
+        apply = {
+            "take": lambda c: cards.take(c, a.agent),
+            "claim": lambda c: cards.claim(c, a.item, a.result, a.evidence, a.note, a.agent),
+            "suggest": lambda c: cards.suggest(c, " ".join(a.text), a.agent),
+            "review": lambda c: cards.review(c, a.agent),
+            "log": lambda c: cards.note(c, " ".join(a.text), a.agent),
+        }[verb]
+        c = cards.change(path, apply)
+        return _envelope(name, DONE, {**_summary(c, rel), "did": c["log"][-1]["text"]}, [], sources)
+    except cards.CardError as e:
+        fix = _fix(e.fix, kitchen) if e.fix else (rerun if e.refused else f"python3 {SELF} card {verb} --help")
+        return _envelope(name, REFUSED if e.refused else COULD_NOT_RUN, None, [_err(e.code, e.message, fix)], sources)
+    except OSError as e:
+        return _envelope(name, COULD_NOT_RUN, None, [_err("unreadable", str(e), rerun)], sources)
+
+
+def _print_card(env):
+    d = env["data"]
+    if env["verb"] == "card list":
+        for c in d["cards"]:
+            a = c["acceptance"]
+            who = f"  ({c['agent']})" if c["agent"] else ""
+            print(f"{c['id']:<8} {c['status']:<8} {a['verified']}/{a['items']} verified  {c['title']}{who}")
+        if not d["cards"]:
+            print("no cards")
+    elif env["verb"] == "card show":
+        print(cards.dumps(d), end="")
+    else:
+        print(f"{d['id']} is {d['status']}: {d['did']}")
+
+
 def _print_text(env):
     d = env["data"] or {}
     dry = " (dry run, nothing written)" if d.get("dryRun") else ""
@@ -259,6 +334,8 @@ def _print_text(env):
         for a in d["added"]:
             print(f"added    {a['event']} {a['matcher'] or '(every reply)'}: {a['gate']}")
         print(f"{d['settings']}: {len(d['added'])} gates added, {len(d['wired'])} already wired{dry}")
+    elif env["verb"].startswith("card ") and env["data"]:
+        _print_card(env)
     elif env["ok"]:
         print(f"jstack {d['version']}: {d['files']} copied files match {LOCK}")
     for e in env["errors"]:
@@ -278,12 +355,39 @@ def main(argv=None):
     h = sub.add_parser("hooks", help="wire the copied gates into <kitchen>/.claude/settings.json")
     h.add_argument("--kitchen", required=True, metavar="KITCHEN_DIR")
     h.add_argument("--runtime", required=True, choices=["claude-code"])
+    k = sub.add_parser("card", help="the agent's side of the board's cards")
+    cv = k.add_subparsers(dest="card_verb", required=True)
+    kl = cv.add_parser("list", help="every card, by area")
+    kl.add_argument("--ready", action="store_true", help="only cards a human has marked ready")
+    ks = cv.add_parser("show", help="one card, as its file holds it")
+    kt = cv.add_parser("take", help="take a ready card: it moves to doing")
+    kt.add_argument("--agent", required=True, help="your name, as the card will show it")
+    kc = cv.add_parser("claim", help="say an acceptance item passes or fails, with evidence")
+    kc.add_argument("--result", required=True, choices=["pass", "fail"])
+    kc.add_argument("--evidence", required=True, metavar="REF", help="a path, commit or url")
+    kc.add_argument("--note", required=True, metavar="LINE")
+    kg = cv.add_parser("suggest", help="propose a change for a human to accept or reject")
+    kr = cv.add_parser("review", help="hand a doing card to a human: it moves to review")
+    kg_log = cv.add_parser("log", help="add one line to the card's log")
+    for p in (ks, kt, kc, kg, kr, kg_log):
+        p.add_argument("id", metavar="CARD_ID")
+    kc.add_argument("item", metavar="ACCEPTANCE_ID")
+    for p in (kg, kg_log):
+        p.add_argument("text", nargs="+")
+    for p in (kc, kg, kr, kg_log):
+        p.add_argument("--agent", help="your name; defaults to the card's agent")
+    for p in (kl, ks, kt, kc, kg, kr, kg_log):
+        p.add_argument("--kitchen", default=".", metavar="KITCHEN_DIR", help="the kitchen's root (default: here)")
+        p.add_argument("--json", action="store_true")
     for p in (s, h):
         p.add_argument("--dry-run", action="store_true", help="say what would change and write nothing")
     for p in (s, c, h):
         p.add_argument("--json", action="store_true")
+    argv = sys.argv[1:] if argv is None else argv
     a = ap.parse_args(argv)
-    if a.verb == "sync":
+    if a.verb == "card":
+        env = card(a.card_verb, a.kitchen, a, argv)
+    elif a.verb == "sync":
         env = sync(a.src, a.kitchen, a.allow_uncommitted, a.dry_run)
     elif a.verb == "hooks":
         env = hooks(a.kitchen, a.dry_run)

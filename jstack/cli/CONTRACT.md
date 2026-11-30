@@ -78,6 +78,26 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   `Bash|Write|Edit|MultiEdit|NotebookEdit`, and `status-claim` under `Stop`. Every other entry is left alone,
   and a second run changes nothing. `data` lists the gates `added` and those already `wired`. `--dry-run`
   writes nothing. Claude Code is the only runtime until omp has a documented hook bridge.
+- `card <verb> [--kitchen <kitchen dir>]` is the agent's side of the board. A card is one file,
+  `.plans/<area>/cards/<ID>.md`; `fixtures/README.md` gives its exact bytes and its lock, which the display's
+  `dashboard/core/cards/` shares. `--kitchen` defaults to the current folder.
+  - `card list [--ready]`: `data.cards`, each with `id`, `title`, `area`, `status`, `owner`, `agent`, `size`,
+    `updated`, `path` and `acceptance` (`items`, `claimed`, `verified` counts). It exits 1 naming a card it
+    cannot read, and lists the rest.
+  - `card show <id>`: the whole card, its `body` and `path`.
+  - `card take <id> --agent <name>`: a `ready` card only; sets `agent` and moves it to `doing`.
+  - `card claim <id> <acceptance id> --result pass|fail --evidence <ref> --note <line>`: writes the item's
+    `claim`. The card must be taken; an item already verified pass is refused.
+  - `card suggest <id> <text>`: adds an `open` suggestion.
+  - `card review <id>`: moves `doing` to `review`, once every acceptance item has a claim.
+  - `card log <id> <text>`: adds a log line.
+
+  `claim`, `suggest`, `review` and `log` take `--agent <name>`, which defaults to the card's agent. Every write
+  also adds a log line and sets `updated`; its `data` is the card's summary and `did`, the log line. No verb
+  writes a card's body, title or acceptance text, a verdict, or the status `ready` or `done`: those are the
+  human's. Refusals exit 3: `not-ready`, `not-taken`, `not-yours`, `verified`, `unclaimed`, `not-doing`,
+  `card-locked`, `card-changed`. Missing input exits 2: `no-card`, `bad-id`, `no-item`, `no-agent`, `bad-text`,
+  `bad-card`.
 
 ## dash
 

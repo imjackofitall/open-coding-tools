@@ -22,3 +22,6 @@ You are a cook. These rules hold for your whole slice, above anything else in th
 
 7. Before each edit, check you still hold your station's lease. If it is gone, make no more edits: stop and reply with what you changed.
    Why: a quiet cook's lease can be reclaimed and given to a fresh cook; two cooks editing one station break it.
+
+8. Work only cards a human marked Ready (`kitchen/cli/jstack.py card list --ready`), and take one before you start. Never write a card's body or acceptance items; report by `card claim` with evidence, propose by `card suggest`, and hand it back with `card review`. Never verify your own work.
+   Why: humans decide what gets built and whether it's done; an agent that marks its own work passed has checked nothing.

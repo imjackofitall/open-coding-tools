@@ -1,0 +1,31 @@
+# Card fixtures
+
+`kitchen/.plans/studio/cards/PS-12.md` and `PS-13.md` are cards in the exact bytes a writer makes.
+Reading one and writing it back must give the same bytes, in Python (`cli/cards.py`) and in
+TypeScript (`dashboard/core/cards/`). Both test suites read these files.
+
+## The bytes
+
+1. `---\n`, the front matter, `---\n`, a blank line `\n`, then the body exactly as the human wrote it.
+   A reader drops that one blank line and keeps the rest of the body as is.
+2. Keys always in this order, every key written, even when null:
+   - card: `id title area status owner agent size created updated acceptance suggestions log`
+   - acceptance item: `id text how command claim verified`
+   - claim: `result evidence by at note`; verified: `result by at note`
+   - suggestion: `id by at text state`; log entry: `at by text`
+3. Two-space indent. A list sits under its key as `  - first: key`, the item's other keys at four spaces.
+   An empty list is `key: []`. `claim` and `verified` are `null` or a block map two spaces deeper.
+4. Every value is text or `null`. Text is written bare when it matches
+   `^[A-Za-z][A-Za-z0-9 _.,/@+()'?!-]*$`, does not end in a space, and is not (any case) one of
+   `null true false yes no on off y n`. Anything else is written as JSON writes a string
+   (`json.dumps(s, ensure_ascii=False)` = `JSON.stringify(s)`), so times are quoted.
+5. Times are UTC to the second: `2026-11-30T12:00:00Z`.
+
+## The lock
+
+A writer creates `<ID>.md.lock` next to the card with exclusive create (`O_CREAT|O_EXCL`, Node's
+`open(path, "wx")`), waits up to 2 s for it, and treats one older than 30 s as left behind and removes it.
+Under the lock it reads the card, changes it, and saves (temp file, then rename) only if the file still
+holds the bytes it read, since an editor can write without the lock. Otherwise it re-reads, applies its
+change again, and tries once more before refusing. A page that shows a card and saves later also refuses
+when the card's `updated` is no longer the one it showed.
