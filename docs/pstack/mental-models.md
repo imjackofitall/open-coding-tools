@@ -2,10 +2,10 @@
 title: Lauren's mental models
 nav: Mental models
 summary: Six pictures behind pstack, as Barnaby Robson drew them from Lauren Tan's essays and interview. jstack takes its vocabulary from them.
-order: 1
+order: 2
 ---
 
-The numbering and the six-way split are Barnaby Robson's synthesis in [On pstack](https://barnabyrobson.org/on-pstack/); the pictures and the quoted words are Lauren's.
+The six-way split and the numbering are Barnaby Robson's, in [On pstack](https://barnabyrobson.org/on-pstack/); the pictures and the quoted words are Lauren's. The skills that put them to work are on the [Overview](/pstack/).
 
 ## 1. The Michelin kitchen
 
@@ -16,38 +16,42 @@ A factory suggests volume. A Michelin kitchen keeps the volume and adds craft. A
 | Chef | you: set the intent and the standard, and own the result |
 | Executive chef | a coordinator agent that delegates and supervises, and cooks nothing |
 | Cooks | sub-agents that write, run and check the code |
-| Knives and a garlic press | skills, small CLIs and verification tools |
+| Knives | skills, small CLIs and verification tools |
 | Kitchen layout and prep | the codebase, its types and its lint rules |
-| Orders from the floor | bug reports and requests from chat, email and the tracker |
 | Tasting | sampling merged work |
-| The chef's own knives | each engineer's personal skills |
 
-A cook's career has four stages, each needing the one before: the home cook who does everything; a family in the kitchen with more hands and no system; the head chef who builds the environment; the restaurant group, where each kitchen runs without the chef and the chef visits to taste.
+In practice, your work moves from cooking to preparing stations: tools, rules and a codebase that guides each cook. A cook's career runs home cook, family in the kitchen, head chef, restaurant group, and each stage needs the one before.
 
 ## 2. The trust ladder
 
-The more you trust your agents, the larger the order and the more cooks at once. Trust is earned with evidence, and "trust to me is really about trust in your own tools."
+The more you trust your agents, the larger the order and the more cooks at once. Agents earn trust with evidence, and "[trust to me is really about trust in your own tools](https://www.youtube.com/watch?v=MN9dGgmLyso&t=3693s)."
 
 {% drawing "drawings/pstack/ladder.svg" %}
 
-Low on the ladder, people get stuck: micromanaging leaves no time to sharpen knives. And the top rungs depend on how far the work can be verified.
+In practice, each rung is a tool that lets cooks prove their own work, and you build it. Stuck low, you micromanage and never sharpen the knives. The top rungs need work that can be verified.
 
 ## 3. Inner and outer loops
 
-The agents work toward "a snapshot of my intent", and the snapshot goes stale. The outer loop brings in fresh orders; the inner loop cooks, tastes and corrects until the dish passes.
+The agents work toward "[a snapshot of my intent](https://www.youtube.com/watch?v=MN9dGgmLyso&t=2132s)", and the snapshot goes stale. The outer loop brings in fresh orders; the inner loop cooks, tastes and corrects until the dish passes.
 
 {% drawing "drawings/pstack/loops.svg" %}
 
-Related reports go to one project, so one coordinator sees the shared cause and each fix happens once.
+In practice, you stop carrying context to the agents by hand and give them enough to work alone. Related reports go to one project, so each fix happens once. Running the loops unattended is [automatic mode](/pstack/automatic-mode/).
 
 ## 4. The gardener
 
-"Every team needs a gardener." Watch the stream of work, queue the smells without fixing them, group them by cause, sample merged work, then change the bed so the weed cannot return. The order of value: fix it in the architecture or the data structures; else a lint rule or a test; else a skill or a rule. A human reading the diff is last. jstack keeps the role and gives it a kitchen name: [the sous chef](/jstack/sous-chef/).
+"[every team needs a gardener](https://x.com/poteto/status/2090546476464451907). someone quietly watching the stream of PRs flowing into your codebase, noticing the smells". And "every weed you pull becomes a rule, so it can't grow back."
 
-## 5. Hands, eyes and a map
+In practice: queue the smells without fixing them, group them by cause, sample merged work, and change the bed when several agents take the same shortcut. Put each correction [as high as it goes](https://x.com/poteto/status/2089067865098113024): the architecture or the data structures, then a lint rule or a test, then a skill or a rule. A human reviewing the code is last ("ngmi"). jstack calls this role [the sous chef](/jstack/sous-chef/).
 
-Verification is "the single most important skill": the agent runs the app, uses it as a person would, debugs it and takes traces. Three parts: a verification skill that launches and drives the real app; a small CLI with named commands such as `doctor`, `snapshot`, `screenshot` and `send`; and a Feature Map, a searchable map of every feature and how to drive it. For orderings tests cannot reach, a formal verification skill and `statechart` check every reachable state and draw the result.
+## 5. Hands and eyes
+
+An agent with hands and eyes runs the app, uses it as a person would, debugs it and takes traces, so it keeps going without you in the middle. "[The most critical skill to have in your toolbox is a high quality verification skill.](https://x.com/poteto/status/2094457600259842065)"
+
+In practice, build that skill first, keep it sharp each day, and give it a map of every feature and how to reach it.
 
 ## 6. Measure a hundred times, cut once
 
-Draw out understanding first: restate the problem in your own words, then `how`, `why` and `teach`, and `recall` past transcripts. Then plan with code: the README before the code, two or three prototypes behind a switcher, `architect` across model families, and a multi-phase plan only after the design settles. "I do plan, but I do so through code."
+Her heading, in [Part 2 of her guide](https://x.com/poteto/status/2097732320606507506). Once agents can verify, the question is what to build: "I do plan, but I do so through code."
+
+In practice, the agent restates the problem in its own words before any code. Then you plan with code: two or three prototypes behind a switcher, each driven and measured, and a written plan only once the design settles. Never take the first design.
