@@ -1,0 +1,83 @@
+<svg class="art art-group" viewBox="0 0 640 392" xmlns="http://www.w3.org/2000/svg">
+<!-- The restaurant group, on jstack's overview: jstack's knife block on the left; its knives are
+     copied into two kitchens, drawn as little restaurants; each sends sharpened knives back
+     along a dotted arrow, one over the top and one underneath. -->
+<title>Knives flow back into jstack</title>
+<desc>A knife block, jstack: the interface, is copied into two restaurants, Kitchen one and Kitchen two, along a forked arrow with a knife riding each branch. From each kitchen a dotted arrow brings sharpened knives back to the block.</desc>
+
+<!-- jstack: the knife block (the same block as on the home page, a little bigger). -->
+<g class="lift" transform="translate(150,190) scale(1.15) translate(-355,-160)">
+  <g transform="translate(312,118) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-40" width="13" height="52" rx="5.5"/><circle class="f-paper" cx="0" cy="-28" r="1.5"/><circle class="f-paper" cx="0" cy="-14" r="1.5"/></g>
+  <g transform="translate(335,125) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-47" width="13" height="59" rx="5.5"/><circle class="f-paper" cx="0" cy="-34" r="1.5"/><circle class="f-paper" cx="0" cy="-18" r="1.5"/></g>
+  <g transform="translate(358,132) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-37" width="13" height="49" rx="5.5"/><circle class="f-paper" cx="0" cy="-26" r="1.5"/><circle class="f-paper" cx="0" cy="-12" r="1.5"/></g>
+  <g transform="translate(381,139) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-43" width="13" height="55" rx="5.5"/><circle class="f-paper" cx="0" cy="-31" r="1.5"/><circle class="f-paper" cx="0" cy="-16" r="1.5"/></g>
+  <g transform="translate(402,145) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-33" width="13" height="45" rx="5.5"/><circle class="f-paper" cx="0" cy="-22" r="1.5"/><circle class="f-paper" cx="0" cy="-10" r="1.5"/></g>
+  <path class="ln f-knife" d="M414,148 L428,141 L432,214 L418,224 Z"/>
+  <path class="ln f-knife" d="M298,112 L414,148 L418,224 L292,224 Z"/>
+  <path class="on-ln" d="M421,160 C423,175 422,190 424,206"/>
+</g>
+<text class="big on" x="150" y="218" text-anchor="middle">jstack</text>
+<text class="lbl on" x="150" y="244" text-anchor="middle">the interface</text>
+
+<!-- copied into: one arrow that forks, a knife riding each branch -->
+<g class="wob">
+  <path class="edge" d="M248,200 C280,200 310,200 334,200 C362,200 372,118 436,114"/>
+  <path class="head" d="M423,107 L437,114 L424,122"/>
+  <path class="edge" d="M334,200 C362,200 372,284 436,288"/>
+  <path class="head" d="M424,280 L437,288 L423,295"/>
+</g>
+<text class="hand" x="292" y="188" text-anchor="middle">copied into</text>
+<g transform="translate(380,142) rotate(-58) scale(.62)"><path class="ln f-metal" d="M0,-3.5 L19,-4.5 C27,-4.5 32,-1.5 34,2 L0,3.5 Z"/><path class="ln f-knife" d="M0,-4 L-17,-4 C-21,-4 -21,4 -17,4 L0,4 Z"/></g>
+<g transform="translate(374,246) rotate(58) scale(.62)"><path class="ln f-metal" d="M0,-3.5 L19,-4.5 C27,-4.5 32,-1.5 34,2 L0,3.5 Z"/><path class="ln f-knife" d="M0,-4 L-17,-4 C-21,-4 -21,4 -17,4 L0,4 Z"/></g>
+
+<!-- Kitchen one: a little restaurant, a cook in the window -->
+<g class="wob" transform="translate(526,56)">
+  <path class="ln soft" d="M35,-6 c-6,-5 6,-9 0,-14 c-6,-5 6,-9 0,-14"/>
+  <rect class="ln f-metal" x="28" y="-4" width="14" height="12" rx="2"/>
+  <path class="ln f-shade" d="M-76,10 L-68,2 L68,2 L76,10 Z"/>
+  <rect class="ln f-cook" x="-66" y="10" width="132" height="90"/>
+  <rect class="ln f-shade" x="-54" y="62" width="56" height="30" rx="3"/>
+  <circle class="ln f-paper" cx="-26" cy="85" r="6"/>
+  <path class="ln f-paper" d="M-32,79 C-37,71 -30,66 -26,70 C-22,66 -15,71 -20,79 Z"/>
+  <rect class="ln f-paper" x="14" y="62" width="36" height="38" rx="3"/>
+  <rect class="ln f-shade" x="21" y="68" width="22" height="12" rx="2"/>
+  <circle class="f-ink" cx="44" cy="86" r="2"/>
+  <path class="ln f-paper" d="M-72,42 L72,42 L72,52 Q64,60 56,52 Q48,60 40,52 Q32,60 24,52 Q16,60 8,52 Q0,60 -8,52 Q-16,60 -24,52 Q-32,60 -40,52 Q-48,60 -56,52 Q-64,60 -72,52 Z"/>
+  <path class="ln" d="M-56,42 L-56,52 M-40,42 L-40,52 M-24,42 L-24,52 M-8,42 L-8,52 M8,42 L8,52 M24,42 L24,52 M40,42 L40,52 M56,42 L56,52"/>
+  <path class="ln" d="M-84,100 L84,100"/>
+</g>
+<g class="label"><rect class="tag ln f-paper" x="476" y="70" width="100" height="24" rx="3"/><text class="lbl" x="526" y="87" text-anchor="middle">Kitchen one</text></g>
+
+<!-- Kitchen two -->
+<g class="wob" transform="translate(526,236)">
+  <path class="ln soft" d="M-38,-6 c-6,-5 6,-9 0,-14 c-6,-5 6,-9 0,-14"/>
+  <rect class="ln f-metal" x="-45" y="-4" width="14" height="12" rx="2"/>
+  <path class="ln f-shade" d="M-76,10 L-68,2 L68,2 L76,10 Z"/>
+  <rect class="ln f-cook" x="-66" y="10" width="132" height="90"/>
+  <rect class="ln f-paper" x="-50" y="62" width="36" height="38" rx="3"/>
+  <rect class="ln f-shade" x="-43" y="68" width="22" height="12" rx="2"/>
+  <circle class="f-ink" cx="-20" cy="86" r="2"/>
+  <rect class="ln f-shade" x="-2" y="62" width="56" height="30" rx="3"/>
+  <circle class="ln f-paper" cx="26" cy="85" r="6"/>
+  <path class="ln f-paper" d="M20,79 C15,71 22,66 26,70 C30,66 37,71 32,79 Z"/>
+  <path class="ln soft" d="M40,82 c3,-3 -3,-5 0,-8 M46,82 c3,-3 -3,-5 0,-8"/>
+  <path class="ln f-paper" d="M-72,42 L72,42 L72,52 Q64,60 56,52 Q48,60 40,52 Q32,60 24,52 Q16,60 8,52 Q0,60 -8,52 Q-16,60 -24,52 Q-32,60 -40,52 Q-48,60 -56,52 Q-64,60 -72,52 Z"/>
+  <path class="ln" d="M-56,42 L-56,52 M-40,42 L-40,52 M-24,42 L-24,52 M-8,42 L-8,52 M8,42 L8,52 M24,42 L24,52 M40,42 L40,52 M56,42 L56,52"/>
+  <path class="ln" d="M-84,100 L84,100"/>
+</g>
+<g class="label"><rect class="tag ln f-paper" x="476" y="250" width="100" height="24" rx="3"/><text class="lbl" x="526" y="267" text-anchor="middle">Kitchen two</text></g>
+
+<!-- sharpened knives: back over the top, and back underneath -->
+<g class="wob">
+  <path class="edge back" d="M446,62 C390,36 222,40 166,92"/>
+  <path class="head" d="M164,77 L165,93 L179,86"/>
+  <path class="edge back" d="M446,330 C392,362 220,360 164,276"/>
+  <path class="head" d="M160,291 L163,275 L175,286"/>
+</g>
+<g transform="translate(242,56) rotate(160) scale(.62)"><path class="ln f-metal" d="M0,-3.5 L19,-4.5 C27,-4.5 32,-1.5 34,2 L0,3.5 Z"/><path class="ln f-knife" d="M0,-4 L-17,-4 C-21,-4 -21,4 -17,4 L0,4 Z"/></g>
+<path class="ln f-paper" d="M212,48 L213.4,52.6 L218,54 L213.4,55.4 L212,60 L210.6,55.4 L206,54 L210.6,52.6 Z"/>
+<g transform="translate(240,330) rotate(205) scale(.62)"><path class="ln f-metal" d="M0,-3.5 L19,-4.5 C27,-4.5 32,-1.5 34,2 L0,3.5 Z"/><path class="ln f-knife" d="M0,-4 L-17,-4 C-21,-4 -21,4 -17,4 L0,4 Z"/></g>
+<path class="ln f-paper" d="M208,328 L209.4,332.6 L214,334 L209.4,335.4 L208,340 L206.6,335.4 L202,334 L206.6,332.6 Z"/>
+<g class="label"><rect class="tag" x="266" y="8" width="146" height="28"/><text class="hand" x="339" y="28" text-anchor="middle">sharpened knives</text></g>
+<g class="label"><rect class="tag" x="266" y="356" width="146" height="28"/><text class="hand" x="339" y="376" text-anchor="middle">sharpened knives</text></g>
+</svg>

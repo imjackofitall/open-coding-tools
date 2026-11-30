@@ -11,31 +11,15 @@ jstack takes [pstack](/pstack/)'s way of working and turns it into an interface:
 
 Built up one step at a time. First, a single kitchen:
 
-```mermaid
-flowchart TB
-  Chef[The chef] -->|the order| EC[Executive chef]
-  EC -->|a brief per slice| Cooks[Cooks at stations]
-```
+{% drawing "drawings/jstack/pass.svg", "", 1 %}
 
 Then the plate comes back through tasting before the chef sees it:
 
-```mermaid
-flowchart TB
-  Chef[The chef] -->|the order| EC[Executive chef]
-  EC -->|a brief per slice| Cooks[Cooks at stations]
-  Cooks -->|the plate| Lanes[Verification lanes]
-  Lanes -->|passed plates| Chef
-```
+{% drawing "drawings/jstack/pass.svg", "", 2 %}
 
 Then the restaurant group: every kitchen is built from jstack, and feeds what it learns back:
 
-```mermaid
-flowchart LR
-  J[jstack: the interface] -->|copied into| K1[Kitchen one]
-  J -->|copied into| K2[Kitchen two]
-  K1 -->|sharpened knives| J
-  K2 -->|sharpened knives| J
-```
+{% drawing "drawings/jstack/group.svg" %}
 
 ## The kitchen's words
 

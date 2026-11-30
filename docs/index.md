@@ -50,34 +50,19 @@ Use it as inspiration for your own kitchen, not as a kit.
 
 Built up one step at a time. pstack came first:
 
-```mermaid
-flowchart TB
-  P[pstack: Lauren's kitchen] -->|her words and patterns| J[jstack: the interface]
-```
+{% drawing "drawings/home/fit.svg", "", 1 %}
 
 Then each repo's kitchen is built from jstack:
 
-```mermaid
-flowchart TB
-  P[pstack: Lauren's kitchen] -->|her words and patterns| J[jstack: the interface]
-  J --> M[mstack]
-  J --> S[psstack]
-```
+{% drawing "drawings/home/fit.svg", "", 2 %}
 
 Then the kitchens feed back what they sharpen:
 
-```mermaid
-flowchart TB
-  P[pstack: Lauren's kitchen] -->|her words and patterns| J[jstack: the interface]
-  J --> M[mstack]
-  J --> S[psstack]
-  M -->|sharpened knives| J
-  S -->|sharpened knives| J
-```
+{% drawing "drawings/home/fit.svg", "", 3 %}
 
 ## The idea in one table
 
-| | |
+| In the kitchen | Is |
 |---|---|
 | The chef | you: set the intent and the standard, taste, own the result |
 | The executive chef | a coordinator agent that splits the order and checks plates, and cooks nothing |
@@ -88,6 +73,6 @@ flowchart TB
 
 ## Reading this site
 
-Written for people first. Every page's Markdown is published next to it for agents (the link at the foot of each page), and [`/llms.txt`](/llms.txt) lists every page with its summary. Diagrams are drawn at build time by Pele, the Mermaid renderer pstack's `statechart` uses; statecharts are generated from TLA+ models that TLC checked. The site loads nothing from the internet and sends nothing anywhere.
+Written for people first. Every page's Markdown is published next to it for agents (the link at the foot of each page), and [`/llms.txt`](/llms.txt) lists every page with its summary. Pictures of how things connect are drawn by hand; charts are drawn at build time by Pele, the Mermaid renderer pstack's `statechart` uses, and statecharts are generated from TLA+ models that TLC checked. The site loads nothing from the internet and sends nothing anywhere.
 
 The older planning and review skills this repo used to hold are deprecated and archived in `archive/`.

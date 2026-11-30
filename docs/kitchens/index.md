@@ -9,13 +9,7 @@ A kitchen is one repo's rules, knives, map and lanes, built from [jstack](/jstac
 
 ## Two kitchens, one interface
 
-```mermaid
-flowchart LR
-  J[jstack] --> M[mstack: a CAD app kitchen]
-  J --> P[psstack: an audio plugin kitchen]
-  M -->|its dashboard becomes the kitchen display's core| J
-  P -->|its knives return| J
-```
+{% drawing "drawings/kitchens/two.svg" %}
 
 | | mstack | psstack |
 |---|---|---|
@@ -40,7 +34,9 @@ flowchart LR
 GitHub Pro's included Actions compute is one allowance for the whole account. Hosted macOS minutes cost about ten times Linux, so both kitchens keep their heavy checks on their own machines.
 
 ```mermaid
-xychart-beta
+xychart-beta horizontal
+  accTitle: What hosted macOS would cost mstack
+  accDescr: The self-hosted pool costs $0 a month; the same minutes on hosted macOS would cost $290.
   title "mstack's month of CI: what hosted macOS would cost (USD)"
   x-axis ["self-hosted pool, today", "same minutes on hosted macOS"]
   y-axis "USD a month" 0 --> 300

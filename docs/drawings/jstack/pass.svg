@@ -1,0 +1,168 @@
+<svg class="art art-pass" viewBox="0 0 640 440" xmlns="http://www.w3.org/2000/svg">
+<!-- One kitchen, a series of two on jstack's overview. Step 1: the chef's order slides along the
+     ticket rail to the executive chef, who hands a brief per slice to three cooks at their
+     stoves. Step 2 adds tasting: the plate goes through three verification lanes, and passed
+     plates come back to the chef. -->
+<!--only 1--><title>The chef's order reaches the cooks</title>
+<desc>The chef sends the order along the ticket rail to the executive chef, who holds a clipboard. The executive chef hands a brief per slice to three cooks, each at a stove: the cooks at stations.</desc><!--/only-->
+<!--only 2--><title>Plates are tasted before the chef sees them</title>
+<desc>The chef sends the order to the executive chef, who hands a brief per slice to the cooks at stations. New in this step: the cooks send the plate to three verification lanes, where it is tasted, and passed plates go back to the chef.</desc><!--/only-->
+<style>
+  .art-pass .tick { stroke-width: 2.6px; }
+  .art-pass .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- The ticket rail, with the order clipped to it, sliding towards the executive chef. -->
+<g class="wob">
+  <path class="ln" d="M166,28 L166,38 M464,28 L464,38"/>
+  <rect class="ln f-metal" x="150" y="34" width="330" height="7" rx="3.5"/>
+  <path class="ln soft" d="M262,56 L284,56 M254,66 L284,66 M266,76 L284,76"/>
+</g>
+<g class="lift">
+  <path class="ln f-paper" d="M292,44 L324,44 L324,92 L320,97 L316,92 L312,97 L308,92 L304,97 L300,92 L296,97 L292,92 Z"/>
+  <rect class="ln f-metal" x="303" y="37" width="10" height="9" rx="2"/>
+</g>
+<path class="ln fine" d="M298,55 L318,55 M298,63 L313,63 M298,71 L318,71 M298,79 L308,79"/>
+
+<!-- The chef -->
+<g class="wob" transform="translate(90,78)">
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="46" y="166" width="88" height="24"/><text class="lbl" x="90" y="183" text-anchor="middle">The chef</text></g>
+
+<!-- the order -->
+<g class="wob">
+  <path class="edge" d="M146,112 C250,140 390,140 488,112"/>
+  <path class="head" d="M473,109 L489,112 L478,124"/>
+</g>
+<text class="hand" x="318" y="162" text-anchor="middle">the order</text>
+
+<!-- The executive chef, with a clipboard -->
+<g class="wob" transform="translate(550,78)">
+  <path class="ln f-coord" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-16,-19 C-28,-22 -30,-44 -18,-47 C-17,-62 1,-64 5,-54 C14,-64 32,-55 24,-42 C32,-36 28,-20 16,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-30 -5,-38 -2,-43 M6,-20 C7,-30 6,-36 4,-40"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+  <g transform="rotate(-8 6 52)">
+    <rect class="ln f-shade" x="-12" y="30" width="36" height="46" rx="4"/>
+    <rect class="ln f-paper" x="-8" y="36" width="28" height="36" rx="1.5"/>
+    <rect class="ln f-metal" x="-1" y="26" width="14" height="8" rx="2"/>
+    <path class="ln fine" d="M-4,45 L-1,48 L4,42 M8,45 L16,45 M-4,56 L-1,59 L4,53 M8,56 L16,56 M8,66 L16,66"/>
+  </g>
+</g>
+<g class="label"><rect class="tag" x="486" y="166" width="128" height="24"/><text class="lbl" x="550" y="183" text-anchor="middle">Executive chef</text></g>
+
+<!-- a brief per slice -->
+<g class="wob">
+  <path class="edge" d="M556,196 C559,212 554,228 544,242"/>
+  <path class="head" d="M540,229 L543,243 L556,236"/>
+</g>
+<text class="hand" x="538" y="220" text-anchor="end">a brief per slice</text>
+<g class="wob">
+  <g transform="rotate(14 586 204)"><rect class="ln f-paper" x="578" y="198" width="16" height="12" rx="1.5"/><path class="ln fine" d="M581,203 L591,203 M581,206 L588,206"/></g>
+  <g transform="rotate(-10 604 222)"><rect class="ln f-paper" x="596" y="216" width="16" height="12" rx="1.5"/><path class="ln fine" d="M599,221 L609,221 M599,224 L606,224"/></g>
+  <g transform="rotate(22 584 238)"><rect class="ln f-paper" x="576" y="232" width="16" height="12" rx="1.5"/><path class="ln fine" d="M579,237 L589,237 M579,240 L586,240"/></g>
+</g>
+
+<!-- Three cooks, each at a stove of their own -->
+<g class="wob" transform="translate(420,282) scale(.8)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob" transform="translate(500,282) scale(.8)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-6,11 Q0,8 6,11"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob" transform="translate(580,282) scale(.8)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <circle class="ln" cx="0" cy="11" r="2.6"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob">
+  <!-- a pan, a pot and a wok, with what is in them -->
+  <path class="ln f-metal" d="M400,320 C402,329 428,329 431,320 Z"/><path class="ln" d="M400,321 L382,314"/>
+  <ellipse class="ln f-cook" cx="396" cy="294" rx="7" ry="3.5" transform="rotate(-30 396 294)"/>
+  <path class="ln soft" d="M388,306 c2,-4 4,-6 8,-7"/>
+  <path class="ln soft" d="M406,312 c-2,-3 2,-5 0,-8 M422,312 c-2,-3 2,-5 0,-8"/>
+  <path class="ln f-metal" d="M486,326 L488,312 L514,312 L516,326 Z"/>
+  <path class="ln f-metal" d="M484,312 C492,304 508,304 516,312 Z"/>
+  <path class="ln soft" d="M526,306 c-5,-5 5,-8 0,-13 c-5,-5 5,-8 0,-13"/>
+  <path class="ln f-metal" d="M562,318 C564,330 596,330 598,318 Z"/><path class="ln" d="M598,319 L615,313"/>
+  <circle class="ln f-check" cx="606" cy="296" r="3"/><circle class="ln f-cook" cx="614" cy="285" r="3"/><circle class="ln f-knife" cx="602" cy="282" r="2.6"/>
+  <rect class="ln f-metal" x="380" y="326" width="240" height="8" rx="3"/>
+  <rect class="ln f-metal" x="384" y="334" width="72" height="56" rx="5"/>
+  <rect class="ln f-metal" x="464" y="334" width="72" height="56" rx="5"/>
+  <rect class="ln f-metal" x="544" y="334" width="72" height="56" rx="5"/>
+  <rect class="ln f-shade" x="396" y="352" width="48" height="26" rx="4"/>
+  <rect class="ln f-shade" x="476" y="352" width="48" height="26" rx="4"/>
+  <rect class="ln f-shade" x="556" y="352" width="48" height="26" rx="4"/>
+  <circle class="ln f-paper" cx="394" cy="343" r="2.6"/><circle class="ln f-paper" cx="446" cy="343" r="2.6"/>
+  <circle class="ln f-paper" cx="474" cy="343" r="2.6"/><circle class="ln f-paper" cx="526" cy="343" r="2.6"/>
+  <circle class="ln f-paper" cx="554" cy="343" r="2.6"/><circle class="ln f-paper" cx="606" cy="343" r="2.6"/>
+</g>
+<g class="label"><rect class="tag" x="430" y="400" width="140" height="24"/><text class="lbl" x="500" y="417" text-anchor="middle">Cooks at stations</text></g>
+
+<!--from 2-->
+<!-- the plate, under its cloche, on its way to tasting -->
+<g class="wob">
+  <path class="edge" d="M372,374 C330,388 290,386 250,366"/>
+  <path class="head" d="M262,362 L249,366 L257,378"/>
+  <path class="ln" d="M286,356 L334,356"/>
+  <path class="ln f-metal" d="M291,355 C291,334 329,334 329,355 Z"/>
+  <circle class="ln f-paper" cx="310" cy="333" r="3"/>
+</g>
+<text class="hand" x="310" y="320" text-anchor="middle">the plate</text>
+<!-- Three verification lanes, a plate in each, one being tasted -->
+<g class="wob">
+  <rect class="ln f-check" x="30" y="300" width="212" height="22" rx="11"/>
+  <rect class="ln f-check" x="30" y="330" width="212" height="22" rx="11"/>
+  <rect class="ln f-check" x="30" y="360" width="212" height="22" rx="11"/>
+  <ellipse class="ln f-paper" cx="98" cy="312" rx="16" ry="6"/><path class="ln f-cook" d="M87,310 C89,303 107,303 109,310 Z"/>
+  <ellipse class="ln f-paper" cx="152" cy="342" rx="16" ry="6"/><path class="ln f-cook" d="M141,340 C143,333 161,333 163,340 Z"/>
+  <ellipse class="ln f-paper" cx="74" cy="372" rx="16" ry="6"/><path class="ln f-cook" d="M63,370 C65,363 83,363 85,370 Z"/>
+  <path class="ln tick" d="M206,311 L211,316 L222,305 M206,341 L211,346 L222,335 M206,371 L211,376 L222,365"/>
+  <path class="ln" d="M58,262 C72,274 86,284 102,294"/>
+  <ellipse class="ln f-metal" cx="107" cy="297" rx="8" ry="5" transform="rotate(32 107 297)"/>
+</g>
+<g class="label"><rect class="tag" x="62" y="400" width="156" height="24"/><text class="lbl" x="140" y="417" text-anchor="middle">Verification lanes</text></g>
+<!-- passed plates, back to the chef -->
+<g class="wob">
+  <path class="edge" d="M118,292 C104,262 94,228 92,196"/>
+  <path class="head" d="M84,208 L92,195 L100,207"/>
+  <path class="ln" d="M34,250 L66,250"/>
+  <path class="ln f-metal" d="M37,249 C37,234 63,234 63,249 Z"/>
+  <circle class="ln f-check" cx="66" cy="234" r="8"/>
+  <path class="ln" d="M62,234 L65,237 L70,231"/>
+</g>
+<text class="hand" x="112" y="248">passed plates</text>
+<g class="flag label" transform="rotate(-8 262 283)"><rect class="tag" x="238" y="266" width="48" height="32"/><text class="hand" x="262" y="289" text-anchor="middle">new</text></g>
+<!--/from-->
+</svg>
