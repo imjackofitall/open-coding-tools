@@ -86,7 +86,7 @@ export function board(dir: string, waiting: RegExp, areasRan: Ran, plansRan: Ran
     a.status = str(fm.status).toLowerCase();
     a.parked = PARKED.test(a.status);
     a.next = next(lines);
-    if (!a.prefix || !a.status) problems.push({ file, why: `frontmatter has no ${!a.prefix ? "prefix" : "status"}` });
+    if (!a.prefix || !a.status) problems.push({ file, why: `the front matter has no ${!a.prefix ? "prefix" : "status"}` });
   }
 
   for (const [rel, lines] of planFiles) {
@@ -99,7 +99,7 @@ export function board(dir: string, waiting: RegExp, areasRan: Ran, plansRan: Ran
       continue;
     }
     const status = str(fm.status).toLowerCase();
-    if (!status) problems.push({ file, why: "frontmatter has no status" });
+    if (!status) problems.push({ file, why: "the front matter has no status" });
     if (status === "done") continue;
     area(id).items.push({
       id: str(fm.id) || (/^[A-Z]+\d+/.exec(name)?.[0] ?? name),
@@ -137,7 +137,7 @@ const str = (v: unknown) => (typeof v === "string" || typeof v === "number" ? St
 function frontmatter(lines: string[]): Record<string, unknown> | string {
   if (lines[0]?.trim() !== "---") return "has no frontmatter";
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-  if (end < 0) return `frontmatter is not closed in the ${lines.length} lines read`;
+  if (end < 0) return `the front matter is not closed in the ${lines.length} lines read`;
   try {
     const v: unknown = parseYaml(lines.slice(1, end).join("\n"));
     return v && typeof v === "object" ? (v as Record<string, unknown>) : "the front matter is not a list of fields";

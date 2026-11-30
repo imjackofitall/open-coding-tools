@@ -86,7 +86,7 @@ describe("orders derive, .plans/<area>/ adapter", () => {
     const s = derive(mod, ran(areas), ran(plans));
     expect(s.ok && s.problems).toEqual([
       { file: "p/a/README.md", why: "frontmatter has no prefix" },
-      { file: "p/a/plans/A001 - x.md", why: "frontmatter is not closed in the 3 lines read" },
+      { file: "p/a/plans/A001 - x.md", why: "the front matter is not closed in the 3 lines read" },
       { file: "p/c/README.md", why: "missing" },
     ]);
 
