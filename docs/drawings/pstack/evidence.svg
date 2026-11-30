@@ -1,0 +1,143 @@
+<svg class="art art-evidence" viewBox="0 0 640 420" xmlns="http://www.w3.org/2000/svg">
+<!-- From playbook to evidence, on pstack's overview. Top row: the router's signpost points to the
+     open playbook, which hands the same contract, worker.md, to three agents. They come down to
+     the real surface, an app window an eye watches and a hand clicks, and what they found goes
+     out as a reply: a plate with its cloche lifted and the evidence pinned to the dish. -->
+<title>From playbook to evidence</title>
+<desc>The router, a signpost, points to one playbook's steps, an open book. The book sends three agents off, each holding the same sheet: agents start with worker.md. They verify on the real surface, an app window that a hand clicks and an eye watches. Then comes a reply with evidence: a plate with its cloche lifted and a screenshot pinned to the dish.</desc>
+<style>
+  .art-evidence .fine { stroke-width: 1.2px; }
+  .art-evidence .tick { stroke-width: 2.4px; }
+</style>
+
+<!-- The router: the signpost again, its biggest board pointing at the book -->
+<g class="wob">
+  <path class="ln f-shade" d="M34,168 C46,154 94,154 106,168 Z"/>
+  <rect class="ln f-metal" x="64" y="40" width="12" height="128" rx="3"/>
+  <circle class="ln f-metal" cx="70" cy="38" r="6"/>
+  <g transform="rotate(10 70 66)"><path class="ln f-coord" d="M98,56 L42,56 L30,67 L42,78 L98,78 Z"/><path class="on-ln" d="M48,67 C62,65 74,68 88,66"/></g>
+  <path class="ln f-coord" d="M42,90 L112,90 L130,104 L112,118 L42,118 Z"/>
+  <path class="on-ln" d="M54,100 C74,98 90,101 106,99 M54,109 C70,107 82,110 96,108"/>
+  <g transform="rotate(-10 70 140)"><path class="ln f-coord" d="M98,130 L44,130 L32,140 L44,150 L98,150 Z"/></g>
+  <circle class="f-on" cx="70" cy="67" r="1.8"/><circle class="f-on" cx="70" cy="104" r="1.8"/><circle class="f-on" cx="70" cy="140" r="1.8"/>
+</g>
+<g class="label"><rect class="tag" x="20" y="178" width="100" height="24"/><text class="lbl" x="70" y="195" text-anchor="middle">The router</text></g>
+
+<g class="wob">
+  <path class="edge" d="M138,104 C152,96 162,96 172,100"/>
+  <path class="head" d="M160,92 L173,100 L161,108"/>
+</g>
+
+<!-- One playbook's steps: the open book -->
+<g class="lift">
+  <path class="ln f-knife" d="M177,70 C205,60 231,62 250,72 C269,62 295,60 323,70 L325,142 C297,134 271,136 250,146 C229,136 203,134 175,142 Z"/>
+  <path class="ln f-paper" d="M185,66 C207,57 233,59 250,69 L250,138 C233,129 207,127 185,134 Z"/>
+  <path class="ln f-paper" d="M315,66 C293,57 267,59 250,69 L250,138 C267,129 293,127 315,134 Z"/>
+  <path class="ln f-knife" d="M281,136 L281,158 L286,152 L291,158 L291,134 Z"/>
+</g>
+<g class="wob">
+  <circle class="ln fine" cx="198" cy="80" r="5.5"/><circle class="ln fine" cx="198" cy="99" r="5.5"/><circle class="ln fine" cx="198" cy="118" r="5.5"/>
+  <path class="ln fine" d="M209,79 C219,76 229,76 241,79 M209,98 C221,95 231,95 241,98 M209,117 C217,114 225,114 233,116"/>
+  <path class="ln fine" d="M261,78 C273,75 287,74 303,75 M261,92 C275,89 289,88 303,89 M261,106 C271,103 281,102 291,103"/>
+</g>
+<g class="label"><rect class="tag" x="164" y="178" width="172" height="24"/><text class="lbl" x="250" y="195" text-anchor="middle">One playbook's steps</text></g>
+
+<g class="wob">
+  <path class="edge" d="M334,104 C350,96 362,96 374,100"/>
+  <path class="head" d="M362,92 L375,100 L363,108"/>
+</g>
+
+<!-- The contract, pinned up, and three agents each holding a copy -->
+<g class="lift" transform="rotate(-3 488 36)">
+  <path class="ln f-paper" d="M436,18 L532,18 L542,28 L542,54 L436,54 Z"/>
+  <path class="ln" d="M532,18 L532,28 L542,28"/>
+  <circle class="ln f-knife" cx="488" cy="18" r="4"/>
+</g>
+<text class="lbl" x="488" y="43" text-anchor="middle" transform="rotate(-3 488 36)">worker.md</text>
+<g class="wob" transform="translate(422,96) scale(.7)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  <g transform="rotate(-6 0 50)"><rect class="ln f-paper" x="-12" y="34" width="24" height="30" rx="2"/><path class="ln fine" d="M-7,42 L7,42 M-7,49 L7,49 M-7,56 L3,56"/></g>
+</g>
+<g class="wob" transform="translate(490,96) scale(.7)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <circle class="ln" cx="0" cy="11" r="2.4"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  <g transform="rotate(4 0 50)"><rect class="ln f-paper" x="-12" y="34" width="24" height="30" rx="2"/><path class="ln fine" d="M-7,42 L7,42 M-7,49 L7,49 M-7,56 L3,56"/></g>
+</g>
+<g class="wob" transform="translate(558,96) scale(.7)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  <g transform="rotate(-3 0 50)"><rect class="ln f-paper" x="-12" y="34" width="24" height="30" rx="2"/><path class="ln fine" d="M-7,42 L7,42 M-7,49 L7,49 M-7,56 L3,56"/></g>
+</g>
+<g class="wob"><path class="ln soft" d="M452,62 C446,66 440,68 432,70 M488,62 C488,64 489,66 490,68 M524,62 C532,66 540,68 548,70"/></g>
+<g class="label"><rect class="tag" x="374" y="178" width="232" height="24"/><text class="lbl" x="490" y="195" text-anchor="middle">Agents start with worker.md</text></g>
+
+<g class="wob">
+  <path class="edge" d="M496,208 C504,220 504,232 498,246"/>
+  <path class="head" d="M490,234 L498,247 L506,235"/>
+</g>
+
+<!-- The real surface: the app itself, a hand on its button and an eye on its screen -->
+<g class="lift">
+  <rect class="ln f-check" x="416" y="254" width="176" height="112" rx="8"/>
+  <rect class="ln f-paper" x="424" y="274" width="160" height="84" rx="3"/>
+</g>
+<g class="wob">
+  <circle class="ln f-paper" cx="430" cy="264" r="3"/><circle class="ln f-paper" cx="441" cy="264" r="3"/><circle class="ln f-paper" cx="452" cy="264" r="3"/>
+  <path class="ln soft" d="M436,288 C460,286 484,289 508,287 M436,300 C452,298 466,301 480,299"/>
+  <rect class="ln f-check" x="438" y="320" width="64" height="22" rx="11"/>
+  <path class="on-ln" d="M452,331 C462,329 476,332 488,330"/>
+  <path class="ln f-paper" d="M490,336 L490,318 C490,313 497,313 497,318 L497,330 C497,326 503,326 503,331 C503,327 509,327 509,332 C509,328 515,328 515,333 L515,346 C515,354 509,360 501,360 L497,360 C491,360 487,356 485,350 L481,341 C479,337 485,335 487,339 Z"/>
+  <path class="ln soft" d="M484,312 L480,307 M494,306 L494,300 M504,312 L508,307"/>
+  <path class="ln f-paper" d="M530,306 C540,292 568,292 578,306 C568,320 540,320 530,306 Z"/>
+  <circle class="ln f-check" cx="554" cy="306" r="8"/>
+  <circle class="f-ink" cx="552" cy="306" r="3.4"/>
+  <path class="ln" d="M536,297 L532,291 M546,293 L545,286 M558,293 L560,286 M569,296 L574,291"/>
+</g>
+<g class="label"><rect class="tag" x="392" y="380" width="218" height="24"/><text class="lbl" x="501" y="397" text-anchor="middle">Verify on the real surface</text></g>
+
+<g class="wob">
+  <path class="edge" d="M406,318 C372,334 334,334 300,322"/>
+  <path class="head" d="M312,314 L299,322 L311,331"/>
+</g>
+
+<!-- A reply with evidence: the cloche lifted, the proof pinned to the dish -->
+<g class="lift">
+  <ellipse class="ln f-chef" cx="204" cy="350" rx="82" ry="20"/>
+  <ellipse class="ln f-paper" cx="204" cy="346" rx="62" ry="13"/>
+  <path class="ln f-cook" d="M168,344 C172,326 200,320 214,330 C226,322 244,330 240,344 Z"/>
+</g>
+<g class="wob">
+  <path class="ln" d="M212,334 C216,316 220,300 224,288"/>
+  <g transform="rotate(7 246 272)">
+    <rect class="ln f-paper" x="216" y="246" width="60" height="50" rx="2"/>
+    <rect class="ln f-check" x="222" y="252" width="48" height="28" rx="2"/>
+    <path class="ln tick" d="M236,266 L242,272 L256,258"/>
+    <path class="ln fine" d="M224,288 C238,286 252,289 266,287"/>
+    <circle class="ln f-knife" cx="246" cy="248" r="3.6"/>
+  </g>
+  <g transform="rotate(-28 128 290)">
+    <path class="ln f-metal" d="M90,300 C90,266 166,266 166,300 Z"/>
+    <path class="ln" d="M84,301 C110,305 146,305 172,301"/>
+    <circle class="ln f-paper" cx="128" cy="266" r="4"/>
+  </g>
+  <path class="ln soft" d="M104,238 C112,232 120,230 128,232 M88,254 C92,246 96,242 102,240"/>
+  <path class="ln f-paper" d="M300,262 L301.6,267.4 L307,269 L301.6,270.6 L300,276 L298.4,270.6 L293,269 L298.4,267.4 Z"/>
+</g>
+<g class="label"><rect class="tag" x="112" y="380" width="184" height="24"/><text class="lbl" x="204" y="397" text-anchor="middle">A reply with evidence</text></g>
+</svg>

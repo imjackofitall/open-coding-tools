@@ -21,31 +21,15 @@ pstack is the code form of a way of thinking. Lauren describes engineering with 
 
 Built up in three steps. The router picks a playbook:
 
-```mermaid
-flowchart TB
-  T[A task, with /poteto-mode] --> R[The router]
-  R --> P[One playbook's steps]
-```
+{% drawing "drawings/pstack/route.svg", "", 1 %}
 
 The playbook leans on principles and on other skills, read by path:
 
-```mermaid
-flowchart TB
-  T[A task, with /poteto-mode] --> R[The router]
-  R --> P[One playbook's steps]
-  P --> Pr[Principles it read]
-  P --> S[Skills it calls]
-```
+{% drawing "drawings/pstack/route.svg", "", 2 %}
 
 Every spawned agent starts from the same contract, and verification closes the loop:
 
-```mermaid
-flowchart TB
-  R[The router] --> P[One playbook's steps]
-  P --> W[Agents start with worker.md]
-  W --> V[Verify on the real surface]
-  V --> Rep[A reply with evidence]
-```
+{% drawing "drawings/pstack/evidence.svg" %}
 
 The playbooks, by what they own:
 

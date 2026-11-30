@@ -1,0 +1,118 @@
+<svg class="art art-route" viewBox="0 0 640 420" data-viewbox-1="0 96 640 214" xmlns="http://www.w3.org/2000/svg">
+<!-- How a task moves, a series of two on pstack's overview. Step 1: a task ticket walks the road
+     to the router, a signpost at a crossroads, which sends it down one road to an open playbook;
+     the other roads trail off to playbooks it did not pick. Step 2 hangs the principles it read
+     above the book as lit bulbs, and the skills it calls below it on a rail. -->
+<!--only 1--><title>A task reaches one playbook</title>
+<desc>A task ticket, a task with /poteto-mode, travels along a road to the router, a signpost at a crossroads. The signpost points the task down one road to an open book, one playbook's steps; the other roads trail off to playbooks it did not pick.</desc><!--/only-->
+<!--only 2--><title>A playbook leans on principles and skills</title>
+<desc>The router sends a task with /poteto-mode to one playbook's steps, an open book. New in this step: above the book hang lit bulbs, the principles it read, and below it a rail of tools, the skills it calls.</desc><!--/only-->
+<style>
+  .art-route .fine { stroke-width: 1.2px; }
+  .art-route .faint { stroke-dasharray: 3 6; }
+  .art-route .tick { stroke-width: 2.2px; }
+</style>
+
+<!-- A task: an order ticket, a blue band across its top. -->
+<g class="lift" transform="translate(100,184) rotate(-7)">
+  <path class="ln f-paper" d="M-50,-36 L50,-36 L50,28 L42,35 L34,28 L26,35 L18,28 L10,35 L2,28 L-6,35 L-14,28 L-22,35 L-30,28 L-38,35 L-46,28 L-50,32 Z"/>
+  <path class="ln f-chef" d="M-50,-36 L50,-36 L50,-18 L-50,-18 Z"/>
+  <circle class="f-on" cx="-38" cy="-27" r="2"/><circle class="f-on" cx="-28" cy="-27" r="2"/>
+  <path class="ln fine" d="M-38,-6 C-14,-8 8,-5 30,-7 M-38,6 C-20,4 0,7 16,5 M-38,18 C-14,16 6,19 24,17"/>
+</g>
+<g class="wob"><path class="ln soft" d="M44,232 C70,236 120,236 150,230"/></g>
+<g class="label"><rect class="tag" x="0" y="242" width="200" height="24"/><text class="lbl" x="100" y="259" text-anchor="middle">A task, with /poteto-mode</text></g>
+
+<!-- down the road to the crossroads -->
+<g class="wob">
+  <path class="edge" d="M158,192 C192,204 226,206 264,200"/>
+  <path class="head" d="M251,193 L265,200 L252,208"/>
+</g>
+
+<!-- The router: a signpost at the crossroads, three boards, one road taken. -->
+<g class="wob">
+  <path class="ln f-shade" d="M266,268 C280,252 340,252 354,268 Z"/>
+  <rect class="ln f-metal" x="304" y="130" width="12" height="138" rx="3"/>
+  <circle class="ln f-metal" cx="310" cy="128" r="6"/>
+  <g transform="rotate(-16 310 150)"><path class="ln f-coord" d="M284,140 L344,140 L357,151 L344,162 L284,162 Z"/><path class="on-ln" d="M296,151 C310,149 322,152 334,150"/></g>
+  <path class="ln f-coord" d="M282,178 L364,178 L382,192 L364,206 L282,206 Z"/>
+  <path class="on-ln" d="M296,188 C316,186 334,189 352,187 M296,197 C312,195 326,198 340,196"/>
+  <g transform="rotate(16 310 232)"><path class="ln f-coord" d="M284,222 L344,222 L357,233 L344,244 L284,244 Z"/><path class="on-ln" d="M296,233 C310,231 322,234 334,232"/></g>
+  <circle class="f-on" cx="310" cy="151" r="1.8"/><circle class="f-on" cx="310" cy="192" r="1.8"/><circle class="f-on" cx="310" cy="233" r="1.8"/>
+</g>
+<g class="label"><rect class="tag" x="262" y="276" width="96" height="24"/><text class="lbl" x="310" y="293" text-anchor="middle">The router</text></g>
+
+<!-- the roads not taken, to playbooks left on the shelf -->
+<g class="wob">
+  <path class="ln soft faint" d="M368,146 C388,134 404,128 422,124"/>
+  <path class="ln soft faint" d="M368,240 C386,252 400,258 412,260"/>
+  <rect class="ln f-knife" x="428" y="104" width="9" height="28" rx="2" transform="rotate(-6 432 118)"/>
+  <rect class="ln f-knife" x="439" y="108" width="9" height="24" rx="2"/>
+  <rect class="ln f-knife" x="450" y="102" width="9" height="30" rx="2" transform="rotate(8 454 118)"/>
+  <rect class="ln f-knife" x="416" y="250" width="9" height="26" rx="2" transform="rotate(-8 420 262)"/>
+  <rect class="ln f-knife" x="427" y="246" width="9" height="30" rx="2"/>
+  <path class="on-ln" d="M431,110 L436,109 M441,113 L446,113 M453,108 L458,109 M418,256 L423,255 M429,252 L434,252"/>
+  <path class="ln f-paper" d="M404,276 L448,276 L445,281 L407,281 Z"/>
+  <path class="ln f-paper" d="M418,132 L468,132 L465,137 L421,137 Z"/>
+</g>
+
+<!-- the road taken -->
+<g class="wob">
+  <path class="edge" d="M390,192 C412,184 432,184 454,189"/>
+  <path class="head" d="M442,181 L455,189 L443,198"/>
+</g>
+
+<!-- One playbook: an open book, its steps ticked off one by one. -->
+<g class="lift">
+  <path class="ln f-knife" d="M462,160 C490,150 516,152 535,162 C554,152 580,150 608,160 L610,232 C582,224 556,226 535,236 C514,226 488,224 460,232 Z"/>
+  <path class="ln f-paper" d="M470,156 C492,147 518,149 535,159 L535,228 C518,219 492,217 470,224 Z"/>
+  <path class="ln f-paper" d="M600,156 C578,147 552,149 535,159 L535,228 C552,219 578,217 600,224 Z"/>
+  <path class="ln f-knife" d="M566,226 L566,250 L571,244 L576,250 L576,224 Z"/>
+</g>
+<g class="wob">
+  <circle class="ln fine" cx="483" cy="170" r="5.5"/><circle class="ln fine" cx="483" cy="189" r="5.5"/><circle class="ln fine" cx="483" cy="208" r="5.5"/>
+  <path class="ln tick" d="M480,170 L482.5,172.5 L487,167 M480,189 L482.5,191.5 L487,186"/>
+  <path class="ln fine" d="M494,169 C504,166 514,166 526,169 M494,188 C506,185 516,185 526,188 M494,207 C502,204 510,204 518,206"/>
+  <path class="ln fine" d="M546,168 C558,165 572,164 588,165 M546,182 C560,179 574,178 588,179 M546,196 C556,193 566,192 576,193"/>
+</g>
+<g class="label"><rect class="tag" x="452" y="276" width="166" height="24"/><text class="lbl" x="535" y="293" text-anchor="middle">One playbook's steps</text></g>
+
+<!--from 2-->
+<!-- Principles it read: lit bulbs hanging over the book -->
+<g class="wob">
+  <path class="ln soft" d="M492,0 C494,14 490,28 492,40 M540,0 C538,10 542,20 540,30 M588,0 C590,16 586,32 588,46"/>
+  <rect class="ln f-metal" x="486" y="40" width="12" height="9" rx="2"/>
+  <rect class="ln f-metal" x="534" y="30" width="12" height="9" rx="2"/>
+  <rect class="ln f-metal" x="582" y="46" width="12" height="9" rx="2"/>
+  <circle class="ln f-knife" cx="492" cy="61" r="13"/>
+  <circle class="ln f-knife" cx="540" cy="51" r="13"/>
+  <circle class="ln f-knife" cx="588" cy="67" r="13"/>
+  <path class="on-ln" d="M489,49 L489,56 L486,60 L489,64 L492,60 L495,64 L498,60 L495,56 L495,49 M537,39 L537,46 L534,50 L537,54 L540,50 L543,54 L546,50 L543,46 L543,39 M585,55 L585,62 L582,66 L585,70 L588,66 L591,70 L594,66 L591,62 L591,55"/>
+  <path class="ln soft" d="M470,60 L462,61 M474,76 L467,82 M492,80 L492,88 M518,52 L510,54 M540,70 L540,78 M562,52 L568,56 M610,66 L618,66 M606,82 L612,88 M588,86 L588,94"/>
+</g>
+<g class="wob">
+  <path class="edge" d="M528,146 C520,128 522,110 532,90"/>
+  <path class="head" d="M523,100 L533,89 L538,104"/>
+</g>
+<g class="label"><rect class="tag" x="292" y="42" width="158" height="24"/><text class="lbl" x="371" y="59" text-anchor="middle">Principles it read</text></g>
+
+<!-- Skills it calls: tools hung on a rail under the book -->
+<g class="wob">
+  <path class="edge" d="M612,234 C632,262 634,298 622,328"/>
+  <path class="head" d="M614,316 L622,330 L632,318"/>
+</g>
+<g class="wob">
+  <rect class="ln f-metal" x="446" y="336" width="180" height="8" rx="4"/>
+  <g transform="translate(474,357) rotate(90)"><path class="ln f-metal" d="M0,-5 L26,-6 C37,-6 44,-2 46,3 L0,5 Z"/><path class="ln f-knife" d="M0,-5.5 L-17,-5.5 C-22,-5.5 -22,5.5 -17,5.5 L0,5.5 Z"/></g>
+  <rect class="ln f-knife" x="508" y="344" width="10" height="22" rx="4"/>
+  <path class="ln" d="M509,366 C496,382 500,402 513,402 C526,402 530,382 517,366 M511,366 C505,382 507,397 513,397 C519,397 521,382 515,366"/>
+  <path class="ln" d="M552,362 C553,372 553,380 554,386"/>
+  <rect class="ln f-knife" x="547" y="344" width="10" height="20" rx="4"/>
+  <path class="ln f-metal" d="M538,386 C538,404 570,404 570,386 Z"/>
+  <circle class="ln f-knife" cx="596" cy="352" r="6"/>
+  <path class="ln" d="M592,357 C588,372 584,386 582,400 M600,357 C604,372 608,386 610,400"/>
+</g>
+<g class="label"><rect class="tag" x="300" y="356" width="132" height="24"/><text class="lbl" x="366" y="373" text-anchor="middle">Skills it calls</text></g>
+<g class="flag label" transform="rotate(-8 226 54)"><rect class="tag" x="202" y="38" width="48" height="32"/><text class="hand" x="226" y="61" text-anchor="middle">new</text></g>
+<!--/from-->
+</svg>
