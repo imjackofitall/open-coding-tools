@@ -9,7 +9,7 @@
 <meta name="referrer" content="no-referrer">
 <title>{{ title }}{% if page.url != "/" %} · {{ design.title }}{% endif %}</title>
 {%- if summary %}
-<meta name="description" content="{{ summary | striptags | trim }}">
+<meta name="description" content="{{ summary | inlineMarkdown | striptags | trim }}">
 {%- endif %}
 {%- if design.twins %}
 <link rel="alternate" type="text/markdown" href="{{ page.url | mdUrl }}">
@@ -72,7 +72,7 @@
   <main>
     {%- if eyebrow %}<p class="eyebrow">{{ eyebrow }}</p>{% endif %}
     <h1>{% if swipe %}{{ title | escape | replace(swipe, '<span class="swipe">' ~ swipe ~ '</span>') | safe }}{% else %}{{ title }}{% endif %}</h1>
-    {%- if summary %}<p class="lede">{{ summary }}</p>{% endif %}
+    {%- if summary %}<p class="lede">{{ summary | inlineMarkdown | safe }}</p>{% endif %}
     {{ content | safe }}
     {%- if design.twins %}
     <p class="foot"><span>Markdown for agents: <a href="{{ page.url | mdUrl }}">{{ page.url | mdUrl }}</a></span><span><a href="/llms.txt">llms.txt</a></span></p>

@@ -110,14 +110,20 @@ h2, h3 { position: relative; }
 .anchor { position: absolute; left: -1.1em; color: var(--hairline); text-decoration: none; opacity: 0; }
 h2:hover .anchor, h3:hover .anchor { opacity: 1; }
 p, li { max-width: var(--measure); }
+/* No word left alone on a last line: of a paragraph, a table cell, a caption or a list entry. */
+p, li, td, th, figcaption, .side a, .toc a { text-wrap: pretty; }
+h1, h2, h3 { text-wrap: balance; }
 ul li, ol li { margin: .4rem 0; }
 strong { font-weight: 650; }
 
-/* On-screen controls: `Done` in the Markdown, a key-cap pill here. */
+/* On-screen controls: `Done` in the Markdown, a key-cap pill here. A long one wraps between words,
+   a word longer than the line breaks only where it must, and each line keeps its own edge. Code
+   shows the characters it was written with: no ligatures turning -< or == into other glyphs (after
+   every `font` shorthand, which turns them back on). */
 code {
-  font: 600 .86em var(--font); padding: .08em .5em; border-radius: 7px; white-space: nowrap;
+  font: 600 .86em var(--font); font-variant-ligatures: none; padding: .08em .5em; border-radius: 7px; overflow-wrap: break-word;
   background: var(--panel); color: var(--primary); border: 1px solid var(--edge);
-  box-shadow: 0 1.5px 0 var(--edge);
+  box-shadow: 0 1.5px 0 var(--edge); -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
 
 /* Icons drawn as a mask (`--sf: url(...)`), tinted with the scheme's ink. */
@@ -171,10 +177,16 @@ dialog.zoom img { display: block; max-width: 96vw; max-height: 92vh; border-radi
 /* Tables: a card. */
 table { width: 100%; border-collapse: separate; border-spacing: 0; margin: 1.25rem 0; font-size: .95rem;
   background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); overflow: hidden; box-shadow: var(--card-shadow); }
-th, td { padding: .65rem .9rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hairline); }
+/* A column of short labels next to one of long prose would otherwise be squeezed to a word a line.
+   8rem a column still fits the site's widest table (four columns, one of them 312px of code) in the
+   text column; a phone gets 7rem, so three columns still fit its width. */
+th, td { min-width: 8rem; padding: .65rem .9rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hairline); }
+/* With three columns or fewer there is room for the first, usually the labels, to take more. */
+@media (min-width: 761px) { table:not(:has(td:nth-child(4))) :is(th, td):first-child { min-width: 10rem; } }
 tr:last-child td { border-bottom: 0; }
 th { background: var(--inset); font-weight: 650; font-size: .85rem; }
-td:first-child { white-space: nowrap; }
+/* A Markdown table must have a header row; one left blank draws nothing, not an empty band. */
+thead:not(:has(th:not(:empty))) { display: none; }
 
 /* If it won't work: one card of questions, each opening to its answer. */
 .faqs {
@@ -227,11 +239,11 @@ td:first-child { white-space: nowrap; }
   main table { display: block; overflow-x: auto; }
   /* Long names (a tool's arguments, an id) break rather than widen the page. */
   main :is(p, li) { overflow-wrap: anywhere; }
-  main :is(p, li) > code { white-space: normal; }
   .brand small { display: none; }
   h1 { font-size: 2.1rem; }
   main { padding-top: 1.25rem; }
   main ol > li { padding-left: 2.4rem; }
   .facts dl { grid-template-columns: 1fr; }
   td:first-child { white-space: normal; }
+  th, td { min-width: 7rem; }
 }

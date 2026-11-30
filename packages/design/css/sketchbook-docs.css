@@ -28,8 +28,9 @@
     --ink-faint: #5A6672;
   }
 }
-/* Ink on a pastel fill, in either mode. */
-:root[data-scheme="sketchbook"] { --ink-on-pastel: #26313D; }
+/* Ink on a pastel fill, in either mode. Sand is the docs' own pastel beside the system's six: a
+   statechart's "Tan" group, drawn like the other pastels (dark ink) on light and dark paper. */
+:root[data-scheme="sketchbook"] { --ink-on-pastel: #26313D; --sand: #E8D9BC; }
 
 /* docs.css's colour and font names, pointed at the system's (on body, so they beat themes.css in
    both modes). */
@@ -77,27 +78,30 @@
 :root[data-scheme="sketchbook"] .lede { margin-bottom: 2rem; line-height: 1.5; }
 
 /* The swipe: on dark paper a multiply blend vanishes, so there it is laid under the word instead,
-   with the word in dark ink. */
+   with the word in dark ink. Dark ink off the marker would be dark on dark, so there the marker
+   covers the whole word, ascenders and descenders too, not just the band through its middle. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-mode="light"])[data-scheme="sketchbook"] .swipe { isolation: isolate; color: var(--ink-on-pastel); }
   :root:not([data-mode="light"])[data-scheme="sketchbook"] .swipe::before,
-  :root:not([data-mode="light"])[data-scheme="sketchbook"] .swipe::after { mix-blend-mode: normal; z-index: -1; opacity: 1; }
+  :root:not([data-mode="light"])[data-scheme="sketchbook"] .swipe::after { mix-blend-mode: normal; z-index: -1; opacity: 1; top: -.12em; bottom: -.1em; }
   :root:not([data-mode="light"])[data-scheme="sketchbook"] .swipe::after { opacity: .6; }
 }
 :root[data-mode="dark"][data-scheme="sketchbook"] .swipe { isolation: isolate; color: var(--ink-on-pastel); }
 :root[data-mode="dark"][data-scheme="sketchbook"] .swipe::before,
-:root[data-mode="dark"][data-scheme="sketchbook"] .swipe::after { mix-blend-mode: normal; z-index: -1; opacity: 1; }
+:root[data-mode="dark"][data-scheme="sketchbook"] .swipe::after { mix-blend-mode: normal; z-index: -1; opacity: 1; top: -.12em; bottom: -.1em; }
 :root[data-mode="dark"][data-scheme="sketchbook"] .swipe::after { opacity: .6; }
 
-/* Control names: mono key caps drawn like the system's pills (wobbled edge, hard offset). */
+/* Control names: mono key caps like the system's pills (ink edge, hard offset). Code wraps, and a
+   drawn pseudo-element pill can't follow it across lines (it ends up as one box drawn over the
+   words between), so the edge and offset are the code's own, drawn again on every line. */
 :root[data-scheme="sketchbook"] main code {
-  position: relative; z-index: 0; font: 600 .8em var(--mono); padding: .14em .55em .1em; margin: 0 .1em;
-  background: none; border: 0; box-shadow: none; border-radius: 0; color: var(--ink);
+  font: 600 .8em var(--mono); font-variant-ligatures: none; padding: .14em .55em .1em; margin: 0 .1em; color: var(--ink);
+  background: var(--paper); border: 1.3px solid var(--ink); border-radius: 6px 8px 5px 7px;
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--ink) 22%, transparent);
 }
-:root[data-scheme="sketchbook"] main code::before,
-:root[data-scheme="sketchbook"] main code::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 6px 8px 5px 7px; }
-:root[data-scheme="sketchbook"] main code::before { background: var(--ink); opacity: .22; transform: translate(2px, 2px); filter: url(#w2); }
-:root[data-scheme="sketchbook"] main code::after { background: var(--paper); border: 1.3px solid var(--ink); filter: url(#w1); }
+/* Inside a code block, plain text on the block's own sketched surface (`.sk > *` lifts it above
+   the surface's paper). */
+:root[data-scheme="sketchbook"] main pre code { font: inherit; font-variant-ligatures: none; padding: 0; margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 
 /* Numbered steps: a drawn mint dot, ink line, wobbled like the system's controls; the number sits
    on top unwobbled. */

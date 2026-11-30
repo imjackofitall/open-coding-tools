@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { contrast, paint } from "./colour.js";
 
-// The About page as a reader sees it: every part renders, nothing scrolls sideways, and the
-// numbered points (1, 2 and 2a) are each drawn in their own circle in every scheme.
+// The About page as a reader sees it: every section is listed on the right, the tangent is its own
+// aside, nothing scrolls sideways, and the numbered points (1, 2 and 2a) are each drawn in a
+// readable circle in every scheme.
 
 const errors = [];
 test.beforeEach(async ({ page }) => {
@@ -11,49 +13,60 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(errors, "no script errors").toEqual([]));
 
-test("every section of the About page renders, in order, with its own entry on the right", async ({ page }) => {
+test("the list on the right links to every section of the About page, in order", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/about/");
-  const sections = ["Boiling it down, for me DevOps was, at its core, 2 things", "Why call it a harness, and how do we build trust?",
-    "Who is at fault?", "Wrapping it up"];
-  await expect(page.locator("main h2")).toHaveText(sections.map((s) => new RegExp(`${s.replace(/[?,]/g, "\\$&")}$`)));
-  await expect(page.locator(".toc a")).toHaveText(sections);
-  // The tangent is an idea callout, not a section or a code block.
-  const idea = page.locator("aside.callout.idea");
-  await expect(idea).toContainText("Quick tangent.");
-  await expect(idea).toContainText("Just Culture");
-  await expect(page.locator("main pre")).toHaveCount(0);
-  await expect(page.locator("main blockquote")).toHaveCount(3);
+  const sections = await page.locator("main h2").evaluateAll((hs) => hs.map((h) => `#${h.id}`));
+  const entries = page.getByRole("navigation", { name: "On this page" }).getByRole("link");
+  expect(sections.length).toBeGreaterThan(1);
+  expect(await entries.evaluateAll((as) => as.map((a) => a.getAttribute("href")))).toEqual(sections);
+});
+
+test("the tangent is an aside a screen reader can name, with its Markdown rendered", async ({ page }) => {
+  await page.goto("/about/");
+  // Markdown left unrendered (or indented into a code block) would have no bold lead-in.
+  await expect(page.getByRole("complementary", { name: "Quick tangent" }).locator("strong").first()).toHaveText("Quick tangent.");
+});
+
+test("the sidebar lists About me between Start here and Glossary", async ({ page }) => {
+  await page.goto("/about/");
+  const links = await page.getByRole("navigation", { name: "Sections" }).getByRole("link").allTextContents();
+  expect(links.slice(0, 3).map((s) => s.trim())).toEqual(["Start here", "About me, and why", "Glossary"]);
 });
 
 for (const scheme of ["sketchbook", "classic", "clean"]) {
   for (const mode of ["light", "dark"]) {
-    test(`the tangent reads as an idea callout in ${scheme} ${mode}`, async ({ page }, info) => {
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(`/about/?scheme=${scheme}&mode=${mode}`);
-      const idea = page.locator("aside.callout.idea");
-      await idea.scrollIntoViewIfNeeded();
-      await idea.screenshot({ path: info.outputPath(`idea-${scheme}-${mode}.png`) });
-    });
-  }
-}
-for (const scheme of ["sketchbook", "classic", "clean"]) {
-  for (const mode of ["light", "dark"]) {
-    test(`points 1, 2 and 2a each sit in a circle in ${scheme} ${mode}`, async ({ page }, info) => {
+    test(`points 1, 2 and 2a each sit in a readable circle in ${scheme} ${mode}`, async ({ page }, info) => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(`/about/?scheme=${scheme}&mode=${mode}`);
       const items = page.locator("main ol > li");
       await expect(items).toHaveCount(3);
-      // Each point's marker is drawn: a box of the same size, left of its text, whatever its label.
-      const markers = await items.evaluateAll((lis) => lis.map((li) => {
-        const before = getComputedStyle(li, "::before");
-        return { width: before.width, height: before.height, content: before.content, position: before.position };
-      }));
-      for (const m of markers) expect(m).toMatchObject({ width: markers[0].width, height: markers[0].height, position: "absolute" });
-      expect(markers[2].content).not.toBe(markers[1].content);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const marks = [];
+      for (let i = 0; i < 3; i++) marks.push(await items.nth(i).evaluate(paint, "::before"));
+      // A circle: a filled shape as wide as it is tall, rounded by half, the same size for every point,
+      // its number readable on its fill (WCAG AA, 4.5:1), and the sub-point labelled apart from its parent.
+      const problems = [];
+      marks.forEach((m, i) => {
+        if (!m.fill) problems.push(`point ${i + 1} has no filled marker`);
+        else {
+          if (m.width !== m.height || !(m.radius.endsWith("%") && parseFloat(m.radius) >= 45)) problems.push(`point ${i + 1} is not round: ${m.width} × ${m.height}, ${m.radius}`);
+          if (m.width !== marks[0].width) problems.push(`point ${i + 1} is ${m.width} wide, point 1 is ${marks[0].width}`);
+          if (contrast(m.ink, m.fill) < 4.5) problems.push(`point ${i + 1}'s number contrast ${contrast(m.ink, m.fill).toFixed(2)} (${m.ink} on ${m.fill})`);
+        }
+      });
+      if (marks[2].label === marks[1].label) problems.push("the sub-point has the same label as its parent");
+      expect(problems, problems.join("\n")).toEqual([]);
+      // With a margin, so a drawn edge that sits a little outside the list is in the picture.
       await page.locator("main ol").first().scrollIntoViewIfNeeded();
-      await page.locator("main ol").first().screenshot({ path: info.outputPath(`steps-${scheme}-${mode}.png`) });
+      const b = await page.locator("main ol").first().boundingBox();
+      await page.screenshot({ path: info.outputPath(`steps-${scheme}-${mode}.png`),
+        clip: { x: Math.max(0, b.x - 12), y: b.y - 12, width: b.width + 24, height: b.height + 24 } });
+    });
+
+    test(`the About page fits the width in ${scheme} ${mode}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`/about/?scheme=${scheme}&mode=${mode}`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
   }
 }

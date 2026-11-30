@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { contrast, paint, rgb } from "./colour.js";
 
 // The glossary as a reader uses it: every term listed on the right, the one being read highlighted
 // as the page scrolls, search and source filters that agree with the list, and a link that keeps
@@ -170,29 +171,41 @@ test("on an iPad in portrait, where the list on the right is hidden, the A to Z 
   await page.screenshot({ path: info.outputPath("ipad.png") });
 });
 
-test("on Sketchbook's dark paper, filled badges keep dark ink and the search box stays dark", async ({ page }, info) => {
+test("on Sketchbook's dark paper, a picked source, its tick and the highlighted term stay readable on their pastel fill", async ({ page }, info) => {
   await page.setViewportSize(desktop);
   await page.goto("/glossary/?scheme=sketchbook&mode=dark");
-  const colours = await page.evaluate(() => {
-    const pill = document.querySelector(".glossary-filter .pill");
-    const search = document.querySelector(".glossary-filter .field .wrap");
-    const here = document.querySelector(".toc a.here");
-    const ink = getComputedStyle(document.documentElement).getPropertyValue("--ink-on-pastel").trim();
-    const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
-    return { pill: getComputedStyle(pill).color, here: getComputedStyle(here).color, ink: rgb(ink), search: getComputedStyle(search).backgroundColor };
-  });
-  expect(colours.pill).toBe(colours.ink);
-  expect(colours.here).toBe(colours.ink);
-  // The search box is a shade of the dark paper: every channel well below a white wash.
-  const [r, g, b] = colours.search.match(/\d+/g).map(Number);
-  expect(Math.max(r, g, b)).toBeLessThan(110);
-  await page.locator(".glossary-filter").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath("sketchbook-dark-badges.png") });
+  const badges = { "picked source": page.locator(".glossary-filter .pill:has(input:checked)").first(), "highlighted term": page.locator(".toc a.here") };
+  // Readable is WCAG AA, 4.5:1. Light ink carried over from the dark page onto a pastel fill fails it.
+  const problems = [];
+  for (const [name, badge] of Object.entries(badges)) {
+    const { ink, fill } = await badge.evaluate(paint);
+    if (!fill) problems.push(`the ${name} has no fill`);
+    else if (contrast(ink, fill) < 4.5) problems.push(`the ${name} contrast ${contrast(ink, fill).toFixed(2)} (${ink} on ${fill})`);
+  }
+  // The tick is a graphic, not text: WCAG's 3:1 for non-text contrast.
+  const { fill: pastel } = await badges["picked source"].evaluate(paint);
+  const { fill: tick } = await badges["picked source"].getByRole("checkbox").evaluate(paint);
+  if (contrast(tick, pastel) < 3) problems.push(`the picked source's tick contrast ${contrast(tick, pastel).toFixed(2)} (${tick} on ${pastel})`);
+  expect(problems, problems.join("\n")).toEqual([]);
+  // Close up, with a margin for the drawn edges: the filter bar, and the highlighted term.
+  for (const [name, badge] of [["filter", page.locator(".glossary-filter")], ["highlight", badges["highlighted term"]]]) {
+    await badge.scrollIntoViewIfNeeded();
+    const b = await badge.boundingBox();
+    await page.screenshot({ path: info.outputPath(`sketchbook-dark-${name}.png`),
+      clip: { x: Math.max(0, b.x - 12), y: Math.max(0, b.y - 12), width: b.width + 24, height: b.height + 24 } });
+  }
 });
 
-test("About me sits between Start here and Glossary in the sidebar", async ({ page }) => {
-  await page.goto("/about/");
-  const names = await page.locator(".side a").evaluateAll((els) => els.slice(0, 3).map((a) => a.textContent.trim()));
-  expect(names).toEqual(["Start here", "About me, and why", "Glossary"]);
-  await expect(page.locator("main h1")).toHaveText("About me, and why this exists");
+test("on Sketchbook's dark paper the search box stays dark", async ({ page }) => {
+  await page.setViewportSize(desktop);
+  await page.goto("/glossary/?scheme=sketchbook&mode=dark");
+  // What the reader sees behind the search text: the nearest filled box around the search field.
+  const fill = await page.getByRole("searchbox").evaluate((el) => {
+    for (; el; el = el.parentElement) {
+      const bg = getComputedStyle(el).backgroundColor;
+      if (!/rgba\(.*, 0\)$/.test(bg)) return bg;
+    }
+  });
+  // A shade of the dark paper: every channel well below a white wash.
+  expect(Math.max(...rgb(fill)), fill).toBeLessThan(110);
 });

@@ -86,4 +86,51 @@ addEventListener("DOMContentLoaded", () => {
   addEventListener("glossary:filtered", mark);
   addEventListener("hashchange", mark);
   mark();
+
+  // The sidebar opens on the page being read, wherever it sits in a long list.
+  const here = side?.querySelector("[aria-current]");
+  if (here && side.scrollHeight > side.clientHeight) {
+    const box = side.getBoundingClientRect(), at = here.getBoundingClientRect();
+    side.scrollTop += at.top + at.height / 2 - (box.top + box.height / 2);
+  }
+
+  // A list taller than its box fades at the edge where more of it is hidden.
+  const edges = (list) => {
+    list.classList.toggle("more-above", list.scrollTop > 1);
+    list.classList.toggle("more-below", list.scrollTop + list.clientHeight < list.scrollHeight - 1);
+  };
+  const lists = [side, toc].filter(Boolean);
+  for (const list of lists) list.addEventListener("scroll", () => edges(list), { passive: true });
+
+  // Anything wider than its box (a diagram, a table on a phone, a long line of code) says it
+  // scrolls: overlay scrollbars show nothing until the reader has already scrolled. A wide diagram
+  // brings its own line from the build; the rest get one here, shown while they overflow.
+  const boxes = [...document.querySelectorAll("main figure.diagram .drawing, main table, main pre")];
+  const hintFor = (box) => {
+    const figure = box.closest("figure.diagram");
+    const existing = figure ? figure.querySelector(".scroll-hint") : (box.closest(".sk.table") ?? box).previousElementSibling;
+    if (existing?.matches(".scroll-hint")) return existing;
+    const hint = Object.assign(document.createElement("p"), { className: "scroll-hint", textContent: "Wider than the page: scroll sideways for all of it →" });
+    hint.dataset.auto = "";
+    figure ? figure.prepend(hint) : (box.closest(".sk.table") ?? box).before(hint);
+    return hint;
+  };
+  // Wider means its content, not scrollWidth: a Sketchbook frame's offset shadow is drawn inside a
+  // code block and reaches a few pixels past it, which scrollWidth counts.
+  const wider = (box) => {
+    const r = box.getBoundingClientRect();
+    const edge = r.left + box.clientLeft - box.scrollLeft + box.clientWidth - parseFloat(getComputedStyle(box).paddingRight);
+    return [...box.children].some((c) => c.getBoundingClientRect().right > edge + 1);
+  };
+  const fits = () => {
+    for (const list of lists) edges(list);
+    for (const box of boxes) {
+      const over = wider(box);
+      const hint = over ? hintFor(box) : box.closest("figure.diagram")?.querySelector(".scroll-hint[data-auto]") ?? (box.closest(".sk.table") ?? box).previousElementSibling;
+      if (hint?.matches(".scroll-hint[data-auto]")) hint.hidden = !over;
+    }
+  };
+  addEventListener("resize", fits);
+  addEventListener("load", fits);
+  fits();
 });
