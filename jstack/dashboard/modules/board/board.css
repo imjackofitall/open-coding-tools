@@ -1,0 +1,105 @@
+/* The board: six lanes of cards, and a card opened in a dialog. Sketchbook draws each card and the open
+   card with the system's .sk surface, buttons with .btn and fields with .field; Blue and Clean get a panel
+   and plain controls. A card that waits on the human is tinted apricot, as Orders marks one. Layout only:
+   no design-system edge, filter, font or colour is restyled. */
+
+.dash .board-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; margin: 0 0 .4rem; }
+.dash .board-keys { margin: 0; font-size: .78rem; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .board-keys { font: 600 19px/1.3 var(--hand); color: var(--ink-soft); }
+.dash .board-said { min-height: 1.5em; margin: 0 0 .8rem; font-size: .88rem; color: var(--secondary); }
+.dash .board-said.bad, .dash .board-why { color: var(--destructive); font-weight: 600; }
+:root[data-scheme="sketchbook"] .dash :is(.board-said.bad, .board-why) { color: #B0637A; }
+
+/* Six lanes side by side; three by two in a narrow sheet; stacked on a phone. */
+.dash .board-lanes { container-type: inline-size; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+@container (max-width: 900px) { .dash .board-lanes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 480px) { .dash .board-lanes { grid-template-columns: minmax(0, 1fr); } }
+.dash .board-lane { min-width: 0; min-height: 6rem; padding: .35rem; margin: -.35rem; border-radius: var(--radius-s); }
+/* Where a dragged card will land. */
+.dash .board-lane.over { outline: 2px dashed var(--accent); outline-offset: -2px; }
+:root[data-scheme="sketchbook"] .dash .board-lane.over { outline: 2.5px dashed var(--ink); background: color-mix(in srgb, var(--sky) 22%, transparent); border-radius: 12px 16px 11px 15px; }
+.dash .board-lane h2 { margin: 0 0 .7rem; font: 750 1.05rem/1.2 var(--font); letter-spacing: 0; }
+:root[data-scheme="sketchbook"] .dash .board-lane h2 { font: 700 19px/1.2 var(--display); letter-spacing: -.01em; }
+.dash .board-lane h2 .count { margin-left: .35rem; padding: 0 .45rem; border-radius: 999px; font: 700 .75rem/1.4rem var(--font); background: var(--inset); color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .board-lane h2 .count { background: var(--paper-shade); color: var(--ink); font-family: var(--mono); }
+.dash .board-lane ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; }
+.dash .board-none { margin: 0; font-size: .86rem; color: var(--secondary); }
+.dash .board-more { margin-top: .7rem; padding: 0; border: 0; background: none; color: var(--secondary); font: 600 .84rem var(--font); text-decoration: underline; cursor: pointer; }
+
+/* A card in its lane. */
+.dash .board-card { display: flex; flex-direction: column; gap: .3rem; min-width: 0; padding: .6rem .7rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); cursor: pointer; }
+:root[data-scheme="sketchbook"] .dash .board-card { --lift: 3px; padding: 10px 12px 11px; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.dash .board-card:focus-visible { outline: 2.5px solid var(--accent); outline-offset: 3px; }
+:root[data-scheme="sketchbook"] .dash .board-card:focus-visible { outline: 2.5px dashed var(--ink); outline-offset: 5px; }
+.dash .board-card[draggable]:active { cursor: grabbing; }
+.dash .board-card.needs { border-left: 4px solid var(--warning); background: color-mix(in srgb, var(--warning) 10%, var(--panel)); }
+:root[data-scheme="sketchbook"] .dash .board-card.needs { --tint: color-mix(in srgb, var(--apricot) 32%, var(--paper)); border-left: 0; background: none; }
+.dash .board-card p { margin: 0; overflow-wrap: anywhere; }
+.dash .board-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin: 0; }
+.dash .board-id { font: 700 .74rem var(--mono); padding: .1rem .35rem; border-radius: 5px; background: var(--inset); color: var(--primary); white-space: nowrap; }
+:root[data-scheme="sketchbook"] .dash .board-id { background: var(--paper-shade); border: 0; box-shadow: none; }
+:root[data-scheme="sketchbook"] .dash .board-id::before, :root[data-scheme="sketchbook"] .dash .board-id::after { content: none; }
+.dash .board-area { min-width: 0; font-size: .76rem; color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash :is(.board-size, .board-lane-name) { margin-left: auto; font: 700 .7rem/1.5 var(--mono); padding: 0 .4rem; border: 1px solid var(--edge); border-radius: 999px; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash :is(.board-size, .board-lane-name) { border: 1.3px solid var(--ink); border-radius: 20px 16px 21px 17px; color: var(--ink); background: var(--paper); }
+.dash .board-title { font: 600 .9rem/1.4 var(--font); }
+:root[data-scheme="sketchbook"] .dash .board-title { font: 600 16px/1.35 var(--display); }
+.dash .board-agent { font-size: .84rem; line-height: 1.4; }
+.dash .board-foot { font-size: .74rem; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .board-foot { font: 600 10px/1.6 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); }
+
+/* The open card, and the new idea form: a dialog that scrolls, holding one drawn surface as tall as what
+   it holds, so the drawn edge goes all the way round however far it scrolls. */
+.dash .board-sheet { width: min(46rem, 94vw); max-height: 92vh; padding: 6px 12px 14px 6px; border: 0; background: none; color: var(--primary); overflow: auto; overscroll-behavior: contain; }
+.dash .board-sheet::backdrop { background: color-mix(in srgb, #000 50%, transparent); }
+.dash .board-paper { display: block; padding: 1.25rem 1.5rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); }
+:root[data-scheme="sketchbook"] .dash .board-paper { padding: 24px 28px; background: none; border: 0; border-radius: 0; box-shadow: none; color: var(--ink); }
+.dash .board-paper h2 { margin: .3rem 0 .4rem; font: 750 1.4rem/1.2 var(--font); }
+:root[data-scheme="sketchbook"] .dash .board-paper h2 { font: 800 26px/1.15 var(--display); letter-spacing: -.02em; }
+.dash .board-paper h3 { margin: 1.4rem 0 .5rem; font: 700 1rem/1.3 var(--font); }
+:root[data-scheme="sketchbook"] .dash .board-paper h3 { font: 600 11px/1.4 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-soft); }
+.dash .board-paper header { padding-bottom: .6rem; border-bottom: 1px solid var(--hairline); }
+:root[data-scheme="sketchbook"] .dash .board-paper header { border-bottom: 1.4px dashed var(--ink-faint); }
+.dash .board-paper header p { margin: .2rem 0 0; }
+.dash .board-meta { margin: .15rem 0 0; font-size: .82rem; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .board-meta { color: var(--ink-soft); }
+.dash .board-body > :first-child { margin-top: 0; }
+.dash .board-body > :last-child { margin-bottom: 0; }
+
+.dash :is(.board-checks, .board-asks, .board-log) { margin: 0; padding: 0; list-style: none; display: grid; gap: .7rem; }
+.dash :is(.board-check, .board-asks li) { padding: 0 0 .7rem; border-bottom: 1px solid var(--hairline); }
+:root[data-scheme="sketchbook"] .dash :is(.board-check, .board-asks li) { border-bottom: 1px dashed var(--ink-faint); }
+.dash .board-check p, .dash .board-asks p { margin: .15rem 0 0; }
+.dash .board-check > p:first-child { font-weight: 600; }
+.dash .board-verdict { font-size: .84rem; }
+.dash .board-check.pass .board-verdict { color: var(--success); font-weight: 600; }
+.dash .board-check.fail .board-verdict { color: var(--destructive); font-weight: 600; }
+:root[data-scheme="sketchbook"] .dash .board-check.pass .board-verdict { color: var(--ink); background: color-mix(in srgb, var(--mint) 45%, transparent); padding: 0 .3rem; justify-self: start; display: inline-block; }
+:root[data-scheme="sketchbook"] .dash .board-check.fail .board-verdict { color: var(--ink); background: color-mix(in srgb, var(--rose) 45%, transparent); padding: 0 .3rem; display: inline-block; }
+.dash .board-asks li:not(.open) { color: var(--secondary); }
+.dash .board-log { gap: .25rem; font-size: .84rem; }
+.dash .board-log time { color: var(--secondary); margin-right: .3rem; }
+
+.dash :is(.board-add, .board-edit) { margin-top: 1rem; }
+.dash .board-how { display: flex; gap: 1.2rem; margin: -.4rem 0 .9rem; font-size: .9rem; }
+.dash .board-how label { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+.dash .board-actions { display: flex; flex-wrap: wrap; gap: .7rem; margin: .9rem 0 0; }
+.dash footer.board-actions { margin-top: 1.4rem; padding-top: .9rem; border-top: 1px solid var(--hairline); }
+:root[data-scheme="sketchbook"] .dash footer.board-actions { border-top: 1.4px dashed var(--ink-faint); }
+.dash .board-close { margin-left: auto; }
+.dash .board-sizes { display: flex; gap: .6rem; margin: 0; }
+:root[data-scheme="sketchbook"] .dash .board-sizes .btn[aria-pressed="true"] { --fill: var(--sky); }
+
+/* Blue and Clean: plain controls (the system's .btn and .field are Sketchbook's). */
+:root:not([data-scheme="sketchbook"]) .dash :is(.board-bar, .board-paper) .btn { padding: .3rem .8rem; font: 600 .85rem var(--font); color: var(--primary); background: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius-s); cursor: pointer; }
+:root:not([data-scheme="sketchbook"]) .dash :is(.board-bar, .board-paper) .btn.primary, :root:not([data-scheme="sketchbook"]) .dash .board-sizes .btn[aria-pressed="true"] { background: var(--action); color: var(--onAction); border-color: transparent; }
+:root:not([data-scheme="sketchbook"]) .dash :is(.board-bar, .board-paper) .btn:disabled { opacity: .5; cursor: not-allowed; }
+:root:not([data-scheme="sketchbook"]) .dash .board-paper .field { display: block; margin-bottom: .9rem; }
+:root:not([data-scheme="sketchbook"]) .dash .board-paper .lbl { display: block; margin-bottom: .3rem; font: 600 .8rem var(--font); color: var(--secondary); }
+:root:not([data-scheme="sketchbook"]) .dash .board-paper .help { display: block; margin-top: .3rem; font-size: .78rem; color: var(--secondary); }
+:root:not([data-scheme="sketchbook"]) .dash .board-paper :is(input:not([type="radio"]), textarea, select) { width: 100%; padding: .4rem .6rem; font: 500 .9rem var(--font); color: var(--primary); background: var(--canvas); border: 1px solid var(--edge); border-radius: var(--radius-s); }
+:root[data-scheme="sketchbook"] .dash .board-paper .field select { position: relative; z-index: 1; width: 100%; padding: 11px 14px; font: 16px var(--body); color: var(--ink); background: rgba(255, 255, 255, .5); border: 0; border-radius: 11px; }
+.dash .board-paper .field .help { display: block; }
+
+/* No keyboard on a phone or a tablet's touch screen: no key hint. */
+@media (max-width: 900px), (pointer: coarse) { .dash .board-keys { display: none; } }
