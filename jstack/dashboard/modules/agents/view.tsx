@@ -1,14 +1,17 @@
 "use client";
-// Agent health: the numbers that need the chef first, then every session, longest waiting first.
+// Agent health: the numbers that need the chef first, then every session, longest waiting first, then
+// each agent's to-do list, what it is doing now first.
 import type { CSSProperties } from "react";
 import type { ViewProps } from "../../core/contract";
 import { Kpi, Split } from "../../core/ui/charts";
 import { Age, Empty, Missing } from "../../core/ui/ui";
-import type { AgentState, Agents } from "./index";
+import { type AgentState, type Agents, TODO_WORD, type TodoStatus } from "./index";
 
 const WORD: Record<AgentState, string> = { "needs-you": "needs you", stuck: "stuck", failed: "failed", working: "working", idle: "idle" };
 // The pill's fill, from the Sketchbook palette: rose needs action, apricot waits on the chef.
 const FILL: Record<AgentState, string> = { "needs-you": "var(--apricot)", stuck: "var(--rose)", failed: "var(--rose)", working: "var(--mint)", idle: "none" };
+// Mint marks the task in hand, as it marks a working agent.
+const TODO_FILL: Record<TodoStatus, string> = { in_progress: "var(--mint)", pending: "none", completed: "none", abandoned: "none" };
 const strip: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(11rem, 1fr))", gap: ".75rem", margin: "0 0 1rem" };
 const block: CSSProperties = { display: "block", marginTop: ".3rem" };
 
@@ -74,9 +77,33 @@ export default function AgentsView({ section: s }: ViewProps<Agents>) {
           </table>
         </>
       )}
+      {s.todos.length > 0 && <h2>To-do lists</h2>}
+      {s.todos.map((l) => (
+        <section key={l.name} aria-labelledby={`todos-${l.name}`}>
+          <h3 id={`todos-${l.name}`}>
+            {l.name} {l.at !== null && <small>updated <Age since={l.at} /></small>}
+          </h3>
+          {l.problem ? (
+            <Missing file={s.todosFrom.replace("*", l.name)} why={l.problem} />
+          ) : !l.tasks.length ? (
+            <Empty>Nothing on the list.</Empty>
+          ) : (
+            <ol>
+              {l.tasks.map((t, i) => (
+                <li key={i}>
+                  <span className="pill" style={{ "--fill": TODO_FILL[t.status], ...(TODO_FILL[t.status] !== "none" && { color: "var(--ink-on-pastel)" }) } as CSSProperties}>
+                    {TODO_WORD[t.status]}
+                  </span>{" "}
+                  {t.content} <small>{t.phase}</small>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      ))}
       <p>
         <small>
-          From {s.from}. A working agent with no activity for {stuckAfter} counts as stuck.
+          From {s.from}. A working agent with no activity for {stuckAfter} counts as stuck. To-do lists from {s.todosFrom}.
         </small>
       </p>
     </>

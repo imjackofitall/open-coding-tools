@@ -1,0 +1,27 @@
+{
+  "name": "line-1",
+  "at": "2026-11-01T09:00:00.000Z",
+  "phases": [
+    {
+      "name": "Research",
+      "tasks": [
+        { "content": "Read the brief and the station's files", "status": "completed" }
+      ]
+    },
+    {
+      "name": "Build",
+      "tasks": [
+        { "content": "Write the parser", "status": "completed" },
+        { "content": "Show the result on the page", "status": "in_progress" },
+        { "content": "Test the empty case", "status": "pending" }
+      ]
+    },
+    {
+      "name": "Ship",
+      "tasks": [
+        { "content": "Run the check", "status": "pending" },
+        { "content": "Commit and push", "status": "pending" }
+      ]
+    }
+  ]
+}

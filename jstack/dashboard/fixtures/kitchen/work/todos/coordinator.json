@@ -1,0 +1,20 @@
+{
+  "name": "coordinator",
+  "at": "2026-11-01T08:55:00.000Z",
+  "phases": [
+    {
+      "name": "Wave 1",
+      "tasks": [
+        { "content": "Brief the cooks", "status": "completed" },
+        { "content": "Watch line-1's check", "status": "in_progress" },
+        { "content": "Drop the unused slice", "status": "abandoned" }
+      ]
+    },
+    {
+      "name": "Wave 2",
+      "tasks": [
+        { "content": "Review the wave", "status": "pending" }
+      ]
+    }
+  ]
+}

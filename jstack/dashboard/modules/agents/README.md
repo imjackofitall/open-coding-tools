@@ -1,6 +1,6 @@
 ---
 title: Agents
-summary: Agent health. Who works, who waits on the chef, who is stuck or failed, longest waiting first, and the day's utilisation.
+summary: Agent health. Who works, who waits on the chef, who is stuck or failed, longest waiting first, the day's utilisation, and each agent's to-do list.
 ---
 
 # agents
@@ -22,6 +22,8 @@ the epoch, or null when the adapter cannot tell.
 - Errors in the last hour: failed sessions whose `since` is within the hour.
 - One bar split by state, then every session: those needing the chef first, longest waiting first, then
   working, then idle.
+- Each agent's to-do list, by name: the task in progress first, then pending, then done and dropped,
+  each in the list's own order, with its phase and when the list was written.
 
 A `working` session with no activity for `stuckAfterSeconds`, or none recorded, is shown as stuck, with
 "No activity for 12 min" as its note. It has waited since its last activity. An adapter may also report
@@ -29,6 +31,24 @@ A `working` session with no activity for `stuckAfterSeconds`, or none recorded, 
 
 No sessions and no failed read: the page says "No agents running", the tile is calm and there is no
 badge. A failed read names its file and shows as failed, never as no agents.
+
+## To-do lists
+
+One `<agent>.json` per agent in the `todos` folder (kitchen.config's `[paths.shared] todos`, default
+`work/todos`), as omp's kitchen-todos backend writes them (`.omp/extensions/todos.ts`): a cook's under
+its `COOK_SLICE`, the coordinator's as `coordinator.json`.
+
+```json
+{ "name": "TD1", "at": "2026-12-01T09:00:00.000Z", "phases": [{ "name": "Build", "tasks": [{ "content": "Write it", "status": "in_progress" }] }] }
+```
+
+`status` is `in_progress`, `pending`, `completed` or `abandoned`. A file that is not such a list names
+itself and says why, never shows as an empty list. No folder means no lists. The module reads it with
+one allowlisted command:
+
+| Command | argv | ttl |
+|---|---|---|
+| `agents-todos` | `find <todos> -maxdepth 1 -name *.json -print -exec cat {} ;` | 10 s |
 
 ## History
 
@@ -73,8 +93,8 @@ orchestrator does writes its own adapter. No lease folder reads as no agents.
 ```ts
 import { agents, leases } from "./modules/agents";
 
-// psstack: paths.shared.state + "/leases", and lease_stale_s from kitchen.config
-const health = agents({ source: leases(".git/ps/leases"), stuckAfterSeconds: 600 });
+// psstack: paths.shared.state + "/leases", lease_stale_s and paths.shared.todos from kitchen.config
+const health = agents({ source: leases(".git/ps/leases"), stuckAfterSeconds: 600, todos: "work/todos" });
 export const modules = [/* … */ health.module];
 export const commands = { /* … */ ...health.commands };
 ```

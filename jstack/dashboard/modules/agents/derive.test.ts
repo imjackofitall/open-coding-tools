@@ -1,8 +1,9 @@
 // What can mislead the chef: a quiet agent shown as working, the longest wait not first, an
 // unreadable lease shown as nothing, a day's utilisation averaged by sample count, not by time,
-// and an empty kitchen that shouts.
+// an empty kitchen that shouts, a to-do list that hides what is in hand under what is done, and
+// an unreadable list shown as an empty one.
 import { describe, expect, it } from "vitest";
-import { agents, derive, leases, type AgentSession, type AgentsOptions } from "./index";
+import { agents, derive, leases, parseTodos, type AgentSession, type AgentsOptions } from "./index";
 
 const NOW = Date.parse("2026-11-30T10:00:00Z");
 const MIN = 60_000;
@@ -82,5 +83,50 @@ describe("lease adapter", () => {
 
   it("refuses a folder find would read as an option or that leaves the repo", () => {
     for (const d of ["-delete", "../other", "/abs"]) expect(() => leases(d)).toThrow(/inside the repo/);
+  });
+});
+
+describe("to-do lists", () => {
+  const dir = "work/todos";
+  const file = (name: string, list: unknown) => `${dir}/${name}.json\n${typeof list === "string" ? list : JSON.stringify(list)}\n`;
+  const list = {
+    name: "TD1",
+    at: new Date(at(2)).toISOString(),
+    phases: [
+      { name: "Research", tasks: [{ content: "Read docs", status: "completed" }, { content: "Read code", status: "abandoned" }] },
+      { name: "Build", tasks: [{ content: "Backend", status: "pending" }, { content: "Display", status: "in_progress" }, { content: "Fixtures", status: "pending" }] },
+    ],
+  };
+
+  it("puts the task in hand first, then pending, then done, keeping the list's order within each", () => {
+    const [l] = parseTodos(file("TD1", list), dir);
+    expect(l!.at).toBe(at(2));
+    expect(l!.tasks.map((t) => [t.status, t.content, t.phase])).toEqual([
+      ["in_progress", "Display", "Build"],
+      ["pending", "Backend", "Build"],
+      ["pending", "Fixtures", "Build"],
+      ["completed", "Read docs", "Research"],
+      ["abandoned", "Read code", "Research"],
+    ]);
+  });
+
+  it("shows every agent's list by name, and says why one can't be read instead of showing it empty", () => {
+    const lists = parseTodos([file("TD1", list), file("coordinator", { phases: [] }), file("broken", "{nope"), file("odd", { phases: [{ name: "x", tasks: [{ content: 1 }] }] })].join(""), dir);
+    expect(lists.map((l) => [l.name, l.tasks.length, l.problem])).toEqual([
+      ["broken", 0, "To-do list unreadable: not JSON"],
+      ["coordinator", 0, undefined],
+      ["odd", 0, "To-do list unreadable: no phases of tasks with content and status"],
+      ["TD1", 5, undefined],
+    ]);
+  });
+
+  it("reads work/todos by default, with no folder as no lists and any other failure as missing", () => {
+    const { module, commands } = agents(O);
+    expect(commands["agents-todos"]!.argv.slice(0, 2)).toEqual(["find", dir]);
+    const ran = (stdout: string, code = 0, stderr = "") => module.derive({ now: NOW, history: {}, todos: { done: true, code, stdout, stderr, at: 1 } } as never);
+    expect(ran(file("TD1", list)).todos.map((l) => l.name)).toEqual(["TD1"]);
+    expect([ran("", 1, `find: ${dir}: No such file or directory`).todos, ran("", 1, `find: ${dir}: No such file or directory`).missing]).toEqual([[], []]);
+    expect(ran("", 1, "find: permission denied").missing).toEqual([{ file: `${dir}/*.json`, why: "find exited 1: find: permission denied" }]);
+    expect(agents({ ...O, todos: "kitchen/todos/" }).commands["agents-todos"]!.argv[1]).toBe("kitchen/todos");
   });
 });
