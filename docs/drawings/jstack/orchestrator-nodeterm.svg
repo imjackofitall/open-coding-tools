@@ -4,7 +4,7 @@
      its own (a worktree each, so each counter has a little potted tree). Claude Code, Codex and
      omp each cook there, and all three read one open recipe binder. -->
 <title>This site's orchestrator</title>
-<desc>The chef asks for a team, a worktree each, from a switchboard: nodeterm opens each agent. Three cords run from its plugs to three stations, each a cook at a counter with a little potted tree on it: Claude Code with a pan, Codex with a pot and omp with a wok. All three stations point down to one open binder: files every agent reads.</desc>
+<desc>The chef asks for a team, a worktree each, from a switchboard: nodeterm: the orchestrator. It opens three agents: three cords run from its plugs to three stations, each a cook at a counter with a little potted tree on it: Claude Code with a pan, Codex with a pot and omp with a wok. All three read the kitchen's files, one open binder below them.</desc>
 <style>
   .art-nodeterm .fine { stroke-width: 1.2px; }
 </style>
@@ -43,7 +43,8 @@
   <circle class="ln f-paper" cx="384" cy="112" r="4"/><circle class="ln f-paper" cx="398" cy="112" r="4"/><circle class="ln f-paper" cx="412" cy="112" r="4"/>
   <path class="on-ln" d="M480,108 L512,108 M480,116 L504,116"/>
 </g>
-<g class="label"><rect class="tag" x="330" y="8" width="220" height="24"/><text class="lbl" x="440" y="25" text-anchor="middle">nodeterm opens each agent</text></g>
+<g class="label"><rect class="tag" x="330" y="8" width="220" height="24"/><text class="lbl" x="440" y="25" text-anchor="middle">nodeterm: the orchestrator</text></g>
+<text class="hand" x="528" y="150">opens</text>
 
 <!-- three cords, one to each station -->
 <g class="wob">
@@ -125,5 +126,6 @@
   <path class="ln fine" d="M268,394 C282,391 296,391 310,394 M268,402 C282,399 296,399 310,402 M268,410 C278,408 288,408 296,409 M330,394 C344,391 358,391 372,394 M330,402 C344,399 358,399 372,402 M330,410 C340,408 350,408 358,409"/>
   <path class="ln" d="M314,392 C314,386 326,386 326,392 M314,404 C314,398 326,398 326,404 M314,416 C314,410 326,410 326,416"/>
 </g>
-<g class="label"><rect class="tag" x="222" y="436" width="196" height="24"/><text class="lbl" x="320" y="453" text-anchor="middle">Files every agent reads</text></g>
+<text class="hand" x="334" y="366">read</text>
+<g class="label"><rect class="tag" x="236" y="436" width="168" height="24"/><text class="lbl" x="320" y="453" text-anchor="middle">The kitchen's files</text></g>
 </svg>
