@@ -20,6 +20,9 @@ open issues. Above them is one list of everything that waits on the chef or is b
 
 Plans with status `done` are skipped. A finished plan belongs in history.
 
+Text in a plan title, status or next step shows `backticked` spans as code. Nothing else from markdown is drawn.
+Id and Area take only the width they need; the plan and its status share the rest. On a phone each row stacks.
+
 ## Sources and the adapter
 
 The module reads only through a `PlansAdapter` (`index.ts`): its `sources`, the `commands` those sources name,

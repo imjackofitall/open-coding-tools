@@ -1,0 +1,22 @@
+/* The Orders tables. Id and Area take only what they need (the design gives every cell 8rem);
+   the plan and its status share the rest, so a status reads in two or three lines. */
+.dash .sheet table.orders .id, .dash .sheet table.orders .area { min-width: 0; width: 1%; white-space: nowrap; }
+.dash .sheet table.orders .item, .dash .sheet table.orders .status { min-width: 0; width: 50%; }
+
+/* A phone: each row stacks (id and area, then the plan, then its status) instead of scrolling sideways. */
+@media (max-width: 640px) {
+  :root[data-scheme] .dash .sheet table.orders { display: block; overflow: visible; }
+  .dash .sheet table.orders thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .dash .sheet table.orders tbody { display: block; }
+  .dash .sheet table.orders tr {
+    display: grid; grid-template-columns: 1fr auto; grid-template-areas: "id area" "item item" "status status";
+    gap: .3rem .75rem; padding: .7rem 0; border-bottom: 1px dashed var(--hairline);
+  }
+  :root[data-scheme="sketchbook"] .dash .sheet table.orders tr { border-bottom-color: var(--ink-faint); }
+  .dash .sheet table.orders tr:last-child { border-bottom: 0; }
+  :root[data-scheme] .dash .sheet table.orders tbody tr :is(th, td) { display: block; width: auto; padding: 0; border: 0; }
+  .dash .sheet table.orders .id { grid-area: id; }
+  .dash .sheet table.orders .area { grid-area: area; color: var(--secondary); }
+  .dash .sheet table.orders .item { grid-area: item; }
+  .dash .sheet table.orders .status { grid-area: status; }
+}

@@ -2,31 +2,35 @@
 import type { ViewProps } from "../../core/contract";
 import { Empty, Missing } from "../../core/ui/ui";
 import type { Area, Item, Orders } from "./index";
+import "./orders.css";
 
 const NEEDS = { chef: "Waits on you", blocked: "Blocked" } as const;
 
+/** Text with its `backticked` spans as code. Nothing else from markdown; a lone backtick stays as typed. */
+export const inline = (text: string) => text.split(/`([^`\n]+)`/).map((t, n) => (n % 2 ? <code key={n}>{t}</code> : t));
+
 function Items({ items, area }: { items: Item[]; area?: boolean }) {
   return (
-    <table>
+    <table className="orders">
       <thead>
         <tr>
-          <th scope="col">Id</th>
-          <th scope="col">{area ? "Plan or issue" : "Title"}</th>
-          {area && <th scope="col">Area</th>}
-          <th scope="col">Status</th>
+          <th scope="col" className="id">Id</th>
+          <th scope="col" className="item">{area ? "Plan or issue" : "Title"}</th>
+          {area && <th scope="col" className="area">Area</th>}
+          <th scope="col" className="status">Status</th>
         </tr>
       </thead>
       <tbody>
         {items.map((i) => (
           <tr key={i.file + i.id}>
-            <th scope="row">{i.id}</th>
-            <td>
-              {i.title} {i.kind === "issue" && <small>(issue)</small>}
+            <th scope="row" className="id">{i.id}</th>
+            <td className="item">
+              {inline(i.title)} {i.kind === "issue" && <small>(issue)</small>}
             </td>
-            {area && <td>{i.area}</td>}
-            <td>
+            {area && <td className="area">{i.area}</td>}
+            <td className="status">
               {i.needs && <strong>{NEEDS[i.needs]}: </strong>}
-              {i.note ?? i.status}
+              {inline(i.note ?? i.status)}
             </td>
           </tr>
         ))}
@@ -41,7 +45,7 @@ function AreaBlock({ a }: { a: Area }) {
       <h3>
         {a.title} <small>{[a.prefix, a.status].filter(Boolean).join(", ")}</small>
       </h3>
-      {a.next && <p>Next: {a.next}</p>}
+      {a.next && <p>Next: {inline(a.next)}</p>}
       {a.items.length ? <Items items={a.items} /> : <p>No open plans or issues.</p>}
     </section>
   );
