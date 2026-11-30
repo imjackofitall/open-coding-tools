@@ -41,7 +41,7 @@ The router may "Cite only principles whose leaf SKILL.md you read this session,"
 
 ## Measure twice
 
-`/how` walks through a subsystem, `/why` answers from commits and PR discussions, `/teach` weaves both, and `/recall` rebuilds your recent context. `architect` settles the caller's usage and types first. `arena` runs one brief several times and grafts the best parts; `interrogate` sets other models to break a diff and keeps only findings a run proves.
+`/how` walks through a subsystem, `/why` answers from commits and PR discussions, `/teach` weaves both, and `/recall` rebuilds your recent context. `architect` settles the types and boundaries before any code. `arena` runs one brief several times and grafts the best parts; `interrogate` sets other models to break a diff and keeps only findings a run proves.
 
 ## Recipes and pitfalls
 
