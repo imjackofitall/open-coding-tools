@@ -14,6 +14,12 @@
 # and a second block would loop.
 #
 # There is deliberately no escape hatch.
+#
+# Requirement: GATE-5 A reply claims run, push or build state only with a command behind it
+# A final reply that states such a state MUST be blocked once unless a Bash
+# call in the same turn could show it.
+# Scenario: WHEN a reply says "tests passed" and no test ran this turn THEN the stop is blocked.
+# Relied on: GATE-5 status-claim.test.sh
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 

@@ -27,6 +27,12 @@
 # this gate does not know is refused unless it is read-only.
 #
 # There is deliberately no escape hatch. Spending money is the chef's call.
+#
+# Requirement: GATE-3 No paid run starts without the chef's approval
+# A workflow run, rerun, hosted macOS label or cloud agent command MUST be
+# refused unless kitchen.config in the main checkout approves that action.
+# Scenario: WHEN an agent runs `gh workflow run ci.yml` with nothing approved THEN the gate refuses it.
+# Relied on: GATE-3 no-paid-route.test.sh
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 shopt -s nocasematch

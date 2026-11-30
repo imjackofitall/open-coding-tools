@@ -20,6 +20,12 @@
 # name is how a harness bridge would slip past every gate.
 #
 # There is deliberately no escape hatch. Adding telemetry is the chef's call.
+#
+# Requirement: GATE-4 No new telemetry dependency gets into a manifest
+# An install command or manifest edit that adds a package telemetry-packages.txt
+# lists MUST be refused. Bumping or removing one the manifest has goes through.
+# Scenario: WHEN an agent runs `npm i @sentry/node` THEN the gate refuses it.
+# Relied on: GATE-4 no-telemetry.test.sh
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 shopt -s nocasematch

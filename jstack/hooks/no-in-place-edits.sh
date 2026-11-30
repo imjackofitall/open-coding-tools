@@ -18,6 +18,12 @@
 #
 # There is deliberately no escape hatch. A hatch the agent can invoke itself is
 # not a constraint on the agent.
+#
+# Requirement: GATE-2 A tracked file changes only through the edit tools
+# `sed -i`, `perl -i`, `ruby -i`, and a redirect or `tee` onto a tracked file
+# MUST be refused. A redirect to a new or untracked file goes through.
+# Scenario: WHEN an agent runs `sed -i s/a/b/ README.md` THEN the gate refuses it.
+# Relied on: GATE-2 no-in-place-edits.test.sh
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 

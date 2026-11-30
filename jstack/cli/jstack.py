@@ -26,7 +26,7 @@ from pathlib import Path
 
 import cards
 
-PARTS = ("worker.md", "hooks", "trail", "executive-chef", "cli")
+PARTS = ("worker.md", "hooks", "trail", "executive-chef", "cli", "invariants")
 # The display's shared parts, copied to <kitchen>/dashboard/. The kitchen's own files there
 # (dash.config.ts, adapters/, modules/<kitchen>/) are never in this list, so sync never writes them.
 DASH_PARTS = tuple("dashboard/" + p for p in (
@@ -43,6 +43,7 @@ SELF = shlex.quote(os.path.abspath(__file__))
 WRITES = "Bash|Write|Edit|MultiEdit|NotebookEdit"
 GATES = {
     "archive-not-delete": ("PreToolUse", "Bash"),
+    "invariants-commit": ("PreToolUse", "Bash"),
     "keep-paths-in-repo": ("PreToolUse", WRITES),
     "no-in-place-edits": ("PreToolUse", "Bash"),
     "no-paid-route": ("PreToolUse", WRITES),
@@ -106,6 +107,11 @@ def _edited(kitchen, rel, src):
                 f"cp {shlex.quote(str(f))} {shlex.quote(str(Path(src) / rel))}")
 
 
+# Requirement: SYNC-1 A copy edited in place is refused, never overwritten
+# check MUST exit 3 naming each copied file that differs from jstack.lock or is gone, and sync MUST
+# refuse, writing nothing, rather than copy over a local edit. The fix lands the edit in jstack first.
+# Scenario: WHEN a kitchen's copy of a gate is edited THEN check and sync refuse and the edit stays.
+# Relied on: SYNC-1 test_edit_in_place_is_refused_and_never_overwritten
 def check(kitchen):
     kitchen = Path(kitchen).resolve()
     lock_path = kitchen / "kitchen" / LOCK
@@ -134,6 +140,21 @@ def check(kitchen):
     return _envelope("check", REFUSED if errors else DONE, data, errors, sources)
 
 
+# Requirement: SYNC-2 Only committed jstack is copied
+# sync MUST refuse when jstack's shared parts have uncommitted changes, copying nothing.
+# Scenario: WHEN a shared part has an uncommitted edit THEN sync refuses and the kitchen is untouched.
+# Relied on: SYNC-2 test_uncommitted_jstack_is_refused_and_nothing_copied
+#
+# Requirement: SYNC-3 A dry run lists the change and writes nothing
+# sync --dry-run SHALL list what it would add, change and remove, and any refusal, and MUST NOT write.
+# Scenario: WHEN a dry run follows a change in jstack THEN it lists the change and the kitchen and lock stay as they were.
+# Relied on: SYNC-3 test_dry_run_lists_the_change_and_writes_nothing
+#
+# Requirement: SYNC-4 The kitchen's own display files are never written
+# sync MUST NOT write the kitchen's dash.config.ts, adapters/ or modules/<kitchen>/, on the first
+# sync or any later one.
+# Scenario: WHEN jstack's display core changes THEN sync updates it and the kitchen's own files stay as they were.
+# Relied on: SYNC-4 test_display_lands_in_dashboard_and_kitchen_files_are_never_touched
 def sync(src, kitchen, allow_uncommitted=False, dry_run=False):
     src, kitchen = Path(src).resolve(), Path(kitchen).resolve()
     sources = [{"source": str(src), "readAt": _now()}]
@@ -208,6 +229,11 @@ def sync(src, kitchen, allow_uncommitted=False, dry_run=False):
     return _envelope("sync", DONE, data, [], sources)
 
 
+# Requirement: SYNC-5 Every gate is wired once under its matcher, and nothing else moves
+# hooks SHALL wire every gate jstack ships under its event and matcher, leave every other entry in
+# settings.json alone, and change nothing on a second run.
+# Scenario: WHEN hooks runs twice on a settings file with the kitchen's own hooks THEN each gate is there once and the rest is unchanged.
+# Relied on: SYNC-5 test_wires_every_gate_under_its_matcher_once_and_leaves_the_rest
 def hooks(kitchen, dry_run=False):
     """Merge the copied gates into <kitchen>/.claude/settings.json, leaving every other entry alone."""
     kitchen = Path(kitchen).resolve()

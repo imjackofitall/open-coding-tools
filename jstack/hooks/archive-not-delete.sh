@@ -20,6 +20,13 @@
 #
 # There is deliberately no escape hatch. A hatch the agent can invoke itself is
 # not a constraint on the agent.
+#
+# Requirement: GATE-1 Nothing is deleted for good outside build output and scratch
+# `rm -r`, `git clean` and `find -delete` MUST be refused unless every path is
+# build output, dependencies or inside .scratch/. The refusal points at archive.
+# Scenario: WHEN an agent runs `rm -rf src` THEN the gate refuses it.
+# Scenario: WHEN an agent runs `rm -rf node_modules` THEN it goes through.
+# Relied on: GATE-1 archive-not-delete.test.sh
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 

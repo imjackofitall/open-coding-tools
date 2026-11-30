@@ -27,6 +27,12 @@ esac
 #
 # A reason over 4 KB floods the agent's context. Cut it, keep the whole text in
 # .scratch/hooks/<ts>.log, and end the cut text with that path.
+#
+# Requirement: GATE-6 A gate's reason over 4 KB is cut and kept whole in a log
+# A reason over 4 KB MUST reach the agent cut to 4 KB, ending with the path of
+# .scratch/hooks/<ts>.log, which holds the whole text.
+# Scenario: WHEN a gate refuses with a 10 KB reason THEN the agent gets 4 KB and the path, and the log holds all of it.
+# Relied on: GATE-6 output-cap.test.sh
 HOOK_OUTPUT_MAX=4096
 deny() {
   local msg=$1 rel log tail cut

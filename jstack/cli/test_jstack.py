@@ -170,7 +170,7 @@ class Hooks(unittest.TestCase):
                for event, entries in s["hooks"].items() for e in entries}
         p = lambda *gs: [f"$CLAUDE_PROJECT_DIR/kitchen/hooks/{g}.sh" for g in gs]
         self.assertEqual(got, {
-            ("PreToolUse", "Bash"): ["own.sh"] + p("archive-not-delete", "no-in-place-edits", "no-scratch-scripts",
+            ("PreToolUse", "Bash"): ["own.sh"] + p("archive-not-delete", "invariants-commit", "no-in-place-edits", "no-scratch-scripts",
                                                    "relative-paths", "scoped-searches"),
             ("PreToolUse", "Bash|Write|Edit|MultiEdit|NotebookEdit"): p("keep-paths-in-repo", "no-paid-route",
                                                                         "no-telemetry"),
