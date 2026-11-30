@@ -10,7 +10,7 @@ import { drawFace, faceRows, faceWidth, steel } from "./face.js";
 import { breathe, grid, waveText } from "./fx.js";
 import { dogPhase, nothingRan, tally } from "./model.js";
 import { tierHasDog } from "./palette.js";
-import { closing, finishedLine, rundown, stepSentence, versionLabel } from "./words.js";
+import { closing, finishedLine, rundown, sentenceCase, stepSentence, versionLabel } from "./words.js";
 
 const DEFAULT_PROBES = ["git", "node", "npm", "python3", "jq", "bash", "system", "macos", "user"];
 const hold = { hold: true };
@@ -190,11 +190,11 @@ function askRows(a, w, room = 99) {
 }
 
 /** A question: the text, then the choices with the default already picked, or a field showing what Enter keeps. */
-function askBlock(cells, r, y, v, room = r.y + r.h - y) {
+function askBlock(cells, r, y, v, room = r.y + r.h - y, question = true) {
   const { m, P } = v;
   const a = m.ask;
   const start = y;
-  y += para(cells, r.x, y, r.w, a.text ?? a.id, P.ink, BOLD, 2) + 1;
+  if (question) y += para(cells, r.x, y, r.w, a.text ?? a.id, P.ink, BOLD, 2) + 1;
   const e = v.tier === "e";
   if (a.choices?.length) {
     const fit = Math.max(1, Math.min(a.choices.length, room - (y - start)));
@@ -260,9 +260,10 @@ function failed(cells, r, y, s, v) {
   } else cells.text(r.x, y++, "The output below says why.", P.inkSoft);
   y++;
   const bottom = r.y + r.h;
-  const askH = m.ask ? askRows(m.ask, r.w, 4) + 1 : 0;
+  // The failure already says what happened, so its question shows only the choices.
+  const askH = m.ask ? Math.min(3, m.ask.choices?.length || 1) + 1 : 0;
   if (bottom - askH - y >= 3) tape(cells, { x: r.x, y, w: r.w, h: bottom - askH - y }, s.n, v);
-  if (m.ask) askBlock(cells, r, bottom - askH + 1, v, askH - 1);
+  if (m.ask) askBlock(cells, r, bottom - askH + 1, v, askH - 1, false);
   else hints(cells, v, [...(f.log ? [["l", "full log"]] : []), ["o", "all output"], ["q", "quit"]]);
 }
 
@@ -289,9 +290,10 @@ function tape(cells, r, n, v) {
   for (const it of items) {
     if (it.k === 0) rows.push({ text: `$ ${it.c.cmd}`, at: BOLD });
     else if (it.k === 2) rows.push({ text: `exit ${it.c.exit ?? "on a signal"} · ${sec(it.c.ms ?? 0)}`, quiet: true });
-    else for (const part of wrapHard(it.l.text, w)) rows.push({ text: part });
+    else wrapHard(it.l.text, w).forEach((part, i) => rows.push({ text: part, cont: i > 0 }));
   }
   const shown = rows.slice(-r.h);
+  while (shown[0]?.cont) shown.shift(); // never start on the tail of a cut line
   shown.forEach((row, i) => {
     const y = r.y + i + (r.h - shown.length);
     if (row.quiet) cells.text(r.x, y, row.text, P.inkQuiet, undefined, 0, { maxX: r.x + w });
@@ -404,7 +406,7 @@ function finish(cells, v, lines, keys) {
   const k = v.calm ? 1 : Math.min(1, (v.ms - v.ui.finishFrom) / 700);
   const side = x + LOGO_W + 4;
   const kitchen = kitchenOf(m);
-  const head = [["READY FOR SERVICE", P.ink, BOLD], [`${kitchen ?? "your kitchen"}${m.chef ? ` · chef ${m.chef}` : ""}`, P.inkSoft, ITALIC], [versionLabel(m.version), P.inkQuiet, 0]];
+  const head = [["READY FOR SERVICE", P.ink, BOLD], [`${kitchen ?? "your kitchen"}${m.chef ? ` · chef ${m.chef}` : ""}`, P.inkSoft, ITALIC], [clip(versionLabel(m.version), cells.w - L.margin - side), P.inkQuiet, 0]];
   if (nothingRan(m)) head[0][0] = "ALREADY PLATED";
   if (side + 20 < cells.w - L.margin) {
     logoBlock(cells, x, y, v, { reveal: (px) => px < k * faceWidth(LOGO) });
@@ -464,7 +466,7 @@ function about(cells, r, v) {
   const { P, m } = v;
   let y = r.y + title(cells, r, "about", v);
   const body = [
-    ...wrap(rundown({ version: m.version, kitchen: kitchenOf(m), toGo: tally(m).todo + tally(m).update, others: v.others ?? [] }), r.w),
+    ...wrap(sentenceCase(rundown({ version: m.version, kitchen: kitchenOf(m), toGo: tally(m).todo + tally(m).update, others: v.others ?? [] })), r.w),
     "",
     "Tunes and stings: written for prep, CC BY 4.0 (prep's sound/CREDITS.md).",
     "Paper, ink and type: the Sketchbook, packages/design. Chipolata: jstack/mascot.",
