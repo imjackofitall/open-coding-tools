@@ -134,7 +134,9 @@ export function derive(a: CooksAdapter, { worktrees, sweep, leases, now }: Input
     return undefined;
   };
   const wtOut = read(worktrees, "git worktree list --porcelain");
-  const sweepOut = read(sweep, `${dir}/*/ (git status, git log)`);
+  // No stations folder means no stations yet, not a failed read: a kitchen makes it with its first station.
+  const noFolder = sweep.done && sweep.code !== 0 && sweep.stderr.startsWith(`find: ${dir}: No such file or directory`);
+  const sweepOut = noFolder ? "" : read(sweep, `${dir}/*/ (git status, git log)`);
 
   let leaseNote: Missing | null = null;
   let leaseMap = new Map<string, Lease>();

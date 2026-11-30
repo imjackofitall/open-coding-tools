@@ -19,7 +19,8 @@ A row needs the chef when:
 - a lease that is not `done` has no station.
 
 The badge counts those rows, or reads `failed` when git itself could not be read. Worktrees outside the
-stations folder are not shown.
+stations folder are not shown. A stations folder that does not exist yet reads as no stations, not as a
+failed read: a kitchen makes it with its first station.
 
 ## Sources
 

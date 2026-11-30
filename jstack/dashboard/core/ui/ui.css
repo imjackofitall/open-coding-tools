@@ -37,7 +37,11 @@
 :root[data-scheme="sketchbook"] .dash .sheet thead th { border-bottom: 1.4px solid var(--ink); }
 :root[data-scheme="sketchbook"] .dash .sheet td { padding: 10px 14px 10px 0; font-variant-numeric: tabular-nums; }
 :root[data-scheme="sketchbook"] .dash .sheet tbody tr:not(:last-child) :is(th, td) { border-bottom: 1px dashed var(--ink-faint); }
-@media (max-width: 760px) { :root[data-scheme="sketchbook"] .dash .sheet th { padding-right: 14px; letter-spacing: .1em; } }
+@media (max-width: 760px) {
+  :root[data-scheme="sketchbook"] .dash .sheet th { padding-right: 14px; letter-spacing: .1em; }
+  /* A wide table scrolls inside the sheet on a phone; the page never scrolls sideways. */
+  :root .dash .sheet table, :root[data-scheme="sketchbook"] .dash .sheet table { display: block; overflow-x: auto; }
+}
 /* On a phone a wide table scrolls inside the sheet; the page never scrolls sideways. */
 @media (max-width: 900px) { .dash .sheet table, :root[data-scheme] .dash .sheet table { display: block; overflow-x: auto; } }
 

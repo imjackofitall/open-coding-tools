@@ -66,6 +66,16 @@ describe("cooks derive", () => {
     expect(cooks(A).module.badge?.(s)).toBe("failed");
   });
 
+  it("reads no stations folder as no stations, but a station git still lists there as gone", () => {
+    const none = ran("", 1, "find: stations: No such file or directory\n");
+    const main = ran("worktree /k\nHEAD aaa\nbranch refs/heads/main\n");
+    const s = derive({ ...A, leases: null }, { worktrees: main, sweep: none, now: NOW });
+    expect([s.missing, s.rows]).toEqual([[], []]);
+    expect(cooks(A).module.badge?.(s)).toBeNull();
+    const gone = derive({ ...A, leases: null }, { worktrees, sweep: none, now: NOW });
+    expect(gone.rows.map((r) => r.needs)).toEqual(["Folder gone", "Folder gone"]);
+  });
+
   it("refuses a folder find would read as an option or that leaves the repo", () => {
     for (const stations of ["-delete", "../other", "a/../../b", "/abs"]) expect(() => cooks({ ...A, stations })).toThrow(/inside the repo/);
   });
