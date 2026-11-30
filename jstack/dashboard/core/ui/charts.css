@@ -1,0 +1,99 @@
+/* The charts (charts.tsx) on @open-coding-tools/design's tokens. Blue and Clean draw flat fills on the
+   inset; Sketchbook draws pastel fills with ink edges on dashed tracks, like the system's .bar.
+   Every rule is under .dash, so it holds whatever order the design's stylesheets load in.
+   From makersketch's dashboard.css (.count-bars, .load-trend). */
+
+/* The colours, once. A tone class on any part sets --c; a part with no tone takes the plain fill. */
+.dash .chart {
+  --c-plain: var(--accent); --c-ok: var(--success); --c-warn: var(--warning); --c-bad: var(--destructive);
+  --c-idle: color-mix(in srgb, var(--secondary) 35%, transparent); --c-track: var(--inset);
+  --c-line: var(--accent); --c-area: color-mix(in srgb, var(--accent) 14%, transparent); --c-edge: none;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-scheme="sketchbook"] .dash .chart {
+  --c-plain: var(--sky); --c-ok: var(--mint); --c-warn: var(--apricot); --c-bad: var(--rose); --c-idle: var(--paper-shade);
+  --c-track: none; --c-line: var(--ink); --c-area: color-mix(in srgb, var(--sky) 40%, transparent); --c-edge: var(--ink);
+}
+/* On dark paper a sky wash that strong turns to slate; half as much reads as the same wash. */
+:root[data-mode="dark"][data-scheme="sketchbook"] .dash .chart { --c-area: color-mix(in srgb, var(--sky) 22%, transparent); }
+@media (prefers-color-scheme: dark) { :root:not([data-mode="light"])[data-scheme="sketchbook"] .dash .chart { --c-area: color-mix(in srgb, var(--sky) 22%, transparent); } }
+.dash .chart .ok { --c: var(--c-ok); }
+.dash .chart .warn { --c: var(--c-warn); }
+.dash .chart .bad { --c: var(--c-bad); }
+.dash .chart .idle { --c: var(--c-idle); }
+
+/* For screen readers only. */
+.dash .chart-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Nothing to draw: said quietly. Sketchbook writes it by hand. */
+.dash .chart-none { display: block; font-size: .85rem; font-style: italic; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .chart-none { font: 600 19px/1.2 var(--hand); color: var(--ink-soft); }
+
+/* The plain number beside a shape. */
+.dash .chart-num { font: 700 1rem/1.1 var(--font-round); color: var(--primary); white-space: nowrap; }
+.dash .chart-num small { margin-left: .2em; font: 500 .78rem var(--font); color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .chart-num { font: 800 17px/1.1 var(--display); letter-spacing: -.02em; color: var(--ink); }
+:root[data-scheme="sketchbook"] .dash .chart-num small { font: 500 12px var(--body); letter-spacing: 0; color: var(--ink-soft); }
+
+/* Sparkline: the line takes the room left beside its number and change. */
+.dash .spark { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .65rem; min-width: 0; }
+.dash .chart-line { flex: 1 1 7rem; min-width: 5rem; height: 2.25rem; overflow: visible; }
+.dash .chart-line * { vector-effect: non-scaling-stroke; }
+.dash .chart-base { stroke: var(--hairline); stroke-width: 1; }
+.dash .chart-area { fill: var(--c-area); }
+.dash .chart-stroke { fill: none; stroke: var(--c-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dash .chart-dot { stroke: var(--c-line); stroke-width: 6; stroke-linecap: round; }
+:root[data-scheme="sketchbook"] .dash .chart-base { stroke: var(--ink-faint); stroke-width: 1.4; stroke-dasharray: 4 4; }
+:root[data-scheme="sketchbook"] .dash .chart-stroke { stroke-width: 1.8; }
+:root[data-scheme="sketchbook"] .dash .chart-dot { stroke-width: 7; }
+
+/* The change: the arrow and amount in the tone's colour, then the span it covers. Sketchbook puts the
+   arrow on a pastel pill with an ink edge, since pastel text on paper would not read. */
+.dash .chart-delta { font: 500 .78rem/1.4 var(--font); color: var(--secondary); white-space: nowrap; }
+.dash .chart-delta b { font-weight: 700; color: var(--c, var(--primary)); }
+:root[data-scheme="sketchbook"] .dash .chart-delta { font: 500 13px/1.4 var(--body); color: var(--ink-soft); }
+:root[data-scheme="sketchbook"] .dash .chart-delta b {
+  display: inline-block; padding: 0 7px; font: 600 11px/1.6 var(--mono); color: var(--ink-on-pastel);
+  background: var(--c, var(--paper-shade)); border: 1.3px solid var(--ink); border-radius: 8px 10px 7px 9px;
+}
+/* No tone: ink on the paper's shade, so it reads on light and dark paper. */
+:root[data-scheme="sketchbook"] .dash .chart-delta b:not([class]) { color: var(--ink); }
+
+/* Bars: label, track and number on one row; the track takes the most room. */
+.dash .bars { display: grid; gap: .55rem; font-size: .85rem; }
+.dash .chart-row { display: grid; grid-template-columns: minmax(4.5rem, 1fr) minmax(4rem, 1.5fr) minmax(2.5ch, auto); align-items: center; gap: .6rem; }
+.dash .chart-label { color: var(--secondary); overflow-wrap: anywhere; line-height: 1.3; }
+.dash .chart-row .chart-num { text-align: right; }
+.dash .chart-track { display: block; height: .6rem; border-radius: 99px; background: var(--c-track); overflow: hidden; }
+.dash :is(.chart-track, .split-bar) svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.dash .chart-fill { fill: var(--c, var(--c-plain)); stroke: var(--c-edge); stroke-width: 1.3; }
+:root[data-scheme="sketchbook"] .dash .bars { font-size: 15px; }
+:root[data-scheme="sketchbook"] .dash .chart-label { color: var(--ink-soft); }
+:root[data-scheme="sketchbook"] .dash .chart-track { height: 18px; padding: 3px; border: 1.4px dashed var(--ink-faint); border-radius: 12px; overflow: visible; }
+
+/* Split: one bar of parts, then a key that wraps. */
+.dash .split { display: grid; gap: .5rem; min-width: 0; }
+.dash .split-bar { display: block; height: .75rem; border-radius: 99px; background: var(--c-track); overflow: hidden; }
+:root[data-scheme="sketchbook"] .dash .split-bar { height: 20px; background: var(--paper); border: 1.4px solid var(--ink); border-radius: 10px 13px 9px 12px; }
+.dash .split-keys { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .8rem; color: var(--secondary); }
+.dash .chart-key { display: inline-flex; align-items: baseline; gap: .35rem; white-space: nowrap; }
+.dash .chart-key b { color: var(--primary); }
+.dash .chart-key small { font-size: .9em; }
+.dash .chart-swatch { flex: none; align-self: center; width: .7rem; height: .7rem; border-radius: 3px; background: var(--c, var(--c-plain)); }
+:root[data-scheme="sketchbook"] .dash .split-keys { font: 500 14px/1.5 var(--body); color: var(--ink-soft); }
+:root[data-scheme="sketchbook"] .dash .chart-key b { color: var(--ink); }
+:root[data-scheme="sketchbook"] .dash .chart-swatch { width: 12px; height: 12px; border: 1.2px solid var(--ink); border-radius: 4px 5px 3px 5px; }
+
+/* Kpi: a mono caps label, the number big, then its line and a hint. */
+.dash .kpi { display: grid; gap: .3rem; min-width: 0; align-content: start; }
+.dash .kpi-label { font: 650 .75rem/1.3 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--secondary); }
+.dash .kpi-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem; min-width: 0; }
+.dash .kpi-value b { font: 750 2rem/1.05 var(--font-round); color: var(--primary); overflow-wrap: anywhere; }
+.dash .kpi-value small { font: 500 .9rem var(--font); color: var(--secondary); }
+.dash .kpi-hint { font-size: .78rem; line-height: 1.4; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .kpi-label { font: 600 11px/1.3 var(--mono); letter-spacing: .16em; color: var(--ink-soft); }
+:root[data-scheme="sketchbook"] .dash .kpi-value b { font: 800 34px/1.05 var(--display); letter-spacing: -.03em; color: var(--ink); }
+:root[data-scheme="sketchbook"] .dash .kpi-value small { font: 500 14px var(--body); color: var(--ink-soft); }
+:root[data-scheme="sketchbook"] .dash .kpi-hint { font: 500 13.5px/1.4 var(--body); color: var(--ink-soft); }
+/* In a Kpi the line takes the full width and its change sits under it, the same in every column. */
+.dash .kpi .chart-line { flex-basis: 100%; }
