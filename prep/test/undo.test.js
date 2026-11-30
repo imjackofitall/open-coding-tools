@@ -38,6 +38,29 @@ test("undo puts the tree and git status back, ignored files included", async () 
   assert.equal(after.trimEnd(), before.git.trimEnd());
 });
 
+test("undo puts core.hooksPath back: unset when it was unset, .githooks when it was that", async () => {
+  const get = (dir, key) => {
+    try {
+      return git(dir, "config", "--get", key);
+    } catch {
+      return null;
+    }
+  };
+  for (const was of [null, ".githooks"]) {
+    const dir = kitchen(parent, `undo-hooks-${was ?? "none"}`);
+    if (was) git(dir, "config", "core.hooksPath", was);
+    const { exit, seen } = await run(dir);
+    assert.equal(exit, 0, JSON.stringify(seen.filter((e) => e.type === "failed")));
+    assert.equal(get(dir, "core.hooksPath"), "kitchen/git-hooks");
+    assert.equal(get(dir, "jstack.hooks.chain"), was);
+    const u = scripted();
+    assert.equal(await undo({ repo: dir }, u.events, null), 0);
+    assert.ok(u.seen.some((e) => e.type === "note" && /core\.hooksPath/.test(e.text)));
+    assert.equal(get(dir, "core.hooksPath"), was);
+    assert.equal(get(dir, "jstack.hooks.chain"), null);
+  }
+});
+
 test("a file edited after the run is kept and named", async () => {
   const dir = kitchen(parent, "undo-kept");
   await run(dir);
@@ -51,8 +74,8 @@ test("a file edited after the run is kept and named", async () => {
 
 test("a run that committed: undo refuses and names git revert", async () => {
   const dir = kitchen(parent, "undo-commit");
-  const { exit } = await run(dir, { commit: true });
-  assert.equal(exit, 0);
+  const { exit, seen } = await run(dir, { commit: true });
+  assert.equal(exit, 0, JSON.stringify(seen.filter((e) => e.type === "failed" || e.type === "line").slice(-8)));
   const sha = git(dir, "rev-parse", "HEAD");
   const u = scripted();
   assert.equal(await undo({ repo: dir }, u.events, null), 3);
@@ -82,7 +105,7 @@ test("undo deletes the Keychain item only when the run made it", async () => {
       assert.equal(await undo({ repo: dir }, scripted().events, null), 0);
       const log = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8") : "";
       const deletes = log.split("\n").filter((l) => l.startsWith("delete-generic-password"));
-      assert.deepEqual(deletes, existed ? [] : [`delete-generic-password -s jstack dash -a ${m.kitchen}`]);
+      assert.deepEqual(deletes, existed ? [] : [`delete-generic-password -s jstack dash owner -a ${m.kitchen}`]);
     }
   } finally {
     process.env.PATH = PATH;

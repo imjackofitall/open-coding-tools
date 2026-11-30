@@ -315,9 +315,9 @@ export class Run {
     const { st, facts: f } = this;
     const show = (...cmds) => cmds.filter(Boolean).map((x) => (Array.isArray(x) ? shq(x) : x.show));
     const cmds = {
-      4: show(c.sync, c.check),
-      5: show(c.hooks, { show: `echo '${smokePayload(this.repo)}' | bash kitchen/hooks/archive-not-delete.sh` }),
-      6: show(!f.hasConfig && c.init, !f.ignored && ignoreLine(false)),
+      4: show(c.sync, c.check, !fs.existsSync(path.join(this.repo, "kitchen/invariants-baseline.json")) && c.seedBaseline),
+      5: show(c.hooks, { show: `echo '${smokePayload(this.repo)}' | bash kitchen/hooks/archive-not-delete.sh` }, c.gitHooks),
+      6: show(!f.hasConfig && c.init, !f.ignored && ignoreLine(false, { scratch: !f.ignoredScratch, locks: !f.ignoredLocks })),
       7: show(c.install),
       8: show(f.running && c.stop, c.start, c.status),
       9: show(this.wantLogin ? c.serviceInstall : c.serviceRemove),
@@ -370,6 +370,9 @@ export class Run {
       this.version = d.version ?? this.version;
       this.manifest.set({ version: this.version });
       this.#must(await this.#sh(c().check));
+      // A new kitchen has no invariants baseline, so every count would be over it and git's gates refuse the
+      // first commit. Seed it from today's counts, as a kitchen does by hand.
+      if (!has("kitchen/invariants-baseline.json")) this.#must(await this.#sh(c().seedBaseline));
       await this.#done(`added ${d.added?.length ?? 0}, changed ${d.changed?.length ?? 0}, removed ${d.removed?.length ?? 0}`);
     }
 
@@ -388,7 +391,12 @@ export class Run {
       if (r.exit !== 2) {
         throw new Fail(1, { exit: r.exit, cmd: r.cmd, message: "the gate let git clean through", fix: "jq --version && bash --version" });
       }
-      await this.#done("claude-code wired; the gate refused git clean");
+      // Undo puts core.hooksPath back only when this run set it, so note what it was first.
+      const before = (await capture(["git", "-C", repo, "config", "--get", "core.hooksPath"])).out.trim() || null;
+      this.manifest.set({ hooksPathBefore: before });
+      const g = P.envelope(this.#must(await this.#sh(c().gitHooks)).out)?.data ?? {};
+      if (g.changed) this.manifest.set({ hooksPathSet: g.hooksPath, chainSet: g.was != null });
+      await this.#done(`claude-code and git wired${g.was && g.changed ? `, chaining to ${g.was}` : ""}; the gate refused git clean`);
     }
 
     // 6: the kitchen's card.
@@ -399,9 +407,10 @@ export class Run {
         this.#must(await this.#sh(c().init));
         this.manifest.set({ configWritten: true });
       } else this.#note("your file now: edit dashboard/dash.config.ts");
-      if ((await this.#sh(c().checkIgnore)).exit !== 0) {
+      const need = { scratch: (await this.#sh(c().checkIgnore)).exit !== 0, locks: (await this.#sh(c().checkIgnoreLocks)).exit !== 0 };
+      if (need.scratch || need.locks) {
         const text = has(".gitignore") ? fs.readFileSync(path.join(repo, ".gitignore"), "utf8") : "";
-        const line = ignoreLine(text.length > 0 && !text.endsWith("\n"));
+        const line = ignoreLine(text.length > 0 && !text.endsWith("\n"), need);
         this.#must(await this.#sh(line.argv, { show: line.show }));
         this.manifest.set({ ignoreAdded: true });
       }
@@ -413,28 +422,26 @@ export class Run {
     else if (st.build.state === "done") await this.#skip(7, "already done");
     else {
       this.#step(7);
+      // Whether the owner key was there before: dash install makes it, and undo deletes it only when this run did.
+      this.manifest.set({ keychainExisted: (await capture(c().keychain)).code === 0 });
       const r = this.#must(await this.#sh(c().install, { env: { npm_config_progress: "false" } }));
       if (!has("dashboard/.next/BUILD_ID")) {
         throw new Fail(1, { exit: 0, cmd: r.cmd, message: "dash install exited 0 but there is no dashboard/.next/BUILD_ID", fix: shq(c().install) });
       }
       writeState(repo, { buildMs: r.ms });
-      await this.#done(`built in ${Math.round(r.ms / 1000)} s`);
+      await this.#done(`built in ${Math.round(r.ms / 1000)} s; the owner key is in your login Keychain`);
     }
 
-    // 8: the owner key.
+    // 8: start the display.
     if (!this.mac) await this.#skip(8, "macOS only");
     else if (st.key.state === "done") await this.#skip(8, "already done");
     else {
       this.#step(8);
-      // Whether the item was there before this step: undo deletes it only when this run made it.
-      const before = (await capture(c().keychain)).code === 0;
-      this.manifest.set({ keychainExisted: before });
       if (f.running) this.#must(await this.#sh(c().stop));
       const r = this.#must(await this.#sh(c().start));
       this.manifest.set({ displayStarted: true });
       this.#must(await this.#sh(c().status));
-      this.#note(before ? "key found in the Keychain, not made again" : "key made and kept in your login Keychain. Prep never saw it");
-      this.#note(`to read it: security find-generic-password -s "jstack dash" -a "${this.card.name}" -w`);
+      this.#note("dashboard/bin/dash open hands the owner key to the page; macOS asks you first. Prep never sees it");
       const url = r.out.match(/https?:\/\/\S+/)?.[0] ?? `http://127.0.0.1:${this.card.port}/`;
       await this.#done(`the display answers on ${url}`);
     }
@@ -497,16 +504,23 @@ export class Run {
     this.#step(4, { dry: true });
     await this.#done(preview(await this.#sh(c.syncDry)));
     this.#step(5, { dry: true });
-    if (has("kitchen/hooks")) await this.#done(preview(await this.#sh(c.hooksDry)));
+    if (has("kitchen/hooks")) {
+      const claude = preview(await this.#sh(c.hooksDry));
+      const g = has("kitchen/git-hooks") ? preview(await this.#sh(c.gitHooksDry)) : "not previewed: no kitchen/git-hooks/ yet";
+      await this.#done(`claude-code ${claude}; git ${g}`);
+    }
     else {
-      this.#note(`would run ${shq(c.hooks)}. The gates arrive with sync, so it can't be previewed yet.`);
+      this.#note(`would run ${shq(c.hooks)}, then ${shq(c.gitHooks)}. The gates arrive with sync, so they can't be previewed yet.`);
       await this.#done("not previewed: no kitchen/hooks/ yet");
     }
     this.#step(6, { dry: true });
     if (f.hasConfig) this.#note("dashboard/dash.config.ts exists; dash init leaves it alone");
     else if (f.hasDash) await this.#sh(c.initDry);
     else this.#note(`would run ${shq(c.init)}. dash init arrives with sync, so it can't be previewed yet.`);
-    if (!f.ignored) this.#note(`would run ${ignoreLine(false).show}, adding one line to .gitignore: +.scratch/`);
+    if (!f.ignored) {
+      const line = ignoreLine(false, { scratch: !f.ignoredScratch, locks: !f.ignoredLocks });
+      this.#note(`would run ${line.show}, adding to .gitignore: ${line.lines.map((l) => `+${l}`).join(" ")}`);
+    }
     await this.#done("previewed");
     const later = [
       [7, "build", [c.install]],

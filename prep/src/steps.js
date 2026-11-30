@@ -8,11 +8,11 @@ export const KITCHEN = [
   { n: 1, name: "checks", title: "the checks", writes: "nothing" },
   { n: 2, name: "checkout", title: "the checkout", writes: "nothing" },
   { n: 3, name: "kitchen", title: "the kitchen", writes: "nothing" },
-  { n: 4, name: "sync", title: "copy jstack in", writes: "kitchen/, dashboard/" },
-  { n: 5, name: "gates", title: "the gates", writes: ".claude/settings.json" },
+  { n: 4, name: "sync", title: "copy jstack in", writes: "kitchen/ (with kitchen/invariants-baseline.json), dashboard/" },
+  { n: 5, name: "gates", title: "the gates", writes: ".claude/settings.json, git's core.hooksPath" },
   { n: 6, name: "card", title: "the kitchen's card", writes: "dashboard/dash.config.ts, dashboard/.gitignore, .gitignore" },
-  { n: 7, name: "build", title: "the build", writes: "dashboard/node_modules/, dashboard/.next/", network: true, mac: true },
-  { n: 8, name: "key", title: "the owner key", writes: ".scratch/dash/, a Keychain item", mac: true },
+  { n: 7, name: "build", title: "the build", writes: "dashboard/node_modules/, dashboard/.next/, a Keychain item, .git/jstack/owner.pub", network: true, mac: true },
+  { n: 8, name: "key", title: "start the display", writes: ".scratch/dash/", mac: true },
   { n: 9, name: "login", title: "start at login", writes: "~/Library/LaunchAgents/", mac: true },
   { n: 10, name: "plate", title: "plate it", writes: "a commit" },
 ];
@@ -29,13 +29,13 @@ export const WRITES = ["kitchen", "dashboard", ".claude/settings.json", ".gitign
 
 /** jstack's shared parts in the checkout, the ones sync refuses to copy while they hold uncommitted changes. */
 export const SHARED = [
-  "worker.md", "hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal",
+  "worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal",
   ...["core", "app", "bin", "modules", "package.json", "tsconfig.json", "next.config.ts", "proxy.ts", "vitest.config.ts", "VERSION"]
     .map((p) => `dashboard/${p}`),
 ].map((p) => `jstack/${p}`);
 
 export const MODULES = "overview,git,machine";
-export const KEYCHAIN = "jstack dash";
+export const KEYCHAIN = "jstack dash owner";
 const DASH = "dashboard/bin/dash";
 
 /** The LaunchAgent dash writes for a kitchen (bin/dash's label()). */
@@ -64,14 +64,18 @@ export function commands({ j, card = {}, version = "", plate = WRITES }) {
   return {
     sync: [...jcli, "sync", "--from", j, "--to", ".", "--json"],
     syncDry: [...jcli, "sync", "--from", j, "--to", ".", "--dry-run", "--json"],
+    seedBaseline: ["node", "kitchen/invariants/invariants.ts", "--tighten"],
     check: [...kcli, "check", "--kitchen", ".", "--json"],
     hooks: [...hooks, "--json"],
     hooksDry: [...hooks, "--dry-run", "--json"],
+    gitHooks: [...kcli, "hooks", "--kitchen", ".", "--runtime", "git", "--json"],
+    gitHooksDry: [...kcli, "hooks", "--kitchen", ".", "--runtime", "git", "--dry-run", "--json"],
     smoke: ["bash", "kitchen/hooks/archive-not-delete.sh"],
     init,
     initDry: [...init, "--dry-run"],
     config: [DASH, "config", "--json"],
     checkIgnore: ["git", "check-ignore", "-q", ".scratch/dash/dash.log"],
+    checkIgnoreLocks: ["git", "check-ignore", "-q", "card.md.lock"],
     install: [DASH, "install"],
     start: [DASH, "start"],
     stop: [DASH, "stop"],
@@ -86,10 +90,14 @@ export function commands({ j, card = {}, version = "", plate = WRITES }) {
   };
 }
 
-/** The ignore line dashboard.md asks for, shown as the command it is. noNewline: .gitignore doesn't end in one. */
-export function ignoreLine(noNewline) {
-  const text = noNewline ? "\\n.scratch/\\n" : ".scratch/\\n";
-  return { argv: ["sh", "-c", `printf '${text}' >> .gitignore`], show: `printf '${text}' >> .gitignore` };
+/**
+ * The ignore lines a kitchen needs, shown as the command it is: .scratch/ (dashboard.md) and *.md.lock (card locks).
+ * need: { scratch, locks }, true for each line the repo doesn't ignore yet. noNewline: .gitignore doesn't end in one.
+ */
+export function ignoreLine(noNewline, need = { scratch: true, locks: true }) {
+  const lines = [need.scratch && ".scratch/", need.locks && "*.md.lock"].filter(Boolean);
+  const text = (noNewline ? "\\n" : "") + lines.map((l) => `${l}\\n`).join("");
+  return { argv: ["sh", "-c", `printf '${text}' >> .gitignore`], show: `printf '${text}' >> .gitignore`, lines };
 }
 
 /** The workshop route: the README's commands, run in the checkout. */

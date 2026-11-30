@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { shq } from "../src/run.js";
-import { commands } from "../src/steps.js";
+import { commands, ignoreLine } from "../src/steps.js";
 import { REPO } from "./helpers.js";
 
 const docs = ["adopting.md", "dashboard.md"].map((f) => fs.readFileSync(path.join(REPO, "docs", "jstack", f), "utf8"));
@@ -37,10 +37,14 @@ for (const card of cards) {
     const c = commands({ j: "../open-coding-tools/jstack", card, version: "sha256:1a2b3c4d5e6f" });
     const docsOnes = ["sync", "syncDry", "check", "hooks", "hooksDry", "init", "initDry", "install", "start", "stop", "serviceInstall"];
     for (const k of docsOnes) assert.ok(blocks.has(bare(c[k])), `${k}: ${bare(c[k])} is in no code block of adopting.md or dashboard.md`);
-    // The Keychain probe is the docs' read line without -w: prep reads only the exit code, never the token.
-    const read = `security find-generic-password -s "jstack dash" -a "<kitchen>" -w`;
-    assert.ok(blocks.has(read));
-    assert.deepEqual(c.keychain, ["security", "find-generic-password", "-s", "jstack dash", "-a", card.name]);
+    // The Keychain probe reads only the exit code, never the key: no -w.
+    assert.deepEqual(c.keychain, ["security", "find-generic-password", "-s", "jstack dash owner", "-a", card.name]);
+    assert.deepEqual(c.keychainDelete, ["security", "delete-generic-password", "-s", "jstack dash owner", "-a", card.name]);
+    // The git gates: the docs' hooks line with git as the runtime.
+    const git = (argv) => bare(argv).replace("--runtime git", "--runtime claude-code");
+    assert.ok(blocks.has(git(c.gitHooks)), `gitHooks: ${bare(c.gitHooks)}`);
+    assert.deepEqual(c.gitHooks.slice(-3), ["--runtime", "git", "--json"]);
+    assert.deepEqual(c.gitHooksDry.slice(-4), ["--runtime", "git", "--dry-run", "--json"]);
     // dash config --json, dash status and dash service remove are in the docs' prose, not a code block.
     assert.ok(docs[1].includes(`\`${shq(c.serviceRemove)}\` takes it out again`));
     assert.deepEqual(c.config, ["dashboard/bin/dash", "config", "--json"]);
@@ -50,6 +54,12 @@ for (const card of cards) {
     assert.deepEqual(c.init.slice(2), ["--kitchen", card.name, "--chef", card.chef, "--port", String(card.port), "--modules", card.modules]);
   });
 }
+
+test("the ignore lines: both, or only the one the repo lacks", () => {
+  assert.equal(ignoreLine(false).show, "printf '.scratch/\\n*.md.lock\\n' >> .gitignore");
+  assert.equal(ignoreLine(true, { scratch: false, locks: true }).show, "printf '\\n*.md.lock\\n' >> .gitignore");
+  assert.deepEqual(ignoreLine(false, { scratch: true, locks: false }).lines, [".scratch/"]);
+});
 
 test("the gate smoke test is the payload jstack's own test refuses", () => {
   const t = fs.readFileSync(path.join(REPO, "jstack", "hooks", "test", "archive-not-delete.test.sh"), "utf8");

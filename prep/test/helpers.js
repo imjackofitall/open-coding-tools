@@ -35,8 +35,8 @@ function copyPrep(oct) {
 }
 
 /**
- * A checkout beside its kitchens: <parent>/open-coding-tools with jstack/ at this repo's HEAD (git archive, so
- * the working tree's other changes don't count) and prep's files, committed. stub: a jstack.ts to use instead.
+ * A checkout beside its kitchens: <parent>/open-coding-tools with jstack/ as this repo's working tree has it (the
+ * files git tracks or would add, so node_modules and builds stay out) and prep's files, committed. stub: a jstack.ts to use instead.
  */
 export function checkout(parent = tmp(), { stub } = {}) {
   const oct = path.join(parent, "open-coding-tools");
@@ -46,8 +46,11 @@ export function checkout(parent = tmp(), { stub } = {}) {
     fs.writeFileSync(path.join(oct, "jstack", "worker.md"), "# worker\n");
     fs.writeFileSync(path.join(oct, "jstack", "cli", "jstack.ts"), stub);
   } else {
-    const tar = execFileSync("git", ["-C", REPO, "archive", "HEAD", "jstack"], { maxBuffer: 1 << 28 });
-    execFileSync("tar", ["-x", "-C", oct], { input: tar });
+    const files = git(REPO, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "jstack").split("\0");
+    for (const f of files.filter((f) => f && fs.existsSync(path.join(REPO, f)))) {
+      fs.mkdirSync(path.dirname(path.join(oct, f)), { recursive: true });
+      fs.cpSync(path.join(REPO, f), path.join(oct, f), { verbatimSymlinks: true });
+    }
   }
   copyPrep(oct);
   commit(oct);

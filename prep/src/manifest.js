@@ -166,8 +166,14 @@ export async function undo(flags, events, which) {
     service: m.loginExisted === false && (m.serviceInstalled || fs.existsSync(plist(m.kitchen))),
     stop: m.displayStarted && !m.displayRunning,
     keychain: m.keychainExisted === false && (await capture(c.keychain)).code === 0,
+    hooksPath: [],
     remove: [], restore: [], rewrite: [], kept: [], extra: [],
   };
+  // core.hooksPath, only when the run set it and nobody has moved it since.
+  if (m.hooksPathSet && (await capture(["git", "-C", repo, "config", "--get", "core.hooksPath"])).out.trim() === m.hooksPathSet) {
+    act.hooksPath.push(m.hooksPathBefore ? ["git", "config", "core.hooksPath", m.hooksPathBefore] : ["git", "config", "--unset", "core.hooksPath"]);
+    if (m.chainSet) act.hooksPath.push(["git", "config", "--unset", "jstack.hooks.chain"]);
+  }
   for (const [p, f] of Object.entries(m.files ?? {})) {
     const now = sha(path.join(repo, p));
     if (f.kind === "created" && now === null) continue; // already gone
@@ -181,6 +187,7 @@ export async function undo(flags, events, which) {
   if (act.service) say(`run ${shq(c.serviceRemove)}: it removes ${plist(m.kitchen)}, which the run made`);
   if (act.stop) say(`run ${shq(c.stop)}`);
   if (act.keychain) say(`run ${shq(c.keychainDelete)}: the run made that Keychain item`);
+  for (const argv of act.hooksPath) say(`run ${shq(argv)}: the run set git's core.hooksPath`);
   if (act.restore.length) say(`restore ${act.restore.length} changed files from ${m.head?.slice(0, 7)}`);
   for (const [p] of act.rewrite) say(`put back ${p} as it was before the run`);
   if (act.remove.length) say(`delete ${act.remove.length} files the run made`);
@@ -198,6 +205,7 @@ export async function undo(flags, events, which) {
   if (act.service) failed += (await sh(c.serviceRemove)).exit !== 0;
   if (act.stop) failed += (await sh(c.stop)).exit !== 0;
   if (act.keychain) failed += (await sh(c.keychainDelete)).exit !== 0;
+  for (const argv of act.hooksPath) failed += (await sh(argv)).exit !== 0;
   if (act.restore.length) failed += (await sh(["git", "restore", `--source=${m.head}`, "--", ...act.restore])).exit !== 0;
   for (const [p, text] of act.rewrite) {
     fs.writeFileSync(path.join(repo, p), text);

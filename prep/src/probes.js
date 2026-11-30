@@ -132,12 +132,14 @@ export async function probeKitchen(repo, j, mac) {
   const hasConfig = has("dashboard/dash.config.ts");
   const hasDash = has("dashboard/bin/dash");
   const built = has("dashboard/.next/BUILD_ID");
-  const [syncDry, copies, hooksDry, config, ignore, dirty] = await Promise.all([
+  const [syncDry, copies, hooksDry, config, ignore, ignoreLocks, hooksPath, dirty] = await Promise.all([
     run(c.syncDry),
     lock ? run(c.check) : null,
     has("kitchen/cli/jstack.ts") ? run(c.hooksDry) : null,
     hasConfig && hasDash ? run(c.config) : null,
     run(c.checkIgnore),
+    run(c.checkIgnoreLocks),
+    run(["git", "config", "--get", "core.hooksPath"]),
     porcelain(repo, WRITES),
   ]);
   const cfg = envelope(config?.out ?? "");
@@ -156,7 +158,10 @@ export async function probeKitchen(repo, j, mac) {
     hasDash,
     card,
     kitchen,
-    ignored: ignore.code === 0,
+    ignored: ignore.code === 0 && ignoreLocks.code === 0,
+    ignoredScratch: ignore.code === 0,
+    ignoredLocks: ignoreLocks.code === 0,
+    hooksPath: hooksPath.out.trim() || null,
     built,
     running: status?.code === 0,
     keychain: keychain?.code === 0,
@@ -173,12 +178,13 @@ export function states(f, mac) {
   s.sync = !f.lock ? { state: "todo" } : synced ? { state: "done" } : f.sync?.ok
     ? { state: "update", why: `jstack ${f.sync.data?.version ?? "?"} has changes` }
     : { state: "todo", why: f.sync?.errors?.[0]?.message ?? "sync --dry-run gave no envelope" };
-  s.gates = synced && noChange(f.hooks) ? { state: "done" } : { state: "todo" };
+  s.gates = synced && noChange(f.hooks) && f.hooksPath === "kitchen/git-hooks" ? { state: "done" } : { state: "todo" };
   s.card = f.hasConfig && f.ignored ? { state: "done" } : { state: "todo" };
   if (!mac) {
     for (const k of ["build", "key", "login"]) s[k] = { state: "skip", why: "macOS only" };
   } else {
-    s.build = f.built && synced ? { state: "done" } : f.built ? { state: "update" } : { state: "todo" };
+    // dash install makes the owner key too, so a build without the key still has work.
+    s.build = f.built && synced && f.keychain ? { state: "done" } : f.built ? { state: "update", why: f.keychain ? undefined : "no owner key yet" } : { state: "todo" };
     s.key = f.running && s.build.state === "done" ? { state: "done" } : f.running ? { state: "update" } : { state: "todo" };
   }
   return s;
