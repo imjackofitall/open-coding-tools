@@ -214,6 +214,10 @@ async function stop(c) {
   // detached made it a process group leader; Next's workers share its group.
   process.kill(-pid, "SIGTERM");
   for (let i = 0; i < 50 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
+  // An open page's event stream never ends, so Next's graceful shutdown waits for ever. The listener
+  // is closed by now and any write has finished, so killing the group loses nothing.
+  if (alive(pid)) process.kill(-pid, "SIGKILL");
+  for (let i = 0; i < 20 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
   if (alive(pid)) fail(`pid ${pid} is still running`, `kill -9 -${pid}`);
   fs.rmSync(w.pid, { force: true });
   console.log(`stopped pid ${pid}`);

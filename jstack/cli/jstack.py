@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -113,7 +114,7 @@ def check(kitchen):
     return _envelope("check", REFUSED if errors else DONE, data, errors, sources)
 
 
-def sync(src, kitchen):
+def sync(src, kitchen, allow_uncommitted=False):
     src, kitchen = Path(src).resolve(), Path(kitchen).resolve()
     sources = [{"source": str(src), "readAt": _now()}]
     if not kitchen.is_dir():
@@ -125,6 +126,16 @@ def sync(src, kitchen):
         return _envelope("sync", COULD_NOT_RUN, None,
                          [_err("no-jstack", f"{src} has none of {', '.join(PARTS)}",
                                _sync_cmd("<jstack dir>", kitchen))], sources)
+    # The lock holds hashes, not a commit, so a copy of unfinished work would pass for jstack.
+    # Outside git (a downloaded release) there is nothing to check.
+    parts = [p for p in PARTS + DASH_PARTS if (src / p).exists()]
+    dirty = subprocess.run(["git", "-C", str(src), "status", "--porcelain", "--untracked-files=all", "--", *parts],
+                           capture_output=True, text=True)
+    if dirty.returncode == 0 and dirty.stdout.strip() and not allow_uncommitted:
+        return _envelope("sync", REFUSED, None,
+                         [_err("jstack-uncommitted", f"{src} has uncommitted changes: " +
+                               ", ".join(line[3:] for line in dirty.stdout.splitlines()),
+                               f"git -C {shlex.quote(str(src))} status --short")], sources)
     base = kitchen / "kitchen"
     try:
         old = _read_lock(kitchen)["files"]
@@ -195,12 +206,14 @@ def main(argv=None):
     s = sub.add_parser("sync", help="copy jstack's shared parts into <kitchen>/kitchen/ and <kitchen>/dashboard/")
     s.add_argument("--from", dest="src", required=True, metavar="JSTACK_DIR")
     s.add_argument("--to", dest="kitchen", required=True, metavar="KITCHEN_DIR")
+    s.add_argument("--allow-uncommitted", action="store_true",
+                   help="copy jstack's uncommitted changes too (jstack's own tests)")
     c = sub.add_parser("check", help="refuse copied files edited in place")
     c.add_argument("--kitchen", required=True, metavar="KITCHEN_DIR")
     for p in (s, c):
         p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    env = sync(a.src, a.kitchen) if a.verb == "sync" else check(a.kitchen)
+    env = sync(a.src, a.kitchen, a.allow_uncommitted) if a.verb == "sync" else check(a.kitchen)
     if a.json:
         print(json.dumps(env, indent=2))
     else:

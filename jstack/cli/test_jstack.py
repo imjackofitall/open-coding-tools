@@ -4,9 +4,11 @@ Uses a small fixture jstack in .scratch/test/j7/; RealDisplay syncs the real
 one into a throwaway repo there.
 """
 import json
+import os
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -66,6 +68,21 @@ class SyncCheck(unittest.TestCase):
         edited.unlink()
         self.assertEqual(self.check()[0], 3)
 
+    def test_uncommitted_jstack_is_refused_and_nothing_copied(self):
+        git = lambda *a: subprocess.run(["git", "-C", str(self.js), *a], check=True, capture_output=True)
+        git("init", "-q")
+        git("add", ".")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "jstack")
+        (self.js / "hooks/gate.sh").write_text("exit 1\n")
+        code, env = self.sync()
+        self.assertEqual((code, env["errors"][0]["code"]), (3, "jstack-uncommitted"))
+        self.assertIn("hooks/gate.sh", env["errors"][0]["message"])
+        self.assertFalse((self.k / "kitchen").exists())
+        # A change outside the shared parts does not block.
+        (self.js / "hooks/gate.sh").write_text("exit 0\n")
+        (self.js / "README.md").write_text("edited\n")
+        self.assertEqual(self.sync()[0], 0)
+
     def test_second_sync_lists_exactly_the_changed_file(self):
         self.sync()
         own = self.k / "kitchen/executive-chef/kitchen-playbook.md"
@@ -124,7 +141,8 @@ class RealDisplay(unittest.TestCase):
         shutil.rmtree(k, ignore_errors=True)
         k.mkdir(parents=True)
         subprocess.run(["git", "init", "-q", str(k)], check=True)
-        code, env = run("sync", "--from", str(HERE.parent), "--to", str(k))
+        # jstack's own test runs on whatever is being changed in it now.
+        code, env = run("sync", "--from", str(HERE.parent), "--to", str(k), "--allow-uncommitted")
         self.assertEqual(code, 0, env["errors"])
         self.assertEqual(run("check", "--kitchen", str(k))[0], 0)
         self.assertFalse((k / "dashboard/dash.config.ts").exists())
@@ -139,6 +157,25 @@ class RealDisplay(unittest.TestCase):
         (k / "dashboard/dash.config.ts").write_text(config + "// edited\n")
         subprocess.run([str(dash), "init"], capture_output=True, timeout=30)
         self.assertTrue((k / "dashboard/dash.config.ts").read_text().endswith("// edited\n"))
+        # dash stop ends a server that ignores SIGTERM, as Next does while a page holds its event stream.
+        # The server is a grandchild in its own session, like the one dash start leaves behind.
+        pidfile = k / ".scratch/dash/dash.pid"
+        pidfile.parent.mkdir(parents=True)
+        subprocess.run([sys.executable, "-c",
+                        "import os, signal, time\n"
+                        "if os.fork() == 0:\n"
+                        "    os.setsid(); signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                        f"    open({str(pidfile)!r} + '.tmp', 'w').write(str(os.getpid()))\n"
+                        f"    os.replace({str(pidfile)!r} + '.tmp', {str(pidfile)!r}); time.sleep(60)\n"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        for _ in range(50):
+            if pidfile.exists():
+                break
+            time.sleep(0.1)
+        pid = int(pidfile.read_text())
+        p = subprocess.run([str(dash), "stop"], capture_output=True, text=True, timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertRaises(ProcessLookupError, os.kill, pid, 0)
         # Type-check the config and everything it imports; node_modules resolve from the repo root.
         (k / "dashboard/tsconfig.check.json").write_text(json.dumps(
             {"extends": "./tsconfig.json", "compilerOptions": {"types": ["node"]}, "include": ["dash.config.ts", "core/**/*.d.ts"]}))

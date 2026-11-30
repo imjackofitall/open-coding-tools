@@ -133,6 +133,8 @@ One path, run from the kitchen's root. It needs macOS, Node 24 or later, and an 
    python3 kitchen/cli/jstack.py check --kitchen .
    ```
 
+   `sync` refuses while the checkout has uncommitted changes in jstack's shared parts, since the lock records hashes and not a commit. Pull to a pushed commit first.
+
 2. Write the kitchen's config. `dash init` writes `dashboard/dash.config.ts` from this repo (its name, the chef from `git config user.name`, the generic modules that need no adapter) and `dashboard/.gitignore`. It never overwrites a config that exists.
 
    ```sh
@@ -157,10 +159,10 @@ One path, run from the kitchen's root. It needs macOS, Node 24 or later, and an 
    `dash status` says whether it runs and answers (exit 0) or not (exit 1), and `dash stop` stops it. The first start makes the owner token for destructive writes and keeps it in the login Keychain. To read it:
 
    ```sh
-   security find-generic-password -s "jstack dash" -a "$(basename "$PWD")" -w
+   security find-generic-password -s "jstack dash" -a "<kitchen>" -w
    ```
 
-   The account is the config's `kitchen` name, which `dash init` sets to the repo's folder name. The pid file and the log are in `.scratch/dash/` under the repo root. The kitchen's `.gitignore` must ignore `.scratch/`.
+   `<kitchen>` is the config's `kitchen` name. `dash init` sets it to the repo's folder name; use the new name if you changed it. The pid file and the log are in `.scratch/dash/` under the repo root. The kitchen's `.gitignore` must ignore `.scratch/`.
 
 5. Start it at login, if wanted. This writes a per-user launchd agent in `~/Library/LaunchAgents/` and needs no sudo:
 
