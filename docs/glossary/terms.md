@@ -407,7 +407,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: GitHub Actions, hosted CI
 
 ## Pull request
-- Definition: The forge's record of a change. One of three routes a plate takes to main; the others are a local merge and the merge queue.
+- Definition: The forge's record of a change. One of three routes a plate takes to main; the others are a local merge and a local merge queue.
 - Source: tools
 - Kitchen: none
 - Synonyms: PR
