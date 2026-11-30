@@ -1,0 +1,33 @@
+/* Verify: one list. Blue and Clean draw each item as a panel; Sketchbook draws it with the system's .sk
+   surface. The picked item is outlined and opens its evidence; items with an agent are quieter. */
+
+.dash .verify-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.2rem; margin: 0 0 .6rem; }
+.dash .verify-bar label { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; }
+.dash .verify-bar select { font: inherit; padding: .2rem .4rem; border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--panel); color: var(--primary); }
+:root[data-scheme="sketchbook"] .dash .verify-bar select { border: 1.3px solid var(--ink); border-radius: 10px 14px 9px 13px; background: var(--paper); color: var(--ink); }
+.dash .verify-quiet { color: var(--secondary); font-size: .86rem; }
+.dash :is(.verify-keys-hint, .verify-said) { margin: 0 0 .8rem; font-size: .8rem; color: var(--secondary); }
+.dash .verify-said:empty { display: none; }
+
+.dash .verify-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .9rem; max-width: 52rem; }
+.dash .verify-item { display: flex; flex-direction: column; gap: .4rem; min-width: 0; padding: .75rem .9rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); cursor: pointer; }
+:root[data-scheme="sketchbook"] .dash .verify-item { --lift: 3px; padding: 12px 14px; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.dash .verify-item.open { outline: 2.5px solid var(--accent); outline-offset: 3px; cursor: auto; }
+:root[data-scheme="sketchbook"] .dash .verify-item.open { outline: 2.5px dashed var(--ink); outline-offset: 5px; }
+.dash .verify-item.theirs:not(.open) { opacity: .7; }
+.dash .verify-item p { margin: 0; overflow-wrap: anywhere; }
+.dash .verify-head code { font: 700 .74rem var(--mono); padding: .1rem .35rem; border-radius: 5px; background: var(--inset); }
+.dash .verify-text { font: 650 1rem/1.4 var(--font); }
+:root[data-scheme="sketchbook"] .dash .verify-text { font: 600 17px/1.35 var(--display); }
+.dash .verify-claim.fail strong { color: var(--destructive); }
+
+.dash .verify-evidence { display: grid; gap: .4rem; }
+.dash .verify-evidence pre { margin: 0; max-height: 22rem; overflow: auto; padding: .6rem .7rem; border-radius: var(--radius-s); background: var(--inset); font: .78rem/1.45 var(--mono); white-space: pre-wrap; }
+.dash .verify-evidence img { max-width: 100%; max-height: 28rem; object-fit: contain; justify-self: start; border: 1px solid var(--edge); border-radius: var(--radius-s); }
+
+.dash .verify-keys { display: flex; gap: .6rem; margin-top: .3rem; }
+.dash .verify-note { margin: .3rem 0 0; }
+.dash .verify-note input { width: 100%; font: inherit; }
+
+/* No keyboard on a phone or a tablet's touch screen: no key hint. */
+@media (max-width: 900px), (pointer: coarse) { .dash .verify-keys-hint, .dash .verify-keys kbd { display: none; } }
