@@ -8,22 +8,11 @@ order: 1
 
 Built up in two steps. What the cooks stand on:
 
-```mermaid
-flowchart TB
-  L[Kitchen layout and prep] --> K[Knives]
-  K --> C[Cooks follow worker.md]
-```
+{% drawing "drawings/jstack/interface.svg", "", 1 %}
 
 Then what keeps them honest:
 
-```mermaid
-flowchart TB
-  L[Kitchen layout and prep] --> K[Knives]
-  K --> C[Cooks follow worker.md]
-  C --> V[Verification lanes]
-  G[Gates every kitchen keeps] --> C
-  V --> D[The kitchen display]
-```
+{% drawing "drawings/jstack/interface.svg", "", 2 %}
 
 ## 1. Kitchen layout and prep
 
@@ -71,7 +60,9 @@ Repo-only paths, scoped searches, no scratch scripts, no in-place edits, archive
 
 ```mermaid
 xychart-beta
-  title "Included Actions minutes a month, by runner (GitHub Pro)"
+  accTitle: Included Actions minutes by runner
+  accDescr: Linux 3,000, Windows 1,800, macOS 290 minutes a month.
+  title "Included Actions minutes a month on GitHub Pro, by runner"
   x-axis ["Linux", "Windows", "macOS"]
   y-axis "Minutes" 0 --> 3200
   bar [3000, 1800, 290]
