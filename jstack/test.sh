@@ -3,9 +3,33 @@
 # invariants, formal, and any folder added later), tsc over the .ts files node runs as they are, and jstack's own
 # invariants check. The display's own tests run with vitest from jstack/dashboard, so they are not here.
 # One line per suite. A failing suite's full output goes to .scratch/test/jstack/<suite>.log.
-# Exit 0 only when every suite passes.
+# Exit 0 only when every suite passes. --at <ref> runs them on a clean copy of that commit instead of this tree.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+
+# Untracked fixtures, other cooks' half-done edits and other runs in this tree must not decide a result. So
+# --at makes a detached worktree of <ref>, links this checkout's node_modules in (no install), runs that
+# commit's own test.sh there, and removes the worktree however the run ends. A failing run's logs are kept.
+if [ "${1-}" = --at ]; then
+  [ -n "${2-}" ] || { echo "usage: jstack/test.sh [--at <ref>]" >&2; exit 2; }
+  sha=$(git rev-parse --verify --quiet "$2^{commit}") || { echo "--at: $2 is not a commit here" >&2; exit 2; }
+  wt=.scratch/at/$sha-$$
+  mkdir -p .scratch/at
+  git worktree add --quiet --detach "$wt" "$sha" || exit 2
+  trap 'git worktree remove --force "$wt"' EXIT
+  trap 'exit 130' INT TERM HUP
+  for nm in node_modules jstack/dashboard/node_modules; do
+    [ -d "$nm" ] && [ -d "$(dirname "$wt/$nm")" ] && ln -s "$PWD/$nm" "$wt/$nm"
+  done
+  bash "$wt/jstack/test.sh"
+  code=$?
+  if [ "$code" -ne 0 ] && [ -d "$wt/.scratch/test/jstack" ]; then
+    rm -rf ".scratch/test/at/$sha" && mkdir -p .scratch/test/at && cp -R "$wt/.scratch/test/jstack" ".scratch/test/at/$sha"
+    echo "failing logs kept in .scratch/test/at/$sha"
+  fi
+  exit "$code"
+fi
+
 logs=.scratch/test/jstack
 mkdir -p "$logs"
 

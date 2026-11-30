@@ -55,6 +55,7 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    one `open` row per cook.
 3. **Send every plate through every lane** the slice needs (`{kitchen: lanes}`), each run by a cook who
    did not cook it. A lane reports `PASS`, `ISSUES` or `BLOCKED` with the commit and the command.
+   Lanes run on a clean copy of that commit, never in the shared tree (jstack's own: `jstack/test.sh --at <commit>`).
    Inconclusive is `BLOCKED`, never `PASS`. `ISSUES` goes back to the slice's cook with the findings.
    Trail: one `lane` row per lane result.
 4. **Integrate** in the kitchen's way, one slice at a time: `playbooks/integrate.md`. Trail: `integrate`.

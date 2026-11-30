@@ -65,4 +65,6 @@ output is kept in `.scratch/test/jstack/`. The tests write only under
 `.scratch/test/` and the system temp folder. They need `bash`, `jq` and Node 24 or later, and the card tests need
 `npm install` at the repo root (the card library reads YAML with the `yaml` package).
 
+`jstack/test.sh --at <ref>` runs the same suites on a clean detached worktree of `<ref>`, so lanes taste a commit as it will land.
+
 The dashboard has its own: `npm test` from `jstack/dashboard/`.
