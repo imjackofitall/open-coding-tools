@@ -1,0 +1,6 @@
+id	date	source	cause	station	fault	change
+F1	2026-11-02	lane	verified-in-dirty-checkout	S1	a suite passed only because an untracked fixture sat in the working tree	every lane runs on a clean worktree of main (test.sh --at)
+F2	2026-11-02	chef	built-before-research	S2	a second date formatter written beside the one in core/ui	
+F3	2026-11-03	lane	verified-in-dirty-checkout	S3	two test runs at once deleted each other's fixtures	every lane runs on a clean worktree of main (test.sh --at)
+F4	2026-11-03	chef	built-before-research	S3	a config reader written before reading the hook that already had one	
+F5	2026-11-03	chef	gated-command-stalls-cook	S3	a cook waited an hour on an approval prompt	cooks never run a command on the sign-off list

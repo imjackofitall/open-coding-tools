@@ -10,6 +10,8 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
 
 - `core/contract.ts`: the shared types. `Read<T>`, `CommandSpec`, `SourceSpec`, `ModuleDef` and `defineModule`,
   `WriteSpec`, `DashConfig` and `defineConfig`, and the stream's `Frame`.
+- `core/config.ts`: reads the kitchen's `kitchen.config` for its `[paths.shared]` table (`readShared`), the folders
+  and files modules such as `trail` and `faults` read.
 - `core/sources/`, `core/sampler.ts`, `core/stream.ts`, `core/writes.ts`, `core/guard.ts`, `core/shell/`: the core.
 - `modules/<id>/`: one folder per generic module, such as `machine` (load and swap from sysctl, DASH-26).
 - `app/`: the Next.js app. `app/kitchen.ts` reads the kitchen's `dash.config.ts` beside it: the config, `modules`

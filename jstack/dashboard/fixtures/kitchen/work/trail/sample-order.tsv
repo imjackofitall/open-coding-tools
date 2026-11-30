@@ -1,0 +1,5 @@
+ts	phase	decision	why	evidence	result
+2026-11-02T09:00:00+00:00	plan	two slices: S1 the reader, S2 the page	each slice has its own check	plans/sample-order.md	done
+2026-11-02T11:30:00+00:00	lane	S1 the reader: gates lane on clean main	a cook's own pass is not evidence	checks/S1.sh in a clean worktree: exit 0	PASS
+2026-11-02T11:30:00+00:00	lane	S2 the page: gates lane on clean main	check before calling it done	checks/S2.sh exit 1: the empty state names no folder	ISSUES
+2026-11-02T14:10:00+00:00	lane	S2 the page: gates lane again	the fix landed in 3f2a1c9	checks/S2.sh exit 0	PASS

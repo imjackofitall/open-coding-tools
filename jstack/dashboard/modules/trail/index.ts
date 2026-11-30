@@ -1,0 +1,129 @@
+// The generic `trail` module: the decision trail. One TSV per order under the kitchen's trail folder
+// ([paths.shared] trail in kitchen.config), one row per decision, as jstack/trail/trail.ts writes it. Shown
+// grouped by order, newest first, each result as written. One allowlisted command reads every file: find runs
+// grep on them, never a shell, and grep's --null puts a NUL after each file name. See README.md.
+//
+// Requirement: TRAILS-1 Every decision shows, grouped by order, newest first
+// The module SHALL show every row of every .tsv under the trail folder, grouped by the order its file names: the
+// order with the newest decision first, and each order's rows newest first (at the same second, the later line
+// first), each with its result as written. A file without the trail header, or a row without every field, MUST
+// show as a problem naming the file and line, never be dropped in silence.
+// Scenario: WHEN two orders' files hold rows THEN the order with the newer row comes first, and its rows newest first.
+// Scenario: WHEN a file has no trail header THEN it shows as a problem naming it.
+// Relied on: TRAILS-1 shows every row grouped by order, newest first, and names a file or row it cannot read
+//
+// Requirement: TRAILS-2 A trail that cannot be read shows as missing, never as no decisions
+// No trail in kitchen.config's [paths.shared], a trail path outside the repo, or a folder find cannot read MUST
+// show as Missing, naming kitchen.config or the folder and why.
+// Scenario: WHEN [paths.shared] names no trail THEN the page says kitchen.config names none.
+// Relied on: TRAILS-2 a trail it cannot read shows as missing, naming the file
+import { ScrollText } from "lucide-react";
+import { lazy } from "react";
+import type { SharedPaths } from "../../core/config";
+import type { CommandSpec, Ran, Read, SourceSpec } from "../../core/contract";
+import { defineModule } from "../../core/contract";
+
+/** A trail file's columns, as jstack/trail/trail.ts writes them. */
+export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result"] as const;
+export type Row = Record<(typeof FIELDS)[number], string> & { line: number };
+export type Order = { order: string; file: string; rows: Row[] };
+export type Problem = { file: string; why: string };
+
+export type Trail =
+  | { ok: true; dir: string; orders: Order[]; problems: Problem[] }
+  | { ok: false; pending: boolean; file: string; why: string };
+
+const HEADER = FIELDS.join("\t");
+const UNESC: Record<string, string> = { "\\": "\\", t: "\t", n: "\n", r: "\r" };
+const names = new Intl.Collator(undefined, { numeric: true });
+/** ms since the epoch; a ts that does not parse sorts oldest. */
+const time = (ts: string | undefined) => Date.parse(ts ?? "") || -Infinity;
+/** Newer first; at the same second, the later line. */
+const newest = (a: Row, b: Row) => time(b.ts) - time(a.ts) || b.line - a.line;
+
+/** The trail from the command's output, `<file>\0<line>` per line. Pure. */
+export function read(dir: string, r: Ran): Trail {
+  if (!r.done) return { ok: false, pending: true, file: `${dir}/`, why: `Reading ${dir}/…` };
+  const err = r.stderr.trim().split("\n")[0] ?? "";
+  // grep exits 1 when every file was empty: no lines is not a failure.
+  if (r.code !== 0 && !r.stdout && err) return { ok: false, pending: false, file: `${dir}/`, why: err };
+  const problems: Problem[] = err ? [{ file: `${dir}/`, why: err }] : [];
+
+  const files = new Map<string, string[]>();
+  for (const out of r.stdout.split("\n")) {
+    const at = out.indexOf("\0");
+    if (at < 0) continue;
+    const file = out.slice(0, at);
+    const lines = files.get(file) ?? [];
+    files.set(file, lines);
+    lines.push(out.slice(at + 1));
+  }
+
+  const orders: Order[] = [];
+  for (const [file, lines] of files) {
+    if (lines[0] !== HEADER) {
+      problems.push({ file, why: `has no trail header (${FIELDS.join(", ")})` });
+      continue;
+    }
+    const rows: Row[] = [];
+    for (const [n, text] of lines.entries()) {
+      if (n === 0 || !text) continue;
+      const cells = text.split("\t");
+      if (cells.length !== FIELDS.length) {
+        problems.push({ file: `${file}:${n + 1}`, why: `has ${cells.length} fields, not ${FIELDS.length}` });
+        continue;
+      }
+      const [ts, phase, decision, why, evidence, result] = cells.map((v) => v.replace(/\\(.?)/gs, (_, c: string) => UNESC[c] ?? `\\${c}`)) as [string, string, string, string, string, string];
+      rows.push({ ts, phase, decision, why, evidence, result, line: n + 1 });
+    }
+    orders.push({ order: file.slice(dir.length + 1).replace(/\.tsv$/, ""), file, rows: rows.sort(newest) });
+  }
+  orders.sort((a, b) => time(b.rows[0]?.ts) - time(a.rows[0]?.ts) || names.compare(a.order, b.order));
+  problems.sort((a, b) => names.compare(a.file, b.file));
+  return { ok: true, dir, orders, problems };
+}
+
+/** The trail folder from [paths.shared], or why there is none to read. Refuses anything find could take as an
+ *  option, or that leaves the repo. */
+function folder(paths: Read<SharedPaths>): { dir: string } | { why: string } {
+  if (!paths.ok) return { why: paths.why };
+  const given = paths.value.trail;
+  if (given === undefined) return { why: "names no trail folder in [paths.shared]" };
+  const dir = given.replace(/\/+$/, "");
+  if (!/^[\w.][\w./-]*$/.test(dir) || dir.split("/").includes("..")) return { why: `[paths.shared] trail must be a folder inside the repo, not "${given}"` };
+  return { dir };
+}
+
+/** The module, reading the folder kitchen.config's [paths.shared] names as `trail`. */
+export function trail(paths: Read<SharedPaths>) {
+  const at = folder(paths);
+  const commands: Record<string, CommandSpec> =
+    "dir" in at ? { trail: { argv: ["find", at.dir, "-type", "f", "-name", "*.tsv", "-exec", "grep", "-H", "--null", "", "{}", "+"], ttl: 5_000 } } : {};
+  const sources: Record<string, SourceSpec> = "dir" in at ? { trail: { kind: "command", name: "trail" } } : {};
+  const module = defineModule({
+    id: "trail",
+    title: "Trail",
+    icon: ScrollText,
+    summary: "Every decision the kitchen made, grouped by order, newest first: what was decided, why, on what evidence, and how it went.",
+    sources,
+    tick: 5_000,
+    // derive runs on the server only, so the browser build leaves `read` out of the page's JS.
+    derive:
+      typeof window === "undefined"
+        ? (s): Trail => ("dir" in at ? read(at.dir, s.trail as Ran) : { ok: false, pending: false, file: paths.file, why: at.why })
+        : () => {
+            throw new Error("trail: a derive ran in the browser");
+          },
+    badge: (s) => (s.ok ? s.problems.length || null : s.pending ? null : "missing"),
+    tile: (s) =>
+      s.ok
+        ? { label: "Decisions", value: s.orders.reduce((n, o) => n + o.rows.length, 0), tone: s.problems.length ? "warn" : "ok" }
+        : { label: "Decisions", value: s.pending ? "…" : "missing", tone: s.pending ? "run" : "bad" },
+    text: (s) =>
+      s.ok
+        ? [...s.problems.map((p) => ["missing", p.file, p.why]), ...s.orders.flatMap((o) => o.rows.map((r) => [o.order, r.ts, r.phase, r.result, r.decision]))]
+        : [[s.pending ? "reading" : "missing", s.file, s.why]],
+    View: lazy(() => import("./view")),
+  });
+  return { module, commands };
+}

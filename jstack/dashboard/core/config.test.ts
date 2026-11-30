@@ -1,0 +1,61 @@
+// kitchen.config's [paths.shared], read from a file shaped like plans/psstack-spec.md §4: other tables before
+// and after it, comments, multi-line arrays, inline tables. Then the files it must refuse rather than half-read.
+import path from "node:path";
+import { expect, test } from "vitest";
+import { readShared, sharedPaths } from "./config";
+
+const KITCHEN = `# A kitchen. Format: plans/psstack-spec.md §4.
+[kitchen]
+name = "psstack"   # [paths.shared] in a comment is not a table
+jstack_version = "0.1.0"
+started = 2026-12-01T09:00:00Z
+max_cooks = 4
+
+[harness.launch]
+claude = 'claude --settings {settings}'
+note = """
+a [table] = "inside" a string"""
+
+[paths.shared]                      # resolve from the main checkout
+trail = "work/trail"
+faults = ".plans/faults"
+"odd key" = 'C:\\no\\escapes'
+state = ".git/ps#locks"
+
+[lanes.when]
+validators = ["plugins/**", "common/**",
+              "core/**"]            # a comment in an array
+
+[budgets]
+paid_routes_approved = [{ action = "workflow-run", cap_usd = 0 }]
+
+[[releases]]
+tag = "v1"
+`;
+
+test("DASH-53 reads [paths.shared] from a whole kitchen.config and fails one it cannot read", () => {
+  expect(sharedPaths(KITCHEN)).toEqual({
+    ok: true,
+    file: "kitchen.config",
+    value: { trail: "work/trail", faults: ".plans/faults", "odd key": "C:\\no\\escapes", state: ".git/ps#locks" },
+  });
+  // Dotted keys reach the same table.
+  expect(sharedPaths('[paths]\nshared.trail = "t"\nshared.faults = "f.tsv"\n')).toMatchObject({ ok: true, value: { trail: "t", faults: "f.tsv" } });
+  // No table is no shared paths, not a failure.
+  expect(sharedPaths('[kitchen]\nname = "x"\n')).toEqual({ ok: true, file: "kitchen.config", value: {} });
+
+  expect(sharedPaths('[paths.shared]\ntrail = "a"\ntrail = "b"\n')).toEqual({
+    ok: false,
+    file: "kitchen.config",
+    why: "is not TOML the display can read (line 3: trail is set twice)",
+  });
+  expect(sharedPaths('[paths.shared]\ntrail = "work/trail\n')).toMatchObject({ ok: false, why: expect.stringContaining("line 2: a string that never ends") });
+  expect(sharedPaths("[paths.shared]\ntrail = work/trail\n")).toMatchObject({ ok: false, why: expect.stringContaining("a value the reader does not know") });
+  expect(sharedPaths('[paths.shared]\ntrail = ["work/trail"]\n')).toEqual({ ok: false, file: "kitchen.config", why: "[paths.shared] trail is not a string" });
+  expect(sharedPaths('paths = "here"\n[paths.shared]\n')).toMatchObject({ ok: false, why: expect.stringContaining("paths is not a table") });
+
+  // The sample kitchen's file, from disk; a folder with none says it is missing.
+  const fixtures = path.join(import.meta.dirname, "../fixtures/kitchen");
+  expect(readShared(fixtures)).toMatchObject({ ok: true, value: { trail: "work/trail", faults: "work/faults.tsv" } });
+  expect(readShared(path.join(fixtures, "work"))).toEqual({ ok: false, file: "kitchen.config", why: "missing" });
+});
