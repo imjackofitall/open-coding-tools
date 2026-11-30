@@ -61,14 +61,13 @@ export const LOT = "THAT'S THE LOT";
 const SEP = "  ≈≈  ";
 
 /**
- * The ticker's queue. Newest news first, a failure jumps the queue; with nothing new for 30 s it reads the
- * run-down. The offset moves at 6 letters a second in Live, 4 in Calm, on the show's clock.
+ * The finish's ticker. The newest news first (a failure jumps the queue), then the closing run-down and the lot in
+ * turn. The offset moves at 6 letters a second in Live, 4 in Calm, on the show's clock.
  */
 export class Ticker {
   constructor() {
     this.text = "";
     this.seen = 0; // news items already queued
-    this.lastNewsAt = -Infinity;
     this.between = false;
     this.base = 0; // letters dropped off the front
   }
@@ -86,29 +85,66 @@ export class Ticker {
     return { text: [...this.text].slice(start, start + width).join(""), first: start + this.base };
   }
 
-  next(m, { rundownText, running }) {
+  next(m, { rundownText }) {
     const fresh = m.news.slice(this.seen);
     if (fresh.length) {
       const urgent = fresh.filter((x) => x.urgent);
       const pick = (urgent.length ? urgent : fresh).at(-1);
       this.seen = m.news.length;
-      this.lastNewsAt = m.now;
       return pick.text;
     }
-    if (running && m.now - this.lastNewsAt < 30000) return running;
     this.between = !this.between;
     return this.between ? rundownText : LOT;
   }
 }
 
-/** The running step's line: `STEP 7 · DASH INSTALL IS ON NPM RUN BUILD · 1,204 LINES SO FAR`. */
-export function runningLine(m) {
-  const s = m.steps.find((x) => x.state === "running");
-  if (!s) return "";
-  const t = m.tape.get(s.n);
-  const cmd = t?.cmds.at(-1)?.cmd ?? s.title;
-  const marker = t ? [...t.lines].reverse().find((l) => /^\$ /.test(l.text)) : null;
-  const short = cmd.split(/\s+/).slice(0, 2).map((w) => w.split("/").pop()).join(" ").toUpperCase();
-  const on = marker ? ` IS ON ${marker.text.slice(2).toUpperCase()}` : " IS RUNNING";
-  return `STEP ${s.n} · ${short}${on} · ${(t?.count ?? 0).toLocaleString("en-AU")} LINES SO FAR`;
+/** The finish's run-down, in capitals: what's ready and who it stands on. */
+export function closing({ kitchen, version }) {
+  const K = kitchen ? kitchen.toUpperCase() : "THE KITCHEN";
+  return [
+    `${K} IS READY FOR SERVICE WITH JSTACK ${version ? String(version).toUpperCase() : "UNKNOWN"}`,
+    "JSTACK IS MADE TO BE COPIED. EVERY KITCHEN TAKES A COPY AND SENDS BACK WHAT IT SHARPENS",
+    `BUILT ON WORK BY ${THANKS.map((t) => t.toUpperCase()).join(" ... ")}`,
+    "CHIPOLATA IS UNDER THE PASS. MIND THE DOG",
+  ].join(" ... ");
+}
+
+/** A message as a sentence: a capital, and a full stop unless it already ends in one or in a path. */
+export function sentence(s) {
+  const t = String(s ?? "").trim();
+  if (!t) return t;
+  const up = t[0].toUpperCase() + t.slice(1);
+  return /[.!?:]$/.test(up) || /\/\S*$/.test(up) ? up : `${up}.`;
+}
+
+// What each step is doing, in one plain sentence.
+const DOING = {
+  checks: () => "Looking for the tools prep needs.",
+  checkout: () => "Checking the jstack checkout prep runs from.",
+  kitchen: () => "Finding the kitchen.",
+  sync: (k) => `Copying jstack into ${k}.`,
+  gates: () => "Wiring jstack's gates into Claude Code.",
+  card: () => "Writing the display's settings.",
+  build: (_, s) => `Building the display, which takes a minute or two: ${["npm install", "npm install", "copying the design files", "npm run build"][s.segments ?? 0]}.`,
+  key: () => "Starting the display, which puts the owner key in your login Keychain.",
+  login: () => "Setting the display to start when you log in.",
+  plate: () => "Committing the kitchen.",
+  install: () => "Installing the workshop's packages.",
+  docs: () => "Checking the docs site.",
+  tests: () => "Running jstack's tests.",
+};
+
+/** The one sentence a step's screen says: what it's doing, or how it ended. */
+export function stepSentence(s, kitchen) {
+  if (s.state === "done") return s.summary ? sentence(s.summary) : "Done.";
+  if (s.state === "skip") return sentence(`skipped: ${s.why || "not needed"}`);
+  if (s.state === "todo" || s.state === "update") return "Waiting for its turn.";
+  return (DOING[s.name] ?? (() => sentence(`running ${s.title}`)))(kitchen ?? "the kitchen", s);
+}
+
+/** The finish's summary of the run: what ran, what was skipped, how long it took. */
+export function finishedLine(ran, skipped, ms) {
+  const time = ms >= 60000 ? `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s` : `${Math.round(ms / 1000)} s`;
+  const list = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a.at(-1)}` : a[0]);
+  return `Ran ${ran.length ? list(ran) : "nothing"} in ${time}.${skipped.length ? ` Skipped ${list(skipped)}.` : ""}`;
 }

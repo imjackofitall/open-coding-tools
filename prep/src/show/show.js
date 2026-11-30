@@ -20,20 +20,17 @@ export class Show {
     this.ssh = ssh;
     this.flags = flags;
     this.m = createModel();
-    this.ui = { overlay: null, sound, lastKeyAt: 0, quitArmed: false, revealAll: false };
+    this.ui = { overlay: null, sound, lastKeyAt: 0, quitArmed: false, tape: false };
     this.ticker = new Ticker();
     this.writer = new Writer(tier);
     this.cells = new Cells(w, h);
     this.cut = cut;
     this.intro = { start: 0, wipeAt: CUTS[cut].wipeAt, end: CUTS[cut].end, frozen: null };
     this.runOffset = null;
-    this.scrollPos = 0;
     this.lastMs = 0;
     this.slow = 1;
     this.focused = true;
     this.others = [];
-    this.marks = {}; // show-clock times things appeared: failure, ask, sync's sweep
-    this.finished = false;
   }
 
   resize(w, h) {
@@ -56,9 +53,8 @@ export class Show {
     apply(this.m, ev);
     if (ev.type === "begin" && ev.oct) this.others = otherKitchens(ev.oct, this.m.repo);
     if (ev.type === "sheet" && this.m.oct) this.others = otherKitchens(this.m.oct, this.m.repo);
-    if (ev.type === "failed") this.marks.fail = ms;
-    if (ev.type === "ask") { this.marks.ask = ms; this.ui.quitArmed = false; }
-    if (ev.type === "done" && this.m.steps.find((s) => s.n === ev.n)?.name === "sync") { this.marks.sweep = ms; this.ui.revealAll = false; }
+    // A question or a failure needs the step's own screen, so either closes the full output.
+    if (ev.type === "ask" || ev.type === "failed") { this.ui.tape = false; this.ui.quitArmed = false; }
     if (ev.type === "end") this.ui.quitArmed = false;
   }
 
@@ -80,15 +76,12 @@ export class Show {
   }
 
   view(ms) {
-    const dt = Math.max(0, ms - this.lastMs);
     this.lastMs = ms;
-    this.scrollPos += (dt * (this.calm ? 4 : 6)) / 1000;
     const now = this.now(ms);
     this.m.now = Math.max(this.m.now, now);
     return {
       m: this.m, P: this.P, tier: this.tier, calm: this.calm, ui: this.ui, ticker: this.ticker, flags: this.flags,
-      ms, row: Math.floor(ms / 120), now, elapsed: Math.max(0, now), scrollPos: this.scrollPos, others: this.others,
-      failSince: this.marks.fail, askSince: this.marks.ask, sweepSince: this.marks.sweep,
+      ms, row: Math.floor(ms / 120), now, elapsed: Math.max(0, now), others: this.others,
     };
   }
 
@@ -148,14 +141,17 @@ export class Show {
       const reply = this.askKey(k);
       if (reply) return reply;
     }
-    ui.revealAll = true; // any key shows the whole docket
     switch (k) {
       case "a": ui.overlay = "about"; return null;
       case "?": ui.overlay = "keys"; return null;
       case "c": this.calm = !this.calm; return null;
       case "m": ui.sound = SOUNDS[(SOUNDS.indexOf(ui.sound) + 1) % 3]; return null;
       case "l": return m.failure?.log ? { do: "log", path: m.failure.log } : null;
-      case "o": return m.end && m.end.exit === 0 ? { do: "open" } : null;
+      case "o":
+        if (m.end && m.end.exit === 0) return { do: "open" };
+        ui.tape = !ui.tape;
+        return null;
+      case "esc": ui.tape = false; return null;
       case "u": return m.end && m.end.run ? { do: "undo" } : null;
       case "q":
         if (m.steps.some((s) => s.state === "running")) { ui.quitArmed = true; return null; }

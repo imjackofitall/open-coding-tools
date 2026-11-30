@@ -166,7 +166,7 @@ export function apply(m, ev) {
     }
     case "end": {
       m.end = { ...ev };
-      if (ev.exit === 0) news(m, everythingDone(m) ? `ALREADY PLATED · JSTACK ${m.version ?? "UNKNOWN"} · NOTHING TO DO` : LOT, ev.at);
+      if (ev.exit === 0) news(m, nothingRan(m) ? `ALREADY PLATED · JSTACK ${m.version ?? "UNKNOWN"} · NOTHING TO DO` : LOT, ev.at);
       break;
     }
   }
@@ -211,6 +211,9 @@ export function everythingDone(m) {
   return m.steps.filter((s) => s.n >= 4).every((s) => s.state === "done" || s.state === "skip");
 }
 
+/** Already plated: every step was done or skipped before this run, so none of them ran. */
+export const nothingRan = (m) => everythingDone(m) && !m.steps.some((s) => s.n >= 4 && s.doneAt !== undefined);
+
 export const secs = (ms) => (ms < 60000 ? `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} S` : `${Math.floor(ms / 60000)} MIN ${Math.round((ms % 60000) / 1000)} S`);
 
 function clock() {
@@ -228,7 +231,7 @@ export function tally(m) {
 /** What Chipolata should be doing (plan §11), as poseFor's phase. */
 export function dogPhase(m, { now = m.now, lastKeyAt = 0 } = {}) {
   if (m.failure || m.stopped) return "failed";
-  if (m.end) return m.end.exit === 0 ? (everythingDone(m) && !m.steps.some((s) => s.doneAt && s.n >= 4) ? "nothing-to-do" : "done") : "failed";
+  if (m.end) return m.end.exit === 0 ? (nothingRan(m) ? "nothing-to-do" : "done") : "failed";
   if (m.ask) {
     // Sniffing: prep needs you to do something yourself (a fix, a tool to install, a credential), not just choose.
     if (/\bfix\b|install|credential|password|unlock/i.test(`${m.ask.id} ${m.ask.text}`)) return "needs-you";

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Cells } from "../../src/show/cells.js";
-import { DOG_H, drawPose } from "../../src/show/chipolata.js";
+import { drawPose } from "../../src/show/chipolata.js";
 import { layout } from "../../src/show/screens.js";
 import { runTo } from "./fixture.js";
 import { feed, makeShow } from "./drive.js";
@@ -10,12 +10,11 @@ import { feed, makeShow } from "./drive.js";
 /** Which pose is drawn in the dog's corner, found by drawing each pose on the same paper and comparing. */
 function poseOnScreen(show) {
   const L = layout(show.cells.w, show.cells.h, show.tier);
-  const y = L.groundY - DOG_H;
   const names = ["sitting", "trotting-1", "trotting-2", "sniffing", "ears-flat", "tail-going", "asleep"];
   const hits = names.filter((name) => {
     const c = new Cells(show.cells.w, show.cells.h);
     c.clear(show.P.paper);
-    drawPose(c, name, 2, y);
+    drawPose(c, name, L.dogX, L.dogY);
     for (let i = 0; i < c.cp.length; i++) {
       if (c.cp[i] === 32) continue;
       if (c.cp[i] !== show.cells.cp[i] || c.fg[i] !== show.cells.fg[i]) return false;

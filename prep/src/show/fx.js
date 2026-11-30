@@ -18,6 +18,12 @@ export function grid(cells, P, x0 = 0, y0 = 0, w = cells.w, h = cells.h) {
   }
 }
 
+/** The breathing mark's ink: from faint to full and back, every 2.4 s (4 s in Calm). Never a flash: one cell. */
+export function breathe(P, ms, calm = false) {
+  const k = 0.5 - 0.5 * Math.cos((ms / (calm ? 4000 : 2400)) * Math.PI * 2);
+  return mix(P.inkFaint, P.ink, k);
+}
+
 const CORNERS = { tl: "┌╭┏", tr: "┐╮┓", bl: "└╰┗", br: "┘╯┛" };
 
 /**
@@ -54,14 +60,6 @@ export function box(cells, x, y, w, h, colour, { seed = 0, dashed = false, doubl
   cells.put(x + w - 1, y + h - 1, corner("br", 4).codePointAt(0), colour);
 }
 
-/** Which of a panel's fixed seeds is up: Live boils about 4 times a second (every 3rd frame at 12 fps), Calm every
- *  5 s, a failed panel every Live frame. */
-export function boilSeed(id, { ms, calm = false, failed = false }) {
-  const seeds = 3 + Math.floor(rnd(id, 99) * 3);
-  const tick = calm ? Math.floor(ms / 5000) : failed ? Math.floor(ms / 83) : Math.floor(ms / 250);
-  return id * 31 + (tick % seeds);
-}
-
 // Braille: each cell is 2 dots wide and 4 tall.
 const DOT = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
 
@@ -93,17 +91,6 @@ export function roughLine(x0, y0, x1, y1, seed, upTo = 1) {
     }
   }
   return dots;
-}
-
-/** A braille arrow from (x0, y0) to (x1, y1), in cells, with a head at the end. */
-export function arrow(cells, x0, y0, x1, y1, colour, seed, upTo = 1) {
-  const bx0 = x0 * 2 + 1, by0 = y0 * 4 + 2, bx1 = x1 * 2 + 1, by1 = y1 * 4 + 2;
-  const dots = roughLine(bx0, by0, bx1, by1, seed, upTo);
-  if (upTo >= 1) {
-    const a = Math.atan2(by1 - by0, bx1 - bx0);
-    for (const s of [-1, 1]) dots.push(...roughLine(bx1, by1, bx1 - Math.cos(a + s * 0.6) * 4, by1 - Math.sin(a + s * 0.6) * 4, seed + s));
-  }
-  brailleDots(cells, dots, colour);
 }
 
 /** Pipe shading for one ticket's colour on the rail: [top, bottom] pixels, lighter over darker. */
@@ -177,33 +164,6 @@ export function staticNoise(cells, x0, y0, w, h, colour, frame) {
   const g = [0x2596, 0x2597, 0x2598, 0x259d, 0x259a, 0x259e, 0x2591];
   for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
     if (rnd(x, y, frame) < 0.5) cells.fx(x, y, g[Math.floor(rnd(y, x, frame + 1) * g.length)], colour, undefined);
-  }
-}
-
-/** The owner key's field: shade glyphs that never encode anything. */
-export function shimmer(cells, x, y, n, colour, frame) {
-  const g = "▓▒░";
-  for (let i = 0; i < n; i++) {
-    const ch = (i + 1) % 5 === 0 ? "-" : g[Math.floor(rnd(i, frame, 3) * 3)];
-    cells.fx(x + i, y, ch.codePointAt(0), colour, undefined);
-  }
-}
-
-/** The 86 burst: braille scribble and crossings-out drifting over a panel's border, never its text. t is 0 to 1. */
-export function eightySix(cells, x, y, w, h, t, P, seed) {
-  if (t >= 1) return;
-  const glyphs = "✗╳×";
-  const fade = mix(P.neon.red, P.ink, t);
-  const n = 2 * (w + h);
-  for (let k = 0; k < n; k++) {
-    if (rnd(seed, k, Math.floor(t * 12)) > 0.35) continue;
-    const p = (k + Math.floor(t * 20)) % n;
-    let cx, cy;
-    if (p < w) { cx = x + p; cy = y; } else if (p < w + h) { cx = x + w - 1; cy = y + p - w; }
-    else if (p < 2 * w + h) { cx = x + 2 * w + h - p - 1; cy = y + h - 1; } else { cx = x; cy = y + n - p - 1; }
-    const drift = Math.round(t * 2 * (rnd(seed, k, 9) - 0.5) * 2);
-    const ch = rnd(seed, k, 4) < 0.5 ? glyphs[k % glyphs.length].codePointAt(0) : 0x2800 + Math.floor(rnd(seed, k, 5) * 255) + 1;
-    cells.fx(cx + drift, cy, ch, rnd(seed, k, 6) < 0.5 ? fade : mix(P.neon.purple, P.ink, t), undefined);
   }
 }
 
