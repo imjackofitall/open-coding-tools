@@ -1,0 +1,55 @@
+/* The Invariants page. The filter is the docs' glossary filter (components.css), as the docs draw it;
+   this file adds only the loud fill for a status that owes tests, the table's rows, the status and proof
+   pills and the detail dialog. Blue and Clean tint by tone; Sketchbook fills with its pastels: rose for
+   no test or a failed proof, apricot for not marked, mint for tested or proved. */
+
+.dash .inv-filter { margin: 0 0 .6rem; }
+.dash .inv-filter .pill b { font-variant-numeric: tabular-nums; }
+.dash .inv-filter .pill.loud { border-color: var(--destructive); color: var(--destructive); }
+.dash .inv-filter .pill.loud.warn { border-color: var(--warning); color: var(--warning); }
+:root[data-scheme="sketchbook"] .dash .inv-filter .pill.loud:not(:has(input:checked)) { color: var(--ink-on-pastel); }
+:root[data-scheme="sketchbook"] .dash .inv-filter .pill.loud:not(:has(input:checked))::after { background: var(--rose); }
+:root[data-scheme="sketchbook"] .dash .inv-filter .pill.loud.warn:not(:has(input:checked))::after { background: var(--apricot); }
+
+.dash .inv-keys { margin: 0 0 1rem; font-size: .78rem; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .inv-keys { font: 600 19px/1.3 var(--hand); color: var(--ink-soft); }
+@media (max-width: 900px), (pointer: coarse) { .dash .inv-keys { display: none; } }
+
+/* A row opens its requirement: a pointer, a focus ring, and a tint when it owes a test. */
+.dash .inv-table { width: 100%; }
+.dash .inv-table tbody tr { cursor: pointer; }
+.dash .inv-table tbody tr:focus-visible { outline: 2.5px solid var(--accent); outline-offset: -2px; }
+:root[data-scheme="sketchbook"] .dash .inv-table tbody tr:focus-visible { outline: 2.5px dashed var(--ink); }
+.dash .inv-table tbody tr.loud { background: color-mix(in srgb, var(--destructive) 7%, transparent); }
+:root[data-scheme="sketchbook"] .dash .inv-table tbody tr.loud { background: color-mix(in srgb, var(--rose) 26%, transparent); }
+.dash .inv-table td { vertical-align: top; overflow-wrap: anywhere; }
+.dash .inv-where { display: block; margin-top: .15rem; font: .76rem/1.35 var(--mono); color: var(--secondary); }
+.dash .inv-law { display: block; }
+.dash .inv-none { color: var(--secondary); }
+
+/* A status or result: a small pill. Sketchbook draws it as the system's .pill with a pastel fill. */
+.dash .inv-pill { display: inline-block; padding: .05rem .5rem; border-radius: 999px; background: var(--inset); color: var(--secondary); font: 700 .68rem/1.4 var(--font); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+.dash .inv-pill.bad { background: color-mix(in srgb, var(--destructive) 15%, transparent); color: var(--destructive); }
+.dash .inv-pill.warn { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning); }
+.dash .inv-pill.ok { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+:root[data-scheme="sketchbook"] .dash .inv-pill { --fill: var(--paper); padding: 2px 9px; background: none; border-radius: 0; color: var(--ink); font: 600 10px/1.5 var(--mono); letter-spacing: .12em; }
+:root[data-scheme="sketchbook"] .dash .inv-pill.bad { --fill: var(--rose); color: var(--ink-on-pastel); }
+:root[data-scheme="sketchbook"] .dash .inv-pill.warn { --fill: var(--apricot); color: var(--ink-on-pastel); }
+:root[data-scheme="sketchbook"] .dash .inv-pill.ok { --fill: var(--mint); color: var(--ink-on-pastel); }
+
+/* The detail: a modal dialog holding one card (a panel; Sketchbook's drawn .sk surface). The dialog
+   scrolls, so the drawn shadow is never clipped. */
+.dash .inv-detail { width: min(40rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 0 8px 8px 0; border: 0; background: none; color: var(--primary); overflow: auto; }
+:root[data-scheme="sketchbook"] .dash .inv-detail { color: var(--ink); }
+.dash .inv-detail::backdrop { background: color-mix(in srgb, #000 45%, transparent); }
+.dash .inv-card { padding: 1.25rem 1.5rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); }
+:root[data-scheme="sketchbook"] .dash .inv-card { padding: 22px 24px; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.dash .inv-card header { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .7rem; margin: 0 0 1rem; }
+.dash .inv-card header h2 { flex: 1; min-width: 12rem; margin: 0; font: 750 1.2rem/1.25 var(--font); letter-spacing: 0; }
+:root[data-scheme="sketchbook"] .dash .inv-card header h2 { font: 700 22px/1.2 var(--display); letter-spacing: -.01em; }
+.dash .inv-card dl { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: .5rem .9rem; margin: 0; }
+.dash .inv-card dt { font: 650 .75rem/1.6 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .inv-card dt { font: 600 11px/1.9 var(--mono); letter-spacing: .16em; color: var(--ink-soft); }
+.dash .inv-card dd { margin: 0; overflow-wrap: anywhere; }
+.dash .inv-card dd ul { margin: 0; padding-left: 1.1rem; }
+.dash .inv-next { margin: 1.1rem 0 0; }
