@@ -31,6 +31,10 @@ beforeEach(() => {
   fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\nstatus: active\n---\n");
   fs.writeFileSync(path.join(k, CARD), text().replace("status: ready", "status: shaping"));
   git("init", "-q", "-b", "main");
+  // Every commit starts a detached `git maintenance run --auto`, which can still be writing into .git while
+  // afterEach removes the repo (ENOTEMPTY). These repos are thrown away, so they never need it.
+  git("config", "maintenance.auto", "false");
+  git("config", "gc.auto", "0");
   git("config", "user.name", "Test");
   git("config", "user.email", "test@example.com");
   git("add", "-A");

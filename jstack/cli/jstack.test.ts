@@ -72,7 +72,8 @@ describe("sync and check", () => {
     const git = (...a: string[]) => assert.equal(spawnSync("git", ["-C", js, ...a]).status, 0);
     git("init", "-q");
     git("add", ".");
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "jstack");
+    // No detached auto-maintenance left writing into .git when the folder is removed (see git-hooks/gate.test.ts).
+    git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-qm", "jstack");
     fs.writeFileSync(path.join(js, "hooks/gate.sh"), "exit 1\n");
     const r = sync();
     assert.deepEqual([r.code, r.env.errors[0].code], [3, "jstack-uncommitted"]);
