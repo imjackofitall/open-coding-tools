@@ -30,7 +30,7 @@ Every kitchen ships one small CLI with at least these verbs. The names are fixed
 | `status` | per repo: branch, uncommitted, unlanded, unpushed, last tag |
 | `check [--base REF]` | the kitchen's gates for the changed paths, under its locks; one JSON result keyed by tree |
 | `ci-status` | runs, queue and failures: local results first, GitHub only with ETag reads and a poll budget |
-| `station new <slice>`, `station take <slice>`, `station list`, `station release <slice>`, `station done [<slice>]` | a worktree with a lease; giving a free station to a cook; each lease's holder and heartbeat; taking a quiet or finished cook's lease back; cleanup |
+| `station new <slice>`, `station list`, `station reclaim <slice>`, `station done [<slice>]` | a worktree with a lease; each lease's holder and heartbeat; taking a quiet or finished cook's lease back; cleanup |
 | `snapshot`, `screenshot` | hands and eyes: the app's state and its picture |
 | `handover` | a short, task-only file, copied to the clipboard |
 | `archive <path>` | move aside instead of `rm -rf` |
