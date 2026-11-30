@@ -1,7 +1,7 @@
 ---
 title: pstack
 nav: Overview
-summary: Lauren Tan's agent skills for Cursor, MIT licensed, version 0.15.48. One router skill sends each task to a playbook, every spawned agent starts from one short contract, and verification skills prove the work on the real app. jstack is built from it.
+summary: Lauren Tan's agent skills for Cursor, MIT licensed, version 0.15.48. A router skill sends each task to a playbook, every spawned agent starts from one short contract, and verification skills prove the work on the real app. jstack is built from it.
 order: 0
 ---
 
@@ -15,7 +15,7 @@ order: 0
 
 {% drawing "drawings/pstack/route.svg", "", 2 %}
 
-Its non-negotiables send one situation to one skill: code across a function boundary to `architect`, prose to `unslop`, a measured number to `benchmark-checklist`. Reversible work goes ahead; deploys, deleted data, force-pushes to shared branches and customer messages always pause.
+Its non-negotiables send each situation to one skill: code across a function boundary to `architect`, prose to `unslop`, a measured number to `benchmark-checklist`. Reversible work goes ahead; deploys, deleted data, force-pushes to shared branches and customer messages always pause.
 
 | Kind | Playbooks |
 |---|---|
@@ -28,7 +28,7 @@ Its non-negotiables send one situation to one skill: code across a function boun
 
 ## The contract every agent starts from
 
-Every kickoff opens with `Read <path>/worker.md before anything else.` The router's rules load only from a slash command, "so they reach another agent no other way." [`worker.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/worker.md) has nine rules. The bar in the kickoff is the whole bar. Hold only for a failing run or a bug a user would hit. Never ask a person a question: make the choice you can undo and say why.
+Every kickoff opens with `Read <path>/worker.md before anything else.` The router's rules load only from a slash command, "so they reach another agent no other way." [`worker.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/worker.md) has nine rules. The kickoff sets the whole bar. Hold only for a failing run or a bug a user would hit. Never ask a person a question: make the choice you can undo and say why.
 
 {% drawing "drawings/pstack/evidence.svg" %}
 
@@ -42,11 +42,11 @@ The router may "Cite only principles whose leaf SKILL.md you read this session,"
 
 ## Measure twice
 
-`/how` walks through a subsystem, `/why` answers from commits and PR discussions, `/teach` weaves both, and `/recall` rebuilds your recent context. `architect` settles the types and boundaries before any code. `arena` runs one brief several times and grafts the best parts; `interrogate` sets other models to break a diff and keeps only findings a run proves.
+`/how` walks through a subsystem, `/why` answers from commits and PR discussions, `/teach` does both, and `/recall` rebuilds your recent context. `architect` settles the types and boundaries before any code. `arena` runs one brief several times and grafts the best parts; `interrogate` sets other models to break a diff and keeps only findings a run proves.
 
 ## Recipes and pitfalls
 
-The guide ends with [prompts to copy and mistakes everyone makes once](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/10-recipes-and-pitfalls.md). Three pitfalls:
+The guide ends with [prompts to copy and common mistakes](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/10-recipes-and-pitfalls.md). Three of the pitfalls:
 
 - Naming skills in the prompt reorders steps the playbook already sequences. State the goal.
 - A loop that cannot verify its own work "only makes unchecked work faster."
