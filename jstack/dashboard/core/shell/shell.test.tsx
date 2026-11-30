@@ -82,7 +82,7 @@ describe("shell", () => {
 
   it("shows a module the config lists but nobody wrote as Missing, naming its folder", () => {
     const missing = renderToStaticMarkup(<Shell config={{ kitchen: "testkitchen", chef: "Sam", modules: ["pool", "ci"] }} modules={{}} />);
-    expect(missing).toMatch(/<h1>pool<svg.*<\/h1><div class="sheet sk"><div class="missing[^"]*" role="status"><p><strong>Missing<\/strong>.*<span>modules\/pool\/<\/span>/);
+    expect(missing).toMatch(/<h1>Pool<svg.*<\/h1><div class="sheet sk"><div class="missing[^"]*" role="status"><p><strong>Missing<\/strong>.*<span>modules\/pool\/<\/span>/);
   });
 
   it("says Connecting before any frame, never Live", () => {

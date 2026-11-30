@@ -5,6 +5,7 @@
 //
 // Keys: 1 to 9 and 0 open modules in sidebar order, `/` searches the sidebar, Escape leaves the search.
 // The open module is in the hash (#ci), so a reload or a link keeps it.
+import { Puzzle } from "lucide-react";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DashConfig, ModuleDef, Sources, Written } from "../contract";
 import { Age, Badge, Empty, Missing, Tooltips } from "../ui/ui";
@@ -26,8 +27,11 @@ export type ShellProps = {
 export const badgeLabel = (title: string, value: number | string, chef: string) =>
   typeof value === "number" ? `${title}: ${value} waiting on ${chef}` : `${title}: ${value}`;
 
-/** The module's name, or its id when the kitchen lists a module that does not exist. */
-const titleOf = (modules: ShellProps["modules"], id: string) => modules[id]?.title ?? id;
+/** The module's name. A module the kitchen lists but nobody wrote is titled from its id: "ci" reads
+ *  "CI", "load-test" reads "Load test". */
+// ponytail: ids of two letters or fewer are taken as initials; a module with code names itself.
+export const titleOf = (modules: ShellProps["modules"], id: string) =>
+  modules[id]?.title ?? (id.length <= 2 ? id.toUpperCase() : id[0]!.toUpperCase() + id.slice(1).replaceAll("-", " "));
 
 function Status({ phase, at }: { phase: Phase; at: number }) {
   if (phase === "live") return <span className="live on" role="status">Live</span>;
@@ -136,15 +140,15 @@ export function Shell({ config, modules }: ShellProps) {
             />
           </span>
           {shown.map((m) => {
-            const Icon = modules[m]?.icon;
+            const Icon = modules[m]?.icon ?? Puzzle;
             const title = titleOf(modules, m);
             const k = keyFor(ids.indexOf(m));
             const value = seen?.badges[m];
             return (
               <a key={m} href={`#${m}`} aria-current={m === id ? "page" : undefined} data-tip={k ? `${title} (${k})` : title} onClick={(e) => (e.preventDefault(), go(m))}>
-                {/* Its key in an ink circle. A module with no code has no icon, only the circle. */}
+                {/* Its key in an ink circle. A module with no code gets the generic puzzle piece. */}
                 <span className="key" aria-hidden>{k}</span>
-                {Icon && <Icon className="ico" size={18} aria-hidden />}
+                <Icon className="ico" size={18} aria-hidden />
                 <span className="name">{title}</span>
                 {value != null && <Badge value={value} label={badgeLabel(title, value, config.chef)} />}
               </a>

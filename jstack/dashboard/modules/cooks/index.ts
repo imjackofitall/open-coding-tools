@@ -4,7 +4,6 @@
 // folder and when a held lease counts as stuck.
 import { Users } from "lucide-react";
 import { lazy } from "react";
-import { z } from "zod";
 import type { CommandSpec, Ran } from "../../core/contract";
 import { defineModule } from "../../core/contract";
 
@@ -38,6 +37,8 @@ export type Cook = {
   lease: Lease | null;
   /** Why the chef should look, or null. */
   needs: string | null;
+  /** Why git has nothing to show for this station, in one line; null when branch and counts are read. */
+  unread: string | null;
   notes: string[];
 };
 
@@ -59,13 +60,23 @@ function folder(dir: string, what: string): string {
   return d;
 }
 
-const LeaseFile = z.object({
-  state: z.enum(["free", "held", "done"]),
-  holder: z.string().default(""),
-  harness: z.string().default(""),
-  heartbeat: z.string().optional(),
-  busy: z.object({ verb: z.string(), since: z.string().optional() }).nullish(),
-});
+const str = (v: unknown) => typeof v === "string";
+const strOrNone = (v: unknown) => v === undefined || str(v);
+
+/** One lease file's text. A plain check, not zod: this file reaches the browser, and zod is 33 KB gzip there. */
+function leaseOf(text: string): Lease {
+  let l;
+  try {
+    l = JSON.parse(text);
+  } catch {
+    return { unreadable: "not JSON" };
+  }
+  const busy = l?.busy;
+  const ok = ["free", "held", "done"].includes(l?.state) && strOrNone(l.holder) && strOrNone(l.harness) && strOrNone(l.heartbeat)
+    && (busy == null || (str(busy.verb) && strOrNone(busy.since)));
+  if (!ok) return { unreadable: "not a lease (needs state free, held or done)" };
+  return { state: l.state, holder: l.holder ?? "", harness: l.harness ?? "", heartbeat: time(l.heartbeat), busy: busy ? { verb: busy.verb, since: time(busy.since) } : null };
+}
 
 const time = (iso: string | undefined) => {
   const t = iso === undefined ? NaN : Date.parse(iso);
@@ -104,16 +115,7 @@ export function parseSweep(stdout: string, dir: string) {
 export function parseLeases(stdout: string, dir: string): Map<string, Lease> {
   const parts = stdout.split(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/([^/\\n]+)\\.json\\n`));
   const out = new Map<string, Lease>();
-  for (let i = 1; i < parts.length; i += 2) {
-    let lease: Lease;
-    try {
-      const l = LeaseFile.parse(JSON.parse(parts[i + 1]!));
-      lease = { state: l.state, holder: l.holder, harness: l.harness, heartbeat: time(l.heartbeat), busy: l.busy ? { verb: l.busy.verb, since: time(l.busy.since) } : null };
-    } catch (e) {
-      lease = { unreadable: e instanceof SyntaxError ? "not JSON" : "not a lease (needs state free, held or done)" };
-    }
-    out.set(parts[i]!, lease);
-  }
+  for (let i = 1; i < parts.length; i += 2) out.set(parts[i]!, leaseOf(parts[i + 1]!));
   return out;
 }
 
@@ -156,11 +158,19 @@ export function derive(a: CooksAdapter, { worktrees, sweep, leases, now }: Input
     let needs: string | null = null;
     if (lease && "unreadable" in lease) needs = `Lease unreadable: ${lease.unreadable}`;
     else if (lease?.state === "held" && (lease.heartbeat === null || now - lease.heartbeat > a.staleSeconds * 1000))
-      needs = lease.heartbeat === null ? "Held, no heartbeat" : `Stuck: no heartbeat for ${Math.round((now - lease.heartbeat) / 60_000)} min`;
+      needs = lease.heartbeat === null ? "Held, no heartbeat" : `Stuck: no heartbeat for ${age(now - lease.heartbeat)}`;
     else if (!wt && swept.has(name)) needs = wtOut === undefined ? null : "Not a git worktree";
     else if (wt && sweepOut !== undefined && !swept.has(name)) needs = wt.prunable ? "Folder gone (prunable)" : "Folder gone";
     else if (wt && st && st.committed === null) needs = "Git could not read it";
     else if (!wt && !swept.has(name) && lease && wtOut !== undefined) needs = "Lease without a station";
+    const at = `${dir}/${name}/`;
+    const unread = !worktrees.done || !sweep.done ? "Reading git…"
+      : wtOut === undefined || sweepOut === undefined ? "Git could not be read: see above."
+      : !wt && !swept.has(name) ? `No folder ${at}: the lease names a station that does not exist.`
+      : !wt ? `${at} is a folder, but git does not list it as a worktree.`
+      : !st ? `${at} is gone, but git still lists it as a worktree.`
+      : st.committed === null ? `Git could not read ${at}.`
+      : null;
     return {
       name,
       path: `${dir}/${name}`,
@@ -171,6 +181,7 @@ export function derive(a: CooksAdapter, { worktrees, sweep, leases, now }: Input
       untracked: st && st.committed !== null ? st.untracked : null,
       lease,
       needs,
+      unread,
       notes,
     };
   });
@@ -178,6 +189,7 @@ export function derive(a: CooksAdapter, { worktrees, sweep, leases, now }: Input
   return { at: now, stations: dir, pending: !worktrees.done || !sweep.done, rows, missing, leases: leaseNote };
 }
 
+/** A duration as people say it: "12 min", "5 h", "29 days". */
 const age = (ms: number) => {
   const m = Math.round(ms / 60_000);
   return m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`;
@@ -188,7 +200,7 @@ export function leaseText(l: Lease | null, now: number): string {
   if (!l) return "no lease";
   if ("unreadable" in l) return `unreadable: ${l.unreadable}`;
   const who = l.holder ? ` by ${l.holder}${l.harness ? ` (${l.harness})` : ""}` : "";
-  const beat = l.heartbeat === null ? "" : `, beat ${age(now - l.heartbeat)} ago`;
+  const beat = l.heartbeat === null ? "" : `, last heartbeat ${age(now - l.heartbeat)} ago`;
   return `${l.state}${who}${beat}${l.busy ? `, running ${l.busy.verb}` : ""}`;
 }
 
@@ -237,10 +249,9 @@ export function cooks(adapter: CooksAdapter) {
       ...s.rows.map((r) => [
         r.name,
         r.needs ?? "",
-        r.branch ?? (r.notes.includes("detached") ? `detached ${r.head}` : "?"),
-        r.committed === null ? "?" : `${age(s.at - r.committed)} ago`,
-        r.dirty === null ? "?" : String(r.dirty),
-        r.untracked === null ? "?" : String(r.untracked),
+        ...(r.unread
+          ? [r.unread, "", "", ""]
+          : [r.branch ?? `detached at ${r.head}`, r.committed === null ? "" : `${age(s.at - r.committed)} ago`, String(r.dirty), String(r.untracked)]),
         leaseText(r.lease, s.at),
       ]),
     ],

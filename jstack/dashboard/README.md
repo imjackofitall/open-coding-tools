@@ -18,8 +18,9 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
 - `bin/dash`: installs and runs the display in a kitchen: `init`, `install`, `start`, `stop`, `status`, `open`,
   `service install` and `service remove`.
 - `dash.config.ts`: here, the sample kitchen's, re-exported from `fixtures/kitchen/`. It wires every generic
-  module on the sample data beside it, and also lists `ci`, which has no module yet, so the shell's Missing
-  state is always on show.
+  module. Orders and cooks read made-up files beside it, so `fixtures/kitchen/sample.tsx` marks them "(sample)"
+  with a line atop each page; git reads this repo and machine this computer. It also lists `ci`, which has no
+  module yet, so the shell's Missing state is always on show.
 - `e2e/`: one Playwright spec and its config.
 
 ## In a kitchen
@@ -40,19 +41,30 @@ From this folder:
 - `npx playwright test -c e2e/playwright.config.ts`: builds, starts on `DASH_E2E_PORT` (3399) and runs the spec in
   Chromium. With `DASH_E2E_URL` set it runs against a display already up. Screenshots go to `.scratch/test/dashboard-e2e/`.
 
-## First numbers, 30 November 2026
+## Numbers, 30 November 2026
 
-The built app (`next start`) with the sample kitchen: one module, one command. Same machine as `baseline/` (Apple M5,
-Node 26.9), load average 11 to 20 from other agents. Measured by hand with `fetch` and `ps`, the way
-`baseline/measure.mjs` does, since that script only runs `next dev`.
+The built app (`npm run build`, then `next start` on a free port) with the sample kitchen: overview, orders, cooks,
+git and machine wired, `ci` listed with no code. Same machine as `baseline/` (Apple M5, 10 cores, Node 26.9), load
+average 3.7. Measured over HTTP the way `baseline/measure.mjs` does (that script only runs `next dev`): bytes as
+sent with gzip asked for, times from the request to the last byte or to the first frame.
 
 | Measure | Budget | Baseline (makersketch, `next dev`) | Now (sample kitchen, built) |
 |---|---|---|---|
-| server start | 2 s, built | 0.83 s | 0.35 to 0.44 s to listening; Next's "Ready in" 91 ms |
-| page HTML | 100 ms, 50 KB | 24 ms, 23.8 KB | 9.7 ms median warm (271 ms first), 11.3 KB (3.3 KB gzip) |
-| first stream frame | 100 ms, 150 KB | 575 ms, 868 KB | 3.6 ms median warm, 34 ms on a fresh sampler, 170 B |
-| sampler CPU per tick | 50 ms | 69 ms | under 2 ms: 0.01 s CPU over 5 ticks, below what `ps` resolves |
-| initial JS | 150 KB gzip | not measured | 183 KB gzip in 8 files; the largest is React DOM |
+| server start | 2 s, built | 0.83 s | 0.35 s to the first page served |
+| page HTML | 100 ms, 50 KB | 24 ms, 23.8 KB | 1.0 ms median of 20 warm (2.2 ms first), 14.7 KB (3.8 KB gzip) |
+| first stream frame, per module, warm | 100 ms, 150 KB | 575 ms, 868 KB | overview 4.2 ms, 569 B; orders 2.2 ms, 974 B; cooks 3.1 ms, 549 B; git 1.6 ms, 2.0 KB; machine 1.4 ms, 207 B (medians of 5) |
+| first stream frame, fresh server | | 5.4 s, 576 KB | overview 27 ms (the first sampler run), then 2 to 10 ms each, same sizes |
+| sampler CPU per tick | 50 ms | 69 ms | under 1 ms: one viewer on overview (which derives every module) used 0.00 to 0.02 s more CPU than none over 30 to 34 ticks; `ps` resolves 0.01 s. The git commands' own CPU is not counted |
+| initial JS | 150 KB gzip | not measured | 152.6 KB gzip (149.0 KiB) in 7 files |
 
-These numbers say the wiring adds little; they say nothing yet about makersketch's real data. Phase 2 measures
-that. Initial JS is over budget before any module adds to it: phase 4's `dash check` will catch it.
+Initial JS, file by file: Next and React's runtime is 131.5 KB of it (React DOM 71.8 KB, Next's client 48.9 KB,
+two loader files 10.9 KB), the app 20.6 KB, the scheme script 0.5 KB. Next's 39 KB polyfill file is `noModule`, so
+current browsers never fetch it. It was 213 KB: cooks' lease check no longer uses zod (33 KB), and the browser
+build aliases `yaml` to a stub (`app/browser-yaml.ts`, about 30 KB) because only `derive`, on the server, parses
+YAML. What is left over the line, if the budget means 150 000 bytes: the app's 20.6 KB holds every module's
+`derive` and parsers as well as its view, because `app/kitchen.ts` hands the page whole modules. A client-only
+entry per module (id, title, icon, View) would drop that code; it needs a change to `app/kitchen.ts` and the
+contract.
+
+These numbers are the sample kitchen's. They say the wiring adds little; they say nothing yet about makersketch's
+real data. Phase 2 measures that.

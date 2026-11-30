@@ -15,8 +15,9 @@ The kitchen's repository as git reports it, what needs the chef first:
    submodule pointer counts as one.
 4. **Submodules**: each one's path and whether its checkout is at the commit the kitchen records,
    moved off it, not checked out, or in conflict. Moved and conflicted ones sort first.
-5. **Worktrees**: each one's path (relative to the main worktree when inside it), branch or detached
-   commit, and the age of its last commit. Locked and prunable worktrees are marked.
+5. **Worktrees**: each one's folder name (its full path on hover), branch or detached commit, and the
+   age of its last commit. The checkout the display reads is marked "this checkout". Locked and
+   prunable worktrees are marked.
 6. **Last commits**: the last 10 on the branch, with author and age.
 
 Badge: the uncommitted count; with a clean tree, `unpushed` when the branch is ahead; `failed` when
@@ -28,7 +29,7 @@ is in `index.ts`; `derive.test.ts` checks it against real git in `.scratch/test/
 
 ## Sources
 
-Five read-only commands, each `execFile("git", …)` with fixed argv from the kitchen's root, each with
+Six read-only commands, each `execFile("git", …)` with fixed argv from the kitchen's root, each with
 `--no-optional-locks` so a poll never takes `index.lock` from a cook:
 
 | Command | argv after `git` | TTL |
@@ -38,6 +39,7 @@ Five read-only commands, each `execFile("git", …)` with fixed argv from the ki
 | `git-tips` | `log --no-walk --all --format=%H%x1f%ct` (every ref tip and every worktree's HEAD, with its commit time) | 15 s |
 | `git-log` | `log -n10 --format=%h%x1f%ct%x1f%an%x1f%s` | 10 s |
 | `git-submodules` | `submodule status` | 15 s |
+| `git-here` | `rev-parse --show-toplevel` (the checkout to mark; when it fails, none is marked) | 60 s |
 
 ## Adapter
 

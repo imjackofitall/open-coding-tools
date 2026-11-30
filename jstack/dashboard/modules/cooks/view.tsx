@@ -29,13 +29,19 @@ export default function CooksView({ section: s }: ViewProps<Cooks>) {
               <tr key={r.name}>
                 <th scope="row">{r.name}</th>
                 <td>{r.needs && <strong>{r.needs}</strong>}</td>
-                <td>
-                  {r.branch ?? (r.head ? `detached at ${r.head}` : "not listed by git")}
-                  {r.notes.includes("locked") && " (locked)"}
-                </td>
-                <td>{r.committed === null ? "unknown" : <Age since={r.committed} />}</td>
-                <td>{r.dirty === null ? "unknown" : r.dirty + r.untracked! === 0 ? "clean" : `${r.dirty} tracked, ${r.untracked} untracked`}</td>
-                <td>{r.lease && "state" in r.lease && r.lease.heartbeat !== null ? <>{r.lease.state}{r.lease.holder && ` by ${r.lease.holder}`}, beat <Age since={r.lease.heartbeat} />{r.lease.busy && `, running ${r.lease.busy.verb}`}</>: leaseText(r.lease, s.at)}</td>
+                {r.unread ? (
+                  <td colSpan={3}>{r.unread}</td>
+                ) : (
+                  <>
+                    <td>
+                      {r.branch ?? `detached at ${r.head}`}
+                      {r.notes.includes("locked") && " (locked)"}
+                    </td>
+                    <td>{r.committed !== null && <Age since={r.committed} />}</td>
+                    <td>{r.dirty! + r.untracked! === 0 ? "clean" : `${r.dirty} tracked, ${r.untracked} untracked`}</td>
+                  </>
+                )}
+                <td>{r.lease && "state" in r.lease && r.lease.heartbeat !== null ? <>{r.lease.state}{r.lease.holder && ` by ${r.lease.holder}`}, last heartbeat <Age since={r.lease.heartbeat} />{r.lease.busy && `, running ${r.lease.busy.verb}`}</>: leaseText(r.lease, s.at)}</td>
               </tr>
             ))}
           </tbody>

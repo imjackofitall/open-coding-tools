@@ -21,7 +21,9 @@
 :root[data-scheme="sketchbook"] .dash .empty { font: 600 26px/1.3 var(--hand); color: var(--ink-soft); transform: rotate(-1.5deg); }
 
 /* Missing: the design's Heads up callout; the file in mono under the words. */
-.dash .missing.callout { margin: 0 0 1rem; max-width: 44rem; }
+.dash :is(.missing, .note).callout { margin: 0 0 1rem; max-width: 44rem; }
+/* A note (such as "Sample data"): the same callout, sky not apricot, since nothing is wrong. */
+.dash .note.callout { --edge: var(--sky); }
 .dash .missing span { display: block; margin-top: .25rem; font: .8rem/1.35 var(--mono); color: var(--secondary); overflow-wrap: anywhere; }
 
 /* A module's bare table: no card inside the sheet's card, no grey slab behind row labels.
@@ -36,6 +38,8 @@
 :root[data-scheme="sketchbook"] .dash .sheet td { padding: 10px 14px 10px 0; font-variant-numeric: tabular-nums; }
 :root[data-scheme="sketchbook"] .dash .sheet tbody tr:not(:last-child) :is(th, td) { border-bottom: 1px dashed var(--ink-faint); }
 @media (max-width: 760px) { :root[data-scheme="sketchbook"] .dash .sheet th { padding-right: 14px; letter-spacing: .1em; } }
+/* On a phone a wide table scrolls inside the sheet; the page never scrolls sideways. */
+@media (max-width: 900px) { .dash .sheet table, :root[data-scheme] .dash .sheet table { display: block; overflow-x: auto; } }
 
 /* The tooltip sits in the top layer, outside .dash when it is portalled to body. */
 .app-tip { position: fixed; inset: auto; margin: 0; z-index: 100; width: max-content; max-width: min(24rem, calc(100vw - 16px)); padding: .6rem .8rem; border: 1px solid color-mix(in srgb, CanvasText 20%, Canvas); border-radius: 10px; color-scheme: light; background: Canvas; color: CanvasText; font: 450 .82rem/1.5 var(--font); text-align: left; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow) 18%, transparent); }

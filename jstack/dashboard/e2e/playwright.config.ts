@@ -11,7 +11,8 @@ export default defineConfig({
   outputDir: "../../../.scratch/test/dashboard-e2e",
   timeout: 60_000,
   reporter: [["list"]],
-  use: { baseURL: url, browserName: "chromium" },
+  // Reduced motion: screenshots show the settled page, not a sheet halfway through fading in.
+  use: { baseURL: url, browserName: "chromium", contextOptions: { reducedMotion: "reduce" } },
   webServer: process.env.DASH_E2E_URL
     ? undefined
     : { command: "npm run build && npm start", cwd: "..", env: { DASH_PORT: String(PORT) }, url, timeout: 180_000, reuseExistingServer: false },

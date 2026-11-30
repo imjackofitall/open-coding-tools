@@ -73,7 +73,7 @@ export default function GitView({ section: s }: ViewProps<Git>) {
           <table>
             <thead>
               <tr>
-                <th scope="col">Path</th>
+                <th scope="col">Folder</th>
                 <th scope="col">Branch</th>
                 <th scope="col">Last commit</th>
               </tr>
@@ -82,7 +82,8 @@ export default function GitView({ section: s }: ViewProps<Git>) {
               {wts.map((w) => (
                 <tr key={w.path}>
                   <td>
-                    {w.path}
+                    <span data-tip={w.path}>{w.name}</span>
+                    {w.here && <strong> (this checkout)</strong>}
                     {w.locked && " (locked)"}
                     {w.prunable && " (prunable: its folder is gone)"}
                   </td>

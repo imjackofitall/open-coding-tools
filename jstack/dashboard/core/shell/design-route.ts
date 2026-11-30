@@ -11,7 +11,8 @@ const TYPES: Record<string, string> = { css: "text/css; charset=utf-8", woff2: "
 
 /** The design package's folder, found the way Node finds a package: up from `from`. */
 export function designRoot(from = process.cwd()): string | null {
-  for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {
+  // turbopackIgnore: the build need not trace these paths; the design package is read at run time.
+  for (let dir = path.resolve(/*turbopackIgnore: true*/ from); ; dir = path.dirname(dir)) {
     const found = path.join(dir, "node_modules", "@open-coding-tools", "design");
     if (existsSync(found)) return found;
     if (dir === path.dirname(dir)) return null;
@@ -21,7 +22,7 @@ export function designRoot(from = process.cwd()): string | null {
 export async function serveDesign(file: string, root = designRoot()): Promise<Response> {
   if (!root || !ALLOWED.test(file)) return new Response("Not found", { status: 404 });
   try {
-    const body = await readFile(path.join(root, file));
+    const body = await readFile(path.join(/*turbopackIgnore: true*/ root, file));
     const ext = file.slice(file.lastIndexOf(".") + 1);
     // Fonts never change under one name; stylesheets follow the package as it is now.
     const cache = ext === "woff2" ? "public, max-age=86400" : "no-cache";

@@ -25,6 +25,8 @@ export const commands = {
   "git-tips": { argv: [...GIT, "log", "--no-walk", "--all", "--format=%H%x1f%ct"], ttl: 15_000 },
   "git-log": { argv: [...GIT, "log", `-n${LOG}`, "--format=%h%x1f%ct%x1f%an%x1f%s"], ttl: 10_000 },
   "git-submodules": { argv: [...GIT, "submodule", "status"], ttl: 15_000 },
+  // The checkout the display reads, to mark it among the worktrees.
+  "git-here": { argv: [...GIT, "rev-parse", "--show-toplevel"], ttl: 60_000 },
 } satisfies Record<string, CommandSpec>;
 
 type Name = keyof typeof commands;
@@ -36,8 +38,9 @@ export type Part<T> = { ok: true; value: T } | Failed;
 
 /** `upstream` null: the branch tracks nothing. `ahead` null: its upstream is gone from the last fetch. */
 export type Head = { branch: string | null; oid: string; upstream: string | null; onRemote: boolean; ahead: number | null; behind: number | null; uncommitted: number };
-/** `committed`: the HEAD commit's time, ms since the epoch. `branch` null: detached. */
-export type Worktree = { path: string; branch: string | null; head: string; committed: number | null; locked: boolean; prunable: boolean };
+/** `path`: absolute; `name`: its folder's name. `here`: the checkout the display reads.
+ *  `committed`: the HEAD commit's time, ms since the epoch. `branch` null: detached. */
+export type Worktree = { path: string; name: string; here: boolean; branch: string | null; head: string; committed: number | null; locked: boolean; prunable: boolean };
 export type Commit = { sha: string; committed: number; author: string; subject: string };
 /** moved: the checkout is not the commit the kitchen records. */
 export type Submodule = { path: string; sha: string; state: "moved" | "recorded" | "uninitialised" | "conflict"; describe: string | null };
@@ -87,21 +90,24 @@ export function parseStatus(stdout: string, remote: string): Head {
   };
 }
 
-export function parseWorktrees(stdout: string, tips: string): Worktree[] {
+/** `here`: `git rev-parse --show-toplevel`, or null when it was not read (then no worktree is marked). */
+export function parseWorktrees(stdout: string, tips: string, here: string | null = null): Worktree[] {
   const times = new Map<string, number>();
   for (const l of lines(tips)) {
     const [sha, ct] = l.split("\x1f");
     times.set(sha!, int(ct) * 1000);
   }
   const blocks = stdout.split("\n\n").map(lines).filter((b) => b.length);
-  const main = blocks[0]?.[0]?.replace(/^worktree /, "") ?? odd("no worktree");
+  if (!blocks.length) odd("no worktree");
   return blocks.flatMap((b): Worktree[] => {
     const get = (key: string) => b.find((l) => l === key || l.startsWith(`${key} `))?.slice(key.length + 1);
     const path = get("worktree") ?? odd("a block without a worktree line");
     const head = get("HEAD");
     if (head === undefined) return []; // a bare repository has no checkout
     return [{
-      path: path === main ? "." : path.startsWith(`${main}/`) ? path.slice(main.length + 1) : path,
+      path,
+      name: path.slice(path.lastIndexOf("/") + 1),
+      here: path === here,
       branch: get("branch")?.replace(/^refs\/heads\//, "") ?? null,
       head,
       committed: times.get(head) ?? null,
@@ -126,12 +132,13 @@ export const parseSubmodules = (stdout: string): Submodule[] =>
     return { path: m[3]!, sha: m[2]!, state: STATE[m[1] as keyof typeof STATE], describe: m[4] ?? null };
   });
 
-export function derive(remote: string, s: Record<"status" | "worktrees" | "tips" | "log" | "submodules", Ran>): Git {
+export function derive(remote: string, s: Record<"status" | "worktrees" | "tips" | "log" | "submodules" | "here", Ran>): Git {
   const tips = part("git-tips", s.tips, (t) => t);
+  const here = s.here.done && s.here.code === 0 ? s.here.stdout.trim() : null;
   return {
     remote,
     head: part("git-status", s.status, (out) => parseStatus(out, remote)),
-    worktrees: tips.ok ? part("git-worktrees", s.worktrees, (out) => parseWorktrees(out, tips.value)) : tips,
+    worktrees: tips.ok ? part("git-worktrees", s.worktrees, (out) => parseWorktrees(out, tips.value, here)) : tips,
     commits: part("git-log", s.log, parseLog),
     submodules: part("git-submodules", s.submodules, parseSubmodules),
   };
@@ -180,6 +187,7 @@ export function git(repo: Pick<DashConfig["repo"], "remote">) {
       tips: { kind: "command", name: "git-tips" },
       log: { kind: "command", name: "git-log" },
       submodules: { kind: "command", name: "git-submodules" },
+      here: { kind: "command", name: "git-here" },
     },
     tick: 5_000,
     derive: (s) => derive(repo.remote, s),
@@ -191,7 +199,7 @@ export function git(repo: Pick<DashConfig["repo"], "remote">) {
         ? [["branch", s.head.value.branch ?? `detached at ${s.head.value.oid.slice(0, 7)}`], ["remote", `${against(s.head.value, s.remote)} (last fetch)`], ["uncommitted", String(s.head.value.uncommitted)]]
         : [failedRow("branch", s.head)]),
       ...(s.submodules.ok ? s.submodules.value.map((m) => ["submodule", m.path, m.state, m.sha.slice(0, 7)]) : [failedRow("submodules", s.submodules)]),
-      ...(s.worktrees.ok ? s.worktrees.value.map((w) => ["worktree", w.path, w.branch ?? `detached at ${w.head.slice(0, 7)}`, iso(w.committed)]) : [failedRow("worktrees", s.worktrees)]),
+      ...(s.worktrees.ok ? s.worktrees.value.map((w) => ["worktree", w.here ? `${w.name} (this checkout)` : w.name, w.path, w.branch ?? `detached at ${w.head.slice(0, 7)}`, iso(w.committed)]) : [failedRow("worktrees", s.worktrees)]),
       ...(s.commits.ok ? s.commits.value.map((c) => ["commit", c.sha, iso(c.committed), c.author, c.subject]) : [failedRow("commits", s.commits)]),
     ],
     View: lazy(() => import("./view")),

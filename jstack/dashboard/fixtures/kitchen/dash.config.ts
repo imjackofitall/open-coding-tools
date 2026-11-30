@@ -1,4 +1,4 @@
-// A tiny sample kitchen with every generic module wired, so the app has something real to show.
+// A tiny sample kitchen with every generic module wired, so the app has something to show.
 // It also lists `ci`, which has no module yet, on purpose: the shell must say so, and the e2e spec
 // switches to it by key. Its data is beside this file: `plans/` for orders, `leases/` and `stations/`
 // for cooks. git reads the repo this folder is in.
@@ -10,6 +10,7 @@ import machine, { commands as machineCommands } from "../../modules/machine";
 import orders from "../../modules/orders";
 import plansAreas, { type AreasOptions } from "../../modules/orders/plans-areas";
 import { overview } from "../../modules/overview";
+import { sample } from "./sample";
 
 const adapters = {
   orders: { dir: "plans" } satisfies AreasOptions,
@@ -31,7 +32,14 @@ const config = defineConfig({
 
 const plans = plansAreas(adapters.orders);
 const line = cooks(adapters.cooks);
-const others = [orders(plans), line.module, git(config.repo), machine];
+// Orders and cooks read the made-up files beside this one, so every page says so. git reads this
+// repo and machine this computer: those are real.
+const others = [
+  sample(orders(plans), "These orders are made up, read from fixtures/kitchen/plans/. They are not this repo's plans."),
+  sample(line.module, "This lease is made up, read from fixtures/kitchen/leases/. No cook is working here."),
+  git(config.repo),
+  machine,
+];
 
 export const modules = [overview(others), ...others];
 export const commands = { ...plans.commands, ...line.commands, ...gitCommands, ...machineCommands };

@@ -1,4 +1,8 @@
 import type { NextConfig } from "next";
 
-// No Next badge in the corner while developing: the display is the whole page.
-export default { devIndicators: false } satisfies NextConfig;
+export default {
+  // No Next badge in the corner while developing: the display is the whole page.
+  devIndicators: false,
+  // The browser never parses YAML (see app/browser-yaml.ts); the server uses the real package.
+  turbopack: { resolveAlias: { yaml: { browser: "./app/browser-yaml.ts" } } },
+} satisfies NextConfig;

@@ -38,6 +38,20 @@ describe("cooks derive", () => {
     expect(module.badge?.(s)).toBe(2);
   });
 
+  it("says a long-stuck lease's age in days, and why git shows nothing for a station with no folder", () => {
+    const s = derive(A, { worktrees, sweep, leases: ran(`${lease("gone", 29 * 1440)}\n`), now: NOW });
+    const gone = s.rows.find((r) => r.name === "gone");
+    expect(gone).toMatchObject({ needs: "Stuck: no heartbeat for 29 days", unread: "No folder stations/gone/: the lease names a station that does not exist." });
+    expect(s.rows.find((r) => r.name === "one")?.unread).toBeNull();
+  });
+
+  it("flags a lease that is not JSON or not a lease, never reads it as free", () => {
+    const leases = ran([".git/ps/leases/a.json\n{nope", '.git/ps/leases/b.json\n{"state":"busy"}', '.git/ps/leases/c.json\n{"state":"held","holder":7}', '.git/ps/leases/d.json\n{"state":"free","busy":{"since":"x"}}', ""].join("\n"));
+    const s = derive(A, { worktrees, sweep, leases, now: NOW });
+    const needs = Object.fromEntries(s.rows.map((r) => [r.name, r.needs]));
+    expect(needs).toMatchObject({ a: "Lease unreadable: not JSON", b: "Lease unreadable: not a lease (needs state free, held or done)", c: expect.stringContaining("not a lease"), d: expect.stringContaining("not a lease") });
+  });
+
   it("says the lease folder is missing, naming it, and still lists the stations", () => {
     const s = derive(A, { worktrees, sweep, leases: ran("", 1, "find: .git/ps/leases: No such file or directory"), now: NOW });
     expect(s.leases).toEqual({ file: ".git/ps/leases/*.json", why: expect.stringContaining("does not exist") });

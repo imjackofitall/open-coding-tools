@@ -25,7 +25,7 @@ test("loads, switches by key, says Reconnecting, stays local, reads in light, da
     await expect(h1).toHaveText("Machine");
     await expect(page.locator("main")).toContainText(/Cores|sysctl/);
     await page.keyboard.press("6");
-    await expect(h1).toHaveText("ci");
+    await expect(h1).toHaveText("CI");
     await expect(page.locator("main .missing")).toContainText("no module has that id");
     expect(new URL(page.url()).hash).toBe("#ci");
     await page.keyboard.press("1");
@@ -51,6 +51,14 @@ test("loads, switches by key, says Reconnecting, stays local, reads in light, da
       await page.screenshot({ path: test.info().outputPath(`phone-${colorScheme}.png`), fullPage: true });
     }
     expect(seen[0], "dark mode changed nothing").not.toBe(seen[1]);
+    // Every module on the phone, with its data in (a wide table must scroll inside its sheet).
+    for (const key of ["2", "3", "4", "5", "6"]) {
+      await page.keyboard.press(key);
+      await expect(page.locator("main .sheet > :not(.empty)").first()).toBeVisible();
+      expect(await fits(page), `module ${key} on a phone scrolls sideways`).toBe(true);
+      await page.screenshot({ path: test.info().outputPath(`phone-module-${key}.png`), fullPage: true });
+    }
+    await page.keyboard.press("1");
   });
 
   expect(away, "requests to another origin").toEqual([]);
