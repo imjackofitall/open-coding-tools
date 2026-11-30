@@ -1,0 +1,171 @@
+// A card: one markdown file, `.plans/<area>/cards/<ID>.md`. YAML front matter, then the human's own words.
+// Read with the `yaml` package, so a human may write any YAML; written in one canonical form, so this code
+// and jstack's Python CLI (jstack/cli/cards.py) write the same bytes for the same card. The form is set out
+// in jstack/cli/fixtures/README.md, and both test suites round-trip the cards there. In short: every key, in
+// a fixed order; two-space indent; list items and claim/verified as block maps; `[]` for an empty list;
+// text bare only when BARE allows it, else as JSON writes it; then `---`, a blank line and the body.
+import { parse as parseYaml } from "yaml";
+
+export const STATUSES = ["idea", "shaping", "ready", "doing", "review", "done"] as const;
+export type Status = (typeof STATUSES)[number];
+export const SIZES = ["S", "M", "L"] as const;
+export type Size = (typeof SIZES)[number];
+
+export type Claim = { result: "pass" | "fail"; evidence: string; by: string; at: string; note: string | null };
+export type Verdict = { result: "pass" | "fail"; by: string; at: string; note: string | null };
+export type Item = { id: string; text: string; how: "command" | "look"; command: string | null; claim: Claim | null; verified: Verdict | null };
+export type Suggestion = { id: string; by: string; at: string; text: string; state: "open" | "accepted" | "rejected" };
+export type Entry = { at: string; by: string; text: string };
+/** `body`: the human's words after the front matter. `file`: the card's path, relative to the repo root. */
+export type Card = {
+  id: string;
+  title: string;
+  area: string;
+  status: Status;
+  owner: string;
+  agent: string | null;
+  size: Size | null;
+  created: string;
+  updated: string;
+  acceptance: Item[];
+  suggestions: Suggestion[];
+  log: Entry[];
+  body: string;
+  file: string;
+};
+
+/** A card's ID: the area's prefix, a hyphen and a number, e.g. PS-12. */
+export const ID = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/;
+
+// Checked by hand, not with zod: the page imports this file, and zod would add about 33 KB to it.
+class Bad extends Error {}
+type Obj = Record<string, unknown>;
+const KEYS = ["id", "title", "area", "status", "owner", "agent", "size", "created", "updated", "acceptance", "suggestions", "log"];
+
+function obj(v: unknown, at: string, keys: string[]): Obj {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Bad(`${at}: must be a map`);
+  const extra = Object.keys(v).find((k) => !keys.includes(k));
+  if (extra) throw new Bad(`${at ? `${at}.` : ""}${extra}: is not a card field`);
+  return v as Obj;
+}
+/** A one-line string; `null` allowed (and the default when missing) only if `nullable`. */
+function str(o: Obj, k: string, at: string, nullable = false): string {
+  const v = o[k];
+  if ((v === null || v === undefined) && nullable) return null as unknown as string;
+  if (typeof v !== "string" || !v) throw new Bad(`${at}${k}: must be ${nullable ? "text or null" : "text"}`);
+  if (v.includes("\n")) throw new Bad(`${at}${k}: must be one line`);
+  return v;
+}
+const maybe = (o: Obj, k: string, at: string) => str(o, k, at, true) as string | null;
+function one<T extends string>(o: Obj, k: string, at: string, of: readonly T[], fallback?: T): T {
+  const v = o[k] ?? fallback;
+  if (!of.includes(v as T)) throw new Bad(`${at}${k}: must be one of ${of.join(", ")}`);
+  return v as T;
+}
+function rows<T>(o: Obj, k: string, each: (v: unknown, at: string) => T): T[] {
+  const v = o[k] ?? [];
+  if (!Array.isArray(v)) throw new Bad(`${k}: must be a list`);
+  return v.map((r, n) => each(r, `${k}.${n}`));
+}
+const RESULT = ["pass", "fail"] as const;
+function claim(v: unknown, at: string): Claim | null {
+  if (v === null || v === undefined) return null;
+  const o = obj(v, at, ["result", "evidence", "by", "at", "note"]);
+  const p = `${at}.`;
+  return { result: one(o, "result", p, RESULT), evidence: str(o, "evidence", p), by: str(o, "by", p), at: str(o, "at", p), note: maybe(o, "note", p) };
+}
+function verdict(v: unknown, at: string): Verdict | null {
+  if (v === null || v === undefined) return null;
+  const o = obj(v, at, ["result", "by", "at", "note"]);
+  const p = `${at}.`;
+  return { result: one(o, "result", p, RESULT), by: str(o, "by", p), at: str(o, "at", p), note: maybe(o, "note", p) };
+}
+function item(v: unknown, at: string): Item {
+  const o = obj(v, at, ["id", "text", "how", "command", "claim", "verified"]);
+  const p = `${at}.`;
+  return { id: str(o, "id", p), text: str(o, "text", p), how: one(o, "how", p, ["command", "look"] as const), command: maybe(o, "command", p), claim: claim(o.claim, `${p}claim`), verified: verdict(o.verified, `${p}verified`) };
+}
+function suggestion(v: unknown, at: string): Suggestion {
+  const o = obj(v, at, ["id", "by", "at", "text", "state"]);
+  const p = `${at}.`;
+  return { id: str(o, "id", p), by: str(o, "by", p), at: str(o, "at", p), text: str(o, "text", p), state: one(o, "state", p, ["open", "accepted", "rejected"] as const, "open") };
+}
+function entry(v: unknown, at: string): Entry {
+  const o = obj(v, at, ["at", "by", "text"]);
+  const p = `${at}.`;
+  return { at: str(o, "at", p), by: str(o, "by", p), text: str(o, "text", p) };
+}
+function front(v: unknown): Omit<Card, "body" | "file"> {
+  const o = obj(v, "", KEYS);
+  const id = str(o, "id", "");
+  if (!ID.test(id)) throw new Bad("id: must look like PS-12");
+  return {
+    id,
+    title: str(o, "title", ""),
+    area: str(o, "area", ""),
+    status: one(o, "status", "", STATUSES),
+    owner: str(o, "owner", ""),
+    agent: maybe(o, "agent", ""),
+    size: o.size === null || o.size === undefined ? null : one(o, "size", "", SIZES),
+    created: str(o, "created", ""),
+    updated: str(o, "updated", ""),
+    acceptance: rows(o, "acceptance", item),
+    suggestions: rows(o, "suggestions", suggestion),
+    log: rows(o, "log", entry),
+  };
+}
+
+export type Parsed = { ok: true; card: Card } | { ok: false; file: string; why: string };
+
+/** A card from its file's text. Never throws: a bad card says why, naming the field. */
+export function parseCard(text: string, file: string): Parsed {
+  const bad = (why: string): Parsed => ({ ok: false, file, why });
+  if (!text.startsWith("---\n")) return bad("does not start with a --- line");
+  const close = /\n---(\n|$)/.exec(text.slice(3));
+  if (!close) return bad("has no closing --- line");
+  const end = close.index + 3;
+  let yaml: unknown;
+  try {
+    yaml = parseYaml(text.slice(4, end + 1));
+  } catch (e) {
+    return bad(`front matter is not YAML: ${(e as Error).message.split("\n")[0]}`);
+  }
+  let card: Omit<Card, "body" | "file">;
+  try {
+    card = front(yaml);
+  } catch (e) {
+    if (e instanceof Bad) return bad(e.message);
+    throw e;
+  }
+  if (file.split("/").pop() !== `${card.id}.md`) return bad(`id ${card.id} does not match the file name`);
+  const rest = text.slice(end + 5);
+  return { ok: true, card: { ...card, body: rest.startsWith("\n") ? rest.slice(1) : rest, file } };
+}
+
+const BARE = /^[A-Za-z][A-Za-z0-9 _.,/@+()'?!-]*$/;
+const RESERVED = /^(null|true|false|yes|no|on|off|y|n)$/i;
+
+/** One value in canonical form: bare when safe, else as JSON writes a string. */
+export function scalar(v: string | null): string {
+  if (v === null) return "null";
+  return BARE.test(v) && !v.endsWith(" ") && !RESERVED.test(v) ? v : JSON.stringify(v);
+}
+
+/** A block map's lines at `indent` spaces; the first line's indent is left to the caller. */
+const block = (rows: [string, string | null][], indent: number) => rows.map(([k, v], n) => `${n ? " ".repeat(indent) : ""}${k}: ${scalar(v)}\n`).join("");
+const nested = (key: string, rows: [string, string | null][] | null) => `    ${key}:${rows ? `\n      ${block(rows, 6)}` : " null\n"}`;
+const list = (key: string, items: string[]) => (items.length ? `${key}:\n${items.map((i) => `  - ${i}`).join("")}` : `${key}: []\n`);
+
+/** A card in canonical form: the same card always gives the same bytes. */
+export function serialiseCard(c: Card): string {
+  const top = block((["id", "title", "area", "status", "owner", "agent", "size", "created", "updated"] as const).map((k) => [k, c[k]]), 0);
+  const items = c.acceptance.map(
+    (i) =>
+      block([["id", i.id], ["text", i.text], ["how", i.how], ["command", i.command]], 4) +
+      nested("claim", i.claim && [["result", i.claim.result], ["evidence", i.claim.evidence], ["by", i.claim.by], ["at", i.claim.at], ["note", i.claim.note]]) +
+      nested("verified", i.verified && [["result", i.verified.result], ["by", i.verified.by], ["at", i.verified.at], ["note", i.verified.note]]),
+  );
+  const suggestions = c.suggestions.map((s) => block([["id", s.id], ["by", s.by], ["at", s.at], ["text", s.text], ["state", s.state]], 4));
+  const log = c.log.map((e) => block([["at", e.at], ["by", e.by], ["text", e.text]], 4));
+  return `---\n${top}${list("acceptance", items)}${list("suggestions", suggestions)}${list("log", log)}---\n\n${c.body}`;
+}

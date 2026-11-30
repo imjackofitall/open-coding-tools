@@ -1,0 +1,66 @@
+// The cards' writes, for a module to spread into its `writes` (core/writes.ts runs them). Every write from
+// the page is the human's, the chef's: agents write through jstack's CLI, never the page. Removing an
+// acceptance item loses words, so it needs the owner token; the rest check what they change (`was`) and
+// keep the old words in the log or git.
+// Server only. A module guards it with `typeof window === "undefined" ? cardWrites(...) : {}`; the schemas are
+// built inside cardWrites and the store loads inside each run, so the page's build has no use for zod or fs.
+import { z } from "zod";
+import type { Written, WriteSpec } from "../contract.ts";
+import { ID, SIZES, STATUSES } from "./card.ts";
+import { type Action, type Actor, Refused } from "./rules.ts";
+
+export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: string }): Record<string, WriteSpec> {
+  const who: Actor = { kind: "human", name: chef };
+  const line = z.string().max(300);
+  const card = { id: z.string().regex(ID, "not a card ID"), seen: z.string().optional() };
+  const item = z.string().regex(/^a\d+$/, "not an acceptance item");
+  const how = z.enum(["command", "look"]);
+  const command = line.nullable().optional();
+  const result = z.enum(["pass", "fail"]);
+  const note = line.nullable().optional();
+
+  const done = async (run: () => Promise<{ id: string }>): Promise<Written> => {
+    try {
+      return { ok: true, text: (await run()).id };
+    } catch (e) {
+      if (e instanceof Refused) return { ok: false, why: e.message };
+      throw e;
+    }
+  };
+  // WriteSpec's input is checked by its own schema before run; the cast only forgets the schema's type.
+  const spec = <I extends z.ZodType>(s: WriteSpec<I>) => s as unknown as WriteSpec;
+  // The store is imported inside run, not at the top: it needs node:fs, which the page's build cannot have.
+  /** A write that applies one action to a card. */
+  const act = <S extends z.ZodRawShape>(shape: S, action: (input: z.infer<z.ZodObject<S & typeof card>>) => Action, destructive = false) =>
+    spec({
+      input: z.object({ ...card, ...shape }),
+      destructive,
+      run: (input, { root }) =>
+        done(async () => {
+          const { change } = await import("./store.ts");
+          const { id, seen } = input as { id: string; seen?: string };
+          return change(root, id, action(input), who, { dir, seen });
+        }),
+    });
+
+  return {
+    create: spec({
+      input: z.object({ area: z.string().max(60), title: line, body: z.string().max(100_000).optional() }),
+      destructive: false,
+      run: (input, { root }) =>
+        done(async () => {
+          const { create } = await import("./store.ts");
+          return create(root, input, who, { dir });
+        }),
+    }),
+    edit: act({ field: z.enum(["title", "body"]), was: z.string(), to: z.string().max(100_000) }, (i) => ({ do: "edit", field: i.field, was: i.was, to: i.to })),
+    size: act({ size: z.enum(SIZES).nullable() }, (i) => ({ do: "size", size: i.size })),
+    addItem: act({ text: line, how, command }, (i) => ({ do: "addItem", text: i.text, how: i.how, command: i.command })),
+    editItem: act({ item, was: z.string(), text: line, how, command }, (i) => ({ do: "editItem", item: i.item, was: i.was, text: i.text, how: i.how, command: i.command })),
+    removeItem: act({ item }, (i) => ({ do: "removeItem", item: i.item }), true),
+    move: act({ to: z.enum(STATUSES) }, (i) => ({ do: "move", to: i.to })),
+    decide: act({ suggestion: z.string().regex(/^s\d+$/, "not a suggestion"), state: z.enum(["accepted", "rejected"]) }, (i) => ({ do: "decide", suggestion: i.suggestion, state: i.state })),
+    verify: act({ item, result, note }, (i) => ({ do: "verify", item: i.item, result: i.result, note: i.note })),
+    log: act({ text: line }, (i) => ({ do: "log", text: i.text })),
+  };
+}

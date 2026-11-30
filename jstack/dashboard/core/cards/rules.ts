@@ -1,0 +1,157 @@
+// What may change a card, and who may change it. Pure: a card and an action in, the new card out, or
+// Refused with the reason in plain words. The store (store.ts) and jstack's Python CLI apply the same rules.
+//   Humans do the thinking: they write the title, the body and the acceptance items, move cards, decide
+//   suggestions and give the verdicts. Only a human moves a card to ready or done; done needs every item
+//   verified pass.
+//   An agent may take a ready card (to doing, `agent` set to its name), move its own card from doing to
+//   review, claim items on its own card, suggest, and add to the log. Nothing else.
+import type { Card, Item, Size, Status } from "./card.ts";
+
+export type Actor = { kind: "human" | "agent"; name: string };
+
+/** A change the rules refuse, or a write that cannot land. The message is for the human. */
+export class Refused extends Error {}
+
+export type Action =
+  | { do: "edit"; field: "title" | "body"; was: string; to: string }
+  | { do: "size"; size: Size | null }
+  | { do: "addItem"; text: string; how: Item["how"]; command?: string | null }
+  | { do: "editItem"; item: string; was: string; text: string; how: Item["how"]; command?: string | null }
+  | { do: "removeItem"; item: string }
+  | { do: "move"; to: Status }
+  | { do: "claim"; item: string; result: "pass" | "fail"; evidence: string; note?: string | null }
+  | { do: "suggest"; text: string }
+  | { do: "decide"; suggestion: string; state: "accepted" | "rejected" }
+  | { do: "verify"; item: string; result: "pass" | "fail"; note?: string | null }
+  | { do: "log"; text: string };
+
+const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "log"];
+const HUMAN_ONLY_MOVES: Status[] = ["idea", "shaping", "ready", "done"];
+
+const no = (why: string): never => {
+  throw new Refused(why);
+};
+/** One line of text, trimmed; refused when empty or longer than `max`. */
+export function oneLine(v: string, what: string, max = 300): string {
+  const t = v.trim();
+  if (!t) no(`${what} is empty`);
+  if (/[\r\n]/.test(t)) no(`${what} must be one line`);
+  if (t.length > max) no(`${what} is longer than ${max} characters`);
+  return t;
+}
+const next = (ids: string[], letter: string) => `${letter}${Math.max(0, ...ids.map((id) => Number(id.slice(1)) || 0)) + 1}`;
+
+/** Can this actor move this card to `to`? null if so, else why not (a page greys out the lane with it). */
+export function canMove(card: Card, to: Status, who: Actor): string | null {
+  if (card.status === to) return `${card.id} is already in ${to}`;
+  if (who.kind === "agent") {
+    if (HUMAN_ONLY_MOVES.includes(to)) return `only a human moves a card to ${to}`;
+    if (to === "doing" && card.status !== "ready") return `an agent takes only a ready card; ${card.id} is in ${card.status}`;
+    if (to === "review" && (card.status !== "doing" || card.agent !== who.name)) return `only the agent working ${card.id} moves it to review, from doing`;
+    return null;
+  }
+  if (to === "ready" && !card.acceptance.length) return `${card.id} needs at least one acceptance item before it is ready`;
+  if (to === "done") {
+    if (!card.acceptance.length) return `${card.id} has no acceptance items to verify`;
+    const open = card.acceptance.filter((i) => i.verified?.result !== "pass");
+    if (open.length) return `${card.id} needs every item verified pass first: ${open.map((i) => i.id).join(", ")} ${open.length > 1 ? "are" : "is"} not`;
+  }
+  return null;
+}
+
+/** The items waiting for a human's verdict: claimed, not yet verified. */
+export const waiting = (card: Card) => card.acceptance.filter((i) => i.claim && !i.verified);
+
+/** The card after `action` by `who` at time `at`, with `updated` and the log line set. Throws Refused. */
+export function apply(card: Card, action: Action, who: Actor, at: string): Card {
+  if (who.kind === "agent" && !AGENT_MAY.includes(action.do))
+    no(action.do === "verify" ? "agents never verify; a human gives the verdict" : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : "change acceptance items or size"}`);
+  if (who.kind === "human" && action.do === "claim") no("claims are an agent's; a human verifies");
+  const c: Card = { ...card, acceptance: card.acceptance.map((i) => ({ ...i })), suggestions: card.suggestions.map((s) => ({ ...s })) };
+  const item = (id: string) => c.acceptance.find((i) => i.id === id) ?? no(`${card.id} has no acceptance item ${id}`);
+  const unlocked = () => card.status === "done" && no(`${card.id} is done; move it back before changing its acceptance items`);
+  let said: string;
+
+  switch (action.do) {
+    case "edit": {
+      if (card[action.field] !== action.was) no(`the ${action.field} of ${card.id} changed since you opened it; reload it and try again`);
+      c[action.field] = action.field === "title" ? oneLine(action.to, "The title", 120) : action.to;
+      said = action.field === "title" ? "edited the title" : "edited the words";
+      break;
+    }
+    case "size":
+      c.size = action.size;
+      said = action.size ? `sized ${action.size}` : "cleared the size";
+      break;
+    case "addItem": {
+      unlocked();
+      const id = next(card.acceptance.map((i) => i.id), "a");
+      c.acceptance.push({ id, text: oneLine(action.text, "The item"), how: action.how, command: command(action), claim: null, verified: null });
+      said = `added ${id}`;
+      break;
+    }
+    case "editItem": {
+      unlocked();
+      const i = item(action.item);
+      if (i.text !== action.was) no(`${action.item} of ${card.id} changed since you opened it; reload it and try again`);
+      Object.assign(i, { text: oneLine(action.text, "The item"), how: action.how, command: command(action), claim: null, verified: null });
+      said = `edited ${i.id}`;
+      break;
+    }
+    case "removeItem":
+      unlocked();
+      item(action.item);
+      c.acceptance = c.acceptance.filter((i) => i.id !== action.item);
+      said = `removed ${action.item}`;
+      break;
+    case "move": {
+      const why = canMove(card, action.to, who);
+      if (why) no(why);
+      c.status = action.to;
+      if (who.kind === "agent" && action.to === "doing") c.agent = who.name;
+      // Back to the start or the queue: no agent holds it any more.
+      if (who.kind === "human" && ["idea", "shaping", "ready"].includes(action.to)) c.agent = null;
+      said = who.kind === "agent" && action.to === "doing" ? "took the card" : `moved to ${action.to}`;
+      break;
+    }
+    case "claim": {
+      if (card.agent !== who.name || !["doing", "review"].includes(card.status)) no(`only the agent working ${card.id} claims its items, while it is in doing or review`);
+      const i = item(action.item);
+      // A new claim needs a new verdict.
+      i.claim = { result: action.result, evidence: oneLine(action.evidence, "The evidence"), by: who.name, at, note: note(action.note) };
+      i.verified = null;
+      said = `claimed ${i.id}: ${action.result}`;
+      break;
+    }
+    case "suggest": {
+      const id = next(card.suggestions.map((s) => s.id), "s");
+      c.suggestions.push({ id, by: who.name, at, text: oneLine(action.text, "The suggestion"), state: "open" });
+      said = `suggested ${id}`;
+      break;
+    }
+    case "decide": {
+      const s = c.suggestions.find((x) => x.id === action.suggestion) ?? no(`${card.id} has no suggestion ${action.suggestion}`);
+      if (s.state !== "open") no(`${s.id} is already ${s.state}`);
+      s.state = action.state;
+      said = `${action.state === "accepted" ? "accepted" : "rejected"} ${s.id}`;
+      break;
+    }
+    case "verify": {
+      unlocked();
+      const i = item(action.item);
+      i.verified = { result: action.result, by: who.name, at, note: note(action.note) };
+      said = `verified ${i.id}: ${action.result}`;
+      break;
+    }
+    case "log":
+      said = oneLine(action.text, "The log line");
+      break;
+  }
+  return { ...c, updated: at, log: [...card.log, { at, by: who.name, text: said }] };
+}
+
+function command(a: { how: Item["how"]; command?: string | null }): string | null {
+  if (a.how === "look") return null;
+  return oneLine(a.command ?? "", "A command item's command");
+}
+const note = (n: string | null | undefined) => (n?.trim() ? oneLine(n, "The note") : null);

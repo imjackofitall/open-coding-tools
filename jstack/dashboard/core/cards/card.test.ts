@@ -1,0 +1,84 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { type Card, cardsCommand, parseCard, readDeck, serialiseCard } from "./index.ts";
+
+// The cards jstack's Python CLI writes and round-trips too (jstack/cli/fixtures/README.md).
+const kitchen = fileURLToPath(new URL("../../../cli/fixtures/kitchen/", import.meta.url));
+const fixtures = fs.globSync(".plans/*/cards/*.md", { cwd: kitchen });
+
+const card = (over: Partial<Card> = {}): Card => ({
+  id: "PS-1",
+  title: "A card",
+  area: "studio",
+  status: "idea",
+  owner: "Ben",
+  agent: null,
+  size: null,
+  created: "2026-11-30T12:00:00Z",
+  updated: "2026-11-30T12:00:00Z",
+  acceptance: [],
+  suggestions: [],
+  log: [{ at: "2026-11-30T12:00:00Z", by: "Ben", text: "created" }],
+  body: "",
+  file: ".plans/studio/cards/PS-1.md",
+  ...over,
+});
+const again = (c: Card) => {
+  const parsed = parseCard(serialiseCard(c), c.file);
+  if (!parsed.ok) throw new Error(parsed.why);
+  return parsed.card;
+};
+
+describe("card format", () => {
+  it("writes the Python CLI's fixture cards back byte for byte", () => {
+    expect(fixtures.length).toBeGreaterThanOrEqual(2);
+    for (const rel of fixtures) {
+      const text = fs.readFileSync(path.join(kitchen, rel), "utf8");
+      const parsed = parseCard(text, rel);
+      expect(parsed.ok, rel).toBe(true);
+      if (parsed.ok) expect(serialiseCard(parsed.card)).toBe(text);
+    }
+  });
+
+  it("keeps any words a human types, through a write and a read", () => {
+    const words = ["null", "Yes", "N", "100", "", " lead", "trail ", "a: b", "# hash", "Short, human words", "it's done?", 'say "hi"', "tab\there", "Café 🍣", "- dash", "[x]", "{y}", "@me", "a\\b", "2026-11-30T12:00:00Z"];
+    for (const w of words.filter(Boolean)) {
+      const c = card({
+        title: w,
+        owner: w,
+        acceptance: [{ id: "a1", text: w, how: "command", command: w, claim: { result: "pass", evidence: w, by: "cook-1", at: "2026-11-30T12:00:00Z", note: w }, verified: null }],
+        suggestions: [{ id: "s1", by: "cook-1", at: "2026-11-30T12:00:00Z", text: w, state: "open" }],
+        body: `${w}\n---\nmore\n`,
+      });
+      expect(again(c), w).toEqual(c);
+      expect(serialiseCard(again(c))).toBe(serialiseCard(c));
+    }
+  });
+
+  it("refuses a card it cannot write back whole, and says which field", () => {
+    const text = serialiseCard(card());
+    expect(parseCard(text.replace("size: null", "size: XL"), "x/PS-1.md")).toMatchObject({ ok: false, why: "size: must be one of S, M, L" });
+    expect(parseCard(text.replace("size: null", "size: null\npriority: high"), "x/PS-1.md")).toMatchObject({ ok: false, why: "priority: is not a card field" });
+    expect(parseCard(text.replace("status: idea", "status: started"), "x/PS-1.md")).toMatchObject({ ok: false });
+    expect(parseCard(text, "x/PS-2.md")).toMatchObject({ ok: false, why: "id PS-1 does not match the file name" });
+    expect(parseCard("no front matter", "x/PS-1.md")).toMatchObject({ ok: false });
+  });
+
+  it("reads every card through its command, and names a broken one", () => {
+    const spec = cardsCommand(".plans");
+    expect(cardsCommand(".plans/")).toBe(spec);
+    const stdout = execFileSync(spec.argv[0]!, spec.argv.slice(1), { cwd: kitchen, encoding: "utf8" });
+    const deck = readDeck({ done: true, code: 0, stdout: `${stdout}.plans/studio/cards/PS-9.md\0not a card\n`, stderr: "", at: 0 });
+    expect(deck.ok).toBe(true);
+    if (!deck.ok) return;
+    expect(deck.cards.map((c) => c.id)).toEqual(["PS-12", "PS-13"]);
+    // The command's view of a card is the file itself.
+    for (const c of deck.cards) expect(serialiseCard(c)).toBe(fs.readFileSync(path.join(kitchen, c.file), "utf8"));
+    expect(deck.problems).toEqual([{ file: ".plans/studio/cards/PS-9.md", why: "does not start with a --- line" }]);
+    expect(readDeck({ done: false })).toMatchObject({ ok: false, pending: true });
+    expect(() => cardsCommand("../elsewhere")).toThrow();
+  });
+});

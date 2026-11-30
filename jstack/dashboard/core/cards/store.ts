@@ -1,0 +1,154 @@
+// Reading and writing card files on the server. The lock and the save follow jstack/cli/fixtures/README.md,
+// as jstack's Python CLI does, so the page and an agent's CLI never lose each other's changes:
+//   take `<ID>.md.lock` (exclusive create; wait up to 2 s; one older than 30 s was left behind), read the card,
+//   apply the change, and save it (temp file, then rename) only if the file still holds the bytes read.
+// A write may name `seen`, the `updated` its caller showed. If the card has moved on since, the write
+// re-reads it and tries once more, the rules checked again on the newer card; then it refuses.
+import fs from "node:fs/promises";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { parse as parseYaml } from "yaml";
+import { type Card, ID, parseCard, serialiseCard } from "./card.ts";
+import { type Action, type Actor, apply, oneLine, Refused } from "./rules.ts";
+
+export const DIR = ".plans";
+const WAIT = 2_000;
+const LEFT_BEHIND = 30_000;
+
+export type Options = { dir?: string; seen?: string; now?: () => Date };
+
+/** UTC to the second, as cards write times: 2026-11-30T12:00:00Z. */
+export const stamp = (d: Date) => d.toISOString().replace(/\.\d+Z$/, "Z");
+
+/** The card's file, relative to the root: `<dir>/<area>/cards/<id>.md`. */
+async function locate(root: string, dir: string, id: string): Promise<string> {
+  if (!ID.test(id)) throw new Refused(`${id} is not a card ID`);
+  const areas = await fs.readdir(path.join(root, dir), { withFileTypes: true }).catch(() => []);
+  for (const a of areas) {
+    const rel = `${dir}/${a.name}/cards/${id}.md`;
+    if (a.isDirectory() && (await fs.stat(path.join(root, rel)).catch(() => null))?.isFile()) return rel;
+  }
+  throw new Refused(`there is no card ${id}`);
+}
+
+async function read(root: string, rel: string): Promise<{ text: string; card: Card }> {
+  const text = await fs.readFile(path.join(root, rel), "utf8");
+  const parsed = parseCard(text, rel);
+  if (!parsed.ok) throw new Refused(`${rel} ${parsed.why}`);
+  return { text, card: parsed.card };
+}
+
+/** Runs `fn` holding the card's lock. */
+async function locked<T>(file: string, id: string, fn: () => Promise<T>): Promise<T> {
+  const lock = `${file}.lock`;
+  const start = Date.now();
+  for (;;) {
+    try {
+      await fs.writeFile(lock, `${process.pid} ${stamp(new Date())}\n`, { flag: "wx" });
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+    const held = await fs.stat(lock).catch(() => null);
+    if (held && Date.now() - held.mtimeMs > LEFT_BEHIND) await fs.rm(lock, { force: true });
+    else if (Date.now() - start > WAIT) throw new Refused(`${id} is being saved by someone else; try again`);
+    else await sleep(5 + Math.random() * 20);
+  }
+  try {
+    return await fn();
+  } finally {
+    await fs.rm(lock, { force: true });
+  }
+}
+
+/** Saves `text` over the card if it still holds `was`; false if it does not. Call it holding the lock. */
+async function save(file: string, was: string, text: string): Promise<boolean> {
+  if ((await fs.readFile(file, "utf8")) !== was) return false;
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  await fs.writeFile(tmp, text);
+  await fs.rename(tmp, file);
+  return true;
+}
+
+export async function loadCard(root: string, id: string, dir = DIR): Promise<Card> {
+  return (await read(root, await locate(root, dir, id))).card;
+}
+
+/** Every card under `<dir>/*\/cards/`, and the files that are not cards, with why. */
+export async function loadCards(root: string, dir = DIR): Promise<{ cards: Card[]; problems: { file: string; why: string }[] }> {
+  const cards: Card[] = [];
+  const problems: { file: string; why: string }[] = [];
+  for (const area of await fs.readdir(path.join(root, dir)).catch(() => [])) {
+    const names = await fs.readdir(path.join(root, dir, area, "cards")).catch(() => []);
+    for (const name of names.filter((n) => n.endsWith(".md")).sort()) {
+      const rel = `${dir}/${area}/cards/${name}`;
+      const parsed = parseCard(await fs.readFile(path.join(root, rel), "utf8"), rel);
+      if (parsed.ok) cards.push(parsed.card);
+      else problems.push({ file: parsed.file, why: parsed.why });
+    }
+  }
+  return { cards, problems };
+}
+
+/** Applies `action` by `who` to card `id` and saves it. Throws Refused with the reason. */
+export async function change(root: string, id: string, action: Action, who: Actor, { dir = DIR, seen, now = () => new Date() }: Options = {}): Promise<Card> {
+  const rel = await locate(root, dir, id);
+  const file = path.join(root, rel);
+  for (let attempt = 0; ; attempt++) {
+    const out = await locked(file, id, async () => {
+      const { text, card } = await read(root, rel);
+      if (seen !== undefined && card.updated !== seen) return { stale: card.updated };
+      const next = apply(card, action, who, stamp(now()));
+      return (await save(file, text, serialiseCard(next))) ? { card: next } : { stale: card.updated };
+    });
+    if (out.card) return out.card;
+    if (attempt) throw new Refused(`${id} changed while saving; reload it and try again`);
+    seen = out.stale;
+  }
+}
+
+/** A new card in `area`, status idea, owned by the human who made it. Its ID takes the next free number
+ *  after the area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
+export async function create(root: string, input: { area: string; title: string; body?: string }, who: Actor, { dir = DIR, now = () => new Date() }: Options = {}): Promise<Card> {
+  if (who.kind !== "human") throw new Refused("only a human makes a card; agents suggest");
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(input.area)) throw new Refused(`${input.area} is not an area`);
+  const readme = await fs.readFile(path.join(root, dir, input.area, "README.md"), "utf8").catch(() => "");
+  const front = /^---\n([\s\S]*?)\n---/.exec(readme)?.[1];
+  const prefix = (front ? (parseYaml(front) as { prefix?: unknown } | null)?.prefix : undefined) ?? null;
+  if (typeof prefix !== "string" || !/^[A-Z][A-Z0-9]*$/.test(prefix)) throw new Refused(`${dir}/${input.area}/README.md names no prefix (like prefix: PS)`);
+  const cardsDir = path.join(root, dir, input.area, "cards");
+  await fs.mkdir(cardsDir, { recursive: true });
+  const taken = (await fs.readdir(cardsDir)).map((n) => new RegExp(`^${prefix}-(\\d+)\\.md$`).exec(n)?.[1]).map(Number).filter(Boolean);
+  const at = stamp(now());
+  const card: Omit<Card, "id" | "file"> = {
+    title: oneLine(input.title, "The title", 120),
+    area: input.area,
+    status: "idea",
+    owner: who.name,
+    agent: null,
+    size: null,
+    created: at,
+    updated: at,
+    acceptance: [],
+    suggestions: [],
+    log: [{ at, by: who.name, text: "created" }],
+    body: input.body ?? "",
+  };
+  // Written to a temp file, then linked to its name: a reader never sees half a card, and two makers
+  // never get the same ID (link fails when the name is taken, so the loser takes the next number).
+  for (let n = Math.max(0, ...taken) + 1; ; n++) {
+    const id = `${prefix}-${n}`;
+    const rel = `${dir}/${input.area}/cards/${id}.md`;
+    const full: Card = { id, ...card, file: rel };
+    const tmp = path.join(cardsDir, `.${id}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`);
+    await fs.writeFile(tmp, serialiseCard(full));
+    try {
+      await fs.link(tmp, path.join(root, rel));
+      return full;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    } finally {
+      await fs.rm(tmp, { force: true });
+    }
+  }
+}
