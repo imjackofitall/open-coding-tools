@@ -6,6 +6,9 @@
 // that shipped it, the change failure rate over decided deploys, and the median time to restore when
 // a CI command is named. A key it cannot measure MUST say so in words, never as zero. A command that
 // fails or prints something else MUST show as failed and name the command.
+// Relied on: DORA-1 computes each key from tags, and from merges to main
+// Relied on: DORA-1 measures time to restore from CI runs, and says when it is not measured
+// Relied on: DORA-1 shows a failed or odd git read as failed, naming the command, never as zero deploys
 import { Rocket } from "lucide-react";
 import { lazy } from "react";
 import type { CommandSpec, Ran, Sources, Tone } from "../../core/contract";

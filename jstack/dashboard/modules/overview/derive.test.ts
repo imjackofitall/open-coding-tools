@@ -26,7 +26,7 @@ const read = (ids: string[], history: Record<string, { t: number; v: number }[]>
 });
 
 describe("overview derive", () => {
-  it("lists red first, then waiting or warn, each in sidebar order, and leaves fine modules out", () => {
+  it("OVERVIEW-1 lists red first, then waiting or warn, each in sidebar order, and leaves fine modules out", () => {
     const ids = ["fine", "waits", "red", "warns", "red2", "zero"];
     const o = overview([mod("fine", "ok"), mod("waits", "ok", 2), mod("red", "bad"), mod("warns", "warn"), mod("red2", "bad", 1), mod("zero", "run", 0)]);
     const s = o.derive(read(ids) as never);
@@ -35,14 +35,14 @@ describe("overview derive", () => {
     expect(o.badge?.(s)).toBe(4);
   });
 
-  it("shows a module with no metric as a tile, and one with a metric as a KPI", () => {
+  it("OVERVIEW-1 shows a module with no metric as a tile, and one with a metric as a KPI", () => {
     const counted = mod("counted", "ok", null, { metric: { value: 7, unit: "open", good: "down" } });
     const s = overview([mod("plain", "ok"), counted, { ...mod("bare", "ok"), tile: undefined }]).derive(read(["plain", "counted", "bare"]) as never);
     expect(s.rest.map((r) => [r.id, r.tile?.value ?? null])).toEqual([["plain", "plain value"], ["bare", null]]);
     expect(s.kpis).toEqual([{ id: "counted", label: "counted", value: 7, unit: "open", good: "down", trend: undefined, hint: "n: counted value" }]);
   });
 
-  it("is calm when nothing needs the chef: no item, no badge, no empty graph", () => {
+  it("OVERVIEW-1 is calm when nothing needs the chef: no item, no badge, no empty graph", () => {
     const o = overview([mod("a", "ok"), mod("b", "run", 0)]);
     const s = o.derive(read(["a", "b"]) as never);
     expect(s.needs).toEqual([]);
@@ -51,7 +51,7 @@ describe("overview derive", () => {
     expect(o.text(s)[0]).toEqual(["calm", "nothing needs you now"]);
   });
 
-  it("shows a sibling whose derive throws as failed and first, and still shows the others", () => {
+  it("OVERVIEW-1 shows a sibling whose derive throws as failed and first, and still shows the others", () => {
     const broken = { ...mod("broken", "ok"), derive: () => { throw new Error("bad json"); } };
     const s = overview([mod("a", "ok"), broken]).derive(read(["a"]) as never);
     expect(s.needs[0]).toMatchObject({ id: "broken", rank: 0, badge: "failed", tile: { tone: "bad", value: expect.stringContaining("broken derive threw: bad json") } });

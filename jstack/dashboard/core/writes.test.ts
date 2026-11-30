@@ -56,14 +56,14 @@ describe("writes", () => {
     expect(plan()).toBe("v1");
   });
 
-  it("answers 409 and keeps the newer text when `was` no longer holds", async () => {
+  it("DASH-11 answers 409 and keeps the newer text when the file is not what the write saw", async () => {
     fs.writeFileSync(`${root}plan.md`, "agent's edit");
     const res = await post({ module: "orders", action: "edit", input: { was: "v1", text: "v2" } });
     expect(res.status).toBe(409);
     expect(plan()).toBe("agent's edit");
   });
 
-  it("retries a conflict twice, then gives up with 409", async () => {
+  it("DASH-11 retries a conflict twice, then gives up with 409", async () => {
     const res = await post({ module: "orders", action: "flaky", input: {} });
     expect(res.status).toBe(409);
     expect(flaky).toHaveBeenCalledTimes(3);

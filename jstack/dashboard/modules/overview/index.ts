@@ -13,6 +13,10 @@
 // order. A module whose tile has no `metric` MUST still show, as a compact tile. A sibling whose
 // `derive` throws MUST show as failed, naming the module. A kitchen where nothing needs the chef
 // MUST say so calmly: no item, no badge.
+// Relied on: OVERVIEW-1 lists red first, then waiting or warn, each in sidebar order, and leaves fine modules out
+// Relied on: OVERVIEW-1 shows a module with no metric as a tile, and one with a metric as a KPI
+// Relied on: OVERVIEW-1 is calm when nothing needs the chef: no item, no badge, no empty graph
+// Relied on: OVERVIEW-1 shows a sibling whose derive throws as failed and first, and still shows the others
 import { LayoutGrid } from "lucide-react";
 import { lazy } from "react";
 import type { Badge, ModuleDef, Resolved, Sources, Tile } from "../../core/contract";

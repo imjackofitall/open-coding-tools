@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run every jstack test suite: hooks/test/*.test.sh, node --test over each folder's *.test.ts (cli, trail, orders,
-# invariants, formal, and any folder added later), and tsc over the .ts files node runs as they are. The display's
-# own tests run with vitest from jstack/dashboard, so they are not here.
+# invariants, formal, and any folder added later), tsc over the .ts files node runs as they are, and jstack's own
+# invariants check. The display's own tests run with vitest from jstack/dashboard, so they are not here.
 # One line per suite. A failing suite's full output goes to .scratch/test/jstack/<suite>.log.
 # Exit 0 only when every suite passes.
 set -uo pipefail
@@ -62,5 +62,13 @@ else
   code=2
 fi
 report "tsc --erasableSyntaxOnly" "$code" "$log"
+
+# jstack holds itself to its own rules: every requirement in the repo, the display's included, says how it is held,
+# and no source count rises. The check walks the tree from the repo root and skips node_modules.
+log="$logs/invariants-check.log"
+node jstack/invariants/invariants.ts --check >"$log" 2>&1
+code=$?
+[ "$code" -eq 0 ] && echo "every requirement held, no source count over its baseline" >>"$log"
+report "invariants --check" "$code" "$log"
 
 [ "$failed" -eq 0 ]

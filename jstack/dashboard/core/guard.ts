@@ -10,6 +10,9 @@
 // Scenario: A cross-site write
 //   WHEN another site posts with its own Origin THEN the request is refused with 403
 // The server listens on 127.0.0.1 only (package.json), so no peer can reach it to forge a Host.
+// Relied on: DASH-9 refuses a foreign host, as DNS rebinding sends
+// Relied on: DASH-9 refuses a local host with another site's Origin
+// Relied on: DASH-9 admits 127.0.0.1, localhost and [::1] with a matching Origin or none
 const LOCAL = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 export function guard(request: Request): Response | undefined {

@@ -6,6 +6,8 @@
 // The module SHALL show the 1, 5 and 15 minute load averages, the core count and swap used of swap
 // total exactly as `sysctl -n vm.loadavg vm.swapusage hw.ncpu` prints them. Output that does not
 // parse MUST show as failed and name sysctl, never as zero.
+// Relied on: DASH-26 reads load, cores and swap exactly as sysctl prints them
+// Relied on: DASH-26 shows unreadable or failed output as failed, naming sysctl
 import { Gauge } from "lucide-react";
 import { lazy } from "react";
 import type { CommandSpec, Ran } from "../../core/contract";

@@ -31,7 +31,7 @@ const ran = (stdout: string, code = 0): Ran => ({ done: true, code, stdout, stde
 const gitInputs = ({ commands }: { commands: Record<"dora-deploys" | "dora-graph", CommandSpec> }) => ({ deploys: run(commands["dora-deploys"]), graph: run(commands["dora-graph"]), now: NOW });
 
 describe("dora derive", () => {
-  it("computes each key from tags, and from merges to main", () => {
+  it("DORA-1 computes each key from tags, and from merges to main", () => {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     g(200, "init");
@@ -81,7 +81,7 @@ describe("dora derive", () => {
     expect(m.keys.ok && m.keys.value.leadHours).toBe(252);
   }, 20_000);
 
-  it("measures time to restore from CI runs, and says when it is not measured", () => {
+  it("DORA-1 measures time to restore from CI runs, and says when it is not measured", () => {
     const iso = (daysAgo: number) => new Date(NOW - daysAgo * DAY).toISOString();
     const runs = [
       ["failure", 100], ["success", 99], // restored before the window: left out
@@ -106,7 +106,7 @@ describe("dora derive", () => {
     expect(none.record?.(n)).not.toHaveProperty("dora.restoreHours");
   });
 
-  it("shows a failed or odd git read as failed, naming the command, never as zero deploys", () => {
+  it("DORA-1 shows a failed or odd git read as failed, naming the command, never as zero deploys", () => {
     const { module } = dora({ deploys: "merges", branch: "trunk" });
     for (const deploys of [ran("", 128), ran("nonsense\n")]) {
       const s = module.derive({ deploys, graph: ran(""), now: NOW });

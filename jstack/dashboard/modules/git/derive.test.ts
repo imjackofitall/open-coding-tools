@@ -13,7 +13,7 @@ const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "protoc
 const ran = (stdout: string, code = 0) => ({ done: true as const, code, stdout, stderr: code ? "fatal: not a git repository" : "", at: 1 });
 
 describe("git derive", () => {
-  it("shows a dirty tree, a moved submodule pointer, unpushed commits and a worktree", async () => {
+  it("GIT-1 shows a dirty tree, a moved submodule pointer, unpushed commits and a worktree", async () => {
     rmSync(dir, { recursive: true, force: true });
     for (const d of ["sub", "remote.git", "kitchen"]) mkdirSync(dir + d, { recursive: true });
     g("sub", "init");
@@ -58,7 +58,7 @@ describe("git derive", () => {
     expect(other).toContainEqual(["remote", "tracks origin/main, not upstream (last fetch)"]);
   }, 20_000);
 
-  it("shows a failed or odd command as failed, naming it, never as a clean tree", () => {
+  it("GIT-1 shows a failed or odd command as failed, naming it, never as a clean tree", () => {
     const ok = ran("");
     for (const status of [ran("", 128), ran("nonsense\n")]) {
       const s = derive("origin", { status, worktrees: ok, tips: ok, log: ok, submodules: ok, here: ok });

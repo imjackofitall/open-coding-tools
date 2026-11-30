@@ -11,6 +11,8 @@
 // Requirement: DASH-11 A save never overwrites a newer edit
 // A write whose `was` is not the file's text writes nothing and answers 409. A write that finds its
 // target changed while saving (it throws Conflict) runs again, at most twice more.
+// Relied on: DASH-11 answers 409 and keeps the newer text when the file is not what the write saw
+// Relied on: DASH-11 retries a conflict twice, then gives up with 409
 import { timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";

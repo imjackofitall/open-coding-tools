@@ -49,8 +49,10 @@ From the repo root:
 jstack/test.sh
 ```
 
-It runs `hooks/test/*.test.sh`, then `node --test` over each folder's `*.test.ts`, one line per suite, and exits
-non-zero if any fails. A failing suite's output is kept in `.scratch/test/jstack/`. The tests write only under
+It runs `hooks/test/*.test.sh`, then `node --test` over each folder's `*.test.ts`, then tsc over the `.ts` files
+node runs, then `invariants/invariants.ts --check` over the repo, the dashboard included, so a requirement anywhere
+in jstack that names no test fails it. One line per suite, and it exits non-zero if any fails. A failing suite's
+output is kept in `.scratch/test/jstack/`. The tests write only under
 `.scratch/test/` and the system temp folder. They need `bash`, `jq` and Node 24 or later, and the card tests need
 `npm install` at the repo root (the card library reads YAML with the `yaml` package).
 

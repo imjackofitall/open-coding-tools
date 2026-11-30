@@ -9,6 +9,8 @@
 // uncommitted paths, each worktree with its branch and last commit, the last commits, and each
 // submodule with whether its checkout has moved off the commit the kitchen records. A command that
 // fails or prints something else MUST show as failed and name the command, never as zero or empty.
+// Relied on: GIT-1 shows a dirty tree, a moved submodule pointer, unpushed commits and a worktree
+// Relied on: GIT-1 shows a failed or odd command as failed, naming it, never as a clean tree
 import { GitBranch } from "lucide-react";
 import { lazy } from "react";
 import type { CommandSpec, DashConfig, Ran, Tone } from "../../core/contract";
