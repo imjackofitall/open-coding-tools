@@ -125,6 +125,8 @@ code {
   background: var(--panel); color: var(--primary); border: 1px solid var(--edge);
   box-shadow: 0 1.5px 0 var(--edge); -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
+/* Short code (the `whole` class, set at build time) never breaks inside: `f-chef`, not `f-` and `chef`. */
+code.whole { white-space: nowrap; }
 
 /* Icons drawn as a mask (`--sf: url(...)`), tinted with the scheme's ink. */
 .sf {

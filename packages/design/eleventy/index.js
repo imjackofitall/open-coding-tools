@@ -102,10 +102,16 @@ function shape(page) {
     toc.push({ level, id, text: text.replace(/<[^>]+>/g, "") });
     return `<h${level} id="${id}"><a class="anchor" href="#${id}" aria-hidden="true">#</a>${text}</h${level}>`;
   });
-  // A path in inline code may wrap after each slash (browsers will not break there on their own), so
-  // a long one fits a table cell or a phone without breaking inside a name. Code blocks keep theirs.
+  // A short piece of inline code (a name, a flag, `<!--from 2-->`) stays on one line: a browser would
+  // otherwise break it after any hyphen (`f-` / `chef`). A long one may wrap, and a path in it wraps
+  // after each slash (browsers will not break there on their own), so it fits a table cell or a phone
+  // without breaking inside a name. Code blocks keep theirs.
+  const SHORT = 28;
   html = html.split(/(<pre[\s\S]*?<\/pre>)/).map((part, i) =>
-    i % 2 ? part : part.replace(/<code>([^<]*)<\/code>/g, (_, text) => `<code>${text.replace(/\/(?=[^/])/g, "/<wbr>")}</code>`)).join("");
+    i % 2 ? part : part.replace(/<code>([^<]*)<\/code>/g, (_, text) =>
+      text.replace(/&[a-z#0-9]+;/gi, "x").length <= SHORT
+        ? `<code class="whole">${text}</code>`
+        : `<code>${text.replace(/\/(?=[^/])/g, "/<wbr>")}</code>`)).join("");
   html = html
     .replace(/<table>([\s\S]*?)<\/table>/g, '<div class="sk table"><table>$1</table></div>')
     .replace(/<aside class="callout/g, '<aside class="sk callout')
