@@ -1,0 +1,2 @@
+/* The four keys side by side on a wide screen, two or one to a row on a narrow one. */
+.dash .sheet .dora-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem; margin-bottom: 1rem; }
