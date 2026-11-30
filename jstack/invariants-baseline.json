@@ -2,7 +2,6 @@
  "sources": {
   "skipped-test": {},
   "silenced-check": {
-   "jstack/cli/test_cards.py": 1,
    "jstack/dashboard/core/contract.test.ts": 2,
    "jstack/hooks/no-telemetry.sh": 1
   }

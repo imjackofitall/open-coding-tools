@@ -34,7 +34,7 @@ check 2 Bash "$(sh 'pnpm add posthog-js')"
 check 2 Bash "$(sh 'yarn add mixpanel-browser')"
 check 2 Bash "$(sh 'cargo add sentry --features tracing')"
 check 2 Bash "$(sh 'pip install "opentelemetry-exporter-otlp==1.2"')"
-check 2 Bash "$(sh 'python3 -m pip install sentry-sdk[flask]')"
+check 2 Bash "$(sh 'python -m pip install sentry-sdk[flask]')"
 check 0 Bash "$(sh 'npm i lodash')"
 check 0 Bash "$(sh 'cargo add serde')"
 # The shell route past the manifest edit.

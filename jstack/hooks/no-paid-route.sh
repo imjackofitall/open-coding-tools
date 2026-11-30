@@ -44,17 +44,126 @@ common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev
 if [ -n "$common" ]; then conf="${common%/*}/kitchen.config"; else conf="$root/kitchen.config"; fi
 
 # Print the strings in [budgets].$1, one per line. A table entry gives its
-# action. Prints nothing when the file is absent or does not parse.
+# action. Prints nothing when the file is absent or does not parse. Node has no
+# TOML reader, so this is a small one: tables, dotted keys, strings, arrays and
+# inline tables in full; any other value it checks the shape of. Anything it
+# cannot read counts as a file that does not parse.
 budget() {
   [ -f "$conf" ] || return 0
-  python3 -c '
-import sys, tomllib
-with open(sys.argv[1], "rb") as f:
-    v = tomllib.load(f).get("budgets", {}).get(sys.argv[2], [])
-for x in v if isinstance(v, list) else []:
-    x = x.get("action") if isinstance(x, dict) else x
-    if isinstance(x, str) and x.strip():
-        print(x.strip())
+  node -e '
+const [file, want] = process.argv.slice(1);
+const s = require("fs").readFileSync(file, "utf8");
+const Q = "\x27";
+let i = 0;
+const fail = () => { throw new Error("not TOML"); };
+const ws = () => { while (s[i] === " " || s[i] === "\t") i++; };
+const note = () => { if (s[i] === "#") while (i < s.length && s[i] !== "\n") i++; };
+const blank = () => { for (;;) { ws(); note(); if (s[i] === "\n" || (s[i] === "\r" && s[i + 1] === "\n")) i++; else return; } };
+const eol = () => { ws(); note(); if (s[i] === "\r") i++; if (i < s.length && s[i++] !== "\n") fail(); };
+const expect = (t) => { if (!s.startsWith(t, i)) fail(); i += t.length; };
+// A basic string body, unescaped as JSON does; \U and other escapes TOML lacks fail.
+const basic = (v) => { try { return JSON.parse("\"" + v.replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r") + "\""); } catch { fail(); } };
+function str() {
+  const q = s[i];
+  if (s.startsWith(q.repeat(3), i)) {
+    i += 3;
+    if (s[i] === "\n") i++; else if (s.startsWith("\r\n", i)) i += 2;
+    const end = s.indexOf(q.repeat(3), i);
+    if (end < 0) fail();
+    let v = s.slice(i, end);
+    i = end + 3;
+    while (s[i] === q) { v += q; i++; }
+    return q === Q ? v : basic(v.replace(/\\[ \t]*\r?\n[ \t\r\n]*/g, ""));
+  }
+  const end = q === Q ? s.indexOf(Q, i + 1) : (/^"((?:[^"\\\n]|\\.)*)"/.exec(s.slice(i)) ?? [""])[0].length + i - 1;
+  if (end <= i) fail();
+  const v = s.slice(i + 1, end);
+  if (v.includes("\n")) fail();
+  i = end + 1;
+  return q === Q ? v : basic(v);
+}
+const key = () => (s[i] === "\"" || s[i] === Q ? str() : (() => { const m = /^[A-Za-z0-9_-]+/.exec(s.slice(i)) ?? fail(); i += m[0].length; return m[0]; })());
+const keys = () => { const p = [key()]; ws(); while (s[i] === ".") { i++; ws(); p.push(key()); ws(); } return p; };
+const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+function dig(o, p) {
+  for (const k of p) {
+    if (!Object.hasOwn(o, k)) o[k] = {};
+    o = Array.isArray(o[k]) ? o[k].at(-1) : o[k];
+    if (!isMap(o)) fail();
+  }
+  return o;
+}
+function put(o, p, v) {
+  const t = dig(o, p.slice(0, -1));
+  if (Object.hasOwn(t, p.at(-1))) fail();
+  t[p.at(-1)] = v;
+}
+const SCALAR = /^(?:\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:\d{2})?)?|\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?|true|false|[+-]?(?:inf|nan)|0x[0-9A-Fa-f_]+|0o[0-7_]+|0b[01_]+|[+-]?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)(?=[\s,\]}#]|$)/;
+function value() {
+  if (s[i] === "\"" || s[i] === Q) return str();
+  if (s[i] === "[") {
+    i++;
+    const a = [];
+    for (;;) {
+      blank();
+      if (s[i] === "]") { i++; return a; }
+      a.push(value());
+      blank();
+      if (s[i] === ",") i++; else { expect("]"); return a; }
+    }
+  }
+  if (s[i] === "{") {
+    i++;
+    const t = {};
+    ws();
+    if (s[i] === "}") { i++; return t; }
+    for (;;) {
+      ws();
+      const p = keys();
+      expect("=");
+      ws();
+      put(t, p, value());
+      ws();
+      if (s[i] === ",") i++; else { expect("}"); return t; }
+    }
+  }
+  const m = SCALAR.exec(s.slice(i)) ?? fail();
+  i += m[0].length;
+  return m[0];
+}
+const doc = {};
+let table = doc;
+for (;;) {
+  blank();
+  if (i >= s.length) break;
+  if (s.startsWith("[[", i)) {
+    i += 2; ws();
+    const p = keys();
+    expect("]]");
+    const parent = dig(doc, p.slice(0, -1));
+    const list = Object.hasOwn(parent, p.at(-1)) ? parent[p.at(-1)] : (parent[p.at(-1)] = []);
+    if (!Array.isArray(list)) fail();
+    list.push(table = {});
+  } else if (s[i] === "[") {
+    i++; ws();
+    const p = keys();
+    expect("]");
+    table = dig(doc, p);
+  } else {
+    const p = keys();
+    expect("=");
+    ws();
+    put(table, p, value());
+  }
+  eol();
+}
+const budgets = Object.hasOwn(doc, "budgets") ? doc.budgets : {};
+if (!isMap(budgets)) fail();
+const v = Object.hasOwn(budgets, want) ? budgets[want] : [];
+for (let x of Array.isArray(v) ? v : []) {
+  x = isMap(x) ? x.action : x;
+  if (typeof x === "string" && x.trim()) console.log(x.trim());
+}
 ' "$conf" "$1" 2>/dev/null
 }
 

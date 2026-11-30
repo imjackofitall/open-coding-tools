@@ -29,7 +29,7 @@ case "$tool" in
   Bash)
     cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
     [ -n "$cmd" ] || exit 0
-    INTERP='(node|nodejs|bun|deno|tsx|ts-node|python|python3|ruby|perl|php|lua|osascript)'
+    INTERP='(node|nodejs|bun|deno|tsx|ts-node|python[0-9.]*|ruby|perl|php|lua|osascript)'
 
     # 1. An interpreter pointed at a path in scratch space.
     while IFS= read -r seg; do

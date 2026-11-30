@@ -1,0 +1,232 @@
+#!/usr/bin/env node
+// Chipolata's pixel art: writes term/*.ans (truecolor half-blocks) and svg/favicon-16.svg, svg/favicon-32.svg.
+// Run from anywhere: node jstack/mascot/make.ts. Plain Node 24 or later: no build, no dependencies.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const W = 30; // a pose's pixel map; the keyline adds one pixel round it, so 32 columns by 9 lines
+const H = 16;
+
+// The palette: Sketchbook's tokens. "o" is the keyline, added round the dog so it reads on a dark terminal.
+const COLOURS: Record<string, string> = {
+  k: "#26313D", // coat: ink
+  t: "#FBD1A2", // tan points: apricot
+  w: "#FBF9F1", // eye: paper
+  q: "#76818D", // ear edge, haunch, wag and snores: ink-quiet
+  p: "#F6B8C7", // tongue: rose
+  s: "#E8D9BC", // basket: sand
+  b: "#A6D3EF", // blanket: sky
+  y: "#F0E49B", // favicon tile: lemon
+  o: "#A6B0BA", // keyline: ink-faint, a thin light edge on a dark terminal
+};
+
+// The head, facing right: tan brow over the eye, a long snout with a tan muzzle, and an ink-quiet ear
+// hanging behind the cheek. Rows 0 to 5; the neck and ear tip carry on in each pose.
+const HEAD = [
+  "......................kkk.....",
+  ".....................kkkkk....",
+  "....................qqkktkk...",
+  "...................qqqkkwkkkkk",
+  "...................qqqkkkktttk",
+  "...................qqqkkkttt..",
+];
+const NECK = "...................qqkkkk.....";
+
+// A long body on short legs, tan chest at the front. Rows 7 to 12.
+const BODY = [
+  "..kkkkkkkkkkkkkkkkkkkkkk......",
+  "...kkkkkkkkkkkkkkkkkkkkt......",
+  "...kkkkkkkkkkkkkkkkkkktt......",
+  "...kkkkkkkkkkkkkkkkkkkkt......",
+  "...kkkkkkkkkkkkkkkkkkkk.......",
+  "....kkkkkkkkkkkkkkkkkk........",
+];
+
+const LEGS = [
+  "....kkk...........kkk.........",
+  "....kkk...........kkk.........",
+  "....tttt..........tttt........",
+];
+
+/** Paints the tail: (row, first column, last column) runs of coat on the left of a pose. */
+function tail(rows: string[], ...spots: [number, number, number][]): string[] {
+  const out = [...rows];
+  for (const [y, a, b] of spots) out[y] = out[y].slice(0, a) + "k".repeat(b - a + 1) + out[y].slice(b + 1);
+  return out;
+}
+
+const STAND = tail([...HEAD, NECK, ...BODY, ...LEGS], [4, 0, 0], [5, 0, 1], [6, 1, 2]);
+
+const POSES: Record<string, string[]> = {
+  // Rump down at the back, the back sloping up to the shoulders, front legs straight under the chest.
+  sitting: [
+    ...HEAD,
+    ".................kkqqkkkk.....",
+    "..............kkkkkkkkkt......",
+    "...........kkkkkkkkkkkkt......",
+    ".........kkkkkkkkkkkkkkt......",
+    ".......kkkkkkkkkkkkkkkk.......",
+    "......kkkqqkkkkkkkkkkk........",
+    ".....kkkkkkqkk.....kkk........",
+    "....kkkkkkkkqk.....kkk........",
+    "k...kkkkkkkkqk.....kkk........",
+    "kkkkkkkkkkkttttt...tttt.......",
+  ],
+  "trotting-1": [
+    ...STAND.slice(0, 13),
+    "....kkk...........kkk.........",
+    "...kkk.............kkk........",
+    "..tttt.............tttt.......",
+  ],
+  "trotting-2": [
+    ...tail([...HEAD, ...STAND.slice(6, 7), ...BODY], [5, 0, 0], [6, 1, 2]),
+    ".....kkk........kkk...........",
+    "......kkk......kkk............",
+    "......tttt.....tttt...........",
+  ],
+  sniffing: tail(
+    [
+      "...........................kk.",
+      "..........................kkk.",
+      ".....................kkkkkkkt.",
+      "....................kkktkkktt.",
+      "...................qkkkwkktt..",
+      "..................qqqkkkt.....",
+      "..................qqqkkk......",
+      "..kkkkkkkkkkkkkkkkqqkkkk......",
+      ...BODY.slice(1),
+      ...LEGS,
+    ],
+    [4, 0, 0],
+    [5, 0, 1],
+    [6, 1, 2],
+  ),
+  "tail-going": [
+    "q...q.................kkk.....",
+    "q...q................kkkkk....",
+    "q.k.q...............qqkktkk...",
+    "..kk...............qqqkkwkkkkk",
+    "..kk...............qqqkkkktttk",
+    "..kk...............qqqkkkttp..",
+    "..kk...............qqkkkk.p...",
+    ...BODY,
+    ...LEGS,
+  ],
+  "ears-flat": [
+    "..............................",
+    "..............................",
+    "......................kkk.....",
+    "..................qqqqkkkk....",
+    "....................qqkktkk...",
+    ".....................kkkwkkkkk",
+    "....................kkkkkktttk",
+    "..kkkkkkkkkkkkkkkkkkkkkkkttt..",
+    "..kkkkkkkkkkkkkkkkkkkkkt......",
+    ".k.kkkkkkkkkkkkkkkkkkktt......",
+    ".k.kkkkkkkkkkkkkkkkkkkkt......",
+    "k..kkkkkkkkkkkkkkkkkkkk.......",
+    "....kkkkkkkkkkkkkkkkkk........",
+    ...LEGS,
+  ],
+  asleep: [
+    ".........................qqqq.",
+    "...........................q..",
+    "..........................q...",
+    ".....................qqq.qqqq.",
+    "......................q.......",
+    ".......kkkkkkk.......qqq......",
+    ".....kkkkkkkkkkk..............",
+    "....kkkkkkkkkkkkkk...kkkk.....",
+    "...bkkkkkkkkkkkkkkk.kkkktkk...",
+    "..bbkkkkkkkkkkkkkkkqqkkqqkkkk.",
+    "ssssssssssssssssssqqqkkkttttk.",
+    ".sssssssssssssssssqqqsssssss..",
+    "..ssssssssssssssssqqssssss....",
+    "...ssssssssssssssssssssss.....",
+    ".....sssssssssssssssssss......",
+    ".......sssssssssssssss........",
+  ],
+};
+
+const FAVICON_16 = [
+  "................",
+  "................",
+  "................",
+  "................",
+  "..........kkk...",
+  ".k.......kkwkkk.",
+  "..k......kkkttt.",
+  "...kkkkkkkkk....",
+  "..kkkkkkkkkkt...",
+  "..kkkkkkkkkkk...",
+  "...kkkkkkkkk....",
+  "...k.......k....",
+  "...tt......tt...",
+  "................",
+  "................",
+  "................",
+];
+
+/** Pads the map by one pixel and paints the keyline round every dog and basket pixel (not the marks). */
+function keyline(rows: string[]): string[] {
+  const w = rows[0].length + 2;
+  const grid = [[...".".repeat(w)], ...rows.map((r) => [".", ...r, "."]), [...".".repeat(w)]];
+  const solid = (y: number, x: number) => y >= 0 && y < grid.length && x >= 0 && x < w && !".qo".includes(grid[y][x]);
+  for (let y = 0; y < grid.length; y++)
+    for (let x = 0; x < w; x++)
+      if (grid[y][x] === "." && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dy, dx]) => solid(y + dy, x + dx))) grid[y][x] = "o";
+  return grid.map((r) => r.join(""));
+}
+
+const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(COLOURS[c].slice(i, i + 2), 16)).join(";");
+
+/** Two pixel rows per text line: the top pixel is the foreground of an upper half block, the bottom one its background. */
+function halfblocks(pixels: string[]): string {
+  const rows = pixels.length % 2 ? [...pixels, ".".repeat(pixels[0].length)] : pixels;
+  const out: string[] = [];
+  for (let y = 0; y < rows.length; y += 2) {
+    let line = "";
+    [...rows[y]].forEach((a, x) => {
+      const b = rows[y + 1][x];
+      if (a === "." && b === ".") line += "\x1b[0m ";
+      else if (b === ".") line += `\x1b[0;38;2;${rgb(a)}m▀`;
+      else if (a === ".") line += `\x1b[0;38;2;${rgb(b)}m▄`;
+      else line += `\x1b[38;2;${rgb(a)};48;2;${rgb(b)}m▀`;
+    });
+    out.push(`${line.trimEnd()}\x1b[0m`);
+  }
+  return `${out.join("\n")}\n`;
+}
+
+/** A favicon: a lemon tile, then one path per colour of horizontal runs. */
+function pixelSvg(rows: string[], size: number, title: string): string {
+  const runs = new Map<string, string[]>();
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; ) {
+      const c = row[x];
+      let n = 1;
+      while (x + n < row.length && row[x + n] === c) n++;
+      if (c !== ".") runs.set(c, [...(runs.get(c) ?? []), `M${x},${y}h${n}v1h-${n}z`]);
+      x += n;
+    }
+  });
+  const paths = [...runs].map(([c, d]) => `<path fill="${COLOURS[c]}" d="${d.join("")}"/>`).join("");
+  const r = Math.floor(size / 8);
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges">` +
+    `<title>${title}</title>` +
+    `<rect width="${size}" height="${size}" rx="${r}" fill="${COLOURS.y}" shape-rendering="auto"/>${paths}</svg>\n`
+  );
+}
+
+for (const [name, rows] of Object.entries(POSES)) {
+  assert.ok(rows.every((r) => r.length === W) && rows.length === H, name);
+  fs.writeFileSync(`${HERE}term/${name}.ans`, halfblocks(keyline(rows)));
+}
+assert.ok(FAVICON_16.every((r) => r.length === 16) && FAVICON_16.length === 16);
+fs.writeFileSync(`${HERE}svg/favicon-16.svg`, pixelSvg(FAVICON_16, 16, "Chipolata"));
+// 32 px: the standing dog, one pixel each, centred on the tile.
+const pad = Array<string>(8).fill(".".repeat(32));
+fs.writeFileSync(`${HERE}svg/favicon-32.svg`, pixelSvg([...pad, ...STAND.map((r) => `.${r}.`), ...pad], 32, "Chipolata"));
