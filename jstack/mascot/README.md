@@ -28,9 +28,20 @@ Each pose is a kitchen moment. Use the one that matches what the kitchen is doin
 The docs site uses a copy of the sitting pose at `docs/src/assets/jstack/chipolata-sitting.svg`. These files are the
 source: change them here, then copy.
 
+## The ink
+
+Every pose is drawn in Sketchbook ink, the way the docs draw a rough box: two SVG filters, no extra paths.
+
+- `ink` goes on the group that holds the dog. It wobbles every edge (fractal noise, displacement 3), adds a one-unit
+  paper edge, and lays a second pen pass under the dog, offset 2 by 2.5 in ink at 28%, like the shadow on a card.
+- `pen` goes on each line drawn on its own: ear edges, the haunch, the mouth, closed eyes, the ground and the marks.
+  Finer noise makes the line's weight come and go, like a nib.
+
+Draw new shapes inside the `ink` group and give a lone line `filter="url(#pen)"`.
+
 ## In the terminal
 
-`term/` has every pose for the kitchen TUI, about 24 columns wide:
+`term/` has every pose for the kitchen TUI, 32 columns by 9 lines:
 
 - `*.ans`: truecolor half-blocks (`▀▄`). `cat` one to see it. Needs a terminal with 24-bit colour.
 - `*.txt`: plain ASCII, for anywhere colour is off.
@@ -51,15 +62,16 @@ The half-block art and both favicons come from the pixel maps in `make.py`. Edit
 | Coat and line | `#26313D` | ink |
 | Tan points | `#FBD1A2` | apricot |
 | Eyes and nose | `#0A0E14` | dark paper-deep |
-| Eye glints, dark keyline | `#FBF9F1` | paper |
+| Eye glints, the edge on dark | `#FBF9F1` | paper |
 | Ear edge, wag, sniffs, snores | `#76818D` | ink-quiet |
-| Ground line | `#A6B0BA` | ink-faint |
+| Ground line, terminal keyline | `#A6B0BA` | ink-faint |
 | Tongue, cheeks | `#F6B8C7` | rose |
 | Basket | `#E8D9BC`, `#E6E1CF` | sand, paper-deep |
 | Blanket, worried drop | `#A6D3EF` | sky |
 | Badge and favicon tile | `#F0E49B` | lemon |
 
-- **Light and dark.** Every pose carries a paper keyline round the dog. It vanishes on light paper and holds the black
-  coat off a dark page. Don't remove it.
+- **Light and dark.** Every pose carries a thin paper edge round the dog. It vanishes on light paper and holds the black
+  coat off a dark page. Keep it thin: one unit, never a sticker outline. The terminal art does the same with an
+  ink-faint keyline, one pixel. Don't remove either.
 - **Faces right**, towards the work. Don't mirror it, rotate it, add a hat or put words in its mouth.
 - **One per view.** A page or screen shows one Chipolata, in the pose that's true right now.

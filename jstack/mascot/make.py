@@ -5,108 +5,136 @@ Run from anywhere: python3 jstack/mascot/make.py. The plain ASCII poses in term/
 from pathlib import Path
 
 HERE = Path(__file__).parent
+W, H = 30, 16  # a pose's pixel map; the keyline adds one pixel round it, so 32 columns by 9 lines
 
 # The palette: Sketchbook's tokens. "o" is the keyline, added round the dog so it reads on a dark terminal.
 COLOURS = {
     "k": "#26313D",  # coat: ink
     "t": "#FBD1A2",  # tan points: apricot
-    "w": "#FBF9F1",  # eye glint: paper
-    "q": "#76818D",  # ear edge, wag and snores: ink-quiet
+    "w": "#FBF9F1",  # eye: paper
+    "q": "#76818D",  # ear edge, haunch, wag and snores: ink-quiet
     "p": "#F6B8C7",  # tongue: rose
     "s": "#E8D9BC",  # basket: sand
     "b": "#A6D3EF",  # blanket: sky
     "y": "#F0E49B",  # favicon tile: lemon
-    "o": "#76818D",  # keyline: ink-quiet
+    "o": "#A6B0BA",  # keyline: ink-faint, a thin light edge on a dark terminal
 }
 
-STAND = [
-    "...............kkk....",
-    "..............kkkkkk..",
-    "k............kkkkwkkkk",
-    ".k...........kqkkkttt.",
-    "..k.........kkqkkk....",
-    "...kkkkkkkkkkkkkkk....",
-    "..kkkkkkkkkkkkkkktt...",
-    "..kkkkkkkkkkkkkkkkt...",
-    "..kkkkkkkkkkkkkkkk....",
-    "...kkkkkkkkkkkkkk.....",
+# The head, facing right: tan brow over the eye, a long snout with a tan muzzle, and an ink-quiet ear
+# hanging behind the cheek. Rows 0 to 5; the neck and ear tip carry on in each pose.
+HEAD = [
+    "......................kkk.....",
+    ".....................kkkkk....",
+    "....................qqkktkk...",
+    "...................qqqkkwkkkkk",
+    "...................qqqkkkktttk",
+    "...................qqqkkkttt..",
+]
+NECK = "...................qqkkkk....."
+
+# A long body on short legs, tan chest at the front. Rows 7 to 12.
+BODY = [
+    "..kkkkkkkkkkkkkkkkkkkkkk......",
+    "...kkkkkkkkkkkkkkkkkkkkt......",
+    "...kkkkkkkkkkkkkkkkkkktt......",
+    "...kkkkkkkkkkkkkkkkkkkkt......",
+    "...kkkkkkkkkkkkkkkkkkkk.......",
+    "....kkkkkkkkkkkkkkkkkk........",
 ]
 
+LEGS = [
+    "....kkk...........kkk.........",
+    "....kkk...........kkk.........",
+    "....tttt..........tttt........",
+]
+
+
+def tail(rows, *spots):
+    """Paints the tail: (row, first column, last column) runs of coat on the left of a pose."""
+    rows = list(rows)
+    for y, a, b in spots:
+        rows[y] = rows[y][:a] + "k" * (b - a + 1) + rows[y][b + 1:]
+    return rows
+
+
+STAND = tail(HEAD + [NECK] + BODY + LEGS, (4, 0, 0), (5, 0, 1), (6, 1, 2))
+
 POSES = {
+    # Rump down at the back, the back sloping up to the shoulders, front legs straight under the chest.
     "sitting": [
-        ".............kkk......",
-        "............kkkkkk....",
-        "...........kkkkkwkkkk.",
-        "...........kqkkkkttt..",
-        "..........kkqkkkk.....",
-        "..........kkqkkkkt....",
-        ".........kkkkkkkkt....",
-        "........kkkkkkkkkk....",
-        ".......kkkkkkkkkkk....",
-        "......kkkkkkkkkkkk....",
-        ".....kkkkkkkk..kk.....",
-        "...kkkkkkkttt..ttt....",
+        *HEAD,
+        ".................kkqqkkkk.....",
+        "..............kkkkkkkkkt......",
+        "...........kkkkkkkkkkkkt......",
+        ".........kkkkkkkkkkkkkkt......",
+        ".......kkkkkkkkkkkkkkkk.......",
+        "......kkkqqkkkkkkkkkkk........",
+        ".....kkkkkkqkk.....kkk........",
+        "....kkkkkkkkqk.....kkk........",
+        "k...kkkkkkkkqk.....kkk........",
+        "kkkkkkkkkkkttttt...tttt.......",
     ],
-    "trotting-1": STAND + [
-        "..kk...........kk.....",
-        ".tt.............tt....",
+    "trotting-1": STAND[:13] + [
+        "....kkk...........kkk.........",
+        "...kkk.............kkk........",
+        "..tttt.............tttt.......",
     ],
-    "trotting-2": STAND[:2] + [
-        ".............kkkkwkkkk",
-        "k............kqkkkttt.",
-        ".kk.........kkqkkk....",
-    ] + STAND[5:] + [
-        "....kk........kk......",
-        "....tt........tt......",
+    "trotting-2": tail(HEAD + STAND[6:7] + BODY, (5, 0, 0), (6, 1, 2)) + [
+        ".....kkk........kkk...........",
+        "......kkk......kkk............",
+        "......tttt.....tttt...........",
     ],
-    "sniffing": [
-        "...................kk.",
-        ".................kkkk.",
-        "...............kwkktt.",
-        "..............kkkktt..",
-        "kk...........kqkkk....",
-        "..kkkkkkkkkkkqkkkk....",
-    ] + STAND[6:] + [
-        "...kk.........kk......",
-        "...ttt........ttt.....",
-    ],
+    "sniffing": tail([
+        "...........................kk.",
+        "..........................kkk.",
+        ".....................kkkkkkkt.",
+        "....................kkktkkktt.",
+        "...................qkkkwkktt..",
+        "..................qqqkkkt.....",
+        "..................qqqkkk......",
+        "..kkkkkkkkkkkkkkkkqqkkkk......",
+    ] + BODY[1:] + LEGS, (4, 0, 0), (5, 0, 1), (6, 1, 2)),
     "tail-going": [
-        ".k.q...........kkk....",
-        ".k.q..........kkkkkk..",
-        ".k...........kkkkwkkkk",
-        "..k..........kqkkkttt.",
-        "..k.........kkqkkk.p..",
-    ] + STAND[5:] + [
-        "...kk.........kk......",
-        "...ttt........ttt.....",
-    ],
+        "q...q.................kkk.....",
+        "q...q................kkkkk....",
+        "q.k.q...............qqkktkk...",
+        "..kk...............qqqkkwkkkkk",
+        "..kk...............qqqkkkktttk",
+        "..kk...............qqqkkkttp..",
+        "..kk...............qqkkkk.p...",
+    ] + BODY + LEGS,
     "ears-flat": [
-        "......................",
-        "......................",
-        "...............kkk....",
-        ".............qqkkkk...",
-        "..............kkwkkkkk",
-        "..............kkkkttt.",
-        "...kkkkkkkkkkkkkkk....",
-        "..kkkkkkkkkkkkkkktt...",
-        "..kkkkkkkkkkkkkkkkt...",
-        ".kkkkkkkkkkkkkkkkk....",
-        ".k.kkkkkkkkkkkkkk.....",
-        "...ttt........ttt.....",
-    ],
+        "..............................",
+        "..............................",
+        "......................kkk.....",
+        "..................qqqqkkkk....",
+        "....................qqkktkk...",
+        ".....................kkkwkkkkk",
+        "....................kkkkkktttk",
+        "..kkkkkkkkkkkkkkkkkkkkkkkttt..",
+        "..kkkkkkkkkkkkkkkkkkkkkt......",
+        ".k.kkkkkkkkkkkkkkkkkkktt......",
+        ".k.kkkkkkkkkkkkkkkkkkkkt......",
+        "k..kkkkkkkkkkkkkkkkkkkk.......",
+        "....kkkkkkkkkkkkkkkkkk........",
+    ] + LEGS,
     "asleep": [
-        "..................qqqq",
-        "....................q.",
-        "...................q..",
-        "..................qqqq",
-        "......kkkkkkk.........",
-        "....kkkkkkkkkkk.......",
-        "...bkkkkkkkkkkkkkkk...",
-        "..bbkkkkkkkkkkqkkkkkkk",
-        "sssssssssssssqkkkttttt",
-        ".sssssssssssssqssssss.",
-        "..ssssssssssssssssss..",
-        "....ssssssssssssss....",
+        ".........................qqqq.",
+        "...........................q..",
+        "..........................q...",
+        ".....................qqq.qqqq.",
+        "......................q.......",
+        ".......kkkkkkk.......qqq......",
+        ".....kkkkkkkkkkk..............",
+        "....kkkkkkkkkkkkkk...kkkk.....",
+        "...bkkkkkkkkkkkkkkk.kkkktkk...",
+        "..bbkkkkkkkkkkkkkkkqqkkqqkkkk.",
+        "ssssssssssssssssssqqqkkkttttk.",
+        ".sssssssssssssssssqqqsssssss..",
+        "..ssssssssssssssssqqssssss....",
+        "...ssssssssssssssssssssss.....",
+        ".....sssssssssssssssssss......",
+        ".......sssssssssssssss........",
     ],
 }
 
@@ -131,7 +159,7 @@ FAVICON_16 = [
 
 
 def keyline(rows):
-    """Pads the map by one pixel and paints paper round every dog and basket pixel (not the marks)."""
+    """Pads the map by one pixel and paints the keyline round every dog and basket pixel (not the marks)."""
     w = len(rows[0]) + 2
     grid = [["."] * w] + [["."] + list(r) + ["."] for r in rows] + [["."] * w]
     solid = lambda y, x: 0 <= y < len(grid) and 0 <= x < w and grid[y][x] not in ".qo"
@@ -188,11 +216,10 @@ def pixel_svg(rows, size, title):
 
 if __name__ == "__main__":
     for name, rows in POSES.items():
-        assert all(len(r) == 22 for r in rows) and len(rows) == 12, name
+        assert all(len(r) == W for r in rows) and len(rows) == H, name
         (HERE / "term" / f"{name}.ans").write_text(halfblocks(keyline(rows)))
     assert all(len(r) == 16 for r in FAVICON_16) and len(FAVICON_16) == 16
     (HERE / "svg" / "favicon-16.svg").write_text(pixel_svg(FAVICON_16, 16, "Chipolata"))
     # 32 px: the standing dog, one pixel each, centred on the tile.
-    pad = ["." * 32] * 10
-    stand = [f".....{r}....." for r in STAND + ["...kk.........kk......", "...ttt........ttt....."]]
-    (HERE / "svg" / "favicon-32.svg").write_text(pixel_svg(pad + stand + pad, 32, "Chipolata"))
+    pad = ["." * 32] * 8
+    (HERE / "svg" / "favicon-32.svg").write_text(pixel_svg(pad + [f".{r}." for r in STAND] + pad, 32, "Chipolata"))
