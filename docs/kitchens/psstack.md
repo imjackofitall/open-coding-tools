@@ -59,4 +59,4 @@ xychart-beta horizontal
   bar [0.03, 0.52]
 ```
 
-At $0.52 a run, the account's included compute covers about 34 full runs a month, one busy day of cooks. So the kitchen's CI is `ps check` on the Mac, and the hosted Windows check runs once per release.
+At $0.52 a run, the account's included compute covers about 34 full runs a month: one busy day of cooks. So the kitchen's CI is `ps check` on the Mac, and the hosted Windows check runs once per release.
