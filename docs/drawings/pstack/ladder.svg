@@ -1,0 +1,145 @@
+<svg class="art art-climb" viewBox="0 0 640 500" xmlns="http://www.w3.org/2000/svg">
+<!-- The trust ladder, on Lauren's mental models. pstack's ladder, its rails in pstack's purple,
+     climbs the page; at each rung, to
+     one side and then the other, a small scene: the chef bent over one cook with a magnifying
+     glass; the chef wedged in the neck of a bottle of tickets; an eye and a hand on the app;
+     a prepped station; two agents' branches merging into the main line. -->
+<title>The trust ladder</title>
+<desc>A ladder of five rungs, climbed from the bottom. First rung: the chef peers through a magnifying glass at a single cook, micromanage one agent. Second: the chef is stuck in the neck of a bottle full of tickets, see you are the bottleneck. Third: an eye watches an app while a hand clicks it, verification: hands and eyes. Fourth: a prepped station with knives laid out and bowls ready, a prepared environment. Top: two cooks bring their branches into the main line, agents merge their own code.</desc>
+<style>
+  .art-climb .fine { stroke-width: 1.2px; }
+  .art-climb .tick { stroke-width: 2.4px; }
+</style>
+
+<!-- The ladder -->
+<g class="lift">
+  <path class="ln f-coord" d="M231,492 L243,492 L313,22 L303,22 Z"/>
+  <path class="ln f-coord" d="M293,492 L305,492 L375,22 L365,22 Z"/>
+  <path class="ln f-metal" d="M244,436 L301,436 L300,444 L243,444 Z"/>
+  <path class="ln f-metal" d="M257,348 L314,348 L313,356 L256,356 Z"/>
+  <path class="ln f-metal" d="M270,260 L327,260 L326,268 L269,268 Z"/>
+  <path class="ln f-metal" d="M283,172 L340,172 L339,180 L282,180 Z"/>
+  <path class="ln f-metal" d="M296,84 L353,84 L352,92 L295,92 Z"/>
+</g>
+<!-- up the ladder -->
+<g class="wob">
+  <path class="edge" d="M326,470 C346,340 366,190 388,52"/>
+  <path class="head" d="M379,63 L389,50 L394,66"/>
+</g>
+<g class="wob"><path class="ln f-paper" d="M340,10 L341.8,15.2 L347,17 L341.8,18.8 L340,24 L338.2,18.8 L333,17 L338.2,15.2 Z"/></g>
+
+<!-- 1. Micromanage one agent: the chef bent over one small cook with a magnifying glass -->
+<g class="wob" transform="translate(70,412) scale(.62)">
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-4" cy="3" r="1.9"/><circle class="f-ink" cx="8" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,11 L5,11"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="wob">
+  <path class="ln" d="M96,440 C108,436 116,432 124,428"/>
+  <circle class="ln f-shade" cx="136" cy="422" r="14"/>
+  <path class="ln soft" d="M130,416 C132,412 136,411 140,412"/>
+</g>
+<g class="wob" transform="translate(178,440) scale(.44)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <circle class="f-ink" cx="-6" cy="3" r="2.2"/><circle class="f-ink" cx="6" cy="3" r="2.2"/>
+  <circle class="ln" cx="0" cy="11" r="2.6"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob"><path class="ln soft" d="M200,414 C204,408 210,406 214,408 M204,424 C210,422 214,423 218,426"/></g>
+<g class="label"><rect class="tag" x="22" y="470" width="196" height="24"/><text class="lbl" x="120" y="487" text-anchor="middle">Micromanage one agent</text></g>
+
+<!-- 2. See you are the bottleneck: the chef stuck in the neck of a bottle full of tickets -->
+<g class="lift">
+  <path class="ln f-paper" d="M360,262 C360,250 420,250 420,262 L420,306 C420,318 400,320 398,330 L398,346 L382,346 L382,330 C380,320 360,318 360,306 Z"/>
+</g>
+<g class="wob">
+  <g transform="rotate(-14 376 276)"><rect class="ln f-chef" x="366" y="268" width="20" height="15" rx="2"/></g>
+  <g transform="rotate(12 400 272)"><rect class="ln f-chef" x="390" y="264" width="20" height="15" rx="2"/></g>
+  <g transform="rotate(4 388 296)"><rect class="ln f-chef" x="378" y="288" width="20" height="15" rx="2"/></g>
+  <g transform="rotate(-20 404 296)"><rect class="ln f-chef" x="396" y="290" width="18" height="14" rx="2"/></g>
+  <g transform="rotate(20 372 302)"><rect class="ln f-chef" x="364" y="296" width="16" height="13" rx="2"/></g>
+  <circle class="ln f-paper" cx="390" cy="356" r="12"/>
+  <path class="ln f-paper" d="M379,352 C377,340 403,340 401,352 Z"/>
+  <circle class="f-ink" cx="386" cy="356" r="1.6"/><circle class="f-ink" cx="394" cy="356" r="1.6"/>
+  <path class="ln" d="M386,363 Q390,360 394,363"/>
+  <path class="ln f-paper" d="M404,344 C408,350 408,354 404,354 C400,354 400,350 404,344 Z"/>
+  <g transform="rotate(10 392 386)"><rect class="ln f-chef" x="384" y="378" width="16" height="12" rx="2"/></g>
+  <path class="ln soft" d="M372,374 C370,380 371,386 374,390"/>
+</g>
+<g class="label"><rect class="tag" x="428" y="318" width="210" height="24"/><text class="lbl" x="533" y="335" text-anchor="middle">See you are the bottleneck</text></g>
+
+<!-- 3. Verification: hands and eyes, on the app itself -->
+<g class="lift">
+  <rect class="ln f-check" x="116" y="200" width="122" height="76" rx="7"/>
+  <rect class="ln f-paper" x="123" y="216" width="108" height="53" rx="3"/>
+</g>
+<g class="wob">
+  <circle class="ln f-paper" cx="126" cy="208" r="2.6"/><circle class="ln f-paper" cx="135" cy="208" r="2.6"/>
+  <path class="ln soft" d="M132,228 C150,226 168,229 186,227"/>
+  <rect class="ln f-check" x="132" y="240" width="52" height="18" rx="9"/>
+  <path class="ln f-paper" d="M172,252 L172,236 C172,232 178,232 178,236 L178,246 C178,243 183,243 183,247 C183,244 188,244 188,248 C188,245 193,245 193,249 L193,260 C193,267 188,272 181,272 L178,272 C173,272 170,269 168,264 L165,256 C163,252 168,251 170,254 Z"/>
+  <path class="ln f-paper" d="M58,236 C70,220 98,220 110,236 C98,252 70,252 58,236 Z"/>
+  <circle class="ln f-check" cx="84" cy="236" r="9"/>
+  <circle class="f-ink" cx="87" cy="236" r="3.8"/>
+  <path class="ln" d="M62,227 L56,221 M73,222 L71,214 M86,221 L87,213 M98,223 L102,216"/>
+  <path class="ln soft" d="M112,232 C114,231 116,231 118,232 M112,242 C114,243 116,243 118,242"/>
+  <path class="ln tick" d="M206,240 L212,246 L224,232"/>
+</g>
+<g class="label"><rect class="tag" x="22" y="288" width="236" height="24"/><text class="lbl" x="140" y="305" text-anchor="middle">Verification: hands and eyes</text></g>
+
+<!-- 4. A prepared environment: the board, the knives and the bowls, all set out -->
+<g class="lift">
+  <path class="ln f-shade" d="M402,168 L560,168 L566,184 L396,184 Z"/>
+</g>
+<g class="wob">
+  <rect class="ln f-knife" x="410" y="146" width="70" height="22" rx="5"/>
+  <circle class="ln f-paper" cx="472" cy="157" r="3"/>
+  <g transform="translate(426,134) rotate(-4)"><path class="ln f-metal" d="M0,-4 L22,-5 C31,-5 36,-2 38,2 L0,4 Z"/><path class="ln f-knife" d="M0,-4.5 L-16,-4.5 C-20,-4.5 -20,4.5 -16,4.5 L0,4.5 Z"/></g>
+  <g transform="translate(470,124) rotate(6)"><path class="ln f-metal" d="M0,-3 L16,-4 C23,-4 27,-1 28,2 L0,3 Z"/><path class="ln f-knife" d="M0,-3.5 L-13,-3.5 C-16,-3.5 -16,3.5 -13,3.5 L0,3.5 Z"/></g>
+  <path class="ln f-paper" d="M492,152 C492,170 520,170 520,152 Z"/>
+  <path class="ln f-paper" d="M526,152 C526,170 554,170 554,152 Z"/>
+  <circle class="ln f-knife" cx="500" cy="149" r="3.4"/><circle class="ln f-knife" cx="508" cy="147" r="3.4"/><circle class="ln f-knife" cx="514" cy="150" r="3"/>
+  <circle class="ln f-check" cx="534" cy="149" r="3"/><circle class="ln f-check" cx="542" cy="146" r="3.4"/><circle class="ln f-check" cx="548" cy="150" r="3"/>
+  <path class="ln f-paper" d="M424,160 C426,154 434,154 436,160 Z M440,162 C442,156 450,156 452,162 Z"/>
+  <path class="ln soft" d="M572,138 L578,134 M574,150 L582,150"/>
+</g>
+<g class="label"><rect class="tag" x="388" y="198" width="200" height="24"/><text class="lbl" x="488" y="215" text-anchor="middle">A prepared environment</text></g>
+
+<!-- 5. Agents merge their own code: two cooks walk their branches into the main line -->
+<g class="wob">
+  <path class="ln" d="M40,76 C90,76 150,76 210,76 C230,76 246,74 262,72"/>
+  <path class="ln" d="M70,76 C84,50 112,40 150,44 C176,46 196,60 210,76"/>
+  <path class="ln" d="M96,76 C110,96 140,104 166,100 C186,96 200,88 210,76"/>
+  <circle class="ln f-paper" cx="70" cy="76" r="5"/><circle class="ln f-paper" cx="96" cy="76" r="5"/>
+  <circle class="ln f-cook" cx="124" cy="44" r="5"/><circle class="ln f-cook" cx="134" cy="102" r="5"/>
+  <circle class="ln f-cook" cx="210" cy="76" r="9"/>
+  <path class="on-ln" d="M206,76 L210,80 L215,72"/>
+  <circle class="ln f-paper" cx="246" cy="74" r="5"/>
+</g>
+<g class="wob" transform="translate(170,24) scale(.42)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <circle class="f-ink" cx="-6" cy="3" r="2.2"/><circle class="f-ink" cx="6" cy="3" r="2.2"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob" transform="translate(172,96) scale(.42)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <circle class="f-ink" cx="-6" cy="3" r="2.2"/><circle class="f-ink" cx="6" cy="3" r="2.2"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="22" y="128" width="232" height="24"/><text class="lbl" x="138" y="145" text-anchor="middle">Agents merge their own code</text></g>
+</svg>

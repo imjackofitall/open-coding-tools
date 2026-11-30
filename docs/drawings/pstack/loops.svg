@@ -1,0 +1,155 @@
+<svg class="art art-loops" viewBox="0 0 640 466" xmlns="http://www.w3.org/2000/svg">
+<!-- Inner and outer loops, on Lauren's mental models. The outer loop is the whole picture going
+     round clockwise: fresh order tickets slide from the chef along the rail to the executive
+     chef, who spikes related tickets together as one project; the work goes down to a cook at a
+     stove, ringed by a small loop of their own (a knife, a tasting spoon, a pinch of salt); the
+     plate comes out with its proof, and a dotted line takes the evidence back to the chef. -->
+<title>Inner and outer loops</title>
+<desc>The outer loop runs round the picture. The chef sends fresh orders along the ticket rail to the executive chef, a project's coordinator, who spikes related tickets together. The coordinator passes the work down to a cook at a stove, circled by a small loop of arrows with a knife, a tasting spoon and a salt shaker on it: the inner loop, implement, run, correct. The cook sends the plate on, with a tick and a photo of it, as evidence to the chef, and a dotted arrow takes the evidence back to the chef, where fresh orders start the loop again.</desc>
+<style>
+  .art-loops .tick { stroke-width: 2.6px; }
+  .art-loops .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- The chef: fresh orders -->
+<g class="wob" transform="translate(122,92)">
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="20" y="176" width="204" height="24"/><text class="lbl" x="122" y="193" text-anchor="middle">Outer loop: fresh orders</text></g>
+
+<!-- The ticket rail, two fresh tickets sliding along it -->
+<g class="wob">
+  <path class="ln" d="M206,28 L206,38 M440,28 L440,38"/>
+  <rect class="ln f-metal" x="190" y="34" width="266" height="7" rx="3.5"/>
+  <path class="ln soft" d="M232,56 L250,56 M226,66 L250,66 M236,76 L250,76"/>
+</g>
+<g class="lift">
+  <path class="ln f-paper" d="M258,44 L288,44 L288,90 L284,95 L280,90 L276,95 L272,90 L268,95 L264,90 L260,95 L258,90 Z"/>
+  <rect class="ln f-metal" x="268" y="37" width="10" height="9" rx="2"/>
+  <path class="ln f-paper" d="M326,44 L356,44 L356,90 L352,95 L348,90 L344,95 L340,90 L336,95 L332,90 L328,95 L326,90 Z"/>
+  <rect class="ln f-metal" x="336" y="37" width="10" height="9" rx="2"/>
+</g>
+<path class="ln fine" d="M264,55 L282,55 M264,63 L278,63 M264,71 L282,71 M264,79 L274,79 M332,55 L350,55 M332,63 L346,63 M332,71 L350,71 M332,79 L342,79"/>
+<g class="wob">
+  <path class="ln f-paper" d="M298,48 L299.4,52.6 L304,54 L299.4,55.4 L298,60 L296.6,55.4 L292,54 L296.6,52.6 Z"/>
+  <path class="ln f-paper" d="M368,58 L369.2,61.8 L373,63 L369.2,64.2 L368,68 L366.8,64.2 L363,63 L366.8,61.8 Z"/>
+</g>
+<g class="wob">
+  <path class="edge" d="M170,120 C260,146 390,146 482,120"/>
+  <path class="head" d="M467,117 L483,120 L472,132"/>
+</g>
+
+<!-- The executive chef, a project's coordinator, with a clipboard and a spike of related tickets -->
+<g class="wob" transform="translate(530,92)">
+  <path class="ln f-coord" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-16,-19 C-28,-22 -30,-44 -18,-47 C-17,-62 1,-64 5,-54 C14,-64 32,-55 24,-42 C32,-36 28,-20 16,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-30 -5,-38 -2,-43 M6,-20 C7,-30 6,-36 4,-40"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+  <g transform="rotate(-8 6 52)">
+    <rect class="ln f-shade" x="-12" y="30" width="36" height="46" rx="4"/>
+    <rect class="ln f-paper" x="-8" y="36" width="28" height="36" rx="1.5"/>
+    <rect class="ln f-metal" x="-1" y="26" width="14" height="8" rx="2"/>
+    <path class="ln fine" d="M-4,45 L-1,48 L4,42 M8,45 L16,45 M-4,56 L-1,59 L4,53 M8,56 L16,56 M8,66 L16,66"/>
+  </g>
+</g>
+<g class="wob">
+  <ellipse class="ln f-metal" cx="606" cy="160" rx="16" ry="5"/>
+  <path class="ln" d="M606,158 L606,80"/>
+  <g transform="rotate(-10 606 136)"><rect class="ln f-paper" x="594" y="128" width="24" height="18" rx="1.5"/></g>
+  <g transform="rotate(8 606 120)"><rect class="ln f-paper" x="594" y="112" width="24" height="18" rx="1.5"/></g>
+  <g transform="rotate(-4 606 104)"><rect class="ln f-paper" x="594" y="96" width="24" height="18" rx="1.5"/></g>
+  <path class="ln fine" d="M598,101 L603 101 M609,101 L614,101 M598,117 L603,117 M609,117 L614,117"/>
+</g>
+<g class="label"><rect class="tag" x="430" y="176" width="200" height="24"/><text class="lbl" x="530" y="193" text-anchor="middle">A project's coordinator</text></g>
+
+<!-- down to the cook -->
+<g class="wob">
+  <path class="edge" d="M548,208 C553,226 542,244 522,257"/>
+  <path class="head" d="M535.8,256.8 L522,258 L527.8,245.4"/>
+</g>
+
+<!-- The inner loop: a cook at a stove, ringed by a loop of their own -->
+<g class="wob" transform="translate(480,318) scale(.8)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob">
+  <path class="ln f-metal" d="M494,356 C496,364 516,364 518,356 Z"/><path class="ln" d="M518,357 L532,351"/>
+  <path class="ln soft" d="M500,348 c-2,-3 2,-5 0,-8 M512,348 c-2,-3 2,-5 0,-8"/>
+  <rect class="ln f-metal" x="440" y="362" width="80" height="7" rx="3"/>
+  <rect class="ln f-metal" x="444" y="369" width="72" height="28" rx="4"/>
+  <rect class="ln f-shade" x="456" y="375" width="48" height="16" rx="3"/>
+</g>
+<g class="wob">
+  <path class="edge" d="M501.5,265 A78,78 0 0 1 555.7,358.9"/>
+  <path class="head" d="M565.4,349 L555.7,358.9 L551.8,345.6"/>
+  <path class="edge" d="M534.2,396.1 A78,78 0 0 1 425.8,396.1"/>
+  <path class="head" d="M439.3,399.4 L425.8,396.1 L429.5,409.4"/>
+  <path class="edge" d="M404.3,358.9 A78,78 0 0 1 458.5,265"/>
+  <path class="head" d="M445.1,261.6 L458.5,265 L448.9,275"/>
+</g>
+<!-- on the loop: a knife to cut, a spoon to taste, a pinch of salt to correct -->
+<g transform="translate(478,262) rotate(-8) scale(.8)"><path class="ln f-metal" d="M0,-3.5 L19,-4.5 C27,-4.5 32,-1.5 34,2 L0,3.5 Z"/><path class="ln f-knife" d="M0,-4 L-17,-4 C-21,-4 -21,4 -17,4 L0,4 Z"/></g>
+<g class="wob">
+  <path class="ln" d="M538,370 L556,388"/>
+  <ellipse class="ln f-metal" cx="560" cy="392" rx="7" ry="4.5" transform="rotate(45 560 392)"/>
+  <rect class="ln f-paper" x="406" y="372" width="13" height="16" rx="3"/>
+  <path class="ln f-metal" d="M406,374 C406,366 419,366 419,374 Z"/>
+  <circle class="f-ink" cx="410" cy="369" r=".9"/><circle class="f-ink" cx="415" cy="369" r=".9"/>
+  <path class="ln fine" d="M408,394 L407,398 M413,395 L413,400 M418,394 L419,398"/>
+</g>
+<g class="label"><rect class="tag" x="334" y="428" width="296" height="24"/><text class="lbl" x="482" y="445" text-anchor="middle">Inner loop: implement, run, correct</text></g>
+
+<!-- the plate goes on -->
+<g class="wob">
+  <path class="edge" d="M398,318 C340,300 280,300 224,316"/>
+  <path class="head" d="M237.4,319.4 L224,316 L233.6,306"/>
+</g>
+
+<!-- Evidence: the plate, uncovered, with a tick and a photo of it -->
+<g class="wob">
+  <path class="ln soft" d="M92,312 L88,306 M128,304 L128,297 M164,312 L168,306"/>
+</g>
+<g class="lift">
+  <path class="ln f-metal" d="M100,300 C100,272 156,272 156,300 Z"/>
+  <circle class="ln f-paper" cx="128" cy="275" r="4"/>
+</g>
+<g class="wob">
+  <ellipse class="ln f-paper" cx="128" cy="368" rx="46" ry="9"/>
+  <path class="ln f-cook" d="M104,366 C108,350 148,350 152,366 Z"/>
+  <circle class="ln f-check" cx="120" cy="353" r="3"/><circle class="ln f-knife" cx="134" cy="351" r="2.6"/>
+  <g transform="rotate(10 186 352)">
+    <rect class="ln f-paper" x="170" y="332" width="32" height="38" rx="2"/>
+    <rect class="ln f-check" x="174" y="336" width="24" height="22" rx="1"/>
+    <path class="on-ln" d="M178,352 C180,346 192,346 194,352 Z"/>
+  </g>
+  <circle class="ln f-check" cx="70" cy="340" r="13"/>
+</g>
+<path class="ln tick" d="M64,340 L69,345 L77,335"/>
+<g class="label"><rect class="tag" x="44" y="428" width="176" height="24"/><text class="lbl" x="132" y="445" text-anchor="middle">Evidence to the chef</text></g>
+
+<!-- back to the chef: the dotted return that closes the outer loop -->
+<g class="wob">
+  <path class="edge back" d="M76,316 C46,282 58,238 96,212"/>
+  <path class="head" d="M94.1,226 L97,212 L83,214"/>
+</g>
+</svg>

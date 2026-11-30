@@ -28,13 +28,7 @@ A cook's career has four stages, each needing the one before: the home cook who 
 
 The more you trust your agents, the larger the order and the more cooks at once. Trust is earned with evidence, and "trust to me is really about trust in your own tools."
 
-```mermaid
-flowchart TB
-  A[Micromanage one agent] --> B[See you are the bottleneck]
-  B --> C[Verification: hands and eyes]
-  C --> D[A prepared environment]
-  D --> E[Agents merge their own code]
-```
+{% drawing "drawings/pstack/ladder.svg" %}
 
 Low on the ladder, people get stuck: micromanaging leaves no time to sharpen knives. And the top rungs depend on how far the work can be verified.
 
@@ -42,13 +36,7 @@ Low on the ladder, people get stuck: micromanaging leaves no time to sharpen kni
 
 The agents work toward "a snapshot of my intent", and the snapshot goes stale. The outer loop brings in fresh orders; the inner loop cooks, tastes and corrects until the dish passes.
 
-```mermaid
-flowchart TB
-  O[Outer loop: fresh orders] --> P[A project's coordinator]
-  P --> I[Inner loop: implement, run, correct]
-  I --> E[Evidence to the chef]
-  E --> O
-```
+{% drawing "drawings/pstack/loops.svg" %}
 
 Related reports go to one project, so one coordinator sees the shared cause and each fix happens once.
 
