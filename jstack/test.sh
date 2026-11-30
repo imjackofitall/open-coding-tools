@@ -8,6 +8,17 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 logs=.scratch/test/jstack
 mkdir -p "$logs"
+
+# Two runs at once share these logs and each suite's fixtures under .scratch/test, and fail each other. So one
+# run at a time: a second waits for the first, and takes over a lock whose run has gone.
+lock=.scratch/test/jstack.lock
+until mkdir "$lock" 2>/dev/null; do
+  pid=$(cat "$lock/pid" 2>/dev/null)
+  if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then rm -rf "$lock"; continue; fi
+  sleep 1
+done
+echo $$ >"$lock/pid"
+trap 'rm -rf "$lock"' EXIT
 failed=0
 
 # report <name> <exit code> <log>: one line for the suite.
