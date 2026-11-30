@@ -13,7 +13,8 @@ appends it. It reads every `.tsv` under the kitchen's trail folder and changes n
   (`kitchen-and-team.tsv` is `kitchen-and-team`). The order with the newest decision comes first, and each
   order's rows newest first; at the same second the later line comes first (TRAILS-1).
 - **Each row** as written: when, phase, decision, why, evidence and result. `ISSUES` and `BLOCKED` are drawn
-  strong; `PASS` and any other result plain. Escapes come undone, so a tab or line break in a value shows as one.
+  strong; `PASS` and any other result plain. Escapes come undone, and the cells keep tabs and line breaks, so a
+  tab or line break in a value shows as one (TRAILS-3). A row has no slice field: its decision names the slice.
 - **Problems.** A file without the trail header, or a row without all six fields, shows as Missing naming the
   file and line, never dropped (TRAILS-1). No trail in `kitchen.config`, a trail path outside the repo, or a
   folder find cannot read shows as Missing, naming `kitchen.config` or the folder (TRAILS-2).

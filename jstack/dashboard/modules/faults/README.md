@@ -10,7 +10,9 @@ The sous chef's fault log, one row per fault, grouped by cause. It reads one fil
 
 - **One section per cause.** How many faults it caused, whether a kitchen change has removed it, and every
   change its faults name, then the faults themselves by id: date, source, station, what went wrong and the
-  change. Causes with a fault no change names come first, then the cause with the most faults (FAULTS-1).
+  change. Causes with a fault no change names come first, then the cause with the most faults (FAULTS-1). Each
+  id is a plain cell, as readable as the rest of its row, and a fault no change names says "none yet" strong
+  (FAULTS-3).
 - **Problems.** A row without all seven columns, an id or a cause shows as Missing naming the file and line,
   never dropped (FAULTS-1). No faults in `kitchen.config`, a path outside the repo, a missing file or one
   without the header shows as Missing, naming `kitchen.config` or the file (FAULTS-2).

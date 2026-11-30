@@ -20,6 +20,8 @@ test("booting the server records every module's numbers hourly with no reader", 
   fs.rmSync(base, { recursive: true, force: true });
   const fixture = fileURLToPath(new URL("fixtures/kitchen/", import.meta.url));
   fs.cpSync(fixture, root, { recursive: true, filter: (from) => !from.includes(`${path.sep}.scratch`) });
+  // The sample kitchen's config: its orders are files, so they record without waiting on a command.
+  vi.stubEnv("NEXT_PUBLIC_DASH_SAMPLE", "1");
   vi.stubEnv("DASH_ROOT", root);
   vi.stubEnv("NEXT_RUNTIME", "nodejs");
   vi.useFakeTimers({ now: T0, toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });

@@ -19,10 +19,12 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
   `proxy.ts` puts `core/guard.ts` in front of every route.
 - `bin/dash`: installs and runs the display in a kitchen: `init`, `install`, `start`, `stop`, `status`, `open`,
   `service install` and `service remove`.
-- `dash.config.ts`: here, the sample kitchen's, re-exported from `fixtures/kitchen/`. It wires every generic
-  module. Orders and cooks read made-up files beside it, so `fixtures/kitchen/sample.tsx` marks them "(sample)"
-  with a line atop each page; git reads this repo and machine this computer. It also lists `ci`, which has no
-  module yet, so the shell's Missing state is always on show.
+- `dash.config.ts`: here, open-coding-tools' own: overview, trail, faults, git, dora and machine, reading this repo
+  from its root (the trail and fault log its `kitchen.config` names), with nothing marked as sample.
+  `NEXT_PUBLIC_DASH_SAMPLE=1`, set for the build and the start, shows the sample kitchen in `fixtures/kitchen/`
+  instead. It wires every generic module; orders and cooks read made-up files beside it, so
+  `fixtures/kitchen/sample.tsx` marks them "(sample)" with a line atop each page. It also lists `ci`, which has no
+  module yet, so the shell's Missing state is on show.
 - `e2e/`: one Playwright spec and its config.
 
 ## In a kitchen
@@ -39,7 +41,7 @@ From this folder:
 - `npm test`: vitest.
 - `npm run check-types`: `tsc --noEmit`, which also runs the contract's type tests.
 - `npm run dev`, `npm run build`, `npm start`: Next.js on `127.0.0.1`, port `DASH_PORT` (3333 by default), telemetry off.
-- `bin/dash start`, `stop`, `status`: the built sample kitchen, the way a kitchen runs it.
+- `bin/dash start`, `stop`, `status`: the built display, the way a kitchen runs it.
 - `npx playwright test -c e2e/playwright.config.ts`: builds, starts on `DASH_E2E_PORT` (3399) and runs the spec in
   Chromium. With `DASH_E2E_URL` set it runs against a display already up. Screenshots go to `.scratch/test/dashboard-e2e/`.
 

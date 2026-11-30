@@ -32,7 +32,7 @@ export default function FaultsView({ section: s }: ViewProps<Faults>) {
             <tbody>
               {c.faults.map((f) => (
                 <tr key={f.line}>
-                  <th scope="row">{f.id}</th>
+                  <td>{f.id}</td>
                   <td>{f.date}</td>
                   <td>{f.source}</td>
                   <td>{f.station}</td>

@@ -13,6 +13,12 @@
 // No faults in kitchen.config's [paths.shared], a path outside the repo, a missing file or one without the fault
 // log header MUST show as Missing, naming kitchen.config or the file and why.
 // Relied on: FAULTS-2 a fault log it cannot read shows as missing, naming the file
+//
+// Requirement: FAULTS-3 Each fault reads as plainly as the rest of its row
+// The page SHALL draw each fault's id as a plain cell, never in the column-header style, and SHALL draw "none
+// yet" strong for a fault no change names.
+// Scenario: WHEN a cause has faults THEN each id reads as a cell beside its date and source.
+// Relied on: FAULTS-3 draws each id as a plain cell and a fault no change names strong
 import { Bug } from "lucide-react";
 import { lazy } from "react";
 import type { SharedPaths } from "../../core/config";

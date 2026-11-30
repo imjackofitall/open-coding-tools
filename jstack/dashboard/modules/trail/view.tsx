@@ -1,8 +1,10 @@
 "use client";
-// One table per order, the order with the newest decision first. ISSUES and BLOCKED are drawn strong.
+// One table per order, the order with the newest decision first. ISSUES and BLOCKED are drawn strong; a value's
+// tabs and line breaks show as written (trail.css).
 import type { ViewProps } from "../../core/contract";
 import { Empty, Missing } from "../../core/ui/ui";
 import type { Trail } from "./index";
+import "./trail.css";
 
 export default function TrailView({ section: s }: ViewProps<Trail>) {
   if (!s.ok) return s.pending ? <Empty>{s.why}</Empty> : <Missing file={s.file} why={s.why} />;
@@ -14,7 +16,7 @@ export default function TrailView({ section: s }: ViewProps<Trail>) {
         <section key={o.file} aria-label={o.order}>
           <h2>{o.order}</h2>
           {o.rows.length ? (
-            <table>
+            <table className="trail-table">
               <thead>
                 <tr>
                   <th scope="col">When</th>

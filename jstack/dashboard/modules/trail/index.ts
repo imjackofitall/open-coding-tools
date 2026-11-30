@@ -17,6 +17,12 @@
 // show as Missing, naming kitchen.config or the folder and why.
 // Scenario: WHEN [paths.shared] names no trail THEN the page says kitchen.config names none.
 // Relied on: TRAILS-2 a trail it cannot read shows as missing, naming the file
+//
+// Requirement: TRAILS-3 A decision reads as written
+// The page SHALL draw ISSUES and BLOCKED strong and every other result plain, and SHALL show a tab or line break
+// in a value as one, not as a space.
+// Scenario: WHEN a BLOCKED row's evidence holds a tab THEN BLOCKED is strong and the tab shows.
+// Relied on: TRAILS-3 draws ISSUES and BLOCKED strong and keeps a value's tabs and line breaks
 import { ScrollText } from "lucide-react";
 import { lazy } from "react";
 import type { SharedPaths } from "../../core/config";
