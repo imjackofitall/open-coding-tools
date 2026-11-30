@@ -31,7 +31,15 @@ How code is written in a jstack kitchen, by any agent or person. `worker.md` say
 5. **Show it.** Say what changed, the command or screenshot that proves it, and what is still unverified or wrong.
 6. **Commit as you go.** Explicit paths, to `main`, pushed at each green step.
 
-Never ask a question tools can answer. Never run a command that needs a human's approval (sudo, `curl | sh`, force pushes, `reset --hard`). Spend tokens like they're yours.
+Never ask a question tools can answer. Spend tokens like they're yours. Never run a command that needs a human's approval, because it stalls you until someone notices:
+
+- `sudo`; piping a download into a shell (`curl … | sh`, `wget … | sh`)
+- force pushes, `git reset --hard`, `rm -r` on `/`, `~` or `$HOME`
+- the macOS `security` CLI (test Keychain code with a stub `security` on `PATH`), anything under `~/.ssh`, `~/.aws` or `~/.gnupg`
+- `dd` to a device, `diskutil erase`
+- deleting a GitHub repo or release; publishing a package (`npm`, `pnpm`, `bun`, `yarn publish`); Vercel production deploys, promotes, rollbacks and removals
+
+Install by downloading a pinned file and running it. If something truly needs one of these, stop and say so.
 
 ## Writing
 
