@@ -21,7 +21,7 @@
 .dash .inv-table tbody tr:focus-visible { outline: 2.5px solid var(--accent); outline-offset: -2px; }
 :root[data-scheme="sketchbook"] .dash .inv-table tbody tr:focus-visible { outline: 2.5px dashed var(--ink); }
 .dash .inv-table tbody tr.loud { background: color-mix(in srgb, var(--destructive) 7%, transparent); }
-:root[data-scheme="sketchbook"] .dash .inv-table tbody tr.loud { background: color-mix(in srgb, var(--rose) 26%, transparent); }
+:root[data-scheme="sketchbook"] .dash .inv-table tbody tr.loud { background: color-mix(in srgb, var(--rose) 18%, transparent); }
 .dash .inv-table td { vertical-align: top; overflow-wrap: anywhere; }
 .dash .inv-where { display: block; margin-top: .15rem; font: .76rem/1.35 var(--mono); color: var(--secondary); }
 .dash .inv-law { display: block; }
@@ -42,6 +42,7 @@
 .dash .inv-detail { width: min(40rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 0 8px 8px 0; border: 0; background: none; color: var(--primary); overflow: auto; }
 :root[data-scheme="sketchbook"] .dash .inv-detail { color: var(--ink); }
 .dash .inv-detail::backdrop { background: color-mix(in srgb, #000 45%, transparent); }
+.dash .inv-detail:focus { outline: none; }
 .dash .inv-card { padding: 1.25rem 1.5rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); }
 :root[data-scheme="sketchbook"] .dash .inv-card { padding: 22px 24px; background: none; border: 0; border-radius: 0; box-shadow: none; }
 .dash .inv-card header { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .7rem; margin: 0 0 1rem; }

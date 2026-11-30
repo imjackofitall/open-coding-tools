@@ -84,11 +84,12 @@ function next(r: Requirement) {
 export function Detail({ r, onClose }: { r: Requirement; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (ref.current && !ref.current.open) ref.current.showModal();
+    // The dialog takes focus itself, so a reader starts at its name, not on Close.
+    if (ref.current && !ref.current.open) (ref.current.showModal(), ref.current.focus());
   }, []);
   const todo = next(r);
   return (
-    <dialog ref={ref} className="inv-detail" aria-labelledby="inv-detail-name" onClose={onClose} onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}>
+    <dialog ref={ref} tabIndex={-1} className="inv-detail" aria-labelledby="inv-detail-name" onClose={onClose} onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}>
       <div className="inv-card sk">
         <header>
           <code>{r.id}</code>
@@ -207,7 +208,10 @@ export default function InvariantsView({ section: s }: ViewProps<Invariants>) {
                 tabIndex={n === 0 ? 0 : -1}
                 aria-label={`${r.id} ${r.name}, ${WORDS[r.status].name}`}
                 onClick={(e) => open(r.id, e.currentTarget)}
-                onKeyDown={(e) => e.key === "Enter" && open(r.id, e.currentTarget)}
+                onKeyDown={(e) => {
+                  // Without preventDefault the same Enter would press the dialog's Close as it opens.
+                  if (e.key === "Enter") (e.preventDefault(), open(r.id, e.currentTarget));
+                }}
               >
                 <td>
                   <code>{r.id}</code> {r.name}
