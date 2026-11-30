@@ -3,7 +3,9 @@
 keep the copies honest.
 
 Kitchens copy jstack rather than link it (docs/jstack/adopting.md). sync
-records a sha256 per copied file in kitchen/jstack.lock. check refuses a copy
+copies the shared parts into <kitchen>/kitchen/ and the kitchen display's
+into <kitchen>/dashboard/, and records a sha256 per copied file in
+kitchen/jstack.lock. check refuses a copy
 whose hash no longer matches, because a change to a shared part lands in
 jstack first. sync refuses too rather than overwrite a local edit.
 
@@ -20,7 +22,12 @@ import sys
 from pathlib import Path
 
 PARTS = ("worker.md", "hooks", "trail", "executive-chef", "cli")
-SKIP = {"__pycache__", ".DS_Store"}
+# The display's shared parts, copied to <kitchen>/dashboard/. The kitchen's own files there
+# (dash.config.ts, adapters/, modules/<kitchen>/) are never in this list, so sync never writes them.
+DASH_PARTS = tuple("dashboard/" + p for p in (
+    "core", "app", "bin", "modules", "package.json", "tsconfig.json", "next.config.ts",
+    "proxy.ts", "vitest.config.ts", "VERSION"))
+SKIP = {"__pycache__", ".DS_Store", "node_modules", ".next"}
 LOCK = "jstack.lock"
 DONE, ISSUES, COULD_NOT_RUN, REFUSED = 0, 1, 2, 3
 SELF = shlex.quote(os.path.abspath(__file__))
@@ -46,7 +53,7 @@ def _err(code, message, fix):
 def _files(src):
     """Every file in the shared parts, as {path relative to src: sha256}."""
     out = {}
-    for part in PARTS:
+    for part in PARTS + DASH_PARTS:
         p = src / part
         if p.is_file():
             out[part] = _sha(p)
@@ -56,6 +63,11 @@ def _files(src):
                 if f.is_file() and not SKIP & set(rel.parts):
                     out[rel.as_posix()] = _sha(f)
     return out
+
+
+def _dest(rel):
+    """Where a lock entry lives, relative to the kitchen. Older locks hold only kitchen/ entries."""
+    return rel if rel.startswith("dashboard/") else f"kitchen/{rel}"
 
 
 def _read_lock(kitchen):
@@ -68,8 +80,8 @@ def _sync_cmd(src, kitchen):
 
 def _edited(kitchen, rel, src):
     # The next step is to land the edit in jstack, then sync it back out.
-    f = kitchen / "kitchen" / rel
-    return _err("edited-in-place", f"kitchen/{rel} differs from {LOCK}; land the change in jstack first",
+    f = kitchen / _dest(rel)
+    return _err("edited-in-place", f"{_dest(rel)} differs from {LOCK}; land the change in jstack first",
                 f"cp {shlex.quote(str(f))} {shlex.quote(str(Path(src) / rel))}")
 
 
@@ -88,15 +100,15 @@ def check(kitchen):
     src = os.path.normpath(kitchen / lock["from"]) if lock.get("from") else "<jstack dir>"
     errors, drifted = [], []
     for rel, want in sorted(lock["files"].items()):
-        f = kitchen / "kitchen" / rel
+        f = kitchen / _dest(rel)
         if not f.is_file():
-            errors.append(_err("deleted-in-place", f"kitchen/{rel} is in {LOCK} but missing",
+            errors.append(_err("deleted-in-place", f"{_dest(rel)} is in {LOCK} but missing",
                                _sync_cmd(src, kitchen)))
         elif _sha(f) != want:
             errors.append(_edited(kitchen, rel, src))
         else:
             continue
-        drifted.append(f"kitchen/{rel}")
+        drifted.append(_dest(rel))
     data = {"version": lock.get("version"), "files": len(lock["files"]), "drifted": drifted}
     return _envelope("check", REFUSED if errors else DONE, data, errors, sources)
 
@@ -124,13 +136,13 @@ def sync(src, kitchen):
     # ships now holds a local edit. Copying over it would lose that edit.
     errors = []
     for rel in sorted(set(old) | set(new)):
-        f = base / rel
+        f = kitchen / _dest(rel)
         if f.is_file() and _sha(f) not in {old.get(rel), new.get(rel)}:
             if rel in old:
                 errors.append(_edited(kitchen, rel, src))
             else:
                 errors.append(_err("kitchen-file-in-the-way",
-                                   f"kitchen/{rel} is the kitchen's own file and jstack now ships one there",
+                                   f"{_dest(rel)} is the kitchen's own file and jstack now ships one there",
                                    f"mv {shlex.quote(str(f))} {shlex.quote(str(f) + '.kitchen')}"))
     if errors:
         return _envelope("sync", REFUSED, None, errors, sources)
@@ -139,7 +151,7 @@ def sync(src, kitchen):
     changed = sorted(r for r in new if r in old and new[r] != old[r])
     removed = sorted(r for r in old if r not in new)
     for rel in new:
-        f = base / rel
+        f = kitchen / _dest(rel)
         if not f.is_file() or _sha(f) != new[rel]:
             f.parent.mkdir(parents=True, exist_ok=True)
             tmp = f.with_name(f.name + ".jstack-tmp")
@@ -148,12 +160,13 @@ def sync(src, kitchen):
             os.replace(tmp, f)
     for rel in removed:
         # Safe: the check above proved the copy is unedited jstack content.
-        (base / rel).unlink(missing_ok=True)
+        (kitchen / _dest(rel)).unlink(missing_ok=True)
 
     vfile = src / "VERSION"
     version = vfile.read_text().strip() if vfile.is_file() else \
         "sha256:" + hashlib.sha256(json.dumps(new, sort_keys=True).encode()).hexdigest()[:12]
     lock = {"version": version, "from": os.path.relpath(src, kitchen), "files": new}
+    base.mkdir(exist_ok=True)
     tmp = base / (LOCK + ".tmp")
     tmp.write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n")
     os.replace(tmp, base / LOCK)
@@ -167,7 +180,7 @@ def _print_text(env):
     if env["verb"] == "sync" and env["ok"]:
         for kind in ("added", "changed", "removed"):
             for rel in d[kind]:
-                print(f"{kind:8} kitchen/{rel}")
+                print(f"{kind:8} {_dest(rel)}")
         print(f"jstack {d['version']}: {len(d['added'])} added, {len(d['changed'])} changed, "
               f"{len(d['removed'])} removed, {d['unchanged']} unchanged")
     elif env["ok"]:
@@ -179,7 +192,7 @@ def _print_text(env):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="jstack")
     sub = ap.add_subparsers(dest="verb", required=True)
-    s = sub.add_parser("sync", help="copy jstack's shared parts into <kitchen>/kitchen/")
+    s = sub.add_parser("sync", help="copy jstack's shared parts into <kitchen>/kitchen/ and <kitchen>/dashboard/")
     s.add_argument("--from", dest="src", required=True, metavar="JSTACK_DIR")
     s.add_argument("--to", dest="kitchen", required=True, metavar="KITCHEN_DIR")
     c = sub.add_parser("check", help="refuse copied files edited in place")

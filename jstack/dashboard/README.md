@@ -11,12 +11,22 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
 - `core/contract.ts`: the shared types. `Read<T>`, `CommandSpec`, `SourceSpec`, `ModuleDef` and `defineModule`,
   `WriteSpec`, `DashConfig` and `defineConfig`, and the stream's `Frame`.
 - `core/sources/`, `core/sampler.ts`, `core/stream.ts`, `core/writes.ts`, `core/guard.ts`, `core/shell/`: the core.
-- `modules/<id>/`: one folder per generic module.
-- `app/`: the Next.js app. `app/kitchen.ts` is the one place it names its kitchen: config, modules and their
-  commands. `app/server.ts` holds the one sampler and stream. `proxy.ts` puts `core/guard.ts` in front of every route.
-- `fixtures/kitchen/`: a sample kitchen with the generic `machine` module (load and swap from sysctl, DASH-26).
-  Its config also lists `orders`, which has no module, so the shell's Missing state is always on show.
+- `modules/<id>/`: one folder per generic module, such as `machine` (load and swap from sysctl, DASH-26).
+- `app/`: the Next.js app. `app/kitchen.ts` reads the kitchen's `dash.config.ts` beside it: the config, `modules`
+  (each module's code) and `commands`. It names no kitchen. `app/server.ts` holds the one sampler and stream.
+  `proxy.ts` puts `core/guard.ts` in front of every route.
+- `bin/dash`: installs and runs the display in a kitchen: `init`, `install`, `start`, `stop`, `status`, `open`,
+  `service install` and `service remove`.
+- `dash.config.ts`: here, the sample kitchen's, re-exported from `fixtures/kitchen/`. Its config also lists
+  `orders`, which it does not wire, so the shell's Missing state is always on show.
 - `e2e/`: one Playwright spec and its config.
+
+## In a kitchen
+
+`jstack sync` copies `core/`, `app/`, `bin/`, `modules/`, `package.json`, `tsconfig.json`, `proxy.ts`,
+`vitest.config.ts` and `VERSION` into `<kitchen>/dashboard/`, with a hash each in `kitchen/jstack.lock`. It never
+writes the kitchen's own `dash.config.ts`, `adapters/` or `modules/<kitchen>/`. The steps, every command included:
+`docs/jstack/dashboard.md`, "Install the display in a kitchen".
 
 ## Commands
 
@@ -25,6 +35,7 @@ From this folder:
 - `npm test`: vitest.
 - `npm run check-types`: `tsc --noEmit`, which also runs the contract's type tests.
 - `npm run dev`, `npm run build`, `npm start`: Next.js on `127.0.0.1`, port `DASH_PORT` (3333 by default), telemetry off.
+- `bin/dash start`, `stop`, `status`: the built sample kitchen, the way a kitchen runs it.
 - `npx playwright test -c e2e/playwright.config.ts`: builds, starts on `DASH_E2E_PORT` (3399) and runs the spec in
   Chromium. With `DASH_E2E_URL` set it runs against a display already up. Screenshots go to `.scratch/test/dashboard-e2e/`.
 

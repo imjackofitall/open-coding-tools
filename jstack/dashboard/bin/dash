@@ -1,0 +1,278 @@
+#!/usr/bin/env node
+// dash: set up and run the kitchen display from a kitchen's dashboard/ folder. macOS.
+//   dash init                       write a starter dash.config.ts from the repo this is in, if there is none
+//   dash install                    npm install, the design files, next build
+//   dash start | stop | status | open
+//   dash service install | remove   a per-user launchd agent, so the display starts at login
+// Plain Node and no dependencies, so it runs before `dash install`. The display binds 127.0.0.1 on the
+// config's port. Its pid file and log live in <repo root>/.scratch/dash/, which the kitchen ignores.
+import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import { createRequire, registerHooks } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const SELF = fileURLToPath(import.meta.url);
+const DIR = path.resolve(path.dirname(SELF), "..");
+const CONFIG = path.join(DIR, "dash.config.ts");
+const DASH = path.relative(process.cwd(), SELF) || SELF;
+const KEYCHAIN = "jstack dash";
+
+function fail(message, fix) {
+  console.error(`${message}\n  fix: ${fix}`);
+  process.exit(2);
+}
+
+function git(...args) {
+  const r = spawnSync("git", ["-C", DIR, ...args], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : "";
+}
+
+function sh(cmd, args) {
+  console.log(`$ ${cmd} ${args.join(" ")}`);
+  const r = spawnSync(cmd, args, { cwd: DIR, stdio: "inherit", env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" } });
+  if (r.status !== 0) fail(`${cmd} ${args.join(" ")} failed`, `cd ${DIR} && ${cmd} ${args.join(" ")}`);
+}
+
+/** The starter config: the repo's name, the chef from git, and every generic module that needs no adapter. */
+function starter() {
+  const top = git("rev-parse", "--show-toplevel") || path.dirname(DIR);
+  const chef = git("config", "user.name") || "the chef";
+  const remote = git("remote").split("\n")[0] || "origin";
+  const ids = fs.existsSync(path.join(DIR, "modules")) ? fs.readdirSync(path.join(DIR, "modules")).sort() : [];
+  const wired = [], later = [];
+  for (const id of ids) {
+    const index = path.join(DIR, "modules", id, "index.ts");
+    if (!fs.existsSync(index)) continue;
+    const src = fs.readFileSync(index, "utf8");
+    if (!/^export default defineModule\(/m.test(src)) { later.push(id); continue; }
+    const name = id.replace(/-(.)/g, (_, c) => c.toUpperCase());
+    wired.push({ id, name, commands: /^export const commands\b/m.test(src) });
+  }
+  const q = JSON.stringify;
+  return [
+    `// The kitchen display's config for ${path.basename(top)}. The kitchen's own file: jstack sync never touches it.`,
+    "// `modules` is each module's code, `commands` their allowlisted commands, `config.modules` the ids",
+    "// shown, in sidebar order (keys 1 to 9 and 0). A kitchen module lives in modules/<kitchen>/<id>/.",
+    ...(later.length ? [`// Not wired yet, each built from an adapter or arguments (see its README.md): ${later.join(", ")}.`] : []),
+    `import { defineConfig } from "./core/contract";`,
+    ...wired.map((m) => `import ${m.name}${m.commands ? `, { commands as ${m.name}Commands }` : ""} from "./modules/${m.id}";`),
+    "",
+    `export const modules = [${wired.map((m) => m.name).join(", ")}];`,
+    `export const commands = { ${wired.filter((m) => m.commands).map((m) => `...${m.name}Commands`).join(", ")} };`,
+    "",
+    "export default defineConfig({",
+    `  kitchen: ${q(path.basename(top))},`,
+    `  chef: ${q(chef)},`,
+    "  // Relative to this folder; commands run from here.",
+    `  repo: { root: process.env.DASH_ROOT ?? ${q(path.relative(DIR, top) || ".")}, remote: ${q(remote)} },`,
+    "  port: Number(process.env.DASH_PORT ?? 3333),",
+    `  design: { scheme: "sketchbook" },`,
+    `  modules: ${q(wired.map((m) => m.id))},`,
+    "  adapters: {},",
+    `  ownerTokenEnv: "DASH_OWNER_TOKEN",`,
+    "  github: { pollSeconds: 45, hourlyCap: 60 },",
+    "});",
+    "",
+  ].join("\n");
+}
+
+function init() {
+  if (fs.existsSync(CONFIG)) return console.log(`${CONFIG} exists; init left it alone`);
+  fs.writeFileSync(CONFIG, starter());
+  console.log(`wrote ${CONFIG}`);
+  const ignore = path.join(DIR, ".gitignore");
+  if (!fs.existsSync(ignore)) {
+    fs.writeFileSync(ignore, "node_modules/\n.next/\nnext-env.d.ts\n");
+    console.log(`wrote ${ignore}`);
+  }
+}
+
+async function load() {
+  if (!fs.existsSync(CONFIG)) fail(`no ${CONFIG}`, `${DASH} init`);
+  // Node strips the config's types itself. The app's imports leave off ".ts", which Node needs.
+  registerHooks({
+    resolve(spec, ctx, next) {
+      try {
+        return next(spec, ctx);
+      } catch (e) {
+        if (!spec.startsWith(".")) throw e;
+        for (const tail of [".ts", "/index.ts"]) {
+          try { return next(spec + tail, ctx); } catch {}
+        }
+        throw e;
+      }
+    },
+  });
+  try {
+    return (await import(pathToFileURL(CONFIG).href)).default;
+  } catch (e) {
+    fail(`cannot load ${CONFIG}: ${e.message}`, `${DASH} install`);
+  }
+}
+
+/** @open-coding-tools/design is not on npm. In a kitchen, copy its served files from the jstack checkout
+ *  that kitchen/jstack.lock names. In open-coding-tools the workspace already links it. */
+function design() {
+  for (let dir = DIR; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, "node_modules", "@open-coding-tools", "design"))) return;
+  }
+  const lockFile = path.join(DIR, "..", "kitchen", "jstack.lock");
+  let from;
+  try {
+    from = JSON.parse(fs.readFileSync(lockFile, "utf8")).from;
+  } catch (e) {
+    fail(`cannot read ${lockFile}: ${e.message}`, `python3 <jstack dir>/cli/jstack.py sync --from <jstack dir> --to ${path.dirname(DIR)}`);
+  }
+  const src = path.resolve(DIR, "..", from, "..", "packages", "design");
+  if (!fs.existsSync(path.join(src, "package.json"))) fail(`no design package at ${src}`, `ls ${path.dirname(src)}`);
+  const dest = path.join(DIR, "node_modules", "@open-coding-tools", "design");
+  for (const part of ["package.json", "css", "fonts", "js"]) fs.cpSync(path.join(src, part), path.join(dest, part), { recursive: true });
+  console.log(`copied ${src} to ${dest}`);
+}
+
+const where = (c) => {
+  const dir = path.resolve(DIR, c.repo.root, ".scratch", "dash");
+  return { dir, pid: path.join(dir, "dash.pid"), log: path.join(dir, "dash.log"), url: `http://127.0.0.1:${c.port}/` };
+};
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function pidOf(w) {
+  const pid = Number(fs.existsSync(w.pid) && fs.readFileSync(w.pid, "utf8"));
+  return pid > 0 && alive(pid) ? pid : 0;
+}
+
+async function answers(url) {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(1000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The owner token for destructive writes: made once, kept in the login Keychain. */
+function token(c) {
+  const found = spawnSync("security", ["find-generic-password", "-s", KEYCHAIN, "-a", c.kitchen, "-w"], { encoding: "utf8" });
+  if (found.status === 0) return found.stdout.trim();
+  const t = randomBytes(32).toString("hex");
+  // ponytail: the new token is on security's argv for an instant; `-w` with no value reads only from a terminal.
+  const added = spawnSync("security", ["add-generic-password", "-s", KEYCHAIN, "-a", c.kitchen, "-w", t], { encoding: "utf8" });
+  if (added.status !== 0) fail(`cannot save the owner token in the Keychain: ${added.stderr.trim()}`, `security unlock-keychain`);
+  return t;
+}
+
+async function start(c) {
+  const w = where(c);
+  const running = pidOf(w);
+  if (running) return console.log(`running, pid ${running}: ${w.url}`);
+  if (!fs.existsSync(path.join(DIR, ".next", "BUILD_ID"))) fail(`no build in ${path.join(DIR, ".next")}`, `${DASH} install`);
+  if (await answers(w.url)) fail(`something else answers on ${w.url}`, `lsof -nP -iTCP:${c.port} -sTCP:LISTEN`);
+  const bin = createRequire(path.join(DIR, "package.json")).resolve("next/dist/bin/next");
+  fs.mkdirSync(w.dir, { recursive: true });
+  const log = fs.openSync(w.log, "a");
+  const child = spawn(process.execPath, [bin, "start", "-H", "127.0.0.1", "-p", String(c.port)], {
+    cwd: DIR,
+    detached: true,
+    stdio: ["ignore", log, log],
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", [c.ownerTokenEnv]: token(c) },
+  });
+  fs.writeFileSync(w.pid, String(child.pid));
+  child.unref();
+  for (let i = 0; i < 150; i++) {
+    if (await answers(w.url)) return console.log(`running, pid ${child.pid}: ${w.url}\nlog: ${w.log}`);
+    if (!alive(child.pid)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  fail(`the display did not answer on ${w.url}; see ${w.log}`, `tail -40 ${w.log}`);
+}
+
+async function stop(c) {
+  const w = where(c);
+  const pid = pidOf(w);
+  if (!pid) return console.log("not running");
+  // detached made it a process group leader; Next's workers share its group.
+  process.kill(-pid, "SIGTERM");
+  for (let i = 0; i < 50 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
+  if (alive(pid)) fail(`pid ${pid} is still running`, `kill -9 -${pid}`);
+  fs.rmSync(w.pid, { force: true });
+  console.log(`stopped pid ${pid}`);
+}
+
+const label = (c) => `com.jstack.dash.${c.kitchen.toLowerCase().replace(/[^a-z0-9.-]+/g, "-")}`;
+const plistPath = (c) => path.join(os.homedir(), "Library", "LaunchAgents", `${label(c)}.plist`);
+const domain = () => `gui/${process.getuid()}`;
+
+async function status(c) {
+  const w = where(c);
+  const pid = pidOf(w);
+  const up = await answers(w.url);
+  console.log(pid ? `running, pid ${pid}: ${w.url}${up ? "" : " (not answering)"}` : up ? `not ours, but something answers on ${w.url}` : "stopped");
+  console.log(`log: ${w.log}`);
+  console.log(`service: ${fs.existsSync(plistPath(c)) ? plistPath(c) : "none (dash service install)"}`);
+  process.exitCode = pid && up ? 0 : 1;
+}
+
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function service(c, sub) {
+  const file = plistPath(c);
+  spawnSync("launchctl", ["bootout", `${domain()}/${label(c)}`], { stdio: "ignore" });
+  if (sub === "remove") {
+    fs.rmSync(file, { force: true });
+    return console.log(`removed ${file}; the display keeps running until ${DASH} stop`);
+  }
+  if (sub !== "install") fail(`unknown: service ${sub ?? ""}`, `${DASH} service install`);
+  const w = where(c);
+  fs.mkdirSync(w.dir, { recursive: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  // `dash start` spawns the display detached and exits; AbandonProcessGroup keeps launchd from killing it.
+  const args = [process.execPath, SELF, "start"].map((a) => `<string>${esc(a)}</string>`).join("");
+  fs.writeFileSync(file, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>${esc(label(c))}</string>
+<key>ProgramArguments</key><array>${args}</array>
+<key>WorkingDirectory</key><string>${esc(DIR)}</string>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>${esc(process.env.PATH)}</string></dict>
+<key>RunAtLoad</key><true/>
+<key>AbandonProcessGroup</key><true/>
+<key>StandardOutPath</key><string>${esc(w.log)}</string>
+<key>StandardErrorPath</key><string>${esc(w.log)}</string>
+</dict></plist>
+`);
+  const r = spawnSync("launchctl", ["bootstrap", domain(), file], { encoding: "utf8" });
+  if (r.status !== 0) fail(`launchctl bootstrap failed: ${r.stderr.trim()}`, `launchctl bootstrap ${domain()} ${file}`);
+  console.log(`installed ${file}; the display starts now and at each login: ${w.url}\nlog: ${w.log}`);
+}
+
+async function main([verb, sub]) {
+  if (verb === "init") return init();
+  if (verb === "install") {
+    sh("npm", ["install", "--no-audit", "--no-fund"]);
+    design();
+    return sh("npm", ["run", "build"]);
+  }
+  const verbs = { start, stop, status, open: null, service: null };
+  if (!(verb in verbs)) fail(`unknown verb ${verb ?? "(none)"}; dash init | install | start | stop | status | open | service install | remove`, `${DASH} status`);
+  const c = await load();
+  if (verb === "service") return service(c, sub);
+  if (verb === "open") {
+    const { url } = where(c);
+    if (!(await answers(url))) fail(`nothing answers on ${url}`, `${DASH} start`);
+    return spawnSync("open", [url]);
+  }
+  return verbs[verb](c);
+}
+
+await main(process.argv.slice(2));

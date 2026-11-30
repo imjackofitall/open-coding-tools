@@ -1,6 +1,6 @@
 // The generic `machine` module: this machine's load and swap, as sysctl prints them. From makersketch's
 // lib/machine.ts (DASH-26), made pure: the command's result is a source, and there is no history kept
-// in memory. It lives in the fixture kitchen until the generic modules get their own folder.
+// in memory.
 //
 // Requirement: DASH-26 The machine's load and swap are shown as sysctl reports them
 // The module SHALL show the 1, 5 and 15 minute load averages, the core count and swap used of swap
@@ -8,8 +8,8 @@
 // parse MUST show as failed and name sysctl, never as zero.
 import { Gauge } from "lucide-react";
 import { lazy } from "react";
-import type { CommandSpec, Ran } from "../../../../core/contract";
-import { defineModule } from "../../../../core/contract";
+import type { CommandSpec, Ran } from "../../core/contract";
+import { defineModule } from "../../core/contract";
 
 export type Machine =
   | { ok: true; load: [number, number, number]; cores: number; swapUsedMB: number; swapTotalMB: number; at: number }

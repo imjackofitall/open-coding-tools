@@ -1,6 +1,6 @@
 "use client";
-import type { ViewProps } from "../../../../core/contract";
-import { Age, Empty, Missing } from "../../../../core/ui/ui";
+import type { ViewProps } from "../../core/contract";
+import { Age, Empty, Missing } from "../../core/ui/ui";
 import type { Machine } from "./index";
 
 export default function MachineView({ section: s }: ViewProps<Machine>) {

@@ -36,10 +36,29 @@ jstack/
   hooks/               the gates every kitchen keeps, with their tests
   cli/                 the verb contract and jstack.py (sync, check)
   trail/               the decision-trail script and its header
-  dashboard/           the kitchen display's core (modules planned)
+  dashboard/           the kitchen display: core, app, generic modules and bin/dash
   test.sh              runs every hook and Python test suite
 ```
 
-`jstack sync` copies `worker.md`, `executive-chef/`, `hooks/`, `cli/` and `trail/` into a kitchen's `kitchen/` folder, and `jstack check` refuses a copy edited in place. It does not copy the dashboard yet (planned: see [the kitchen display](/jstack/dashboard/#contribution-model)).
+`jstack sync` copies `worker.md`, `executive-chef/`, `hooks/`, `cli/` and `trail/` into a kitchen's `kitchen/` folder, and the kitchen display's shared parts (`core/`, `app/`, `bin/`, the generic `modules/`, `package.json` and the build config) into its `dashboard/` folder. `jstack check` refuses a copy edited in place. Neither touches the kitchen's own display files: `dashboard/dash.config.ts`, `dashboard/adapters/` and `dashboard/modules/<kitchen>/`.
 
 The documentation, the source of truth for the interface, lives in `docs/jstack/`. `jstack/README.md` lists every file.
+
+## Install jstack and the display
+
+From the kitchen's root, with `open-coding-tools` checked out beside it:
+
+```sh
+python3 ../open-coding-tools/jstack/cli/jstack.py sync --from ../open-coding-tools/jstack --to .
+python3 kitchen/cli/jstack.py check --kitchen .
+dashboard/bin/dash init
+```
+
+Edit `dashboard/dash.config.ts` for this kitchen (its port and modules), then:
+
+```sh
+dashboard/bin/dash install
+dashboard/bin/dash start
+```
+
+[Install the display in a kitchen](/jstack/dashboard/#install-the-display-in-a-kitchen) walks through each step, the owner token and starting at login.

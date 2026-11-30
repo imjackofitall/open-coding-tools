@@ -122,6 +122,66 @@ Generic modules live in jstack and are copied like the core. Kitchen modules liv
 
 `states` and `architecture` follow jstack's [diagram rules](/jstack/diagrams/): generated, never hand-drawn; the reader's words; about 20 arrows at most; a drifted chart fails `dash check`.
 
+## Install the display in a kitchen
+
+One path, run from the kitchen's root. It needs macOS, Node 24 or later, and an `open-coding-tools` checkout. The commands below assume it sits beside the kitchen; change `../open-coding-tools` if not.
+
+1. Copy jstack in. This puts the shared parts in `kitchen/` and the display in `dashboard/`, and records a hash per file in `kitchen/jstack.lock`:
+
+   ```sh
+   python3 ../open-coding-tools/jstack/cli/jstack.py sync --from ../open-coding-tools/jstack --to .
+   python3 kitchen/cli/jstack.py check --kitchen .
+   ```
+
+2. Write the kitchen's config. `dash init` writes `dashboard/dash.config.ts` from this repo (its name, the chef from `git config user.name`, the generic modules that need no adapter) and `dashboard/.gitignore`. It never overwrites a config that exists.
+
+   ```sh
+   dashboard/bin/dash init
+   ```
+
+   Then edit `dashboard/dash.config.ts`: pick a free `port` (3333 by default), and wire the modules this kitchen wants. A generic module built from an adapter, such as `orders` or `cooks`, says how in its `README.md`. The kitchen's adapters go in `dashboard/adapters/` and its own modules in `dashboard/modules/<kitchen>/`. `dash.config.ts` exports `modules` (each module's code), `commands` (their allowlisted commands) and the config, whose `modules` lists the ids shown, in sidebar order.
+
+3. Install and build. This runs `npm install`, copies the design system's stylesheets and fonts from the `open-coding-tools` checkout that `kitchen/jstack.lock` names, and runs `next build`:
+
+   ```sh
+   dashboard/bin/dash install
+   ```
+
+4. Run it on `127.0.0.1` at the config's port:
+
+   ```sh
+   dashboard/bin/dash start
+   dashboard/bin/dash open
+   ```
+
+   `dash status` says whether it runs and answers (exit 0) or not (exit 1), and `dash stop` stops it. The first start makes the owner token for destructive writes and keeps it in the login Keychain. To read it:
+
+   ```sh
+   security find-generic-password -s "jstack dash" -a "$(basename "$PWD")" -w
+   ```
+
+   The account is the config's `kitchen` name, which `dash init` sets to the repo's folder name. The pid file and the log are in `.scratch/dash/` under the repo root. The kitchen's `.gitignore` must ignore `.scratch/`.
+
+5. Start it at login, if wanted. This writes a per-user launchd agent in `~/Library/LaunchAgents/` and needs no sudo:
+
+   ```sh
+   dashboard/bin/dash service install
+   ```
+
+   `dashboard/bin/dash service remove` takes it out again. The display keeps running until `dash stop`.
+
+6. Commit `kitchen/` and `dashboard/`. `dashboard/.gitignore` keeps out `node_modules/` and the build.
+
+To take a new jstack version, run step 1 again, then:
+
+```sh
+dashboard/bin/dash install
+dashboard/bin/dash stop
+dashboard/bin/dash start
+```
+
+`jstack sync` never writes the kitchen's own files: `dashboard/dash.config.ts`, `dashboard/adapters/` and `dashboard/modules/<kitchen>/`. It refuses, changing nothing, when a copied file was edited in place; land that change in jstack first.
+
 ## Contribution model
 
 1. The core and generic modules are copied with a `VERSION` and a hash. `dash check` refuses a copied file whose hash differs from jstack's: changes go to jstack first.

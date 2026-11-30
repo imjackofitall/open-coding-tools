@@ -61,7 +61,11 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
 ## jstack.py
 
 - `sync --from <jstack dir> --to <kitchen dir>` copies `worker.md`, `hooks/`, `trail/`, `executive-chef/`
-  and `cli/` into `<kitchen>/kitchen/` and writes `kitchen/jstack.lock`: the version (jstack's `VERSION` file,
+  and `cli/` into `<kitchen>/kitchen/`, and the display's `core/`, `app/`, `bin/`, `modules/`, `package.json`,
+  `tsconfig.json`, `next.config.ts`, `proxy.ts`, `vitest.config.ts` and `VERSION` into `<kitchen>/dashboard/`.
+  Lock entries under `dashboard/` live there; every other entry lives under `kitchen/`. The kitchen's own
+  `dashboard/dash.config.ts`, `dashboard/adapters/` and `dashboard/modules/<kitchen>/` are never written.
+  It writes `kitchen/jstack.lock`: the version (jstack's `VERSION` file,
   or a hash of the file list), where jstack was relative to the kitchen, and a sha256 per file. It prints
   what was added, changed and removed. It refuses, changing nothing, when a copy was edited in place or a
   kitchen file sits where jstack now ships one.
