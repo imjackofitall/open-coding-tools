@@ -4,10 +4,10 @@
 
 /* Code blocks: a card; the inline key-cap pill is undone inside one. */
 pre {
-  margin: 1.25rem 0; padding: .9rem 1.1rem; overflow-x: auto; font: .86rem/1.55 var(--mono);
+  margin: 1.25rem 0; padding: .9rem 1.1rem; overflow-x: auto; font: .86rem/1.55 var(--mono); font-variant-ligatures: none;
   background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow);
 }
-pre code { font: inherit; padding: 0; border: 0; box-shadow: none; background: none; white-space: pre; }
+pre code { font: inherit; font-variant-ligatures: none; padding: 0; border: 0; box-shadow: none; background: none; white-space: pre; }
 
 blockquote { margin: 1.25rem 0; padding: .1rem 0 .1rem 1.1rem; border-left: 3px solid var(--accent); color: var(--secondary); }
 
@@ -38,13 +38,26 @@ figure.diagram .drawing:focus-visible { outline: 2px solid var(--accent); outlin
 /* A visible scrollbar on a drawing that scrolls: overlay scrollbars hide until you scroll. */
 figure.diagram .drawing::-webkit-scrollbar { height: 8px; }
 figure.diagram .drawing::-webkit-scrollbar-thumb { background: var(--outline); border-radius: 4px; }
-figure.diagram .scroll-hint { margin: 0 0 .6rem; font-size: .8rem; color: var(--secondary); text-align: right; }
-:root[data-scheme="sketchbook"] figure.diagram .scroll-hint { font: 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+/* "Scroll sideways": inside a diagram's card, or just above a table or code block that overflows. */
+.scroll-hint { margin: 0 0 .6rem; font-size: .8rem; color: var(--secondary); text-align: right; }
+.scroll-hint[hidden] { display: none; }
+main > .scroll-hint { margin: 1.25rem 0 -.6rem; }
+:root[data-scheme="sketchbook"] .scroll-hint { font: 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+
+/* The sidebar and "On this page" fade at an edge where more of the list is hidden. */
+:is(.side, .toc).more-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent); }
+:is(.side, .toc).more-above { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 3rem); mask-image: linear-gradient(to bottom, transparent, #000 3rem); }
+:is(.side, .toc).more-above.more-below {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 3rem, #000 calc(100% - 3rem), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 3rem, #000 calc(100% - 3rem), transparent);
+}
 :root[data-scheme="sketchbook"] figure.diagram .drawing { scrollbar-color: var(--ink-faint) transparent; }
 :root[data-scheme="sketchbook"] figure.diagram .drawing::-webkit-scrollbar-thumb { background: var(--ink-faint); }
 figure.diagram svg { display: block; height: auto; margin: 0 auto;
   max-width: none !important; width: min(var(--natural), max(100%, calc(var(--natural) * .8))); }
 figure.diagram figcaption { max-width: none; text-align: center; }
+/* A bar's value: as big as the axis labels, so it is still readable with the chart at 80%. */
+.pele .pele-data-labels text { font-size: 14px; }
 .pele {
   --pele-bg: var(--panel); --pele-fg: var(--primary); --pele-muted: var(--secondary);
   --pele-line: var(--outline); --pele-border: var(--outline); --pele-accent: var(--accent);
@@ -52,19 +65,89 @@ figure.diagram figcaption { max-width: none; text-align: center; }
   --pele-font: var(--font); --pele-font-mono: var(--mono);
 }
 
-/* Statechart groups and marks (pstack's statechart): tints of the scheme's own colours. */
-.pele .blue rect { fill: color-mix(in srgb, var(--axisZ) 22%, var(--panel)); }
-.pele .teal rect { fill: color-mix(in srgb, var(--success) 20%, var(--panel)); }
-.pele .orange rect { fill: color-mix(in srgb, var(--warning) 22%, var(--panel)); }
-.pele .purple rect { fill: color-mix(in srgb, var(--snap) 20%, var(--panel)); }
-.pele .yellow rect { fill: color-mix(in srgb, var(--highlight) 35%, var(--panel)); }
-.pele .pink rect { fill: color-mix(in srgb, var(--destructive) 14%, var(--panel)); }
-.pele .tan rect { fill: var(--inset); }
+/* Statechart groups and marks (pstack's statechart): tints of the scheme's own colours. Chart
+   captions name these colours ("Tan: the owner. Teal: verification."), so each must read as its
+   name: teal is the green and blue between them, tan a warm shade of the inset grey. */
+/* Flowcharts use the role classes in docs/colours.json (chef, coord, upstream, cook, check, knife),
+   each drawn in its hue. No yellow: Blue and Clean have no yellow token (their --highlight is ink or
+   blue). Orange is a stronger tint than tan, so the two stay apart in Blue and Clean. */
+.pele :is(.blue, .chef) > rect { fill: color-mix(in srgb, var(--axisZ) 22%, var(--panel)); }
+.pele :is(.teal, .check) > rect { fill: color-mix(in srgb, color-mix(in srgb, var(--success), var(--axisZ)) 26%, var(--panel)); }
+.pele .orange > rect { fill: color-mix(in srgb, var(--warning) 35%, var(--panel)); }
+.pele :is(.purple, .coord, .upstream) > rect { fill: color-mix(in srgb, var(--snap) 20%, var(--panel)); }
+.pele :is(.pink, .knife) > rect { fill: color-mix(in srgb, var(--destructive) 14%, var(--panel)); }
+.pele :is(.tan, .cook) > rect { fill: color-mix(in srgb, var(--warning) 16%, var(--inset)); }
+/* The part a step of a series adds. */
+.pele .new > rect { stroke-width: 3px; }
+/* Picture tiles (packages/design/eleventy/icons.js): the drawing in the scheme's ink, a little
+   finer than Pele's default pen; the label sits under the tile, on the card. */
+.pele .pele-icon { color: var(--pele-fg); stroke-width: 1.7; }
+/* Drawings made by hand (docs/drawings/, the {% drawing %} shortcode): scenes coloured only
+   through these names, so each scheme and mode paints them its own way. A drawing's own <style>
+   adds to them, scoped to its root class; it never sets a colour of its own.
+   Fills: one per role in docs/colours.json, plus paper, shade and metal for things. `on` is ink
+   that sits on a role fill. Text: `lbl` names a thing, `big` names the star of the scene, `hand`
+   writes along an arrow. Lines: `ln` outlines, `on-ln` a detail drawn on a fill, `edge` an arrow
+   (`back` when it returns), `head` its arrowhead. */
+.art {
+  --art-ink: var(--primary); --art-soft: var(--secondary); --art-on: var(--primary);
+  --art-paper: var(--panel); --art-shade: var(--inset); --art-metal: color-mix(in srgb, var(--outline) 22%, var(--panel));
+  /* The role hues of the diagrams above, a little stronger: a drawing has more paper around it. */
+  --art-chef: color-mix(in srgb, var(--axisZ) 30%, var(--panel));
+  --art-coord: color-mix(in srgb, var(--snap) 28%, var(--panel));
+  --art-cook: color-mix(in srgb, var(--warning) 26%, var(--inset));
+  --art-check: color-mix(in srgb, color-mix(in srgb, var(--success), var(--axisZ)) 34%, var(--panel));
+  --art-knife: color-mix(in srgb, var(--destructive) 24%, var(--panel));
+  --art-new: color-mix(in srgb, var(--accent) 12%, var(--panel)); --art-new-edge: var(--accent); --art-new-ink: var(--primary);
+  --art-label: 600 14px var(--font); --art-big: 750 18px var(--font-round); --art-hand: italic 500 14px var(--font);
+  overflow: visible;
+}
+:root[data-scheme="sketchbook"] .art {
+  --art-ink: var(--ink); --art-soft: var(--ink-soft); --art-on: var(--ink-on-pastel);
+  --art-paper: var(--paper); --art-shade: var(--paper-shade); --art-metal: var(--paper-shade);
+  --art-chef: var(--sky); --art-coord: var(--lilac); --art-cook: var(--sand); --art-check: var(--mint); --art-knife: var(--rose);
+  --art-new: var(--lemon); --art-new-edge: transparent; --art-new-ink: var(--ink-on-pastel);
+  --art-label: 700 15px var(--body); --art-big: 800 20px var(--display); --art-hand: 600 21px var(--hand);
+}
+.art :is(.ln, .on-ln, .edge, .head) { fill: none; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; }
+.art :is(.ln, .edge, .head) { stroke: var(--art-ink); }
+.art .on-ln { stroke: var(--art-on); stroke-width: 1.5px; }
+.art .ln.soft { stroke: var(--art-soft); stroke-width: 1.5px; }
+.art .edge { stroke-width: 2px; }
+.art .back { stroke-dasharray: 2 7; stroke-width: 2.6px; }
+/* A label: <g class="label"><rect class="tag"/><text class="lbl">…</text></g>. The tag is the
+   label's box, unpainted (a sign gives it `f-paper` and `ln`); in the step of a series that adds
+   it (`.new`) it is the marker swipe in Sketchbook and an accent ring elsewhere, and a "new" note
+   (`flag`) shows. Lines go round a label, never under it: on Sketchbook's dark paper a patch of
+   paper painted to hide a line can show as a box. */
+.art .tag { fill: none; }
+.art .f-paper { fill: var(--art-paper); } .art .f-shade { fill: var(--art-shade); } .art .f-metal { fill: var(--art-metal); }
+.art .f-ink { fill: var(--art-ink); } .art .f-on { fill: var(--art-on); }
+.art .f-chef { fill: var(--art-chef); } .art .f-coord { fill: var(--art-coord); } .art .f-cook { fill: var(--art-cook); }
+.art .f-check { fill: var(--art-check); } .art .f-knife { fill: var(--art-knife); }
+.art text { fill: var(--art-ink); }
+.art .lbl { font: var(--art-label); } .art .big { font: var(--art-big); letter-spacing: -.01em; }
+.art .hand { font: var(--art-hand); fill: var(--art-soft); }
+.art text.on { fill: var(--art-on); }
+.art .new .tag { fill: var(--art-new); stroke: var(--art-new-edge); stroke-width: 2px; }
+.art .new .label text { fill: var(--art-new-ink); }
+.art .new :is(.edge, .head) { stroke: var(--art-new-edge); }
+:root[data-scheme="sketchbook"] .art .new :is(.edge, .head) { stroke: var(--art-ink); }
+.art .flag { display: none; }
+.art .new .flag { display: inline; }
+/* Sketchbook's pen: a group (never a lone straight line, which a filter erases) wobbles, and a
+   `lift` group also casts the system's hard offset shadow. Text stays still. */
+:root[data-scheme="sketchbook"] .art g.wob { filter: url(#w1); }
+:root[data-scheme="sketchbook"] .art g.lift { filter: url(#w1) drop-shadow(2px 2.5px 0 color-mix(in srgb, var(--ink) 28%, transparent)); }
+:root[data-scheme="sketchbook"] .art .tag { rx: 4px; }
+
+/* Bars take verification's teal at full strength (every chart here measures CI or the display). */
+.pele { --pele-series-1: color-mix(in srgb, var(--success), var(--axisZ)); }
 .pele .breaks rect { fill: color-mix(in srgb, var(--destructive) 16%, var(--panel)) !important; stroke: var(--destructive) !important; stroke-width: 2.5px !important; }
 .pele .breaks text { fill: var(--destructive) !important; }
 .pele .mayBreak rect { fill: color-mix(in srgb, var(--warning) 16%, var(--panel)) !important; stroke: var(--warning) !important; stroke-width: 2.5px !important; }
 .pele .mayBreak text { fill: var(--warning) !important; }
-.pele .bugPath rect { stroke: var(--accent) !important; stroke-width: 2.5px !important; }
+.pele .bugPath rect { stroke: var(--accent) !important; stroke-width: 2.5px !important; stroke-dasharray: 7 3; }
 .pele .repeats rect { stroke: var(--snap) !important; stroke-width: 2.5px !important; stroke-dasharray: 6 3; }
 
 /* Sketchbook: cards and diagrams are the system's sketched surfaces (`sk`), statechart groups take
@@ -78,6 +161,8 @@ figure.diagram figcaption { max-width: none; text-align: center; }
 :root[data-scheme="sketchbook"] pre { padding: 16px 20px; }
 :root[data-scheme="sketchbook"] blockquote { border-left: 1.4px dashed var(--ink-faint); }
 :root[data-scheme="sketchbook"] .foot { border-top: 1.4px dashed var(--ink-faint); font: 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+/* The links are paths, and paths are case-sensitive: shown as they are. */
+:root[data-scheme="sketchbook"] .foot a { text-transform: none; letter-spacing: .02em; }
 :root[data-scheme="sketchbook"] .pele {
   --pele-bg: var(--paper); --pele-fg: var(--ink); --pele-muted: var(--ink-soft); --pele-line: var(--ink); --pele-border: var(--ink);
   --pele-surface: var(--paper); --pele-surface-alt: var(--paper-shade); --pele-font: var(--body); --pele-font-mono: var(--mono);
@@ -87,19 +172,38 @@ figure.diagram figcaption { max-width: none; text-align: center; }
    bounding box, so a straight line (zero width or height) drawn through one vanishes, leaving only
    its arrowhead; a tall bar's edge turns to noise. */
 :root[data-scheme="sketchbook"] .pele:not(.pele-xychart) rect { filter: url(#w1); }
-:root[data-scheme="sketchbook"] .pele .blue rect { fill: var(--sky); }
-:root[data-scheme="sketchbook"] .pele .teal rect { fill: var(--mint); }
-:root[data-scheme="sketchbook"] .pele .orange rect { fill: var(--apricot); }
-:root[data-scheme="sketchbook"] .pele .purple rect { fill: var(--lilac); }
-:root[data-scheme="sketchbook"] .pele .yellow rect { fill: var(--lemon); }
-:root[data-scheme="sketchbook"] .pele .pink rect { fill: var(--rose); }
-:root[data-scheme="sketchbook"] .pele .tan rect { fill: var(--paper-shade); }
-:root[data-scheme="sketchbook"] .pele :is(.blue, .teal, .orange, .purple, .yellow, .pink) text { fill: var(--ink-on-pastel); }
+/* An edge label's backing only masks the line under it. A filter repaints it a shade off the card
+   (filters work in another colour space), which shows as a box on dark paper: it stays still. */
+:root[data-scheme="sketchbook"] .pele .pele-edge-label rect { filter: none; }
+:root[data-scheme="sketchbook"] .pele :is(.blue, .chef) > rect { fill: var(--sky); }
+:root[data-scheme="sketchbook"] .pele :is(.teal, .check) > rect { fill: var(--mint); }
+:root[data-scheme="sketchbook"] .pele .orange > rect { fill: var(--apricot); }
+:root[data-scheme="sketchbook"] .pele :is(.purple, .coord, .upstream) > rect { fill: var(--lilac); }
+:root[data-scheme="sketchbook"] .pele :is(.pink, .knife) > rect { fill: var(--rose); }
+:root[data-scheme="sketchbook"] .pele :is(.tan, .cook) > rect { fill: var(--sand); }
+:root[data-scheme="sketchbook"] .pele :is(.blue, .teal, .orange, .purple, .pink, .tan, .chef, .coord, .upstream, .cook, .check, .knife) text { fill: var(--ink-on-pastel); }
+/* Picture tiles: stickers on the page. Each tile is tilted a little, its own way, with the
+   system's hard offset shadow; the drawing on a pastel is in dark ink, the label under it in the
+   page's ink. Only the tile turns (an SVG group's own transform would move the whole node). */
+:root[data-scheme="sketchbook"] .pele [class*="pele-shape-icon"] > rect {
+  transform-box: fill-box; transform-origin: center; rotate: -3deg; stroke-width: var(--line);
+  filter: url(#w1) drop-shadow(2px 2.5px 0 color-mix(in srgb, var(--ink) 28%, transparent));
+}
+:root[data-scheme="sketchbook"] .pele .pele-node:nth-child(even)[class*="pele-shape-icon"] > rect { rotate: 2.5deg; }
+:root[data-scheme="sketchbook"] .pele .pele-node:nth-child(3n)[class*="pele-shape-icon"] > rect { rotate: -1deg; }
+:root[data-scheme="sketchbook"] .pele .pele-icon { color: var(--ink); stroke-width: 1.6; filter: url(#w2); }
+:root[data-scheme="sketchbook"] .pele :is(.blue, .teal, .orange, .purple, .pink, .tan, .chef, .coord, .upstream, .cook, .check, .knife) .pele-icon { color: var(--ink-on-pastel); }
+:root[data-scheme="sketchbook"] .pele .pele-node[class*="pele-shape-icon"] > text { fill: var(--ink); }
+/* Bars: the pastel with the system's ink edge (a pastel alone is too faint on paper). */
+:root[data-scheme="sketchbook"] .pele { --pele-series-1: var(--mint); }
+:root[data-scheme="sketchbook"] .pele .pele-bars rect { stroke: var(--ink); stroke-width: 1.4px; }
 :root[data-scheme="sketchbook"] .pele .breaks rect { fill: var(--rose) !important; stroke: var(--ink) !important; }
 :root[data-scheme="sketchbook"] .pele .breaks text { fill: var(--ink-on-pastel) !important; }
 :root[data-scheme="sketchbook"] .pele .mayBreak rect { fill: var(--apricot) !important; stroke: var(--ink) !important; }
 :root[data-scheme="sketchbook"] .pele .mayBreak text { fill: var(--ink-on-pastel) !important; }
-:root[data-scheme="sketchbook"] .pele .bugPath rect { stroke: var(--ink) !important; stroke-width: 3px !important; stroke-dasharray: 7 3; }
+/* The caption calls it the "Blue border": the theme's blue, not the pastel sky, which is too pale
+   to see as a line on paper. */
+:root[data-scheme="sketchbook"] .pele .bugPath rect { stroke: var(--axisZ) !important; stroke-width: 3px !important; stroke-dasharray: 7 3; }
 
 /* The glossary: a filter bar (search, source pills, a count), then one card per term. */
 .glossary-filter { display: grid; gap: .8rem; margin: 1.5rem 0 1rem; }
@@ -116,6 +220,11 @@ figure.diagram figcaption { max-width: none; text-align: center; }
 .glossary-letters a { padding: .1rem .35rem; text-decoration: none; }
 .glossary-letters a[hidden] { display: none; }
 @media (max-width: 1180px) { .glossary-letters { display: flex; } }
+/* On a touch screen each letter is a full-size target (44px), not a single glyph. */
+@media (pointer: coarse), (max-width: 760px) {
+  .glossary-letters { gap: .2rem; }
+  .glossary-letters a { display: inline-grid; place-items: center; min-width: 2.75rem; min-height: 2.75rem; padding: 0; }
+}
 .glossary-filter fieldset { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; border: 0; }
 .glossary-filter legend { width: 100%; margin-bottom: .35rem; padding: 0; font: 700 .72rem var(--font); letter-spacing: .07em; text-transform: uppercase; color: var(--secondary); }
 .glossary-filter .pill { display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .75rem; border: var(--card-border); border-radius: 999px; background: var(--panel); font-size: .88rem; cursor: pointer; }
@@ -134,15 +243,17 @@ figure.diagram figcaption { max-width: none; text-align: center; }
 :root[data-scheme="sketchbook"] .glossary-filter legend,
 :root[data-scheme="sketchbook"] .term .source,
 :root[data-scheme="sketchbook"] .term dt { font: 600 11px/1.4 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-soft); }
-:root[data-scheme="sketchbook"] .glossary-filter .pill { border: 0; background: none; border-radius: 0; font-family: var(--mono); }
+/* The system's pill type (mono capitals, spaced), at 13px so the six sources share one row. */
+:root[data-scheme="sketchbook"] .glossary-filter .pill { border: 0; background: none; border-radius: 0; font-family: var(--mono); font-size: 13px; letter-spacing: .08em; }
 /* A checked source is filled sky: its words and tick take the dark ink that sits on a pastel, in
    light and dark paper alike. The search box is a shade of the paper, never a white wash. */
 :root[data-scheme="sketchbook"] .glossary-filter .pill:has(input:checked) { --fill: var(--sky); color: var(--ink-on-pastel); }
 :root[data-scheme="sketchbook"] .glossary-filter .pill:has(input:checked) input { accent-color: var(--ink-on-pastel); }
 :root[data-scheme="sketchbook"] .glossary-filter .pill:not(:has(input:checked))::after { background: var(--paper); }
-/* The pill's tick is drawn in the pill's own ink: a hollow box, filled when the source is on. */
+/* The pill's tick is drawn in the pill's own ink: a hollow box, filled when the source is on. A form
+   control does not inherit its colour, so currentColor would be the browser's field ink. */
 :root[data-scheme="sketchbook"] .glossary-filter .pill input {
-  appearance: none; width: .8rem; height: .8rem; margin: 0; border: 1.3px solid currentColor; border-radius: 3px 4px 2px 4px; background: none;
+  color: inherit; appearance: none; width: .8rem; height: .8rem; margin: 0; border: 1.3px solid currentColor; border-radius: 3px 4px 2px 4px; background: none;
 }
 :root[data-scheme="sketchbook"] .glossary-filter .pill input:checked { background: currentColor; box-shadow: inset 0 0 0 2px var(--sky); }
 /* The search box's fill sits under the drawn frame, so the frame shows on either paper. */

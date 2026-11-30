@@ -49,12 +49,42 @@ for (const look of looks) {
             const text = node.querySelector(":scope > text");
             if (!box || !text || !text.textContent.trim()) continue;
             const b = box.getBoundingClientRect(), t = text.getBoundingClientRect();
-            if (t.left < b.left - 1 || t.right > b.right + 1 || t.top < b.top - 1 || t.bottom > b.bottom + 1)
-              out.push(`label "${text.textContent.trim()}" spills out of its box`);
+            // A picture tile's label sits on the card, clear of its tile; any other label sits inside its box.
+            const tile = /pele-shape-icon/.test(node.getAttribute("class"));
+            if (tile ? t.bottom > b.top && t.top < b.bottom : t.left < b.left - 1 || t.right > b.right + 1 || t.top < b.top - 1 || t.bottom > b.bottom + 1)
+              out.push(`label "${text.textContent.trim()}" ${tile ? "overlaps its tile" : "spills out of its box"}`);
             const fill = getComputedStyle(box).fill, ink = getComputedStyle(text).fill;
-            const under = fill.startsWith("rgb") && rgb(fill)[3] !== 0 ? rgb(fill) : rgb(ground);
+            const under = !tile && fill.startsWith("rgb") && rgb(fill)[3] !== 0 ? rgb(fill) : rgb(ground);
             if (ink.startsWith("rgb") && contrast(rgb(ink), under) < 4.5)
               out.push(`label "${text.textContent.trim()}" contrast ${contrast(rgb(ink), under).toFixed(2)} on its box`);
+          }
+          // A drawing made by hand (docs/drawings/): each word against whatever is painted under
+          // it (sampled at three points the reader can see), each label inside its tag, and every
+          // arrow against the card.
+          if (svg.classList.contains("art")) {
+            const colour = (c) => (c.startsWith("color(srgb") ? c.match(/[\d.]+/g).slice(0, 3).map((v) => v * 255) : rgb(c));
+            const painted = (c) => c !== "none" && !/rgba\(.*, 0\)$/.test(c) && !/\/ 0\)$/.test(c);
+            const view = fig.querySelector(".drawing").getBoundingClientRect();
+            for (const text of svg.querySelectorAll("text")) {
+              const t = text.getBoundingClientRect(), words = text.textContent.trim();
+              if (!t.width) continue; // a "new" note, outside its step
+              const ink = colour(getComputedStyle(text).fill);
+              for (const x of [t.left + t.width * .2, t.left + t.width / 2, t.right - t.width * .2]) {
+                const y = t.top + t.height * .55;
+                if (x < view.left || x > view.right) continue;
+                const under = document.elementsFromPoint(x, y)
+                  .find((el) => el instanceof SVGGeometryElement && svg.contains(el) && painted(getComputedStyle(el).fill));
+                const back = under ? colour(getComputedStyle(under).fill) : rgb(ground);
+                if (contrast(ink, back) < 4.5) { out.push(`"${words}" contrast ${contrast(ink, back).toFixed(2)} on what it sits on`); break; }
+              }
+              const tag = text.closest(".label")?.querySelector(".tag")?.getBoundingClientRect();
+              if (tag && (t.left < tag.left - 1 || t.right > tag.right + 1 || t.top < tag.top - 1 || t.bottom > tag.bottom + 1))
+                out.push(`"${words}" spills out of its tag`);
+            }
+            for (const line of svg.querySelectorAll(".edge, .head")) {
+              const stroke = colour(getComputedStyle(line).stroke);
+              if (contrast(stroke, rgb(ground)) < 3) { out.push(`an arrow's contrast is ${contrast(stroke, rgb(ground)).toFixed(2)}`); break; }
+            }
           }
           const edge = svg.querySelector(".pele-edges path, .pele-edge path, path[class*='edge'], line");
           if (edge) {

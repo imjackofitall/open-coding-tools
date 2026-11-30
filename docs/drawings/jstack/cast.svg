@@ -1,0 +1,90 @@
+<svg class="art art-cast" viewBox="0 0 640 240" xmlns="http://www.w3.org/2000/svg">
+<!-- The cast, on "Diagrams of state": every role in its colour, drawn the way every drawing on
+     the site draws it. Copy a character from here rather than drawing a new one. -->
+<title>Every role in its colour</title>
+<desc>The chef in a blue jacket passes work to the executive chef in purple, holding a clipboard, who passes it to a cook in tan at a stove. The cook's plate goes to a lane in teal, where a spoon tastes it and a tick passes it. A knife with a pink handle points down at the cook.</desc>
+<style>
+  .art-cast .tick { stroke-width: 2.6px; }
+  .art-cast .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- The chef -->
+<g class="wob" transform="translate(70,116)">
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="30" y="204" width="80" height="24"/><text class="lbl" x="70" y="221" text-anchor="middle">The chef</text></g>
+
+<g class="wob"><path class="edge" d="M110,160 C126,150 146,150 160,158"/><path class="head" d="M148,150 L161,158 L147,164"/></g>
+
+<!-- The executive chef -->
+<g class="wob" transform="translate(205,116)">
+  <path class="ln f-coord" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-16,-19 C-28,-22 -30,-44 -18,-47 C-17,-62 1,-64 5,-54 C14,-64 32,-55 24,-42 C32,-36 28,-20 16,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-30 -5,-38 -2,-43 M6,-20 C7,-30 6,-36 4,-40"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+  <g transform="rotate(-8 6 52)">
+    <rect class="ln f-shade" x="-12" y="30" width="36" height="46" rx="4"/>
+    <rect class="ln f-paper" x="-8" y="36" width="28" height="36" rx="1.5"/>
+    <rect class="ln f-metal" x="-1" y="26" width="14" height="8" rx="2"/>
+    <path class="ln fine" d="M-4,45 L-1,48 L4,42 M8,45 L16,45 M-4,56 L-1,59 L4,53 M8,56 L16,56 M8,66 L16,66"/>
+  </g>
+</g>
+<g class="label"><rect class="tag" x="141" y="204" width="128" height="24"/><text class="lbl" x="205" y="221" text-anchor="middle">Executive chef</text></g>
+
+<g class="wob"><path class="edge" d="M250,160 C268,150 290,150 304,158"/><path class="head" d="M292,150 L305,158 L291,164"/></g>
+
+<!-- A knife, pointing at the cook it serves -->
+<g class="lift" transform="translate(318,34) rotate(8)">
+  <path class="ln f-metal" d="M0,-6 L34,-7.5 C47,-7.5 55,-2.5 58,3.5 L0,6 Z"/>
+  <path class="ln f-knife" d="M0,-7 L-29,-7 C-36,-7 -36,7 -29,7 L0,7 Z"/>
+  <circle class="f-ink" cx="-21" cy="0" r="1.8"/><circle class="f-ink" cx="-9" cy="0" r="1.8"/>
+</g>
+<path class="ln f-paper" d="M384,20 L385.6,25.4 L391,27 L385.6,28.6 L384,34 L382.4,28.6 L377,27 L382.4,25.4 Z"/>
+<g class="label"><rect class="tag" x="398" y="22" width="68" height="24"/><text class="lbl" x="432" y="39" text-anchor="middle">A knife</text></g>
+<g class="wob"><path class="edge" d="M352,52 C356,60 356,68 352,76"/><path class="head" d="M345,66 L352,77 L359,67"/></g>
+
+<!-- A cook at a stove -->
+<g class="wob" transform="translate(350,120) scale(.85)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob">
+  <path class="ln f-metal" d="M330,160 C332,169 358,169 361,160 Z"/><path class="ln" d="M330,161 L312,154"/>
+  <path class="ln soft" d="M338,152 c-2,-3 2,-5 0,-8 M352,152 c-2,-3 2,-5 0,-8"/>
+  <rect class="ln f-metal" x="306" y="166" width="88" height="8" rx="3"/>
+  <rect class="ln f-metal" x="312" y="174" width="76" height="26" rx="4"/>
+  <rect class="ln f-shade" x="326" y="179" width="48" height="16" rx="3"/>
+</g>
+<g class="label"><rect class="tag" x="316" y="204" width="68" height="24"/><text class="lbl" x="350" y="221" text-anchor="middle">A cook</text></g>
+
+<g class="wob"><path class="edge" d="M400,176 C420,168 440,168 456,176"/><path class="head" d="M444,168 L457,176 L443,182"/></g>
+
+<!-- A lane: a plate on it, a spoon tasting, a tick at the end -->
+<g class="wob">
+  <rect class="ln f-check" x="464" y="164" width="150" height="24" rx="12"/>
+  <ellipse class="ln f-paper" cx="518" cy="177" rx="16" ry="6"/><path class="ln f-cook" d="M507,175 C509,168 527,168 529,175 Z"/>
+  <path class="ln tick" d="M582,176 L587,181 L598,170"/>
+  <path class="ln" d="M478,122 C492,136 506,148 520,158"/>
+  <ellipse class="ln f-metal" cx="525" cy="161" rx="8" ry="5" transform="rotate(32 525 161)"/>
+</g>
+<g class="label"><rect class="tag" x="505" y="204" width="68" height="24"/><text class="lbl" x="539" y="221" text-anchor="middle">A lane</text></g>
+</svg>

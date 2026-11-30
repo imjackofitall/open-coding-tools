@@ -11,10 +11,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { PeleError, render } from "pele";
 import { parseGlossary } from "../js/glossary-parse.js";
+import { icon } from "./icons.js";
 
 const here = import.meta.dirname;
 const pkg = path.resolve(here, "..");
-const RENDER = { limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000 };
+// Labels wrap at 300px, not Pele's 200 (flowcharts) or 120 (statecharts): at those widths a short
+// label such as "Cooks verify their own plates" leaves its last word alone on a second line. Chart
+// bars carry their value, so a bar of 0 reads as 0 rather than as a gap.
+const RENDER = { limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000, icons: icon,
+  config: { flowchart: { wrappingWidth: 300 }, state: { wrappingWidth: 300 }, xyChart: { showDataLabel: true } } };
 // The drawing width inside a diagram card in the text column (44rem less the card's padding).
 const COLUMN = 660;
 
@@ -22,15 +27,16 @@ const slug = (s) => s.replace(/<[^>]+>/g, "").replace(/&[a-z#0-9]+;/gi, "").toLo
 
 let diagrams = 0;
 /** A Mermaid source as an SVG figure. A diagram Pele cannot draw fails the build.
- *  Wider than the column, Pele lays it out again to fit (top to bottom, wrapped labels). Its full
- *  width goes on the figure as --natural, so the page never draws it below 80% of that size: what
- *  still does not fit, a big statechart or any diagram on a phone, scrolls sideways instead. */
+ *  Its full width goes on the figure as --natural, so the page draws it at up to 80% of that size to
+ *  fit the column. Only one too wide even then is laid out again to fit (top to bottom, labels
+ *  wrapped at 100px, which can leave a word on its own line); what still does not fit, a big
+ *  statechart or any diagram on a phone, scrolls sideways instead. */
 export function diagram(source, caption = "") {
   const id = `d${++diagrams}`;
   let result;
   try {
     result = render(source.trim(), { ...RENDER, idPrefix: id });
-    if (result.width > COLUMN) {
+    if (result.width * 0.8 > COLUMN) {
       // Kept only when narrower and nothing was dropped: a chart squeezed to fit can leave out axis labels.
       const fitted = render(source.trim(), { ...RENDER, idPrefix: id, maxWidth: COLUMN, directionBreakpoint: Infinity });
       const texts = (r) => r.svg.split("<text").length;
@@ -40,12 +46,41 @@ export function diagram(source, caption = "") {
     if (!(error instanceof PeleError)) throw error;
     throw new Error(`Diagram ${id} cannot be drawn: ${error.message}`);
   }
-  // The drawing scrolls inside its own box, so the figure's frame (Sketchbook's wobbly pen line and
-  // its shadow, drawn a little outside the figure) is never clipped. One that scrolls even on a
-  // desktop says so: overlay scrollbars give the reader no other sign there is more.
-  const natural = Math.ceil(result.width), wide = natural * 0.8 > COLUMN;
+  return figure(id, Math.ceil(result.width), result.svg, caption);
+}
+
+// The drawing scrolls inside its own box, so the figure's frame (Sketchbook's wobbly pen line and
+// its shadow, drawn a little outside the figure) is never clipped. One that scrolls even on a
+// desktop says so: overlay scrollbars give the reader no other sign there is more.
+function figure(id, natural, svg, caption) {
+  const wide = natural * 0.8 > COLUMN;
   const hint = wide ? `<p class="scroll-hint">Wider than the page: scroll sideways for all of it →</p>` : "";
-  return `<figure class="diagram sk${wide ? " wide" : ""}" data-diagram="${id}" style="--natural:${natural}px">${hint}<div class="drawing" tabindex="0">${result.svg}</div>${caption ? `<figcaption>${caption}</figcaption>` : ""}</figure>`;
+  return `<figure class="diagram sk${wide ? " wide" : ""}" data-diagram="${id}" style="--natural:${natural}px">${hint}<div class="drawing" tabindex="0">${svg}</div>${caption ? `<figcaption>${caption}</figcaption>` : ""}</figure>`;
+}
+
+/** A drawing made by hand (docs/drawings/**.svg) as a figure, inline so the scheme colours it.
+ *  A series is one file: a part between <!--from N--> and <!--/from--> appears from step N on, and
+ *  is wrapped in <g class="new"> at step N; one between <!--only N--> and <!--/only--> appears at
+ *  step N alone (each step's <title> and <desc>). Markers do not nest. A step whose stage is
+ *  smaller sets data-viewbox-N="x y w h" on the root. Ids in the file are made
+ *  unique on the page, so one file can be drawn three times in a series. */
+export function drawing(source, caption = "", step = Infinity, file = "a drawing") {
+  const id = `d${++diagrams}`;
+  let svg = source.replace(/<!--(from|only) (\d+)-->([\s\S]*?)<!--\/\1-->/g, (_, kind, n, part) =>
+    n > step || (kind === "only" && Number(n) !== step) ? "" : kind === "from" && Number(n) === step ? `<g class="new">${part}</g>` : part)
+    // No comments, and no blank lines: in a Markdown page a blank line would end the HTML block.
+    .replace(/<!--[\s\S]*?-->\s*/g, "").replace(/\n\s*\n/g, "\n").trim();
+  // A step can show less of the stage: data-viewbox-N on the root is its viewBox.
+  const crop = svg.match(new RegExp(`^<svg[^>]*\\sdata-viewbox-${step}="([^"]+)"`))?.[1];
+  if (crop) svg = svg.replace(/\sviewBox="[^"]+"/, ` viewBox="${crop}"`);
+  for (const [, name] of svg.matchAll(/\sid="([^"]+)"/g))
+    svg = svg.replaceAll(`id="${name}"`, `id="${id}-${name}"`).replaceAll(`#${name})`, `#${id}-${name})`).replaceAll(`href="#${name}"`, `href="#${id}-${name}"`);
+  const width = Number(svg.match(/^<svg[^>]*\sviewBox="[\d.-]+ [\d.-]+ ([\d.]+)/)?.[1]);
+  if (!width || !/<title>/.test(svg) || !/<desc>/.test(svg))
+    throw new Error(`${file} needs to start with <svg viewBox="…">, and hold a <title> and a <desc>${step < Infinity ? ` for step ${step}` : ""}`);
+  svg = svg.replace("<title>", `<title id="${id}-t">`).replace("<desc>", `<desc id="${id}-d">`)
+    .replace("<svg", `<svg role="img" aria-labelledby="${id}-t ${id}-d"`);
+  return figure(id, Math.ceil(width), svg, caption);
 }
 
 /** A statechart from pstack's statechart without its Legend: the block `state "Legend" as legend { … }`
@@ -68,6 +103,10 @@ function shape(page) {
     toc.push({ level, id, text: text.replace(/<[^>]+>/g, "") });
     return `<h${level} id="${id}"><a class="anchor" href="#${id}" aria-hidden="true">#</a>${text}</h${level}>`;
   });
+  // A path in inline code may wrap after each slash (browsers will not break there on their own), so
+  // a long one fits a table cell or a phone without breaking inside a name. Code blocks keep theirs.
+  html = html.split(/(<pre[\s\S]*?<\/pre>)/).map((part, i) =>
+    i % 2 ? part : part.replace(/<code>([^<]*)<\/code>/g, (_, text) => `<code>${text.replace(/\/(?=[^/])/g, "/<wbr>")}</code>`)).join("");
   html = html
     .replace(/<table>([\s\S]*?)<\/table>/g, '<div class="sk table"><table>$1</table></div>')
     .replace(/<aside class="callout/g, '<aside class="sk callout')
@@ -91,7 +130,13 @@ export default function design(config, options = {}) {
   config.addFilter("inSection", (pages, id) => pages.filter((p) => p.data.section === id));
   config.addFilter("mdUrl", (url) => (url.endsWith("/") ? `${url}index.md` : url.replace(/\.html$/, ".md")));
 
+  // One-line Markdown (a page's summary, a glossary definition): `code`, *emphasis* and links render
+  // as they do in the page, with the site's own Markdown settings.
+  let markdown;
+  const inline = (text) => (markdown ? markdown.renderInline(String(text)) : escape(text));
+  config.addFilter("inlineMarkdown", inline);
   config.amendLibrary("md", (md) => {
+    markdown = md;
     const fence = md.renderer.rules.fence;
     md.renderer.rules.fence = (tokens, i, opts, env, self) =>
       tokens[i].info.trim() === "mermaid" ? diagram(tokens[i].content) : fence(tokens, i, opts, env, self);
@@ -99,9 +144,23 @@ export default function design(config, options = {}) {
   // {% chart "models/<name>/<config>.mmd", "caption" %}: a chart generated from a checked model.
   // The caption names the colours, so the chart's own Legend box is left out: it said the same
   // thing again, in the rule's TLA+ name, and was the widest part of a small chart.
-  config.addShortcode("chart", (file, caption) => diagram(withoutLegend(fs.readFileSync(path.join(settings.base, file), "utf8")), caption));
+  // The caption's first sentence is also the chart's accessible title.
+  const titled = (chart, caption) => chart.replace(/^stateDiagram-v2$/m, `$&\n  accTitle: ${caption.split(/(?<=\.) /)[0]}`);
+  config.addShortcode("chart", (file, caption) =>
+    diagram(titled(withoutLegend(fs.readFileSync(path.join(settings.base, file), "utf8")), caption), caption));
+  // {% drawing "drawings/<page>/<name>.svg", "caption", step %}: a drawing made by hand; the
+  // caption and the step (of a series, from 1) may be left out.
+  config.addShortcode("drawing", (file, caption, step) =>
+    drawing(fs.readFileSync(path.join(settings.base, file), "utf8"), caption || "", step || Infinity, file));
+  // A page's Markdown twin, for agents: a drawing there is its title and description in words.
+  // One shown as an example ({% raw %}…) stays as it is.
+  const twinOf = (md) => md.replace(/(\{% raw %\})?\{%\s*drawing\s+"([^"]+)"([^%]*)%\}/g, (all, raw, file, rest) => {
+    if (raw) return all;
+    const svg = drawing(fs.readFileSync(path.join(settings.base, file), "utf8"), "", Number(rest.match(/(\d+)\s*$/)?.[1]) || Infinity, file);
+    return `*A drawing. ${svg.match(/<title[^>]*>([^<]*)/)[1]}: ${svg.match(/<desc[^>]*>([^<]*)/)[1]}*`;
+  }).replace(/\{% raw %\}|\{% endraw %\}/g, "");
   // {% glossary "glossary/terms.md" %}: the filterable glossary, from its Markdown source.
-  config.addShortcode("glossary", (file) => glossaryHtml(parseGlossary(fs.readFileSync(path.join(settings.base, file), "utf8"))));
+  config.addShortcode("glossary", (file) => glossaryHtml(parseGlossary(fs.readFileSync(path.join(settings.base, file), "utf8")), inline));
 
   config.addTransform("design-shape", (content, out) => (out && out.endsWith(".html") ? shape(content) : content));
   // `--serve` rebuilds when the package itself changes, not only the site.
@@ -116,15 +175,16 @@ export default function design(config, options = {}) {
       if (!page.inputPath.endsWith(".md") || !page.outputPath) continue;
       const twin = page.outputPath.replace(/index\.html$/, "index.md").replace(/\.html$/, ".md");
       fs.mkdirSync(path.dirname(twin), { recursive: true });
-      fs.copyFileSync(page.inputPath, twin);
+      fs.writeFileSync(twin, twinOf(fs.readFileSync(page.inputPath, "utf8")));
     }
   });
 }
 
 const escape = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-/** The glossary as HTML: a filter bar of sources, a search box, then one entry per term. */
-function glossaryHtml(entries) {
+/** The glossary as HTML: a filter bar of sources, a search box, then one entry per term. `inline`
+ *  renders a definition's one-line Markdown. */
+function glossaryHtml(entries, inline) {
   const sources = [...new Set(entries.map((e) => e.source))];
   const chips = sources.map((s) => `<label class="pill"><input type="checkbox" name="source" value="${escape(s)}" checked> ${escape(s)}</label>`).join("");
   const letterOf = (term) => (/[a-z]/i.test(term[0]) ? term[0].toUpperCase() : "#");
@@ -136,7 +196,7 @@ function glossaryHtml(entries) {
     ].join("");
     return `<article class="term" id="${slug(e.term)}" data-source="${escape(e.source)}" data-letter="${letterOf(e.term)}" data-names="${escape(names)}">` +
       `<h3 class="term-name">${escape(e.term)} <span class="source">${escape(e.source)}</span></h3>` +
-      `<p>${escape(e.definition)}</p>${meta ? `<dl>${meta}</dl>` : ""}</article>`;
+      `<p>${inline(e.definition)}</p>${meta ? `<dl>${meta}</dl>` : ""}</article>`;
   }).join("\n");
   const firsts = new Map();
   for (const e of entries) if (!firsts.has(letterOf(e.term))) firsts.set(letterOf(e.term), slug(e.term));

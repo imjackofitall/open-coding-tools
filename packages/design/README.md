@@ -13,6 +13,10 @@ now (`private: true`, used through the repo's npm workspace).
   scheme's colours (Sketchbook's pastels in that scheme). A diagram wider than the column is
   laid out again to fit; one that still does not fit is drawn at no less than 80% of full size
   and scrolls sideways, so its words stay readable. No diagram script runs in the browser.
+- **Drawings by hand.** `{% drawing "path/name.svg", "caption", step %}` writes an SVG drawing
+  into the page, coloured only by the `.art` classes in `css/components.css`, so every scheme and
+  mode paints it. One file can hold a series: `<!--from N-->` parts appear from step N, marked
+  new there. With `twins: true`, the Markdown twin says the drawing's title and description.
 - **The glossary.** `{% glossary "path/terms.md" %}` draws a filterable glossary from a Markdown
   source: `## Term`, then `- Definition:`, `- Source:`, `- Kitchen:`, `- Synonyms:`.
   `@open-coding-tools/design/glossary` exports the parser for other tools, such as a dashboard.
@@ -30,7 +34,7 @@ export default function (config) {
     label: "Docs",
     store: "my-kitchen.docs",       // localStorage prefix for the reader's scheme and mode
     twins: true,                     // publish each page's Markdown beside it
-    base: import.meta.dirname,       // where {% chart %} and {% glossary %} paths are read from
+    base: import.meta.dirname,       // where {% chart %}, {% drawing %} and {% glossary %} paths are read from
     sections: [{ id: "home", name: "Start here" }, { id: "guide", name: "Guide" }],
   });
   return { markdownTemplateEngine: "njk" };

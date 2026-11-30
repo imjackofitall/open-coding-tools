@@ -1,0 +1,8 @@
+{
+  "chef": { "hue": "blue", "means": "a person, and what they ask or get: the chef, Lauren, the operator" },
+  "coord": { "hue": "purple", "means": "who directs the work: the executive chef, an orchestrator, the router, a merge" },
+  "upstream": { "hue": "purple", "means": "pstack, where the method comes from (repo maps only, where no coord appears)" },
+  "cook": { "hue": "tan", "means": "who does the work: cooks, agents, a kitchen" },
+  "check": { "hue": "teal", "means": "verification: lanes, checks, CI, the kitchen display" },
+  "knife": { "hue": "pink", "means": "knives: skills, rules, hooks, gates, playbooks; jstack itself" }
+}
