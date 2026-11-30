@@ -44,6 +44,10 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
 
 1. **State the order as a checkable predicate** in the order's plan: the command or observation that
    is true when the order is done. Trail: `order`.
+   Before splitting, research: read the docs of every tool the order touches (the agent harness's, the
+   orchestrator's, the libraries') and search the repo and jstack's docs for an existing way. A slice that
+   builds what already exists is waste. The failure this prevents: a coordinator wrote a 140-line watcher
+   three times, then found the agent harness already had the hook it needed, in 19 lines.
 2. **Split it into slices**, one cook per slice, one station each, no two slices touching the same files.
    For each: run `station new <slice>`, then the orchestrator's open verb into that station. The brief's
    first line is `Read {kitchen: worker.md path} before anything else.`, then the slice's bar, its files
