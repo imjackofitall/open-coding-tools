@@ -40,15 +40,15 @@ Kitchens add their own lanes: validators, audio, a simulator, a DAW.
 
 ## A station when a cook goes quiet
 
-A station is a worktree with a lease. When a cook goes quiet, the executive chef reclaims the lease and gives the station to a fresh cook with the same brief. The rule: only the cook holding the lease edits the station.
+A station is a worktree with a lease. When a cook goes quiet, the executive chef reclaims the lease and gives the station to a fresh cook with the same brief. Only the cook holding the lease edits the station.
 
-One model, `models/station/Station.tla`, told one part at a time. Each chart is a scene of the same model, checked by TLC against the same rule, so no chart has more than six states. The whole model, both cooks from a free station, is checked too.
+The charts below are scenes from one model, `models/station/Station.tla`, each checked by TLC against that rule, so no chart has more than six states. TLC also checks the whole model, both cooks from a free station.
 
-One cook, and nobody steps in. The cook can go quiet and wake while it still holds the lease:
+One cook, and nobody steps in. It can go quiet and wake while it still holds the lease:
 
 {% chart "models/station/OneCook.mmd", "One cook. Tan: the normal path. Orange: recovery." %}
 
-The executive chef reclaims the lease of a quiet cook. First without the guard: the cook wakes and carries on without checking its lease. TLC finds the break in four steps.
+The executive chef reclaims a quiet cook's lease. First without the guard: the cook wakes and carries on without checking its lease. TLC finds the break in four steps.
 
 {% chart "models/station/ReclaimNoCheck.mmd", "Without the lease check. Red: a state that breaks the rule. Dashed blue border: the shortest path to it." %}
 

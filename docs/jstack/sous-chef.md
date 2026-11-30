@@ -4,7 +4,7 @@ summary: Every kitchen has a sous chef who keeps the fault log, groups faults by
 order: 3
 ---
 
-In a brigade, the sous chef runs the line day to day: checks the stations, trains the cooks, and fixes what keeps going wrong. In jstack it is the role Lauren calls the gardener: "every team needs a gardener", someone who watches the stream of finished work and notices the smells. Her rule carries over unchanged: every fault fixed "becomes a rule, so it can't grow back."
+In a brigade, the sous chef runs the line day to day: checks the stations, trains the cooks, and fixes what keeps going wrong. In jstack it is the role Lauren calls the gardener: "every team needs a gardener", someone who watches the stream of finished work and notices the smells. Every fault the gardener fixes "becomes a rule, so it can't grow back."
 
 ## The sous chef's review
 
@@ -33,4 +33,4 @@ Each rung is a tool that lets cooks prove their own work. The more the chef trus
 
 {% drawing "drawings/jstack/trust-ladder.svg" %}
 
-Low on the ladder, the chef micromanages and has no time to sharpen knives. The top rungs depend on how well the work can be verified, which is why every kitchen in jstack has verification lanes, invariants and statecharts before it runs unattended.
+Low on the ladder, the chef micromanages and has no time to sharpen knives. The top rungs depend on how well the work can be verified, so every kitchen in jstack has verification lanes, invariants and statecharts before it runs unattended.

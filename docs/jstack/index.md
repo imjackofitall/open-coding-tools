@@ -5,11 +5,11 @@ summary: The abstract kitchen. jstack is the interface every repo's Michelin kit
 order: 0
 ---
 
-jstack takes [pstack](/pstack/)'s way of working and turns it into an interface: a fixed set of parts, verbs and rules that any repo can implement. The words are Lauren Tan's. A kitchen is not a factory: it keeps the volume and adds craft, and the chef's name stays on every plate.
+jstack takes [pstack](/pstack/)'s way of working and turns it into an interface: a fixed set of parts, verbs and rules that any repo can implement. The kitchen words are Lauren Tan's. A kitchen keeps a factory's volume and adds craft, and the chef's name stays on every plate.
 
 ## From one kitchen to a group
 
-Built up one step at a time. First, a single kitchen:
+First, a single kitchen:
 
 {% drawing "drawings/jstack/pass.svg", "", 1 %}
 
@@ -17,7 +17,7 @@ Then the plate comes back through tasting before the chef sees it:
 
 {% drawing "drawings/jstack/pass.svg", "", 2 %}
 
-Then the restaurant group: every kitchen is built from jstack, and feeds what it learns back:
+Then the restaurant group: every kitchen is built from jstack and feeds back what it learns:
 
 {% drawing "drawings/jstack/group.svg" %}
 
