@@ -21,7 +21,7 @@ order: 4
 | Flow and structure | an SVG drawing in `docs/drawings/` | by hand, written into the page at build time |
 | Numbers | an `xychart-beta` block with measured values | Pele, at build time |
 
-Pele is the Mermaid renderer pstack's statechart skill uses. It draws SVG at build time, so a page needs no script to show a picture. A diagram wider than the text column is laid out again to fit. One that still does not fit is drawn at no less than 80% of full size and scrolls sideways, so its words stay readable. A statechart that big breaks rule 4: split it.
+Pele is the Mermaid renderer pstack's statechart skill uses. It draws SVG at build time, so a page needs no script to show a picture. A diagram wider than the text column is laid out again to fit. One that still does not fit is drawn at no less than 80% of full size and scrolls sideways, so its words stay readable. A statechart that big breaks rule 4: split it. On a phone every picture shrinks to the screen's width instead, so nothing scrolls sideways.
 
 ## Drawing one here
 

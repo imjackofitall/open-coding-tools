@@ -12,7 +12,8 @@ now (`private: true`, used through the repo's npm workspace).
   Pele, themed from the scheme's tokens; statechart groups and broken-rule marks take the
   scheme's colours (Sketchbook's pastels in that scheme). A diagram wider than the column is
   laid out again to fit; one that still does not fit is drawn at no less than 80% of full size
-  and scrolls sideways, so its words stay readable. No diagram script runs in the browser.
+  and scrolls sideways, so its words stay readable. On a phone every diagram and drawing shrinks
+  to the column instead, so nothing scrolls sideways. No diagram script runs in the browser.
 - **Drawings by hand.** `{% drawing "path/name.svg", "caption", step %}` writes an SVG drawing
   into the page, coloured only by the `.art` classes in `css/components.css`, so every scheme and
   mode paints it. One file can hold a series: `<!--from N-->` parts appear from step N, marked

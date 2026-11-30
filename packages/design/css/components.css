@@ -29,8 +29,9 @@ blockquote { margin: 1.25rem 0; padding: .1rem 0 .1rem 1.1rem; border-left: 3px 
    the card's own colour, so edge labels mask the line they sit on.
    Size: full size when it fits, else the column's width, but never below 80% of full size
    (--natural, from the plugin), where the words get too small; past that the drawing scrolls
-   sideways inside .drawing, and the figure's own frame stays whole. Pele's inline max-width is
-   what this overrides. */
+   sideways inside .drawing, and the figure's own frame stays whole. On a phone every diagram
+   shrinks to the column instead: nothing scrolls sideways, and the words get smaller. Pele's
+   inline max-width is what this overrides. */
 figure.diagram { position: relative; margin: 1.5rem 0 1.75rem; padding: 1.1rem;
   background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); }
 figure.diagram .drawing { overflow-x: auto; scrollbar-color: var(--outline) transparent; }
@@ -56,6 +57,11 @@ main > .scroll-hint { margin: 1.25rem 0 -.6rem; }
 figure.diagram svg { display: block; height: auto; margin: 0 auto;
   max-width: none !important; width: min(var(--natural), max(100%, calc(var(--natural) * .8))); }
 figure.diagram figcaption { max-width: none; text-align: center; }
+@media (max-width: 760px) {
+  figure.diagram { padding: .6rem; }
+  figure.diagram svg { width: 100%; }
+  figure.diagram .scroll-hint { display: none; }
+}
 /* A bar's value: as big as the axis labels, so it is still readable with the chart at 80%. */
 .pele .pele-data-labels text { font-size: 14px; }
 .pele {

@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 // Every diagram on the site, in every scheme and mode, measured the way a reader meets it:
-// labels inside their boxes, text big enough to read, text and lines that stand out from what
-// they sit on. Each figure is also saved as a picture in test-results/ for a person to look at.
+// labels inside their boxes, text big enough to read on a desktop, every diagram inside the column
+// on a phone, text and lines that stand out from what they sit on. Each figure is also saved as a
+// picture in test-results/ for a person to look at.
 
 const pages = ["/", "/pstack/", "/pstack/mental-models/", "/pstack/automatic-mode/", "/jstack/", "/jstack/orchestrator/", "/jstack/interface/",
   "/jstack/where-to-cook/", "/jstack/executive-chef/", "/jstack/sous-chef/", "/jstack/diagrams/", "/jstack/dashboard/",
@@ -26,7 +27,7 @@ for (const look of looks) {
       for (let i = 0; i < n; i++) {
         const figure = figures.nth(i);
         await figure.scrollIntoViewIfNeeded();
-        const found = await figure.evaluate((fig) => {
+        const found = await figure.evaluate((fig, phone) => {
           const out = [];
           const rgb = (c) => (c.match(/[\d.]+/g) || []).slice(0, 4).map(Number);
           const lum = ([r, g, b]) => {
@@ -40,7 +41,9 @@ for (const look of looks) {
           if (rgb(ground).length === 4 && rgb(ground)[3] === 0) ground = getComputedStyle(document.body).backgroundColor;
           const svg = fig.querySelector("svg");
           const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
-          for (const label of svg.querySelectorAll("text")) {
+          // On a phone a diagram shrinks to the column (no sideways scrolling), so its words are
+          // smaller there by design; the size floor holds on a desktop.
+          if (!phone) for (const label of svg.querySelectorAll("text")) {
             const size = parseFloat(getComputedStyle(label).fontSize) * scale;
             if (label.textContent.trim() && size < 11) out.push(`"${label.textContent.trim()}" renders at ${size.toFixed(1)}px`);
           }
@@ -95,14 +98,17 @@ for (const look of looks) {
             const b = line.getBBox();
             if (getComputedStyle(line).filter !== "none" && (b.width === 0 || b.height === 0)) { out.push("a straight line is filtered away"); break; }
           }
-          // A drawing wider than its box can be scrolled to, not cut off; the figure itself never
-          // clips, so its frame (Sketchbook's pen line and shadow sit a little outside) stays whole.
+          // A drawing wider than its box can be scrolled to on a desktop, not cut off; on a phone it
+          // fits the box. The figure itself never clips, so its frame (Sketchbook's pen line and
+          // shadow sit a little outside) stays whole.
           const box = fig.querySelector(".drawing");
+          if (phone && svg.getBoundingClientRect().width > box.clientWidth + 1)
+            out.push(`drawing is ${Math.round(svg.getBoundingClientRect().width)}px wide in a ${box.clientWidth}px box on a phone`);
           if (svg.getBoundingClientRect().width > box.clientWidth + 1 && getComputedStyle(box).overflowX !== "auto")
             out.push("drawing is wider than its box and cannot be scrolled");
           if (getComputedStyle(fig).overflow !== "visible") out.push("the figure clips its own frame");
           return out;
-        });
+        }, Boolean(phone));
         problems.push(...found.map((f) => `${url} #${i + 1}: ${f}`));
         // With a margin, so the frame's edges are in the picture.
         const b = await figure.boundingBox();
