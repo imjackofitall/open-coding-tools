@@ -20,23 +20,11 @@ A module that two kitchens use moves into jstack, so what one kitchen sharpens r
 
 Built up in two steps. First, how a value reaches the page:
 
-```mermaid
-flowchart TB
-  S[Files and allowed commands] --> T[One sampler tick]
-  T --> D[Module derives a section]
-  D --> P[Page, JSON and CLI]
-```
+{% drawing "drawings/jstack/dashboard.svg", "", 1 %}
 
 Then the chef's actions, added:
 
-```mermaid
-flowchart TB
-  S[Files and allowed commands] --> T[One sampler tick]
-  T --> D[Module derives a section]
-  D --> P[Page, JSON and CLI]
-  P -->|chef answers or moves a card| W[Declared write]
-  W -->|written, page updates| T
-```
+{% drawing "drawings/jstack/dashboard.svg", "", 2 %}
 
 ### Core (copied byte-identical into each kitchen)
 
@@ -85,9 +73,9 @@ Each module folder also holds `README.md` (frontmatter `title`, `summary`), `der
 
 ## Speed budgets
 
-Checked by `dash check` in each kitchen's Gates lane on the kitchen's real data. A miss fails the check.
+Checked by `dash check` in each kitchen's Gates lane on the kitchen's real data. A miss fails the check. The baseline is the source dashboard today.
 
-| Measure | Budget | Baseline today (the source dashboard) |
+| Measure | Budget | Baseline today |
 |---|---|---|
 | server start, built | 2 s | runs as `next dev` |
 | page HTML | 100 ms, 50 KB | 133 ms, 24 KB |
@@ -104,6 +92,8 @@ Where the 867 KB goes, measured on 2026-11-29 by reading the first stream frame 
 
 ```mermaid
 xychart-beta
+  accTitle: First stream frame by section
+  accDescr: invariants 265, quality 245, board 206, tests 108, CI pool 24, locks 16, git 14 KB.
   title "First stream frame by section (KB)"
   x-axis ["invariants", "quality", "board", "tests", "CI pool", "locks", "git"]
   y-axis "KB" 0 --> 280
