@@ -24,7 +24,8 @@ The shared parts a kitchen is built from. The interface they implement is in `do
 | `hooks/test/` | Tests for archive-not-delete, no-in-place-edits, no-paid-route, no-telemetry, status-claim and the output cap. |
 | `trail/trail.py` | The decision trail: `append` a row, `show` the TSV. See `trail/README.md`. |
 | `cli/CONTRACT.md` | The fixed verbs, the `--json` envelope and the exit codes every kitchen CLI follows. |
-| `cli/jstack.py` | `sync` copies the shared parts into a kitchen; `check` refuses a copy edited in place. |
+| `cli/jstack.py` | `sync` copies the shared parts into a kitchen (`--dry-run` lists the change and writes nothing); `check` refuses a copy edited in place; `hooks` wires the gates into the kitchen's `.claude/settings.json`. |
+| `cli/test_jstack.py` | Tests for `jstack.py`, and for `dashboard/bin/dash init` and `dash config`. |
 | `dashboard/` | The kitchen display's core. See `dashboard/README.md`. |
 | `test.sh` | Runs every test suite below. |
 

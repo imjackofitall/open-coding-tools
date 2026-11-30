@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""jstack sync and jstack check: copy jstack's shared parts into a kitchen and
-keep the copies honest.
+"""jstack sync, check and hooks: copy jstack's shared parts into a kitchen,
+keep the copies honest, and wire the gates into an agent runtime.
 
 Kitchens copy jstack rather than link it (docs/jstack/adopting.md). sync
 copies the shared parts into <kitchen>/kitchen/ and the kitchen display's
 into <kitchen>/dashboard/, and records a sha256 per copied file in
 kitchen/jstack.lock. check refuses a copy
 whose hash no longer matches, because a change to a shared part lands in
-jstack first. sync refuses too rather than overwrite a local edit.
+jstack first. sync refuses too rather than overwrite a local edit. hooks
+merges the copied gates into <kitchen>/.claude/settings.json.
 
-Usable as a library: sync(src, kitchen) and check(kitchen) return the
-envelope described in CONTRACT.md. Python 3 stdlib only.
+Usable as a library: sync(src, kitchen), check(kitchen) and hooks(kitchen)
+return the envelope described in CONTRACT.md. Python 3 stdlib only.
 """
 import argparse
 import datetime
@@ -32,6 +33,22 @@ SKIP = {"__pycache__", ".DS_Store", "node_modules", ".next"}
 LOCK = "jstack.lock"
 DONE, ISSUES, COULD_NOT_RUN, REFUSED = 0, 1, 2, 3
 SELF = shlex.quote(os.path.abspath(__file__))
+
+# Each gate's Claude Code hook event and matcher, as its header comment and code describe it: the
+# Bash-only gates on Bash; the gates that also read file writes on every write tool; status-claim on Stop.
+# The test pins these and fails when jstack ships a gate that is not here.
+WRITES = "Bash|Write|Edit|MultiEdit|NotebookEdit"
+GATES = {
+    "archive-not-delete": ("PreToolUse", "Bash"),
+    "keep-paths-in-repo": ("PreToolUse", WRITES),
+    "no-in-place-edits": ("PreToolUse", "Bash"),
+    "no-paid-route": ("PreToolUse", WRITES),
+    "no-scratch-scripts": ("PreToolUse", "Bash"),
+    "no-telemetry": ("PreToolUse", WRITES),
+    "relative-paths": ("PreToolUse", "Bash"),
+    "scoped-searches": ("PreToolUse", "Bash"),
+    "status-claim": ("Stop", None),
+}
 
 
 def _now():
@@ -114,7 +131,7 @@ def check(kitchen):
     return _envelope("check", REFUSED if errors else DONE, data, errors, sources)
 
 
-def sync(src, kitchen, allow_uncommitted=False):
+def sync(src, kitchen, allow_uncommitted=False, dry_run=False):
     src, kitchen = Path(src).resolve(), Path(kitchen).resolve()
     sources = [{"source": str(src), "readAt": _now()}]
     if not kitchen.is_dir():
@@ -161,6 +178,13 @@ def sync(src, kitchen, allow_uncommitted=False):
     added = sorted(r for r in new if r not in old)
     changed = sorted(r for r in new if r in old and new[r] != old[r])
     removed = sorted(r for r in old if r not in new)
+    vfile = src / "VERSION"
+    version = vfile.read_text().strip() if vfile.is_file() else \
+        "sha256:" + hashlib.sha256(json.dumps(new, sort_keys=True).encode()).hexdigest()[:12]
+    data = {"version": version, "added": added, "changed": changed, "removed": removed,
+            "unchanged": len(new) - len(added) - len(changed), "dryRun": dry_run}
+    if dry_run:
+        return _envelope("sync", DONE, data, [], sources)
     for rel in new:
         f = kitchen / _dest(rel)
         if not f.is_file() or _sha(f) != new[rel]:
@@ -173,27 +197,68 @@ def sync(src, kitchen, allow_uncommitted=False):
         # Safe: the check above proved the copy is unedited jstack content.
         (kitchen / _dest(rel)).unlink(missing_ok=True)
 
-    vfile = src / "VERSION"
-    version = vfile.read_text().strip() if vfile.is_file() else \
-        "sha256:" + hashlib.sha256(json.dumps(new, sort_keys=True).encode()).hexdigest()[:12]
     lock = {"version": version, "from": os.path.relpath(src, kitchen), "files": new}
     base.mkdir(exist_ok=True)
     tmp = base / (LOCK + ".tmp")
     tmp.write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n")
     os.replace(tmp, base / LOCK)
-    data = {"version": version, "added": added, "changed": changed, "removed": removed,
-            "unchanged": len(new) - len(added) - len(changed)}
     return _envelope("sync", DONE, data, [], sources)
+
+
+def hooks(kitchen, dry_run=False):
+    """Merge the copied gates into <kitchen>/.claude/settings.json, leaving every other entry alone."""
+    kitchen = Path(kitchen).resolve()
+    gates_dir, path = kitchen / "kitchen" / "hooks", kitchen / ".claude" / "settings.json"
+    sources = [{"source": str(gates_dir), "readAt": _now()}]
+    gates = sorted(g for g in GATES if (gates_dir / f"{g}.sh").is_file())
+    if not gates:
+        return _envelope("hooks", COULD_NOT_RUN, None,
+                         [_err("no-gates", f"{gates_dir} has none of jstack's gates",
+                               f"python3 {SELF} sync --from <jstack dir> --to {shlex.quote(str(kitchen))}")], sources)
+    try:
+        settings = json.loads(path.read_text()) if path.exists() else {}
+        if path.exists():
+            sources.append({"source": str(path), "readAt": _now()})
+        added, wired = [], []
+        for gate in gates:
+            event, matcher = GATES[gate]
+            cmd = f"$CLAUDE_PROJECT_DIR/kitchen/hooks/{gate}.sh"
+            entries = settings.setdefault("hooks", {}).setdefault(event, [])
+            entry = next((e for e in entries if (e.get("matcher") or None) == matcher), None)
+            if entry is None:
+                entry = {"matcher": matcher, "hooks": []} if matcher else {"hooks": []}
+                entries.append(entry)
+            if any(h.get("command") == cmd for h in entry["hooks"]):
+                wired.append(gate)
+                continue
+            entry["hooks"].append({"type": "command", "command": cmd})
+            added.append({"gate": gate, "event": event, "matcher": matcher})
+    except (OSError, ValueError, AttributeError, TypeError, KeyError) as e:
+        return _envelope("hooks", COULD_NOT_RUN, None,
+                         [_err("bad-settings", f"cannot merge into {path}: {e!r}",
+                               f"python3 -m json.tool {shlex.quote(str(path))}")], sources)
+    if added and not dry_run:
+        path.parent.mkdir(exist_ok=True)
+        tmp = path.with_name(path.name + ".jstack-tmp")
+        tmp.write_text(json.dumps(settings, indent=2) + "\n")
+        os.replace(tmp, path)
+    data = {"runtime": "claude-code", "settings": str(path), "added": added, "wired": wired, "dryRun": dry_run}
+    return _envelope("hooks", DONE, data, [], sources)
 
 
 def _print_text(env):
     d = env["data"] or {}
+    dry = " (dry run, nothing written)" if d.get("dryRun") else ""
     if env["verb"] == "sync" and env["ok"]:
         for kind in ("added", "changed", "removed"):
             for rel in d[kind]:
                 print(f"{kind:8} {_dest(rel)}")
         print(f"jstack {d['version']}: {len(d['added'])} added, {len(d['changed'])} changed, "
-              f"{len(d['removed'])} removed, {d['unchanged']} unchanged")
+              f"{len(d['removed'])} removed, {d['unchanged']} unchanged{dry}")
+    elif env["verb"] == "hooks" and env["ok"]:
+        for a in d["added"]:
+            print(f"added    {a['event']} {a['matcher'] or '(every reply)'}: {a['gate']}")
+        print(f"{d['settings']}: {len(d['added'])} gates added, {len(d['wired'])} already wired{dry}")
     elif env["ok"]:
         print(f"jstack {d['version']}: {d['files']} copied files match {LOCK}")
     for e in env["errors"]:
@@ -210,10 +275,20 @@ def main(argv=None):
                    help="copy jstack's uncommitted changes too (jstack's own tests)")
     c = sub.add_parser("check", help="refuse copied files edited in place")
     c.add_argument("--kitchen", required=True, metavar="KITCHEN_DIR")
-    for p in (s, c):
+    h = sub.add_parser("hooks", help="wire the copied gates into <kitchen>/.claude/settings.json")
+    h.add_argument("--kitchen", required=True, metavar="KITCHEN_DIR")
+    h.add_argument("--runtime", required=True, choices=["claude-code"])
+    for p in (s, h):
+        p.add_argument("--dry-run", action="store_true", help="say what would change and write nothing")
+    for p in (s, c, h):
         p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    env = sync(a.src, a.kitchen, a.allow_uncommitted) if a.verb == "sync" else check(a.kitchen)
+    if a.verb == "sync":
+        env = sync(a.src, a.kitchen, a.allow_uncommitted, a.dry_run)
+    elif a.verb == "hooks":
+        env = hooks(a.kitchen, a.dry_run)
+    else:
+        env = check(a.kitchen)
     if a.json:
         print(json.dumps(env, indent=2))
     else:

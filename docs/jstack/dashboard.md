@@ -141,7 +141,13 @@ One path, run from the kitchen's root. It needs macOS, Node 24 or later, and an 
    dashboard/bin/dash init
    ```
 
-   Then edit `dashboard/dash.config.ts`: pick a free `port` (3333 by default), and wire the modules this kitchen wants. A generic module built from an adapter, such as `orders` or `cooks`, says how in its `README.md`. The kitchen's adapters go in `dashboard/adapters/` and its own modules in `dashboard/modules/<kitchen>/`. `dash.config.ts` exports `modules` (each module's code), `commands` (their allowlisted commands) and the config, whose `modules` lists the ids shown, in sidebar order.
+   To set the values up front, pass any of `--kitchen <name>`, `--chef <name>`, `--port <n>` and `--modules <id,id>` (in sidebar order, from the modules that need no adapter). `--dry-run` prints the config and writes nothing:
+
+   ```sh
+   dashboard/bin/dash init --kitchen plate --port 3340 --modules overview,git,machine --dry-run
+   ```
+
+   Then edit `dashboard/dash.config.ts`: pick a free `port` (3333 by default), and wire the modules this kitchen wants. A generic module built from an adapter, such as `orders` or `cooks`, says how in its `README.md`. The kitchen's adapters go in `dashboard/adapters/` and its own modules in `dashboard/modules/<kitchen>/`. `dash.config.ts` exports `modules` (each module's code), `commands` (their allowlisted commands) and the config, whose `modules` lists the ids shown, in sidebar order. `dashboard/bin/dash config` prints what the display loads from it; with `--json` it prints the envelope in `kitchen/cli/CONTRACT.md`, with the launchd label and the Keychain account too.
 
 3. Install and build. This runs `npm install`, copies the design system's stylesheets and fonts from the `open-coding-tools` checkout that `kitchen/jstack.lock` names, and runs `next build`:
 
@@ -174,7 +180,7 @@ One path, run from the kitchen's root. It needs macOS, Node 24 or later, and an 
 
 6. Commit `kitchen/` and `dashboard/`. `dashboard/.gitignore` keeps out `node_modules/` and the build.
 
-To take a new jstack version, run step 1 again, then:
+To take a new jstack version, see what would change with `sync --dry-run`, run step 1 again, then:
 
 ```sh
 dashboard/bin/dash install

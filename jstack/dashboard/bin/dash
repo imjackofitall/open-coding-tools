@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // dash: set up and run the kitchen display from a kitchen's dashboard/ folder. macOS.
 //   dash init                       write a starter dash.config.ts from the repo this is in, if there is none
+//     [--kitchen <name>] [--chef <name>] [--port <n>] [--modules <id,id>] [--dry-run]
+//                                   these values in place of the guesses; --dry-run prints it and writes nothing
+//   dash config [--json]            the loaded config's kitchen, chef, port, modules and repo root
 //   dash install                    npm install, the design files, next build
 //   dash start | stop | status | open
 //   dash service install | remove   a per-user launchd agent, so the display starts at login
@@ -13,6 +16,7 @@ import { createRequire, registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 
 const SELF = fileURLToPath(import.meta.url);
 const DIR = path.resolve(path.dirname(SELF), "..");
@@ -20,9 +24,26 @@ const CONFIG = path.join(DIR, "dash.config.ts");
 const DASH = path.relative(process.cwd(), SELF) || SELF;
 const KEYCHAIN = "jstack dash";
 
-function fail(message, fix) {
-  console.error(`${message}\n  fix: ${fix}`);
+// Set by a verb run with --json: fail() then prints the envelope (jstack/cli/CONTRACT.md) on stdout.
+let jsonVerb = null;
+
+function envelope(verb, exit, data, errors, sources) {
+  return { verb, exit, ok: exit === 0, data, errors, sources };
+}
+
+function fail(message, fix, code = "could-not-run") {
+  if (jsonVerb) console.log(JSON.stringify(envelope(jsonVerb, 2, null, [{ code, message, fix }], []), null, 2));
+  else console.error(`${message}\n  fix: ${fix}`);
   process.exit(2);
+}
+
+/** A verb's flags; an unknown or malformed one fails with `fix` as the next command. */
+function flags(args, options, fix) {
+  try {
+    return parseArgs({ args, options, strict: true }).values;
+  } catch (e) {
+    fail(e.message, fix, "bad-flag");
+  }
 }
 
 function git(...args) {
@@ -38,13 +59,16 @@ function sh(cmd, args) {
 
 /** The starter config: the repo's name, the chef from git, and every generic module that needs no adapter:
  *  each `export default defineModule(…)`, plus git (built from the config's repo) and overview (built from
- *  the others, and shown first so key 1 opens it). */
-function starter() {
+ *  the others, and shown first so key 1 opens it). `kitchen`, `chef`, `port` and `modules` replace those
+ *  guesses; `modules` picks from the ones it can wire, in sidebar order. */
+function starter({ kitchen, chef, port = 3333, modules } = {}) {
   const top = git("rev-parse", "--show-toplevel") || path.dirname(DIR);
-  const chef = git("config", "user.name") || "the chef";
+  kitchen ??= path.basename(top);
+  chef ??= git("config", "user.name") || "the chef";
   const remote = git("remote").split("\n")[0] || "origin";
   const ids = fs.existsSync(path.join(DIR, "modules")) ? fs.readdirSync(path.join(DIR, "modules")).sort() : [];
-  const wired = [], later = [];
+  let wired = [];
+  const later = [];
   let first = false;
   for (const id of ids) {
     const index = path.join(DIR, "modules", id, "index.ts");
@@ -57,11 +81,19 @@ function starter() {
     else if (/^export default defineModule\(/m.test(src)) wired.push({ id, imp: name + (commands ? `, { commands as ${commands} }` : ""), make: name, commands });
     else later.push(id);
   }
+  const can = [...(first ? ["overview"] : []), ...wired.map((m) => m.id)];
+  let shown = can;
+  if (modules) {
+    const bad = modules.filter((id) => !can.includes(id));
+    if (bad.length) fail(`init cannot wire ${bad.join(", ")}: it wires ${can.join(", ")}${later.length ? `; ${later.join(", ")} need an adapter (see each README.md)` : ""}`, `${DASH} init --modules ${can.join(",")} --dry-run`, "unknown-module");
+    shown = modules;
+    wired = wired.filter((m) => modules.includes(m.id));
+    first &&= modules.includes("overview");
+  }
   const imports = [...wired, ...(first ? [{ id: "overview", imp: "{ overview }" }] : [])].sort((a, b) => a.id.localeCompare(b.id));
-  const shown = [...(first ? ["overview"] : []), ...wired.map((m) => m.id)];
   const q = JSON.stringify;
   return [
-    `// The kitchen display's config for ${path.basename(top)}. The kitchen's own file: jstack sync never touches it.`,
+    `// The kitchen display's config for ${kitchen}. The kitchen's own file: jstack sync never touches it.`,
     "// `modules` is each module's code, `commands` their allowlisted commands, `config.modules` the ids",
     "// shown, in sidebar order (keys 1 to 9 and 0). A kitchen module lives in modules/<kitchen>/<id>/.",
     ...(later.length ? [`// Not wired yet, each built from an adapter (see its README.md): ${later.join(", ")}.`] : []),
@@ -69,11 +101,11 @@ function starter() {
     ...imports.map((m) => `import ${m.imp} from "./modules/${m.id}";`),
     "",
     "const config = defineConfig({",
-    `  kitchen: ${q(path.basename(top))},`,
+    `  kitchen: ${q(kitchen)},`,
     `  chef: ${q(chef)},`,
     "  // Relative to this folder; commands run from here.",
     `  repo: { root: process.env.DASH_ROOT ?? ${q(path.relative(DIR, top) || ".")}, remote: ${q(remote)} },`,
-    "  port: Number(process.env.DASH_PORT ?? 3333),",
+    `  port: Number(process.env.DASH_PORT ?? ${port}),`,
     `  design: { scheme: "sketchbook" },`,
     `  modules: ${q(shown)},`,
     "  adapters: {},",
@@ -89,9 +121,17 @@ function starter() {
   ].join("\n");
 }
 
-function init() {
+function init(args) {
+  const v = flags(args, {
+    kitchen: { type: "string" }, chef: { type: "string" }, port: { type: "string" }, modules: { type: "string" },
+    "dry-run": { type: "boolean" },
+  }, `${DASH} init --dry-run`);
+  const port = v.port === undefined ? undefined : Number(v.port);
+  if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) fail(`--port ${v.port} is not a port`, `${DASH} init --port 3333 --dry-run`, "bad-flag");
+  const opts = { kitchen: v.kitchen, chef: v.chef, port, modules: v.modules?.split(",") };
+  if (v["dry-run"]) return process.stdout.write(starter(opts));
   if (fs.existsSync(CONFIG)) return console.log(`${CONFIG} exists; init left it alone`);
-  fs.writeFileSync(CONFIG, starter());
+  fs.writeFileSync(CONFIG, starter(opts));
   console.log(`wrote ${CONFIG}`);
   const ignore = path.join(DIR, ".gitignore");
   if (!fs.existsSync(ignore)) {
@@ -101,7 +141,7 @@ function init() {
 }
 
 async function load() {
-  if (!fs.existsSync(CONFIG)) fail(`no ${CONFIG}`, `${DASH} init`);
+  if (!fs.existsSync(CONFIG)) fail(`no ${CONFIG}`, `${DASH} init`, "no-config");
   // Node strips the config's types itself. The app's imports leave off ".ts", which Node needs.
   registerHooks({
     resolve(spec, ctx, next) {
@@ -119,7 +159,7 @@ async function load() {
   try {
     return (await import(pathToFileURL(CONFIG).href)).default;
   } catch (e) {
-    fail(`cannot load ${CONFIG}: ${e.message}`, `${DASH} install`);
+    fail(`cannot load ${CONFIG}: ${e.message}`, `${DASH} install`, "bad-config");
   }
 }
 
@@ -270,15 +310,31 @@ function service(c, sub) {
   console.log(`installed ${file}; the display starts now and at each login: ${w.url}\nlog: ${w.log}`);
 }
 
-async function main([verb, sub]) {
-  if (verb === "init") return init();
+/** Read-only: what prep and the kitchen's card need from the loaded config. */
+async function config(args) {
+  const v = flags(args, { json: { type: "boolean" } }, `${DASH} config --json`);
+  if (v.json) jsonVerb = "config";
+  const readAt = new Date().toISOString();
+  const c = await load();
+  const data = {
+    kitchen: c.kitchen, chef: c.chef, port: c.port, modules: c.modules, root: path.resolve(DIR, c.repo.root),
+    label: label(c), keychain: { service: KEYCHAIN, account: c.kitchen },
+  };
+  if (v.json) return console.log(JSON.stringify(envelope("config", 0, data, [], [{ source: CONFIG, readAt }]), null, 2));
+  console.log(`${data.kitchen}, chef ${data.chef}, port ${data.port}: ${data.modules.join(", ")}\nroot: ${data.root}\nservice: ${data.label}`);
+}
+
+async function main([verb, ...args]) {
+  const sub = args[0];
+  if (verb === "init") return init(args);
+  if (verb === "config") return config(args);
   if (verb === "install") {
     sh("npm", ["install", "--no-audit", "--no-fund"]);
     design();
     return sh("npm", ["run", "build"]);
   }
   const verbs = { start, stop, status, open: null, service: null };
-  if (!(verb in verbs)) fail(`unknown verb ${verb ?? "(none)"}; dash init | install | start | stop | status | open | service install | remove`, `${DASH} status`);
+  if (!(verb in verbs)) fail(`unknown verb ${verb ?? "(none)"}; dash init | config | install | start | stop | status | open | service install | remove`, `${DASH} status`);
   const c = await load();
   if (verb === "service") return service(c, sub);
   if (verb === "open") {

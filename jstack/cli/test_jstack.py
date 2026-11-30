@@ -1,4 +1,4 @@
-"""Tests for jstack sync and check. Run: python3 jstack/cli/test_jstack.py
+"""Tests for jstack sync, check and hooks, and bin/dash init and config. Run: python3 jstack/cli/test_jstack.py
 
 Uses a small fixture jstack in .scratch/test/j7/; RealDisplay syncs the real
 one into a throwaway repo there.
@@ -126,6 +126,119 @@ class SyncCheck(unittest.TestCase):
         (self.k / "dashboard/core/contract.ts").write_text("hand edit\n")
         code, env = self.check()
         self.assertEqual((code, env["data"]["drifted"]), (3, ["dashboard/core/contract.ts"]))
+
+    def test_dry_run_lists_the_change_and_writes_nothing(self):
+        dry = lambda: run("sync", "--from", str(self.js), "--to", str(self.k), "--dry-run")
+        code, env = dry()
+        self.assertEqual((code, env["data"]["dryRun"], len(env["data"]["added"])), (0, True, 4))
+        self.assertFalse((self.k / "kitchen").exists())
+        self.sync()
+        lock = (self.k / "kitchen/jstack.lock").read_text()
+        (self.js / "executive-chef/loop.md").write_text("loop v2\n")
+        code, env = dry()
+        self.assertEqual((code, env["data"]["changed"]), (0, ["executive-chef/loop.md"]))
+        self.assertEqual((self.k / "kitchen/executive-chef/loop.md").read_text(), "loop\n")
+        self.assertEqual((self.k / "kitchen/jstack.lock").read_text(), lock)
+        # A refusal shows in a dry run too.
+        (self.k / "kitchen/hooks/gate.sh").write_text("exit 0  # gate off\n")
+        code, env = dry()
+        self.assertEqual((code, env["errors"][0]["code"]), (3, "edited-in-place"))
+
+
+class Hooks(unittest.TestCase):
+    def test_wires_every_gate_under_its_matcher_once_and_leaves_the_rest(self):
+        k = TMP / "hooks"
+        shutil.rmtree(k, ignore_errors=True)
+        (k / "kitchen/hooks").mkdir(parents=True)
+        gates = sorted(p.stem for p in (HERE.parent / "hooks").glob("*.sh") if p.stem != "_common")
+        for g in gates:
+            (k / f"kitchen/hooks/{g}.sh").write_text("exit 0\n")
+        settings = k / ".claude/settings.json"
+        settings.parent.mkdir()
+        own = {"permissions": {"allow": ["Bash(ls)"]},
+               "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "own.sh"}]}],
+                         "Stop": [{"hooks": [{"type": "command", "command": "commit.sh", "timeout": 120}]}]}}
+        settings.write_text(json.dumps(own))
+        hooks = lambda *a: run("hooks", "--kitchen", str(k), "--runtime", "claude-code", *a)
+        code, env = hooks("--dry-run")
+        # Every gate jstack ships is wired; a new one without a matcher fails here.
+        self.assertEqual((code, sorted(a["gate"] for a in env["data"]["added"])), (0, gates))
+        self.assertEqual(json.loads(settings.read_text()), own)
+        self.assertEqual(hooks()[0], 0)
+        s = json.loads(settings.read_text())
+        got = {(event, e.get("matcher")): [h["command"] for h in e["hooks"]]
+               for event, entries in s["hooks"].items() for e in entries}
+        p = lambda *gs: [f"$CLAUDE_PROJECT_DIR/kitchen/hooks/{g}.sh" for g in gs]
+        self.assertEqual(got, {
+            ("PreToolUse", "Bash"): ["own.sh"] + p("archive-not-delete", "no-in-place-edits", "no-scratch-scripts",
+                                                   "relative-paths", "scoped-searches"),
+            ("PreToolUse", "Bash|Write|Edit|MultiEdit|NotebookEdit"): p("keep-paths-in-repo", "no-paid-route",
+                                                                        "no-telemetry"),
+            ("Stop", None): ["commit.sh"] + p("status-claim"),
+        })
+        self.assertEqual((s["permissions"], s["hooks"]["Stop"][0]["hooks"][0]["timeout"]), (own["permissions"], 120))
+        # Twice changes nothing.
+        before = settings.read_bytes()
+        code, env = hooks()
+        self.assertEqual((code, env["data"]["added"], settings.read_bytes()), (0, [], before))
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class Dash(unittest.TestCase):
+    """bin/dash init and config in a throwaway repo with the real display synced in."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.k = TMP / "dash"
+        shutil.rmtree(cls.k, ignore_errors=True)
+        cls.k.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(cls.k)], check=True)
+        code, env = run("sync", "--from", str(HERE.parent), "--to", str(cls.k), "--allow-uncommitted")
+        assert code == 0, env["errors"]
+        cls.config = cls.k / "dashboard/dash.config.ts"
+
+    def setUp(self):
+        self.config.unlink(missing_ok=True)
+
+    def dash(self, *args):
+        env = {k: v for k, v in os.environ.items() if k not in ("DASH_PORT", "DASH_ROOT")}
+        return subprocess.run([str(self.k / "dashboard/bin/dash"), *args],
+                              capture_output=True, text=True, timeout=60, env=env)
+
+    FLAGS = ("--kitchen", "plate", "--chef", "Ann Lee", "--port", "4100", "--modules", "machine,overview")
+
+    def test_init_flags_replace_the_guesses_and_dry_run_writes_nothing(self):
+        p = self.dash("init", *self.FLAGS, "--dry-run")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        for want in ('kitchen: "plate"', 'chef: "Ann Lee"', "DASH_PORT ?? 4100)", 'modules: ["machine","overview"]',
+                     'import { overview } from "./modules/overview";'):
+            self.assertIn(want, p.stdout)
+        self.assertNotIn('"./modules/git"', p.stdout)
+        self.assertFalse(self.config.exists())
+        p = self.dash("init", "--modules", "orders", "--dry-run")
+        self.assertEqual(p.returncode, 2)
+        self.assertRegex(p.stderr, r"init cannot wire orders: .*orders.* need an adapter")
+        dry = self.dash("init", *self.FLAGS, "--dry-run").stdout
+        self.assertEqual(self.dash("init", *self.FLAGS).returncode, 0)
+        self.assertEqual(self.config.read_text(), dry)
+
+    @unittest.skipUnless((HERE.parent.parent / "node_modules/lucide-react").exists(),
+                         "needs npm install at the repo root")
+    def test_config_json_reads_the_loaded_config(self):
+        p = self.dash("config", "--json")
+        env = json.loads(p.stdout)
+        self.assertEqual((p.returncode, env["exit"], env["errors"][0]["code"]), (2, 2, "no-config"))
+        self.dash("init", *self.FLAGS)
+        p = self.dash("config", "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        env = json.loads(p.stdout)
+        self.assertEqual({k: env[k] for k in ("verb", "exit", "ok", "errors")},
+                         {"verb": "config", "exit": 0, "ok": True, "errors": []})
+        self.assertEqual(env["data"], {"kitchen": "plate", "chef": "Ann Lee", "port": 4100,
+                                       "modules": ["machine", "overview"], "root": str(self.k.resolve()),
+                                       "label": "com.jstack.dash.plate",
+                                       "keychain": {"service": "jstack dash", "account": "plate"}})
+        self.assertEqual(env["sources"][0]["source"], str(self.config.resolve()))
 
 
 ROOT = HERE.parent.parent

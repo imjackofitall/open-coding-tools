@@ -68,6 +68,24 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   It writes `kitchen/jstack.lock`: the version (jstack's `VERSION` file,
   or a hash of the file list), where jstack was relative to the kitchen, and a sha256 per file. It prints
   what was added, changed and removed. It refuses, changing nothing, when a copy was edited in place or a
-  kitchen file sits where jstack now ships one.
+  kitchen file sits where jstack now ships one. With `--dry-run` it reports the same `added`, `changed`,
+  `removed` and any refusal, with `dryRun: true`, and writes nothing.
 - `check --kitchen <kitchen dir>` exits 3 naming every copied file edited or deleted in place, 0 otherwise.
   Files the kitchen added itself (in `kitchen/executive-chef/`, say) are not jstack's and are not checked.
+- `hooks --kitchen <kitchen dir> --runtime claude-code [--dry-run]` merges the gates in `kitchen/hooks/` into
+  `<kitchen>/.claude/settings.json` as `$CLAUDE_PROJECT_DIR/kitchen/hooks/<gate>.sh` commands: the Bash-only
+  gates under `PreToolUse` matcher `Bash`, the gates that also read file writes under
+  `Bash|Write|Edit|MultiEdit|NotebookEdit`, and `status-claim` under `Stop`. Every other entry is left alone,
+  and a second run changes nothing. `data` lists the gates `added` and those already `wired`. `--dry-run`
+  writes nothing. Claude Code is the only runtime until omp has a documented hook bridge.
+
+## dash
+
+`dashboard/bin/dash` is the display's CLI. Two of its verbs are for scripts:
+
+- `init [--kitchen <name>] [--chef <name>] [--port <n>] [--modules <id,id>] [--dry-run]` writes the starter
+  `dash.config.ts` with these values in place of its guesses. `--modules` picks, in sidebar order, from the
+  modules `init` can wire without an adapter. `--dry-run` prints the config and writes nothing.
+- `config --json` reads the loaded config and prints the envelope: `data` has `kitchen`, `chef`, `port`,
+  `modules`, `root` (the repo root, absolute), `label` (the launchd agent's) and `keychain` (the owner token's
+  `service` and `account`). It exits 2 with `no-config` when there is no `dash.config.ts`.

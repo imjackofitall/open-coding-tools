@@ -34,7 +34,7 @@ jstack/
   worker.md            the kitchen rules every cook reads first
   executive-chef/      the loop skill and ten generic playbooks
   hooks/               the gates every kitchen keeps, with their tests
-  cli/                 the verb contract and jstack.py (sync, check)
+  cli/                 the verb contract and jstack.py (sync, check, hooks)
   trail/               the decision-trail script and its header
   dashboard/           the kitchen display: core, app, generic modules and bin/dash
   test.sh              runs every hook and Python test suite
@@ -51,10 +51,13 @@ From the kitchen's root, with `open-coding-tools` checked out beside it:
 ```sh
 python3 ../open-coding-tools/jstack/cli/jstack.py sync --from ../open-coding-tools/jstack --to .
 python3 kitchen/cli/jstack.py check --kitchen .
+python3 kitchen/cli/jstack.py hooks --kitchen . --runtime claude-code
 dashboard/bin/dash init
 ```
 
-Edit `dashboard/dash.config.ts` for this kitchen (its port and modules), then:
+`hooks` wires jstack's gates into `.claude/settings.json` for Claude Code and leaves every other entry alone; a second run changes nothing. `sync --dry-run` and `hooks --dry-run` show the change and write nothing.
+
+Edit `dashboard/dash.config.ts` for this kitchen (its port and modules), or give `dash init` the values up front with `--kitchen`, `--chef`, `--port` and `--modules` (`--dry-run` prints the config and writes nothing). `dash config --json` prints the loaded config. Then:
 
 ```sh
 dashboard/bin/dash install
