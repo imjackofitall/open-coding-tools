@@ -239,18 +239,20 @@ function status(r: Req, names: Map<string, Test>, hits: Test[]): { status: Statu
 // Requirement: REQ-6 A proved law exists in its file and shows what the last proof run found
 // Each `Proved: <file>!<law>` SHALL name a Bend file in the repo (its path from the repo root, or a path only one
 // file ends with) that holds the law by name, or the check MUST fail naming the block. Its result SHALL be what the
-// last proof run found (proved or failed), else unknown, and a law that failed MUST fail the check.
+// last proof run found (proved or failed) for that file's path from the repo root, else unknown, and a law that
+// failed MUST fail the check.
 // Scenario: WHEN a block names a law its file does not hold THEN the check names the block and the file.
 // Scenario: WHEN the last run failed the law THEN the result is failed and the check fails.
+// Scenario: WHEN a block names the file by a path only it ends with THEN the result is the one under its full path.
 // Relied on: REQ-6 a proved law must exist and its last result shows
 function proofs(r: Req, files: string[], results: Record<string, unknown>) {
   const errors: Err[] = [];
   const out = r.proved.map(({ file, law }) => {
     const key = `${file}!${law}`;
-    const last = results[key];
-    const result = last === "proved" || last === "failed" ? last : "unknown";
     const ends = files.filter((f) => f.endsWith("/" + file));
     const found = files.includes(file) ? file : ends.length === 1 ? ends[0] : "";
+    const last = found ? results[`${found}!${law}`] : undefined;
+    const result = last === "proved" || last === "failed" ? last : "unknown";
     const say = (code: string, why: string, fix: string) => errors.push(err(code, `${r.id} (${r.file}:${r.line}) is proved by ${key}, ${why}`, fix));
     if (!found) say("no-proof", ends.length ? `but ${ends.length} files end with ${file}: give its path from the repo root.` : `but no ${file} is in the repo.`, open(r.file, r.line));
     else if (!law || !new RegExp(`(?<![\\w.])${law.replace(/\W/g, "\\$&")}(?![\\w.])`).test(read(found))) {

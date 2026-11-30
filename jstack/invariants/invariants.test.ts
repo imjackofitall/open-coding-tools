@@ -166,6 +166,9 @@ test("REQ-6 a proved law must exist and its last result shows", () => {
   const results = (r: string) => put(k, ".scratch/formal/results.json", JSON.stringify({ "formal/laws/card.bend!only_human_moves": r }));
   results("proved");
   assert.equal(json(k).data!.requirements[0].proved[0].result, "proved");
+  put(k, "src/a.py", files["src/a.py"].replace("formal/laws/", "laws/"));
+  assert.deepEqual(json(k).data!.requirements[0].proved, [{ file: "laws/card.bend", law: "only_human_moves", result: "proved" }]);
+  put(k, "src/a.py", files["src/a.py"]);
   results("failed");
   const failed = json(k);
   assert.deepEqual([failed.exit, failed.data!.requirements[0].proved[0].result, codes(failed)], [1, "failed", ["proof-failed"]]);

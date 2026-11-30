@@ -28,9 +28,10 @@ Proved: formal/laws/card.bend!only_human_moves
 
 - The ID is capitals, a dash and a number. The name is one present-tense sentence.
 - `Relied on: <ID> <test name>` links one test, by its name. Repeat the line for more.
-- `Proved: <file>!<law>` links a law in a Bend file. Its result is the last proof run's, from
-  `.scratch/formal/results.json` (`{"<file>!<law>": "proved" | "failed"}`). A file that holds no such law, or a
-  law the last run failed, fails the check.
+- `Proved: <file>!<law>` links a law in a Bend file, by its path from the repo root or a path only it ends with
+  (`formal/laws/card.bend` works here and in every kitchen). Its result is the last proof run's
+  (`formal/formal.ts check`), from `.scratch/formal/results.json` (`{"<file>!<law>": "proved" | "failed"}`, the
+  path from the repo root). A file that holds no such law, or a law the last run failed, fails the check.
 - `Planned`: its test comes later. `Stated`: no test can fail it.
 - A block runs to the next `Requirement:` line; in a comment, to the first line that is not one; in Markdown, to
   the next heading. Blocks in test files and inside a Markdown fence are not read.
