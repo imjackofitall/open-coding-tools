@@ -240,6 +240,24 @@ class Dash(unittest.TestCase):
                                        "keychain": {"service": "jstack dash", "account": "plate"}})
         self.assertEqual(env["sources"][0]["source"], str(self.config.resolve()))
 
+    @unittest.skipUnless((HERE.parent.parent / "node_modules/react").exists(), "needs npm install at the repo root")
+    def test_config_loads_through_a_tsx_module_with_jsx_and_css(self):
+        # A real config reaches views: .tsx with JSX, imported without the extension, that import CSS.
+        d = self.k / "dashboard"
+        (d / "plate.css").write_text("p { color: red; }\n")
+        (d / "plate.tsx").write_text('import "./plate.css";\nexport const kitchen = "plate";\n'
+                                     "export const View = ({ n }: { n: number }) => <p>{n}</p>;\n")
+        self.config.write_text(
+            'import { defineConfig } from "./core/contract";\nimport { kitchen, View } from "./plate";\n'
+            "export const modules = [View({ n: 1 })];\n"
+            'export default defineConfig({ kitchen, chef: "Ann Lee", repo: { root: "..", remote: "origin" }, port: 4100,\n'
+            '  design: { scheme: "sketchbook" }, modules: ["plate"], adapters: {}, ownerTokenEnv: "DASH_OWNER_TOKEN",\n'
+            "  github: { pollSeconds: 45, hourlyCap: 60 } });\n")
+        p = self.dash("config", "--json")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        data = json.loads(p.stdout)["data"]
+        self.assertEqual((data["kitchen"], data["chef"], data["port"], data["modules"]), ("plate", "Ann Lee", 4100, ["plate"]))
+
 
 ROOT = HERE.parent.parent
 TSC = ROOT / "node_modules/.bin/tsc"

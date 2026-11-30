@@ -142,18 +142,34 @@ function init(args) {
 
 async function load() {
   if (!fs.existsSync(CONFIG)) fail(`no ${CONFIG}`, `${DASH} init`, "no-config");
-  // Node strips the config's types itself. The app's imports leave off ".ts", which Node needs.
+  // Node strips the config's types itself, but not JSX, and the config reaches views. rolldown (installed
+  // with vitest's vite) turns a .tsx into plain JS; a view's CSS loads as nothing. The app's imports leave off
+  // ".ts" and ".tsx", which Node needs.
+  let transformSync;
+  try {
+    ({ transformSync } = await import("rolldown/experimental"));
+  } catch (e) {
+    fail(`cannot load rolldown to read ${CONFIG}: ${e.message}`, `${DASH} install`, "bad-config");
+  }
   registerHooks({
     resolve(spec, ctx, next) {
       try {
         return next(spec, ctx);
       } catch (e) {
         if (!spec.startsWith(".")) throw e;
-        for (const tail of [".ts", "/index.ts"]) {
+        for (const tail of [".ts", ".tsx", "/index.ts", "/index.tsx"]) {
           try { return next(spec + tail, ctx); } catch {}
         }
         throw e;
       }
+    },
+    load(url, ctx, next) {
+      if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true };
+      if (!url.endsWith(".tsx")) return next(url, ctx);
+      const file = fileURLToPath(url);
+      const out = transformSync(file, fs.readFileSync(file, "utf8"));
+      if (out.errors.length) throw new Error(`${file}: ${out.errors[0].message}`);
+      return { format: "module", source: out.code, shortCircuit: true };
     },
   });
   try {
