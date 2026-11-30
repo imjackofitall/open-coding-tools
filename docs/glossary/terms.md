@@ -35,7 +35,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: cooks' contract, worker contract
 
 ## Autopilot-full
-- Definition: The pstack playbook where each PR has an owner and merges only after an independent swarm verified it on a green head.
+- Definition: The pstack playbook where each PR has an owner and merges only after an independent swarm has verified it on a green head.
 - Source: pstack
 - Kitchen: none
 - Synonyms: full autopilot
@@ -77,7 +77,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: show-me-your-work, trail
 
 ## Statechart
-- Definition: A Mermaid picture of the states a system moves through, generated from a TLA+ model so the picture cannot drift from the checked model.
+- Definition: A Mermaid picture of the states a system moves through, generated from a TLA+ model so the two cannot drift.
 - Source: pstack
 - Kitchen: Flow diagram
 - Synonyms: state diagram
@@ -119,7 +119,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: the interface
 
 ## Michelin kitchen
-- Definition: One repo's kitchen, built from jstack: volume with craft, the chef's name on every plate. It runs on an orchestrator and agent harnesses, and is neither.
+- Definition: One repo's kitchen, built from jstack. It runs on an orchestrator and agent harnesses, and is neither.
 - Source: kitchen
 - Kitchen: Michelin kitchen
 - Synonyms: kitchen
@@ -203,7 +203,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: tools, skills, CLI
 
 ## Kitchen layout and prep
-- Definition: The codebase, its types, lint rules and invariants: the narrow, correct path every cook works on.
+- Definition: The codebase with its types, lint rules and invariants: the narrow path every cook works on.
 - Source: kitchen
 - Kitchen: Kitchen layout and prep
 - Synonyms: mise en place, codebase
@@ -407,7 +407,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: GitHub Actions, hosted CI
 
 ## Pull request
-- Definition: The forge's record of a change. One of three routes a plate takes to main, with a local merge and a local merge queue.
+- Definition: The forge's record of a change. One of three routes a plate takes to main; the others are a local merge and the merge queue.
 - Source: tools
 - Kitchen: none
 - Synonyms: PR
