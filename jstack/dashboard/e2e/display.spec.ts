@@ -1,0 +1,60 @@
+// The display as the chef meets it: it loads, keys switch modules, a dropped stream says
+// Reconnecting, nothing is asked of another server, and it reads in light, dark and on a phone.
+import { expect, test, type Page } from "@playwright/test";
+
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+const background = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+
+test("loads, switches by key, says Reconnecting, stays local, reads in light, dark and on a phone", async ({ page, context, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  const away: string[] = [];
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (u.protocol.startsWith("http") && u.origin !== origin) away.push(r.url());
+  });
+  const live = page.locator("header .live");
+  const h1 = page.getByRole("heading", { level: 1 });
+
+  await page.goto("/");
+  await expect(h1).toHaveText("Machine");
+  await expect(live).toHaveText("Live");
+  await expect(page.locator("main")).toContainText(/Cores|sysctl/);
+
+  await test.step("keys switch modules, and a listed module with no code says so", async () => {
+    await page.keyboard.press("2");
+    await expect(h1).toHaveText("orders");
+    await expect(page.locator("main .missing")).toContainText("no module has that id");
+    expect(new URL(page.url()).hash).toBe("#orders");
+    await page.keyboard.press("1");
+    await expect(h1).toHaveText("Machine");
+  });
+
+  await test.step("a dropped stream shows Reconnecting, never Live, and recovers", async () => {
+    await context.setOffline(true);
+    await expect(live).toContainText("Reconnecting");
+    await context.setOffline(false);
+    await expect(live).toHaveText("Live");
+  });
+
+  await test.step("light and dark, desktop and a 390 px phone, with no sideways scrolling", async () => {
+    const seen: string[] = [];
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 1280, height: 800 });
+      seen.push(await background(page));
+      await page.screenshot({ path: test.info().outputPath(`desktop-${colorScheme}.png`) });
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect(await fits(page), `${colorScheme} phone scrolls sideways`).toBe(true);
+      await page.screenshot({ path: test.info().outputPath(`phone-${colorScheme}.png`), fullPage: true });
+    }
+    expect(seen[0], "dark mode changed nothing").not.toBe(seen[1]);
+  });
+
+  expect(away, "requests to another origin").toEqual([]);
+});
+
+test("a request from another site is refused before any route runs", async ({ request }) => {
+  const r = await request.get("/api/stream?module=machine", { headers: { origin: "http://evil.example" } });
+  expect(r.status()).toBe(403);
+  expect(await r.json()).toEqual({ ok: false, why: "not from the display" });
+});

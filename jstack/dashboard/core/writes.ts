@@ -24,7 +24,10 @@ export class Conflict extends Error {}
 
 const refuse = (status: number, why: string) => Response.json({ ok: false, why } satisfies Written, { status });
 
-function isOwner(request: Request, envName: string, env: NodeJS.ProcessEnv): boolean {
+// A plain map, not NodeJS.ProcessEnv: Next's types make NODE_ENV required there, which a test's env lacks.
+type Env = Record<string, string | undefined>;
+
+function isOwner(request: Request, envName: string, env: Env): boolean {
   const expected = Buffer.from(env[envName] ?? "");
   const supplied = Buffer.from(request.headers.get(OWNER_HEADER) ?? "");
   return expected.length >= 32 && expected.length === supplied.length && timingSafeEqual(expected, supplied);
@@ -41,7 +44,7 @@ function enqueue(run: () => Promise<Written>): Promise<Written> {
 
 /** POST /api/write with body `{ module, action, input }`. 200 written, 409 refused by the write
  *  (a `was` that no longer holds), 400 a bad body, 403 not the owner's page, 404 no such action. */
-export async function handleWrite(request: Request, modules: readonly ModuleDef[], config: Pick<DashConfig, "repo" | "ownerTokenEnv">, env: NodeJS.ProcessEnv = process.env): Promise<Response> {
+export async function handleWrite(request: Request, modules: readonly ModuleDef[], config: Pick<DashConfig, "repo" | "ownerTokenEnv">, env: Env = process.env): Promise<Response> {
   if (request.headers.get("sec-fetch-site") !== "same-origin") return refuse(403, "writes come only from the display's own page");
   let body: { module?: unknown; action?: unknown; input?: unknown };
   try {
