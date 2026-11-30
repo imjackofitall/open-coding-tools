@@ -106,10 +106,10 @@ export default function BoardView({ section: s, write }: ViewProps<Deck>) {
           <span>New idea</span>
         </button>
         <p className="board-keys">n adds an idea. Enter opens a card. [ and ] move it, or drag it.</p>
+        <p className={`board-said${said?.bad ? " bad" : ""}`} role="status">
+          {said?.text}
+        </p>
       </div>
-      <p className={`board-said${said?.bad ? " bad" : ""}`} role="status">
-        {said?.text}
-      </p>
       <div className="board-lanes" ref={lanes} onKeyDown={keys}>
         {STATUSES.map((st) => {
           const all = s.cards.filter((c) => c.status === st);
@@ -213,12 +213,14 @@ function Face({ c, tab, onOpen }: { c: Card; tab: boolean; onOpen: (id: string) 
 }
 
 /** A modal dialog, open while mounted. Escape closes it. */
-function useModal() {
+/** `self`: focus the dialog, not its first field, so its keys work at once. */
+function useModal(self = false) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
-  }, []);
+    if (self) d?.focus();
+  }, [self]);
   return ref;
 }
 
@@ -298,7 +300,7 @@ type SheetProps = { c: Card; write: Write; onClose: () => void; onMove: (c: Card
 
 /** An open card. [ and ] move it here too, when the keyboard is not in a field. */
 function Sheet({ c, write, onClose, onMove, onSaid }: SheetProps) {
-  const ref = useModal();
+  const ref = useModal(true);
   const [mode, setMode] = useState<"read" | "edit" | "split">("read");
   const [why, setWhy] = useState("");
   const act = async (action: string, input: Record<string, unknown>) => {
@@ -313,7 +315,7 @@ function Sheet({ c, write, onClose, onMove, onSaid }: SheetProps) {
     if (e.key === "[" || e.key === "]") (e.preventDefault(), void onMove(c, e.key === "[" ? back : on));
   };
   return (
-    <dialog ref={ref} className="board-sheet" aria-labelledby="board-card-title" onClose={onClose} onKeyDown={keys}>
+    <dialog ref={ref} className="board-sheet" tabIndex={-1} aria-labelledby="board-card-title" onClose={onClose} onKeyDown={keys}>
       <div className="board-paper sk">
         <header>
           <p className="board-head">
@@ -351,11 +353,11 @@ function Sheet({ c, write, onClose, onMove, onSaid }: SheetProps) {
             <section>
               <h3>Done when</h3>
               {c.acceptance.length ? (
-                <ol className="board-checks">
+                <ul className="board-checks">
                   {c.acceptance.map((i) => (
                     <Check key={i.id} i={i} />
                   ))}
-                </ol>
+                </ul>
               ) : (
                 <p className="board-none">No checks yet. A card needs one before it is Ready.</p>
               )}
@@ -399,13 +401,13 @@ function Sheet({ c, write, onClose, onMove, onSaid }: SheetProps) {
             )}
             <section>
               <h3>Log</h3>
-              <ol className="board-log">
+              <ul className="board-log">
                 {c.log.map((l, n) => (
                   <li key={n}>
                     <Age since={Date.parse(l.at)} /> <strong>{l.by}</strong> {l.text}
                   </li>
                 ))}
-              </ol>
+              </ul>
             </section>
           </>
         )}
@@ -562,14 +564,14 @@ function Split({ c, write, act, onWhy, onDone }: { c: Card; write: Write; act: A
     const id = made.text;
     const steps: [string, Record<string, unknown>][] = [
       ...(c.status === "idea" ? [] : [["move", { id, to: "shaping" }] as [string, Record<string, unknown>]]),
-      ["log", { id, text: `Split from ${c.id}` }],
+      ["log", { id, text: `split from ${c.id}` }],
     ];
     for (const [action, input] of steps) {
       const r = await write(action, input);
       if (!r.ok) return onWhy(`${id} added, but ${r.why}`);
     }
     if (f.stays !== c.body && !(await act("edit", { field: "body", was: c.body, to: f.stays })).ok) return;
-    if ((await act("log", { text: `Split into ${id}` })).ok) onDone(id);
+    if ((await act("log", { text: `split into ${id}` })).ok) onDone(id);
   };
   return (
     <form className="board-edit" onSubmit={save}>

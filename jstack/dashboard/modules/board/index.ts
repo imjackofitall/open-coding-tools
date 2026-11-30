@@ -28,14 +28,14 @@ export const passed = (c: Card) => c.acceptance.filter((i) => i.verified?.result
 
 /** What the agents are doing with a card, in one plain line, or null when they have nothing to say. */
 export function agentLine(c: Card): string | null {
-  const who = c.agent ?? "An agent";
   const check = waiting(c).length;
   const fails = c.acceptance.filter((i) => i.claim?.result === "fail" && !i.verified).length;
   const tail = [check && `${check} to check`, fails && `${fails} failing`].filter(Boolean).join(", ");
-  if (c.status === "doing") return `${who} is on it${tail ? `. ${tail}` : ""}.`;
-  if (c.status === "review") return `${who} says it's done${tail ? `. ${tail}` : ""}.`;
+  const then = tail ? `. ${tail}.` : ".";
+  if (c.status === "doing") return c.agent ? `${c.agent} is on it${then}` : "No agent has it yet.";
+  if (c.status === "review") return c.agent ? `${c.agent} says it's done${then}` : `Waiting on you to check it${then}`;
   if (c.status === "ready" && !c.agent) return "Ready for an agent to take.";
-  return tail ? `${who}: ${tail}.` : null;
+  return tail ? `${c.agent ?? "An agent"}: ${tail}.` : null;
 }
 
 /** Newest change first in every lane, so a card just moved is at the top of its new lane. */
@@ -50,7 +50,7 @@ export function board({ dir, chef }: BoardOptions) {
     summary: "The human's workbench: ideas become cards, cards are shaped, and only cards a human marks Ready go to agents.",
     sources: { cards: { kind: "command", name: "cards" } },
     tick: 5_000,
-    // Reading parses YAML: on the server only, so the browser build leaves the parser out (as orders does).
+    // Reading parses front matter: on the server only, so the browser build leaves the parser out (as orders does).
     derive:
       typeof window === "undefined"
         ? (s): Deck => {

@@ -48,6 +48,8 @@ describe("agentLine", () => {
 
   it("says in plain words who is on it and what waits on the human", () => {
     expect(agentLine(card({}))).toBe("claude is on it.");
+    // A human moved it to Doing: no agent is named, so none is claimed.
+    expect(agentLine(card({ agent: null }))).toBe("No agent has it yet.");
     expect(agentLine(card({ status: "review", acceptance: [claimed("pass"), claimed("fail")] }))).toBe("claude says it's done. 2 to check, 1 failing.");
     expect(agentLine(card({ status: "ready", agent: null }))).toBe("Ready for an agent to take.");
     expect(agentLine(card({ status: "shaping", agent: null }))).toBeNull();
