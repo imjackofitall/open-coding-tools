@@ -25,7 +25,7 @@ Every cook works inside a sandbox scoped to its station. The sandbox is a gate, 
 
 Rules from my sessions:
 
-1. **A knife covers what the sandbox blocks.** Staging new files, starting a station and repairing main each got blocked by the sandbox and needed me by hand. A kitchen gives each its own knife, allowed by full path (`station new`, `ship --add`, `sync --repair`), rather than widening the sandbox.
+1. **A knife covers what the sandbox blocks.** Staging new files, starting a station and repairing main each got blocked by the sandbox and needed me. A kitchen gives each its own knife, allowed by full path (`station new`, `ship --add`, `sync --repair`), rather than widening the sandbox.
 2. **A refusal is a boundary.** A cook that hits one uses the documented route; it never works around it through another shell, interpreter or tool.
 3. **Paths are written out.** No `$VAR`, `~` or relative path in a command that reads, writes or deletes: the sandbox and the safety checks judge what they can read.
 4. **Every runtime runs the same walls.** Claude Code's sandbox and hooks, and omp through its hook bridge. A session without the bridge stops at start.
@@ -72,7 +72,7 @@ The allowance is one per account, shared by every kitchen. Cloud agents (pstack'
 
 ## How a plate reaches main
 
-Three routes. A kitchen picks one and writes it down; the chef's own git rules win over any default.
+A kitchen picks one route and writes it down. The chef's own git rules win over any default.
 
 | Route | How | When it fits |
 |---|---|---|
@@ -80,7 +80,7 @@ Three routes. A kitchen picks one and writes it down; the chef's own git rules w
 | A local merge queue | each landing becomes a PR the queue batches, tests in the pool and lands; no person reviews it | one developer with many cooks landing at once, CI on your own machines |
 | Pull requests with review | pstack's route: a PR per change, with bots and verifiers, merged when verified and green | a team, a public repo, or anything that needs the forge's record |
 
-Whichever route: every plate passes every verification lane before it moves, and only the chef sends a plate outside the kitchen.
+On any route, every plate passes every verification lane before it moves, and only the chef sends a plate outside the kitchen.
 
 ## CI: local first, remote as a verdict
 

@@ -21,13 +21,13 @@ order: 4
 | Flow and structure | an SVG drawing in `docs/drawings/` | by hand, written into the page at build time |
 | Numbers | an `xychart-beta` block with measured values | Pele, at build time |
 
-Pele is the Mermaid renderer pstack's statechart skill uses. It draws SVG at build time, so a page needs no script to show a picture. A diagram wider than the text column is laid out again to fit; one that still does not fit is drawn at no less than 80% of full size and scrolls sideways, so its words stay readable. A statechart that big breaks rule 4: split it.
+Pele is the Mermaid renderer pstack's statechart skill uses. It draws SVG at build time, so a page needs no script to show a picture. A diagram wider than the text column is laid out again to fit. One that still does not fit is drawn at no less than 80% of full size and scrolls sideways, so its words stay readable. A statechart that big breaks rule 4: split it.
 
 ## Drawing one here
 
 ### Drawings
 
-How things connect is drawn by hand: a small scene from the kitchen, so the picture says what the page says before the reader has read a word of it. The chef's order is a ticket on a rail, jstack is a knife block, a kitchen is a stove or a little restaurant. Each drawing is an SVG file in `docs/drawings/<page>/`, written into the page at build time:
+How things connect is drawn by hand as a small scene from the kitchen, so the picture says what the page says before the reader reads a word. The chef's order is a ticket on a rail, jstack is a knife block, a kitchen is a stove or a little restaurant. Each drawing is an SVG file in `docs/drawings/<page>/`, written into the page at build time:
 
 ```text
 {% raw %}{% drawing "drawings/jstack/pass.svg", "A caption, if the page needs one", 2 %}{% endraw %}
@@ -49,7 +49,7 @@ The SVG sits in the page itself, not in an `<img>`, so the scheme colours it. Ev
 | `knife` | pink | skills, rules, hooks, gates, playbooks, and jstack itself | a knife, the knife block |
 | none | paper | machinery, files and outputs | pots, pans, tickets, plates under a cloche |
 
-Statecharts are drawn from models, not by hand: they pick colours by name in their `view.mjs`, with the same meanings, plus orange for recovery and red for a broken rule.
+Statecharts pick colours by name in their `view.mjs`, with the same meanings, plus orange for recovery and red for a broken rule.
 
 ### Charts, as Pele reads them
 
