@@ -3,6 +3,7 @@
 // and from docs/jstack/dashboard.md "Module contract". No IO here: types and two identity helpers.
 import type { ComponentType, LazyExoticComponent } from "react";
 import type { z } from "zod";
+import type { Point } from "./history";
 
 /** A source as the page gets it: its value, or why it is missing, with the file named. */
 export type Read<T> = { ok: true; file: string; value: T } | { ok: false; file: string; why: string };
@@ -31,7 +32,9 @@ export type SourceSpec =
   | { kind: "jsonl"; path: string; schema: z.ZodType }
   | { kind: "text"; path: string; maxBytes?: number }
   | { kind: "command"; name: string; arg?: string }
-  | { kind: "clock" };
+  | { kind: "clock" }
+  /** Recorded numbers (`<moduleId>.<name>`) from the last `days` days: at most 240 points a key, oldest first. */
+  | { kind: "history"; keys: readonly string[]; days: number };
 
 /** A JSONL read: the rows that parsed and how many were rejected. */
 export type Lines<T> = { rows: T[]; rejected: number };
@@ -45,7 +48,9 @@ export type Sourced<S extends SourceSpec> = S extends { kind: "json"; schema: in
       ? Read<string>
       : S extends { kind: "command" }
         ? Ran
-        : number; // clock: ms since the epoch, so derive never reads the clock itself
+        : S extends { kind: "history" }
+          ? Record<string, Point[]>
+          : number; // clock: ms since the epoch, so derive never reads the clock itself
 
 export type Sources = Record<string, SourceSpec>;
 export type Resolved<S extends Sources> = { [K in keyof S]: Sourced<S[K]> };
@@ -62,7 +67,13 @@ export type WriteSpec<I extends z.ZodType = z.ZodType> = {
 
 export type Badge = number | string | null;
 export type Tone = "ok" | "warn" | "bad" | "run" | "";
-export type Tile = { label: string; value: string | number; tone: Tone };
+/** `metric`: the number the Overview draws, with its trend; `good` says which way is better. */
+export type Tile = {
+  label: string;
+  value: string | number;
+  tone: Tone;
+  metric?: { value: number | string; unit?: string; trend?: Point[]; good?: "up" | "down" };
+};
 
 /** The props a module's view gets. `write` posts one of the module's declared actions. */
 export type ViewProps<Sec> = { section: Sec; write: (action: string, input: unknown) => Promise<Written> };
@@ -80,6 +91,9 @@ export type ModuleDef<S extends Sources = Sources, Sec = unknown> = {
   /** Pure: sources in, section out. No IO, no clock. */
   derive: (sources: Resolved<S>) => Sec;
   badge?: (section: Sec) => Badge;
+  /** Numbers to keep over time, by name. The sampler stores each as `<moduleId>.<name>` (a name that already
+   *  starts with `<moduleId>.` is kept as is), at most one point per 15 minutes. */
+  record?: (section: Sec) => Record<string, number>;
   /** The Overview reads tiles, never other modules' sections. */
   tile?: (section: Sec) => Tile;
   /** The CLI's plain table: rows of cells. */
