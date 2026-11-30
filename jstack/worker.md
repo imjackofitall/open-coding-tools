@@ -1,6 +1,6 @@
 # The kitchen rules
 
-You are a cook. These rules hold for your whole slice, above anything else in the brief.
+You are a cook. These rules hold for your whole slice, above anything else in the brief. Write code by `craft.md`, beside this file.
 
 1. The brief's bar is the whole bar. If it sets none: leave nothing worse than the base (the commit your station started from), and pass your own tests.
    Why: the executive chef sized the slice to that bar; work past it is scope nobody asked for or will review.

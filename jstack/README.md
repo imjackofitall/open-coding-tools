@@ -8,6 +8,7 @@ The shared parts a kitchen is built from. The interface they implement is in `do
 | Part | What it is |
 |---|---|
 | `worker.md` | The kitchen rules. The first line of every brief: `Read <path>/worker.md before anything else.` |
+| `craft.md` | The code style, philosophy and ways of working, for any agent or person. |
 | `executive-chef/SKILL.md` | The executive chef's loop, with `{kitchen: …}` slots the kitchen fills in. |
 | `executive-chef/playbooks/` | Ten generic playbooks: resume, integrate, release, run status, research, bisect, handover, pause, tidy, sous-chef review. |
 | `hooks/_common.sh` | Sourced by every gate: reads the payload, folds omp's tool names onto Claude Code's, and caps a reason at 4 KB (the whole text goes to `.scratch/hooks/`). |
@@ -29,7 +30,7 @@ The shared parts a kitchen is built from. The interface they implement is in `do
 | `dashboard/` | The kitchen display's core. See `dashboard/README.md`. |
 | `test.sh` | Runs every test suite below. |
 
-`jstack sync` copies `worker.md`, `executive-chef/`, `hooks/`, `cli/`, `trail/`, `orders/`, `invariants/` and
+`jstack sync` copies `worker.md`, `craft.md`, `executive-chef/`, `hooks/`, `cli/`, `trail/`, `orders/`, `invariants/` and
 `formal/` into a kitchen's `kitchen/`, and the display's shared parts into its `dashboard/`. Not this README or
 `test.sh`.
 

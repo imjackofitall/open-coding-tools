@@ -32,6 +32,7 @@ order: 6
 ```
 jstack/
   worker.md            the kitchen rules every cook reads first
+  craft.md             the code style, philosophy and ways of working
   executive-chef/      the loop skill and ten generic playbooks
   hooks/               the gates every kitchen keeps, with their tests
   cli/                 the verb contract and jstack.ts (sync, check, hooks, card)
@@ -40,7 +41,7 @@ jstack/
   test.sh              runs every hook test and every node --test suite
 ```
 
-`jstack sync` copies `worker.md`, `executive-chef/`, `hooks/`, `cli/`, `trail/`, `orders/`, `invariants/` and `formal/` into a kitchen's `kitchen/` folder, and the kitchen display's shared parts (`core/`, `app/`, `bin/`, the generic `modules/`, `package.json` and the build config) into its `dashboard/` folder. `jstack check` refuses a copy edited in place. Neither touches the kitchen's own display files: `dashboard/dash.config.ts`, `dashboard/adapters/` and `dashboard/modules/<kitchen>/`.
+`jstack sync` copies `worker.md`, `craft.md`, `executive-chef/`, `hooks/`, `cli/`, `trail/`, `orders/`, `invariants/` and `formal/` into a kitchen's `kitchen/` folder, and the kitchen display's shared parts (`core/`, `app/`, `bin/`, the generic `modules/`, `package.json` and the build config) into its `dashboard/` folder. `jstack check` refuses a copy edited in place. Neither touches the kitchen's own display files: `dashboard/dash.config.ts`, `dashboard/adapters/` and `dashboard/modules/<kitchen>/`.
 
 The documentation, the source of truth for the interface, lives in `docs/jstack/`. `jstack/README.md` lists every file.
 

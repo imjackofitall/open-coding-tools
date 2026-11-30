@@ -1,0 +1,38 @@
+# Craft
+
+How code is written in a jstack kitchen, by any agent or person. `worker.md` says how a cook works a slice; this says what good work looks like.
+
+## Philosophy
+
+- **The best code is the code never written.** Solve the whole problem with the least new code. Delete before you add.
+- **Use what exists.** The codebase, the platform, the tool's own features and the library's docs come before anything new. Most mechanisms you're about to build already exist.
+- **Boring and correct beats clever.** Correctness first, then what the next reader understands in six months, then speed.
+- **Agents guide, humans decide.** Agents suggest, build and gather evidence. Humans set direction and sign off. Nobody verifies their own work.
+- **Evidence over claims.** A thing works when a command or a screen shows it working, not when someone says so.
+
+## Code style
+
+- **Functional core, imperative shell.** Pure functions over immutable data. Files, git, network, processes and clocks sit at the edges, in one place each.
+- **Deterministic.** Same input, same output. No hidden state, no time or randomness inside logic, no order that depends on the filesystem or a hash map.
+- **State is data.** Keep it in typed records or JSON and read fields. Never write text and parse it back to decide what happens next.
+- **Fast by default.** No needless allocation, copying, polling or subprocesses. Measure on a small input before optimising.
+- **One runtime.** TypeScript on plain Node 24, run by type stripping, with no build. No dependency unless it replaces real work. No Python, no Java.
+- **Small and plain.** Short names, flat control flow, early returns. A helper earns its place with three callers or a name that explains a formula. Comments say why, never what.
+- **Errors are values at boundaries.** Validate input where it enters, fail loudly with what to do next, and never swallow an error to make a check pass.
+- **Invariants, not bandaids.** A fix restores a named requirement and adds the test that fails without it.
+- **Design through Sketchbook.** UI uses `packages/design` exactly as `docs/` does. Fixes go into the design system, never around it.
+
+## Ways of working
+
+1. **Research.** Read the code and the docs of the tools involved. Find the existing way before inventing one.
+2. **Plan, then cut.** Write the plan in a few lines. Remove every part the task doesn't need.
+3. **Build the smallest complete change.** Finish every caller, test and doc it touches. Nothing for later.
+4. **Check once.** After the last edit, run the cheapest check that covers the change, on the real surface where there is one.
+5. **Show it.** Say what changed, the command or screenshot that proves it, and what is still unverified or wrong.
+6. **Commit as you go.** Explicit paths, to `main`, pushed at each green step.
+
+Never ask a question tools can answer. Never run a command that needs a human's approval (sudo, `curl | sh`, force pushes, `reset --hard`). Spend tokens like they're yours.
+
+## Writing
+
+Australian spelling, plain words, no em dashes, short sentences. Say "front matter", not YAML. Replies are short: what changed, how it was checked, what's left.
