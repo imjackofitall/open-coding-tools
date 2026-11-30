@@ -468,7 +468,6 @@ function about(cells, r, v) {
   const body = [
     ...wrap(sentenceCase(rundown({ version: m.version, kitchen: kitchenOf(m), toGo: tally(m).todo + tally(m).update, others: v.others ?? [] })), r.w),
     "",
-    "Tunes and stings: written for prep, CC BY 4.0 (prep's sound/CREDITS.md).",
     "Paper, ink and type: the Sketchbook, packages/design. Chipolata: jstack/mascot.",
     `Tier ${v.tier.toUpperCase()} · ${P.paperName} paper · ${process.env.TERM ?? "TERM unset"} · motion ${v.calm ? "calm" : "live"}`,
   ];
