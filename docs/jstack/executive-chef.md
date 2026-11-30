@@ -40,9 +40,9 @@ Kitchens add their own lanes: validators, audio, a simulator, a DAW.
 
 ## A station when a cook goes quiet
 
-A station is a worktree with a lease. When a cook goes quiet, the executive chef reclaims the lease and gives the station to a fresh cook with the same brief. Only the cook holding the lease edits the station.
+A station is a worktree with a lease. When a cook goes quiet, the executive chef reclaims the lease and gives the station to a fresh cook with the same brief. The rule: only the cook holding the lease edits the station.
 
-The charts below are scenes from one model, `models/station/Station.tla`, each checked by TLC against that rule, so no chart has more than six states. TLC also checks the whole model, both cooks from a free station.
+The charts below tell one model, `models/station/Station.tla`, one scene at a time, so no chart has more than six states. TLC checks each scene against that rule, and also checks the whole model, both cooks from a free station.
 
 One cook, and nobody steps in. It can go quiet and wake while it still holds the lease:
 
