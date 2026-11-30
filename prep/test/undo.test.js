@@ -86,7 +86,7 @@ test("a run that committed: undo refuses and names git revert", async () => {
 
 test("undo deletes the Keychain item only when the run made it", async () => {
   // security is a stub on the PATH that logs each call; the real Keychain is never touched. The display steps are
-  // off here, so each manifest gets what step 8 records.
+  // off here, so each manifest gets what step 9 records.
   const bin = path.join(parent, "stub-bin");
   const calls = path.join(parent, "security.log");
   fs.mkdirSync(bin, { recursive: true });

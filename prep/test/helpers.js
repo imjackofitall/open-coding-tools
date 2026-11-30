@@ -36,7 +36,9 @@ function copyPrep(oct) {
 
 /**
  * A checkout beside its kitchens: <parent>/open-coding-tools with jstack/ as this repo's working tree has it (the
- * files git tracks or would add, so node_modules and builds stay out) and prep's files, committed. stub: a jstack.ts to use instead.
+ * files git tracks or would add, so node_modules and builds stay out), its kitchen.config and prep's files, committed.
+ * Its node_modules is a link to this repo's, which git ignores, as an installed checkout has it: the card library
+ * loads from there. stub: a jstack.ts to use instead.
  */
 export function checkout(parent = tmp(), { stub } = {}) {
   const oct = path.join(parent, "open-coding-tools");
@@ -46,11 +48,13 @@ export function checkout(parent = tmp(), { stub } = {}) {
     fs.writeFileSync(path.join(oct, "jstack", "worker.md"), "# worker\n");
     fs.writeFileSync(path.join(oct, "jstack", "cli", "jstack.ts"), stub);
   } else {
-    const files = git(REPO, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "jstack").split("\0");
+    const files = git(REPO, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "jstack", "kitchen.config").split("\0");
     for (const f of files.filter((f) => f && fs.existsSync(path.join(REPO, f)))) {
       fs.mkdirSync(path.dirname(path.join(oct, f)), { recursive: true });
       fs.cpSync(path.join(REPO, f), path.join(oct, f), { verbatimSymlinks: true });
     }
+    fs.symlinkSync(path.join(REPO, "node_modules"), path.join(oct, "node_modules"));
+    fs.appendFileSync(path.join(oct, ".git", "info", "exclude"), "/node_modules\n");
   }
   copyPrep(oct);
   commit(oct);

@@ -2,11 +2,11 @@
 import { stripEscapes } from "./cells.js";
 import { LOT } from "./words.js";
 
-export const KITCHEN_STEPS = ["checks", "checkout", "kitchen", "sync", "gates", "card", "build", "key", "login", "plate"];
-const TITLES = { checks: "checks", checkout: "checkout", kitchen: "kitchen", sync: "sync", gates: "gates", card: "card",
-  build: "build", key: "key", login: "login", plate: "plate", install: "install", docs: "docs", tests: "tests" };
+export const KITCHEN_STEPS = ["checks", "checkout", "kitchen", "sync", "team", "board", "gates", "card", "build", "key", "login", "plate"];
+const TITLES = { checks: "checks", checkout: "checkout", kitchen: "kitchen", sync: "sync", team: "team", board: "board", gates: "gates",
+  card: "card", build: "build", key: "key", login: "login", plate: "plate", install: "install", docs: "docs", tests: "tests" };
 const TAPE_KEEP = 2000;
-// Step 7's three parts light on dash's own markers (plan §7.8).
+// Step 9's three parts light on dash's own markers (plan §7.8).
 const SEGMENTS = [/^\$ npm install\b/, /^copied .* to /, /^\$ npm run build\b/];
 
 export function createModel() {

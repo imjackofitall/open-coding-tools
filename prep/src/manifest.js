@@ -17,7 +17,7 @@ export const IGNORED = {
 /** Files a kitchen run writes that a repo may ignore (many ignore .claude/), so git can't say they changed. The
  *  manifest keeps each one's text from before the run, and undo writes it back. */
 export const WATCH = {
-  kitchen: [".claude/settings.json", ".gitignore", "dashboard/dash.config.ts", "dashboard/.gitignore"],
+  kitchen: [".claude/settings.json", ".gitignore", "dashboard/dash.config.ts", "dashboard/.gitignore", "kitchen.config"],
   workshop: [],
 };
 
@@ -161,18 +161,35 @@ export async function undo(flags, events, which) {
   // The plan.
   const say = (text, level = "info") => events.emit({ type: "note", n: 1, level, text });
   const c = commands({ j: ".", card: { name: m.kitchen } });
-  // Outside the tree: the LaunchAgent and the Keychain item, only when this run made them (absent before steps 9 and 8).
+  // Outside the tree: the LaunchAgent and the Keychain item, only when this run made them (absent before steps 11 and 9).
   const act = {
     service: m.loginExisted === false && (m.serviceInstalled || fs.existsSync(plist(m.kitchen))),
     stop: m.displayStarted && !m.displayRunning,
     keychain: m.keychainExisted === false && (await capture(c.keychain)).code === 0,
-    hooksPath: [],
+    hooksPath: [], board: [], cardKey: null,
     remove: [], restore: [], rewrite: [], kept: [], extra: [],
   };
   // core.hooksPath, only when the run set it and nobody has moved it since.
   if (m.hooksPathSet && (await capture(["git", "-C", repo, "config", "--get", "core.hooksPath"])).out.trim() === m.hooksPathSet) {
     act.hooksPath.push(m.hooksPathBefore ? ["git", "config", "core.hooksPath", m.hooksPathBefore] : ["git", "config", "--unset", "core.hooksPath"]);
     if (m.chainSet) act.hooksPath.push(["git", "config", "--unset", "jstack.hooks.chain"]);
+  }
+  // The board (step 6): its commits come off and its files go only while HEAD is where the run left it and each file
+  // is as the run wrote it. Otherwise someone has built on it, and it stays.
+  const b = m.board;
+  if (b) {
+    const head = (await capture(["git", "-C", repo, "rev-parse", "-q", "--verify", "HEAD"])).out.trim() || null;
+    const left = b.files.filter((f) => sha(path.join(repo, f.path)) !== null);
+    if (head !== b.to || left.some((f) => sha(path.join(repo, f.path)) !== f.sha)) act.kept.push(path.dirname(b.files[0]?.path ?? ".plans"));
+    else {
+      const paths = left.map((f) => f.path);
+      if (b.to !== b.from) {
+        act.board.push(b.from ? ["git", "update-ref", "-m", "prep undo", "HEAD", b.from, b.to] : ["git", "update-ref", "-d", "HEAD", b.to]);
+        if (paths.length) act.board.push(["git", "rm", "-q", "--cached", "--ignore-unmatch", "--", ...paths]);
+      }
+      act.remove.push(...paths);
+      if (b.key && fs.existsSync(b.key)) act.cardKey = b.key;
+    }
   }
   for (const [p, f] of Object.entries(m.files ?? {})) {
     const now = sha(path.join(repo, p));
@@ -188,6 +205,8 @@ export async function undo(flags, events, which) {
   if (act.stop) say(`run ${shq(c.stop)}`);
   if (act.keychain) say(`run ${shq(c.keychainDelete)}: the run made that Keychain item`);
   for (const argv of act.hooksPath) say(`run ${shq(argv)}: the run set git's core.hooksPath`);
+  for (const argv of act.board) say(`run ${shq(argv)}: the run committed the board`);
+  if (act.cardKey) say(`delete ${act.cardKey}, the card key the run made`);
   if (act.restore.length) say(`restore ${act.restore.length} changed files from ${m.head?.slice(0, 7)}`);
   for (const [p] of act.rewrite) say(`put back ${p} as it was before the run`);
   if (act.remove.length) say(`delete ${act.remove.length} files the run made`);
@@ -206,6 +225,14 @@ export async function undo(flags, events, which) {
   if (act.stop) failed += (await sh(c.stop)).exit !== 0;
   if (act.keychain) failed += (await sh(c.keychainDelete)).exit !== 0;
   for (const argv of act.hooksPath) failed += (await sh(argv)).exit !== 0;
+  for (const argv of act.board) failed += (await sh(argv)).exit !== 0;
+  if (act.cardKey) {
+    fs.rmSync(act.cardKey, { force: true });
+    try {
+      fs.rmdirSync(path.dirname(act.cardKey));
+    } catch {}
+    events.emit({ type: "line", n: 1, stream: "out", text: `deleted ${act.cardKey}` });
+  }
   if (act.restore.length) failed += (await sh(["git", "restore", `--source=${m.head}`, "--", ...act.restore])).exit !== 0;
   for (const [p, text] of act.rewrite) {
     fs.writeFileSync(path.join(repo, p), text);

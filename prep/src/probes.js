@@ -120,6 +120,24 @@ export async function porcelain(repo, paths = []) {
   return parsePorcelain(r.out);
 }
 
+/** True when the kitchen's board has a card: any .plans/<area>/cards/<file>.md. */
+export function hasCards(repo) {
+  const plans = path.join(repo, ".plans");
+  let areas = [];
+  try {
+    areas = fs.readdirSync(plans, { withFileTypes: true }).filter((a) => a.isDirectory());
+  } catch {
+    return false;
+  }
+  return areas.some((a) => {
+    try {
+      return fs.readdirSync(path.join(plans, a.name, "cards")).some((f) => f.endsWith(".md"));
+    } catch {
+      return false;
+    }
+  });
+}
+
 /**
  * What the kitchen already has, read-only, all at once. j: the checkout's jstack folder relative to the repo.
  * Returns the facts; states() turns them into the run sheet.
@@ -156,6 +174,8 @@ export async function probeKitchen(repo, j, mac) {
     hooks: hooksDry ? envelope(hooksDry.out) : null,
     hasConfig,
     hasDash,
+    hasTeam: has("kitchen.config"),
+    hasCards: hasCards(repo),
     card,
     kitchen,
     ignored: ignore.code === 0 && ignoreLocks.code === 0,
@@ -178,6 +198,8 @@ export function states(f, mac) {
   s.sync = !f.lock ? { state: "todo" } : synced ? { state: "done" } : f.sync?.ok
     ? { state: "update", why: `jstack ${f.sync.data?.version ?? "?"} has changes` }
     : { state: "todo", why: f.sync?.errors?.[0]?.message ?? "sync --dry-run gave no envelope" };
+  s.team = f.hasTeam ? { state: "done", why: "kitchen.config is there, and it's yours" } : { state: "todo" };
+  s.board = f.hasCards ? { state: "done", why: "the board has cards" } : { state: "todo" };
   s.gates = synced && noChange(f.hooks) && f.hooksPath === "kitchen/git-hooks" ? { state: "done" } : { state: "todo" };
   s.card = f.hasConfig && f.ignored ? { state: "done" } : { state: "todo" };
   if (!mac) {

@@ -44,7 +44,7 @@ and the default, and never emits `ask`.
 
 ## The events
 
-Every event has `type` and `at` (ms since the run started). `n` is the step number, 1 to 10 (1 to 6 on the workshop
+Every event has `type` and `at` (ms since the run started). `n` is the step number, 1 to 12 (1 to 6 on the workshop
 route). Text is exactly what the command printed: no colour added, nothing trimmed but the line ending.
 
 | type | fields | when |
@@ -64,13 +64,13 @@ route). Text is exactly what the command printed: no colour added, nothing trimm
 | `note` | `n` (may be absent), `level` (`info` or `warn`), `text` | a fact worth a line: `not pushed`, `your file now: edit dashboard/dash.config.ts` |
 | `end` | `exit`, `summary`, `run` (the manifest path, or `null`) | last, once. `exit` is prep's exit code |
 
-Step names, in order, on the kitchen route: `checks`, `checkout`, `kitchen`, `sync`, `gates`, `card`, `build`,
-`key`, `login`, `plate`. On the workshop route (the chosen repo is the checkout): `checks`, `checkout`, `kitchen`,
-`install`, `docs`, `tests`.
+Step names, in order, on the kitchen route: `checks`, `checkout`, `kitchen`, `sync`, `team`, `board`, `gates`,
+`card`, `build`, `key`, `login`, `plate`. On the workshop route (the chosen repo is the checkout): `checks`,
+`checkout`, `kitchen`, `install`, `docs`, `tests`.
 
-Step 7's three segments light on its own `line` events: `$ npm install`, `copied … to …`, `$ npm run build`.
+Step 9's three segments light on its own `line` events: `$ npm install`, `copied … to …`, `$ npm run build`.
 
-A dry run sends the same events. Its steps 4 to 10 run only the preview commands, and `step` carries `dry: true`.
+A dry run sends the same events. Its steps 4 to 12 run only the preview commands, and `step` carries `dry: true`.
 
 ## Exit codes
 

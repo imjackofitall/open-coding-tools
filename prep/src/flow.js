@@ -1,11 +1,15 @@
 // The run (plan §4): the checks, the checkout, the kitchen and its probes, the run sheet, then each step's real
 // commands, stopping at the first that fails. Emits events; draws nothing.
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
-import { IGNORED, Manifest, prepDir, stamp, WATCH, writeState } from "./manifest.js";
+import { IGNORED, Manifest, prepDir, sha, stamp, WATCH, writeState } from "./manifest.js";
 import * as P from "./probes.js";
 import { capture, Log, Runner, shq } from "./run.js";
-import { commands, ignoreLine, KITCHEN, knownFix, MODULES, plist, SHARED, smokePayload, WORKSHOP, workshop, WRITES } from "./steps.js";
+import {
+  AREA, areaReadme, commands, FIRST_CARD, firstCard, ignoreLine, KITCHEN, kitchenConfig, knownFix, MODULES, plist, SHARED,
+  smokePayload, WORKSHOP, workshop, WRITES,
+} from "./steps.js";
 
 export const OCT = fs.realpathSync(path.resolve(import.meta.dirname, "..", ".."));
 
@@ -273,10 +277,10 @@ export class Run {
     if (!f.hasConfig) {
       const chef = (await capture(["git", "-C", repo, "config", "user.name"])).out.trim() || "the chef";
       this.card = {
-        name: await this.events.ask({ id: "name", n: 6, text: "Kitchen name (it also names the LaunchAgent and the Keychain account)", default: path.basename(repo) }),
-        chef: await this.events.ask({ id: "chef", n: 6, text: "Chef", default: chef }),
-        port: Number(await this.events.ask({ id: "port", n: 6, text: "Port on 127.0.0.1", default: await P.freePort(3333) })),
-        modules: await this.events.ask({ id: "modules", n: 6, text: "Modules (orders and cooks need an adapter first, see dashboard/modules/orders/README.md)", default: MODULES }),
+        name: await this.events.ask({ id: "name", n: 8, text: "Kitchen name (it also names the LaunchAgent and the Keychain account)", default: path.basename(repo) }),
+        chef: await this.events.ask({ id: "chef", n: 8, text: "Chef", default: chef }),
+        port: Number(await this.events.ask({ id: "port", n: 8, text: "Port on 127.0.0.1", default: await P.freePort(3333) })),
+        modules: await this.events.ask({ id: "modules", n: 8, text: "Modules (orders and cooks need an adapter first, see dashboard/modules/orders/README.md)", default: MODULES }),
       };
     } else {
       this.card = { name: f.kitchen, chef: f.card?.chef, port: f.card?.port, modules: f.card?.modules };
@@ -285,7 +289,7 @@ export class Run {
       const on = fs.existsSync(plist(this.card.name));
       this.wantLogin = await this.events.ask({
         id: "login",
-        n: 9,
+        n: 11,
         text: `Start the display at login? It writes ${plist(this.card.name)}, the one file outside the repo, and needs no sudo`,
         choices: yesNo,
         default: on,
@@ -295,9 +299,9 @@ export class Run {
     this.version = f.sync?.data?.version ?? f.lock?.version ?? null;
     this.plate = await P.plateable(repo);
     for (const p of WRITES.filter((p) => !this.plate.includes(p))) {
-      this.#note(`this repo's git ignores ${p}, so step 10 leaves it out of the commit and it stays on this machine`, "warn");
+      this.#note(`this repo's git ignores ${p}, so step 12 leaves it out of the commit and it stays on this machine`, "warn");
     }
-    this.work = ["sync", "gates", "card", "build", "key", "login"].some((k) => ["todo", "update"].includes(st[k]?.state));
+    this.work = ["sync", "team", "board", "gates", "card", "build", "key", "login"].some((k) => ["todo", "update"].includes(st[k]?.state));
     if (this.work && f.dirty.length) {
       throw new Fail(3, {
         exit: 3,
@@ -314,18 +318,21 @@ export class Run {
     const c = commands({ j: this.j, card: this.card, version: this.version ?? "", plate: this.plate });
     const { st, facts: f } = this;
     const show = (...cmds) => cmds.filter(Boolean).map((x) => (Array.isArray(x) ? shq(x) : x.show));
+    const area = !fs.existsSync(path.join(this.repo, AREA.readme));
     const cmds = {
       4: show(c.sync, c.check, !fs.existsSync(path.join(this.repo, "kitchen/invariants-baseline.json")) && c.seedBaseline),
-      5: show(c.hooks, { show: `echo '${smokePayload(this.repo)}' | bash kitchen/hooks/archive-not-delete.sh` }, c.gitHooks),
-      6: show(!f.hasConfig && c.init, !f.ignored && ignoreLine(false, { scratch: !f.ignoredScratch, locks: !f.ignoredLocks })),
-      7: show(c.install),
-      8: show(f.running && c.stop, c.start, c.status),
-      9: show(this.wantLogin ? c.serviceInstall : c.serviceRemove),
-      10: show(c.add, c.commit),
+      5: show(c.team),
+      6: show(area && c.area, area && c.areaAdd, area && c.areaCommit, c.firstCard),
+      7: show(c.hooks, { show: `echo '${smokePayload(this.repo)}' | bash kitchen/hooks/archive-not-delete.sh` }, c.gitHooks),
+      8: show(!f.hasConfig && c.init, !f.ignored && ignoreLine(false, { scratch: !f.ignoredScratch, locks: !f.ignoredLocks })),
+      9: show(c.install),
+      10: show(f.running && c.stop, c.start, c.status),
+      11: show(this.wantLogin ? c.serviceInstall : c.serviceRemove),
+      12: show(c.add, c.commit),
     };
-    const state = { 1: "done", 2: "done", 3: "done", 10: "todo" };
-    const why = { 10: "on a key, at the end" };
-    for (const s of KITCHEN.slice(3, 9)) {
+    const state = { 1: "done", 2: "done", 3: "done", 12: "todo" };
+    const why = { 12: "on a key, at the end" };
+    for (const s of KITCHEN.slice(3, 11)) {
       state[s.n] = st[s.name]?.state ?? "todo";
       why[s.n] = st[s.name]?.why;
     }
@@ -376,10 +383,25 @@ export class Run {
       await this.#done(`added ${d.added?.length ?? 0}, changed ${d.changed?.length ?? 0}, removed ${d.removed?.length ?? 0}`);
     }
 
-    // 5: the gates.
-    if (st.gates.state === "done") await this.#skip(5, "already done");
+    // 5: the team.
+    if (st.team.state === "done") await this.#skip(5, st.team.why);
     else {
       this.#step(5);
+      this.#must(await this.#sh(c().team, { input: this.#teamConfig() }));
+      await this.#done("kitchen.config: [paths.shared] and [team]");
+    }
+
+    // 6: the board. Before the gates: git's card gate takes a new card only with the owner key, which step 9 makes.
+    if (st.board.state === "done") await this.#skip(6, st.board.why);
+    else {
+      this.#step(6);
+      await this.#board(c(), has);
+    }
+
+    // 7: the gates.
+    if (st.gates.state === "done") await this.#skip(7, "already done");
+    else {
+      this.#step(7);
       this.#note("omp: not wired by prep yet: jstack has no omp bridge to point at");
       this.#must(await this.#sh(c().hooks));
       const payload = smokePayload(repo);
@@ -399,10 +421,10 @@ export class Run {
       await this.#done(`claude-code and git wired${g.was && g.changed ? `, chaining to ${g.was}` : ""}; the gate refused git clean`);
     }
 
-    // 6: the kitchen's card.
-    if (st.card.state === "done") await this.#skip(6, "already done");
+    // 8: the kitchen's card.
+    if (st.card.state === "done") await this.#skip(8, "already done");
     else {
-      this.#step(6);
+      this.#step(8);
       if (!has("dashboard/dash.config.ts")) {
         this.#must(await this.#sh(c().init));
         this.manifest.set({ configWritten: true });
@@ -417,11 +439,11 @@ export class Run {
       await this.#done(`${this.card.name}, chef ${this.card.chef ?? "?"}, port ${this.card.port ?? "?"}`);
     }
 
-    // 7: the build.
-    if (!this.mac) await this.#skip(7, "macOS only");
-    else if (st.build.state === "done") await this.#skip(7, "already done");
+    // 9: the build.
+    if (!this.mac) await this.#skip(9, "macOS only");
+    else if (st.build.state === "done") await this.#skip(9, "already done");
     else {
-      this.#step(7);
+      this.#step(9);
       // Whether the owner key was there before: dash install makes it, and undo deletes it only when this run did.
       this.manifest.set({ keychainExisted: (await capture(c().keychain)).code === 0 });
       const r = this.#must(await this.#sh(c().install, { env: { npm_config_progress: "false" } }));
@@ -432,11 +454,11 @@ export class Run {
       await this.#done(`built in ${Math.round(r.ms / 1000)} s; the owner key is in your login Keychain`);
     }
 
-    // 8: start the display.
-    if (!this.mac) await this.#skip(8, "macOS only");
-    else if (st.key.state === "done") await this.#skip(8, "already done");
+    // 10: start the display.
+    if (!this.mac) await this.#skip(10, "macOS only");
+    else if (st.key.state === "done") await this.#skip(10, "already done");
     else {
-      this.#step(8);
+      this.#step(10);
       if (f.running) this.#must(await this.#sh(c().stop));
       const r = this.#must(await this.#sh(c().start));
       this.manifest.set({ displayStarted: true });
@@ -446,11 +468,11 @@ export class Run {
       await this.#done(`the display answers on ${url}`);
     }
 
-    // 9: start at login.
-    if (!this.mac) await this.#skip(9, "macOS only");
-    else if (["done", "skip"].includes(st.login.state)) await this.#skip(9, st.login.why);
+    // 11: start at login.
+    if (!this.mac) await this.#skip(11, "macOS only");
+    else if (["done", "skip"].includes(st.login.state)) await this.#skip(11, st.login.why);
     else {
-      this.#step(9);
+      this.#step(11);
       // Undo removes the LaunchAgent only when this run made it.
       this.manifest.set({ loginExisted: fs.existsSync(plist(this.card.name)) });
       if (this.wantLogin) {
@@ -464,15 +486,15 @@ export class Run {
       }
     }
 
-    // 10: plate it. Only paths that are there: git add refuses a path that matches nothing.
-    this.#step(10);
+    // 12: plate it. Only paths that are there: git add refuses a path that matches nothing.
+    this.#step(12);
     this.plate = this.plate.filter((p) => has(p));
     const status = this.plate.length ? await this.#sh(c().plateStatus) : { out: "" };
     if (!status.out.trim()) await this.#done("nothing to commit");
     else {
-      const yes = await this.events.ask({ id: "commit", n: 10, text: `Commit ${this.plate.join(", ")} now?`, choices: yesNo, default: false });
+      const yes = await this.events.ask({ id: "commit", n: 12, text: `Commit ${this.plate.join(", ")} now?`, choices: yesNo, default: false });
       if (!yes) {
-        this.events.emit({ type: "skipped", n: 10, why: "you said no" });
+        this.events.emit({ type: "skipped", n: 12, why: "you said no" });
         this.#note(`to commit it yourself: ${shq(c().add)} && ${shq(c().commit)}`);
         await this.#record("skipped", "you said no");
       } else {
@@ -485,6 +507,68 @@ export class Run {
     }
     writeState(repo, { version: this.version });
     return this.#end(0, `plated: jstack ${this.version} in ${repo}`);
+  }
+
+  /** kitchen.config's text: the checkout's own [paths.shared] and [team], or the run stops here. */
+  #teamConfig() {
+    const from = path.join(this.oct, "kitchen.config");
+    const text = fs.existsSync(from) ? kitchenConfig(this.card.name, fs.readFileSync(from, "utf8")) : null;
+    if (text) return text;
+    throw new Fail(1, {
+      exit: 1,
+      cmd: `cat ${from}`,
+      message: `${from} has no [paths.shared] and [team] for the kitchen to copy`,
+      fix: `git -C ${this.oct} diff -- kitchen.config`,
+    });
+  }
+
+  /**
+   * Step 6: the area's README (and its own commit, when git keeps it), then the first card through the checkout's
+   * card library, which commits it as `card: KIT-1 created`. The manifest keeps HEAD before and after, the files and
+   * whether the card key is new, so undo can take the board back out while nobody has built on it.
+   */
+  async #board(c, has) {
+    const { repo } = this;
+    try {
+      createRequire(path.join(this.oct, "jstack/dashboard/core/cards/card.ts")).resolve("yaml");
+    } catch {
+      throw new Fail(2, {
+        exit: 2,
+        cmd: `node ${this.j}/orders/orders.ts new`,
+        message: "the checkout's card library can't load: its packages aren't installed",
+        fix: `npm --prefix ${this.oct} install`,
+      });
+    }
+    const git = async (...a) => (await capture(["git", "-C", repo, ...a])).out.trim() || null;
+    const keyDir = await git("rev-parse", "--path-format=absolute", "--git-common-dir");
+    const key = keyDir && path.join(keyDir, "jstack", "card.key");
+    const keyBefore = Boolean(key && fs.existsSync(key));
+    const from = await git("rev-parse", "-q", "--verify", "HEAD");
+    const files = [];
+    const record = async () =>
+      this.manifest.set({
+        board: {
+          from, to: await git("rev-parse", "-q", "--verify", "HEAD"),
+          files: files.map((p) => ({ path: p, sha: sha(path.join(repo, p)) })),
+          key: !keyBefore && key && fs.existsSync(key) ? key : null,
+        },
+      });
+    try {
+      if (!has(AREA.readme)) {
+        this.#must(await this.#sh(c.area, { input: areaReadme() }));
+        files.push(AREA.readme);
+        if ((await this.#sh(c.checkIgnoreArea)).exit !== 0) {
+          this.#must(await this.#sh(c.areaAdd));
+          this.#must(await this.#sh(c.areaCommit));
+        }
+      }
+      const chef = this.card.chef ?? "the chef";
+      const made = P.envelope(this.#must(await this.#sh(c.firstCard, { input: firstCard(chef) })).out)?.data ?? {};
+      if (made.path) files.push(made.path);
+      await this.#done(`${made.id} "${FIRST_CARD}", an idea for ${chef}`);
+    } finally {
+      await record();
+    }
   }
 
   /** --dry-run: every probe, every preview, no writes (§9). */
@@ -503,7 +587,17 @@ export class Run {
     };
     this.#step(4, { dry: true });
     await this.#done(preview(await this.#sh(c.syncDry)));
-    this.#step(5, { dry: true });
+    const later = (n, name, argvs) => {
+      const s = st[name];
+      if (!s || ["done", "skip"].includes(s.state)) return this.#skip(n, s?.why ?? "already done");
+      this.#step(n, { dry: true });
+      this.#note(`would run ${argvs.map(shq).join(", then ")}. This one can't be previewed.`);
+      return this.#done("not run: dry run");
+    };
+    const area = !has(AREA.readme);
+    await later(5, "team", [c.team]);
+    await later(6, "board", [...(area ? [c.area, c.areaAdd, c.areaCommit] : []), c.firstCard]);
+    this.#step(7, { dry: true });
     if (has("kitchen/hooks")) {
       const claude = preview(await this.#sh(c.hooksDry));
       const g = has("kitchen/git-hooks") ? preview(await this.#sh(c.gitHooksDry)) : "not previewed: no kitchen/git-hooks/ yet";
@@ -513,7 +607,7 @@ export class Run {
       this.#note(`would run ${shq(c.hooks)}, then ${shq(c.gitHooks)}. The gates arrive with sync, so they can't be previewed yet.`);
       await this.#done("not previewed: no kitchen/hooks/ yet");
     }
-    this.#step(6, { dry: true });
+    this.#step(8, { dry: true });
     if (f.hasConfig) this.#note("dashboard/dash.config.ts exists; dash init leaves it alone");
     else if (f.hasDash) await this.#sh(c.initDry);
     else this.#note(`would run ${shq(c.init)}. dash init arrives with sync, so it can't be previewed yet.`);
@@ -522,21 +616,10 @@ export class Run {
       this.#note(`would run ${line.show}, adding to .gitignore: ${line.lines.map((l) => `+${l}`).join(" ")}`);
     }
     await this.#done("previewed");
-    const later = [
-      [7, "build", [c.install]],
-      [8, "key", [...(f.running ? [c.stop] : []), c.start, c.status]],
-      [9, "login", [this.wantLogin ? c.serviceInstall : c.serviceRemove]],
-    ];
-    for (const [n, name, argvs] of later) {
-      const s = st[name];
-      if (!s || ["done", "skip"].includes(s.state)) await this.#skip(n, s?.why ?? "already done");
-      else {
-        this.#step(n, { dry: true });
-        this.#note(`would run ${argvs.map(shq).join(", then ")}. This one can't be previewed.`);
-        await this.#done("not run: dry run");
-      }
-    }
-    this.#step(10, { dry: true });
+    await later(9, "build", [c.install]);
+    await later(10, "key", [...(f.running ? [c.stop] : []), c.start, c.status]);
+    await later(11, "login", [this.wantLogin ? c.serviceInstall : c.serviceRemove]);
+    this.#step(12, { dry: true });
     this.#note(`would ask, then run ${shq(c.add)} and ${shq(c.commit)}. This one can't be previewed.`);
     await this.#done("not run: dry run");
     return this.#end(0, "dry run: nothing written");

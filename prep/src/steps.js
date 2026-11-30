@@ -9,12 +9,14 @@ export const KITCHEN = [
   { n: 2, name: "checkout", title: "the checkout", writes: "nothing" },
   { n: 3, name: "kitchen", title: "the kitchen", writes: "nothing" },
   { n: 4, name: "sync", title: "copy jstack in", writes: "kitchen/ (with kitchen/invariants-baseline.json), dashboard/" },
-  { n: 5, name: "gates", title: "the gates", writes: ".claude/settings.json, git's core.hooksPath" },
-  { n: 6, name: "card", title: "the kitchen's card", writes: "dashboard/dash.config.ts, dashboard/.gitignore, .gitignore" },
-  { n: 7, name: "build", title: "the build", writes: "dashboard/node_modules/, dashboard/.next/, a Keychain item, .git/jstack/owner.pub", network: true, mac: true },
-  { n: 8, name: "key", title: "start the display", writes: ".scratch/dash/", mac: true },
-  { n: 9, name: "login", title: "start at login", writes: "~/Library/LaunchAgents/", mac: true },
-  { n: 10, name: "plate", title: "plate it", writes: "a commit" },
+  { n: 5, name: "team", title: "the team", writes: "kitchen.config" },
+  { n: 6, name: "board", title: "the board", writes: ".plans/kitchen/ and its first card, each its own commit; .git/jstack/card.key" },
+  { n: 7, name: "gates", title: "the gates", writes: ".claude/settings.json, git's core.hooksPath" },
+  { n: 8, name: "card", title: "the kitchen's card", writes: "dashboard/dash.config.ts, dashboard/.gitignore, .gitignore" },
+  { n: 9, name: "build", title: "the build", writes: "dashboard/node_modules/, dashboard/.next/, a Keychain item, .git/jstack/owner.pub", network: true, mac: true },
+  { n: 10, name: "key", title: "start the display", writes: ".scratch/dash/", mac: true },
+  { n: 11, name: "login", title: "start at login", writes: "~/Library/LaunchAgents/", mac: true },
+  { n: 12, name: "plate", title: "plate it", writes: "a commit" },
 ];
 
 export const WORKSHOP = [
@@ -25,7 +27,37 @@ export const WORKSHOP = [
 ];
 
 /** The paths a kitchen run writes. Uncommitted changes here refuse the run: undo couldn't tell them from prep's. */
-export const WRITES = ["kitchen", "dashboard", ".claude/settings.json", ".gitignore"];
+export const WRITES = ["kitchen", "dashboard", ".claude/settings.json", ".gitignore", "kitchen.config"];
+
+/** The board prep seeds: one area, whose README gives the card IDs their prefix, and a first idea for the chef. */
+export const AREA = { name: "kitchen", dir: ".plans/kitchen", readme: ".plans/kitchen/README.md", prefix: "KIT", title: "The kitchen" };
+export const FIRST_CARD = "Write the first order";
+
+/** The sections of the checkout's own kitchen.config a new kitchen gets. */
+const TEAM_SECTIONS = ["paths.shared", "team"];
+
+/** kitchen.config for a new kitchen: the checkout's [paths.shared] and [team] as they are, under a line naming the
+ *  kitchen. from: the checkout's kitchen.config. Null when it lacks either section. */
+export function kitchenConfig(name, from) {
+  const sections = new Map();
+  let cur = null;
+  for (const line of from.split("\n")) {
+    const head = /^\[([^\]]+)\]/.exec(line);
+    if (head) sections.set(head[1], (cur = TEAM_SECTIONS.includes(head[1]) ? [line] : null));
+    else cur?.push(line);
+  }
+  const kept = TEAM_SECTIONS.map((s) => sections.get(s));
+  if (kept.some((lines) => !lines)) return null;
+  const body = kept.map((lines) => lines.join("\n").trimEnd()).join("\n\n");
+  return `# ${name}'s kitchen: the shared paths and the team, as open-coding-tools' own kitchen.config sets them.\n\n${body}\n`;
+}
+
+/** The board's area README: the front matter card IDs take their prefix from. */
+export const areaReadme = () =>
+  `---\ntitle: ${AREA.title}\nprefix: ${AREA.prefix}\nstatus: active\n---\n\n# ${AREA.title}\n\nCards about the kitchen itself.\n`;
+
+/** The first card, as orders.ts new reads it on stdin. JSON is YAML, so any chef's name goes in as it is. */
+export const firstCard = (chef) => `title: ${FIRST_CARD}\narea: ${AREA.name}\nowner: ${JSON.stringify(chef)}\n`;
 
 /** jstack's shared parts in the checkout, the ones sync refuses to copy while they hold uncommitted changes. */
 export const SHARED = [
@@ -52,7 +84,7 @@ export function smokePayload(repo) {
 /**
  * Every command a kitchen run can run, from the kitchen's root.
  * j: the checkout's jstack folder relative to the kitchen (../open-coding-tools/jstack when it sits beside it).
- * card: { name, chef, port, modules }. version: what sync reported, for the commit message. plate: the paths step 10
+ * card: { name, chef, port, modules }. version: what sync reported, for the commit message. plate: the paths step 12
  * commits, WRITES less any the repo ignores.
  */
 export function commands({ j, card = {}, version = "", plate = WRITES }) {
@@ -73,6 +105,14 @@ export function commands({ j, card = {}, version = "", plate = WRITES }) {
     smoke: ["bash", "kitchen/hooks/archive-not-delete.sh"],
     init,
     initDry: [...init, "--dry-run"],
+    // set -C: the shell refuses to write over a file that is there, so neither write ever clobbers the chef's own.
+    team: ["sh", "-c", "set -C; cat > kitchen.config"],
+    area: ["sh", "-c", `mkdir -p ${AREA.dir} && set -C && cat > ${AREA.readme}`],
+    checkIgnoreArea: ["git", "check-ignore", "-q", AREA.readme],
+    areaAdd: ["git", "add", "--", AREA.readme],
+    areaCommit: ["git", "commit", "-m", "Open the kitchen's board", "--", AREA.readme],
+    // The checkout's orders.ts and card library: the kitchen's copy can't load until step 9 installs its packages.
+    firstCard: ["node", `${j}/orders/orders.ts`, "new", "--kitchen", ".", "--json"],
     config: [DASH, "config", "--json"],
     checkIgnore: ["git", "check-ignore", "-q", ".scratch/dash/dash.log"],
     checkIgnoreLocks: ["git", "check-ignore", "-q", "card.md.lock"],
@@ -140,7 +180,7 @@ export const FIXES = [
     },
   },
   {
-    // Step 8: dash start finds the port taken. The fix only reads: what listens there.
+    // Step 10: dash start finds the port taken. The fix only reads: what listens there.
     code: "port-taken",
     message: /^something else answers on /,
     fix: /^lsof -nP -iTCP:(\d{1,5}) -sTCP:LISTEN$/,
