@@ -8,7 +8,7 @@ now (`private: true`, used through the repo's npm workspace).
   The reader picks with the Appearance menu; `?scheme=` and `?mode=` work in links.
 - **Self-hosted fonts.** Bricolage Grotesque, Karla, Caveat and JetBrains Mono, Latin subset,
   OFL 1.1 (licences in `fonts/`). No font service, analytics or CDN is ever asked for anything.
-- **Diagrams at build time.** Every `mermaid` block and every `{% chart %}` becomes SVG through
+- **Diagrams at build time.** Every `mermaid` block becomes SVG through
   Pele, themed from the scheme's tokens; statechart groups and broken-rule marks take the
   scheme's colours (Sketchbook's pastels in that scheme). A diagram wider than the column is
   laid out again to fit; one that still does not fit is drawn at no less than 80% of full size
@@ -35,7 +35,7 @@ export default function (config) {
     label: "Docs",
     store: "my-kitchen.docs",       // localStorage prefix for the reader's scheme and mode
     twins: true,                     // publish each page's Markdown beside it
-    base: import.meta.dirname,       // where {% chart %}, {% drawing %} and {% glossary %} paths are read from
+    base: import.meta.dirname,       // where {% drawing %} and {% glossary %} paths are read from
     sections: [{ id: "home", name: "Start here" }, { id: "guide", name: "Guide" }],
   });
   return { markdownTemplateEngine: "njk" };

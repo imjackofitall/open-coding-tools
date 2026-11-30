@@ -6,7 +6,7 @@
 //   config.addPlugin(design, { title, label, store, sections, twins: true, base: import.meta.dirname });
 //
 // Pages use the layout "design.njk". `sections` is [{ id, name }]; a page joins one with `section`
-// and sorts by `order`. `base` is the folder `{% chart %}` paths are read from.
+// and sorts by `order`. `base` is the folder `{% drawing %}` and `{% glossary %}` paths are read from.
 import fs from "node:fs";
 import path from "node:path";
 import { PeleError, render } from "pele";
@@ -82,11 +82,6 @@ export function drawing(source, caption = "", step = Infinity, file = "a drawing
   return figure(id, Math.ceil(width), svg, caption);
 }
 
-/** A statechart from pstack's statechart without its Legend: the block `state "Legend" as legend { … }`
- *  and the `class lgN …` lines that colour its entries. */
-const withoutLegend = (chart) =>
-  chart.replace(/^\s*state "Legend" as legend \{[\s\S]*?^\s*\}\n/m, "").replace(/^\s*class lg\d+ .*\n/gm, "");
-
 // Headings get ids, anchors and an "On this page" entry; tables, callouts and code blocks become
 // cards the Sketchbook scheme draws as sketched surfaces (`sk` means nothing in the other schemes).
 // Regexes over the Markdown's own HTML, not a parser: fine while pages stay plain.
@@ -147,13 +142,6 @@ export default function design(config, options = {}) {
     md.renderer.rules.fence = (tokens, i, opts, env, self) =>
       tokens[i].info.trim() === "mermaid" ? diagram(tokens[i].content) : fence(tokens, i, opts, env, self);
   });
-  // {% chart "models/<name>/<config>.mmd", "caption" %}: a chart generated from a checked model.
-  // The caption names the colours, so the chart's own Legend box is left out: it said the same
-  // thing again, in the rule's TLA+ name, and was the widest part of a small chart.
-  // The caption's first sentence is also the chart's accessible title.
-  const titled = (chart, caption) => chart.replace(/^stateDiagram-v2$/m, `$&\n  accTitle: ${caption.split(/(?<=\.) /)[0]}`);
-  config.addShortcode("chart", (file, caption) =>
-    diagram(titled(withoutLegend(fs.readFileSync(path.join(settings.base, file), "utf8")), caption), caption));
   // {% drawing "drawings/<page>/<name>.svg", "caption", step %}: a drawing made by hand; the
   // caption and the step (of a series, from 1) may be left out.
   config.addShortcode("drawing", (file, caption, step) =>
