@@ -29,3 +29,4 @@ node_modules/
 
 # LLM
 .agents/
+__pycache__/
