@@ -8,7 +8,7 @@
 <path d="M40,132 C90,129 150,129 216,132" fill="none" stroke="#A6B0BA" stroke-width="2" stroke-linecap="round"/>
 <!-- the smell, and the sniffs -->
 <path d="M250,16 C242,22 250,28 242,34 C234,40 242,46 234,52" fill="none" stroke="#A6B0BA" stroke-width="2" stroke-linecap="round"/>
-<path d="M243,-4 C246,-1 246,3 243,6 M249,-8 C253,-3 253,3 249,8" fill="none" stroke="#616D7A" stroke-width="2" stroke-linecap="round"/>
+<path d="M243,-4 C246,-1 246,3 243,6 M249,-8 C253,-3 253,3 249,8" fill="none" stroke="#76818D" stroke-width="2" stroke-linecap="round"/>
 <g filter="url(#halo)"><g filter="url(#wob)" stroke="#26313D" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
   <!-- tail, straight out and still -->
   <path fill="#26313D" d="M66,73 C54,70 42,64 33,56 C31,54 32,53 34,54 C46,60 56,62 70,64 Z"/>

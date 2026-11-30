@@ -6,7 +6,7 @@
   <filter id="halo" x="-5%" y="-5%" width="110%" height="110%"><feMorphology in="SourceAlpha" operator="dilate" radius="2.5" result="d"/><feFlood flood-color="#FBF9F1"/><feComposite in2="d" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 </defs>
 <path d="M40,132 C90,129 150,129 216,132" fill="none" stroke="#A6B0BA" stroke-width="2" stroke-linecap="round"/>
-<path d="M30,84 L44,84 M26,94 L40,94" fill="none" stroke="#A6B0BA" stroke-width="2" stroke-linecap="round"/>
+<path d="M30,84 L44,84 M26,94 L40,94" fill="none" stroke="#76818D" stroke-width="2" stroke-linecap="round"/>
 <g filter="url(#halo)"><g filter="url(#wob)" stroke="#26313D" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
   <!-- tail -->
   <path fill="#26313D" d="M68,74 C52,68 42,58 35,44 C34,40 38,39 40,42 C48,55 58,62 72,66 Z"/>

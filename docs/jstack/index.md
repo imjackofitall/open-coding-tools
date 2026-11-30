@@ -7,6 +7,8 @@ order: 0
 
 jstack takes [pstack](/pstack/)'s way of working and turns it into an interface: a fixed set of parts, verbs and rules that any repo can implement. The kitchen words are Lauren Tan's. A kitchen keeps a factory's volume and adds craft, and the chef's name stays on every plate.
 
+{% drawing "src/assets/jstack/chipolata-sitting.svg", "Chipolata, the kitchen's sausage dog, waits under the pass." %}
+
 ## From one kitchen to a group
 
 First, a single kitchen:

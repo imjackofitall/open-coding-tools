@@ -7,7 +7,7 @@
 </defs>
 <path d="M40,132 C90,129 150,129 216,132" fill="none" stroke="#A6B0BA" stroke-width="2" stroke-linecap="round"/>
 <!-- the wag -->
-<path d="M30,34 C32,26 36,20 42,16 M26,46 C27,40 29,36 32,32 M70,22 C74,28 75,34 74,40 M78,18 C83,26 84,34 82,42" fill="none" stroke="#616D7A" stroke-width="2" stroke-linecap="round"/>
+<path d="M30,34 C32,26 36,20 42,16 M26,46 C27,40 29,36 32,32 M70,22 C74,28 75,34 74,40 M78,18 C83,26 84,34 82,42" fill="none" stroke="#76818D" stroke-width="2" stroke-linecap="round"/>
 <g filter="url(#halo)"><g filter="url(#wob)" stroke="#26313D" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
   <!-- tail, up -->
   <path fill="#26313D" d="M64,72 C56,62 52,48 54,30 C54,27 58,27 58,30 C58,46 62,58 72,66 Z"/>
