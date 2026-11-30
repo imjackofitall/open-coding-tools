@@ -58,11 +58,11 @@ export type Resolved<S extends Sources> = { [K in keyof S]: Sourced<S[K]> };
 /** A write's result. `breaches`: checks that failed after the write landed. */
 export type Written = { ok: true; breaches?: string[]; text?: string } | { ok: false; why: string };
 
-/** One declared action. Nothing else writes. A destructive one needs same-origin and the owner token. */
+/** One declared action. Nothing else writes. Every write needs the owner key (core/writes.ts); `owner` is its
+ *  seed, for a write that signs what it changes (a card's commit). */
 export type WriteSpec<I extends z.ZodType = z.ZodType> = {
   input: I;
-  destructive: boolean;
-  run: (input: z.infer<I>, ctx: { root: string }) => Written | Promise<Written>;
+  run: (input: z.infer<I>, ctx: { root: string; owner: string }) => Written | Promise<Written>;
 };
 
 export type Badge = number | string | null;
@@ -120,8 +120,6 @@ export type DashConfig = {
   modules: string[];
   /** How generic modules read this kitchen, by module id. */
   adapters: Record<string, unknown>;
-  /** The environment variable that holds the owner token for destructive writes. */
-  ownerTokenEnv: string;
   github: { pollSeconds: number; hourlyCap: number };
 };
 

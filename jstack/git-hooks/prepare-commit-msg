@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# jstack checks nothing here: this only runs the kitchen's own hook of this name, if it had one (_chain).
+exec "$(dirname "$0")/_chain" "$(basename "$0")" "$@"

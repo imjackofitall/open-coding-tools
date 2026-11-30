@@ -37,7 +37,7 @@ Every kitchen ships one small CLI with at least these verbs. The names are fixed
 
 The verification skill wraps `snapshot` and `screenshot` with launch, drive, evidence and cleanup steps, and owns the Feature Map: `features/README.md` plus one file per feature, each saying what the feature is, how a user reaches it, how to drive it and what proves it works. Both follow pstack's `create-verification-skill`.
 
-Agents work the board through `node kitchen/cli/jstack.ts card`, which every kitchen gets from jstack. A card is one file, `.plans/<area>/cards/<ID>.md`. Humans write the idea and the acceptance items, and only a human moves a card to Ready or Done. The card verbs read and write through the display's card library, so they need its dependencies installed: `npm --prefix dashboard install` (`dashboard/bin/dash install` does it too).
+Agents work the board through `node kitchen/cli/jstack.ts card`, which every kitchen gets from jstack. A card is one file, `.plans/<area>/cards/<ID>.md`. Humans write the idea and the acceptance items, and only a human moves a card to Ready or Done. The card verbs read and write through the display's card library, so they need its dependencies installed: `npm --prefix dashboard install` (`dashboard/bin/dash install` does it too). In a kitchen that keeps its cards in git, every card write, the agent's or the human's, is its own commit (`card: <ID> <what>`) with a proof git's commit gate checks (section 4), so a card's history is git's.
 
 | Verb | Does |
 |---|---|
@@ -63,7 +63,7 @@ Agents work the board through `node kitchen/cli/jstack.ts card`, which every kit
 
 ## 4. Gates every kitchen keeps
 
-All of them ship in `jstack/hooks/`. A tool-call gate exits 2 to block, with the reason on stderr.
+All of them ship in `jstack/hooks/`. A tool-call gate exits 2 to block, with the reason on stderr. They bind only the runtime they're wired into, so the rules that must hold for every agent and the human also live in git, below.
 
 | Gate | File |
 |---|---|
@@ -79,6 +79,19 @@ All of them ship in `jstack/hooks/`. A tool-call gate exits 2 to block, with the
 | The same hooks under every agent runtime | `_common.sh` reads Claude Code's and omp's tool names; the kitchen wires the hooks into each runtime |
 
 `relative-paths.sh` also ships: it asks for repo-relative paths in shell commands.
+
+### Git's gates
+
+`jstack/git-hooks/` holds git hooks, and `node kitchen/cli/jstack.ts hooks --kitchen . --runtime git` points `core.hooksPath` at the kitchen's copy. Git runs them for every commit, whoever makes it: Claude Code, omp, Codex or the human. The hooks path the kitchen had before is kept in `git config jstack.hooks.chain`, and its hooks still run after jstack's.
+
+| Hook | Refuses a commit when |
+|---|---|
+| `pre-commit` | the invariants check fails (when the commit stages anything outside `.plans/`), or the orders check fails (when it stages anything under `.plans/`) |
+| `commit-msg` | a `fix:` names no requirement and adds none; or a card changes without its proof |
+
+A card's proof is a `Card-Write:` line in the commit message, an HMAC over the change keyed by `.git/jstack/card.key`, which only `jstack card` and the display write. A change only a human makes (a new card, a move to Ready, Done, Idea or Shaping, a verdict, the words, a decided suggestion) also needs a `Card-Owner:` line, signed with the owner key. The owner key's seed lives only in the login Keychain, made by `dash install` with an empty trust list, so macOS asks the human each time something reads it; its public half is `.git/jstack/owner.pub`. `dash open` reads the seed once and hands it to the page, and every page write carries it. A card is never deleted, and a card with edits nobody committed is refused before anything is written.
+
+What this stops: a cook editing a card file, a cook calling the card library as the human, and a cook posting to the display. What it doesn't: a process that turns the hooks off or commits with `--no-verify`, and one that reads `card.key` to forge a write an agent could make anyway. A card commit made that way has no valid proof line, so it shows, and the owner's signature can't be made without the human saying yes.
 
 ## 5. Budgets
 

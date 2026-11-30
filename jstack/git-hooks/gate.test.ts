@@ -1,0 +1,123 @@
+// Tests for the git gates (gate.ts) and the card commits they check (core/cards/proof.ts). Run: node --test jstack/git-hooks/
+// Each test makes a git repo from cli/fixtures/kitchen/ with core.hooksPath at this folder, as `jstack hooks
+// --runtime git` sets it, and commits the way an agent or the display does.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { newSeed, publicOf, writeOwnerPublic } from "../dashboard/core/cards/proof.ts";
+import { Refused } from "../dashboard/core/cards/rules.ts";
+import { change } from "../dashboard/core/cards/store.ts";
+
+const HOOKS = fileURLToPath(new URL(".", import.meta.url));
+const FIXTURES = fileURLToPath(new URL("../cli/fixtures/kitchen/", import.meta.url));
+const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
+const CARD = ".plans/studio/cards/PS-13.md";
+const ben = { kind: "human" as const, name: "Ben" };
+
+let k: string;
+const git = (...args: string[]) => spawnSync("git", ["-C", k, ...args], { encoding: "utf8" });
+const head = () => git("rev-parse", "HEAD").stdout.trim();
+const subject = () => git("log", "-1", "--format=%s").stdout.trim();
+const text = () => fs.readFileSync(path.join(k, CARD), "utf8");
+
+beforeEach(() => {
+  k = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gate-")));
+  fs.cpSync(FIXTURES, k, { recursive: true });
+  // PS-13 waits in shaping, so moving it to ready is the human's next step. Its area has the README orders wants.
+  fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\nstatus: active\n---\n");
+  fs.writeFileSync(path.join(k, CARD), text().replace("status: ready", "status: shaping"));
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  git("add", "-A");
+  git("commit", "-q", "--no-verify", "-m", "the kitchen");
+  git("config", "core.hooksPath", HOOKS);
+});
+afterEach(() => fs.rmSync(k, { recursive: true, force: true }));
+
+/** Commits the working tree as an agent would by hand. */
+function commitByHand(message: string) {
+  git("add", "-A");
+  return git("commit", "-q", "-m", message);
+}
+
+test("GATE-8 a card edited by hand is refused at commit", () => {
+  const before = head();
+  fs.writeFileSync(path.join(k, CARD), text().replace("status: shaping", "status: ready"));
+  const r = commitByHand("move PS-13 to ready");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /PS-13\.md was changed by hand/);
+  assert.equal(head(), before);
+});
+
+test("GATE-8 a move to ready without the owner key is refused", async () => {
+  writeOwnerPublic(k, publicOf(newSeed())!);
+  const before = [head(), text()];
+  // An agent that calls the card library as a human gets the card key's proof, but not the owner's signature.
+  await assert.rejects(change(k, "PS-13", { do: "move", to: "ready" }, ben), (e: Error) => e instanceof Refused && /only the human does that/.test(e.message));
+  assert.deepEqual([head(), text()], before);
+});
+
+test("GATE-8 the human's move with the owner key goes through", async () => {
+  const seed = newSeed();
+  writeOwnerPublic(k, publicOf(seed)!);
+  await change(k, "PS-13", { do: "move", to: "ready" }, ben, { owner: seed });
+  assert.equal(subject(), "card: PS-13 moved to ready");
+  assert.equal(git("status", "--porcelain").stdout, "");
+});
+
+test("GATE-8 an agent's take through jstack card goes through", async () => {
+  const seed = newSeed();
+  writeOwnerPublic(k, publicOf(seed)!);
+  await change(k, "PS-13", { do: "move", to: "ready" }, ben, { owner: seed });
+  const r = spawnSync(process.execPath, [JSTACK, "card", "take", "PS-13", "--agent", "cook-1", "--kitchen", k, "--json"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(subject(), "card: PS-13 took the card");
+  assert.equal(git("status", "--porcelain").stdout, "");
+});
+
+test("CARD-1 a write lands as one commit of the card, with its proof", async () => {
+  const seed = newSeed();
+  writeOwnerPublic(k, publicOf(seed)!);
+  fs.writeFileSync(path.join(k, "notes.md"), "a human's other work, staged\n");
+  git("add", "notes.md");
+  const before = head();
+  await change(k, "PS-13", { do: "log", text: "Looked at it" }, ben, { owner: seed });
+  assert.equal(git("rev-list", "--count", `${before}..HEAD`).stdout.trim(), "1");
+  assert.equal(git("show", "--format=", "--name-only", "HEAD").stdout.trim(), CARD);
+  assert.match(git("log", "-1", "--format=%B").stdout, /^Card-Write: [0-9a-f]+ [0-9a-f]+ [0-9a-f]{64} \.plans\/studio\/cards\/PS-13\.md$/m);
+  assert.match(git("log", "-1", "--format=%B").stdout, /^Card-Owner: [0-9a-f]+ [0-9a-f]+ [0-9a-f]{128} \.plans\/studio\/cards\/PS-13\.md$/m);
+  // The other staged work is still staged, and not in the card's commit.
+  assert.equal(git("diff", "--cached", "--name-only").stdout.trim(), "notes.md");
+});
+
+test("CARD-1 a refused commit puts the card back", async () => {
+  // No owner key in this clone at all: the human-only move cannot be signed, so git refuses it.
+  const before = [head(), text()];
+  await assert.rejects(change(k, "PS-13", { do: "move", to: "ready" }, ben), /git refused to commit/);
+  assert.deepEqual([head(), text()], before);
+  assert.equal(git("status", "--porcelain").stdout, "");
+});
+
+test("CARD-1 a card with uncommitted edits is refused", async () => {
+  fs.writeFileSync(path.join(k, CARD), text().replace("status: shaping", "status: ready"));
+  await assert.rejects(change(k, "PS-13", { do: "log", text: "Hi" }, ben, { owner: newSeed() }), (e: Error) => e instanceof Refused && /edits nobody committed/.test(e.message));
+});
+
+test("a card is never deleted, and a fix commit names its requirement", () => {
+  git("rm", "-q", CARD);
+  let r = git("commit", "-q", "-m", "drop PS-13");
+  assert.match(r.stderr, /A card is never deleted/);
+  git("reset", "-q", "HEAD", "--", CARD);
+  git("checkout", "--", CARD);
+  fs.writeFileSync(path.join(k, "notes.md"), "x\n");
+  git("add", "notes.md");
+  r = git("commit", "-q", "-m", "fix(notes): retry it");
+  assert.match(r.stderr, /names no requirement ID/);
+  r = git("commit", "-q", "-m", "fix(notes): restores GATE-8");
+  assert.equal(r.status, 0, r.stderr);
+});

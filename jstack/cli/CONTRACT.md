@@ -61,8 +61,8 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
 
 ## jstack.ts
 
-- `sync --from <jstack dir> --to <kitchen dir>` copies `worker.md`, `hooks/`, `trail/`, `executive-chef/`,
-  `cli/`, `orders/`, `invariants/` and `formal/` into `<kitchen>/kitchen/`, and the display's `core/`, `app/`,
+- `sync --from <jstack dir> --to <kitchen dir>` copies `worker.md`, `craft.md`, `hooks/`, `git-hooks/`, `trail/`,
+  `executive-chef/`, `cli/`, `orders/`, `invariants/` and `formal/` into `<kitchen>/kitchen/`, and the display's `core/`, `app/`,
   `bin/`, `modules/`, `package.json`, `tsconfig.json`, `next.config.ts`, `proxy.ts`, `vitest.config.ts` and
   `VERSION` into `<kitchen>/dashboard/`.
   Lock entries under `dashboard/` live there; every other entry lives under `kitchen/`. The kitchen's own
@@ -80,7 +80,13 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   `Bash|Write|Edit|MultiEdit|NotebookEdit`, `orders-check` under `PostToolUse` with that matcher (it runs once
   an edit has landed), and `status-claim` under `Stop`. Every other entry is left alone,
   and a second run changes nothing. `data` lists the gates `added` and those already `wired`. `--dry-run`
-  writes nothing. Claude Code is the only runtime until omp has a documented hook bridge.
+  writes nothing. Claude Code is the only agent runtime until omp has a documented hook bridge; git's gates, below,
+  bind every runtime.
+- `hooks --kitchen <kitchen dir> --runtime git [--dry-run]` sets git's `core.hooksPath` to `kitchen/git-hooks`
+  (`jstack/git-hooks` in jstack's own repo), so git runs jstack's gates on every commit, whoever makes it. The path it
+  replaces goes in `git config jstack.hooks.chain`, and the hooks there still run after jstack's. `data` holds
+  `runtime`, `hooksPath`, `was` (the old path or null), `chain`, `changed` and `dryRun`; a second run changes
+  nothing. It exits 2 with `no-git-hooks` before sync, or `not-a-repo` when the kitchen is not a repo's top.
 - `card <verb> [--kitchen <kitchen dir>]` is the agent's side of the board. A card is one file,
   `.plans/<area>/cards/<ID>.md`; `fixtures/README.md` gives its exact bytes and its lock. The verbs read and
   write cards through the display's card library, `dashboard/core/cards/` (beside `cli/` in jstack, beside
@@ -98,10 +104,14 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   - `card log <id> <text>`: adds a log line.
 
   `claim`, `suggest`, `review` and `log` take `--agent <name>`, which defaults to the card's agent. Every write
-  also adds a log line and sets `updated`; its `data` is the card's summary and `did`, the log line. No verb
-  writes a card's body, title or acceptance text, a verdict, or the status `ready` or `done`: those are the
-  human's. Refusals exit 3: `not-ready`, `not-taken`, `not-yours`, `verified`, `unclaimed`, `not-doing`,
-  `card-locked`, `card-changed`, and `refused` for any other rule the card library holds. Missing input exits 2:
+  also adds a log line and sets `updated`; its `data` is the card's summary and `did`, the log line. In a kitchen
+  whose repo top is the kitchen and that does not ignore the card, every write is then its own commit of that card
+  alone, `card: <ID> <did>`, with a `Card-Write:` proof that git's commit gate checks; if git refuses it, the card
+  goes back as it was and the verb exits 3 with `commit-refused`. No verb writes a card's body, title or acceptance
+  text, a verdict, or the status `ready` or `done`: those are the human's, and git refuses them without the owner
+  key's signature. Refusals exit 3: `not-ready`, `not-taken`, `not-yours`, `verified`, `unclaimed`, `not-doing`,
+  `card-locked`, `card-changed`, `card-dirty` (the card has edits nobody committed), `commit-refused`, and `refused`
+  for any other rule the card library holds. Missing input exits 2:
   `no-card`, `bad-id`, `no-item`, `no-agent`, `bad-text`, `bad-card`, `no-card-library`.
 
 ## dash
@@ -112,5 +122,8 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   `dash.config.ts` with these values in place of its guesses. `--modules` picks, in sidebar order, from the
   modules `init` can wire without an adapter. `--dry-run` prints the config and writes nothing.
 - `config --json` reads the loaded config and prints the envelope: `data` has `kitchen`, `chef`, `port`,
-  `modules`, `root` (the repo root, absolute), `label` (the launchd agent's) and `keychain` (the owner token's
-  `service` and `account`). It exits 2 with `no-config` when there is no `dash.config.ts`.
+  `modules`, `root` (the repo root, absolute), `label` (the launchd agent's) and `keychain` (the owner key's
+  Keychain `service` and `account`). It exits 2 with `no-config` when there is no `dash.config.ts`.
+
+`dash key` makes the owner key when there is none (`dash install` runs it), and `dash open` reads it, which macOS
+asks the human about, and opens the page holding it.

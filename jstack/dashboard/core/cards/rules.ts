@@ -69,6 +69,31 @@ export function canMove(card: Card, to: Status, who: Actor): string | null {
 /** The items waiting for a human's verdict: claimed, not yet verified. */
 export const waiting = (card: Card) => card.acceptance.filter((i) => i.claim && !i.verified);
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Why the change from `was` to `now` is one only a human makes, or null when an agent's verbs could have made
+ *  it: take a ready card, claim its items, hand it to review, suggest, log. Git's commit gate asks this of every
+ *  card a commit changes, and a human-only change needs the owner's key. `was` is null for a new card. */
+export function humanOnly(was: Card | null, now: Card): string | null {
+  if (!was) return "it makes a new card";
+  for (const k of ["id", "title", "area", "owner", "size", "created", "body"] as const) if (was[k] !== now[k]) return `it changes the ${k}`;
+  const took = was.status === "ready" && now.status === "doing" && !!now.agent;
+  if (was.status !== now.status && !took && !(was.status === "doing" && now.status === "review"))
+    return `it moves ${now.id} from ${was.status} to ${now.status}`;
+  if (!took && was.agent !== now.agent) return "it changes who has the card";
+  if (!same(was.acceptance.map((i) => i.id), now.acceptance.map((i) => i.id))) return "it adds or removes acceptance items";
+  for (const [n, i] of now.acceptance.entries()) {
+    const o = was.acceptance[n]!;
+    if (o.text !== i.text || o.how !== i.how || o.command !== i.command) return `it changes the words of ${i.id}`;
+    // A new claim clears the verdict; nothing else an agent does touches it.
+    if (!same(o.verified, i.verified) && !(i.verified === null && !same(o.claim, i.claim))) return `it gives the verdict on ${i.id}`;
+  }
+  if (!same(was.suggestions, now.suggestions.slice(0, was.suggestions.length))) return "it decides or changes a suggestion";
+  if (now.suggestions.slice(was.suggestions.length).some((s) => s.state !== "open")) return "it adds a suggestion already decided";
+  if (!same(was.log, now.log.slice(0, was.log.length))) return "it rewrites the log";
+  return null;
+}
+
 /** The card after `action` by `who` at time `at`, with `updated` and the log line set. Throws Refused. */
 export function apply(card: Card, action: Action, who: Actor, at: string): Card {
   if (who.kind === "agent" && !AGENT_MAY.includes(action.do))

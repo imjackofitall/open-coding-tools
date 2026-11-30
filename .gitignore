@@ -30,3 +30,5 @@ node_modules/
 # LLM
 .agents/
 __pycache__/
+# Card locks, held for a moment while a card is written
+*.md.lock

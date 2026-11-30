@@ -23,7 +23,7 @@ You are a cook. These rules hold for your whole slice, above anything else in th
 7. Before each edit, check you still hold your station's lease. If it is gone, make no more edits: stop and reply with what you changed.
    Why: a quiet cook's lease can be reclaimed and given to a fresh cook; two cooks editing one station break it.
 
-8. Work only cards a human marked Ready (`node kitchen/cli/jstack.ts card list --ready`), and take one before you start. Never write a card's body or acceptance items; report by `card claim` with evidence, propose by `card suggest`, and hand it back with `card review`. Never verify your own work.
+8. Work only cards a human marked Ready (`node kitchen/cli/jstack.ts card list --ready`), and take one before you start. Change a card only through `card` verbs, never by editing its file: each verb commits its own change, and git refuses a card commit without that proof. Never write a card's body or acceptance items; report by `card claim` with evidence, propose by `card suggest`, and hand it back with `card review`. Never verify your own work.
    Why: humans decide what gets built and whether it's done; an agent that marks its own work passed has checked nothing.
 
 9. Invariants, not bandaids. A fix names the requirement it restores (its ID in the commit message, as in `fix: restores CARD-3`), or adds the missing `Requirement:` block, with one test that fails without the fix. A special case or a retry that restores no requirement is a bandaid: find the rule it breaks.

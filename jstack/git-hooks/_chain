@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Runs the hook that core.hooksPath pointed at before jstack took it over: `git config jstack.hooks.chain` (set by
+# `jstack hooks --runtime git`), else the repo's own hooks folder. So a kitchen's own hooks keep running.
+#   _chain <hook name> [args...]   with the hook's stdin
+name=$1
+shift
+here=$(cd "$(dirname "$0")" && pwd)
+prev=$(git config --get jstack.hooks.chain) || prev="$(git rev-parse --git-common-dir)/hooks"
+hook="$prev/$name"
+[ -f "$hook" ] && [ -x "$hook" ] || exit 0
+[ "$(cd "$(dirname "$hook")" && pwd)" = "$here" ] && exit 0
+exec "$hook" "$@"

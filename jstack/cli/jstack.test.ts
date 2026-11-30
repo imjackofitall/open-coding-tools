@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { publicOf } from "../dashboard/core/cards/proof.ts";
 
 const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
 const J = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
@@ -190,6 +191,30 @@ describe("hooks", () => {
     r = hooks();
     assert.deepEqual([r.code, r.env.data.added, read(settings)], [0, [], before]);
   });
+
+  test("SYNC-6 wires git's hooks path once and keeps the kitchen's own hooks running", () => {
+    const k = path.join(TMP, "git-hooks");
+    fs.rmSync(k, { recursive: true, force: true });
+    fs.mkdirSync(k, { recursive: true });
+    fs.cpSync(path.join(J, "git-hooks"), path.join(k, "kitchen/git-hooks"), { recursive: true });
+    write(k, { ".githooks/post-commit": "#!/bin/sh\necho ran > .scratch-post-commit\n", "README.md": "hi\n" });
+    fs.chmodSync(path.join(k, ".githooks/post-commit"), 0o755);
+    const git = (...a: string[]) => spawnSync("git", ["-C", k, ...a], { encoding: "utf8" });
+    git("init", "-q");
+    git("config", "core.hooksPath", ".githooks");
+    const hooks = (...a: string[]) => run("hooks", "--kitchen", k, "--runtime", "git", ...a);
+    let r = hooks("--dry-run");
+    assert.deepEqual([r.code, r.env.data.changed, git("config", "core.hooksPath").stdout.trim()], [0, true, ".githooks"]);
+    r = hooks();
+    assert.deepEqual(r.env.data, { runtime: "git", hooksPath: "kitchen/git-hooks", was: ".githooks", chain: ".githooks", changed: true, dryRun: false });
+    r = hooks();
+    assert.deepEqual([r.env.data.changed, r.env.data.chain], [false, ".githooks"]);
+    assert.deepEqual([git("config", "core.hooksPath").stdout.trim(), git("config", "jstack.hooks.chain").stdout.trim()], ["kitchen/git-hooks", ".githooks"]);
+    // The kitchen's own post-commit runs through jstack's.
+    git("add", "README.md");
+    git("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--no-verify", "-m", "readme");
+    assert.equal(read(path.join(k, ".scratch-post-commit")), "ran\n");
+  });
 });
 
 /** bin/dash with the env a kitchen gives it. */
@@ -249,7 +274,7 @@ describe("bin/dash init and config, in a throwaway repo with the real display sy
       modules: ["machine", "overview"],
       root: fs.realpathSync(k),
       label: "com.jstack.dash.plate",
-      keychain: { service: "jstack dash", account: "plate" },
+      keychain: { service: "jstack dash owner", account: "plate" },
     });
     assert.equal(env.sources[0].source, fs.realpathSync(config));
   });
@@ -265,13 +290,59 @@ describe("bin/dash init and config, in a throwaway repo with the real display sy
       'import { defineConfig } from "./core/contract";\nimport { kitchen, View } from "./plate";\n' +
         "export const modules = [View({ n: 1 })];\n" +
         'export default defineConfig({ kitchen, chef: "Ann Lee", repo: { root: "..", remote: "origin" }, port: 4100,\n' +
-        '  design: { scheme: "sketchbook" }, modules: ["plate"], adapters: {}, ownerTokenEnv: "DASH_OWNER_TOKEN",\n' +
+        '  design: { scheme: "sketchbook" }, modules: ["plate"], adapters: {},\n' +
         "  github: { pollSeconds: 45, hourlyCap: 60 } });\n",
     );
     const p = dash(k, "config", "--json");
     assert.equal(p.status, 0, p.stdout + p.stderr);
     const data = JSON.parse(p.stdout).data;
     assert.deepEqual([data.kitchen, data.chef, data.port, data.modules], ["plate", "Ann Lee", 4100, ["plate"]]);
+  });
+
+  test("key makes the owner key once, readable only with the human's say-so, and drops the old token", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {
+    // A stand-in for security(1) first on PATH: an item is a file named <service>.<account>, and each call is logged.
+    const bin = path.join(ROOT, ".scratch/h1/bin");
+    const items = path.join(ROOT, ".scratch/h1/keychain");
+    fs.rmSync(path.dirname(bin), { recursive: true, force: true });
+    write(bin, {
+      security: `#!/bin/sh
+echo "$*" >> "$STUB_KEYCHAIN/calls"
+cmd=$1; shift; s=; a=; w=
+while [ $# -gt 0 ]; do
+  case $1 in -s) s=$2; shift ;; -a) a=$2; shift ;; -l|-T) shift ;;
+    -w) if [ $# -gt 1 ]; then w=$2; shift; else w=READ; fi ;; esac
+  shift
+done
+item="$STUB_KEYCHAIN/$s.$a"
+case $cmd in
+  find-generic-password) [ -f "$item" ] || exit 44; [ "$w" = READ ] && cat "$item"; exit 0 ;;
+  add-generic-password) [ -f "$item" ] && exit 45; printf %s "$w" > "$item" ;;
+  delete-generic-password) [ -f "$item" ] || exit 44; rm "$item" ;;
+esac
+`,
+      [`../keychain/jstack dash.plate`]: "an old token anyone could read",
+    });
+    fs.chmodSync(path.join(bin, "security"), 0o755);
+    dash(k, "init", ...FLAGS);
+    const env = { ...process.env };
+    env.PATH = `${bin}:${process.env.PATH}`;
+    env.STUB_KEYCHAIN = items;
+    delete env.DASH_PORT;
+    delete env.DASH_ROOT;
+    const key = () => spawnSync(path.join(k, "dashboard/bin/dash"), ["key"], { encoding: "utf8", timeout: 60_000, env });
+    let p = key();
+    assert.equal(p.status, 0, p.stdout + p.stderr);
+    const seed = read(path.join(items, "jstack dash owner.plate"));
+    assert.ok(!fs.existsSync(path.join(items, "jstack dash.plate")));
+    assert.equal(read(path.join(k, ".git/jstack/owner.pub")).trim(), publicOf(seed));
+    // Made with an empty trust list, so every read of the seed asks the human; nothing read it with -w.
+    const calls = read(path.join(items, "calls"));
+    assert.ok(calls.includes(`add-generic-password -s jstack dash owner -a plate -l jstack dash owner -T  -w ${seed}`), calls);
+    assert.ok(!/find-generic-password .* -w/.test(calls), calls);
+    p = key();
+    assert.equal(p.status, 0, p.stdout + p.stderr);
+    assert.equal(read(path.join(items, "calls")).match(/^add-generic-password/gm)?.length, 1);
+    fs.rmSync(path.dirname(bin), { recursive: true, force: true });
   });
 });
 

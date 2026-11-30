@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# jstack's pre-commit (gate.ts says what it checks), then the kitchen's own pre-commit, if it had one (_chain).
+here=$(cd "$(dirname "$0")" && pwd)
+node "$here/gate.ts" pre-commit || exit 1
+exec "$here/_chain" pre-commit "$@"

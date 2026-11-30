@@ -34,7 +34,7 @@ Then the chef's actions, added:
 | `sources/run` | runs only named commands: fixed argv, argument checked against a pattern, result cached for the command's TTL, never a shell string |
 | `sampler` | one timer per process; each module ticks at its own interval; a module whose inputs did not change is not re-derived |
 | `stream` | server-sent events; a client subscribes to `badges` plus the modules it shows; patches carry only changed sections; a failed read ends the stream so the page shows Reconnecting, never stale data as live |
-| `writes` | each write is declared by a module with its zod input; destructive writes need the owner token; every write fires `written` so pages update within 200 ms |
+| `writes` | each write is declared by a module with its zod input; every write needs the owner key; every write fires `written` so pages update within 200 ms |
 | `shell` | sidebar with icon, name and badge; keys 1-9 and 0; narrow-window icon grid; light, dark and system; skip link; each module's h1 first |
 | `ui` | Table, Badge, Tile, Sparkline, Bar, CopyChip, Tooltip, Age, Markdown (lazy), Empty and Missing states |
 | `cli` | `dash list`, `dash <id>` (plain text table), `dash <id> --json`, `dash check` (budgets below) |
@@ -149,7 +149,7 @@ One path, run from the kitchen's root. It needs macOS, Node 24 or later, and an 
 
    Then edit `dashboard/dash.config.ts`: pick a free `port` (3333 by default), and wire the modules this kitchen wants. A generic module built from an adapter, such as `orders` or `cooks`, says how in its `README.md`. The kitchen's adapters go in `dashboard/adapters/` and its own modules in `dashboard/modules/<kitchen>/`. `dash.config.ts` exports `modules` (each module's code), `commands` (their allowlisted commands) and the config, whose `modules` lists the ids shown, in sidebar order. `dashboard/bin/dash config` prints what the display loads from it; with `--json` it prints the envelope in `kitchen/cli/CONTRACT.md`, with the launchd label and the Keychain account too.
 
-3. Install and build. This runs `npm install`, copies the design system's stylesheets and fonts from the `open-coding-tools` checkout that `kitchen/jstack.lock` names, and runs `next build`:
+3. Install and build. This runs `npm install`, copies the design system's stylesheets and fonts from the `open-coding-tools` checkout that `kitchen/jstack.lock` names, runs `next build`, and makes the owner key (`dash key` makes it on its own):
 
    ```sh
    dashboard/bin/dash install
@@ -162,13 +162,9 @@ One path, run from the kitchen's root. It needs macOS, Node 24 or later, and an 
    dashboard/bin/dash open
    ```
 
-   `dash status` says whether it runs and answers (exit 0) or not (exit 1), and `dash stop` stops it. The first start makes the owner token for destructive writes and keeps it in the login Keychain. To read it:
+   `dash status` says whether it runs and answers (exit 0) or not (exit 1), and `dash stop` stops it. The pid file and the log are in `.scratch/dash/` under the repo root. The kitchen's `.gitignore` must ignore `.scratch/`.
 
-   ```sh
-   security find-generic-password -s "jstack dash" -a "<kitchen>" -w
-   ```
-
-   `<kitchen>` is the config's `kitchen` name. `dash init` sets it to the repo's folder name; use the new name if you changed it. The pid file and the log are in `.scratch/dash/` under the repo root. The kitchen's `.gitignore` must ignore `.scratch/`.
+   Every write from the page needs the owner key. `dash install` makes it once and keeps it in the login Keychain (service `jstack dash owner`, account the config's `kitchen`) with an empty trust list, so macOS asks you each time anything reads it, and writes its public half to `.git/jstack/owner.pub`. `dash open` reads it (say Allow, not Always Allow) and opens the page holding it; the page keeps it for that tab and takes it out of the address. A cook that posts to the display without it gets 403. Every card write is then its own commit, signed with the key, which git's commit gate checks.
 
 5. Start it at login, if wanted. This writes a per-user launchd agent in `~/Library/LaunchAgents/` and needs no sudo:
 
@@ -200,7 +196,7 @@ dashboard/bin/dash start
 
 ## Writes
 
-Writes are the chef's actions: answer a question, move a card, archive. A module declares each action, its zod input and the command or file it touches. Nothing else writes. Destructive actions need the owner token set in the server's environment.
+Writes are the chef's actions: answer a question, move a card, archive. A module declares each action, its zod input and the command or file it touches. Nothing else writes, and every write needs the owner key, which only the page `dash open` opened holds.
 
 ## No telemetry
 

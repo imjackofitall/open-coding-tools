@@ -2,7 +2,7 @@
 import { lazy } from "react";
 import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import { defineModule, type Ran, type Read, type WriteSpec } from "./contract";
+import { defineModule, type Ran, type Read } from "./contract";
 
 describe("contract", () => {
   it("hands derive a Read it must check, never a bare value", () => {
@@ -27,11 +27,5 @@ describe("contract", () => {
       View: lazy(async () => ({ default: () => null })),
     });
     expectTypeOf(mod.derive).returns.toEqualTypeOf<{ failed: string[] }>();
-  });
-
-  it("refuses a write that does not say whether it is destructive", () => {
-    // @ts-expect-error destructive is required: an undeclared flag must never default to allowed
-    const w: WriteSpec = { input: z.object({ plan: z.string() }), run: () => ({ ok: true }) };
-    expectTypeOf(w).not.toBeAny();
   });
 });

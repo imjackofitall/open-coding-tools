@@ -1,9 +1,11 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ModuleDef } from "../contract.ts";
 import { handleWrite, OWNER_HEADER } from "../writes.ts";
 import type { Action, Actor } from "./index.ts";
+import { newSeed, publicOf, writeOwnerPublic } from "./proof.ts";
 import { change, create, loadCard } from "./store.ts";
 import { cardWrites } from "./writes.ts";
 
@@ -153,19 +155,33 @@ describe("card writes", () => {
     await refused(create(root, { area: "studio", title: "Mine" }, cook), /only a human makes a card/);
   });
 
-  it("runs through the display's write route, with the owner token on removal", async () => {
-    const TOKEN = "t".repeat(32);
+  it("runs through the display's write route only with the owner key, each write one commit past git's gate", async () => {
+    // A kitchen of its own: a git repo with jstack's commit gate as its hooks path and an owner key.
+    const k = fileURLToPath(new URL("../../../../.scratch/test/k1-git/", import.meta.url));
+    fs.rmSync(k, { recursive: true, force: true });
+    fs.mkdirSync(`${k}.plans/studio`, { recursive: true });
+    fs.writeFileSync(`${k}.plans/studio/README.md`, "---\ntitle: Studio\nprefix: PS\nstatus: active\n---\n");
+    const git = (...a: string[]) => spawnSync("git", ["-C", k, ...a], { encoding: "utf8" });
+    git("init", "-q");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.com");
+    git("add", "-A");
+    git("commit", "-q", "-m", "the kitchen");
+    git("config", "core.hooksPath", fileURLToPath(new URL("../../../git-hooks", import.meta.url)));
+    const seed = newSeed();
+    writeOwnerPublic(k, publicOf(seed)!);
     const mod = { id: "board", writes: cardWrites({ chef: "Ben" }) } as unknown as ModuleDef;
-    const post = (action: string, input: unknown, headers: Record<string, string> = {}) =>
-      handleWrite(new Request("http://127.0.0.1:3333/api/write", { method: "POST", headers: { "sec-fetch-site": "same-origin", ...headers }, body: JSON.stringify({ module: "board", action, input }) }), [mod], { repo: { root, remote: "origin" }, ownerTokenEnv: "DASH_OWNER_TOKEN" }, { DASH_OWNER_TOKEN: TOKEN });
-    const made = await post("create", { area: "studio", title: "From the page" });
-    expect(await made.json()).toEqual({ ok: true, text: "PS-1" });
-    const early = await post("move", { id: "PS-1", to: "ready" });
-    expect(early.status).toBe(409);
-    expect(await early.json()).toEqual({ ok: false, why: "PS-1 needs at least one acceptance item before it is ready" });
+    const post = (action: string, input: unknown, key = seed) =>
+      handleWrite(new Request("http://127.0.0.1:3333/api/write", { method: "POST", headers: { [OWNER_HEADER]: key }, body: JSON.stringify({ module: "board", action, input }) }), [mod], { repo: { root: k, remote: "origin" } });
+    expect((await post("create", { area: "studio", title: "From the page" }, "")).status).toBe(403);
+    expect(await (await post("create", { area: "studio", title: "From the page" })).json()).toEqual({ ok: true, text: "PS-1" });
+    expect(await (await post("move", { id: "PS-1", to: "ready" })).json()).toEqual({ ok: false, why: "PS-1 needs at least one acceptance item before it is ready" });
     expect((await post("addItem", { id: "PS-1", text: "It opens", how: "look" })).status).toBe(200);
-    expect((await post("removeItem", { id: "PS-1", item: "a1" })).status).toBe(403);
-    expect((await post("removeItem", { id: "PS-1", item: "a1" }, { [OWNER_HEADER]: TOKEN })).status).toBe(200);
-    expect((await loadCard(root, "PS-1")).log.map((e) => `${e.by}: ${e.text}`)).toEqual(["Ben: created", "Ben: added a1", "Ben: removed a1"]);
+    const before = git("rev-parse", "HEAD").stdout.trim();
+    expect((await post("move", { id: "PS-1", to: "ready" })).status).toBe(200);
+    expect(git("log", "--format=%s", `${before}..HEAD`).stdout).toBe("card: PS-1 moved to ready\n");
+    expect(git("show", "--format=", "--name-only", "HEAD").stdout).toBe(".plans/studio/cards/PS-1.md\n");
+    expect(git("status", "--porcelain").stdout).toBe("");
+    expect(git("log", "--format=%s").stdout.split("\n").slice(0, 3)).toEqual(["card: PS-1 moved to ready", "card: PS-1 added a1", "card: PS-1 created"]);
   });
 });

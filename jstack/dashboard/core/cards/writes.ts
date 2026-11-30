@@ -1,7 +1,7 @@
 // The cards' writes, for a module to spread into its `writes` (core/writes.ts runs them). Every write from
-// the page is the human's, the chef's: agents write through jstack's CLI, never the page. Removing an
-// acceptance item loses words, so it needs the owner token; the rest check what they change (`was`) and
-// keep the old words in the log or git.
+// the page is the human's, the chef's, and arrives with the owner key (core/writes.ts refuses it otherwise):
+// agents write through jstack's CLI, never the page. The store commits each write signed with the key, so git's
+// commit gate sees the human made it. Edits check what they change (`was`) and keep the old words in git.
 // Server only. A module guards it with `typeof window === "undefined" ? cardWrites(...) : {}`; the schemas are
 // built inside cardWrites and the store loads inside each run, so the page's build has no use for zod or fs.
 import { z } from "zod";
@@ -34,33 +34,31 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
   // called or not, and fails the page's build on node:fs; it drops a branch that cannot run in the browser.
   const store = () => (typeof window === "undefined" ? import("./store.ts") : Promise.reject(new Error("cards: a write ran in the browser")));
   /** A write that applies one action to a card. */
-  const act = <S extends z.ZodRawShape>(shape: S, action: (input: z.infer<z.ZodObject<S & typeof card>>) => Action, destructive = false) =>
+  const act = <S extends z.ZodRawShape>(shape: S, action: (input: z.infer<z.ZodObject<S & typeof card>>) => Action) =>
     spec({
       input: z.object({ ...card, ...shape }),
-      destructive,
-      run: (input, { root }) =>
+      run: (input, { root, owner }) =>
         done(async () => {
           const { change } = await store();
           const { id, seen } = input as { id: string; seen?: string };
-          return change(root, id, action(input), who, { dir, seen });
+          return change(root, id, action(input), who, { dir, seen, owner });
         }),
     });
 
   return {
     create: spec({
       input: z.object({ area: z.string().max(60), title: line, body: z.string().max(100_000).optional() }),
-      destructive: false,
-      run: (input, { root }) =>
+      run: (input, { root, owner }) =>
         done(async () => {
           const { create } = await store();
-          return create(root, input, who, { dir });
+          return create(root, input, who, { dir, owner });
         }),
     }),
     edit: act({ field: z.enum(["title", "body"]), was: z.string(), to: z.string().max(100_000) }, (i) => ({ do: "edit", field: i.field, was: i.was, to: i.to })),
     size: act({ size: z.enum(SIZES).nullable() }, (i) => ({ do: "size", size: i.size })),
     addItem: act({ text: line, how, command }, (i) => ({ do: "addItem", text: i.text, how: i.how, command: i.command })),
     editItem: act({ item, was: z.string(), text: line, how, command }, (i) => ({ do: "editItem", item: i.item, was: i.was, text: i.text, how: i.how, command: i.command })),
-    removeItem: act({ item }, (i) => ({ do: "removeItem", item: i.item }), true),
+    removeItem: act({ item }, (i) => ({ do: "removeItem", item: i.item })),
     move: act({ to: z.enum(STATUSES) }, (i) => ({ do: "move", to: i.to })),
     decide: act({ suggestion: z.string().regex(/^s\d+$/, "not a suggestion"), state: z.enum(["accepted", "rejected"]) }, (i) => ({ do: "decide", suggestion: i.suggestion, state: i.state })),
     verify: act({ item, result, note }, (i) => ({ do: "verify", item: i.item, result: i.result, note: i.note })),

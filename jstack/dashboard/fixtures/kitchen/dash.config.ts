@@ -34,7 +34,6 @@ const config = defineConfig({
   design: { scheme: "sketchbook" },
   modules: ["overview", "orders", "cooks", "git", "machine", "ci", "dora", "agents", "board", "verify"],
   adapters,
-  ownerTokenEnv: "DASH_OWNER_TOKEN",
   github: { pollSeconds: 45, hourlyCap: 60 },
 });
 

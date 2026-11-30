@@ -4,13 +4,14 @@
 //     [--kitchen <name>] [--chef <name>] [--port <n>] [--modules <id,id>] [--dry-run]
 //                                   these values in place of the guesses; --dry-run prints it and writes nothing
 //   dash config [--json]            the loaded config's kitchen, chef, port, modules and repo root
-//   dash install                    npm install, the design files, next build
-//   dash start | stop | status | open
+//   dash install                    npm install, the design files, next build, and the owner key (dash key)
+//   dash key                        make the owner key if there is none
+//   dash start | stop | status
+//   dash open                       open the page holding the owner key (macOS asks you for it once)
 //   dash service install | remove   a per-user launchd agent, so the display starts at login
 // Plain Node and no dependencies, so it runs before `dash install`. The display binds 127.0.0.1 on the
 // config's port. Its pid file and log live in <repo root>/.scratch/dash/, which the kitchen ignores.
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import os from "node:os";
@@ -22,7 +23,9 @@ const SELF = fileURLToPath(import.meta.url);
 const DIR = path.resolve(path.dirname(SELF), "..");
 const CONFIG = path.join(DIR, "dash.config.ts");
 const DASH = path.relative(process.cwd(), SELF) || SELF;
-const KEYCHAIN = "jstack dash";
+// The owner key's Keychain item. "jstack dash" was the old token's, which any process could read without asking.
+const KEYCHAIN = "jstack dash owner";
+const OLD_KEYCHAIN = "jstack dash";
 
 // Set by a verb run with --json: fail() then prints the envelope (jstack/cli/CONTRACT.md) on stdout.
 let jsonVerb = null;
@@ -109,7 +112,6 @@ function starter({ kitchen, chef, port = 3333, modules } = {}) {
     `  design: { scheme: "sketchbook" },`,
     `  modules: ${q(shown)},`,
     "  adapters: {},",
-    `  ownerTokenEnv: "DASH_OWNER_TOKEN",`,
     "  github: { pollSeconds: 45, hourlyCap: 60 },",
     "});",
     "",
@@ -227,15 +229,44 @@ async function answers(url) {
   }
 }
 
-/** The owner token for destructive writes: made once, kept in the login Keychain. */
-function token(c) {
-  const found = spawnSync("security", ["find-generic-password", "-s", KEYCHAIN, "-a", c.kitchen, "-w"], { encoding: "utf8" });
-  if (found.status === 0) return found.stdout.trim();
-  const t = randomBytes(32).toString("hex");
-  // ponytail: the new token is on security's argv for an instant; `-w` with no value reads only from a terminal.
-  const added = spawnSync("security", ["add-generic-password", "-s", KEYCHAIN, "-a", c.kitchen, "-w", t], { encoding: "utf8" });
-  if (added.status !== 0) fail(`cannot save the owner token in the Keychain: ${added.stderr.trim()}`, `security unlock-keychain`);
-  return t;
+const proof = () => import(pathToFileURL(path.join(DIR, "core/cards/proof.ts")).href);
+const security = (...args) => spawnSync("security", args, { encoding: "utf8" });
+
+/** The owner key, made once: its seed in the login Keychain with an empty trust list (-T ""), so every read asks
+ *  the human, and its public half in <git common dir>/jstack/owner.pub, which the server and git's commit gate
+ *  check against. Looking the item up without -w reads only its name, which asks nobody. */
+async function key(c) {
+  const root = path.resolve(DIR, c.repo.root);
+  const p = await proof();
+  if (security("find-generic-password", "-s", KEYCHAIN, "-a", c.kitchen).status === 0) {
+    if (p.ownerPublic(root)) return console.log(`owner key: in the Keychain (${KEYCHAIN}, ${c.kitchen})`);
+    return console.log(`owner key: in the Keychain, but this clone has no owner.pub yet; ${DASH} open writes it`);
+  }
+  if (security("find-generic-password", "-s", OLD_KEYCHAIN, "-a", c.kitchen).status === 0) {
+    const gone = security("delete-generic-password", "-s", OLD_KEYCHAIN, "-a", c.kitchen);
+    if (gone.status !== 0) fail(`cannot remove the old owner token: ${gone.stderr.trim()}`, `security delete-generic-password -s "${OLD_KEYCHAIN}" -a ${c.kitchen}`);
+  }
+  const seed = p.newSeed();
+  // ponytail: the seed is on security's argv for an instant; `-w` with no value reads only from a terminal.
+  const added = security("add-generic-password", "-s", KEYCHAIN, "-a", c.kitchen, "-l", KEYCHAIN, "-T", "", "-w", seed);
+  if (added.status !== 0) fail(`cannot save the owner key in the Keychain: ${added.stderr.trim()}`, `security unlock-keychain`);
+  p.writeOwnerPublic(root, p.publicOf(seed));
+  console.log(`owner key: made and kept in the Keychain (${KEYCHAIN}, ${c.kitchen}); ${DASH} open hands it to the page`);
+}
+
+/** Opens the page with the owner key in the address. macOS asks the human before it hands the seed over. */
+async function open(c) {
+  const { url } = where(c);
+  if (!(await answers(url))) fail(`nothing answers on ${url}`, `${DASH} start`);
+  const r = security("find-generic-password", "-s", KEYCHAIN, "-a", c.kitchen, "-w");
+  const seed = r.stdout.trim();
+  const p = await proof();
+  const pub = r.status === 0 ? p.publicOf(seed) : null;
+  if (!pub) fail(`no owner key from the Keychain (${r.stderr.trim() || "not a key"})`, `${DASH} key`);
+  // The Keychain is the truth: this also puts back an owner.pub that is missing or was swapped.
+  p.writeOwnerPublic(path.resolve(DIR, c.repo.root), pub);
+  spawnSync("open", [`${url}#owner=${seed}`]);
+  console.log(`opened ${url} holding the owner key for that tab`);
 }
 
 async function start(c) {
@@ -251,7 +282,7 @@ async function start(c) {
     cwd: DIR,
     detached: true,
     stdio: ["ignore", log, log],
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", [c.ownerTokenEnv]: token(c) },
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
   });
   fs.writeFileSync(w.pid, String(child.pid));
   child.unref();
@@ -347,17 +378,13 @@ async function main([verb, ...args]) {
   if (verb === "install") {
     sh("npm", ["install", "--no-audit", "--no-fund"]);
     design();
-    return sh("npm", ["run", "build"]);
+    sh("npm", ["run", "build"]);
+    return key(await load());
   }
-  const verbs = { start, stop, status, open: null, service: null };
-  if (!(verb in verbs)) fail(`unknown verb ${verb ?? "(none)"}; dash init | config | install | start | stop | status | open | service install | remove`, `${DASH} status`);
+  const verbs = { start, stop, status, open, key, service: null };
+  if (!(verb in verbs)) fail(`unknown verb ${verb ?? "(none)"}; dash init | config | install | key | start | stop | status | open | service install | remove`, `${DASH} status`);
   const c = await load();
   if (verb === "service") return service(c, sub);
-  if (verb === "open") {
-    const { url } = where(c);
-    if (!(await answers(url))) fail(`nothing answers on ${url}`, `${DASH} start`);
-    return spawnSync("open", [url]);
-  }
   return verbs[verb](c);
 }
 

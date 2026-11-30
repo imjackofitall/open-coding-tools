@@ -104,7 +104,6 @@ export default function verify({ chef, dir = ".plans" }: { chef: string; dir?: s
             ...cardWrites({ chef, dir }),
             evidence: {
               input: EvidenceInput,
-              destructive: false,
               run: async (input, { root }) => (await import("./evidence-read")).readEvidence(root, EvidenceInput.parse(input).evidence),
             },
           }

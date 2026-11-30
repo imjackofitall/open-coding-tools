@@ -1,0 +1,159 @@
+#!/usr/bin/env node
+// jstack's git gates. `jstack hooks --runtime git` points core.hooksPath at this folder, so they bind every agent
+// (Claude Code, omp, Codex, anything that runs git) and the human alike: nothing here asks which tool made the commit.
+//
+//   node gate.ts pre-commit          the invariants check when the commit stages anything outside .plans/, and the
+//                                    orders check when it stages anything under .plans/
+//   node gate.ts commit-msg <file>   a fix commit names the requirement it restores (GATE-7), and every card the
+//                                    commit changes carries its proof (GATE-8)
+//
+// Exit 0 lets the commit through. Exit 1 stops it, with each reason and its next step on stderr.
+// Plain Node 24 or later. The card check loads the card library (dashboard/core/cards/), which needs the display's
+// dependencies installed; a commit that touches no card never loads it.
+//
+// Requirement: GATE-8 A card change is committed only with its proof
+// A commit that changes `.plans/<area>/cards/` MUST be refused unless each changed card carries a Card-Write proof
+// (core/cards/proof.ts) for exactly that change, which only `jstack card` and the display make. A change only a human
+// makes (a new card, a move to ready or done, a verdict, the words) MUST also carry the owner key's signature.
+// A card is never deleted, and nothing but cards lives in a cards/ folder.
+// Scenario: WHEN an agent edits a card file by hand and commits it THEN the commit is refused.
+// Scenario: WHEN an agent signs a move to ready with the card key alone THEN the commit is refused.
+// Scenario: WHEN the human moves a card through the display THEN the commit goes through.
+// Relied on: GATE-8 a card edited by hand is refused at commit
+// Relied on: GATE-8 a move to ready without the owner key is refused
+// Relied on: GATE-8 the human's move with the owner key goes through
+// Relied on: GATE-8 an agent's take through jstack card goes through
+import { spawnSync } from "node:child_process";
+import { timingSafeEqual } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import type * as CardModule from "../dashboard/core/cards/card.ts";
+import type * as ProofModule from "../dashboard/core/cards/proof.ts";
+import type * as RulesModule from "../dashboard/core/cards/rules.ts";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+// kitchen/ in a kitchen, jstack/ in jstack's own repo: the invariants, orders and card library sit beside it.
+const TOP = path.dirname(HERE);
+const LIB = [path.join(TOP, "dashboard/core/cards"), path.join(TOP, "../dashboard/core/cards")].find((d) => fs.existsSync(path.join(d, "proof.ts")));
+const CARD = /^\.plans\/[^/]+\/cards\//;
+const CARD_FILE = /^\.plans\/[^/]+\/cards\/[A-Z][A-Z0-9]*-[1-9][0-9]*\.md$/;
+
+// No -C and the hook's own environment: in a hook, GIT_INDEX_FILE is the index this commit is made from.
+const git = (...args: string[]) => spawnSync("git", args, { encoding: "utf8", maxBuffer: 64 << 20 });
+const ROOT = git("rev-parse", "--show-toplevel").stdout.trim();
+
+type Row = { old: string; next: string; status: string; rel: string };
+
+/** What the commit changes: each path with its blob in HEAD and in the index (all zeros when absent). */
+function staged(): Row[] {
+  const base = git("rev-parse", "--verify", "-q", "HEAD").status === 0 ? "HEAD" : git("hash-object", "-t", "tree", "/dev/null").stdout.trim();
+  const parts = git("diff-index", "--cached", "-z", "--no-renames", base).stdout.split("\0");
+  const rows: Row[] = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [, , old, next, status] = parts[i]!.split(" ");
+    rows.push({ old: old!, next: next!, status: status!, rel: parts[i + 1]! });
+  }
+  return rows;
+}
+
+function preCommit(rows: Row[]): string[] {
+  const out: string[] = [];
+  const run = (what: string, args: string[]) => {
+    const r = spawnSync(process.execPath, args, { encoding: "utf8", cwd: ROOT });
+    if (r.status !== 0) out.push(`The ${what} fails, so this commit waits until it passes:\n${`${r.stdout}${r.stderr}`.trim()}`);
+  };
+  if (rows.some((r) => !r.rel.startsWith(".plans/"))) run("invariants check", [path.join(TOP, "invariants/invariants.ts"), "--check"]);
+  if (rows.some((r) => r.rel.startsWith(".plans/"))) run("orders check", [path.join(TOP, "orders/orders.ts"), "check", "--kitchen", ROOT]);
+  return out;
+}
+
+/** GATE-7, as the Claude Code gate hooks/invariants-commit.sh holds it, for every commit. */
+function fixRule(message: string): string[] {
+  const subject = message.split("\n").find((l) => l.trim()) ?? "";
+  if (!/^fix(\([^)]*\))?!?:/.test(subject)) return [];
+  const inv = path.join(TOP, "invariants/invariants.ts");
+  let ids: string[] = [];
+  try {
+    // It exits 1 when any requirement fails; the list is still good.
+    ids = JSON.parse(spawnSync(process.execPath, [inv, "--json"], { encoding: "utf8", cwd: ROOT }).stdout).data.requirements.map((r: { id: string }) => r.id);
+  } catch {
+    return [`node ${inv} --json gave no requirement list, so this fix commit cannot be checked. Run it to see why.`];
+  }
+  const named = [...message.matchAll(/(?:^|[^A-Za-z0-9])([A-Z][A-Z0-9]*-[0-9]+)/g)].map((m) => m[1]!);
+  if (named.some((id) => ids.includes(id))) return [];
+  const diff = git("diff", "--cached", "-U0").stdout;
+  if (/^\+(?!\+\+).*Requirement:\s+[A-Z][A-Z0-9]*-[0-9]+/m.test(diff)) return [];
+  return [
+    `A fix names the requirement it restores (invariants, not bandaids). This message names no requirement ID the kitchen knows, and the commit adds no Requirement block.
+Put the ID in the message, e.g. "fix(cli): restores SYNC-1, an edited copy is never overwritten", or add the missing \`Requirement: <ID> <Name>\` block and its test to this commit. \`node ${inv}\` lists the IDs.`,
+  ];
+}
+
+/** GATE-8: every card the commit changes carries its proof. */
+async function cards(message: string, rows: Row[]): Promise<string[]> {
+  const changed = rows.filter((r) => CARD.test(r.rel));
+  if (!changed.length) return [];
+  if (!LIB) return [`this commit changes cards, and there is no card library beside ${TOP} to check them with. Run jstack sync.`];
+  let card: typeof CardModule, proof: typeof ProofModule, rules: typeof RulesModule;
+  try {
+    const load = (f: string) => import(pathToFileURL(path.join(LIB, f)).href);
+    [card, proof, rules] = await Promise.all([load("card.ts"), load("proof.ts"), load("rules.ts")]);
+  } catch (e) {
+    return [`the card library cannot load (${(e as Error).message.split("\n")[0]}), so the cards in this commit cannot be checked. Run: npm --prefix ${path.dirname(path.dirname(LIB))} install`];
+  }
+  const out: string[] = [];
+  const seals = proof.proofs(message);
+  const key = proof.cardKey(ROOT);
+  const merging = git("rev-parse", "-q", "--verify", "MERGE_HEAD").status === 0;
+  const blob = (sha: string) => git("cat-file", "blob", sha).stdout;
+  const by = "A card changes only through `jstack card` (an agent) or the display (the human), and each commits its own change.";
+  for (const r of changed) {
+    // A merge brings in the other side's card exactly as it was committed there, where it was checked.
+    if (merging && git("rev-parse", "-q", "--verify", `MERGE_HEAD:${r.rel}`).stdout.trim() === r.next) continue;
+    if (r.status === "D") {
+      out.push(`${r.rel} is deleted. A card is never deleted: the human moves it to done on the board.`);
+      continue;
+    }
+    if (!CARD_FILE.test(r.rel)) {
+      out.push(`${r.rel} is not a card (<ID>.md). Nothing but cards lives in a cards/ folder.`);
+      continue;
+    }
+    const w = seals.find((p) => p.kind === "Card-Write" && p.rel === r.rel && p.old === r.old && p.next === r.next);
+    const mac = key && w ? Buffer.from(proof.macOf(key, r.rel, r.old, r.next), "hex") : null;
+    if (!mac || !w || w.seal.length !== mac.length * 2 || !timingSafeEqual(mac, Buffer.from(w.seal, "hex"))) {
+      out.push(`${r.rel} was changed by hand. ${by} Drop this edit (git restore --staged --worktree -- ${r.rel}) and make the change with jstack card.`);
+      continue;
+    }
+    const now = card.parseCard(blob(r.next), r.rel);
+    if (!now.ok) {
+      out.push(`${r.rel} is not a card any more: ${now.why}`);
+      continue;
+    }
+    const before = /^0+$/.test(r.old) ? null : card.parseCard(blob(r.old), r.rel);
+    const why = rules.humanOnly(before?.ok ? before.card : null, now.card);
+    if (!why) continue;
+    const pub = proof.ownerPublic(ROOT);
+    const o = seals.find((p) => p.kind === "Card-Owner" && p.rel === r.rel && p.old === r.old && p.next === r.next);
+    if (!pub || !o || !proof.ownerSigned(pub, r.rel, r.old, r.next, o.seal))
+      out.push(`${r.rel}: ${why}, and only the human does that, on the board with the owner key (dash open asks for it once).${pub ? "" : " This clone has no owner key yet: dash install makes one."}`);
+  }
+  return out;
+}
+
+const [verb, file] = process.argv.slice(2);
+const rows = staged();
+let problems: string[];
+if (verb === "pre-commit") problems = preCommit(rows);
+else if (verb === "commit-msg" && file) {
+  // git hands the hook the message before it strips comment lines.
+  const message = fs.readFileSync(file, "utf8").split("\n").filter((l) => !l.startsWith("#")).join("\n");
+  problems = [...fixRule(message), ...(await cards(message, rows))];
+} else {
+  console.error("usage: node gate.ts pre-commit | commit-msg <message file>");
+  process.exit(2);
+}
+if (problems.length) {
+  console.error(`Commit refused by jstack's ${verb} gate:\n\n${problems.join("\n\n")}`);
+  process.exitCode = 1;
+}

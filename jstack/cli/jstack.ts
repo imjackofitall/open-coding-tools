@@ -5,8 +5,9 @@
 // Kitchens copy jstack rather than link it (docs/jstack/adopting.md). sync copies the shared parts into
 // <kitchen>/kitchen/ and the kitchen display's into <kitchen>/dashboard/, and records a sha256 per copied file in
 // kitchen/jstack.lock. check refuses a copy whose hash no longer matches, because a change to a shared part lands
-// in jstack first. sync refuses too rather than overwrite a local edit. hooks merges the copied gates into
-// <kitchen>/.claude/settings.json. card is the agent's side of the board: list, show, take, claim, suggest, review,
+// in jstack first. sync refuses too rather than overwrite a local edit. hooks wires the copied gates into an agent
+// runtime (<kitchen>/.claude/settings.json), or the git gates into git itself (core.hooksPath), which binds every
+// agent and the human alike. card is the agent's side of the board: list, show, take, claim, suggest, review,
 // log. It reads and writes cards through the one card library, dashboard/core/cards/, which needs the display's
 // dependencies (npm install); sync, check and hooks need nothing but Node.
 //
@@ -24,7 +25,7 @@ import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 import type { Action } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 
-const PARTS = ["worker.md", "hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
+const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
 // The display's shared parts, copied to <kitchen>/dashboard/. The kitchen's own files there
 // (dash.config.ts, adapters/, modules/<kitchen>/) are never in this list, so sync never writes them.
 const DASH_PARTS = ["core", "app", "bin", "modules", "package.json", "tsconfig.json", "next.config.ts", "proxy.ts", "vitest.config.ts", "VERSION"].map(
@@ -278,6 +279,32 @@ export function hooks(kitchenDir: string, dryRun = false): Envelope {
   return envelope("hooks", DONE, { runtime: "claude-code", settings: file, added, wired, dryRun }, [], sources);
 }
 
+// Requirement: SYNC-6 The git gates are wired as core.hooksPath, and the kitchen's own hooks still run
+// hooks --runtime git SHALL set core.hooksPath to the kitchen's git-hooks folder (kitchen/git-hooks, or
+// jstack/git-hooks in jstack's own repo), keep the path it replaces in jstack.hooks.chain so those hooks still
+// run after jstack's, and change nothing on a second run.
+// Scenario: WHEN a kitchen with its own .githooks runs hooks --runtime git twice THEN core.hooksPath is kitchen/git-hooks and .githooks still runs.
+// Relied on: SYNC-6 wires git's hooks path once and keeps the kitchen's own hooks running
+/** Point git at the gates: core.hooksPath, keeping the path it had in jstack.hooks.chain. */
+export function gitHooks(kitchenDir: string, dryRun = false): Envelope {
+  const kitchen = path.resolve(kitchenDir);
+  const sources = [{ source: kitchen, readAt: now() }];
+  const dir = ["kitchen/git-hooks", "jstack/git-hooks"].find((d) => isFile(path.join(kitchen, d, "gate.ts")));
+  if (!dir) return envelope("hooks", COULD_NOT_RUN, null, [err("no-git-hooks", `${kitchen} has no kitchen/git-hooks/`, `${SELF} sync --from <jstack dir> --to ${q(kitchen)}`)], sources);
+  const git = (...args: string[]) => spawnSync("git", ["-C", kitchen, ...args], { encoding: "utf8" });
+  const top = git("rev-parse", "--show-toplevel");
+  if (top.status !== 0 || fs.realpathSync(top.stdout.trim()) !== fs.realpathSync(kitchen))
+    return envelope("hooks", COULD_NOT_RUN, null, [err("not-a-repo", `${kitchen} is not the top of a git repo`, `git -C ${q(kitchen)} rev-parse --show-toplevel`)], sources);
+  const was = git("config", "--get", "core.hooksPath").stdout.trim() || null;
+  const chain = was && was !== dir ? was : git("config", "--get", "jstack.hooks.chain").stdout.trim() || null;
+  const changed = was !== dir;
+  if (changed && !dryRun) {
+    if (was) git("config", "jstack.hooks.chain", was);
+    git("config", "core.hooksPath", dir);
+  }
+  return envelope("hooks", DONE, { runtime: "git", hooksPath: dir, was, chain, changed, dryRun }, [], sources);
+}
+
 // --- card: the agent's side of the board ----------------------------------------------------------------
 
 /** A card verb that cannot run (exit 2) or that the rules refuse (exit 3). `fix` is the next command. */
@@ -290,7 +317,7 @@ class CardError extends Error {
     this.fix = fix;
   }
 }
-const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "card-locked", "card-changed", "refused"];
+const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "card-locked", "card-changed", "card-dirty", "commit-refused", "refused"];
 
 type Lib = { card: typeof CardModule; rules: typeof RulesModule; store: typeof StoreModule };
 let lib: Lib;
@@ -481,6 +508,8 @@ function printText(env: Envelope) {
   if (env.verb === "sync" && env.ok) {
     for (const kind of ["added", "changed", "removed"]) for (const rel of d[kind]) console.log(`${kind.padEnd(8)} ${dest(rel)}`);
     console.log(`jstack ${d.version}: ${d.added.length} added, ${d.changed.length} changed, ${d.removed.length} removed, ${d.unchanged} unchanged${dry}`);
+  } else if (env.verb === "hooks" && env.ok && d.runtime === "git") {
+    console.log(`core.hooksPath ${d.changed ? (d.dryRun ? "would be" : "is now") : "is already"} ${d.hooksPath}${d.chain ? `; ${d.chain} still runs after it` : ""}${dry}`);
   } else if (env.verb === "hooks" && env.ok) {
     for (const x of d.added) console.log(`added    ${x.event} ${x.matcher || "(every reply)"}: ${x.gate}`);
     console.log(`${d.settings}: ${d.added.length} gates added, ${d.wired.length} already wired${dry}`);
@@ -507,10 +536,10 @@ const VERBS: Record<string, Verb> = {
   },
   check: { help: "refuse copied files edited in place", opts: { kitchen: { ...KITCHEN, required: true, default: undefined, help: "the kitchen's root" } } },
   hooks: {
-    help: "wire the copied gates into <kitchen>/.claude/settings.json",
+    help: "wire the copied gates into <kitchen>/.claude/settings.json, or git's into core.hooksPath",
     opts: {
       kitchen: { ...KITCHEN, required: true, default: undefined, help: "the kitchen's root" },
-      runtime: { type: "string", required: true, choices: ["claude-code"], help: "the agent runtime" },
+      runtime: { type: "string", required: true, choices: ["claude-code", "git"], help: "the agent runtime, or git for every one of them" },
       "dry-run": DRY,
     },
   },
@@ -594,7 +623,7 @@ export async function main(argv: string[]): Promise<number> {
     const text = a.positionals.slice(1);
     env = await card(sub, a.kitchen, { id, item, text, agent: a.agent, result: a.result, evidence: a.evidence, note: a.note, ready: a.ready }, argv);
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
-  else if (verb === "hooks") env = hooks(a.kitchen, a["dry-run"]);
+  else if (verb === "hooks") env = a.runtime === "git" ? gitHooks(a.kitchen, a["dry-run"]) : hooks(a.kitchen, a["dry-run"]);
   else env = check(a.kitchen);
   if (a.json) console.log(dumps(env));
   else printText(env);

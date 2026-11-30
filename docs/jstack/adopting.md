@@ -53,16 +53,18 @@ From the kitchen's root, with `open-coding-tools` checked out beside it. jstack'
 node ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to .
 node kitchen/cli/jstack.ts check --kitchen .
 node kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code
+node kitchen/cli/jstack.ts hooks --kitchen . --runtime git
 dashboard/bin/dash init
 ```
 
-`hooks` wires jstack's gates into `.claude/settings.json` for Claude Code and leaves every other entry alone; a second run changes nothing. `sync --dry-run` and `hooks --dry-run` show the change and write nothing.
+`hooks --runtime claude-code` wires jstack's gates into `.claude/settings.json` for Claude Code and leaves every other entry alone; a second run changes nothing. `hooks --runtime git` points git's `core.hooksPath` at `kitchen/git-hooks/`, the gates git runs for every commit whoever makes it (the [interface](/jstack/interface/#gits-gates) says what they refuse); the kitchen's own hooks still run after them. `sync --dry-run` and `hooks --dry-run` show the change and write nothing. Add `*.md.lock` to the kitchen's `.gitignore`: a card write holds `<ID>.md.lock` for a moment.
 
 Edit `dashboard/dash.config.ts` for this kitchen (its port and modules), or give `dash init` the values up front with `--kitchen`, `--chef`, `--port` and `--modules` (`--dry-run` prints the config and writes nothing). `dash config --json` prints the loaded config. Then:
 
 ```sh
 dashboard/bin/dash install
 dashboard/bin/dash start
+dashboard/bin/dash open
 ```
 
-[Install the display in a kitchen](/jstack/dashboard/#install-the-display-in-a-kitchen) walks through each step, the owner token and starting at login.
+`dash install` also makes the owner key, in the login Keychain. `dash open` asks macOS for it (macOS asks you) and opens the page holding it: every write from the page needs it. [Install the display in a kitchen](/jstack/dashboard/#install-the-display-in-a-kitchen) walks through each step, the owner key and starting at login.

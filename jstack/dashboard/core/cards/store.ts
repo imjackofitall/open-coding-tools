@@ -4,11 +4,14 @@
 //   apply the change, and save it (temp file, then rename) only if the file still holds the bytes read.
 // A write may name `seen`, the `updated` its caller showed. If the card has moved on since, the write
 // re-reads it and tries once more, the rules checked again on the newer card; then it refuses.
+// In a kitchen that keeps its cards in git, every write is then its own commit, with its proof (proof.ts); when
+// git refuses it, the card goes back to what it was. `owner` is the owner key's seed, when the human's page sent it.
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parse as parseYaml } from "yaml";
 import { type Card, ID, parseCard, serialiseCard } from "./card.ts";
+import { clean, commitCard } from "./proof.ts";
 import { type Action, type Actor, apply, oneLine, Refused } from "./rules.ts";
 
 export const DIR = ".plans";
@@ -16,7 +19,7 @@ const WAIT = 2_000;
 const LEFT_BEHIND = 30_000;
 
 /** `check`: called holding the lock with the card as read, before the change; it may throw to refuse. */
-export type Options = { dir?: string; seen?: string; now?: () => Date; check?: (card: Card) => void };
+export type Options = { dir?: string; seen?: string; now?: () => Date; check?: (card: Card) => void; owner?: string };
 
 /** UTC to the second, as cards write times: 2026-11-30T12:00:00Z. */
 export const stamp = (d: Date) => d.toISOString().replace(/\.\d+Z$/, "Z");
@@ -93,7 +96,7 @@ export async function loadCards(root: string, dir = DIR): Promise<{ cards: Card[
 }
 
 /** Applies `action` by `who` to card `id` and saves it. Throws Refused with the reason. */
-export async function change(root: string, id: string, action: Action, who: Actor, { dir = DIR, seen, now = () => new Date(), check }: Options = {}): Promise<Card> {
+export async function change(root: string, id: string, action: Action, who: Actor, { dir = DIR, seen, now = () => new Date(), check, owner }: Options = {}): Promise<Card> {
   const rel = await locate(root, dir, id);
   const file = path.join(/* turbopackIgnore: true */ root, rel);
   for (let attempt = 0; ; attempt++) {
@@ -101,8 +104,17 @@ export async function change(root: string, id: string, action: Action, who: Acto
       const { text, card } = await read(root, rel);
       if (seen !== undefined && card.updated !== seen) return { stale: card.updated };
       check?.(card);
+      clean(root, rel);
       const next = apply(card, action, who, stamp(now()));
-      return (await save(file, text, serialiseCard(next))) ? { card: next } : { stale: card.updated };
+      const bytes = serialiseCard(next);
+      if (!(await save(file, text, bytes))) return { stale: card.updated };
+      try {
+        await commitCard(root, rel, `card: ${id} ${next.log[next.log.length - 1]!.text}`, owner);
+      } catch (e) {
+        await save(file, bytes, text);
+        throw e;
+      }
+      return { card: next };
     });
     if (out.card) return out.card;
     if (attempt) throw new Refused(`${id} changed while saving; reload it and try again`, "card-changed");
@@ -112,7 +124,7 @@ export async function change(root: string, id: string, action: Action, who: Acto
 
 /** A new card in `area`, status idea, owned by the human who made it. Its ID takes the next free number
  *  after the area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
-export async function create(root: string, input: { area: string; title: string; body?: string }, who: Actor, { dir = DIR, now = () => new Date() }: Options = {}): Promise<Card> {
+export async function create(root: string, input: { area: string; title: string; body?: string }, who: Actor, { dir = DIR, now = () => new Date(), owner }: Options = {}): Promise<Card> {
   if (who.kind !== "human") throw new Refused("only a human makes a card; agents suggest");
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(input.area)) throw new Refused(`${input.area} is not an area`);
   const readme = await fs.readFile(path.join(root, dir, input.area, "README.md"), "utf8").catch(() => "");
@@ -147,11 +159,18 @@ export async function create(root: string, input: { area: string; title: string;
     await fs.writeFile(tmp, serialiseCard(full));
     try {
       await fs.link(tmp, path.join(root, rel));
-      return full;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      continue;
     } finally {
       await fs.rm(tmp, { force: true });
     }
+    try {
+      await commitCard(root, rel, `card: ${id} created`, owner);
+    } catch (e) {
+      await fs.rm(path.join(root, rel), { force: true });
+      throw e;
+    }
+    return full;
   }
 }
