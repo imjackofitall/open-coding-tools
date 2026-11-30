@@ -1,6 +1,7 @@
 // The intro (plan §6): the load screen. The probes run while it plays, so its static lines are real.
 // Any key skips to the closing wipe (150 ms); Esc skips to the first screen with no wipe.
 import { BOLD, ITALIC, strWidth } from "./cells.js";
+import { chipShot, CUE, drawChip } from "./chip3d.js";
 import { drawPose, DOG_H, DOG_W } from "./chipolata.js";
 import { drawFace, faceRows, faceWidth, steel } from "./face.js";
 import { box, brailleDots, ticketRail, waveText, grid, roughLine, staticNoise } from "./fx.js";
@@ -36,7 +37,13 @@ export function drawIntro(cells, v, t, cut) {
   const L = layout(cells.w, cells.h, v.tier);
   const top = Math.max(1, Math.floor((L.groundY - 20) / 2));
   const cx = Math.floor(cells.w / 2);
-  const logoX = cx - Math.floor(LOGO_W / 2), logoY = top + 5;
+  const logoY = top + 5;
+  // Chipolata in 3D opens the full cut where it fits, and stands still beside the logo in Calm. The logo sits
+  // beside the dog, then slides back to the centre as the dog trots off.
+  const shot = cut === "full" || cut === "calm" ? chipShot(cells.w, cells.h, v.tier, logoY, LOGO_W) : null;
+  const home = cx - Math.floor(LOGO_W / 2);
+  const logoX = shot ? Math.round(shot.logoX + (home - shot.logoX) * ease((t - (CUE.gone - 4) * ROW) / (4 * ROW))) : home;
+  const logoMid = logoX + Math.floor(LOGO_W / 2);
   if (cut !== "full") {
     cells.clear(P.paper, P.ink);
     if (v.tier !== "e") grid(cells, P);
@@ -47,7 +54,8 @@ export function drawIntro(cells, v, t, cut) {
     const colours = cut === "calm" || k < 1 || v.tier === "e" ? ink : steel(P, 10);
     drawFace(cells, LOGO, logoX, logoY, { scale: 2, wide: 2, colours, reveal: (px) => px < k * faceWidth(LOGO) });
     if (cut === "short" && t >= 8 * ROW && t < 10 * ROW && v.tier !== "e") sheen(cells, logoX, logoY, (t - 8 * ROW) / (2 * ROW), P);
-    if (cut === "short" || k >= 1) tag(cells, cx, logoY + faceRows(2), cut === "short" ? Math.min(1, (t - 8 * ROW) / (6 * ROW)) : 1, P);
+    if (cut === "short" || k >= 1) tag(cells, logoMid, logoY + faceRows(2), cut === "short" ? Math.min(1, (t - 8 * ROW) / (6 * ROW)) : 1, P);
+    if (shot) drawChip(cells, shot, 0, P, { still: true });
     return;
   }
 
@@ -65,21 +73,31 @@ export function drawIntro(cells, v, t, cut) {
       if (Math.hypot((x - cx) / 2, y - cells.h / 2) < radius) cells.fx(x, y, 0xb7, mix(ground, P.gridDot, paperK), undefined);
     }
   }
+  // 3 to 63: Chipolata turns into view, trots in place, stops, lifts its ears and looks at you; it trots off
+  // into the page before the flat Chipolata trots in on bar 5.
+  const r = t / ROW;
+  if (shot && r >= CUE.appear && r < CUE.gone) drawChip(cells, shot, r, P);
   if (t < 8 * ROW) return;
 
   // 8 to 15: the ticket, a box in four strokes with the nib at the head; the order types in a letter a row.
-  const tw = 24, tx = cx - 12, ty = top;
-  const strokeK = Math.min(4, (t - 8 * ROW) / (2 * ROW));
-  ticket(cells, tx, ty, tw, 3, strokeK, P, v);
-  const order = "1 x KITCHEN";
-  const typed = order.slice(0, Math.max(0, Math.floor((t - 8 * ROW) / ROW) + 1));
-  cells.text(cx - Math.floor(order.length / 2), ty + 1, typed, P.ink, undefined, BOLD);
+  if (!shot) {
+    const tw = 24, tx = cx - 12, ty = top;
+    const strokeK = Math.min(4, (t - 8 * ROW) / (2 * ROW));
+    ticket(cells, tx, ty, tw, 3, strokeK, P, v);
+    const order = "1 x KITCHEN";
+    const typed = order.slice(0, Math.max(0, Math.floor((t - 8 * ROW) / ROW) + 1));
+    cells.text(cx - Math.floor(order.length / 2), ty + 1, typed, P.ink, undefined, BOLD);
+  }
 
   // Bar 2: PREP lands as red, green and blue copies sliding together, meeting on beat 3; then steel and a sheen.
+  // Beside the dog, PREP draws in pencil instead and turns steel on row 29.
   if (t >= BAR) {
-    const meet = BAR + 8 * ROW;
+    const meet = shot ? CUE.prepDone * ROW : BAR + 8 * ROW;
     const k = ease((t - BAR) / (meet - BAR));
-    if (t < meet && v.tier !== "e") {
+    if (shot && t < meet) {
+      const d = (t - CUE.prep * ROW) / (meet - CUE.prep * ROW);
+      if (d > 0) drawFace(cells, LOGO, logoX, logoY, { scale: 2, wide: 2, colours: Array(10).fill(P.ink), reveal: (px) => px < d * faceWidth(LOGO) });
+    } else if (t < meet && v.tier !== "e") {
       const off = Math.round((1 - k) * 14);
       drawFace(cells, LOGO, logoX - off, logoY, { scale: 2, wide: 2, colours: Array(10).fill(P.neon.red) });
       drawFace(cells, LOGO, logoX + off, logoY, { scale: 2, wide: 2, colours: Array(10).fill(P.neon.blue) });
@@ -89,7 +107,7 @@ export function drawIntro(cells, v, t, cut) {
       const colours = v.tier === "e" ? Array(10).fill(P.ink) : steel(P, 10);
       drawFace(cells, LOGO, logoX, logoY, { scale: 2, wide: 2, colours, foot: v.tier === "e" ? 0 : P.inkQuiet, shift: wave });
       if (t < meet + 2 * ROW && v.tier !== "e") sheen(cells, logoX, logoY, (t - meet) / (2 * ROW), P);
-      tag(cells, cx, logoY + faceRows(2), Math.min(1, (t - meet) / (4 * ROW)), P);
+      tag(cells, logoMid, logoY + faceRows(2), Math.min(1, (t - meet) / (4 * ROW)), P);
     }
   }
 
