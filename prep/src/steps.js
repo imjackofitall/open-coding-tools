@@ -1,5 +1,6 @@
 // The step table: each step's name, what it writes, and the docs' commands it runs (docs/jstack/adopting.md and
 // docs/jstack/dashboard.md), plus only --json and the flags jstack added for prep (--dry-run, hooks, dash init's).
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -97,3 +98,51 @@ export const workshop = {
   docs: ["npm", "run", "check"],
   tests: ["jstack/test.sh"],
 };
+
+/** One shell word as jstack's and dash's q() quote it: bare, or in single quotes with '"'"' for a quote. */
+const WORD = String.raw`(?:[\w@%+=:,./-]+|'[^']*'|"'")+`;
+const unquote = (w) => [...w.matchAll(/[\w@%+=:,./-]+|'([^']*)'|"(')"/g)].map((m) => m[1] ?? m[2] ?? m[0]).join("");
+
+/** True when p is a file inside repo, through any symlinks on the way. */
+function fileInside(repo, p) {
+  try {
+    const real = fs.realpathSync(path.resolve(repo, p));
+    const rel = path.relative(fs.realpathSync(repo), real);
+    return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel) && fs.statSync(real).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The fixes prep runs for you, when you say yes ([f] in the show). Every other `fix:` line is printed and never run,
+ * because prep can't tell from a shell string what it writes. Each entry: the error code; `message`, how to know it
+ * when the command printed text instead of an envelope; `fix`, the exact shape its fix line must have; and `argv`,
+ * the command built from that line, or null when it would write outside the repo.
+ */
+export const FIXES = [
+  {
+    // Step 4: sync won't copy over a kitchen file jstack now ships. The fix renames it to <file>.kitchen.
+    code: "kitchen-file-in-the-way",
+    fix: new RegExp(`^mv (${WORD}) (${WORD})$`),
+    argv: (m, repo) => {
+      const [from, to] = [unquote(m[1]), unquote(m[2])];
+      if (to !== `${from}.kitchen` || !fileInside(repo, from) || fs.existsSync(path.resolve(repo, to))) return null;
+      return ["mv", "-n", from, to];
+    },
+  },
+  {
+    // Step 8: dash start finds the port taken. The fix only reads: what listens there.
+    code: "port-taken",
+    message: /^something else answers on /,
+    fix: /^lsof -nP -iTCP:(\d{1,5}) -sTCP:LISTEN$/,
+    argv: (m) => ["lsof", "-nP", `-iTCP:${m[1]}`, "-sTCP:LISTEN"],
+  },
+];
+
+/** The command to run for a failure's fix, or null when it isn't one of FIXES. failure: { code, message, fix }. */
+export function knownFix({ code, message, fix }, repo) {
+  const known = FIXES.find((f) => (code ? f.code === code : f.message?.test(message ?? "")));
+  const m = known && fix ? known.fix.exec(fix) : null;
+  return m ? known.argv(m, repo) : null;
+}

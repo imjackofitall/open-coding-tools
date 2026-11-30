@@ -5,7 +5,7 @@ import path from "node:path";
 import { IGNORED, Manifest, prepDir, stamp, WATCH, writeState } from "./manifest.js";
 import * as P from "./probes.js";
 import { capture, Log, Runner, shq } from "./run.js";
-import { commands, ignoreLine, KITCHEN, MODULES, plist, SHARED, smokePayload, WORKSHOP, workshop, WRITES } from "./steps.js";
+import { commands, ignoreLine, KITCHEN, knownFix, MODULES, plist, SHARED, smokePayload, WORKSHOP, workshop, WRITES } from "./steps.js";
 
 export const OCT = fs.realpathSync(path.resolve(import.meta.dirname, "..", ".."));
 
@@ -126,7 +126,22 @@ export class Run {
     const log = this.log.where(`${this.n}-${name}.log`);
     this.events.emit({ type: "failed", n: this.n, cmd: null, code: null, fix: null, log, ...e.info });
     await this.#record("failed", e.info.message);
+    await this.#offerFix(e.info);
     return this.#end(e.exit, `step ${this.n} failed: ${e.info.message}`);
+  }
+
+  /** Asks to run the failure's fix when it's one prep knows (FIXES in steps.js). Any other fix is only printed. */
+  async #offerFix(info) {
+    const argv = this.repo && !this.flags.dryRun ? knownFix(info, this.repo) : null;
+    if (!argv) return;
+    if (!(await this.events.ask({ id: "fix", n: this.n, text: `Run the fix, ${info.fix}?`, choices: yesNo, default: false }))) return;
+    try {
+      const r = await this.#sh(argv);
+      this.#note(r.exit === 0 ? "the fix ran. Run prep again to carry on" : `the fix exited ${r.exit}`, r.exit === 0 ? "info" : "warn");
+    } catch (e) {
+      if (!(e instanceof Stopped)) throw e;
+      this.#note("the fix was stopped by you", "warn");
+    }
   }
 
   async #stopped() {
