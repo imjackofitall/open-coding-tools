@@ -13,7 +13,9 @@ The names are fixed (`docs/jstack/interface.md` §2). A kitchen may add its own.
 | `check` | `[--base REF]` |
 | `ci-status` | none |
 | `station new` | `<slice>` |
-| `station done` | none |
+| `station list` | none |
+| `station reclaim` | `<slice>` |
+| `station done` | `[<slice>]` (the station you are in when omitted) |
 | `snapshot` | none |
 | `screenshot` | none |
 | `handover` | none |

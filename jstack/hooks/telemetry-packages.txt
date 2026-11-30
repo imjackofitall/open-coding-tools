@@ -1,0 +1,85 @@
+# Analytics, crash-reporting and tracing packages. Read by no-telemetry.sh.
+#
+# One case-insensitive shell glob per line, matched against whole package
+# names, pod names, Swift product names and package URLs. Lines starting with
+# # are comments.
+#
+# A vendor with a distinctive name gets one *name* line. Generic words
+# (amplitude, segment, analytics) get exact names only, because an audio
+# kitchen has its own amplitude.
+
+# Sentry, and Raven, its old client
+*sentry*
+raven-js
+
+# PostHog
+*posthog*
+
+# Segment
+@segment/*
+segment-analytics*
+analytics-node
+analytics-python
+analytics-react-native
+*github.com/segmentio/*
+
+# Mixpanel
+*mixpanel*
+
+# Amplitude
+@amplitude/*
+amplitude-js
+amplitude-analytics
+amplitude-ios
+amplitude-swift
+amplitudeswift
+*github.com/amplitude/*
+
+# Datadog
+*datadog*
+dd-trace*
+ddtrace*
+
+# New Relic
+*newrelic*
+
+# Bugsnag
+*bugsnag*
+
+# LogRocket
+*logrocket*
+
+# Google Analytics
+*google-analytics*
+*googleanalytics*
+react-ga
+react-ga4
+vue-gtag*
+universal-analytics
+googleappmeasurement*
+
+# Firebase Analytics, Crashlytics and Performance Monitoring
+*crashlytics*
+@firebase/analytics*
+@firebase/performance*
+@react-native-firebase/analytics
+@react-native-firebase/perf
+firebase/analytics
+firebase/performance
+firebaseanalytics*
+firebaseperformance*
+firebase-analytics*
+firebase-perf*
+
+# OpenTelemetry exporters
+@opentelemetry/exporter-*
+opentelemetry-exporter-*
+opentelemetry-otlp
+opentelemetry-jaeger*
+opentelemetry-zipkin*
+opentelemetryprotocolexporter*
+@vercel/otel
+
+# Vercel Analytics and Speed Insights
+@vercel/analytics*
+@vercel/speed-insights*

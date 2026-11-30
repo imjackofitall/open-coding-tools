@@ -31,12 +31,15 @@ order: 6
 
 ```
 jstack/
-  worker.md            the kitchen rules every cook reads first (planned)
-  executive-chef/      the loop skill and generic playbooks (planned)
-  hooks/               the gates every kitchen keeps (five ship today)
-  cli/                 the verb contract and shared helpers (planned)
-  trail/               decision-trail script and header (planned)
-  dashboard/           core and generic modules (planned)
+  worker.md            the kitchen rules every cook reads first
+  executive-chef/      the loop skill and ten generic playbooks
+  hooks/               the gates every kitchen keeps, with their tests
+  cli/                 the verb contract and jstack.py (sync, check)
+  trail/               the decision-trail script and its header
+  dashboard/           the kitchen display's core (modules planned)
+  test.sh              runs every hook and Python test suite
 ```
 
-The documentation, the source of truth for the interface, lives in `docs/jstack/`.
+`jstack sync` copies `worker.md`, `executive-chef/`, `hooks/`, `cli/` and `trail/` into a kitchen's `kitchen/` folder, and `jstack check` refuses a copy edited in place. It does not copy the dashboard yet (planned: see [the kitchen display](/jstack/dashboard/#contribution-model)).
+
+The documentation, the source of truth for the interface, lives in `docs/jstack/`. `jstack/README.md` lists every file.

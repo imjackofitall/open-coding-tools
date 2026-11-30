@@ -13,7 +13,7 @@ Main is red after a landing. Nothing else lands until main is green again.
    the sous chef: which lane should have caught it.
 7. Fix forward: a fix slice with a fresh cook and the failing command as its bar. If main must be green
    sooner, a revert slice instead. Either passes every lane and lands through `integrate.md`.
-8. `git bisect reset` in the bisect station, then `station done`.
+8. `git bisect reset` in the bisect station, then `station done bisect-<date>`.
 9. Write the trail row:
    `--phase bisect --decision "first bad <commit> from <slice>" --why "git bisect run" --evidence "<bisect output line>" --result done`.
 

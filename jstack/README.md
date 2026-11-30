@@ -1,0 +1,54 @@
+# jstack
+
+The shared parts a kitchen is built from. The interface they implement is in `docs/jstack/` (start at
+`interface.md`); when this folder and the docs disagree, the docs win and this folder is fixed.
+
+## Layout
+
+| Part | What it is |
+|---|---|
+| `worker.md` | The kitchen rules. The first line of every brief: `Read <path>/worker.md before anything else.` |
+| `executive-chef/SKILL.md` | The executive chef's loop, with `{kitchen: …}` slots the kitchen fills in. |
+| `executive-chef/playbooks/` | Ten generic playbooks: resume, integrate, release, run status, research, bisect, handover, pause, tidy, sous-chef review. |
+| `hooks/_common.sh` | Sourced by every gate: reads the payload, folds omp's tool names onto Claude Code's, and caps a reason at 4 KB (the whole text goes to `.scratch/hooks/`). |
+| `hooks/keep-paths-in-repo.sh` | Refuses a write outside the repo. |
+| `hooks/scoped-searches.sh` | Refuses a search rooted at `/`, `~`, `..` or the repo root. |
+| `hooks/no-scratch-scripts.sh` | Refuses running a one-off script from scratch space, or a heredoc into an interpreter. |
+| `hooks/no-in-place-edits.sh` | Refuses `sed -i`, `perl -i` and a redirect or `tee` onto a tracked file. |
+| `hooks/archive-not-delete.sh` | Refuses `rm -r`, `git clean` and `find -delete` outside build output and `.scratch/`. |
+| `hooks/no-paid-route.sh` | Refuses a paid run (workflow run, rerun, hosted macOS, cloud agent) the chef has not approved in `kitchen.config`. |
+| `hooks/no-telemetry.sh` | Refuses a new analytics, crash-reporting or tracing dependency. |
+| `hooks/telemetry-packages.txt` | The package globs `no-telemetry.sh` refuses. Without it the gate refuses every manifest change. |
+| `hooks/status-claim.sh` | Stop hook: blocks a reply that claims run, queue, push or build state with no command this turn to show it. |
+| `hooks/relative-paths.sh` | Refuses an absolute in-repo path in a shell command. |
+| `hooks/test/` | Tests for archive-not-delete, no-in-place-edits, no-paid-route, no-telemetry, status-claim and the output cap. |
+| `trail/trail.py` | The decision trail: `append` a row, `show` the TSV. See `trail/README.md`. |
+| `cli/CONTRACT.md` | The fixed verbs, the `--json` envelope and the exit codes every kitchen CLI follows. |
+| `cli/jstack.py` | `sync` copies the shared parts into a kitchen; `check` refuses a copy edited in place. |
+| `dashboard/` | The kitchen display's core. See `dashboard/README.md`. |
+| `test.sh` | Runs every test suite below. |
+
+`jstack sync` copies `worker.md`, `executive-chef/`, `hooks/`, `cli/` and `trail/`. Not this README,
+`test.sh` or `dashboard/`.
+
+## Exit codes
+
+Two sets, for two callers:
+
+- A tool-call gate exits 2 to block, reason on stderr, and 0 to allow: the agent runtime's protocol.
+  `status-claim.sh` exits 0 and prints `{"decision": "block", "reason": …}`, as a Stop hook must.
+- A CLI verb exits 0 done, 1 issues, 2 could not run, 3 refused, with the envelope in `cli/CONTRACT.md`.
+
+## Tests
+
+From the repo root:
+
+```sh
+jstack/test.sh
+```
+
+It runs `hooks/test/*.test.sh` and `*/test_*.py`, one line per suite, and exits non-zero if any fails. A
+failing suite's output is kept in `.scratch/test/jstack/`. The tests write only under `.scratch/test/`.
+They need `bash`, `jq` and Python 3.
+
+The dashboard has its own: `npm test` from `jstack/dashboard/`.

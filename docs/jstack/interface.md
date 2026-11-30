@@ -30,7 +30,7 @@ Every kitchen ships one small CLI with at least these verbs. The names are fixed
 | `status` | per repo: branch, uncommitted, unlanded, unpushed, last tag |
 | `check [--base REF]` | the kitchen's gates for the changed paths, under its locks; one JSON result keyed by tree |
 | `ci-status` | runs, queue and failures: local results first, GitHub only with ETag reads and a poll budget |
-| `station new <slice>`, `station done` | a worktree with a lease, and its cleanup |
+| `station new <slice>`, `station list`, `station reclaim <slice>`, `station done [<slice>]` | a worktree with a lease; each lease's holder and heartbeat; taking a quiet cook's lease back; cleanup |
 | `snapshot`, `screenshot` | hands and eyes: the app's state and its picture |
 | `handover` | a short, task-only file, copied to the clipboard |
 | `archive <path>` | move aside instead of `rm -rf` |
@@ -50,7 +50,22 @@ The verification skill wraps `snapshot` and `screenshot` with launch, drive, evi
 
 ## 4. Gates every kitchen keeps
 
-Repo-only paths, scoped searches, no scratch scripts, no in-place edits, archive rather than delete, no paid route without the chef's approval, a status-claim gate (a reply that states run, queue or push state cites a command run this turn), no new telemetry, a cap on hook output, and the same hooks under every agent runtime. The first five ship in `jstack/hooks/`.
+All of them ship in `jstack/hooks/`. A tool-call gate exits 2 to block, with the reason on stderr.
+
+| Gate | File |
+|---|---|
+| Repo-only paths | `keep-paths-in-repo.sh` |
+| Scoped searches | `scoped-searches.sh` |
+| No scratch scripts | `no-scratch-scripts.sh` |
+| No in-place edits | `no-in-place-edits.sh` |
+| Archive rather than delete | `archive-not-delete.sh` |
+| No paid route without the chef's approval in `kitchen.config` | `no-paid-route.sh` |
+| No new telemetry (the names are in `telemetry-packages.txt`) | `no-telemetry.sh` |
+| Status claims: a reply that states run, queue, push or build state cites a command run this turn | `status-claim.sh` (a Stop hook) |
+| A cap on hook output: a reason over 4 KB is cut and kept whole in `.scratch/hooks/` | `_common.sh`, which every gate sources |
+| The same hooks under every agent runtime | `_common.sh` reads Claude Code's and omp's tool names; the kitchen wires the hooks into each runtime |
+
+`relative-paths.sh` also ships: it asks for repo-relative paths in shell commands.
 
 ## 5. Budgets
 
