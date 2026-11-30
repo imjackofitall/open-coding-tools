@@ -30,6 +30,9 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
   // WriteSpec's input is checked by its own schema before run; the cast only forgets the schema's type.
   const spec = <I extends z.ZodType>(s: WriteSpec<I>) => s as unknown as WriteSpec;
   // The store is imported inside run, not at the top: it needs node:fs, which the page's build cannot have.
+  // The import must also sit in a `typeof window` branch: Turbopack follows an import in any function body,
+  // called or not, and fails the page's build on node:fs; it drops a branch that cannot run in the browser.
+  const store = () => (typeof window === "undefined" ? import("./store.ts") : Promise.reject(new Error("cards: a write ran in the browser")));
   /** A write that applies one action to a card. */
   const act = <S extends z.ZodRawShape>(shape: S, action: (input: z.infer<z.ZodObject<S & typeof card>>) => Action, destructive = false) =>
     spec({
@@ -37,7 +40,7 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
       destructive,
       run: (input, { root }) =>
         done(async () => {
-          const { change } = await import("./store.ts");
+          const { change } = await store();
           const { id, seen } = input as { id: string; seen?: string };
           return change(root, id, action(input), who, { dir, seen });
         }),
@@ -49,7 +52,7 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
       destructive: false,
       run: (input, { root }) =>
         done(async () => {
-          const { create } = await import("./store.ts");
+          const { create } = await store();
           return create(root, input, who, { dir });
         }),
     }),

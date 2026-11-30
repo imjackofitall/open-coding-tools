@@ -26,6 +26,8 @@
 .dash .verify-evidence img { max-width: 100%; max-height: 28rem; object-fit: contain; justify-self: start; border: 1px solid var(--edge); border-radius: var(--radius-s); }
 
 .dash .verify-keys { display: flex; gap: .6rem; margin-top: .3rem; }
+/* Pass and Fail are filled with a pastel in every mode, so their words take the ink drawn on pastel. */
+:root[data-scheme="sketchbook"] .dash .verify-keys .btn { color: var(--ink-on-pastel); }
 .dash .verify-note { margin: .3rem 0 0; }
 .dash .verify-note input { width: 100%; font: inherit; }
 
