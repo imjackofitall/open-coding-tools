@@ -1,0 +1,58 @@
+// Test 1: every command the step table builds is one in adopting.md's or dashboard.md's code blocks, plus only
+// --json and the asks' flags. A docs change that moves a command fails here until prep follows.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { shq } from "../src/run.js";
+import { commands } from "../src/steps.js";
+import { REPO } from "./helpers.js";
+
+const docs = ["adopting.md", "dashboard.md"].map((f) => fs.readFileSync(path.join(REPO, "docs", "jstack", f), "utf8"));
+const blocks = new Set(
+  docs.flatMap((md) => [...md.matchAll(/```sh\n([\s\S]*?)```/g)].flatMap((m) => m[1].split("\n").map((l) => l.trim()).filter(Boolean))),
+);
+
+/** argv less --json, --dry-run and the asks' flags with their values. */
+function bare(argv) {
+  const out = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--json" || argv[i] === "--dry-run") continue;
+    if (["--kitchen", "--chef", "--port", "--modules"].includes(argv[i]) && argv[0].endsWith("/dash")) {
+      i++;
+      continue;
+    }
+    out.push(argv[i]);
+  }
+  return shq(out);
+}
+
+const cards = [
+  { name: "makersketch", chef: "Ben", port: 3333, modules: "overview,git,machine" },
+  { name: "plate two", chef: "the chef", port: 3340, modules: "overview" },
+];
+
+for (const card of cards) {
+  test(`each command is the docs' (${card.name})`, () => {
+    const c = commands({ j: "../open-coding-tools/jstack", card, version: "sha256:1a2b3c4d5e6f" });
+    const docsOnes = ["sync", "syncDry", "check", "hooks", "hooksDry", "init", "initDry", "install", "start", "stop", "serviceInstall"];
+    for (const k of docsOnes) assert.ok(blocks.has(bare(c[k])), `${k}: ${bare(c[k])} is in no code block of adopting.md or dashboard.md`);
+    // The Keychain probe is the docs' read line without -w: prep reads only the exit code, never the token.
+    const read = `security find-generic-password -s "jstack dash" -a "<kitchen>" -w`;
+    assert.ok(blocks.has(read));
+    assert.deepEqual(c.keychain, ["security", "find-generic-password", "-s", "jstack dash", "-a", card.name]);
+    // dash config --json, dash status and dash service remove are in the docs' prose, not a code block.
+    assert.ok(docs[1].includes(`\`${shq(c.serviceRemove)}\` takes it out again`));
+    assert.deepEqual(c.config, ["dashboard/bin/dash", "config", "--json"]);
+    assert.deepEqual(c.status, ["dashboard/bin/dash", "status"]);
+    assert.ok(docs[1].includes("dashboard/bin/dash config") && docs[1].includes("`--json`"));
+    assert.ok(docs[1].includes("`dash status` says whether it runs and answers (exit 0)"));
+    assert.deepEqual(c.init.slice(2), ["--kitchen", card.name, "--chef", card.chef, "--port", String(card.port), "--modules", card.modules]);
+  });
+}
+
+test("the gate smoke test is the payload jstack's own test refuses", () => {
+  const t = fs.readFileSync(path.join(REPO, "jstack", "hooks", "test", "archive-not-delete.test.sh"), "utf8");
+  assert.match(t, /check 2 Bash 'git clean -fdx'/);
+  assert.deepEqual(commands({ j: "x" }).smoke, ["bash", "kitchen/hooks/archive-not-delete.sh"]);
+});

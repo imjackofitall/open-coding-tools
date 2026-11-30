@@ -1,0 +1,22 @@
+#!/bin/sh
+# prep: set up jstack and the kitchen display in a repo. Run it from the kitchen's root:
+#   ../open-coding-tools/prep/prep
+# This shim only checks for Node 24 or later (what docs/jstack/dashboard.md asks for), then hands over to
+# prep/src/prep.js, which is plain Node with no dependencies, so it runs before any npm install.
+here=$(cd "$(dirname "$0")" && pwd -P)
+url=https://nodejs.org/en/download
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "prep needs Node 24 or later (found none). Install it, then run prep again: $url" >&2
+  exit 2
+fi
+found=$(node --version 2>/dev/null | sed 's/^v//')
+major=${found%%.*}
+case $major in
+  '' | *[!0-9]*) major=0 ;;
+esac
+if [ "$major" -lt 24 ]; then
+  echo "prep needs Node 24 or later (found ${found:-none}). Install it, then run prep again: $url" >&2
+  exit 2
+fi
+exec node "$here/src/prep.js" "$@"

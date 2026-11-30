@@ -1,0 +1,562 @@
+// The run (plan §4): the checks, the checkout, the kitchen and its probes, the run sheet, then each step's real
+// commands, stopping at the first that fails. Emits events; draws nothing.
+import fs from "node:fs";
+import path from "node:path";
+import { IGNORED, Manifest, prepDir, stamp, WATCH, writeState } from "./manifest.js";
+import * as P from "./probes.js";
+import { capture, Log, Runner, shq } from "./run.js";
+import { commands, ignoreLine, KITCHEN, MODULES, plist, SHARED, smokePayload, WORKSHOP, workshop, WRITES } from "./steps.js";
+
+export const OCT = fs.realpathSync(path.resolve(import.meta.dirname, "..", ".."));
+
+/** Stops the run at the current step. exit: prep's exit code. info: the failed event's fields. */
+class Fail {
+  constructor(exit, info) {
+    this.exit = exit;
+    this.info = info;
+  }
+}
+class Stopped {}
+
+const yesNo = [{ value: true, label: "yes" }, { value: false, label: "no" }];
+const posix = (p) => p.split(path.sep).join("/");
+
+export class Run {
+  n = 0;
+  repo = null;
+  route = null;
+  manifest = null;
+  interrupted = false;
+  mac = process.platform === "darwin";
+
+  constructor(flags, events, { oct = OCT, cwd = process.cwd() } = {}) {
+    this.flags = flags;
+    this.events = events;
+    this.oct = oct;
+    this.cwd = cwd;
+    this.id = stamp();
+    this.log = new Log();
+    this.runner = new Runner(events, this.log);
+  }
+
+  /** Ctrl-C. True when a command was running and is being stopped; false when nothing runs. */
+  interrupt() {
+    this.interrupted = true;
+    if (!this.runner.live.size) return false;
+    this.runner.stop();
+    return true;
+  }
+
+  async go() {
+    try {
+      return await this.#go();
+    } catch (e) {
+      if (e instanceof Fail) return this.#failed(e);
+      if (e instanceof Stopped) return this.#stopped();
+      throw e;
+    }
+  }
+
+  // The step machinery.
+
+  get table() {
+    return this.route === "workshop" ? WORKSHOP : KITCHEN;
+  }
+
+  #meta(n) {
+    return this.table.find((s) => s.n === n);
+  }
+
+  #step(n, extra = {}) {
+    this.n = n;
+    this.t0 = Date.now();
+    this.ran = [];
+    const { name, title } = this.#meta(n);
+    this.events.emit({ type: "step", n, name, title, ...extra });
+  }
+
+  async #record(state, summary) {
+    const { name } = this.#meta(this.n);
+    await this.manifest?.step({ n: this.n, name, state, ms: Date.now() - this.t0, summary, commands: this.ran });
+  }
+
+  async #done(summary) {
+    this.events.emit({ type: "done", n: this.n, ms: Date.now() - this.t0, summary });
+    await this.#record("done", summary);
+  }
+
+  async #skip(n, why) {
+    this.#step(n);
+    this.events.emit({ type: "skipped", n, why });
+    await this.#record("skipped", why);
+  }
+
+  #note(text, level = "info") {
+    this.events.emit({ type: "note", n: this.n || undefined, level, text });
+  }
+
+  async #sh(argv, opts = {}) {
+    const { name } = this.#meta(this.n);
+    const r = await this.runner.run(this.n, `${this.n}-${name}.log`, argv, { cwd: this.repo ?? this.oct, ...opts });
+    this.ran.push({ cmd: r.cmd, exit: r.exit, ms: r.ms });
+    if (this.interrupted) {
+      this.stoppedCmd = r.cmd;
+      throw new Stopped();
+    }
+    return r;
+  }
+
+  /** A command that must exit 0, else the run stops here with the command's own fix. */
+  #must(r) {
+    if (r.exit === 0) return r;
+    const env = P.envelope(r.out);
+    const e = env?.errors?.[0];
+    const lines = `${r.err}\n${r.out}`.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("fix:"));
+    throw new Fail(1, {
+      exit: r.exit,
+      cmd: r.cmd,
+      code: e?.code ?? null,
+      message: e?.message ?? lines[0] ?? `exited ${r.exit}`,
+      fix: e?.fix ?? P.fixIn(`${r.err}\n${r.out}`),
+    });
+  }
+
+  async #failed(e) {
+    const { name } = this.#meta(this.n || 1);
+    const log = this.log.where(`${this.n}-${name}.log`);
+    this.events.emit({ type: "failed", n: this.n, cmd: null, code: null, fix: null, log, ...e.info });
+    await this.#record("failed", e.info.message);
+    return this.#end(e.exit, `step ${this.n} failed: ${e.info.message}`);
+  }
+
+  async #stopped() {
+    const d = new Date();
+    const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    this.events.emit({ type: "stopped", n: this.n, cmd: this.stoppedCmd, time });
+    await this.#record("stopped", `stopped by you at ${time}`);
+    return this.#end(1, `step ${this.n} stopped by you at ${time}`);
+  }
+
+  #end(exit, summary) {
+    this.manifest?.set({ exit, finishedAt: new Date().toISOString() });
+    this.events.emit({ type: "end", exit, summary, run: this.manifest?.file ?? null });
+    return exit;
+  }
+
+  // The run.
+
+  async #go() {
+    const { flags } = this;
+    const cwdTop = await P.toplevel(this.cwd);
+    this.cwdTop = cwdTop;
+    if (flags.repo) this.early = await P.toplevel(path.resolve(this.cwd, flags.repo));
+    else if (cwdTop && cwdTop !== this.oct) this.early = cwdTop;
+    if (this.early) this.route = this.early === this.oct ? "workshop" : "kitchen";
+    this.events.emit({
+      type: "begin",
+      route: this.route,
+      oct: this.oct,
+      dryRun: Boolean(flags.dryRun),
+      steps: this.table.map(({ n, name, title }) => ({ n, name, title })),
+    });
+    await this.#checks();
+    await this.#checkout();
+    await this.#kitchen();
+    return this.route === "workshop" ? this.#workshop() : this.#kitchenRun();
+  }
+
+  async #checks() {
+    this.#step(1);
+    // One after another, so each version sits under its own command; together they take well under a second.
+    const got = [];
+    for (const t of P.TOOLS.filter((t) => !t.mac || this.mac)) got.push({ t, r: await this.#sh(t.argv, { cwd: this.cwd }) });
+    const by = Object.fromEntries(got.map(({ t, r }) => [t.tool, r]));
+    if (by.uid.out.trim() === "0") {
+      throw new Fail(3, { exit: 0, cmd: "id -u", message: "prep never runs as root. Run it as yourself." });
+    }
+    const missing = [];
+    for (const { t, r } of got) {
+      if (!t.need) continue;
+      const v = P.versionOf(r.out);
+      if (r.exit !== 0) missing.push({ what: `${t.tool} missing (for ${t.need})`, fix: P.installLine(t) });
+      else if (t.min && Number(v.split(".")[0]) < t.min) missing.push({ what: `${t.tool} too old: ${v}, needs ${t.min}`, fix: P.installLine(t) });
+    }
+    if (missing.length) {
+      for (const m of missing.slice(1)) this.#note(`${m.what}: ${m.fix}`, "warn");
+      const { what, fix } = missing[0];
+      throw new Fail(2, { exit: 127, cmd: what.split(" ")[0], message: what, fix });
+    }
+    if (!this.mac) this.#note(`${by.uname.out.trim()}: the display steps are macOS only`, "warn");
+    await this.#done("all found");
+  }
+
+  #jstackDirty() {
+    return new Fail(3, {
+      exit: 3,
+      cmd: `git -C ${this.oct} status --porcelain`,
+      code: "jstack-uncommitted",
+      message: `the checkout has uncommitted changes in jstack's shared parts, which sync would refuse: ${this.dirtyJstack.join(", ")}`,
+      fix: `git -C ${this.oct} status --short`,
+    });
+  }
+
+  async #checkout() {
+    this.#step(2);
+    const g = (...a) => ["git", "-C", this.oct, ...a];
+    const head = await this.#sh(g("rev-parse", "--short", "HEAD"));
+    this.dirtyJstack = [];
+    if (head.exit !== 0) {
+      this.#note("the checkout isn't a git repo, so there is nothing to check");
+      return this.#done("not a git checkout");
+    }
+    const sha = head.out.trim();
+    const dirty = await this.#sh(g("status", "--porcelain", "--untracked-files=all", "--", ...SHARED));
+    const remote = await this.#sh(g("branch", "-r", "--contains", "HEAD"));
+    this.dirtyJstack = dirty.out.split("\n").filter(Boolean).map((l) => l.slice(3));
+    const on = remote.out.split("\n").map((l) => l.trim()).filter((l) => l && !l.includes("->"))[0];
+    if (!on) this.#note(`not pushed: ${sha} isn't on any remote branch, as of your last fetch`, "warn");
+    if (this.dirtyJstack.length && this.route === "kitchen") throw this.#jstackDirty();
+    await this.#done(`${sha} ${on ? `on ${on}` : "not pushed"}`);
+  }
+
+  async #kitchen() {
+    this.#step(3);
+    const { flags } = this;
+    const top = (dir) => this.#sh(["git", "-C", dir, "rev-parse", "--show-toplevel"]);
+    let repo;
+    if (flags.repo || this.early) {
+      const dir = flags.repo ? path.resolve(this.cwd, flags.repo) : this.early;
+      const r = await top(dir);
+      if (r.exit !== 0) throw new Fail(2, { exit: r.exit, cmd: r.cmd, message: `${dir} is not a git repo, and undo leans on git`, fix: `git -C ${dir} init` });
+      repo = fs.realpathSync(r.out.trim());
+    } else {
+      const choices = [];
+      if (this.cwdTop === this.oct) choices.push({ value: this.oct, label: `${this.oct}: the checkout itself (the workshop route)` });
+      for (const s of P.siblings(this.oct)) choices.push({ value: s.dir, label: `${s.dir}  ${s.version ? `set up · ${s.version}` : "not set up"}` });
+      if (this.events.yes) {
+        throw new Fail(2, {
+          exit: 2,
+          cmd: "prep",
+          message: "no kitchen: run prep from the kitchen's root, or name it",
+          fix: `${path.join(this.oct, "prep", "prep")} --repo <path>`,
+        });
+      }
+      const answer = await this.events.ask({ id: "repo", n: 3, text: "Which repo is the kitchen? Pick one, or type a path", choices, default: choices[0]?.value ?? null, free: true });
+      const r = await top(path.resolve(this.cwd, String(answer ?? ".")));
+      if (r.exit !== 0) throw new Fail(2, { exit: r.exit, cmd: r.cmd, message: `${answer} is not a git repo`, fix: `git -C ${answer} init` });
+      repo = fs.realpathSync(r.out.trim());
+    }
+    this.repo = repo;
+    this.route = repo === this.oct ? "workshop" : "kitchen";
+    if (this.route === "workshop") return this.#done(`${repo}, the checkout itself: the workshop route`);
+    if (this.dirtyJstack.length) throw this.#jstackDirty();
+
+    // Every probe in §10, then the choices, then the sheet.
+    this.j = posix(path.relative(repo, path.join(this.oct, "jstack"))) || ".";
+    const f = (this.facts = await P.probeKitchen(repo, this.j, this.mac));
+    const st = (this.st = P.states(f, this.mac));
+    if (!f.hasConfig) {
+      const chef = (await capture(["git", "-C", repo, "config", "user.name"])).out.trim() || "the chef";
+      this.card = {
+        name: await this.events.ask({ id: "name", n: 6, text: "Kitchen name (it also names the LaunchAgent and the Keychain account)", default: path.basename(repo) }),
+        chef: await this.events.ask({ id: "chef", n: 6, text: "Chef", default: chef }),
+        port: Number(await this.events.ask({ id: "port", n: 6, text: "Port on 127.0.0.1", default: await P.freePort(3333) })),
+        modules: await this.events.ask({ id: "modules", n: 6, text: "Modules (orders and cooks need an adapter first, see dashboard/modules/orders/README.md)", default: MODULES }),
+      };
+    } else {
+      this.card = { name: f.kitchen, chef: f.card?.chef, port: f.card?.port, modules: f.card?.modules };
+    }
+    if (this.mac) {
+      const on = fs.existsSync(plist(this.card.name));
+      this.wantLogin = await this.events.ask({
+        id: "login",
+        n: 9,
+        text: `Start the display at login? It writes ${plist(this.card.name)}, the one file outside the repo, and needs no sudo`,
+        choices: yesNo,
+        default: on,
+      });
+      st.login = this.wantLogin === on ? (on ? { state: "done", why: "already on" } : { state: "skip", why: "you said no" }) : { state: on ? "update" : "todo" };
+    }
+    this.version = f.sync?.data?.version ?? f.lock?.version ?? null;
+    this.plate = await P.plateable(repo);
+    for (const p of WRITES.filter((p) => !this.plate.includes(p))) {
+      this.#note(`this repo's git ignores ${p}, so step 10 leaves it out of the commit and it stays on this machine`, "warn");
+    }
+    this.work = ["sync", "gates", "card", "build", "keygen", "login"].some((k) => ["todo", "update"].includes(st[k]?.state));
+    if (this.work && f.dirty.length) {
+      throw new Fail(3, {
+        exit: 3,
+        cmd: `git status --porcelain -- ${WRITES.join(" ")}`,
+        message: `uncommitted changes where prep writes: ${f.dirty.join(", ")}. Undo couldn't tell your edit from its own, so commit or stash them first`,
+        fix: `git status --short -- ${WRITES.join(" ")}`,
+      });
+    }
+    await this.#done(this.work ? `${repo}, clean where prep writes` : `${repo}, already plated`);
+    this.#sheet();
+  }
+
+  #sheet() {
+    const c = commands({ j: this.j, card: this.card, version: this.version ?? "", plate: this.plate });
+    const { st, facts: f } = this;
+    const show = (...cmds) => cmds.filter(Boolean).map((x) => (Array.isArray(x) ? shq(x) : x.show));
+    const cmds = {
+      4: show(c.sync, c.check),
+      5: show(c.hooks, { show: `echo '${smokePayload(this.repo)}' | bash kitchen/hooks/archive-not-delete.sh` }),
+      6: show(!f.hasConfig && c.init, !f.ignored && ignoreLine(false)),
+      7: show(c.install),
+      8: show(f.running && c.stop, c.start, c.status),
+      9: show(this.wantLogin ? c.serviceInstall : c.serviceRemove),
+      10: show(c.add, c.commit),
+    };
+    const state = { 1: "done", 2: "done", 3: "done", 10: "todo" };
+    const why = { 10: "on a key, at the end" };
+    for (const s of KITCHEN.slice(3, 9)) {
+      state[s.n] = st[s.name]?.state ?? "todo";
+      why[s.n] = st[s.name]?.why;
+    }
+    this.events.emit({
+      type: "sheet",
+      repo: this.repo,
+      version: this.version,
+      kitchen: this.card.name,
+      chef: this.card.chef ?? null,
+      port: this.card.port ?? null,
+      steps: KITCHEN.map((s) => ({
+        n: s.n, name: s.name, title: s.title, state: state[s.n], cmds: cmds[s.n] ?? [], writes: s.writes,
+        network: Boolean(s.network), why: why[s.n] ?? null,
+      })),
+    });
+  }
+
+  async #kitchenRun() {
+    const { flags, facts: f, st, repo } = this;
+    if (!this.work) {
+      this.#note(`ALREADY PLATED · JSTACK ${this.version} · NOTHING TO DO`);
+      if (f.dirty.length) this.#note(`not committed yet: ${shq(commands({ j: this.j, plate: this.plate }).add)} && git commit`, "warn");
+      return this.#end(0, "already plated: nothing to do");
+    }
+    if (flags.dryRun) return this.#dry();
+
+    this.manifest = new Manifest(repo, this.id, {
+      route: "kitchen", oct: this.oct, kitchen: this.card.name, version: this.version,
+      displayRunning: f.running, plist: f.login, keychain: f.keychain,
+    });
+    await this.manifest.begin({}, IGNORED.kitchen, WATCH.kitchen);
+    this.log.open(path.join(prepDir(repo), "logs", this.id));
+    const c = () => commands({ j: this.j, card: this.card, version: this.version ?? "", plate: this.plate });
+    const has = (p) => fs.existsSync(path.join(repo, p));
+
+    // 4: copy jstack in.
+    if (st.sync.state === "done") await this.#skip(4, "already done");
+    else {
+      this.#step(4);
+      const r = this.#must(await this.#sh(c().sync));
+      const d = P.envelope(r.out)?.data ?? {};
+      this.version = d.version ?? this.version;
+      this.manifest.set({ version: this.version });
+      this.#must(await this.#sh(c().check));
+      await this.#done(`added ${d.added?.length ?? 0}, changed ${d.changed?.length ?? 0}, removed ${d.removed?.length ?? 0}`);
+    }
+
+    // 5: the gates.
+    if (st.gates.state === "done") await this.#skip(5, "already done");
+    else {
+      this.#step(5);
+      this.#note("omp: not wired by prep yet: jstack has no omp bridge to point at");
+      this.#must(await this.#sh(c().hooks));
+      const payload = smokePayload(repo);
+      const r = await this.#sh(c().smoke, {
+        input: payload,
+        env: { CLAUDE_PROJECT_DIR: repo },
+        show: `echo '${payload}' | bash kitchen/hooks/archive-not-delete.sh`,
+      });
+      if (r.exit !== 2) {
+        throw new Fail(1, { exit: r.exit, cmd: r.cmd, message: "the gate let git clean through", fix: "jq --version && bash --version" });
+      }
+      await this.#done("claude-code wired; the gate refused git clean");
+    }
+
+    // 6: the kitchen's card.
+    if (st.card.state === "done") await this.#skip(6, "already done");
+    else {
+      this.#step(6);
+      if (!has("dashboard/dash.config.ts")) {
+        this.#must(await this.#sh(c().init));
+        this.manifest.set({ configWritten: true });
+      } else this.#note("your file now: edit dashboard/dash.config.ts");
+      if ((await this.#sh(c().checkIgnore)).exit !== 0) {
+        const text = has(".gitignore") ? fs.readFileSync(path.join(repo, ".gitignore"), "utf8") : "";
+        const line = ignoreLine(text.length > 0 && !text.endsWith("\n"));
+        this.#must(await this.#sh(line.argv, { show: line.show }));
+        this.manifest.set({ ignoreAdded: true });
+      }
+      await this.#done(`${this.card.name}, chef ${this.card.chef ?? "?"}, port ${this.card.port ?? "?"}`);
+    }
+
+    // 7: the build.
+    if (!this.mac) await this.#skip(7, "macOS only");
+    else if (st.build.state === "done") await this.#skip(7, "already done");
+    else {
+      this.#step(7);
+      const r = this.#must(await this.#sh(c().install, { env: { npm_config_progress: "false" } }));
+      if (!has("dashboard/.next/BUILD_ID")) {
+        throw new Fail(1, { exit: 0, cmd: r.cmd, message: "dash install exited 0 but there is no dashboard/.next/BUILD_ID", fix: shq(c().install) });
+      }
+      writeState(repo, { buildMs: r.ms });
+      await this.#done(`built in ${Math.round(r.ms / 1000)} s`);
+    }
+
+    // 8: the keygen.
+    if (!this.mac) await this.#skip(8, "macOS only");
+    else if (st.keygen.state === "done") await this.#skip(8, "already done");
+    else {
+      this.#step(8);
+      const before = (await capture(c().keychain)).code === 0;
+      if (f.running) this.#must(await this.#sh(c().stop));
+      const r = this.#must(await this.#sh(c().start));
+      this.manifest.set({ displayStarted: true, keychainMade: !before });
+      this.#must(await this.#sh(c().status));
+      this.#note(before ? "KEY FOUND IN THE KEYCHAIN · NOT MADE AGAIN." : "KEY MADE AND KEPT IN YOUR LOGIN KEYCHAIN. PREP NEVER SAW IT.");
+      this.#note(`to read it: security find-generic-password -s "jstack dash" -a "${this.card.name}" -w`);
+      const url = r.out.match(/https?:\/\/\S+/)?.[0] ?? `http://127.0.0.1:${this.card.port}/`;
+      await this.#done(`the display answers on ${url}`);
+    }
+
+    // 9: start at login.
+    if (!this.mac) await this.#skip(9, "macOS only");
+    else if (["done", "skip"].includes(st.login.state)) await this.#skip(9, st.login.why);
+    else {
+      this.#step(9);
+      if (this.wantLogin) {
+        this.#must(await this.#sh(c().serviceInstall));
+        this.manifest.set({ serviceInstalled: true });
+        await this.#done(`on: ${plist(this.card.name)}`);
+      } else {
+        this.#must(await this.#sh(c().serviceRemove));
+        this.manifest.set({ serviceRemoved: true });
+        await this.#done("off");
+      }
+    }
+
+    // 10: plate it. Only paths that are there: git add refuses a path that matches nothing.
+    this.#step(10);
+    this.plate = this.plate.filter((p) => has(p));
+    const status = this.plate.length ? await this.#sh(c().plateStatus) : { out: "" };
+    if (!status.out.trim()) await this.#done("nothing to commit");
+    else {
+      const yes = await this.events.ask({ id: "commit", n: 10, text: `Commit ${this.plate.join(", ")} now?`, choices: yesNo, default: false });
+      if (!yes) {
+        this.events.emit({ type: "skipped", n: 10, why: "you said no" });
+        this.#note(`to commit it yourself: ${shq(c().add)} && ${shq(c().commit)}`);
+        await this.#record("skipped", "you said no");
+      } else {
+        this.#must(await this.#sh(c().add));
+        this.#must(await this.#sh(c().commit));
+        const head = (await capture(["git", "-C", repo, "rev-parse", "HEAD"])).out.trim();
+        this.manifest.set({ commit: head });
+        await this.#done(`committed ${head.slice(0, 7)}`);
+      }
+    }
+    writeState(repo, { version: this.version });
+    return this.#end(0, `plated: jstack ${this.version} in ${repo}`);
+  }
+
+  /** --dry-run: every probe, every preview, no writes (§9). */
+  async #dry() {
+    const { facts: f, st } = this;
+    const c = commands({ j: this.j, card: this.card, version: this.version ?? "", plate: this.plate });
+    const has = (p) => fs.existsSync(path.join(this.repo, p));
+    const preview = (r) => {
+      const env = P.envelope(r.out);
+      if (!env) return r.exit === 0 ? "previewed" : `the preview exited ${r.exit}`;
+      if (!env.ok) return `would refuse: ${env.errors?.[0]?.message ?? `exit ${env.exit}`}`;
+      const d = env.data ?? {};
+      return ["added", "changed", "removed"].some((k) => Array.isArray(d[k]))
+        ? `would add ${d.added?.length ?? 0}, change ${d.changed?.length ?? 0}, remove ${d.removed?.length ?? 0}`
+        : "previewed";
+    };
+    this.#step(4, { dry: true });
+    await this.#done(preview(await this.#sh(c.syncDry)));
+    this.#step(5, { dry: true });
+    if (has("kitchen/hooks")) await this.#done(preview(await this.#sh(c.hooksDry)));
+    else {
+      this.#note(`would run ${shq(c.hooks)}. The gates arrive with sync, so it can't be previewed yet.`);
+      await this.#done("not previewed: no kitchen/hooks/ yet");
+    }
+    this.#step(6, { dry: true });
+    if (f.hasConfig) this.#note("dashboard/dash.config.ts exists; dash init leaves it alone");
+    else if (f.hasDash) await this.#sh(c.initDry);
+    else this.#note(`would run ${shq(c.init)}. dash init arrives with sync, so it can't be previewed yet.`);
+    if (!f.ignored) this.#note(`would run ${ignoreLine(false).show}, adding one line to .gitignore: +.scratch/`);
+    await this.#done("previewed");
+    const later = [
+      [7, "build", [c.install]],
+      [8, "keygen", [...(f.running ? [c.stop] : []), c.start, c.status]],
+      [9, "login", [this.wantLogin ? c.serviceInstall : c.serviceRemove]],
+    ];
+    for (const [n, name, argvs] of later) {
+      const s = st[name];
+      if (!s || ["done", "skip"].includes(s.state)) await this.#skip(n, s?.why ?? "already done");
+      else {
+        this.#step(n, { dry: true });
+        this.#note(`would run ${argvs.map(shq).join(", then ")}. This one can't be previewed.`);
+        await this.#done("not run: dry run");
+      }
+    }
+    this.#step(10, { dry: true });
+    this.#note(`would ask, then run ${shq(c.add)} and ${shq(c.commit)}. This one can't be previewed.`);
+    await this.#done("not run: dry run");
+    return this.#end(0, "dry run: nothing written");
+  }
+
+  /** The workshop route (§7.12): the README's commands in the checkout. */
+  async #workshop() {
+    const { flags, oct } = this;
+    const docs = await this.events.ask({ id: "docs", n: 5, text: "Run the docs check too (cd docs && npm run check)?", choices: yesNo, default: false });
+    const tests = await this.events.ask({ id: "tests", n: 6, text: "Run jstack's tests too (jstack/test.sh)?", choices: yesNo, default: false });
+    const cmds = { 4: ["npm install"], 5: ["cd docs && npm run check"], 6: ["jstack/test.sh"] };
+    const state = { 4: "todo", 5: docs ? "todo" : "skip", 6: tests ? "todo" : "skip" };
+    this.events.emit({
+      type: "sheet",
+      repo: oct,
+      version: null,
+      kitchen: null,
+      chef: null,
+      port: null,
+      steps: WORKSHOP.map((s) => ({
+        n: s.n, name: s.name, title: s.title, state: state[s.n] ?? "done", cmds: cmds[s.n] ?? [], writes: s.writes,
+        network: Boolean(s.network), why: state[s.n] === "skip" ? "you said no" : null,
+      })),
+    });
+    if (flags.dryRun) {
+      for (const n of [4, 5, 6]) {
+        if (state[n] === "skip") await this.#skip(n, "you said no");
+        else {
+          this.#step(n, { dry: true });
+          this.#note(`would run ${cmds[n][0]}. This one can't be previewed.`);
+          await this.#done("not run: dry run");
+        }
+      }
+      return this.#end(0, "dry run: nothing written");
+    }
+    this.manifest = new Manifest(oct, this.id, { route: "workshop", oct });
+    await this.manifest.begin({}, IGNORED.workshop);
+    this.log.open(path.join(prepDir(oct), "logs", this.id));
+    this.#step(4);
+    this.#must(await this.#sh(workshop.install));
+    await this.#done("installed");
+    if (!docs) await this.#skip(5, "you said no");
+    else {
+      this.#step(5);
+      this.#must(await this.#sh(workshop.docs, { cwd: path.join(oct, "docs"), show: "cd docs && npm run check" }));
+      await this.#done("the docs check passed");
+    }
+    if (!tests) await this.#skip(6, "you said no");
+    else {
+      this.#step(6);
+      this.#must(await this.#sh(workshop.tests));
+      await this.#done("jstack's tests passed");
+    }
+    return this.#end(0, "the workshop is set up");
+  }
+}

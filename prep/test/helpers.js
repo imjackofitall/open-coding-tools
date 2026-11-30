@@ -1,0 +1,113 @@
+// Fixture checkouts and kitchens in a temp directory, prep run as a child or in process, and tree hashes.
+import { execFileSync, spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Events } from "../src/events.js";
+
+export const REPO = path.resolve(import.meta.dirname, "..", "..");
+const SRC = path.join(REPO, "prep", "src");
+
+export const tmp = (name = "prep-test-") => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), name)));
+
+export function git(cwd, ...args) {
+  return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+function init(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.name", "Test Chef");
+  git(dir, "config", "user.email", "chef@example.com");
+  git(dir, "config", "commit.gpgsign", "false");
+}
+
+export function commit(dir, msg = "fixture") {
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "--no-verify", "-m", msg);
+}
+
+/** prep's own files, without the show, so a fixture checkout runs the plain face. */
+function copyPrep(oct) {
+  fs.cpSync(SRC, path.join(oct, "prep", "src"), { recursive: true, filter: (p) => !p.startsWith(path.join(SRC, "show")) });
+  fs.copyFileSync(path.join(REPO, "prep", "prep"), path.join(oct, "prep", "prep"));
+}
+
+/**
+ * A checkout beside its kitchens: <parent>/open-coding-tools with jstack/ at this repo's HEAD (git archive, so
+ * the working tree's other changes don't count) and prep's files, committed. stub: a jstack.py to use instead.
+ */
+export function checkout(parent = tmp(), { stub } = {}) {
+  const oct = path.join(parent, "open-coding-tools");
+  init(oct);
+  if (stub) {
+    fs.mkdirSync(path.join(oct, "jstack", "cli"), { recursive: true });
+    fs.writeFileSync(path.join(oct, "jstack", "worker.md"), "# worker\n");
+    fs.writeFileSync(path.join(oct, "jstack", "cli", "jstack.py"), stub);
+  } else {
+    const tar = execFileSync("git", ["-C", REPO, "archive", "HEAD", "jstack"], { maxBuffer: 1 << 28 });
+    execFileSync("tar", ["-x", "-C", oct], { input: tar });
+  }
+  copyPrep(oct);
+  commit(oct);
+  return { parent, oct };
+}
+
+/** A git repo beside the checkout, with one commit. ignore: its .gitignore. */
+export function kitchen(parent, name = "plate", { ignore } = {}) {
+  const dir = path.join(parent, name);
+  init(dir);
+  fs.writeFileSync(path.join(dir, "README.md"), `# ${name}\n`);
+  if (ignore) fs.writeFileSync(path.join(dir, ".gitignore"), ignore);
+  commit(dir);
+  return dir;
+}
+
+/** Run a checkout's prep as a child. Resolves {exit, out, err}. onOut sees stdout as it comes, with the child. */
+export function prep(oct, args, { cwd, env = {}, onOut } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(oct, "prep", "src", "prep.js"), ...args], {
+      cwd,
+      env: { ...process.env, ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "", err = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      out += d;
+      onOut?.(out, child);
+    });
+    child.stderr.setEncoding("utf8").on("data", (d) => (err += d));
+    child.on("close", (code) => resolve({ exit: code, out, err }));
+  });
+}
+
+/** Events that answer each ask from answers (by id), else with its default, and keep every event. */
+export function scripted(answers = {}) {
+  const events = new Events();
+  const seen = [];
+  events.on((ev) => {
+    seen.push(ev);
+    if (ev.type === "ask") ev.reply(ev.id in answers ? answers[ev.id] : ev.default);
+  });
+  return { events, seen };
+}
+
+/** Every file under dir as path -> sha256, leaving out the skip paths (relative, whole segments). */
+export function tree(dir, skip = [".git"]) {
+  const out = {};
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      const rel = path.relative(dir, p);
+      if (skip.some((s) => rel === s || rel.startsWith(s + path.sep))) continue;
+      if (e.isDirectory()) walk(p);
+      else out[rel] = e.isSymbolicLink() ? `link:${fs.readlinkSync(p)}` : crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+/** What git says about a repo: HEAD and every path's status, ignored ones too. */
+export const gitState = (dir) => `${git(dir, "rev-parse", "HEAD")}\n${git(dir, "status", "--porcelain", "--ignored", "--untracked-files=all")}`;

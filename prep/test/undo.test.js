@@ -1,0 +1,64 @@
+// Test 5: after a run, prep undo brings back git status and the tree; a file edited after the run is kept and
+// named; a run with a commit refuses and names git revert. The display steps (7 to 9) are off here (mac false):
+// they need npm and a real build, which the fence test (4) covers.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { Run } from "../src/flow.js";
+import { undo } from "../src/manifest.js";
+import { checkout, git, gitState, kitchen, scripted, tree } from "./helpers.js";
+
+const { parent, oct } = checkout();
+const SKIP = [".git", ".scratch/prep"];
+
+async function run(dir, answers) {
+  const { events, seen } = scripted(answers);
+  const r = new Run({}, events, { oct, cwd: dir });
+  r.mac = false;
+  const exit = await r.go();
+  return { exit, seen };
+}
+
+test("undo puts the tree and git status back, ignored files included", async () => {
+  // This kitchen ignores .claude/, as many do, so git can't see the settings.json the gates write.
+  const dir = kitchen(parent, "undo-all", { ignore: ".claude/\n" });
+  const before = { tree: tree(dir, SKIP), git: gitState(dir) };
+  const { exit, seen } = await run(dir);
+  assert.equal(exit, 0, JSON.stringify(seen.filter((e) => e.type === "failed")));
+  assert.ok(fs.existsSync(path.join(dir, ".claude/settings.json")));
+  assert.ok(seen.some((e) => e.type === "note" && /ignores \.claude\/settings\.json/.test(e.text)));
+  assert.notEqual(gitState(dir), before.git);
+
+  const u = scripted();
+  assert.equal(await undo({ repo: dir }, u.events, null), 0);
+  assert.deepEqual(tree(dir, SKIP), before.tree);
+  // prep's own record stays, ignored by its own .gitignore.
+  const after = gitState(dir).split("\n").filter((l) => !l.startsWith("!! .scratch/")).join("\n");
+  assert.equal(after.trimEnd(), before.git.trimEnd());
+});
+
+test("a file edited after the run is kept and named", async () => {
+  const dir = kitchen(parent, "undo-kept");
+  await run(dir);
+  fs.appendFileSync(path.join(dir, "kitchen/worker.md"), "mine now\n");
+  const u = scripted();
+  assert.equal(await undo({ repo: dir }, u.events, null), 0);
+  assert.ok(u.seen.some((e) => e.type === "note" && e.level === "warn" && e.text === "keep kitchen/worker.md: edited since the run"));
+  assert.ok(fs.existsSync(path.join(dir, "kitchen/worker.md")));
+  assert.ok(!fs.existsSync(path.join(dir, "kitchen/jstack.lock")));
+});
+
+test("a run that committed: undo refuses and names git revert", async () => {
+  const dir = kitchen(parent, "undo-commit");
+  const { exit } = await run(dir, { commit: true });
+  assert.equal(exit, 0);
+  const sha = git(dir, "rev-parse", "HEAD");
+  const u = scripted();
+  assert.equal(await undo({ repo: dir }, u.events, null), 3);
+  const failed = u.seen.find((e) => e.type === "failed");
+  assert.equal(failed.fix, `git revert ${sha}`);
+  assert.equal(git(dir, "rev-parse", "HEAD"), sha);
+});
+
+test.after(() => fs.rmSync(parent, { recursive: true, force: true }));
