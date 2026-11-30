@@ -5,7 +5,7 @@ summary: Every kitchen runs one local kitchen display (a KDS, its dashboard), js
 order: 5
 ---
 
-A module that two kitchens use moves into jstack, so what one kitchen sharpens reaches the others. The core comes from the most refined kitchen dashboard we have, which already has schema-checked sources, an allowlist of commands, one shared sampler, a server-sent event stream, and a requirement with a test for every behaviour.
+A module that two kitchens use moves into jstack, so what one kitchen sharpens reaches the others. The core comes from the source kitchen's dashboard, which already has schema-checked sources, an allowlist of commands, one shared sampler, a server-sent event stream, and a requirement with a test for every behaviour.
 
 ## Principles
 
@@ -205,15 +205,3 @@ Writes are the chef's actions: answer a question, move a card, archive. A module
 ## No telemetry
 
 Next.js telemetry off (`NEXT_TELEMETRY_DISABLED=1`), a `default-src 'self'` content security policy, fonts and icons bundled, no analytics or error-reporting dependency (refused by `dash check`), and no outbound request from the server except the allowlisted commands.
-
-## Implementation plan
-
-| Phase | Delivers | Done when |
-|---|---|---|
-| 1 | Extract the core (sources, run, sampler, stream, writes, shell, ui) from the source kitchen's dashboard into `jstack/dashboard/core`; that dashboard runs on the copied core | its existing requirement tests pass unchanged |
-| 2 | Module contract; its tabs become modules; per-module subscriptions | first frame under 150 KB on real data; all tests pass |
-| 3 | CLI and JSON twin | `dash <id> --json` equals the page's section for every module |
-| 4 | `dash check`: speed budgets, hash check, diagram drift | runs in the Gates lane; fails on a forced regression |
-| 5 | `states` and `architecture` modules from the first TLA+ model and `kitchen.config` | each chart regenerates in `dash check`; a hand edit fails it |
-| 6 | The second kitchen adopts the core and generic modules with its adapters, plus its own modules | its dashboard passes `dash check` |
-| 7 | Promotion loop: one module sharpened in each kitchen and synced to the other | both kitchens on the same core version |
