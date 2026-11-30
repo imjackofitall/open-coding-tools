@@ -15,7 +15,7 @@
 //   .plans/<area>/plans/<ID> - <title>.md   plan files: front matter id, title and status
 // Exit codes and the --json envelope follow cli/CONTRACT.md.
 import fs from "node:fs";
-import { createRequire, registerHooks } from "node:module";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -30,20 +30,9 @@ const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
 const NEW_KEYS = ["title", "area", "owner", "size", "status", "acceptance", "body"];
 
 // The card library sits beside jstack's orders/ in jstack (../dashboard) and a level up in a kitchen
-// (kitchen/orders/ and dashboard/), as jstack.py sync lays them out. That choice is made at run time, and the
-// resolve hook below must be in place first, so the library is loaded with import(), not a static import.
+// (kitchen/orders/ and dashboard/), as jstack sync lays them out. That choice is made at run time, so the
+// library is loaded with import(), not a static import.
 const LIB = [path.join(HERE, "../dashboard/core/cards"), path.join(HERE, "../../dashboard/core/cards")].find((d) => fs.existsSync(path.join(d, "index.ts")));
-// Until the library's own imports name their .ts files, let Node find them. Remove once they do.
-registerHooks({
-  resolve(spec, ctx, next) {
-    try {
-      return next(spec, ctx);
-    } catch (e) {
-      if (!(e instanceof Error && "code" in e && e.code === "ERR_MODULE_NOT_FOUND") || !/^\.\.?\//.test(spec) || path.extname(spec)) throw e;
-      return next(`${spec}.ts`, ctx);
-    }
-  },
-});
 
 type Card = {
   id: string; title: string; area: string; status: string; owner: string; agent: string | null; size: string | null;
