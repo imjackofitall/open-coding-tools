@@ -1,20 +1,75 @@
-/* The Overview's tiles, on @open-coding-tools/design's tokens. The tone is the left edge and nothing else. */
-.dash .overview h2 { font-size: .85rem; font-weight: 650; color: var(--secondary); margin: 1.25rem 0 .5rem; }
-.dash .overview ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .6rem; }
-.dash .overview .tile { display: grid; grid-template-columns: 1fr auto; gap: .15rem .5rem; padding: .6rem .75rem; border: 1px solid var(--edge); border-left: 4px solid var(--edge); border-radius: var(--radius-s); background: var(--panel); color: var(--primary); text-decoration: none; }
+/* The Overview on @open-coding-tools/design's tokens. Blue and Clean draw panels; Sketchbook draws each
+   card as a .sk surface (sketchbook.css). Tone is an edge in Blue and Clean, a pastel tint in Sketchbook.
+   From makersketch's dashboard.css (.tiles, .tile.warn, .tile.bad, .tile h2). */
+.dash .overview { display: grid; gap: 1.5rem; }
+/* max-width: none, since the design caps a list item at a reading measure. */
+.dash .overview ul { list-style: none; margin: 0; padding: 0; }
+.dash .overview li { max-width: none; margin: 0; }
+.dash .overview a { color: inherit; text-decoration: none; }
+.dash .overview a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+:root .dash .overview h2 { margin: 0 0 .6rem; padding: 0; font: 700 .78rem/1.3 var(--font); letter-spacing: .07em; text-transform: uppercase; color: var(--secondary); }
+.dash .overview h2 a::after { content: " ›"; }
+.dash .overview h2 a:hover { color: var(--primary); }
+:root[data-scheme="sketchbook"] .dash .overview h2 { font: 600 11px/1.3 var(--mono); letter-spacing: .2em; color: var(--ink-soft); }
+
+/* A box: a panel in Blue and Clean; the .sk surface draws it in Sketchbook. */
+.dash .overview .box { display: block; min-width: 0; padding: 1rem 1.1rem; background: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius-s); }
+:root[data-scheme="sketchbook"] .dash .overview :is(.box, .need) { padding: 16px 18px; background: none; border: 0; border-radius: 0; --lift: 3px; }
+.dash .overview a.box:hover { border-color: var(--accent); }
+
+/* Needs you now: loud and short. The title and what it says in big type. Every list here wraps with
+   flex-grow, so a short last row stretches instead of leaving a hole. */
+.dash .overview :is(.needs ul, .kpis, .tiles) { display: flex; flex-wrap: wrap; }
+.dash .overview .needs ul { gap: .75rem; }
+.dash .overview .needs li { flex: 1 1 19rem; min-width: 0; }
+.dash .overview .need { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: .2rem .75rem; height: 100%; box-sizing: border-box; padding: .8rem 1rem; background: var(--panel); border: 1px solid var(--edge); border-left: 6px solid var(--warning); border-radius: var(--radius-s); }
+.dash .overview .need.bad { border-left-color: var(--destructive); }
+.dash .overview .need .title { font: 750 1.35rem/1.2 var(--font-round); }
+.dash .overview .need .value { grid-column: 1 / -1; font: 600 1.05rem/1.35 var(--font); overflow-wrap: anywhere; }
+/* z-index 1: the design's .pill sets 0, which would put the badge under the drawn surface. */
+.dash .overview .need .badge { grid-column: 2; grid-row: 1; z-index: 1; }
+:root[data-scheme="sketchbook"] .dash .overview .need { --tint: color-mix(in srgb, var(--apricot) 32%, var(--paper)); }
+:root[data-scheme="sketchbook"] .dash .overview .need.bad { --tint: color-mix(in srgb, var(--rose) 36%, var(--paper)); }
+:root[data-scheme="sketchbook"] .dash .overview .need::after { background: var(--tint); }
+:root[data-scheme="sketchbook"] .dash .overview .need .title { font: 800 26px/1.1 var(--display); letter-spacing: -.02em; color: var(--ink); }
+:root[data-scheme="sketchbook"] .dash .overview .need .value { font: 500 17px/1.4 var(--body); color: var(--ink); }
+/* Nothing needs the chef: one quiet line, no box. */
+.dash .overview .needs.calm { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; }
+:root .dash .overview .needs.calm h2 { margin: 0; }
+.dash .overview .needs.calm p { margin: 0; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .overview .needs.calm p { font: 600 22px/1.3 var(--hand); color: var(--ink-soft); }
+
+/* The key numbers: as many across as fit. */
+.dash .overview .kpis { gap: 1rem; }
+.dash .overview .kpis li { flex: 1 1 8.5rem; min-width: 0; }
+/* A phone: two numbers a row, so the strip stays a strip. */
+@media (max-width: 640px) { :root[data-scheme] .dash .overview .kpis .box { padding: 12px; } }
+.dash .overview .kpis .box { height: 100%; box-sizing: border-box; }
+
+/* The graphs: commits beside agents, orders and the other tiles; one column on a phone. */
+.dash .overview .graphs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; align-items: start; }
+.dash .overview .stack { display: grid; gap: 1rem; }
+.dash .overview .stack:empty { display: none; }
+.dash .overview .stack > section:not(.box) { margin-top: .25rem; }
+:root[data-scheme] .dash .overview .bars { gap: .3rem; }
+
+/* Everything else: compact tiles, the tone the left edge. */
+.dash .overview .tiles { gap: .6rem; }
+.dash .overview .tiles li { flex: 1 1 13rem; min-width: 0; }
+.dash .overview .tile { display: grid; grid-template-columns: 1fr auto; gap: .15rem .5rem; height: 100%; box-sizing: border-box; padding: .6rem .75rem; border: 1px solid var(--edge); border-left: 4px solid var(--edge); border-radius: var(--radius-s); background: var(--panel); color: var(--primary); }
 .dash .overview .tile:hover { border-color: var(--accent); }
-.dash .overview .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dash .overview .tile.bad { border-left-color: var(--destructive); }
 .dash .overview .tile.warn { border-left-color: var(--warning); }
 .dash .overview .tile.ok { border-left-color: var(--success); }
 .dash .overview .tile.run { border-left-color: var(--accent); }
 .dash .overview .title { font-weight: 650; }
-.dash .overview .badge { grid-column: 2; grid-row: 1; align-self: start; }
-.dash .overview .value { grid-column: 1 / -1; font: 600 1.1rem/1.3 var(--font); overflow-wrap: anywhere; }
+.dash .overview .tile .badge { grid-column: 2; grid-row: 1; align-self: start; }
+.dash .overview .tile .value { grid-column: 1 / -1; font: 600 1.1rem/1.3 var(--font); overflow-wrap: anywhere; }
 .dash .overview .value small { font-size: .75rem; font-weight: 500; color: var(--secondary); }
 .dash .overview .value.none { font-size: .85rem; font-weight: 500; color: var(--secondary); }
-:root[data-scheme="sketchbook"] .dash .overview .tile { border: 1.3px solid var(--ink); border-left-width: 4px; border-radius: 8px 11px 7px 10px; }
+:root[data-scheme="sketchbook"] .dash .overview .tile { border: 1.3px solid var(--ink); border-left-width: 4px; border-radius: 8px 11px 7px 10px; background: var(--paper); }
 :root[data-scheme="sketchbook"] .dash .overview .tile.bad { border-left-color: var(--destructive); }
 :root[data-scheme="sketchbook"] .dash .overview .tile.warn { border-left-color: var(--warning); }
 :root[data-scheme="sketchbook"] .dash .overview .tile.ok { border-left-color: var(--success); }
 :root[data-scheme="sketchbook"] .dash .overview .tile.run { border-left-color: var(--accent); }
+:root[data-scheme="sketchbook"] .dash .overview .value small { font: 600 10px/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
