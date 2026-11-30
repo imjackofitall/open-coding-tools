@@ -15,7 +15,7 @@ Three playbooks run without the chef, each owning one job.
 
 ## The rules they share
 
-From the router and `worker.md`: reversible work goes ahead without asking. A run pauses only for a force-push to a shared branch, a deploy, deleted data, or a message to someone outside the run. In both playbooks, each iteration or finished unit adds a row to a decision trail (`show-me-your-work`).
+Irreversible writes still [pause](/pstack/#the-router). In autonomous-run and autopilot-full, each iteration or finished unit adds a row to a decision trail (`show-me-your-work`).
 
 autonomous-run adds its own. A watcher subagent wakes the run on an event such as CI, with a long heartbeat as fallback. Each iteration makes the smallest change the evidence justifies and reverts what did not help. Fixes found on the way are the run's, in their own PR. "A plateau is not a stop", and the predicate is never relaxed.
 

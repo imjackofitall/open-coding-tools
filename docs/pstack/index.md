@@ -5,7 +5,7 @@ summary: Lauren Tan's agent skills for Cursor, MIT licensed, version 0.15.48. On
 order: 0
 ---
 
-pstack is [Lauren Tan](/pstack/lauren-tan/)'s agent skills for Cursor, MIT licensed, at version 0.15.48. It lives in the `pstack/` folder of [`cursor/plugins`](https://github.com/cursor/plugins/tree/main/pstack): 59 skills, 24 of them principles, and two agents. Its [README](https://github.com/cursor/plugins/blob/main/pstack/README.md) in one line: "if you want to go fast, go deep first."
+[Lauren Tan](/pstack/lauren-tan/) keeps it in the `pstack/` folder of [`cursor/plugins`](https://github.com/cursor/plugins/tree/main/pstack): 59 skills, 24 of them principles, and two agents.
 
 ## The router
 
@@ -19,11 +19,12 @@ Its non-negotiables send one situation to one skill: code across a function boun
 
 | Kind | Playbooks |
 |---|---|
-| Understand | investigation, runtime-forensics, trace-forensics, session-pickup |
+| Understand | investigation, runtime-forensics, trace-forensics |
 | Change code | bug-fix, feature, refactoring, perf-issue, hillclimb, visual-parity, prototype |
 | Plan and decide | multi-phase-plan, eval, authoring-a-skill |
-| Ship | opening-a-pr, babysit, shipping, autopilot-stack, autopilot-full |
-| Run unattended | autonomous-run, pause-safely, worktree-cleanup |
+| Ship | opening-a-pr, babysit, shipping |
+| Run unattended | autonomous-run, autopilot-full, autopilot-stack: [Automatic mode](/pstack/automatic-mode/) |
+| Pick up and put down | session-pickup, pause-safely, worktree-cleanup |
 
 ## The contract every agent starts from
 
@@ -58,5 +59,3 @@ The guide ends with [prompts to copy and mistakes everyone makes once](https://g
 | [Lauren Tan](/pstack/lauren-tan/) | who she is, her public work, her ideas in her own words |
 | [Mental models](/pstack/mental-models/) | the ideas: the kitchen, the trust ladder, the loops, the gardener, hands and eyes, measure twice |
 | [Automatic mode](/pstack/automatic-mode/) | running unattended: autonomous-run, autopilot and their statecharts |
-
-Source: [`cursor/plugins`, `pstack/`](https://github.com/cursor/plugins/tree/main/pstack).

@@ -156,7 +156,7 @@ test("on Sketchbook's dark paper the highlighted word in a title sits wholly on 
 });
 
 test("Sketchbook code shows the characters it was written with, not ligatures", async ({ page }) => {
-  await page.goto("/pstack/notes/04-verify-scripts-automations/?scheme=sketchbook&mode=light");
+  await page.goto("/pstack/?scheme=sketchbook&mode=light");
   const ligatures = await page.locator("main code", { hasText: "verify-<app>" }).first().evaluate((c) => getComputedStyle(c).fontVariantLigatures);
   expect(ligatures).toBe("none");
 });

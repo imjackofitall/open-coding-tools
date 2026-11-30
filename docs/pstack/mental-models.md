@@ -28,7 +28,7 @@ The more you trust your agents, the larger the order and the more cooks at once.
 
 {% drawing "drawings/pstack/ladder.svg" %}
 
-In practice, each rung is a tool that lets cooks prove their own work, and you build it. Stuck low, you micromanage and never sharpen the knives. The top rungs need work that can be verified.
+In practice, each rung is a tool that lets cooks prove their own work, and you build it.
 
 ## 3. Inner and outer loops
 
