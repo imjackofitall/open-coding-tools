@@ -52,4 +52,18 @@ describe("charts", () => {
     ];
     expect(label(renderToStaticMarkup(<Split parts={split} label="Agents" />))).toEqual(["Agents: 4 in all; working 3 (75%), stuck 1 (25%), idle 0 (0%)."]);
   });
+
+  it("leave a gap where nothing was recorded instead of joining across it", () => {
+    const HOUR = 3_600_000;
+    const lines = (html: string) => html.match(/<polyline/g)?.length ?? 0;
+    // History writes every key at least hourly, so three hours with no point is the server being down.
+    const hourly = (hours: number[]) => hours.map((h) => ({ t: h * HOUR, v: h % 3 }));
+    const outage = renderToStaticMarkup(<Sparkline points={hourly([0, 1, 2, 3, 6, 7, 8])} label="Open" />);
+    expect(lines(outage)).toBe(2);
+    expect(label(outage)[0]).toMatch(/7 readings with 1 gap\.$/);
+    expect(lines(renderToStaticMarkup(<Sparkline points={hourly([0, 1, 2, 3, 4, 5, 6])} label="Open" />))).toBe(1);
+    // One point a day: a missing day is a gap too, though every step is far over two hours.
+    const daily = [0, 1, 2, 4, 5].map((d) => ({ t: d * DAY, v: d }));
+    expect(lines(renderToStaticMarkup(<Kpi label="Commits" value={5} trend={daily} />))).toBe(2);
+  });
 });

@@ -4,8 +4,10 @@
 // restarted with the server; this one survives restarts.
 //
 // A key is written at most once per 15 minutes, and then only when its value changed or an hour
-// passed. Points older than 90 days are dropped. A write appends one line; a crash mid-append leaves
-// a partial last line, which the next load cuts off, so a crash loses at most that line.
+// passed, so while the server runs every key gets a point at least hourly. The charts read a longer
+// silence as the server being down (core/ui/charts.tsx, gapOver). Points older than 90 days are
+// dropped. A write appends one line; a crash mid-append leaves a partial last line, which the next
+// load cuts off, so a crash loses at most that line.
 import fs from "node:fs";
 import path from "node:path";
 

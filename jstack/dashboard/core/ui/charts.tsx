@@ -44,7 +44,18 @@ const W = 100;
 const H = 32;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-type Trend = { line: string; end: [number, number]; n: number; last: number; delta: number; spanMs: number; tone: Tone | ""; sentence: string };
+// core/history.ts writes every key at least hourly while the server runs, so a step over two hours means
+// nothing was recorded. A coarser series (one point a day, a long window thinned) has longer steps, so
+// there a gap is a step half again as long as its usual one.
+const HOUR = 3_600_000;
+function gapOver(pts: Point[]) {
+  const steps = pts.slice(1).map((p, i) => p.t - pts[i]!.t).filter((s) => s > 0).sort((a, b) => a - b);
+  return Math.max(2 * HOUR, 1.5 * (steps[Math.floor(steps.length / 2)] ?? 0));
+}
+
+/** One stretch of the line with no gap in it: its points, and where it starts and ends across. */
+type Run = { points: string; from: number; to: number; n: number };
+type Trend = { runs: Run[]; end: [number, number]; n: number; last: number; delta: number; spanMs: number; tone: Tone | ""; sentence: string };
 
 /** A series as a line and as words, or null when it holds no finite point. */
 function trend(points: Point[], label: string, good?: Good, unit?: string): Trend | null {
@@ -59,11 +70,19 @@ function trend(points: Point[], label: string, good?: Good, unit?: string): Tren
     hi = Math.max(hi, p.v);
   }
   const spanMs = last.t - first.t;
-  // By time, so a gap in the record shows as a long segment; by order when every point shares a time.
+  // By time, so a gap in the record keeps its width; by order when every point shares a time.
   const x = (p: Point, i: number) => (spanMs > 0 ? ((p.t - first.t) / spanMs) * W : pts.length > 1 ? (i / (pts.length - 1)) * W : W);
   // A flat series sits mid-height; otherwise two units of room top and bottom for the stroke.
   const y = (v: number) => (hi > lo ? 2 + (1 - (v - lo) / (hi - lo)) * (H - 4) : H / 2);
-  const line = pts.map((p, i) => `${r1(x(p, i))},${r1(y(p.v))}`).join(" ");
+  const over = gapOver(pts);
+  const runs: Run[] = [];
+  pts.forEach((p, i) => {
+    const at = `${r1(x(p, i))},${r1(y(p.v))}`;
+    const run = runs.at(-1);
+    if (run && p.t - pts[i - 1]!.t <= over) Object.assign(run, { points: `${run.points} ${at}`, to: r1(x(p, i)), n: run.n + 1 });
+    else runs.push({ points: at, from: r1(x(p, i)), to: r1(x(p, i)), n: 1 });
+  });
+  const gaps = runs.length - 1;
   const delta = last.v - first.v;
   const rising = delta > 0;
   const tone: Tone | "" = !good || delta === 0 ? "" : rising === (good === "up") ? "ok" : "warn";
@@ -72,8 +91,8 @@ function trend(points: Point[], label: string, good?: Good, unit?: string): Tren
   const sentence =
     pts.length === 1
       ? `${label}: ${v(last.v)} now, one reading so far.`
-      : `${label}: ${v(last.v)} now, ${change}${spanMs > 0 ? ` over ${span(spanMs)}` : ""}; low ${v(lo)}, high ${v(hi)}, ${pts.length} readings.`;
-  return { line, end: [r1(x(last, pts.length - 1)), r1(y(last.v))], n: pts.length, last: last.v, delta, spanMs, tone, sentence };
+      : `${label}: ${v(last.v)} now, ${change}${spanMs > 0 ? ` over ${span(spanMs)}` : ""}; low ${v(lo)}, high ${v(hi)}, ${pts.length} readings${gaps ? ` with ${plural(gaps, "gap")}` : ""}.`;
+  return { runs, end: [r1(x(last, pts.length - 1)), r1(y(last.v))], n: pts.length, last: last.v, delta, spanMs, tone, sentence };
 }
 
 function Line({ t }: { t: Trend }) {
@@ -81,8 +100,15 @@ function Line({ t }: { t: Trend }) {
   return (
     <svg className="chart-line" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
       <line className="chart-base" x1="0" x2={W} y1={H} y2={H} />
-      {t.n > 1 && <polygon className="chart-area" points={`0,${H} ${t.line} ${W},${H}`} />}
-      {t.n > 1 && <polyline className="chart-stroke" points={t.line} />}
+      {/* Each run is drawn on its own, so a gap in the record stays empty instead of joined across. A
+          lone point between gaps is a zero-length line, which its round caps draw as a dot. */}
+      {t.n > 1 &&
+        t.runs.map((run, i) => (
+          <g key={i}>
+            {run.n > 1 && <polygon className="chart-area" points={`${run.from},${H} ${run.points} ${run.to},${H}`} />}
+            <polyline className="chart-stroke" points={run.n > 1 ? run.points : `${run.points} ${run.points}`} />
+          </g>
+        ))}
       {/* A zero-length line with a round cap: a dot that stays round however the box stretches. */}
       <line className="chart-dot" x1={ex} y1={ey} x2={ex} y2={ey} />
     </svg>
