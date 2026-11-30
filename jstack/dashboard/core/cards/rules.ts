@@ -1,5 +1,5 @@
 // What may change a card, and who may change it. Pure: a card and an action in, the new card out, or
-// Refused with the reason in plain words. The store (store.ts) and jstack's Python CLI apply the same rules.
+// Refused with the reason in plain words. The store (store.ts) and jstack's CLI (cli/jstack.ts) apply these rules.
 //   Humans do the thinking: they write the title, the body and the acceptance items, move cards, decide
 //   suggestions and give the verdicts. Only a human moves a card to ready or done; done needs every item
 //   verified pass.
@@ -9,8 +9,15 @@ import type { Card, Item, Size, Status } from "./card.ts";
 
 export type Actor = { kind: "human" | "agent"; name: string };
 
-/** A change the rules refuse, or a write that cannot land. The message is for the human. */
-export class Refused extends Error {}
+/** A change the rules refuse, or a write that cannot land. The message is for the human; `code`, when set,
+ *  names the refusal for a script (jstack's CLI puts it in its envelope). */
+export class Refused extends Error {
+  code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 export type Action =
   | { do: "edit"; field: "title" | "body"; was: string; to: string }
@@ -28,15 +35,15 @@ export type Action =
 const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "log"];
 const HUMAN_ONLY_MOVES: Status[] = ["idea", "shaping", "ready", "done"];
 
-const no = (why: string): never => {
-  throw new Refused(why);
+const no = (why: string, code?: string): never => {
+  throw new Refused(why, code);
 };
 /** One line of text, trimmed; refused when empty or longer than `max`. */
 export function oneLine(v: string, what: string, max = 300): string {
   const t = v.trim();
-  if (!t) no(`${what} is empty`);
-  if (/[\r\n]/.test(t)) no(`${what} must be one line`);
-  if (t.length > max) no(`${what} is longer than ${max} characters`);
+  if (!t) no(`${what} is empty`, "bad-text");
+  if (/[\r\n]/.test(t)) no(`${what} must be one line`, "bad-text");
+  if (t.length > max) no(`${what} is longer than ${max} characters`, "bad-text");
   return t;
 }
 const next = (ids: string[], letter: string) => `${letter}${Math.max(0, ...ids.map((id) => Number(id.slice(1)) || 0)) + 1}`;

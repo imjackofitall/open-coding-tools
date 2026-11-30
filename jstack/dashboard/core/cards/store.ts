@@ -1,5 +1,5 @@
 // Reading and writing card files on the server. The lock and the save follow jstack/cli/fixtures/README.md,
-// as jstack's Python CLI does, so the page and an agent's CLI never lose each other's changes:
+// and jstack's CLI (cli/jstack.ts) writes through here too, so the page and an agent never lose each other's changes:
 //   take `<ID>.md.lock` (exclusive create; wait up to 2 s; one older than 30 s was left behind), read the card,
 //   apply the change, and save it (temp file, then rename) only if the file still holds the bytes read.
 // A write may name `seen`, the `updated` its caller showed. If the card has moved on since, the write
@@ -15,26 +15,27 @@ export const DIR = ".plans";
 const WAIT = 2_000;
 const LEFT_BEHIND = 30_000;
 
-export type Options = { dir?: string; seen?: string; now?: () => Date };
+/** `check`: called holding the lock with the card as read, before the change; it may throw to refuse. */
+export type Options = { dir?: string; seen?: string; now?: () => Date; check?: (card: Card) => void };
 
 /** UTC to the second, as cards write times: 2026-11-30T12:00:00Z. */
 export const stamp = (d: Date) => d.toISOString().replace(/\.\d+Z$/, "Z");
 
 /** The card's file, relative to the root: `<dir>/<area>/cards/<id>.md`. */
 async function locate(root: string, dir: string, id: string): Promise<string> {
-  if (!ID.test(id)) throw new Refused(`${id} is not a card ID`);
+  if (!ID.test(id)) throw new Refused(`${id} is not a card ID`, "bad-id");
   const areas = await fs.readdir(path.join(root, dir), { withFileTypes: true }).catch(() => []);
   for (const a of areas) {
     const rel = `${dir}/${a.name}/cards/${id}.md`;
     if (a.isDirectory() && (await fs.stat(path.join(root, rel)).catch(() => null))?.isFile()) return rel;
   }
-  throw new Refused(`there is no card ${id}`);
+  throw new Refused(`there is no card ${id}`, "no-card");
 }
 
 async function read(root: string, rel: string): Promise<{ text: string; card: Card }> {
   const text = await fs.readFile(path.join(root, rel), "utf8");
   const parsed = parseCard(text, rel);
-  if (!parsed.ok) throw new Refused(`${rel} ${parsed.why}`);
+  if (!parsed.ok) throw new Refused(`${rel} ${parsed.why}`, "bad-card");
   return { text, card: parsed.card };
 }
 
@@ -51,7 +52,7 @@ async function locked<T>(file: string, id: string, fn: () => Promise<T>): Promis
     }
     const held = await fs.stat(lock).catch(() => null);
     if (held && Date.now() - held.mtimeMs > LEFT_BEHIND) await fs.rm(lock, { force: true });
-    else if (Date.now() - start > WAIT) throw new Refused(`${id} is being saved by someone else; try again`);
+    else if (Date.now() - start > WAIT) throw new Refused(`${id} is being saved by someone else; try again`, "card-locked");
     else await sleep(5 + Math.random() * 20);
   }
   try {
@@ -91,18 +92,19 @@ export async function loadCards(root: string, dir = DIR): Promise<{ cards: Card[
 }
 
 /** Applies `action` by `who` to card `id` and saves it. Throws Refused with the reason. */
-export async function change(root: string, id: string, action: Action, who: Actor, { dir = DIR, seen, now = () => new Date() }: Options = {}): Promise<Card> {
+export async function change(root: string, id: string, action: Action, who: Actor, { dir = DIR, seen, now = () => new Date(), check }: Options = {}): Promise<Card> {
   const rel = await locate(root, dir, id);
   const file = path.join(root, rel);
   for (let attempt = 0; ; attempt++) {
     const out = await locked(file, id, async () => {
       const { text, card } = await read(root, rel);
       if (seen !== undefined && card.updated !== seen) return { stale: card.updated };
+      check?.(card);
       const next = apply(card, action, who, stamp(now()));
       return (await save(file, text, serialiseCard(next))) ? { card: next } : { stale: card.updated };
     });
     if (out.card) return out.card;
-    if (attempt) throw new Refused(`${id} changed while saving; reload it and try again`);
+    if (attempt) throw new Refused(`${id} changed while saving; reload it and try again`, "card-changed");
     seen = out.stale;
   }
 }

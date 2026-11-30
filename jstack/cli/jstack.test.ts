@@ -1,0 +1,322 @@
+// Tests for jstack sync, check and hooks, and bin/dash init and config. Run: node --test jstack/cli/
+// Uses a small fixture jstack in .scratch/test/j7/; "the real display" syncs the real one into a throwaway repo there.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+import fs from "node:fs";
+import path from "node:path";
+import { beforeEach, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
+const J = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
+const ROOT = path.dirname(J);
+const TMP = path.join(ROOT, ".scratch", "test", "j7");
+
+function run(...args: string[]) {
+  const p = spawnSync(process.execPath, [JSTACK, ...args, "--json"], { encoding: "utf8", timeout: 30_000 });
+  const env = JSON.parse(p.stdout);
+  assert.equal(env.exit, p.status, JSON.stringify(env));
+  return { code: p.status, env };
+}
+const write = (dir: string, files: Record<string, string>) => {
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  }
+};
+const read = (f: string) => fs.readFileSync(f, "utf8");
+
+describe("sync and check", () => {
+  const js = path.join(TMP, "jstack");
+  const k = path.join(TMP, "kitchen");
+  const sync = (...extra: string[]) => run("sync", "--from", js, "--to", k, ...extra);
+  const check = () => run("check", "--kitchen", k);
+
+  beforeEach(() => {
+    fs.rmSync(TMP, { recursive: true, force: true });
+    write(js, { "worker.md": "rules\n", "hooks/gate.sh": "exit 0\n", "executive-chef/loop.md": "loop\n", "cli/jstack.ts": "export {};\n", "README.md": "not a part\n" });
+    fs.chmodSync(path.join(js, "hooks/gate.sh"), 0o755);
+    fs.mkdirSync(k);
+  });
+
+  test("sync then check passes", () => {
+    let r = sync();
+    assert.equal(r.code, 0, JSON.stringify(r.env));
+    assert.deepEqual(r.env.data.added, ["cli/jstack.ts", "executive-chef/loop.md", "hooks/gate.sh", "worker.md"]);
+    assert.ok(!fs.existsSync(path.join(k, "kitchen/README.md")));
+    assert.ok(fs.statSync(path.join(k, "kitchen/hooks/gate.sh")).mode & 0o100);
+    r = check();
+    assert.deepEqual([r.code, r.env.errors], [0, []]);
+  });
+
+  test("an edit in place is refused and never overwritten", () => {
+    sync();
+    const edited = path.join(k, "kitchen/hooks/gate.sh");
+    fs.writeFileSync(edited, "exit 0  # gate off\n");
+    let r = check();
+    assert.equal(r.code, 3);
+    assert.deepEqual(r.env.data.drifted, ["kitchen/hooks/gate.sh"]);
+    assert.ok(r.env.errors[0].fix.startsWith("cp "));
+    // A sync must not wipe the edit either.
+    r = sync();
+    assert.equal(r.code, 3);
+    assert.equal(read(edited), "exit 0  # gate off\n");
+    // A deleted shared file is refused too.
+    fs.rmSync(edited);
+    assert.equal(check().code, 3);
+  });
+
+  test("an uncommitted jstack is refused and nothing copied", () => {
+    const git = (...a: string[]) => assert.equal(spawnSync("git", ["-C", js, ...a]).status, 0);
+    git("init", "-q");
+    git("add", ".");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "jstack");
+    fs.writeFileSync(path.join(js, "hooks/gate.sh"), "exit 1\n");
+    const r = sync();
+    assert.deepEqual([r.code, r.env.errors[0].code], [3, "jstack-uncommitted"]);
+    assert.ok(r.env.errors[0].message.includes("hooks/gate.sh"));
+    assert.ok(!fs.existsSync(path.join(k, "kitchen")));
+    // A change outside the shared parts does not block.
+    fs.writeFileSync(path.join(js, "hooks/gate.sh"), "exit 0\n");
+    fs.writeFileSync(path.join(js, "README.md"), "edited\n");
+    assert.equal(sync().code, 0);
+  });
+
+  test("a second sync lists exactly the changed file", () => {
+    sync();
+    const own = path.join(k, "kitchen/executive-chef/kitchen-playbook.md");
+    fs.writeFileSync(own, "the kitchen's own\n");
+    fs.writeFileSync(path.join(js, "executive-chef/loop.md"), "loop v2\n");
+    const r = sync();
+    assert.equal(r.code, 0, JSON.stringify(r.env));
+    const d = r.env.data;
+    assert.deepEqual([d.added, d.changed, d.removed], [[], ["executive-chef/loop.md"], []]);
+    assert.equal(read(path.join(k, "kitchen/executive-chef/loop.md")), "loop v2\n");
+    assert.ok(fs.existsSync(own));
+    assert.equal(check().code, 0);
+  });
+
+  test("the display lands in dashboard/ and the kitchen's files are never touched", () => {
+    write(js, {
+      "dashboard/core/contract.ts": "core\n",
+      "dashboard/modules/machine/index.ts": "m\n",
+      "dashboard/package.json": "{}\n",
+      "dashboard/dash.config.ts": "jstack's sample\n",
+      "dashboard/fixtures/kitchen/x.ts": "sample\n",
+      "dashboard/README.md": "readme\n",
+      "dashboard/node_modules/next/x.js": "dep\n",
+    });
+    const own = {
+      "dashboard/dash.config.ts": "the kitchen's config\n",
+      "dashboard/adapters/plans.ts": "the kitchen's adapter\n",
+      "dashboard/modules/studio/index.ts": "the kitchen's module\n",
+    };
+    write(k, own);
+    let r = sync();
+    assert.equal(r.code, 0, JSON.stringify(r.env));
+    assert.ok(r.env.data.added.includes("dashboard/core/contract.ts"));
+    assert.equal(read(path.join(k, "dashboard/modules/machine/index.ts")), "m\n");
+    for (const rel of ["dashboard/fixtures", "dashboard/README.md", "dashboard/node_modules", "kitchen/dashboard"]) assert.ok(!fs.existsSync(path.join(k, rel)), rel);
+    assert.equal(check().code, 0);
+    // A new jstack version changes the core; the kitchen's files stay as they were.
+    fs.writeFileSync(path.join(js, "dashboard/core/contract.ts"), "core v2\n");
+    r = sync();
+    assert.deepEqual([r.code, r.env.data.changed], [0, ["dashboard/core/contract.ts"]]);
+    for (const [rel, text] of Object.entries(own)) assert.equal(read(path.join(k, rel)), text, rel);
+    // A copied display file edited in place fails check, named by its kitchen path.
+    fs.writeFileSync(path.join(k, "dashboard/core/contract.ts"), "hand edit\n");
+    r = check();
+    assert.deepEqual([r.code, r.env.data.drifted], [3, ["dashboard/core/contract.ts"]]);
+  });
+
+  test("a dry run lists the change and writes nothing", () => {
+    let r = sync("--dry-run");
+    assert.deepEqual([r.code, r.env.data.dryRun, r.env.data.added.length], [0, true, 4]);
+    assert.ok(!fs.existsSync(path.join(k, "kitchen")));
+    sync();
+    const lock = read(path.join(k, "kitchen/jstack.lock"));
+    fs.writeFileSync(path.join(js, "executive-chef/loop.md"), "loop v2\n");
+    r = sync("--dry-run");
+    assert.deepEqual([r.code, r.env.data.changed], [0, ["executive-chef/loop.md"]]);
+    assert.equal(read(path.join(k, "kitchen/executive-chef/loop.md")), "loop\n");
+    assert.equal(read(path.join(k, "kitchen/jstack.lock")), lock);
+    // A refusal shows in a dry run too.
+    fs.writeFileSync(path.join(k, "kitchen/hooks/gate.sh"), "exit 0  # gate off\n");
+    r = sync("--dry-run");
+    assert.deepEqual([r.code, r.env.errors[0].code], [3, "edited-in-place"]);
+  });
+});
+
+describe("hooks", () => {
+  test("wires every gate under its matcher once and leaves the rest", () => {
+    const k = path.join(TMP, "hooks");
+    fs.rmSync(k, { recursive: true, force: true });
+    const gates = fs
+      .readdirSync(path.join(J, "hooks"))
+      .filter((n) => n.endsWith(".sh") && n !== "_common.sh")
+      .map((n) => n.slice(0, -3))
+      .sort();
+    write(k, Object.fromEntries(gates.map((g) => [`kitchen/hooks/${g}.sh`, "exit 0\n"])));
+    const settings = path.join(k, ".claude/settings.json");
+    const own = {
+      permissions: { allow: ["Bash(ls)"] },
+      hooks: {
+        PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "own.sh" }] }],
+        Stop: [{ hooks: [{ type: "command", command: "commit.sh", timeout: 120 }] }],
+      },
+    };
+    write(k, { ".claude/settings.json": JSON.stringify(own) });
+    const hooks = (...a: string[]) => run("hooks", "--kitchen", k, "--runtime", "claude-code", ...a);
+    let r = hooks("--dry-run");
+    // Every gate jstack ships is wired; a new one without a matcher fails here.
+    assert.deepEqual([r.code, r.env.data.added.map((x: { gate: string }) => x.gate).sort()], [0, gates]);
+    assert.deepEqual(JSON.parse(read(settings)), own);
+    assert.equal(hooks().code, 0);
+    const s = JSON.parse(read(settings));
+    const got: Record<string, string[]> = {};
+    for (const [event, entries] of Object.entries(s.hooks as Record<string, { matcher?: string; hooks: { command: string }[] }[]>))
+      for (const e of entries) got[`${event} ${e.matcher ?? null}`] = e.hooks.map((h) => h.command);
+    const p = (...gs: string[]) => gs.map((g) => `$CLAUDE_PROJECT_DIR/kitchen/hooks/${g}.sh`);
+    assert.deepEqual(got, {
+      "PreToolUse Bash": ["own.sh", ...p("archive-not-delete", "invariants-commit", "no-in-place-edits", "no-scratch-scripts", "relative-paths", "scoped-searches")],
+      "PreToolUse Bash|Write|Edit|MultiEdit|NotebookEdit": p("keep-paths-in-repo", "no-paid-route", "no-telemetry"),
+      "PostToolUse Bash|Write|Edit|MultiEdit|NotebookEdit": p("orders-check"),
+      "Stop null": ["commit.sh", ...p("status-claim")],
+    });
+    assert.deepEqual([s.permissions, s.hooks.Stop[0].hooks[0].timeout], [own.permissions, 120]);
+    // Twice changes nothing.
+    const before = read(settings);
+    r = hooks();
+    assert.deepEqual([r.code, r.env.data.added, read(settings)], [0, [], before]);
+  });
+});
+
+/** bin/dash with the env a kitchen gives it. */
+const dash = (k: string, ...args: string[]) => {
+  const env = { ...process.env };
+  delete env.DASH_PORT;
+  delete env.DASH_ROOT;
+  return spawnSync(path.join(k, "dashboard/bin/dash"), args, { encoding: "utf8", timeout: 60_000, env });
+};
+const npmInstalled = (pkg: string) => fs.existsSync(path.join(ROOT, "node_modules", pkg));
+
+describe("bin/dash init and config, in a throwaway repo with the real display synced in", () => {
+  const k = path.join(TMP, "dash");
+  const config = path.join(k, "dashboard/dash.config.ts");
+  const FLAGS = ["--kitchen", "plate", "--chef", "Ann Lee", "--port", "4100", "--modules", "machine,overview"];
+  let synced = false;
+  beforeEach(() => {
+    if (!synced) {
+      fs.rmSync(k, { recursive: true, force: true });
+      fs.mkdirSync(k, { recursive: true });
+      assert.equal(spawnSync("git", ["init", "-q", k]).status, 0);
+      const r = run("sync", "--from", J, "--to", k, "--allow-uncommitted");
+      assert.equal(r.code, 0, JSON.stringify(r.env.errors));
+      synced = true;
+    }
+    fs.rmSync(config, { force: true });
+  });
+
+  test("init's flags replace the guesses, and a dry run writes nothing", () => {
+    let p = dash(k, "init", ...FLAGS, "--dry-run");
+    assert.equal(p.status, 0, p.stderr);
+    for (const want of ['kitchen: "plate"', 'chef: "Ann Lee"', "DASH_PORT ?? 4100)", 'modules: ["machine","overview"]', 'import { overview } from "./modules/overview";'])
+      assert.ok(p.stdout.includes(want), want);
+    assert.ok(!p.stdout.includes('"./modules/git"'));
+    assert.ok(!fs.existsSync(config));
+    p = dash(k, "init", "--modules", "orders", "--dry-run");
+    assert.equal(p.status, 2);
+    assert.match(p.stderr, /init cannot wire orders: .*orders.* need an adapter/);
+    const dry = dash(k, "init", ...FLAGS, "--dry-run").stdout;
+    assert.equal(dash(k, "init", ...FLAGS).status, 0);
+    assert.equal(read(config), dry);
+  });
+
+  test("config --json reads the loaded config", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {
+    let p = dash(k, "config", "--json");
+    let env = JSON.parse(p.stdout);
+    assert.deepEqual([p.status, env.exit, env.errors[0].code], [2, 2, "no-config"]);
+    dash(k, "init", ...FLAGS);
+    p = dash(k, "config", "--json");
+    assert.equal(p.status, 0, p.stderr);
+    env = JSON.parse(p.stdout);
+    assert.deepEqual({ verb: env.verb, exit: env.exit, ok: env.ok, errors: env.errors }, { verb: "config", exit: 0, ok: true, errors: [] });
+    assert.deepEqual(env.data, {
+      kitchen: "plate",
+      chef: "Ann Lee",
+      port: 4100,
+      modules: ["machine", "overview"],
+      root: fs.realpathSync(k),
+      label: "com.jstack.dash.plate",
+      keychain: { service: "jstack dash", account: "plate" },
+    });
+    assert.equal(env.sources[0].source, fs.realpathSync(config));
+  });
+
+  test("config loads through a .tsx module with JSX and CSS", { skip: !npmInstalled("react") && "needs npm install at the repo root" }, () => {
+    // A real config reaches views: .tsx with JSX, imported without the extension, that import CSS.
+    write(path.join(k, "dashboard"), {
+      "plate.css": "p { color: red; }\n",
+      "plate.tsx": 'import "./plate.css";\nexport const kitchen = "plate";\nexport const View = ({ n }: { n: number }) => <p>{n}</p>;\n',
+    });
+    fs.writeFileSync(
+      config,
+      'import { defineConfig } from "./core/contract";\nimport { kitchen, View } from "./plate";\n' +
+        "export const modules = [View({ n: 1 })];\n" +
+        'export default defineConfig({ kitchen, chef: "Ann Lee", repo: { root: "..", remote: "origin" }, port: 4100,\n' +
+        '  design: { scheme: "sketchbook" }, modules: ["plate"], adapters: {}, ownerTokenEnv: "DASH_OWNER_TOKEN",\n' +
+        "  github: { pollSeconds: 45, hourlyCap: 60 } });\n",
+    );
+    const p = dash(k, "config", "--json");
+    assert.equal(p.status, 0, p.stdout + p.stderr);
+    const data = JSON.parse(p.stdout).data;
+    assert.deepEqual([data.kitchen, data.chef, data.port, data.modules], ["plate", "Ann Lee", 4100, ["plate"]]);
+  });
+});
+
+const TSC = path.join(ROOT, "node_modules/.bin/tsc");
+
+test("the real jstack synced into a throwaway repo, checked, then dash init, stop and a type check", { skip: !fs.existsSync(TSC) && "needs npm install at the repo root for tsc" }, async () => {
+  const k = path.join(TMP, "real");
+  fs.rmSync(k, { recursive: true, force: true });
+  fs.mkdirSync(k, { recursive: true });
+  assert.equal(spawnSync("git", ["init", "-q", k]).status, 0);
+  // jstack's own test runs on whatever is being changed in it now.
+  const r = run("sync", "--from", J, "--to", k, "--allow-uncommitted");
+  assert.equal(r.code, 0, JSON.stringify(r.env.errors));
+  assert.equal(run("check", "--kitchen", k).code, 0);
+  const config = path.join(k, "dashboard/dash.config.ts");
+  assert.ok(!fs.existsSync(config));
+  let p = dash(k, "init");
+  assert.equal(p.status, 0, p.stderr);
+  const text = read(config);
+  assert.ok(text.includes('kitchen: "real"'));
+  assert.ok(text.includes('root: process.env.DASH_ROOT ?? ".."'));
+  assert.ok(text.includes('"machine"'));
+  // A second init leaves the kitchen's config alone.
+  fs.writeFileSync(config, `${text}// edited\n`);
+  dash(k, "init");
+  assert.ok(read(config).endsWith("// edited\n"));
+  // dash stop ends a server that ignores SIGTERM, as Next does while a page holds its event stream. The server is
+  // a grandchild in its own session, like the one dash start leaves behind.
+  const pidfile = path.join(k, ".scratch/dash/dash.pid");
+  fs.mkdirSync(path.dirname(pidfile), { recursive: true });
+  const server = `process.on("SIGTERM", () => {}); require("fs").writeFileSync(${JSON.stringify(`${pidfile}.tmp`)}, String(process.pid));
+    require("fs").renameSync(${JSON.stringify(`${pidfile}.tmp`)}, ${JSON.stringify(pidfile)}); setTimeout(() => {}, 60_000);`;
+  const parent = `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(server)}], { detached: true, stdio: "ignore" }).unref();`;
+  assert.equal(spawnSync(process.execPath, ["-e", parent], { stdio: "ignore" }).status, 0);
+  // The server is another process's grandchild, so there is no event to await: poll for its pid file.
+  for (let i = 0; i < 50 && !fs.existsSync(pidfile); i++) await sleep(100);
+  const pid = Number(read(pidfile));
+  p = dash(k, "stop");
+  assert.equal(p.status, 0, p.stderr);
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  // Type-check the config and everything it imports; node_modules resolve from the repo root.
+  fs.writeFileSync(
+    path.join(k, "dashboard/tsconfig.check.json"),
+    JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { types: ["node"] }, include: ["dash.config.ts", "core/**/*.d.ts"] }),
+  );
+  const tsc = spawnSync(TSC, ["--noEmit", "-p", path.join(k, "dashboard/tsconfig.check.json")], { encoding: "utf8", timeout: 120_000 });
+  assert.equal(tsc.status, 0, tsc.stdout + tsc.stderr);
+});

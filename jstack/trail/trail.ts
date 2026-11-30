@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+// The decision trail: one TSV per order, one row per decision. Plain Node 24 or later runs it: no build, no deps.
+//
+// Why it exists: the executive chef's step 6 asks for a row per decision, so a later reader (the chef, the sous
+// chef, the dashboard) can see what was decided, why, on what evidence, and how it went. Several cooks append to
+// the same file at once, so a new file appears already holding its header (written aside, then linked into
+// place), and each row goes on in one append-mode write.
+//
+//   trail.ts append <file> --phase P --decision D --why W --evidence E --result R
+//   trail.ts show <file> [--json]
+//
+// Values are escaped so a row is always one line: backslash, tab, newline and carriage return become
+// \\, \t, \n and \r. `show --json` undoes that.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result"];
+const HEADER = `${FIELDS.join("\t")}\n`;
+const ESC: Record<string, string> = { "\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r" };
+const UNESC: Record<string, string> = { "\\": "\\", t: "\t", n: "\n", r: "\r" };
+const USAGE = `usage: trail.ts append <file> --phase P --decision D --why W --evidence E --result R
+       trail.ts show <file> [--json]`;
+
+export const escape = (value: string) => value.replace(/[\\\t\n\r]/g, (c) => ESC[c]);
+export const unescape = (value: string) => value.replace(/\\(.?)/gs, (_, c: string) => UNESC[c] ?? `\\${c}`);
+
+export function append(file: string, values: string[]) {
+  const ts = new Date().toISOString().replace(/\.\d+Z$/, "+00:00");
+  const row = `${[ts, ...values].map(escape).join("\t")}\n`;
+  fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  if (!fs.existsSync(file)) {
+    // Linking fails when the name is taken, so only the first cook's header lands, and no row comes before it.
+    const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+    fs.writeFileSync(tmp, HEADER);
+    try {
+      fs.linkSync(tmp, file);
+    } catch (e) {
+      if (!(e instanceof Error && "code" in e && e.code === "EEXIST")) throw e;
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  }
+  fs.appendFileSync(file, row);
+}
+
+export function readRows(file: string): Record<string, string>[] {
+  const lines = fs.readFileSync(file, "utf8").split("\n");
+  if (`${lines[0]}\n` !== HEADER) {
+    console.error(`trail: ${file} has no trail header`);
+    process.exit(1);
+  }
+  return lines.slice(1).filter(Boolean).map((line) => Object.fromEntries(line.split("\t").slice(0, FIELDS.length).map((v, i) => [FIELDS[i], unescape(v)])));
+}
+
+function main(argv: string[]) {
+  const [cmd, ...rest] = argv;
+  const options =
+    cmd === "append"
+      ? Object.fromEntries(FIELDS.slice(1).map((f) => [f, { type: "string" as const }]))
+      : { json: { type: "boolean" as const } };
+  let parsed: { values: Record<string, unknown>; positionals: string[] };
+  try {
+    if (cmd !== "append" && cmd !== "show") throw new Error(cmd ? `no command ${cmd}` : "say append or show");
+    parsed = parseArgs({ args: rest, options, allowPositionals: true, strict: true });
+    const missing = cmd === "append" ? FIELDS.slice(1).filter((f) => parsed.values[f] === undefined) : [];
+    if (parsed.positionals.length !== 1) throw new Error("name one trail file");
+    if (missing.length) throw new Error(`the following arguments are required: ${missing.map((f) => `--${f}`).join(", ")}`);
+  } catch (e) {
+    console.error(`${USAGE}\ntrail.ts: error: ${(e as Error).message}`);
+    process.exit(2);
+  }
+  const [file] = parsed.positionals;
+  if (cmd === "append") append(file, FIELDS.slice(1).map((f) => String(parsed.values[f])));
+  else if (parsed.values.json) console.log(JSON.stringify(readRows(file), null, 2));
+  else {
+    readRows(file); // refuse a file that is not a trail
+    process.stdout.write(fs.readFileSync(file, "utf8"));
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

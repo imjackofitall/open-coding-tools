@@ -1,0 +1,200 @@
+// Tests for the card verbs (jstack.ts card ...) and the card library they write through. Run: node --test jstack/cli/
+// Each test copies fixtures/kitchen/ (the cards the display's tests also read) into a temp dir.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { type Card, parseCard, serialiseCard } from "../dashboard/core/cards/card.ts";
+import { Refused } from "../dashboard/core/cards/rules.ts";
+import { change, stamp } from "../dashboard/core/cards/store.ts";
+
+const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
+const FIXTURES = fileURLToPath(new URL("fixtures/kitchen/", import.meta.url));
+const CARDS = ".plans/studio/cards";
+
+let k: string;
+const cardPath = (id: string) => path.join(k, CARDS, `${id}.md`);
+const text = (id: string) => fs.readFileSync(cardPath(id), "utf8");
+const read = (id: string): Card => {
+  const parsed = parseCard(text(id), `${CARDS}/${id}.md`);
+  assert.ok(parsed.ok, parsed.ok ? "" : parsed.why);
+  return parsed.card;
+};
+function cli(...args: string[]) {
+  const p = spawnSync(process.execPath, [JSTACK, "card", ...args, "--kitchen", k, "--json"], { encoding: "utf8", timeout: 30_000 });
+  const env = JSON.parse(p.stdout);
+  assert.equal(env.exit, p.status, JSON.stringify(env));
+  return { code: p.status, env };
+}
+const code = (r: { code: number | null; env: { errors: { code: string }[] } }) => [r.code, r.env.errors[0]?.code];
+
+beforeEach(() => {
+  k = fs.mkdtempSync(path.join(os.tmpdir(), "cards-"));
+  fs.cpSync(FIXTURES, k, { recursive: true });
+});
+afterEach(() => fs.rmSync(k, { recursive: true, force: true }));
+
+describe("format", () => {
+  const fixture = (name: string) => fs.readFileSync(path.join(FIXTURES, CARDS, name), "utf8");
+  const parse = (t: string, name = "PS-13.md") => {
+    const p = parseCard(t, `${CARDS}/${name}`);
+    assert.ok(p.ok, p.ok ? "" : p.why);
+    return p.card;
+  };
+
+  test("the fixtures read and write back byte for byte", () => {
+    for (const name of fs.readdirSync(path.join(FIXTURES, CARDS)).filter((n) => n.endsWith(".md"))) assert.equal(serialiseCard(parse(fixture(name), name)), fixture(name), name);
+  });
+
+  test("values that YAML would misread are quoted", () => {
+    const card = parse(fixture("PS-13.md"));
+    for (const title of ["null", "Yes", "12", "a: b", "ends in space ", "# hash", "-dash"]) {
+      const out = serialiseCard({ ...card, title });
+      assert.equal(parse(out).title, title);
+      assert.ok(out.includes('title: "'), title);
+    }
+  });
+
+  test("a bad card names what is wrong", () => {
+    const good = fixture("PS-13.md");
+    for (const [t, why] of [
+      ["no front matter", /---/],
+      [good.slice(0, good.indexOf("\n---\n") + 1), /closing/],
+      [good.replace("status: ready", "status: started"), /status/],
+      [good.replace("status: ready", "status: ready\ncolour: red"), /colour/],
+    ] as const) {
+      const p = parseCard(t, `${CARDS}/PS-13.md`);
+      assert.ok(!p.ok);
+      assert.match(p.why, why);
+    }
+  });
+});
+
+describe("verbs", () => {
+  test("list shows every card, and --ready only the ready ones", () => {
+    let r = cli("list");
+    assert.deepEqual([r.code, r.env.data.cards.map((c: Card) => c.id)], [0, ["PS-12", "PS-13"]]);
+    assert.deepEqual(r.env.data.cards[0].acceptance, { items: 2, claimed: 1, verified: 0 });
+    r = cli("list", "--ready");
+    assert.deepEqual(r.env.data.cards.map((c: Card) => c.id), ["PS-13"]);
+  });
+
+  test("list names a broken card and still lists the rest", () => {
+    fs.writeFileSync(cardPath("PS-12"), "---\nid: PS-12\n");
+    const r = cli("list");
+    assert.deepEqual([...code(r), r.env.data.cards.map((c: Card) => c.id)], [1, "bad-card", ["PS-13"]]);
+  });
+
+  test("show gives the whole card with its body", () => {
+    let r = cli("show", "PS-13");
+    assert.deepEqual([r.code, r.env.data.status, r.env.data.path], [0, "ready", `${CARDS}/PS-13.md`]);
+    assert.ok(r.env.data.body.startsWith("When a cook takes a card"));
+    r = cli("show", "PS-99");
+    assert.deepEqual([...code(r), r.env.data], [2, "no-card", null]);
+  });
+
+  test("a ready card goes from take to review, and the human's words never change", () => {
+    const before = read("PS-13");
+    assert.equal(cli("take", "PS-13", "--agent", "cook-1").code, 0);
+    assert.equal(cli("claim", "PS-13", "a1", "--result", "pass", "--evidence", "shots/held.png", "--note", "The name shows under the title").code, 0);
+    assert.equal(cli("suggest", "PS-13", "Show", "the", "agent's", "face", "too").code, 0);
+    assert.equal(cli("log", "PS-13", "Checked in Safari as well").code, 0);
+    const r = cli("review", "PS-13");
+    assert.deepEqual([r.code, r.env.data.status, r.env.data.did], [0, "review", "moved to review"]);
+
+    const after = read("PS-13");
+    assert.deepEqual([after.agent, after.status], ["cook-1", "review"]);
+    assert.equal(after.acceptance[0].claim?.by, "cook-1");
+    assert.equal(after.acceptance[0].verified, null);
+    assert.deepEqual(after.suggestions, [{ ...after.suggestions[0], id: "s1", by: "cook-1", text: "Show the agent's face too", state: "open" }]);
+    assert.deepEqual(
+      after.log.slice(2).map((l) => l.text),
+      ["took the card", "claimed a1: pass", "suggested s1", "Checked in Safari as well", "moved to review"],
+    );
+    assert.deepEqual([after.body, after.title, after.acceptance[0].text], [before.body, before.title, before.acceptance[0].text]);
+    assert.equal(text("PS-13"), serialiseCard(after));
+  });
+
+  test("an agent takes only a ready card, and nothing changes when refused", () => {
+    const was = text("PS-12");
+    const r = cli("take", "PS-12", "--agent", "cook-1");
+    assert.deepEqual(code(r), [3, "not-ready"]);
+    assert.ok(r.env.errors[0].fix.includes("card list --ready"));
+    assert.equal(text("PS-12"), was);
+  });
+
+  test("claims need the card taken by you and an item not yet passed", () => {
+    const claim = (...extra: string[]) => cli("claim", "PS-13", "a1", "--result", "pass", "--evidence", "x", "--note", "y", ...extra);
+    assert.deepEqual(code(claim()), [3, "not-taken"]);
+    cli("take", "PS-13", "--agent", "cook-1");
+    assert.deepEqual(code(claim("--agent", "cook-2")), [3, "not-yours"]);
+    assert.deepEqual(code(cli("claim", "PS-13", "a9", "--result", "pass", "--evidence", "x", "--note", "y")), [2, "no-item"]);
+    assert.deepEqual(code(cli("claim", "PS-13", "a1", "--result", "pass", "--evidence", "x", "--note", "two\nlines")), [2, "bad-text"]);
+    const card = read("PS-13");
+    card.acceptance[0].verified = { result: "pass", by: "Ben", at: stamp(new Date()), note: "Seen" };
+    fs.writeFileSync(cardPath("PS-13"), serialiseCard(card));
+    assert.deepEqual(code(cli("claim", "PS-13", "a1", "--result", "fail", "--evidence", "x", "--note", "y")), [3, "verified"]);
+  });
+
+  test("review needs a claim on every item", () => {
+    cli("take", "PS-13", "--agent", "cook-1");
+    const r = cli("review", "PS-13");
+    assert.deepEqual(code(r), [3, "unclaimed"]);
+    assert.ok(r.env.errors[0].fix.includes("card claim PS-13 a1"));
+    assert.equal(read("PS-13").status, "doing");
+  });
+
+  test("suggesting on an untaken card needs a name", () => {
+    assert.deepEqual(code(cli("suggest", "PS-13", "Split it")), [2, "no-agent"]);
+    assert.equal(cli("suggest", "PS-13", "Split it", "--agent", "cook-4").code, 0);
+    assert.equal(read("PS-13").status, "ready");
+  });
+});
+
+describe("writes", () => {
+  const cook3 = { kind: "agent", name: "cook-3" } as const;
+  const refusedWith = (code: string) => (e: unknown) => e instanceof Refused && e.code === code;
+
+  test("concurrent writes lose nothing", async () => {
+    const codes = await Promise.all(
+      Array.from({ length: 8 }, async (_, n) => {
+        const [exit] = await once(spawn(process.execPath, [JSTACK, "card", "log", "PS-12", `line ${n}`, "--kitchen", k, "--json"], { stdio: "ignore" }), "exit");
+        return exit;
+      }),
+    );
+    assert.deepEqual(codes, Array(8).fill(0));
+    const texts = read("PS-12").log.map((l) => l.text);
+    assert.deepEqual(texts.slice(-8).sort(), Array.from({ length: 8 }, (_, n) => `line ${n}`));
+    assert.ok(!fs.existsSync(`${cardPath("PS-12")}.lock`));
+  });
+
+  test("a change underneath is reapplied once, then refused", async () => {
+    let calls = 0;
+    // A human's editor saves between the read and the save.
+    const humanEdits = () => {
+      calls += 1;
+      if (calls === 1) fs.writeFileSync(cardPath("PS-12"), text("PS-12").replace("Board: open it fast", "Board: open it faster"));
+    };
+    const card = await change(k, "PS-12", { do: "log", text: "after the edit" }, cook3, { check: humanEdits });
+    assert.deepEqual([calls, card.title, card.log.at(-1)?.text], [2, "Board: open it faster", "after the edit"]);
+
+    const alwaysEdited = () => fs.writeFileSync(cardPath("PS-12"), `${text("PS-12")}more\n`);
+    await assert.rejects(change(k, "PS-12", { do: "log", text: "x" }, cook3, { check: alwaysEdited }), refusedWith("card-changed"));
+    assert.ok(text("PS-12").endsWith("more\nmore\n"));
+    assert.deepEqual(fs.readdirSync(path.join(k, CARDS)).filter((n) => n.endsWith(".tmp")), []);
+  });
+
+  test("a held lock refuses, and a left-behind one is cleared", async () => {
+    const lock = `${cardPath("PS-12")}.lock`;
+    fs.writeFileSync(lock, "4242\n");
+    await assert.rejects(change(k, "PS-12", { do: "log", text: "x" }, cook3), refusedWith("card-locked"));
+    const stale = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, stale, stale);
+    await change(k, "PS-12", { do: "log", text: "x" }, cook3);
+    assert.ok(!fs.existsSync(lock));
+  });
+});

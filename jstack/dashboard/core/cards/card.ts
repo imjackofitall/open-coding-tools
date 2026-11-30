@@ -1,7 +1,7 @@
 // A card: one markdown file, `.plans/<area>/cards/<ID>.md`. YAML front matter, then the human's own words.
-// Read with the `yaml` package, so a human may write any YAML; written in one canonical form, so this code
-// and jstack's Python CLI (jstack/cli/cards.py) write the same bytes for the same card. The form is set out
-// in jstack/cli/fixtures/README.md, and both test suites round-trip the cards there. In short: every key, in
+// Read with the `yaml` package, so a human may write any YAML; written in one canonical form, so the page and
+// jstack's CLI (jstack/cli/jstack.ts, which uses this library) write the same bytes for the same card. The form
+// is set out in jstack/cli/fixtures/README.md, and the tests round-trip the cards there. In short: every key, in
 // a fixed order; two-space indent; list items and claim/verified as block maps; `[]` for an empty list;
 // text bare only when BARE allows it, else as JSON writes it; then `---`, a blank line and the body.
 import { parse as parseYaml } from "yaml";

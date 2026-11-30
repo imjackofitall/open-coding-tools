@@ -1,0 +1,60 @@
+// Tests for the decision trail. Run from the repo root: node --test jstack/trail/
+// They write only under .scratch/test/j5-trail/.
+import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { beforeEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const SCRIPT = fileURLToPath(new URL("trail.ts", import.meta.url));
+const SCRATCH = fileURLToPath(new URL("../../.scratch/test/j5-trail/", import.meta.url));
+const file = path.join(SCRATCH, "order.tsv");
+
+const args = (decision: string, kw: Record<string, string> = {}) =>
+  ["append", file, "--decision", decision, ...Object.entries({ phase: "cook", why: "w", evidence: "e", result: "ok", ...kw }).flatMap(([k, v]) => [`--${k}`, v])];
+const append = (decision: string, kw?: Record<string, string>) => execFileSync(process.execPath, [SCRIPT, ...args(decision, kw)]);
+const rows = (): Record<string, string>[] => JSON.parse(execFileSync(process.execPath, [SCRIPT, "show", file, "--json"], { encoding: "utf8" }));
+
+beforeEach(() => {
+  fs.rmSync(SCRATCH, { recursive: true, force: true });
+  fs.mkdirSync(SCRATCH, { recursive: true });
+});
+
+test("a missing file gets the header once", () => {
+  append("one");
+  append("two");
+  const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+  assert.equal(lines[0], "ts\tphase\tdecision\twhy\tevidence\tresult");
+  assert.equal(lines.filter((l) => l === lines[0]).length, 1);
+  assert.deepEqual(rows().map((r) => r.decision), ["one", "two"]);
+});
+
+test("tab, newline and backslash round-trip", () => {
+  const tricky = "a\tb\nc\r\\n d\\";
+  append(tricky, { why: "line1\nline2" });
+  assert.equal(fs.readFileSync(file, "utf8").split("\n").filter(Boolean).length, 2);
+  const [row] = rows();
+  assert.equal(row.decision, tricky);
+  assert.equal(row.why, "line1\nline2");
+});
+
+test("concurrent appends lose no row", async () => {
+  const n = 40;
+  const run = promisify(execFile);
+  await Promise.all(Array.from({ length: n }, (_, i) => run(process.execPath, [SCRIPT, ...args(`d${i}`)])));
+  const got = rows();
+  assert.deepEqual(got.map((r) => r.decision).sort(), Array.from({ length: n }, (_, i) => `d${i}`).sort());
+  assert.ok(got.every((r) => Object.keys(r).length === 6));
+  assert.equal(fs.readFileSync(file, "utf8").split("ts\tphase").length - 1, 1);
+});
+
+test("show refuses a file that is not a trail", () => {
+  fs.writeFileSync(file, "not a trail\n");
+  assert.throws(() => execFileSync(process.execPath, [SCRIPT, "show", file], { stdio: "pipe" }), (e: { status: number; stderr: Buffer }) => {
+    assert.equal(e.status, 1);
+    assert.match(e.stderr.toString(), /has no trail header/);
+    return true;
+  });
+});
