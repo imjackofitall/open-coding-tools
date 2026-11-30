@@ -181,7 +181,7 @@ table { width: 100%; border-collapse: separate; border-spacing: 0; margin: 1.25r
   background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); overflow: hidden; box-shadow: var(--card-shadow); }
 /* A column of short labels next to one of long prose would otherwise be squeezed to a word a line.
    8rem a column still fits the site's widest table (four columns, one of them 312px of code) in the
-   text column; a phone gets 7rem, so three columns still fit its width. */
+   text column; a phone gets 6rem, so three columns fit inside the table's card on a 390px screen. */
 th, td { min-width: 8rem; padding: .65rem .9rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hairline); }
 /* With three columns or fewer there is room for the first, usually the labels, to take more. */
 @media (min-width: 761px) { table:not(:has(td:nth-child(4))) :is(th, td):first-child { min-width: 10rem; } }
@@ -247,5 +247,5 @@ thead:not(:has(th:not(:empty))) { display: none; }
   main ol > li { padding-left: 2.4rem; }
   .facts dl { grid-template-columns: 1fr; }
   td:first-child { white-space: normal; }
-  th, td { min-width: 7rem; }
+  th, td { min-width: 6rem; }
 }

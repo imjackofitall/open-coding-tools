@@ -110,7 +110,7 @@ addEventListener("DOMContentLoaded", () => {
     const figure = box.closest("figure.diagram");
     const existing = figure ? figure.querySelector(".scroll-hint") : (box.closest(".sk.table") ?? box).previousElementSibling;
     if (existing?.matches(".scroll-hint")) return existing;
-    const hint = Object.assign(document.createElement("p"), { className: "scroll-hint", textContent: "Wider than the page: scroll sideways for all of it →" });
+    const hint = Object.assign(document.createElement("p"), { className: "scroll-hint", textContent: "Scroll sideways for the rest →" });
     hint.dataset.auto = "";
     figure ? figure.prepend(hint) : (box.closest(".sk.table") ?? box).before(hint);
     return hint;

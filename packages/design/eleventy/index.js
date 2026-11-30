@@ -53,7 +53,7 @@ export function diagram(source, caption = "") {
 // desktop says so: overlay scrollbars give the reader no other sign there is more.
 function figure(id, natural, svg, caption) {
   const wide = natural * 0.8 > COLUMN;
-  const hint = wide ? `<p class="scroll-hint">Wider than the page: scroll sideways for all of it →</p>` : "";
+  const hint = wide ? `<p class="scroll-hint">Scroll sideways for the rest →</p>` : "";
   return `<figure class="diagram sk${wide ? " wide" : ""}" data-diagram="${id}" style="--natural:${natural}px">${hint}<div class="drawing" tabindex="0">${svg}</div>${caption ? `<figcaption>${caption}</figcaption>` : ""}</figure>`;
 }
 
@@ -102,16 +102,17 @@ function shape(page) {
     toc.push({ level, id, text: text.replace(/<[^>]+>/g, "") });
     return `<h${level} id="${id}"><a class="anchor" href="#${id}" aria-hidden="true">#</a>${text}</h${level}>`;
   });
-  // A short piece of inline code (a name, a flag, `<!--from 2-->`) stays on one line: a browser would
-  // otherwise break it after any hyphen (`f-` / `chef`). A long one may wrap, and a path in it wraps
-  // after each slash (browsers will not break there on their own), so it fits a table cell or a phone
-  // without breaking inside a name. Code blocks keep theirs.
+  // Inline code. A path (`docs/drawings/`, `.git/worktrees/<station>`) may wrap after each slash
+  // (browsers will not break there on their own), so it fits a table cell or a phone without breaking
+  // inside a name. Any other short piece (a name, a flag, `<!--from 2-->`) stays on one line: a
+  // browser would otherwise break it after any hyphen (`f-` / `chef`). Code blocks keep theirs.
   const SHORT = 28;
+  const isPath = (text) => /\/[^/]/.test(text) && !/\s/.test(text) && !text.startsWith("&lt;");
   html = html.split(/(<pre[\s\S]*?<\/pre>)/).map((part, i) =>
     i % 2 ? part : part.replace(/<code>([^<]*)<\/code>/g, (_, text) =>
-      text.replace(/&[a-z#0-9]+;/gi, "x").length <= SHORT
-        ? `<code class="whole">${text}</code>`
-        : `<code>${text.replace(/\/(?=[^/])/g, "/<wbr>")}</code>`)).join("");
+      isPath(text) ? `<code>${text.replace(/\/(?=[^/])/g, "/<wbr>")}</code>`
+        : text.replace(/&[a-z#0-9]+;/gi, "x").length <= SHORT ? `<code class="whole">${text}</code>`
+        : `<code>${text}</code>`)).join("");
   html = html
     .replace(/<table>([\s\S]*?)<\/table>/g, '<div class="sk table"><table>$1</table></div>')
     .replace(/<aside class="callout/g, '<aside class="sk callout')
