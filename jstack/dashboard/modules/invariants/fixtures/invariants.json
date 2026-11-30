@@ -4,11 +4,11 @@
   "ok": false,
   "data": {
     "requirements": [
-      { "id": "LEASE-2", "name": "Two cooks never hold one station", "file": "jstack/cli/jstack.py", "line": 212, "status": "ok", "tests": ["LEASE-2 a second lease on a held station is refused"], "proved": [{ "file": "proofs/lease.bend", "law": "one_holder", "result": "proved" }] },
-      { "id": "LEASE-3", "name": "A stale lease is reclaimed, never stolen", "file": "jstack/cli/jstack.py", "line": 240, "status": "ok", "tests": ["LEASE-3 reclaim waits out the heartbeat"], "proved": [{ "file": "proofs/lease.bend", "law": "no_steal", "result": "failed" }] },
+      { "id": "LEASE-2", "name": "Two cooks never hold one station", "file": "jstack/cli/jstack.ts", "line": 212, "status": "ok", "tests": ["LEASE-2 a second lease on a held station is refused"], "proved": [{ "file": "proofs/lease.bend", "law": "one_holder", "result": "proved" }] },
+      { "id": "LEASE-3", "name": "A stale lease is reclaimed, never stolen", "file": "jstack/cli/jstack.ts", "line": 240, "status": "ok", "tests": ["LEASE-3 reclaim waits out the heartbeat"], "proved": [{ "file": "proofs/lease.bend", "law": "no_steal", "result": "failed" }] },
       { "id": "HOOK-1", "name": "A push to main without a passing check is refused", "file": "jstack/hooks/push-gate.sh", "line": 4, "status": "ok", "tests": ["HOOK-1 push-gate refuses a red check"], "proved": [] },
       { "id": "HOOK-4", "name": "An edit to a copied file is refused with the fix", "file": "jstack/hooks/edited-in-place.sh", "line": 6, "status": "missing", "tests": [], "proved": [] },
-      { "id": "SYNC-2", "name": "Sync never writes the kitchen's own dash.config.ts", "file": "jstack/cli/jstack.py", "line": 88, "status": "unmarked", "tests": ["SYNC-2 sync leaves dash.config.ts alone"], "proved": [] },
+      { "id": "SYNC-2", "name": "Sync never writes the kitchen's own dash.config.ts", "file": "jstack/cli/jstack.ts", "line": 88, "status": "unmarked", "tests": ["SYNC-2 sync leaves dash.config.ts alone"], "proved": [] },
       { "id": "CARD-1", "name": "Only a human moves a card to ready or done", "file": "jstack/dashboard/core/cards/rules.ts", "line": 12, "status": "missing", "tests": [], "proved": [] },
       { "id": "CARD-10", "name": "A stale write retries once, then refuses", "file": "jstack/dashboard/core/cards/writes.ts", "line": 30, "status": "planned", "tests": [], "proved": [{ "file": "proofs/card.bend", "law": "retries_once", "result": "unknown" }] },
       { "id": "TRAIL-1", "name": "The trail is append only", "file": "jstack/trail/README.md", "line": 14, "status": "stated", "tests": [], "proved": [] }
@@ -16,9 +16,9 @@
     "counts": { "ok": 3, "missing": 2, "unmarked": 1, "planned": 1, "stated": 1, "proved": 1 }
   },
   "errors": [
-    { "code": "missing", "message": "HOOK-4 names no test.", "fix": "python3 kitchen/invariants/invariants.py --json HOOK-4" },
-    { "code": "missing", "message": "CARD-1 names no test.", "fix": "python3 kitchen/invariants/invariants.py --json CARD-1" },
-    { "code": "unmarked", "message": "SYNC-2 has a test but no Relied on line.", "fix": "python3 kitchen/invariants/invariants.py --json SYNC-2" }
+    { "code": "missing", "message": "HOOK-4 names no test.", "fix": "node kitchen/invariants/invariants.ts --json HOOK-4" },
+    { "code": "missing", "message": "CARD-1 names no test.", "fix": "node kitchen/invariants/invariants.ts --json CARD-1" },
+    { "code": "unmarked", "message": "SYNC-2 has a test but no Relied on line.", "fix": "node kitchen/invariants/invariants.ts --json SYNC-2" }
   ],
   "sources": [{ "source": "git ls-files", "readAt": "2026-11-30T09:00:00+00:00" }]
 }

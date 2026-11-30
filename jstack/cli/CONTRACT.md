@@ -1,6 +1,7 @@
 # The verb contract
 
-Every kitchen CLI follows this. `jstack.py` here is the first one.
+Every kitchen CLI follows this. `jstack.ts` here is the first one; plain Node 24 or later runs it
+(`node jstack.ts <verb>`), with no build and no dependencies.
 
 ## Verbs
 
@@ -23,8 +24,8 @@ The names are fixed (`docs/jstack/interface.md` §2). A kitchen may add its own.
 
 Every verb takes `--json`. Without it, a short text summary; errors go to stderr.
 
-A kitchen's `check` also runs `jstack.py check --kitchen <kitchen dir>`, and its `sync` runs
-`jstack.py sync --from <jstack dir> --to <kitchen dir>`.
+A kitchen's `check` also runs `node kitchen/cli/jstack.ts check --kitchen <kitchen dir>`, and its `sync` runs
+`node <jstack dir>/cli/jstack.ts sync --from <jstack dir> --to <kitchen dir>`.
 
 ## The envelope
 
@@ -58,11 +59,12 @@ With `--json`, one object on stdout:
 
 Every error's `fix` is the exact next command to run, not advice. There is no flag that skips a refusal.
 
-## jstack.py
+## jstack.ts
 
-- `sync --from <jstack dir> --to <kitchen dir>` copies `worker.md`, `hooks/`, `trail/`, `executive-chef/`
-  and `cli/` into `<kitchen>/kitchen/`, and the display's `core/`, `app/`, `bin/`, `modules/`, `package.json`,
-  `tsconfig.json`, `next.config.ts`, `proxy.ts`, `vitest.config.ts` and `VERSION` into `<kitchen>/dashboard/`.
+- `sync --from <jstack dir> --to <kitchen dir>` copies `worker.md`, `hooks/`, `trail/`, `executive-chef/`,
+  `cli/`, `orders/`, `invariants/` and `formal/` into `<kitchen>/kitchen/`, and the display's `core/`, `app/`,
+  `bin/`, `modules/`, `package.json`, `tsconfig.json`, `next.config.ts`, `proxy.ts`, `vitest.config.ts` and
+  `VERSION` into `<kitchen>/dashboard/`.
   Lock entries under `dashboard/` live there; every other entry lives under `kitchen/`. The kitchen's own
   `dashboard/dash.config.ts`, `dashboard/adapters/` and `dashboard/modules/<kitchen>/` are never written.
   It writes `kitchen/jstack.lock`: the version (jstack's `VERSION` file,
@@ -75,19 +77,22 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
 - `hooks --kitchen <kitchen dir> --runtime claude-code [--dry-run]` merges the gates in `kitchen/hooks/` into
   `<kitchen>/.claude/settings.json` as `$CLAUDE_PROJECT_DIR/kitchen/hooks/<gate>.sh` commands: the Bash-only
   gates under `PreToolUse` matcher `Bash`, the gates that also read file writes under
-  `Bash|Write|Edit|MultiEdit|NotebookEdit`, and `status-claim` under `Stop`. Every other entry is left alone,
+  `Bash|Write|Edit|MultiEdit|NotebookEdit`, `orders-check` under `PostToolUse` with that matcher (it runs once
+  an edit has landed), and `status-claim` under `Stop`. Every other entry is left alone,
   and a second run changes nothing. `data` lists the gates `added` and those already `wired`. `--dry-run`
   writes nothing. Claude Code is the only runtime until omp has a documented hook bridge.
 - `card <verb> [--kitchen <kitchen dir>]` is the agent's side of the board. A card is one file,
-  `.plans/<area>/cards/<ID>.md`; `fixtures/README.md` gives its exact bytes and its lock, which the display's
-  `dashboard/core/cards/` shares. `--kitchen` defaults to the current folder.
+  `.plans/<area>/cards/<ID>.md`; `fixtures/README.md` gives its exact bytes and its lock. The verbs read and
+  write cards through the display's card library, `dashboard/core/cards/` (beside `cli/` in jstack, beside
+  `kitchen/` in a kitchen), so they need the display's dependencies installed (`npm install`); without them a
+  verb exits 2 with `no-card-library`. `--kitchen` defaults to the current folder.
   - `card list [--ready]`: `data.cards`, each with `id`, `title`, `area`, `status`, `owner`, `agent`, `size`,
     `updated`, `path` and `acceptance` (`items`, `claimed`, `verified` counts). It exits 1 naming a card it
     cannot read, and lists the rest.
   - `card show <id>`: the whole card, its `body` and `path`.
   - `card take <id> --agent <name>`: a `ready` card only; sets `agent` and moves it to `doing`.
   - `card claim <id> <acceptance id> --result pass|fail --evidence <ref> --note <line>`: writes the item's
-    `claim`. The card must be taken; an item already verified pass is refused.
+    `claim`, and clears a `fail` verdict. The card must be taken; an item already verified pass is refused.
   - `card suggest <id> <text>`: adds an `open` suggestion.
   - `card review <id>`: moves `doing` to `review`, once every acceptance item has a claim.
   - `card log <id> <text>`: adds a log line.
@@ -96,8 +101,8 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   also adds a log line and sets `updated`; its `data` is the card's summary and `did`, the log line. No verb
   writes a card's body, title or acceptance text, a verdict, or the status `ready` or `done`: those are the
   human's. Refusals exit 3: `not-ready`, `not-taken`, `not-yours`, `verified`, `unclaimed`, `not-doing`,
-  `card-locked`, `card-changed`. Missing input exits 2: `no-card`, `bad-id`, `no-item`, `no-agent`, `bad-text`,
-  `bad-card`.
+  `card-locked`, `card-changed`, and `refused` for any other rule the card library holds. Missing input exits 2:
+  `no-card`, `bad-id`, `no-item`, `no-agent`, `bad-text`, `bad-card`, `no-card-library`.
 
 ## dash
 

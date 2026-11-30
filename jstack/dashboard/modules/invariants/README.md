@@ -5,7 +5,7 @@ summary: Every requirement the kitchen states, the test that relies on it and it
 # invariants
 
 The kitchen's requirements and their evidence, ported from makersketch's Invariants tab. It reads one
-command, `invariants.py --json`, and draws what it prints. It changes nothing: a requirement's words are
+command, `invariants.ts --json`, and draws what it prints. It changes nothing: a requirement's words are
 the human's, in the file the check names.
 
 ## What it shows
@@ -45,7 +45,7 @@ anything owes a test, ok otherwise. The badge counts the loud requirements. The 
 ## Source
 
 One allowlisted command, `invariants`, run from the repo root with no shell, at most once a minute. By
-default `python3 kitchen/invariants/invariants.py --json`, where `jstack sync` puts jstack's tools. It
+default `node kitchen/invariants/invariants.ts --json`, where `jstack sync` puts jstack's tools. It
 prints the CLI envelope (`jstack/cli/CONTRACT.md`) with
 `data.requirements: [{ id, name, file, line, status, tests, proved: [{ file, law, result }] }]`, where
 `result` is `proved`, `failed` or `unknown` (shown as not checked). It exits 1 when something owes a
@@ -59,7 +59,7 @@ In the kitchen's `dash.config.ts`, with `"invariants"` in the config's `modules`
 ```ts
 import { invariants } from "./modules/invariants";
 
-const checks = invariants(); // or invariants({ argv: ["python3", "tools/invariants.py", "--json"] })
+const checks = invariants(); // or invariants({ argv: ["node", "tools/invariants.ts", "--json"] })
 export const modules = [checks.module /* , ... */];
 export const commands = { ...checks.commands /* , ... */ };
 ```

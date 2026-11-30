@@ -28,7 +28,7 @@ export const WRITES = ["kitchen", "dashboard", ".claude/settings.json", ".gitign
 
 /** jstack's shared parts in the checkout, the ones sync refuses to copy while they hold uncommitted changes. */
 export const SHARED = [
-  "worker.md", "hooks", "trail", "executive-chef", "cli",
+  "worker.md", "hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal",
   ...["core", "app", "bin", "modules", "package.json", "tsconfig.json", "next.config.ts", "proxy.ts", "vitest.config.ts", "VERSION"]
     .map((p) => `dashboard/${p}`),
 ].map((p) => `jstack/${p}`);
@@ -55,15 +55,15 @@ export function smokePayload(repo) {
  * commits, WRITES less any the repo ignores.
  */
 export function commands({ j, card = {}, version = "", plate = WRITES }) {
-  const jpy = ["python3", `${j}/cli/jstack.py`];
-  const kpy = ["python3", "kitchen/cli/jstack.py"];
-  const hooks = [...kpy, "hooks", "--kitchen", ".", "--runtime", "claude-code"];
+  const jcli = ["node", `${j}/cli/jstack.ts`];
+  const kcli = ["node", "kitchen/cli/jstack.ts"];
+  const hooks = [...kcli, "hooks", "--kitchen", ".", "--runtime", "claude-code"];
   const init = [DASH, "init", "--kitchen", String(card.name), "--chef", String(card.chef), "--port", String(card.port),
     "--modules", String(card.modules)];
   return {
-    sync: [...jpy, "sync", "--from", j, "--to", ".", "--json"],
-    syncDry: [...jpy, "sync", "--from", j, "--to", ".", "--dry-run", "--json"],
-    check: [...kpy, "check", "--kitchen", ".", "--json"],
+    sync: [...jcli, "sync", "--from", j, "--to", ".", "--json"],
+    syncDry: [...jcli, "sync", "--from", j, "--to", ".", "--dry-run", "--json"],
+    check: [...kcli, "check", "--kitchen", ".", "--json"],
     hooks: [...hooks, "--json"],
     hooksDry: [...hooks, "--dry-run", "--json"],
     smoke: ["bash", "kitchen/hooks/archive-not-delete.sh"],

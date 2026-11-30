@@ -105,6 +105,11 @@ const syncCmd = (src: string, kitchen: string) => `${SELF} sync --from ${q(src)}
 const edited = (kitchen: string, rel: string, src: string) =>
   err("edited-in-place", `${dest(rel)} differs from ${LOCK}; land the change in jstack first`, `cp ${q(path.join(kitchen, dest(rel)))} ${q(path.join(src, rel))}`);
 
+// Requirement: SYNC-1 A copy edited in place is refused, never overwritten
+// check MUST exit 3 naming each copied file that differs from jstack.lock or is gone, and sync MUST
+// refuse, writing nothing, rather than copy over a local edit. The fix lands the edit in jstack first.
+// Scenario: WHEN a kitchen's copy of a gate is edited THEN check and sync refuse and the edit stays.
+// Relied on: SYNC-1 an edit in place is refused and never overwritten
 export function check(kitchenDir: string): Envelope {
   const kitchen = path.resolve(kitchenDir);
   const lockPath = path.join(kitchen, "kitchen", LOCK);
@@ -131,6 +136,21 @@ export function check(kitchenDir: string): Envelope {
   return envelope("check", errors.length ? REFUSED : DONE, data, errors, sources);
 }
 
+// Requirement: SYNC-2 Only committed jstack is copied
+// sync MUST refuse when jstack's shared parts have uncommitted changes, copying nothing.
+// Scenario: WHEN a shared part has an uncommitted edit THEN sync refuses and the kitchen is untouched.
+// Relied on: SYNC-2 an uncommitted jstack is refused and nothing copied
+//
+// Requirement: SYNC-3 A dry run lists the change and writes nothing
+// sync --dry-run SHALL list what it would add, change and remove, and any refusal, and MUST NOT write.
+// Scenario: WHEN a dry run follows a change in jstack THEN it lists the change and the kitchen and lock stay as they were.
+// Relied on: SYNC-3 a dry run lists the change and writes nothing
+//
+// Requirement: SYNC-4 The kitchen's own display files are never written
+// sync MUST NOT write the kitchen's dash.config.ts, adapters/ or modules/<kitchen>/, on the first
+// sync or any later one.
+// Scenario: WHEN jstack's display core changes THEN sync updates it and the kitchen's own files stay as they were.
+// Relied on: SYNC-4 the display lands in dashboard/ and the kitchen's files are never touched
 export function sync(srcDir: string, kitchenDir: string, allowUncommitted = false, dryRun = false): Envelope {
   const src = path.resolve(srcDir);
   const kitchen = path.resolve(kitchenDir);
@@ -197,6 +217,11 @@ export function sync(srcDir: string, kitchenDir: string, allowUncommitted = fals
   return envelope("sync", DONE, data, [], sources);
 }
 
+// Requirement: SYNC-5 Every gate is wired once under its matcher, and nothing else moves
+// hooks SHALL wire every gate jstack ships under its event and matcher, leave every other entry in
+// settings.json alone, and change nothing on a second run.
+// Scenario: WHEN hooks runs twice on a settings file with the kitchen's own hooks THEN each gate is there once and the rest is unchanged.
+// Relied on: SYNC-5 wires every gate under its matcher once and leaves the rest
 /** Merge the copied gates into <kitchen>/.claude/settings.json, leaving every other entry alone. */
 export function hooks(kitchenDir: string, dryRun = false): Envelope {
   const kitchen = path.resolve(kitchenDir);

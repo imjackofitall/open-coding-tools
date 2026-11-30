@@ -34,24 +34,24 @@ jstack/
   worker.md            the kitchen rules every cook reads first
   executive-chef/      the loop skill and ten generic playbooks
   hooks/               the gates every kitchen keeps, with their tests
-  cli/                 the verb contract and jstack.py (sync, check, hooks, card)
+  cli/                 the verb contract and jstack.ts (sync, check, hooks, card)
   trail/               the decision-trail script and its header
   dashboard/           the kitchen display: core, app, generic modules and bin/dash
-  test.sh              runs every hook and Python test suite
+  test.sh              runs every hook test and every node --test suite
 ```
 
-`jstack sync` copies `worker.md`, `executive-chef/`, `hooks/`, `cli/` and `trail/` into a kitchen's `kitchen/` folder, and the kitchen display's shared parts (`core/`, `app/`, `bin/`, the generic `modules/`, `package.json` and the build config) into its `dashboard/` folder. `jstack check` refuses a copy edited in place. Neither touches the kitchen's own display files: `dashboard/dash.config.ts`, `dashboard/adapters/` and `dashboard/modules/<kitchen>/`.
+`jstack sync` copies `worker.md`, `executive-chef/`, `hooks/`, `cli/`, `trail/`, `orders/`, `invariants/` and `formal/` into a kitchen's `kitchen/` folder, and the kitchen display's shared parts (`core/`, `app/`, `bin/`, the generic `modules/`, `package.json` and the build config) into its `dashboard/` folder. `jstack check` refuses a copy edited in place. Neither touches the kitchen's own display files: `dashboard/dash.config.ts`, `dashboard/adapters/` and `dashboard/modules/<kitchen>/`.
 
 The documentation, the source of truth for the interface, lives in `docs/jstack/`. `jstack/README.md` lists every file.
 
 ## Install jstack and the display
 
-From the kitchen's root, with `open-coding-tools` checked out beside it:
+From the kitchen's root, with `open-coding-tools` checked out beside it. jstack's scripts are TypeScript that plain Node 24 or later runs, with no build:
 
 ```sh
-python3 ../open-coding-tools/jstack/cli/jstack.py sync --from ../open-coding-tools/jstack --to .
-python3 kitchen/cli/jstack.py check --kitchen .
-python3 kitchen/cli/jstack.py hooks --kitchen . --runtime claude-code
+node ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to .
+node kitchen/cli/jstack.ts check --kitchen .
+node kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code
 dashboard/bin/dash init
 ```
 

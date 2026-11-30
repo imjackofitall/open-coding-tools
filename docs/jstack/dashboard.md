@@ -129,8 +129,8 @@ One path, run from the kitchen's root. It needs macOS, Node 24 or later, and an 
 1. Copy jstack in. This puts the shared parts in `kitchen/` and the display in `dashboard/`, and records a hash per file in `kitchen/jstack.lock`:
 
    ```sh
-   python3 ../open-coding-tools/jstack/cli/jstack.py sync --from ../open-coding-tools/jstack --to .
-   python3 kitchen/cli/jstack.py check --kitchen .
+   node ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to .
+   node kitchen/cli/jstack.ts check --kitchen .
    ```
 
    `sync` refuses while the checkout has uncommitted changes in jstack's shared parts, since the lock records hashes and not a commit. Pull to a pushed commit first.

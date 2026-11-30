@@ -1,8 +1,8 @@
 # Card fixtures
 
 `kitchen/.plans/studio/cards/PS-12.md` and `PS-13.md` are cards in the exact bytes a writer makes.
-Reading one and writing it back must give the same bytes, in Python (`cli/cards.py`) and in
-TypeScript (`dashboard/core/cards/`). Both test suites read these files.
+Reading one and writing it back must give the same bytes. The display's card library (`dashboard/core/cards/`)
+is the one reader and writer; jstack's CLI (`cli/jstack.ts card`) writes through it. Both test suites read these files.
 
 ## The bytes
 

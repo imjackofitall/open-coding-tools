@@ -1,5 +1,5 @@
 // The generic `invariants` module: every requirement the kitchen states, whether a test relies on it,
-// and whether Bend 2 proves its laws. It reads `invariants.py --json` (the CLI envelope) through one
+// and whether Bend 2 proves its laws. It reads `invariants.ts --json` (the CLI envelope) through one
 // allowlisted command, and shows what needs a test first. From makersketch's Invariants tab.
 // See README.md.
 //
@@ -13,7 +13,7 @@
 // Requirement: INV-3 A failed check shows as failed, never as no requirements
 // Output that is not the envelope, or an envelope with no requirements list, MUST show as Missing
 // with the check's own error and fix, never as an empty list.
-// Scenario: WHEN invariants.py prints no JSON or exits 2 THEN the page names the command and why.
+// Scenario: WHEN invariants.ts prints no JSON or exits 2 THEN the page names the command and why.
 // Relied on: INV-3 a check that prints no envelope or no requirements shows as failed, naming the command
 import { ShieldCheck } from "lucide-react";
 import { lazy } from "react";
@@ -46,7 +46,7 @@ export type InvariantsAdapter = {
 };
 
 /** Where `jstack sync` puts jstack's tools in a kitchen: `kitchen/`. */
-export const ARGV = ["python3", "kitchen/invariants/invariants.py", "--json"] as const;
+export const ARGV = ["node", "kitchen/invariants/invariants.ts", "--json"] as const;
 
 const ids = new Intl.Collator(undefined, { numeric: true });
 const str = (v: unknown): v is string => typeof v === "string";
@@ -73,7 +73,7 @@ function requirement(v: unknown): Requirement | null {
   return { id: x.id, name: x.name, file: x.file, line: Number.isInteger(x.line) ? Number(x.line) : 0, status, tests, proved: proofs };
 }
 
-/** The check's output to the section. invariants.py exits 1 when something owes a test; its output is
+/** The check's output to the section. invariants.ts exits 1 when something owes a test; its output is
  *  still the data. No JSON, or no requirements list, is a failure that names the command. Pure. */
 export function read(r: Ran, command: string, trend: Point[] = []): Invariants {
   if (!r.done) return { ok: false, pending: true, file: command, why: "Reading the requirements…" };
@@ -108,7 +108,7 @@ export function read(r: Ran, command: string, trend: Point[] = []): Invariants {
 
 export function invariants({ argv = ARGV }: InvariantsAdapter = {}) {
   const command = argv.join(" ");
-  // invariants.py reads every source file, so it runs at most once a minute.
+  // invariants.ts reads every source file, so it runs at most once a minute.
   const commands: Record<string, CommandSpec> = { invariants: { argv, ttl: 60_000 } };
   const module = defineModule({
     id: "invariants",

@@ -22,15 +22,16 @@ The shared parts a kitchen is built from. The interface they implement is in `do
 | `hooks/status-claim.sh` | Stop hook: blocks a reply that claims run, queue, push or build state with no command this turn to show it. |
 | `hooks/relative-paths.sh` | Refuses an absolute in-repo path in a shell command. |
 | `hooks/test/` | Tests for archive-not-delete, no-in-place-edits, no-paid-route, no-telemetry, status-claim and the output cap. |
-| `trail/trail.py` | The decision trail: `append` a row, `show` the TSV. See `trail/README.md`. |
+| `trail/trail.ts` | The decision trail: `append` a row, `show` the TSV. See `trail/README.md`. |
 | `cli/CONTRACT.md` | The fixed verbs, the `--json` envelope and the exit codes every kitchen CLI follows. |
-| `cli/jstack.py` | `sync` copies the shared parts into a kitchen (`--dry-run` lists the change and writes nothing); `check` refuses a copy edited in place; `hooks` wires the gates into the kitchen's `.claude/settings.json`. |
-| `cli/test_jstack.py` | Tests for `jstack.py`, and for `dashboard/bin/dash init` and `dash config`. |
+| `cli/jstack.ts` | `sync` copies the shared parts into a kitchen (`--dry-run` lists the change and writes nothing); `check` refuses a copy edited in place; `hooks` wires the gates into the kitchen's `.claude/settings.json`; `card` is the agent's side of the board. Run it with `node`. |
+| `cli/*.test.ts` | Tests for `jstack.ts` and its card verbs, and for `dashboard/bin/dash init` and `dash config`. |
 | `dashboard/` | The kitchen display's core. See `dashboard/README.md`. |
 | `test.sh` | Runs every test suite below. |
 
-`jstack sync` copies `worker.md`, `executive-chef/`, `hooks/`, `cli/` and `trail/`. Not this README,
-`test.sh` or `dashboard/`.
+`jstack sync` copies `worker.md`, `executive-chef/`, `hooks/`, `cli/`, `trail/`, `orders/`, `invariants/` and
+`formal/` into a kitchen's `kitchen/`, and the display's shared parts into its `dashboard/`. Not this README or
+`test.sh`.
 
 ## Exit codes
 
@@ -48,8 +49,9 @@ From the repo root:
 jstack/test.sh
 ```
 
-It runs `hooks/test/*.test.sh` and `*/test_*.py`, one line per suite, and exits non-zero if any fails. A
-failing suite's output is kept in `.scratch/test/jstack/`. The tests write only under `.scratch/test/`.
-They need `bash`, `jq` and Python 3.
+It runs `hooks/test/*.test.sh`, then `node --test` over each folder's `*.test.ts`, one line per suite, and exits
+non-zero if any fails. A failing suite's output is kept in `.scratch/test/jstack/`. The tests write only under
+`.scratch/test/` and the system temp folder. They need `bash`, `jq` and Node 24 or later, and the card tests need
+`npm install` at the repo root (the card library reads YAML with the `yaml` package).
 
 The dashboard has its own: `npm test` from `jstack/dashboard/`.

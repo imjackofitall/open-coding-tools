@@ -36,7 +36,7 @@ emit({ type: "begin", route: "kitchen", oct: "/Users/ben/src/open-coding-tools",
 await sleep(400);
 emit({ type: "step", n: 1, name: "checks", title: "checks" });
 const probes = [["git --version", "git version 2.47.1"], ["node --version", "v24.11.0"], ["npm --version", "11.6.2"],
-  ["python3 --version", "Python 3.13.1"], ["jq --version", "jq-1.7.1"], ["bash --version", "GNU bash, version 5.3.3(1)-release"],
+  ["jq --version", "jq-1.7.1"], ["bash --version", "GNU bash, version 5.3.3(1)-release"],
   ["uname -s", "Darwin"], ["sw_vers -productVersion", "26.1"], ["id -u", "501"]];
 for (const [cmd] of probes) emit({ type: "command", n: 1, cmd, pid: pid++ });
 for (const [cmd, out] of probes) {
@@ -60,8 +60,8 @@ emit({ type: "sheet", repo: "/Users/ben/src/makersketch", version: "sha256:1a2b3
   { n: 1, name: "checks", title: "checks", state: "done", cmds: ["all found"] },
   { n: 2, name: "checkout", title: "checkout", state: "done", cmds: ["4218198 on origin/main"] },
   { n: 3, name: "kitchen", title: "kitchen", state: "done", cmds: ["~/src/makersketch, clean where prep writes"] },
-  { n: 4, name: "sync", title: "sync", state: "todo", cmds: ["python3 ../open-coding-tools/jstack/cli/jstack.py sync --from ../open-coding-tools/jstack --to . --json"], writes: "212 files" },
-  { n: 5, name: "gates", title: "gates", state: "todo", cmds: ["python3 kitchen/cli/jstack.py hooks --kitchen . --runtime claude-code --json"], writes: ".claude/settings.json" },
+  { n: 4, name: "sync", title: "sync", state: "todo", cmds: ["node ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to . --json"], writes: "212 files" },
+  { n: 5, name: "gates", title: "gates", state: "todo", cmds: ["node kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code --json"], writes: ".claude/settings.json" },
   { n: 6, name: "card", title: "card", state: "todo", cmds: ["dashboard/bin/dash init --kitchen makersketch --chef Ben --port 3333 --modules overview,git,machine"], writes: "2 files, 1 line" },
   { n: 7, name: "build", title: "build", state: "todo", cmds: ["dashboard/bin/dash install"], writes: "node_modules, .next", network: true },
   { n: 8, name: "key", title: "key", state: "todo", cmds: ["dashboard/bin/dash start"], writes: "a Keychain item" },
@@ -71,13 +71,13 @@ await events.ask({ id: "fire", text: "Fire the run sheet?", choices: [{ value: "
 
 const files = Array.from({ length: 212 }, (_, i) => `kitchen/${["hooks", "trail", "cli", "executive-chef"][i % 4]}/file-${i}.sh`);
 emit({ type: "step", n: 4, name: "sync", title: "sync" });
-await run(4, "python3 ../open-coding-tools/jstack/cli/jstack.py sync --from ../open-coding-tools/jstack --to . --json",
+await run(4, "node ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to . --json",
   [JSON.stringify({ verb: "sync", exit: 0, ok: true, data: { version: "sha256:1a2b3c4d5e6f", added: files, changed: [], removed: [], unchanged: 0 }, errors: [] })]);
-await run(4, "python3 kitchen/cli/jstack.py check --kitchen . --json", ['{"verb": "check", "exit": 0, "ok": true, "data": {}, "errors": []}']);
+await run(4, "node kitchen/cli/jstack.ts check --kitchen . --json", ['{"verb": "check", "exit": 0, "ok": true, "data": {}, "errors": []}']);
 emit({ type: "done", n: 4, ms: 412, summary: "added 212, changed 0, removed 0" });
 await sleep(2500);
 emit({ type: "step", n: 5, name: "gates", title: "gates" });
-await run(5, "python3 kitchen/cli/jstack.py hooks --kitchen . --runtime claude-code --json", ["--- .claude/settings.json", "+++ .claude/settings.json", '+    "PreToolUse": [', '+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "$CLAUDE_PROJECT_DIR/kitchen/hooks/archive-not-delete.sh" }] },']);
+await run(5, "node kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code --json", ["--- .claude/settings.json", "+++ .claude/settings.json", '+    "PreToolUse": [', '+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "$CLAUDE_PROJECT_DIR/kitchen/hooks/archive-not-delete.sh" }] },']);
 await run(5, "kitchen/hooks/archive-not-delete.sh < git-clean.json", ["refused: git clean deletes; archive it instead"], { exit: 2 });
 emit({ type: "done", n: 5, ms: 120, summary: "8 gates wired" });
 await sleep(1800);

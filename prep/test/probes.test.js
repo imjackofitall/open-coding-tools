@@ -10,9 +10,9 @@ import { checkout, kitchen } from "./helpers.js";
 
 const { parent } = checkout();
 const J = "../open-coding-tools/jstack";
-const py = (dir, ...args) => execFileSync("python3", args, { cwd: dir, encoding: "utf8" });
-const sync = (dir) => py(dir, `${J}/cli/jstack.py`, "sync", "--from", J, "--to", ".");
-const hooks = (dir) => py(dir, "kitchen/cli/jstack.py", "hooks", "--kitchen", ".", "--runtime", "claude-code");
+const node = (dir, ...args) => execFileSync(process.execPath, args, { cwd: dir, encoding: "utf8" });
+const sync = (dir) => node(dir, `${J}/cli/jstack.ts`, "sync", "--from", J, "--to", ".");
+const hooks = (dir) => node(dir, "kitchen/cli/jstack.ts", "hooks", "--kitchen", ".", "--runtime", "claude-code");
 const write = (dir, rel, text) => {
   fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
   fs.writeFileSync(path.join(dir, rel), text);

@@ -37,7 +37,7 @@ Every kitchen ships one small CLI with at least these verbs. The names are fixed
 
 The verification skill wraps `snapshot` and `screenshot` with launch, drive, evidence and cleanup steps, and owns the Feature Map: `features/README.md` plus one file per feature, each saying what the feature is, how a user reaches it, how to drive it and what proves it works. Both follow pstack's `create-verification-skill`.
 
-Agents work the board through `kitchen/cli/jstack.py card`, which every kitchen gets from jstack. A card is one file, `.plans/<area>/cards/<ID>.md`. Humans write the idea and the acceptance items, and only a human moves a card to Ready or Done.
+Agents work the board through `node kitchen/cli/jstack.ts card`, which every kitchen gets from jstack. A card is one file, `.plans/<area>/cards/<ID>.md`. Humans write the idea and the acceptance items, and only a human moves a card to Ready or Done. The card verbs read and write through the display's card library, so they need its dependencies installed: `npm --prefix dashboard install` (`dashboard/bin/dash install` does it too).
 
 | Verb | Does |
 |---|---|

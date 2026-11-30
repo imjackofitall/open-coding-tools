@@ -36,7 +36,7 @@ function copyPrep(oct) {
 
 /**
  * A checkout beside its kitchens: <parent>/open-coding-tools with jstack/ at this repo's HEAD (git archive, so
- * the working tree's other changes don't count) and prep's files, committed. stub: a jstack.py to use instead.
+ * the working tree's other changes don't count) and prep's files, committed. stub: a jstack.ts to use instead.
  */
 export function checkout(parent = tmp(), { stub } = {}) {
   const oct = path.join(parent, "open-coding-tools");
@@ -44,7 +44,7 @@ export function checkout(parent = tmp(), { stub } = {}) {
   if (stub) {
     fs.mkdirSync(path.join(oct, "jstack", "cli"), { recursive: true });
     fs.writeFileSync(path.join(oct, "jstack", "worker.md"), "# worker\n");
-    fs.writeFileSync(path.join(oct, "jstack", "cli", "jstack.py"), stub);
+    fs.writeFileSync(path.join(oct, "jstack", "cli", "jstack.ts"), stub);
   } else {
     const tar = execFileSync("git", ["-C", REPO, "archive", "HEAD", "jstack"], { maxBuffer: 1 << 28 });
     execFileSync("tar", ["-x", "-C", oct], { input: tar });

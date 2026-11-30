@@ -9,9 +9,8 @@ import { commands, plist, WRITES } from "./steps.js";
 /** The checks (§7.1). need: why prep needs it. brew: its formula. */
 export const TOOLS = [
   { tool: "git", argv: ["git", "--version"], need: "everything", brew: "git", url: "https://git-scm.com/downloads" },
-  { tool: "node", argv: ["node", "--version"], need: "the display", brew: "node", url: "https://nodejs.org/en/download", min: 24 },
+  { tool: "node", argv: ["node", "--version"], need: "jstack and the display", brew: "node", url: "https://nodejs.org/en/download", min: 24 },
   { tool: "npm", argv: ["npm", "--version"], need: "the display", brew: "node", url: "https://nodejs.org/en/download" },
-  { tool: "python3", argv: ["python3", "--version"], need: "jstack.py", brew: "python", url: "https://www.python.org/downloads/" },
   { tool: "jq", argv: ["jq", "--version"], need: "the gates", brew: "jq", url: "https://jqlang.org/download/" },
   { tool: "bash", argv: ["bash", "--version"], need: "the gates", brew: "bash", url: "https://www.gnu.org/software/bash/" },
   { tool: "uname", argv: ["uname", "-s"] },
@@ -136,7 +135,7 @@ export async function probeKitchen(repo, j, mac) {
   const [syncDry, copies, hooksDry, config, ignore, dirty] = await Promise.all([
     run(c.syncDry),
     lock ? run(c.check) : null,
-    has("kitchen/cli/jstack.py") ? run(c.hooksDry) : null,
+    has("kitchen/cli/jstack.ts") ? run(c.hooksDry) : null,
     hasConfig && hasDash ? run(c.config) : null,
     run(c.checkIgnore),
     porcelain(repo, WRITES),

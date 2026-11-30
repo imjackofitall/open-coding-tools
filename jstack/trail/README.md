@@ -13,25 +13,25 @@ ts	phase	decision	why	evidence	result
 ## Use
 
 ```sh
-python3 jstack/trail/trail.py append work/trail/<order>.tsv \
+node jstack/trail/trail.ts append work/trail/<order>.tsv \
   --phase plate --decision "send slice 3 back" \
   --why "lane 2 red" --evidence "receipts/slice-3.json" --result "cook re-fired"
 
-python3 jstack/trail/trail.py show work/trail/<order>.tsv          # the TSV as stored
-python3 jstack/trail/trail.py show work/trail/<order>.tsv --json   # rows, values unescaped
+node jstack/trail/trail.ts show work/trail/<order>.tsv          # the TSV as stored
+node jstack/trail/trail.ts show work/trail/<order>.tsv --json   # rows, values unescaped
 ```
 
-- A missing file (and its folder) is created with the header.
-- Each append holds an exclusive `flock` on the file, so several cooks can append at once without losing a row or writing the header twice.
+- A missing file (and its folder) is created with the header. The header is written to a temp file and linked into place, so when several cooks start one file at once, exactly one header lands and no row comes before it.
+- Each row goes on in one write to the file opened for append, so cooks appending at once never lose or split a row.
 - A value may hold tabs and newlines. They are stored escaped (`\t`, `\n`, `\r`, and `\\` for a backslash) so each row stays one line; `show --json` gives the original text back.
 - `show` refuses a file whose first line is not the header.
 
-Python 3 standard library only. Needs `fcntl`, so macOS or Linux.
+Plain Node 24 or later: no build, no dependencies.
 
 ## Tests
 
 ```sh
-python3 -m unittest jstack/trail/test_trail.py
+node --test jstack/trail/
 ```
 
 They write only under `.scratch/test/j5-trail/`.

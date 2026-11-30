@@ -12,7 +12,7 @@ import { dogPhase, nothingRan, tally } from "./model.js";
 import { tierHasDog } from "./palette.js";
 import { closing, finishedLine, rundown, sentenceCase, stepSentence, versionLabel } from "./words.js";
 
-const DEFAULT_PROBES = ["git", "node", "npm", "python3", "jq", "bash", "system", "macos", "user"];
+const DEFAULT_PROBES = ["git", "node", "npm", "jq", "bash", "system", "macos", "user"];
 const hold = { hold: true };
 
 /**

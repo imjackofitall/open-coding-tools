@@ -190,7 +190,7 @@ function design() {
   try {
     from = JSON.parse(fs.readFileSync(lockFile, "utf8")).from;
   } catch (e) {
-    fail(`cannot read ${lockFile}: ${e.message}`, `python3 <jstack dir>/cli/jstack.py sync --from <jstack dir> --to ${path.dirname(DIR)}`);
+    fail(`cannot read ${lockFile}: ${e.message}`, `node <jstack dir>/cli/jstack.ts sync --from <jstack dir> --to ${path.dirname(DIR)}`);
   }
   const src = path.resolve(DIR, "..", from, "..", "packages", "design");
   if (!fs.existsSync(path.join(src, "package.json"))) fail(`no design package at ${src}`, `ls ${path.dirname(src)}`);

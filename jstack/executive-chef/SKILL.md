@@ -30,7 +30,7 @@ missing part of the kitchen: stop, write a trail row with result `BLOCKED`, and 
 One TSV per order at `{kitchen: trail path}/<order>.tsv`. One row per decision, written when you take it:
 
 ```
-python3 {kitchen: jstack path}/trail/trail.py append {kitchen: trail path}/<order>.tsv \
+node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.tsv \
   --phase <phase> --decision "<what>" --why "<why>" --evidence "<command or file>" --result <result>
 ```
 
@@ -38,7 +38,7 @@ python3 {kitchen: jstack path}/trail/trail.py append {kitchen: trail path}/<orde
   `release`, `handover`, `pause`, `resume`, `tidy`, `review`, `stop`.
 - Results: `PASS`, `ISSUES`, `BLOCKED`, `done`, `refused`, `waiting`.
 - Evidence is the command you ran or the file it wrote, never your memory of it.
-- Read it back with `python3 {kitchen: jstack path}/trail/trail.py show {kitchen: trail path}/<order>.tsv`.
+- Read it back with `node {kitchen: jstack path}/trail/trail.ts show {kitchen: trail path}/<order>.tsv`.
 
 ## The loop
 

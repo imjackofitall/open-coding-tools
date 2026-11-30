@@ -8,31 +8,37 @@ import path from "node:path";
 import test from "node:test";
 import { checkout, kitchen, prep, tmp } from "./helpers.js";
 
-// A jstack.py whose dry run is fine and whose real sync does what STUB says.
-const STUB = String.raw`import json, os, subprocess, sys, time
-a = sys.argv[1:]
-if a[0] == "sync" and "--dry-run" in a:
-    print(json.dumps({"verb": "sync", "exit": 0, "ok": True, "errors": [], "sources": [],
-                      "data": {"version": "sha256:000000000000", "added": ["worker.md"], "changed": [], "removed": [], "dryRun": True}}))
-    sys.exit(0)
-how = os.environ.get("STUB", "")
-if how == "refused":
-    print(json.dumps({"verb": "sync", "exit": 3, "ok": False, "data": None, "sources": [],
-                      "errors": [{"code": "edited-in-place", "message": "kitchen/worker.md differs from jstack.lock",
-                                  "fix": "cp kitchen/worker.md ../open-coding-tools/jstack/worker.md"}]}))
-    sys.exit(3)
-if how == "two":
-    print("no-kitchen: there is no kitchen\n  fix: mkdir -p plate", file=sys.stderr)
-    sys.exit(2)
-if how == "one":
-    print("something broke")
-    sys.exit(1)
-if how == "long":
-    child = subprocess.Popen(["sleep", "30"])
-    open(os.environ["STUB_PID"], "w").write(str(child.pid))
-    print("syncing", flush=True)
-    child.wait()
-sys.exit(0)
+// A jstack.ts whose dry run is fine and whose real sync does what STUB says.
+const STUB = String.raw`import { spawn } from "node:child_process";
+import fs from "node:fs";
+const a = process.argv.slice(2);
+const say = (env) => console.log(JSON.stringify(env));
+if (a[0] === "sync" && a.includes("--dry-run")) {
+  say({ verb: "sync", exit: 0, ok: true, errors: [], sources: [],
+    data: { version: "sha256:000000000000", added: ["worker.md"], changed: [], removed: [], dryRun: true } });
+  process.exit(0);
+}
+const how = process.env.STUB ?? "";
+if (how === "refused") {
+  say({ verb: "sync", exit: 3, ok: false, data: null, sources: [],
+    errors: [{ code: "edited-in-place", message: "kitchen/worker.md differs from jstack.lock",
+      fix: "cp kitchen/worker.md ../open-coding-tools/jstack/worker.md" }] });
+  process.exit(3);
+}
+if (how === "two") {
+  console.error("no-kitchen: there is no kitchen\n  fix: mkdir -p plate");
+  process.exit(2);
+}
+if (how === "one") {
+  console.log("something broke");
+  process.exit(1);
+}
+if (how === "long") {
+  const child = spawn("sleep", ["30"], { stdio: "ignore" });
+  fs.writeFileSync(process.env.STUB_PID, String(child.pid));
+  console.log("syncing");
+  child.on("exit", () => process.exit(0));
+}
 `;
 
 const { parent, oct } = checkout(tmp(), { stub: STUB });

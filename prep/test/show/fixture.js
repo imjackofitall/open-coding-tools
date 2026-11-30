@@ -8,7 +8,7 @@ export function runTo(stop) {
   const e = (ev, gap = 20) => { at += gap; out.push({ ...ev, at }); };
   e({ type: "begin", route: "kitchen", oct: "/tmp/no-such-dir/open-coding-tools", dryRun: false, steps: STEPS.map((name, i) => ({ n: i + 1, name, title: name })) });
   e({ type: "step", n: 1, name: "checks", title: "checks" });
-  const probes = [["git --version", "git version 2.47.1"], ["node --version", "v24.11.0"], ["npm --version", "11.6.2"], ["python3 --version", "Python 3.13.1"], ["jq --version", "jq-1.7.1"]];
+  const probes = [["git --version", "git version 2.47.1"], ["node --version", "v24.11.0"], ["npm --version", "11.6.2"], ["jq --version", "jq-1.7.1"]];
   for (const [cmd] of probes) e({ type: "command", n: 1, cmd, pid: 100 });
   for (const [cmd, text] of probes) { e({ type: "line", n: 1, stream: "out", text, cmd }); e({ type: "result", n: 1, cmd, exit: 0, ms: 30 }); }
   if (stop === "checks") return out;
