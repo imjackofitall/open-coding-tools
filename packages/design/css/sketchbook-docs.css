@@ -182,3 +182,21 @@
 @media (max-width: 760px) {
   :root[data-scheme="sketchbook"] .facts dt { border-bottom: 0; padding-bottom: 0; }
 }
+
+/* Boxes below 2x. The wobble moves pixels by whole device pixels, mostly by none, and below 2x a
+   pixel is half an edge's width or more. So on a long straight edge it never draws a wave there,
+   only short one-pixel steps, which show as dashes just above and below the edge. There the
+   system's boxes (surfaces, buttons, fields, the current page) and their offsets are drawn without
+   it. From 2x a step is half a CSS pixel and reads as the wobble. (Last in the file, so it beats
+   the rules above.) */
+@media (resolution < 2dppx) {
+  :root[data-scheme="sketchbook"] :is(.sk, .btn)::before,
+  :root[data-scheme="sketchbook"] :is(.sk, .btn)::after,
+  :root[data-scheme="sketchbook"] .field .wrap::after,
+  :root[data-scheme="sketchbook"] .side a[aria-current]::after { filter: none; }
+}
+/* An offset wobbles on its own (#w2), so where it sits close under its box (a callout's, a pressed
+   button's) it pokes out past the box's top and left edges as dark dashes. It is cut off there.
+   The cut is in the offset's own place, before it is moved down and right by --lift. */
+:root[data-scheme="sketchbook"] .sk::before { clip-path: inset(calc(-1px - var(--lift)) -1rem -1rem calc(0px - var(--lift))); }
+:root[data-scheme="sketchbook"] .btn::before { clip-path: inset(calc(0px - var(--lift)) -1rem -1rem calc(0px - var(--lift))); }
