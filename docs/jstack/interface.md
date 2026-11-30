@@ -22,7 +22,7 @@ Then what keeps them honest:
 
 ## 2. Knives
 
-Every kitchen ships one small CLI with these verbs at least. The names are fixed.
+Every kitchen ships one small CLI with at least these verbs. The names are fixed.
 
 | Verb | Answers |
 |---|---|

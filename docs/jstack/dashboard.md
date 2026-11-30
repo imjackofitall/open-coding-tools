@@ -1,11 +1,11 @@
 ---
 title: "The kitchen display: the chef's view of the kitchen"
 nav: The kitchen display
-summary: Tasting at volume needs a place to taste from. Every kitchen runs one local kitchen display (a KDS, its dashboard), jstack's core copied unchanged plus modules. The chef reads a page; the executive chef and cooks read the same data as JSON or plain text.
+summary: Every kitchen runs one local kitchen display (a KDS, its dashboard), jstack's core copied unchanged plus modules. The chef reads a page; the executive chef and cooks read the same data as JSON or plain text.
 order: 5
 ---
 
-A module that two kitchens use moves into jstack, so what one kitchen sharpens reaches the others. The core is extracted from the most refined kitchen dashboard we have, which already sets the pattern: schema-checked sources, an allowlist of commands, one shared sampler, a server-sent event stream, and a requirement with a test for every behaviour.
+A module that two kitchens use moves into jstack, so what one kitchen sharpens reaches the others. The core comes from the most refined kitchen dashboard we have, which already has schema-checked sources, an allowlist of commands, one shared sampler, a server-sent event stream, and a requirement with a test for every behaviour.
 
 ## Principles
 
@@ -86,9 +86,9 @@ Checked by `dash check` in each kitchen's Gates lane on the kitchen's real data.
 | module switch | 100 ms | not measured |
 | initial JS | 150 KB gzip | not measured |
 
-The largest wins are known: send only the open module and the badges, send summaries and load a record's detail when it is opened, tick each module at its own rate, and skip derive when inputs are unchanged.
+The largest wins: send only the open module and the badges, send summaries and load a record's detail when it is opened, tick each module at its own rate, and skip derive when inputs are unchanged.
 
-Where the 867 KB goes, measured on 2026-11-29 by reading the first stream frame and serialising each section on its own (Python's JSON separators, so each bar reads about 2% high):
+Where the 867 KB goes, measured on 29 November 2026 by reading the first stream frame and serialising each section on its own (Python's JSON separators, so each bar reads about 2% high):
 
 ```mermaid
 xychart-beta
@@ -100,7 +100,7 @@ xychart-beta
   bar [265, 245, 206, 108, 24, 16, 14]
 ```
 
-Invariants, quality and the board each miss the budget on their own today. Under the budget, a module sends summaries (a card's title, state and slices; a requirement's ID and verdict), and a record's detail loads when the chef opens it.
+Invariants, quality and the board each miss the budget on their own today. A summary is a card's title, state and slices, or a requirement's ID and verdict.
 
 ## Module catalogue
 
