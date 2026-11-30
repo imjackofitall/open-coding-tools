@@ -61,4 +61,32 @@ test("a run that committed: undo refuses and names git revert", async () => {
   assert.equal(git(dir, "rev-parse", "HEAD"), sha);
 });
 
+test("undo deletes the Keychain item only when the run made it", async () => {
+  // security is a stub on the PATH that logs each call; the real Keychain is never touched. The display steps are
+  // off here, so each manifest gets what step 8 records.
+  const bin = path.join(parent, "stub-bin");
+  const calls = path.join(parent, "security.log");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, "security"), `#!/bin/sh\necho "$*" >> "${calls}"\nexit 0\n`, { mode: 0o755 });
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}:${PATH}`;
+  try {
+    for (const existed of [false, true]) {
+      const dir = kitchen(parent, `undo-keychain-${existed}`);
+      await run(dir);
+      const runs = path.join(dir, ".scratch/prep/runs");
+      const file = path.join(runs, fs.readdirSync(runs)[0]);
+      const m = JSON.parse(fs.readFileSync(file, "utf8"));
+      fs.writeFileSync(file, JSON.stringify({ ...m, keychainExisted: existed }));
+      fs.rmSync(calls, { force: true });
+      assert.equal(await undo({ repo: dir }, scripted().events, null), 0);
+      const log = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8") : "";
+      const deletes = log.split("\n").filter((l) => l.startsWith("delete-generic-password"));
+      assert.deepEqual(deletes, existed ? [] : [`delete-generic-password -s jstack dash -a ${m.kitchen}`]);
+    }
+  } finally {
+    process.env.PATH = PATH;
+  }
+});
+
 test.after(() => fs.rmSync(parent, { recursive: true, force: true }));

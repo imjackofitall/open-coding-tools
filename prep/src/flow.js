@@ -411,10 +411,12 @@ export class Run {
     else if (st.keygen.state === "done") await this.#skip(8, "already done");
     else {
       this.#step(8);
+      // Whether the item was there before this step: undo deletes it only when this run made it.
       const before = (await capture(c().keychain)).code === 0;
+      this.manifest.set({ keychainExisted: before });
       if (f.running) this.#must(await this.#sh(c().stop));
       const r = this.#must(await this.#sh(c().start));
-      this.manifest.set({ displayStarted: true, keychainMade: !before });
+      this.manifest.set({ displayStarted: true });
       this.#must(await this.#sh(c().status));
       this.#note(before ? "KEY FOUND IN THE KEYCHAIN · NOT MADE AGAIN." : "KEY MADE AND KEPT IN YOUR LOGIN KEYCHAIN. PREP NEVER SAW IT.");
       this.#note(`to read it: security find-generic-password -s "jstack dash" -a "${this.card.name}" -w`);
@@ -427,6 +429,8 @@ export class Run {
     else if (["done", "skip"].includes(st.login.state)) await this.#skip(9, st.login.why);
     else {
       this.#step(9);
+      // Undo removes the LaunchAgent only when this run made it.
+      this.manifest.set({ loginExisted: fs.existsSync(plist(this.card.name)) });
       if (this.wantLogin) {
         this.#must(await this.#sh(c().serviceInstall));
         this.manifest.set({ serviceInstalled: true });

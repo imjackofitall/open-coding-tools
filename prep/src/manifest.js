@@ -4,9 +4,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { capture, Log, Runner } from "./run.js";
+import { capture, Log, Runner, shq } from "./run.js";
 import { porcelain, toplevel } from "./probes.js";
-import { commands, KEYCHAIN } from "./steps.js";
+import { commands, plist } from "./steps.js";
 
 /** Ignored paths a run can create, by route. git never lists them, so the manifest notes whether each was there. */
 export const IGNORED = {
@@ -161,7 +161,13 @@ export async function undo(flags, events, which) {
   // The plan.
   const say = (text, level = "info") => events.emit({ type: "note", n: 1, level, text });
   const c = commands({ j: ".", card: { name: m.kitchen } });
-  const act = { service: m.serviceInstalled, stop: m.displayStarted && !m.displayRunning, remove: [], restore: [], rewrite: [], kept: [], extra: [] };
+  // Outside the tree: the LaunchAgent and the Keychain item, only when this run made them (absent before steps 9 and 8).
+  const act = {
+    service: m.loginExisted === false && (m.serviceInstalled || fs.existsSync(plist(m.kitchen))),
+    stop: m.displayStarted && !m.displayRunning,
+    keychain: m.keychainExisted === false && (await capture(c.keychain)).code === 0,
+    remove: [], restore: [], rewrite: [], kept: [], extra: [],
+  };
   for (const [p, f] of Object.entries(m.files ?? {})) {
     const now = sha(path.join(repo, p));
     if (f.kind === "created" && now === null) continue; // already gone
@@ -172,14 +178,14 @@ export async function undo(flags, events, which) {
   }
   for (const [p, was] of Object.entries(m.existed ?? {})) if (!was && fs.existsSync(path.join(repo, p))) act.extra.push(p);
   say(`undo run ${m.id} in ${repo}, newest step first:`);
-  if (act.service) say(`run ${c.serviceRemove.join(" ")}`);
-  if (act.stop) say(`run ${c.stop.join(" ")}`);
+  if (act.service) say(`run ${shq(c.serviceRemove)}: it removes ${plist(m.kitchen)}, which the run made`);
+  if (act.stop) say(`run ${shq(c.stop)}`);
+  if (act.keychain) say(`run ${shq(c.keychainDelete)}: the run made that Keychain item`);
   if (act.restore.length) say(`restore ${act.restore.length} changed files from ${m.head?.slice(0, 7)}`);
   for (const [p] of act.rewrite) say(`put back ${p} as it was before the run`);
   if (act.remove.length) say(`delete ${act.remove.length} files the run made`);
   for (const p of act.extra) say(`delete ${p}${fs.statSync(path.join(repo, p)).isDirectory() ? "/" : ""}, which the run made`);
   for (const p of act.kept) say(`keep ${p}: edited since the run`, "warn");
-  if (m.keychainMade) say(`the Keychain item stays; to remove it: security delete-generic-password -s "${KEYCHAIN}" -a "${m.kitchen}"`);
   if (flags.dryRun) return end(0, "dry run: nothing undone");
   const go = await events.ask({ id: "undo", n: 1, text: `Undo run ${m.id}?`, choices: [{ value: true, label: "yes" }, { value: false, label: "no" }], default: true });
   if (!go) return end(0, "left as it is");
@@ -191,6 +197,7 @@ export async function undo(flags, events, which) {
   let failed = 0;
   if (act.service) failed += (await sh(c.serviceRemove)).exit !== 0;
   if (act.stop) failed += (await sh(c.stop)).exit !== 0;
+  if (act.keychain) failed += (await sh(c.keychainDelete)).exit !== 0;
   if (act.restore.length) failed += (await sh(["git", "restore", `--source=${m.head}`, "--", ...act.restore])).exit !== 0;
   for (const [p, text] of act.rewrite) {
     fs.writeFileSync(path.join(repo, p), text);

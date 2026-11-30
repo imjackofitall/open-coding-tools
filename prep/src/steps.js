@@ -78,6 +78,7 @@ export function commands({ j, card = {}, version = "", plate = WRITES }) {
     serviceInstall: [DASH, "service", "install"],
     serviceRemove: [DASH, "service", "remove"],
     keychain: ["security", "find-generic-password", "-s", KEYCHAIN, "-a", String(card.name)],
+    keychainDelete: ["security", "delete-generic-password", "-s", KEYCHAIN, "-a", String(card.name)],
     plateStatus: ["git", "status", "--short", "--", ...plate],
     add: ["git", "add", "--", ...plate],
     commit: ["git", "commit", "-m", `Build the kitchen from jstack ${version}`],
