@@ -10,7 +10,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <DesignHead />
       </head>
-      <body>{children}</body>
+      {/* dots: Sketchbook's dotted paper grid (sketchbook.css draws it only in that scheme). */}
+      <body className="dots">{children}</body>
     </html>
   );
 }

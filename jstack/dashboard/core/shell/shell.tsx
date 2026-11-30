@@ -5,7 +5,6 @@
 //
 // Keys: 1 to 9 and 0 open modules in sidebar order, `/` searches the sidebar, Escape leaves the search.
 // The open module is in the hash (#ci), so a reload or a link keeps it.
-import { CircleHelp } from "lucide-react";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DashConfig, ModuleDef, Sources, Written } from "../contract";
 import { Age, Badge, Empty, Missing, Tooltips } from "../ui/ui";
@@ -33,9 +32,9 @@ const titleOf = (modules: ShellProps["modules"], id: string) => modules[id]?.tit
 function Status({ phase, at }: { phase: Phase; at: number }) {
   if (phase === "live") return <span className="live on" role="status">Live</span>;
   if (phase === "connecting" && !at) return <span className="live" role="status">Connecting…</span>;
-  // Stale data is never shown as live: say so, and how old it is.
+  // Stale data is never shown as live: say so, and how old it is. In Sketchbook it is a drawn pill.
   return (
-    <span className="live lost" role="status">
+    <span className="live lost pill" role="status">
       Reconnecting{at ? <> · last update <Age since={at} /></> : null}
     </span>
   );
@@ -112,35 +111,40 @@ export function Shell({ config, modules }: ShellProps) {
       </a>
       <header className="top">
         <a className="brand" href={ids[0] ? `#${ids[0]}` : "#"} onClick={(e) => (e.preventDefault(), ids[0] && go(ids[0]))}>
-          {config.kitchen} <small>kitchen display</small>
+          {/* The highlighter marks one word: the kitchen's name. */}
+          <span className="swipe">{config.kitchen}</span> <small>kitchen display</small>
         </a>
         <Status phase={phase} at={at} />
         <Appearance />
       </header>
       <div className="wrap">
         <nav className="side tabs" aria-label="Modules">
-          <input
-            ref={search}
-            className="find"
-            type="search"
-            placeholder="Search modules (/)"
-            aria-label="Search modules"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") (setQuery(""), e.currentTarget.blur());
-              else if (e.key === "Enter" && shown[0]) (go(shown[0]), setQuery(""), document.getElementById("main")?.focus());
-            }}
-          />
+          {/* find-edge: Sketchbook draws the field's edge around it. */}
+          <span className="find-edge">
+            <input
+              ref={search}
+              className="find"
+              type="search"
+              placeholder="Search modules (/)"
+              aria-label="Search modules"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") (setQuery(""), e.currentTarget.blur());
+                else if (e.key === "Enter" && shown[0]) (go(shown[0]), setQuery(""), document.getElementById("main")?.focus());
+              }}
+            />
+          </span>
           {shown.map((m) => {
-            const def = modules[m];
-            const Icon = def?.icon ?? CircleHelp;
+            const Icon = modules[m]?.icon;
             const title = titleOf(modules, m);
             const k = keyFor(ids.indexOf(m));
             const value = seen?.badges[m];
             return (
               <a key={m} href={`#${m}`} aria-current={m === id ? "page" : undefined} data-tip={k ? `${title} (${k})` : title} onClick={(e) => (e.preventDefault(), go(m))}>
-                <Icon className="ico" size={18} aria-hidden />
+                {/* Its key in an ink circle. A module with no code has no icon, only the circle. */}
+                <span className="key" aria-hidden>{k}</span>
+                {Icon && <Icon className="ico" size={18} aria-hidden />}
                 <span className="name">{title}</span>
                 {value != null && <Badge value={value} label={badgeLabel(title, value, config.chef)} />}
               </a>
@@ -148,23 +152,32 @@ export function Shell({ config, modules }: ShellProps) {
           })}
           {q && !shown.length && <p className="keys">No module matches “{query}”.</p>}
           <p className="keys">
-            <kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd> open a module; <kbd>/</kbd> searches
+            <span>Its number opens a module;</span> <span><kbd>/</kbd> searches</span>
           </p>
         </nav>
         <main id="main" tabIndex={-1}>
-          {/* The shell draws each module's h1, so it is always the first heading read. Views start at h2. */}
-          <h1>{id ? titleOf(modules, id) : config.kitchen}</h1>
-          {!id ? (
-            <Missing file="dash.config.ts" why="lists no modules." />
-          ) : !mod ? (
-            <Missing file={`modules/${id}/`} why={`dash.config.ts lists ${id}, but no module has that id.`} />
-          ) : section === undefined ? (
-            <Empty>{phase === "live" ? `The server sent no section for ${id}.` : "Reading the sources…"}</Empty>
-          ) : (
-            <Suspense fallback={<Empty>Loading {mod.title}…</Empty>}>
-              <mod.View section={section} write={write} />
-            </Suspense>
-          )}
+          {/* The shell draws each module's h1, so it is always the first heading read. Views start at h2.
+              Its underline is drawn again on every switch (the key). */}
+          <h1 key={id}>
+            {id ? titleOf(modules, id) : config.kitchen}
+            <svg className="underline" viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true">
+              <path pathLength={1} d="M3 8.5C38 4 70 9.5 104 6.2S170 3.8 197 6.8" />
+            </svg>
+          </h1>
+          {/* The module's sheet of paper, filling the rest of the page. */}
+          <div className="sheet sk" key={`sheet-${id}`}>
+            {!id ? (
+              <Missing file="dash.config.ts" why="lists no modules." />
+            ) : !mod ? (
+              <Missing file={`modules/${id}/`} why={`dash.config.ts lists ${id}, but no module has that id.`} />
+            ) : section === undefined ? (
+              <Empty>{phase === "live" ? `The server sent no section for ${id}.` : "Reading the sources…"}</Empty>
+            ) : (
+              <Suspense fallback={<Empty>Loading {mod.title}…</Empty>}>
+                <mod.View section={section} write={write} />
+              </Suspense>
+            )}
+          </div>
         </main>
       </div>
     </div>

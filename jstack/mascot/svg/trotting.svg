@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="22 14 236 130">
+<title>Chipolata trotting</title>
+<desc>A black and tan dachshund trots to the right, tail up, ears bouncing: a cook is working.</desc>
+<defs>
+  <filter id="wob"><feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+  <filter id="halo" x="-5%" y="-5%" width="110%" height="110%"><feMorphology in="SourceAlpha" operator="dilate" radius="2.5" result="d"/><feFlood flood-color="#FBF9F1"/><feComposite in2="d" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<path d="M40,132 C90,129 150,129 216,132" fill="none" stroke="#A6B0BA" stroke-width="2" stroke-linecap="round"/>
+<path d="M30,84 L44,84 M26,94 L40,94" fill="none" stroke="#A6B0BA" stroke-width="2" stroke-linecap="round"/>
+<g filter="url(#halo)"><g filter="url(#wob)" stroke="#26313D" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+  <!-- tail -->
+  <path fill="#26313D" d="M68,74 C52,68 42,58 35,44 C34,40 38,39 40,42 C48,55 58,62 72,66 Z"/>
+  <!-- far legs, a shade lighter at the edge -->
+  <g fill="#26313D" stroke="#76818D" stroke-width="1.6">
+    <path transform="translate(84,98) rotate(18)" d="M-6.5,0 L-6,24 C-6,28 -3.5,29 0,29 L9,29 C12,29 12,24 6.5,23.5 L6.5,0 Z"/>
+    <path transform="translate(166,100) rotate(-20)" d="M-6.5,0 L-6,24 C-6,28 -3.5,29 0,29 L9,29 C12,29 12,24 6.5,23.5 L6.5,0 Z"/>
+  </g>
+  <g fill="#FBD1A2" stroke="none">
+    <path transform="translate(84,98) rotate(18)" d="M-6,19 L-6,24 C-6,28 -3.5,29 0,29 L9,29 C12,29 12,24 6.5,23.5 L6.5,19 Z"/>
+    <path transform="translate(166,100) rotate(-20)" d="M-6,19 L-6,24 C-6,28 -3.5,29 0,29 L9,29 C12,29 12,24 6.5,23.5 L6.5,19 Z"/>
+  </g>
+  <!-- body and neck -->
+  <path fill="#26313D" d="M66,68 C90,62 138,62 160,62 C166,50 176,42 186,38 L202,58 C199,66 195,74 193,82 C195,94 191,104 181,108 C169,112 151,110 137,104 C117,98 95,102 79,102 C59,102 49,82 66,68 Z"/>
+  <path fill="#FBD1A2" stroke="none" d="M193,84 C195,94 191,104 182,107 C176,103 178,92 186,86 Z"/>
+  <path fill="none" stroke="#76818D" stroke-width="1.4" d="M62,96 C58,90 57,84 59,78"/>
+  <!-- near legs -->
+  <g fill="#26313D">
+    <path transform="translate(72,96) rotate(-16)" d="M-6.5,0 L-6,24 C-6,28 -3.5,29 0,29 L9,29 C12,29 12,24 6.5,23.5 L6.5,0 Z"/>
+    <path transform="translate(180,100) rotate(16)" d="M-6.5,0 L-6,24 C-6,28 -3.5,29 0,29 L9,29 C12,29 12,24 6.5,23.5 L6.5,0 Z"/>
+  </g>
+  <g fill="#FBD1A2">
+    <path transform="translate(72,96) rotate(-16)" d="M-6,19 L-6,24 C-6,28 -3.5,29 0,29 L9,29 C12,29 12,24 6.5,23.5 L6.5,19 Z"/>
+    <path transform="translate(180,100) rotate(16)" d="M-6,19 L-6,24 C-6,28 -3.5,29 0,29 L9,29 C12,29 12,24 6.5,23.5 L6.5,19 Z"/>
+  </g>
+  <!-- head -->
+  <g transform="translate(196,42) scale(1.15)">
+    <path fill="#26313D" d="M-14,2 C-15,-10 -6,-17 4,-16 C10,-15 13,-12 16,-9 C24,-7 32,-6 37,-5 C42,-4 43,4 38,6 C30,10 18,13 8,13 C-4,13 -13,10 -14,2 Z"/>
+    <path fill="#FBD1A2" stroke="none" d="M12,3 C22,4 31,4 39,4 C36,8 22,12 10,12.5 C5,12 5,5 12,3 Z"/>
+    <ellipse fill="#FBD1A2" stroke="none" cx="6.5" cy="-11.5" rx="3.6" ry="2.1" transform="rotate(-12 6.5 -11.5)"/>
+    <circle fill="#0A0E14" stroke="none" cx="8" cy="-5.5" r="3.2"/>
+    <circle fill="#FBF9F1" stroke="none" cx="9.3" cy="-6.8" r="1.1"/>
+    <ellipse fill="#0A0E14" stroke="none" cx="38" cy="-2.5" rx="4.4" ry="3.6"/>
+    <circle fill="#FBF9F1" stroke="none" cx="39.6" cy="-3.8" r="1"/>
+    <path fill="none" stroke="#26313D" stroke-width="1.6" d="M18,8 C22,9.5 26,9 29,7"/>
+    <!-- ear, flying back -->
+    <path fill="#26313D" d="M0,-14 C-12,-17 -26,-12 -35,-3 C-41,3 -39,12 -31,12 C-22,12 -10,9 -2,5 C2,0 2,-9 0,-14 Z"/>
+    <path fill="none" stroke="#76818D" stroke-width="1.5" d="M-1,4 C-9,8 -18,11 -25,12"/>
+  </g>
+</g></g>
+</svg>

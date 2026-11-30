@@ -36,45 +36,55 @@ function sh(cmd, args) {
   if (r.status !== 0) fail(`${cmd} ${args.join(" ")} failed`, `cd ${DIR} && ${cmd} ${args.join(" ")}`);
 }
 
-/** The starter config: the repo's name, the chef from git, and every generic module that needs no adapter. */
+/** The starter config: the repo's name, the chef from git, and every generic module that needs no adapter:
+ *  each `export default defineModule(…)`, plus git (built from the config's repo) and overview (built from
+ *  the others, and shown first so key 1 opens it). */
 function starter() {
   const top = git("rev-parse", "--show-toplevel") || path.dirname(DIR);
   const chef = git("config", "user.name") || "the chef";
   const remote = git("remote").split("\n")[0] || "origin";
   const ids = fs.existsSync(path.join(DIR, "modules")) ? fs.readdirSync(path.join(DIR, "modules")).sort() : [];
   const wired = [], later = [];
+  let first = false;
   for (const id of ids) {
     const index = path.join(DIR, "modules", id, "index.ts");
     if (!fs.existsSync(index)) continue;
     const src = fs.readFileSync(index, "utf8");
-    if (!/^export default defineModule\(/m.test(src)) { later.push(id); continue; }
     const name = id.replace(/-(.)/g, (_, c) => c.toUpperCase());
-    wired.push({ id, name, commands: /^export const commands\b/m.test(src) });
+    const commands = /^export const commands\b/m.test(src) ? `${name}Commands` : null;
+    if (id === "overview" && /^export function overview\(/m.test(src)) first = true;
+    else if (id === "git" && /^export function git\(/m.test(src)) wired.push({ id, imp: `{ commands as gitCommands, git }`, make: "git(config.repo)", commands });
+    else if (/^export default defineModule\(/m.test(src)) wired.push({ id, imp: name + (commands ? `, { commands as ${commands} }` : ""), make: name, commands });
+    else later.push(id);
   }
+  const imports = [...wired, ...(first ? [{ id: "overview", imp: "{ overview }" }] : [])].sort((a, b) => a.id.localeCompare(b.id));
+  const shown = [...(first ? ["overview"] : []), ...wired.map((m) => m.id)];
   const q = JSON.stringify;
   return [
     `// The kitchen display's config for ${path.basename(top)}. The kitchen's own file: jstack sync never touches it.`,
     "// `modules` is each module's code, `commands` their allowlisted commands, `config.modules` the ids",
     "// shown, in sidebar order (keys 1 to 9 and 0). A kitchen module lives in modules/<kitchen>/<id>/.",
-    ...(later.length ? [`// Not wired yet, each built from an adapter or arguments (see its README.md): ${later.join(", ")}.`] : []),
+    ...(later.length ? [`// Not wired yet, each built from an adapter (see its README.md): ${later.join(", ")}.`] : []),
     `import { defineConfig } from "./core/contract";`,
-    ...wired.map((m) => `import ${m.name}${m.commands ? `, { commands as ${m.name}Commands }` : ""} from "./modules/${m.id}";`),
+    ...imports.map((m) => `import ${m.imp} from "./modules/${m.id}";`),
     "",
-    `export const modules = [${wired.map((m) => m.name).join(", ")}];`,
-    `export const commands = { ${wired.filter((m) => m.commands).map((m) => `...${m.name}Commands`).join(", ")} };`,
-    "",
-    "export default defineConfig({",
+    "const config = defineConfig({",
     `  kitchen: ${q(path.basename(top))},`,
     `  chef: ${q(chef)},`,
     "  // Relative to this folder; commands run from here.",
     `  repo: { root: process.env.DASH_ROOT ?? ${q(path.relative(DIR, top) || ".")}, remote: ${q(remote)} },`,
     "  port: Number(process.env.DASH_PORT ?? 3333),",
     `  design: { scheme: "sketchbook" },`,
-    `  modules: ${q(wired.map((m) => m.id))},`,
+    `  modules: ${q(shown)},`,
     "  adapters: {},",
     `  ownerTokenEnv: "DASH_OWNER_TOKEN",`,
     "  github: { pollSeconds: 45, hourlyCap: 60 },",
     "});",
+    "",
+    `const others = [${wired.map((m) => m.make).join(", ")}];`,
+    `export const modules = ${first ? "[overview(others), ...others]" : "others"};`,
+    `export const commands = { ${wired.filter((m) => m.commands).map((m) => `...${m.commands}`).join(", ")} };`,
+    "export default config;",
     "",
   ].join("\n");
 }

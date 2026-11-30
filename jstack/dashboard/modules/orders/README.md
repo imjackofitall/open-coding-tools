@@ -42,10 +42,11 @@ starting with `Gate`. An item is blocked when its status or state starts with `b
 
 ## In a kitchen
 
+In the kitchen's `dash.config.ts`, with `"orders"` in the config's `modules`:
+
 ```ts
-// app/kitchen.ts
-import orders from "../modules/orders";
-import plansAreas from "../modules/orders/plans-areas";
+import orders from "./modules/orders";
+import plansAreas from "./modules/orders/plans-areas";
 
 // plugin-studio calls its chef "the developer" in issue states, e.g. "Open, the developer confirms scope."
 const plans = plansAreas({ dir: ".plans", waiting: /^gate\b|\bthe developer\b/i });

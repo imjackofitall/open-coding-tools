@@ -42,13 +42,13 @@ Five read-only commands, each `execFile("git", …)` with fixed argv from the ki
 ## Adapter
 
 None. The remote comes from `dash.config.ts`'s `repo.remote`; the root is `repo.root`, where the core
-runs every command. A kitchen wires it in `app/kitchen.ts`:
+runs every command. `dash init` wires it. By hand, in the kitchen's `dash.config.ts`:
 
 ```ts
-import { commands as gitCommands, git } from "../modules/git";
+import { commands as gitCommands, git } from "./modules/git";
 
+const config = defineConfig({ /* … */ modules: [/* … */ "git"] });
 export const modules = [/* … */ git(config.repo)];
 export const commands = { /* … */ ...gitCommands };
+export default config;
 ```
-
-and lists `"git"` in `dash.config.ts`'s `modules`.

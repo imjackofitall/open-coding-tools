@@ -30,13 +30,13 @@ fastest module's tick, at most once a second.
 
 ## Adapter
 
-None. A kitchen wires it in its `app/kitchen.ts`, after its other modules, passing them all:
+None. `dash init` wires it. By hand, in the kitchen's `dash.config.ts`, after its other modules, passing them all:
 
 ```ts
-import { overview } from "../modules/overview";
+import { overview } from "./modules/overview";
 
 const others = [machine /* , orders, ci, cooks, … */];
 export const modules = [overview(others), ...others];
 ```
 
-and lists `"overview"` first in `dash.config.ts`'s `modules`, so key 1 opens it.
+and list `"overview"` first in the config's `modules`, so key 1 opens it.

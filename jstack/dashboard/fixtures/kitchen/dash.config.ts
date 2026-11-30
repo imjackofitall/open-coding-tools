@@ -1,21 +1,38 @@
-// A tiny sample kitchen, so the app has something real to show. It lists `orders` without a module
-// of that id on purpose: the shell must say so, and the e2e spec switches to it by key.
+// A tiny sample kitchen with every generic module wired, so the app has something real to show.
+// It also lists `ci`, which has no module yet, on purpose: the shell must say so, and the e2e spec
+// switches to it by key. Its data is beside this file: `plans/` for orders, `leases/` and `stations/`
+// for cooks. git reads the repo this folder is in.
 // open-coding-tools' own dash.config.ts re-exports this file; a kitchen's is shaped the same way.
 import { defineConfig } from "../../core/contract";
+import { type CooksAdapter, cooks } from "../../modules/cooks";
+import { commands as gitCommands, git } from "../../modules/git";
 import machine, { commands as machineCommands } from "../../modules/machine";
+import orders from "../../modules/orders";
+import plansAreas, { type AreasOptions } from "../../modules/orders/plans-areas";
+import { overview } from "../../modules/overview";
 
-export const modules = [machine];
-export const commands = { ...machineCommands };
+const adapters = {
+  orders: { dir: "plans" } satisfies AreasOptions,
+  cooks: { stations: "stations", leases: "leases", staleSeconds: 600 } satisfies CooksAdapter,
+};
 
-export default defineConfig({
+const config = defineConfig({
   kitchen: "sample",
   chef: "the chef",
   // Commands run from here. Relative paths resolve against the app's folder (npm scripts run there).
   repo: { root: process.env.DASH_ROOT ?? "fixtures/kitchen", remote: "origin" },
   port: Number(process.env.DASH_PORT ?? 3333),
   design: { scheme: "sketchbook" },
-  modules: ["machine", "orders"],
-  adapters: {},
+  modules: ["overview", "orders", "cooks", "git", "machine", "ci"],
+  adapters,
   ownerTokenEnv: "DASH_OWNER_TOKEN",
   github: { pollSeconds: 45, hourlyCap: 60 },
 });
+
+const plans = plansAreas(adapters.orders);
+const line = cooks(adapters.cooks);
+const others = [orders(plans), line.module, git(config.repo), machine];
+
+export const modules = [overview(others), ...others];
+export const commands = { ...plans.commands, ...line.commands, ...gitCommands, ...machineCommands };
+export default config;

@@ -40,12 +40,16 @@ A lease is `<station>.json` holding `state` (`free`, `held` or `done`) and optio
 
 ## Adapter
 
-`cooks(adapter)` returns `{ module, commands }`. Register the commands with run's allowlist and list
-the module in `app/kitchen.ts`.
+`cooks(adapter)` returns `{ module, commands }`. In the kitchen's `dash.config.ts`, with `"cooks"` in the
+config's `modules`:
 
 ```ts
+import { cooks } from "./modules/cooks";
+
 // psstack: paths.shared.stations, paths.shared.state + "/leases", stations.lease_stale_s from kitchen.config
-adapters: { cooks: { stations: "stations", leases: ".git/ps/leases", staleSeconds: 600 } }
+const line = cooks({ stations: "stations", leases: ".git/ps/leases", staleSeconds: 600 });
+export const modules = [/* … */ line.module];
+export const commands = { /* … */ ...line.commands };
 ```
 
 Both folders are relative to the repo root and must stay inside it. `leases: null` drops the lease

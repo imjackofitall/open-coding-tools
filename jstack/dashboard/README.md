@@ -17,14 +17,15 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
   `proxy.ts` puts `core/guard.ts` in front of every route.
 - `bin/dash`: installs and runs the display in a kitchen: `init`, `install`, `start`, `stop`, `status`, `open`,
   `service install` and `service remove`.
-- `dash.config.ts`: here, the sample kitchen's, re-exported from `fixtures/kitchen/`. Its config also lists
-  `orders`, which it does not wire, so the shell's Missing state is always on show.
+- `dash.config.ts`: here, the sample kitchen's, re-exported from `fixtures/kitchen/`. It wires every generic
+  module on the sample data beside it, and also lists `ci`, which has no module yet, so the shell's Missing
+  state is always on show.
 - `e2e/`: one Playwright spec and its config.
 
 ## In a kitchen
 
-`jstack sync` copies `core/`, `app/`, `bin/`, `modules/`, `package.json`, `tsconfig.json`, `proxy.ts`,
-`vitest.config.ts` and `VERSION` into `<kitchen>/dashboard/`, with a hash each in `kitchen/jstack.lock`. It never
+`jstack sync` copies `core/`, `app/`, `bin/`, `modules/`, `package.json`, `tsconfig.json`, `next.config.ts`,
+`proxy.ts`, `vitest.config.ts` and `VERSION` into `<kitchen>/dashboard/`, with a hash each in `kitchen/jstack.lock`. It never
 writes the kitchen's own `dash.config.ts`, `adapters/` or `modules/<kitchen>/`. The steps, every command included:
 `docs/jstack/dashboard.md`, "Install the display in a kitchen".
 

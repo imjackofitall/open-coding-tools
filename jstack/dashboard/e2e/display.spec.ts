@@ -15,18 +15,21 @@ test("loads, switches by key, says Reconnecting, stays local, reads in light, da
   const live = page.locator("header .live");
   const h1 = page.getByRole("heading", { level: 1 });
 
+  // The sample kitchen lists overview, orders, cooks, git, machine, then ci, which has no module.
   await page.goto("/");
-  await expect(h1).toHaveText("Machine");
+  await expect(h1).toHaveText("Overview");
   await expect(live).toHaveText("Live");
-  await expect(page.locator("main")).toContainText(/Cores|sysctl/);
 
   await test.step("keys switch modules, and a listed module with no code says so", async () => {
-    await page.keyboard.press("2");
-    await expect(h1).toHaveText("orders");
-    await expect(page.locator("main .missing")).toContainText("no module has that id");
-    expect(new URL(page.url()).hash).toBe("#orders");
-    await page.keyboard.press("1");
+    await page.keyboard.press("5");
     await expect(h1).toHaveText("Machine");
+    await expect(page.locator("main")).toContainText(/Cores|sysctl/);
+    await page.keyboard.press("6");
+    await expect(h1).toHaveText("ci");
+    await expect(page.locator("main .missing")).toContainText("no module has that id");
+    expect(new URL(page.url()).hash).toBe("#ci");
+    await page.keyboard.press("1");
+    await expect(h1).toHaveText("Overview");
   });
 
   await test.step("a dropped stream shows Reconnecting, never Live, and recovers", async () => {

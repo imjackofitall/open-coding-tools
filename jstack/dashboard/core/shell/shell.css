@@ -1,52 +1,127 @@
 /* The shell on @open-coding-tools/design: docs.css already draws .top, .brand, .look, .wrap and
-   .side (and sketchbook-docs.css the Sketchbook current page). This adds only the display's pieces.
-   Every rule is under .dash, so it holds whatever order the design's stylesheets load in.
+   .side, sketchbook-docs.css the Sketchbook current page, and sketchbook.css the paper (.dots), the
+   drawn surfaces (.sk), the highlighter (.swipe) and pills (.pill). This adds only the display's
+   pieces. Every rule is under .dash, so it holds whatever order the design's stylesheets load in.
    From makersketch's dashboard.css. */
 
-/* Two columns, the modules and the page; the page uses the width. */
-.dash .wrap { grid-template-columns: 12.5rem minmax(0, 1fr); max-width: 116rem; gap: 1.5rem; }
-.dash main { max-width: none; padding-top: 1.5rem; }
+/* Two columns, the modules and the page; the page uses the width and the height. */
+.dash { min-height: 100vh; display: flex; flex-direction: column; }
+.dash .wrap { flex: 1; width: 100%; grid-template-columns: 13.5rem minmax(0, 1fr); max-width: 116rem; gap: 2rem; }
+.dash main { max-width: none; padding: 1.75rem 0 1.5rem; display: flex; flex-direction: column; }
 .dash main:focus { outline: none; }
 
 /* Skip to content: above the page until a keyboard reaches it (off to the side would widen the page). */
 .dash .skip { position: fixed; top: -100vh; left: 1rem; z-index: 100; }
 .dash .skip:focus { top: .5rem; }
 
-/* Stream state: green when live; Reconnecting in the warning colour, never hidden. */
-.dash .live { margin-left: auto; font-size: .8rem; color: var(--secondary); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.dash .live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--secondary); }
-.dash .live.on::before { background: var(--success); }
+/* The brand: the kitchen under the highlighter, "kitchen display" by hand in Sketchbook. */
+:root[data-scheme="sketchbook"] .dash .brand { font: 800 20px/1 var(--display); letter-spacing: -.02em; }
+:root[data-scheme="sketchbook"] .dash .brand small { font: 600 22px/1 var(--hand); letter-spacing: 0; color: var(--ink-soft); }
+
+/* Stream state: a dot that breathes while live; Reconnecting in the warning colour, never hidden. */
+.dash .live { margin-left: auto; font-size: .8rem; color: var(--secondary); display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.dash .live::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--secondary); }
+.dash .live.on::before { background: var(--success); animation: dash-breathe 2.6s ease-in-out infinite; }
 .dash .live.lost { color: var(--warning); font-weight: 650; }
 .dash .live.lost::before { background: var(--warning); }
-:root[data-scheme="sketchbook"] .dash .live.lost { color: var(--ink); }
-.dash .top .look { margin-left: .5rem; }
+:root[data-scheme="sketchbook"] .dash .live { font: 600 11px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-soft); }
+:root[data-scheme="sketchbook"] .dash .live::before { width: 10px; height: 10px; border: 1.3px solid var(--ink); background: var(--paper-shade); }
+:root[data-scheme="sketchbook"] .dash .live.on::before { background: var(--mint); }
+/* Reconnecting is the system's pill, apricot; the pill draws its own edge, so no dot. */
+:root[data-scheme="sketchbook"] .dash .live.lost { --fill: var(--apricot); color: var(--ink-on-pastel); display: inline-block; letter-spacing: .12em; }
+:root[data-scheme="sketchbook"] .dash .live.lost::before { display: none; }
+.dash .top .look { margin-left: .75rem; }
 
-/* Modules: icon, name and badge; the open one a filled row with an accent edge. */
+/* Modules: key circle, icon, name and badge. */
 .dash .tabs a { display: flex; align-items: center; gap: .6rem; padding: .45rem .6rem; font-weight: 550; color: var(--secondary); }
+.dash .tabs a + a { margin-top: 2px; }
 .dash .tabs a:hover { color: var(--primary); }
 .dash .tabs a[aria-current] { color: var(--primary); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border: 0; box-shadow: inset 3px 0 0 var(--accent); padding: .45rem .6rem; font-weight: 700; }
 :root[data-scheme="sketchbook"] .dash .tabs a[aria-current] { box-shadow: none; background: none; color: var(--ink-on-pastel); }
+/* The sky fill is laid on like a marker each time the open module changes. */
+:root[data-scheme="sketchbook"] .dash .tabs a[aria-current]::after { animation: dash-wipe .32s ease-out both; }
 .dash .tabs .ico { flex: none; }
 .dash .tabs .name { flex: 1; min-width: 0; }
-.dash .tabs .keys { margin: 1.25rem .6rem 0; font-size: .75rem; color: var(--secondary); }
-.dash .find { width: 100%; margin: 0 0 .6rem; padding: .4rem .6rem; font: 500 .88rem var(--font); color: var(--primary); background: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius-s); }
-:root[data-scheme="sketchbook"] .dash .find { border: 1.3px solid var(--ink); border-radius: 8px 11px 7px 10px; }
+/* The key: a numbered circle, the docs' numbered steps in small. */
+.dash .tabs .key {
+  flex: none; display: grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 50%;
+  font: 700 .72rem/1 var(--font-round); color: var(--secondary); border: 1px solid var(--edge);
+}
+.dash .tabs .key:empty { visibility: hidden; }
+.dash .tabs a[aria-current] .key { background: var(--action); color: var(--onAction); border-color: transparent; }
+:root[data-scheme="sketchbook"] .dash .tabs .key {
+  position: relative; z-index: 0; border: 0; font: 800 12px/1 var(--display); color: var(--ink);
+}
+:root[data-scheme="sketchbook"] .dash .tabs .key::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; background: var(--paper);
+  border: var(--line) solid var(--ink); border-radius: 50% 46% 52% 48%; filter: url(#w1);
+}
+:root[data-scheme="sketchbook"] .dash .tabs a[aria-current] .key { background: none; color: var(--ink-on-pastel); }
+:root[data-scheme="sketchbook"] .dash .tabs a[aria-current] .key::after { background: var(--mint); }
+/* The key hint: each phrase stays whole. */
+.dash .tabs .keys { margin: 1.25rem .6rem 0; font-size: .78rem; line-height: 1.9; color: var(--secondary); }
+.dash .tabs .keys span { white-space: nowrap; }
+:root[data-scheme="sketchbook"] .dash .tabs .keys { font: 600 19px/1.35 var(--hand); color: var(--ink-soft); }
+/* Search: Sketchbook draws the field's edge (the system's .field). */
+.dash .find-edge { position: relative; display: block; margin: 0 0 .9rem; }
+.dash .find { width: 100%; padding: .4rem .6rem; font: 500 .88rem var(--font); color: var(--primary); background: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius-s); }
+:root[data-scheme="sketchbook"] .dash .find { position: relative; z-index: 1; padding: 9px 12px; font: 15px var(--body); background: color-mix(in srgb, var(--paper) 60%, transparent); border: 0; outline: 0; border-radius: 10px; }
+:root[data-scheme="sketchbook"] .dash .find::placeholder { color: var(--ink-soft); }
+:root[data-scheme="sketchbook"] .dash .find-edge::after {
+  content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  border: var(--line) solid var(--ink); border-radius: 10px 13px 9px 12px; filter: url(#w1);
+}
+:root[data-scheme="sketchbook"] .dash .find-edge:focus-within { outline: 2.5px dashed var(--ink); outline-offset: 4px; border-radius: 4px; }
+
+/* The heading: the module's name over a hand-drawn underline that draws itself in. Only
+   Sketchbook draws it; Blue and Clean stay plain. */
+.dash main h1 { position: relative; align-self: flex-start; margin-bottom: 1.9rem; }
+.dash h1 .underline { display: none; }
+:root[data-scheme="sketchbook"] .dash h1 .underline {
+  display: block; position: absolute; left: -.1em; bottom: -.2em; width: calc(100% + .25em); height: .28em;
+  overflow: visible; fill: none; stroke: var(--ink); stroke-width: 3px; stroke-linecap: round; vector-effect: non-scaling-stroke; filter: url(#w1);
+}
+.dash h1 .underline path { stroke-dasharray: 1; stroke-dashoffset: 0; animation: dash-draw .6s .1s cubic-bezier(.4, 0, .2, 1) both; }
+
+/* The module's sheet: a panel card in Blue and Clean, a drawn sheet of paper in Sketchbook. It
+   takes the rest of the page, so a short module never leaves the window half empty. */
+.dash .sheet { flex: 1; padding: 1.25rem 1.5rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); animation: dash-rise .28s ease-out backwards; }
+/* backwards, not both: a transform left on the sheet would trap a View's position: fixed parts. */
+:root[data-scheme="sketchbook"] .dash .sheet { padding: 26px 30px; background: none; border: 0; border-radius: 0; box-shadow: none; }
+/* A View's first heading sits at the sheet's top edge, not a section's gap below it. */
+.dash .sheet > :first-child, .dash .sheet > :first-child > :first-child { margin-top: 0; }
+.dash .sheet > :last-child { margin-bottom: 0; }
+
+/* Motion, like the docs': strokes draw in, the live dot breathes. None under reduced motion. */
+@keyframes dash-draw { from { stroke-dashoffset: 1; } }
+@keyframes dash-breathe { 50% { transform: scale(.7); opacity: .55; } }
+@keyframes dash-wipe { from { clip-path: inset(0 100% 0 0); } }
+@keyframes dash-rise { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .dash *, .dash *::before, .dash *::after { animation: none !important; transition: none !important; }
+}
 
 /* An iPad in portrait (834 px) and narrower: the sidebar becomes a grid of icons with names under
    the top bar. It wraps and never scrolls sideways. */
 @media (max-width: 900px) {
-  .dash .wrap { display: block; padding: 0 1rem; }
+  .dash .wrap { display: flex; flex-direction: column; padding: 0 1rem; }
   .dash .top { flex-wrap: wrap; row-gap: .4rem; }
   /* No room for Live; Reconnecting stays. */
   .dash .live.on { display: none; }
   .dash .top:has(.live.on) .look { margin-left: auto; }
-  .dash .tabs { display: grid; position: static; grid-template-columns: repeat(auto-fit, minmax(4.1rem, 1fr)); gap: 2px .25rem; max-height: none; overflow: visible;
+  .dash .tabs { display: grid; position: static; align-self: stretch; grid-template-columns: repeat(auto-fit, minmax(4.1rem, 1fr)); gap: 2px .25rem; max-height: none; overflow: visible;
     margin: 0 -1rem; padding: .35rem .75rem; background: var(--canvas); border-bottom: 1px solid var(--hairline); }
-  :root[data-scheme="sketchbook"] .dash .tabs { border-bottom: 1.4px dashed var(--ink-faint); }
-  .dash .tabs .keys, .dash .find { display: none; }
-  .dash .tabs a { position: relative; flex-direction: column; gap: .1rem; padding: .3rem .1rem .25rem; font-size: .7rem; line-height: 1.15; text-align: center; min-width: 0; overflow-wrap: anywhere; }
+  :root[data-scheme="sketchbook"] .dash .tabs { background: none; border-bottom: 1.4px dashed var(--ink-faint); }
+  .dash .tabs .keys, .dash .find-edge { display: none; }
+  .dash .tabs a { position: relative; flex-direction: column; gap: .15rem; padding: .3rem .1rem .25rem; font-size: .7rem; line-height: 1.15; text-align: center; min-width: 0; overflow-wrap: anywhere; }
+  .dash .tabs a + a { margin-top: 0; }
   .dash .tabs a[aria-current] { box-shadow: inset 0 -3px 0 var(--accent); padding: .3rem .1rem .25rem; }
   :root[data-scheme="sketchbook"] .dash .tabs a[aria-current] { box-shadow: none; }
+  /* The icon stands for the module; the key circle only where there is no icon. */
+  .dash .tabs a:has(.ico) .key { display: none; }
   .dash .tabs .name { flex: none; }
   .dash .tabs .badge { position: absolute; top: 0; right: .15rem; min-width: 1.1rem; padding: 0 .25rem; font-size: .62rem; line-height: 1.1rem; }
+  .dash main { flex: 1; padding-top: 1.25rem; }
+  .dash .sheet { padding: 1rem; }
+  :root[data-scheme="sketchbook"] .dash .sheet { padding: 20px 18px; }
 }

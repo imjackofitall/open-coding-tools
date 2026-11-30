@@ -14,19 +14,22 @@ export const shows = (value: BadgeValue | undefined): value is number | string =
 export function Badge({ value, label }: { value: BadgeValue | undefined; label: string }) {
   if (!shows(value)) return null;
   return (
-    <span className="badge" role="img" aria-label={label} data-tip={label}>
+    <span className="badge pill" role="img" aria-label={label} data-tip={label}>
       {value}
     </span>
   );
 }
 
-/** A source that could not be read: says so and names the file. Never a zero or an empty list. */
+/** A source that could not be read: says so and names the file. Never a zero or an empty list.
+ *  Drawn as the design's "Heads up" callout. */
 export function Missing({ file, why }: { file: string; why: string }) {
   return (
-    <p className="missing" role="status">
-      <strong>Missing</strong> {why}
-      <span>{file}</span>
-    </p>
+    <div className="missing sk callout heads-up" role="status">
+      <p>
+        <strong>Missing</strong> {why}
+        <span>{file}</span>
+      </p>
+    </div>
   );
 }
 

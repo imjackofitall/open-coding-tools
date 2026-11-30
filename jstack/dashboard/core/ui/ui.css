@@ -1,21 +1,45 @@
 /* The display's small parts, on @open-coding-tools/design's tokens (themes.css, and the
    Sketchbook ones in sketchbook.css). Every rule is under .dash, so it holds whatever order the
-   design's stylesheets load in. From makersketch's dashboard.css. */
+   design's stylesheets load in. Sketchbook's own classes do the drawing where they fit: a badge
+   is a .pill, Missing is a .sk.callout.heads-up. From makersketch's dashboard.css. */
 
 .dash kbd { font: 600 .72rem var(--mono); padding: .05rem .35rem; border-radius: 5px; border: 1px solid var(--edge); background: var(--panel); color: var(--primary); }
+/* Key caps as the docs draw inline code: ink edge, hard offset. */
+:root[data-scheme="sketchbook"] .dash kbd {
+  font: 600 11px var(--mono); padding: .1em .5em; background: var(--paper); color: var(--ink);
+  border: 1.3px solid var(--ink); border-radius: 6px 8px 5px 7px; box-shadow: 2px 2px 0 color-mix(in srgb, var(--ink) 22%, transparent);
+}
 
 .dash .badge { min-width: 1.35rem; padding: 0 .4rem; border-radius: 999px; text-align: center; font: 700 .72rem/1.35rem var(--font); color: #fff; background: var(--warning); }
 :root[data-mode="dark"] .dash .badge { color: #111; }
 @media (prefers-color-scheme: dark) { :root:not([data-mode="light"]) .dash .badge { color: #111; } }
-:root[data-scheme="sketchbook"] .dash .badge { color: var(--ink-on-pastel); border: 1.3px solid var(--ink); background: var(--apricot); }
+/* Sketchbook: the system's pill (mono caps, a drawn apricot edge). */
+:root[data-scheme="sketchbook"] .dash .badge { --fill: var(--apricot); min-width: 0; padding: 2px 9px; font: 600 10px/1.5 var(--mono); color: var(--ink-on-pastel); background: none; border-radius: 0; }
 
-.dash .empty { color: var(--secondary); text-align: center; margin-top: 12vh; }
+/* Nothing to show, said in words; Sketchbook writes it by hand. */
+.dash .empty { color: var(--secondary); text-align: center; margin: 10vh 0; }
+:root[data-scheme="sketchbook"] .dash .empty { font: 600 26px/1.3 var(--hand); color: var(--ink-soft); transform: rotate(-1.5deg); }
 
-.dash .missing { margin: 0; padding: .5rem .7rem; border-radius: var(--radius-s); background: color-mix(in srgb, var(--warning) 12%, transparent); font-size: .9rem; }
-.dash .missing strong { color: var(--warning); }
-.dash .missing span { display: block; font: .78rem/1.35 var(--mono); color: var(--secondary); overflow-wrap: anywhere; }
-:root[data-scheme="sketchbook"] .dash .missing strong { color: var(--ink); }
+/* Missing: the design's Heads up callout; the file in mono under the words. */
+.dash .missing.callout { margin: 0 0 1rem; max-width: 44rem; }
+.dash .missing span { display: block; margin-top: .25rem; font: .8rem/1.35 var(--mono); color: var(--secondary); overflow-wrap: anywhere; }
+
+/* A module's bare table: no card inside the sheet's card, no grey slab behind row labels.
+   Sketchbook draws it as the docs' table: mono labels, an ink rule under column heads, dashed rows. */
+.dash .sheet table { margin: 0 0 1rem; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.dash .sheet th[scope="row"] { background: none; color: var(--secondary); font-weight: 600; width: 1%; white-space: nowrap; }
+.dash .sheet :is(th, td) { padding-left: 0; }
+.dash .sheet tbody tr:last-child :is(th, td) { border-bottom: 0; }
+:root[data-scheme="sketchbook"] .dash .sheet table { overflow: visible; font-size: 16px; }
+:root[data-scheme="sketchbook"] .dash .sheet th { background: none; font: 600 11px/1.9 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-soft); padding: 10px 28px 10px 0; }
+:root[data-scheme="sketchbook"] .dash .sheet thead th { border-bottom: 1.4px solid var(--ink); }
+:root[data-scheme="sketchbook"] .dash .sheet td { padding: 10px 14px 10px 0; font-variant-numeric: tabular-nums; }
+:root[data-scheme="sketchbook"] .dash .sheet tbody tr:not(:last-child) :is(th, td) { border-bottom: 1px dashed var(--ink-faint); }
+@media (max-width: 760px) { :root[data-scheme="sketchbook"] .dash .sheet th { padding-right: 14px; letter-spacing: .1em; } }
 
 /* The tooltip sits in the top layer, outside .dash when it is portalled to body. */
 .app-tip { position: fixed; inset: auto; margin: 0; z-index: 100; width: max-content; max-width: min(24rem, calc(100vw - 16px)); padding: .6rem .8rem; border: 1px solid color-mix(in srgb, CanvasText 20%, Canvas); border-radius: 10px; color-scheme: light; background: Canvas; color: CanvasText; font: 450 .82rem/1.5 var(--font); text-align: left; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow) 18%, transparent); }
-:root[data-scheme="sketchbook"] .app-tip { border-radius: 8px 10px 9px 11px; font-family: var(--body); }
+:root[data-scheme="sketchbook"] .app-tip {
+  background: var(--paper); color: var(--ink); border: 1.3px solid var(--ink); border-radius: 8px 10px 9px 11px;
+  box-shadow: 3px 3px 0 color-mix(in srgb, var(--ink) 22%, transparent); font-family: var(--body);
+}

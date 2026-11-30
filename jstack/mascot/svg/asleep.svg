@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 4 222 130">
+<title>Chipolata asleep</title>
+<desc>A black and tan dachshund sleeps curled in a wicker basket on a blue blanket, chin on the rim: all quiet.</desc>
+<defs>
+  <filter id="wob"><feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+  <filter id="halo" x="-5%" y="-5%" width="110%" height="110%"><feMorphology in="SourceAlpha" operator="dilate" radius="2.5" result="d"/><feFlood flood-color="#FBF9F1"/><feComposite in2="d" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<g filter="url(#halo)"><g filter="url(#wob)" stroke="#26313D" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+  <!-- inside of the basket, and the blanket -->
+  <ellipse fill="#E6E1CF" cx="110" cy="82" rx="88" ry="20"/>
+  <path fill="#A6D3EF" d="M30,82 C34,70 52,66 70,70 C90,62 130,62 150,68 C170,64 188,70 190,82 Z"/>
+  <!-- the dog, curled -->
+  <path fill="#26313D" d="M44,86 C42,60 78,44 112,46 C146,48 172,58 174,84 Z"/>
+  <path fill="none" stroke="#76818D" stroke-width="1.5" d="M64,84 C62,66 78,56 98,58"/>
+  <!-- basket front -->
+  <path fill="#E8D9BC" d="M22,84 C24,114 52,128 110,128 C168,128 196,114 198,84 Z"/>
+  <path fill="none" stroke="#616D7A" stroke-width="1.4" d="M36,96 C70,104 150,104 184,96 M42,108 C76,116 144,116 178,108 M56,90 L58,120 M84,92 L84,126 M112,92 L112,128 M140,92 L138,126 M166,90 L162,120"/>
+  <path fill="#E8D9BC" d="M20,82 C20,76 28,76 32,80 C60,92 160,92 188,80 C192,76 200,76 200,82 C200,90 190,96 168,98 C130,102 90,102 52,98 C30,96 20,90 20,82 Z"/>
+  <!-- tail round the front, and the paws -->
+  <path fill="#26313D" d="M48,84 C52,94 70,98 96,95 C99,94.5 99,91 96,91.5 C74,93 58,90 54,82 Z"/>
+  <ellipse fill="#FBD1A2" cx="146" cy="92" rx="7" ry="4.5"/>
+  <ellipse fill="#FBD1A2" cx="160" cy="93" rx="7" ry="4.5"/>
+  <!-- head, chin on the paws -->
+  <g transform="translate(166,74) rotate(12) scale(1.1)">
+    <path fill="#26313D" d="M-14,2 C-15,-10 -6,-17 4,-16 C10,-15 13,-12 16,-9 C24,-7 32,-6 37,-5 C42,-4 43,4 38,6 C30,10 18,13 8,13 C-4,13 -13,10 -14,2 Z"/>
+    <path fill="#FBD1A2" stroke="none" d="M12,3 C22,4 31,4 39,4 C36,8 22,12 10,12.5 C5,12 5,5 12,3 Z"/>
+    <ellipse fill="#FBD1A2" stroke="none" cx="6.5" cy="-11" rx="3.6" ry="2" transform="rotate(-6 6.5 -11)"/>
+    <path fill="none" stroke="#FBF9F1" stroke-width="1.8" d="M4,-6 C6.5,-3 9.5,-3 12,-6"/>
+    <ellipse fill="#0A0E14" stroke="none" cx="38" cy="-2.5" rx="4.4" ry="3.6"/>
+    <circle fill="#FBF9F1" stroke="none" cx="39.6" cy="-3.8" r="1"/>
+    <path fill="none" stroke="#26313D" stroke-width="1.6" d="M20,8 C24,8.5 27,8 29,7"/>
+    <!-- ear, draped over the rim -->
+    <path fill="#26313D" stroke="#76818D" stroke-width="1.5" d="M-2,-14 C-10,-15 -16,-8 -17,2 C-18,14 -16,24 -11,28 C-7,31 -2,29 -1,24 C0,16 1,8 1,0 C1,-6 0,-11 -2,-14 Z"/>
+  </g>
+</g></g>
+<!-- the snores -->
+<path d="M190,40 L198,40 L190,48 L198,48 M204,22 L215,22 L204,33 L215,33" fill="none" stroke="#616D7A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
