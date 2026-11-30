@@ -1,4 +1,4 @@
-// Tests for orders.ts check, board, stale and new. Run: node --test jstack/orders/
+// Tests for orders.ts check, list, stale and new. Run: node --test jstack/orders/
 // Each test builds a small kitchen under .scratch/test/orders/ and runs the real CLI on it.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -34,7 +34,7 @@ const claim = (by: string) => ({ result: "pass", evidence: "commit abc1234", by,
 const verdict = (by: string, result = "pass") => ({ result, by, at: T, note: null });
 const item = (id: string, more = {}) => ({ id, text: `Item ${id}`, how: "look", command: null, claim: null, verified: null, ...more });
 
-/** A card file. YAML reads JSON values, so each field is written as JSON. */
+/** A card file. Front matter reads JSON values, so each field is written as JSON. */
 function card(area: string, id: string, fields: Record<string, unknown> = {}, file = `${id}.md`) {
   const c = { id, title: `Card ${id}`, area, status: "idea", owner: "Ben", agent: null, size: null, created: T, updated: T, acceptance: [], suggestions: [], log: [], ...fields };
   put(`.plans/${area}/cards/${file}`, `---\n${Object.entries(c).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n\nThe human's words.\n`);
@@ -42,45 +42,24 @@ function card(area: string, id: string, fields: Record<string, unknown> = {}, fi
 
 beforeEach(() => {
   fs.rmSync(K, { recursive: true, force: true });
-  put(".plans/README.md", "# Plans\n\nBen's own words, above the board.\n");
+  put(".plans/README.md", "# Plans\n\nBen's own words.\n");
   put(".plans/studio/README.md", "---\ntitle: Studio\nprefix: PS\nstatus: active\n---\n# Studio\n");
 });
 
-test("a kept kitchen passes, and writing the board twice changes nothing", () => {
+test("a kept kitchen passes, and list shows it without writing anything", () => {
   card("studio", "PS-1", { status: "review", agent: "claude", size: "M", acceptance: [item("a1", { claim: claim("claude") })] });
+  card("studio", "PS-2");
   put(".plans/studio/plans/PS002 - Routing.md", "---\nid: PS002\ntitle: Routing\nstatus: queued\n---\n");
-  assert.equal(run(["check"]).errors[0]?.code, "no-board");
-  assert.equal(run(["board", "--write"]).data?.written, true);
-  assert.equal(run(["board", "--write"]).data?.written, false);
   const env = run(["check"]);
   assert.deepEqual([env.exit, env.errors], [0, []]);
-  const text = read(".plans/README.md");
-  assert.ok(text.startsWith("# Plans\n\nBen's own words, above the board.\n\n<!-- board:start -->\n"));
-  assert.match(text, /## Review\n\n- `PS-1` \[Card PS-1\]\(studio\/cards\/PS-1\.md\) · Ben · M · 0\/1 verified · agent claude\n/);
-  assert.match(text, /## Plans\n\n- `PS002` \[Routing\]\(<studio\/plans\/PS002 - Routing\.md>\) · queued\n/);
-});
-
-test("the board is only ever rewritten between its markers", () => {
-  put(".plans/README.md", "# Plans\n\nAbove.\n\n<!-- board:start -->\nold\n<!-- board:end -->\n\nBelow, Ben's words.\n");
-  card("studio", "PS-1");
-  assert.equal(run(["check"]).errors[0]?.code, "board-stale");
-  run(["board", "--write"]);
-  const text = read(".plans/README.md");
-  assert.ok(text.startsWith("# Plans\n\nAbove.\n\n<!-- board:start -->\n") && text.endsWith("<!-- board:end -->\n\nBelow, Ben's words.\n"));
-  assert.match(text, /## Ideas\n\n- `PS-1`/);
-  assert.equal(run(["check"]).exit, 0);
-});
-
-test("broken markers are not guessed at", () => {
-  const was = "# Plans\n\n<!-- board:end -->\n<!-- board:start -->\n";
-  put(".plans/README.md", was);
-  const env = run(["board", "--write"]);
-  assert.deepEqual([env.exit, env.errors[0]?.code], [2, "board-markers"]);
-  assert.equal(read(".plans/README.md"), was);
+  const list = String(run(["list"]).data?.list);
+  assert.match(list, /^## Review\n\n- `PS-1` \[Card PS-1\]\(studio\/cards\/PS-1\.md\) · Ben · M · 0\/1 verified · agent claude\n/);
+  assert.match(list, /## Ideas\n\n- `PS-2`/);
+  assert.match(list, /## Plans\n\n- `PS002` \[Routing\]\(<studio\/plans\/PS002 - Routing\.md>\) · queued\n/);
+  assert.equal(read(".plans/README.md"), "# Plans\n\nBen's own words.\n");
 });
 
 test("check names every breach with its fix", () => {
-  run(["board", "--write"]);
   card("studio", "PS-1", { status: "done", agent: "claude", size: "S", acceptance: [item("a1", { claim: claim("claude"), verified: verdict("claude") }), item("a2", { claim: claim("claude"), verified: verdict("Ben", "fail") })] });
   card("studio", "PS-2", { status: "ready" });
   card("studio", "PS-3", { status: "doing", acceptance: [item("a1")] });
@@ -99,7 +78,7 @@ test("check names every breach with its fix", () => {
   const env = run(["check"]);
   assert.equal(env.exit, 1);
   const codes = new Map(env.errors.map((e) => [e.code, e]));
-  for (const code of ["self-verified", "done-unverified", "not-ready", "no-agent", "wrong-prefix", "area-mismatch", "bad-time", "bad-card", "plan-id-mismatch", "duplicate-id", "bad-plan-name", "bad-plan", "no-area-readme", "agent-moved", "board-stale"])
+  for (const code of ["self-verified", "done-unverified", "not-ready", "no-agent", "wrong-prefix", "area-mismatch", "bad-time", "bad-card", "plan-id-mismatch", "duplicate-id", "bad-plan-name", "bad-plan", "no-area-readme", "agent-moved"])
     assert.ok(codes.has(code), `${code} missing from ${[...codes.keys()].join(", ")}`);
   assert.ok(env.errors.every((e) => e.fix && e.message));
   assert.match(codes.get("self-verified")!.message, /PS-1\.md: a1 was verified by claude/);
@@ -121,19 +100,20 @@ test("stale finds doing and review cards untouched past the limit, and nothing e
   assert.equal(run(["stale", "--days", "30"]).exit, 0);
 });
 
-test("new makes a human's card from YAML, takes the next id and redraws the board", () => {
+test("new makes a human's card from front matter, takes the next id and leaves .plans/README.md alone", () => {
   card("studio", "PS-4");
   const yaml = "title: The board opens fast\narea: studio\nowner: Ben\nsize: M\nstatus: shaping\nacceptance:\n  - text: Opens in under 100 ms\n    how: command\n    command: npm run bench\n  - text: Looks right in dark mode\n---\nWhy this matters, in Ben's words.\n";
   const env = run(["new"], yaml);
   assert.equal(env.exit, 0, JSON.stringify(env.errors));
-  assert.deepEqual([env.data?.id, env.data?.path, env.data?.board], ["PS-5", ".plans/studio/cards/PS-5.md", "written"]);
+  assert.deepEqual([env.data?.id, env.data?.path], ["PS-5", ".plans/studio/cards/PS-5.md"]);
   const text = read(".plans/studio/cards/PS-5.md");
   assert.match(text, /^status: shaping$/m);
   assert.match(text, /^owner: Ben$/m);
   assert.match(text, /command: npm run bench/);
   assert.match(text, /how: look/);
   assert.ok(text.endsWith("\nWhy this matters, in Ben's words.\n"));
-  assert.match(read(".plans/README.md"), /## Shaping\n\n- `PS-5` \[The board opens fast\]/);
+  assert.equal(read(".plans/README.md"), "# Plans\n\nBen's own words.\n");
+  assert.match(String(run(["list"]).data?.list), /## Shaping\n\n- `PS-5` \[The board opens fast\]/);
   assert.equal(run(["check"]).exit, 0);
 });
 

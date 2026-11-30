@@ -23,17 +23,18 @@ expect() {
   fi
 }
 
-# No board yet: an edit under .plans/ is told the fix.
-expect 2 "edit with no board" Write file_path "$k/.plans/studio/README.md"
-grep -q "board --write" "$k.err" || { echo "FAIL the refusal names the fix: $(cat "$k.err")"; fails=$((fails + 1)); }
+# A card with no front matter: an edit under .plans/ is told the breach and its fix.
+printf 'no front matter\n' >"$k/.plans/studio/cards/PS-1.md"
+expect 2 "edit leaving a broken card" Write file_path "$k/.plans/studio/cards/PS-1.md"
+grep -q "card format" "$k.err" || { echo "FAIL the refusal names the fix: $(cat "$k.err")"; fails=$((fails + 1)); }
 expect 2 "relative path, omp tool name" edit file_path ".plans/studio/README.md"
 expect 2 "Bash naming .plans" Bash command "mv x .plans/studio/cards/PS-1.md"
 expect 0 "edit outside .plans" Write file_path "$k/src/main.ts"
 expect 0 "a read" Read file_path "$k/.plans/studio/README.md"
 expect 0 "Bash not naming .plans" Bash command "ls plans"
 
-node jstack/orders/orders.ts board --write --kitchen "$k" >/dev/null
-expect 0 "edit once the board is written" Write file_path "$k/.plans/studio/README.md"
+rm "$k/.plans/studio/cards/PS-1.md"
+expect 0 "edit once the card is gone" Write file_path "$k/.plans/studio/README.md"
 
 [ "$fails" -eq 0 ] && echo "orders-check: all cases pass"
 [ "$fails" -eq 0 ]

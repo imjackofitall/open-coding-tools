@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Orders: the check and the board for a kitchen's .plans/. Plain Node 24 or later runs it: no build, no deps.
+// Orders: the check and the listing for a kitchen's .plans/. Plain Node 24 or later runs it: no build, no deps.
 //
 //   orders.ts check              every breach of the cards and plan files, each with its fix; exit 1 if any
-//   orders.ts board [--write]    the board, made from the cards and plans; --write puts it in .plans/README.md
-//                                between <!-- board:start --> and <!-- board:end -->, so it never drifts
+//   orders.ts list               the open cards by lane, then the open plans and the parked areas, made from the
+//                                files each time; it writes nothing (the display's Board is the other view)
 //   orders.ts stale [--days N]   doing and review cards not updated in N days (default 3); exit 1 if any
-//   orders.ts new < card.yaml    a new card from YAML on stdin: title, area, owner (the human), and optional
+//   orders.ts new < card.md      a new card from front matter on stdin: title, area, owner (the human), and optional
 //                                size, status (idea or shaping), acceptance and body; prints its id
 //
 // Every verb takes --kitchen DIR (default: the nearest folder up from here with a .plans/) and --json.
@@ -22,7 +22,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SELF = path.join(HERE, "orders.ts");
 const DONE = 0, ISSUES = 1, COULD_NOT_RUN = 2, REFUSED = 3;
-const START = "<!-- board:start -->", END = "<!-- board:end -->";
 const PARKED = ["deferred", "parked", "done", "archived"];
 const LANES = [["review", "Review"], ["doing", "Doing"], ["ready", "Ready"], ["shaping", "Shaping"], ["idea", "Ideas"]] as const;
 const PLAN_NAME = /^([A-Z]+[0-9]+) - (.+)\.md$/;
@@ -166,7 +165,6 @@ function check(k: Kitchen): Problem[] {
     for (const e of a.cards) checkCard(k, a, e, breach, unique);
     for (const p of a.plans) checkPlan(k, a, p, breach, unique);
   }
-  checkBoard(k, breach);
   return out;
 }
 
@@ -218,13 +216,14 @@ function checkPlan(k: Kitchen, a: Area, p: Plan, breach: Breach, unique: (id: st
     breach("wrong-prefix", p.path, `${id} is not the area's prefix, ${a.prefix}, and a number`, `give it the area's next free id in its front matter and file name`);
 }
 
-// --- the board ----------------------------------------------------------------------------------------
+// --- the list -----------------------------------------------------------------------------------------
 
 const linkText = (t: string) => t.replace(/[\\[\]]/g, (c) => `\\${c}`);
 
-/** The board, made from the cards and plans alone: the same files always give the same bytes. */
+/** The open cards by lane, then plans and parked areas, made from the cards and plans alone. Links are
+ *  relative to .plans/. */
 function render(k: Kitchen): string {
-  const lines = ["Made by `orders.ts board --write` from the cards and plans. Edit those, not this.", ""];
+  const lines: string[] = [];
   const live = k.cards();
   for (const [status, heading] of LANES) {
     const rows = live.filter(([, c]) => c.status === status);
@@ -259,47 +258,8 @@ function render(k: Kitchen): string {
     }
     lines.push("");
   }
-  if (lines.length === 2) lines.push("No cards or plans yet. Make a card with `orders.ts new`.", "");
-  return `${START}\n${lines.join("\n")}${END}`;
-}
-
-/** Where the board is in the README text: null when there is none, "broken" when the markers are. */
-function region(text: string): [number, number] | null | "broken" {
-  const starts = [...text.matchAll(/<!-- board:start\b/g)].map((m) => m.index);
-  const ends = [...text.matchAll(new RegExp(END, "g"))].map((m) => m.index);
-  if (!starts.length && !ends.length) return null;
-  if (starts.length !== 1 || ends.length !== 1 || ends[0]! < starts[0]!) return "broken";
-  return [starts[0]!, ends[0]! + END.length];
-}
-
-function markersFix(k: Kitchen, readme: string) {
-  return `leave one ${START} line and one ${END} line after it in ${k.rel(readme)}, then ${k.orders("board --write")}`;
-}
-
-function checkBoard(k: Kitchen, breach: Breach) {
-  const readme = path.join(k.dir, "README.md");
-  const text = fs.existsSync(readme) ? fs.readFileSync(readme, "utf8") : "";
-  const r = region(text);
-  if (r === null) breach("no-board", readme, "there is no board", k.orders("board --write"));
-  else if (r === "broken") breach("board-markers", readme, `the board needs one ${START} line and one ${END} line after it`, markersFix(k, readme));
-  else if (text.slice(r[0], r[1]) !== render(k)) breach("board-stale", readme, "the board does not match the cards and plans", k.orders("board --write"));
-}
-
-/** Writes the board into .plans/README.md, adding the markers at the end when there are none. Words outside
- *  the markers are never touched. True when the file changed. */
-function writeBoard(k: Kitchen): boolean {
-  const readme = path.join(k.dir, "README.md");
-  const had = fs.existsSync(readme);
-  const text = had ? fs.readFileSync(readme, "utf8") : "# Plans\n";
-  const r = region(text);
-  if (r === "broken") throw new Failed(COULD_NOT_RUN, "board-markers", `${k.rel(readme)} needs one ${START} line and one ${END} line after it`, markersFix(k, readme));
-  const board = render(k);
-  const next = r === null ? `${text.replace(/\n*$/, "")}\n\n${board}\n` : text.slice(0, r[0]) + board + text.slice(r[1]);
-  if (had && next === text) return false;
-  const tmp = `${readme}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, next);
-  fs.renameSync(tmp, readme);
-  return true;
+  if (!lines.length) lines.push("No cards or plans yet. Make a card with `orders.ts new`.", "");
+  return lines.join("\n");
 }
 
 // --- stale cards --------------------------------------------------------------------------------------
@@ -322,7 +282,7 @@ function stale(k: Kitchen, days: number) {
 
 // --- a new card ---------------------------------------------------------------------------------------
 
-/** The spec on stdin: YAML (or JSON), optionally followed by a --- line and the body. */
+/** The spec on stdin: front matter (or JSON), optionally followed by a --- line and the body. */
 function parseSpec(text: string): { spec: Record<string, unknown>; body: string | null } {
   const yaml = createRequire(path.join(LIB!, "card.ts"))("yaml") as { parse(t: string): unknown };
   const lines = text.split("\n");
@@ -332,7 +292,7 @@ function parseSpec(text: string): { spec: Record<string, unknown>; body: string 
   try {
     spec = yaml.parse(lines.slice(0, cut < 0 ? undefined : cut).join("\n"));
   } catch (e) {
-    throw new Failed(COULD_NOT_RUN, "bad-spec", `the YAML on stdin does not parse: ${(e as Error).message.split("\n")[0]}`, "fix the input and run it again");
+    throw new Failed(COULD_NOT_RUN, "bad-spec", `the front matter on stdin does not parse: ${(e as Error).message.split("\n")[0]}`, "fix the input and run it again");
   }
   if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new Failed(COULD_NOT_RUN, "bad-spec", "stdin holds no card", "give title, area and owner, one per line, like title: <text>");
   const after = cut < 0 ? "" : lines.slice(cut + 1).join("\n").replace(/^\n+|\n+$/g, "");
@@ -367,31 +327,24 @@ async function newCard(k: Kitchen, text: string) {
   } catch (e) {
     throw new Failed(REFUSED, "refused", (e as Error).message, `fix the input and run ${k.orders("new")} again`);
   }
-  let board: string;
-  try {
-    board = writeBoard(new Kitchen(k.root, k.arg)) ? "written" : "unchanged";
-  } catch (e) {
-    board = `not written: ${(e as Failed).error?.message ?? (e as Error).message}`;
-  }
-  return { id: card.id, path: card.file, board };
+  return { id: card.id, path: card.file };
 }
 
 // --- the command line ---------------------------------------------------------------------------------
 
 const VERBS: Record<string, string> = {
   check: "every breach of the cards and plan files, each with its fix",
-  board: "the board; --write puts it in .plans/README.md",
+  list: "the open cards by lane, the open plans and the parked areas",
   stale: "doing and review cards untouched for --days (3)",
-  new: "a new card from YAML on stdin",
+  new: "a new card from front matter on stdin",
 };
 
 function args(argv: string[]) {
   const [verb, ...rest] = argv;
-  const a = { verb: verb ?? "", kitchen: undefined as string | undefined, json: false, write: false, days: 3, help: false };
+  const a = { verb: verb ?? "", kitchen: undefined as string | undefined, json: false, days: 3, help: false };
   for (let n = 0; n < rest.length; n++) {
     const f = rest[n];
     if (f === "--json") a.json = true;
-    else if (f === "--write" && verb === "board") a.write = true;
     else if (f === "--kitchen" && rest[n + 1] !== undefined) a.kitchen = rest[++n];
     else if (f === "--days" && verb === "stale" && Number(rest[n + 1]) >= 0) a.days = Number(rest[++n]);
     else if (f === "--help" || f === "-h") a.help = true;
@@ -405,10 +358,10 @@ function summary(verb: string, env: { exit: number; data: Record<string, unknown
   const d = env.data as Record<string, never> | null;
   if (!d) return `${verb}: ${env.exit === REFUSED ? "refused" : "could not run"}`;
   if (verb === "check")
-    return d.breaches ? `${s(d.breaches, "breach").replace("breachs", "breaches")} in ${s(d.cards, "card")} and ${s(d.plans, "plan")}` : `ok: ${s(d.cards, "card")} and ${s(d.plans, "plan")} in ${s(d.areas, "area")}, and the board matches`;
-  if (verb === "board") return "written" in d ? (d.written ? "board written" : "board unchanged") : d.board;
+    return d.breaches ? `${s(d.breaches, "breach").replace("breachs", "breaches")} in ${s(d.cards, "card")} and ${s(d.plans, "plan")}` : `ok: ${s(d.cards, "card")} and ${s(d.plans, "plan")} in ${s(d.areas, "area")}`;
+  if (verb === "list") return (d.list as string).replace(/\n+$/, "");
   if (verb === "stale") return (d.stale as unknown[]).length ? `${s((d.stale as unknown[]).length, "card")} untouched for more than ${s(d.days, "day")}` : "no stale cards";
-  return `${d.id} ${d.path} (board ${d.board})`;
+  return `${d.id} ${d.path}`;
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -430,9 +383,8 @@ async function main(argv: string[]): Promise<number> {
       errors = check(k);
       data = { areas: k.areas.length, cards: k.areas.reduce((n, x) => n + x.cards.length, 0), plans: k.areas.reduce((n, x) => n + x.plans.length, 0), breaches: errors.length };
       code = errors.length ? ISSUES : DONE;
-    } else if (verb === "board") {
-      data = { board: render(k) };
-      if (a.write) data.written = writeBoard(k);
+    } else if (verb === "list") {
+      data = { list: render(k) };
     } else if (verb === "stale") {
       const r = stale(k, a.days);
       data = { days: a.days, stale: r.rows };
