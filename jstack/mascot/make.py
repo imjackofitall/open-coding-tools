@@ -1,6 +1,6 @@
 """Chipolata's pixel art: writes term/*.ans (truecolor half-blocks) and svg/favicon-16.svg, svg/favicon-32.svg.
 
-Run from anywhere: python3 jstack/mascot/make.py. The plain ASCII poses in term/*.txt are drawn by hand.
+Run from anywhere: python3 jstack/mascot/make.py.
 """
 from pathlib import Path
 
