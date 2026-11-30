@@ -1,6 +1,6 @@
 // The plans adapter for the `.plans/<area>/` shape, as plugin-studio-private uses it:
 //   <dir>/<area>/README.md        frontmatter title, prefix, status; a "Next" list
-//   <dir>/<area>/plans/*.md       frontmatter id, title, status
+//   <dir>/<area>/plans/*.md       frontmatter id, title, status, updated
 //   <dir>/<area>/issues.md        a table with Id, Issue and State columns
 // Two allowlisted commands read the files: find runs grep on them, never a shell. grep's --null
 // puts a NUL after each file name, so a name with a colon or space still splits cleanly.
@@ -36,7 +36,14 @@ export default function plansAreas({ dir: given, waiting = /^gate\b/i }: AreasOp
       "orders-areas": { argv: ["find", dir, "-mindepth", "2", "-maxdepth", "2", "-type", "f", "(", "-name", "README.md", "-o", "-name", "issues.md", ")", ...grep, "", "{}", "+"], ttl: 5_000 },
       "orders-plans": { argv: ["find", dir, "-mindepth", "3", "-maxdepth", "3", "-type", "f", "-path", "*/plans/*.md", ...grep, "-m", String(PLAN_LINES), "", "{}", "+"], ttl: 5_000 },
     },
-    read: ({ areas, plans }) => board(dir, waiting, areas, plans),
+    // `read` runs only in derive, on the server. The browser build reads `typeof window` as "object", so
+    // the parser below is left out of the page's initial JS (as app/browser-yaml.ts leaves out yaml).
+    read:
+      typeof window === "undefined"
+        ? ({ areas, plans }) => board(dir, waiting, areas, plans)
+        : () => {
+            throw new Error("orders: plans are read on the server only: a derive ran in the browser");
+          },
   };
 }
 
@@ -102,6 +109,7 @@ export function board(dir: string, waiting: RegExp, areasRan: Ran, plansRan: Ran
       area: id,
       file,
       needs: waiting.test(status) ? "chef" : BLOCKED.test(status) ? "blocked" : null,
+      ...(str(fm.updated) ? { updated: str(fm.updated) } : {}),
     });
   }
 

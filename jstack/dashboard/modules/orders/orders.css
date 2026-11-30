@@ -1,22 +1,76 @@
-/* The Orders tables. Id and Area take only what they need (the design gives every cell 8rem);
-   the plan and its status share the rest, so a status reads in two or three lines. */
-.dash .sheet table.orders .id, .dash .sheet table.orders .area { min-width: 0; width: 1%; white-space: nowrap; }
-.dash .sheet table.orders .item, .dash .sheet table.orders .status { min-width: 0; width: 50%; }
+/* The Orders board, from makersketch's Board (dashboard.css: .columns, .column, .ben-list, .card-item).
+   Blue and Clean draw each card as a panel; Sketchbook draws it with the system's .sk surface. A card
+   that waits on the chef is tinted and carries a pill: apricot when it waits on the chef, rose when blocked. */
 
-/* A phone: each row stacks (id and area, then the plan, then its status) instead of scrolling sideways. */
-@media (max-width: 640px) {
-  :root[data-scheme] .dash .sheet table.orders { display: block; overflow: visible; }
-  .dash .sheet table.orders thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .dash .sheet table.orders tbody { display: block; }
-  .dash .sheet table.orders tr {
-    display: grid; grid-template-columns: 1fr auto; grid-template-areas: "id area" "item item" "status status";
-    gap: .3rem .75rem; padding: .7rem 0; border-bottom: 1px dashed var(--hairline);
-  }
-  :root[data-scheme="sketchbook"] .dash .sheet table.orders tr { border-bottom-color: var(--ink-faint); }
-  .dash .sheet table.orders tr:last-child { border-bottom: 0; }
-  :root[data-scheme] .dash .sheet table.orders tbody tr :is(th, td) { display: block; width: auto; padding: 0; border: 0; }
-  .dash .sheet table.orders .id { grid-area: id; }
-  .dash .sheet table.orders .area { grid-area: area; color: var(--secondary); }
-  .dash .sheet table.orders .item { grid-area: item; }
-  .dash .sheet table.orders .status { grid-area: status; }
+/* The area filter: one pressed chip at a time. */
+.dash .orders-bar { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .8rem; }
+.dash .orders-area {
+  display: inline-flex; align-items: center; padding: .2rem .35rem .2rem .7rem; border: 1px solid var(--edge); border-radius: 999px;
+  background: var(--panel); color: var(--primary); font: 600 .85rem/1.4 var(--font); cursor: pointer;
 }
+.dash .orders-area[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+:root[data-scheme="sketchbook"] .dash .orders-area { border: 1.3px solid var(--ink); border-radius: 20px 16px 21px 17px; background: var(--paper); font: 600 15px/1.4 var(--body); }
+:root[data-scheme="sketchbook"] .dash .orders-area[aria-pressed="true"] { background: var(--sky); color: var(--ink-on-pastel); }
+:root[data-scheme="sketchbook"] .dash .orders-area[aria-pressed="true"] .count { background: color-mix(in srgb, var(--paper) 55%, transparent); color: var(--ink-on-pastel); }
+.dash .orders-next { margin: 0 0 .8rem; color: var(--secondary); }
+.dash .orders-keys { margin: 0 0 1rem; font-size: .78rem; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .orders-keys { font: 600 19px/1.3 var(--hand); color: var(--ink-soft); }
+
+/* Counts beside a heading or a chip. */
+.dash :is(.orders-board h2, .orders-area) .count {
+  margin-left: .4rem; padding: 0 .45rem; border-radius: 999px; font: 700 .75rem/1.4rem var(--font); background: var(--inset); color: var(--secondary);
+}
+:root[data-scheme="sketchbook"] .dash :is(.orders-board h2, .orders-area) .count { background: var(--paper-shade); color: var(--ink); font-family: var(--mono); }
+
+.dash .orders-board { container-type: inline-size; }
+.dash .orders-board h2 { margin: 0 0 .7rem; font: 750 1.1rem/1.2 var(--font); letter-spacing: 0; }
+:root[data-scheme="sketchbook"] .dash .orders-board h2 { margin: 0 0 .7rem; font: 700 20px/1.2 var(--display); letter-spacing: -.01em; }
+.dash .orders-board ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; }
+
+/* What waits on the chef, in one row above the lanes, as makersketch's Waiting on Ben. */
+.dash .orders-first { padding: .75rem; margin: 0 -.75rem 1.4rem; border-radius: var(--radius-s); background: color-mix(in srgb, var(--warning) 10%, transparent); }
+:root[data-scheme="sketchbook"] .dash .orders-first { background: color-mix(in srgb, var(--apricot) 22%, transparent); border-radius: 12px 16px 11px 15px; }
+.dash .orders-row { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); align-items: start; }
+
+/* The lanes: side by side, two by two in a narrow sheet, stacked on a phone. */
+.dash .orders-lanes { display: grid; grid-template-columns: repeat(var(--lanes, 4), minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
+@container (max-width: 760px) { .dash .orders-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 440px) { .dash .orders-lanes { grid-template-columns: minmax(0, 1fr); } .dash .orders-row { grid-template-columns: minmax(0, 1fr); } }
+.dash .orders-lane { min-width: 0; }
+.dash .orders-none { margin: 0; font-size: .86rem; color: var(--secondary); }
+
+/* A card. */
+.dash .order { display: flex; flex-direction: column; gap: .35rem; min-width: 0; padding: .65rem .75rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
+:root[data-scheme="sketchbook"] .dash .order { --lift: 3px; padding: 11px 13px 12px; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.dash .order:focus-visible { outline: 2.5px solid var(--accent); outline-offset: 3px; }
+:root[data-scheme="sketchbook"] .dash .order:focus-visible { outline: 2.5px dashed var(--ink); outline-offset: 5px; }
+.dash .order p { margin: 0; overflow-wrap: anywhere; }
+.dash .order-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; }
+.dash .order-id { font: 700 .74rem var(--mono); padding: .1rem .35rem; border-radius: 5px; background: var(--inset); color: var(--primary); white-space: nowrap; }
+:root[data-scheme="sketchbook"] .dash .order-id { background: var(--paper-shade); border: 0; box-shadow: none; }
+:root[data-scheme="sketchbook"] .dash .order-id::before, :root[data-scheme="sketchbook"] .dash .order-id::after { content: none; }
+.dash .order-area { min-width: 0; font-size: .78rem; color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash .order-title { font: 600 .92rem/1.4 var(--font); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+:root[data-scheme="sketchbook"] .dash .order-title { font: 600 16px/1.35 var(--display); }
+.dash .order.short .order-title { -webkit-line-clamp: 2; line-clamp: 2; }
+.dash .order-wait { font-size: .84rem; line-height: 1.4; }
+.dash .order-foot { font-size: .75rem; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .order-foot { font: 600 10px/1.6 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); }
+
+/* Waits on the chef, loudly: a tint, a heavier edge and a pill. Blocked takes the bad colour. */
+.dash .order.needs { --loud: var(--warning); border-left: 4px solid var(--loud); background: color-mix(in srgb, var(--loud) 10%, var(--panel)); }
+.dash .order.blocked { --loud: var(--destructive); }
+.dash .order.needs .pill { margin-left: auto; padding: .05rem .5rem; border-radius: 999px; background: var(--loud); color: var(--canvas); font: 700 .68rem/1.4 var(--font); letter-spacing: .05em; text-transform: uppercase; }
+:root[data-scheme="sketchbook"] .dash .order.needs { --tint: color-mix(in srgb, var(--apricot) 32%, var(--paper)); border-left: 0; background: none; }
+:root[data-scheme="sketchbook"] .dash .order.blocked { --tint: color-mix(in srgb, var(--rose) 32%, var(--paper)); }
+:root[data-scheme="sketchbook"] .dash .order.needs::after { border-width: 2.4px; }
+:root[data-scheme="sketchbook"] .dash .order.needs .pill { --fill: var(--apricot); padding: 2px 9px; background: none; border-radius: 0; color: var(--ink-on-pastel); font: 600 10px/1.5 var(--mono); letter-spacing: .12em; }
+:root[data-scheme="sketchbook"] .dash .order.blocked .pill { --fill: var(--rose); }
+
+/* Parked areas fold away under the board. */
+.dash .orders-parked { margin-top: 1.5rem; }
+.dash .orders-parked summary { cursor: pointer; color: var(--secondary); font-weight: 600; }
+.dash .orders-parked section { margin-top: .9rem; }
+
+/* No keyboard on a phone or a tablet's touch screen: no key hint. */
+@media (max-width: 900px), (pointer: coarse) { .dash .orders-keys { display: none; } }
