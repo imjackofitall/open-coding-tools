@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -71,7 +72,7 @@ describe("card format", () => {
     const spec = cardsCommand(".plans");
     expect(cardsCommand(".plans/")).toBe(spec);
     const stdout = execFileSync(spec.argv[0]!, spec.argv.slice(1), { cwd: kitchen, encoding: "utf8" });
-    const deck = readDeck({ done: true, code: 0, stdout: `${stdout}.plans/studio/cards/PS-9.md\0not a card\n`, stderr: "", at: 0 });
+    const deck = readDeck({ done: true, code: 0, stdout: `${stdout}.plans/studio/cards/PS-9.md\0not a card\0`, stderr: "", at: 0 });
     expect(deck.ok).toBe(true);
     if (!deck.ok) return;
     expect(deck.cards.map((c) => c.id)).toEqual(["PS-12", "PS-13"]);
@@ -80,5 +81,22 @@ describe("card format", () => {
     expect(deck.problems).toEqual([{ file: ".plans/studio/cards/PS-9.md", why: "does not start with a --- line" }]);
     expect(readDeck({ done: false })).toMatchObject({ ok: false, pending: true });
     expect(() => cardsCommand("../elsewhere")).toThrow();
+  });
+
+  it("reads a card's words byte for byte, with or without a last newline, so a save's `was` matches the file", () => {
+    const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "deck-"));
+    const dir = path.join(root, ".plans/studio/cards");
+    fs.mkdirSync(dir, { recursive: true });
+    const texts = {
+      "PS-1": serialiseCard(card({ body: "No last newline" })),
+      "PS-2": serialiseCard(card({ id: "PS-2", file: ".plans/studio/cards/PS-2.md", body: "Two at the end\n\n" })),
+    };
+    for (const [id, text] of Object.entries(texts)) fs.writeFileSync(path.join(dir, `${id}.md`), text);
+    const spec = cardsCommand(".plans");
+    const deck = readDeck({ done: true, code: 0, stdout: execFileSync(spec.argv[0]!, spec.argv.slice(1), { cwd: root, encoding: "utf8" }), stderr: "", at: 0 });
+    fs.rmSync(root, { recursive: true, force: true });
+    if (!deck.ok) throw new Error(deck.why);
+    expect(deck.cards.map((c) => [c.id, c.body])).toEqual([["PS-1", "No last newline"], ["PS-2", "Two at the end\n\n"]]);
+    for (const c of deck.cards) expect(serialiseCard(c)).toBe(texts[c.id as keyof typeof texts]);
   });
 });

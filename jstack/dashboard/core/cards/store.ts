@@ -79,7 +79,8 @@ export async function loadCard(root: string, id: string, dir = DIR): Promise<Car
 export async function loadCards(root: string, dir = DIR): Promise<{ cards: Card[]; problems: { file: string; why: string }[] }> {
   const cards: Card[] = [];
   const problems: { file: string; why: string }[] = [];
-  for (const area of await fs.readdir(path.join(root, dir)).catch(() => [])) {
+  // The cards live in the kitchen, not in the app: nothing here is for the build to trace.
+  for (const area of await fs.readdir(path.join(/* turbopackIgnore: true */ root, dir)).catch(() => [])) {
     const names = await fs.readdir(path.join(root, dir, area, "cards")).catch(() => []);
     for (const name of names.filter((n) => n.endsWith(".md")).sort()) {
       const rel = `${dir}/${area}/cards/${name}`;
@@ -94,7 +95,7 @@ export async function loadCards(root: string, dir = DIR): Promise<{ cards: Card[
 /** Applies `action` by `who` to card `id` and saves it. Throws Refused with the reason. */
 export async function change(root: string, id: string, action: Action, who: Actor, { dir = DIR, seen, now = () => new Date(), check }: Options = {}): Promise<Card> {
   const rel = await locate(root, dir, id);
-  const file = path.join(root, rel);
+  const file = path.join(/* turbopackIgnore: true */ root, rel);
   for (let attempt = 0; ; attempt++) {
     const out = await locked(file, id, async () => {
       const { text, card } = await read(root, rel);

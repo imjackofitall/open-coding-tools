@@ -1,6 +1,8 @@
 // How a module reads every card: one allowlisted command prints them, and readDeck parses its output.
 // Pure apart from the command, like the orders module's plans adapter. find runs grep on the cards, never a
-// shell; grep's --null puts a NUL after each file name, so a name with a colon or space still splits cleanly.
+// shell. grep -z reads each file as one record, so it prints the file's bytes as they are, with or without a
+// last newline; --null puts a NUL after each file name, and -z a NUL after each record, so a name with a colon
+// or space still splits cleanly. A file holding a NUL comes as several records, each under its name.
 import type { CommandSpec, Ran } from "../contract.ts";
 import { type Card, ID, parseCard } from "./card.ts";
 
@@ -22,7 +24,7 @@ const specs = new Map<string, CommandSpec>();
 /** The command that prints every card under `<dir>/<area>/cards/`. Register it as `cards`. */
 export function cardsCommand(dir = ".plans"): CommandSpec {
   const d = clean(dir);
-  const spec = specs.get(d) ?? { argv: ["find", d, "-mindepth", "3", "-maxdepth", "3", "-type", "f", "-path", "*/cards/*.md", "-exec", "grep", "-H", "--null", "", "{}", "+"], ttl: 5_000 };
+  const spec = specs.get(d) ?? { argv: ["find", d, "-mindepth", "3", "-maxdepth", "3", "-type", "f", "-path", "*/cards/*.md", "-exec", "grep", "-H", "--null", "-z", "", "{}", "+"], ttl: 5_000 };
   specs.set(d, spec);
   return spec;
 }
@@ -37,16 +39,12 @@ export function readDeck(ran: Ran, dir = ".plans"): Deck {
   // grep exits 1 when every file was empty: no lines is not a failure.
   if (ran.code !== 0 && !ran.stdout && err) return { ok: false, pending: false, file: `${d}/`, why: err };
   const files = new Map<string, string[]>();
-  for (const line of ran.stdout.split("\n")) {
-    const cut = line.indexOf("\0");
-    if (cut < 0) continue;
-    const file = line.slice(0, cut);
-    files.set(file, [...(files.get(file) ?? []), line.slice(cut + 1)]);
-  }
+  const parts = ran.stdout.split("\0");
+  for (let n = 0; n + 1 < parts.length; n += 2) files.set(parts[n]!, [...(files.get(parts[n]!) ?? []), parts[n + 1]!]);
   const cards: Card[] = [];
   const problems = err ? [{ file: `${d}/`, why: err }] : [];
-  for (const [file, lines] of files) {
-    const parsed = parseCard(`${lines.join("\n")}\n`, file);
+  for (const [file, records] of files) {
+    const parsed = parseCard(records.join("\0"), file);
     if (parsed.ok) cards.push(parsed.card);
     else problems.push({ file, why: parsed.why });
   }
