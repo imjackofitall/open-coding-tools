@@ -140,9 +140,9 @@ function frontmatter(lines: string[]): Record<string, unknown> | string {
   if (end < 0) return `frontmatter is not closed in the ${lines.length} lines read`;
   try {
     const v: unknown = parseYaml(lines.slice(1, end).join("\n"));
-    return v && typeof v === "object" ? (v as Record<string, unknown>) : "frontmatter is not a map";
+    return v && typeof v === "object" ? (v as Record<string, unknown>) : "the front matter is not a list of fields";
   } catch (e) {
-    return `frontmatter is not YAML: ${(e as Error).message.split("\n")[0]}`;
+    return `the front matter does not parse: ${(e as Error).message.split("\n")[0]}`;
   }
 }
 
