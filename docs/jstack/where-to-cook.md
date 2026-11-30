@@ -8,14 +8,9 @@ These are the defaults I use: one developer, Apple hardware, private repos, noth
 
 ## The order of preference
 
-```mermaid
-flowchart TB
-  S[The cook's sandboxed station] --> L[This machine's checks]
-  L --> P[A build pool of your own machines]
-  P --> C[The cloud, for what the pool cannot do]
-```
+{% drawing "drawings/jstack/where-to-cook.svg" %}
 
-A check moves right only when the place on its left cannot run it.
+A check moves down only when the place above it cannot run it.
 
 ## Sandboxing: the station's walls
 
@@ -65,6 +60,8 @@ Use the cloud for what your own machines cannot do, and only when the cost is kn
 
 ```mermaid
 xychart-beta
+  accTitle: Included Actions minutes by runner
+  accDescr: Linux 3,000, Windows 1,800, macOS 290 minutes a month.
   title "Included Actions minutes a month on GitHub Pro, by runner"
   x-axis ["Linux", "Windows", "macOS"]
   y-axis "Minutes" 0 --> 3200
@@ -79,9 +76,9 @@ Three routes. A kitchen picks one and writes it down; the chef's own git rules w
 
 | Route | How | When it fits |
 |---|---|---|
-| Local merge, then the chef's push | cooks commit at stations; the executive chef merges each verified slice onto local main; nothing leaves the machine until the chef says push | one developer, CI on this machine, a repo where every push is a decision |
-| A local merge queue | each station's landing becomes a PR the queue batches, tests in the build pool, and lands on main; no person reviews the PR | one developer with many cooks landing at once, CI on your own machines |
-| Pull requests with review | pstack's route: a PR per change, bots and verifiers on it, merged when verified and green | a team, a public repo, or anything that needs the forge's record |
+| Local merge, then the chef's push | the executive chef merges each verified slice onto local main; nothing leaves until the chef says push | one developer, CI on this machine, a repo where every push is a decision |
+| A local merge queue | each landing becomes a PR the queue batches, tests in the pool and lands; no person reviews it | one developer with many cooks landing at once, CI on your own machines |
+| Pull requests with review | pstack's route: a PR per change, with bots and verifiers, merged when verified and green | a team, a public repo, or anything that needs the forge's record |
 
 Whichever route: every plate passes every verification lane before it moves, and only the chef sends a plate outside the kitchen.
 

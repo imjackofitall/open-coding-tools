@@ -1,0 +1,156 @@
+<svg class="art art-ladder" viewBox="0 0 640 560" xmlns="http://www.w3.org/2000/svg">
+<!-- The trust ladder, on "The sous chef": a real ladder, five rungs in their role colours, from
+     the chef hovering over one cook at the foot to the chef asleep on the moon at the top while
+     tasted plates float down by parachute. Each rung has its scene on one side and its words on
+     the other, alternating. -->
+<title>The trust ladder</title>
+<desc>A ladder of five rungs, climbed from the bottom, an arrow leading from each rung up to the next. Rung one: watch one cook closely, the chef leaning over a cook's stove with a magnifying glass. Rung two: stop being the meat proxy, an hourglass and a steak set down. Rung three: cooks verify their own plates, a cook tasting from a spoon over a plate with a tick. Rung four: a prepared kitchen, prep bowls and a knife laid out on a board. Rung five, at the top: plates land overnight, tasted, the chef asleep on the moon while plates, each with a tick, float down by parachute.</desc>
+<style>
+  .art-ladder .tick { stroke-width: 2.6px; }
+  .art-ladder .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- The night sky at the top: stars, and the moon the chef sleeps on. -->
+<g class="wob">
+  <path class="ln f-paper" d="M180,36 L181.8,41.2 L187,43 L181.8,44.8 L180,50 L178.2,44.8 L173,43 L178.2,41.2 Z"/>
+  <path class="ln f-paper" d="M96,74 L97.4,78.6 L102,80 L97.4,81.4 L96,86 L94.6,81.4 L90,80 L94.6,78.6 Z"/>
+  <path class="ln f-paper" d="M236,84 L237.4,88.6 L242,90 L237.4,91.4 L236,96 L234.6,91.4 L230,90 L234.6,88.6 Z"/>
+  <path class="ln f-paper" d="M406,92 L407.4,96.6 L412,98 L407.4,99.4 L406,104 L404.6,99.4 L400,98 L404.6,96.6 Z"/>
+  <circle class="f-ink" cx="140" cy="24" r="1.6"/><circle class="f-ink" cx="60" cy="40" r="1.6"/><circle class="f-ink" cx="460" cy="20" r="1.6"/><circle class="f-ink" cx="620" cy="60" r="1.6"/>
+</g>
+<g class="lift">
+  <path class="ln f-cook" d="M296,14 A46,46 0 1,0 344,86 A36,36 0 1,1 296,14 Z"/>
+</g>
+
+<!-- The ladder: two rails narrowing as it climbs, five rungs in their colours. -->
+<g class="wob">
+  <path class="ln f-shade" d="M263,548 L275,548 L302,96 L292,96 Z"/>
+  <path class="ln f-shade" d="M365,548 L377,548 L348,96 L338,96 Z"/>
+  <rect class="ln f-chef" x="276" y="475" width="88" height="11" rx="4"/>
+  <rect class="ln f-chef" x="281" y="385" width="78" height="11" rx="4"/>
+  <rect class="ln f-check" x="286" y="295" width="68" height="11" rx="4"/>
+  <rect class="ln f-knife" x="291" y="205" width="58" height="11" rx="4"/>
+  <rect class="ln f-cook" x="296" y="115" width="48" height="11" rx="4"/>
+  <path class="ln" d="M20,549 C200,546 440,551 620,548"/>
+</g>
+<!-- Climbing: an arrow from each rung up to the next. -->
+<g class="wob">
+  <path class="edge" d="M320,468 C325,448 315,422 320,402"/><path class="head" d="M312,413 L320,401 L328,413"/>
+  <path class="edge" d="M320,378 C325,358 315,332 320,312"/><path class="head" d="M312,323 L320,311 L328,323"/>
+  <path class="edge" d="M320,288 C325,268 315,242 320,222"/><path class="head" d="M312,233 L320,221 L328,233"/>
+  <path class="edge" d="M320,198 C325,178 315,152 320,132"/><path class="head" d="M312,143 L320,131 L328,143"/>
+</g>
+
+<!-- Rung 1: watch one cook closely. The chef leans over one cook's stove with a magnifying glass. -->
+<g class="wob" transform="translate(96,468) scale(.62)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <circle class="ln" cx="0" cy="11" r="2.6"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob">
+  <path class="ln f-metal" d="M66,508 C68,518 96,518 98,508 Z"/><path class="ln" d="M66,509 L50,503"/>
+  <rect class="ln f-metal" x="40" y="516" width="122" height="32" rx="4"/>
+  <rect class="ln f-shade" x="62" y="524" width="78" height="18" rx="3"/>
+</g>
+<g class="wob" transform="translate(196,462) rotate(-14 0 64) scale(.74)">
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,11 Q0,9 5,11"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+  <path class="ln" d="M-26,42 C-40,34 -50,22 -58,10"/>
+</g>
+<g class="lift">
+  <circle class="ln f-paper" cx="140" cy="462" r="13"/>
+  <path class="ln" d="M150,471 L162,484"/>
+</g>
+<g class="label"><rect class="tag" x="384" y="468" width="200" height="24"/><text class="lbl" x="394" y="485">Watch one cook closely</text></g>
+
+<!-- Rung 2: stop being the meat proxy. An hourglass with time back, a steak set down. -->
+<g class="label"><rect class="tag" x="44" y="378" width="224" height="24"/><text class="lbl" x="258" y="395" text-anchor="end">Stop being the meat proxy</text></g>
+<g class="wob">
+  <rect class="ln f-chef" x="400" y="346" width="44" height="7" rx="3"/>
+  <rect class="ln f-chef" x="400" y="413" width="44" height="7" rx="3"/>
+  <path class="ln f-paper" d="M406,353 C406,374 418,378 418,383 C418,388 406,392 406,413 L438,413 C438,392 426,388 426,383 C426,378 438,374 438,353 Z"/>
+  <path class="ln f-cook" d="M412,366 C416,374 428,374 432,366 Z"/>
+  <path class="ln f-cook" d="M409,412 C411,400 433,400 435,412 Z"/>
+  <path class="ln" d="M422,376 C421,384 423,392 422,400"/>
+  <ellipse class="ln f-paper" cx="510" cy="406" rx="42" ry="10"/>
+  <path class="ln f-knife" d="M482,398 C478,380 500,370 518,374 C540,370 548,390 536,400 C524,408 492,408 482,398 Z"/>
+  <path class="on-ln" d="M496,388 C506,384 518,384 528,390"/>
+  <circle class="ln f-paper" cx="540" cy="378" r="5"/><circle class="ln f-paper" cx="546" cy="384" r="5"/>
+</g>
+
+<!-- Rung 3: cooks verify their own plates. A cook tastes from a spoon; the plate gets a tick. -->
+<g class="wob" transform="translate(120,284) scale(.62)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <path class="ln" d="M-9,3 Q-6,0 -3,3 M3,3 Q6,0 9,3"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  <path class="ln" d="M24,44 C34,34 34,22 26,14"/>
+  <ellipse class="ln f-check" cx="20" cy="12" rx="8" ry="5" transform="rotate(30 20 12)"/>
+</g>
+<g class="wob">
+  <ellipse class="ln f-paper" cx="200" cy="318" rx="30" ry="8"/>
+  <path class="ln f-cook" d="M180,316 C184,302 216,302 220,316 Z"/>
+  <circle class="ln f-check" cx="230" cy="288" r="12"/>
+  <path class="on-ln tick" d="M224,288 L229,293 L237,283"/>
+  <rect class="ln f-shade" x="60" y="326" width="190" height="8" rx="3"/>
+</g>
+<g class="label"><rect class="tag" x="376" y="288" width="254" height="24"/><text class="lbl" x="386" y="305">Cooks verify their own plates</text></g>
+
+<!-- Rung 4: a prepared kitchen. Mise en place: prep bowls and a knife, laid out on a board. -->
+<g class="label"><rect class="tag" x="108" y="198" width="164" height="24"/><text class="lbl" x="262" y="215" text-anchor="end">A prepared kitchen</text></g>
+<g class="wob">
+  <rect class="ln f-shade" x="392" y="226" width="226" height="12" rx="4"/>
+  <path class="ln f-paper" d="M400,208 C402,224 434,224 436,208 Z"/>
+  <circle class="ln f-check" cx="412" cy="205" r="4"/><circle class="ln f-check" cx="422" cy="203" r="4"/>
+  <path class="ln f-paper" d="M446,208 C448,224 480,224 482,208 Z"/>
+  <path class="ln f-cook" d="M452,207 C456,198 472,198 476,207 Z"/>
+  <path class="ln f-paper" d="M492,208 C494,224 526,224 528,208 Z"/>
+  <circle class="ln f-knife" cx="503" cy="205" r="3.4"/><circle class="ln f-knife" cx="512" cy="204" r="3.4"/><circle class="ln f-knife" cx="519" cy="207" r="3"/>
+</g>
+<g class="lift" transform="translate(568,214) rotate(-6)">
+  <path class="ln f-metal" d="M0,-5 L26,-6 C36,-6 42,-2 44,3 L0,5 Z"/>
+  <path class="ln f-knife" d="M0,-6 L-22,-6 C-28,-6 -28,6 -22,6 L0,6 Z"/>
+  <circle class="f-ink" cx="-16" cy="0" r="1.6"/><circle class="f-ink" cx="-6" cy="0" r="1.6"/>
+</g>
+
+<!-- Rung 5: plates land overnight, tasted. The chef asleep on the moon; plates float down. -->
+<g class="label"><rect class="tag" x="24" y="108" width="254" height="24"/><text class="lbl" x="268" y="125" text-anchor="end">Plates land overnight, tasted</text></g>
+<g class="wob" transform="translate(316,50) rotate(10) scale(.5)">
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <path class="ln" d="M-10,2 Q-6,6 -2,2 M2,2 Q6,6 10,2"/>
+  <path class="ln" d="M-4,11 Q0,13 4,11"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="wob">
+  <path class="ln" d="M350,30 L358,30 L350,38 L358,38 M364,16 L374,16 L364,26 L374,26 M380,0 L392,0 L380,12 L392,12"/>
+</g>
+<g class="wob">
+  <path class="ln f-check" d="M446,52 C446,30 486,30 486,52 C480,48 472,48 466,52 C460,48 452,48 446,52 Z"/>
+  <path class="ln fine" d="M446,52 L460,80 M466,52 L466,80 M486,52 L472,80"/>
+  <ellipse class="ln f-paper" cx="466" cy="84" rx="16" ry="5"/><path class="ln f-cook" d="M456,82 C458,75 474,75 476,82 Z"/>
+  <path class="ln f-check" d="M530,96 C530,74 570,74 570,96 C564,92 556,92 550,96 C544,92 536,92 530,96 Z"/>
+  <path class="ln fine" d="M530,96 L544,124 M550,96 L550,124 M570,96 L556,124"/>
+  <ellipse class="ln f-paper" cx="550" cy="128" rx="16" ry="5"/><path class="ln f-cook" d="M540,126 C542,119 558,119 560,126 Z"/>
+  <ellipse class="ln f-paper" cx="600" cy="166" rx="18" ry="5"/><path class="ln f-cook" d="M589,164 C591,156 609,156 611,164 Z"/>
+  <path class="ln tick" d="M478,74 L482,78 L490,69 M562,118 L566,122 L574,113 M614,152 L618,156 L626,147"/>
+</g>
+</svg>

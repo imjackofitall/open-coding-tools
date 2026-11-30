@@ -16,15 +16,14 @@ In a brigade, the sous chef runs the line day to day: checks the stations, train
 
 ## The order for changing the kitchen
 
-Each change goes as high on this list as it can. The last rung does not count.
+Each change goes as high on this list as it can.
 
-```mermaid
-flowchart TD
-  A[Architecture or data structures] --> B[A lint rule or a test]
-  B --> C[A hook or a script]
-  C --> D[A line in a skill]
-  D --> E[A human reading the diff: does not count]
-```
+1. Architecture or data structures
+2. A lint rule or a test
+3. A hook or a script
+4. A line in a skill
+
+A human reading the diff does not count as a rung.
 
 A correction the chef gives twice becomes a rule in the kitchen, never agent memory. "The best rules are in your code."
 
@@ -32,12 +31,6 @@ A correction the chef gives twice becomes a rule in the kitchen, never agent mem
 
 Each rung is a tool that lets cooks prove their own work. The more the chef trusts the tools, the bigger the order and the more cooks at once.
 
-```mermaid
-flowchart TB
-  R1[Watch one cook closely] --> R2[Stop being the meat proxy]
-  R2 --> R3[Cooks verify their own plates]
-  R3 --> R4[A prepared kitchen]
-  R4 --> R5[Plates land overnight, tasted]
-```
+{% drawing "drawings/jstack/trust-ladder.svg" %}
 
 Low on the ladder, the chef micromanages and has no time to sharpen knives. The top rungs depend on how well the work can be verified, which is why every kitchen in jstack has verification lanes, invariants and statecharts before it runs unattended.

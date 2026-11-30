@@ -1,0 +1,107 @@
+<svg class="art art-floors" viewBox="0 0 640 520" xmlns="http://www.w3.org/2000/svg">
+<!-- Where a check runs, on "Where to cook": the kitchen as a house cut open, three floors going
+     down. Top: the cook in a sandbox (the station's walls). Middle: this machine, a laptop on the
+     counter. Bottom: the back room's rack of Macs, the build pool. A dumbwaiter carries the check
+     down a floor only when the floor above can't run it, and out of the bottom floor's window to
+     the cloud. -->
+<title>Where a check runs, nearest first</title>
+<desc>A kitchen house cut open, three floors going down. Top floor: the cook's sandboxed station, a cook standing in a sandbox with a pan. Middle floor: this machine's checks, a laptop on the counter. Bottom floor: a build pool of your own machines, a rack of small Macs. A dumbwaiter carries the check down one floor at a time, each time asking "can't run it here?", and from the bottom floor out of the window to a cloud outside: the cloud, for what the pool cannot do. Each place is used only for what the one before it cannot run.</desc>
+<style>
+  .art-floors .tick { stroke-width: 2.6px; }
+  .art-floors .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- The house: roof, chimney, walls, floors. -->
+<g class="wob">
+  <path class="ln soft" d="M342,28 c-7,-6 6,-10 0,-16 M354,32 c-6,-5 5,-9 0,-14"/>
+  <rect class="ln f-shade" x="332" y="34" width="30" height="34" rx="2"/>
+  <path class="ln f-cook" d="M16,84 L220,20 L424,84 Z"/>
+  <path class="on-ln" d="M110,62 L150,50 M250,40 L300,54 M180,42 L210,34"/>
+  <rect class="ln f-paper" x="30" y="84" width="380" height="416"/>
+  <rect class="ln f-shade" x="360" y="84" width="50" height="416"/>
+  <rect class="ln f-metal" x="30" y="216" width="380" height="7"/>
+  <rect class="ln f-metal" x="30" y="356" width="380" height="7"/>
+  <path class="ln" d="M6,500 C140,502 300,498 440,500"/>
+  <path class="ln soft" d="M14,500 l4,-9 l3,9 M436,500 l4,-9 l3,9 M24,500 l3,-7"/>
+</g>
+
+<!-- Top floor: the cook's sandboxed station, a cook in a sandbox. -->
+<g class="label"><rect class="tag" x="40" y="94" width="240" height="24"/><text class="lbl" x="52" y="111">The cook's sandboxed station</text></g>
+<g class="wob" transform="translate(300,132) scale(.72)">
+  <path class="ln f-cook" d="M-22,62 L-20,86 L-6,86 L-6,62 M6,62 L6,86 L20,86 L22,62"/>
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob">
+  <!-- the pan in the cook's hand, sizzling -->
+  <path class="ln f-metal" d="M226,164 C228,173 254,173 257,164 Z"/><path class="ln" d="M257,165 L278,168"/>
+  <path class="ln soft" d="M236,156 c-3,-4 3,-6 0,-10 M248,156 c-3,-4 3,-6 0,-10"/>
+  <!-- the sandbox: sand in a wooden frame, a bucket and a spade -->
+  <path class="ln f-cook" d="M106,200 C124,186 160,182 196,189 C236,180 300,182 338,200 Z"/>
+  <circle class="f-ink" cx="150" cy="194" r="1.2"/><circle class="f-ink" cx="208" cy="195" r="1.2"/><circle class="f-ink" cx="232" cy="190" r="1.2"/><circle class="f-ink" cx="262" cy="195" r="1.2"/><circle class="f-ink" cx="120" cy="196" r="1.2"/>
+  <rect class="ln f-shade" x="100" y="198" width="242" height="14" rx="2"/>
+  <rect class="ln f-shade" x="96" y="186" width="10" height="28" rx="2"/><rect class="ln f-shade" x="336" y="186" width="10" height="28" rx="2"/>
+  <path class="ln f-knife" d="M128,172 L148,172 L145,192 L131,192 Z"/><path class="ln" d="M128,173 C130,160 146,160 148,173"/>
+  <path class="ln" d="M170,194 L180,160"/><path class="ln f-metal" d="M166,192 L172,200 L180,198 L178,189 Z"/>
+</g>
+
+<!-- Middle floor: this machine's checks, a laptop on the counter. -->
+<g class="label"><rect class="tag" x="40" y="234" width="186" height="24"/><text class="lbl" x="52" y="251">This machine's checks</text></g>
+<g class="wob">
+  <rect class="ln f-metal" x="150" y="262" width="104" height="58" rx="4"/>
+  <rect class="ln f-check" x="157" y="268" width="90" height="46" rx="2"/>
+  <path class="on-ln tick" d="M168,290 L175,297 L189,282"/>
+  <path class="on-ln" d="M198,282 L234,282 M198,292 L228,292 M198,302 L236,302"/>
+  <path class="ln f-metal" d="M138,320 L266,320 L274,327 L130,327 Z"/>
+  <path class="ln f-paper" d="M294,302 L314,302 L312,327 L296,327 Z"/><path class="ln" d="M314,307 C322,307 322,320 313,320"/>
+  <path class="ln soft" d="M300,296 c-3,-4 3,-6 0,-10 M308,296 c-3,-4 3,-6 0,-10"/>
+  <rect class="ln f-shade" x="70" y="327" width="276" height="9" rx="2"/>
+  <rect class="ln f-paper" x="80" y="336" width="256" height="20"/>
+  <path class="ln" d="M164,340 L164,352 M250,340 L250,352"/>
+</g>
+
+<!-- Bottom floor: a build pool of your own machines, a rack of Macs, warm. -->
+<g class="label"><rect class="tag" x="40" y="374" width="280" height="24"/><text class="lbl" x="52" y="391">A build pool of your own machines</text></g>
+<g class="wob">
+  <path class="ln soft" d="M120,412 c-3,-4 3,-6 0,-10 M246,412 c-3,-4 3,-6 0,-10 M258,412 c-3,-4 3,-6 0,-10"/>
+  <rect class="ln f-metal" x="78" y="418" width="50" height="20" rx="6"/><circle class="ln f-check" cx="118" cy="428" r="3"/>
+  <rect class="ln f-metal" x="140" y="418" width="50" height="20" rx="6"/><circle class="ln f-check" cx="180" cy="428" r="3"/>
+  <rect class="ln f-metal" x="202" y="418" width="50" height="20" rx="6"/><circle class="ln f-check" cx="242" cy="428" r="3"/>
+  <rect class="ln f-metal" x="264" y="418" width="50" height="20" rx="6"/><circle class="ln f-check" cx="304" cy="428" r="3"/>
+  <rect class="ln f-shade" x="68" y="438" width="258" height="7" rx="2"/>
+  <rect class="ln f-metal" x="78" y="462" width="50" height="20" rx="6"/><circle class="ln f-check" cx="118" cy="472" r="3"/>
+  <rect class="ln f-metal" x="140" y="462" width="50" height="20" rx="6"/><circle class="ln f-check" cx="180" cy="472" r="3"/>
+  <rect class="ln f-metal" x="202" y="462" width="50" height="20" rx="6"/><circle class="ln f-check" cx="242" cy="472" r="3"/>
+  <rect class="ln f-shade" x="68" y="482" width="258" height="7" rx="2"/>
+  <path class="ln" d="M72,445 C71,460 73,474 72,482 M322,445 C323,460 321,474 322,482"/>
+</g>
+
+<!-- The dumbwaiter: the check, in its car on the top floor, goes down only when it must. -->
+<g class="wob">
+  <path class="ln" d="M385,86 C386,98 384,110 385,120"/>
+  <rect class="ln f-metal" x="366" y="120" width="38" height="56" rx="3"/>
+  <path class="ln f-check" d="M374,130 L396,130 L396,164 L392,168 L388,164 L384,168 L380,164 L374,164 Z"/>
+  <path class="on-ln tick" d="M379,146 L384,151 L392,141"/>
+  <path class="edge" d="M385,190 C392,214 378,236 385,264"/>
+  <path class="head" d="M377,252 L385,265 L393,252"/>
+  <path class="edge" d="M385,330 C392,354 378,376 385,404"/>
+  <path class="head" d="M377,392 L385,405 L393,392"/>
+  <!-- the bottom floor's window, and out of it to the cloud -->
+  <rect class="ln f-paper" x="403" y="436" width="14" height="40" rx="2"/>
+  <path class="edge" d="M385,430 C392,456 420,462 462,450"/>
+  <path class="head" d="M450,443 L463,450 L451,459"/>
+</g>
+<text class="hand" x="424" y="232">can't run it here?</text>
+<text class="hand" x="424" y="372">can't run it here?</text>
+
+<!-- The cloud, outside. -->
+<g class="lift">
+  <path class="ln f-check" d="M484,450 C462,450 460,422 482,418 C480,396 508,388 520,402 C528,380 566,378 574,400 C592,388 620,398 614,420 C634,424 632,452 610,452 Z"/>
+</g>
+<g class="label"><rect class="tag" x="456" y="462" width="176" height="48"/><text class="lbl" x="544" y="481" text-anchor="middle">The cloud, for what</text><text class="lbl" x="544" y="501" text-anchor="middle">the pool cannot do</text></g>
+</svg>
