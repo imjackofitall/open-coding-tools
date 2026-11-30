@@ -36,3 +36,19 @@ export function DesignHead() {
     </>
   );
 }
+
+/** Sketchbook's wobble filters (#w1, #w2), as the design's page layout (eleventy/layout.njk) writes
+ *  them: the same markup, once, first in <body>. A CSS filter can only point at a filter in its own
+ *  page, so each page carries them. A test holds this to the layout's copy. */
+export const FILTERS = `<defs>
+    <filter id="w1">
+      <feTurbulence type="fractalNoise" baseFrequency="0.019" numOctaves="3" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.6" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="w2">
+      <feTurbulence type="fractalNoise" baseFrequency="0.026" numOctaves="2" seed="21" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.4" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>`;
+
+export const DesignFilters = () => <svg className="filters" aria-hidden="true" dangerouslySetInnerHTML={{ __html: FILTERS }} />;

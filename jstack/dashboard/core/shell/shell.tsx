@@ -116,22 +116,23 @@ export function Shell({ config, modules }: ShellProps) {
       </header>
       <div className="wrap">
         <nav className="side tabs" aria-label="Modules">
-          {/* find-edge: Sketchbook draws the field's edge around it. */}
-          <span className="find-edge">
-            <input
-              ref={search}
-              className="find"
-              type="search"
-              placeholder="Search modules (/)"
-              aria-label="Search modules"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") (setQuery(""), e.currentTarget.blur());
-                else if (e.key === "Enter" && shown[0]) (go(shown[0]), setQuery(""), document.getElementById("main")?.focus());
-              }}
-            />
-          </span>
+          {/* The system's field: Sketchbook draws its edge. */}
+          <label className="field find">
+            <span className="wrap">
+              <input
+                ref={search}
+                type="search"
+                placeholder="Search modules (/)"
+                aria-label="Search modules"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") (setQuery(""), e.currentTarget.blur());
+                  else if (e.key === "Enter" && shown[0]) (go(shown[0]), setQuery(""), document.getElementById("main")?.focus());
+                }}
+              />
+            </span>
+          </label>
           {shown.map((m) => {
             const Icon = modules[m]?.icon ?? Puzzle;
             const title = titleOf(modules, m);
@@ -139,28 +140,22 @@ export function Shell({ config, modules }: ShellProps) {
             const value = seen?.badges[m];
             return (
               <a key={m} href={`#${m}`} aria-current={m === id ? "page" : undefined} data-tip={k ? `${title} (${k})` : title} onClick={(e) => (e.preventDefault(), go(m))}>
-                {/* Its key in an ink circle. A module with no code gets the generic puzzle piece. */}
-                <span className="key" aria-hidden>{k}</span>
+                {/* Its key, a pill in Sketchbook. A module with no code gets the generic puzzle piece. */}
+                <span className="key pill" aria-hidden>{k}</span>
                 <Icon className="ico" size={18} aria-hidden />
                 <span className="name">{title}</span>
                 {value != null && <Badge value={value} label={badgeLabel(title, value, config.chef)} />}
               </a>
             );
           })}
-          {q && !shown.length && <p className="keys">No module matches “{query}”.</p>}
-          <p className="keys">
+          {q && !shown.length && <p className="keys hand">No module matches “{query}”.</p>}
+          <p className="keys hand">
             <span>Its number opens a module;</span> <span><kbd>/</kbd> searches</span>
           </p>
         </nav>
         <main id="main" tabIndex={-1}>
-          {/* The shell draws each module's h1, so it is always the first heading read. Views start at h2.
-              Its underline is drawn again on every switch (the key). */}
-          <h1 key={id}>
-            {id ? titleOf(modules, id) : config.kitchen}
-            <svg className="underline" viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true">
-              <path pathLength={1} d="M3 8.5C38 4 70 9.5 104 6.2S170 3.8 197 6.8" />
-            </svg>
-          </h1>
+          {/* The shell draws each module's h1, so it is always the first heading read. Views start at h2. */}
+          <h1>{id ? titleOf(modules, id) : config.kitchen}</h1>
           {/* The module's sheet of paper, filling the rest of the page. */}
           <div className="sheet sk" key={`sheet-${id}`}>
             {!id ? (

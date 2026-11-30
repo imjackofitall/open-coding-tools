@@ -1,11 +1,14 @@
 // The shell's behaviour that can hurt: a key opening the wrong module or stealing typing, stale or
 // half data passing for live, a badge read as a bare number, a page that asks another server for
-// something, a file path that escapes the design package. Ported from makersketch's DASH-13 and
-// TABAUDIT-1 checks; the visual checks stay in Playwright.
+// something, a file path that escapes the design package, wobble filters that drift from the
+// design's. Ported from makersketch's DASH-13 and TABAUDIT-1 checks; the visual checks stay in Playwright.
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Badge } from "../ui/ui";
-import { serveDesign } from "./design-route";
+import { designRoot, serveDesign } from "./design-route";
+import { FILTERS } from "./head";
 import { fromHash, keyAction } from "./keys";
 import { merge } from "./live";
 import { badgeLabel, Shell } from "./shell";
@@ -76,13 +79,12 @@ describe("shell", () => {
 
   it("puts Skip to content first and the module's h1 first in main", () => {
     expect(html.indexOf('class="skip')).toBeLessThan(html.indexOf("<header"));
-    // The h1's drawn underline is an aria-hidden svg: it adds no words.
-    expect(html).toMatch(/<main id="main" tabindex="-1"><h1>Tests and builds<svg [^>]*aria-hidden="true"/);
+    expect(html).toMatch(/<main id="main" tabindex="-1"><h1>Tests and builds<\/h1>/);
   });
 
   it("shows a module the config lists but nobody wrote as Missing, naming its folder", () => {
     const missing = renderToStaticMarkup(<Shell config={{ kitchen: "testkitchen", chef: "Sam", modules: ["pool", "ci"] }} modules={{}} />);
-    expect(missing).toMatch(/<h1>Pool<svg.*<\/h1><div class="sheet sk"><div class="missing[^"]*" role="status"><p><strong>Missing<\/strong>.*<span>modules\/pool\/<\/span>/);
+    expect(missing).toMatch(/<h1>Pool<\/h1><div class="sheet sk"><div class="missing[^"]*" role="status"><p><strong>Missing<\/strong>.*<span>modules\/pool\/<\/span>/);
   });
 
   it("says Connecting before any frame, never Live", () => {
@@ -107,5 +109,11 @@ describe("design files", () => {
       const text = await (await serveDesign(`css/${file}.css`)).text();
       expect(text, file).not.toMatch(/url\(\s*["']?(https?:)?\/\/|@import/);
     }
+  });
+
+  // A kitchen's copy of the design holds only the served files; this repo's has the layout.
+  const layout = path.join(designRoot() ?? "", "eleventy", "layout.njk");
+  it.skipIf(!existsSync(layout))("wobbles with the design's own filters, the markup its page layout writes", () => {
+    expect(readFileSync(layout, "utf8")).toContain(`<svg class="filters" aria-hidden="true">\n  ${FILTERS}\n</svg>`);
   });
 });
