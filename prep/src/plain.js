@@ -14,8 +14,16 @@ export async function attach(events, flags) {
   return flags.json ? json(events) : plain(events, flags);
 }
 
+// In a terminal each step is one line: it starts when the step does and ends with how it went. Command output goes
+// to the step's log; the last lines show only when a step fails. Piped (a log, CI) every command and line prints.
 function plain(events, flags) {
-  const out = (s = "") => process.stdout.write(`${s}\n`);
+  const tty = !!process.stdout.isTTY;
+  let open = false; // a step's line is waiting for its end
+  const brk = () => { if (open) { process.stdout.write("\n"); open = false; } };
+  const out = (s = "") => { brk(); process.stdout.write(`${s}\n`); };
+  /** Ends the step's open line with `rest`, or prints `whole` when something came between. */
+  const finish = (rest, whole) => { if (open) { process.stdout.write(`${rest}\n`); open = false; } else out(whole); };
+  const tail = [];
   let total = 10;
   let rl = null;
   const read = (q) =>
@@ -24,6 +32,7 @@ function plain(events, flags) {
         rl = readline.createInterface({ input: process.stdin, output: process.stdout });
         rl.on("SIGINT", () => process.kill(process.pid, "SIGINT"));
       }
+      brk();
       rl.question(q, resolve);
     });
 
@@ -68,28 +77,34 @@ function plain(events, flags) {
         }
         break;
       case "step":
-        out(`Step ${ev.n} of ${total}, ${ev.name}${ev.dry ? ", dry run" : ""}.`);
+        tail.length = 0;
+        if (!tty) out(`Step ${ev.n} of ${total}, ${ev.name}${ev.dry ? ", dry run" : ""}.`);
+        else { brk(); process.stdout.write(`Step ${ev.n} of ${total}, ${ev.name}${ev.dry ? ", dry run" : ""}: `); open = true; }
         break;
       case "command":
-        out(`Running ${ev.cmd}`);
+        if (!tty) out(`Running ${ev.cmd}`);
         break;
       case "line":
-        out(ev.text);
+        if (!tty) out(ev.text);
+        else { tail.push(ev.text); if (tail.length > 10) tail.shift(); }
         break;
       case "done":
-        out(`Step ${ev.n}: done in ${secs(ev.ms)}. ${ev.summary ?? ""}`.trimEnd());
+        finish(`done in ${secs(ev.ms)}. ${ev.summary ?? ""}`.trimEnd(), `Step ${ev.n}: done in ${secs(ev.ms)}. ${ev.summary ?? ""}`.trimEnd());
         break;
       case "skipped":
-        out(`Step ${ev.n}: skipped, ${ev.why}.`);
+        finish(`skipped, ${ev.why}.`, `Step ${ev.n}: skipped, ${ev.why}.`);
         break;
-      case "failed":
-        out(`Step ${ev.n}: failed${ev.exit == null ? "" : `, exit ${ev.exit}`}. ${ev.message}`);
+      case "failed": {
+        const why = `failed${ev.exit == null ? "" : `, exit ${ev.exit}`}. ${ev.message}`;
+        finish(why, `Step ${ev.n}: ${why}`);
+        if (tty && tail.length) { out("The last lines it printed:"); for (const l of tail) out(`  ${l}`); }
         if (ev.fix) out(`Fix: ${ev.fix}`);
         if (ev.log) out(`Full log: ${ev.log}`);
         out("Run prep again to retry.");
         break;
+      }
       case "stopped":
-        out(`Step ${ev.n}: stopped by you at ${ev.time}. Run prep again to pick up from here.`);
+        finish(`stopped by you at ${ev.time}. Run prep again to pick up from here.`, `Step ${ev.n}: stopped by you at ${ev.time}. Run prep again to pick up from here.`);
         break;
       case "note":
         out(ev.level === "warn" ? `Warning: ${ev.text}` : ev.text);
