@@ -6,13 +6,16 @@
 // Keys: 1 to 9 and 0 open modules in sidebar order, `/` searches the sidebar, Escape leaves the search.
 // The open module is in the hash (#ci), so a reload or a link keeps it.
 import { Puzzle } from "lucide-react";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DashConfig, ModuleDef, Sources, Written } from "../contract";
-import { Age, Badge, Empty, Missing, Tooltips } from "../ui/ui";
+import { Age, Badge, Empty, Missing } from "../ui/ui";
 import Appearance from "./appearance";
 import { fromHash, inField, keyAction, keyFor } from "./keys";
 import { useLive, type Phase } from "./live";
 import "./shell.css";
+
+// Loaded after the first paint, out of the initial JS: no tooltip is needed before a hover or focus.
+const Tooltips = lazy(() => import("../ui/tips").then((m) => ({ default: m.Tooltips })));
 
 /** The parts of a module the page needs; derive and the rest stay on the server. */
 export type ShellModule = Pick<ModuleDef<Sources, any>, "id" | "title" | "icon" | "View">;
@@ -97,19 +100,9 @@ export function Shell({ config, modules }: ShellProps) {
 
   return (
     <div className="dash">
-      <Tooltips />
-      <svg className="filters" aria-hidden="true">
-        <defs>
-          <filter id="w1">
-            <feTurbulence type="fractalNoise" baseFrequency="0.019" numOctaves={3} seed={7} result="n" />
-            <feDisplacementMap in="SourceGraphic" in2="n" scale={2.6} xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-          <filter id="w2">
-            <feTurbulence type="fractalNoise" baseFrequency="0.026" numOctaves={2} seed={21} result="n" />
-            <feDisplacementMap in="SourceGraphic" in2="n" scale={3.4} xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-        </defs>
-      </svg>
+      <Suspense>
+        <Tooltips />
+      </Suspense>
       <a className="skip btn small" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}>
         <span>Skip to content</span>
       </a>

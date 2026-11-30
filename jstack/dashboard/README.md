@@ -55,16 +55,22 @@ sent with gzip asked for, times from the request to the last byte or to the firs
 | first stream frame, per module, warm | 100 ms, 150 KB | 575 ms, 868 KB | overview 4.2 ms, 569 B; orders 2.2 ms, 974 B; cooks 3.1 ms, 549 B; git 1.6 ms, 2.0 KB; machine 1.4 ms, 207 B (medians of 5) |
 | first stream frame, fresh server | | 5.4 s, 576 KB | overview 27 ms (the first sampler run), then 2 to 10 ms each, same sizes |
 | sampler CPU per tick | 50 ms | 69 ms | under 1 ms: one viewer on overview (which derives every module) used 0.00 to 0.02 s more CPU than none over 30 to 34 ticks; `ps` resolves 0.01 s. The git commands' own CPU is not counted |
-| initial JS | 150 KB gzip | not measured | 152.6 KB gzip (149.0 KiB) in 7 files |
+| initial JS | 150 KB gzip | not measured | 149.7 KB gzip (149 713 bytes as sent) in 7 files |
 
 Initial JS, file by file: Next and React's runtime is 131.5 KB of it (React DOM 71.8 KB, Next's client 48.9 KB,
-two loader files 10.9 KB), the app 20.6 KB, the scheme script 0.5 KB. Next's 39 KB polyfill file is `noModule`, so
+two loader files 10.9 KB), the app 17.7 KB, the scheme script 0.5 KB. Next's 39 KB polyfill file is `noModule`, so
 current browsers never fetch it. It was 213 KB: cooks' lease check no longer uses zod (33 KB), and the browser
 build aliases `yaml` to a stub (`app/browser-yaml.ts`, about 30 KB) because only `derive`, on the server, parses
-YAML. What is left over the line, if the budget means 150 000 bytes: the app's 20.6 KB holds every module's
-`derive` and parsers as well as its view, because `app/kitchen.ts` hands the page whole modules. A client-only
-entry per module (id, title, icon, View) would drop that code; it needs a change to `app/kitchen.ts` and the
-contract.
+YAML. Then 152.6 KB. Two changes took it under 150 KB:
+
+- `app/layout.tsx` is a client component. As a server component it imported `./kitchen`, so Next made every
+  module's lazy View a client reference and put all five Views in the initial JS (2.3 KB). They now load with
+  their module.
+- The tooltip (`core/ui/tips.tsx`) loads after the first paint (1.1 KB).
+
+The margin is 0.3 KB. The app's 17.7 KB still holds every module's `derive` and parsers, because
+`app/kitchen.ts` hands the page whole modules. A client-only entry per module (id, title, icon, View) would drop
+that code; it needs a change to `app/kitchen.ts` and the contract.
 
 These numbers are the sample kitchen's. They say the wiring adds little; they say nothing yet about makersketch's
 real data. Phase 2 measures that.

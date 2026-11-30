@@ -54,7 +54,7 @@
 }
 :root[data-scheme="sketchbook"] .dash .tabs .key::after {
   content: ""; position: absolute; inset: 0; z-index: -1; background: var(--paper);
-  border: var(--line) solid var(--ink); border-radius: 50% 46% 52% 48%; filter: url(#w1);
+  border: var(--line) solid var(--ink); border-radius: 50% 46% 52% 48%;
 }
 :root[data-scheme="sketchbook"] .dash .tabs a[aria-current] .key { background: none; color: var(--ink-on-pastel); }
 :root[data-scheme="sketchbook"] .dash .tabs a[aria-current] .key::after { background: var(--mint); }
@@ -69,7 +69,7 @@
 :root[data-scheme="sketchbook"] .dash .find::placeholder { color: var(--ink-soft); }
 :root[data-scheme="sketchbook"] .dash .find-edge::after {
   content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
-  border: var(--line) solid var(--ink); border-radius: 10px 13px 9px 12px; filter: url(#w1);
+  border: var(--line) solid var(--ink); border-radius: 10px 13px 9px 12px;
 }
 :root[data-scheme="sketchbook"] .dash .find-edge:focus-within { outline: 2.5px dashed var(--ink); outline-offset: 4px; border-radius: 4px; }
 
@@ -79,7 +79,7 @@
 .dash h1 .underline { display: none; }
 :root[data-scheme="sketchbook"] .dash h1 .underline {
   display: block; position: absolute; left: -.1em; bottom: -.2em; width: calc(100% + .25em); height: .28em;
-  overflow: visible; fill: none; stroke: var(--ink); stroke-width: 3px; stroke-linecap: round; vector-effect: non-scaling-stroke; filter: url(#w1);
+  overflow: visible; fill: none; stroke: var(--ink); stroke-width: 3px; stroke-linecap: round; vector-effect: non-scaling-stroke;
 }
 .dash h1 .underline path { stroke-dasharray: 1; stroke-dashoffset: 0; animation: dash-draw .6s .1s cubic-bezier(.4, 0, .2, 1) both; }
 
@@ -88,9 +88,12 @@
 .dash .sheet { padding: 1.25rem 1.5rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); animation: dash-rise .28s ease-out backwards; }
 /* backwards, not both: a transform left on the sheet would trap a View's position: fixed parts. */
 :root[data-scheme="sketchbook"] .dash .sheet { padding: 26px 30px; background: none; border: 0; border-radius: 0; box-shadow: none; }
-/* No wobble filter on the sheet's edge and shadow: Chrome draws a filter this big in tiles, and the
-   displaced line comes apart at the seams, small breaks that read as glitches. Uneven corners keep it drawn. */
-:root[data-scheme="sketchbook"] .dash .sheet::before, :root[data-scheme="sketchbook"] .dash .sheet::after { filter: none; border-radius: 12px 16px 11px 15px / 15px 11px 16px 12px; }
+:root[data-scheme="sketchbook"] .dash .sheet::before, :root[data-scheme="sketchbook"] .dash .sheet::after { border-radius: 12px 16px 11px 15px / 15px 11px 16px 12px; }
+/* No drawn edge wobbles here. The design's wobble filters (#w1, #w2) move whole pixels: at 1x a thin
+   line comes apart into steps and short dashes, a shadow drawn with the other filter pokes out above
+   and below its edge, and Chrome draws a big filtered box in tiles that do not meet. Ink lines,
+   uneven corners, offset shadows and the hand-drawn underline keep the drawn look, whole at any size. */
+.dash *, .dash *::before, .dash *::after { filter: none !important; }
 /* A View's first heading sits at the sheet's top edge, not a section's gap below it. */
 .dash .sheet > :first-child, .dash .sheet > :first-child > :first-child { margin-top: 0; }
 .dash .sheet > :last-child { margin-bottom: 0; }
