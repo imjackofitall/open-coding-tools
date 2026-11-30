@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, expect, test } from "vitest";
+import { changed } from "../changed";
 import { latest, now, peek, ranLog, register, setRoot } from "./run";
 
 const scratch = path.resolve(import.meta.dirname, "../../../../.scratch/test/d2");
@@ -62,4 +63,25 @@ test("a read runs once per TTL from the root, and the cached result is served in
   // A shorter pace from the caller refreshes it.
   latest("cwd", undefined, -1);
   expect(runs()).toBe(2);
+});
+
+test("after a write, every cached read runs again at once and `refreshed` says when it has landed", async () => {
+  const file = path.join(root, "card.md");
+  fs.writeFileSync(file, "idea");
+  register({ cat: { argv: [node, "-e", "process.stdout.write(require('fs').readFileSync('card.md', 'utf8'))"], ttl: 60_000 } });
+  latest("cat");
+  await expect.poll(() => latest("cat").done).toBe(true);
+  fs.writeFileSync(file, "shaping");
+  // Inside its TTL the cached read is served, so without the refresh the page would show the old lane.
+  expect(latest("cat")).toMatchObject({ stdout: "idea" });
+  const refreshed = new Promise((ok) => changed.addEventListener("refreshed", ok, { once: true }));
+  changed.dispatchEvent(new Event("written"));
+  await refreshed;
+  expect(latest("cat")).toMatchObject({ stdout: "shaping" });
+});
+
+test("a reload registering an equal spec again is the same command; a different one under the name is refused", () => {
+  // next dev rebuilds the kitchen's modules on an edit, so every spec comes back as a new, equal object.
+  register({ plain: { argv: echo, ttl: 60_000 } });
+  expect(() => register({ plain: { argv: echo, ttl: 1 } })).toThrow(/already registered/);
 });

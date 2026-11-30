@@ -1,6 +1,7 @@
 // One sampler per process (docs/jstack/dashboard.md "Core"). One timer; each module ticks at its own
 // `tick`; a source is read once per tick however many modules use it; a module whose sources did not
-// change is not re-derived. A write's `written` event ticks every module now (DASH-52).
+// change is not re-derived. A write's `written` event ticks every module now, and again on `refreshed`, once
+// the command reads it set running have landed (DASH-52).
 // With a history store, the sampler serves `history` sources and keeps what each module's `record` returns.
 import { changed } from "./changed";
 import type { ModuleDef, Resolved, SourceSpec, Sources } from "./contract";
@@ -104,6 +105,7 @@ export function createSampler(modules: readonly AnyModule[], read: ReadSource, n
   function start(l: Listener) {
     listener = l;
     changed.addEventListener("written", written);
+    changed.addEventListener("refreshed", written);
     tick(true);
   }
 
@@ -111,6 +113,7 @@ export function createSampler(modules: readonly AnyModule[], read: ReadSource, n
   function stop() {
     clearTimeout(timer);
     changed.removeEventListener("written", written);
+    changed.removeEventListener("refreshed", written);
     listener = undefined;
     slots = new Map();
     state = { badges: {}, sections: {} };

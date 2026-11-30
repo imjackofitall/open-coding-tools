@@ -2,8 +2,11 @@
 // own as CommandSpecs. Callers name a command; they never pass a command line. Each runs with
 // execFile, never a shell, from the kitchen's root. An argument is checked against the command's
 // pattern. A spec with ttl 0 is a write: it runs only through now().
+// After a write (`written`), every cached read runs again at once, and `refreshed` fires when they have
+// all landed, so the sampler shows the write's effect without waiting out a TTL (DASH-52).
 import { execFile } from "node:child_process";
 import path from "node:path";
+import { changed } from "../changed";
 import type { CommandSpec, Ran } from "../contract";
 
 const specs = new Map<string, CommandSpec>();
@@ -26,10 +29,14 @@ export function register(commands: Record<string, CommandSpec>): void {
     if (SHELLS.test(path.basename(file)) && spec.argv.includes("-c")) throw new Error(`${name}: no shell scripts: name the program itself`);
     if (spec.arg && (spec.arg.global || spec.arg.sticky)) throw new Error(`${name}: an argument pattern must not carry the g or y flag`);
     const had = specs.get(name);
-    if (had && had !== spec) throw new Error(`${name}: already registered by another module`);
+    // A reload builds the same spec again as a new object: equal is the same command, anything else a clash.
+    if (had && had !== spec && same(had) !== same(spec)) throw new Error(`${name}: already registered by another module`);
     specs.set(name, spec);
   }
 }
+
+/** A spec as text, for telling a rebuilt spec from a different one. */
+const same = (s: CommandSpec) => JSON.stringify([s.argv, s.ttl, s.arg && String(s.arg), s.expand && String(s.expand), s.after, s.input]);
 
 /** Every command line run so far, newest last, for the tests. */
 export const ranLog: string[][] = [];
@@ -37,6 +44,11 @@ const LOG_CAP = 200; // A long-running server must not grow this forever.
 
 const results = new Map<string, Ran>();
 const running = new Set<string>();
+/** Every read latest() has served, to run again after a write. */
+const reads = new Map<string, { spec: CommandSpec; arg: string | undefined }>();
+/** Reads that were running when a write landed: their output may predate it, so they run once more. */
+const again = new Set<string>();
+let refreshing = 0;
 
 /** The spec, once the name is registered and the argument matches its pattern. */
 function checked(name: string, arg: string | undefined): CommandSpec {
@@ -80,12 +92,29 @@ export function latest(name: string, arg?: string, ttl?: number): Ran {
   if (spec.ttl === 0 || spec.input) throw new Error(`${name}: a write runs only through now()`);
   const key = `${name} ${arg ?? ""}`;
   const hit = results.get(key);
-  if (!running.has(key) && (!hit || (hit.done && Date.now() - hit.at > (ttl ?? spec.ttl)))) {
-    running.add(key);
-    exec(spec, arg, (r) => (running.delete(key), results.set(key, r)));
-  }
+  reads.set(key, { spec, arg });
+  if (!running.has(key) && (!hit || (hit.done && Date.now() - hit.at > (ttl ?? spec.ttl)))) read(key, spec, arg, false);
   return hit ?? { done: false };
 }
+
+/** Runs a read and caches it. `fresh`: a rerun after a write, counted until `refreshed` fires. */
+function read(key: string, spec: CommandSpec, arg: string | undefined, fresh: boolean) {
+  running.add(key);
+  if (fresh) refreshing++;
+  exec(spec, arg, (r) => {
+    running.delete(key);
+    results.set(key, r);
+    if (again.delete(key)) read(key, spec, arg, true);
+    if (fresh && --refreshing === 0) changed.dispatchEvent(new Event("refreshed"));
+  });
+}
+
+changed.addEventListener("written", () => {
+  for (const [key, { spec, arg }] of reads) {
+    if (running.has(key)) again.add(key);
+    else read(key, spec, arg, true);
+  }
+});
 
 /** The latest result of a read command without starting or refreshing it: for callers that pace
  *  how many commands they start at once. */
