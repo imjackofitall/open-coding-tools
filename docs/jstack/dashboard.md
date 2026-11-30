@@ -100,7 +100,7 @@ xychart-beta
   bar [265, 245, 206, 108, 24, 16, 14]
 ```
 
-Invariants, quality and the board each miss the budget on their own today. A summary is a card's title, state and slices, or a requirement's ID and verdict.
+Invariants, quality and the board each miss the budget on their own today. Under the budget, a module sends summaries: a card's title, state and slices, or a requirement's ID and verdict.
 
 ## Module catalogue
 
