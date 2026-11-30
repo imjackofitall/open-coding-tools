@@ -21,7 +21,7 @@ order: 1
 
 {% drawing "drawings/kitchens/mstack-main.svg" %}
 
-The pool is the kitchen's own Macs, registered as self-hosted runners: about 28 runs a day, 87% green over 100 runs, and nothing billed. A send goes only when the slice is ready, once; after a failure, only what failed is sent again.
+The pool is the kitchen's own Macs, registered as self-hosted runners: about 28 runs a day, 87% green over 100 runs, and nothing billed. A slice is sent once, when it is ready; after a failure only what failed is sent again.
 
 ## What the sessions showed
 

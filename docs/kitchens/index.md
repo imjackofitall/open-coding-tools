@@ -1,11 +1,11 @@
 ---
 title: Kitchens
 nav: Overview
-summary: Two example kitchens built from jstack, shown in the abstract. Both serve the same chef from the same interface; they differ in what they cook, how a plate reaches main, and where their CI runs.
+summary: Two example kitchens built from jstack. Both serve the same chef from the same interface and differ in what they cook, how a plate reaches main, and where their CI runs.
 order: 0
 ---
 
-A kitchen is one repo's rules, knives, map and lanes, built from [jstack](/jstack/) and running on an [orchestrator and agent harnesses](/jstack/orchestrator/). These two are real kitchens, described here only as examples: the detailed designs live in their own repos. They were designed from the chef's own past sessions, mined with pstack's `recall` and `automate-me` methods: parallel miners over Claude Code, omp and Codex history, one schema per session, and a rule counted only when two or more sessions showed it.
+A kitchen is one repo's rules, knives, map and lanes, built from [jstack](/jstack/) and running on an [orchestrator and agent harnesses](/jstack/orchestrator/). These two are real kitchens, shown as examples; the detailed designs live in their own repos. Both were designed from the chef's past sessions, mined with pstack's `recall` and `automate-me` methods: parallel miners over Claude Code, omp and Codex history, one schema per session, and a rule counted only when two or more sessions showed it.
 
 ## Two kitchens, one interface
 
