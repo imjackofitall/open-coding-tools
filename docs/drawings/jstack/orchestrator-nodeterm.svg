@@ -1,0 +1,129 @@
+<svg class="art art-nodeterm" viewBox="0 0 640 470" xmlns="http://www.w3.org/2000/svg">
+<!-- This site's setup, on "Orchestrator and agent harness": the chef asks nodeterm, a purple
+     switchboard, for a team. Three of its plugs are in, and each cord runs down to a station of
+     its own (a worktree each, so each counter has a little potted tree). Claude Code, Codex and
+     omp each cook there, and all three read one open recipe binder. -->
+<title>This site's orchestrator</title>
+<desc>The chef asks for a team, a worktree each, from a switchboard: nodeterm opens each agent. Three cords run from its plugs to three stations, each a cook at a counter with a little potted tree on it: Claude Code with a pan, Codex with a pot and omp with a wok. All three stations point down to one open binder: files every agent reads.</desc>
+<style>
+  .art-nodeterm .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- The chef -->
+<g class="wob" transform="translate(72,96)">
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="32" y="170" width="80" height="24"/><text class="lbl" x="72" y="187" text-anchor="middle">The chef</text></g>
+
+<!-- a team, a worktree each -->
+<g class="wob">
+  <path class="edge" d="M114,122 C180,100 270,90 340,86"/>
+  <path class="head" d="M326,79 L341,86 L327,93"/>
+</g>
+<text class="hand" x="230" y="76" text-anchor="middle">a team, a worktree each</text>
+
+<!-- nodeterm: a switchboard, three plugs in -->
+<g class="lift">
+  <rect class="ln f-coord" x="350" y="40" width="180" height="86" rx="8"/>
+  <rect class="ln f-paper" x="362" y="50" width="156" height="48" rx="4"/>
+  <circle class="ln f-shade" cx="378" cy="64" r="4"/><circle class="ln f-shade" cx="404" cy="64" r="4"/><circle class="ln f-shade" cx="430" cy="64" r="4"/><circle class="ln f-shade" cx="456" cy="64" r="4"/><circle class="ln f-shade" cx="482" cy="64" r="4"/><circle class="ln f-shade" cx="502" cy="64" r="4"/>
+  <circle class="ln f-shade" cx="378" cy="84" r="4"/><circle class="ln f-shade" cx="456" cy="84" r="4"/><circle class="ln f-shade" cx="502" cy="84" r="4"/>
+  <rect class="ln f-metal" x="398" y="78" width="12" height="16" rx="2"/>
+  <rect class="ln f-metal" x="424" y="78" width="12" height="16" rx="2"/>
+  <rect class="ln f-metal" x="476" y="78" width="12" height="16" rx="2"/>
+  <circle class="ln f-paper" cx="384" cy="112" r="4"/><circle class="ln f-paper" cx="398" cy="112" r="4"/><circle class="ln f-paper" cx="412" cy="112" r="4"/>
+  <path class="on-ln" d="M480,108 L512,108 M480,116 L504,116"/>
+</g>
+<g class="label"><rect class="tag" x="330" y="8" width="220" height="24"/><text class="lbl" x="440" y="25" text-anchor="middle">nodeterm opens each agent</text></g>
+
+<!-- three cords, one to each station -->
+<g class="wob">
+  <path class="edge" d="M404,94 C404,150 200,150 142,192"/>
+  <path class="head" d="M147,178 L141,193 L157,191"/>
+  <path class="edge" d="M430,94 C430,150 324,150 322,192"/>
+  <path class="head" d="M314,179 L322,193 L330,180"/>
+  <path class="edge" d="M482,94 C484,150 508,160 510,192"/>
+  <path class="head" d="M502,179 L510,193 L518,180"/>
+</g>
+
+<!-- Three stations, a worktree each: a cook, a counter, a potted tree, a pan -->
+<g class="wob" transform="translate(110,236) scale(.8)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob" transform="translate(320,236) scale(.8)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-6,11 Q0,8 6,11"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob" transform="translate(530,236) scale(.8)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <circle class="ln" cx="0" cy="11" r="2.6"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob">
+  <!-- counters -->
+  <rect class="ln f-metal" x="42" y="282" width="136" height="10" rx="3"/><rect class="ln f-cook" x="48" y="292" width="124" height="46" rx="3"/>
+  <rect class="ln f-metal" x="252" y="282" width="136" height="10" rx="3"/><rect class="ln f-cook" x="258" y="292" width="124" height="46" rx="3"/>
+  <rect class="ln f-metal" x="462" y="282" width="136" height="10" rx="3"/><rect class="ln f-cook" x="468" y="292" width="124" height="46" rx="3"/>
+  <!-- a potted tree on each: a worktree -->
+  <path class="ln f-shade" d="M52,270 L70,270 L67,282 L55,282 Z"/><path class="ln" d="M61,270 C61,264 60,260 61,256"/><path class="ln f-paper" d="M61,258 C50,260 48,246 56,244 C56,236 68,236 68,244 C76,246 72,260 61,258 Z"/>
+  <path class="ln f-shade" d="M262,270 L280,270 L277,282 L265,282 Z"/><path class="ln" d="M271,270 C271,264 270,260 271,256"/><path class="ln f-paper" d="M271,258 C260,260 258,246 266,244 C266,236 278,236 278,244 C286,246 282,260 271,258 Z"/>
+  <path class="ln f-shade" d="M472,270 L490,270 L487,282 L475,282 Z"/><path class="ln" d="M481,270 C481,264 480,260 481,256"/><path class="ln f-paper" d="M481,258 C470,260 468,246 476,244 C476,236 488,236 488,244 C496,246 492,260 481,258 Z"/>
+  <!-- a pan, a pot and a wok -->
+  <path class="ln f-metal" d="M140,274 C142,283 164,283 166,274 Z"/><path class="ln" d="M166,275 L180,268"/>
+  <path class="ln soft" d="M148,266 c-2,-3 2,-5 0,-8 M158,266 c-2,-3 2,-5 0,-8"/>
+  <path class="ln f-metal" d="M352,282 L354,266 L376,266 L378,282 Z"/><path class="ln f-metal" d="M350,266 C356,259 374,259 380,266 Z"/>
+  <path class="ln f-metal" d="M558,272 C560,284 584,284 586,272 Z"/><path class="ln" d="M586,273 L598,268"/>
+  <circle class="ln f-check" cx="566" cy="264" r="2.6"/><circle class="ln f-knife" cx="576" cy="258" r="2.6"/>
+  <!-- a name card on each counter -->
+  <rect class="ln f-paper" x="60" y="302" width="100" height="26" rx="3"/>
+  <rect class="ln f-paper" x="280" y="302" width="80" height="26" rx="3"/>
+  <rect class="ln f-paper" x="496" y="302" width="68" height="26" rx="3"/>
+</g>
+<g class="label"><rect class="tag" x="60" y="302" width="100" height="26"/><text class="lbl" x="110" y="320" text-anchor="middle">Claude Code</text></g>
+<g class="label"><rect class="tag" x="280" y="302" width="80" height="26"/><text class="lbl" x="320" y="320" text-anchor="middle">Codex</text></g>
+<g class="label"><rect class="tag" x="496" y="302" width="68" height="26"/><text class="lbl" x="530" y="320" text-anchor="middle">omp</text></g>
+
+<!-- all three read the same files -->
+<g class="wob">
+  <path class="edge" d="M118,342 C138,382 200,398 250,402"/>
+  <path class="head" d="M237,394 L251,402 L237,409"/>
+  <path class="edge" d="M320,342 C324,354 316,364 320,374"/>
+  <path class="head" d="M312,362 L320,375 L328,362"/>
+  <path class="edge" d="M522,342 C502,382 440,398 390,402"/>
+  <path class="head" d="M403,394 L389,402 L403,409"/>
+</g>
+
+<!-- Files every agent reads: one open ring binder -->
+<g class="lift">
+  <rect class="ln f-shade" x="254" y="378" width="132" height="50" rx="5"/>
+  <path class="ln f-paper" d="M260,384 C280,380 302,380 318,386 L318,424 C302,418 280,418 260,422 Z"/>
+  <path class="ln f-paper" d="M380,384 C360,380 338,380 322,386 L322,424 C338,418 360,418 380,422 Z"/>
+  <path class="ln fine" d="M268,394 C282,391 296,391 310,394 M268,402 C282,399 296,399 310,402 M268,410 C278,408 288,408 296,409 M330,394 C344,391 358,391 372,394 M330,402 C344,399 358,399 372,402 M330,410 C340,408 350,408 358,409"/>
+  <path class="ln" d="M314,392 C314,386 326,386 326,392 M314,404 C314,398 326,398 326,404 M314,416 C314,410 326,410 326,416"/>
+</g>
+<g class="label"><rect class="tag" x="222" y="436" width="196" height="24"/><text class="lbl" x="320" y="453" text-anchor="middle">Files every agent reads</text></g>
+</svg>

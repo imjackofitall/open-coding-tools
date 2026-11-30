@@ -1,0 +1,126 @@
+<svg class="art art-lauren" viewBox="0 0 640 384" xmlns="http://www.w3.org/2000/svg">
+<!-- Lauren's setup, on "Orchestrator and agent harness": Lauren sends a paper plane (a message)
+     or dangles a hook (a webhook) to Grok Bot, a service bell with a robot's face. It rings and
+     launches cooks up into the sky on clouds, and they reach down for pstack's knife roll. -->
+<title>Lauren's orchestrator</title>
+<desc>Lauren, a chef in blue with a ponytail, sends a message or a webhook, drawn as a paper plane and a hook on a line, to Grok Bot: the orchestrator, a service bell with a robot's face. The bell rings and launches cloud agents, three cooks riding clouds. The cloud agents run with pstack's skills, a knife roll full of knives.</desc>
+<style>
+  .art-lauren .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- Lauren: the chef, with a ponytail -->
+<g class="wob" transform="translate(70,262)">
+  <path class="ln f-ink" d="M8,-10 C24,-14 35,-2 33,14 C32,24 27,31 19,33 C24,22 23,10 13,2 Z"/>
+  <rect class="ln f-knife" x="18" y="-9" width="6" height="9" rx="2" transform="rotate(-20 21 -4)"/>
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="34" y="342" width="72" height="24"/><text class="lbl" x="70" y="359" text-anchor="middle">Lauren</text></g>
+
+<!-- a message or a webhook: a paper plane rides the arrow, a hook hangs from it on a line -->
+<g class="wob">
+  <path class="edge" d="M114,300 C156,284 214,284 266,300"/>
+  <path class="head" d="M252,289 L267,300 L251,306"/>
+  <path class="ln f-paper" d="M150,276 L182,262 L168,284 Z"/>
+  <path class="ln fine" d="M182,262 L162,279 L163,288 L168,284"/>
+  <path class="ln soft" d="M128,280 C134,278 138,276 142,277 M132,288 C136,287 140,286 144,285"/>
+  <path class="ln fine" d="M212,292 C213,296 211,300 212,303"/>
+  <circle class="ln" cx="212" cy="306.5" r="3.5"/>
+  <path class="ln" d="M212,310 L212,326 C212,340 230,340 230,326 L230,321 L225,327"/>
+</g>
+<text class="hand" x="112" y="246">a message or a webhook</text>
+
+<!-- Grok Bot: a service bell with a robot's face, ringing -->
+<g class="lift">
+  <rect class="ln f-metal" x="278" y="318" width="144" height="14" rx="5"/>
+  <path class="ln f-coord" d="M292,318 C292,276 320,256 350,256 C380,256 408,276 408,318 Z"/>
+  <rect class="ln f-metal" x="345" y="242" width="10" height="15" rx="2"/>
+  <ellipse class="ln f-metal" cx="350" cy="240" rx="13" ry="5"/>
+  <rect class="ln f-paper" x="322" y="276" width="18" height="14" rx="4"/>
+  <rect class="ln f-paper" x="360" y="276" width="18" height="14" rx="4"/>
+  <circle class="f-ink" cx="332" cy="283" r="2.6"/><circle class="f-ink" cx="370" cy="283" r="2.6"/>
+  <path class="on-ln" d="M334,299 L366,299 L366,307 L334,307 Z M342,299 L342,307 M350,299 L350,307 M358,299 L358,307"/>
+  <path class="on-ln" d="M304,304 C302,292 306,282 314,274"/>
+</g>
+<g class="wob">
+  <path class="ln soft" d="M318,240 L306,230 M308,254 L292,250 M382,240 L394,230 M392,254 L408,250"/>
+</g>
+<g class="label"><rect class="tag" x="238" y="342" width="224" height="24"/><text class="lbl" x="350" y="359" text-anchor="middle">Grok Bot: the orchestrator</text></g>
+
+<!-- launches: up into the sky, with a puff of smoke where it leaves -->
+<g class="wob">
+  <path class="edge" d="M400,258 C414,226 418,196 416,154"/>
+  <path class="head" d="M408,167 L416,153 L424,166"/>
+  <circle class="ln soft" cx="392" cy="270" r="5"/><circle class="ln soft" cx="402" cy="276" r="3.5"/>
+</g>
+<text class="hand" x="402" y="200" text-anchor="end">launches</text>
+
+<!-- Cloud agents: three cooks, each riding a cloud -->
+<g class="wob" transform="translate(420,120) scale(.85)">
+  <g transform="translate(0,-30) scale(.62)">
+    <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+    <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+    <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+    <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+    <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+    <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+    <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  </g>
+  <path class="ln f-paper" d="M-50,16 C-66,16 -64,-4 -48,-2 C-50,-16 -30,-20 -22,-10 C-16,-20 0,-20 4,-10 C12,-20 32,-18 32,-6 C46,-12 60,0 50,16 Z"/>
+</g>
+<g class="wob" transform="translate(500,82) scale(.85)">
+  <g transform="translate(0,-30) scale(.62)">
+    <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+    <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+    <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+    <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+    <circle class="ln" cx="0" cy="11" r="2.6"/>
+    <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+    <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  </g>
+  <path class="ln f-paper" d="M-50,16 C-66,16 -64,-4 -48,-2 C-50,-16 -30,-20 -22,-10 C-16,-20 0,-20 4,-10 C12,-20 32,-18 32,-6 C46,-12 60,0 50,16 Z"/>
+</g>
+<g class="wob" transform="translate(578,126) scale(.85)">
+  <g transform="translate(0,-30) scale(.62)">
+    <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+    <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+    <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+    <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+    <path class="ln" d="M-6,9 Q0,15 6,9"/>
+    <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+    <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  </g>
+  <path class="ln f-paper" d="M-50,16 C-66,16 -64,-4 -48,-2 C-50,-16 -30,-20 -22,-10 C-16,-20 0,-20 4,-10 C12,-20 32,-18 32,-6 C46,-12 60,0 50,16 Z"/>
+</g>
+<g class="label"><rect class="tag" x="442" y="150" width="116" height="24"/><text class="lbl" x="500" y="167" text-anchor="middle">Cloud agents</text></g>
+
+<!-- run with -->
+<g class="wob">
+  <path class="edge" d="M592,148 C606,184 600,224 578,262"/>
+  <path class="head" d="M576,247 L577,263 L591,256"/>
+</g>
+<text class="hand" x="582" y="214" text-anchor="end">run with</text>
+
+<!-- pstack's skills: a knife roll, unrolled, a knife in every pocket -->
+<g class="lift">
+  <rect class="ln f-paper" x="466" y="272" width="142" height="58" rx="4"/>
+  <g transform="rotate(-8 484 298)"><rect class="ln f-ink" x="478" y="258" width="12" height="40" rx="5"/><circle class="f-paper" cx="484" cy="268" r="1.5"/><circle class="f-paper" cx="484" cy="282" r="1.5"/></g>
+  <g transform="rotate(5 508 298)"><rect class="ln f-ink" x="502" y="250" width="12" height="48" rx="5"/><circle class="f-paper" cx="508" cy="261" r="1.5"/><circle class="f-paper" cx="508" cy="276" r="1.5"/></g>
+  <g transform="rotate(-4 532 298)"><rect class="ln f-ink" x="526" y="262" width="12" height="36" rx="5"/><circle class="f-paper" cx="532" cy="271" r="1.5"/><circle class="f-paper" cx="532" cy="284" r="1.5"/></g>
+  <g transform="rotate(7 556 298)"><rect class="ln f-ink" x="550" y="254" width="12" height="44" rx="5"/><circle class="f-paper" cx="556" cy="264" r="1.5"/><circle class="f-paper" cx="556" cy="279" r="1.5"/></g>
+  <g transform="rotate(-6 580 298)"><rect class="ln f-ink" x="574" y="264" width="12" height="34" rx="5"/><circle class="f-paper" cx="580" cy="273" r="1.5"/><circle class="f-paper" cx="580" cy="285" r="1.5"/></g>
+  <path class="ln f-knife" d="M466,298 C470,294 478,293 484,296 C490,293 500,293 508,296 C514,293 524,293 532,296 C538,293 548,293 556,296 C562,293 572,293 580,296 C586,293 600,293 608,297 L608,326 C608,329 606,330 604,330 L470,330 C467,330 466,328 466,326 Z"/>
+  <path class="on-ln" d="M496,300 L496,326 M520,300 L520,326 M544,300 L544,326 M568,300 L568,326 M592,300 L592,326"/>
+  <rect class="ln f-knife" x="604" y="268" width="18" height="66" rx="8"/>
+  <path class="ln" d="M622,300 C632,296 636,306 628,310 C622,314 630,322 636,318"/>
+</g>
+<g class="label"><rect class="tag" x="478" y="342" width="124" height="24"/><text class="lbl" x="540" y="359" text-anchor="middle">pstack's skills</text></g>
+</svg>

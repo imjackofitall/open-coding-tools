@@ -19,25 +19,13 @@ In the kitchen's words: an agent harness is **the cook's kit**, the orchestrator
 
 ## Lauren's setup
 
-```mermaid
-flowchart TB
-  L[Lauren] -->|a message or a webhook| B[Grok Bot: the orchestrator]
-  B -->|launches| A[Cloud agents]
-  A -->|run with| P[pstack's skills]
-```
+{% drawing "drawings/jstack/orchestrator-lauren.svg" %}
 
 Grok Bot runs routines that a message or a webhook wakes; pstack's `make-bot-ui` skill builds a page whose buttons wake one. Her posts describe launching cloud agents with it. Her agent harness is Cursor's agent; pstack also runs in Claude Code through an adapter that skips the steps only Cursor can do.
 
 ## This site's chef's setup
 
-```mermaid
-flowchart TB
-  C[The chef] -->|a team, a worktree each| N[nodeterm: the orchestrator]
-  N -->|opens| CC[Claude Code]
-  N -->|opens| CX[Codex]
-  N -->|opens| O[omp]
-  CC & CX & O -->|read| K[The kitchen's files]
-```
+{% drawing "drawings/jstack/orchestrator-nodeterm.svg" %}
 
 Three agent harnesses side by side under one orchestrator, all reading the same kitchen. omp runs in nodeterm as a custom agent. Changing a cook from Claude Code to Codex changes nothing in the kitchen and nothing in nodeterm.
 
