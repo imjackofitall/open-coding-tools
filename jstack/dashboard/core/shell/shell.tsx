@@ -1,0 +1,172 @@
+"use client";
+// The display's frame: a skip link, the top bar (kitchen, stream state, Appearance), the sidebar of
+// modules with icon, name and badge, and the open module under its h1. From makersketch's
+// app/page.tsx; the module list, names and the chef come from the kitchen's DashConfig.
+//
+// Keys: 1 to 9 and 0 open modules in sidebar order, `/` searches the sidebar, Escape leaves the search.
+// The open module is in the hash (#ci), so a reload or a link keeps it.
+import { CircleHelp } from "lucide-react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import type { DashConfig, ModuleDef, Sources, Written } from "../contract";
+import { Age, Badge, Empty, Missing, Tooltips } from "../ui/ui";
+import Appearance from "./appearance";
+import { fromHash, inField, keyAction, keyFor } from "./keys";
+import { useLive, type Phase } from "./live";
+import "./shell.css";
+
+/** The parts of a module the page needs; derive and the rest stay on the server. */
+export type ShellModule = Pick<ModuleDef<Sources, any>, "id" | "title" | "icon" | "View">;
+
+export type ShellProps = {
+  config: Pick<DashConfig, "kitchen" | "chef" | "modules">;
+  /** By id. An id in config.modules with no entry here shows as Missing. */
+  modules: Record<string, ShellModule>;
+};
+
+/** What a badge means, for a screen reader and the tooltip. */
+export const badgeLabel = (title: string, value: number | string, chef: string) =>
+  typeof value === "number" ? `${title}: ${value} waiting on ${chef}` : `${title}: ${value}`;
+
+/** The module's name, or its id when the kitchen lists a module that does not exist. */
+const titleOf = (modules: ShellProps["modules"], id: string) => modules[id]?.title ?? id;
+
+function Status({ phase, at }: { phase: Phase; at: number }) {
+  if (phase === "live") return <span className="live on" role="status">Live</span>;
+  if (phase === "connecting" && !at) return <span className="live" role="status">Connecting…</span>;
+  // Stale data is never shown as live: say so, and how old it is.
+  return (
+    <span className="live lost" role="status">
+      Reconnecting{at ? <> · last update <Age since={at} /></> : null}
+    </span>
+  );
+}
+
+export function Shell({ config, modules }: ShellProps) {
+  const ids = config.modules;
+  const [id, setId] = useState(ids[0]);
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const { seen, phase, at } = useLive(id);
+
+  const go = useCallback((next: string) => {
+    history.replaceState(null, "", `#${next}`);
+    setId(next);
+  }, []);
+
+  useEffect(() => {
+    const read = () => {
+      const h = fromHash(location.hash, ids);
+      if (h) setId(h);
+    };
+    const key = (e: KeyboardEvent) => {
+      const action = keyAction({ key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, inField: inField(e.target) }, ids);
+      if (!action) return;
+      e.preventDefault();
+      if ("go" in action) go(action.go);
+      else search.current?.focus();
+    };
+    read();
+    addEventListener("hashchange", read);
+    addEventListener("keydown", key);
+    return () => (removeEventListener("hashchange", read), removeEventListener("keydown", key));
+  }, [ids, go]);
+
+  useEffect(() => {
+    if (id) document.title = `${titleOf(modules, id)} · ${config.kitchen}`;
+  }, [id, modules, config.kitchen]);
+
+  const write = useCallback(
+    async (action: string, input: unknown): Promise<Written> => {
+      try {
+        const r = await fetch("/api/write", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ module: id, action, input }) });
+        return (await r.json()) as Written;
+      } catch (e) {
+        return { ok: false, why: `could not reach the display: ${String(e)}` };
+      }
+    },
+    [id],
+  );
+
+  const q = query.trim().toLowerCase();
+  const shown = ids.filter((m) => !q || m.includes(q) || titleOf(modules, m).toLowerCase().includes(q));
+  const mod = id ? modules[id] : undefined;
+  const section = id ? seen?.sections[id] : undefined;
+
+  return (
+    <div className="dash">
+      <Tooltips />
+      <svg className="filters" aria-hidden="true">
+        <defs>
+          <filter id="w1">
+            <feTurbulence type="fractalNoise" baseFrequency="0.019" numOctaves={3} seed={7} result="n" />
+            <feDisplacementMap in="SourceGraphic" in2="n" scale={2.6} xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+          <filter id="w2">
+            <feTurbulence type="fractalNoise" baseFrequency="0.026" numOctaves={2} seed={21} result="n" />
+            <feDisplacementMap in="SourceGraphic" in2="n" scale={3.4} xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        </defs>
+      </svg>
+      <a className="skip btn small" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}>
+        <span>Skip to content</span>
+      </a>
+      <header className="top">
+        <a className="brand" href={ids[0] ? `#${ids[0]}` : "#"} onClick={(e) => (e.preventDefault(), ids[0] && go(ids[0]))}>
+          {config.kitchen} <small>kitchen display</small>
+        </a>
+        <Status phase={phase} at={at} />
+        <Appearance />
+      </header>
+      <div className="wrap">
+        <nav className="side tabs" aria-label="Modules">
+          <input
+            ref={search}
+            className="find"
+            type="search"
+            placeholder="Search modules (/)"
+            aria-label="Search modules"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") (setQuery(""), e.currentTarget.blur());
+              else if (e.key === "Enter" && shown[0]) (go(shown[0]), setQuery(""), document.getElementById("main")?.focus());
+            }}
+          />
+          {shown.map((m) => {
+            const def = modules[m];
+            const Icon = def?.icon ?? CircleHelp;
+            const title = titleOf(modules, m);
+            const k = keyFor(ids.indexOf(m));
+            const value = seen?.badges[m];
+            return (
+              <a key={m} href={`#${m}`} aria-current={m === id ? "page" : undefined} data-tip={k ? `${title} (${k})` : title} onClick={(e) => (e.preventDefault(), go(m))}>
+                <Icon className="ico" size={18} aria-hidden />
+                <span className="name">{title}</span>
+                {value != null && <Badge value={value} label={badgeLabel(title, value, config.chef)} />}
+              </a>
+            );
+          })}
+          {q && !shown.length && <p className="keys">No module matches “{query}”.</p>}
+          <p className="keys">
+            <kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd> open a module; <kbd>/</kbd> searches
+          </p>
+        </nav>
+        <main id="main" tabIndex={-1}>
+          {/* The shell draws each module's h1, so it is always the first heading read. Views start at h2. */}
+          <h1>{id ? titleOf(modules, id) : config.kitchen}</h1>
+          {!id ? (
+            <Missing file="dash.config.ts" why="lists no modules." />
+          ) : !mod ? (
+            <Missing file={`modules/${id}/`} why={`dash.config.ts lists ${id}, but no module has that id.`} />
+          ) : section === undefined ? (
+            <Empty>{phase === "live" ? `The server sent no section for ${id}.` : "Reading the sources…"}</Empty>
+          ) : (
+            <Suspense fallback={<Empty>Loading {mod.title}…</Empty>}>
+              <mod.View section={section} write={write} />
+            </Suspense>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

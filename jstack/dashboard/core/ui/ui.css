@@ -1,0 +1,21 @@
+/* The display's small parts, on @open-coding-tools/design's tokens (themes.css, and the
+   Sketchbook ones in sketchbook.css). Every rule is under .dash, so it holds whatever order the
+   design's stylesheets load in. From makersketch's dashboard.css. */
+
+.dash kbd { font: 600 .72rem var(--mono); padding: .05rem .35rem; border-radius: 5px; border: 1px solid var(--edge); background: var(--panel); color: var(--primary); }
+
+.dash .badge { min-width: 1.35rem; padding: 0 .4rem; border-radius: 999px; text-align: center; font: 700 .72rem/1.35rem var(--font); color: #fff; background: var(--warning); }
+:root[data-mode="dark"] .dash .badge { color: #111; }
+@media (prefers-color-scheme: dark) { :root:not([data-mode="light"]) .dash .badge { color: #111; } }
+:root[data-scheme="sketchbook"] .dash .badge { color: var(--ink-on-pastel); border: 1.3px solid var(--ink); background: var(--apricot); }
+
+.dash .empty { color: var(--secondary); text-align: center; margin-top: 12vh; }
+
+.dash .missing { margin: 0; padding: .5rem .7rem; border-radius: var(--radius-s); background: color-mix(in srgb, var(--warning) 12%, transparent); font-size: .9rem; }
+.dash .missing strong { color: var(--warning); }
+.dash .missing span { display: block; font: .78rem/1.35 var(--mono); color: var(--secondary); overflow-wrap: anywhere; }
+:root[data-scheme="sketchbook"] .dash .missing strong { color: var(--ink); }
+
+/* The tooltip sits in the top layer, outside .dash when it is portalled to body. */
+.app-tip { position: fixed; inset: auto; margin: 0; z-index: 100; width: max-content; max-width: min(24rem, calc(100vw - 16px)); padding: .6rem .8rem; border: 1px solid color-mix(in srgb, CanvasText 20%, Canvas); border-radius: 10px; color-scheme: light; background: Canvas; color: CanvasText; font: 450 .82rem/1.5 var(--font); text-align: left; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow) 18%, transparent); }
+:root[data-scheme="sketchbook"] .app-tip { border-radius: 8px 10px 9px 11px; font-family: var(--body); }

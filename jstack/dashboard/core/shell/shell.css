@@ -1,0 +1,52 @@
+/* The shell on @open-coding-tools/design: docs.css already draws .top, .brand, .look, .wrap and
+   .side (and sketchbook-docs.css the Sketchbook current page). This adds only the display's pieces.
+   Every rule is under .dash, so it holds whatever order the design's stylesheets load in.
+   From makersketch's dashboard.css. */
+
+/* Two columns, the modules and the page; the page uses the width. */
+.dash .wrap { grid-template-columns: 12.5rem minmax(0, 1fr); max-width: 116rem; gap: 1.5rem; }
+.dash main { max-width: none; padding-top: 1.5rem; }
+.dash main:focus { outline: none; }
+
+/* Skip to content: above the page until a keyboard reaches it (off to the side would widen the page). */
+.dash .skip { position: fixed; top: -100vh; left: 1rem; z-index: 100; }
+.dash .skip:focus { top: .5rem; }
+
+/* Stream state: green when live; Reconnecting in the warning colour, never hidden. */
+.dash .live { margin-left: auto; font-size: .8rem; color: var(--secondary); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dash .live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--secondary); }
+.dash .live.on::before { background: var(--success); }
+.dash .live.lost { color: var(--warning); font-weight: 650; }
+.dash .live.lost::before { background: var(--warning); }
+:root[data-scheme="sketchbook"] .dash .live.lost { color: var(--ink); }
+.dash .top .look { margin-left: .5rem; }
+
+/* Modules: icon, name and badge; the open one a filled row with an accent edge. */
+.dash .tabs a { display: flex; align-items: center; gap: .6rem; padding: .45rem .6rem; font-weight: 550; color: var(--secondary); }
+.dash .tabs a:hover { color: var(--primary); }
+.dash .tabs a[aria-current] { color: var(--primary); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border: 0; box-shadow: inset 3px 0 0 var(--accent); padding: .45rem .6rem; font-weight: 700; }
+:root[data-scheme="sketchbook"] .dash .tabs a[aria-current] { box-shadow: none; background: none; color: var(--ink-on-pastel); }
+.dash .tabs .ico { flex: none; }
+.dash .tabs .name { flex: 1; min-width: 0; }
+.dash .tabs .keys { margin: 1.25rem .6rem 0; font-size: .75rem; color: var(--secondary); }
+.dash .find { width: 100%; margin: 0 0 .6rem; padding: .4rem .6rem; font: 500 .88rem var(--font); color: var(--primary); background: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius-s); }
+:root[data-scheme="sketchbook"] .dash .find { border: 1.3px solid var(--ink); border-radius: 8px 11px 7px 10px; }
+
+/* An iPad in portrait (834 px) and narrower: the sidebar becomes a grid of icons with names under
+   the top bar. It wraps and never scrolls sideways. */
+@media (max-width: 900px) {
+  .dash .wrap { display: block; padding: 0 1rem; }
+  .dash .top { flex-wrap: wrap; row-gap: .4rem; }
+  /* No room for Live; Reconnecting stays. */
+  .dash .live.on { display: none; }
+  .dash .top:has(.live.on) .look { margin-left: auto; }
+  .dash .tabs { display: grid; position: static; grid-template-columns: repeat(auto-fit, minmax(4.1rem, 1fr)); gap: 2px .25rem; max-height: none; overflow: visible;
+    margin: 0 -1rem; padding: .35rem .75rem; background: var(--canvas); border-bottom: 1px solid var(--hairline); }
+  :root[data-scheme="sketchbook"] .dash .tabs { border-bottom: 1.4px dashed var(--ink-faint); }
+  .dash .tabs .keys, .dash .find { display: none; }
+  .dash .tabs a { position: relative; flex-direction: column; gap: .1rem; padding: .3rem .1rem .25rem; font-size: .7rem; line-height: 1.15; text-align: center; min-width: 0; overflow-wrap: anywhere; }
+  .dash .tabs a[aria-current] { box-shadow: inset 0 -3px 0 var(--accent); padding: .3rem .1rem .25rem; }
+  :root[data-scheme="sketchbook"] .dash .tabs a[aria-current] { box-shadow: none; }
+  .dash .tabs .name { flex: none; }
+  .dash .tabs .badge { position: absolute; top: 0; right: .15rem; min-width: 1.1rem; padding: 0 .25rem; font-size: .62rem; line-height: 1.1rem; }
+}
