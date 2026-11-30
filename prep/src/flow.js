@@ -282,7 +282,7 @@ export class Run {
     for (const p of WRITES.filter((p) => !this.plate.includes(p))) {
       this.#note(`this repo's git ignores ${p}, so step 10 leaves it out of the commit and it stays on this machine`, "warn");
     }
-    this.work = ["sync", "gates", "card", "build", "keygen", "login"].some((k) => ["todo", "update"].includes(st[k]?.state));
+    this.work = ["sync", "gates", "card", "build", "key", "login"].some((k) => ["todo", "update"].includes(st[k]?.state));
     if (this.work && f.dirty.length) {
       throw new Fail(3, {
         exit: 3,
@@ -331,7 +331,7 @@ export class Run {
   async #kitchenRun() {
     const { flags, facts: f, st, repo } = this;
     if (!this.work) {
-      this.#note(`ALREADY PLATED · JSTACK ${this.version} · NOTHING TO DO`);
+      this.#note(`already plated with jstack ${this.version}`);
       if (f.dirty.length) this.#note(`not committed yet: ${shq(commands({ j: this.j, plate: this.plate }).add)} && git commit`, "warn");
       return this.#end(0, "already plated: nothing to do");
     }
@@ -406,9 +406,9 @@ export class Run {
       await this.#done(`built in ${Math.round(r.ms / 1000)} s`);
     }
 
-    // 8: the keygen.
+    // 8: the owner key.
     if (!this.mac) await this.#skip(8, "macOS only");
-    else if (st.keygen.state === "done") await this.#skip(8, "already done");
+    else if (st.key.state === "done") await this.#skip(8, "already done");
     else {
       this.#step(8);
       // Whether the item was there before this step: undo deletes it only when this run made it.
@@ -418,7 +418,7 @@ export class Run {
       const r = this.#must(await this.#sh(c().start));
       this.manifest.set({ displayStarted: true });
       this.#must(await this.#sh(c().status));
-      this.#note(before ? "KEY FOUND IN THE KEYCHAIN · NOT MADE AGAIN." : "KEY MADE AND KEPT IN YOUR LOGIN KEYCHAIN. PREP NEVER SAW IT.");
+      this.#note(before ? "key found in the Keychain, not made again" : "key made and kept in your login Keychain. Prep never saw it");
       this.#note(`to read it: security find-generic-password -s "jstack dash" -a "${this.card.name}" -w`);
       const url = r.out.match(/https?:\/\/\S+/)?.[0] ?? `http://127.0.0.1:${this.card.port}/`;
       await this.#done(`the display answers on ${url}`);
@@ -495,7 +495,7 @@ export class Run {
     await this.#done("previewed");
     const later = [
       [7, "build", [c.install]],
-      [8, "keygen", [...(f.running ? [c.stop] : []), c.start, c.status]],
+      [8, "key", [...(f.running ? [c.stop] : []), c.start, c.status]],
       [9, "login", [this.wantLogin ? c.serviceInstall : c.serviceRemove]],
     ];
     for (const [n, name, argvs] of later) {

@@ -1,7 +1,7 @@
 // A made-up run as timed events, for driving the show with a fake clock. Nothing here runs a command.
-export const STEPS = ["checks", "checkout", "kitchen", "sync", "gates", "card", "build", "keygen", "login", "plate"];
+export const STEPS = ["checks", "checkout", "kitchen", "sync", "gates", "card", "build", "key", "login", "plate"];
 
-/** Events up to a point in the run: "checks", "sheet", "build", "failed", "keygen", "nfo", "plated". */
+/** Events up to a point in the run: "checks", "sheet", "build", "failed", "key", "notes", "plated". */
 export function runTo(stop) {
   const out = [];
   let at = 0;
@@ -35,9 +35,9 @@ export function runTo(stop) {
   }
   e({ type: "result", n: 7, cmd: "dashboard/bin/dash install", exit: 0, ms: 74000 });
   e({ type: "done", n: 7, ms: 74000, summary: "built" });
-  e({ type: "step", n: 8, name: "keygen", title: "keygen" });
+  e({ type: "step", n: 8, name: "key", title: "key" });
   e({ type: "command", n: 8, cmd: "dashboard/bin/dash start", pid: 4343 });
-  if (stop === "keygen") return out;
+  if (stop === "key") return out;
   e({ type: "line", n: 8, stream: "out", text: "the display answers on http://127.0.0.1:3333" });
   e({ type: "result", n: 8, cmd: "dashboard/bin/dash start", exit: 0, ms: 2000 });
   e({ type: "done", n: 8, ms: 2000, summary: "key made" });

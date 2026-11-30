@@ -27,7 +27,7 @@ test("fresh: everything to do", async () => {
   const { f, s } = await probe(kitchen(parent, "fresh"));
   assert.equal(f.lock, null);
   assert.equal(f.kitchen, "fresh");
-  assert.deepEqual(pick(s), { sync: "todo", gates: "todo", card: "todo", build: "skip", keygen: "skip", login: "skip" });
+  assert.deepEqual(pick(s), { sync: "todo", gates: "todo", card: "todo", build: "skip", key: "skip", login: "skip" });
 });
 
 test("synced and wired: sync and gates done, the card to do", async () => {
@@ -35,7 +35,7 @@ test("synced and wired: sync and gates done, the card to do", async () => {
   sync(dir);
   hooks(dir);
   const { s } = await probe(dir);
-  assert.deepEqual(pick(s), { sync: "done", gates: "done", card: "todo", build: "skip", keygen: "skip", login: "skip" });
+  assert.deepEqual(pick(s), { sync: "done", gates: "done", card: "todo", build: "skip", key: "skip", login: "skip" });
 });
 
 test("an old lock: sync is an update", async () => {
@@ -80,7 +80,7 @@ test("built on macOS: build done, the display to start; built before a sync upda
   write(dir, "dashboard/.next/BUILD_ID", "abc\n");
   let { f, s } = await probe(dir, true);
   assert.equal(f.running, false);
-  assert.deepEqual(pick(s), { sync: "done", gates: "done", card: "done", build: "done", keygen: "todo" });
+  assert.deepEqual(pick(s), { sync: "done", gates: "done", card: "done", build: "done", key: "todo" });
   fs.rmSync(path.join(dir, "kitchen/worker.md"));
   const lock = JSON.parse(fs.readFileSync(path.join(dir, "kitchen/jstack.lock"), "utf8"));
   delete lock.files["worker.md"];

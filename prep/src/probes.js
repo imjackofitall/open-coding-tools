@@ -177,10 +177,10 @@ export function states(f, mac) {
   s.gates = synced && noChange(f.hooks) ? { state: "done" } : { state: "todo" };
   s.card = f.hasConfig && f.ignored ? { state: "done" } : { state: "todo" };
   if (!mac) {
-    for (const k of ["build", "keygen", "login"]) s[k] = { state: "skip", why: "macOS only" };
+    for (const k of ["build", "key", "login"]) s[k] = { state: "skip", why: "macOS only" };
   } else {
     s.build = f.built && synced ? { state: "done" } : f.built ? { state: "update" } : { state: "todo" };
-    s.keygen = f.running && s.build.state === "done" ? { state: "done" } : f.running ? { state: "update" } : { state: "todo" };
+    s.key = f.running && s.build.state === "done" ? { state: "done" } : f.running ? { state: "update" } : { state: "todo" };
   }
   return s;
 }

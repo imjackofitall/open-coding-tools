@@ -22,8 +22,8 @@ const CORNERS = { tl: "┌╭┏", tr: "┐╮┓", bl: "└╰┗", br: "┘╯
 
 /**
  * A drawn box. `seed` picks the look; boil by changing it among 3 to 5 fixed seeds. Corners pick from look-alikes,
- * lines are mostly `─` with a rare `╌`. dashed: a failed panel. double: the NFO and the keygen. shadow: the second
- * pen pass one cell down and right in paper-deep.
+ * lines are mostly `─` with a rare `╌`. dashed: a failed panel. double: the install notes and the owner key.
+ * shadow: the second pen pass one cell down and right in paper-deep.
  */
 export function box(cells, x, y, w, h, colour, { seed = 0, dashed = false, double = false, shadow = false, ground, P } = {}) {
   if (w < 2 || h < 2) return;
@@ -106,7 +106,7 @@ export function arrow(cells, x0, y0, x1, y1, colour, seed, upTo = 1) {
   brailleDots(cells, dots, colour);
 }
 
-/** Pipe shading for one copper bar colour: [top, bottom] pixels, lighter over darker. */
+/** Pipe shading for one ticket's colour on the rail: [top, bottom] pixels, lighter over darker. */
 export function pipe(colour, P) {
   const lit = P.paperName === "day" ? mix(colour, 0xffffff, 0.35) : mix(colour, 0xffffff, 0.3);
   const shade = mix(colour, P.paperDeep, 0.35);
@@ -117,10 +117,10 @@ const STATE_COLOUR = { todo: "inkFaint", running: "sky", done: "mint", failed: "
 export const STATE_GLYPH = { todo: "·", running: "▸", done: "✓", failed: "✗", stopped: "✗", skip: "-", update: "↻" };
 
 /**
- * The copper band: one half-block bar per step, labelled, shaded like a pipe. Running bobs to the tune's row clock;
- * every other state holds still. Build's bar splits into its three segments.
+ * The ticket rail: one half-block ticket per step, labelled, shaded like a pipe. Running bobs to the tune's row clock;
+ * every other state holds still. Build's ticket splits into its three segments.
  */
-export function copperBand(cells, y, x0, w, steps, { P, tier, row = 0, calm = false }) {
+export function ticketRail(cells, y, x0, w, steps, { P, tier, row = 0, calm = false }) {
   const count = steps.length;
   if (!count) return;
   steps.forEach((s, i) => {
@@ -158,10 +158,10 @@ export function copperBand(cells, y, x0, w, steps, { P, tier, row = 0, calm = fa
 }
 
 /**
- * The DYCP scroller: each letter lifted to the upper or lower row by its own sine. rows 1 makes it a flat ticker.
+ * The ticker's wave: each letter lifted to the upper or lower row by its own sine. rows 1 makes it a flat ticker.
  * `colourAt(i)` colours letter i of the text.
  */
-export function dycp(cells, y, x0, w, text, offset, phase, { rows = 2, colourAt, bg, held = false }) {
+export function waveText(cells, y, x0, w, text, offset, phase, { rows = 2, colourAt, bg, held = false }) {
   const chars = [...text];
   for (let c = 0; c < w; c++) {
     const i = offset + c;
@@ -172,7 +172,7 @@ export function dycp(cells, y, x0, w, text, offset, phase, { rows = 2, colourAt,
   }
 }
 
-/** C64 static: random shade glyphs in a colour near paper. */
+/** Static: random shade glyphs in a colour near paper. */
 export function staticNoise(cells, x0, y0, w, h, colour, frame) {
   const g = [0x2596, 0x2597, 0x2598, 0x259d, 0x259a, 0x259e, 0x2591];
   for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
@@ -180,7 +180,7 @@ export function staticNoise(cells, x0, y0, w, h, colour, frame) {
   }
 }
 
-/** The keygen's key field: shade glyphs that never encode anything. */
+/** The owner key's field: shade glyphs that never encode anything. */
 export function shimmer(cells, x, y, n, colour, frame) {
   const g = "▓▒░";
   for (let i = 0; i < n; i++) {
@@ -189,10 +189,10 @@ export function shimmer(cells, x, y, n, colour, frame) {
   }
 }
 
-/** The 86 burst: braille fractals and maths glyphs drifting over a panel's border, never its text. t is 0 to 1. */
-export function virusBurst(cells, x, y, w, h, t, P, seed) {
+/** The 86 burst: braille scribble and crossings-out drifting over a panel's border, never its text. t is 0 to 1. */
+export function eightySix(cells, x, y, w, h, t, P, seed) {
   if (t >= 1) return;
-  const glyphs = "∑∂∫λ∞";
+  const glyphs = "✗╳×";
   const fade = mix(P.neon.red, P.ink, t);
   const n = 2 * (w + h);
   for (let k = 0; k < n; k++) {

@@ -65,7 +65,7 @@ route). Text is exactly what the command printed: no colour added, nothing trimm
 | `end` | `exit`, `summary`, `run` (the manifest path, or `null`) | last, once. `exit` is prep's exit code |
 
 Step names, in order, on the kitchen route: `checks`, `checkout`, `kitchen`, `sync`, `gates`, `card`, `build`,
-`keygen`, `login`, `plate`. On the workshop route (the chosen repo is the checkout): `checks`, `checkout`, `kitchen`,
+`key`, `login`, `plate`. On the workshop route (the chosen repo is the checkout): `checks`, `checkout`, `kitchen`,
 `install`, `docs`, `tests`.
 
 Step 7's three segments light on its own `line` events: `$ npm install`, `copied … to …`, `$ npm run build`.

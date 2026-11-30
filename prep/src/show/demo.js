@@ -15,7 +15,7 @@ const events = new Events({ yes: !!flags.yes });
 const face = await attach(events, { ...flags, repo: "/nonexistent-demo-repo" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms / speed));
 const emit = (ev) => events.emit(ev);
-const STEPS = ["checks", "checkout", "kitchen", "sync", "gates", "card", "build", "keygen", "login", "plate"];
+const STEPS = ["checks", "checkout", "kitchen", "sync", "gates", "card", "build", "key", "login", "plate"];
 let pid = 41000;
 
 async function run(n, cmd, lines, { exit = 0, gap = 30 } = {}) {
@@ -64,7 +64,7 @@ emit({ type: "sheet", repo: "/Users/ben/src/makersketch", version: "sha256:1a2b3
   { n: 5, name: "gates", title: "gates", state: "todo", cmds: ["python3 kitchen/cli/jstack.py hooks --kitchen . --runtime claude-code --json"], writes: ".claude/settings.json" },
   { n: 6, name: "card", title: "card", state: "todo", cmds: ["dashboard/bin/dash init --kitchen makersketch --chef Ben --port 3333 --modules overview,git,machine"], writes: "2 files, 1 line" },
   { n: 7, name: "build", title: "build", state: "todo", cmds: ["dashboard/bin/dash install"], writes: "node_modules, .next", network: true },
-  { n: 8, name: "keygen", title: "keygen", state: "todo", cmds: ["dashboard/bin/dash start"], writes: "a Keychain item" },
+  { n: 8, name: "key", title: "key", state: "todo", cmds: ["dashboard/bin/dash start"], writes: "a Keychain item" },
   { n: 9, name: "login", title: "login", state: "todo", cmds: ["dashboard/bin/dash service install"], writes: "a LaunchAgent" },
   { n: 10, name: "plate", title: "plate", state: "todo", cmds: ["on a key, at the end"], writes: "a commit" }] });
 await events.ask({ id: "fire", text: "Fire the run sheet?", choices: [{ value: "fire", label: "fire", key: "enter" }, { value: "d", label: "dry run" }], default: "fire" });
@@ -102,11 +102,12 @@ if (failAt === 7) {
 } else {
   await run(7, "dashboard/bin/dash install", build, { gap: 90 });
   emit({ type: "done", n: 7, ms: 74000, summary: "built" });
-  emit({ type: "step", n: 8, name: "keygen", title: "keygen" });
-  await events.ask({ id: "generate", n: 8, text: "Generate the owner token?", choices: [{ value: true, label: "generate", key: "enter" }, { value: false, label: "skip" }], default: true });
+  emit({ type: "step", n: 8, name: "key", title: "key" });
+  await events.ask({ id: "start", n: 8, text: "Start the display? Its first start makes the owner key.", choices: [{ value: true, label: "start", key: "enter" }, { value: false, label: "skip" }], default: true });
   await run(8, "dashboard/bin/dash start", ["starting the display on 127.0.0.1:3333", "the display answers on http://127.0.0.1:3333"], { gap: 1200 });
   await run(8, "dashboard/bin/dash status", ["running, pid 51234, http://127.0.0.1:3333"]);
-  emit({ type: "done", n: 8, ms: 2600, summary: "key made and kept in your login Keychain. prep never saw it." });
+  emit({ type: "note", n: 8, level: "info", text: "key made and kept in your login Keychain. Prep never saw it" });
+  emit({ type: "done", n: 8, ms: 2600, summary: "the display answers on http://127.0.0.1:3333" });
   await sleep(2500);
   emit({ type: "step", n: 9, name: "login", title: "login" });
   const login = await events.ask({ id: "login", n: 9, text: "Start the display at login? It writes ~/Library/LaunchAgents/com.jstack.dash.makersketch.plist, no sudo.", choices: [{ value: false, label: "no" }, { value: true, label: "yes" }], default: false });

@@ -147,7 +147,7 @@ export async function attach(events, flags = {}, io = {}) {
   return {
     show,
     close: async () => {
-      // The end stays up (the NFO, or the failure and its fix) until q.
+      // The end stays up (the install notes, or the failure and its fix) until q.
       if (show.m.end) await done;
       off();
       clearTimeout(timer); clearTimeout(kick); clearTimeout(resizeTimer); clearTimeout(escTimer);

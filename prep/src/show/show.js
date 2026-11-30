@@ -135,7 +135,7 @@ export class Show {
     }
     const { ui, m } = this;
     if (ui.overlay === "about") { ui.overlay = null; return null; }
-    if (ui.overlay === "trainer") {
+    if (ui.overlay === "keys") {
       if (k === "c" || k === "C") this.calm = !this.calm;
       else if (k === "m" || k === "M") ui.sound = SOUNDS[(SOUNDS.indexOf(ui.sound) + 1) % 3];
       else if ((k === "l" || k === "L") && m.failure?.log) return { do: "log", path: m.failure.log };
@@ -148,10 +148,10 @@ export class Show {
       const reply = this.askKey(k);
       if (reply) return reply;
     }
-    ui.revealAll = true; // any key shows the whole tracker pattern
+    ui.revealAll = true; // any key shows the whole docket
     switch (k) {
       case "a": ui.overlay = "about"; return null;
-      case "?": ui.overlay = "trainer"; return null;
+      case "?": ui.overlay = "keys"; return null;
       case "c": this.calm = !this.calm; return null;
       case "m": ui.sound = SOUNDS[(SOUNDS.indexOf(ui.sound) + 1) % 3]; return null;
       case "l": return m.failure?.log ? { do: "log", path: m.failure.log } : null;

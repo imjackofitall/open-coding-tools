@@ -2,12 +2,12 @@
 // Any key skips to the closing wipe (150 ms); Esc skips to the first screen with no wipe.
 import { BOLD, ITALIC, strWidth } from "./cells.js";
 import { drawPose, DOG_H, DOG_W } from "./chipolata.js";
-import { chrome, drawFace, faceRows } from "./face.js";
-import { box, brailleDots, copperBand, dycp, grid, roughLine, staticNoise } from "./fx.js";
+import { drawFace, faceRows, faceWidth, steel } from "./face.js";
+import { box, brailleDots, ticketRail, waveText, grid, roughLine, staticNoise } from "./fx.js";
 import { tally } from "./model.js";
 import { mix, tierHasDog } from "./palette.js";
-import { layout, LOGO_W } from "./screens.js";
-import { releaseName, scrolltext } from "./words.js";
+import { layout, LOGO, LOGO_W } from "./screens.js";
+import { rundown, versionLabel } from "./words.js";
 
 export const ROW = 120; // 125 BPM at speed 6
 export const BAR = 16 * ROW; // 1.92 s
@@ -44,8 +44,8 @@ export function drawIntro(cells, v, t, cut) {
     const span = cut === "calm" ? 300 : 8 * ROW;
     const k = Math.min(1, t / span);
     const ink = Array(10).fill(P.ink);
-    const colours = cut === "calm" || k < 1 || v.tier === "e" ? ink : chrome(P, 10);
-    drawFace(cells, "JKC", logoX, logoY, { scale: 2, wide: 2, colours, reveal: (px) => px < k * 17 });
+    const colours = cut === "calm" || k < 1 || v.tier === "e" ? ink : steel(P, 10);
+    drawFace(cells, LOGO, logoX, logoY, { scale: 2, wide: 2, colours, reveal: (px) => px < k * faceWidth(LOGO) });
     if (cut === "short" && t >= 8 * ROW && t < 10 * ROW && v.tier !== "e") sheen(cells, logoX, logoY, (t - 8 * ROW) / (2 * ROW), P);
     if (cut === "short" || k >= 1) tag(cells, cx, logoY + faceRows(2), cut === "short" ? Math.min(1, (t - 8 * ROW) / (6 * ROW)) : 1, P);
     return;
@@ -67,32 +67,33 @@ export function drawIntro(cells, v, t, cut) {
   }
   if (t < 8 * ROW) return;
 
-  // 8 to 15: the ticket, a box in four strokes with the nib at the head; JKC PRESENTS types a letter a row.
+  // 8 to 15: the ticket, a box in four strokes with the nib at the head; the order types in a letter a row.
   const tw = 24, tx = cx - 12, ty = top;
   const strokeK = Math.min(4, (t - 8 * ROW) / (2 * ROW));
   ticket(cells, tx, ty, tw, 3, strokeK, P, v);
-  const typed = "JKC PRESENTS".slice(0, Math.max(0, Math.floor((t - 8 * ROW) / ROW) + 1));
-  cells.text(cx - 6, ty + 1, typed, P.ink, undefined, BOLD);
+  const order = "1 x KITCHEN";
+  const typed = order.slice(0, Math.max(0, Math.floor((t - 8 * ROW) / ROW) + 1));
+  cells.text(cx - Math.floor(order.length / 2), ty + 1, typed, P.ink, undefined, BOLD);
 
-  // Bar 2: JKC lands as red, green and blue copies sliding together, meeting on beat 3; then chrome and a sheen.
+  // Bar 2: PREP lands as red, green and blue copies sliding together, meeting on beat 3; then steel and a sheen.
   if (t >= BAR) {
     const meet = BAR + 8 * ROW;
     const k = ease((t - BAR) / (meet - BAR));
     if (t < meet && v.tier !== "e") {
       const off = Math.round((1 - k) * 14);
-      drawFace(cells, "JKC", logoX - off, logoY, { scale: 2, wide: 2, colours: Array(10).fill(P.neon.red) });
-      drawFace(cells, "JKC", logoX + off, logoY, { scale: 2, wide: 2, colours: Array(10).fill(P.neon.blue) });
-      drawFace(cells, "JKC", logoX, logoY - Math.round((1 - k) * 3), { scale: 2, wide: 2, colours: Array(10).fill(P.neon.green) });
+      drawFace(cells, LOGO, logoX - off, logoY, { scale: 2, wide: 2, colours: Array(10).fill(P.neon.red) });
+      drawFace(cells, LOGO, logoX + off, logoY, { scale: 2, wide: 2, colours: Array(10).fill(P.neon.blue) });
+      drawFace(cells, LOGO, logoX, logoY - Math.round((1 - k) * 3), { scale: 2, wide: 2, colours: Array(10).fill(P.neon.green) });
     } else {
       const wave = t >= 4 * BAR && !v.calm ? (row) => Math.round(Math.sin((t - 4 * BAR) / 240 + row * 0.8)) : undefined;
-      const colours = v.tier === "e" ? Array(10).fill(P.ink) : chrome(P, 10);
-      drawFace(cells, "JKC", logoX, logoY, { scale: 2, wide: 2, colours, foot: v.tier === "e" ? 0 : P.inkQuiet, shift: wave });
+      const colours = v.tier === "e" ? Array(10).fill(P.ink) : steel(P, 10);
+      drawFace(cells, LOGO, logoX, logoY, { scale: 2, wide: 2, colours, foot: v.tier === "e" ? 0 : P.inkQuiet, shift: wave });
       if (t < meet + 2 * ROW && v.tier !== "e") sheen(cells, logoX, logoY, (t - meet) / (2 * ROW), P);
       tag(cells, cx, logoY + faceRows(2), Math.min(1, (t - meet) / (4 * ROW)), P);
     }
   }
 
-  // Bar 3: one copper bar per step rolls in; each takes its colour the moment its probe returns, grey until then.
+  // Bar 3: one ticket per step slides on to the rail; each takes its colour the moment its probe returns, grey until then.
   const bandY = logoY + faceRows(2) + 3;
   if (t >= 2 * BAR) {
     const steps = v.m.steps.map((s, i) => {
@@ -102,7 +103,7 @@ export function drawIntro(cells, v, t, cut) {
     });
     const n = steps.filter(Boolean).length;
     const bw = Math.min(cells.w - 4, 100);
-    copperBand(cells, bandY, cx - Math.floor(bw / 2), Math.floor((bw * n) / steps.length), steps.filter(Boolean), { P, tier: v.tier, row: Math.floor(t / ROW), calm: v.calm });
+    ticketRail(cells, bandY, cx - Math.floor(bw / 2), Math.floor((bw * n) / steps.length), steps.filter(Boolean), { P, tier: v.tier, row: Math.floor(t / ROW), calm: v.calm });
   }
 
   // Bar 4: the static lines, typed on the beat. A probe not back by row 64 reads `checking`.
@@ -117,15 +118,15 @@ export function drawIntro(cells, v, t, cut) {
     });
   }
 
-  // Bars 5 and 6: the scroller opens; Chipolata trots in from the left and sits on the downbeat of bar 6.
+  // Bars 5 and 6: the ticker opens; Chipolata trots in from the left and sits on the downbeat of bar 6.
   if (t >= 4 * BAR) {
     for (let x = 0; x < cells.w; x++) cells.put(x, L.groundY, 0x2550, P.inkFaint);
     const pos = ((t - 4 * BAR) * 6) / 1000;
-    const text = " ".repeat(cells.w) + scrolltext(slots(v));
+    const text = " ".repeat(cells.w) + rundown(slots(v));
     const shift = Math.floor(pos);
     const pastels = [P.rose, P.apricot, P.lemon, P.mint, P.sky, P.lilac];
     const colourAt = (i) => (v.tier === "e" || P.paperName === "day" ? P.ink : pastels[Math.floor((i + shift) / 4) % 6]);
-    dycp(cells, L.scrollY, 1, cells.w - 2, [...text].slice(shift).join(""), 0, shift * 0.45 + t / 400, { rows: L.small || v.calm ? 1 : 2, colourAt });
+    waveText(cells, L.scrollY, 1, cells.w - 2, [...text].slice(shift).join(""), 0, shift * 0.45 + t / 400, { rows: L.small || v.calm ? 1 : 2, colourAt });
     if (tierHasDog(v.tier) && !L.small) {
       const sitAt = 5 * BAR;
       const k = Math.min(1, (t - 4 * BAR) / (sitAt - 4 * BAR));
@@ -152,7 +153,7 @@ export function staticLines(v, late) {
   const sha = (m.tape.get(2)?.lines ?? []).map((l) => l.text.trim()).find((x) => /^[0-9a-f]{7,12}$/.test(x));
   const probesMs = m.probes.length && m.probes.every((p) => p.ms !== undefined) ? Math.max(...m.probes.map((p) => p.ms)) : null;
   return [
-    releaseName(m.version),
+    versionLabel(m.version),
     `for ${kitchen ?? wait}${m.chef ? ` · chef ${m.chef}` : ""}`,
     `from ${m.oct ?? wait}${sha ? ` at ${sha}` : ""}`,
     m.sheet ? `${m.steps.length} steps · ${c.done} done · ${c.todo + c.update} to do${probesMs !== null ? ` · probes took ${probesMs} ms` : ""}` : `${m.steps.length} steps · ${wait}`,
@@ -193,7 +194,7 @@ function tag(cells, cx, y, k, P) {
   const w = LOGO_W + 6;
   const dots = roughLine((cx - w / 2) * 2, y * 4 + 1, (cx + w / 2) * 2, y * 4 + 2, 31, k);
   brailleDots(cells, dots, P.inkSoft);
-  const text = "prep · the jstack kitchen crew";
+  const text = "jstack, set up before service";
   const n = Math.floor(k * text.length);
   cells.text(cx - Math.floor(text.length / 2), y + 1, text.slice(0, n), P.inkSoft, undefined, ITALIC);
 }

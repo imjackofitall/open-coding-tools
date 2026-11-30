@@ -1,11 +1,11 @@
-// What the scroller says: the scrolltext (plan §6.1), the greets (§6.2) and the run's news (§6.3).
+// What the ticker says: the run-down (plan §6.1), the thanks (§6.2) and the run's news (§6.3).
 import fs from "node:fs";
 import path from "node:path";
 
-/** The release name in scene form: `sha256:1a2b…` becomes `SHA256-1A2B…`. A missing version reads UNKNOWN. */
-export function releaseName(version, platform = process.platform) {
-  const v = version ? String(version).replace(/[:/ ]/g, "-").toUpperCase() : "UNKNOWN";
-  return `JSTACK.${v}.${platform === "darwin" ? "MACOS" : platform.toUpperCase()}-JKC`;
+/** The version as sync reports it, and the system: `jstack sha256:1a2b… on macOS`. A missing version reads unknown. */
+export function versionLabel(version, platform = process.platform) {
+  const os = platform === "darwin" ? "macOS" : platform === "linux" ? "Linux" : platform;
+  return `jstack ${version ? String(version) : "unknown"} on ${os}`;
 }
 
 /** Sibling folders of the checkout that hold kitchen/jstack.lock: read, never written. */
@@ -22,58 +22,54 @@ export function otherKitchens(oct, repo) {
   }
 }
 
-export function greets({ chef, kitchen, others = [] }) {
-  return [
-    `${(chef ?? "the chef").toUpperCase()} AND ${(kitchen ?? "the kitchen").toUpperCase()}`,
-    ...others.map((k) => k.toUpperCase()),
-    "LAUREN TAN, FOR PSTACK AND THE KITCHEN IT'S MODELLED ON",
-    "BIRGITTA BÖCKELER, FOR HARNESS ENGINEERING",
-    "JAKE VAN CLIEF AND DAVID MCDERMOTT, FOR INTERPRETABLE CONTEXT",
-    "THE SKETCHBOOK IN PACKAGES/DESIGN, FOR THE PAPER AND THE PEN",
-    "CHIPOLATA, WHO LIVES UNDER THE PASS",
-    "OPENMPT, WHOSE OPENMPT123 RENDERS THE TUNES",
-    "DRPETTER, FOR SFXR, THE STINGS' RECIPE",
-    "KARSTEN OBARSKI, FOR FOUR CHANNELS IN 1987",
-    "RESEARCH ARTS, WHO DREW THE SCREENS IN HACKERS",
-    "RESPECT TO THE CRACKERS AND CODERS: RAZOR 1911, FAIRLIGHT, PARADOX, KEFRENS, FUTURE CREW. AND TO THE ANSI ARTISTS: ACID, ICE",
-  ];
-}
+/** The people and tools prep stands on. */
+export const THANKS = [
+  "Lauren Tan, for pstack and the kitchen it's modelled on",
+  "Birgitta Böckeler, for Harness Engineering",
+  "Jake Van Clief and David McDermott, for Interpretable Context",
+  "The Sketchbook in packages/design, for the paper and the pen",
+  "OpenMPT, whose openmpt123 renders the tunes",
+  "DrPetter, for sfxr, which the stings are made from",
+];
 
-/** The whole scrolltext. A slot with no value reads UNKNOWN, never 0. */
-export function scrolltext({ version, kitchen, toGo, chef, others, size }) {
+/** The whole run-down, in capitals. A slot with no value reads UNKNOWN, never 0. */
+export function rundown({ version, kitchen, toGo, others = [], size }) {
   const K = kitchen ? kitchen.toUpperCase() : "UNKNOWN";
-  const nodeModules = size ? `NO GREETS TO NODE_MODULES, ${size} OF IT, YOU KNOW WHAT YOU DID` : "NO GREETS TO NODE_MODULES, YOU KNOW WHAT YOU DID";
   return [
-    `YES CHEF! JKC BRINGS YOU JSTACK ${version ? String(version).toUpperCase() : "UNKNOWN"} FOR ${K}`,
-    "NO CRACK NEEDED THIS TIME. JSTACK IS MADE TO BE COPIED. EVERY KITCHEN COPIES IT AND SENDS BACK WHAT IT SHARPENS",
-    `${toGo ?? "UNKNOWN"} STEPS TO GO. EACH ONE IS A REAL COMMAND AND EVERY LINE IT PRINTS LANDS ON THIS SCREEN`,
+    `PREP IS SETTING UP JSTACK ${version ? String(version).toUpperCase() : "UNKNOWN"} IN ${K}`,
+    "JSTACK IS MADE TO BE COPIED. EVERY KITCHEN TAKES A COPY AND SENDS BACK WHAT IT SHARPENS",
+    `${toGo ?? "UNKNOWN"} STEPS TO GO. EACH ONE IS A REAL COMMAND, AND EVERY LINE IT PRINTS ENDS UP ON THIS SCREEN`,
     "THE ONLY TRAFFIC OFF THIS MACHINE IS GIT AND NPM DOING THEIR JOBS",
     `NO SUDO. NOTHING WRITTEN OUTSIDE ${K} BAR ONE LAUNCHAGENT, AND ONLY IF YOU SAY SO`,
+    ...(others.length ? [`OTHER KITCHENS ON THIS MACHINE: ${others.map((k) => k.toUpperCase()).join(", ")}`] : []),
     "CHIPOLATA IS UNDER THE PASS. MIND THE DOG",
-    `GREETS FLY OUT TO ... ${greets({ chef, kitchen, others }).join(" ... ")}`,
-    nodeModules,
-    "PRESS ANY KEY, CHEF. JKC SIGNING OFF. HEARD?",
+    `BUILT ON WORK BY ${THANKS.map((t) => t.toUpperCase()).join(" ... ")}`,
+    size ? `NODE_MODULES CAME TO ${size}. BLAME NPM` : "NODE_MODULES WILL BE BIG. BLAME NPM",
+    "ANY KEY WHEN YOU'RE READY, CHEF",
   ].join(" ... ");
 }
 
 /** Sentence case for Calm: the same words, not shouted. */
 export function sentenceCase(s) {
   return s.toLowerCase().replace(/(^|[.!?·:] +|\.\.\. )([a-z])/g, (_, a, b) => a + b.toUpperCase())
-    .replace(/\bjkc\b/g, "JKC").replace(/\bjstack\b/g, "jstack").replace(/\bnpm\b/g, "npm");
+    .replace(/\bjstack\b/g, "jstack").replace(/\bnpm\b/g, "npm");
 }
+
+/** The line between loops of the run-down, and the news when a run ends well. */
+export const LOT = "THAT'S THE LOT";
 
 const SEP = "  ≈≈  ";
 
 /**
- * The scroller's queue. Newest news first, a failure jumps the queue; with nothing new for 30 s it reads the
- * greets. The offset moves at 6 letters a second in Live, 4 in Calm, on the show's clock.
+ * The ticker's queue. Newest news first, a failure jumps the queue; with nothing new for 30 s it reads the
+ * run-down. The offset moves at 6 letters a second in Live, 4 in Calm, on the show's clock.
  */
 export class Ticker {
   constructor() {
     this.text = "";
     this.seen = 0; // news items already queued
     this.lastNewsAt = -Infinity;
-    this.signedOff = false;
+    this.between = false;
     this.base = 0; // letters dropped off the front
   }
 
@@ -90,7 +86,7 @@ export class Ticker {
     return { text: [...this.text].slice(start, start + width).join(""), first: start + this.base };
   }
 
-  next(m, { greetsText, running }) {
+  next(m, { rundownText, running }) {
     const fresh = m.news.slice(this.seen);
     if (fresh.length) {
       const urgent = fresh.filter((x) => x.urgent);
@@ -100,8 +96,8 @@ export class Ticker {
       return pick.text;
     }
     if (running && m.now - this.lastNewsAt < 30000) return running;
-    this.signedOff = !this.signedOff;
-    return this.signedOff ? greetsText : "JKC SIGNING OFF";
+    this.between = !this.between;
+    return this.between ? rundownText : LOT;
   }
 }
 

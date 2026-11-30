@@ -11,7 +11,7 @@ export const KITCHEN = [
   { n: 5, name: "gates", title: "the gates", writes: ".claude/settings.json" },
   { n: 6, name: "card", title: "the kitchen's card", writes: "dashboard/dash.config.ts, dashboard/.gitignore, .gitignore" },
   { n: 7, name: "build", title: "the build", writes: "dashboard/node_modules/, dashboard/.next/", network: true, mac: true },
-  { n: 8, name: "keygen", title: "the keygen", writes: ".scratch/dash/, a Keychain item", mac: true },
+  { n: 8, name: "key", title: "the owner key", writes: ".scratch/dash/, a Keychain item", mac: true },
   { n: 9, name: "login", title: "start at login", writes: "~/Library/LaunchAgents/", mac: true },
   { n: 10, name: "plate", title: "plate it", writes: "a commit" },
 ];

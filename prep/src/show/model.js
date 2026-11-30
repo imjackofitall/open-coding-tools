@@ -1,9 +1,10 @@
 // The show's picture of the run, folded from B2's events (prep/SEAMS.md). Pure: no terminal, no clock of its own.
 import { stripEscapes } from "./cells.js";
+import { LOT } from "./words.js";
 
-export const KITCHEN_STEPS = ["checks", "checkout", "kitchen", "sync", "gates", "card", "build", "keygen", "login", "plate"];
+export const KITCHEN_STEPS = ["checks", "checkout", "kitchen", "sync", "gates", "card", "build", "key", "login", "plate"];
 const TITLES = { checks: "checks", checkout: "checkout", kitchen: "kitchen", sync: "sync", gates: "gates", card: "card",
-  build: "build", keygen: "keygen", login: "login", plate: "plate", install: "install", docs: "docs", tests: "tests" };
+  build: "build", key: "key", login: "login", plate: "plate", install: "install", docs: "docs", tests: "tests" };
 const TAPE_KEEP = 2000;
 // Step 7's three parts light on dash's own markers (plan §7.8).
 const SEGMENTS = [/^\$ npm install\b/, /^copied .* to /, /^\$ npm run build\b/];
@@ -14,7 +15,7 @@ export function createModel() {
     steps: KITCHEN_STEPS.map((name, i) => step(i + 1, name)),
     current: 0, // the step whose tape is up
     tape: new Map(), // n -> { cmds: [{cmd, pid, exit, ms, lines}], lines: [{text, stream}], count }
-    probes: [], // step 1's commands, as towers: { cmd, tool, exit, version, at }
+    probes: [], // step 1's commands, a column each: { cmd, tool, exit, version, at }
     ask: null, sheet: null, failure: null, stopped: null, end: null, notes: [], news: [], answers: {},
     lines: 0, lastLineAt: 0, lastEventAt: 0, now: 0, began: false,
   };
@@ -165,7 +166,7 @@ export function apply(m, ev) {
     }
     case "end": {
       m.end = { ...ev };
-      if (ev.exit === 0) news(m, everythingDone(m) ? `ALREADY PLATED · JSTACK ${m.version ?? "UNKNOWN"} · NOTHING TO DO` : "JKC SIGNING OFF", ev.at);
+      if (ev.exit === 0) news(m, everythingDone(m) ? `ALREADY PLATED · JSTACK ${m.version ?? "UNKNOWN"} · NOTHING TO DO` : LOT, ev.at);
       break;
     }
   }

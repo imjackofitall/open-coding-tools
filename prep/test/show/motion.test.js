@@ -83,18 +83,18 @@ for (const paper of ["night", "day"]) {
       feed(f, runTo("failed"), 0);
       cases.push([`failure ${calm ? "calm" : "live"}`, frames(f, 1500, 4500)]);
       const k = makeShow({ paper, calm });
-      feed(k, runTo("keygen"));
-      cases.push([`keygen ${calm ? "calm" : "live"}`, frames(k, 2000, 5000)]);
+      feed(k, runTo("key"));
+      cases.push([`key ${calm ? "calm" : "live"}`, frames(k, 2000, 5000)]);
       const n = makeShow({ paper, calm });
-      feed(n, runTo("nfo"));
-      cases.push([`nfo ${calm ? "calm" : "live"}`, frames(n, 2000, 5000)]);
+      feed(n, runTo("notes"));
+      cases.push([`notes ${calm ? "calm" : "live"}`, frames(n, 2000, 5000)]);
     }
     for (const [name, fs] of cases) assert.ok(worstFlashes(fs) <= 3, `${name}: ${worstFlashes(fs)} changes in one second`);
   });
 }
 
 test("9. output holds still: with the tape unchanged for 5 s, no output cell changes glyph or colour", () => {
-  for (const stop of ["build", "failed", "sheet", "keygen"]) {
+  for (const stop of ["build", "failed", "sheet", "key"]) {
     const s = makeShow();
     feed(s, runTo(stop));
     const fs = frames(s, 3000, 8000);
@@ -114,7 +114,7 @@ test("9. output holds still: with the tape unchanged for 5 s, no output cell cha
 
 test("10. calm: at most 4 frames a second, no transition over 150 ms, and something moves every second", () => {
   assert.ok(WIPE <= 150 && CUTS.calm.end - CUTS.calm.wipeAt <= 150);
-  for (const stop of ["build", "sheet", "nfo"]) {
+  for (const stop of ["build", "sheet", "notes"]) {
     const s = makeShow({ calm: true, cut: "calm" });
     feed(s, runTo(stop));
     const fs = frames(s, 0, 6000);

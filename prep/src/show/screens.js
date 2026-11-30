@@ -2,11 +2,11 @@
 // view draws the same frame, so tests can step a fake clock through it.
 import { BOLD, ITALIC, REVERSE, strWidth } from "./cells.js";
 import { DOG_H, drawPose, poseFor } from "./chipolata.js";
-import { chrome, drawFace, faceRows, faceWidth } from "./face.js";
-import { arrow, boilSeed, box, brailleDots, copperBand, dycp, grid, rnd, roughLine, shimmer, STATE_GLYPH, virusBurst } from "./fx.js";
+import { steel, drawFace, faceRows, faceWidth } from "./face.js";
+import { arrow, boilSeed, box, brailleDots, ticketRail, waveText, grid, rnd, roughLine, shimmer, STATE_GLYPH, eightySix } from "./fx.js";
 import { dogPhase, everythingDone, tally } from "./model.js";
 import { mix, tierHasDog } from "./palette.js";
-import { greets, releaseName, runningLine, scrolltext } from "./words.js";
+import { rundown, runningLine, THANKS, versionLabel } from "./words.js";
 
 export const GATES = ["REPO-ONLY PATHS", "SCOPED SEARCHES", "NO SCRATCH SCRIPTS", "NO IN-PLACE EDITS",
   "ARCHIVE NOT DELETE", "NO PAID ROUTE", "NO NEW TELEMETRY", "STATUS CLAIMS"];
@@ -35,13 +35,13 @@ export function render(cells, v) {
   const L = layout(cells.w, cells.h, v.tier);
   v.L = L;
   header(cells, v);
-  copperBand(cells, 1, 1, cells.w - 2, bandSteps(v.m), { P, tier: v.tier, row: v.row, calm: v.calm });
+  ticketRail(cells, 1, 1, cells.w - 2, bandSteps(v.m), { P, tier: v.tier, row: v.row, calm: v.calm });
   const screen = pickScreen(v);
   v.screen = screen;
   SCREENS[screen](cells, L.content, v);
   gutter(cells, v);
   ground(cells, v);
-  scroller(cells, v);
+  tickerRow(cells, v);
   return screen;
 }
 
@@ -53,13 +53,13 @@ function bandSteps(m) {
 export function pickScreen(v) {
   const { m, ui } = v;
   if (ui.overlay) return ui.overlay;
-  if (m.end && m.end.exit === 0) return nothingRan(m) ? "plated" : "nfo";
+  if (m.end && m.end.exit === 0) return nothingRan(m) ? "plated" : "notes";
   if (m.failure || m.stopped) return "step";
   if (m.sheet && m.current <= 3 && (!m.ask || m.ask.n === undefined || m.ask.n >= 4 || /sheet|fire|run/i.test(m.ask.id))) return "sheet";
   const s = stepUp(m);
   if (!s) return "checks";
   if (s.name === "checks") return "checks";
-  if (s.name === "keygen") return "keygen";
+  if (s.name === "key") return "key";
   return "step";
 }
 
@@ -88,7 +88,7 @@ function header(cells, v) {
     cells.put(x++, 0, ch.codePointAt(0), lit, undefined, BOLD);
   }
   const kitchen = m.kitchen ?? (m.repo ? m.repo.split("/").pop() : null);
-  let rel = releaseName(m.version);
+  let rel = versionLabel(m.version);
   const room = rx - x - 4 - (kitchen ? strWidth(kitchen) + 3 : 0);
   if (strWidth(rel) > room) rel = room > 8 ? `${rel.slice(0, room - 1)}…` : "";
   if (rel) x = cells.text(x, 0, ` ▸ ${rel}`, P.inkSoft, undefined, 0, hold);
@@ -187,21 +187,21 @@ function ground(cells, v) {
   if (L.gutter) cells.put(L.gutter, L.groundY, 0x2567, P.inkFaint);
 }
 
-function scroller(cells, v) {
+function tickerRow(cells, v) {
   const { P, L, m, ticker } = v;
   const rows = L.small || v.calm ? 1 : L.scrollRows;
-  const extras = { greetsText: v.greetsText ?? scrolltext(textSlots(v)), running: runningLine(m) };
+  const extras = { rundownText: rundown(textSlots(v)), running: runningLine(m) };
   const { text, first } = ticker.window(m, v.scrollPos, cells.w - 2, { calm: v.calm, extras });
   const pastels = [P.rose, P.apricot, P.lemon, P.mint, P.sky, P.lilac];
   const colourAt = (i) => (v.tier === "e" || P.paperName === "day" ? P.ink : pastels[Math.floor((first + i) / 4) % 6]);
   cells.rect(0, L.scrollY, cells.w, L.scrollRows, P.paper);
-  dycp(cells, L.scrollY, 1, cells.w - 2, text, 0, first * 0.12 + v.ms / 500, { rows, colourAt });
+  waveText(cells, L.scrollY, 1, cells.w - 2, text, 0, first * 0.12 + v.ms / 500, { rows, colourAt });
 }
 
 export function textSlots(v) {
   const { m } = v;
   const c = tally(m);
-  return { version: m.version, kitchen: m.kitchen ?? m.repo?.split("/").pop(), toGo: c.todo + c.update, chef: m.chef, others: v.others ?? [] };
+  return { version: m.version, kitchen: m.kitchen ?? m.repo?.split("/").pop(), toGo: c.todo + c.update, others: v.others ?? [] };
 }
 
 // ─── screens ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -224,7 +224,7 @@ function stepScreen(cells, r, v) {
   let y = r.y + title(cells, r, s.title, v);
   const rest = () => ({ x: r.x, y, w: r.w, h: r.y + r.h - y });
   if (s.name === "kitchen" || s.name === "checkout") y += record(cells, rest(), s, v);
-  if (s.name === "sync" && s.state === "done") y += tracker(cells, rest(), s, v);
+  if (s.name === "sync" && s.state === "done") y += docket(cells, rest(), s, v);
   if (s.name === "gates" && s.state === "done") y += stamps(cells, rest(), s, v);
   if (s.name === "card") y += card(cells, rest(), v);
   let bottom = r.y + r.h;
@@ -323,7 +323,7 @@ function failPanel(cells, r, v) {
     if (y < r.y + r.h - 1) cells.text(r.x + 2, y, keysFor(v), P.inkSoft, undefined, 0, { maxX: r.x + r.w - 3 });
     // The 86 burst plays once, for a second, over the border and never the text.
     const t = (v.ms - (v.failSince ?? v.ms)) / 1000;
-    if (!v.calm && t < 1) virusBurst(cells, r.x, r.y, r.w - 1, r.h, t, P, f.n ?? 7);
+    if (!v.calm && t < 1) eightySix(cells, r.x, r.y, r.w - 1, r.h, t, P, f.n ?? 7);
   } else if (m.stopped) {
     cells.text(r.x + 2, r.y + 1, `stopped by you at ${m.stopped.time}`, P.ink, undefined, BOLD, hold);
     cells.text(r.x + 2, r.y + 2, "the next prep picks up from here", P.inkSoft, undefined, ITALIC);
@@ -382,7 +382,7 @@ function askPanel(cells, r, v) {
   }
 }
 
-/** Step 1 as the City of Text: a tower per tool, sky while checking, mint found, rose missing, the word always. */
+/** Step 1: a column per tool, sky while checking, mint found, rose missing, the word always. */
 function checks(cells, r, v) {
   const { m, P } = v;
   const y = r.y + title(cells, r, "checks", v);
@@ -458,8 +458,8 @@ function sheet(cells, r, v) {
   if (m.ask) askPanel(cells, { x: r.x, y: r.y + r.h - askH, w: r.w, h: askH }, v);
 }
 
-/** Step 4's envelope as a tracker pattern: ADD, CHG, DEL, a row a frame, any key shows all. */
-function tracker(cells, r, s, v) {
+/** Step 4's envelope as a delivery docket: added, changed, removed, a row a frame, any key shows all. */
+function docket(cells, r, s, v) {
   const { m, P } = v;
   const env = envelope(m.tape.get(s.n), "sync");
   if (!env?.data) return 0;
@@ -469,12 +469,12 @@ function tracker(cells, r, s, v) {
   const h = Math.min(total + 2, Math.max(4, Math.floor(r.h * 0.6)));
   const cw = Math.floor((r.w - 6) / 3);
   cells.text(r.x, r.y, `done in ${sec(s.ms)}`, P.inkQuiet, undefined, ITALIC);
-  ["ADD", "CHG", "DEL"].forEach((k, i) => cells.text(r.x + 4 + i * cw, r.y + 1, k, P.ink, undefined, BOLD));
+  ["ADDED", "CHANGED", "REMOVED"].forEach((k, i) => cells.text(r.x + 4 + i * cw, r.y + 1, k, P.ink, undefined, BOLD));
   const shown = Math.min(sweep, total);
   const first = Math.max(0, shown - (h - 2));
   for (let row = first; row < shown; row++) {
     const y = r.y + 2 + row - first;
-    cells.text(r.x, y, row.toString(16).padStart(3, "0"), P.inkQuiet);
+    cells.text(r.x, y, String(row + 1).padStart(3), P.inkQuiet);
     [added, changed, removed].forEach((list, i) => {
       const f = list[row];
       cells.text(r.x + 4 + i * cw, y, f ?? "···", f ? P.ink : P.inkFaint, undefined, 0, { hold: !!f, maxX: r.x + 4 + (i + 1) * cw - 1 });
@@ -554,27 +554,26 @@ function card(cells, r, v) {
   return h + 2;
 }
 
-/** Step 8: the keygen window. The key field shimmers while dash start runs; it never encodes the token. */
-function keygen(cells, r, v) {
+/** Step 8: the owner key. The key field shimmers while dash start runs; it never encodes the token. */
+function ownerKey(cells, r, v) {
   const { m, P } = v;
-  const s = m.steps.find((x) => x.name === "keygen");
+  const s = m.steps.find((x) => x.name === "key");
   const w = Math.min(r.w - 2, 52), h = 10;
   const x = r.x + Math.max(0, Math.floor((r.w - w) / 2)), y = r.y;
   box(cells, x, y, w, h, P.ink, { double: true, shadow: v.tier !== "e", ground: P.paperShade, P });
-  cells.text(x + 2, y, "[ JKC KEYGEN · DASH OWNER TOKEN ]", P.ink, P.paper, BOLD);
-  const kitchen = m.kitchen ?? m.repo?.split("/").pop() ?? "UNKNOWN";
+  cells.text(x + 2, y, "[ THE OWNER KEY ]", P.ink, P.paper, BOLD);
+  const kitchen = m.kitchen ?? m.repo?.split("/").pop() ?? "unknown";
   cells.text(x + 3, y + 1, "service  jstack dash", P.ink, P.paperShade, 0, hold);
-  cells.text(x + 3, y + 2, `name     ${kitchen}`, P.ink, P.paperShade, 0, hold);
+  cells.text(x + 3, y + 2, `account  ${kitchen}`, P.ink, P.paperShade, 0, hold);
   cells.text(x + 3, y + 3, "key      ", P.ink, P.paperShade);
   const running = s?.state === "running";
   if (running && !v.calm && v.tier !== "e") shimmer(cells, x + 12, y + 3, 19, mix(P.ink, P.sky, 0.3), Math.floor(v.ms / 83));
   else cells.text(x + 12, y + 3, running ? "▓▒░▓-░▒▓░-▒▓░▒-▓░▒▓" : s?.state === "done" ? "▓▓▓▓-▓▓▓▓-▓▓▓▓-▓▓▓▓" : "····-····-····-····", P.ink, P.paperShade);
   cells.text(x + 34, y + 3, "never shown", P.inkSoft, P.paperShade, ITALIC);
   const asked = m.ask && (m.ask.n === s?.n);
-  const gen = "[ GENERATE ]", about = "[ ABOUT ]";
-  cells.text(x + 8, y + 5, gen, asked ? P.onPastel : P.ink, asked && v.tier !== "e" ? P.lemon : P.paperShade, BOLD | (asked && v.tier === "e" ? REVERSE : 0), hold);
-  cells.text(x + w - 8 - about.length, y + 5, about, P.ink, P.paperShade, 0, hold);
-  const said = s?.state === "done" ? (s.summary || "KEY KEPT IN YOUR LOGIN KEYCHAIN. PREP NEVER SAW IT.").toUpperCase() : "♪ keygen for the pass · jkc 2026";
+  const go = "[ DASH START ]";
+  cells.text(x + 8, y + 5, go, asked ? P.onPastel : P.ink, asked && v.tier !== "e" ? P.lemon : P.paperShade, BOLD | (asked && v.tier === "e" ? REVERSE : 0), hold);
+  const said = s?.state === "done" ? s.summary || "Made and kept in your login Keychain. Prep never saw it." : "dash start makes it and keeps it in your login Keychain. Prep never sees it.";
   wrap(said, w - 6).slice(0, 2).forEach((line, i) => cells.text(x + 3, y + 7 + i, line, P.inkSoft, P.paperShade, 0, { hold: true, maxX: x + w - 2 }));
   let ty = y + h + 1;
   if (s?.state === "done") {
@@ -595,23 +594,26 @@ function displayUrl(m) {
   return null;
 }
 
-export const LOGO_W = faceWidth("JKC", 2);
+export const LOGO = "PREP";
+export const LOGO_W = faceWidth(LOGO, 2);
 
-/** The JKC logo in chrome, 5 rows. */
+/** The PREP logo in steel, 5 rows. */
 export function logoBlock(cells, x, y, v, opts = {}) {
-  const colours = v.tier === "e" ? Array(10).fill(v.P.ink) : chrome(v.P, 10);
-  drawFace(cells, "JKC", x, y, { scale: 2, wide: 2, colours, foot: v.tier === "e" ? 0 : v.P.inkQuiet, ...opts });
+  const colours = v.tier === "e" ? Array(10).fill(v.P.ink) : steel(v.P, 10);
+  drawFace(cells, LOGO, x, y, { scale: 2, wide: 2, colours, foot: v.tier === "e" ? 0 : v.P.inkQuiet, ...opts });
   return faceRows(2);
 }
 
-/** The end: an NFO in a double-line frame. The install notes are the commands that ran, with exit and time. */
-function nfo(cells, r, v) {
+/** The end: the install notes in a double-line frame, the commands that ran with exit and time. */
+function notes(cells, r, v) {
   const { m, P } = v;
   box(cells, r.x, r.y, r.w - 1, r.h, P.ink, { double: true, ground: P.paper, P });
   let y = r.y + 1;
   y += logoBlock(cells, r.x + 3, y, v);
-  cells.text(r.x + 3 + LOGO_W + 3, r.y + 2, releaseName(m.version), P.ink, undefined, BOLD, hold);
-  cells.text(r.x + 3 + LOGO_W + 3, r.y + 3, `for ${m.kitchen ?? m.repo?.split("/").pop() ?? "your kitchen"}${m.chef ? ` · chef ${m.chef}` : ""}`, P.inkSoft, undefined, ITALIC);
+  const side = { hold: true, maxX: r.x + r.w - 4 };
+  cells.text(r.x + 3 + LOGO_W + 3, r.y + 2, "READY FOR SERVICE", P.ink, undefined, BOLD, side);
+  cells.text(r.x + 3 + LOGO_W + 3, r.y + 3, versionLabel(m.version), P.ink, undefined, 0, side);
+  cells.text(r.x + 3 + LOGO_W + 3, r.y + 4, `for ${m.kitchen ?? m.repo?.split("/").pop() ?? "your kitchen"}${m.chef ? ` · chef ${m.chef}` : ""}`, P.inkSoft, undefined, ITALIC, side);
   y += 1;
   const lines = [["INSTALL NOTES", BOLD]];
   for (const s of m.steps.filter((x) => x.n >= 4)) {
@@ -623,8 +625,8 @@ function nfo(cells, r, v) {
   if (sync?.summary) lines.push([`changed: ${sync.summary}`, 0]);
   const url = displayUrl(m);
   if (url) lines.push([`the display: ${url}`, BOLD]);
-  lines.push(["npm filled its cache in ~/.npm; the first dash start added a Keychain item. Both are yours.", ITALIC]);
-  lines.push(["", 0], ["GREETS", BOLD], ...greets({ chef: m.chef, kitchen: m.kitchen, others: v.others }).map((g) => [g, 0]));
+  lines.push(["npm filled its cache in ~/.npm, and the first dash start added a Keychain item. Both are yours.", ITALIC]);
+  lines.push(["THANKS", BOLD], ...THANKS.map((t) => [t, 0]));
   const room = r.y + r.h - 2 - y;
   for (const [text, at] of lines.slice(0, room)) {
     const yy = y++;
@@ -642,7 +644,7 @@ function plated(cells, r, v) {
   const { m, P } = v;
   const rows = title(cells, r, "plated", v);
   cells.text(r.x, r.y + rows, "ALREADY PLATED", P.ink, undefined, BOLD, hold);
-  cells.text(r.x, r.y + rows + 2, `${releaseName(m.version)} · nothing to do`, P.ink, undefined, 0, hold);
+  cells.text(r.x, r.y + rows + 2, `${versionLabel(m.version)} · nothing to do`, P.ink, undefined, 0, hold);
   cells.text(r.x, r.y + rows + 3, `${m.kitchen ?? m.repo ?? ""}`, P.inkSoft, undefined, ITALIC, hold);
   cells.text(r.x, r.y + rows + 5, "[o] open the display   [q] quit", P.inkSoft);
 }
@@ -651,12 +653,12 @@ function about(cells, r, v) {
   const { P } = v;
   box(cells, r.x, r.y, r.w - 1, r.h, P.ink, { double: true, ground: P.paper, P });
   let y = r.y + 1 + logoBlock(cells, r.x + 3, r.y + 1, v);
-  cells.text(r.x + 3 + LOGO_W + 3, r.y + 2, "prep · the jstack kitchen crew", P.inkSoft, undefined, ITALIC);
+  cells.text(r.x + 3 + LOGO_W + 3, r.y + 2, "jstack, set up before service", P.inkSoft, undefined, ITALIC, { maxX: r.x + r.w - 4 });
   y++;
   const body = [
-    ...wrap(scrolltext(textSlots(v)), r.w - 8),
+    ...wrap(rundown(textSlots(v)), r.w - 8),
     "",
-    "Tunes and stings: JKC, CC BY 4.0 (prep's sound/CREDITS.md).",
+    "Tunes and stings: written for prep, CC BY 4.0 (prep's sound/CREDITS.md).",
     "Paper, ink and type: the Sketchbook, packages/design. Chipolata: jstack/mascot.",
     `Tier ${v.tier.toUpperCase()} · ${P.paperName} paper · ${process.env.TERM ?? "TERM unset"} · motion ${v.calm ? "calm" : "live"}`,
   ];
@@ -664,25 +666,27 @@ function about(cells, r, v) {
   cells.text(r.x + 3, r.y + r.h - 2, "any key goes back", P.inkSoft, undefined, ITALIC);
 }
 
-function trainer(cells, r, v) {
+/** The keys, on ?: every action and its key, and the toggles work from here. */
+function keys(cells, r, v) {
   const { P, ui } = v;
   const w = Math.min(r.w - 2, 44), h = 12;
   const x = r.x + Math.floor((r.w - w) / 2);
   box(cells, x, r.y, w, h, P.ink, { double: true, shadow: v.tier !== "e", ground: P.paperShade, P });
-  cells.text(x + 3, r.y + 1, "PREP +6 TRAINER", P.ink, P.paperShade, BOLD);
+  cells.text(x + 3, r.y + 1, "KEYS", P.ink, P.paperShade, BOLD);
+  const on = (b) => (b ? "on" : "off");
   const rows = [
-    `[C] CALM ..... ${v.calm ? "ON" : "OFF"}`,
-    `[M] SOUND .... ${ui.sound.toUpperCase()}`,
-    `[D] DRY RUN .. ${v.m.dryRun ? "ON" : "OFF"}`,
-    "[L] FULL LOG",
-    `[O] OFFLINE .. ${v.flags?.offline ? "ON" : "OFF"}`,
-    "[U] UNDO LAST RUN",
+    `[c] calm          ${on(v.calm)}`,
+    `[m] sound         ${ui.sound}`,
+    `[d] dry run       ${on(v.m.dryRun)}`,
+    "[l] full log",
+    `[o] offline       ${on(v.flags?.offline)}`,
+    "[u] undo the last run",
   ];
   rows.forEach((t, i) => cells.text(x + 3, r.y + 3 + i, t, P.ink, P.paperShade, 0, hold));
-  cells.text(x + 3, r.y + h - 2, "C and M toggle here · Esc goes back", P.inkSoft, P.paperShade, ITALIC);
+  cells.text(x + 3, r.y + h - 2, "c and m work from here · Esc goes back", P.inkSoft, P.paperShade, ITALIC);
 }
 
-const SCREENS = { checks, sheet, step: stepScreen, keygen, nfo, plated, about, trainer };
+const SCREENS = { checks, sheet, step: stepScreen, key: ownerKey, notes, plated, about, keys };
 
 // ─── text helpers ──────────────────────────────────────────────────────────────────────────────────────────────
 

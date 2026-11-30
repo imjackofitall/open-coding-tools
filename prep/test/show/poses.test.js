@@ -32,7 +32,7 @@ const STATES = [
   ["waiting on a choice", () => runTo("sheet"), ["sitting"]],
   ["prep needs you", () => [...runTo("sheet").slice(0, -1), ask("fix", "Run the fix?")], ["sniffing"]],
   ["a step failed", () => runTo("failed"), ["ears-flat"]],
-  ["everything landed", () => runTo("nfo"), ["tail-going"]],
+  ["everything landed", () => runTo("notes"), ["tail-going"]],
   ["nothing to do", () => runTo("plated"), ["asleep"]],
 ];
 

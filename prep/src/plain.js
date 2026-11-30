@@ -51,7 +51,7 @@ function plain(events, flags) {
     }
   }
 
-  out(`prep, plain mode: plain lines, no screen, no motion.${flags.dryRun ? " Dry run: nothing is written." : ""}`);
+  out(`prep in plain mode: no screen, no motion.${flags.dryRun ? " Dry run: nothing is written." : ""}`);
   events.on((ev) => {
     switch (ev.type) {
       case "begin":

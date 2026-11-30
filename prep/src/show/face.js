@@ -1,5 +1,5 @@
-// The display face: a 5x5 pixel font drawn in half-blocks, for JKC, PREP, screen titles and the kitchen's name.
-// Never for output. Scale 1 is 3 rows tall, scale 2 is 5 rows (each pixel two half-rows, chrome per half-row).
+// The display face: a 5x5 pixel font drawn in half-blocks, for PREP, screen titles and the kitchen's name.
+// Never for output. Scale 1 is 3 rows tall, scale 2 is 5 rows (each pixel two half-rows, steel per half-row).
 import { mix } from "./palette.js";
 
 const G = {
@@ -48,8 +48,8 @@ export function facePixels(word) {
   return rows;
 }
 
-/** Chrome: a vertical metal gradient per pixel row, sky over a dark horizon over warm sand, from the tokens. */
-export function chrome(P, rows) {
+/** Steel: a vertical metal gradient per pixel row, sky over a dark horizon over warm sand, from the tokens. */
+export function steel(P, rows) {
   const night = P.paperName !== "day";
   const stops = night
     ? [[0, P.ink], [0.4, P.sky], [0.5, P.paperShade], [0.55, P.apricot], [1, P.inkQuiet]]
@@ -67,7 +67,7 @@ export function chrome(P, rows) {
 
 /**
  * Draws a word in the face at (x, y). scale 1 or 2; wide 2 draws each pixel two columns wide, so pixels come out
- * square. `colours[halfRow]` colours a pixel row (chrome by default); `reveal(px, py)` false hides a pixel (for
+ * square. `colours[halfRow]` colours a pixel row (steel by default); `reveal(px, py)` false hides a pixel (for
  * draw-ons); `shift(row)` moves a cell row sideways (the wave). Returns the width drawn.
  */
 export function drawFace(cells, word, x, y, { scale = 2, wide = 1, colours, reveal, shift, foot = 0 } = {}) {
