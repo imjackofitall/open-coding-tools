@@ -46,7 +46,7 @@ The router may "Cite only principles whose leaf SKILL.md you read this session,"
 
 ## Recipes and pitfalls
 
-The guide ends with [prompts to copy and common mistakes](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/10-recipes-and-pitfalls.md). Three of the pitfalls:
+The guide ends with [prompts to copy and common mistakes](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/10-recipes-and-pitfalls.md). Three pitfalls:
 
 - Naming skills in the prompt reorders steps the playbook already sequences. State the goal.
 - A loop that cannot verify its own work "only makes unchecked work faster."

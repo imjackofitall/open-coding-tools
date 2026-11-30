@@ -5,7 +5,7 @@ summary: How pstack runs while the chef is away. autonomous-run drives one check
 order: 3
 ---
 
-Three playbooks run without the chef, each owning one job.
+Three playbooks run without the chef.
 
 | Playbook | Owns | Stops at |
 |---|---|---|
@@ -17,7 +17,7 @@ Three playbooks run without the chef, each owning one job.
 
 Irreversible writes still [pause](/pstack/#the-router). In autonomous-run and autopilot-full, each iteration or finished unit adds a row to a decision trail (`show-me-your-work`).
 
-autonomous-run adds its own. A watcher subagent wakes the run on an event such as CI, with a long heartbeat as fallback. Each iteration makes the smallest change the evidence justifies and reverts what did not help. Fixes found on the way are the run's, in their own PR. "A plateau is not a stop", and the predicate is never relaxed.
+autonomous-run adds more. A watcher subagent wakes the run on an event such as CI, with a long heartbeat as fallback. Each iteration makes the smallest change the evidence justifies and reverts what did not help. Fixes found on the way are the run's, in their own PR. "A plateau is not a stop", and the predicate is never relaxed.
 
 ## Autopilot-full and autopilot-stack
 
@@ -32,7 +32,7 @@ autopilot-stack stacks a PR only when it builds on another. A PR whose `git patc
 
 ## A PR under autopilot-full
 
-Three scenes of `models/autopilot/Autopilot.tla`, each checked by TLC against the same rules, as is the whole model.
+Three scenes of `models/autopilot/Autopilot.tla`. TLC checks each, and the whole model, against the same rules.
 
 {% chart "models/autopilot/Happy.mmd", "Nothing goes wrong. Tan: the owner. Teal: verification. Blue: landing." %}
 
