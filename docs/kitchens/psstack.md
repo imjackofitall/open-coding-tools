@@ -19,13 +19,7 @@ order: 2
 
 ## How a plate reaches main
 
-```mermaid
-flowchart TB
-  C[Cook commits at its station] --> L[Every lane passes]
-  L --> I[Squash onto local main]
-  I --> V[One version bump]
-  V --> P[The chef says push]
-```
+{% drawing "drawings/kitchens/psstack-push.svg" %}
 
 Every app commit bumps the version in three files, so parallel cooks would always conflict. Cooks commit without a bump; the executive chef squashes each slice onto local main and the hook bumps once.
 
@@ -56,7 +50,9 @@ Mined from 23 Claude Code sessions and 12 omp sessions (about 735 MB over two we
 ## Cost of turning on hosted CI
 
 ```mermaid
-xychart-beta
+xychart-beta horizontal
+  accTitle: Hosted CI per run
+  accDescr: A Windows check per release costs $0.03 a run; full CI on every push costs $0.52.
   title "Hosted CI per run (USD)"
   x-axis ["Windows check per release", "full CI on every push"]
   y-axis "USD" 0 --> 0.6

@@ -1,0 +1,142 @@
+<svg class="art art-mmain" viewBox="0 0 640 400" xmlns="http://www.w3.org/2000/svg">
+<!-- A slice's way to main, on mstack's page. The slice is a little CAD part, a cube on a plate.
+     Top row, left to right: a cook at a drafting table ships it; it takes one swim in the pool,
+     where the kitchen's Macs float on rubber rings, a tick on every screen. Then down the right
+     side and back along the bottom: a conveyor belt runs a batch of slices on a tray to main, a
+     covered dish on a cake stand; after landing, the heavy checks weigh it on a big floor scale.
+     psstack-push.svg is its sibling: there everything happens indoors, before main. -->
+<title>A slice's way to main</title>
+<desc>A cook at a drafting table ships its slice, a cube on a plate. It goes once into a pool where three Macs float on rubber rings, each with a tick on its screen: owed checks, once, in the pool. A conveyor belt, the merge queue batch, carries the slices on a tray to main, a covered dish on a cake stand. After landing, heavy checks weigh it on a big floor scale.</desc>
+<style>
+  .art-mmain .fine { stroke-width: 1.2px; }
+  .art-mmain .tick { stroke-width: 2.6px; }
+</style>
+
+<!-- the cook, at a drafting table -->
+<g class="wob" transform="translate(64,62)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob">
+  <path class="ln" d="M36,140 L28,176 M126,140 L134,176 M32,160 L130,160"/>
+  <path class="ln f-paper" d="M16,142 L146,142 L134,106 L28,106 Z"/>
+  <path class="ln f-metal" d="M14,142 L148,142 L148,147 L14,147 Z"/>
+  <path class="ln fine" d="M54,126 L70,126 L70,114 L54,114 Z M62,120 L78,120 L78,108 L62,108 Z M54,126 L62,120 M70,126 L78,120 M70,114 L78,108 M54,114 L62,108"/>
+  <path class="ln fine" d="M54,134 L70,134 M54,132 L54,136 M70,132 L70,136 M90,116 L118,116 M92,124 L112,124 M94,132 L120,132"/>
+  <path class="ln f-paper" d="M100,104 L126,92 L128,96 L102,108 Z"/>
+</g>
+<!-- the slice, ready to go -->
+<g class="lift">
+  <ellipse class="ln f-paper" cx="172" cy="134" rx="17" ry="4.5"/>
+  <path class="ln f-paper" d="M172,112 L181,116.5 L172,121 L163,116.5 Z"/>
+  <path class="ln f-cook" d="M163,116.5 L172,121 L172,131 L163,126.5 Z"/>
+  <path class="ln f-shade" d="M172,121 L181,116.5 L181,126.5 L172,131 Z"/>
+</g>
+<g class="label"><rect class="tag" x="8" y="182" width="176" height="24"/><text class="lbl" x="96" y="199" text-anchor="middle">Cook ships its slice</text></g>
+
+<g class="wob">
+  <path class="edge" d="M194,118 C206,106 216,101 230,101"/>
+  <path class="head" d="M218,94 L231,101 L218,108"/>
+</g>
+
+<!-- the pool: the kitchen's Macs on rubber rings, a tick on every screen; the slice takes one swim -->
+<g class="wob">
+  <rect class="ln f-paper" x="240" y="40" width="312" height="124" rx="14"/>
+  <rect class="ln f-check" x="252" y="52" width="288" height="100" rx="8"/>
+  <path class="on-ln" d="M266,134 c6,-4 12,-4 18,0 c6,4 12,4 18,0 M472,138 c6,-4 12,-4 18,0 c6,4 12,4 18,0 M346,66 c5,-3 10,-3 15,0 M434,64 c5,-3 10,-3 15,0"/>
+  <path class="ln" d="M522,52 L522,30 C522,22 532,22 532,30 M538,52 L538,30 C538,22 548,22 548,30 M522,40 L538,40"/>
+</g>
+<g class="wob">
+  <!-- three Macs -->
+  <ellipse class="ln f-paper" cx="300" cy="98" rx="26" ry="9"/>
+  <ellipse class="ln fine f-check" cx="300" cy="98" rx="12" ry="3"/>
+  <path class="ln f-metal" d="M283,95 L317,95 L313,90 L287,90 Z"/>
+  <rect class="ln f-metal" x="286" y="68" width="28" height="22" rx="3"/>
+  <rect class="ln fine f-paper" x="290" y="72" width="20" height="14" rx="1.5"/>
+  <ellipse class="ln f-paper" cx="396" cy="90" rx="26" ry="9"/>
+  <ellipse class="ln fine f-check" cx="396" cy="90" rx="12" ry="3"/>
+  <path class="ln f-metal" d="M379,87 L413,87 L409,82 L383,82 Z"/>
+  <rect class="ln f-metal" x="382" y="60" width="28" height="22" rx="3"/>
+  <rect class="ln fine f-paper" x="386" y="64" width="20" height="14" rx="1.5"/>
+  <ellipse class="ln f-paper" cx="492" cy="98" rx="26" ry="9"/>
+  <ellipse class="ln fine f-check" cx="492" cy="98" rx="12" ry="3"/>
+  <path class="ln f-metal" d="M475,95 L509,95 L505,90 L479,90 Z"/>
+  <rect class="ln f-metal" x="478" y="68" width="28" height="22" rx="3"/>
+  <rect class="ln fine f-paper" x="482" y="72" width="20" height="14" rx="1.5"/>
+  <path class="ln tick" d="M294,79 L298,83 L306,75 M390,71 L394,75 L402,67 M486,79 L490,83 L498,75"/>
+  <!-- the slice's ring, and its one splash -->
+  <ellipse class="ln f-paper" cx="396" cy="138" rx="24" ry="8"/>
+  <ellipse class="ln fine f-check" cx="396" cy="137" rx="11" ry="3"/>
+  <path class="on-ln" d="M362,146 c5,3 10,3 15,0 M415,146 c5,3 10,3 15,0 M360,128 L352,122 M432,128 L440,122 M364,120 L360,112 M428,120 L432,112"/>
+</g>
+<g class="lift">
+  <ellipse class="ln f-paper" cx="396" cy="133" rx="15" ry="4"/>
+  <path class="ln f-paper" d="M396,111 L405,115.5 L396,120 L387,115.5 Z"/>
+  <path class="ln f-cook" d="M387,115.5 L396,120 L396,130 L387,125.5 Z"/>
+  <path class="ln f-shade" d="M396,120 L405,115.5 L405,125.5 L396,130 Z"/>
+</g>
+<g class="label"><rect class="tag" x="258" y="172" width="276" height="24"/><text class="lbl" x="396" y="189" text-anchor="middle">Owed checks, once, in the pool</text></g>
+
+<g class="wob">
+  <path class="edge" d="M558,100 C602,104 620,170 608,238"/>
+  <path class="head" d="M600,226 L607,240 L617,228"/>
+</g>
+
+<!-- the merge queue: a conveyor belt running left, a batch of slices on a tray -->
+<g class="wob">
+  <path class="ln" d="M404,304 L396,352 M604,304 L612,352 M400,328 L608,328 M386,352 L408,352 M600,352 L622,352"/>
+  <rect class="ln f-coord" x="380" y="284" width="244" height="20" rx="10"/>
+  <circle class="ln f-paper" cx="392" cy="294" r="5"/><circle class="ln f-paper" cx="612" cy="294" r="5"/>
+  <path class="on-ln" d="M424,290 L418,294 L424,298 M464,290 L458,294 L464,298 M504,290 L498,294 L504,298 M544,290 L538,294 L544,298 M584,290 L578,294 L584,298"/>
+</g>
+<g class="lift">
+  <rect class="ln f-paper" x="440" y="272" width="124" height="10" rx="3"/>
+  <path class="ln f-paper" d="M466,254 L475,258.5 L466,263 L457,258.5 Z M502,254 L511,258.5 L502,263 L493,258.5 Z M538,254 L547,258.5 L538,263 L529,258.5 Z"/>
+  <path class="ln f-cook" d="M457,258.5 L466,263 L466,273 L457,268.5 Z M493,258.5 L502,263 L502,273 L493,268.5 Z M529,258.5 L538,263 L538,273 L529,268.5 Z"/>
+  <path class="ln f-shade" d="M466,263 L475,258.5 L475,268.5 L466,273 Z M502,263 L511,258.5 L511,268.5 L502,273 Z M538,263 L547,258.5 L547,268.5 L538,273 Z"/>
+</g>
+<g class="label"><rect class="tag" x="420" y="362" width="164" height="24"/><text class="lbl" x="502" y="379" text-anchor="middle">Merge queue batch</text></g>
+
+<g class="wob">
+  <path class="edge" d="M374,280 C364,266 354,264 344,270"/>
+  <path class="head" d="M349,258 L343,271 L357,273"/>
+</g>
+
+<!-- main: a covered dish on a cake stand -->
+<g class="lift">
+  <path class="ln f-metal" d="M246,300 C246,238 334,238 334,300 Z"/>
+  <circle class="ln f-paper" cx="290" cy="248" r="5"/>
+  <path class="ln" d="M260,288 C260,274 266,264 276,258"/>
+  <ellipse class="ln f-paper" cx="290" cy="304" rx="54" ry="8"/>
+  <path class="ln f-paper" d="M282,311 L280,338 L300,338 L298,311 Z"/>
+  <ellipse class="ln f-paper" cx="290" cy="342" rx="26" ry="6"/>
+</g>
+<text class="big" x="290" y="378" text-anchor="middle">Main</text>
+
+<g class="wob">
+  <path class="edge" d="M236,302 C226,290 214,288 204,294"/>
+  <path class="head" d="M209,282 L203,295 L217,297"/>
+</g>
+
+<!-- heavy checks, after landing: a big floor scale, its needle swung right round under two kettlebells -->
+<g class="wob">
+  <rect class="ln f-check" x="62" y="270" width="14" height="66" rx="3"/>
+  <circle class="ln f-check" cx="69" cy="250" r="34"/>
+  <circle class="ln f-paper" cx="69" cy="250" r="26"/>
+  <path class="ln fine" d="M47,250 L52,250 M86,250 L91,250 M69,228 L69,233 M53,234 L57,238 M85,234 L81,238"/>
+  <path class="ln tick" d="M69,250 L88,258"/>
+  <circle class="ln f-ink" cx="69" cy="250" r="3"/>
+  <rect class="ln f-check" x="24" y="334" width="174" height="16" rx="4"/>
+  <path class="ln f-metal" d="M114,304 C106,266 154,266 146,304 L138,302 C141,280 119,280 122,302 Z"/>
+  <path class="ln f-metal" d="M112,334 C98,320 104,294 130,294 C156,294 162,320 148,334 Z"/>
+  <path class="ln f-metal" d="M164,318 C159,295 189,295 184,318 L179,317 C181,303 167,303 169,317 Z"/>
+  <path class="ln f-metal" d="M163,334 C155,326 158,310 174,310 C190,310 193,326 185,334 Z"/>
+  <path class="ln soft" d="M113,318 C113,308 118,301 125,299"/>
+</g>
+<g class="label"><rect class="tag" x="4" y="362" width="216" height="24"/><text class="lbl" x="112" y="379" text-anchor="middle">Heavy checks after landing</text></g>
+</svg>

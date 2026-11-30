@@ -19,13 +19,7 @@ order: 1
 
 ## How a plate reaches main
 
-```mermaid
-flowchart TB
-  C[Cook ships its slice] --> O[Owed checks, once, in the pool]
-  O --> Q[Merge queue batch]
-  Q --> M[Main]
-  M --> H[Heavy checks after landing]
-```
+{% drawing "drawings/kitchens/mstack-main.svg" %}
 
 The pool is the kitchen's own Macs, registered as self-hosted runners: about 28 runs a day, 87% green over 100 runs, and nothing billed. A send goes only when the slice is ready, once; after a failure, only what failed is sent again.
 
@@ -41,11 +35,13 @@ Mined from 13 Claude Code sessions and 1 omp session (90 MB, three weeks). Codex
 | Session-start hooks injecting 50 to 200 KB of text | every session since the hooks landed |
 
 ```mermaid
-xychart-beta
+xychart-beta horizontal
+  accTitle: Hooks that blocked a cook
+  accDescr: main is the queue's 16; reply first, plan-card edits and plans structure 5 each; full path to the CLI 4; paid routes 2.
   title "Hooks that blocked a cook, by count"
-  x-axis ["main is the queue's", "reply first", "plan-card edits", "full path to the CLI", "plans structure", "paid routes"]
+  x-axis ["main is the queue's", "reply first", "plan-card edits", "plans structure", "full path to the CLI", "paid routes"]
   y-axis "Blocks" 0 --> 18
-  bar [16, 5, 5, 4, 5, 2]
+  bar [16, 5, 5, 5, 4, 2]
 ```
 
 ## What mstack adds
