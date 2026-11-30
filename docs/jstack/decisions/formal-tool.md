@@ -69,6 +69,6 @@ Proved: formal/laws/card.bend!only_human_moves
 
 ## The statecharts went with TLC
 
-The TLC lane is dropped, not moved. `docs/models/` (the plate, the station and pstack's autopilot), `docs/scripts/charts.js` and `npm run charts` are deleted, and `npm run check` no longer runs them. Git history keeps them. Without Java the charts couldn't be regenerated, and a picture that claims a check nobody can run breaks this site's first diagram rule.
+The TLC lane is dropped, not moved. The site's TLC models (the plate, the station and pstack's autopilot), `docs/scripts/charts.js` and `npm run charts` are deleted, and `npm run check` no longer runs them. Git history keeps them. Without Java the charts couldn't be regenerated, and a picture that claims a check nobody can run breaks this site's first diagram rule.
 
 The rules those charts showed are kept in words where they apply: a cook checks its lease before every edit (`worker.md`, rule 7), and nothing reaches main until every lane has passed ([the loop](/jstack/executive-chef/)). When code decides one of them, it gets a Bend law like any other rule. The display's `states` module, which was to draw statecharts from the kitchen's models, is dropped too.
