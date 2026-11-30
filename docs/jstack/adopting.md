@@ -19,12 +19,7 @@ order: 6
 
 ## How kitchens improve jstack
 
-```mermaid
-flowchart TB
-  K[A kitchen sharpens a knife] --> S[A second kitchen needs it]
-  S --> J[It moves into jstack]
-  J --> All[Every kitchen syncs it]
-```
+{% drawing "drawings/jstack/adopting.svg" %}
 
 1. Kitchens copy jstack rather than link it, and record its version and file hashes. `jstack check` refuses a copied file that was edited in place: a change to a shared part lands in jstack first.
 2. `jstack sync` copies a new version into a kitchen and lists what changed.
