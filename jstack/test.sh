@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Run every jstack test suite: hooks/test/*.test.sh, and node --test over each folder's *.test.ts
-# (cli, trail, orders, invariants, formal, and any folder added later). The display's own tests run with
-# vitest from jstack/dashboard, so they are not here.
+# Run every jstack test suite: hooks/test/*.test.sh, node --test over each folder's *.test.ts (cli, trail, orders,
+# invariants, formal, and any folder added later), and tsc over the .ts files node runs as they are. The display's
+# own tests run with vitest from jstack/dashboard, so they are not here.
 # One line per suite. A failing suite's full output goes to .scratch/test/jstack/<suite>.log.
 # Exit 0 only when every suite passes.
 set -uo pipefail
@@ -45,5 +45,22 @@ for dir in jstack/*/; do
   printf '%s\n' "$(grep -E '^ℹ (pass|fail) ' "$log" | tr '\n' ' ')" >>"$log"
   report "$name" "$code" "$log"
 done
+
+# Node runs these .ts files by stripping their types, and it refuses enums, namespaces and parameter properties.
+# tsc --erasableSyntaxOnly finds those (and type errors) before node does, in these files and the card library
+# files they import. It's the display's TypeScript, so there's nothing extra to install.
+log="$logs/tsc.log"
+files=()
+while IFS= read -r f; do files+=("$f"); done < <(find jstack -name node_modules -prune -o -path jstack/dashboard -prune -o -name '*.ts' -print | sort)
+if ts=$(node -p 'require.resolve("typescript/package.json", { paths: ["jstack/dashboard"] })' 2>"$log"); then
+  node "$(dirname "$ts")/bin/tsc" --noEmit --erasableSyntaxOnly --allowImportingTsExtensions --module nodenext \
+    --target esnext --types node "${files[@]}" >"$log" 2>&1
+  code=$?
+  [ "$code" -eq 0 ] && echo "${#files[@]} files, nothing node's type stripping refuses" >>"$log"
+else
+  echo "no TypeScript for jstack/dashboard: run npm install at the repo root" >>"$log"
+  code=2
+fi
+report "tsc --erasableSyntaxOnly" "$code" "$log"
 
 [ "$failed" -eq 0 ]
