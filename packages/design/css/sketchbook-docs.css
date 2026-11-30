@@ -32,6 +32,22 @@
    statechart's "Tan" group, drawn like the other pastels (dark ink) on light and dark paper. */
 :root[data-scheme="sketchbook"] { --ink-on-pastel: #26313D; --sand: #E8D9BC; }
 
+/* The wobble (#w1, #w2) moves an edge by whole device pixels, and the browser draws a border as
+   whole device pixels too. So at 1x a 1.6px edge is one pixel wide, and where the wobble moves it
+   by a pixel it comes apart into dashes. A wobbled edge is therefore never under two device pixels:
+   2px below 1.25x, 1.6px from 1.25x to 2x. At 2x and above the system's own weights already are. */
+@media (resolution < 1.25dppx) {
+  :root[data-scheme="sketchbook"] { --line: 2px; }
+  :root[data-scheme="sketchbook"] .pill::after, :root[data-scheme="sketchbook"] .bar i { border-width: 2px; }
+}
+@media (1.25dppx <= resolution < 2dppx) {
+  :root[data-scheme="sketchbook"] .pill::after, :root[data-scheme="sketchbook"] .bar i { border-width: 1.6px; }
+}
+
+/* Focus: the system's input has no outline (its field draws the edge), so the system's dashed focus
+   ring goes round the field. */
+:root[data-scheme="sketchbook"] .field:focus-within { outline: 2.5px dashed var(--ink); outline-offset: 4px; border-radius: 4px; }
+
 /* docs.css's colour and font names, pointed at the system's (on body, so they beat themes.css in
    both modes). */
 :root[data-scheme="sketchbook"] body {

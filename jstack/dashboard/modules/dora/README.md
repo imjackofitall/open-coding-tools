@@ -39,7 +39,7 @@ runs as a JSON array, each with `conclusion` and `updatedAt` (what `gh run list 
 prints). Runs are ordered by `updatedAt`. Cancelled, skipped and unfinished runs are left out. A failure
 (`failure`, `timed_out` or `startup_failure`) starts an incident unless one is open; the next `success`
 ends it. The number is the median length of the incidents that started in the 12 weeks. An incident
-still open is shown as "failed since". Without `ci`, the page says "not measured yet" in one line.
+still open is shown as "failed since". Without `ci`, time to restore says "Not measured: no CI" and nothing else.
 
 A key with nothing to measure says so in words (no changes shipped, no deploy decided yet), never zero.
 

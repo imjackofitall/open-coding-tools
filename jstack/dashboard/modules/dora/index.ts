@@ -36,6 +36,8 @@ export type DoraAdapter = {
 };
 
 export const WEEKS = 12;
+/** Time to restore without a CI command, on the page and in text: these words and nothing else. */
+export const NO_CI = "Not measured: no CI";
 const WEEK = 7 * 86_400_000;
 const HOUR = 3_600_000;
 const SHOWN = 12;
@@ -284,7 +286,7 @@ export function dora(adapter: DoraAdapter = {}) {
         );
       }
       const r = s.restore;
-      if (!r) rows.push(["time to restore", "not measured yet"]);
+      if (!r) rows.push(["time to restore", NO_CI]);
       else if (!r.ok) rows.push(failedRow("time to restore", r));
       else rows.push(["time to restore", r.value.hours === null ? "no failure restored" : `median ${words(r.value.hours)}`, `${r.value.incidents} restored`, r.value.open === null ? "" : `failing since ${iso(r.value.open)}`]);
       if (k.ok) for (const d of k.value.deploys) rows.push(["deploy", d.name, iso(d.at), `${d.changes} changes`, d.leadHours === null ? "" : `lead ${words(d.leadHours)}`, d.failed === null ? "open" : d.failed ? `failed: ${d.cause}` : "ok"]);

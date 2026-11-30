@@ -102,7 +102,7 @@ describe("dora derive", () => {
     const none = dora().module;
     const n = none.derive({ deploys: empty, graph: empty, now: NOW });
     expect(n.restore).toBeNull();
-    expect(none.text(n)).toContainEqual(["time to restore", "not measured yet"]);
+    expect(none.text(n)).toContainEqual(["time to restore", "Not measured: no CI"]);
     expect(none.record?.(n)).not.toHaveProperty("dora.restoreHours");
   });
 

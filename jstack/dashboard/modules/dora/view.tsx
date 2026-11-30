@@ -4,7 +4,7 @@
 import type { ViewProps } from "../../core/contract";
 import { Bars, Kpi } from "../../core/ui/charts";
 import { Age, Empty, Missing } from "../../core/ui/ui";
-import { type Dora, duration, WEEKS } from "./index";
+import { type Dora, duration, NO_CI, WEEKS } from "./index";
 import "./dora.css";
 
 const week = (t: number) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -37,8 +37,8 @@ export default function DoraView({ section: s }: ViewProps<Dora>) {
             hint={r.value.open === null ? `Median of ${r.value.incidents} restores on the main branch's CI.` : `CI on the main branch has failed since ${new Date(r.value.open).toISOString().slice(0, 16)}Z.`}
           />
         )}
+        {!r && <Kpi label="Time to restore" value={NO_CI} />}
       </div>
-      {!r && <Empty>Time to restore: not measured yet. It needs a CI command in the kitchen's dora adapter.</Empty>}
       {r && !r.ok && (r.pending ? <Empty>Reading CI…</Empty> : <Missing file={r.command} why={r.why} />)}
 
       <h2>Deploys a week</h2>

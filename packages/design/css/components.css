@@ -198,7 +198,8 @@ figure.diagram figcaption { max-width: none; text-align: center; }
 
 /* The glossary: a filter bar (search, source pills, a count), then one card per term. */
 .glossary-filter { display: grid; gap: .8rem; margin: 1.5rem 0 1rem; }
-.glossary-filter .field { margin: 0; }
+/* As wide as its box, so Sketchbook's focus ring round the field hugs it. */
+.glossary-filter .field { max-width: 28rem; margin: 0; }
 /* `.wrap` is also the page's three-column grid in docs.css: reset it inside a field. */
 .glossary-filter .field .wrap { display: block; max-width: 28rem; margin: 0; padding: 0; grid-template-columns: none; }
 .glossary-filter .lbl { display: block; margin-bottom: .35rem; font: 700 .72rem var(--font); letter-spacing: .07em; text-transform: uppercase; color: var(--secondary); }
@@ -247,6 +248,10 @@ figure.diagram figcaption { max-width: none; text-align: center; }
   color: inherit; appearance: none; width: .8rem; height: .8rem; margin: 0; border: 1.3px solid currentColor; border-radius: 3px 4px 2px 4px; background: none;
 }
 :root[data-scheme="sketchbook"] .glossary-filter .pill input:checked { background: currentColor; box-shadow: inset 0 0 0 2px var(--sky); }
+/* Focus goes round the whole pill in the paper's ink. A ring round the small box inside would be
+   pale ink on sky in dark mode, too faint to see. */
+:root[data-scheme="sketchbook"] .glossary-filter .pill:has(input:focus-visible) { outline: 2.5px dashed var(--ink); outline-offset: 4px; border-radius: 20px; }
+:root[data-scheme="sketchbook"] .glossary-filter .pill input:focus-visible { outline: none; }
 /* The search box's fill sits under the drawn frame, so the frame shows on either paper. */
 :root[data-scheme="sketchbook"] .glossary-filter .field .wrap { background: var(--paper-shade); border-radius: 11px; }
 :root[data-scheme="sketchbook"] .glossary-filter input[type="search"] { background: none; color: var(--ink); border: 0; border-radius: 11px; }
