@@ -1,99 +1,73 @@
-// The pass: no plate leaves on a cook's word. Each slice names a check, a shell command that exits 0
-// only when the slice is done. The cook's last step is `pass.ts check KEY`; only a pass writes the done
-// file. `pass.ts watch` runs the check again itself: a pass closes the cook's window, a fail tells the
-// cook (three tries, then it stops and says so). Every run is a trail row.
+// The pass: a slice is done when its own check passes twice, once run by its cook and once by the watcher.
+// Each slice is one JSON file under .scratch/orchestration/pass/; trail.md there is for people, never read.
 //
-//   node jstack/executive-chef/pass.ts start KEY     open a cook for slices/KEY.md
-//   node jstack/executive-chef/pass.ts check KEY     run KEY's check; PASS writes done/KEY.txt
-//   node jstack/executive-chef/pass.ts watch         re-check each finished slice
-//
-// Under .scratch/orchestration/ (PASS_DIR overrides): pass.txt (`KEY<TAB>check`), slices/KEY.md,
-// results/KEY.txt (the cook's one line), done/, verdicts/, trail.md, pass-nodes.txt (`KEY node tries`).
+//   node jstack/executive-chef/pass.ts start KEY '<check>'   open a cook for slices/KEY.md
+//   node jstack/executive-chef/pass.ts check KEY '<result>'  the cook's last step
+//   node jstack/executive-chef/pass.ts watch                 re-run each check a cook passed
 
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+type Run = { ok: boolean; by: "cook" | "watcher"; commit: string; at: string };
+type Slice = { check: string; node?: string; result?: string; last?: Run; watcherFails: number };
+
 const ROOT = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim();
-const O = process.env.PASS_DIR ?? path.join(ROOT, ".scratch/orchestration");
+const ORDERS = process.env.PASS_DIR ?? path.join(ROOT, ".scratch/orchestration");
+const DIR = path.join(ORDERS, "pass");
 const NODETERM = path.join(process.env.HOME!, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
-const read = (f: string) => (existsSync(`${O}/${f}`) ? readFileSync(`${O}/${f}`, "utf8") : "");
-const lines = (f: string) => read(f).split("\n").filter(Boolean);
-const nodeterm = (...args: string[]) => spawnSync("sh", [NODETERM, ...args], { encoding: "utf8" });
-const head = () => spawnSync("git", ["-C", ROOT, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).stdout.trim();
 
-const loadNodes = () => new Map(lines("pass-nodes.txt").map((l) => l.split(" ")).map(([k, id, t]) => [k!, { id: id!, tries: Number(t) }]));
-// shortcut: start and watch both rewrite pass-nodes.txt; a start in the same instant as a watcher save can be lost. Lock it if that ever bites.
-let nodes = loadNodes();
-const saveNodes = () => writeFileSync(`${O}/pass-nodes.txt`, [...nodes].map(([k, n]) => `${k} ${n.id} ${n.tries}\n`).join(""));
+const load = (key: string): Slice => JSON.parse(readFileSync(`${DIR}/${key}.json`, "utf8"));
+const save = (key: string, slice: Slice) => writeFileSync(`${DIR}/${key}.json`, `${JSON.stringify(slice, null, 2)}\n`);
+const nodeterm = (...args: string[]) => spawnSync("sh", [NODETERM, ...args], { encoding: "utf8" }).stdout;
 
-function trail(key: string, what: string, why: string) {
-  if (!read("trail.md")) writeFileSync(`${O}/trail.md`, "| When | Slice | What | Commit | Why |\n|---|---|---|---|---|\n");
-  const when = new Date().toLocaleString("sv-SE").slice(0, 16);
-  appendFileSync(`${O}/trail.md`, `| ${when} | ${key} | ${what} | ${head()} | ${why.replaceAll("|", "/")} |\n`);
+function run(key: string, slice: Slice, by: Run["by"]): Slice {
+  const r = spawnSync("bash", ["-c", slice.check], { cwd: ROOT, encoding: "utf8", timeout: 15 * 60_000, maxBuffer: 64 << 20 });
+  writeFileSync(`${DIR}/${key}.log`, `$ ${slice.check}\n${r.stdout}${r.stderr}`);
+  const commit = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8" }).stdout.trim();
+  const last: Run = { ok: r.status === 0, by, commit, at: new Date().toLocaleString("sv-SE") };
+  appendFileSync(`${DIR}/trail.md`, `| ${last.at} | ${key} | ${by} | ${last.ok ? "pass" : "FAIL"} | ${commit} |\n`);
+  return { ...slice, last, watcherFails: slice.watcherFails + Number(by === "watcher" && !last.ok) };
 }
 
-/** Runs KEY's check from the repo root and records the verdict. True on a pass. */
-function check(key: string, by: string): boolean {
-  const cmd = lines("pass.txt").find((l) => l.startsWith(`${key}\t`))?.slice(key.length + 1);
-  if (!cmd) throw new Error(`${key} has no check in ${O}/pass.txt`);
-  mkdirSync(`${O}/verdicts`, { recursive: true });
-  const r = spawnSync("bash", ["-c", cmd], { cwd: ROOT, encoding: "utf8", timeout: 15 * 60_000, maxBuffer: 64 << 20 });
-  const ok = r.status === 0;
-  const out = `${r.stdout ?? ""}${r.stderr ?? ""}`.trimEnd().split("\n").slice(-60);
-  writeFileSync(`${O}/verdicts/${key}.txt`, `${ok ? "PASS" : "FAIL"} ${head()} (${by})\n$ ${cmd}\n${out.join("\n")}\n`);
-  trail(key, `${ok ? "pass" : "FAIL"} (${by})`, ok ? cmd : (out.at(-1) ?? ""));
-  return ok;
-}
+const [verb, key, arg] = process.argv.slice(2);
+mkdirSync(DIR, { recursive: true });
 
-const [verb, key] = process.argv.slice(2);
-if (verb === "start" && key) {
-  const brief = `${O}/slices/${key}.md`;
-  if (!read(`slices/${key}.md`).includes("pass.ts check"))
-    appendFileSync(brief, `\n## Finish\nPut your one-line result in \`${O}/results/${key}.txt\`, then run \`node jstack/executive-chef/pass.ts check ${key}\`. ` +
-      `Only a pass writes the done file. On FAIL read \`${O}/verdicts/${key}.txt\`, fix the cause, commit, run it again. Never write the done file yourself or weaken the check.\n`);
-  const r = nodeterm("open-terminal", "--cwd", ROOT, "--cmd", `omp --auto-approve --approval-mode yolo --max-cost 10 @${brief}`, "--run-now", "--request-id", `${key}-${Date.now()}`);
-  const id = /term-[a-z0-9]+-[a-f0-9]+/.exec(r.stdout + r.stderr)?.[0];
-  if (!id) throw new Error(`nodeterm opened no cook for ${key}: ${r.stdout}${r.stderr}`);
-  nodeterm("rename", "--node", id, "--title", `${key} ${read(`slices/${key}.md`).split("\n")[0]!.replace(/^# [A-Z0-9-]+:\s*/, "")}`);
-  nodes.set(key, { id, tries: 1 });
-  saveNodes();
-  trail(key, "started", id);
-  console.log(`${key} ${id}`);
+if (verb === "start" && key && arg) {
+  const finish = `When the work is done, run: node jstack/executive-chef/pass.ts check ${key} '<your one-line result>'. Only a pass counts; on a fail read ${DIR}/${key}.log, fix the cause and run it again. Never change the check.`;
+  const opened = nodeterm("open-terminal", "--cwd", ROOT, "--cmd", `omp --auto-approve --approval-mode yolo --max-cost 10 @${ORDERS}/slices/${key}.md ${JSON.stringify(finish)}`, "--run-now");
+  const node = opened.match(/term-\S+/)?.[0];
+  if (!node) throw new Error(`nodeterm opened no cook for ${key}: ${opened}`);
+  nodeterm("rename", "--node", node, "--title", key);
+  save(key, { check: arg, node, watcherFails: 0 });
+  console.log(`${key} ${node}`);
 } else if (verb === "check" && key) {
-  const ok = check(key, "cook");
-  if (ok) {
-    mkdirSync(`${O}/done`, { recursive: true });
-    writeFileSync(`${O}/done/${key}.txt`, read(`results/${key}.txt`) || `${key} passed its check\n`);
-  }
-  console.log(read(`verdicts/${key}.txt`));
-  process.exit(ok ? 0 : 1);
+  const slice = { ...run(key, load(key), "cook"), result: arg };
+  save(key, slice);
+  console.log(`${slice.last!.ok ? "PASS" : "FAIL"}: ${DIR}/${key}.log`);
+  process.exit(slice.last!.ok ? 0 : 1);
 } else if (verb === "watch") {
-  const seen = new Map<string, number>();
   for (;;) {
-    nodes = loadNodes();
-    for (const [k, n] of nodes) {
-      const done = `${O}/done/${k}.txt`;
-      if (n.tries < 0 || !existsSync(done) || seen.get(k) === statSync(done).mtimeMs) continue;
-      seen.set(k, statSync(done).mtimeMs);
-      if (check(k, "watcher")) {
-        nodeterm("close", "--node", n.id);
-        console.log(`PASS ${k} | ${read(`done/${k}.txt`).split("\n")[0]} | ${head()}`);
-        n.tries = -1;
-      } else if (n.tries >= 3) {
-        console.log(`STUCK ${k} | failed its check ${n.tries} times | ${O}/verdicts/${k}.txt`);
-        n.tries = -1;
+    const waiting = readdirSync(DIR).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5));
+    for (const k of waiting) {
+      const before = load(k);
+      if (before.last?.by !== "cook" || !before.last.ok) continue;
+      const after = run(k, before, "watcher");
+      save(k, after);
+      if (after.last!.ok) {
+        if (after.node) nodeterm("close", "--node", after.node);
+        console.log(`PASS ${k} | ${after.result ?? ""} | ${after.last!.commit}`);
+      } else if (after.watcherFails >= 3) {
+        console.log(`STUCK ${k} | ${DIR}/${k}.log`);
       } else {
-        rmSync(done);
-        nodeterm("send", "--node", n.id, "--text", `The pass ran your check itself and it failed, so ${k} is not done. Output: ${O}/verdicts/${k}.txt. Fix the cause, commit, and run: node jstack/executive-chef/pass.ts check ${k}`);
-        console.log(`FAIL ${k} | told its cook | try ${++n.tries}`);
+        if (after.node) nodeterm("send", "--node", after.node, "--text", `Your check failed when the pass re-ran it, so ${k} is not done. See ${DIR}/${k}.log, fix it and run the check again.`);
+        console.log(`FAIL ${k} | sent back`);
       }
-      saveNodes();
     }
     await sleep(15_000);
   }
 } else {
-  console.error("usage: pass.ts start KEY | check KEY | watch");
+  console.error("usage: pass.ts start KEY '<check>' | check KEY '<result>' | watch");
   process.exit(2);
 }

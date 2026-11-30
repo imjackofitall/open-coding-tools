@@ -1,19 +1,21 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-const dir = mkdtempSync(path.join(import.meta.dirname, "../../.scratch/pass-test-"));
-writeFileSync(`${dir}/pass.txt`, "OK\ttrue\nNO\techo boom; false\n");
-const pass = (key: string) =>
-  spawnSync("node", [path.join(import.meta.dirname, "pass.ts"), "check", key], { env: { ...process.env, PASS_DIR: dir }, encoding: "utf8" });
+const orders = mkdtempSync(path.join(import.meta.dirname, "../../.scratch/pass-test-"));
+mkdirSync(`${orders}/pass`);
+writeFileSync(`${orders}/pass/OK.json`, JSON.stringify({ check: "true", watcherFails: 0 }));
+writeFileSync(`${orders}/pass/NO.json`, JSON.stringify({ check: "echo boom; false", watcherFails: 0 }));
+const check = (key: string) =>
+  spawnSync("node", [path.join(import.meta.dirname, "pass.ts"), "check", key, `${key} cooked`], { env: { ...process.env, PASS_DIR: orders }, encoding: "utf8" });
+const slice = (key: string) => JSON.parse(readFileSync(`${orders}/pass/${key}.json`, "utf8"));
 
-test("only a passing check writes the done file", () => {
-  assert.equal(pass("OK").status, 0);
-  assert.ok(existsSync(`${dir}/done/OK.txt`));
-  assert.equal(pass("NO").status, 1);
-  assert.ok(!existsSync(`${dir}/done/NO.txt`));
-  assert.match(readFileSync(`${dir}/verdicts/NO.txt`, "utf8"), /^FAIL [\s\S]*boom/);
-  assert.match(readFileSync(`${dir}/trail.md`, "utf8"), /\| NO \| FAIL \(cook\) \|/);
+test("a cook's check records its run, and only a pass exits 0", () => {
+  assert.equal(check("OK").status, 0);
+  assert.deepEqual([slice("OK").last.ok, slice("OK").last.by, slice("OK").result], [true, "cook", "OK cooked"]);
+  assert.equal(check("NO").status, 1);
+  assert.equal(slice("NO").last.ok, false);
+  assert.match(readFileSync(`${orders}/pass/NO.log`, "utf8"), /boom/);
 });
