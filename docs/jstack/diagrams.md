@@ -51,25 +51,21 @@ The SVG sits in the page itself, not in an `<img>`, so the scheme colours it. Ev
 
 Statecharts are drawn from models, not by hand: they pick colours by name in their `view.mjs`, with the same meanings, plus orange for recovery and red for a broken rule.
 
-### Mermaid, as Pele reads it
+### Charts, as Pele reads them
 
-Bar charts, and any flowchart not drawn yet, are Mermaid blocks. Pele reads Mermaid 12.1 syntax with its own layout: no ELK, no Mermaid themes.
+Bar charts are Mermaid `xychart-beta` blocks. Pele reads Mermaid 12.1 syntax with its own layout: no ELK, no Mermaid themes.
 
 ```text
-flowchart TB                        TB for a chain of four or more; LR only for three short nodes
-  accTitle: Short title             every diagram needs one; charts also get accDescr with their values
-  C@{ icon: "oct:hat", form: "rounded", label: "The chef", h: 64 }        one tile per line
-  E@{ icon: "oct:clipboard", form: "rounded", label: "Executive chef", h: 64 }
-  C -->|the order| E                then the edges
-  E -.->|comes back| C              dotted: an edge that returns
-  E --> A & B                       fan out; A & B --> D fans in
-  class C chef                      then the roles (a role cannot follow @{ } on its line)
-  class A,B new
+xychart-beta horizontal             horizontal when the labels are long, bars sorted largest first
+  accTitle: Short title             every chart needs one
+  accDescr: A 3, B 1.               and an accDescr with its values
+  title "What is measured (unit)"
+  x-axis ["A", "B"]
+  y-axis "unit" 0 --> 4
+  bar [3, 1]
 ```
 
-- Colour with a class and nothing else. `classDef`, `style` and `linkStyle` colours are fixed and ignore the scheme and dark mode. Pele 1.9 also ignores a chart's own `plotColorPalette`, so every bar takes the theme's teal.
-- Labels: a box at most five words, an edge at most four.
-- Charts with long labels go `xychart-beta horizontal`, with bars sorted largest first.
+- Pele 1.9 ignores a chart's own `plotColorPalette`, so every bar takes the theme's teal.
 - The theme is in `packages/design/css/components.css`: `--pele-*` variables set from the scheme's tokens, so light and dark come free.
 
 ### Tables

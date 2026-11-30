@@ -49,12 +49,10 @@ for (const look of looks) {
             const text = node.querySelector(":scope > text");
             if (!box || !text || !text.textContent.trim()) continue;
             const b = box.getBoundingClientRect(), t = text.getBoundingClientRect();
-            // A picture tile's label sits on the card, clear of its tile; any other label sits inside its box.
-            const tile = /pele-shape-icon/.test(node.getAttribute("class"));
-            if (tile ? t.bottom > b.top && t.top < b.bottom : t.left < b.left - 1 || t.right > b.right + 1 || t.top < b.top - 1 || t.bottom > b.bottom + 1)
-              out.push(`label "${text.textContent.trim()}" ${tile ? "overlaps its tile" : "spills out of its box"}`);
+            if (t.left < b.left - 1 || t.right > b.right + 1 || t.top < b.top - 1 || t.bottom > b.bottom + 1)
+              out.push(`label "${text.textContent.trim()}" spills out of its box`);
             const fill = getComputedStyle(box).fill, ink = getComputedStyle(text).fill;
-            const under = !tile && fill.startsWith("rgb") && rgb(fill)[3] !== 0 ? rgb(fill) : rgb(ground);
+            const under = fill.startsWith("rgb") && rgb(fill)[3] !== 0 ? rgb(fill) : rgb(ground);
             if (ink.startsWith("rgb") && contrast(rgb(ink), under) < 4.5)
               out.push(`label "${text.textContent.trim()}" contrast ${contrast(rgb(ink), under).toFixed(2)} on its box`);
           }

@@ -140,7 +140,7 @@
   <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
 </g>
 <g class="wob">
-  <path class="ln f-paper" d="M404,288 C404,276 414,272 432,272 C452,272 464,276 464,288 C464,300 454,304 450,304 L480,336 L438,304 C412,304 404,300 404,288 Z"/>
+  <path class="ln f-paper" d="M404,288 C404,276 414,272 432,272 C452,272 464,276 464,288 C464,300 454,304 450,304 L468,316 L438,304 C412,304 404,300 404,288 Z"/>
 </g>
 <text class="hand" x="434" y="294" text-anchor="middle">push!</text>
 <g class="label"><rect class="tag" x="428" y="432" width="144" height="24"/><text class="lbl" x="500" y="449" text-anchor="middle">The chef says push</text></g>

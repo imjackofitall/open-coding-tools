@@ -79,9 +79,6 @@ figure.diagram figcaption { max-width: none; text-align: center; }
 .pele :is(.tan, .cook) > rect { fill: color-mix(in srgb, var(--warning) 16%, var(--inset)); }
 /* The part a step of a series adds. */
 .pele .new > rect { stroke-width: 3px; }
-/* Picture tiles (packages/design/eleventy/icons.js): the drawing in the scheme's ink, a little
-   finer than Pele's default pen; the label sits under the tile, on the card. */
-.pele .pele-icon { color: var(--pele-fg); stroke-width: 1.7; }
 /* Drawings made by hand (docs/drawings/, the {% drawing %} shortcode): scenes coloured only
    through these names, so each scheme and mode paints them its own way. A drawing's own <style>
    adds to them, scoped to its root class; it never sets a colour of its own.
@@ -182,18 +179,6 @@ figure.diagram figcaption { max-width: none; text-align: center; }
 :root[data-scheme="sketchbook"] .pele :is(.pink, .knife) > rect { fill: var(--rose); }
 :root[data-scheme="sketchbook"] .pele :is(.tan, .cook) > rect { fill: var(--sand); }
 :root[data-scheme="sketchbook"] .pele :is(.blue, .teal, .orange, .purple, .pink, .tan, .chef, .coord, .upstream, .cook, .check, .knife) text { fill: var(--ink-on-pastel); }
-/* Picture tiles: stickers on the page. Each tile is tilted a little, its own way, with the
-   system's hard offset shadow; the drawing on a pastel is in dark ink, the label under it in the
-   page's ink. Only the tile turns (an SVG group's own transform would move the whole node). */
-:root[data-scheme="sketchbook"] .pele [class*="pele-shape-icon"] > rect {
-  transform-box: fill-box; transform-origin: center; rotate: -3deg; stroke-width: var(--line);
-  filter: url(#w1) drop-shadow(2px 2.5px 0 color-mix(in srgb, var(--ink) 28%, transparent));
-}
-:root[data-scheme="sketchbook"] .pele .pele-node:nth-child(even)[class*="pele-shape-icon"] > rect { rotate: 2.5deg; }
-:root[data-scheme="sketchbook"] .pele .pele-node:nth-child(3n)[class*="pele-shape-icon"] > rect { rotate: -1deg; }
-:root[data-scheme="sketchbook"] .pele .pele-icon { color: var(--ink); stroke-width: 1.6; filter: url(#w2); }
-:root[data-scheme="sketchbook"] .pele :is(.blue, .teal, .orange, .purple, .pink, .tan, .chef, .coord, .upstream, .cook, .check, .knife) .pele-icon { color: var(--ink-on-pastel); }
-:root[data-scheme="sketchbook"] .pele .pele-node[class*="pele-shape-icon"] > text { fill: var(--ink); }
 /* Bars: the pastel with the system's ink edge (a pastel alone is too faint on paper). */
 :root[data-scheme="sketchbook"] .pele { --pele-series-1: var(--mint); }
 :root[data-scheme="sketchbook"] .pele .pele-bars rect { stroke: var(--ink); stroke-width: 1.4px; }

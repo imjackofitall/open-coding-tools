@@ -88,7 +88,7 @@
   <rect class="ln f-cook" x="-50" y="55" width="12" height="6" rx="2"/><rect class="ln f-cook" x="38" y="55" width="12" height="6" rx="2"/>
 </g>
 <g class="label"><rect class="tag" x="511" y="360" width="90" height="24"/><text class="lbl" x="556" y="377" text-anchor="middle">psstack</text></g>
-<g class="flag label" transform="rotate(-8 494 203)"><rect class="tag" x="470" y="186" width="48" height="32"/><text class="hand" x="494" y="209" text-anchor="middle">new</text></g>
+<g class="flag label" transform="rotate(-8 488 205)"><rect class="tag" x="464" y="188" width="48" height="32"/><text class="hand" x="488" y="211" text-anchor="middle">new</text></g>
 <!--/from-->
 
 <!--from 3-->

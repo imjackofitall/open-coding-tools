@@ -45,7 +45,7 @@
 </g>
 <g class="label"><rect class="tag" x="141" y="204" width="128" height="24"/><text class="lbl" x="205" y="221" text-anchor="middle">Executive chef</text></g>
 
-<g class="wob"><path class="edge" d="M250,160 C268,150 290,150 304,158"/><path class="head" d="M292,150 L305,158 L291,164"/></g>
+<g class="wob"><path class="edge" d="M250,160 C266,151 284,151 297,157"/><path class="head" d="M285,149 L298,157 L284,163"/></g>
 
 <!-- A knife, pointing at the cook it serves -->
 <g class="lift" transform="translate(318,34) rotate(8)">

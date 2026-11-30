@@ -48,8 +48,8 @@
 
 <!-- three cords, one to each station -->
 <g class="wob">
-  <path class="edge" d="M404,94 C404,150 200,150 142,192"/>
-  <path class="head" d="M147,178 L141,193 L157,191"/>
+  <path class="edge" d="M404,94 C404,150 160,140 150,196"/>
+  <path class="head" d="M142,184 L150,197 L158,185"/>
   <path class="edge" d="M430,94 C430,150 324,150 322,192"/>
   <path class="head" d="M314,179 L322,193 L330,180"/>
   <path class="edge" d="M482,94 C484,150 508,160 510,192"/>

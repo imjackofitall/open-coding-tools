@@ -11,14 +11,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { PeleError, render } from "pele";
 import { parseGlossary } from "../js/glossary-parse.js";
-import { icon } from "./icons.js";
 
 const here = import.meta.dirname;
 const pkg = path.resolve(here, "..");
 // Labels wrap at 300px, not Pele's 200 (flowcharts) or 120 (statecharts): at those widths a short
 // label such as "Cooks verify their own plates" leaves its last word alone on a second line. Chart
 // bars carry their value, so a bar of 0 reads as 0 rather than as a gap.
-const RENDER = { limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000, icons: icon,
+const RENDER = { limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000,
   config: { flowchart: { wrappingWidth: 300 }, state: { wrappingWidth: 300 }, xyChart: { showDataLabel: true } } };
 // The drawing width inside a diagram card in the text column (44rem less the card's padding).
 const COLUMN = 660;

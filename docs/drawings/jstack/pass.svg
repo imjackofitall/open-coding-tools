@@ -155,7 +155,7 @@
 <g class="label"><rect class="tag" x="62" y="400" width="156" height="24"/><text class="lbl" x="140" y="417" text-anchor="middle">Verification lanes</text></g>
 <!-- passed plates, back to the chef -->
 <g class="wob">
-  <path class="edge" d="M118,292 C104,262 94,228 92,196"/>
+  <path class="edge" d="M124,282 C108,256 96,226 92,196"/>
   <path class="head" d="M84,208 L92,195 L100,207"/>
   <path class="ln" d="M34,250 L66,250"/>
   <path class="ln f-metal" d="M37,249 C37,234 63,234 63,249 Z"/>

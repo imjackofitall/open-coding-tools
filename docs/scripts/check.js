@@ -47,8 +47,6 @@ for (const page of pages) {
     diagrams++;
     if (!figure.includes("<svg")) errors.push(`${rel}: a diagram figure has no SVG`);
     if (!figure.includes("<title id=")) errors.push(`${rel}: a diagram has no accTitle`);
-    for (const [, name] of figure.matchAll(/data-icon="([^"]+)"[^>]*>\s*<\/svg>/g))
-      errors.push(`${rel}: no drawing for icon "${name}" (packages/design/eleventy/icons.js)`);
     for (const [, cls] of figure.matchAll(/class="pele-node ([^"]*)"/g))
       for (const c of cls.split(" ").filter((c) => c && !c.startsWith("pele-") && !known.has(c)))
         errors.push(`${rel}: diagram class "${c}" is not in docs/colours.json`);
