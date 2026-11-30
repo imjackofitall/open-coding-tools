@@ -32,3 +32,6 @@ node_modules/
 __pycache__/
 # Card locks, held for a moment while a card is written
 *.md.lock
+
+# Live to-do lists: written every few seconds by agents, read by the display
+work/todos/*.json
