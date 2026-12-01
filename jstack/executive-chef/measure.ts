@@ -16,7 +16,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { readRows } from "../trail/trail.ts";
 
-export type Row = { ts: string; phase: string; decision: string; why: string; evidence: string; result: string };
+/** `slice` is the trail's slice column, "" when the decision is about none; a row written before that column has none. */
+export type Row = { ts: string; phase: string; decision: string; why: string; evidence: string; result: string; slice?: string };
 /** A cook's last pass or stuck event: the file's key, its result, and the file's modified time in ms. */
 export type Event = { key: string; result: string; at: number };
 export type Fault = { id: string; source: string; cause: string };
@@ -60,6 +61,9 @@ const list = (xs: string[]) => xs.join(", ");
 // A lane cook, L-<slice>, runs the lane on another cook's plate; it builds nothing, so it is never a plate.
 const isLaneCook = (key: string) => key.startsWith("L-");
 const plateKeys = (text: string) => [...new Set(keys(text).filter((k) => !isLaneCook(k)))];
+// The plates a row names: its slice column, a lane cook's plate for L-<slice>. An older row without the column names
+// them in its decision.
+const named = (r: Row) => (r.slice === undefined ? plateKeys(r.decision) : r.slice ? [r.slice.replace(/^L-/, "")] : []);
 
 /**
  * Wave 1 starts at the trail's first row: the plan's baseline is the order's first wave, work before the first
@@ -90,18 +94,19 @@ function gather(rows: Row[], rec: Records): Facts {
   // Trail times are to the second, so a row written in the same second as an event counts as after it.
   const after = (r: Row, at: number) => ms(r.ts) >= Math.floor(at / 1000) * 1000;
 
-  // The plates a lane row is about: those its decision names. One naming none is about the plate named by the
-  // other lane rows of the same second, when that is exactly one: the coordinator wrote them in one call.
+  // The plates a lane row is about: those it names. An older row naming none is about the plate named by the other
+  // lane rows of the same second, when that is exactly one: the coordinator wrote them in one call. A row with the
+  // slice column left blank is about no plate.
   const lanes = rows.filter((r) => r.phase === "lane");
   const about = new Map<Row, string[]>();
   const tied: string[] = [];
   for (const r of lanes) {
-    const own = plateKeys(r.decision);
-    if (own.length) {
+    const own = named(r);
+    if (own.length || r.slice !== undefined) {
       about.set(r, own);
       continue;
     }
-    const peers = plateKeys(lanes.filter((p) => p !== r && ms(p.ts) === ms(r.ts)).map((p) => p.decision).join("\n"));
+    const peers = [...new Set(lanes.filter((p) => p !== r && ms(p.ts) === ms(r.ts)).flatMap(named))];
     about.set(r, peers.length === 1 ? peers : []);
     if (peers.length === 1 && BAD[r.result]) tied.push(peers[0]);
   }
@@ -122,7 +127,12 @@ function gather(rows: Row[], rec: Records): Facts {
   // A slice's lane row answers its event; so does opening its lane cook. A lane cook's own event waits for its plate's lane row.
   const waits = rec.events.map((e) => {
     const plate = e.key.replace(/^L-/, "");
-    const r = rows.find((r) => after(r, e.at) && ((r.phase === "lane" && laneOf(r, plate)) || (r.phase === "open" && keys(r.decision).includes(`L-${plate}`))));
+    const r = rows.find(
+      (r) =>
+        after(r, e.at) &&
+        ((r.phase === "lane" && laneOf(r, plate)) ||
+          (r.phase === "open" && (r.slice === undefined ? keys(r.decision).includes(`L-${plate}`) : r.slice === `L-${plate}`))),
+    );
     return { key: e.key, at: e.at, minutes: r ? round1(Math.max(0, ms(r.ts) - e.at) / 60000) : null };
   });
 
@@ -218,17 +228,17 @@ function explain(f: Facts, all: Metrics): Explain {
   const unplaced = f.faults.filter((x) => !x.named).map((x) => `${x.id} (${x.after ? `with ${x.after}` : "first wave"})`);
   return {
     lane_escapes: {
-      how: "A plate is a build slice whose event file says pass; a lane cook (L-*) builds nothing and is not one. Its lane is the lane rows at or after that event about it: rows whose decision names it, or, naming no slice, written in the same second as lane rows that name only it. It escaped when one of them says ISSUES or FAIL. Counted over plates with a lane; placed in the wave of the event.",
+      how: "A plate is a build slice whose event file says pass; a lane cook (L-*) builds nothing and is not one. Its lane is the lane rows at or after that event about it: rows whose slice column is it (L-<slice> counts as <slice>). An older row, written before the slice column, is about the slices its decision names, or, naming none, the one slice named by the lane rows of its second. It escaped when one of them says ISSUES or FAIL. Counted over plates with a lane; placed in the wave of the event.",
       cannot_see: [
         "An event file holds a slice's last event only, so an earlier pass that escaped and was redone is gone.",
         ...(esc.unlaned.length ? [`${list(esc.unlaned)}: passed, but no lane row yet. Not counted until one lands.`] : []),
-        ...(f.tied.length ? [`${list(f.tied)}: an ISSUES or FAIL lane row that names no slice, tied by its second; a row written in that second about another plate would tie wrongly.`] : []),
+        ...(f.tied.length ? [`${list(f.tied)}: an older ISSUES or FAIL lane row that names no slice, tied by its second; a row written in that second about another plate would tie wrongly.`] : []),
         ...(esc.no_event.length ? [`${list(esc.no_event)}: lane rows but no pass event, so whether the cook's own check passed is not in the records. Not counted.`] : []),
-        ...(esc.unnamed ? [`${esc.unnamed} ISSUES or FAIL lane row(s) name no slice and share their second with no single plate, so they tie to none. Not counted.`] : []),
+        ...(esc.unnamed ? [`${esc.unnamed} ISSUES or FAIL lane row(s) name no slice and tie to no single plate. Not counted.`] : []),
       ],
     },
     wake_minutes: {
-      how: "For each event file (pass or stuck), minutes from its modified time to that slice's lane row: the first row at or after it that is a lane row about the slice (as for lane_escapes) or opens its lane cook L-<slice>. A lane cook's own event waits for its plate's lane row. Median and max over the events with such a row; placed in the event's wave.",
+      how: "For each event file (pass or stuck), minutes from its modified time to that slice's lane row: the first row at or after it that is a lane row about the slice (as for lane_escapes) or opens its lane cook L-<slice> (slice column L-<slice>, or in an older row, a decision naming it). A lane cook's own event waits for its plate's lane row. Median and max over the events with such a row; placed in the event's wave.",
       cannot_see: [
         "The modified time is the last write: a slice's later event replaces its earlier one, and copying or touching the folder moves it.",
         "Trail times are to the second. Rows about the slice that are not its lane (a reclaim, a research note) do not count as waking for it.",

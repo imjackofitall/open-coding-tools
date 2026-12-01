@@ -14,7 +14,7 @@ The executive chef cooks nothing. It runs this loop until the order is done or t
 3. Send every plate through the verification lanes, run by cooks who did not cook it.
 4. Integrate in the kitchen's way: a merge queue, or a local merge with one version bump.
 5. Every 30 to 60 minutes, run a line check: look at each cook's side effects (commits, logs, the lease heartbeat). A stuck cook is replaced by a fresh one with the same brief.
-6. Write one decision-trail row per decision: `ts, phase, decision, why, evidence, result`.
+6. Write one decision-trail row per decision: `ts, phase, decision, why, evidence, result, slice`. The decision is a plain sentence; `slice` names the slice it is about, blank when it is about none.
 7. Stop at the kitchen's gate (merge, or push) and give the chef a report, pictures first.
 
 Generic playbooks fill in the kitchen's steps: resume a slice, integrate, release, run status, research to a doc, bisect reds, handover, pause safely, tidy, the sous chef's review.

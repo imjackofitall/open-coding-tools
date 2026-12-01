@@ -33,22 +33,29 @@ test("TRAILS-1 shows every row grouped by order, newest first, and names a file 
   expect(mod.text(s)[0]).toEqual(["second-order", "2026-11-03T10:40:00+00:00", "lane", "BLOCKED", "S3 the install step: gates lane on clean main"]);
 
   const header = "ts\tphase\tdecision\twhy\tevidence\tresult";
-  const out = [`t/a.tsv\0${header}`, "t/a.tsv\0" + "2026-11-01T00:00:00+00:00\tlane\tonly five\tfields\tPASS", "t/notes.tsv\0id\tnote", "t/sub/b.tsv\0" + header, ""].join("\n");
+  const out = [
+    `t/a.tsv\0${header}`,
+    "t/a.tsv\0" + "2026-11-01T00:00:00+00:00\tlane\tonly five\tfields\tPASS",
+    "t/notes.tsv\0id\tnote",
+    `t/sub/b.tsv\0${header}\tslice`,
+    "t/sub/b.tsv\0" + "2026-11-01T00:00:00+00:00\tlane\ta plain sentence\tw\te\tPASS\tS9",
+    "",
+  ].join("\n");
   const odd = read("t", { done: true, code: 0, stdout: out, stderr: "", at: 1 });
   expect(odd).toEqual({
     ok: true,
     dir: "t",
     orders: [
+      { order: "sub/b", file: "t/sub/b.tsv", rows: [{ ts: "2026-11-01T00:00:00+00:00", phase: "lane", decision: "a plain sentence", why: "w", evidence: "e", result: "PASS", slice: "S9", line: 2 }] },
       { order: "a", file: "t/a.tsv", rows: [] },
-      { order: "sub/b", file: "t/sub/b.tsv", rows: [] },
     ],
     problems: [
-      { file: "t/a.tsv:2", why: "has 5 fields, not 6" },
-      { file: "t/notes.tsv", why: "has no trail header (ts, phase, decision, why, evidence, result)" },
+      { file: "t/a.tsv:2", why: "has 5 fields, not 6 or 7" },
+      { file: "t/notes.tsv", why: "has no trail header (ts, phase, decision, why, evidence, result, slice, or the first six)" },
     ],
   });
   expect(mod.badge?.(odd)).toBe(2);
-  expect(mod.tile?.(odd)).toMatchObject({ value: 0, tone: "warn" });
+  expect(mod.tile?.(odd)).toMatchObject({ value: 1, tone: "warn" });
 });
 
 test("TRAILS-2 a trail it cannot read shows as missing, naming the file", () => {

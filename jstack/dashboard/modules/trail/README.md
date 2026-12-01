@@ -12,12 +12,14 @@ appends it. It reads every `.tsv` under the kitchen's trail folder and changes n
 - **One table per order.** An order is a trail file, named by its path under the folder without `.tsv`
   (`kitchen-and-team.tsv` is `kitchen-and-team`). The order with the newest decision comes first, and each
   order's rows newest first; at the same second the later line comes first (TRAILS-1).
-- **Each row** as written: when, phase, decision, why, evidence and result. `ISSUES` and `BLOCKED` are drawn
-  strong; `PASS` and any other result plain. Escapes come undone, and the cells keep tabs and line breaks, so a
-  tab or line break in a value shows as one (TRAILS-3). A row has no slice field: its decision names the slice.
-- **Problems.** A file without the trail header, or a row without all six fields, shows as Missing naming the
-  file and line, never dropped (TRAILS-1). No trail in `kitchen.config`, a trail path outside the repo, or a
-  folder find cannot read shows as Missing, naming `kitchen.config` or the folder (TRAILS-2).
+- **Each row** as written: when, phase, decision, why, evidence and result. The time is the reader's local time
+  with its zone (`1 Nov 2026, 21:00 AEDT`). A row's slice shows as a plain label before its decision; an older row,
+  written before the slice column, shows none. `ISSUES` and `BLOCKED` are drawn strong; `PASS` and any other
+  result plain. Escapes come undone, and the cells keep tabs and line breaks, so a tab or line break in a value
+  shows as one (TRAILS-3).
+- **Problems.** A file with neither trail header, or a row with neither six nor seven fields, shows as Missing
+  naming the file and line, never dropped (TRAILS-1). No trail in `kitchen.config`, a trail path outside the repo,
+  or a folder find cannot read shows as Missing, naming `kitchen.config` or the folder (TRAILS-2).
 
 The tile reads "Decisions" with the number of rows, warn when a file has a problem. The badge counts problems.
 `dash trail` prints one row per decision: order, time, phase, result and decision.
@@ -31,8 +33,9 @@ The tile reads "Decisions" with the number of rows, warn when a file has a probl
 find <trail> -type f -name *.tsv -exec grep -H --null "" {} +
 ```
 
-A trail file is a header line, `ts phase decision why evidence result`, then one tab-separated row per
-decision, with backslash, tab, newline and carriage return escaped as `\\`, `\t`, `\n` and `\r`.
+A trail file is a header line, `ts phase decision why evidence result slice`, then one tab-separated row per
+decision, with backslash, tab, newline and carriage return escaped as `\\`, `\t`, `\n` and `\r`. A file started
+before the slice column has the header without `slice`, and its older rows six fields.
 
 ## In a kitchen
 

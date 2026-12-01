@@ -88,8 +88,30 @@ test("plates are build slices with a lane; an unnamed ISSUES row ties to the one
   assert.deepEqual(wave(2).lane_escapes, { escapes: 0, plates: 1, escaped: [], unlaned: ["EE1"], no_event: [], unnamed: 0 });
   assert.deepEqual(report.metrics.lane_escapes, { escapes: 2, plates: 3, escaped: ["AA1", "BB1"], unlaned: ["EE1"], no_event: ["V4", "HH1"], unnamed: 1 });
   const seen = report.explain.lane_escapes.cannot_see.join("\n");
-  assert.match(seen, /BB1: an ISSUES or FAIL lane row that names no slice, tied by its second/);
+  assert.match(seen, /BB1: an older ISSUES or FAIL lane row that names no slice, tied by its second/);
   assert.match(seen, /EE1: passed, but no lane row yet/);
+});
+
+test("a row with the slice column is about that slice alone, whatever its decision says; a blank one is about none", () => {
+  const r = measure({
+    rows: [
+      row("10:05", "lane", "the reader passes its gates", { slice: "GG1", result: "PASS" }),
+      row("10:06", "lane", "the review found HH1's gap in the reader", { slice: "GG1", result: "ISSUES" }),
+      row("10:07", "lane", "a lane for JJ1 found nothing to taste", { slice: "", result: "ISSUES" }),
+      row("10:07", "lane", "KK1 gates", { result: "PASS" }),
+      row("10:09", "open", "the page's lane cook opened", { slice: "L-MM1" }),
+    ],
+    events: [
+      { key: "GG1", result: "pass", at: at("10:04") },
+      { key: "MM1", result: "stuck", at: at("10:08") },
+    ],
+    faults: [],
+    commits: [],
+    ledgers: [],
+  });
+  // HH1 and JJ1 are only in decisions; the blank row doesn't tie to KK1, the older row of its second.
+  assert.deepEqual(r.metrics.lane_escapes, { escapes: 1, plates: 1, escaped: ["GG1"], unlaned: [], no_event: ["KK1"], unnamed: 1 });
+  assert.deepEqual(r.metrics.wake_minutes, { median: 1, max: 1, answered: 2, unanswered: [] });
 });
 
 test("wake minutes run to the slice's lane row or its lane cook's open row, not to any row naming it", () => {

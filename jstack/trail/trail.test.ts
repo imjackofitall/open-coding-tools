@@ -26,7 +26,7 @@ test("a missing file gets the header once", () => {
   append("one");
   append("two");
   const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
-  assert.equal(lines[0], "ts\tphase\tdecision\twhy\tevidence\tresult");
+  assert.equal(lines[0], "ts\tphase\tdecision\twhy\tevidence\tresult\tslice");
   assert.equal(lines.filter((l) => l === lines[0]).length, 1);
   assert.deepEqual(rows().map((r) => r.decision), ["one", "two"]);
 });
@@ -46,8 +46,23 @@ test("concurrent appends lose no row", async () => {
   await Promise.all(Array.from({ length: n }, (_, i) => run(process.execPath, [SCRIPT, ...args(`d${i}`)])));
   const got = rows();
   assert.deepEqual(got.map((r) => r.decision).sort(), Array.from({ length: n }, (_, i) => `d${i}`).sort());
-  assert.ok(got.every((r) => Object.keys(r).length === 6));
+  assert.ok(got.every((r) => Object.keys(r).length === 7));
   assert.equal(fs.readFileSync(file, "utf8").split("ts\tphase").length - 1, 1);
+});
+
+test("a row keeps its slice; a decision about no slice leaves it blank", () => {
+  append("lane passed", { slice: "AA1" });
+  append("order split");
+  assert.deepEqual(rows().map((r) => [r.decision, r.slice]), [["lane passed", "AA1"], ["order split", ""]]);
+});
+
+test("a file with the older six-column header still reads, its older rows without a slice", () => {
+  fs.writeFileSync(file, "ts\tphase\tdecision\twhy\tevidence\tresult\n2026-01-01T10:00:00+00:00\tlane\tAA1 gates\tw\te\tPASS\n");
+  append("plain sentence", { slice: "AA1" });
+  const [old, added] = rows();
+  assert.equal(old.decision, "AA1 gates");
+  assert.equal("slice" in old, false);
+  assert.equal(added.slice, "AA1");
 });
 
 test("show refuses a file that is not a trail", () => {

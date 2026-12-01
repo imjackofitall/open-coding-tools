@@ -6,8 +6,9 @@
 // Requirement: TRAILS-1 Every decision shows, grouped by order, newest first
 // The module SHALL show every row of every .tsv under the trail folder, grouped by the order its file names: the
 // order with the newest decision first, and each order's rows newest first (at the same second, the later line
-// first), each with its result as written. A file without the trail header, or a row without every field, MUST
-// show as a problem naming the file and line, never be dropped in silence.
+// first), each with its result as written. A file without the trail
+// header, with or without the slice column, or a row with neither the six older fields nor all seven, MUST show as a
+// problem naming the file and line, never be dropped in silence.
 // Scenario: WHEN two orders' files hold rows THEN the order with the newer row comes first, and its rows newest first.
 // Scenario: WHEN a file has no trail header THEN it shows as a problem naming it.
 // Relied on: TRAILS-1 shows every row grouped by order, newest first, and names a file or row it cannot read
@@ -19,9 +20,12 @@
 // Relied on: TRAILS-2 a trail it cannot read shows as missing, naming the file
 //
 // Requirement: TRAILS-3 A decision reads as written
-// The page SHALL draw ISSUES and BLOCKED strong and every other result plain, and SHALL show a tab or line break
-// in a value as one, not as a space.
+// The page SHALL draw ISSUES and BLOCKED strong and every other result plain, SHALL show a row's slice as a plain
+// label beside its decision, SHALL show its time in the reader's local zone, naming the zone, and SHALL show a tab
+// or line break in a value as one, not as a space.
 // Scenario: WHEN a BLOCKED row's evidence holds a tab THEN BLOCKED is strong and the tab shows.
+// Scenario: WHEN a row names slice S1 THEN S1 shows as a label before its decision, and a row without one shows none.
+// Scenario: WHEN the reader is in Sydney THEN a row at 10:00 UTC on 1 Nov shows 21:00 AEDT.
 // Relied on: TRAILS-3 draws ISSUES and BLOCKED strong and keeps a value's tabs and line breaks
 import { ScrollText } from "lucide-react";
 import { lazy } from "react";
@@ -29,8 +33,9 @@ import type { SharedPaths } from "../../core/config";
 import type { CommandSpec, Ran, Read, SourceSpec } from "../../core/contract";
 import { defineModule } from "../../core/contract";
 
-/** A trail file's columns, as jstack/trail/trail.ts writes them. */
-export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result"] as const;
+/** A trail file's columns, as jstack/trail/trail.ts writes them. `slice` came last, so a file or row from before it
+ *  has the other six: such a row's slice is "". */
+export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result", "slice"] as const;
 export type Row = Record<(typeof FIELDS)[number], string> & { line: number };
 export type Order = { order: string; file: string; rows: Row[] };
 export type Problem = { file: string; why: string };
@@ -39,7 +44,7 @@ export type Trail =
   | { ok: true; dir: string; orders: Order[]; problems: Problem[] }
   | { ok: false; pending: boolean; file: string; why: string };
 
-const HEADER = FIELDS.join("\t");
+const HEADERS = [FIELDS.join("\t"), FIELDS.slice(0, -1).join("\t")];
 const UNESC: Record<string, string> = { "\\": "\\", t: "\t", n: "\n", r: "\r" };
 const names = new Intl.Collator(undefined, { numeric: true });
 /** ms since the epoch; a ts that does not parse sorts oldest. */
@@ -67,20 +72,20 @@ export function read(dir: string, r: Ran): Trail {
 
   const orders: Order[] = [];
   for (const [file, lines] of files) {
-    if (lines[0] !== HEADER) {
-      problems.push({ file, why: `has no trail header (${FIELDS.join(", ")})` });
+    if (!HEADERS.includes(lines[0] ?? "")) {
+      problems.push({ file, why: `has no trail header (${FIELDS.join(", ")}, or the first six)` });
       continue;
     }
     const rows: Row[] = [];
     for (const [n, text] of lines.entries()) {
       if (n === 0 || !text) continue;
       const cells = text.split("\t");
-      if (cells.length !== FIELDS.length) {
-        problems.push({ file: `${file}:${n + 1}`, why: `has ${cells.length} fields, not ${FIELDS.length}` });
+      if (cells.length !== FIELDS.length && cells.length !== FIELDS.length - 1) {
+        problems.push({ file: `${file}:${n + 1}`, why: `has ${cells.length} fields, not ${FIELDS.length - 1} or ${FIELDS.length}` });
         continue;
       }
-      const [ts, phase, decision, why, evidence, result] = cells.map((v) => v.replace(/\\(.?)/gs, (_, c: string) => UNESC[c] ?? `\\${c}`)) as [string, string, string, string, string, string];
-      rows.push({ ts, phase, decision, why, evidence, result, line: n + 1 });
+      const [ts, phase, decision, why, evidence, result, slice = ""] = cells.map((v) => v.replace(/\\(.?)/gs, (_, c: string) => UNESC[c] ?? `\\${c}`)) as [string, string, string, string, string, string, string?];
+      rows.push({ ts, phase, decision, why, evidence, result, slice, line: n + 1 });
     }
     orders.push({ order: file.slice(dir.length + 1).replace(/\.tsv$/, ""), file, rows: rows.sort(newest) });
   }

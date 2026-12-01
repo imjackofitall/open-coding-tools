@@ -115,7 +115,7 @@ Generic modules live in jstack and are copied like the core. Kitchen modules liv
 | `git` | main, cooks' branches ahead and behind, unpushed, remotes | remotes to compare |
 | `invariants` | requirements, their tests, and each `Proved:` law's last result | requirement reader |
 | `architecture` | the kitchen's parts and how they connect, drawn from `kitchen.config` and the code, built up one part at a time | none |
-| `trail` | decision-trail rows grouped by order, newest first; each row's decision names its slice | trail paths |
+| `trail` | decision-trail rows grouped by order, newest first, each with its slice as a label, in the reader's local time | trail paths |
 | `faults` | the sous chef's fault log, grouped by cause, and the kitchen changes made | fault log path |
 | `machine` | load, swap, disk, simulators | none |
 

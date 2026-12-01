@@ -6,8 +6,11 @@
 // the same file at once, so a new file appears already holding its header (written aside, then linked into
 // place), and each row goes on in one append-mode write.
 //
-//   trail.ts append <file> --phase P --decision D --why W --evidence E --result R
+//   trail.ts append <file> --phase P --decision D --why W --evidence E --result R [--slice S]
 //   trail.ts show <file> [--json]
+//
+// `slice` is the last column and may be empty: a decision about no slice leaves it blank. It came last, so a file
+// started with the older six-column header still reads, and its older rows (six cells) have no slice at all.
 //
 // Values are escaped so a row is always one line: backslash, tab, newline and carriage return become
 // \\, \t, \n and \r. `show --json` undoes that.
@@ -16,16 +19,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result"];
+export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result", "slice"];
+const REQUIRED = FIELDS.slice(1, -1);
 const HEADER = `${FIELDS.join("\t")}\n`;
+const OLD_HEADER = `${FIELDS.slice(0, -1).join("\t")}\n`;
 const ESC: Record<string, string> = { "\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r" };
 const UNESC: Record<string, string> = { "\\": "\\", t: "\t", n: "\n", r: "\r" };
-const USAGE = `usage: trail.ts append <file> --phase P --decision D --why W --evidence E --result R
+const USAGE = `usage: trail.ts append <file> --phase P --decision D --why W --evidence E --result R [--slice S]
        trail.ts show <file> [--json]`;
 
 export const escape = (value: string) => value.replace(/[\\\t\n\r]/g, (c) => ESC[c]);
 export const unescape = (value: string) => value.replace(/\\(.?)/gs, (_, c: string) => UNESC[c] ?? `\\${c}`);
 
+/** `values` are every column after ts, in FIELDS order; leave slice "" for a decision about no slice. */
 export function append(file: string, values: string[]) {
   const ts = new Date().toISOString().replace(/\.\d+Z$/, "+00:00");
   const row = `${[ts, ...values].map(escape).join("\t")}\n`;
@@ -45,9 +51,10 @@ export function append(file: string, values: string[]) {
   fs.appendFileSync(file, row);
 }
 
+/** The rows; an older row, written before the slice column, has no `slice` key. */
 export function readRows(file: string): Record<string, string>[] {
   const lines = fs.readFileSync(file, "utf8").split("\n");
-  if (`${lines[0]}\n` !== HEADER) {
+  if (`${lines[0]}\n` !== HEADER && `${lines[0]}\n` !== OLD_HEADER) {
     console.error(`trail: ${file} has no trail header`);
     process.exit(1);
   }
@@ -64,7 +71,7 @@ function main(argv: string[]) {
   try {
     if (cmd !== "append" && cmd !== "show") throw new Error(cmd ? `no command ${cmd}` : "say append or show");
     parsed = parseArgs({ args: rest, options, allowPositionals: true, strict: true });
-    const missing = cmd === "append" ? FIELDS.slice(1).filter((f) => parsed.values[f] === undefined) : [];
+    const missing = cmd === "append" ? REQUIRED.filter((f) => parsed.values[f] === undefined) : [];
     if (parsed.positionals.length !== 1) throw new Error("name one trail file");
     if (missing.length) throw new Error(`the following arguments are required: ${missing.map((f) => `--${f}`).join(", ")}`);
   } catch (e) {
@@ -72,7 +79,7 @@ function main(argv: string[]) {
     process.exit(2);
   }
   const [file] = parsed.positionals;
-  if (cmd === "append") append(file, FIELDS.slice(1).map((f) => String(parsed.values[f])));
+  if (cmd === "append") append(file, FIELDS.slice(1).map((f) => String(parsed.values[f] ?? "")));
   else if (parsed.values.json) console.log(JSON.stringify(readRows(file), null, 2));
   else {
     readRows(file); // refuse a file that is not a trail

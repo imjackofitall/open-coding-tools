@@ -31,9 +31,12 @@ One TSV per order at `{kitchen: trail path}/<order>.tsv`. One row per decision, 
 
 ```
 node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.tsv \
-  --phase <phase> --decision "<what>" --why "<why>" --evidence "<command or file>" --result <result>
+  --phase <phase> --slice <slice> --decision "<what>" --why "<why>" --evidence "<command or file>" --result <result>
 ```
 
+- `--slice` is the slice the decision is about, the code its cook was opened with (`L-<slice>` for opening
+  a lane cook). Leave it out when the decision is about no slice. The decision is a plain sentence for the
+  chef: tools read the slice from its column, never from the decision.
 - Phases: `order`, `split`, `open`, `lane`, `integrate`, `line-check`, `reclaim`, `bisect`, `research`,
   `release`, `handover`, `pause`, `resume`, `tidy`, `review`, `stop`.
 - Results: `PASS`, `ISSUES`, `BLOCKED`, `done`, `refused`, `waiting`.

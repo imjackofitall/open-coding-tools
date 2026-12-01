@@ -1,10 +1,18 @@
 "use client";
-// One table per order, the order with the newest decision first. ISSUES and BLOCKED are drawn strong; a value's
-// tabs and line breaks show as written (trail.css).
+// One table per order, the order with the newest decision first. ISSUES and BLOCKED are drawn strong; a slice is a
+// pill before its decision; a value's tabs and line breaks show as written (trail.css). Times are the reader's local
+// time, with its zone: the display serves only 127.0.0.1, so the server renders in the reader's zone too.
 import type { ViewProps } from "../../core/contract";
 import { Empty, Missing } from "../../core/ui/ui";
 import type { Trail } from "./index";
 import "./trail.css";
+
+const zoned = new Intl.DateTimeFormat("en-AU", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" });
+/** "1 Nov 2026, 21:00 AEDT"; a ts that does not parse, as written. */
+const local = (ts: string) => {
+  const t = Date.parse(ts);
+  return Number.isNaN(t) ? ts : zoned.format(t);
+};
 
 export default function TrailView({ section: s }: ViewProps<Trail>) {
   if (!s.ok) return s.pending ? <Empty>{s.why}</Empty> : <Missing file={s.file} why={s.why} />;
@@ -31,10 +39,17 @@ export default function TrailView({ section: s }: ViewProps<Trail>) {
                 {o.rows.map((r) => (
                   <tr key={r.line}>
                     <td>
-                      <time dateTime={r.ts}>{r.ts.replace("T", " ").replace(/:\d\d\+00:00$/, " UTC")}</time>
+                      <time dateTime={r.ts}>{local(r.ts)}</time>
                     </td>
                     <td>{r.phase}</td>
-                    <td>{r.decision}</td>
+                    <td>
+                      {r.slice && (
+                        <>
+                          <span className="pill">{r.slice}</span>{" "}
+                        </>
+                      )}
+                      {r.decision}
+                    </td>
                     <td>{r.why}</td>
                     <td>{r.evidence}</td>
                     <td>{r.result === "ISSUES" || r.result === "BLOCKED" ? <strong>{r.result}</strong> : r.result}</td>
