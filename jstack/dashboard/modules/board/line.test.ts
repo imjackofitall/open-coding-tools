@@ -153,6 +153,12 @@ test("BOARD-8 names each cook and plate by its brief's title, else its lane row'
     ["V4", "TLA+ models"],
     ["GT1", "Make git's gates judge"],
   ]);
+  // A card's slice brief starts with the card's id, whatever the file is called; words with a colon and no digit stay.
+  expect([...parseBriefs("s/KT1.md\0# KT-1: The kitchen display\ns/phone-push.md\0# KT-4: the chef's phone buzzes\ns/AR1.md\0# Port the art: a spec\n")]).toEqual([
+    ["KT1", "The kitchen display"],
+    ["phone-push", "The chef's phone buzzes"],
+    ["AR1", "Port the art: a spec"],
+  ]);
   // No brief: the newest lane row's words, its slice code taken off; a row naming its slice in its column as written.
   const t = read("t", ran(trailOut(["2026-11-01T10:00:00+00:00\tlane\tTR1 the modules: review\tw\te\tISSUES", "2026-11-01T11:00:00+00:00\tlane\tIndependent check passed: git's gates\tw\te\tPASS\tGT1"])));
   if (!t.ok) throw new Error(t.why);
