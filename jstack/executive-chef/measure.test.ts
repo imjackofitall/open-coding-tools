@@ -123,7 +123,7 @@ test("a row with the slice column is about that slice alone, whatever its decisi
     faults: [],
     commits: [],
     ledgers: [],
-  });
+  }, LATER);
   // HH1 and JJ1 are only in decisions; the blank row doesn't tie to KK1, the older row of its second.
   assert.deepEqual(r.metrics.lane_escapes, { escapes: 1, plates: 1, escaped: ["GG1"], unlaned: [], no_event: ["KK1"], unnamed: 1 });
   assert.deepEqual(r.metrics.wake_minutes, { median: 1, max: 1, answered: 2, unanswered: [] });
@@ -170,7 +170,7 @@ test("parsers read kitchen.config's shared paths, the fault log and git log, and
 
 test("MEASURE-2 H2 and H5 each count one cause on the faults module's CAUSES list", () => {
   const faults = Object.keys(CAUSES).map((cause, i) => ({ id: `F${i + 1}`, source: "lane", cause }));
-  const r = measure({ rows: [], events: [], faults, commits: [], ledgers: [] });
+  const r = measure({ rows: [], events: [], faults, commits: [], ledgers: [] }, LATER);
   assert.deepEqual(
     r.hypotheses.filter((h) => h.id === "H2" || h.id === "H5").map((h) => [h.id, h.number]),
     [
