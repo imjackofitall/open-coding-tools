@@ -7,19 +7,19 @@ order: 2
 
 The board is where you say yes to what gets built, and where you sign it off. Agents propose and report. You decide.
 
-It's the first screen of [the kitchen display](/jstack/dashboard/). In your words: "Ideas → Ready → Doing → Review → Done. No Shaping lane: refining happens on the Idea card itself." A strip across the top, Waiting on you, lists each card that needs you, or says that nothing does.
+It's the first screen of [the kitchen display](/jstack/dashboard/), and the lanes are as I set them: "Ideas → Ready → Doing → Review → Done. No Shaping lane: refining happens on the Idea card itself." A strip across the top, Waiting on you, lists each card that needs you, or says that nothing does.
 
 ## A card's life
 
 {% drawing "drawings/jstack/card-life.svg" %}
 
-The executive chef proposes a card into Ideas: why and what, its slices, a priority, a size, and five checks it researched. Each check carries its metric, the command that proves it, or "the chef looks" only when no command can. In your words: "You set the metric, I approve the metric." You approve, reject or edit each check in place, and you "can refine, edit, adjust and leave notes, or approve it". When the agent replaces its suggestions, the old ones close as replaced, so you're never left rejecting them.
+The executive chef proposes a card into Ideas: why and what, its slices, a priority, a size, and five checks it researched. Each check carries its metric, the command that proves it, or "the chef looks" only when no command can. As I told the agents: "You set the metric, I approve the metric." You approve, reject or edit each check in place, and you "can refine, edit, adjust and leave notes, or approve it". When the agent replaces its suggestions, the old ones close as replaced, so you're never left rejecting them.
 
 Approving moves the card to Ready. It needs at least one accepted check, and each accepted check becomes an acceptance item. From then on the words are yours. Priority runs P0 to P3, and the board sorts by it. The executive chef may suggest one; you set it.
 
 An agent takes the card into Doing with its name on it. One card holds the whole piece of work, its slices and commits inside, never a card per slice. When it's done, the agent claims each acceptance item, pass or fail, with evidence, and hands the card back to you in Review. You pass or fail each claim, and move it to Done once every item has passed. The board refuses before that.
 
-You never size work. The size is the agent's estimate: a range in per cent of your weekly limit, a confidence from 1 to 5, and its reason, logged against what the work really took. As you put it: "I don't want to be consulted over bullshit." And: "You set size, I can change it."
+You never size work. The size is the agent's estimate: a range in per cent of your weekly limit, a confidence from 1 to 5, and its reason, logged against what the work really took. "I don't want to be consulted over bullshit." And: "You set size, I can change it."
 
 An agent can suggest new words for a card at any point. Accept them and they're yours.
 

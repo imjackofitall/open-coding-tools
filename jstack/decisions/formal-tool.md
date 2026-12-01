@@ -1,13 +1,10 @@
----
-title: "Decision: Bend 2 is the one formal tool"
-nav: "Decision: formal tool"
-summary: jstack proves the pure decision rules behind its requirements with Bend 2 laws, and uses no other formal tool. TLA+ and Quint lost because their checkers need Java. Why, how Bend installs, who reads a law, and what happened to the statecharts.
-order: 11
----
+# Decision: Bend 2 is the one formal tool
+
+jstack proves the pure decision rules behind its requirements with Bend 2 laws, and uses no other formal tool. TLA+ and Quint lost because their checkers need Java. Why, how Bend installs, who reads a law, and what happened to the statecharts.
 
 ## The decision
 
-Bend 2 is jstack's one formal tool. When a requirement rests on a pure decision rule, like which lane an agent may move a card to, the rule is a Bend 2 law with a proof, and the requirement links it with a `Proved:` line. Nothing else in a kitchen models or checks state. I chose Bend after a spike in makersketch on 29 November 2026. makersketch is an iPad CAD app, the [mstack](/kitchens/) kitchen, and the spike was a short trial of Bend on its real rules.
+Bend 2 is jstack's one formal tool. When a requirement rests on a pure decision rule, like which lane an agent may move a card to, the rule is a Bend 2 law with a proof, and the requirement links it with a `Proved:` line. Nothing else in a kitchen models or checks state. I chose Bend after a spike in makersketch on 29 November 2026. makersketch is an iPad CAD app, the [mstack](../../docs/kitchens/mstack.md) kitchen, and the spike was a short trial of Bend on its real rules.
 
 ## Why not TLA+ or Quint
 

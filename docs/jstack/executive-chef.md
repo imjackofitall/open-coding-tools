@@ -36,13 +36,13 @@ The cook works only in its station and checks the lease before every edit. When 
 
 ## The tastings
 
-Every plate is tasted on a clean copy of its commit by agents that didn't cook it. Gates runs the kitchen's `check`. Invariants runs the requirement tests and the [Bend 2 laws](/jstack/decisions/formal-tool/) they link. Live drives the real app. Review reads the diff, briefed without the author's conclusions. Kitchens add their own, like a simulator or a DAW.
+Every plate is tasted on a clean copy of its commit by agents that didn't cook it. Gates runs the kitchen's `check`. Invariants runs the requirement tests and the [Bend 2 laws](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/decisions/formal-tool.md) they link. Live drives the real app. Review reads the diff, briefed without the author's conclusions. Kitchens add their own, like a simulator or a DAW.
 
 Each says PASS, ISSUES or BLOCKED, with the commit and the command it ran. Inconclusive is BLOCKED, never PASS. ISSUES goes back to the cook, and the tastings run again on its next plate. The skill and the trail still say lane, the old name.
 
 ## Landing
 
-A plate that passed lands with `jstack integrate <slice>`. It merges main in if main has moved, tests the result on a clean copy, then fast-forwards local main to that exact commit, so main never holds a merge no test saw. It refuses uncommitted changes, a conflict or a failing suite, and a refusal leaves everything where it was. Then it pushes main, closes the cook's window, removes the station and writes the trail row. Other routes to main are on [where cooking happens](/jstack/where-to-cook/).
+A plate that passed lands with `jstack integrate <slice>`. It merges main in if main has moved, tests the result on a clean copy, then fast-forwards local main to that exact commit, so main never holds a merge no test saw. It refuses uncommitted changes, a conflict or a failing suite, and a refusal leaves everything where it was. Then it pushes main, closes the cook's window, removes the station and writes the trail row. That's this repo's route. Another kitchen might wait for the chef to push, use a local merge queue, or take pull requests with review.
 
 ## A quiet cook
 
@@ -62,7 +62,7 @@ The guard is rule 7 of `worker.md`: check the lease before each edit. Whichever 
 
 ## Asking you
 
-It asks only what's yours to decide. One question at a time, at least three researched options, its preference first with why but not pre-selected, and always, in your words, "Something else, where the chef writes his own answer or sets his own question". It never nags, never says "still waiting", and never moves your windows. Your phone buzzes only when you're needed: [phone pushes](/jstack/orchestrator/#phone-pushes).
+It asks only what's yours to decide. One question at a time, at least three researched options, its preference first with why but not pre-selected, and always "Something else", where you write your own answer or set your own question. It never nags, never says "still waiting", and never moves your windows. Your phone buzzes only when you're needed: [phone pushes](/jstack/orchestrator/#phone-pushes).
 
 Every other choice it makes itself, picking the one that can be undone. When you settle something that holds for every kitchen, it goes into jstack, and the next `sync` carries it everywhere.
 

@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 // picture in test-results/ for a person to look at.
 
 const pages = ["/", "/pstack/", "/pstack/mental-models/", "/pstack/automatic-mode/", "/jstack/", "/jstack/orchestrator/", "/jstack/interface/",
-  "/jstack/where-to-cook/", "/jstack/executive-chef/", "/jstack/sous-chef/", "/jstack/diagrams/", "/jstack/dashboard/",
+  "/jstack/executive-chef/", "/jstack/sous-chef/", "/jstack/dashboard/",
   "/jstack/adopting/", "/kitchens/", "/kitchens/mstack/", "/kitchens/psstack/"];
 const looks = ["sketchbook-light", "sketchbook-dark", "classic-light", "classic-dark", "clean-light", "clean-dark",
   "sketchbook-light-phone", "classic-dark-phone"];

@@ -5,7 +5,7 @@
 # The kitchen runs free beyond GitHub Pro. The Actions allowance is one per
 # account, shared by every kitchen, and hosted macOS minutes cost about ten
 # times Linux. Cloud agents are paid too. So a cook never starts one of these
-# on its own say-so (jstack interface §5, where-to-cook "When to use the cloud").
+# on its own say-so (jstack interface §5, jstack/where-to-cook.md "When to use the cloud").
 #
 # Actions this gate knows, and the name the chef approves each by:
 #

@@ -33,7 +33,7 @@ Then what keeps them honest:
 The map is what your kitchen writes about itself, so the cooks stay on a narrow path (the glossary calls it kitchen layout and prep). jstack ships none of it.
 
 - One rules file the cooks read (`AGENTS.md`, with `CLAUDE.md` importing it). It points at enforcement and never restates it.
-- Invariants for each part of the app, in two forms. A requirement block with one test (`Relied on:`). And, for the part's pure decision rules, a [Bend 2](/jstack/decisions/formal-tool/) law the block links with `Proved: <file>!<law>`. The chef accepts the requirement's words; the cooks write the model, the law and its proof, and `bend <file> --verdict` checks it. The block's test runs the law's cases through the real code, so the model and the code cannot drift. No cook deletes or weakens an accepted requirement or its law to pass.
+- Invariants for each part of the app, in two forms. A requirement block with one test (`Relied on:`). And, for the part's pure decision rules, a [Bend 2](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/decisions/formal-tool.md) law the block links with `Proved: <file>!<law>`. The chef accepts the requirement's words; the cooks write the model, the law and its proof, and `bend <file> --verdict` checks it. The block's test runs the law's cases through the real code, so the model and the code cannot drift. No cook deletes or weakens an accepted requirement or its law to pass.
 - `kitchen.config`: paths, stations, verification lanes, the gate map, budgets, how the repo commits, and the [orchestrator and agent harnesses](/jstack/orchestrator/) the kitchen runs on. Every script reads paths from it. Nothing hard-codes a home folder or a repo name.
 
 ## 2. Commands
@@ -135,7 +135,7 @@ A gate is a check that refuses an action, whoever asks for it. One change meets 
 
 {% drawing "drawings/jstack/gates.svg", "", 2 %}
 
-jstack ships the first two, below. The verification lanes are on [How work moves](/jstack/executive-chef/#the-verification-lanes), and what waits on you is on [the overview](/jstack/#who-decides-what).
+jstack ships the first two, below. The tastings are on [How work moves](/jstack/executive-chef/#the-tastings), and what waits on you is on [the overview](/jstack/#who-decides-what).
 
 ### Before a tool runs
 
@@ -183,7 +183,7 @@ What this stops: a cook editing a card file, a cook calling the card library as 
 
 ## 5. Budgets
 
-A kitchen's budgets, for Actions minutes, GitHub API calls and telemetry, live in `kitchen.config`. What they are and why: [Where cooking happens](/jstack/where-to-cook/#budgets).
+A kitchen's budgets, for Actions minutes, GitHub API calls and telemetry, live in `kitchen.config`. What they are and why: [Where cooking happens](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md#budgets).
 
 ## Not in the interface
 

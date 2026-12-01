@@ -31,3 +31,11 @@ A change to a shared part lands in jstack with its tests, and passes against eve
 ## What stays yours
 
 `sync` never writes your kitchen's own files: `dashboard/dash.config.ts`, `dashboard/adapters/`, `dashboard/modules/<kitchen>/`, `kitchen.config`, the board under `.plans/`, and the rest of your repo. If jstack starts shipping a file you already have, `sync` refuses, and its fix line renames yours to `<file>.kitchen`. Which parts are jstack's and which are yours: [the interface](/jstack/interface/).
+
+## Where it runs
+
+On your own machines first. Every cook works in a sandbox the kitchen writes and no cook relaxes: its own station, the package registries and GitHub, and nothing else, not your home folder, your secrets or another station. Heavy builds go to Macs you already own, set up as self-hosted runners. The cloud only does what they can't, like a Windows check, at a cost you know before the run.
+
+{% drawing "drawings/jstack/where-to-cook.svg" %}
+
+Every kitchen keeps three budgets in `kitchen.config`: nothing paid beyond GitHub Pro, a polite rate of GitHub API calls, and no telemetry to anything you didn't ask for. The detail, with the questions to answer for your own kitchen, is in [where cooking happens](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md).

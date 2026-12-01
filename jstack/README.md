@@ -27,7 +27,7 @@ The shared parts a kitchen is built from. The interface they implement is in `do
 | `hooks/test/` | Tests for archive-not-delete, invariants-commit, no-in-place-edits, no-paid-route, no-telemetry, orders-check, status-claim and the output cap. |
 | `orders/orders.ts` | Checks and lists a kitchen's `.plans/`: cards and plan files, stale cards, a new card from front matter. |
 | `invariants/invariants.ts` | Checks every requirement block: its tests, its `Proved:` laws and the source-count baseline. See `invariants/README.md`. |
-| `formal/laws/*.bend` | Bend 2 laws for jstack's own rules, checked with `bend <file> --verdict`. Why Bend: `docs/jstack/decisions/formal-tool.md`. |
+| `formal/laws/*.bend` | Bend 2 laws for jstack's own rules, checked with `bend <file> --verdict`. Why Bend: `jstack/decisions/formal-tool.md`. |
 | `git-hooks/gate.ts` | Git's gates, run for every commit whoever makes it: the invariants and orders checks before a commit, then a fix names its requirement and every card change carries its proof (and the owner key's signature when only a human may make it). |
 | `git-hooks/pre-commit`, `git-hooks/commit-msg` | Run `gate.ts`, then the kitchen's own hook of that name. The other hooks there only chain to the kitchen's own (`_chain`). `jstack hooks --runtime git` points `core.hooksPath` here. |
 | `git-hooks/gate.test.ts` | Tests for the gates and the card commits they check. |

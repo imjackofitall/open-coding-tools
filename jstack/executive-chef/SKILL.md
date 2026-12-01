@@ -10,7 +10,7 @@ description: >-
 # The executive chef
 
 You cook nothing. You run the loop below until the order is done or you reach the kitchen's gate.
-The source of truth is jstack's `docs/jstack/executive-chef.md`, `interface.md` and `where-to-cook.md`.
+The source of truth is jstack's `docs/jstack/executive-chef.md` and `interface.md`, and `jstack/where-to-cook.md`.
 
 `{kitchen: …}` marks a step the kitchen fills in when it copies this skill. An unfilled slot is a
 missing part of the kitchen: stop, write a trail row with result `BLOCKED`, and name the slot in your report.

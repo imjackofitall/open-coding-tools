@@ -19,7 +19,7 @@ This site is how I run coding agents. It starts from [Lauren Tan's pstack](/psta
 
 - Birgitta Böckeler's [*Harness Engineering*](https://martinfowler.com/articles/harness-engineering.html): an agent is a model plus a harness, and the harness is the part you own.
 - Jake Van Clief and David McDermott's [*Interpretable Context Methodology*](https://arxiv.org/abs/2603.16021): plain folders and readable Markdown over hidden state.
-- [Bend 2](https://bend2.dev/learn/types-as-specifications/) laws for the rules every part of an app must keep, [chosen over TLA+ and Quint](/jstack/decisions/formal-tool/).
+- [Bend 2](https://bend2.dev/learn/types-as-specifications/) laws for the rules every part of an app must keep, [chosen over TLA+ and Quint](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/decisions/formal-tool.md).
 - My own agent sessions: about fifty Claude Code and omp sessions across two repos, mined for the corrections I gave more than once.
 
 **jstack** is the part of this site you can run: a set of shared files that lets one person run a team of AI coding agents on their own repo. A coordinator agent proposes the work and splits it, worker agents each cook one piece, and other agents taste every piece before it reaches main. My own two kitchens are the examples. It fits how I work: one developer, Apple hardware, private repos, no paid services beyond GitHub Pro, and a strong dislike of being the meat proxy, the person carrying results between tools by hand.
@@ -36,7 +36,7 @@ As inspiration, not a kit. Both are true of jstack: it's my kitchen, shaped by m
 
 1. Start from [pstack](/pstack/), and from your own past sessions: what did you correct twice?
 2. Read [what jstack is](/jstack/), then keep what matches your work and drop the rest. [The interface](/jstack/interface/) lists every part when you want the detail.
-3. Look at [where cooking happens](/jstack/where-to-cook/) before you copy any CI or sandbox rule: those choices depend most on your money, your machines and your team.
+3. Look at [where cooking happens](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md) before you copy any CI or sandbox rule: those choices depend most on your money, your machines and your team.
 4. Name your kitchen's knives after your own commands. The words matter less than having one name for each thing. The [glossary](/glossary/) shows mine.
 
 <div class="cards">

@@ -51,4 +51,4 @@ On the operator's go, the coordinator audits hourly: it re-reads the playbook, p
 | the swarm, which never wrote the code | [verification lanes](/jstack/executive-chef/), run by cooks that did not cook the plate |
 | the hourly root audit | the executive chef's line check every 30 to 60 minutes |
 | a model per role | none; the runtime picks the model |
-| merge through the forge's PRs | [each kitchen's own route](/jstack/where-to-cook/): a local merge and the chef's push, a local merge queue, or PRs with review |
+| merge through the forge's PRs | [each kitchen's own route](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md#how-a-plate-reaches-main): a local merge and a push, a local merge queue, or PRs with review |

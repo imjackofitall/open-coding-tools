@@ -57,7 +57,7 @@ Open an agent with the executive chef's skill, `kitchen/executive-chef/SKILL.md`
 
 ## From first order to nights away
 
-Setup is the first of eight steps a kitchen grows through, each taking a job off you. Then your own commands, to the contract in `kitchen/cli/CONTRACT.md`; a verification skill that drives your app, with a Feature Map of what it can drive; the display on your real data; invariants, with a [Bend 2](/jstack/decisions/formal-tool/) law for each pure decision rule; one real order with two cooks; a night with no step from you; and the sous chef turning each fault into a kitchen change.
+Setup is the first of eight steps a kitchen grows through, each taking a job off you. Then your own commands, to the contract in `kitchen/cli/CONTRACT.md`; a verification skill that drives your app, with a Feature Map of what it can drive; the display on your real data; invariants, with a Bend 2 law for each pure decision rule; one real order with two cooks; a night with no step from you; and the sous chef turning each fault into a kitchen change.
 
 ## A new jstack version
 

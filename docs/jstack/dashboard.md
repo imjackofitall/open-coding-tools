@@ -32,30 +32,7 @@ Someone seeing a page for the first time should know within seconds what it is, 
 
 ## Fast and local
 
-`dash check` holds the speed budgets in the Gates tasting. The baseline is makersketch's dashboard on 30 November 2026, on a machine busy with other agents, so its times read high.
-
-| Measure | Budget | Baseline |
-|---|---|---|
-| server start, built | 2 s | 0.83 s, as `next dev` |
-| page HTML | 100 ms, 50 KB | 24 ms, 24 KB |
-| first stream frame | 100 ms, 150 KB | 575 ms, 868 KB |
-| sampler CPU a tick | 50 ms | 69 ms |
-| new data on the page | 2 s | 2 s |
-| write to page | 200 ms | 200 ms |
-| module switch | 100 ms | not measured |
-| initial JS | 150 KB gzip | not measured |
-
-```mermaid
-xychart-beta
-  accTitle: First stream frame by section
-  accDescr: invariants 247, quality 238, board 201, tests 101, CI pool 22, locks 15, git 13 KB.
-  title "First stream frame by section (KB)"
-  x-axis ["invariants", "quality", "board", "tests", "CI pool", "locks", "git"]
-  y-axis "KB" 0 --> 260
-  bar [247, 238, 201, 101, 22, 15, 13]
-```
-
-Three sections blow the budget on their own. The fix is to send summaries and load the detail when it's opened.
+A page answers in 100 ms and new data shows within 2 seconds. `dash check` holds those [speed budgets](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/dashboard/budgets.md) in the Gates tasting, on the kitchen's real data.
 
 It's local only: bound to `127.0.0.1`, a built Next.js with its telemetry off, fonts bundled, a `default-src 'self'` policy, and no request out except the allowlisted commands. `dash check` refuses an analytics package.
 
