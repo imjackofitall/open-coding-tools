@@ -33,8 +33,8 @@ The shared parts a kitchen is built from. The interface they implement is in `do
 | `git-hooks/gate.test.ts` | Tests for the gates and the card commits they check. |
 | `trail/trail.ts` | The decision trail: `append` a row, `show` the TSV. See `trail/README.md`. |
 | `cli/CONTRACT.md` | The fixed verbs, the `--json` envelope and the exit codes every kitchen CLI follows. |
-| `cli/jstack.ts` | `sync` copies the shared parts into a kitchen (`--dry-run` lists the change and writes nothing); `check` refuses a copy edited in place; `hooks` wires the gates into the kitchen's `.claude/settings.json`, or git's into `core.hooksPath`; `card` is the agent's side of the board, each write its own commit. Run it with `node`. |
-| `cli/*.test.ts` | Tests for `jstack.ts` and its card verbs, and for `dashboard/bin/dash init` and `dash config`. |
+| `cli/jstack.ts` | `sync` copies the shared parts into a kitchen (`--dry-run` lists the change and writes nothing); `check` refuses a copy edited in place; `hooks` wires the gates into the kitchen's `.claude/settings.json`, or git's into `core.hooksPath`; `card` is the agent's side of the board, each write its own commit; `station` gives each cook its own worktree with a lease. Run it with `node`. |
+| `cli/*.test.ts` | Tests for `jstack.ts`, its card and station verbs, and for `dashboard/bin/dash init` and `dash config`. |
 | `dashboard/` | The kitchen display's core. See `dashboard/README.md`. |
 | `test.sh` | Runs every test suite below. |
 

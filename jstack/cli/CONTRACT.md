@@ -13,8 +13,9 @@ The names are fixed (`docs/jstack/interface.md` §2). A kitchen may add its own.
 | `status` | none |
 | `check` | `[--base REF]` |
 | `ci-status` | none |
-| `station new` | `<slice>` |
+| `station new` | `<slice> --holder <cook>` |
 | `station list` | none |
+| `station lease` | `[<slice>] --holder <cook>` (the station you are in when omitted) |
 | `station reclaim` | `<slice>` |
 | `station done` | `[<slice>]` (the station you are in when omitted) |
 | `snapshot` | none |
@@ -113,6 +114,29 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   `card-locked`, `card-changed`, `card-dirty` (the card has edits nobody committed), `commit-refused`, and `refused`
   for any other rule the card library holds. Missing input exits 2:
   `no-card`, `bad-id`, `no-item`, `no-agent`, `bad-text`, `bad-card`, `no-card-library`.
+- `station <verb>` gives each cook its own working copy. A station is a git worktree at `.stations/<slice>` in the
+  main checkout, on the branch `slice/<slice>` made from `main` (an existing `slice/<slice>` is checked out as it is).
+  `station new` adds `/.stations/` to `.git/info/exclude` when git does not already ignore it. The lease is
+  `jstack-lease.json` in the station's git folder (`.git/worktrees/<slice>/`): `slice`, `holder` (null when free),
+  `since` and `history`, every cook that has held it. Its mtime is the heartbeat. The verbs run from the main
+  checkout or any station; the slice defaults to the station you are in where the table says so.
+  - `station new <slice> --holder <cook>` makes the station and leases it to the cook, or leases a free station that
+    already exists. It clones every `node_modules` the main checkout has beside a tracked `package.json`
+    copy-on-write (`cp -c` on APFS, `cp --reflink=auto` elsewhere): a few seconds and no disk until a file changes,
+    where a symlink would make Turbopack refuse it and let the station's installs write into main's. `data` is the
+    station, as `list` gives it, plus `dependencies` (`cloned` and `missing`); a folder it could not clone exits 1
+    with `no-dependencies`. It refuses a held station (`station-held`) and a cook in its `history`
+    (`reclaimed-holder`).
+  - `station list`: `data.stations`, each with `slice`, `path`, `branch`, `head`, `holder`, `history`, `heartbeat`,
+    `age` (seconds since the heartbeat), `ahead` (commits `main` does not have) and `dirty` (uncommitted files).
+  - `station lease [<slice>] --holder <cook>` is the cook's check before each edit (`worker.md` rule 7). It beats the
+    heartbeat and exits 0 while the cook holds the lease, and exits 3 with `lease-gone` once it does not.
+  - `station reclaim <slice>` frees the lease and keeps its history; `data.was` is the cook it was taken from.
+  - `station done [<slice>]` removes a station whose commits are all on `main`, and its `slice/` branch. It lands
+    nothing, and refuses a station with uncommitted changes (`station-dirty`) or commits `main` does not have
+    (`unlanded`). How a plate reaches `main` is `executive-chef/playbooks/integrate.md`.
+  Missing input exits 2: `not-a-repo`, `not-in-station`, `no-station`, `no-holder`, `bad-slice`, `bad-lease`,
+  `no-worktree`, `not-removed`.
 
 ## dash
 

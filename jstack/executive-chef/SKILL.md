@@ -19,6 +19,7 @@ missing part of the kitchen: stop, write a trail row with result `BLOCKED`, and 
 
 - Write and edit only the order's plan (`{kitchen: plans path}`) and its trail (`{kitchen: trail path}`).
 - Every other change goes through a knife: `station new|reclaim|done`, `{kitchen: land command}`, `archive`.
+  A cook works only in its station (`.stations/<slice>`, on the branch `slice/<slice>`), never the main checkout.
 - Never push, tag, release or rewrite history. Those are on the chef's sign-off list, and so is
   everything else `{kitchen: sign-off list}` names. You prepare them and ask the chef.
 - Never ask the chef anything else. Make the choice that can be undone, and say what and why in a trail row.
@@ -52,9 +53,10 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    builds what already exists is waste. The failure this prevents: a coordinator wrote a 140-line watcher
    three times, then found the agent harness already had the hook it needed, in 19 lines.
 2. **Split it into slices**, one cook per slice, one station each, no two slices touching the same files.
-   For each: run `station new <slice>`, then the orchestrator's open verb into that station. The brief's
-   first line is `Read {kitchen: worker.md path} before anything else.`, then the slice's bar, its files
-   and its lanes. Save each brief in the plan so a fresh cook can get the same one. Trail: `split`, then
+   For each: run `station new <slice> --holder <cook>`, then the orchestrator's open verb into that station
+   (`.stations/<slice>`). The brief's first line is `Read {kitchen: worker.md path} before anything else.`,
+   then the cook's holder name (its lease check is `station lease --holder <cook>`), the slice's bar, its
+   files and its lanes. Save each brief in the plan so a fresh cook can get the same one. Trail: `split`, then
    one `open` row per cook.
 3. **Send every plate through every lane** the slice needs (`{kitchen: lanes}`), each run by a cook who
    did not cook it. A lane reports `PASS`, `ISSUES` or `BLOCKED` with the commit and the command.
@@ -82,9 +84,10 @@ For each live station, read its side effects, not the cook's account of itself:
 A cook is stuck when it has no new commit, no new output and a stale heartbeat, and is running no
 command. A cook waiting on a lock or a long build is working, not stuck. For a stuck cook:
 
-1. `station reclaim <slice>`. The reclaimed cook never takes the station back.
-2. Open a fresh cook with the orchestrator's open verb, with the same brief, plus the last commit and
-   where the old cook's returned text is.
+1. `station reclaim <slice>`. The reclaimed cook's next `station lease` exits 3, and `station new` never
+   gives it the station back.
+2. `station new <slice> --holder <fresh cook>`, then open that cook with the orchestrator's open verb, with
+   the same brief, plus the last commit and where the old cook's returned text is.
 3. Trail: `reclaim`, with the heartbeat age and the commit as evidence.
 
 Write one `line-check` row for the whole check: how many stations, how many stuck, the command.

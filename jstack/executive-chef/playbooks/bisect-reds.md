@@ -6,7 +6,7 @@ Main is red after a landing. Nothing else lands until main is green again.
 2. Write a trail row that holds every landing:
    `--phase bisect --decision "hold landings" --why "main red" --evidence "<check output line>" --result BLOCKED`.
 3. Find the last green main from the trail's `integrate` rows.
-4. Open a station from main (`station new bisect-<date>`), never the main checkout: bisecting moves HEAD.
+4. Open a station from main (`station new bisect-<date> --holder <you>`), never the main checkout: bisecting moves HEAD.
 5. In that station, `git bisect start <red> <last green>`, then
    `git bisect run {kitchen: the failing check, as one command}`.
 6. Name the first bad commit and the slice it landed with (its trail `integrate` row). Log a fault for

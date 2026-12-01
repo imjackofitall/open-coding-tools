@@ -30,7 +30,7 @@ Every kitchen ships one small CLI with at least these verbs. The names are fixed
 | `status` | per repo: branch, uncommitted, unlanded, unpushed, last tag |
 | `check [--base REF]` | the kitchen's gates for the changed paths, under its locks; one JSON result keyed by tree |
 | `ci-status` | runs, queue and failures: local results first, GitHub only with ETag reads and a poll budget |
-| `station new <slice>`, `station list`, `station reclaim <slice>`, `station done [<slice>]` | a worktree with a lease; each lease's holder and heartbeat; taking a quiet or finished cook's lease back; cleanup |
+| `station new <slice> --holder <cook>`, `station list`, `station lease [<slice>] --holder <cook>`, `station reclaim <slice>`, `station done [<slice>]` | a worktree at `.stations/<slice>` on the branch `slice/<slice>`, its dependencies cloned, leased to one cook; each station's holder, heartbeat age and commits ahead of main; the cook's check, before each edit, that it still holds its lease; taking a quiet or finished cook's lease back; cleanup once the slice is on main |
 | `snapshot`, `screenshot` | hands and eyes: the app's state and its picture |
 | `handover` | a short, task-only file, copied to the clipboard |
 | `archive <path>` | move aside instead of `rm -rf` |
@@ -58,7 +58,7 @@ Agents work the board through `node kitchen/cli/jstack.ts card`, which every kit
 - Stop only for what the kitchen's sign-off list names.
 - Never claim a state without a command run in this turn.
 - Return text: what changed, commands with their output, what is unverified. The executive chef saves it.
-- Touch only your station. Files change through edit tools.
+- Touch only your station, and check you still hold its lease before each edit. Files change through edit tools.
 - Work only cards a human marked Ready. Never write a card's body or acceptance items, and never verify your own work: report with claims and suggestions.
 
 ## 4. Gates every kitchen keeps

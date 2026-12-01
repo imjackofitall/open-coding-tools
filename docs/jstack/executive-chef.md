@@ -51,5 +51,5 @@ Told one scene at a time:
 
    > Shortest path to the break: the station is free. Cook A takes the station. Cook A goes quiet. The executive chef reclaims the lease. Cook A wakes and edits without checking, on a station it no longer holds.
 
-3. The same scene with the guard `worker.md` requires (rule 7): a cook checks its lease before its next edit, and stops when the lease is gone. Nothing breaks the rule.
+3. The same scene with the guard `worker.md` requires (rule 7): a cook checks its lease before its next edit (`station lease` exits 3 once it is gone), and stops when the lease is gone. Nothing breaks the rule.
 4. A fresh cook, B, takes the station with the same brief. Whichever happens first, A waking or B plating, A sees the lease gone and stops. A never edits again.

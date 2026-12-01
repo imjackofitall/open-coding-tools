@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// jstack sync, check, hooks and card: copy jstack's shared parts into a kitchen, keep the copies honest, wire the
-// gates into an agent runtime, and work the board's cards. Plain Node 24 or later runs it: no build, no deps.
+// jstack sync, check, hooks, card and station: copy jstack's shared parts into a kitchen, keep the copies honest,
+// wire the gates into an agent runtime, work the board's cards, and give each cook its own working copy with a
+// lease. Plain Node 24 or later runs it: no build, no deps.
 //
 // Kitchens copy jstack rather than link it (docs/jstack/adopting.md). sync copies the shared parts into
 // <kitchen>/kitchen/ and the kitchen display's into <kitchen>/dashboard/, and records a sha256 per copied file in
@@ -488,6 +489,223 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
   }
 }
 
+// --- station: each cook's own working copy, with a lease ----------------------------------------------
+//
+// Cooks sharing one checkout deleted each other's files, blocked each other's commits and passed checks on
+// uncommitted work (work/faults.tsv, verified-in-dirty-checkout). So each slice gets a station: a worktree at
+// .stations/<slice>, a hidden folder git ignores, on the branch slice/<slice> made from main. A branch rather than
+// a detached head, so the slice's commits stay reachable once the worktree is gone, and the executive chef lands
+// the slice by name (executive-chef/playbooks/integrate.md).
+//
+// The lease lives in the station's own git metadata (.git/worktrees/<slice>/jstack-lease.json): the station's
+// sandbox lets its cook read it, and it goes when the worktree does. The file names the holder and every cook that
+// ever held it; its mtime is the heartbeat. A beat only touches the mtime, so it can never write back a holder that
+// reclaim has just taken away.
+const STATIONS = ".stations";
+const MAIN = "main";
+const LEASE_FILE = "jstack-lease.json";
+type Lease = { slice: string; holder: string | null; since: string; history: string[] };
+type Station = { slice: string; dir: string; head: string; branch: string | null };
+export type StationArgs = { slice?: string; holder?: string; cwd?: string };
+
+/** A station verb that cannot run (exit 2) or is refused (exit 3). `fix` is the next command. */
+class StationError extends Error {
+  exit: number;
+  code: string;
+  fix: string;
+  constructor(exit: number, code: string, message: string, fix: string) {
+    super(message);
+    this.exit = exit;
+    this.code = code;
+    this.fix = fix;
+  }
+}
+
+const gitAt = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+
+/** The main checkout's root, from anywhere in it or in one of its stations. */
+function repoRoot(cwd: string): string {
+  const r = gitAt(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
+  const common = r.stdout.trim();
+  if (r.status !== 0 || path.basename(common) !== ".git")
+    throw new StationError(COULD_NOT_RUN, "not-a-repo", `${cwd} is not in a git checkout`, `git -C ${q(cwd)} rev-parse --show-toplevel`);
+  return fs.realpathSync(path.dirname(common));
+}
+
+/** Every worktree git knows in .stations/, by slice. */
+function stationsOf(root: string): Station[] {
+  const home = path.join(root, STATIONS);
+  const out: Station[] = [];
+  for (const block of gitAt(root, "worktree", "list", "--porcelain").stdout.split("\n\n")) {
+    const f: Record<string, string> = Object.fromEntries(block.split("\n").filter(Boolean).map((l) => [l.split(" ", 1)[0], l.slice(l.indexOf(" ") + 1)]));
+    if (!f.worktree || !fs.existsSync(f.worktree)) continue;
+    const dir = fs.realpathSync(f.worktree);
+    if (path.dirname(dir) === home) out.push({ slice: path.basename(dir), dir, head: f.HEAD, branch: f.branch?.replace(/^refs\/heads\//, "") ?? null });
+  }
+  return out.sort((a, b) => (a.slice < b.slice ? -1 : 1));
+}
+
+/** The station cwd is in, when the slice is not named. */
+function stationHere(root: string, cwd: string): string {
+  const top = gitAt(cwd, "rev-parse", "--show-toplevel").stdout.trim();
+  if (top && path.dirname(fs.realpathSync(top)) === path.join(root, STATIONS)) return path.basename(top);
+  throw new StationError(COULD_NOT_RUN, "not-in-station", `${cwd} is not in a station, so name the slice`, `${SELF} station list`);
+}
+
+const leaseFile = (dir: string) => gitAt(dir, "rev-parse", "--path-format=absolute", "--git-path", LEASE_FILE).stdout.trim();
+function readLease(file: string): Lease | null {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new StationError(COULD_NOT_RUN, "bad-lease", `cannot read ${file}: ${(e as Error).message}`, `cat ${q(file)}`);
+  }
+}
+function writeLease(file: string, lease: Lease) {
+  fs.writeFileSync(`${file}.tmp`, `${dumps(lease)}\n`);
+  fs.renameSync(`${file}.tmp`, file);
+}
+
+function describe(root: string, s: Station) {
+  const file = leaseFile(s.dir);
+  const lease = readLease(file);
+  const beat = fs.statSync(file, { throwIfNoEntry: false })?.mtime;
+  const ahead = gitAt(root, "rev-list", "--count", `${MAIN}..${s.head}`);
+  return {
+    slice: s.slice,
+    path: path.relative(root, s.dir),
+    branch: s.branch,
+    head: s.head,
+    holder: lease?.holder ?? null,
+    history: lease?.history ?? [],
+    heartbeat: beat ? beat.toISOString().replace(/\.\d+Z$/, "+00:00") : null,
+    age: beat ? Math.max(0, Math.round((Date.now() - beat.getTime()) / 1000)) : null,
+    ahead: ahead.status === 0 ? Number(ahead.stdout) : null,
+    dirty: gitAt(s.dir, "status", "--porcelain").stdout.split("\n").filter(Boolean).length,
+  };
+}
+
+// Requirement: STATION-3 A station's dependencies are its own
+// station new SHALL give the station every node_modules folder the main checkout has beside a tracked
+// package.json, as a copy-on-write clone (APFS clonefile, or a reflink where the filesystem has one): seconds, no
+// disk until a file changes, and nothing the station installs or edits there reaches the main checkout's. It MUST
+// NOT be a symlink: Turbopack refuses a node_modules that links outside its root.
+// Scenario: WHEN a station is made and a file in its node_modules changes THEN the main checkout's copy stays as it was.
+// Relied on: STATION-3 new makes a worktree on its own branch with its own dependencies and a lease
+function dependencies(root: string, dir: string) {
+  const cloned: string[] = [];
+  const missing: string[] = [];
+  const cp = process.platform === "darwin" ? ["-c", "-R"] : ["--reflink=auto", "-R"];
+  for (const pkg of gitAt(dir, "ls-files", "-z", "--", ":(glob)**/package.json").stdout.split("\0").filter(Boolean)) {
+    const rel = path.join(path.dirname(pkg), "node_modules");
+    const to = path.join(dir, rel);
+    if (!fs.lstatSync(path.join(root, rel), { throwIfNoEntry: false })?.isDirectory() || fs.existsSync(to)) continue;
+    if (spawnSync("cp", [...cp, path.join(root, rel), to]).status === 0) cloned.push(rel);
+    else {
+      fs.rmSync(to, { recursive: true, force: true });
+      missing.push(rel);
+    }
+  }
+  return { cloned, missing };
+}
+
+// Requirement: STATION-1 Only the lease holder works a station
+// station lease MUST exit 3 for every cook but the station's holder, so a cook whose lease was reclaimed stops at
+// its next edit (worker.md rule 7). station new MUST refuse a station someone holds, and MUST refuse a cook that held
+// it before: a reclaimed cook never takes its station back.
+// Scenario: WHEN the executive chef reclaims cook A's station and gives it to cook B THEN A's lease check fails and B's passes.
+// Relied on: STATION-1 a reclaimed cook's lease check fails and it never takes the station back
+//
+// Requirement: STATION-2 done cleans up only work that is on main
+// station done MUST refuse a station with uncommitted changes or with commits main does not have, removing nothing.
+// A station whose work is all on main loses its worktree and its slice branch.
+// Scenario: WHEN a station has an unlanded commit THEN done refuses; once main has it, done removes the worktree and branch.
+// Relied on: STATION-2 done refuses unlanded or uncommitted work and removes a landed station
+export function station(verb: string, a: StationArgs): Envelope {
+  const name = `station ${verb}`;
+  const cwd = path.resolve(a.cwd ?? ".");
+  const sources: Source[] = [];
+  const at = (dir: string) => q(path.relative(cwd, dir) || ".");
+  try {
+    const root = repoRoot(cwd);
+    sources.push({ source: `git -C ${root} worktree list`, readAt: now() });
+    const all = stationsOf(root);
+    if (verb === "list") return envelope(name, DONE, { stations: all.map((s) => describe(root, s)) }, [], sources);
+
+    const slice = a.slice ?? stationHere(root, cwd);
+    const rel = `${STATIONS}/${slice}`;
+    const s = all.find((x) => x.slice === slice);
+    const holder = a.holder?.trim();
+    if ((verb === "new" || verb === "lease") && !holder)
+      throw new StationError(COULD_NOT_RUN, "no-holder", "--holder must name the cook", `${SELF} station ${verb} ${q(slice)} --holder <cook>`);
+    if ((verb === "reclaim" || verb === "done") && !s)
+      throw new StationError(COULD_NOT_RUN, "no-station", `there is no station ${slice}`, `${SELF} station list`);
+
+    if (verb === "new") {
+      if (!/^[A-Za-z0-9][\w.-]*$/.test(slice))
+        throw new StationError(COULD_NOT_RUN, "bad-slice", `${slice} is not a slice name: letters, digits, '.', '_' and '-'`, `${SELF} station list`);
+      if (s) {
+        const lease = readLease(leaseFile(s.dir));
+        if (lease?.holder) throw new StationError(REFUSED, "station-held", `${lease.holder} holds ${slice}`, `${SELF} station reclaim ${q(slice)}`);
+        if (lease?.history.includes(holder!))
+          throw new StationError(REFUSED, "reclaimed-holder", `${holder} held ${slice} before and was reclaimed; a fresh cook takes it`, `${SELF} station new ${q(slice)} --holder <a fresh cook>`);
+      } else {
+        if (gitAt(root, "check-ignore", "-q", `${STATIONS}/`).status !== 0) {
+          const exclude = gitAt(root, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").stdout.trim();
+          fs.mkdirSync(path.dirname(exclude), { recursive: true });
+          fs.appendFileSync(exclude, `\n/${STATIONS}/\n`);
+        }
+        const branch = `slice/${slice}`;
+        const has = gitAt(root, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).status === 0;
+        const add = gitAt(root, "worktree", "add", "--quiet", ...(has ? [rel, branch] : ["-b", branch, rel, MAIN]));
+        if (add.status !== 0) throw new StationError(COULD_NOT_RUN, "no-worktree", add.stderr.trim(), `git -C ${at(root)} worktree list`);
+      }
+      const dir = path.join(root, rel);
+      const file = leaseFile(dir);
+      writeLease(file, { slice, holder: holder!, since: now(), history: [...(readLease(file)?.history ?? []), holder!] });
+      const deps = dependencies(root, dir);
+      const data = { ...describe(root, stationsOf(root).find((x) => x.slice === slice)!), dependencies: deps };
+      if (!deps.missing.length) return envelope(name, DONE, data, [], sources);
+      const why = `${deps.missing.join(", ")} could not be cloned from the main checkout`;
+      return envelope(name, ISSUES, data, [err("no-dependencies", why, `npm --prefix ${at(dir)} ci`)], sources);
+    }
+
+    if (verb === "lease") {
+      const file = s && leaseFile(s.dir);
+      const held = () => !!file && readLease(file)?.holder === holder;
+      const gone = () =>
+        new StationError(REFUSED, "lease-gone", `${holder} no longer holds ${slice}'s lease: make no more edits, and reply with what you changed`, "git status --short");
+      if (!held()) throw gone();
+      const t = new Date();
+      fs.utimesSync(file!, t, t);
+      // A reclaim can land between the read and the beat.
+      if (!held()) throw gone();
+      return envelope(name, DONE, describe(root, s!), [], sources);
+    }
+
+    if (verb === "reclaim") {
+      const file = leaseFile(s!.dir);
+      const lease = readLease(file);
+      if (lease?.holder) writeLease(file, { ...lease, holder: null, since: now() });
+      return envelope(name, DONE, { ...describe(root, s!), was: lease?.holder ?? null }, [], sources);
+    }
+
+    // done
+    const d = describe(root, s!);
+    if (d.dirty) throw new StationError(REFUSED, "station-dirty", `${rel} has ${d.dirty} uncommitted changes`, `git -C ${at(s!.dir)} status --short`);
+    if (d.ahead !== 0)
+      throw new StationError(REFUSED, "unlanded", `${rel} has ${d.ahead ?? "unknown"} commits ${MAIN} does not; land them first`, `git -C ${at(root)} log --oneline ${MAIN}..${q(s!.branch ?? s!.head)}`);
+    const rm = gitAt(root, "worktree", "remove", s!.dir);
+    if (rm.status !== 0) throw new StationError(COULD_NOT_RUN, "not-removed", rm.stderr.trim(), `git -C ${at(root)} worktree list`);
+    // Every commit on it is on main, so nothing is lost.
+    if (s!.branch?.startsWith("slice/")) gitAt(root, "branch", "-D", s!.branch);
+    return envelope(name, DONE, { slice, path: rel, branch: s!.branch, head: s!.head }, [], sources);
+  } catch (e) {
+    if (!(e instanceof StationError)) throw e;
+    return envelope(name, e.exit, null, [err(e.code, e.message, e.fix)], sources);
+  }
+}
+
 // --- the command line -----------------------------------------------------------------------------------
 
 function printCard(env: Envelope) {
@@ -514,16 +732,32 @@ function printText(env: Envelope) {
     for (const x of d.added) console.log(`added    ${x.event} ${x.matcher || "(every reply)"}: ${x.gate}`);
     console.log(`${d.settings}: ${d.added.length} gates added, ${d.wired.length} already wired${dry}`);
   } else if (env.verb.startsWith("card ") && env.data) printCard(env);
+  else if (env.verb.startsWith("station ") && env.data) printStation(env);
   else if (env.ok) console.log(`jstack ${d.version}: ${d.files} copied files match ${LOCK}`);
   for (const e of env.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
 }
 
+const ago = (s: number | null) => (s === null ? "never" : s < 120 ? `${s}s ago` : s < 7200 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`);
+function printStation(env: Envelope) {
+  const d = env.data as Data;
+  const v = env.verb.slice("station ".length);
+  if (v === "list") {
+    for (const s of d.stations)
+      console.log(`${s.slice.padEnd(12)} ${(s.holder ?? "(free)").padEnd(16)} heartbeat ${ago(s.age).padEnd(9)} ${s.ahead ?? "?"} ahead, ${s.dirty} uncommitted  ${s.path}`);
+    if (!d.stations.length) console.log("no stations");
+  } else if (v === "new") console.log(`${d.path} on ${d.branch}, held by ${d.holder}; cloned ${d.dependencies.cloned.join(", ") || "no dependencies"}`);
+  else if (v === "lease") console.log(`${d.holder} holds ${d.slice}; heartbeat now`);
+  else if (v === "reclaim") console.log(d.was ? `${d.slice}: lease taken back from ${d.was}; the station is free` : `${d.slice} was already free`);
+  else console.log(`${d.path} and ${d.branch ?? "its detached head"} removed; their work is on ${MAIN}`);
+}
+
 type Opt = { type: "string" | "boolean"; required?: boolean; choices?: string[]; default?: string; meta?: string; help: string };
-type Verb = { help: string; opts: Record<string, Opt>; args?: string[]; rest?: string };
+type Verb = { help: string; opts: Record<string, Opt>; args?: string[]; optional?: string; rest?: string };
 
 const KITCHEN: Opt = { type: "string", default: ".", meta: "KITCHEN_DIR", help: "the kitchen's root (default: here)" };
 const AGENT: Opt = { type: "string", meta: "NAME", help: "your name; defaults to the card's agent" };
 const DRY: Opt = { type: "boolean", help: "say what would change and write nothing" };
+const HOLDER: Opt = { type: "string", required: true, meta: "COOK", help: "the cook holding the lease" };
 const VERBS: Record<string, Verb> = {
   sync: {
     help: "copy jstack's shared parts into <kitchen>/kitchen/ and <kitchen>/dashboard/",
@@ -560,6 +794,19 @@ const VERBS: Record<string, Verb> = {
   "card suggest": { help: "propose a change for a human to accept or reject", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"], rest: "TEXT" },
   "card review": { help: "hand a doing card to a human: it moves to review", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"] },
   "card log": { help: "add one line to the card's log", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"], rest: "TEXT" },
+  "station new": {
+    help: "a worktree at .stations/<slice> on slice/<slice>, its dependencies cloned, leased to a cook",
+    opts: { holder: { ...HOLDER, help: "the cook who takes the station" } },
+    args: ["SLICE"],
+  },
+  "station list": { help: "each station, its holder, heartbeat age and commits ahead of main", opts: {} },
+  "station lease": {
+    help: "check you still hold the station's lease (exit 3 when it is gone), and beat its heartbeat",
+    opts: { holder: { ...HOLDER, help: "your name, as station new gave it" } },
+    optional: "SLICE",
+  },
+  "station reclaim": { help: "take a quiet cook's lease back, so a fresh cook can take the station", opts: {}, args: ["SLICE"] },
+  "station done": { help: "remove a station whose work is all on main, and its branch", opts: {}, optional: "SLICE" },
 };
 
 const synopsis = (name: string, v: Verb) => {
@@ -567,12 +814,15 @@ const synopsis = (name: string, v: Verb) => {
     const s = `--${k}${o.type === "string" ? ` ${o.choices ? `{${o.choices.join(",")}}` : (o.meta ?? k.toUpperCase())}` : ""}`;
     return o.required ? s : `[${s}]`;
   });
-  return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.rest ? [`${v.rest} [${v.rest} ...]`] : [])].join(" ")}`;
+  return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [`${v.rest} [${v.rest} ...]`] : [])].join(" ")}`;
 };
-const topUsage = () =>
-  `usage: jstack {sync,check,hooks,card} ...\n\n${Object.entries(VERBS)
-    .map(([k, v]) => `  ${k.padEnd(14)} ${v.help}`)
-    .join("\n")}`;
+const GROUPS = ["card", "station"];
+/** Every verb, or only a group's. */
+const topUsage = (group?: string) => {
+  const verbs = Object.entries(VERBS).filter(([k]) => !group || k.startsWith(`${group} `));
+  const heads = [...new Set(verbs.map(([k]) => k.split(" ")[group ? 1 : 0]))];
+  return `usage: jstack ${group ? `${group} ` : ""}{${heads.join(",")}} ...\n\n${verbs.map(([k, v]) => `  ${k.padEnd(16)} ${v.help}`).join("\n")}`;
+};
 function usageError(usage: string, why: string): never {
   console.error(`${usage}\njstack: error: ${why}`);
   process.exit(2);
@@ -599,7 +849,8 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
   const want = v.args ?? [];
   if (r.positionals.length < want.length + (v.rest ? 1 : 0)) missing.push(...[...want, ...(v.rest ? [v.rest] : [])].slice(r.positionals.length));
   if (missing.length) usageError(synopsis(name, v), `the following arguments are required: ${missing.join(", ")}`);
-  if (!v.rest && r.positionals.length > want.length) usageError(synopsis(name, v), `unrecognized arguments: ${r.positionals.slice(want.length).join(" ")}`);
+  if (!v.rest && r.positionals.length > want.length + (v.optional ? 1 : 0))
+    usageError(synopsis(name, v), `unrecognized arguments: ${r.positionals.slice(want.length + (v.optional ? 1 : 0)).join(" ")}`);
   for (const [k, o] of Object.entries(v.opts)) {
     if (o.choices && r.values[k] !== undefined && !o.choices.includes(r.values[k]))
       usageError(synopsis(name, v), `argument --${k}: invalid choice: '${r.values[k]}' (choose from ${o.choices.join(", ")})`);
@@ -610,19 +861,21 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
 
 export async function main(argv: string[]): Promise<number> {
   const [verb, sub] = argv;
-  const name = verb === "card" ? `card ${sub ?? ""}` : verb;
-  if (verb === "-h" || verb === "--help") {
-    console.log(topUsage());
+  const group = GROUPS.includes(verb);
+  const name = group ? `${verb} ${sub ?? ""}` : verb;
+  if (verb === "-h" || verb === "--help" || (group && (sub === "-h" || sub === "--help"))) {
+    console.log(topUsage(group ? verb : undefined));
     return 0;
   }
-  if (!(name in VERBS)) usageError(topUsage(), verb === "card" ? `card needs one of list, show, take, claim, suggest, review, log` : `no verb ${verb ?? ""}`.trim());
-  const a = parse(name, VERBS[name], argv.slice(verb === "card" ? 2 : 1));
+  if (!(name in VERBS)) usageError(topUsage(group ? verb : undefined), group ? `${verb} needs one of ${topUsage(verb).split("{")[1].split("}")[0].replaceAll(",", ", ")}` : `no verb ${verb ?? ""}`.trim());
+  const a = parse(name, VERBS[name], argv.slice(group ? 2 : 1));
   let env: Envelope;
   if (verb === "card") {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
     env = await card(sub, a.kitchen, { id, item, text, agent: a.agent, result: a.result, evidence: a.evidence, note: a.note, ready: a.ready }, argv);
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
+  else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "hooks") env = a.runtime === "git" ? gitHooks(a.kitchen, a["dry-run"]) : hooks(a.kitchen, a["dry-run"]);
   else env = check(a.kitchen);
   if (a.json) console.log(dumps(env));

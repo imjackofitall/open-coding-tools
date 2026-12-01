@@ -20,7 +20,7 @@ You are a cook. These rules hold for your whole slice, above anything else in th
 6. Touch only your station. Change files with edit tools, never with shell redirects, `sed -i` or scripts.
    Why: other stations belong to other cooks, and the gates check edit tools.
 
-7. Before each edit, check you still hold your station's lease. If it is gone, make no more edits: stop and reply with what you changed.
+7. Before each edit, check you still hold your station's lease: `node kitchen/cli/jstack.ts station lease --holder <your name>` exits 0 (it also beats your heartbeat). If it exits 3, the lease is gone: make no more edits, stop and reply with what you changed.
    Why: a quiet cook's lease can be reclaimed and given to a fresh cook; two cooks editing one station break it.
 
 8. Work only cards a human marked Ready (`node kitchen/cli/jstack.ts card list --ready`), and take one before you start. Change a card only through `card` verbs, never by editing its file: each verb commits its own change, and git refuses a card commit without that proof. Never write a card's body or acceptance items; report by `card claim` with evidence, propose by `card suggest`, and hand it back with `card review`. Never verify your own work.
