@@ -17,7 +17,7 @@ type Envelope = { verb: string; exit: number; ok: boolean; data: { requirements:
 function kitchen(name: string, files: Record<string, string>): string {
   const k = path.join(TMP, name);
   fs.rmSync(k, { recursive: true, force: true });
-  // The whole folder, as jstack sync copies it, so the tool's own requirements find their tests (six, all ok).
+  // The whole folder, as jstack sync copies it, so the tool's own requirements find their tests (seven, all ok).
   for (const f of ["invariants.ts", "invariants.test.ts", "package.json"]) put(k, `kitchen/invariants/${f}`, fs.readFileSync(path.join(HERE, f), "utf8"));
   for (const [rel, text] of Object.entries(files)) put(k, rel, text);
   return k;
@@ -65,7 +65,7 @@ test("REQ-1 each block takes the status its links and tests give", () => {
   });
   const env = json(k);
   assert.deepEqual(statuses(env), { "AB-1": "ok", "AB-2": "missing", "AB-3": "unmarked", "AB-4": "planned", "AB-5": "stated", "AB-6": "missing", "AB-7": "ok", "AB-8": "ok" });
-  assert.deepEqual(env.data!.counts, { ok: 3 + 6, missing: 2, unmarked: 1, planned: 1, stated: 1 });
+  assert.deepEqual(env.data!.counts, { ok: 3 + 7, missing: 2, unmarked: 1, planned: 1, stated: 1 });
   assert.equal(env.exit, 1);
   assert.deepEqual(codes(env), ["clash", "missing", "missing", "unmarked"]);
   const unmarked = env.errors.find((e) => e.code === "unmarked")!;
@@ -144,7 +144,7 @@ test("REQ-5 json is the cli envelope and an ID picks one", () => {
   });
   const env = json(k);
   assert.deepEqual([env.verb, env.exit, env.ok, env.errors], ["invariants", 0, true, []]);
-  assert.deepEqual(env.data!.counts, { ok: 6, missing: 0, unmarked: 0, planned: 1, stated: 1 });
+  assert.deepEqual(env.data!.counts, { ok: 7, missing: 0, unmarked: 0, planned: 1, stated: 1 });
   const [row] = env.data!.requirements;
   assert.deepEqual({ ...row, body: undefined }, { id: "AB-1", name: "The first thing holds", file: "src/a.ts", line: 1, status: "stated", tests: [], relied: [], proved: [], body: undefined });
   assert.ok(env.sources.length > 0);
@@ -175,4 +175,22 @@ test("REQ-6 a proved law must exist and its last result shows", () => {
   const gone = json(kitchen("proved", { ...files, "src/a.py": "# Requirement: AB-1 Only a human moves a card\n# Proved: laws/card.bend!gone\n# Stated\n" }));
   assert.deepEqual(codes(gone), ["no-proof"]);
   assert.match(gone.errors[0].message, /formal\/laws\/card.bend holds no gone/);
+});
+
+test("REQ-7 a block jstack copied is held by jstack's tests", () => {
+  const block = (id: string) => `// Requirement: ${id} The board shows every card\n// Relied on: ${id} a test only jstack has\nexport {};\n`;
+  const lock = JSON.stringify({ version: "x", from: "../jstack", files: { "dashboard/modules/board/derive.ts": "0", "orders/orders.ts": "0" } });
+  const k = kitchen("copied", {
+    "kitchen/invariants-baseline.json": NO_CHECKS,
+    "kitchen/jstack.lock": lock,
+    "dashboard/modules/board/derive.ts": block("BOARD-1"),
+    "kitchen/orders/orders.ts": block("ORD-1"),
+    "src/own.ts": block("OWN-1"),
+  });
+  const env = json(k);
+  assert.deepEqual(statuses(env), { "BOARD-1": "ok", "ORD-1": "ok", "OWN-1": "missing" });
+  assert.deepEqual(codes(env), ["missing"]);
+  // Without a lock (jstack itself), the same copied blocks name tests that do not exist.
+  fs.rmSync(path.join(k, "kitchen/jstack.lock"));
+  assert.deepEqual(statuses(json(k)), { "BOARD-1": "missing", "ORD-1": "missing", "OWN-1": "missing" });
 });
