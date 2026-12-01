@@ -22,6 +22,15 @@ How code is written in a jstack kitchen, by any agent or person. `worker.md` say
 - **Invariants, not bandaids.** A fix restores a named requirement and adds the test that fails without it.
 - **Design through Sketchbook.** UI uses `packages/design` exactly as `docs/` does. Fixes go into the design system, never around it.
 
+## Screens
+
+**First look.** A person seeing a screen for the first time knows within seconds what they are looking at, what it tells them, and whether they need to act.
+
+- Name the page in the reader's words, then say its one headline, then say plainly whether anything waits on them and what. Internal codes, IDs and tables come after, for the reader who wants them.
+- "Nothing needs you" is an answer. Say it, so silence is never mistaken for missing data.
+- Why: a screen is read by people who did not build it. The kitchen display's first screen scored 0 of 4 when a cold reader first saw it, and the "now" page that followed was full of slice codes and tables only its builders could read. A screen that needs its builder beside it has not done its job.
+- Checked, not hoped for: a fresh reader with only a screenshot answers the three questions, scored against the page's real data (`jstack/dashboard/scripts/first-look.ts`). A page passes at 3 of 3.
+
 ## Ways of working
 
 1. **Research.** Read the code and the docs of the tools involved. Find the existing way before inventing one.

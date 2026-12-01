@@ -98,29 +98,36 @@ export function score(a: Answers, t: Answers): Scored {
   return { total: questions.filter((r) => r.ok).length, questions };
 }
 
-/** The last JSON object in the reader's reply, or null when there is none. */
-export function answerOf(reply: string): Answers | null {
+/** The last JSON object in a reader's reply that `is` accepts, or null when there is none. */
+export function lastObject<T>(reply: string, is: (v: object) => boolean): T | null {
   const end = reply.lastIndexOf("}");
   for (let start = reply.lastIndexOf("{", end); start >= 0; start = reply.lastIndexOf("{", start - 1)) {
     try {
-      const v = JSON.parse(reply.slice(start, end + 1)) as Answers;
-      if (v && typeof v === "object" && "needs" in v && "changed" in v) return { ...v, needs: { count: v.needs?.count ?? null, items: v.needs?.items ?? [] } };
+      const v = JSON.parse(reply.slice(start, end + 1));
+      if (v && typeof v === "object" && is(v)) return v as T;
     } catch {}
   }
   return null;
+}
+
+/** The last answer-shaped JSON object in the reader's reply, or null when there is none. */
+export function answerOf(reply: string): Answers | null {
+  const v = lastObject<Answers>(reply, (o) => "needs" in o && "changed" in o);
+  return v && { ...v, needs: { count: v.needs?.count ?? null, items: v.needs?.items ?? [] } };
 }
 
 export const median = (xs: readonly number[]) => [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)]!;
 
 const NONE: Answers = { needs: { count: null, items: [] }, cooks: null, landed: null, changed: { decisions: null, faultsChanged: null, hypotheses: null } };
 
-/** One reader: omp in an empty folder, only the screenshot attached. Resolves with its reply. */
-function ask(shot: string, repo: string): Promise<string> {
+/** One reader: omp in an empty folder with no tools, and only the screenshot attached when one is given. Resolves
+ *  with its reply. Also used by first-look.ts, for its readers and its text-only marker. */
+export function ask(prompt: string, repo: string, shot?: string): Promise<string> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cold-read-"));
-  fs.copyFileSync(shot, path.join(dir, "screen.png"));
+  if (shot) fs.copyFileSync(shot, path.join(dir, "screen.png"));
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (k.startsWith("COOK_")) delete env[k];
-  const argv = ["-p", "--config", path.join(repo, ".omp/cook.yml"), "--max-cost", "0.5", "--no-tools", "--no-context-files", "--no-skills", "--no-rules", "--no-extensions", "--no-session", "--no-title", "--cwd", dir, "@screen.png", PROMPT];
+  const argv = ["-p", "--config", path.join(repo, ".omp/cook.yml"), "--max-cost", "0.5", "--no-tools", "--no-context-files", "--no-skills", "--no-rules", "--no-extensions", "--no-session", "--no-title", "--cwd", dir, ...(shot ? ["@screen.png"] : []), prompt];
   // The tsconfig's lib (es2023) has no Promise.withResolvers.
   return new Promise((resolve, reject) => {
     const child = spawn("omp", argv, { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -149,7 +156,7 @@ async function main() {
   if (!fs.existsSync(shot)) throw new Error(`no screenshot at ${shot}: take one first`);
   const truth = JSON.parse(fs.readFileSync(values.truth, "utf8")) as Answers;
   const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-  const replies = await Promise.all(Array.from({ length: runs }, () => ask(path.resolve(shot), repo)));
+  const replies = await Promise.all(Array.from({ length: runs }, () => ask(PROMPT, repo, path.resolve(shot))));
   const read = replies.map((r) => ({ reply: r, answer: answerOf(r) }));
   fs.writeFileSync(shot.replace(/\.png$/, "") + ".read.json", `${JSON.stringify(read.map((r) => r.answer ?? { unreadable: r.reply }), null, 2)}\n`);
   const scored = read.map((r) => score(r.answer ?? NONE, truth));

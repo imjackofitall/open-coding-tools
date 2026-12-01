@@ -1,0 +1,249 @@
+// first-look: does a newcomer understand every page of a running display within seconds? For each page in
+// the sidebar, a fresh headless reader sees only a screenshot of it and answers three questions: what is this
+// page, what is it telling you, do you need to do anything and what. Each answer is scored against a truth
+// written from the page's real data at that moment. A page's score is the median of its runs; it passes at 3 of
+// 3. The rule is in jstack/craft.md ("Screens"); the slice is .scratch/orchestration/slices/FL1.md.
+//
+//   node jstack/dashboard/scripts/first-look.ts [url] [--runs 3] [--json] [--out <dir>]
+//
+// Readers run as cold-read.ts runs them: `omp -p --config .omp/cook.yml --max-cost 0.5` in an empty folder with
+// no tools, so the screenshot is all they have. The truth is the page's h1, its module README's summary, its
+// tile and badge as the overview reads them, and its text. Whether to act is scored by code against the badge;
+// a text-only marker (the same omp, no image) marks the rest against the truth. Screenshots, truths and answers
+// are saved under --out.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { chromium } from "@playwright/test";
+import { ask, lastObject, median } from "./cold-read.ts";
+
+type Badge = number | string | null;
+type Tile = { label: string; value: number | string; tone?: string };
+type Entry = { id: string; title: string; tile: Tile | null; badge: Badge };
+type Kpi = { id: string; label: string; value: number | null; unit?: string; hint?: string };
+/** The overview module's section: every module's tile, split by whether it waits on the chef. */
+export type Overview = { needs?: Entry[]; rest?: Entry[]; kpis?: Kpi[] };
+
+/** What the page really says, from its data. Written before any reader runs. */
+export type Truth = {
+  id: string;
+  title: string;
+  summary: string | null;
+  headline: string | null;
+  act: boolean;
+  action: string | null;
+  text: string;
+};
+export type Answer = { page: string; telling: string; act: boolean; action: string | null };
+export type Mark = { ok: boolean; why: string };
+export type Marks = { q1: Mark; q2: Mark; q3: Mark };
+export type Scored = { total: number; questions: ({ q: 1 | 2 | 3 } & Mark)[] };
+
+const USAGE = `usage: node jstack/dashboard/scripts/first-look.ts [url] [--runs 3] [--json] [--out <dir>]
+
+Screenshots every page of a running display (default http://127.0.0.1:3335/), asks fresh headless readers
+who see only the screenshot what the page is, what it tells them and whether they need to act, and scores
+each answer against the page's real data. A page passes at 3 of 3, the median of its runs.
+  --runs    readers per page, run side by side (default 3)
+  --json    print {url, pages: [{id, title, truth, runs, median, pass}], pass} instead of a table
+  --out     where screenshots, truths and answers go (default .scratch/first-look/<host>-<port>)
+Exits 1 if any page fails, 2 on bad arguments.`;
+
+export const PROMPT = `The attached image is a screenshot of one page of a web dashboard, exactly as you would see it the first
+time you opened it. Imagine it is yours: you are the person it serves.
+
+Answer three questions using ONLY what the screenshot shows. Never guess from what a dashboard usually shows.
+If the screenshot does not tell you, say so in your answer.
+
+1. What is this page? What it is and what it is for, in one sentence.
+2. What is it telling you? The main thing it says right now, with any number that matters.
+3. Do you need to do anything? true or false, and if true, what.
+
+Reply with one JSON object and nothing else, in exactly this shape:
+{"page":"...","telling":"...","act":false,"action":null}`;
+
+const markPrompt = (t: Truth, answers: Answer[]) => `You are marking a first-look test of one page of a dashboard. Each newcomer saw only a screenshot of the
+page (its top 1280 by 800 pixels) and answered three questions. Mark each answer right or wrong against the
+truth below, which is written from the page's real data. Be strict: an answer vague enough to fit any
+dashboard is wrong.
+
+Q1 What is this page? Right if it names the page's subject as the truth's title and summary describe it, in
+   any words. Wrong if it names another subject, or says it can't tell.
+Q2 What is it telling you? Right if it gives the truth's headline in substance (the same fact, and the same
+   number where the headline has one) and says nothing the page's data contradicts. Where the headline is null,
+   right if it gives the main point of the page's text.
+Q3 Do you need to do anything, and what? Code has already checked the yes or no; mark only the action. Right
+   if it addresses what the truth's action says waits on the person. Where the truth's act is false, right.
+
+Truth:
+${JSON.stringify(t, null, 2)}
+
+Answers, one per newcomer, in order:
+${JSON.stringify(answers, null, 2)}
+
+Reply with one JSON object and nothing else, one entry per answer in the same order, each why under 15 words:
+{"marks":[{"q1":{"ok":true,"why":"..."},"q2":{"ok":false,"why":"..."},"q3":{"ok":true,"why":"..."}}]}`;
+
+/** The truth for one page. Pure. `overview` is the overview module's section, or null when the display has none. */
+export function truthOf(page: { id: string; title: string; text: string }, summary: string | null, badge: Badge, overview: Overview | null): Truth {
+  const entries = [...(overview?.needs ?? []), ...(overview?.rest ?? [])];
+  const kpi = overview?.kpis?.find((k) => k.id === page.id);
+  const own = entries.find((e) => e.id === page.id)?.tile;
+  const needs = (overview?.needs ?? []).map((e) => (e.tile ? `${e.title} (${e.tile.label}: ${e.tile.value})` : e.title));
+  const isOverview = page.id === "overview" && overview !== null;
+  const headline = isOverview
+    ? needs.length ? `Waiting on the chef: ${needs.join(", ")}` : "Nothing waits on the chef"
+    : own ? `${own.label}: ${own.value}` : kpi ? (kpi.hint ?? `${kpi.label}: ${kpi.value ?? "none"} ${kpi.unit ?? ""}`.trim()) : null;
+  const act = badge !== null && badge !== 0 && badge !== "";
+  const action = !act ? null : isOverview ? `Deal with: ${needs.join(", ")}` : `${badge} on its badge: ${headline ?? page.title}`;
+  return { id: page.id, title: page.title, summary, headline, act, action, text: page.text.slice(0, 2500) };
+}
+
+/** One run's score. Pure. Whether to act is all code; the marker's verdict counts only where the yes or no is right. */
+export function score(a: Answer | null, m: Marks | null, t: Truth): Scored {
+  const none = { ok: false, why: "no readable answer" };
+  const q3: Mark = !a ? none : a.act !== t.act ? { ok: false, why: a.act ? "said act; nothing waits" : `said nothing to do; ${t.action}` } : t.act ? (m?.q3 ?? none) : { ok: true, why: "nothing to do" };
+  const questions = [{ q: 1 as const, ...(a ? (m?.q1 ?? none) : none) }, { q: 2 as const, ...(a ? (m?.q2 ?? none) : none) }, { q: 3 as const, ...q3 }];
+  return { total: questions.filter((q) => q.ok).length, questions };
+}
+
+export const answerOf = (reply: string) => {
+  const v = lastObject<Answer>(reply, (o) => "page" in o && "act" in o);
+  return v && { page: String(v.page ?? ""), telling: String(v.telling ?? ""), act: v.act === true, action: v.action ? String(v.action) : null };
+};
+
+/** The summary line of a module's README front matter, under `dir/<id>/` or a kitchen's `dir/<kitchen>/<id>/`. */
+function summaryOf(dir: string, id: string): string | null {
+  const own = path.join(dir, id, "README.md");
+  const kitchen = fs.existsSync(dir) ? fs.readdirSync(dir).sort().map((k: string) => path.join(dir, k, id, "README.md")) : [];
+  const file = [own, ...kitchen].find((f) => fs.existsSync(f));
+  if (!file) return null;
+  const front = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(file, "utf8"))?.[1] ?? "";
+  return /^summary:\s*["']?(.+?)["']?\s*$/m.exec(front)?.[1] ?? null;
+}
+
+type Frame = { badges?: Record<string, Badge>; sections?: Record<string, unknown> };
+
+/** The stream's first full frame for one module: every badge, and that module's section. */
+async function frameOf(base: URL, module: string): Promise<Frame> {
+  const stop = new AbortController();
+  const res = await fetch(new URL(`api/stream?module=${encodeURIComponent(module)}`, base), { headers: { origin: base.origin }, signal: stop.signal });
+  if (!res.ok || !res.body) throw new Error(`${base} answered ${res.status} for its stream: is the display running there?`);
+  const text = new TextDecoder();
+  let buf = "";
+  try {
+    for await (const chunk of res.body) {
+      buf += text.decode(chunk, { stream: true });
+      for (let end = buf.indexOf("\n\n"); end >= 0; end = buf.indexOf("\n\n")) {
+        const data = buf.slice(0, end).split("\n").find((l) => l.startsWith("data: "));
+        buf = buf.slice(end + 2);
+        if (data) return JSON.parse(data.slice(6)) as Frame;
+      }
+    }
+  } finally {
+    stop.abort();
+  }
+  throw new Error(`${base}'s stream ended before its first frame`);
+}
+
+type Shot = { id: string; title: string; text: string; file: string };
+
+/** Every page in the sidebar, as a newcomer meets it: 1280 by 800, light, settled. */
+async function shoot(base: URL, out: string): Promise<Shot[]> {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: "light", reducedMotion: "reduce" });
+    await page.goto(base.href);
+    const links = await page.locator('nav.side a[href^="#"]').evaluateAll((as) => as.map((a) => ({ id: a.getAttribute("href")!.slice(1), title: a.querySelector(".name")?.textContent ?? "" })));
+    if (!links.length) throw new Error(`${base} shows no pages in its sidebar: is it a kitchen display?`);
+    const shots: Shot[] = [];
+    for (const { id, title } of links) {
+      await page.goto(new URL(`#${id}`, base).href);
+      await page.locator("main h1").filter({ hasText: title }).waitFor({ timeout: 15_000 });
+      await page.locator("header .live").filter({ hasText: "Live" }).waitFor({ timeout: 15_000 });
+      await page.waitForFunction(() => !/Loading |Reading the sources/.test(document.querySelector("main .sheet")?.textContent ?? ""), null, { timeout: 15_000 });
+      // A lazy View paints a frame after its chunk loads; wait for the page to sit still.
+      await page.waitForTimeout(500);
+      const file = path.join(out, `${id}.png`);
+      await page.screenshot({ path: file });
+      shots.push({ id, title, text: (await page.locator("main").innerText()).trim(), file });
+    }
+    return shots;
+  } finally {
+    await browser.close();
+  }
+}
+
+type Run = { answer: Answer | null } & Scored;
+type PageResult = { id: string; title: string; screenshot: string; truth: Truth; runs: Run[]; median: number; pass: boolean };
+
+async function judge(shot: Shot, truth: Truth, runs: number, repo: string): Promise<Run[]> {
+  const replies = await Promise.all(Array.from({ length: runs }, () => ask(PROMPT, repo, shot.file)));
+  const answers = replies.map(answerOf);
+  const read = answers.filter((a): a is Answer => a !== null);
+  let marks: Marks[] = [];
+  if (read.length) {
+    const reply = await ask(markPrompt(truth, read), repo);
+    const got = lastObject<{ marks: Marks[] }>(reply, (o) => "marks" in o);
+    if (!got || got.marks.length !== read.length) throw new Error(`the marker gave ${got?.marks.length ?? "no"} marks for ${read.length} answers on ${shot.id}: ${reply.trim().slice(-300)}`);
+    marks = got.marks;
+  }
+  let next = 0;
+  const result = answers.map((a) => ({ answer: a, ...score(a, a ? marks[next++]! : null, truth) }));
+  fs.writeFileSync(shot.file.replace(/\.png$/, ".read.json"), `${JSON.stringify(result.map((r, i) => (r.answer ? r : { ...r, unreadable: replies[i] })), null, 2)}\n`);
+  return result;
+}
+
+function table(url: string, pages: PageResult[]): string {
+  const width = Math.max(4, ...pages.map((p) => p.title.length)) + 2;
+  const rows = pages.map((p) => {
+    const run = p.runs.find((r) => r.total === p.median) ?? p.runs[0]!;
+    return [`${p.title.padEnd(width)}${p.median}/3  ${p.pass ? "pass" : "FAIL"}`, ...run.questions.map((q) => `    Q${q.q} ${q.ok ? "ok" : `no: ${q.why}`}`)].join("\n");
+  });
+  const passed = pages.filter((p) => p.pass).length;
+  return [`first look at ${url}: median of ${pages[0]?.runs.length ?? 0} readers a page; Q1 what it is, Q2 what it tells, Q3 whether to act`, "", ...rows, "", `${passed} of ${pages.length} pages pass`].join("\n");
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { runs: { type: "string", default: "3" }, json: { type: "boolean" }, out: { type: "string" }, help: { type: "boolean", short: "h" } } });
+  if (values.help) return console.log(USAGE);
+  const runs = Number(values.runs);
+  let base: URL;
+  try {
+    base = new URL(positionals[0] ?? "http://127.0.0.1:3335/");
+  } catch {
+    base = new URL("x:");
+  }
+  if (!(runs >= 1) || !base.protocol.startsWith("http") || positionals.length > 1) {
+    console.error(USAGE);
+    process.exit(2);
+  }
+  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+  const out = path.resolve(values.out ?? path.join(repo, ".scratch/first-look", `${base.hostname}-${base.port || "80"}`));
+  fs.mkdirSync(out, { recursive: true });
+
+  const first = await frameOf(base, "overview");
+  const overview = (first.sections?.overview as Overview | undefined) ?? null;
+  const shots = await shoot(base, out);
+  const modules = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../modules");
+  const pages: PageResult[] = [];
+  for (const shot of shots) {
+    const truth = truthOf(shot, summaryOf(modules, shot.id), first.badges?.[shot.id] ?? null, overview);
+    fs.writeFileSync(shot.file.replace(/\.png$/, ".truth.json"), `${JSON.stringify(truth, null, 2)}\n`);
+    const scored = await judge(shot, truth, runs, repo);
+    const m = median(scored.map((s) => s.total));
+    pages.push({ id: shot.id, title: shot.title, screenshot: path.relative(repo, shot.file), truth, runs: scored, median: m, pass: m === 3 });
+    if (!values.json) console.error(`${shot.title}: ${m}/3`);
+  }
+  const pass = pages.every((p) => p.pass);
+  console.log(values.json ? JSON.stringify({ url: base.href, pages, pass }, null, 2) : table(base.href, pages));
+  if (!pass) process.exitCode = 1;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.error(`first-look: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  });
+}

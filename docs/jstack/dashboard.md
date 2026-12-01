@@ -15,6 +15,7 @@ A module that two kitchens use moves into jstack, so what one kitchen sharpens r
 4. **Same data for agents and humans.** The page, the JSON endpoint and the CLI all render one derived section.
 5. **Local only.** Binds to 127.0.0.1, fetches nothing from the internet itself, carries no analytics, loads no remote fonts or scripts.
 6. **Boring stack.** Next.js (built, not `next dev`), React, zod, lucide icons. Nothing a module can't do with those.
+7. **First look.** A person seeing a page for the first time knows within seconds what it is, what it tells them, and whether they need to act. Every module's page meets this; see [First look](#first-look).
 
 ## Architecture
 
@@ -70,6 +71,20 @@ Each module folder also holds `README.md` (frontmatter `title`, `summary`), `der
 - Each module's zod output schema exports as JSON Schema at `/api/m/<id>/schema`.
 - Module READMEs open with a 2-5 line summary; `dash list` prints them.
 - Vocabulary is the jstack kitchen's (chef, executive chef, cook, station, slice, lane, plate) plus run, check, receipt and lease. A module uses those words or defines its own in its README.
+
+## First look
+
+Every module meets the rule in jstack's craft: a newcomer understands its page within seconds. The page says what it is in the reader's words, gives its one headline, and says plainly whether anything waits on the chef and what. Codes, IDs and long tables come after. A page that only its builder can read fails, however right its data.
+
+`jstack/dashboard/scripts/first-look.ts` checks it on a running display:
+
+```sh
+node jstack/dashboard/scripts/first-look.ts http://127.0.0.1:3335/
+```
+
+For each page in the sidebar it takes a 1280 by 800 screenshot and shows only that to three fresh headless readers. Each runs in an empty folder with no tools and a spending cap, as `cold-read.ts` does. Each answers three questions: what is this page, what is it telling you, and do you need to do anything, and what. The truth comes from the page's real data at that moment: its title and README summary, its tile and badge as the overview reads them, and its text. Whether to act is scored by code against the badge; a text-only marker scores the rest against the truth. A page's score is the median of its three runs. It passes at 3 of 3. The script prints a table, or JSON with `--json`, and exits 1 if any page fails.
+
+**Where it runs:** in the lane of every plate that changes the display (a module, the shell or `dash.config.ts`), against the display built from that plate. A page below 3 of 3 makes the verdict ISSUES, with the reader's wrong answers as the reason. It costs money and takes minutes, so it does not run on every commit.
 
 ## Speed budgets
 
