@@ -9,12 +9,13 @@
 // accept or reject, and the log. The rules (Ready needs a check, Done needs every check passed) are core/cards';
 // a refused write says why.
 import { ArrowUpDown, Bot, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Ellipsis, Hand, ListFilter, Search, X } from "lucide-react";
-import { type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ViewProps, Written } from "../../core/contract";
 import { type Card, type Item, PRIORITIES, sizeOf, STATUSES, type Status, type Suggestion, suggestedChecks } from "../../core/cards";
 import { inField } from "../../core/shell/keys";
+import { ownerKey, READ_ONLY } from "../../core/shell/owner";
 import { Age, Missing } from "../../core/ui/ui";
 import {
   agentLine,
@@ -30,8 +31,10 @@ import {
   liveOf,
   matches,
   passed,
+  plainLog,
   priorityOf,
   type Prefs,
+  proposer,
   readPrefs,
   type SortKey,
   SORTS,
@@ -49,6 +52,8 @@ import "./board.css";
 type Write = ViewProps<Board>["write"];
 type Said = { text: string; bad?: boolean } | null;
 type Move = (c: Card, to: Status | undefined) => Promise<void>;
+/** True when the page has no owner key: every control that writes is disabled, and the page says why. */
+const ReadOnly = createContext(false);
 
 /** What an empty lane says. */
 const NONE: Record<Status, string> = {
@@ -78,6 +83,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   const [focus, setFocus] = useState<string | null>(null);
   const [over, setOver] = useState<Status | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
+  const [ro, setRo] = useState(false);
   // `find` is what the chef typed; `query` is what the board is filtered by, set once per burst of keys.
   const [find, setFind] = useState("");
   const [query, setQuery] = useState("");
@@ -113,6 +119,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   const jump = (id: string) => setJumped((j) => ({ id, n: (j?.n ?? 0) + 1 }));
 
   useEffect(() => {
+    setRo(!ownerKey());
     try {
       setPrefs(readPrefs(localStorage.getItem(PREFS)));
       const f = sessionStorage.getItem(FIND) ?? "";
@@ -194,6 +201,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   };
   const move: Move = async (c, to) => {
     if (!to || to === c.status) return;
+    if (ro) return setSaid({ text: READ_ONLY, bad: true });
     setFocus(c.id);
     const r = await write("move", { id: c.id, seen: c.updated, to });
     setSaid(r.ok ? { text: `Moved ${c.id} to ${LANE_NAMES[to]}.` } : { text: `${c.id} not moved: ${r.why}`, bad: true });
@@ -242,7 +250,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   const none = words.length ? " for this search" : filtered ? " with these filters" : "";
 
   return (
-    <>
+    <ReadOnly.Provider value={ro}>
       {s.ok && s.problems.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
       {/* One row in four groups: find a card, filter the cards, choose how they are shown, make one. */}
       <div className="board-bar" role="toolbar" aria-label="Find, filter and view the board">
@@ -312,11 +320,16 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
           </Toggle>
         </div>
         <div className="board-group" role="group" aria-label="Make">
-          <button type="button" className="board-tool primary" onClick={() => setAdding(true)}>
+          <button type="button" className="board-tool primary" disabled={ro} onClick={() => setAdding(true)}>
             New idea
           </button>
         </div>
       </div>
+      {ro && (
+        <p className="board-readonly" role="note">
+          {READ_ONLY}
+        </p>
+      )}
       <p className={`board-said${said?.bad ? " bad" : ""}`} role="status">
         {said?.text}
       </p>
@@ -378,7 +391,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
         </div>
         {line && <Kitchen line={line} at={s.at} />}
       </div>
-      {adding && (
+      {adding && !ro && (
         <NewIdea
           areas={areas}
           write={write}
@@ -389,7 +402,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
         />
       )}
       {card && <Sheet key={card.id} c={card} chef={s.ok ? s.chef : ""} write={write} onClose={() => show(null)} onMove={move} onSaid={setSaid} />}
-    </>
+    </ReadOnly.Provider>
   );
 }
 
@@ -418,7 +431,15 @@ function step(card: HTMLElement, key: string): HTMLElement | null | undefined {
 
 /** A menu button: its list of choices opens under it. Escape, a choice, a click elsewhere or a scroll closes it.
  *  The list is placed against the window, so a lane that scrolls on its own never clips it. */
-function Menu<T extends string>({ label, value, options, onChange, trigger, className = "" }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; trigger?: ReactNode; className?: string }) {
+function Menu<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  trigger,
+  className = "",
+  disabled = false,
+}: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; trigger?: ReactNode; className?: string; disabled?: boolean }) {
   const [at, setAt] = useState<CSSProperties | null>(null);
   const open = at !== null;
   const setOpen = (on: boolean) => {
@@ -449,7 +470,7 @@ function Menu<T extends string>({ label, value, options, onChange, trigger, clas
         box.current?.querySelector("button")?.focus();
       }}
     >
-      <button type="button" className="board-tool" aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${current}`} onClick={() => setOpen(!open)}>
+      <button type="button" className="board-tool" disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${current}`} onClick={() => setOpen(!open)}>
         {trigger ?? (
           <>
             {current} <ChevronDown aria-hidden size={12} strokeWidth={2.4} />
@@ -481,11 +502,12 @@ function Toggle({ on, onChange, children }: { on: boolean; onChange: (on: boolea
 
 /** The card's lane, ‹ [Lane ▾] ›: the badge lists every other lane, the arrows move it one along. */
 function LaneMove({ c, onMove }: { c: Card; onMove: Move }) {
+  const ro = useContext(ReadOnly);
   const arrow = (by: -1 | 1) => {
     const to = beside(c, by);
     const Icon = by < 0 ? ChevronLeft : ChevronRight;
     return (
-      <button type="button" className="board-arrow" disabled={!to} aria-label={to ? `Move ${c.id} to ${LANE_NAMES[to]}` : `${c.id} is in the ${by < 0 ? "first" : "last"} lane`} data-tip={to ? `Move to ${LANE_NAMES[to]}` : undefined} onClick={() => onMove(c, to)}>
+      <button type="button" className="board-arrow" disabled={!to || ro} aria-label={to ? `Move ${c.id} to ${LANE_NAMES[to]}` : `${c.id} is in the ${by < 0 ? "first" : "last"} lane`} data-tip={to ? `Move to ${LANE_NAMES[to]}` : undefined} onClick={() => onMove(c, to)}>
         <Icon aria-hidden size={13} strokeWidth={2.4} />
       </button>
     );
@@ -499,6 +521,7 @@ function LaneMove({ c, onMove }: { c: Card; onMove: Move }) {
         value={c.status}
         options={STATUSES.filter((st) => st !== c.status).map((st) => ({ value: st, label: LANE_NAMES[st] }))}
         onChange={(to) => onMove(c, to)}
+        disabled={ro}
         trigger={
           <span className="board-lane-name">
             {LANE_NAMES[c.status]} <ChevronDown aria-hidden size={11} strokeWidth={2.4} />
@@ -545,7 +568,7 @@ function Face({ c, tab, copy, compact, live, onOpen, onMove, onCopy }: FaceProps
       data-copy={copy ? "" : undefined}
       data-id={c.id}
       tabIndex={tab ? 0 : -1}
-      draggable
+      draggable={!useContext(ReadOnly)}
       onDragStart={(e) => (e.dataTransfer.setData("text/plain", c.id), (e.dataTransfer.effectAllowed = "move"))}
       onClick={(e) => !(e.target as HTMLElement).closest("button, a, .board-menu") && onOpen(c.id)}
     >
@@ -917,6 +940,8 @@ type SheetProps = { c: Card; chef: string; write: Write; onClose: () => void; on
 
 /** An open card. [ and ] move it here too, when the keyboard is not in a field. */
 function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
+  const ro = useContext(ReadOnly);
+  const by = proposer(c);
   const ref = useModal(true);
   const [mode, setMode] = useState<"read" | "edit" | "split">("read");
   const [why, setWhy] = useState("");
@@ -942,15 +967,29 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
           </p>
           <h2 id="board-card-title">{c.title}</h2>
           <p className="board-meta">
-            {c.owner}&rsquo;s card{c.agent && `, ${c.agent} working it`}. Added <Age since={Date.parse(c.created)} />, changed <Age since={Date.parse(c.updated)} />.
+            {by ? (
+              <>
+                Proposed by {by} <Age since={Date.parse(c.created)} />. Nobody is on it yet.
+              </>
+            ) : (
+              <>
+                {c.owner === chef ? "Your" : `${c.owner}'s`} card{c.agent && `, ${c.agent} working it`}. Added <Age since={Date.parse(c.created)} />, changed <Age since={Date.parse(c.updated)} />.
+              </>
+            )}
           </p>
-          {agentLine(c) && <p className="board-agent">{agentLine(c)}</p>}
+          {!by && agentLine(c) && <p className="board-agent">{agentLine(c)}</p>}
         </header>
+        {ro && (
+          <p className="board-readonly" role="note">
+            {READ_ONLY}
+          </p>
+        )}
         {why && (
           <p className="board-why" role="alert">
             Not saved: {why}
           </p>
         )}
+        <fieldset className="board-fieldset" disabled={ro}>
         {mode === "edit" ? (
           <EditWords c={c} act={act} onDone={() => setMode("read")} />
         ) : mode === "split" ? (
@@ -958,7 +997,7 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
         ) : (
           <>
             <section>
-              <h3>Your words</h3>
+              <h3>{by ? `Proposed by ${by}` : "Your words"}</h3>
               {c.body.trim() ? (
                 <div className="board-body">
                   <Markdown remarkPlugins={[remarkGfm]}>{c.body}</Markdown>
@@ -1053,16 +1092,17 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
               <ul className="board-log">
                 {c.log.map((l, n) => (
                   <li key={n}>
-                    <Age since={Date.parse(l.at)} /> <strong>{l.by}</strong> {l.text}
+                    <Age since={Date.parse(l.at)} /> <strong>{l.by === chef ? "You" : l.by}</strong> {plainLog(l.text)}
                   </li>
                 ))}
               </ul>
             </section>
           </>
         )}
+        </fieldset>
         <footer className="board-actions">
           {mode === "read" && (
-            <>
+            <fieldset className="board-fieldset" disabled={ro}>
               <button type="button" className="btn small" disabled={!back} onClick={() => onMove(c, back)}>
                 <span>{back ? `Back to ${LANE_NAMES[back]}` : "First lane"}</span>
               </button>
@@ -1082,7 +1122,7 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
               <button type="button" className="btn small ghost" onClick={() => setMode("split")}>
                 <span>Split in two</span>
               </button>
-            </>
+            </fieldset>
           )}
           <button type="button" className="btn small ghost board-close" onClick={() => ref.current?.close()}>
             <span>Close</span>

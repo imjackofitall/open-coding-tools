@@ -6,8 +6,7 @@
 // Keys: 1 to 9 and 0 open modules in sidebar order, `/` searches the sidebar, Escape leaves the search. A key the
 // open module took first (the board's `/` and a typed card id) is the module's.
 // The open module is in the hash (#ci), so a reload or a link keeps it.
-// Every write carries the owner key. `dash open` reads it from the Keychain (the human says yes once) and opens the
-// page at #owner=<key>; the page keeps it in this tab's sessionStorage and takes it out of the address at once.
+// Every write carries the owner key (owner.ts): `dash open` puts it in the address, and the page keeps it per tab.
 import { Puzzle } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DashConfig, ModuleDef, Sources, Written } from "../contract";
@@ -15,19 +14,11 @@ import { Age, Badge, Empty, Missing } from "../ui/ui";
 import Appearance from "./appearance";
 import { fromHash, inField, keyAction, keyFor } from "./keys";
 import { reading, useLive, type Phase } from "./live";
+import { ownerKey } from "./owner";
 import "./shell.css";
 
 // Loaded after the first paint, out of the initial JS: no tooltip is needed before a hover or focus.
 const Tooltips = lazy(() => import("../ui/tips").then((m) => ({ default: m.Tooltips })));
-
-const OWNER = "dash.owner";
-/** Keeps the owner key `dash open` put in the address for this tab, and drops it from the address. */
-function takeOwnerKey() {
-  const key = /^#owner=([0-9a-f]{64})$/.exec(location.hash)?.[1];
-  if (!key) return;
-  sessionStorage.setItem(OWNER, key);
-  history.replaceState(null, "", location.pathname + location.search);
-}
 
 /** The parts of a module the page needs; derive and the rest stay on the server. */
 export type ShellModule = Pick<ModuleDef<Sources, any>, "id" | "title" | "icon" | "View">;
@@ -84,7 +75,7 @@ export function Shell({ config, modules }: ShellProps) {
       if ("go" in action) go(action.go);
       else search.current?.focus();
     };
-    takeOwnerKey();
+    ownerKey();
     read();
     addEventListener("hashchange", read);
     addEventListener("keydown", key);
@@ -100,7 +91,7 @@ export function Shell({ config, modules }: ShellProps) {
       try {
         const r = await fetch("/api/write", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-dashboard-owner": sessionStorage.getItem(OWNER) ?? "" },
+          headers: { "Content-Type": "application/json", "x-dashboard-owner": ownerKey() },
           body: JSON.stringify({ module: id, action, input }),
         });
         return (await r.json()) as Written;

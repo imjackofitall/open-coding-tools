@@ -31,6 +31,11 @@
 .dash .board-said:empty { min-height: 0; margin: 0 0 .5rem; }
 .dash .board-said.bad, .dash .board-why { color: var(--destructive); font-weight: 600; }
 :root[data-scheme="sketchbook"] .dash :is(.board-said.bad, .board-why) { color: #B0637A; }
+/* A page without the owner key says so once, plainly; its controls are greyed by their fieldset. */
+.dash .board-readonly { margin: 0 0 .7rem; padding: .45rem .75rem; border: 1px solid var(--edge); border-radius: 8px; font-size: .9rem; font-weight: 600; }
+:root[data-scheme="sketchbook"] .dash .board-readonly { border: 1.4px solid var(--ink); border-radius: 12px 9px 13px 10px; background: var(--paper); }
+.dash .board-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.dash footer .board-fieldset { display: contents; }
 /* Text on a pastel fill stays dark in dark mode, as the docs' own pastel parts do. */
 :root[data-scheme="sketchbook"] .dash .board-paper .btn:is(.primary, [aria-pressed="true"]) { color: var(--ink-on-pastel); }
 

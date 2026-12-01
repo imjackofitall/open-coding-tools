@@ -7,7 +7,7 @@ import { describe, expect, it, test } from "vitest";
 import type { Card } from "../../core/cards";
 import own, { modules as ownModules } from "../../dash.config";
 import sampleConfig, { modules as sampleModules } from "../../fixtures/kitchen/dash.config";
-import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, liveOf, plainLog, priorityOf, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
+import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, liveOf, plainLog, priorityOf, proposer, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
 import { board } from "./index";
 
 const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
@@ -136,6 +136,12 @@ test("BOARD-6 the live line says the card's cook, lane verdict and last logged s
     "suggested 5 checks, in place of 2 still open",
   ]);
   expect(agentLine(card({}))).toBe("claude is on it.");
+  // An idea an agent proposed says so until it is the chef's: approved, or its words edited or accepted by him.
+  const proposed = card({ status: "idea", agent: "executive chef" });
+  expect([agentLine(proposed), proposer(proposed)]).toEqual(["Proposed by executive chef. Nobody is on it yet.", "executive chef"]);
+  expect(proposer({ ...proposed, log: [{ at: "", by: "Ben", text: "edited the words" }] })).toBeNull();
+  expect(proposer({ ...proposed, log: [{ at: "", by: "Ben", text: "accepted s3 as the words" }] })).toBeNull();
+  expect(proposer({ ...proposed, status: "ready", agent: null })).toBeNull();
   expect(agentLine(card({ agent: null }))).toBe("No agent has it yet.");
   expect(agentLine(card({ status: "review", acceptance: [claimed("a1"), claimed("a2", "fail")] }))).toBe("claude says it's done. 2 to check, 1 failing.");
   expect(agentLine(card({ status: "ready", agent: null }))).toBe("Ready for an agent to take.");

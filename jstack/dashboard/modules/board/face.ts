@@ -93,6 +93,13 @@ export function priorityOf(c: Card): { p: Priority; proposed: boolean } | null {
   return said ? { p: said, proposed: true } : null;
 }
 
+/** The agent whose words an idea still is: its proposer, until the chef approves it, edits its words or accepts new
+ *  ones. Then the words are his, and this is null. Pure. */
+export function proposer(c: Card): string | null {
+  if (c.status !== "idea" || !c.agent) return null;
+  return c.log.some((l) => l.text === "edited the words" || /^accepted s\d+ as the words$/.test(l.text)) ? null : c.agent;
+}
+
 /** What the agents are doing with a card, in one plain line, from its own claims and verdicts, or null. */
 export function agentLine(c: Card): string | null {
   const check = waiting(c).length;
@@ -102,6 +109,7 @@ export function agentLine(c: Card): string | null {
   if (c.status === "doing") return c.agent ? `${c.agent} is on it${then}` : "No agent has it yet.";
   if (c.status === "review") return c.agent ? `${c.agent} says it's done${then}` : `Waiting on you to check it${then}`;
   if (c.status === "ready" && !c.agent) return "Ready for an agent to take.";
+  if (c.status === "idea" && c.agent && !tail) return `Proposed by ${c.agent}. Nobody is on it yet.`;
   return tail ? `${c.agent ?? "An agent"}: ${tail}.` : null;
 }
 
