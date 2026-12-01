@@ -73,7 +73,8 @@ sees every one in the board's History and can undo it there. Only he gives a ver
 check passed. Cooks only take, claim and hand back. Every card verb is a commit: keep them few.
 
 - **Your verbs:** `card merge <into> <from>`, `card split <ID> --title … --words … [--keep …]`, `card edit <ID>
-  [--title …] [--words …]`, `card archive <ID> [--back]`, `card priority <ID> <P0-P3|none>`, `card size <ID>
+  [--title …] [--words …] [--check <a2|s3> --how command|test|look --command "<cmd>" [--why "<why no command can>"]]`,
+  `card archive <ID> [--back]`, `card priority <ID> <P0-P3|none>`, `card size <ID>
   <range>`, `card decide <ID> <s1> accept|reject`, `card move <ID> <lane>` (an idea to ready is approved, its
   proposed checks accepted) and `card undo <commit>`, each with `--chef <you>`.
 
@@ -89,8 +90,9 @@ check passed. Cooks only take, claim and hand back. Every card verb is a commit:
 
 - **Checks are automatic.** A metric is a command that runs without him: an invariant held by a test (a
   `Requirement:` and the test that fails without it), a Bend 2 law (`jstack/decisions/formal-tool.md`), the
-  kitchen's check, as pstack's verifiers do. `--how look` (the chef looks) is the last resort, when no command
-  can, and the check says why.
+  kitchen's check, as pstack's verifiers do. `--look "<why no command can>"` (the chef looks) is the last resort:
+  at most one look check a card, kept last, and it says why (CARD-7). Turn an old look check into a command with
+  `card edit <ID> --check a2 --how command --command "<cmd>"`.
 - **Reword with `card suggest <ID> --words "<new body>"`** (and `--slice`), never by replacing a card. The
   chef accepts or rejects, and accepted words are his.
 - **Batch.** A card's checks go in one `card propose` or one `card suggest <ID> --check …` call, never one call

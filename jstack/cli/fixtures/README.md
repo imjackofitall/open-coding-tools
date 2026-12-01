@@ -15,9 +15,10 @@ is the one reader and writer; jstack's CLI (`cli/jstack.ts card`) writes through
      null, or the time the chef archived it: the card keeps its file and ID, off the lanes
    - estimate: `range confidence why by at`: `range` in % of the chef's week (`"0.3-0.7"`), `confidence` `"1"`
      to `"5"`; `confidence` and `why` are null when the chef set the range himself
-   - acceptance item: `id text how command claim verified`
+   - acceptance item: `id text how command claim verified`, and `why` after `command` on a look check: the
+     reason no command can prove it (written only when there is one, so older cards read back unchanged)
    - claim: `result evidence by at note`; verified: `result by at note`
-   - suggestion: `id by at kind text how command state` (`kind` is `change` or `check`; one written before `kind`
+   - suggestion: `id by at kind text how command state` (`why` after `command`, as on an item; `kind` is `change` or `check`; one written before `kind`
      reads as `change`. A check's `how` and `command` are its metric, as on an acceptance item; both null on a
      change, and on a check written before checks carried one. `state` is `open`, `accepted`, `rejected` or
      `replaced`, when its agent suggested a newer set); log entry: `at by text`

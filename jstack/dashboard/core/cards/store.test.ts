@@ -6,6 +6,7 @@ import type { ModuleDef } from "../contract.ts";
 import { handleWrite, OWNER_HEADER } from "../writes.ts";
 import { type Action, type Actor, parseCard, type Refused, serialiseCard } from "./index.ts";
 import { newSeed, publicOf, writeOwnerPublic } from "./proof.ts";
+import { checkSet } from "./rules.ts";
 import { change, create, loadCard, merge, split, undo } from "./store.ts";
 import { cardWrites } from "./writes.ts";
 
@@ -58,7 +59,7 @@ function gated(name: string) {
 describe("card rules", () => {
   it("lets only a human move a card to ready or done", async () => {
     const { id } = await create(root, { area: "studio", title: "An idea" }, ben);
-    await act(id, { do: "addItem", text: "It works", how: "look" });
+    await act(id, { do: "addItem", text: "It works", how: "look", why: "Only Ben can tell" });
     await refused(act(id, { do: "move", to: "ready" }, cook), /only a human moves a card to ready/);
     await act(id, { do: "move", to: "ready" });
     await act(id, { do: "move", to: "doing" }, cook);
@@ -76,7 +77,7 @@ describe("card rules", () => {
   it("CARD-4 approves an idea in one step: every open proposed check becomes an item, and it goes ready", async () => {
     const { id } = await create(root, { area: "studio", title: "An idea" }, cook);
     await refused(act(id, { do: "approve" }), /at least one acceptance item/);
-    const checks = [1, 2, 3, 4, 5].map((n) => (n < 5 ? { text: `Check ${n}`, how: "command" as const, command: `npm test -- c${n}` } : { text: "It reads well", how: "look" as const }));
+    const checks = [1, 2, 3, 4, 5].map((n) => (n < 5 ? { text: `Check ${n}`, how: "command" as const, command: `npm test -- c${n}` } : { text: "It reads well", how: "look" as const, why: "Reading well is taste" }));
     await act(id, { do: "suggestChecks", checks }, cook);
     await act(id, { do: "decide", suggestion: "s2", state: "rejected" });
     await refused(act(id, { do: "approve" }, cook), /may not approve/);
@@ -101,7 +102,7 @@ describe("card rules", () => {
     for (const a of [{ do: "archive", archived: true }, { do: "priority", priority: "P1" }, { do: "edit", field: "title", was: "An idea", to: "Mine" }, { do: "addItem", text: "It works", how: "look" }] as Action[])
       await refused(act(id, a, cook), /agents may not/);
     // The executive chef may: reword, set the priority and size, add a check, approve it to Ready, archive it.
-    await act(id, [{ do: "edit", field: "title", was: "An idea", to: "A better idea" }, { do: "priority", priority: "P1" }, { do: "estimate", range: "0.3-0.7" }, { do: "addItem", text: "It works", how: "look" }] as Action[], chef);
+    await act(id, [{ do: "edit", field: "title", was: "An idea", to: "A better idea" }, { do: "priority", priority: "P1" }, { do: "estimate", range: "0.3-0.7" }, { do: "addItem", text: "It works", how: "look", why: "Only Ben can tell" }] as Action[], chef);
     const card = await act(id, { do: "approve" }, chef);
     expect(card).toMatchObject({ title: "A better idea", priority: "P1", status: "ready", estimate: { range: "0.3-0.7", confidence: null, by: "executive-chef" } });
     // But never a verdict or a claim: a human verifies, a cook claims.
@@ -140,14 +141,14 @@ describe("card rules", () => {
     expect(await (await post("split", { id: "PS-1", title: "Show the board", body: "The board.\n" })).json()).toMatchObject({ ok: true, text: "PS-1, PS-3", value: [{ id: "PS-1" }, { id: "PS-3" }] });
     expect(git("log", "--format=%s", `${last}..HEAD`).stdout).toBe("card: PS-1 split into PS-3; PS-3 created\n");
     expect(git("status", "--porcelain").stdout).toBe("");
-  });
+  }, 60_000);
 
   it("CARD-5 an undone change or an undo never blocks undoing an earlier change, and a put back one undoes again", async () => {
     const { k, git } = gated("k1-undo");
     const chef: Actor = { kind: "chef", name: "executive chef" };
     const head = () => git("rev-parse", "HEAD").stdout.trim();
     await create(k, { area: "studio", title: "Robots" }, chef);
-    await change(k, "PS-1", { do: "addItem", text: "It works", how: "look" }, chef);
+    await change(k, "PS-1", { do: "addItem", text: "It works", how: "look", why: "Only Ben can tell" }, chef);
     await change(k, "PS-1", { do: "move", to: "ready" }, chef);
     const moved = head();
     await change(k, "PS-1", { do: "priority", priority: "P1" }, chef);
@@ -167,7 +168,7 @@ describe("card rules", () => {
     const chef: Actor = { kind: "chef", name: "executive chef" };
     const head = () => git("rev-parse", "HEAD").stdout.trim();
     await create(k, { area: "studio", title: "Robots" }, chef);
-    await change(k, "PS-1", { do: "addItem", text: "It works", how: "look" }, chef);
+    await change(k, "PS-1", { do: "addItem", text: "It works", how: "look", why: "Only Ben can tell" }, chef);
     await change(k, "PS-1", { do: "move", to: "ready" }, chef);
     const moved = head();
     await change(k, "PS-1", { do: "priority", priority: "P1" }, chef);
@@ -222,9 +223,43 @@ describe("card rules", () => {
     expect(git("log", "-1", "--format=%s").stdout).toBe(`card: PS-1 undid ${told}; PS-2 undid ${told}\n`);
   }, 60_000);
 
+  it("CARD-7 a look check needs its reason, a card takes one, and it stays last", async () => {
+    const { id } = await create(root, { area: "studio", title: "Robots" }, ben);
+    const rule = /at most one look check a card, kept last/;
+    await refused(act(id, { do: "addItem", text: "It reads well", how: "look" }), rule);
+    await act(id, { do: "addItem", text: "It reads well", how: "look", why: "Only Ben can judge how it reads" });
+    await refused(act(id, { do: "addItem", text: "It looks right", how: "look", why: "Taste" }), /would have 2 look checks/);
+    // A command check goes before the look check, which stays last, as written and as read back.
+    await act(id, { do: "addItem", text: "It builds", how: "command", command: "npm run build" });
+    expect((await loadCard(root, id)).acceptance.map((i) => [i.id, i.how, i.why ?? null])).toEqual([
+      ["a2", "command", null],
+      ["a1", "look", "Only Ben can judge how it reads"],
+    ]);
+    // A set of suggested checks takes one look check, put last.
+    const set = (looks: number) => [1, 2, 3, 4, 5].map((n) => (n <= looks ? { text: `Look ${n}`, how: "look" as const, why: "Taste" } : { text: `Run ${n}`, how: "command" as const, command: `npm test -- ${n}` }));
+    expect(() => checkSet(set(2))).toThrow(rule);
+    expect(checkSet(set(1)).map((k) => k.text)).toEqual(["Run 2", "Run 3", "Run 4", "Run 5", "Look 1"]);
+  });
+
+  it("CARD-7 the executive chef changes a check's metric in one signed commit, and its undo puts it back", async () => {
+    const { k, git } = gated("k1-metric");
+    const chef: Actor = { kind: "chef", name: "executive chef" };
+    await create(k, { area: "studio", title: "Robots" }, chef);
+    await change(k, "PS-1", { do: "addItem", text: "It works", how: "look", why: "Only Ben can tell" }, chef);
+    const before = git("rev-parse", "HEAD").stdout.trim();
+    const c = await change(k, "PS-1", { do: "metric", check: "a1", how: "command", command: "npm test -- robots" }, chef);
+    expect(c.acceptance).toEqual([{ id: "a1", text: "It works", how: "command", command: "npm test -- robots", claim: null, verified: null }]);
+    expect(git("rev-list", "--count", `${before}..HEAD`).stdout.trim()).toBe("1");
+    expect(git("log", "-1", "--format=%s").stdout).toBe("card: PS-1 changed how a1 is checked\n");
+    expect(git("log", "-1", "--format=%b").stdout).toMatch(/^Card-By: executive chef$/m);
+    const [back] = await undo(k, git("rev-parse", "HEAD").stdout.trim(), chef);
+    expect(back!.acceptance).toMatchObject([{ id: "a1", how: "look", command: null, why: "Only Ben can tell" }]);
+    expect(git("status", "--porcelain").stdout).toBe("");
+  }, 60_000);
+
   it("moves a card to done only when every item is verified pass", async () => {
     const id = await ready();
-    await act(id, { do: "addItem", text: "Lanes read Idea to Done", how: "look" });
+    await act(id, { do: "addItem", text: "Lanes read Idea to Done", how: "look", why: "Reading order is for Ben's eyes" });
     await act(id, { do: "move", to: "doing" }, cook);
     await act(id, { do: "claim", item: "a1", result: "pass", evidence: ".scratch/bench.log" }, cook);
     await act(id, { do: "move", to: "review" }, cook);
@@ -337,7 +372,7 @@ describe("card writes", () => {
         holds();
       }
     };
-    const checks = [1, 2, 3, 4, 5].map((n) => (n < 5 ? { text: `Check ${n}: it holds`, how: "command" as const, command: `npm test -- "c${n}"` } : { text: "It reads well", how: "look" as const }));
+    const checks = [1, 2, 3, 4, 5].map((n) => (n < 5 ? { text: `Check ${n}: it holds`, how: "command" as const, command: `npm test -- "c${n}"` } : { text: "It reads well", how: "look" as const, why: "Reading well is taste: no test # holds it" }));
     // An agent's idea, with its five checks, its estimate, and words with no last newline.
     const { id } = await create(root, { area: "studio", title: "Show who holds each card", body: "No last newline", checks, estimate: { range: "0.3-0.7", confidence: "3", why: "Like PS-12's # board slice" } }, cook);
     holds();
@@ -350,7 +385,7 @@ describe("card writes", () => {
     await steps(id, ben, [{ do: "verify", item: "a1", result: "pass" }, { do: "verify", item: "a2", result: "fail", note: "null" }, { do: "log", text: "Café's tab\tand a # hash" }]);
     // Another card merged into it, then archived and brought back.
     const { id: other } = await create(root, { area: "studio", title: "Show it on the board", body: "Two at the end\n\n" }, ben);
-    await steps(other, ben, [{ do: "addItem", text: "Its name shows", how: "look" }]);
+    await steps(other, ben, [{ do: "addItem", text: "Its name shows", how: "command", command: "npm test -- name" }]);
     await merge(root, id, other, ben);
     holds();
     await steps(id, ben, [{ do: "archive", archived: true }, { do: "archive", archived: false }]);
@@ -373,7 +408,7 @@ describe("card writes", () => {
     // The reply carries the card as written, so the page shows it at once.
     expect(await (await post("create", { area: "studio", title: "From the page" })).json()).toMatchObject({ ok: true, text: "PS-1", value: [{ id: "PS-1", title: "From the page", status: "idea" }] });
     expect(await (await post("move", { id: "PS-1", to: "ready" })).json()).toEqual({ ok: false, why: "PS-1 needs at least one acceptance item before it is ready" });
-    expect((await post("addItem", { id: "PS-1", text: "It opens", how: "look" })).status).toBe(200);
+    expect((await post("addItem", { id: "PS-1", text: "It opens", how: "look", why: "Only Ben sees it open" })).status).toBe(200);
     const before = git("rev-parse", "HEAD").stdout.trim();
     expect((await post("move", { id: "PS-1", to: "ready" })).status).toBe(200);
     expect(git("log", "--format=%s", `${before}..HEAD`).stdout).toBe("card: PS-1 moved to ready\n");

@@ -102,7 +102,7 @@ test("stale finds doing and review cards untouched past the limit, and nothing e
 
 test("new makes a human's card from front matter as an idea, takes the next id and leaves .plans/README.md alone", () => {
   card("studio", "PS-4");
-  const yaml = "title: The board opens fast\narea: studio\nowner: Ben\nsize: M\nstatus: shaping\nacceptance:\n  - text: Opens in under 100 ms\n    how: command\n    command: npm run bench\n  - text: Looks right in dark mode\n---\nWhy this matters, in Ben's words.\n";
+  const yaml = "title: The board opens fast\narea: studio\nowner: Ben\nsize: M\nstatus: shaping\nacceptance:\n  - text: Opens in under 100 ms\n    how: command\n    command: npm run bench\n  - text: Looks right in dark mode\n    why: Only Ben can judge how dark mode reads\n---\nWhy this matters, in Ben's words.\n";
   const env = run(["new"], yaml);
   assert.equal(env.exit, 0, JSON.stringify(env.errors));
   assert.deepEqual([env.data?.id, env.data?.path], ["PS-5", ".plans/studio/cards/PS-5.md"]);

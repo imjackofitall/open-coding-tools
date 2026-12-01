@@ -26,14 +26,15 @@ export type Priority = (typeof PRIORITIES)[number];
 
 export type Claim = { result: "pass" | "fail"; evidence: string; by: string; at: string; note: string | null };
 export type Verdict = { result: "pass" | "fail"; by: string; at: string; note: string | null };
-export type Item = { id: string; text: string; how: "command" | "look"; command: string | null; claim: Claim | null; verified: Verdict | null };
+/** `why`: on a look check, the reason no command can prove it (CARD-7); written only when there is one. */
+export type Item = { id: string; text: string; how: "command" | "look"; command: string | null; why?: string; claim: Claim | null; verified: Verdict | null };
 /** `kind`: a change to the card; a check the agent suggests as an acceptance item (accepting it makes it one); or
  *  new `words` for the card's body, which replace them when the chef accepts (the one text that may span lines).
  *  A check carries its metric, set by the agent: `how` it is proved, the `command` that proves it, or the chef
- *  looks when no command can (null on a change, and on a check written before checks carried one). `replaced`: an
- *  open suggestion its agent replaced with a newer set, closed so the chef never has to reject it.
- *  `kind`, `how` and `command` are optional only so a suggestion built in memory may leave them out; read and
- *  written, they are always there. */
+ *  looks when no command can (null on a change, and on a check written before checks carried one), saying `why`
+ *  no command can (written only when there is a reason). `replaced`: an open suggestion its agent replaced with a
+ *  newer set, closed so the chef never has to reject it. `kind`, `how` and `command` are optional only so a
+ *  suggestion built in memory may leave them out; read and written, they are always there. */
 export type Suggestion = {
   id: string;
   by: string;
@@ -42,6 +43,7 @@ export type Suggestion = {
   text: string;
   how?: Item["how"] | null;
   command?: string | null;
+  why?: string;
   state: "open" | "accepted" | "rejected" | "replaced";
 };
 export type Entry = { at: string; by: string; text: string };
@@ -118,13 +120,18 @@ function verdict(v: unknown, at: string): Verdict | null {
   const p = `${at}.`;
   return { result: one(o, "result", p, RESULT), by: str(o, "by", p), at: str(o, "at", p), note: maybe(o, "note", p) };
 }
+/** The reason on a look check, as a field to spread: none when it has none, so older cards read back unchanged. */
+function why(o: Obj, at: string): { why?: string } {
+  const w = maybe(o, "why", at);
+  return w === null ? {} : { why: w };
+}
 function item(v: unknown, at: string): Item {
-  const o = obj(v, at, ["id", "text", "how", "command", "claim", "verified"]);
+  const o = obj(v, at, ["id", "text", "how", "command", "why", "claim", "verified"]);
   const p = `${at}.`;
-  return { id: str(o, "id", p), text: str(o, "text", p), how: one(o, "how", p, ["command", "look"] as const), command: maybe(o, "command", p), claim: claim(o.claim, `${p}claim`), verified: verdict(o.verified, `${p}verified`) };
+  return { id: str(o, "id", p), text: str(o, "text", p), how: one(o, "how", p, ["command", "look"] as const), command: maybe(o, "command", p), ...why(o, p), claim: claim(o.claim, `${p}claim`), verified: verdict(o.verified, `${p}verified`) };
 }
 function suggestion(v: unknown, at: string): Suggestion {
-  const o = obj(v, at, ["id", "by", "at", "kind", "text", "how", "command", "state"]);
+  const o = obj(v, at, ["id", "by", "at", "kind", "text", "how", "command", "why", "state"]);
   const p = `${at}.`;
   // A suggestion written before suggestions had a kind is a change; one written before checks had a metric has none.
   const kind = one(o, "kind", p, ["change", "check", "words"] as const, "change");
@@ -137,6 +144,7 @@ function suggestion(v: unknown, at: string): Suggestion {
     text: kind === "words" ? (o.text as string) : str(o, "text", p),
     how: o.how === null || o.how === undefined ? null : one(o, "how", p, ["command", "look"] as const),
     command: maybe(o, "command", p),
+    ...why(o, p),
     state: one(o, "state", p, ["open", "accepted", "rejected", "replaced"] as const, "open"),
   };
 }
@@ -227,12 +235,12 @@ export function serialiseCard(c: Card): string {
     head(["priority", "created", "updated", "archived"]);
   const items = c.acceptance.map(
     (i) =>
-      block([["id", i.id], ["text", i.text], ["how", i.how], ["command", i.command]], 4) +
+      block([["id", i.id], ["text", i.text], ["how", i.how], ["command", i.command], ...(i.why ? [["why", i.why] as [string, string]] : [])], 4) +
       nested("claim", i.claim && [["result", i.claim.result], ["evidence", i.claim.evidence], ["by", i.claim.by], ["at", i.claim.at], ["note", i.claim.note]]) +
       nested("verified", i.verified && [["result", i.verified.result], ["by", i.verified.by], ["at", i.verified.at], ["note", i.verified.note]]),
   );
   const suggestions = c.suggestions.map((s) =>
-    block([["id", s.id], ["by", s.by], ["at", s.at], ["kind", s.kind ?? "change"], ["text", s.text], ["how", s.how ?? null], ["command", s.command ?? null], ["state", s.state]], 4),
+    block([["id", s.id], ["by", s.by], ["at", s.at], ["kind", s.kind ?? "change"], ["text", s.text], ["how", s.how ?? null], ["command", s.command ?? null], ...(s.why ? [["why", s.why] as [string, string]] : []), ["state", s.state]], 4),
   );
   const log = c.log.map((e) => block([["at", e.at], ["by", e.by], ["text", e.text]], 4));
   return `---\n${top}${list("acceptance", items)}${list("suggestions", suggestions)}${list("log", log)}---\n\n${c.body}`;

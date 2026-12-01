@@ -69,21 +69,21 @@ test("BOARD-11 a change an undo put back is in force again, and each undo reads 
   const told = "“Board and cooks”: edited the words, split into “Show the cooks”; “Show the cooks”: created";
   expect(shown(readHistory(ran(...rows)))).toEqual([
     [`Put back: ${told}`, "Undo again"],
-    [`Undid: ${told}`, "Put back"],
+    [`Undid: ${told}`, "Put back since"],
     [told, "Undo"],
   ]);
   // The chef's own undo of the put back, as undo writes it now: naming the split itself, never the undo.
   const again = row("7".repeat(40), "2026-12-01T06:00:00+10:00", `card: PS-3 undid 4444444 (${split}); PS-8 undid 4444444 (${split})`, "Card-Write: 1 2 3 x\nCard-Owner: 1 2 3 x\n");
   expect(shown(readHistory(ran(again, ...rows)))).toEqual([
     [`Put back: ${told}`, "Undone"],
-    [`Undid: ${told}`, "Put back"],
+    [`Undid: ${told}`, "Put back since"],
     [told, "Undone"],
   ]);
   const back = row("8".repeat(40), "2026-12-01T07:00:00+10:00", `card: PS-3 put back 4444444 (${split}); PS-8 put back 4444444 (${split})`, BY);
   expect(shown(readHistory(ran(back, again, ...rows)))).toEqual([
     [`Put back: ${told}`, "Undo again"],
     [`Put back: ${told}`, "Undone"],
-    [`Undid: ${told}`, "Put back"],
+    [`Undid: ${told}`, "Put back since"],
     [told, "Undo"],
   ]);
 });

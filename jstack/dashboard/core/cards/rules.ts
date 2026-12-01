@@ -53,8 +53,10 @@ export type Action =
   | { do: "edit"; field: "title" | "body"; was: string; to: string }
   | { do: "estimate"; range: string; confidence?: Confidence | null; why?: string | null }
   | { do: "priority"; priority: Priority | null }
-  | { do: "addItem"; text: string; how: Item["how"]; command?: string | null }
-  | { do: "editItem"; item: string; was: string; text: string; how: Item["how"]; command?: string | null }
+  | { do: "addItem"; text: string; how: Item["how"]; command?: string | null; why?: string | null }
+  | { do: "editItem"; item: string; was: string; text: string; how: Item["how"]; command?: string | null; why?: string | null }
+  /** How a check (`a2`) or an open suggested check (`s3`) is proved, its words kept: a new metric needs a new claim. */
+  | { do: "metric"; check: string; how: Item["how"]; command?: string | null; why?: string | null }
   | { do: "removeItem"; item: string }
   | { do: "move"; to: Status }
   | { do: "claim"; item: string; result: "pass" | "fail"; evidence: string; note?: string | null }
@@ -62,8 +64,8 @@ export type Action =
   | { do: "suggestChecks"; checks: Check[] }
   /** New words for the card's body, which replace them when the chef accepts. */
   | { do: "suggestWords"; text: string }
-  /** On a check, `text`, `how` and `command` accept it in the human's own words and metric. */
-  | { do: "decide"; suggestion: string; state: "accepted" | "rejected"; text?: string; how?: Item["how"]; command?: string | null }
+  /** On a check, `text`, `how`, `command` and `why` accept it in the human's own words and metric. */
+  | { do: "decide"; suggestion: string; state: "accepted" | "rejected"; text?: string; how?: Item["how"]; command?: string | null; why?: string | null }
   | { do: "verify"; item: string; result: "pass" | "fail"; note?: string | null }
   | { do: "log"; text: string }
   /** The chef's approval of an idea, in one step: every check its agents propose becomes his, and it goes Ready. */
@@ -92,14 +94,40 @@ export function oneLine(v: string, what: string, max = 300): string {
 }
 const next = (ids: string[], letter: string) => `${letter}${Math.max(0, ...ids.map((id) => Number(id.slice(1)) || 0)) + 1}`;
 
-/** A check an agent suggests, with its metric: the command that proves it, or `look` when no command can. */
-export type Check = { text: string; how: Item["how"]; command?: string | null };
+/** A check an agent suggests, with its metric: the command that proves it, or `look` with the reason no command can. */
+export type Check = { text: string; how: Item["how"]; command?: string | null; why?: string | null };
 /** How many checks an agent suggests for a card, each researched: the chef asked for five. */
 export const CHECKS = 5;
-/** An agent's set of suggested checks: five, each one line with its metric. Throws Refused. */
-export function checkSet(checks: readonly Check[]): { text: string; how: Item["how"]; command: string | null }[] {
+
+// Requirement: CARD-7 Checks carry their metric: automatic first, at most one look check a card, kept last
+// A check or suggested check the chef proves by looking MUST say why no command can prove it, shown on the card.
+// A write MUST NOT give a card more look checks, or more open suggested look checks, than one (or than it had,
+// for a card made before this rule), and its look check SHALL stay last. The CLI and the board's form refuse
+// otherwise, naming the rule.
+// Scenario: WHEN a card has a look check and the chef adds another THEN it is refused, naming the rule.
+// Scenario: WHEN a command check is added to a card with a look check THEN the look check stays last.
+// Relied on: CARD-7 a look check needs its reason, a card takes one, and it stays last
+// Relied on: CARD-7 the executive chef changes a check's metric in one signed commit, and its undo puts it back
+const RULE = "checks carry their metric: automatic first, at most one look check a card, kept last";
+
+/** A check's metric: the command that proves it, or `look` with the reason no command can (CARD-7). Throws Refused. */
+function metric(k: { text: string; how?: Item["how"] | null; command?: string | null; why?: string | null }): Pick<Item, "how" | "command" | "why"> {
+  const how = k.how ?? "look";
+  if (how === "command") return { how, command: command({ how, command: k.command }) };
+  if (!k.why?.trim()) no(`“${k.text}” is a look check with no reason: give the command that proves it, or why no command can (${RULE})`, "look-check");
+  return { how, command: null, why: oneLine(k.why!, "The reason no command can prove it") };
+}
+
+/** An agent's set of suggested checks: five, each one line with its metric, at most one a look check, put last. Throws Refused. */
+export function checkSet(checks: readonly Check[]): { text: string; how: Item["how"]; command: string | null; why?: string }[] {
   if (checks.length !== CHECKS) no(`Suggest ${CHECKS} checks, each with its metric; this has ${checks.length}`, "bad-checks");
-  return checks.map((k) => ({ text: oneLine(k.text, "A suggested check"), how: k.how, command: command(k) }));
+  const set = checks.map((k) => {
+    const text = oneLine(k.text, "A suggested check");
+    return { text, ...metric({ ...k, text }) };
+  });
+  const looks = set.filter((k) => k.how === "look");
+  if (looks.length > 1) no(`These checks have ${looks.length} look checks: give all but one the command that proves it (${RULE})`, "look-check");
+  return [...set.filter((k) => k.how !== "look"), ...looks];
 }
 
 /** A range in % of the chef's week as an estimate gives it, "0.3-0.7" (or one number); refused unless it reads as one. */
@@ -216,7 +244,7 @@ export function humanOnly(was: Card | null, now: Card): string | null {
   if (!same(was.acceptance.map((i) => i.id), now.acceptance.map((i) => i.id))) return "it adds or removes acceptance items";
   for (const [n, i] of now.acceptance.entries()) {
     const o = was.acceptance[n]!;
-    if (o.text !== i.text || o.how !== i.how || o.command !== i.command) return `it changes the words of ${i.id}`;
+    if (o.text !== i.text || o.how !== i.how || o.command !== i.command || o.why !== i.why) return `it changes the words of ${i.id}`;
     // A new claim clears the verdict; nothing else an agent does touches it.
     if (!same(o.verified, i.verified) && !(i.verified === null && !same(o.claim, i.claim))) return `it gives the verdict on ${i.id}`;
   }
@@ -291,7 +319,8 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     case "addItem": {
       unlocked();
       const id = next(card.acceptance.map((i) => i.id), "a");
-      c.acceptance.push({ id, text: oneLine(action.text, "The item"), how: action.how, command: command(action), claim: null, verified: null });
+      const text = oneLine(action.text, "The item");
+      c.acceptance.push({ id, text, ...metric({ ...action, text }), claim: null, verified: null });
       said = `added ${id}`;
       break;
     }
@@ -299,8 +328,23 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       unlocked();
       const i = item(action.item);
       if (i.text !== action.was) no(`${action.item} of ${card.id} changed since you opened it; reload it and try again`);
-      Object.assign(i, { text: oneLine(action.text, "The item"), how: action.how, command: command(action), claim: null, verified: null });
+      const text = oneLine(action.text, "The item");
+      c.acceptance = c.acceptance.map((x) => (x.id === i.id ? { id: i.id, text, ...metric({ ...action, text }), claim: null, verified: null } : x));
       said = `edited ${i.id}`;
+      break;
+    }
+    case "metric": {
+      if (/^a\d+$/.test(action.check)) {
+        unlocked();
+        const i = item(action.check);
+        // A new metric needs a new claim and a new verdict, as new words do.
+        c.acceptance = c.acceptance.map((x) => (x.id === i.id ? { id: i.id, text: i.text, ...metric({ ...action, text: i.text }), claim: null, verified: null } : x));
+      } else {
+        const s = c.suggestions.find((x) => x.id === action.check) ?? no(`${card.id} has no check or suggestion ${action.check}`);
+        if (s.kind !== "check" || s.state !== "open") no(`${s.id} is not an open suggested check; only a check has a metric`);
+        c.suggestions = c.suggestions.map((x) => (x.id === s.id ? { id: s.id, by: s.by, at: s.at, kind: s.kind, text: s.text, ...metric({ ...action, text: s.text }), state: s.state } : x));
+      }
+      said = `changed how ${action.check} is checked`;
       break;
     }
     case "removeItem":
@@ -364,7 +408,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     case "decide": {
       const s = c.suggestions.find((x) => x.id === action.suggestion) ?? no(`${card.id} has no suggestion ${action.suggestion}`);
       if (s.state !== "open") no(`${s.id} is already ${s.state}`);
-      const edited = action.text !== undefined || action.how !== undefined;
+      const edited = action.text !== undefined || action.how !== undefined || action.why !== undefined;
       if (edited && (s.kind !== "check" || action.state !== "accepted")) no("Only a check is accepted in your own words");
       s.state = action.state;
       said = `${action.state === "accepted" ? "accepted" : "rejected"} ${s.id}`;
@@ -372,8 +416,9 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       if (s.kind === "check" && action.state === "accepted") {
         unlocked();
         const id = next(card.acceptance.map((i) => i.id), "a");
-        const how = action.how ?? s.how ?? "look";
-        c.acceptance.push({ id, text: oneLine(action.text ?? s.text, "The check"), how, command: action.how ? command({ how, command: action.command }) : (s.command ?? null), claim: null, verified: null });
+        const text = oneLine(action.text ?? s.text, "The check");
+        const how = action.how ? { how: action.how, command: action.command, why: action.why } : { how: s.how, command: s.command, why: action.why ?? s.why };
+        c.acceptance.push({ id, text, ...metric({ text, ...how }), claim: null, verified: null });
         said += ` as ${id}${edited ? ", edited" : ""}`;
       }
       // Accepted words replace the card's: from then on they are the human's.
@@ -391,7 +436,8 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
         .map((s) => {
           s.state = "accepted";
           const id = next(c.acceptance.map((i) => i.id), "a");
-          c.acceptance.push({ id, text: oneLine(s.text, "The check"), how: s.how ?? "look", command: s.command ?? null, claim: null, verified: null });
+          const text = oneLine(s.text, "The check");
+          c.acceptance.push({ id, text, ...metric({ text, how: s.how, command: s.command, why: s.why }), claim: null, verified: null });
           return `${s.id} as ${id}`;
         });
       const why = canMove(c, "ready", who);
@@ -408,7 +454,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       const f = action.from;
       if (f.id === card.id) no(`${card.id} cannot be merged into itself`);
       c.body = `${card.body.trimEnd()}${card.body.trim() ? "\n\n" : ""}## From ${f.id}: ${f.title}\n\n${f.body.trim() ? `${f.body.trim()}\n` : ""}`;
-      for (const i of f.acceptance) c.acceptance.push({ id: next(c.acceptance.map((x) => x.id), "a"), text: i.text, how: i.how, command: i.command, claim: null, verified: null });
+      for (const i of f.acceptance) c.acceptance.push({ id: next(c.acceptance.map((x) => x.id), "a"), text: i.text, how: i.how, command: i.command, ...(i.why ? { why: i.why } : {}), claim: null, verified: null });
       said = `merged ${f.id} into it`;
       break;
     }
@@ -430,6 +476,14 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     case "log":
       said = oneLine(action.text, "The log line");
       break;
+  }
+  // CARD-7: no write adds a look check past one a card (or past what an older card had), and the look check is last.
+  if (action.do !== "restore") {
+    const looks = (x: Card) => x.acceptance.filter((i) => i.how === "look").length;
+    const asked = (x: Card) => x.suggestions.filter((s) => s.kind === "check" && s.state === "open" && s.how === "look").length;
+    if (looks(c) > Math.max(1, looks(card))) no(`${card.id} would have ${looks(c)} look checks: give all but one the command that proves it (${RULE})`, "look-check");
+    if (asked(c) > Math.max(1, asked(card))) no(`${card.id} would have ${asked(c)} suggested look checks open: give all but one the command that proves it (${RULE})`, "look-check");
+    if (!same(card.acceptance, c.acceptance)) c.acceptance = [...c.acceptance.filter((i) => i.how !== "look"), ...c.acceptance.filter((i) => i.how === "look")];
   }
   return { ...c, updated: at, log: [...card.log, { at, by: who.name, text: said }] };
 }

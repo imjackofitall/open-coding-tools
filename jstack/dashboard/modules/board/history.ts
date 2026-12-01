@@ -122,5 +122,6 @@ export function words(what: string, cards: readonly Card[]): string {
 export const said = (c: Change, cards: readonly Card[]) => (c.kind === "change" ? words(c.what, cards) : `${c.kind === "undid" ? "Undid" : "Put back"}: ${words(c.aboutWhat, cards)}`);
 /** What the row's button does: a change and a put back are undone, an undo is put back. */
 export const pressOf = (c: Change) => (c.kind === "undid" ? "Put back" : c.kind === "put back" ? "Undo again" : "Undo");
-/** What came after a row no longer in force: a change or a put back was undone, an undo was put back. */
-export const stateOf = (c: Change) => (c.kind === "undid" ? "Put back" : "Undone");
+/** What came after a row no longer in force: a change or a put back was undone, an undo was put back. Never a
+ *  button's words, so a label is not read as one. */
+export const stateOf = (c: Change) => (c.kind === "undid" ? "Put back since" : "Undone");

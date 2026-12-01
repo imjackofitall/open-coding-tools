@@ -25,6 +25,7 @@ import {
   clockTime,
   COOK_WORD,
   DEFAULT_PREFS,
+  eyesOf,
   forYou,
   LANE_NAMES,
   type Live,
@@ -265,6 +266,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     c.id === jumped?.id || ((!c.archived || prefs.archived || words.length > 0) && matches(c, words) && (!prefs.area || c.area === prefs.area) && (!prefs.needs || asksOf(c).length > 0));
   const shown = sortCards(cards.filter(keep), prefs.sort);
   const strip = waitingOnYou(shown);
+  const eyes = s.ok ? eyesOf(s.cards) : 0;
   // Done is drawn while its toggle is on, while a search finds a card in it, and for a jump to one of its cards.
   const doneShown = prefs.done || shown.some((c) => c.status === "done" && (words.length > 0 || c.id === jumped?.id));
   const lanesShown = STATUSES.filter((st) => st !== "done" || doneShown);
@@ -397,6 +399,11 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
                 <h2 id="board-waiting">
                   <Hand aria-hidden size={20} strokeWidth={2} /> Waiting on you <span className="count">{strip.length}</span>
                 </h2>
+                {eyes > 0 && (
+                  <p className="board-meta">
+                    {eyes === 1 ? "1 check waits" : `${eyes} checks wait`} on your eyes: no command can prove {eyes === 1 ? "it" : "them"}.
+                  </p>
+                )}
                 {strip.length ? (
                   <>
                     <p className="board-todo">{todoOf(strip)}.</p>
@@ -1314,15 +1321,29 @@ const Evidence = ({ of }: { of: string }) =>
     <code>{of}</code>
   );
 
-/** What holds a check: a test or law that runs by itself, or the chef looks when nothing automatic can. */
-function Metric({ how, command, chef }: { how: Item["how"] | null | undefined; command: string | null | undefined; chef: string }) {
+/** What holds a check: a test or law that runs by itself, or the chef looks when nothing automatic can, and why. */
+function Metric({ how, command, why, chef }: { how: Item["how"] | null | undefined; command: string | null | undefined; why?: string; chef: string }) {
   if (how === "command" && command)
     return (
       <p className="board-meta">
         Held automatically by <code>{command}</code>
       </p>
     );
-  return <p className="board-meta">{how === "look" ? `${chef.charAt(0).toUpperCase()}${chef.slice(1)} looks at it: nothing automatic can hold it.` : "Nothing holds it yet."}</p>;
+  const who = `${chef.charAt(0).toUpperCase()}${chef.slice(1)}`;
+  return <p className="board-meta">{how === "look" ? `${who} looks at it: ${why ?? "nothing automatic can hold it."}` : "Nothing holds it yet."}</p>;
+}
+
+/** The reason field a look check needs (CARD-7): shown while no command is given. */
+function Why({ value, onChange }: { value: string; onChange: (why: string) => void }) {
+  return (
+    <label className="field">
+      <span className="lbl">Why no command can prove it</span>
+      <span className="wrap">
+        <input value={value} autoComplete="off" onChange={(e) => onChange(e.target.value)} />
+      </span>
+      <span className="help">A card has at most one check you look at, and it comes last.</span>
+    </label>
+  );
 }
 
 /** One check: what done means, how it is checked, the agent's claim and the human's verdict. */
@@ -1330,7 +1351,7 @@ function Check({ i, chef }: { i: Item; chef: string }) {
   return (
     <li className={`board-check${i.verified ? ` ${i.verified.result}` : ""}`}>
       <p>{i.text}</p>
-      <Metric how={i.how} command={i.command} chef={chef} />
+      <Metric how={i.how} command={i.command} why={i.why} chef={chef} />
       {i.claim && (
         <p className="board-agent">
           {i.claim.by} says it {i.claim.result === "pass" ? "passes" : "fails"}, <Age since={Date.parse(i.claim.at)} />
@@ -1359,12 +1380,13 @@ type Act = (action: string, input: Record<string, unknown>) => Promise<Written>;
 
 /** A check an agent suggests, with its metric: the chef approves it, rejects it, or edits it and approves his words. */
 function Suggested({ s, chef, act }: { s: Suggestion; chef: string; act: Act }) {
-  const [f, setF] = useState<{ text: string; command: string } | null>(null);
+  const [f, setF] = useState<{ text: string; command: string; why: string } | null>(null);
   const approve = async (e: FormEvent) => {
     e.preventDefault();
     if (!f?.text.trim()) return;
     const command = f.command.trim();
-    if ((await act("decide", { suggestion: s.id, state: "accepted", text: f.text.trim(), how: command ? "command" : "look", command: command || null })).ok) setF(null);
+    const metric = command ? { how: "command", command } : { how: "look", command: null, why: f.why.trim() || null };
+    if ((await act("decide", { suggestion: s.id, state: "accepted", text: f.text.trim(), ...metric })).ok) setF(null);
   };
   if (f)
     return (
@@ -1383,6 +1405,7 @@ function Suggested({ s, chef, act }: { s: Suggestion; chef: string; act: Act }) 
             </span>
             <span className="help">Leave it empty only when nothing automatic can hold it: then {chef} looks at it.</span>
           </label>
+          {!f.command.trim() && <Why value={f.why} onChange={(why) => setF({ ...f, why })} />}
           <p className="board-actions">
             <button type="submit" className="btn small primary" disabled={!f.text.trim()}>
               <span>Approve</span>
@@ -1397,12 +1420,12 @@ function Suggested({ s, chef, act }: { s: Suggestion; chef: string; act: Act }) 
   return (
     <li className="board-check proposed">
       <p>{s.text}</p>
-      <Metric how={s.how} command={s.command} chef={chef} />
+      <Metric how={s.how} command={s.command} why={s.why} chef={chef} />
       <p className="board-actions">
         <button type="button" className="btn small primary" onClick={() => act("decide", { suggestion: s.id, state: "accepted" })}>
           <span>Approve</span>
         </button>
-        <button type="button" className="btn small ghost" onClick={() => setF({ text: s.text, command: s.how === "command" ? (s.command ?? "") : "" })}>
+        <button type="button" className="btn small ghost" onClick={() => setF({ text: s.text, command: s.how === "command" ? (s.command ?? "") : "", why: s.why ?? "" })}>
           <span>Edit</span>
         </button>
         <button type="button" className="btn small" onClick={() => act("decide", { suggestion: s.id, state: "rejected" })}>
@@ -1466,18 +1489,18 @@ function Size({ c, chef, act }: { c: Card; chef: string; act: Act }) {
 /** The chef's own check, behind a link under the proposals: the agent writes checks, he approves them. His words,
  *  and the test or law that holds it; with none, he looks at it. */
 function AddCheck({ act, chef }: { act: Act; chef: string }) {
-  const [f, setF] = useState<{ text: string; command: string } | null>(null);
+  const [f, setF] = useState<{ text: string; command: string; why: string } | null>(null);
   const add = async (e: FormEvent) => {
     e.preventDefault();
     if (!f?.text.trim()) return;
     const command = f.command.trim();
-    const r = await act("addItem", { text: f.text.trim(), how: command ? "command" : "look", command: command || null });
+    const r = await act("addItem", { text: f.text.trim(), ...(command ? { how: "command", command } : { how: "look", command: null, why: f.why.trim() || null }) });
     if (r.ok) setF(null);
   };
   if (!f)
     return (
       <p className="board-actions">
-        <button type="button" className="board-link" onClick={() => setF({ text: "", command: "" })}>
+        <button type="button" className="board-link" onClick={() => setF({ text: "", command: "", why: "" })}>
           Add your own check
         </button>
       </p>
@@ -1497,6 +1520,7 @@ function AddCheck({ act, chef }: { act: Act; chef: string }) {
         </span>
         <span className="help">Leave it empty only when nothing automatic can hold it: then {chef} looks at it.</span>
       </label>
+      {!f.command.trim() && <Why value={f.why} onChange={(why) => setF({ ...f, why })} />}
       <p className="board-actions">
         <button type="submit" className="btn small primary" disabled={!f.text.trim()}>
           <span>Add check</span>

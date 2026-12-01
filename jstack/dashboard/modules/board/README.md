@@ -94,6 +94,11 @@ to Ready on the board approves it the same way. Agents write the checks; "Add yo
 there for the rare one they missed. You pass or fail a check on the Verify page. Removing a check needs the
 owner token, so the board does not offer it.
 
+Checks carry their metric: a command first, and you look only where no command can (CARD-7). A card has at most
+one check you look at, kept last, and it says why no command can prove it; your own check or an edited one with
+no command asks for that reason, and a second one is refused, naming the rule. Waiting on you says how many
+checks wait on your eyes.
+
 Each press is one write and one commit, however many steps it takes: an approval of five checks, an edit of the
 title and the words, a split's two cards (CARD-1). The board draws what a write returned at once, never waiting
 for the next read of the cards (BOARD-10).

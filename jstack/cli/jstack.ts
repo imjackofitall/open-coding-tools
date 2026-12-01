@@ -404,6 +404,8 @@ export type CardArgs = {
   estimate?: string;
   confidence?: string;
   why?: string;
+  /** card edit's --check, --how and --command: a new metric for an acceptance item or an open suggested check. */
+  metric?: { check: string; how?: string; command?: string };
   words?: string;
   /** The executive chef's name, for his verbs (CARD-5). */
   chef?: string;
@@ -495,11 +497,15 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
       // The chef and the docs say "accepted" and "rejected" as often as "accept" and "reject": either is the verdict.
       const verdict = ({ accept: "accepted", accepted: "accepted", reject: "rejected", rejected: "rejected" } as const)[a.text?.[1] ?? ""];
       if (verb === "decide" && !verdict) throw new CardError("bad-text", "say accept, accepted, reject or rejected", fix("card decide --help"));
+      // card edit --check: a new metric, in the same commit as any new title or words. A test is a command that proves it.
+      const how = a.metric && (a.metric.how ?? (a.metric.command !== undefined ? "command" : undefined));
+      if (a.metric && !how) throw new CardError("bad-text", `say how ${a.metric.check} is proved: --how command, test or look`, fix("card edit --help"));
+      const metric: Action[] = a.metric ? [{ do: "metric", check: a.metric.check, how: how === "look" ? "look" : "command", command: a.metric.command ?? null, why: a.why }] : [];
       const actions: Action[] =
         verb === "move"
           ? [was.status === "idea" && to === "ready" ? { do: "approve" } : { do: "move", to: to as CardModule.Status }]
           : verb === "edit"
-            ? [...(a.title !== undefined ? [{ do: "edit" as const, field: "title" as const, was: was.title, to: a.title }] : []), ...(a.words !== undefined ? [{ do: "edit" as const, field: "body" as const, was: was.body, to: a.words }] : [])]
+            ? [...(a.title !== undefined ? [{ do: "edit" as const, field: "title" as const, was: was.title, to: a.title }] : []), ...(a.words !== undefined ? [{ do: "edit" as const, field: "body" as const, was: was.body, to: a.words }] : []), ...metric]
             : verb === "archive"
               ? [{ do: "archive", archived: !a.back }]
               : verb === "priority"
@@ -1090,7 +1096,8 @@ const ESTIMATE: Record<string, Opt> = {
 const CHECK: Record<string, Opt> = {
   check: { type: "string", multiple: true, meta: "LINE", help: "one check you suggest as an acceptance item, for the chef to accept or reject; give five, each with its metric" },
   command: { type: "string", multiple: true, meta: "COMMAND", help: "the metric of the --check before it: the command that proves it" },
-  how: { type: "string", multiple: true, choices: ["look"], help: "the metric of the --check before it when no command can prove it: the chef looks" },
+  how: { type: "string", multiple: true, choices: ["look"], help: "the metric of the --check before it when no command can prove it: the chef looks; give the reason with --look" },
+  look: { type: "string", multiple: true, meta: "LINE", help: "the metric of the --check before it when no command can prove it: why not; the chef looks (one look check a card, kept last)" },
 };
 const DRY: Opt = { type: "boolean", help: "say what would change and write nothing" };
 const HOLDER: Opt = { type: "string", required: true, meta: "COOK", help: "the cook holding the lease" };
@@ -1160,8 +1167,17 @@ const VERBS: Record<string, Verb> = {
   "card merge": { help: "the executive chef's: merge the second card into the first, which takes its words and checks; the second is archived", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "OTHER_ID"] },
   "card move": { help: "the executive chef's: move a card to a lane; an idea to ready is approved, its proposed checks accepted", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "LANE"] },
   "card edit": {
-    help: "the executive chef's: reword a card's title or words",
-    opts: { title: { type: "string", meta: "LINE", help: "the new title" }, words: { type: "string", meta: "TEXT", help: "the new words" }, chef: CHEF, kitchen: KITCHEN },
+    help: "the executive chef's: reword a card's title or words, or change how a check (a2) or an open suggested check (s3) is proved",
+    opts: {
+      title: { type: "string", meta: "LINE", help: "the new title" },
+      words: { type: "string", meta: "TEXT", help: "the new words" },
+      check: { type: "string", meta: "ID", help: "the check or suggested check whose metric changes, like a2 or s3" },
+      how: { type: "string", choices: ["command", "test", "look"], help: "how the --check is proved: a command (a test is one), or the chef looks" },
+      command: { type: "string", meta: "COMMAND", help: "the command that proves the --check" },
+      why: { type: "string", meta: "LINE", help: "with --how look: why no command can prove it (one look check a card, kept last)" },
+      chef: CHEF,
+      kitchen: KITCHEN,
+    },
     args: ["CARD_ID"],
   },
   "card archive": { help: "the executive chef's: take a card off the lanes, its file and id kept; --back brings it back", opts: { back: { type: "boolean", help: "bring it back from the archive" }, chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID"] },
@@ -1235,22 +1251,24 @@ function usageError(usage: string, why: string): never {
   process.exit(2);
 }
 
-/** Each --check with the --command after it (the command that proves it), or --how look when no command can. A
- *  check with no metric, or a metric with no check before it, is a usage error. */
+/** Each --check with the --command after it (the command that proves it), or --look and why no command can (or
+ *  --how look, which the rules refuse for want of the reason). A check with no metric, or a metric with no check
+ *  before it, is a usage error. */
 function checksOf(tokens: { kind: string; name?: string; value?: string }[], usage: string): Check[] | undefined {
-  const out: { text: string; how: Check["how"] | null; command: string | null }[] = [];
+  const out: { text: string; how: Check["how"] | null; command: string | null; why?: string }[] = [];
   for (const t of tokens) {
     if (t.kind !== "option") continue;
     if (t.name === "check") out.push({ text: t.value ?? "", how: null, command: null });
-    else if (t.name === "command" || t.name === "how") {
+    else if (t.name === "command" || t.name === "how" || t.name === "look") {
       const last = out.at(-1);
       if (!last || last.how) usageError(usage, `--${t.name} ${t.value} has no --check of its own before it`);
       last.how = t.name === "command" ? "command" : "look";
       last.command = t.name === "command" ? (t.value ?? "") : null;
+      if (t.name === "look") last.why = t.value ?? "";
     }
   }
   const bare = out.find((c) => !c.how);
-  if (bare) usageError(usage, `--check "${bare.text}" has no metric: give it --command <the command that proves it>, or --how look when no command can`);
+  if (bare) usageError(usage, `--check "${bare.text}" has no metric: give it --command <the command that proves it>, or --look <why no command can>`);
   return out.length ? (out as Check[]) : undefined;
 }
 
@@ -1286,7 +1304,7 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
       if (o.choices && !o.choices.includes(x)) usageError(synopsis(name, v), `argument --${k}: invalid choice: '${x}' (choose from ${o.choices.join(", ")})`);
     r.values[k] ??= o.default;
   }
-  return { ...r.values, positionals: r.positionals, checks: "check" in v.opts ? checksOf(r.tokens, synopsis(name, v)) : undefined };
+  return { ...r.values, positionals: r.positionals, checks: v.opts.check?.multiple ? checksOf(r.tokens, synopsis(name, v)) : undefined };
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -1304,7 +1322,8 @@ export async function main(argv: string[]): Promise<number> {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
     const { agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why, words, chef, back, keep } = a;
-    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why, words, chef, back, keep }, argv);
+    const metric = sub === "edit" && a.check !== undefined ? { check: a.check as string, how: a.how as string | undefined, command: a.command as string | undefined } : undefined;
+    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why, words, chef, back, keep, metric }, argv);
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);

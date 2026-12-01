@@ -312,9 +312,9 @@ async function newCard(k: Kitchen, text: string) {
   const status = (spec.status as string | undefined) ?? "idea";
   if (status !== "idea" && status !== "shaping")
     throw new Failed(REFUSED, "human-only", `a new card starts as an idea, not ${status}; only a human moves it on, on the board`, "run it again with status: idea, or leave status out");
-  const items = (spec.acceptance ?? []) as { text?: unknown; how?: unknown; command?: unknown }[];
+  const items = (spec.acceptance ?? []) as { text?: unknown; how?: unknown; command?: unknown; why?: unknown }[];
   if (!Array.isArray(items) || items.some((i) => typeof i?.text !== "string" || !i.text || ![undefined, "command", "look"].includes(i.how as string) || (i.how === "command" && !i.command)))
-    throw bad("each acceptance item needs text, and how: command with its command, or how: look");
+    throw bad("each acceptance item needs text, and how: command with its command, or how: look with why no command can prove it");
   const body = (spec.body as string | undefined) ?? after;
   const who = { kind: "human", name: spec.owner as string };
   const store = (await import(pathToFileURL(path.join(LIB!, "store.ts")).href)) as Store;
@@ -322,7 +322,7 @@ async function newCard(k: Kitchen, text: string) {
   try {
     card = await store.create(k.root, { area: spec.area as string, title: spec.title as string, body: body ? `${body}\n` : "" }, who);
     for (const i of items)
-      card = await store.change(k.root, card.id, { do: "addItem", text: i.text, how: i.how ?? (i.command ? "command" : "look"), command: i.command ?? null }, who);
+      card = await store.change(k.root, card.id, { do: "addItem", text: i.text, how: i.how ?? (i.command ? "command" : "look"), command: i.command ?? null, why: typeof i.why === "string" ? i.why : null }, who);
   } catch (e) {
     throw new Failed(REFUSED, "refused", (e as Error).message, `fix the input and run ${k.orders("new")} again`);
   }
