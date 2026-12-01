@@ -13,7 +13,7 @@
 # line. Every other command passes. `invariants.ts --commits A..B` holds the
 # same rule over commits already made.
 #
-# Bash only. There is deliberately no escape hatch.
+# Bash only.
 #
 # Requirement: GATE-7 A fix commit names the requirement it restores or adds one
 # A `git commit` with a fix message MUST be refused when the message names no

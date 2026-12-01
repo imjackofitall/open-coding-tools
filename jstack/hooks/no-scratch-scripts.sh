@@ -11,10 +11,6 @@
 # Blocks running an interpreter against a scratch path, or feeding one a
 # heredoc. Writing the script there in the first place is already stopped by
 # keep-paths-in-repo.sh, which blocks every write outside the tree.
-#
-# There is deliberately no escape hatch. A hatch the agent can invoke itself is
-# not a constraint on the agent. When this hook blocks something that genuinely
-# needs to happen, that is a decision for the user.
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 

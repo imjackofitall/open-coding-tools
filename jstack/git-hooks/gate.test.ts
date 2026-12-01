@@ -325,6 +325,30 @@ test("GATE-11 a push that deletes a private path or touches none goes through", 
   assert.match(fs.readFileSync(path.join(k, ".git", "own-pre-push"), "utf8"), new RegExp(`^refs/heads/main ${head()} refs/heads/main [0-9a-f]{40}\\n$`));
 });
 
+test("GATE-11 a push from a station or worktree is checked against the main checkout's kitchen.config", () => {
+  // The worktree's own kitchen.config is tracked and older: it predates [paths] private.
+  fs.writeFileSync(path.join(k, "kitchen.config"), '[paths.shared]\ntrail = "work/trail"\n');
+  commitAll("the old config");
+  const bare = remote();
+  const before = remoteMain(bare);
+  const wt = `${k}-wt`;
+  try {
+    git("worktree", "add", "-q", "-b", "w", wt, "main");
+    const inWt = (...args: string[]) => spawnSync("git", ["-C", wt, ...args], { encoding: "utf8" });
+    fs.mkdirSync(path.join(wt, "work"));
+    fs.writeFileSync(path.join(wt, "work/x.md"), "secret\n");
+    inWt("add", "work/x.md");
+    inWt("commit", "-q", "--no-verify", "-m", "add work/x");
+    const x = inWt("rev-parse", "--short", "HEAD").stdout.trim();
+    const r = inWt("push", "origin", "w:main");
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, new RegExp(`work/x\\.md, added by ${x} add work/x`));
+    assert.equal(remoteMain(bare), before);
+  } finally {
+    fs.rmSync(wt, { recursive: true, force: true });
+  }
+});
+
 test("GATE-12 a push holding a commit by an email [git] emails doesn't list is refused, naming the commit and email", () => {
   const bare = remote();
   fs.appendFileSync(path.join(k, "kitchen.config"), '\n[git]\nemails = ["test@example.com"]\n');
