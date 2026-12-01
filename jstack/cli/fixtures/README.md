@@ -9,13 +9,16 @@ is the one reader and writer; jstack's CLI (`cli/jstack.ts card`) writes through
 1. `---\n`, the front matter, `---\n`, a blank line `\n`, then the body exactly as the human wrote it.
    A reader drops that one blank line and keeps the rest of the body as is.
 2. Keys always in this order, every key written, even when null:
-   - card: `id title area status owner agent size priority created updated acceptance suggestions log`
-     (a card written before `priority` existed reads as `priority: null`)
+   - card: `id title area status owner agent estimate priority created updated acceptance suggestions log`
+     (a card written before `priority` existed reads as `priority: null`; one with the old chef's `size` reads
+     as `estimate: null`, its size dropped)
+   - estimate: `range confidence why by at`: `range` in % of the chef's week (`"0.3-0.7"`), `confidence` `"1"`
+     to `"5"`; `confidence` and `why` are null when the chef set the range himself
    - acceptance item: `id text how command claim verified`
    - claim: `result evidence by at note`; verified: `result by at note`
    - suggestion: `id by at kind text state` (`kind` is `change` or `check`; one written before `kind` reads as `change`); log entry: `at by text`
 3. Two-space indent. A list sits under its key as `  - first: key`, the item's other keys at four spaces.
-   An empty list is `key: []`. `claim` and `verified` are `null` or a block map two spaces deeper.
+   An empty list is `key: []`. `estimate`, `claim` and `verified` are `null` or a block map two spaces deeper.
 4. Every value is text or `null`. Text is written bare when it matches
    `^[A-Za-z][A-Za-z0-9 _.,/@+()'?!-]*$`, does not end in a space, and is not (any case) one of
    `null true false yes no on off y n`. Anything else is written as JSON writes a string

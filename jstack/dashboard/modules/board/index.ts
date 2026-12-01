@@ -8,7 +8,7 @@ import { SquareKanban } from "lucide-react";
 import { lazy } from "react";
 import type { CommandSpec, SourceSpec } from "../../core/contract";
 import { defineModule } from "../../core/contract";
-import { cardsCommand, type Deck, readDeck, STATUSES } from "../../core/cards";
+import { cardsCommand, type Deck, readDeck, sizeOf, STATUSES } from "../../core/cards";
 import { cardWrites } from "../../core/cards/writes";
 import { agentLine, asksOf, LANE_NAMES, passed, todoOf, waitingOnYou } from "./face";
 import { type Line, type LineOptions, line, lineText } from "./line";
@@ -67,7 +67,7 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
             ...STATUSES.flatMap((st) =>
               s.cards
                 .filter((c) => c.status === st)
-                .map((c) => [LANE_NAMES[st], c.id, c.title, c.size ?? "", `${passed(c)} of ${c.acceptance.length} passed`, agentLine(c) ?? ""]),
+                .map((c) => [LANE_NAMES[st], c.id, c.title, c.estimate ? sizeOf(c.estimate) : "", `${passed(c)} of ${c.acceptance.length} passed`, agentLine(c) ?? ""]),
             ),
           ]
         : [[s.pending ? "reading" : "missing", s.file, s.why]]),

@@ -2,12 +2,13 @@
 // Refused with the reason in plain words. The store (store.ts) and jstack's CLI (cli/jstack.ts) apply these rules.
 //   Humans do the deciding: they edit the words and the acceptance items, set the priority, move cards, decide
 //   suggestions and give the verdicts. Only a human moves a card to ready or done; done needs every item
-//   verified pass.
+//   verified pass. The chef never sizes a card: an agent estimates it, and he may change the estimate.
 //   An agent may propose a card (a new idea, `agent` set to its name, no priority and no acceptance items, perhaps
-//   with checks it suggests), take a ready card (to doing, `agent` set to its name), move its own card from doing to
-//   review, claim items on its own card, suggest changes, suggest checks on an idea card, and add to the log.
-//   Nothing else. A suggested check is only words until a human accepts it: then it is an acceptance item, the human's.
-import type { Card, Item, Priority, Size, Status } from "./card.ts";
+//   with checks it suggests and its estimate), take a ready card (to doing, `agent` set to its name), move its own
+//   card from doing to review, claim items on its own card, suggest changes, suggest checks on an idea card,
+//   estimate an idea card the chef has not sized himself, and add to the log. Nothing else. A suggested check is
+//   only words until a human accepts it: then it is an acceptance item, the human's.
+import type { Card, Confidence, Estimate, Item, Priority, Status } from "./card.ts";
 
 export type Actor = { kind: "human" | "agent"; name: string };
 
@@ -23,7 +24,7 @@ export class Refused extends Error {
 
 export type Action =
   | { do: "edit"; field: "title" | "body"; was: string; to: string }
-  | { do: "size"; size: Size | null }
+  | { do: "estimate"; range: string; confidence?: Confidence | null; why?: string | null }
   | { do: "priority"; priority: Priority | null }
   | { do: "addItem"; text: string; how: Item["how"]; command?: string | null }
   | { do: "editItem"; item: string; was: string; text: string; how: Item["how"]; command?: string | null }
@@ -36,7 +37,7 @@ export type Action =
   | { do: "verify"; item: string; result: "pass" | "fail"; note?: string | null }
   | { do: "log"; text: string };
 
-const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "log"];
+const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "estimate", "log"];
 const HUMAN_ONLY_MOVES: Status[] = ["idea", "ready", "done"];
 
 const no = (why: string, code?: string): never => {
@@ -51,6 +52,27 @@ export function oneLine(v: string, what: string, max = 300): string {
   return t;
 }
 const next = (ids: string[], letter: string) => `${letter}${Math.max(0, ...ids.map((id) => Number(id.slice(1)) || 0)) + 1}`;
+
+/** A range in % of the chef's week as an estimate gives it, "0.3-0.7" (or one number); refused unless it reads as one. */
+export function range(v: string): string {
+  const m = /^(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?\s*%?$/.exec(v.trim()) ?? no(`"${v}" is not a range in % of the week, like 0.3-0.7`, "bad-text");
+  const [lo, hi] = [m[1]!, m[2] ?? m[1]!];
+  if (Number(hi) > 100) no(`${hi}% is more than the whole week`, "bad-text");
+  if (Number(lo) > Number(hi)) no(`${lo}-${hi} runs backwards; give the low end first`, "bad-text");
+  return lo === hi ? lo : `${lo}-${hi}`;
+}
+
+/** An estimate by `who`: an agent's carries its confidence and reason; the chef's is the range alone. Throws Refused. */
+export function estimateBy(e: { range: string; confidence?: Confidence | null; why?: string | null }, who: Actor, at: string): Estimate {
+  if (who.kind === "human") return { range: range(e.range), confidence: null, why: null, by: who.name, at };
+  if (!e.confidence) no("An estimate needs its confidence, 1 to 5", "bad-text");
+  return { range: range(e.range), confidence: e.confidence!, why: oneLine(e.why ?? "", "The estimate's reason"), by: who.name, at };
+}
+
+/** The size in the chef's words: "0.3–0.7% of the week". */
+export const sizeOf = (e: Estimate) => `${e.range.replace("-", "–")}% of the week`;
+/** An estimate as the log keeps it, so the actual can be set beside it later. */
+export const estimated = (e: Estimate) => (e.confidence ? `estimated ${sizeOf(e)}, confidence ${e.confidence}: ${e.why}` : `set the size to ${sizeOf(e)}`);
 
 /** Can this actor move this card to `to`? null if so, else why not (a page greys out the lane with it). */
 export function canMove(card: Card, to: Status, who: Actor): string | null {
@@ -82,15 +104,19 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  *  it: propose an idea, take a ready card, claim its items, hand it to review, suggest, log. Git's commit gate asks
  *  this of every card a commit changes, and a human-only change needs the owner's key. `was` is null for a new card. */
 export function humanOnly(was: Card | null, now: Card): string | null {
+  // An agent's estimate has its confidence; the chef's has none, and no agent replaces it.
+  const agents = (e: Estimate | null) => !!e && e.confidence !== null;
   if (!was) {
     if (now.status !== "idea" || !now.agent) return `it makes a new card in ${now.status}${now.agent ? "" : " with no agent proposing it"}`;
     if (now.priority) return "it makes a new card with a priority";
     if (now.acceptance.length) return "it makes a new card with acceptance items";
+    if (now.estimate && (!agents(now.estimate) || now.estimate.by !== now.agent)) return "it makes a new card with a size its agent did not estimate";
     // A proposal may carry the checks its agent suggests, still open: they are not acceptance items until a human accepts them.
     if (now.suggestions.some((s) => s.kind !== "check" || s.state !== "open" || s.by !== now.agent)) return "it makes a new card with suggestions other than its agent's open checks";
     return null;
   }
-  for (const k of ["id", "title", "area", "owner", "size", "priority", "created", "body"] as const) if (was[k] !== now[k]) return `it changes the ${k}`;
+  for (const k of ["id", "title", "area", "owner", "priority", "created", "body"] as const) if (was[k] !== now[k]) return `it changes the ${k}`;
+  if (!same(was.estimate, now.estimate) && !(was.status === "idea" && agents(now.estimate) && (!was.estimate || agents(was.estimate)))) return "it changes the size";
   const took = was.status === "ready" && now.status === "doing" && !!now.agent;
   if (was.status !== now.status && !took && !(was.status === "doing" && now.status === "review"))
     return `it moves ${now.id} from ${was.status} to ${now.status}`;
@@ -111,7 +137,7 @@ export function humanOnly(was: Card | null, now: Card): string | null {
 /** The card after `action` by `who` at time `at`, with `updated` and the log line set. Throws Refused. */
 export function apply(card: Card, action: Action, who: Actor, at: string): Card {
   if (who.kind === "agent" && !AGENT_MAY.includes(action.do))
-    no(action.do === "verify" ? "agents never verify; a human gives the verdict" : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : "change acceptance items, size or priority"}`);
+    no(action.do === "verify" ? "agents never verify; a human gives the verdict" : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : "change acceptance items or priority"}`);
   if (who.kind === "human" && action.do === "claim") no("claims are an agent's; a human verifies");
   const c: Card = { ...card, acceptance: card.acceptance.map((i) => ({ ...i })), suggestions: card.suggestions.map((s) => ({ ...s })) };
   const item = (id: string) => c.acceptance.find((i) => i.id === id) ?? no(`${card.id} has no acceptance item ${id}`);
@@ -129,10 +155,15 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       c.priority = action.priority;
       said = action.priority ? `set the priority to ${action.priority}` : "cleared the priority";
       break;
-    case "size":
-      c.size = action.size;
-      said = action.size ? `sized ${action.size}` : "cleared the size";
+    case "estimate": {
+      if (who.kind === "agent") {
+        if (card.status !== "idea") no(`${card.id} is ${card.status}; an agent estimates an idea card`);
+        if (card.estimate && !card.estimate.confidence) no(`${card.estimate.by} set ${card.id}'s size; an agent's estimate no longer changes it`);
+      }
+      c.estimate = estimateBy(action, who, at);
+      said = estimated(c.estimate);
       break;
+    }
     case "addItem": {
       unlocked();
       const id = next(card.acceptance.map((i) => i.id), "a");

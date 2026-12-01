@@ -9,11 +9,11 @@ import BoardView from "./view";
 
 const at = Date.parse("2026-11-30T12:00:00Z");
 const base: Card = {
-  id: "PS-1", title: "Idea with <b>tags</b>", area: "studio", status: "idea", owner: "Ben", agent: null, size: null, priority: null,
+  id: "PS-1", title: "Idea with <b>tags</b>", area: "studio", status: "idea", owner: "Ben", agent: null, estimate: null, priority: null,
   created: "2026-11-30T09:00:00Z", updated: "2026-11-30T09:00:00Z", acceptance: [], suggestions: [], log: [], body: "", file: ".plans/studio/cards/PS-1.md",
 };
 const review: Card = {
-  ...base, id: "PS-5", title: "Accents", status: "review", agent: "codex", size: "S",
+  ...base, id: "PS-5", title: "Accents", status: "review", agent: "codex", estimate: { range: "0.3-0.7", confidence: "3", why: "Like the last board slice", by: "codex", at: "2026-11-30T09:00:00Z" },
   acceptance: [
     { id: "a1", text: "t", how: "look", command: null, claim: { result: "pass", evidence: "e", by: "codex", at: "2026-11-30T10:00:00Z", note: null }, verified: { result: "pass", by: "Ben", at: "2026-11-30T11:00:00Z", note: null } },
     { id: "a2", text: "t", how: "look", command: null, claim: { result: "pass", evidence: "e", by: "codex", at: "2026-11-30T10:00:00Z", note: null }, verified: null },

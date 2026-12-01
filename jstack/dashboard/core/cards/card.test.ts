@@ -17,7 +17,7 @@ const card = (over: Partial<Card> = {}): Card => ({
   status: "idea",
   owner: "Ben",
   agent: null,
-  size: null,
+  estimate: null,
   priority: null,
   created: "2026-11-30T12:00:00Z",
   updated: "2026-11-30T12:00:00Z",
@@ -61,13 +61,20 @@ describe("card format", () => {
   });
 
   it("refuses a card it cannot write back whole, and says which field", () => {
-    const text = serialiseCard(card());
-    expect(parseCard(text.replace("size: null", "size: XL"), "x/PS-1.md")).toMatchObject({ ok: false, why: "size: must be one of S, M, L" });
+    const text = serialiseCard(card({ estimate: { range: "0.3-0.7", confidence: "3", why: "Like the last slice", by: "cook-1", at: "2026-11-30T12:00:00Z" } }));
+    expect(parseCard(text.replace('confidence: "3"', 'confidence: "9"'), "x/PS-1.md")).toMatchObject({ ok: false, why: "estimate.confidence: must be one of 1, 2, 3, 4, 5" });
     expect(parseCard(text.replace("priority: null", "priority: P4"), "x/PS-1.md")).toMatchObject({ ok: false, why: "priority: must be one of P0, P1, P2, P3" });
-    expect(parseCard(text.replace("size: null", "size: null\ncolour: red"), "x/PS-1.md")).toMatchObject({ ok: false, why: "colour: is not a card field" });
+    expect(parseCard(text.replace("priority: null", "priority: null\ncolour: red"), "x/PS-1.md")).toMatchObject({ ok: false, why: "colour: is not a card field" });
     expect(parseCard(text.replace("status: idea", "status: started"), "x/PS-1.md")).toMatchObject({ ok: false });
     expect(parseCard(text, "x/PS-2.md")).toMatchObject({ ok: false, why: "id PS-1 does not match the file name" });
     expect(parseCard("no front matter", "x/PS-1.md")).toMatchObject({ ok: false });
+  });
+
+  it("reads a card from before estimates, sized S, M or L by the chef, as not estimated, and writes no size back", () => {
+    const text = serialiseCard(card()).replace("estimate: null\n", "size: M\n");
+    const parsed = parseCard(text, "x/PS-1.md");
+    expect(parsed).toMatchObject({ ok: true, card: { estimate: null } });
+    if (parsed.ok) expect(serialiseCard(parsed.card)).toBe(serialiseCard(card()));
   });
 
   it("reads a card from the old shaping lane as an idea, and writes it back as one", () => {

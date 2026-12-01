@@ -6,7 +6,7 @@
 // built inside cardWrites and the store loads inside each run, so the page's build has no use for zod or fs.
 import { z } from "zod";
 import type { Written, WriteSpec } from "../contract.ts";
-import { ID, PRIORITIES, SIZES, STATUSES } from "./card.ts";
+import { ID, PRIORITIES, STATUSES } from "./card.ts";
 import { type Action, type Actor, Refused } from "./rules.ts";
 
 export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: string }): Record<string, WriteSpec> {
@@ -55,7 +55,8 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
         }),
     }),
     edit: act({ field: z.enum(["title", "body"]), was: z.string(), to: z.string().max(100_000) }, (i) => ({ do: "edit", field: i.field, was: i.was, to: i.to })),
-    size: act({ size: z.enum(SIZES).nullable() }, (i) => ({ do: "size", size: i.size })),
+    // The chef never sizes a card, but may change an agent's estimate: the range is then his.
+    estimate: act({ range: z.string().max(40) }, (i) => ({ do: "estimate", range: i.range })),
     priority: act({ priority: z.enum(PRIORITIES).nullable() }, (i) => ({ do: "priority", priority: i.priority })),
     addItem: act({ text: line, how, command }, (i) => ({ do: "addItem", text: i.text, how: i.how, command: i.command })),
     editItem: act({ item, was: z.string(), text: line, how, command }, (i) => ({ do: "editItem", item: i.item, was: i.was, text: i.text, how: i.how, command: i.command })),

@@ -200,6 +200,33 @@ describe("verbs", () => {
     assert.equal(humanOnly(was, c), null);
     assert.deepEqual(code(cli("suggest", "PS-13", "--check", "two\nlines", "--agent", "exec-chef")), [2, "bad-text"]);
   });
+
+  test("the agent sizes a card: propose or suggest --estimate sets its range, confidence and reason, and logs it; the chef's size stays his", () => {
+    fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
+    const est = ["--estimate", "0.3-0.7", "--confidence", "3", "--why", "Like the last board slice"];
+    assert.equal(cli("propose", "studio", "--title", "Sort the board", ...est, "--agent", "exec-chef").code, 0);
+    const c = read("PS-14");
+    assert.deepEqual(c.estimate, { range: "0.3-0.7", confidence: "3", why: "Like the last board slice", by: "exec-chef", at: c.created });
+    assert.equal(c.log.at(-1)?.text, "estimated 0.3–0.7% of the week, confidence 3: Like the last board slice");
+    assert.equal(humanOnly(null, c), null);
+    assert.deepEqual(code(cli("propose", "studio", "--title", "x", "--estimate", "1-2", "--agent", "exec-chef")), [2, "bad-text"]);
+    assert.deepEqual(code(cli("suggest", "PS-14", "--estimate", "2-1", "--confidence", "2", "--why", "w")), [2, "bad-text"]);
+
+    const r = cli("suggest", "PS-14", "--estimate", "1-2%", "--confidence", "2", "--why", "Bigger than it looked");
+    assert.deepEqual([r.code, read("PS-14").estimate?.range], [0, "1-2"]);
+    assert.equal(humanOnly(c, read("PS-14")), null);
+    // Only an idea card is the agent's to size.
+    assert.deepEqual(code(cli("suggest", "PS-13", "--estimate", "1", "--confidence", "2", "--why", "w", "--agent", "exec-chef")), [3, "refused"]);
+
+    // The chef changes it: the range is his, with no confidence or reason, and no agent's estimate replaces it.
+    const ben = { kind: "human", name: "Ben" } as const;
+    const his = apply(read("PS-14"), { do: "estimate", range: "3" }, ben, stamp(new Date()));
+    assert.deepEqual([his.estimate?.range, his.estimate?.confidence, his.estimate?.why, his.log.at(-1)?.text], ["3", null, null, "set the size to 3% of the week"]);
+    assert.equal(humanOnly(read("PS-14"), his), "it changes the size");
+    const back = { ...his, estimate: { ...c.estimate!, at: stamp(new Date()) } };
+    assert.equal(humanOnly(his, back), "it changes the size");
+    assert.throws(() => apply(his, { do: "estimate", range: "1", confidence: "4", why: "w" }, { kind: "agent", name: "exec-chef" }, stamp(new Date())), /Ben set PS-14's size/);
+  });
 });
 
 describe("rules", () => {
@@ -229,7 +256,7 @@ describe("rules", () => {
   test("only a human sets the priority", () => {
     const c = read("PS-13");
     assert.equal(humanOnly(c, { ...c, priority: "P0" }), "it changes the priority");
-    assert.throws(() => apply(c, { do: "priority", priority: "P0" }, { kind: "agent", name: "cook-1" }, stamp(new Date())), /may not change acceptance items, size or priority/);
+    assert.throws(() => apply(c, { do: "priority", priority: "P0" }, { kind: "agent", name: "cook-1" }, stamp(new Date())), /may not change acceptance items or priority/);
     assert.equal(apply(c, { do: "priority", priority: "P0" }, { kind: "human", name: "Ben" }, stamp(new Date())).priority, "P0");
   });
 });

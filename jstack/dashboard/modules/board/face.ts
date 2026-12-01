@@ -132,7 +132,8 @@ export function liveOf(c: Card, cooks: readonly Cook[], plates: readonly Plate[]
   return { text: parts.join(" · ") || null, last: last ? { ...last, text: plainLog(last.text) } : null };
 }
 
-const SIZE_RANK = { L: 0, M: 1, S: 2 } as const;
+/** An estimate's high end, for the Size sort: the largest first, unestimated cards last. */
+const high = (c: Card) => (c.estimate ? Number(c.estimate.range.split("-").pop()) : -1);
 /** P0 first, then P1 to P3, then cards with no priority. */
 const rankOf = (c: Card) => {
   const p = priorityOf(c);
@@ -144,7 +145,7 @@ export const SORTS = {
   changed: { name: "Last changed", by: (a: Card, b: Card) => b.updated.localeCompare(a.updated) },
   forYou: { name: "For you", by: (a: Card, b: Card) => forYou(b) - forYou(a) },
   title: { name: "Title", by: (a: Card, b: Card) => a.title.localeCompare(b.title) },
-  size: { name: "Size", by: (a: Card, b: Card) => (a.size ? SIZE_RANK[a.size] : 3) - (b.size ? SIZE_RANK[b.size] : 3) },
+  size: { name: "Size", by: (a: Card, b: Card) => high(b) - high(a) },
   id: { name: "Id", by: (a: Card, b: Card) => a.id.localeCompare(b.id, undefined, { numeric: true }) },
 } as const;
 export type SortKey = keyof typeof SORTS;

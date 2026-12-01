@@ -13,7 +13,7 @@ import { type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent,
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ViewProps, Written } from "../../core/contract";
-import { type Card, type Item, SIZES, STATUSES, type Status, suggestedChecks } from "../../core/cards";
+import { type Card, type Item, PRIORITIES, sizeOf, STATUSES, type Status, suggestedChecks } from "../../core/cards";
 import { inField } from "../../core/shell/keys";
 import { Age, Missing } from "../../core/ui/ui";
 import {
@@ -612,7 +612,11 @@ function Face({ c, tab, copy, compact, live, onOpen, onMove, onCopy }: FaceProps
               </span>
             )}
             <span className="board-area">{c.area}</span>
-            {c.size && <span className="board-size">{c.size}</span>}
+            {c.estimate && (
+              <span className="board-size" data-tip={`${c.estimate.confidence ? "Estimated" : "Sized"} ${sizeOf(c.estimate)}`}>
+                {c.estimate.range.replace("-", "–")}%
+              </span>
+            )}
           </p>
         </>
       )}
@@ -977,15 +981,17 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
               <AddCheck act={act} chef={chef} />
             </section>
             <section>
-              <h3>Size</h3>
-              <p className="board-sizes" role="group" aria-label="Size">
-                {SIZES.map((z) => (
-                  <button key={z} type="button" className="btn small" aria-pressed={c.size === z} onClick={() => act("size", { size: c.size === z ? null : z })}>
-                    <span>{z}</span>
+              <h3>Priority</h3>
+              <p className="board-sizes" role="group" aria-label="Priority">
+                {PRIORITIES.map((p) => (
+                  <button key={p} type="button" className="btn small" aria-pressed={c.priority === p} onClick={() => act("priority", { priority: c.priority === p ? null : p })}>
+                    <span>{p}</span>
                   </button>
                 ))}
+                {!c.priority && priorityOf(c) && <span className="board-meta">Proposed: {priorityOf(c)!.p}</span>}
               </p>
             </section>
+            <Size c={c} chef={chef} act={act} />
             {c.suggestions.length > 0 && (
               <section>
                 <h3>Suggestions</h3>
@@ -1091,6 +1097,56 @@ function Check({ i }: { i: Item }) {
 }
 
 type Act = (action: string, input: Record<string, unknown>) => Promise<Written>;
+
+/** The card's size: the agent's estimate, shown, never asked of the chef. He may change it; then it is his. */
+function Size({ c, chef, act }: { c: Card; chef: string; act: Act }) {
+  const e = c.estimate;
+  const [to, setTo] = useState<string | null>(null);
+  const save = async (ev: FormEvent) => {
+    ev.preventDefault();
+    if (to?.trim() && (await act("estimate", { range: to.trim() })).ok) setTo(null);
+  };
+  return (
+    <section>
+      <h3>Size</h3>
+      {to === null ? (
+        <p className="board-estimate">
+          {!e ? (
+            "Not estimated yet. The agent sizes it, not you."
+          ) : e.confidence ? (
+            <>
+              {e.by} estimates <b>{sizeOf(e)}</b>, confidence {e.confidence} of 5: {e.why}
+            </>
+          ) : (
+            <>
+              {e.by === chef ? "You" : e.by} set it to <b>{sizeOf(e)}</b>.
+            </>
+          )}{" "}
+          <button type="button" className="board-link" onClick={() => setTo(e?.range ?? "")}>
+            Change
+          </button>
+        </p>
+      ) : (
+        <form className="board-add" onSubmit={save}>
+          <label className="field">
+            <span className="lbl">Size in % of your week</span>
+            <span className="wrap">
+              <input value={to} autoFocus autoComplete="off" spellCheck={false} placeholder="0.3-0.7" onChange={(ev) => setTo(ev.target.value)} />
+            </span>
+          </label>
+          <p className="board-actions">
+            <button type="button" className="btn small ghost" onClick={() => setTo(null)}>
+              <span>Cancel</span>
+            </button>
+            <button type="submit" className="btn small primary" disabled={!to.trim()}>
+              <span>Save</span>
+            </button>
+          </p>
+        </form>
+      )}
+    </section>
+  );
+}
 
 function AddCheck({ act, chef }: { act: Act; chef: string }) {
   const [f, setF] = useState({ text: "", how: "look" as Item["how"], command: "" });
