@@ -45,6 +45,15 @@
 // after, the size each window it moved (the node placed, or every window in a frame placed) had before.
 // Scenario: WHEN nodeterm shrinks a window on place THEN the window is resized back to its size before the place.
 // Relied on: CANVAS-4 a window shrunk by a place is put back to its size
+//
+// Requirement: CANVAS-5 The top frames are this kitchen's own
+// On a canvas other kitchens share, `dash open --canvas` and tidy SHALL take as the Executive chef frame the one
+// holding the terminal this session runs in (nodeterm's NODETERM_NODE_ID), and as Your view the one holding this
+// kitchen's display, else the one 48 px right of that Executive chef frame at its top. They MUST NOT take another
+// kitchen's frame for either, whatever order the canvas lists them in. When the session's terminal is not the chef's,
+// nothing says which are this kitchen's: the cooks go under every one, and only a lone one is taken as this kitchen's.
+// Scenario: WHEN another kitchen's Executive chef and Your view are listed before this kitchen's THEN the display goes into this kitchen's Your view, beside its Executive chef, the cook row goes under them, and the other kitchen's frames do not move.
+// Relied on: CANVAS-5 another kitchen's top frames listed first are never taken for this kitchen's
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -88,13 +97,46 @@ export function areaName(area: string): string {
   return a;
 }
 
-/** Where the area row is: 48 px under the lower of the top frames, from the left edge of the leftmost (0 with none).
- *  The chef's own window and any display window at the top level count too, so a canvas without the frames still
- *  gets its cooks under them, never on them. */
-function row(nodes: Node[]) {
-  const frames = [CHEF, VIEW].flatMap((title) => nodes.find((n) => n.kind === "group" && !n.parent && n.title === title) ?? []);
+/** Who is asking, on a canvas other kitchens share: the terminal this session runs in, and which windows are this
+ *  kitchen's display. */
+export type Here = { session: string | null; display: (n: Node) => boolean };
+/** No session on the canvas and no display: a lone top frame is taken as this kitchen's. */
+export const NOWHERE: Here = { session: null, display: () => false };
+
+/** The kitchen at `cwd` in this session: the terminal nodeterm names in NODETERM_NODE_ID, and as its display a page
+ *  titled with the main checkout's folder name, as the display titles itself (`Board · open-coding-tools`). */
+export function hereAt(cwd: string, session = process.env.NODETERM_NODE_ID ?? null): Here {
+  const name = path.basename(mainRoot(cwd));
+  return { session, display: (n) => PAGES.includes(n.kind) && (n.title === name || n.title.endsWith(` · ${name}`)) };
+}
+
+/** This kitchen's top row (CANVAS-5): its Executive chef frame, the chef's terminal when that frame is not made yet,
+ *  its Your view frame, each null when the canvas has none of this kitchen's, and `under`, the frames the cooks go
+ *  under: these two, or every top frame when nothing says which are this kitchen's. */
+export function topOf(nodes: Node[], here: Here): { chef: Node | null; term: Node | null; view: Node | null; under: Node[] } {
+  const top = (title: string, group: boolean) => nodes.filter((n) => !n.parent && n.title === title && (n.kind === "group") === group);
+  const chefs = top(CHEF, true);
+  const s = nodes.find((n) => n.id === here.session && n.kind !== "group") ?? null;
+  // The session's own terminal, in its frame or bare at the top level, says which frames are this kitchen's.
+  const known = !!s && (chefs.some((g) => g.id === s.parent) || (!s.parent && s.title === CHEF));
+  const mine = known ? chefs.filter((g) => g.id === s?.parent) : chefs;
+  const chef = mine.length === 1 ? mine[0] : null;
+  const terms = top(CHEF, false);
+  const term = mine.length ? null : known ? s : terms.length === 1 ? terms[0] : null;
+  const views = top(VIEW, true);
+  const holds = (v: Node) => nodes.some((n) => n.parent === v.id && here.display(n));
+  const beside = (v: Node) => !!chef && v.x === chef.x + chef.w + GAP.area && v.y === chef.y;
+  const found = views.find((v) => holds(v) && beside(v)) ?? views.find(holds) ?? views.find(beside);
+  const own = found ? [found] : known ? [] : views;
+  return { chef, term, view: own.length === 1 ? own[0] : null, under: [...mine, ...own] };
+}
+
+/** Where the area row is: 48 px under the lower of this kitchen's top frames, from the left edge of the leftmost (0
+ *  with none). The chef's own window and any display window at the top level count too, so a canvas without the
+ *  frames still gets its cooks under them, never on them. */
+function row(nodes: Node[], here: Here) {
   const bare = nodes.filter((n) => !n.parent && n.kind !== "group" && (n.title === CHEF || PAGES.includes(n.kind)));
-  const top = [...frames, ...bare];
+  const top = [...topOf(nodes, here).under, ...bare];
   return { x: top.length ? Math.min(...top.map((n) => n.x)) : 0, y: Math.max(0, ...top.map((n) => n.y + n.h + GAP.area)) };
 }
 
@@ -159,8 +201,8 @@ export function areas(nodes: Node[], mine: ReadonlySet<string>): Node[] {
 }
 
 /** Where a new area's frame goes: in the row, 48 px after the rightmost thing in or below it, so it covers nothing. */
-export function nextSlot(nodes: Node[], frame: string): Call {
-  const { x, y } = row(nodes);
+export function nextSlot(nodes: Node[], frame: string, here: Here = NOWHERE): Call {
+  const { x, y } = row(nodes, here);
   const there = nodes.filter((n) => !n.parent && n.id !== frame && n.y + n.h > y);
   const at = there.length ? Math.max(...there.map((n) => n.x + n.w)) + GAP.area : x;
   return ["place", `--nodes=${frame}`, `--x=${at}`, `--y=${y}`];
@@ -179,9 +221,9 @@ export function windowCalls(nodes: Node[], mine: ReadonlySet<string>): Call[] {
 
 /** Second pass, once the frames have their new sizes: open-cook's area frames in the row, from its left edge, each
  *  48 px after the last. A frame already in its place is not moved. */
-export function placeCalls(nodes: Node[], mine: ReadonlySet<string>): Call[] {
+export function placeCalls(nodes: Node[], mine: ReadonlySet<string>, here: Here = NOWHERE): Call[] {
   const frames = areas(nodes, mine);
-  const { x: left, y } = row(nodes);
+  const { x: left, y } = row(nodes, here);
   let x = left;
   const calls: Call[] = [];
   for (const a of frames) {
@@ -261,18 +303,18 @@ export function record(slice: string, node: string, title: string, frame: string
 }
 
 /** Snaps what open-cook made to the layout, `recordedIds` being what its records name (by default, its records in
- *  this kitchen). Returns the calls made; with `dryRun`, the calls the canvas as it is now would take, and nothing
- *  is moved. */
-export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlySet<string> = recorded(path.join(mainRoot(process.cwd()), NODES))): Call[] {
+ *  this kitchen), under `here`'s top frames. Returns the calls made; with `dryRun`, the calls the canvas as it is now
+ *  would take, and nothing is moved. */
+export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlySet<string> = recorded(path.join(mainRoot(process.cwd()), NODES)), here: Here = hereAt(process.cwd())): Call[] {
   const now = list(run);
   const mine = ours(now, recordedIds);
   const merge = mergeCalls(now, mine);
-  if (dryRun) return [...merge, ...windowCalls(now, mine), ...placeCalls(now, mine)];
+  if (dryRun) return [...merge, ...windowCalls(now, mine), ...placeCalls(now, mine, here)];
   const go = guard(keep(run), mine);
   for (const c of merge) go(c);
   const first = windowCalls(merge.length ? list(run) : now, mine);
   for (const c of first) go(c);
-  const second = placeCalls(list(run), mine);
+  const second = placeCalls(list(run), mine, here);
   for (const c of second) go(c);
   return [...merge, ...first, ...second];
 }
@@ -296,14 +338,15 @@ export function keep(run: Run): Run {
   };
 }
 
-/** Puts the display window `display` in the chef's view (CANVAS-3): in the Your view frame, made around it when the
- *  canvas has none, sized 2088 by 1104, the frame arranged as a row and placed 48 px right of the Executive chef
- *  frame at its top, that frame made around the chef's terminal when there is none. Returns the view's frame and the
- *  titles of the frames it made. */
-export function showView(run: Run, display: string): { view: string; made: string[] } {
+/** Puts the display window `display` in the chef's view (CANVAS-3): in this kitchen's Your view frame (CANVAS-5), or
+ *  `view` when the caller found it before closing what it held, made around the display when there is none, sized
+ *  2088 by 1104, the frame arranged as a row and placed 48 px right of this kitchen's Executive chef frame at its top,
+ *  that frame made around the chef's terminal when there is none. Returns the view's frame and the titles of the
+ *  frames it made. */
+export function showView(run: Run, display: string, here: Here = NOWHERE, view: string | null = null): { view: string; made: string[] } {
   const go = keep(run);
   const nodes = list(go);
-  const frame = (title: string) => nodes.find((n) => n.kind === "group" && !n.parent && n.title === title)?.id ?? null;
+  const top = topOf(nodes, here);
   const made: string[] = [];
   const wrap = (id: string, title: string) => {
     const g = groupId(go(["group", `--nodes=${id}`, `--label=${title}`]));
@@ -311,11 +354,10 @@ export function showView(run: Run, display: string): { view: string; made: strin
     made.push(title);
     return g;
   };
-  const term = nodes.find((n) => n.kind !== "group" && !n.parent && n.title === CHEF);
-  const chef = frame(CHEF) ?? (term ? wrap(term.id, CHEF) : null);
+  const chef = top.chef?.id ?? (top.term ? wrap(top.term.id, CHEF) : null);
   // A window opens beside its opener, which may be inside a frame: out of it first, as nodeterm groups only loose nodes.
   const parent = nodes.find((n) => n.id === display)?.parent ?? null;
-  let view = frame(VIEW);
+  view = (view && nodes.some((n) => n.id === view) ? view : null) ?? top.view?.id ?? null;
   if (view && parent !== view) go(["move", `--nodes=${display}`, `--group=${view}`]);
   if (!view) {
     if (parent) go(["move", `--nodes=${display}`, "--group=top"]);

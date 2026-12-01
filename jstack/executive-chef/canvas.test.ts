@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { areaFrame, areaName, areas, emptiedBy, keep, type Node, NodetermError, nextSlot, ours, parseList, placeCalls, record, recorded, showView, tidy, windowCalls } from "./canvas.ts";
+import { areaFrame, areaName, areas, emptiedBy, type Here, keep, type Node, NodetermError, nextSlot, ours, parseList, placeCalls, record, recorded, showView, tidy, windowCalls } from "./canvas.ts";
 
 // The chef's canvas on 1 December, after decision 17: the executive chef at the size the chef gave it, top left.
 const LIST = `group-mx39i0ew-004fcbf0 [group] Executive chef @ 0,0 1560×1848
@@ -376,6 +376,31 @@ test("CANVAS-3 the display opens in a Your view made beside an Executive chef ma
   assert.deepEqual(showView(t.run, display), { view: VIEW, made: [] });
   assert.match(t.at(display), new RegExp(`2088×1104 in ${VIEW}$`));
   assert.deepEqual([t.byId(VIEW).x, t.byId(VIEW).y], [1608, 0]);
+});
+
+// Another kitchen on the same canvas, listed first: its Executive chef, taller than ours, and its Your view beside it
+// holding its display.
+const THEIRS = ["group-other1-0000000a", "term-other2-0000000b", "group-other3-0000000c", "web-other4-0000000d"];
+const OTHER_TOP = `${THEIRS[0]} [group] Executive chef @ 5000,0 1560×2400
+${THEIRS[1]} [terminal] Executive chef @ 5028,62 1488×2304 in ${THEIRS[0]} — WORKING
+${THEIRS[2]} [group] Your view @ 6608,0 2144×1200
+${THEIRS[3]} [web] Board · other @ 6636,62 2088×1104 in ${THEIRS[2]}`;
+
+test("CANVAS-5 another kitchen's top frames listed first are never taken for this kitchen's", () => {
+  const display = "browser-mx50new0-00000001";
+  // This session runs in our Executive chef's terminal; the new window is our display.
+  const here: Here = { session: "term-mx2uk4ii-00f74332", display: (n) => n.id === display };
+  const s = nodetermOf(`${OTHER_TOP}\n${LIST}\n${display} [browser] Board · plate @ 0,0 800×600`);
+  const theirs = THEIRS.map(s.at);
+  assert.deepEqual(showView(s.run, display, here), { view: VIEW, made: [] });
+  assert.match(s.at(display), new RegExp(`2088×1104 in ${VIEW}$`));
+  const [c, v] = [s.byId(CHEF), s.byId(VIEW)];
+  assert.deepEqual([v.x, v.y], [c.x + c.w + 48, c.y]);
+  // The cook row goes under our two frames, from our chef's left edge, not under the other kitchen's.
+  tidy(s.run, false, MINE, here);
+  assert.deepEqual([s.byId(DISPLAY).x, s.byId(DISPLAY).y], [c.x, Math.max(c.y + c.h, v.y + v.h) + 48]);
+  assert.deepEqual(THEIRS.map(s.at), theirs);
+  assert.ok(!s.calls.some((call) => !call.startsWith("list") && THEIRS.some((id) => call.includes(id))), s.calls.join("\n"));
 });
 
 test("CANVAS-4 a window shrunk by a place is put back to its size", () => {

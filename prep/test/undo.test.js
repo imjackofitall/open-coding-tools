@@ -1,13 +1,13 @@
 // Test 5: after a run, prep undo brings back git status and the tree; a file edited after the run is kept and
-// named; a run with a commit refuses and names git revert. The display steps (7 to 9) are off here (mac false):
-// they need npm and a real build, which the fence test (4) covers.
+// named; a run that committed comes back out whole, its commits included, unless someone committed on top. The
+// display steps (7 to 9) are off here (mac false): they need npm and a real build, which the fence test (4) covers.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { Run } from "../src/flow.js";
 import { undo } from "../src/manifest.js";
-import { checkout, git, gitState, kitchen, scripted, tree } from "./helpers.js";
+import { checkout, git, gitState, kitchen, prep, scripted, tree } from "./helpers.js";
 
 const { parent, oct } = checkout();
 const SKIP = [".git", ".scratch/prep"];
@@ -72,16 +72,61 @@ test("a file edited after the run is kept and named", async () => {
   assert.ok(!fs.existsSync(path.join(dir, "kitchen/jstack.lock")));
 });
 
-test("a run that committed: undo refuses and names git revert", async () => {
-  const dir = kitchen(parent, "undo-commit");
+/** A git config value, or null when it isn't set. */
+const config = (dir, key) => {
+  try {
+    return git(dir, "config", "--get", key);
+  } catch {
+    return null;
+  }
+};
+
+test("PREP-6 a plated run comes back out whole: its commits, the gates and every file", async () => {
+  const dir = kitchen(parent, "undo-plated");
+  const before = { tree: tree(dir, SKIP), git: gitState(dir), head: git(dir, "rev-parse", "HEAD") };
   const { exit, seen } = await run(dir, { commit: true });
   assert.equal(exit, 0, JSON.stringify(seen.filter((e) => e.type === "failed" || e.type === "line").slice(-8)));
-  const sha = git(dir, "rev-parse", "HEAD");
+  assert.equal(git(dir, "rev-list", "--count", `${before.head}..HEAD`), "3", "the board's, the first card's and step 12's");
+  assert.equal(config(dir, "core.hooksPath"), "kitchen/git-hooks");
+
+  // The plain face, as the chef runs it: what it took back and the next command, never "run prep again to retry".
+  const r = await prep(oct, ["undo", "--plain", "--yes"], { cwd: dir });
+  assert.equal(r.exit, 0, r.out + r.err);
+  const done = r.out.split("\n").find((l) => l.startsWith("Done. "));
+  assert.match(done, /took back its 3 commits \(\w{7}, \w{7}, \w{7}\), git's core\.hooksPath, the card key and the \d+ files it wrote\. /);
+  assert.ok(done.endsWith("To set the kitchen up again: ../open-coding-tools/prep/prep"), done);
+  assert.equal(git(dir, "rev-parse", "HEAD"), before.head);
+  assert.equal(config(dir, "core.hooksPath"), null);
+  assert.deepEqual(tree(dir, SKIP), before.tree);
+  const after = gitState(dir).split("\n").filter((l) => !l.startsWith("!! .scratch/")).join("\n");
+  assert.equal(after.trimEnd(), before.git.trimEnd());
+
+  // Undone once: a second undo refuses, and says so without telling the chef to run prep.
+  const again = await prep(oct, ["undo", "--plain", "--yes"], { cwd: dir });
+  assert.equal(again.exit, 3);
+  assert.match(again.out, /was undone at/);
+  assert.doesNotMatch(again.out, /Run prep again/);
+});
+
+test("PREP-6 undo refuses a plated run once a commit sits on it, and changes nothing", async () => {
+  const dir = kitchen(parent, "undo-built-on");
+  await run(dir, { commit: true });
+  const plated = git(dir, "rev-parse", "HEAD");
+  git(dir, "commit", "-q", "--allow-empty", "--no-verify", "-m", "the chef's next commit");
+  const before = { tree: tree(dir, SKIP), git: gitState(dir) };
   const u = scripted();
   assert.equal(await undo({ repo: dir }, u.events, null), 3);
-  const failed = u.seen.find((e) => e.type === "failed");
-  assert.equal(failed.fix, `git revert ${sha}`);
-  assert.equal(git(dir, "rev-parse", "HEAD"), sha);
+  assert.equal(u.seen.find((e) => e.type === "failed").fix, `git log --oneline ${plated.slice(0, 7)}..HEAD`);
+  assert.deepEqual(tree(dir, SKIP), before.tree);
+  assert.equal(gitState(dir), before.git);
+  assert.equal(config(dir, "core.hooksPath"), "kitchen/git-hooks");
+});
+
+test("off a terminal without --yes, prep names the command that was run", async () => {
+  const dir = kitchen(parent, "undo-no-yes");
+  const r = await prep(oct, ["undo", "--dry-run"], { cwd: dir });
+  assert.equal(r.exit, 2);
+  assert.match(r.err, /^prep: not a terminal: run prep undo --dry-run --plain --yes, or run it in a terminal$/m);
 });
 
 test("undo deletes the Keychain item only when the run made it", async () => {

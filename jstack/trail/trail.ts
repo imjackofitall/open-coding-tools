@@ -16,8 +16,8 @@
 // \\, \t, \n and \r. `show --json` undoes that.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { isMain } from "../cli/entry.ts";
 
 export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result", "slice"];
 const REQUIRED = FIELDS.slice(1, -1);
@@ -87,4 +87,4 @@ function main(argv: string[]) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));
+if (isMain(import.meta.url)) main(process.argv.slice(2));

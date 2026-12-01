@@ -13,8 +13,8 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { isMain } from "../cli/entry.ts";
 import { readRows } from "../trail/trail.ts";
 
 /** `slice` is the trail's slice column, "" when the decision is about none; a row written before that column has none. */
@@ -443,4 +443,4 @@ function main(argv: string[]) {
   process.stdout.write(values.json ? `${JSON.stringify({ source: loaded.source, ...report }, null, 2)}\n` : render(report, loaded.source));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));
+if (isMain(import.meta.url)) main(process.argv.slice(2));

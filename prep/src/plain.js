@@ -25,6 +25,7 @@ function plain(events, flags) {
   const finish = (rest, whole) => { if (open) { process.stdout.write(`${rest}\n`); open = false; } else out(whole); };
   const tail = [];
   let total = 10;
+  let route = null;
   let rl = null;
   const read = (q) =>
     new Promise((resolve) => {
@@ -65,6 +66,7 @@ function plain(events, flags) {
     switch (ev.type) {
       case "begin":
         total = ev.steps.length;
+        route = ev.route;
         break;
       case "sheet":
         total = ev.steps.length;
@@ -100,7 +102,8 @@ function plain(events, flags) {
         if (tty && tail.length) { out("The last lines it printed:"); for (const l of tail) out(`  ${l}`); }
         if (ev.fix) out(`Fix: ${ev.fix}`);
         if (ev.log) out(`Full log: ${ev.log}`);
-        out("Run prep again to retry.");
+        // Undo's own fix line is its next command: running prep again would set the kitchen up, not retry.
+        if (route !== "undo") out("Run prep again to retry.");
         break;
       }
       case "stopped":
