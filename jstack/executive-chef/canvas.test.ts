@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { areaName, areas, NodetermError, nextSlot, parseList, placeCalls, tidy, windowCalls } from "./canvas.ts";
+import { areaFrame, areaName, areas, emptiedBy, keep, type Node, NodetermError, nextSlot, ours, parseList, placeCalls, record, recorded, showView, tidy, windowCalls } from "./canvas.ts";
 
 // The chef's canvas on 1 December, after decision 17: the executive chef at the size the chef gave it, top left.
 const LIST = `group-mx39i0ew-004fcbf0 [group] Executive chef @ 0,0 1560×1848
@@ -202,11 +202,64 @@ test("tidy on the canvas as it is now arranges each of open-cook's areas, each b
   ]);
 });
 
-test("an empty area frame is skipped: never arranged, never placed, never closed", () => {
+test("an empty frame of open-cook's is closed, in one call, and never arranged or placed", () => {
   const r = tidyWith(`${LIST}\n${EMPTY} [group] Tasting @ 7000,1300 600×400`);
   assert.equal(r.code, 0, JSON.stringify(r.env));
-  assert.deepEqual(r.calls.filter((c) => c.includes(EMPTY)), []);
-  assert.ok(!r.calls.some((c) => /^(close|remove|delete)/.test(c)));
+  assert.deepEqual(r.calls.filter((c) => c.includes(EMPTY)), [`close --node=${EMPTY}`]);
+});
+
+// What nodeterm does with a call, on the canvas text: close drops nodes, move puts them in a frame, place moves one.
+function act(t: string, c: string[]) {
+  const val = (k: string) => c.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? "";
+  const lines = t.split("\n");
+  const id = (l: string) => l.split(" ")[0];
+  if (c[0] === "close") return lines.filter((l) => !val("node").split(",").includes(id(l))).join("\n");
+  if (c[0] === "move") return lines.map((l) => (val("nodes").split(",").includes(id(l)) ? l.replace(/( in \S+)?( — .*)?$/, (_, _in, state) => ` in ${val("group")}${state ?? ""}`) : l)).join("\n");
+  if (c[0] === "place") return lines.map((l) => (id(l) === val("nodes") ? l.replace(/@ -?\d+,-?\d+/, `@ ${val("x")},${val("y")}`) : l)).join("\n");
+  return t;
+}
+const DOCS2 = "group-mx50gggg-00000007";
+const DUP = "term-mx50hhhh-00000008";
+// The chef's canvas after open-cook made frames it did not reuse: a second Docs, an empty Tasting, and the areas far
+// right. The display's frame predates frame records: only its window is recorded, as is the second Docs's.
+const MESSY = `${LIST.replace("The display @ 0,1896", "The display @ 4000,1896").replace("Docs @ 1152,1896", "Docs @ 5200,1896")}
+${DOCS2} [group] Docs @ 7500,1896 1100×1200
+${DUP} [terminal] Fixing: more docs @ 7528,1958 1028×1100 in ${DOCS2} — WORKING
+${EMPTY} [group] Tasting @ 9000,1896 600×400`;
+const MESSY_RECORDS = new Set(["term-mx43qluj-2039793a", DOCS, "term-mx441ifu-df40a7a4", DUP, EMPTY]);
+
+test("CANVAS-2 duplicate area frames are merged, empties closed in one call, and the row starts at x 0", () => {
+  const s = canvasOf(MESSY, act);
+  tidy(s.run, false, MESSY_RECORDS);
+  assert.deepEqual(s.changes(), [
+    `move --nodes=${DUP} --group=${DOCS}`,
+    `close --node=${DOCS2},${EMPTY}`,
+    ...[DISPLAY, DOCS].map((g) => `arrange --group=${g} --layout=row --gap=24`),
+    place(DISPLAY, 0, 1896).join(" "),
+    place(DOCS, 1152, 1896).join(" "),
+  ]);
+  for (const id of [CHEF, VIEW, "term-mx2uk4ii-00f74332"]) assert.ok(!s.changes().some((c) => c.includes(id)), id);
+});
+
+test("CANVAS-2 a frame closes with its last window, and a frame holding only recorded windows is open-cook's", () => {
+  const nodes = parseList(MESSY);
+  const mine = ours(nodes, MESSY_RECORDS);
+  assert.deepEqual([DISPLAY, DOCS, DOCS2, CHEF, VIEW].map((id) => mine.has(id)), [true, true, true, false, false]);
+  // open-cook puts a cook in the leftmost frame of its area, and never in one it did not make.
+  assert.equal(areaFrame(nodes, "Docs", mine), DOCS);
+  assert.equal(areaFrame(nodes, "Executive chef", mine), null);
+  // integrate closes a frame with its last window, never the executive chef's.
+  assert.deepEqual(emptiedBy(nodes, ["term-mx43qluj-2039793a"], mine), [DISPLAY]);
+  assert.deepEqual(emptiedBy(nodes, [DUP], mine), [DOCS2]);
+  assert.deepEqual(emptiedBy(nodes, ["term-mx2uk4ii-00f74332"], mine), []);
+  // A slice opened again keeps what its first cook made among open-cook's own.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nodes-"));
+  try {
+    fs.writeFileSync(path.join(dir, "TS1.json"), JSON.stringify(record("TS1", "term-new", "Tasting", "group-new", { node: "term-old", frame: "group-old" })));
+    assert.deepEqual([...recorded(dir)].sort(), ["group-new", "group-old", "term-new", "term-old"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a refused canvas call is reported as nodeterm's refusal, not as a missing agent node", () => {
@@ -216,4 +269,125 @@ test("a refused canvas call is reported as nodeterm's refusal, not as a missing 
   assert.equal(e.code, "canvas-call");
   assert.equal(e.message, `nodeterm place --nodes=${DOCS} --x=1152 --y=1896 failed: place: no such node`);
   assert.doesNotMatch(e.fix, /agent node/);
+});
+
+// A stand-in nodeterm that keeps the canvas as nodes and does with each call what nodeterm does, as far as jstack
+// relies on it: a frame hugs what it holds (28 px in at the left and right, 62 at the top, 34 at the bottom), group
+// wraps loose nodes in a new frame where they are, arrange lays a frame's nodes in a row from its top left, and
+// place, as nodeterm's does, resets each window it moves to 768 by 432.
+function nodetermOf(text: string) {
+  const nodes = parseList(text);
+  const calls: string[] = [];
+  const val = (c: string[], k: string) => c.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? "";
+  const byId = (id: string) => nodes.find((n) => n.id === id)!;
+  const kids = (id: string) => nodes.filter((n) => n.parent === id);
+  const fit = (id: string | null) => {
+    const k = id ? kids(id) : [];
+    if (!id || !k.length) return;
+    const g = byId(id);
+    const [x, y] = [Math.min(...k.map((n) => n.x)) - 28, Math.min(...k.map((n) => n.y)) - 62];
+    Object.assign(g, { x, y, w: Math.max(...k.map((n) => n.x + n.w)) + 28 - x, h: Math.max(...k.map((n) => n.y + n.h)) + 34 - y });
+    fit(g.parent);
+  };
+  const shift = (n: Node, dx: number, dy: number, shrink: boolean) => {
+    Object.assign(n, { x: n.x + dx, y: n.y + dy }, shrink && n.kind !== "group" && { w: 768, h: 432 });
+    for (const k of kids(n.id)) shift(k, dx, dy, shrink);
+  };
+  let made = 0;
+  const run = (c: string[]) => {
+    calls.push(c.join(" "));
+    const ids = val(c, "nodes").split(",");
+    if (c[0] === "list") return nodes.map((n) => `${n.id} [${n.kind}] ${n.title} @ ${n.x},${n.y} ${n.w}×${n.h}${n.parent ? ` in ${n.parent}` : ""}`).join("\n");
+    if (c[0] === "group") {
+      const id = `group-fake${++made}-0000000${made}`;
+      nodes.push({ id, kind: "group", title: val(c, "label"), x: 0, y: 0, w: 0, h: 0, parent: null });
+      for (const n of ids) byId(n).parent = id;
+      fit(id);
+      return `grouped ${ids.length} node(s) into ${id}\n`;
+    }
+    if (c[0] === "move") for (const n of ids) byId(n).parent = val(c, "group") === "top" ? null : val(c, "group");
+    if (c[0] === "resize") for (const n of ids) Object.assign(byId(n), { w: +val(c, "width"), h: +val(c, "height") });
+    if (c[0] === "arrange") {
+      const g = byId(val(c, "group"));
+      let x = g.x + 28;
+      for (const k of kids(g.id)) {
+        shift(k, x - k.x, g.y + 62 - k.y, false);
+        x += k.w + +val(c, "gap");
+      }
+    }
+    if (c[0] === "place") for (const n of ids) shift(byId(n), +val(c, "x") - byId(n).x, +val(c, "y") - byId(n).y, true);
+    for (const n of ids) fit(nodes.find((m) => m.id === n)?.parent ?? null);
+    if (c[0] === "move" || c[0] === "arrange") fit(val(c, "group"));
+    return "ok\n";
+  };
+  const at = (id: string) => {
+    const n = byId(id);
+    return `${n.x},${n.y} ${n.w}×${n.h}${n.parent ? ` in ${n.parent}` : ""}`;
+  };
+  return { run, calls, at, byId };
+}
+
+// plugin-studio's canvas on 1 December: no top frames, the chef's terminal bare at the top left, the board beside it,
+// and a cook's frame tidy had put on top of the chef's terminal, its window at nodeterm's 768 by 432.
+const STUDIO_CHEF = "term-mx2uida5-2e899fd0";
+const STUDIO_BOARD = "browser-mx46l9xr-83eaeae4";
+const STUDIO_AREA = "group-mx4kxmlm-2aa630d4";
+const STUDIO_COOK = "term-mx4kxlf9-10aa2c24";
+const STUDIO = `${STUDIO_CHEF} [terminal] Executive chef @ 0,0 1152×1008 — WORKING
+${STUDIO_BOARD} [browser] Board · plugin-studio @ 1176,0 1584×1056
+${STUDIO_AREA} [group] TW-8080 speed @ 0,0 824×528
+${STUDIO_COOK} [terminal] TW-8080 sound 5 @ 28,62 768×432 in ${STUDIO_AREA} — WORKING`;
+const STUDIO_MINE = new Set([STUDIO_AREA, STUDIO_COOK]);
+
+test("CANVAS-3 with no top frames the cook row goes under the chef's window and the board, never on them", () => {
+  assert.deepEqual(placeCalls(parseList(STUDIO), STUDIO_MINE), [place(STUDIO_AREA, 0, 1104)]);
+  const s = nodetermOf(STUDIO);
+  const [chef, board] = [s.at(STUDIO_CHEF), s.at(STUDIO_BOARD)];
+  tidy(s.run, false, STUDIO_MINE);
+  // The cook's window at its size, its frame 48 px under the lower of the two, and neither of them touched.
+  assert.equal(s.at(STUDIO_COOK), `28,1166 1028×1100 in ${STUDIO_AREA}`);
+  assert.deepEqual([s.byId(STUDIO_AREA).x, s.byId(STUDIO_AREA).y], [0, 1104]);
+  assert.deepEqual([s.at(STUDIO_CHEF), s.at(STUDIO_BOARD)], [chef, board]);
+  for (const id of [STUDIO_CHEF, STUDIO_BOARD]) assert.ok(!s.calls.some((c) => !c.startsWith("list") && c.includes(id)), id);
+});
+
+test("CANVAS-3 the display opens in a Your view made beside an Executive chef made around the chef's terminal", () => {
+  const display = "browser-mx50new0-00000001";
+  const s = nodetermOf(`${STUDIO}\n${display} [browser] Board · plugin-studio @ 2800,0 768×432`);
+  const board = s.at(STUDIO_BOARD);
+  const { view, made } = showView(s.run, display);
+  assert.deepEqual(made, ["Executive chef", "Your view"]);
+  const chef = s.byId(STUDIO_CHEF).parent!;
+  assert.equal(s.byId(chef).title, "Executive chef");
+  assert.equal(s.at(STUDIO_CHEF), `0,0 1152×1008 in ${chef}`);
+  // Your view: 48 px right of the chef's frame, at its top, holding the display at 2088 by 1104.
+  const [c, v] = [s.byId(chef), s.byId(view)];
+  assert.deepEqual([v.title, v.x, v.y], ["Your view", c.x + c.w + 48, c.y]);
+  assert.equal(s.at(display), `${v.x + 28},${v.y + 62} 2088×1104 in ${view}`);
+  // The old board is neither open-cook's nor the new display: it stays as it was.
+  assert.equal(s.at(STUDIO_BOARD), board);
+  // Then tidy puts the cooks under both frames, from the left of the chef's.
+  tidy(s.run, false, STUDIO_MINE);
+  assert.deepEqual([s.byId(STUDIO_AREA).x, s.byId(STUDIO_AREA).y], [c.x, Math.max(c.y + c.h, v.y + v.h, 1056) + 48]);
+  assert.equal(s.at(display), `${v.x + 28},${v.y + 62} 2088×1104 in ${view}`);
+
+  // On a canvas that has both frames, it makes none and puts the display in the chef's view.
+  const t = nodetermOf(`${LIST}\n${display} [browser] Board · plate @ 0,0 800×600`);
+  assert.deepEqual(showView(t.run, display), { view: VIEW, made: [] });
+  assert.match(t.at(display), new RegExp(`2088×1104 in ${VIEW}$`));
+  assert.deepEqual([t.byId(VIEW).x, t.byId(VIEW).y], [1608, 0]);
+});
+
+test("CANVAS-4 a window shrunk by a place is put back to its size", () => {
+  const s = nodetermOf(STUDIO);
+  s.run(["resize", `--nodes=${STUDIO_COOK}`, "--width=1028", "--height=1100"]);
+  // A place on the window itself, and one on a frame whose window it shrinks: each put back straight after.
+  keep(s.run)(place(STUDIO_BOARD, 1176, 2000));
+  assert.equal(s.at(STUDIO_BOARD), "1176,2000 1584×1056");
+  keep(s.run)(place(STUDIO_AREA, 0, 3200));
+  assert.equal(s.at(STUDIO_COOK), `28,3262 1028×1100 in ${STUDIO_AREA}`);
+  assert.deepEqual(s.calls.filter((c) => c.startsWith("resize")).slice(1), [`resize --nodes=${STUDIO_BOARD} --width=1584 --height=1056`, `resize --nodes=${STUDIO_COOK} --width=1028 --height=1100`]);
+  // Without it, the place leaves the window at nodeterm's 768 by 432.
+  s.run(place(STUDIO_BOARD, 1176, 0));
+  assert.equal(s.at(STUDIO_BOARD), "1176,0 768×432");
 });

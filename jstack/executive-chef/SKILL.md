@@ -122,7 +122,8 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
   decision is a plain sentence for the chef.
 - Phases: `order`, `split`, `open`, `lane`, `integrate`, `line-check`, `reclaim`, `bisect`, `research`,
   `release`, `handover`, `pause`, `resume`, `tidy`, `review`, `stop`.
-- Results: `PASS`, `ISSUES`, `BLOCKED`, `done`, `refused`, `waiting`.
+- Results: `PASS`, `ISSUES`, `BLOCKED`, `done`, `refused`, `waiting`, and `untasted` (integrate's, for a landing
+  no taster has passed yet).
 - Evidence is the command you ran or the file it wrote, never your memory of it.
 - Read it back with `node {kitchen: jstack path}/trail/trail.ts show {kitchen: trail path}/<order>.tsv`.
 
@@ -136,8 +137,10 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    each brief and check, then open its cook:
    `node {kitchen: jstack path}/executive-chef/open-cook.ts <slice> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>`
    (`--dry-run` shows each step; `--help` says how the check runs). The brief gives the cook's holder name, the
-   bar, its files as one `Owns: <paths>` line, and its lanes. open-cook refuses files another station has
-   changed, adds the standard footer and saves the brief as sent in `.scratch/orchestration/sent/<slice>.md`.
+   bar, its files as one `Owns: <paths>` line, who the work is for as a `Reader:` line, the chef's own words for
+   what he asked, quoted, as a `Chef:` line, and its lanes. open-cook refuses a brief missing any of those three
+   lines, and files another station has changed; it adds the standard footer and saves the brief as sent in
+   `.scratch/orchestration/sent/<slice>.md`.
    Keep the brief in the plan too. Trail: `split`, then one `open` row per cook.
 3. **Send every plate through every lane** it needs (`{kitchen: lanes}`), each run by a cook who did not cook it,
    on a clean copy of that commit (jstack's own: `jstack/test.sh --at <commit>`). A lane reports `PASS`, `ISSUES`
@@ -158,10 +161,11 @@ Run `node {kitchen: jstack path}/cli/jstack.ts line-check` (`--json` for the dat
 cook, commits ahead of main, uncommitted files, last commit's age, to-dos and spend: a live cook's own spend
 against its `--max-cost`, or every cook's total on a station with none live. It flags a cook alive over 30
 minutes with no commit, a cook at 80 per cent of its cap, and a station with no live cook and no finish event
-(retired without a plate).
+(retired without a plate). Under the table it lists every landing no taster has passed, oldest first.
 Then act, the same turn:
 
 - **Idle:** a Ready card or unblocked slice with no cook gets one now (step 2).
+- **Untasted:** each landing line-check lists gets a taster who did not cook it, now (step 3): done means tasted.
 - **Near its limit:** a cook whose spend or context is close to its cap hands over to a fresh cook
   (`playbooks/resume-slice.md`) before it runs out.
 - **Sharing files:** two stations that changed the same file (`git -C <station> diff --name-only main...HEAD`)

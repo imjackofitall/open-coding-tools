@@ -1,16 +1,17 @@
 // The line check in one table: every station, its cook, its commits, its to-dos and its spend, each read from a
 // side effect (the process list, git, the published to-do list, omp's session files), never from the cook's
 // account of itself. It flags a cook alive over 30 minutes that has committed nothing, a live cook at 80 per cent
-// of its cap, and a station whose cook is gone without a finish event: retired without a plate.
+// of its cap, and a station whose cook is gone without a finish event: retired without a plate. Under the table,
+// every landing no taster has passed yet, oldest first (TASTE-1): done means tasted.
 //
-// The readers and `flags` are pure; `lineCheck` is the shell.
+// The readers, `flags` and `table` are pure; `lineCheck` is the shell.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Result } from "../cli/commit.ts";
 import type { Envelope, StationArgs } from "../cli/jstack.ts";
 import { repointed } from "../cli/submodule.ts";
-import { cookOf, EVENTS, git, mainRoot, processes } from "./kitchen.ts";
+import { cookOf, EVENTS, git, LANDINGS, LANES, type Landing, landings, mainRoot, passes, processes, untasted } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
 
 export const QUIET_MIN = 30;
@@ -116,8 +117,11 @@ const cookCost = (c: { spend: number | null; cap: number | null }) =>
 
 const age = (m: number) => (m < 120 ? `${m}m` : `${Math.round(m / 60)}h`);
 
-/** The table the chef reads. */
-export function table(rows: readonly Row[]): string {
+/** A landing no taster has passed, and how many minutes ago it landed. */
+export type Untasted = Landing & { minutes: number };
+
+/** The table the chef reads, then the landings waiting on a taster. */
+export function table(rows: readonly Row[], waiting: readonly Untasted[] = []): string {
   const head = ["station", "cook", "ahead", "uncommitted", "last commit", "to-dos", "spend", "flag"];
   const cells = rows.map((r) => [
     r.slice,
@@ -132,9 +136,13 @@ export function table(rows: readonly Row[]): string {
   const widths = head.map((h, i) => Math.max(h.length, ...cells.map((c) => c[i].length)));
   const line = (c: string[]) => c.map((x, i) => x.padEnd(widths[i])).join("  ").trimEnd();
   const flagged = rows.filter((r) => r.flags.length).length;
-  const summary = !rows.length ? "no stations" : flagged ? `${flagged} of ${rows.length} stations need you` : `${rows.length} stations, nothing needs you`;
+  const stations = !rows.length ? "no stations" : flagged ? `${flagged} of ${rows.length} stations need you` : `${rows.length} stations${waiting.length ? "" : ", nothing needs you"}`;
+  const summary = waiting.length ? `${stations}; ${waiting.length} landing${waiting.length === 1 ? "" : "s"} untasted, the oldest ${age(waiting[0].minutes)} ago` : stations;
   const foot = "spend: a live cook's own session against its --max-cost; with no live cook, every cook's since the station was made";
-  return [summary, "", line(head), ...cells.map(line), "", foot].join("\n");
+  const tasting = waiting.length
+    ? ["", "untasted landings, oldest first: each waits on a taster's PASS for its commit", ...waiting.map((l) => `  ${l.slice}  landed ${age(l.minutes)} ago  main ${l.to.slice(0, 12)}, the cook's head ${l.head.slice(0, 12)}`)]
+    : [];
+  return [summary, "", line(head), ...cells.map(line), ...tasting, "", foot].join("\n");
 }
 
 // --- the shell -------------------------------------------------------------------------------------------
@@ -198,8 +206,11 @@ export function lineCheck(station: Station, cwd = "."): Result {
     ...listed.sources,
     { source: "ps -ww -axo pid=,lstart=,args=", readAt },
     { source: `${todoDir}/<slice>.json, ${EVENTS}/<slice>.json, omp's sessions for each station`, readAt },
+    { source: `${LANDINGS}, ${LANES}/<lane>/verdict.md`, readAt },
   ];
+  const waiting = untasted(landings(root), passes(root)).map((l) => ({ ...l, minutes: minutes(Date.parse(l.at)) }));
   // A submodule repointed into a station breaks the main checkout for every cook: an error, not a flag.
   const broken = repointed(root);
-  return { exit: broken.length || rows.some((r) => r.flags.length) ? 1 : 0, data: { stations: rows }, errors: broken, sources };
+  const exit = broken.length || rows.some((r) => r.flags.length) || waiting.length ? 1 : 0;
+  return { exit, data: { stations: rows, untasted: waiting }, errors: broken, sources };
 }

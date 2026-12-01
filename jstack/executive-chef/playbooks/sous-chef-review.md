@@ -5,9 +5,12 @@ Faults have built up, or the chef asks for a review. Run it every few days. Sour
 
 1. **Watch.** Collect new faults since the last review: what the chef corrected, what a lane caught, what
    a cook had to rediscover. Sources: the trails' `ISSUES` and `refused` rows, and the chef's corrections.
-2. **Log.** Each fault gets one entry in the fault log (`{kitchen: fault log path}`): date, source
-   (chef, lane or rediscovered), cause, station, and the kitchen change that removed it (empty for now).
-   Fix nothing one fault at a time.
+2. **Log.** Each fault gets one entry in the fault log (`{kitchen: fault log path}`): date, source (chef,
+   lane, rediscovered or coordinator), cause, station, and the kitchen change that removed it (empty for now).
+   The cause is one of the short list in the display's faults module (`CAUSES`: built-before-research,
+   guessed-the-chef, claimed-before-reading, two-on-one-thing, cook-unseen, rule-only-in-prose,
+   check-missed-it, done-by-hand, cost-the-chef-attention), so faults that share a cause show; and a trail row
+   names the fault's id. The faults module's `check` holds a log to all three. Fix nothing one fault at a time.
 3. **Group.** Group the log by cause (`{kitchen: fault grouping command}`).
 4. **Sample.** Pick a sample of landed plates for the chef to taste closely, and list them in the report.
 5. **Change the kitchen.** For each cause several cooks share, open a slice that changes the kitchen, as

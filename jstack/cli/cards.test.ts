@@ -222,6 +222,15 @@ describe("verbs", () => {
     assert.equal(humanOnly(accepted, { ...c, suggestions: c.suggestions.map((s, n) => (n >= 5 ? { ...s, by: "cook-9" } : s)) }), "it decides or changes a suggestion");
   });
 
+  test("the executive chef decides a suggestion with accept or accepted, reject or rejected", () => {
+    fs.writeFileSync(cardPath("PS-13"), text("PS-13").replace("status: ready", "status: idea"));
+    cli("suggest", "PS-13", ...five("name"), "--agent", "cook-1");
+    const decide = (s: string, verdict: string) => cli("decide", "PS-13", s, verdict, "--chef", "executive chef");
+    assert.deepEqual(code(decide("s1", "maybe")), [2, "bad-text"]);
+    for (const [s, verdict] of [["s1", "accept"], ["s2", "accepted"], ["s3", "reject"], ["s4", "rejected"]]) assert.equal(decide(s!, verdict!).code, 0);
+    assert.deepEqual(read("PS-13").suggestions.map((s) => s.state), ["accepted", "accepted", "rejected", "rejected", "open"]);
+  });
+
   test("suggest --words offers new words, --slice alone new slices; the newest replaces the agent's open ones, and accepting makes them the chef's", () => {
     fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
     cli("propose", "studio", "--title", "Sort", "--body", "The chef asked.", "--slice", "KB1 sort", "--priority", "P1", "--agent", "exec-chef");

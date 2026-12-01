@@ -86,6 +86,16 @@ export class Manifest {
     this.save();
   }
 
+  /** Carry on a run that stopped short: its record of what was there before, and its files so far. Watched files it
+   *  hasn't touched are as they were before it. */
+  static resume(repo, data, watch = []) {
+    const m = new Manifest(repo, data.id, {});
+    m.data = data;
+    m.#base = new Map(Object.entries(data.status ?? {}));
+    m.#watch = Object.fromEntries(watch.filter((p) => !data.files[p]).map((p) => [p, readText(path.join(repo, p))]));
+    return m;
+  }
+
   /** After a step: what it wrote, from git's view of the tree, and each touched file's hash now. */
   async step(record) {
     const now = await porcelain(this.repo);
@@ -127,6 +137,14 @@ export function runs(repo) {
   } catch {
     return [];
   }
+}
+
+/** The newest run that is still the tree's: not undone and not committed. Null when there is none. */
+export function openRun(repo) {
+  const last = runs(repo).at(-1);
+  if (!last) return null;
+  const m = JSON.parse(fs.readFileSync(path.join(prepDir(repo), "runs", last), "utf8"));
+  return m.route === "kitchen" && !m.undoneAt && !m.commit ? m : null;
 }
 
 function prune(repo, rel) {

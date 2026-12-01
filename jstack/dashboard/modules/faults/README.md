@@ -21,6 +21,17 @@ The tile reads "Causes not removed" with how many causes have a fault no change 
 badge is the same count. `dash faults` prints one row per cause: the cause, its count, `removed` or how many
 are open, and its changes.
 
+## The log is checked data
+
+`check` holds a fault log to three rules (FAULTS-4); the module's tests run it on their own fixtures, never on a
+kitchen's real log:
+
+- **Source** is one of `chef`, `lane`, `rediscovered` (found again in a review) or `coordinator`.
+- **Cause** is one of the short list in `CAUSES`, each with what it means, so faults that share a cause group
+  together: built-before-research, guessed-the-chef, claimed-before-reading, two-on-one-thing, cook-unseen,
+  rule-only-in-prose, check-missed-it, done-by-hand, cost-the-chef-attention.
+- **A trail row names it**, by its id as a word.
+
 ## Source
 
 `[paths.shared] faults` in the kitchen's `kitchen.config`, a file relative to the repo root, read through

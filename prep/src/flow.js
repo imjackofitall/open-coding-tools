@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { IGNORED, Manifest, prepDir, sha, stamp, WATCH, writeState } from "./manifest.js";
+import { IGNORED, Manifest, openRun, prepDir, sha, stamp, WATCH, writeState } from "./manifest.js";
 import * as P from "./probes.js";
 import { capture, Log, Runner, shq } from "./run.js";
 import {
@@ -115,12 +115,16 @@ export class Run {
     if (r.exit === 0) return r;
     const env = P.envelope(r.out);
     const e = env?.errors?.[0];
-    const lines = `${r.err}\n${r.out}`.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("fix:"));
+    // jstack and dash print the error, then its `fix:` line: the error is the line before the last fix, so a
+    // warning printed earlier (npm's, say) never stands in for it.
+    const all = `${r.err}\n${r.out}`.split("\n").map((l) => l.trim()).filter(Boolean);
+    const at = all.findLastIndex((l) => l.startsWith("fix:"));
+    const said = at > 0 && !all[at - 1].startsWith("fix:") ? all[at - 1] : all.find((l) => !l.startsWith("fix:"));
     throw new Fail(1, {
       exit: r.exit,
       cmd: r.cmd,
       code: e?.code ?? null,
-      message: e?.message ?? lines[0] ?? `exited ${r.exit}`,
+      message: e?.message ?? said ?? `exited ${r.exit}`,
       fix: e?.fix ?? P.fixIn(`${r.err}\n${r.out}`),
     });
   }
@@ -219,6 +223,31 @@ export class Run {
     });
   }
 
+  // Requirement: PREP-4 A kitchen run stops before it writes anything when the checkout's packages aren't installed
+  // Step 6 makes the first card through the checkout's card library, so step 2 MUST refuse a checkout that can't load
+  // it, dry run or not, and name `npm --prefix <checkout> install` (fault T3-5).
+  // Relied on: PREP-4 a checkout without its packages stops at step 2 with npm install, before anything is written
+  /** True when the checkout's card library loads: step 6 makes the first card through it, and it needs the
+   *  checkout's packages. */
+  #library() {
+    try {
+      createRequire(path.join(this.oct, "jstack/dashboard/core/cards/card.ts")).resolve("yaml");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  #noLibrary() {
+    return new Fail(2, {
+      exit: 2,
+      cmd: `node ${path.join(this.oct, "jstack/orders/orders.ts")} new`,
+      code: "checkout-not-installed",
+      message: "the checkout's card library can't load: its packages aren't installed, and step 6 needs them",
+      fix: `npm --prefix ${this.oct} install`,
+    });
+  }
+
   async #checkout() {
     this.#step(2);
     const g = (...a) => ["git", "-C", this.oct, ...a];
@@ -234,7 +263,9 @@ export class Run {
     this.dirtyJstack = dirty.out.split("\n").filter(Boolean).map((l) => l.slice(3));
     const on = remote.out.split("\n").map((l) => l.trim()).filter((l) => l && !l.includes("->"))[0];
     if (!on) this.#note(`not pushed: ${sha} isn't on any remote branch, as of your last fetch`, "warn");
+    this.noLibrary = !this.#library();
     if (this.dirtyJstack.length && this.route === "kitchen") throw this.#jstackDirty();
+    if (this.noLibrary && this.route === "kitchen") throw this.#noLibrary();
     await this.#done(`${sha} ${on ? `on ${on}` : "not pushed"}`);
   }
 
@@ -269,6 +300,7 @@ export class Run {
     this.route = repo === this.oct ? "workshop" : "kitchen";
     if (this.route === "workshop") return this.#done(`${repo}, the checkout itself: the workshop route`);
     if (this.dirtyJstack.length) throw this.#jstackDirty();
+    if (this.noLibrary) throw this.#noLibrary();
 
     // Every probe in §10, then the choices, then the sheet.
     this.j = posix(path.relative(repo, path.join(this.oct, "jstack"))) || ".";
@@ -302,15 +334,26 @@ export class Run {
       this.#note(`this repo's git ignores ${p}, so step 12 leaves it out of the commit and it stays on this machine`, "warn");
     }
     this.work = ["sync", "team", "board", "gates", "card", "build", "key", "login"].some((k) => ["todo", "update"].includes(st[k]?.state));
-    if (this.work && f.dirty.length) {
+    // Requirement: PREP-3 A re-run carries on a run that stopped short, and still refuses the chef's own edits
+    // Uncommitted files the last open run (not undone, not committed) wrote, each still as it left them, are prep's
+    // own: the run MUST carry that run on, so undo takes both back. Any other uncommitted file where prep writes MUST
+    // refuse the run, naming only those files (fault T3-4).
+    // Relied on: PREP-3 a run that failed part way carries on where it stopped, and undo takes both runs back
+    const open = openRun(repo);
+    const ours = (p) => open?.files?.[p]?.sha != null && open.files[p].sha === sha(path.join(repo, p));
+    const theirs = f.dirty.filter((p) => !ours(p));
+    if (this.work && theirs.length) {
       throw new Fail(3, {
         exit: 3,
         cmd: `git status --porcelain -- ${WRITES.join(" ")}`,
-        message: `uncommitted changes where prep writes: ${f.dirty.join(", ")}. Undo couldn't tell your edit from its own, so commit or stash them first`,
-        fix: `git status --short -- ${WRITES.join(" ")}`,
+        message: `uncommitted changes where prep writes: ${theirs.join(", ")}. Undo couldn't tell your edit from its own, so commit or stash them first`,
+        fix: `git status --short -- ${theirs.join(" ")}`,
       });
     }
-    await this.#done(this.work ? `${repo}, clean where prep writes` : `${repo}, already plated`);
+    this.resume = this.work && f.dirty.some(ours) ? open : null;
+    if (this.resume) this.#note(`carrying on run ${open.id}: its files are as it left them, and prep undo takes both back`);
+    const clean = this.resume ? "nothing of yours uncommitted where prep writes" : "clean where prep writes";
+    await this.#done(this.work ? `${repo}, ${clean}` : `${repo}, already plated`);
     this.#sheet();
   }
 
@@ -359,11 +402,16 @@ export class Run {
     }
     if (flags.dryRun) return this.#dry();
 
-    this.manifest = new Manifest(repo, this.id, {
-      route: "kitchen", oct: this.oct, kitchen: this.card.name, version: this.version,
-      displayRunning: f.running, plist: f.login, keychain: f.keychain,
-    });
-    await this.manifest.begin({}, IGNORED.kitchen, WATCH.kitchen);
+    if (this.resume) {
+      this.manifest = Manifest.resume(repo, this.resume, WATCH.kitchen);
+      this.manifest.set({ version: this.version, exit: null, finishedAt: null });
+    } else {
+      this.manifest = new Manifest(repo, this.id, {
+        route: "kitchen", oct: this.oct, kitchen: this.card.name, version: this.version,
+        displayRunning: f.running, plist: f.login, keychain: f.keychain,
+      });
+      await this.manifest.begin({}, IGNORED.kitchen, WATCH.kitchen);
+    }
     this.log.open(path.join(prepDir(repo), "logs", this.id));
     const c = () => commands({ j: this.j, card: this.card, version: this.version ?? "", plate: this.plate });
     const has = (p) => fs.existsSync(path.join(repo, p));
@@ -387,7 +435,7 @@ export class Run {
     if (st.team.state === "done") await this.#skip(5, st.team.why);
     else {
       this.#step(5);
-      this.#must(await this.#sh(c().team, { input: this.#teamConfig() }));
+      this.#must(await this.#sh(c().team, { input: kitchenConfig(this.card.name) }));
       const added = await this.#convention(c());
       await this.#done(`kitchen.config: [paths.shared] and [team]${added ? " and [commit]" : ""}`);
     }
@@ -487,14 +535,20 @@ export class Run {
       }
     }
 
+    // Requirement: PREP-5 Prep's defaults commit what it wrote
+    // Step 12's question SHALL default to yes, so `--yes` commits, and a run that leaves its files uncommitted MUST NOT
+    // end saying plated (fault T3-6).
+    // Relied on: PREP-5 a run with every default, as --yes takes them, writes the team, seeds the board and commits
     // 12: plate it. Only paths that are there: git add refuses a path that matches nothing.
     this.#step(12);
     this.plate = this.plate.filter((p) => has(p));
     const status = this.plate.length ? await this.#sh(c().plateStatus) : { out: "" };
+    let left = false;
     if (!status.out.trim()) await this.#done("nothing to commit");
     else {
-      const yes = await this.events.ask({ id: "commit", n: 12, text: `Commit ${this.plate.join(", ")} now?`, choices: yesNo, default: false });
+      const yes = await this.events.ask({ id: "commit", n: 12, text: `Commit ${this.plate.join(", ")} now?`, choices: yesNo, default: true });
       if (!yes) {
+        left = true;
         this.events.emit({ type: "skipped", n: 12, why: "you said no" });
         this.#note(`to commit it yourself: ${shq(c().add)} && ${shq(c().commit)}`);
         await this.#record("skipped", "you said no");
@@ -507,20 +561,7 @@ export class Run {
       }
     }
     writeState(repo, { version: this.version });
-    return this.#end(0, `plated: jstack ${this.version} in ${repo}`);
-  }
-
-  /** kitchen.config's text: the checkout's own [paths.shared] and [team], or the run stops here. */
-  #teamConfig() {
-    const from = path.join(this.oct, "kitchen.config");
-    const text = fs.existsSync(from) ? kitchenConfig(this.card.name, fs.readFileSync(from, "utf8")) : null;
-    if (text) return text;
-    throw new Fail(1, {
-      exit: 1,
-      cmd: `cat ${from}`,
-      message: `${from} has no [paths.shared] and [team] for the kitchen to copy`,
-      fix: `git -C ${this.oct} diff -- kitchen.config`,
-    });
+    return this.#end(0, left ? `set up, not committed: jstack ${this.version} in ${repo}` : `plated: jstack ${this.version} in ${repo}`);
   }
 
   /** Step 5's proposal: the [commit] `jstack commit learn` reads off the repo's history, written where the chef can
@@ -557,28 +598,21 @@ export class Run {
    */
   async #board(c, has) {
     const { repo } = this;
-    try {
-      createRequire(path.join(this.oct, "jstack/dashboard/core/cards/card.ts")).resolve("yaml");
-    } catch {
-      throw new Fail(2, {
-        exit: 2,
-        cmd: `node ${this.j}/orders/orders.ts new`,
-        message: "the checkout's card library can't load: its packages aren't installed",
-        fix: `npm --prefix ${this.oct} install`,
-      });
-    }
     const git = async (...a) => (await capture(["git", "-C", repo, ...a])).out.trim() || null;
     const keyDir = await git("rev-parse", "--path-format=absolute", "--git-common-dir");
     const key = keyDir && path.join(keyDir, "jstack", "card.key");
-    const keyBefore = Boolean(key && fs.existsSync(key));
-    const from = await git("rev-parse", "-q", "--verify", "HEAD");
-    const files = [];
+    // A run carried on keeps where the board started, so undo takes back both runs' board commits.
+    const prev = this.manifest.data.board;
+    const keyBefore = prev ? prev.keyBefore : Boolean(key && fs.existsSync(key));
+    const from = prev ? prev.from : await git("rev-parse", "-q", "--verify", "HEAD");
+    const files = (prev?.files ?? []).map((f) => f.path);
     const record = async () =>
       this.manifest.set({
         board: {
           from, to: await git("rev-parse", "-q", "--verify", "HEAD"),
           files: files.map((p) => ({ path: p, sha: sha(path.join(repo, p)) })),
           key: !keyBefore && key && fs.existsSync(key) ? key : null,
+          keyBefore,
         },
       });
     try {

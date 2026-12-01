@@ -349,8 +349,9 @@ esac
     fs.rmSync(path.dirname(bin), { recursive: true, force: true });
   });
 
-  test("open --canvas takes the key as open does, and opens the display in Your view in place of the old display window", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, async () => {
-    // Stand-ins first on PATH and in DASH_NODETERM: the Keychain is never read, and no canvas is touched.
+  test("open --canvas takes the key as open does, on the port the kitchen's service runs its display on, and opens it in Your view in place of the old display window", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, async () => {
+    // Stand-ins first on PATH and in DASH_NODETERM: the Keychain is never read, and no canvas is touched. HOME holds
+    // the kitchen's LaunchAgent, which alone names the display's port: the config's own (9) answers nothing.
     const scratch = path.join(ROOT, ".scratch/kb2-canvas");
     fs.rmSync(scratch, { recursive: true, force: true });
     const seed = "ab".repeat(32);
@@ -385,9 +386,12 @@ esac
     // A free port, not a fixed one: test runs in other stations listen at the same time.
     // A TCP server listening on a host and port has an AddressInfo, never a pipe name.
     const { port } = server.address() as AddressInfo;
-    dash(k, "init", "--kitchen", "plate", "--chef", "Ann Lee", "--port", String(port), "--modules", "machine,overview");
+    write(scratch, {
+      "home/Library/LaunchAgents/com.jstack.dash.plate.plist": `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>com.jstack.dash.plate</string><key>EnvironmentVariables</key><dict><key>DASH_PORT</key><string>${port}</string></dict></dict></plist>\n`,
+    });
+    dash(k, "init", "--kitchen", "plate", "--chef", "Ann Lee", "--port", "9", "--modules", "machine,overview");
     try {
-      const env: Record<string, string | undefined> = { ...process.env, PATH: `${path.join(scratch, "bin")}:${process.env.PATH}`, STUB: scratch, DASH_NODETERM: path.join(scratch, "nodeterm") };
+      const env: Record<string, string | undefined> = { ...process.env, HOME: path.join(scratch, "home"), PATH: `${path.join(scratch, "bin")}:${process.env.PATH}`, STUB: scratch, DASH_NODETERM: path.join(scratch, "nodeterm") };
       delete env.DASH_PORT;
       delete env.DASH_ROOT;
       const child = spawn(path.join(k, "dashboard/bin/dash"), ["open", "--canvas"], { env });
@@ -398,14 +402,23 @@ esac
       assert.equal(code, 0, out);
       assert.equal(out.trim(), "opened the display in Your view, 2088 by 1104, holding the owner key, in place of the display window there");
       // The Results page and a display window outside Your view stay; only the one it replaces closes.
+      // The stand-in never changes its list, so the display still shows 800 by 600 at the end, and is sized again.
+      const listed = "list --geometry=on";
+      const size = "resize --nodes=web-new --width=2088 --height=1104";
       assert.deepEqual(read(path.join(scratch, "calls")).trim().split("\n"), [
-        "list --geometry=on",
+        listed,
         `open-browser --url=http://127.0.0.1:${port}/#code=${CODE}`,
-        "list --geometry=on",
-        "move --nodes=web-new --group=group-v",
-        "resize --nodes=web-new --width=2088 --height=1104",
-        "place --nodes=web-new --x=1636 --y=900",
+        listed,
         "close --node=web-old",
+        listed,
+        "move --nodes=web-new --group=group-v",
+        size,
+        "arrange --group=group-v --layout=row --gap=24",
+        listed,
+        listed,
+        listed,
+        listed,
+        size,
       ]);
       assert.equal(read(path.join(k, ".git/jstack/owner.pub")).trim(), publicOf(seed));
       // The key went to the display in a request body, and nowhere it could be kept: no canvas call, no output.
