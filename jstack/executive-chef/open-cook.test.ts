@@ -10,18 +10,16 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parseList } from "./canvas.ts";
+import { groupId, nodeId, parseList } from "./canvas.ts";
 import { parsePs } from "./kitchen.ts";
 import {
   activeOrders,
   clash,
   cookStarted,
   footer,
-  groupId,
   keepWithOrder,
   liveCook,
   merges,
-  nodeId,
   owns,
   parseCwds,
   plan,

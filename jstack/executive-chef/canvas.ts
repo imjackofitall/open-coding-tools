@@ -27,6 +27,24 @@
 // Scenario: WHEN integrate closes the last window in an area's frame THEN the frame is closed in the same call.
 // Relied on: CANVAS-2 duplicate area frames are merged, empties closed in one call, and the row starts at x 0
 // Relied on: CANVAS-2 a frame closes with its last window, and a frame holding only recorded windows is open-cook's
+//
+// Requirement: CANVAS-3 The chef's view sits beside the executive chef, the display at its size, the cooks below
+// `dash open --canvas` SHALL put the display in the Your view frame, making that frame around it when the canvas
+// has none, and SHALL make the Executive chef frame around the chef's terminal (the top-level window titled
+// Executive chef) when there is none. It SHALL size the display 2088 by 1104, arrange Your view as a row 24 px
+// apart, place it 48 px right of the Executive chef frame at that frame's top, then tidy. Tidy SHALL put the area
+// row under the lower of the top frames and, when they are missing, of the chef's window and any display window
+// at the top level, and MUST NOT move or resize any of them.
+// Scenario: WHEN the canvas holds only the chef's terminal and an old board, bare THEN dash open makes both frames, the view beside the chef's, the display 2088 by 1104, and leaves the old board.
+// Scenario: WHEN tidy runs on a canvas with no top frames THEN the cook row sits under the chef's window and the board, and neither moves.
+// Relied on: CANVAS-3 the display opens in a Your view made beside an Executive chef made around the chef's terminal
+// Relied on: CANVAS-3 with no top frames the cook row goes under the chef's window and the board, never on them
+//
+// Requirement: CANVAS-4 A place keeps every window's size
+// nodeterm's `place` resets a window it moves to 768 by 432. Every place jstack makes SHALL re-apply, straight
+// after, the size each window it moved (the node placed, or every window in a frame placed) had before.
+// Scenario: WHEN nodeterm shrinks a window on place THEN the window is resized back to its size before the place.
+// Relied on: CANVAS-4 a window shrunk by a place is put back to its size
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -38,9 +56,13 @@ export const WINDOW = { width: 1028, height: 1100 };
 export const GAP = { window: 24, area: 48 };
 /** The canvas cuts a frame's label at about 20 characters. */
 export const AREA_MAX = 20;
-/** The top row's frames, found by title: read for where the area row goes, never moved. */
+/** The top row's frames, found by title: read for where the area row goes, never moved by tidy or open-cook. */
 const CHEF = "Executive chef";
 const VIEW = "Your view";
+/** The display window's size in the chef's view. */
+export const DISPLAY = { width: 2088, height: 1104 };
+/** The kinds of node a display opens in. */
+const PAGES = ["web", "browser"];
 
 /** One row of `nodeterm list --geometry on`: `<id> [<kind>] <title> @ x,y w×h[ in <frame>][ — <state>]`. */
 export type Node = { id: string; kind: string; title: string; x: number; y: number; w: number; h: number; parent: string | null };
@@ -66,11 +88,19 @@ export function areaName(area: string): string {
   return a;
 }
 
-/** Where the area row is: 48 px under the lower of the top frames, from the left edge of the leftmost (0 with none). */
+/** Where the area row is: 48 px under the lower of the top frames, from the left edge of the leftmost (0 with none).
+ *  The chef's own window and any display window at the top level count too, so a canvas without the frames still
+ *  gets its cooks under them, never on them. */
 function row(nodes: Node[]) {
-  const top = [CHEF, VIEW].flatMap((title) => nodes.find((n) => n.kind === "group" && !n.parent && n.title === title) ?? []);
+  const frames = [CHEF, VIEW].flatMap((title) => nodes.find((n) => n.kind === "group" && !n.parent && n.title === title) ?? []);
+  const bare = nodes.filter((n) => !n.parent && n.kind !== "group" && (n.title === CHEF || PAGES.includes(n.kind)));
+  const top = [...frames, ...bare];
   return { x: top.length ? Math.min(...top.map((n) => n.x)) : 0, y: Math.max(0, ...top.map((n) => n.y + n.h + GAP.area)) };
 }
+
+/** The first terminal or frame id in a nodeterm reply: `opened 1 terminal(s): term-…`, `grouped 1 node(s) into group-…`. */
+export const nodeId = (reply: string) => /\bterm-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
+export const groupId = (reply: string) => /\bgroup-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
 
 /** What open-cook made: the ids its records name, and each top-level frame holding only windows they name. */
 export function ours(nodes: Node[], recorded: ReadonlySet<string>): Set<string> {
@@ -238,11 +268,63 @@ export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlyS
   const mine = ours(now, recordedIds);
   const merge = mergeCalls(now, mine);
   if (dryRun) return [...merge, ...windowCalls(now, mine), ...placeCalls(now, mine)];
-  const go = guard(run, mine);
+  const go = guard(keep(run), mine);
   for (const c of merge) go(c);
   const first = windowCalls(merge.length ? list(run) : now, mine);
   for (const c of first) go(c);
   const second = placeCalls(list(run), mine);
   for (const c of second) go(c);
   return [...merge, ...first, ...second];
+}
+
+/** `run` whose every place puts back, straight after, the size of each window it moved: the node placed, or every
+ *  window in a frame placed (CANVAS-4). Every other call passes straight through. */
+export function keep(run: Run): Run {
+  return (c) => {
+    if (c[0] !== "place") return run(c);
+    const placed = new Set((c.find((a) => a.startsWith("--nodes="))?.slice(8) ?? "").split(","));
+    const before = list(run);
+    const byId = new Map(before.map((n) => [n.id, n]));
+    const moved = (n: Node | undefined): boolean => !!n && (placed.has(n.id) || moved(byId.get(n.parent ?? "")));
+    const reply = run(c);
+    const now = new Map(list(run).map((n) => [n.id, n]));
+    for (const b of before) {
+      const a = now.get(b.id);
+      if (b.kind !== "group" && a && (a.w !== b.w || a.h !== b.h) && moved(b)) run(["resize", `--nodes=${b.id}`, `--width=${b.w}`, `--height=${b.h}`]);
+    }
+    return reply;
+  };
+}
+
+/** Puts the display window `display` in the chef's view (CANVAS-3): in the Your view frame, made around it when the
+ *  canvas has none, sized 2088 by 1104, the frame arranged as a row and placed 48 px right of the Executive chef
+ *  frame at its top, that frame made around the chef's terminal when there is none. Returns the view's frame and the
+ *  titles of the frames it made. */
+export function showView(run: Run, display: string): { view: string; made: string[] } {
+  const go = keep(run);
+  const nodes = list(go);
+  const frame = (title: string) => nodes.find((n) => n.kind === "group" && !n.parent && n.title === title)?.id ?? null;
+  const made: string[] = [];
+  const wrap = (id: string, title: string) => {
+    const g = groupId(go(["group", `--nodes=${id}`, `--label=${title}`]));
+    if (!g) throw new NodetermError("canvas-call", `nodeterm group --nodes=${id} --label=${title} made no frame`);
+    made.push(title);
+    return g;
+  };
+  const term = nodes.find((n) => n.kind !== "group" && !n.parent && n.title === CHEF);
+  const chef = frame(CHEF) ?? (term ? wrap(term.id, CHEF) : null);
+  // A window opens beside its opener, which may be inside a frame: out of it first, as nodeterm groups only loose nodes.
+  const parent = nodes.find((n) => n.id === display)?.parent ?? null;
+  let view = frame(VIEW);
+  if (view && parent !== view) go(["move", `--nodes=${display}`, `--group=${view}`]);
+  if (!view) {
+    if (parent) go(["move", `--nodes=${display}`, "--group=top"]);
+    view = wrap(display, VIEW);
+  }
+  go(["resize", `--nodes=${display}`, `--width=${DISPLAY.width}`, `--height=${DISPLAY.height}`]);
+  go(["arrange", `--group=${view}`, "--layout=row", `--gap=${GAP.window}`]);
+  const now = list(go);
+  const [c, v] = [chef, view].map((id) => now.find((n) => n.id === id));
+  if (c && v && (v.x !== c.x + c.w + GAP.area || v.y !== c.y)) go(["place", `--nodes=${view}`, `--x=${c.x + c.w + GAP.area}`, `--y=${c.y}`]);
+  return { view, made };
 }

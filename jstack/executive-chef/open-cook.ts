@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
-import { areaFrame, areaName, type Call, guard, list, NodetermError, nextSlot, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
+import { areaFrame, areaName, type Call, groupId, guard, keep, list, NodetermError, nextSlot, nodeId, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
 import { EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
 
@@ -195,10 +195,6 @@ export function keepWithOrder(root: string, order: string, slice: string, sent: 
   return files.map(([rel]) => rel);
 }
 
-/** The first terminal or frame id in a nodeterm reply: `opened 1 terminal(s): term-…`, `grouped 1 node(s) into group-…`. */
-export const nodeId = (reply: string) => /\bterm-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
-export const groupId = (reply: string) => /\bgroup-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
-
 // Requirement: COOK-1 One cook to a station
 // open-cook MUST refuse a slice whose cook is still running, even when station reclaim has released the lease,
 // naming the pid and what to do, and make nothing. Two cooks in one station overwrite each other's work (fault F33).
@@ -295,7 +291,7 @@ export function startCook(sh: Shell, open: (n: number) => Call, sent: string, mi
  *  nothing more runs. Every change goes through `guard`; a frame made is added to `mine`. Returns the frame and
  *  the failures, in order. */
 export function settle(run: Run, node: string, frame: string | null, area: string, title: string, mine: Set<string>) {
-  const go = guard(run, mine);
+  const go = guard(keep(run), mine);
   const failed: string[] = [];
   let stop = false;
   const step = (f: () => unknown) => {
