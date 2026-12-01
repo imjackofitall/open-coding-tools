@@ -25,6 +25,8 @@ const SCRIPT = fileURLToPath(new URL("measure.ts", import.meta.url));
 const SCRATCH = fileURLToPath(new URL("../../.scratch/test/ms1-measure/", import.meta.url));
 
 const at = (hhmm: string) => Date.parse(`2026-01-01T${hhmm}:00Z`);
+// Every wave in these records is over a day old by now, so each verdict judges its numbers.
+const LATER = Date.parse("2026-01-03T00:00:00Z");
 const row = (hhmm: string, phase: string, decision: string, rest: Partial<Row> = {}): Row => ({
   ts: `2026-01-01T${hhmm}:00+00:00`,
   phase,
@@ -81,7 +83,7 @@ const records: Records = {
   ledgers: ["work/trail", "work/faults.tsv"],
 };
 
-const report = measure(records);
+const report = measure(records, LATER);
 const wave = (n: number) => report.waves.find((w) => w.wave === n)!.metrics;
 
 test("wave 1 runs from the trail's first row, so the plan's baseline is its row; later waves start at open rows naming them", () => {
@@ -178,32 +180,33 @@ test("MEASURE-2 H2 and H5 each count one cause on the faults module's CAUSES lis
   );
 });
 
-// Wave 1: AA1 escapes its lane 5 minutes after its pass; F1 and F2, both the chef's, are filed. Wave 2: BB1 passes
-// its lane 2 minutes after its pass; the coordinator commits the fault log with code; F3, the chef's, is filed.
+// Wave 1: AA1 escapes its lane 5 minutes after its pass; F1 and F2, both the chef's, are filed. Wave 2, from 10:30:
+// BB1 passes its lane 2 minutes after its pass; the coordinator commits the fault log with code; F3, the chef's, is filed.
+const twoWaves: Records = {
+  rows: [
+    row("10:00", "open", "AA1 cook opened", { why: "wave 1" }),
+    row("10:10", "lane", "AA1 gates", { result: "ISSUES" }),
+    row("10:12", "review", "F1 and F2 filed"),
+    row("10:30", "open", "BB1 cook opened", { why: "wave 2" }),
+    row("10:40", "lane", "BB1 gates", { result: "PASS" }),
+    row("10:41", "review", "F3 filed"),
+  ],
+  events: [
+    { key: "AA1", result: "pass", at: at("10:05") },
+    { key: "BB1", result: "pass", at: at("10:38") },
+  ],
+  faults: [
+    { id: "F1", source: "chef", cause: "cost-the-chef-attention" },
+    { id: "F2", source: "chef", cause: "two-on-one-thing" },
+    { id: "F3", source: "chef", cause: "check-missed-it" },
+  ],
+  commits: [{ sha: "5555555aaaa", at: at("10:41"), subject: "F3 and its fix", files: ["jstack/a.ts", "work/faults.tsv"] }],
+  ledgers: ["work/faults.tsv"],
+};
+
 test("MEASURE-1 on a two-wave kitchen each hypothesis's by_wave is that wave's own, H6 falling from 2 to 1", () => {
-  const r = measure({
-    rows: [
-      row("10:00", "open", "AA1 cook opened", { why: "wave 1" }),
-      row("10:10", "lane", "AA1 gates", { result: "ISSUES" }),
-      row("10:12", "review", "F1 and F2 filed"),
-      row("10:30", "open", "BB1 cook opened", { why: "wave 2" }),
-      row("10:40", "lane", "BB1 gates", { result: "PASS" }),
-      row("10:41", "review", "F3 filed"),
-    ],
-    events: [
-      { key: "AA1", result: "pass", at: at("10:05") },
-      { key: "BB1", result: "pass", at: at("10:38") },
-    ],
-    faults: [
-      { id: "F1", source: "chef", cause: "cost-the-chef-attention" },
-      { id: "F2", source: "chef", cause: "two-on-one-thing" },
-      { id: "F3", source: "chef", cause: "check-missed-it" },
-    ],
-    commits: [{ sha: "5555555aaaa", at: at("10:41"), subject: "F3 and its fix", files: ["jstack/a.ts", "work/faults.tsv"] }],
-    ledgers: ["work/faults.tsv"],
-  });
   assert.deepEqual(
-    r.hypotheses.map((h) => [h.id, h.by_wave.map((w) => [w.wave, w.number])]),
+    measure(twoWaves, LATER).hypotheses.map((h) => [h.id, h.by_wave.map((w) => [w.wave, w.number])]),
     [
       ["H1", [[1, 1], [2, 0]]],
       ["H2", [[1, 1], [2, 0]]],
@@ -213,6 +216,17 @@ test("MEASURE-1 on a two-wave kitchen each hypothesis's by_wave is that wave's o
       ["H6", [[1, 2], [2, 1]]],
     ],
   );
+});
+
+test("MEASURE-6 a wave opened a minute ago is too soon to say, not Yes or No", () => {
+  assert.equal(
+    render(measure(twoWaves, at("10:31")), "t.tsv").split("\n")[1],
+    "Too soon to say. Wave 2 is under a day old: chef corrections can be compared wave over wave from 2026-01-02 10:30 UTC, in 24 hours.",
+  );
+});
+
+test("MEASURE-6 two full waves still give a Yes or No", () => {
+  assert.equal(render(measure(twoWaves, Date.parse("2026-01-02T10:30:00Z")), "t.tsv").split("\n")[1], "Yes. Chef corrections fell wave over wave: 2, 1.");
 });
 
 test("MEASURE-3 the plain report opens with what it is, a verdict per hypothesis and whether anything needs the chef", () => {
@@ -344,4 +358,9 @@ test("the CLI measures a kitchen from its files, events (relative or absolute) a
   const lost = spawnSync(process.execPath, [SCRIPT], { cwd: path.join(SCRATCH, "jstack"), encoding: "utf8" });
   assert.equal(lost.status, 1);
   assert.match(lost.stderr, /no kitchen.config in .*: run from the kitchen's root/);
+
+  // From a station's root, a worktree without the kitchen's work/ folder, it measures the main checkout.
+  const station = path.join(SCRATCH, "station");
+  execFileSync("git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "--detach", station], { cwd: SCRATCH });
+  assert.equal(JSON.parse(execFileSync(process.execPath, [SCRIPT, "--json", "--events", events], { cwd: station, encoding: "utf8" })).counts.rows, 3);
 });

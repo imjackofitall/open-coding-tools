@@ -5,11 +5,12 @@
 //
 //   node jstack/executive-chef/measure.ts [--order NAME] [--events DIR] [--json]
 //
-// Run from the kitchen's root. The trail and fault log come from kitchen.config [paths.shared] (`trail`, `faults`);
+// Run from the kitchen's root, or a station's root, which measures the main checkout's: no station holds the
+// kitchen's private records. The trail and fault log come from kitchen.config [paths.shared] (`trail`, `faults`);
 // --order picks <trail>/<NAME>.tsv when the trail folder holds more than one. Events default to $COOK_ORCH/events,
 // the main checkout's, so a run from a station counts the kitchen's events, not the station's empty folder; with
 // no COOK_ORCH, to .scratch/orchestration/events. Plain Node 24, no dependencies: measure() is pure over parsed
-// records, and load() is the only part that reads files or runs git.
+// records and the time it is given, and load() is the only part that reads files or runs git.
 //
 // Requirement: MEASURE-1 The report names all six hypotheses, each with its number and the records it read
 // `measure.ts --json` SHALL hold one entry for each of the plan's six hypotheses, H1 to H6, in order: its claim, its
@@ -47,7 +48,16 @@
 // before the first fault, and the kitchen with nothing wrong is one worth measuring.
 // Scenario: WHEN the fault log does not exist THEN H2, H5 and H6 read 0 and the report says no faults are logged.
 // Relied on: MEASURE-5 a kitchen with no fault log reports H2, H5 and H6 as 0 and says no faults are logged
-import { execFileSync } from "node:child_process";
+//
+// Requirement: MEASURE-6 A wave under a day old gives no verdict on the trend
+// H6 SHALL be "can't judge yet" while the newest wave is under a day old, and SHALL say from when, and in how many
+// hours, it can judge. A wave younger than that holds too little to compare: seconds into wave 2, its 0 corrections
+// read as a fall from 16. A day, not a count of rows, because cooks opened from cards write no open row, so a row
+// count may never fill.
+// Scenario: WHEN wave 2 opened a minute ago THEN the report's second line says too soon, and when it can judge.
+// Relied on: MEASURE-6 a wave opened a minute ago is too soon to say, not Yes or No
+// Relied on: MEASURE-6 two full waves still give a Yes or No
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -119,6 +129,7 @@ const HASH = /(?<!(?:main|at) )\b[0-9a-f]{7,40}\b/g;
 
 const ms = (ts: string) => Date.parse(ts);
 const round1 = (n: number) => Math.round(n * 10) / 10;
+const HOUR = 3_600_000;
 const keys = (text: string): string[] => text.match(KEY) ?? [];
 const list = (xs: string[]) => xs.join(", ");
 // A lane cook, L-<slice>, runs the lane on another cook's plate; it builds nothing, so it is never a plate.
@@ -132,7 +143,7 @@ const named = (r: Row) => (r.slice === undefined ? plateKeys(r.decision) : r.sli
 // the overall metrics and every wave's.
 type Measured = { number: number | null; text: string };
 const faultText = (f: { count: number; ids: string[] }): Measured => ({ number: f.count, text: f.count ? `${f.count}: ${list(f.ids)}` : "none" });
-type Judge = (m: Metrics, waves: Metrics[]) => [Verdict, string];
+type Judge = (m: Metrics, waves: Report["waves"], now: number) => [Verdict, string];
 const HYPOTHESES: (Omit<Hypothesis, "number" | "text" | "verdict" | "why" | "by_wave" | "read"> & { read: Kind[]; of: (m: Metrics) => Measured; judge: Judge })[] = [
   {
     id: "H1",
@@ -207,9 +218,17 @@ const HYPOTHESES: (Omit<Hypothesis, "number" | "text" | "verdict" | "why" | "by_
     refuted_by: "not falling wave over wave",
     read: ["faults", "trail"],
     of: (m) => faultText(m.chef_corrections),
-    judge: (_, waves) => {
+    judge: (_, waves, now) => {
       if (waves.length < 2) return ["can't judge yet", 'Only one wave so far: no open row says "wave 2"'];
-      const n = waves.map((w) => w.chef_corrections.count);
+      const newest = waves[waves.length - 1];
+      const ready = ms(newest.from!) + 24 * HOUR;
+      const hours = Math.ceil((ready - now) / HOUR);
+      if (now < ready)
+        return [
+          "can't judge yet",
+          `Wave ${newest.wave} is under a day old: chef corrections can be compared wave over wave from ${new Date(ready).toISOString().slice(0, 16).replace("T", " ")} UTC, in ${hours} hour${hours === 1 ? "" : "s"}`,
+        ];
+      const n = waves.map((w) => w.metrics.chef_corrections.count);
       return n.every((x, i) => !i || x < n[i - 1])
         ? ["holds", `Chef corrections fell wave over wave: ${n.join(", ")}`]
         : ["refuted", `Chef corrections did not fall wave over wave: ${n.join(", ")}`];
@@ -420,7 +439,8 @@ function explain(f: Facts, all: Metrics): Explain {
   };
 }
 
-export function measure(rec: Records): Report {
+/** `now`: the time to judge at, in ms, so a wave's age is the caller's to give. */
+export function measure(rec: Records, now: number): Report {
   const rows = [...rec.rows].sort((a, b) => ms(a.ts) - ms(b.ts));
   const facts = gather(rows, rec);
   const ws = waves(rows);
@@ -433,9 +453,8 @@ export function measure(rec: Records): Report {
   const metrics = summarise(facts, () => true);
   const counts = { rows: rows.length, events: rec.events.length, faults: rec.faults.length, commits: facts.commits.length };
   const read: Record<Kind, number> = { trail: counts.rows, events: counts.events, faults: counts.faults, git: counts.commits };
-  const waveMetrics = per.map((w) => w.metrics);
   const hypotheses = HYPOTHESES.map(({ of, judge, read: kinds, ...h }) => {
-    const [verdict, why] = judge(metrics, waveMetrics);
+    const [verdict, why] = judge(metrics, per, now);
     return {
       ...h,
       ...of(metrics),
@@ -564,6 +583,15 @@ function trailFile(dir: string, order: string | undefined): string {
   throw new Error(tsvs.length ? `${dir} holds ${tsvs.length} orders; name one with --order (${tsvs.map((f) => f.slice(0, -4)).join(", ")})` : `${dir} holds no trail .tsv`);
 }
 
+/** The kitchen a run from `cwd` measures: the main checkout when `cwd` is a station's root, else `cwd`. */
+function kitchenAt(cwd: string): string {
+  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd, encoding: "utf8" });
+  if (r.status !== 0) return cwd;
+  const [tree, common] = r.stdout.trim().split("\n");
+  // A submodule's common dir is under .git/modules: only a worktree of a main checkout shares its .git.
+  return path.basename(common) === ".git" && tree === fs.realpathSync(cwd) ? path.dirname(common) : cwd;
+}
+
 /** `from`: where each record was read, as the report names it. `broken`: fault log lines not counted. */
 export type Loaded = { records: Records; source: string; from: Record<Kind, string>; broken: string[] };
 
@@ -629,12 +657,12 @@ function main(argv: string[]) {
   try {
     // The main checkout's events, through COOK_ORCH (open-cook sets it), so a run from a station counts the kitchen's.
     const events = values.events ?? (process.env.COOK_ORCH ? path.join(process.env.COOK_ORCH, "events") : ".scratch/orchestration/events");
-    loaded = load(process.cwd(), { order: values.order, events });
+    loaded = load(kitchenAt(process.cwd()), { order: values.order, events });
   } catch (e) {
     console.error(`measure: ${(e as Error).message}`);
     process.exit(1);
   }
-  const report = measure(loaded.records);
+  const report = measure(loaded.records, Date.now());
   const hypotheses = report.hypotheses.map((h) => ({ ...h, read: h.read.map((r) => ({ ...r, from: loaded.from[r.record] })) }));
   process.stdout.write(
     values.json ? `${JSON.stringify({ source: loaded.source, ...report, hypotheses, broken: loaded.broken }, null, 2)}\n` : render(report, loaded.source, loaded.broken),
