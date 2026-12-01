@@ -41,7 +41,7 @@ Agents work the board through `node kitchen/cli/jstack.ts card`, which every kit
 
 | Verb | Does |
 |---|---|
-| `card list [--ready]` | every card, or only the ones a human marked Ready |
+| `card list [--ready]` | every card, or only the ones a human marked Ready; an archived card is marked so, and never listed as ready. Only the chef archives a card, from its menu on the board (it needs the owner key); it keeps its file and ID, so no new card takes its number |
 | `card show <id>` | one card: the human's words, its acceptance items, claims, suggestions and log |
 | `card propose <area> --title <line> --agent <name> [--body <text>] [--priority P0-P3] [--slice <line>]… [--check <line> (--command <command> \| --how look)]… [--estimate <range> --confidence 1-5 --why <line>]` | proposes a card: a new idea in the area, the agent named on it, its slices and proposed priority in its words, five researched checks as suggested checks for the chef to accept or reject, each with its metric, and its size as the agent's estimate; the chef sets the priority |
 | `card take <id> --agent <name>` | takes a Ready card and moves it to Doing |

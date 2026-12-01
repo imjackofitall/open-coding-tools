@@ -38,7 +38,9 @@ export type Action =
   /** On a check, `text`, `how` and `command` accept it in the human's own words and metric. */
   | { do: "decide"; suggestion: string; state: "accepted" | "rejected"; text?: string; how?: Item["how"]; command?: string | null }
   | { do: "verify"; item: string; result: "pass" | "fail"; note?: string | null }
-  | { do: "log"; text: string };
+  | { do: "log"; text: string }
+  /** The chef's: off the lanes and out of Waiting on you, its file and ID kept; or back again. */
+  | { do: "archive"; archived: boolean };
 
 const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "suggestWords", "estimate", "log"];
 const HUMAN_ONLY_MOVES: Status[] = ["idea", "ready", "done"];
@@ -123,12 +125,14 @@ export function humanOnly(was: Card | null, now: Card): string | null {
     if (now.status !== "idea" || !now.agent) return `it makes a new card in ${now.status}${now.agent ? "" : " with no agent proposing it"}`;
     if (now.priority) return "it makes a new card with a priority";
     if (now.acceptance.length) return "it makes a new card with acceptance items";
+    if (now.archived) return "it makes a new card archived";
     if (now.estimate && (!agents(now.estimate) || now.estimate.by !== now.agent)) return "it makes a new card with a size its agent did not estimate";
     // A proposal may carry the checks its agent suggests, still open: they are not acceptance items until a human accepts them.
     if (now.suggestions.some((s) => s.kind !== "check" || s.state !== "open" || s.by !== now.agent)) return "it makes a new card with suggestions other than its agent's open checks";
     return null;
   }
   for (const k of ["id", "title", "area", "owner", "priority", "created", "body"] as const) if (was[k] !== now[k]) return `it changes the ${k}`;
+  if (was.archived !== now.archived) return now.archived ? "it archives the card" : "it brings the card back from the archive";
   if (!same(was.estimate, now.estimate) && !(was.status === "idea" && agents(now.estimate) && (!was.estimate || agents(was.estimate)))) return "it changes the size";
   const took = was.status === "ready" && now.status === "doing" && !!now.agent;
   if (was.status !== now.status && !took && !(was.status === "doing" && now.status === "review"))
@@ -159,8 +163,14 @@ export function humanOnly(was: Card | null, now: Card): string | null {
 /** The card after `action` by `who` at time `at`, with `updated` and the log line set. Throws Refused. */
 export function apply(card: Card, action: Action, who: Actor, at: string): Card {
   if (who.kind === "agent" && !AGENT_MAY.includes(action.do))
-    no(action.do === "verify" ? "agents never verify; a human gives the verdict" : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : "change acceptance items or priority"}`);
+    no(
+      action.do === "verify"
+        ? "agents never verify; a human gives the verdict"
+        : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : action.do === "archive" ? "archive a card" : "change acceptance items or priority"}`,
+    );
   if (who.kind === "human" && action.do === "claim") no("claims are an agent's; a human verifies");
+  // An archived card is put away: nothing changes it but bringing it back, or a line in its log.
+  if (card.archived && action.do !== "archive" && action.do !== "log") no(`${card.id} is archived; bring it back from the archive first`, "archived");
   const c: Card = { ...card, acceptance: card.acceptance.map((i) => ({ ...i })), suggestions: card.suggestions.map((s) => ({ ...s })) };
   const item = (id: string) => c.acceptance.find((i) => i.id === id) ?? no(`${card.id} has no acceptance item ${id}`);
   const unlocked = () => card.status === "done" && no(`${card.id} is done; move it back before changing its acceptance items`);
@@ -173,6 +183,11 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       said = action.field === "title" ? "edited the title" : "edited the words";
       break;
     }
+    case "archive":
+      if (!!card.archived === action.archived) no(`${card.id} is ${action.archived ? "already archived" : "not archived"}`);
+      c.archived = action.archived ? at : null;
+      said = action.archived ? "archived" : "brought back from the archive";
+      break;
     case "priority":
       c.priority = action.priority;
       said = action.priority ? `set the priority to ${action.priority}` : "cleared the priority";

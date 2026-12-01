@@ -21,6 +21,7 @@ const card = (over: Partial<Card> = {}): Card => ({
   priority: null,
   created: "2026-11-30T12:00:00Z",
   updated: "2026-11-30T12:00:00Z",
+  archived: null,
   acceptance: [],
   suggestions: [],
   log: [{ at: "2026-11-30T12:00:00Z", by: "Ben", text: "created" }],

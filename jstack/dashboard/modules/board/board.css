@@ -123,8 +123,8 @@
 .dash .board-lane-move { display: inline-flex; align-items: center; }
 .dash .board-arrow { display: inline-flex; padding: 2px; border: 0; background: none; color: var(--secondary); cursor: pointer; }
 .dash .board-arrow:disabled { opacity: .3; cursor: default; }
-.dash :is(.board-size, .board-lane-name) { display: inline-flex; align-items: center; gap: .15rem; font: 700 .66rem/1.5 var(--mono); padding: 0 .4rem; border: 1px solid var(--edge); border-radius: 999px; color: var(--secondary); }
-:root[data-scheme="sketchbook"] .dash :is(.board-size, .board-lane-name) { border: 1.3px solid var(--ink); border-radius: 20px 16px 21px 17px; color: var(--ink); background: var(--paper); }
+.dash :is(.board-size, .board-lane-name, .board-archived) { display: inline-flex; align-items: center; gap: .15rem; font: 700 .66rem/1.5 var(--mono); padding: 0 .4rem; border: 1px solid var(--edge); border-radius: 999px; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash :is(.board-size, .board-lane-name, .board-archived) { border: 1.3px solid var(--ink); border-radius: 20px 16px 21px 17px; color: var(--ink); background: var(--paper); }
 .dash .board-size, .dash .board-paper .board-lane-name { margin-left: auto; }
 .dash .board-title { font: 600 .9rem/1.35 var(--font); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 :root[data-scheme="sketchbook"] .dash .board-title { font: 600 16px/1.3 var(--display); }

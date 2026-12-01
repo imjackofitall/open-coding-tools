@@ -10,7 +10,7 @@ import BoardView from "./view";
 const at = Date.parse("2026-11-30T12:00:00Z");
 const base: Card = {
   id: "PS-1", title: "Idea with <b>tags</b>", area: "studio", status: "idea", owner: "Ben", agent: null, estimate: null, priority: null,
-  created: "2026-11-30T09:00:00Z", updated: "2026-11-30T09:00:00Z", acceptance: [], suggestions: [], log: [], body: "", file: ".plans/studio/cards/PS-1.md",
+  created: "2026-11-30T09:00:00Z", updated: "2026-11-30T09:00:00Z", archived: null, acceptance: [], suggestions: [], log: [], body: "", file: ".plans/studio/cards/PS-1.md",
 };
 const review: Card = {
   ...base, id: "PS-5", title: "Accents", status: "review", agent: "codex", estimate: { range: "0.3-0.7", confidence: "3", why: "Like the last board slice", by: "codex", at: "2026-11-30T09:00:00Z" },
@@ -60,7 +60,14 @@ describe("board view", () => {
     expect(html).not.toContain("board-list");
     // Compact on, Done and List off, as the board first opens.
     const toggles = [...html.matchAll(/aria-pressed="(true|false)"><svg.*?<\/svg> ([A-Za-z ]+)</g)].map((m) => [m[2], m[1]]);
-    expect(toggles).toEqual([["Needs me", "false"], ["Compact", "true"], ["Done", "false"], ["List", "false"]]);
+    expect(toggles).toEqual([["Needs me", "false"], ["Archived", "false"], ["Compact", "true"], ["Done", "false"], ["List", "false"]]);
+  });
+
+  it("keeps an archived card off the lanes and out of Waiting on you until the archive is shown", () => {
+    const put: Card = { ...review, id: "PS-8", title: "Put away", archived: "2026-11-30T11:30:00Z" };
+    const page = renderToStaticMarkup(<BoardView section={{ ...section, cards: [put, base] }} write={async () => ({ ok: true })} />);
+    expect(page).not.toContain('data-id="PS-8"');
+    expect(page).toContain("Nothing waits on you");
   });
 
   it("marks the card back for review in the strip and in its lane, the strip saying what is for the chef", () => {

@@ -308,6 +308,29 @@ describe("rules", () => {
     assert.throws(() => apply(c, { do: "priority", priority: "P0" }, { kind: "agent", name: "cook-1" }, stamp(new Date())), /may not change acceptance items or priority/);
     assert.equal(apply(c, { do: "priority", priority: "P0" }, { kind: "human", name: "Ben" }, stamp(new Date())).priority, "P0");
   });
+
+  test("only the chef archives a card: it keeps its file and ID, leaves the agents' list, and nothing changes it until he brings it back", () => {
+    const ben = { kind: "human", name: "Ben" } as const;
+    const cook = { kind: "agent", name: "cook-1" } as const;
+    const c = read("PS-13");
+    assert.throws(() => apply(c, { do: "archive", archived: true }, cook, stamp(new Date())), /agents may not archive a card/);
+    const put = apply(c, { do: "archive", archived: true }, ben, stamp(new Date()));
+    assert.deepEqual([put.archived, put.log.at(-1)?.text, humanOnly(c, put)], [put.updated, "archived", "it archives the card"]);
+    assert.throws(() => apply(put, { do: "move", to: "doing" }, cook, stamp(new Date())), /PS-13 is archived; bring it back/);
+    fs.writeFileSync(cardPath("PS-13"), serialiseCard(put));
+
+    // The list marks it; an agent never sees it as ready, and cannot take it.
+    assert.deepEqual(cli("list").env.data.cards.map((x: { id: string; archived: string | null }) => [x.id, !!x.archived]), [["PS-12", false], ["PS-13", true]]);
+    assert.deepEqual(cli("list", "--ready").env.data.cards, []);
+    assert.deepEqual(code(cli("take", "PS-13", "--agent", "cook-1")), [3, "archived"]);
+    // A proposal never takes an archived card's ID.
+    fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
+    fs.writeFileSync(cardPath("PS-12"), serialiseCard(apply(read("PS-12"), { do: "archive", archived: true }, ben, stamp(new Date()))));
+    assert.equal(cli("propose", "studio", "--title", "Next", "--agent", "exec-chef").env.data.id, "PS-14");
+
+    const back = apply(put, { do: "archive", archived: false }, ben, stamp(new Date()));
+    assert.deepEqual([back.archived, back.log.at(-1)?.text, humanOnly(put, back)], [null, "brought back from the archive", "it brings the card back from the archive"]);
+  });
 });
 
 describe("writes", () => {

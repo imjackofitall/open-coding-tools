@@ -53,6 +53,8 @@ export type Card = {
   priority: Priority | null;
   created: string;
   updated: string;
+  /** When the chef archived it, or null: an archived card keeps its file and its ID, off the lanes. */
+  archived: string | null;
   acceptance: Item[];
   suggestions: Suggestion[];
   log: Entry[];
@@ -67,7 +69,7 @@ export const ID = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/;
 class Bad extends Error {}
 type Obj = Record<string, unknown>;
 // `size` was the chef's S, M or L before cards carried an estimate: still read, never written.
-const KEYS = ["id", "title", "area", "status", "owner", "agent", "estimate", "size", "priority", "created", "updated", "acceptance", "suggestions", "log"];
+const KEYS = ["id", "title", "area", "status", "owner", "agent", "estimate", "size", "priority", "created", "updated", "archived", "acceptance", "suggestions", "log"];
 
 function obj(v: unknown, at: string, keys: string[]): Obj {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Bad(`${at}: must be a map`);
@@ -157,6 +159,8 @@ function front(v: unknown): Omit<Card, "body" | "file"> {
     priority: o.priority === null || o.priority === undefined ? null : one(o, "priority", "", PRIORITIES),
     created: str(o, "created", ""),
     updated: str(o, "updated", ""),
+    // A card written before cards could be archived is not.
+    archived: maybe(o, "archived", ""),
     acceptance: rows(o, "acceptance", item),
     suggestions: rows(o, "suggestions", suggestion),
     log: rows(o, "log", entry),
@@ -211,7 +215,7 @@ export function serialiseCard(c: Card): string {
   const top =
     head(["id", "title", "area", "status", "owner", "agent"]) +
     `estimate:${e ? `\n  ${block([["range", e.range], ["confidence", e.confidence], ["why", e.why], ["by", e.by], ["at", e.at]], 2)}` : " null\n"}` +
-    head(["priority", "created", "updated"]);
+    head(["priority", "created", "updated", "archived"]);
   const items = c.acceptance.map(
     (i) =>
       block([["id", i.id], ["text", i.text], ["how", i.how], ["command", i.command]], 4) +

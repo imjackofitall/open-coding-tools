@@ -66,9 +66,10 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
             ...waitingOnYou(s.cards).map((c) => ["waiting on you", c.id, c.title, asksOf(c).map((a) => a.what).join("; ")]),
             ...STATUSES.flatMap((st) =>
               s.cards
-                .filter((c) => c.status === st)
+                .filter((c) => c.status === st && !c.archived)
                 .map((c) => [LANE_NAMES[st], c.id, c.title, c.estimate ? sizeOf(c.estimate) : "", `${passed(c)} of ${c.acceptance.length} passed`, agentLine(c) ?? ""]),
             ),
+            ...s.cards.filter((c) => c.archived).map((c) => ["archived", c.id, c.title]),
           ]
         : [[s.pending ? "reading" : "missing", s.file, s.why]]),
       ...(s.line ? lineText(s.line, s.at) : []),

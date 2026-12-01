@@ -326,7 +326,7 @@ class CardError extends Error {
     this.fix = fix;
   }
 }
-const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "card-locked", "card-changed", "card-dirty", "commit-refused", "refused"];
+const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "refused"];
 
 type Lib = { card: typeof CardModule; rules: typeof RulesModule; store: typeof StoreModule };
 let lib: Lib;
@@ -356,6 +356,7 @@ const summary = (c: Card, rel: string) => ({
   estimate: c.estimate,
   priority: c.priority,
   updated: c.updated,
+  archived: c.archived,
   path: rel,
   acceptance: { items: c.acceptance.length, claimed: c.acceptance.filter((i) => i.claim).length, verified: c.acceptance.filter((i) => i.verified?.result === "pass").length },
 });
@@ -439,7 +440,8 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
         .map((p) => err("bad-card", `${p.file}: ${p.why}`, `git diff -- ${q(p.file)}`));
       const rows = cards
         .sort((x, y) => byOrder(x.file, y.file))
-        .filter((c) => !a.ready || c.status === "ready")
+        // An archived card is put away: never one for an agent to take.
+        .filter((c) => !a.ready || (c.status === "ready" && !c.archived))
         .map((c) => summary(c, c.file));
       return envelope(name, errors.length ? ISSUES : DONE, { cards: rows }, errors, sources);
     }
@@ -841,7 +843,7 @@ function printCard(env: Envelope) {
   if (env.verb === "card list") {
     for (const c of d.cards) {
       const n = c.acceptance;
-      console.log(`${c.id.padEnd(8)} ${c.status.padEnd(8)} ${n.verified}/${n.items} verified  ${c.title}${c.agent ? `  (${c.agent})` : ""}`);
+      console.log(`${c.id.padEnd(8)} ${c.status.padEnd(8)} ${n.verified}/${n.items} verified  ${c.title}${c.agent ? `  (${c.agent})` : ""}${c.archived ? "  [archived]" : ""}`);
     }
     if (!d.cards.length) console.log("no cards");
   } else if (env.verb === "card show") process.stdout.write(lib.card.serialiseCard(d as Card));

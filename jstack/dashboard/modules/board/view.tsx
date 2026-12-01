@@ -234,7 +234,9 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   const words = wordsOf(query);
   const areas = [...new Set(cards.map((c) => c.area))].sort();
   const filtered = !!(prefs.area || prefs.needs);
-  const keep = (c: Card) => c.id === jumped?.id || (matches(c, words) && (!prefs.area || c.area === prefs.area) && (!prefs.needs || asksOf(c).length > 0));
+  // An archived card is drawn only when the archive is shown, a search finds it, or a jump goes to it.
+  const keep = (c: Card) =>
+    c.id === jumped?.id || ((!c.archived || prefs.archived || words.length > 0) && matches(c, words) && (!prefs.area || c.area === prefs.area) && (!prefs.needs || asksOf(c).length > 0));
   const shown = sortCards(cards.filter(keep), prefs.sort);
   const strip = waitingOnYou(shown);
   // Done is drawn while its toggle is on, while a search finds a card in it, and for a jump to one of its cards.
@@ -243,9 +245,15 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   const line = s.line;
   const live = (c: Card) => liveOf(c, line?.cooks.ok ? line.cooks.value : [], line?.plates.ok ? line.plates.value : []);
   const face = (c: Card, tab: boolean, copy?: boolean) => (
-    <Face key={c.id} c={c} tab={tab} copy={copy} compact={prefs.compact} live={live(c)} onOpen={show} onMove={move} onCopy={copyOf} />
+    <Face key={c.id} c={c} tab={tab} copy={copy} compact={prefs.compact} live={live(c)} onOpen={show} onMove={move} onMenu={menu} />
   );
-  const copyOf = (c: Card, what: "id" | "path") => void (what === "id" ? copy(c.id, c.id) : copy(c.file, `${c.id}'s path`));
+  /** The card's More menu: copy its id or path, or (the chef's, with the owner key) archive it or bring it back. */
+  const menu = async (c: Card, what: More) => {
+    if (what === "id" || what === "path") return void (what === "id" ? copy(c.id, c.id) : copy(c.file, `${c.id}'s path`));
+    if (ro) return setSaid({ text: READ_ONLY, bad: true });
+    const r = await write("archive", { id: c.id, seen: c.updated, archived: what === "archive" });
+    setSaid(r.ok ? { text: what === "archive" ? `Archived ${c.id}. Show it with Archived, or find it by search.` : `Brought ${c.id} back.` } : { text: `${c.id} not changed: ${r.why}`, bad: true });
+  };
   const card = open ? cards.find((c) => c.id === open) : undefined;
   const none = words.length ? " for this search" : filtered ? " with these filters" : "";
 
@@ -299,6 +307,9 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
           <Menu label="Area" value={prefs.area} options={[{ value: "", label: "Every area" }, ...areas.map((a) => ({ value: a, label: a }))]} onChange={(area) => set({ area })} />
           <Toggle on={prefs.needs} onChange={(needs) => set({ needs })}>
             Needs me
+          </Toggle>
+          <Toggle on={prefs.archived} onChange={(archived) => set({ archived })}>
+            Archived
           </Toggle>
           {filtered && (
             <button type="button" className="board-link" onClick={() => set({ area: "", needs: false })}>
@@ -552,12 +563,14 @@ function Progress({ c }: { c: Card }) {
   );
 }
 
-type FaceProps = { c: Card; tab: boolean; copy?: boolean; compact: boolean; live: Live; onOpen: (id: string) => void; onMove: Move; onCopy: (c: Card, what: "id" | "path") => void };
+/** What a card's More menu does. */
+type More = "id" | "path" | "archive" | "unarchive";
+type FaceProps = { c: Card; tab: boolean; copy?: boolean; compact: boolean; live: Live; onOpen: (id: string) => void; onMove: Move; onMenu: (c: Card, what: More) => void };
 
 /** A card on the board: its id, its priority, what is for you, More and its lane on the head; the title in two
  *  lines; the live line from the kitchen's records; its checks as segments; who is on it. Compact off adds its words
  *  and checks. Its copy in Waiting on you is short: id, priority, title and, in words, what waits on the chef. */
-function Face({ c, tab, copy, compact, live, onOpen, onMove, onCopy }: FaceProps) {
+function Face({ c, tab, copy, compact, live, onOpen, onMove, onMenu }: FaceProps) {
   const asks = asksOf(c);
   const n = forYou(c);
   const pri = priorityOf(c);
@@ -587,22 +600,30 @@ function Face({ c, tab, copy, compact, live, onOpen, onMove, onCopy }: FaceProps
         )}
         {!copy && (
           <span className="board-controls">
-            <Menu
+            <Menu<More | "">
               label={`${c.id} more`}
               className="board-more"
               value=""
               options={[
                 { value: "id", label: "Copy id" },
                 { value: "path", label: "Copy path" },
+                c.archived ? { value: "unarchive", label: "Bring back from the archive" } : { value: "archive", label: "Archive" },
               ]}
-              onChange={(v) => v && onCopy(c, v as "id" | "path")}
+              onChange={(v) => v && onMenu(c, v)}
               trigger={<Ellipsis aria-hidden size={14} strokeWidth={2} />}
             />
             <LaneMove c={c} onMove={onMove} />
           </span>
         )}
       </div>
-      <p className="board-title">{c.title}</p>
+      <p className="board-title">
+        {c.archived && (
+          <>
+            <span className="board-archived">Archived</span>{" "}
+          </>
+        )}
+        {c.title}
+      </p>
       {copy && (
         <p className="board-wants">
           <b>For you</b> {asks.map((a) => a.what).join("; ")}
@@ -978,6 +999,11 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
             )}
           </p>
           {!by && agentLine(c) && <p className="board-agent">{agentLine(c)}</p>}
+          {c.archived && (
+            <p className="board-agent">
+              Archived <Age since={Date.parse(c.archived)} />: off the lanes, and nothing changes it until you bring it back from its menu.
+            </p>
+          )}
         </header>
         {ro && (
           <p className="board-readonly" role="note">

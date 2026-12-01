@@ -9,9 +9,10 @@ is the one reader and writer; jstack's CLI (`cli/jstack.ts card`) writes through
 1. `---\n`, the front matter, `---\n`, a blank line `\n`, then the body exactly as the human wrote it.
    A reader drops that one blank line and keeps the rest of the body as is.
 2. Keys always in this order, every key written, even when null:
-   - card: `id title area status owner agent estimate priority created updated acceptance suggestions log`
-     (a card written before `priority` existed reads as `priority: null`; one with the old chef's `size` reads
-     as `estimate: null`, its size dropped)
+   - card: `id title area status owner agent estimate priority created updated archived acceptance suggestions log`
+     (a card written before `priority` existed reads as `priority: null`, and one before `archived` as
+     `archived: null`; one with the old chef's `size` reads as `estimate: null`, its size dropped). `archived` is
+     null, or the time the chef archived it: the card keeps its file and ID, off the lanes
    - estimate: `range confidence why by at`: `range` in % of the chef's week (`"0.3-0.7"`), `confidence` `"1"`
      to `"5"`; `confidence` and `why` are null when the chef set the range himself
    - acceptance item: `id text how command claim verified`

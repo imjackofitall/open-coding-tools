@@ -153,6 +153,7 @@ export async function create(
     priority: null,
     created: at,
     updated: at,
+    archived: null,
     acceptance: [],
     suggestions: (input.checks?.length ? checkSet(input.checks) : []).map((k, n) => ({ id: `s${n + 1}`, by: who.name, at, kind: "check", ...k, state: "open" })),
     log: [{ at, by: who.name, text: who.kind === "agent" ? "proposed" : "created" }, ...(estimate ? [{ at, by: who.name, text: estimated(estimate) }] : [])],

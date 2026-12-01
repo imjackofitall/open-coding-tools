@@ -6,8 +6,9 @@
 // Done), one with a claimed check to sign off, one with suggested checks to accept, one with an open suggestion,
 // an idea with a check (to approve, which moves it to Ready), and an idea an agent proposed that the chef has not
 // given a priority (to refine or approve). Each such card SHALL also stay in its own lane, and say on its head how
-// many things are for the chef, and in the strip what they are. Nothing else is drawn there. Cards it cannot read
-// MUST show as Missing, never as nothing needed.
+// many things are for the chef, and in the strip what they are. Nothing else is drawn there: an archived card asks
+// nothing, and is drawn only when the chef shows the archive or searches. Cards it cannot read MUST show as Missing,
+// never as nothing needed.
 // Scenario: WHEN one card is in Review, one idea has a check and one Doing card has two open suggestions THEN the strip holds 3 cards.
 // Scenario: WHEN an agent proposed an idea and the chef set no priority THEN it waits on the chef to refine or approve.
 // Relied on: BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, suggestions to answer and proposals, and nothing else
@@ -42,6 +43,8 @@ export type Ask = { what: string; n: number; rank: number };
 
 /** What a card asks of the chef, most pressing first. Pure. */
 export function asksOf(c: Card): Ask[] {
+  // An archived card is put away: it asks the chef nothing.
+  if (c.archived) return [];
   const check = waiting(c).length;
   const checks = suggestedChecks(c).length;
   const open = c.suggestions.filter((s) => s.state === "open" && s.kind !== "check").length;
@@ -197,8 +200,8 @@ export function typedId(keys: string, ids: readonly string[]): { id: string | nu
 }
 
 /** How the chef last set the board, kept per browser. The board is always the default; the list only by choice. */
-export type Prefs = { view: "board" | "list"; sort: SortKey; area: string; needs: boolean; compact: boolean; done: boolean };
-export const DEFAULT_PREFS: Prefs = { view: "board", sort: "priority", area: "", needs: false, compact: true, done: false };
+export type Prefs = { view: "board" | "list"; sort: SortKey; area: string; needs: boolean; compact: boolean; done: boolean; archived: boolean };
+export const DEFAULT_PREFS: Prefs = { view: "board", sort: "priority", area: "", needs: false, compact: true, done: false, archived: false };
 
 /** The saved choices, each checked; anything unreadable falls back to the default. */
 export function readPrefs(raw: string | null): Prefs {
@@ -214,6 +217,7 @@ export function readPrefs(raw: string | null): Prefs {
     needs: s.needs === true,
     compact: s.compact !== false,
     done: s.done === true,
+    archived: s.archived === true,
   };
 }
 

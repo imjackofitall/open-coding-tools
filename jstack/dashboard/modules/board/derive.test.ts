@@ -17,7 +17,7 @@ const stdout = execFileSync(cmd!, args, { cwd: root, encoding: "utf8" });
 const s = module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 }, now: 1 } as never);
 
 const card = (c: Partial<Card>): Card => ({
-  id: "PS-9", title: "t", area: "studio", status: "doing", owner: "Ben", agent: "claude", estimate: null, priority: null, created: "", updated: "",
+  id: "PS-9", title: "t", area: "studio", status: "doing", owner: "Ben", agent: "claude", estimate: null, priority: null, created: "", updated: "", archived: null,
   acceptance: [], suggestions: [], log: [], body: "", file: "", ...c,
 });
 const claimed = (id: string, result: "pass" | "fail" = "pass") => ({ id, text: "t", how: "look" as const, command: null, claim: { result, evidence: "e", by: "claude", at: "", note: null }, verified: null });
@@ -60,6 +60,8 @@ test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, s
     card({ id: "A-8", status: "idea", agent: "executive chef", priority: "P1" }),
     // Its agent's suggested checks wait to be accepted; the proposal itself asks nothing more on top.
     card({ id: "A-9", status: "idea", agent: "executive chef", suggestions: [{ ...open("s1"), kind: "check" }, { ...open("s2"), kind: "check" }, { ...open("s3"), kind: "check", state: "replaced" }] }),
+    // Archived: put away, so it asks nothing, even back for review.
+    card({ id: "A-10", status: "review", acceptance: [claimed("a1")], archived: "2026-11-30T12:00:00Z" }),
   ];
   expect(waitingOnYou(cards).map((c) => [c.id, asksOf(c).map((a) => a.what), forYou(c)])).toEqual([
     ["A-4", ["mark Done", "2 checks to sign off"], 3],
@@ -96,10 +98,11 @@ test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, s
 
 test("BOARD-5 the board opens as lanes by priority with Compact on and Done and the list off, and keeps the chef's choices", () => {
   expect([own.modules[0], sampleConfig.modules[0], ownModules[0]?.id, sampleModules[0]?.id]).toEqual(["board", "board", "board", "board"]);
-  expect(DEFAULT_PREFS).toEqual({ view: "board", sort: "priority", area: "", needs: false, compact: true, done: false });
+  expect(DEFAULT_PREFS).toEqual({ view: "board", sort: "priority", area: "", needs: false, compact: true, done: false, archived: false });
   expect(readPrefs(null)).toEqual(DEFAULT_PREFS);
   expect(readPrefs("not json")).toEqual(DEFAULT_PREFS);
-  expect(readPrefs(JSON.stringify({ view: "list", sort: "title", area: "studio", needs: true, compact: false, done: true }))).toEqual({ view: "list", sort: "title", area: "studio", needs: true, compact: false, done: true });
+  const all = { view: "list", sort: "title", area: "studio", needs: true, compact: false, done: true, archived: true };
+  expect(readPrefs(JSON.stringify(all))).toEqual(all);
   // A saved value the board doesn't know falls back, never to the list.
   expect(readPrefs(JSON.stringify({ view: "table", sort: "urgency" }))).toEqual(DEFAULT_PREFS);
   // P0 first; a priority proposed in the card's words counts until the chef sets one; none comes last.
