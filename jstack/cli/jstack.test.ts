@@ -384,11 +384,10 @@ test("the real jstack synced into a throwaway repo, checked, then dash init, sto
   p = dash(k, "stop");
   assert.equal(p.status, 0, p.stderr);
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
-  // Type-check the config and everything it imports; node_modules resolve from the repo root.
-  fs.writeFileSync(
-    path.join(k, "dashboard/tsconfig.check.json"),
-    JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { types: ["node"] }, include: ["dash.config.ts", "core/**/*.d.ts"] }),
-  );
+  // Type-check everything in the kitchen's dashboard/, as its build (dash install) does; node_modules resolve from
+  // the repo root. The display's tests stay in jstack: they read fixtures a kitchen does not get.
+  assert.deepEqual(fs.globSync("dashboard/**/*.test.{ts,tsx}", { cwd: k }), []);
+  fs.writeFileSync(path.join(k, "dashboard/tsconfig.check.json"), JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { types: ["node"] } }));
   const tsc = spawnSync(TSC, ["--noEmit", "-p", path.join(k, "dashboard/tsconfig.check.json")], { encoding: "utf8", timeout: 120_000 });
   assert.equal(tsc.status, 0, tsc.stdout + tsc.stderr);
 });

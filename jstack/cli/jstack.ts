@@ -8,7 +8,7 @@
 // kitchen/jstack.lock. check refuses a copy whose hash no longer matches, because a change to a shared part lands
 // in jstack first. sync refuses too rather than overwrite a local edit. hooks wires the copied gates into an agent
 // runtime (<kitchen>/.claude/settings.json), or the git gates into git itself (core.hooksPath), which binds every
-// agent and the human alike. card is the agent's side of the board: list, show, take, claim, suggest, review,
+// agent and the human alike. card is the agent's side of the board: list, show, propose, take, claim, suggest, review,
 // log. It reads and writes cards through the one card library, dashboard/core/cards/, which needs the display's
 // dependencies (npm install); sync, check and hooks need nothing but Node.
 //
@@ -33,6 +33,9 @@ const DASH_PARTS = ["core", "app", "bin", "modules", "package.json", "tsconfig.j
   (p) => `dashboard/${p}`,
 );
 const SKIP = new Set([".DS_Store", "node_modules", ".next"]);
+// The display's own tests read jstack's fixtures, which a kitchen does not get, and a kitchen's build type-checks
+// every file in dashboard/: a copied test would fail it. So the display's tests stay in jstack.
+const DASH_TEST = /\.test\.tsx?$/;
 const LOCK = "jstack.lock";
 const DONE = 0;
 const ISSUES = 1;
@@ -87,6 +90,7 @@ function files(src: string): Record<string, string> {
     for (const d of fs.readdirSync(path.join(src, rel), { withFileTypes: true })) {
       if (SKIP.has(d.name)) continue;
       const r = `${rel}/${d.name}`;
+      if (r.startsWith("dashboard/") && DASH_TEST.test(d.name)) continue;
       if (d.isDirectory()) walk(r);
       else if (isFile(path.join(src, r))) out[r] = sha(path.join(src, r));
     }
@@ -346,6 +350,7 @@ const summary = (c: Card, rel: string) => ({
   owner: c.owner,
   agent: c.agent,
   size: c.size,
+  priority: c.priority,
   updated: c.updated,
   path: rel,
   acceptance: { items: c.acceptance.length, claimed: c.acceptance.filter((i) => i.claim).length, verified: c.acceptance.filter((i) => i.verified?.result === "pass").length },
@@ -372,7 +377,30 @@ function find(root: string, id: string, fix: (rest: string) => string): string {
   return `.plans/${area}/cards/${id}.md`;
 }
 
-export type CardArgs = { id?: string; item?: string; text?: string[]; agent?: string; result?: string; evidence?: string; note?: string; ready?: boolean };
+export type CardArgs = {
+  id?: string;
+  item?: string;
+  text?: string[];
+  agent?: string;
+  result?: string;
+  evidence?: string;
+  note?: string;
+  ready?: boolean;
+  title?: string;
+  body?: string;
+  priority?: string;
+  slice?: string[];
+};
+
+/** A proposed card's words: the agent's body, its slices, and the priority it proposes, which only the chef sets. */
+function proposal(a: CardArgs): string {
+  const parts = [
+    a.body?.trim(),
+    a.slice?.length ? `## Slices\n\n${a.slice.map((s) => `- ${s.trim()}`).join("\n")}` : "",
+    a.priority ? `Proposed priority: ${a.priority}. The chef sets it.` : "",
+  ].filter(Boolean);
+  return parts.length ? `${parts.join("\n\n")}\n` : "";
+}
 
 /** The agent's side of a card. `a` holds the verb's arguments; `argv` the command line, to re-run it. */
 export async function card(verb: string, kitchen: string, a: CardArgs, argv: string[] = []): Promise<Envelope> {
@@ -396,6 +424,14 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
         .filter((c) => !a.ready || c.status === "ready")
         .map((c) => summary(c, c.file));
       return envelope(name, errors.length ? ISSUES : DONE, { cards: rows }, errors, sources);
+    }
+    if (verb === "propose") {
+      // An agent's card is an idea with its agent set: the chef refines it, sets its priority and moves it on.
+      const who = a.agent?.trim() ?? "";
+      if (!who || /[\r\n]/.test(who)) throw new CardError("bad-text", "the agent's name must be one line of text", fix("card propose --help"));
+      const c = await lib.store.create(root, { area: a.id ?? "", title: a.title ?? "", body: proposal(a) }, { kind: "agent", name: who });
+      sources.push({ source: c.file, readAt: now() });
+      return envelope(name, DONE, { ...summary(c, c.file), did: c.log[0].text }, [], sources);
     }
     const id = a.id as string;
     const rel = find(root, id, fix);
@@ -802,7 +838,7 @@ function printStation(env: Envelope) {
   else console.log(`${d.path} and ${d.branch ?? "its detached head"} removed; their work is on ${MAIN}`);
 }
 
-type Opt = { type: "string" | "boolean"; required?: boolean; choices?: string[]; default?: string; meta?: string; help: string };
+type Opt = { type: "string" | "boolean"; required?: boolean; multiple?: boolean; choices?: string[]; default?: string; meta?: string; help: string };
 type Verb = { help: string; opts: Record<string, Opt>; args?: string[]; optional?: string; rest?: string };
 
 const KITCHEN: Opt = { type: "string", default: ".", meta: "KITCHEN_DIR", help: "the kitchen's root (default: here)" };
@@ -830,6 +866,18 @@ const VERBS: Record<string, Verb> = {
   },
   "card list": { help: "every card, by area", opts: { ready: { type: "boolean", help: "only cards a human has marked ready" }, kitchen: KITCHEN } },
   "card show": { help: "one card, as its file holds it", opts: { kitchen: KITCHEN }, args: ["CARD_ID"] },
+  "card propose": {
+    help: "propose a card: a new idea in <area>, for the chef to refine, prioritise and move on",
+    opts: {
+      title: { type: "string", required: true, meta: "LINE", help: "the card's title, one line" },
+      body: { type: "string", meta: "TEXT", help: "the card's words" },
+      priority: { type: "string", choices: ["P0", "P1", "P2", "P3"], help: "the priority you propose, written into the words; the chef sets it" },
+      slice: { type: "string", multiple: true, meta: "LINE", help: "one slice of the work; repeat for each" },
+      agent: { ...AGENT, required: true, help: "your name, as the card will show it" },
+      kitchen: KITCHEN,
+    },
+    args: ["AREA"],
+  },
   "card take": { help: "take a ready card: it moves to doing", opts: { agent: { ...AGENT, required: true, help: "your name, as the card will show it" }, kitchen: KITCHEN }, args: ["CARD_ID"] },
   "card claim": {
     help: "say an acceptance item passes or fails, with evidence",
@@ -881,7 +929,7 @@ function usageError(usage: string, why: string): never {
 }
 
 function parse(name: string, v: Verb, args: string[]): Record<string, any> {
-  const options = Object.fromEntries(Object.entries(v.opts).map(([k, o]) => [k, { type: o.type }])) as Record<string, { type: "string" | "boolean"; short?: string }>;
+  const options = Object.fromEntries(Object.entries(v.opts).map(([k, o]) => [k, { type: o.type, ...(o.multiple && { multiple: true }) }])) as Record<string, { type: "string" | "boolean"; multiple?: boolean; short?: string }>;
   options.json = { type: "boolean" };
   options.help = { type: "boolean", short: "h" };
   let r: { values: Record<string, any>; positionals: string[] };
@@ -925,7 +973,8 @@ export async function main(argv: string[]): Promise<number> {
   if (verb === "card") {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
-    env = await card(sub, a.kitchen, { id, item, text, agent: a.agent, result: a.result, evidence: a.evidence, note: a.note, ready: a.ready }, argv);
+    const { agent, result, evidence, note, ready, title, body, priority, slice } = a;
+    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice }, argv);
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "hooks") env = a.runtime === "git" ? gitHooks(a.kitchen, a["dry-run"]) : hooks(a.kitchen, a["dry-run"]);

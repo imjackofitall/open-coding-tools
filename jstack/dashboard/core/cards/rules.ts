@@ -1,11 +1,12 @@
 // What may change a card, and who may change it. Pure: a card and an action in, the new card out, or
 // Refused with the reason in plain words. The store (store.ts) and jstack's CLI (cli/jstack.ts) apply these rules.
-//   Humans do the thinking: they write the title, the body and the acceptance items, move cards, decide
+//   Humans do the deciding: they edit the words and the acceptance items, set the priority, move cards, decide
 //   suggestions and give the verdicts. Only a human moves a card to ready or done; done needs every item
 //   verified pass.
-//   An agent may take a ready card (to doing, `agent` set to its name), move its own card from doing to
-//   review, claim items on its own card, suggest, and add to the log. Nothing else.
-import type { Card, Item, Size, Status } from "./card.ts";
+//   An agent may propose a card (a new idea, `agent` set to its name, no priority and no acceptance items), take
+//   a ready card (to doing, `agent` set to its name), move its own card from doing to review, claim items on its
+//   own card, suggest, and add to the log. Nothing else.
+import type { Card, Item, Priority, Size, Status } from "./card.ts";
 
 export type Actor = { kind: "human" | "agent"; name: string };
 
@@ -22,6 +23,7 @@ export class Refused extends Error {
 export type Action =
   | { do: "edit"; field: "title" | "body"; was: string; to: string }
   | { do: "size"; size: Size | null }
+  | { do: "priority"; priority: Priority | null }
   | { do: "addItem"; text: string; how: Item["how"]; command?: string | null }
   | { do: "editItem"; item: string; was: string; text: string; how: Item["how"]; command?: string | null }
   | { do: "removeItem"; item: string }
@@ -72,11 +74,16 @@ export const waiting = (card: Card) => card.acceptance.filter((i) => i.claim && 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Why the change from `was` to `now` is one only a human makes, or null when an agent's verbs could have made
- *  it: take a ready card, claim its items, hand it to review, suggest, log. Git's commit gate asks this of every
- *  card a commit changes, and a human-only change needs the owner's key. `was` is null for a new card. */
+ *  it: propose an idea, take a ready card, claim its items, hand it to review, suggest, log. Git's commit gate asks
+ *  this of every card a commit changes, and a human-only change needs the owner's key. `was` is null for a new card. */
 export function humanOnly(was: Card | null, now: Card): string | null {
-  if (!was) return "it makes a new card";
-  for (const k of ["id", "title", "area", "owner", "size", "created", "body"] as const) if (was[k] !== now[k]) return `it changes the ${k}`;
+  if (!was) {
+    if (now.status !== "idea" || !now.agent) return `it makes a new card in ${now.status}${now.agent ? "" : " with no agent proposing it"}`;
+    if (now.priority) return "it makes a new card with a priority";
+    if (now.acceptance.length || now.suggestions.length) return "it makes a new card with acceptance items or suggestions";
+    return null;
+  }
+  for (const k of ["id", "title", "area", "owner", "size", "priority", "created", "body"] as const) if (was[k] !== now[k]) return `it changes the ${k}`;
   const took = was.status === "ready" && now.status === "doing" && !!now.agent;
   if (was.status !== now.status && !took && !(was.status === "doing" && now.status === "review"))
     return `it moves ${now.id} from ${was.status} to ${now.status}`;
@@ -97,7 +104,7 @@ export function humanOnly(was: Card | null, now: Card): string | null {
 /** The card after `action` by `who` at time `at`, with `updated` and the log line set. Throws Refused. */
 export function apply(card: Card, action: Action, who: Actor, at: string): Card {
   if (who.kind === "agent" && !AGENT_MAY.includes(action.do))
-    no(action.do === "verify" ? "agents never verify; a human gives the verdict" : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : "change acceptance items or size"}`);
+    no(action.do === "verify" ? "agents never verify; a human gives the verdict" : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : "change acceptance items, size or priority"}`);
   if (who.kind === "human" && action.do === "claim") no("claims are an agent's; a human verifies");
   const c: Card = { ...card, acceptance: card.acceptance.map((i) => ({ ...i })), suggestions: card.suggestions.map((s) => ({ ...s })) };
   const item = (id: string) => c.acceptance.find((i) => i.id === id) ?? no(`${card.id} has no acceptance item ${id}`);
@@ -111,6 +118,10 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       said = action.field === "title" ? "edited the title" : "edited the words";
       break;
     }
+    case "priority":
+      c.priority = action.priority;
+      said = action.priority ? `set the priority to ${action.priority}` : "cleared the priority";
+      break;
     case "size":
       c.size = action.size;
       said = action.size ? `sized ${action.size}` : "cleared the size";
