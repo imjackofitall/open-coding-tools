@@ -247,6 +247,12 @@ test("VERIFY-3 only a claimed look check waits on the chef, never a claimed comm
   expect(waitingOnYou(cards).map((c) => [c.id, asksOf(c).map((a) => a.what)])).toEqual([["B-2", ["1 check to sign off"]]]);
 });
 
+test("VERIFY-5 a review card with only command checks asks the chef nothing", () => {
+  const command = { ...claimed("a1"), how: "command" as const, command: "npm test", claim: null };
+  const cards = [card({ id: "C-1", status: "review", acceptance: [command] }), card({ id: "C-2", status: "review", acceptance: [command, { ...claimed("a2"), claim: null }] })];
+  expect([waitingOnYou(cards).map((c) => [c.id, forYou(c)]), todoOf(cards)]).toEqual([[["C-2", 1]], "Mark 1 card Done"]);
+});
+
 test("BOARD-5 the board opens as lanes by priority with Compact on and Done and the list off, and keeps the chef's choices", () => {
   expect([own.modules[0], sampleConfig.modules[0], ownModules[0]?.id, sampleModules[0]?.id]).toEqual(["board", "board", "board", "board"]);
   expect(DEFAULT_PREFS).toEqual({ view: "board", sort: "priority", area: "", needs: false, compact: true, done: false, archived: false });

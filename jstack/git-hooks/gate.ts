@@ -18,12 +18,15 @@
 // A push MUST be refused when any commit it sends that the remote lacks adds or changes a path under one that
 // kitchen.config's [paths] private lists (from the repo's root: `work/` is the folder, `kitchen.config` the file),
 // naming each path and the commit that adds it. A commit that deletes such a path, and a kitchen whose
-// kitchen.config lists none, push as before. Private records that reach a public repo cannot be taken back
-// (faults F36, F37).
+// kitchen.config lists none, push as before. The list is the main checkout's kitchen.config, so a push from a station
+// or worktree whose own copy is older is checked the same. Private records that reach a public repo cannot be taken
+// back (faults F36, F37).
 // Scenario: WHEN a commit being pushed adds work/trail/o.tsv and [paths] private lists work/ THEN the push is refused, naming the path and the commit, and the remote is unchanged.
 // Scenario: WHEN the commits being pushed only delete a private path, or touch none THEN the push goes through.
+// Scenario: WHEN a worktree whose tracked kitchen.config lacks [paths] pushes a commit adding work/x.md, and the main checkout's lists work/ THEN the push is refused.
 // Relied on: GATE-11 a push that adds a private path is refused, naming the path and the commit
 // Relied on: GATE-11 a push that deletes a private path or touches none goes through
+// Relied on: GATE-11 a push from a station or worktree is checked against the main checkout's kitchen.config
 //
 // Requirement: GATE-12 Only the kitchen's emails are ever pushed
 // When kitchen.config's [git] emails lists any, a push MUST be refused when any commit it sends that the remote
@@ -215,11 +218,11 @@ const isPrivate = (rel: string, entries: readonly string[]) =>
     return rel === p || rel.startsWith(`${p}/`);
   });
 
-/** kitchen.config's [paths] private and [git] emails: this checkout's, else the main checkout's (git ignores it in
- *  a public repo, so a station may lack it). */
+/** kitchen.config's [paths] private and [git] emails: the main checkout's, else this checkout's. A station or worktree
+ *  may hold an older tracked copy, so the kitchen's own list must win. */
 async function pushRules(): Promise<{ privatePaths: string[]; emails: string[] }> {
   const common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.trim();
-  const file = [path.join(ROOT, "kitchen.config"), path.join(path.dirname(common), "kitchen.config")].find((f) => fs.existsSync(f));
+  const file = [path.join(path.dirname(common), "kitchen.config"), path.join(ROOT, "kitchen.config")].find((f) => fs.existsSync(f));
   const text = file ? fs.readFileSync(file, "utf8") : "";
   if (!/^\s*\[\s*(paths|git)\s*\]/m.test(text)) return { privatePaths: [], emails: [] };
   if (!CORE) throw new Error(`there is no dashboard/core/config.ts beside ${TOP} to read ${file} with. Run jstack sync.`);

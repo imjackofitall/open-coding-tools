@@ -5,28 +5,59 @@
 //
 //   node jstack/executive-chef/measure.ts [--order NAME] [--events DIR] [--json]
 //
-// Run from the kitchen's root. The trail and fault log come from kitchen.config [paths.shared] (`trail`, `faults`);
+// Run from the kitchen's root, or a station's root, which measures the main checkout's: no station holds the
+// kitchen's private records. The trail and fault log come from kitchen.config [paths.shared] (`trail`, `faults`);
 // --order picks <trail>/<NAME>.tsv when the trail folder holds more than one. Events default to $COOK_ORCH/events,
 // the main checkout's, so a run from a station counts the kitchen's events, not the station's empty folder; with
 // no COOK_ORCH, to .scratch/orchestration/events. Plain Node 24, no dependencies: measure() is pure over parsed
-// records, and load() is the only part that reads files or runs git.
+// records and the time it is given, and load() is the only part that reads files or runs git.
 //
 // Requirement: MEASURE-1 The report names all six hypotheses, each with its number and the records it read
 // `measure.ts --json` SHALL hold one entry for each of the plan's six hypotheses, H1 to H6, in order: its claim, its
 // metric, what refutes it, its number overall and per wave, and each record it counted (trail, events, fault log,
 // git) with how many it read and where from. A number MAY be null only when the records cannot give one, and its
-// text then says why (a range of commits, no event answered yet).
+// text then says why (a range of commits, no event answered yet). Each wave's number SHALL be read from that wave's
+// records alone.
 // Scenario: WHEN measure.ts --json runs on a kitchen THEN H1 to H6 each carry a number or a reason, and the files they read.
 // Relied on: MEASURE-1 --json reports all six hypotheses, each with its number and the records it read
+// Relied on: MEASURE-1 on a two-wave kitchen each hypothesis's by_wave is that wave's own, H6 falling from 2 to 1
 //
 // Requirement: MEASURE-2 A hypothesis counts only causes the fault log may hold
 // A fault metric SHALL count causes on the faults module's list (CAUSES), so it can move: a cause off that list is
 // never filed, and a metric on it reads 0 whatever happens. Shared-checkout faults (H5) are filed as
-// two-on-one-thing; verified-in-dirty-checkout, the cause before that list, still counts for older logs. Approval
-// prompts (H2) are filed as cost-the-chef-attention.
-// Scenario: WHEN the log files a shared checkout as two-on-one-thing and a prompt as cost-the-chef-attention THEN H5 and H2 count them.
-// Relied on: MEASURE-2 shared-checkout and chef-attention faults count the causes the fault log files them under
-import { execFileSync } from "node:child_process";
+// two-on-one-thing, approval prompts (H2) as cost-the-chef-attention.
+// Scenario: WHEN the log files one fault under each cause on CAUSES THEN H2 and H5 count 1 each.
+// Relied on: MEASURE-2 H2 and H5 each count one cause on the faults module's CAUSES list
+//
+// Requirement: MEASURE-3 The plain report answers the chef's question first
+// `measure.ts` with no --json SHALL open by naming what it is in the chef's words (is his executive chef getting
+// better), then its headline (chef corrections wave over wave, H6), then how many hypotheses hold, are refuted or
+// can't be judged yet, then whether anything needs the chef: the refuted ones, or "Nothing needs you". Each of H1
+// to H6 SHALL then carry its verdict and why. Tables come after; IDs and how each number is counted stay in --json.
+// Scenario: WHEN a kitchen's records refute H1, H4 and H6 THEN the fourth line says they need the chef.
+// Relied on: MEASURE-3 the plain report opens with what it is, a verdict per hypothesis and whether anything needs the chef
+//
+// Requirement: MEASURE-4 A fault row measure can't read is named, never counted
+// A fault log row whose columns are not the header's SHALL count as no fault, and the report SHALL name it by file
+// and line (`broken` in --json, "Not counted:" in the plain report).
+// Scenario: WHEN line 3 of the fault log holds no tabs THEN the faults read are the other rows and line 3 is named.
+// Relied on: MEASURE-4 a fault row with too few columns is named by file and line, not counted
+//
+// Requirement: MEASURE-5 A kitchen with no fault log yet is measured
+// No file at kitchen.config's fault log path SHALL read as no faults logged, never an error: nothing creates the log
+// before the first fault, and the kitchen with nothing wrong is one worth measuring.
+// Scenario: WHEN the fault log does not exist THEN H2, H5 and H6 read 0 and the report says no faults are logged.
+// Relied on: MEASURE-5 a kitchen with no fault log reports H2, H5 and H6 as 0 and says no faults are logged
+//
+// Requirement: MEASURE-6 A wave under a day old gives no verdict on the trend
+// H6 SHALL be "can't judge yet" while the newest wave is under a day old, and SHALL say from when, and in how many
+// hours, it can judge. A wave younger than that holds too little to compare: seconds into wave 2, its 0 corrections
+// read as a fall from 16. A day, not a count of rows, because cooks opened from cards write no open row, so a row
+// count may never fill.
+// Scenario: WHEN wave 2 opened a minute ago THEN the report's second line says too soon, and when it can judge.
+// Relied on: MEASURE-6 a wave opened a minute ago is too soon to say, not Yes or No
+// Relied on: MEASURE-6 two full waves still give a Yes or No
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -47,7 +78,7 @@ export type Metrics = {
   wake_minutes: { median: number | null; max: number | null; answered: number; unanswered: string[] };
   /** count is null while any commit is unattributed: the coordinator made between at_least and at_most. */
   coordinator_commits: { count: number | null; at_least: number; at_most: number; shas: string[]; cook: number; unattributed: number };
-  /** H5: causes in SHARED. The field keeps its first name, which the display reads. */
+  /** H5: faults filed as SHARED. The field keeps its first name, which the display reads. */
   dirty_checkout_faults: { count: number; ids: string[] };
   /** H2: faults filed as cost-the-chef-attention, the only record of a prompt the chef saw. */
   chef_attention_faults: { count: number; ids: string[] };
@@ -58,6 +89,8 @@ export type Metrics = {
 export type Explain = Record<"lane_escapes" | "wake_minutes" | "coordinator_commits" | "faults", { how: string; cannot_see: string[] }>;
 /** A record measure.ts reads: the order's trail, the cooks' event files, the fault log, git's commits. */
 export type Kind = "trail" | "events" | "faults" | "git";
+/** What the records say of a hypothesis against its bar. */
+export type Verdict = "holds" | "refuted" | "can't judge yet";
 /** One of the plan's hypotheses. `number` is null only when the records give none; `text` then says why. */
 export type Hypothesis = {
   id: string;
@@ -66,6 +99,9 @@ export type Hypothesis = {
   refuted_by: string;
   number: number | null;
   text: string;
+  verdict: Verdict;
+  /** The verdict's reason, as a sentence without IDs. */
+  why: string;
   by_wave: { wave: number; number: number | null; text: string }[];
   read: { record: Kind; count: number }[];
 };
@@ -77,9 +113,8 @@ export type Report = {
   explain: Explain;
 };
 
-// Fault causes, from the faults module's CAUSES (FAULTS-4). A shared checkout is two actors on one thing; the
-// older log's own cause for it still counts.
-const SHARED: Record<string, true> = { "two-on-one-thing": true, "verified-in-dirty-checkout": true };
+// Fault causes, from the faults module's CAUSES (FAULTS-4). A shared checkout is two actors on one thing.
+const SHARED = "two-on-one-thing";
 const ATTENTION = "cost-the-chef-attention";
 
 const BAD: Record<string, true> = { ISSUES: true, FAIL: true };
@@ -94,6 +129,7 @@ const HASH = /(?<!(?:main|at) )\b[0-9a-f]{7,40}\b/g;
 
 const ms = (ts: string) => Date.parse(ts);
 const round1 = (n: number) => Math.round(n * 10) / 10;
+const HOUR = 3_600_000;
 const keys = (text: string): string[] => text.match(KEY) ?? [];
 const list = (xs: string[]) => xs.join(", ");
 // A lane cook, L-<slice>, runs the lane on another cook's plate; it builds nothing, so it is never a plate.
@@ -103,10 +139,12 @@ const plateKeys = (text: string) => [...new Set(keys(text).filter((k) => !isLane
 // them in its decision.
 const named = (r: Row) => (r.slice === undefined ? plateKeys(r.decision) : r.slice ? [r.slice.replace(/^L-/, "")] : []);
 
-// The plan's six hypotheses ("The coordinator as an experiment"), each read from one wave's metrics.
+// The plan's six hypotheses ("The coordinator as an experiment"), each read from one wave's metrics and judged on
+// the overall metrics and every wave's.
 type Measured = { number: number | null; text: string };
 const faultText = (f: { count: number; ids: string[] }): Measured => ({ number: f.count, text: f.count ? `${f.count}: ${list(f.ids)}` : "none" });
-const HYPOTHESES: (Omit<Hypothesis, "number" | "text" | "by_wave" | "read"> & { read: Kind[]; of: (m: Metrics) => Measured })[] = [
+type Judge = (m: Metrics, waves: Report["waves"], now: number) => [Verdict, string];
+const HYPOTHESES: (Omit<Hypothesis, "number" | "text" | "verdict" | "why" | "by_wave" | "read"> & { read: Kind[]; of: (m: Metrics) => Measured; judge: Judge })[] = [
   {
     id: "H1",
     claim: 'A neutral check plus the pass stops "done but not done"',
@@ -114,6 +152,12 @@ const HYPOTHESES: (Omit<Hypothesis, "number" | "text" | "by_wave" | "read"> & { 
     refuted_by: "any escape once stations and installed-checkout lanes exist",
     read: ["events", "trail"],
     of: ({ lane_escapes: e }) => ({ number: e.escapes, text: `${e.escapes} of ${e.plates} laned plates escaped` }),
+    judge: ({ lane_escapes: e }) =>
+      !e.plates
+        ? ["can't judge yet", "No plate has a lane row yet"]
+        : e.escapes
+          ? ["refuted", `${e.escapes} of ${e.plates} laned plates escaped`]
+          : ["holds", `None of ${e.plates} laned plates escaped`],
   },
   {
     id: "H2",
@@ -122,6 +166,10 @@ const HYPOTHESES: (Omit<Hypothesis, "number" | "text" | "by_wave" | "read"> & { 
     refuted_by: "any prompt from a cook under cook.yml",
     read: ["faults", "trail"],
     of: (m) => faultText(m.chef_attention_faults),
+    judge: ({ chef_attention_faults: { count } }) =>
+      count
+        ? ["can't judge yet", `${count} filed as ${ATTENTION}, and the log doesn't say which were a cook's prompt`]
+        : ["holds", `No fault is filed as ${ATTENTION}`],
   },
   {
     id: "H3",
@@ -131,6 +179,8 @@ const HYPOTHESES: (Omit<Hypothesis, "number" | "text" | "by_wave" | "read"> & { 
     read: ["events", "trail"],
     of: ({ wake_minutes: w }) =>
       w.answered ? { number: w.median, text: `median ${w.median} min (max ${w.max}, n ${w.answered})` } : { number: null, text: "no event answered by a lane row yet" },
+    judge: ({ wake_minutes: w }) =>
+      w.median === null ? ["can't judge yet", "No event answered by a lane row yet"] : [w.median > 10 ? "refuted" : "holds", `Median ${w.median} min (max ${w.max}, n ${w.answered})`],
   },
   {
     id: "H4",
@@ -142,14 +192,24 @@ const HYPOTHESES: (Omit<Hypothesis, "number" | "text" | "by_wave" | "read"> & { 
       c.count === null
         ? { number: null, text: `${c.at_least} to ${c.at_most} of ${c.at_most + c.cook}: ${c.unattributed} commits no record attributes` }
         : { number: c.count, text: `${c.count} of ${c.count + c.cook} commits` },
+    judge: ({ coordinator_commits: c }) =>
+      c.at_least
+        ? ["refuted", `Its own commits: at least ${c.at_least} of ${c.at_most + c.cook}`]
+        : c.count === 0
+          ? ["holds", `None of ${c.cook} commits are its own`]
+          : ["can't judge yet", `${c.unattributed} of ${c.at_most + c.cook} commits no record attributes`],
   },
   {
     id: "H5",
     claim: "Stations end shared-checkout faults",
-    metric: `faults filed as ${Object.keys(SHARED).join(" or ")}`,
+    metric: `faults filed as ${SHARED}`,
     refuted_by: "any after ST1 lands",
     read: ["faults", "trail"],
     of: (m) => faultText(m.dirty_checkout_faults),
+    judge: ({ dirty_checkout_faults: { count } }) =>
+      count
+        ? ["can't judge yet", `${count} filed as ${SHARED}, and the log doesn't say which were a shared checkout after ST1 landed`]
+        : ["holds", `No fault is filed as ${SHARED}`],
   },
   {
     id: "H6",
@@ -158,6 +218,21 @@ const HYPOTHESES: (Omit<Hypothesis, "number" | "text" | "by_wave" | "read"> & { 
     refuted_by: "not falling wave over wave",
     read: ["faults", "trail"],
     of: (m) => faultText(m.chef_corrections),
+    judge: (_, waves, now) => {
+      if (waves.length < 2) return ["can't judge yet", 'Only one wave so far: no open row says "wave 2"'];
+      const newest = waves[waves.length - 1];
+      const ready = ms(newest.from!) + 24 * HOUR;
+      const hours = Math.ceil((ready - now) / HOUR);
+      if (now < ready)
+        return [
+          "can't judge yet",
+          `Wave ${newest.wave} is under a day old: chef corrections can be compared wave over wave from ${new Date(ready).toISOString().slice(0, 16).replace("T", " ")} UTC, in ${hours} hour${hours === 1 ? "" : "s"}`,
+        ];
+      const n = waves.map((w) => w.metrics.chef_corrections.count);
+      return n.every((x, i) => !i || x < n[i - 1])
+        ? ["holds", `Chef corrections fell wave over wave: ${n.join(", ")}`]
+        : ["refuted", `Chef corrections did not fall wave over wave: ${n.join(", ")}`];
+    },
   },
 ];
 
@@ -284,7 +359,7 @@ function summarise(f: Facts, inWave: (at: number) => boolean): Metrics {
   const own = commits.filter((c) => c.owner === "coordinator");
   const unknown = commits.filter((c) => c.owner === null).length;
   const faults = f.faults.filter((x) => inWave(x.at));
-  const dirty = faults.filter((x) => SHARED[x.cause]);
+  const dirty = faults.filter((x) => x.cause === SHARED);
   const attention = faults.filter((x) => x.cause === ATTENTION);
   const chef = faults.filter((x) => x.source === "chef");
   return {
@@ -352,7 +427,7 @@ function explain(f: Facts, all: Metrics): Explain {
       ],
     },
     faults: {
-      how: `Rows of the fault log. dirty_checkout_faults (H5): cause ${Object.keys(SHARED).join(" or ")}. chef_attention_faults (H2): cause ${ATTENTION}. chef_corrections (H6): source chef. Overall counts every row; a wave counts the faults whose id the trail first names in it, and a fault it never names goes with the last fault logged before it that it does name (the log is append-only).`,
+      how: `Rows of the fault log. dirty_checkout_faults (H5): cause ${SHARED}. chef_attention_faults (H2): cause ${ATTENTION}. chef_corrections (H6): source chef. Overall counts every row; a wave counts the faults whose id the trail first names in it, and a fault it never names goes with the last fault logged before it that it does name (the log is append-only).`,
       cannot_see: [
         "The log is written by the coordinator: a fault nobody logged is not here, and one correction may be logged as several rows or several as one.",
         "No record counts approval prompts: H2 sees a prompt only when it was logged as a fault.",
@@ -364,7 +439,8 @@ function explain(f: Facts, all: Metrics): Explain {
   };
 }
 
-export function measure(rec: Records): Report {
+/** `now`: the time to judge at, in ms, so a wave's age is the caller's to give. */
+export function measure(rec: Records, now: number): Report {
   const rows = [...rec.rows].sort((a, b) => ms(a.ts) - ms(b.ts));
   const facts = gather(rows, rec);
   const ws = waves(rows);
@@ -377,16 +453,23 @@ export function measure(rec: Records): Report {
   const metrics = summarise(facts, () => true);
   const counts = { rows: rows.length, events: rec.events.length, faults: rec.faults.length, commits: facts.commits.length };
   const read: Record<Kind, number> = { trail: counts.rows, events: counts.events, faults: counts.faults, git: counts.commits };
-  const hypotheses = HYPOTHESES.map(({ of, read: kinds, ...h }) => ({
-    ...h,
-    ...of(metrics),
-    by_wave: per.map((w) => ({ wave: w.wave, ...of(w.metrics) })),
-    read: kinds.map((record) => ({ record, count: read[record] })),
-  }));
+  const hypotheses = HYPOTHESES.map(({ of, judge, read: kinds, ...h }) => {
+    const [verdict, why] = judge(metrics, per, now);
+    return {
+      ...h,
+      ...of(metrics),
+      verdict,
+      why,
+      by_wave: per.map((w) => ({ wave: w.wave, ...of(w.metrics) })),
+      read: kinds.map((record) => ({ record, count: read[record] })),
+    };
+  });
   return { counts, waves: per, metrics, hypotheses, explain: explain(facts, metrics) };
 }
 
-export function render(r: Report, source: string): string {
+/** The plain report: the chef's question and its answer first, then each hypothesis's verdict, then the waves.
+ *  `broken`: fault log lines not counted. */
+export function render(r: Report, source: string, broken: string[] = []): string {
   const cells = (label: string, from: string | null, m: Metrics) => {
     const w = m.wake_minutes;
     const c = m.coordinator_commits;
@@ -407,25 +490,34 @@ export function render(r: Report, source: string): string {
     cells("overall", null, r.metrics),
   ];
   const widths = table[0].map((_, i) => Math.max(...table.map((row) => row[i].length)));
-  const pairs = (o: Record<string, number>) => Object.entries(o).map(([k, n]) => `${k} ${n}`).join(", ") || "none";
+  const ids = (v: Verdict) => r.hypotheses.filter((h) => h.verdict === v).map((h) => h.id);
+  const refuted = ids("refuted");
+  const h6 = r.hypotheses.find((h) => h.id === "H6")!;
+  const n = r.waves.length;
   const out = [
-    `${source}: ${r.counts.rows} trail rows, ${r.counts.events} events, ${r.counts.faults} faults, ${r.counts.commits} commits outside plans/, work/ and .scratch/`,
+    `Is your executive chef getting better? Its six hypotheses, measured from ${source} over ${n} wave${n === 1 ? "" : "s"}.`,
+    `${{ holds: "Yes", refuted: "No", "can't judge yet": "Too soon to say" }[h6.verdict]}. ${h6.why}.`,
+    `${ids("holds").length} hold, ${refuted.length} refuted, ${ids("can't judge yet").length} can't be judged yet.`,
+    refuted.length
+      ? `Needs you: the records refute ${list(refuted)}, so it's your call whether to keep or change what ${refuted.length === 1 ? "it tests" : "they test"}.`
+      : "Nothing needs you: the records refute no hypothesis.",
+    "",
+    ...r.hypotheses.map((h) => `${h.id} ${h.verdict}: ${h.claim}. ${h.why}.`),
     "",
     ...table.map((row) => row.map((cell, i) => cell.padEnd(widths[i])).join("  ").trimEnd()),
     "",
-    ...r.hypotheses.map((h) => `${h.id}: ${h.claim}. Refuted by ${h.refuted_by}.`),
-    "",
-    `faults by cause: ${pairs(r.metrics.faults_by_cause)}`,
-    `faults by source: ${pairs(r.metrics.faults_by_source)}`,
+    ...broken.map((b) => `Not counted: ${b}.`),
+    ...(r.counts.faults || broken.length ? [] : ["No faults are logged yet, so H2, H5 and H6 read 0."]),
+    `Read ${r.counts.rows} trail rows, ${r.counts.events} events, ${r.counts.faults} faults and ${r.counts.commits} commits outside plans/, work/ and .scratch/.`,
+    "How each number is counted, what it can't see and every ID: node jstack/executive-chef/measure.ts --json",
   ];
-  for (const [name, e] of Object.entries(r.explain)) out.push("", `${name}: ${e.how}`, ...e.cannot_see.map((s) => `  can't see: ${s}`));
   return `${out.join("\n")}\n`;
 }
 
 // ---- Parsing: text in, records out. Pure.
 
-/** One kitchen.config table of `key = "value"` lines only, such as [paths.shared] or [display]. Anything else in
- *  that table fails, naming the line. */
+/** One kitchen.config table of `key = "value"` and `key = ["value", ...]` lines only, such as [paths.shared] or
+ *  [display]; a list comes back as its text, which JSON.parse reads. Anything else in that table fails, naming the line. */
 export function configTable(text: string, name: string): Record<string, string> {
   const out: Record<string, string> = {};
   const head = new RegExp(`^\\[\\s*${name.replace(/\./g, "\\.")}\\s*\\]\\s*(#.*)?$`);
@@ -438,9 +530,9 @@ export function configTable(text: string, name: string): Record<string, string> 
       continue;
     }
     if (!inside) continue;
-    const m = /^([A-Za-z0-9_-]+)\s*=\s*"([^"\\]*)"\s*(#.*)?$/.exec(line);
-    if (!m) throw new Error(`kitchen.config line ${i + 1}: [${name}] holds only key = "value" lines`);
-    out[m[1]] = m[2];
+    const m = /^([A-Za-z0-9_-]+)\s*=\s*("([^"\\]*)"|\[(?:\s*"[^"\\]*"\s*(?:,\s*"[^"\\]*"\s*)*)?\])\s*(#.*)?$/.exec(line);
+    if (!m) throw new Error(`kitchen.config line ${i + 1}: [${name}] holds only key = "value" or key = ["value", ...] lines`);
+    out[m[1]] = m[3] ?? m[2];
   }
   return out;
 }
@@ -448,9 +540,10 @@ export function configTable(text: string, name: string): Record<string, string> 
 /** kitchen.config's [paths.shared]: where the trail, the fault log and the to-dos live. */
 export const sharedPaths = (text: string) => configTable(text, "paths.shared");
 
-/** The fault log: a TSV whose header names at least id, source and cause. */
-export function parseFaults(text: string, file: string): Fault[] {
-  const [head, ...lines] = text.split("\n").filter(Boolean);
+/** The fault log: a TSV whose header names at least id, source and cause. A row whose columns are not the header's
+ *  is no fault: `broken` names it by file and line. */
+export function parseFaults(text: string, file: string): { faults: Fault[]; broken: string[] } {
+  const [head, ...lines] = text.split("\n");
   const cols = (head ?? "").split("\t");
   const at = (name: string) => {
     const i = cols.indexOf(name);
@@ -458,10 +551,15 @@ export function parseFaults(text: string, file: string): Fault[] {
     return i;
   };
   const [id, source, cause] = [at("id"), at("source"), at("cause")];
-  return lines.map((l) => {
+  const faults: Fault[] = [];
+  const broken: string[] = [];
+  for (const [i, l] of lines.entries()) {
+    if (!l) continue;
     const v = l.split("\t");
-    return { id: v[id] ?? "", source: v[source] ?? "", cause: v[cause] ?? "" };
-  });
+    if (v.length === cols.length) faults.push({ id: v[id], source: v[source], cause: v[cause] });
+    else broken.push(`${file}:${i + 2} has ${v.length} column${v.length === 1 ? "" : "s"}, not ${cols.length}`);
+  }
+  return { faults, broken };
 }
 
 /** `git log --format=%x1e%H%x09%cI%x09%s --name-only` output. */
@@ -485,8 +583,17 @@ function trailFile(dir: string, order: string | undefined): string {
   throw new Error(tsvs.length ? `${dir} holds ${tsvs.length} orders; name one with --order (${tsvs.map((f) => f.slice(0, -4)).join(", ")})` : `${dir} holds no trail .tsv`);
 }
 
-/** `from`: where each record was read, as the report names it. */
-export type Loaded = { records: Records; source: string; from: Record<Kind, string> };
+/** The kitchen a run from `cwd` measures: the main checkout when `cwd` is a station's root, else `cwd`. */
+function kitchenAt(cwd: string): string {
+  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd, encoding: "utf8" });
+  if (r.status !== 0) return cwd;
+  const [tree, common] = r.stdout.trim().split("\n");
+  // A submodule's common dir is under .git/modules: only a worktree of a main checkout shares its .git.
+  return path.basename(common) === ".git" && tree === fs.realpathSync(cwd) ? path.dirname(common) : cwd;
+}
+
+/** `from`: where each record was read, as the report names it. `broken`: fault log lines not counted. */
+export type Loaded = { records: Records; source: string; from: Record<Kind, string>; broken: string[] };
 
 export function load(root: string, opts: { order?: string; events: string }): Loaded {
   const config = path.join(root, "kitchen.config");
@@ -497,7 +604,9 @@ export function load(root: string, opts: { order?: string; events: string }): Lo
   const source = trailFile(path.join(root, shared.trail), opts.order);
   if (!fs.existsSync(source)) throw new Error(`no trail at ${source}`);
   const rows = readRows(source) as Row[];
-  const faults = parseFaults(fs.readFileSync(path.join(root, shared.faults), "utf8"), shared.faults);
+  // Nothing writes the fault log before the first fault, so a kitchen without one has logged none.
+  const faultLog = path.join(root, shared.faults);
+  const { faults, broken } = fs.existsSync(faultLog) ? parseFaults(fs.readFileSync(faultLog, "utf8"), shared.faults) : { faults: [], broken: [] };
 
   const dir = path.resolve(root, opts.events);
   const events = (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort() : []).map((f) => {
@@ -528,6 +637,7 @@ export function load(root: string, opts: { order?: string; events: string }): Lo
     records: { rows, events, faults, commits: parseLog(log), ledgers },
     source: rel(source),
     from: { trail: rel(source), events: rel(dir), faults: shared.faults, git: `git log --no-merges${first ? ` --since=${first}` : ""}` },
+    broken,
   };
 }
 
@@ -547,14 +657,16 @@ function main(argv: string[]) {
   try {
     // The main checkout's events, through COOK_ORCH (open-cook sets it), so a run from a station counts the kitchen's.
     const events = values.events ?? (process.env.COOK_ORCH ? path.join(process.env.COOK_ORCH, "events") : ".scratch/orchestration/events");
-    loaded = load(process.cwd(), { order: values.order, events });
+    loaded = load(kitchenAt(process.cwd()), { order: values.order, events });
   } catch (e) {
     console.error(`measure: ${(e as Error).message}`);
     process.exit(1);
   }
-  const report = measure(loaded.records);
+  const report = measure(loaded.records, Date.now());
   const hypotheses = report.hypotheses.map((h) => ({ ...h, read: h.read.map((r) => ({ ...r, from: loaded.from[r.record] })) }));
-  process.stdout.write(values.json ? `${JSON.stringify({ source: loaded.source, ...report, hypotheses }, null, 2)}\n` : render(report, loaded.source));
+  process.stdout.write(
+    values.json ? `${JSON.stringify({ source: loaded.source, ...report, hypotheses, broken: loaded.broken }, null, 2)}\n` : render(report, loaded.source, loaded.broken),
+  );
 }
 
 if (isMain(import.meta.url)) main(process.argv.slice(2));

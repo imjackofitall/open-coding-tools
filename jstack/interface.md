@@ -1,12 +1,12 @@
 # The interface
 
-The reference for building a kitchen from jstack, and for the agents that work in one: every part, sorted by who supplies it. jstack ships the kitchen rules, the gates, one command line tool, `jstack.ts`, the executive chef's skill and the display's core, and a kitchen copies them in unchanged. The kitchen supplies the rest: its own commands, its map of its code, and the adapters that feed the display its records. "You" here is the chef, the human who owns the kitchen. What jstack is and how to use it are on [the docs site](../docs/jstack/index.md); setting a kitchen up is [Start on your repo](../docs/jstack/adopting.md).
+The reference for building a kitchen from jstack, and for the agents that work in one: every part, sorted by who supplies it. A kitchen copies jstack's parts in unchanged and supplies the rest. "You" here is the chef, the human who owns the kitchen. What jstack is and how to use it are on [the docs site](../docs/jstack/index.md); setting a kitchen up is [Start on your repo](../docs/jstack/adopting.md).
 
 The names are fixed, so any executive chef, the coordinator agent, can work in any kitchen. `jstack check` refuses a copied part that was edited in place, so a fix to a shared part goes into jstack first: [jstack and your kitchen](../docs/jstack/kitchen.md).
 
 ## The parts
 
-What the worker agents, the cooks, stand on, in two colours: pink for what jstack ships, tan for what your kitchen adds. Then, along the bottom, what keeps them honest.
+What the cooks, the worker agents, stand on, and what keeps them honest.
 
 ![The parts of a kitchen: what jstack ships in pink, what your kitchen adds in tan, and the gates, lanes and display that keep the cooks honest](../docs/drawings/jstack/interface.svg)
 
@@ -26,11 +26,11 @@ The map is what your kitchen writes about itself, so the cooks stay on a narrow 
 
 - One rules file the cooks read (`AGENTS.md`, with `CLAUDE.md` importing it). It points at enforcement and never restates it.
 - Invariants for each part of the app, in two forms. A requirement block with one test (`Relied on:`). And, for the part's pure decision rules, a [Bend 2](decisions/formal-tool.md) law the block links with `Proved: <file>!<law>`. The chef accepts the requirement's words; the cooks write the model, the law and its proof, and `bend <file> --verdict` checks it. The block's test runs the law's cases through the real code, so the model and the code cannot drift. No cook deletes or weakens an accepted requirement or its law to pass.
-- `kitchen.config`: paths, stations, verification lanes, the gate map, budgets, how the repo commits, and the [orchestrator and agent harnesses](../docs/jstack/orchestrator.md) the kitchen runs on. Every script reads paths from it. Nothing hard-codes a home folder or a repo name.
+- `kitchen.config`: paths, stations, verification lanes, the gate map, budgets, how the repo commits, and the [orchestrator and agent harnesses](../docs/jstack/orchestrator.md) the kitchen runs on. Every script reads paths from it, never a hard-coded home folder or repo name.
 
 ## 2. Commands
 
-A kitchen's commands are its knives: small tools an agent runs instead of improvising. Some jstack ships, and every kitchen has the same ones. The rest each kitchen writes for itself, to names jstack fixes. Every verb of `jstack.ts` and of your kitchen's own tool takes `--json` and answers with one envelope, and its exit code says what happened: 0 done, 1 found issues, 2 could not run, 3 refused. The envelope, the exit codes and each verb's arguments are in [`cli/CONTRACT.md`](cli/CONTRACT.md), which `sync` copies to `kitchen/cli/CONTRACT.md`.
+A kitchen's commands are its knives: small tools an agent runs instead of improvising. jstack ships some; each kitchen writes the rest, to names jstack fixes. Every verb of `jstack.ts` and of your kitchen's own tool takes `--json` and answers with one envelope, and its exit code says what happened: 0 done, 1 found issues, 2 could not run, 3 refused. The envelope, the exit codes and each verb's arguments are in [`cli/CONTRACT.md`](cli/CONTRACT.md), which `sync` copies to `kitchen/cli/CONTRACT.md`.
 
 ### What jstack ships
 
@@ -81,27 +81,27 @@ The verification skill is yours too. It wraps `snapshot` and `screenshot` with l
 
 ### The card verbs
 
-Agents work the board through `node kitchen/cli/jstack.ts card`, which every kitchen gets from jstack. A card is one file, `.plans/<area>/cards/<ID>.md`. In the chef's words, the board's lanes are "Ideas → Ready → Doing → Review → Done. No Shaping lane: refining happens on the Idea card itself." The executive chef proposes a card into Ideas with `card propose`, with the checks it suggests (`--check`, one checkable line each); for an idea card proposed without them, `card suggest <id> --check` adds them. On the idea "the chef can refine, edit, adjust and leave notes, or approve it", and once approved its words are his. Only the chef writes the acceptance items, sets the priority and moves a card to Ready or Done. For priority, "each card carries P0 to P3; the board sorts by it", P0 first; the executive chef may propose one in the card's words. A suggested check is only a suggestion: when the chef accepts it, it becomes an acceptance item in its words, his to edit; a card goes Ready only with at least one acceptance item. A card holds one piece of work, with its slices inside it. The card verbs read and write through the display's card library, so they need its dependencies installed: `npm --prefix dashboard install` (`dashboard/bin/dash install` does it too). In a kitchen that keeps its cards in git, every card write, the agent's or the human's, is its own commit (`card: <ID> <what>`) with a proof git's commit gate checks (section 4), so a card's history is git's.
+Agents work [the board](../docs/jstack/board.md) through `node kitchen/cli/jstack.ts card`, which every kitchen gets from jstack. The board page says what a card is, its lanes, and which moves only the chef makes. The verbs read and write through the display's card library, so they need its dependencies installed: `npm --prefix dashboard install` (`dashboard/bin/dash install` does it too). In a kitchen that keeps its cards in git, every card write, the agent's or the human's, is its own commit (`card: <ID> <what>`) with a proof git's commit gate checks ([a card's proof](#a-cards-proof)).
 
 | Verb | Does |
 |---|---|
-| `card list [--ready]` | every card, or only the ones a human marked Ready; an archived card is marked so, and never listed as ready. Only the chef archives a card, from its menu on the board (it needs the owner key); it keeps its file and ID, so no new card takes its number |
+| `card list [--ready]` | every card, or only the ones a human marked Ready; an archived card is marked so, and never listed as ready. It keeps its file and ID, so no new card takes its number |
 | `card show <id>` | one card: the human's words, its acceptance items, claims, suggestions and log |
-| `card propose <area> --title <line> --agent <name> [--body <text>] [--priority P0-P3] [--slice <line>]… [--check <line> (--command <command> \| --look <why>)]… [--estimate <range> --confidence 1-5 --why <line>]` | proposes a card: a new idea in the area, the agent named on it, its slices and proposed priority in its words, five researched checks as suggested checks for the chef to accept or reject, each with its metric, and its size as the agent's estimate; the chef sets the priority |
+| `card propose <area> --title <line> --agent <name> [--body <text>] [--priority P0-P3] [--slice <line>]… [--check <line> (--command <command> \| --look <why>)]… [--estimate <range> --confidence 1-5 --why <line>]` | proposes an idea in the area, the agent named on it, with its slices, a proposed priority, five researched checks as suggested checks, each with its metric, and the agent's estimate of its size |
 | `card take <id> --agent <name>` | takes a Ready card and moves it to Doing |
 | `card claim <id> <item> --result pass\|fail --evidence <ref> --note <line>` | says an acceptance item passes or fails, and points at the proof |
 | `card suggest <id> <text>` | proposes a change for a human to accept or reject |
-| `card suggest <id> --estimate <range> --confidence 1-5 --why <line>` | sizes an idea card, as makersketch does: a range in % of the chef's weekly limit (`0.3-0.7`), how sure the agent is (5: the same kind of work measured lately; 1: a guess) and why. The chef never sizes a card; he may change the range, and then no agent's estimate replaces it. Each estimate is logged on the card, so the actual can be set beside it |
-| `card suggest <id> --check <line> (--command <command> \| --look <why>) …` | on an idea card, suggests five checks, as `card propose --check` does. Each carries its metric, set by the agent: `--command`, the command that proves it, or `--look` and why no command can, only when none can (the chef looks; at most one a card, kept last, CARD-7). The chef approves a check, rejects it, or edits it and approves his words; he is never asked how it is checked. Accepting one makes it an acceptance item, and needs the owner key. A new set closes the agent's open checks as replaced, so the chef never has to reject them |
-| `card suggest <id> --words <text> [--slice <line>]…` or `card suggest <id> --slice <line>…` | suggests new words for the card: `--words` (with its slices) as a whole new body, or `--slice` alone as a new slices list in the card's own words. When the chef accepts, they replace his words and are his from then on; accepting needs the owner key. A newer suggestion closes the agent's open one as replaced |
+| `card suggest <id> --estimate <range> --confidence 1-5 --why <line>` | sizes an idea card: a range in % of the chef's weekly limit (`0.3-0.7`), how sure the agent is (5: the same kind of work measured lately; 1: a guess) and why. Once the chef changes the range, no agent's estimate replaces it |
+| `card suggest <id> --check <line> (--command <command> \| --look <why>) …` | on an idea card, suggests five checks, as `card propose --check` does. Each carries its metric, set by the agent: `--command`, the command that proves it, or `--look` and why no command can, only when none can (the chef looks; at most one a card, kept last, CARD-7). Accepting one makes it an acceptance item, and needs the owner key. A new set closes the agent's open checks as replaced |
+| `card suggest <id> --words <text> [--slice <line>]…` or `card suggest <id> --slice <line>…` | suggests new words for the card: `--words` (with its slices) as a whole new body, or `--slice` alone as a new slices list in the card's own words. Accepting needs the owner key. A newer suggestion closes the agent's open one as replaced |
 | `card review <id>` | hands a Doing card back to a human once every item has a claim |
 | `card verify <id> [<item>] --agent <name> [--at <commit>]` | a taster's or the executive chef's, never the cook's: runs the card's command checks at a landed commit a taster passed (default `main`). Each that passes is verified pass, signed as the agent, with no owner key; each that fails stays unverified, its output in the log. Only look checks then wait on the chef, and the executive chef may move a card whose checks all passed to Done |
 | `card log <id> <text>` | adds one line to the card's log |
-| `card merge <into> <from> --chef <name>` | the executive chef's: one commit in which `<into>` takes `<from>`'s words and checks and `<from>` is archived. His verbs (card decision 18) also include `card split <id> --title <line> [--words <text>] [--keep <text>]`, `card edit <id> [--title <line>] [--words <text>] [--check <a2\|s3> --how command\|test\|look [--command <command>] [--why <line>] ...]` (a new metric for each check or open suggested check named, each `--check` followed by its own options, all in the same commit), `card archive <id> [--back]`, `card priority <id> P0-P3\|none`, `card size <id> <range>`, `card decide <id> <suggestion> accept\|reject`, `card move <id> <lane>` (an idea to ready is approved, its proposed checks accepted) and `card undo <commit>`; each needs `--chef <name>`, is signed as him, and shows in the board's History, where the chef can undo it. He never gives a verdict |
+| `card merge`, `split`, `edit`, `archive`, `priority`, `size`, `decide`, `move`, `undo` | the executive chef's verbs (card decision 18), with their arguments in [his skill](executive-chef/SKILL.md#cards). Each needs `--chef <name>` and is one commit signed as him. `card merge <into> <from>` gives `<into>` the words and checks of `<from>` and archives `<from>`; `card edit` sets a new metric for each check or open suggested check it names, each `--check` followed by its own options |
 
 ### Committing
 
-Each repo commits its own way, and the way is written down in `kitchen.config` under `[commit]`, so the agent that commits needs no memory of it. One repo writes `feat(booking-ui): …`; this repo writes `feat(board): …` for code and `trail: …` for its records. Whoever finishes a piece of work runs `commit plan` and `commit apply`, so changes don't pile up uncommitted while everyone assumes someone else will commit them.
+Each repo commits its own way, and the way is written down in `kitchen.config` under `[commit]`, so the agent that commits needs no memory of it. One repo writes `feat(booking-ui): …`; this repo writes `feat(board): …` for code and `trail: …` for its records. Whoever finishes a piece of work runs `commit plan` and `commit apply`, so nothing waits on someone else to commit it.
 
 ```toml
 [commit]
@@ -135,9 +135,9 @@ Prep, the guided setup, proposes `[commit]` when it sets up a kitchen: step 5 ru
 
 ## 3. The kitchen rules
 
-The kitchen rules are `worker.md`, which jstack ships and `sync` copies to `kitchen/worker.md`. Every cook reads it before anything else: the first line of every brief says so. It holds nine rules, each with the reason behind it. Read it whole, in [`jstack/worker.md`](worker.md). This page doesn't summarise it, so the two can't drift apart.
+The kitchen rules are `worker.md`, which jstack ships and `sync` copies to `kitchen/worker.md`. Every cook reads it first: the first line of every brief says so. Read it whole, in [`jstack/worker.md`](worker.md); this page doesn't summarise it, so the two can't drift apart.
 
-Beside it, [`craft.md`](craft.md) says how good code and writing look, for agents and people alike. What a brief adds to the rules is on [How work moves](../docs/jstack/executive-chef.md#opening-a-cook).
+Beside it, [`craft.md`](craft.md) says how good code and writing look. What a brief adds to the rules is on [How work moves](../docs/jstack/executive-chef.md#opening-a-cook).
 
 ## 4. Gates every kitchen keeps
 
@@ -169,7 +169,7 @@ The tool-call gates are in `kitchen/hooks/`. Each exits 2 to block, with the rea
 
 ### Git's gates
 
-`kitchen/git-hooks/` holds git hooks, and `node kitchen/cli/jstack.ts hooks --kitchen . --runtime git` points `core.hooksPath` at them. Git runs them for every commit, whoever makes it: Claude Code, omp, Codex or the human. The hooks path the kitchen had before is kept in `git config jstack.hooks.chain`, and its hooks still run after jstack's.
+`node kitchen/cli/jstack.ts hooks --kitchen . --runtime git` points `core.hooksPath` at the git hooks in `kitchen/git-hooks/`. Git runs them for every commit, whoever makes it, agent or human. The hooks path the kitchen had before is kept in `git config jstack.hooks.chain`, and its hooks still run after jstack's.
 
 | Hook | Refuses a commit when |
 |---|---|
@@ -178,7 +178,7 @@ The tool-call gates are in `kitchen/hooks/`. Each exits 2 to block, with the rea
 
 ### A card's proof
 
-A card is one piece of work on [the board](../docs/jstack/board.md), and only you may move it to Ready or Done. Git's `commit-msg` gate holds that line.
+Git's `commit-msg` gate holds the line between what an agent may change on a card and what only a human may, as [the board](../docs/jstack/board.md) sets it.
 
 A card's proof is a `Card-Write:` line in the commit message, an HMAC over the change keyed by `.git/jstack/card.key`, which only `jstack card` and the display write. A change only a human makes also needs a `Card-Owner:` line, signed with the owner key, or, for any of them but a verdict, the executive chef's `Card-Chef:` line (an HMAC keyed by `.git/jstack/chef.key`) and `Card-By: <name>`, which the board's History lists. Those changes are:
 
@@ -199,6 +199,6 @@ A kitchen's budgets, for Actions minutes, GitHub API calls and telemetry, live i
 
 ## Not in the interface
 
-Model routing per role. pstack picks a model per role; jstack leaves the model to the runtime, as open-coding-tools' skills already did.
+Model routing per role. jstack leaves the model to the runtime; pstack picks one per role.
 
 The orchestrator and the agent harnesses. The interface states what each must do ([Orchestrator and agent harness](../docs/jstack/orchestrator.md)); the kitchen picks them.

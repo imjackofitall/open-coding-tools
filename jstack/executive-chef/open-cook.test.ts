@@ -156,6 +156,13 @@ test("the usage prints only for an argument the command line got wrong", () => {
   assert.match(later.stderr, /no\/such\/brief\.md is not a file/);
 });
 
+test("CLI-1 open-cook answers when run through a symlinked folder, as /tmp is on macOS", () => {
+  const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "open-cook-")), "linked");
+  fs.symlinkSync(fileURLToPath(new URL(".", import.meta.url)), link);
+  const r = spawnSync(process.execPath, [path.join(link, "open-cook.ts"), "--help"], { encoding: "utf8" });
+  assert.deepEqual([r.status, r.stdout.includes("usage:")], [0, true], r.stderr);
+});
+
 test("a brief's Owns line gives the paths it owns, notes and the sentences after it left out", () => {
   const brief = `# A slice
 Do the thing, carefully.
@@ -397,6 +404,8 @@ test("COOK-4 with no nodeterm the cook runs in the background, its output logged
     const said = `cook got @${path.join(root, ".scratch/orchestration/sent/AL1.md")}`;
     for (let i = 0; i < 50 && !fs.readFileSync(log, "utf8").includes(said); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     assert.equal(fs.readFileSync(log, "utf8"), `${said}\n`);
+    // A check run from the station root finds the main checkout's orchestration files by their usual path.
+    assert.equal(fs.realpathSync(path.join(root, ".stations/AL1/.scratch/orchestration/sent/AL1.md")), path.join(root, ".scratch/orchestration/sent/AL1.md"));
     // The log is git-ignored, so the station stays clean for the cook's own commits.
     assert.equal(spawnSync("git", ["-C", path.join(root, ".stations/AL1"), "status", "--porcelain"], { encoding: "utf8" }).stdout, "");
   } finally {
