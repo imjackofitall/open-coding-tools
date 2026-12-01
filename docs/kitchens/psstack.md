@@ -29,7 +29,7 @@ Now cooks commit without a bump. The executive chef squashes each slice onto loc
 
 ## Hands and eyes
 
-The studio has its own MCP server, and it had been driven by hand-written clients about 70 times. In psstack it's the cooks' hands and eyes. They walk through the studio's windows themselves, in both themes. Every other tasting and gate is in [the psstack spec](https://github.com/imjackofitall/open-coding-tools/blob/main/plans/psstack-spec.md).
+The studio has its own MCP server, and it had been driven by hand-written clients about 70 times. In psstack it's the cooks' hands and eyes. They walk through the studio's windows themselves, in both themes. The rest of its tastings and gates are written up in psstack's own repo, which is private.
 
 ## Why CI is my own Mac
 

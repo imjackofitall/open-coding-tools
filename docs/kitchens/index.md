@@ -9,23 +9,21 @@ order: 0
 
 I've said that to AI coding agents in both my repos, more than once. It's also where both kitchens started.
 
-On each repo I run a team of those agents, set up like a restaurant kitchen. I'm the chef. A coordinator agent, the executive chef, splits the work into slices and never cooks. The cooks are worker agents, each with one slice at its own station, which is a separate copy of the repo. A finished slice is a plate, and an agent that didn't cook it tastes it before it reaches main. The setup comes from [jstack](/jstack/), and each repo's version of it is a kitchen.
+On each repo I run a team of those agents, set up as the kitchen on [the home page](/). I'm the chef in both. Each repo's version of [jstack](/jstack/) is its own kitchen.
 
 ## Reading my own complaints back
 
 Neither kitchen started from a blank page. Before I designed either one, I went back through my old sessions to see what I kept telling the agents. I borrowed two of pstack's methods for it and ran miners in parallel over my Claude Code, omp and Codex history. A complaint only became a rule when two or more sessions had it.
 
-Reading back weeks of yourself telling a computer off is humbling. The same few lines kept turning up, and some of them turned up in both repos.
+Reading back weeks of yourself telling a computer off is humbling. The same few lines kept turning up, some of them in both repos.
 
-"Your memories mean nothing" was the loudest. So the rules live in config, hooks and scripts now, never in an agent's memory.
+"Your memories mean nothing" was the loudest, and it's why the rules live in config, hooks and scripts now, never in an agent's memory.
 
-"Read the logs" came from agents telling me where things stood without looking. Now no agent tells me what state a run, a queue or a push is in without a command it ran this turn.
+"Read the logs" was agents telling me where things stood without looking. "Don't make me do it" was me, unblocking things by hand. So no agent tells me what state a run, a queue or a push is in without a command it ran this turn, and every job I kept doing for them became a knife, a small tool they can run themselves.
 
-"Don't make me do it" was me, unblocking things by hand. Every one of those became a knife, a small tool the agents can run themselves.
+Then "use the harness". Also "don't use the harness". Yes, both. The executive chef decides when there's a fast path now, and a cook never bypasses one.
 
-Then "use the harness". Also "don't use the harness". Yes, both. So the executive chef decides when there's a fast path, and a cook never bypasses one.
-
-And "send a reviewer", which is why a plate is always tasted by a cook that didn't cook it.
+And "send a reviewer", which is why the cook that made a plate never tastes it.
 
 ## Two kitchens, one chef
 

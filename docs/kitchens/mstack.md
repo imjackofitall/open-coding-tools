@@ -27,6 +27,6 @@ Then the hooks bit back. Once the session-start hooks landed, every session open
 
 The executive chef here is a head-of-engineering agent with its own guide, and every rule in that guide is a correction I gave. It waits on me for paid model runs, device installs, acceptance and deploys. Everything else, it gets on with.
 
-jstack filled in what was missing. Tastings by cooks that didn't cook the plate. Laws, written in Bend 2, for the rules each part of the app must keep. And a sous chef that sorts the agents' recorded failures by cause.
+jstack brought what was missing. Plates get tasted by cooks that didn't cook them, and the rules each part of the app must keep are laws now, written in Bend 2. The sous chef does a version of what I did by hand at the start: it goes through the agents' recorded failures and sorts them by cause.
 
 mstack gave something back, too. Its dashboard is where jstack's kitchen display came from. It streams per module now, so a frame went from 868 KB to under 150 KB, and those modules are moving into jstack. The measured frame is on [the kitchen display](/jstack/dashboard/) page.

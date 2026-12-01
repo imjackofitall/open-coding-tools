@@ -11,7 +11,7 @@ This whole site talks about chefs, cooks and knives because of six pictures. The
 
 It starts in a kitchen. A Michelin kitchen turns out a factory's volume, and every plate still has craft in it. As it grows, the chef cooks less and organises more, and the chef's name stays on every plate.
 
-With agents, you're the chef. You set the intent and the standard, and the result is yours. The executive chef hands out the work, watches over it and never cooks. The cooks write, run and check the code, and their knives are skills and small tools. The codebase, its types and its lint rules are the kitchen's layout and prep. Tasting is sampling the work once it's merged.
+With agents, you're the chef and the result is yours. The rest of the brigade is on [the home page](/). What Lauren adds here is the room itself: the codebase, its types and its lint rules are the kitchen's layout and prep, and tasting means sampling the work once it's merged.
 
 So your job moves from cooking to setting up stations. There's a career path, same as in a real kitchen: home cook, family in the kitchen, head chef, restaurant group. You can't skip a stage.
 
