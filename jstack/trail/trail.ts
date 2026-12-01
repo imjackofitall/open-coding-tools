@@ -14,6 +14,12 @@
 //
 // Values are escaped so a row is always one line: backslash, tab, newline and carriage return become
 // \\, \t, \n and \r. `show --json` undoes that.
+//
+// Requirement: TRAIL-1 Every row's time carries its zone
+// Every row's ts SHALL end in a zone (+00:00 or Z), as append writes it, so every reader orders rows by one clock.
+// `show` and `show --json` MUST name each row without one by its line and exit 1.
+// Scenario: WHEN line 3 reads 2026-12-02T07:34 THEN show names line 3 and exits 1.
+// Relied on: TRAIL-1 show names a row with no time zone by its line and exits 1
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -51,11 +57,17 @@ export function append(file: string, values: string[]) {
   fs.appendFileSync(file, row);
 }
 
-/** The rows; an older row, written before the slice column, has no `slice` key. */
+/** The rows; an older row, written before the slice column, has no `slice` key. A row whose time has no zone
+ *  exits 1, naming its line: readers order rows by time, and a local time beside UTC ones sorts wrong. */
 export function readRows(file: string): Record<string, string>[] {
   const lines = fs.readFileSync(file, "utf8").split("\n");
   if (`${lines[0]}\n` !== HEADER && `${lines[0]}\n` !== OLD_HEADER) {
     console.error(`trail: ${file} has no trail header`);
+    process.exit(1);
+  }
+  const zoneless = lines.flatMap((line, i) => (i && line && !/([+-]\d\d:\d\d|Z)$/.test(line.split("\t")[0]) ? [i + 1] : []));
+  if (zoneless.length) {
+    for (const n of zoneless) console.error(`trail: ${file} line ${n} has time ${lines[n - 1].split("\t")[0]} with no time zone; write it in UTC, as +00:00`);
     process.exit(1);
   }
   return lines.slice(1).filter(Boolean).map((line) => Object.fromEntries(line.split("\t").slice(0, FIELDS.length).map((v, i) => [FIELDS[i], unescape(v)])));

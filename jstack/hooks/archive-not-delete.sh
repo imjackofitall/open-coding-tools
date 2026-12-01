@@ -18,9 +18,6 @@
 # Bash only. Write and Edit never delete. Any other tool fails closed unless it
 # only reads.
 #
-# There is deliberately no escape hatch. A hatch the agent can invoke itself is
-# not a constraint on the agent.
-#
 # Requirement: GATE-1 Nothing is deleted for good outside build output and scratch
 # `rm -r`, `git clean` and `find -delete` MUST be refused unless every path is
 # build output, dependencies or inside .scratch/. The refusal points at archive.
@@ -30,9 +27,9 @@
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 
-case "$(tr '[:upper:]' '[:lower:]' <<<"$tool")" in
-  bash) ;;
-  read|grep|glob|ls|write|edit|multiedit|notebookedit) exit 0 ;;
+case "$tool" in
+  Bash) ;;
+  Read|Grep|Glob|LS|Write|Edit|MultiEdit|NotebookEdit) exit 0 ;;
   *) deny "Blocked: archive-not-delete does not know the tool '$tool', so it refuses it." ;;
 esac
 
@@ -67,40 +64,10 @@ allowed() {
   return 1
 }
 
-# One command per line: fd duplications (2>&1) and quotes dropped, parens
-# turned to spaces, then split on the control operators.
-segments=$(sed -E 's/[0-9]*>&[0-9-]+/ /g; s/&>/>/g; s/>\|/>/g' <<<"$cmd" \
-  | tr -d "\"'" \
-  | awk '{ gsub(/\|\||&&|;|\||&|\$\(|`/, "\n"); print }' \
-  | tr '()' '  ')
-
 while IFS= read -r seg; do
   words=()
   read -r -a words <<<"$seg" || true
-  n=${#words[@]}
-  [ "$n" -gt 0 ] || continue
-
-  # Step past wrappers to the command that actually runs.
-  i=0
-  while [ "$i" -lt "$n" ]; do
-    case "${words[i]}" in
-      '{'|'!'|then|do|else|if|while|until|*=*) i=$((i + 1)) ;;
-      sudo|command|builtin|exec|nohup|time|nice|env|xargs|bash|sh|zsh|dash)
-        i=$((i + 1))
-        while [ "$i" -lt "$n" ]; do
-          case "${words[i]}" in
-            -I|-n|-P|-L|-d|-E|-s|-u|-g) i=$((i + 2)) ;;
-            -*|*=*) i=$((i + 1)) ;;
-            *) break ;;
-          esac
-        done
-        ;;
-      *) break ;;
-    esac
-  done
-  [ "$i" -lt "$n" ] || continue
-  bin=${words[i]##*/}
-  bin=${bin#\\}
+  find_command || continue
 
   # Arguments, less redirects and their targets.
   args=()
@@ -207,6 +174,6 @@ while IFS= read -r seg; do
       done
       ;;
   esac
-done <<<"$segments"
+done < <(split_commands "$cmd")
 
 exit 0
