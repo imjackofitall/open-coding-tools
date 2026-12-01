@@ -361,7 +361,7 @@ function top(cwd: string): string {
 }
 
 /** The TOML reader the display uses: dashboard/core/ beside jstack's cli/, or in the kitchen's dashboard/. */
-async function toml(): Promise<(s: string) => Record<string, unknown>> {
+export async function toml(): Promise<(s: string) => Record<string, unknown>> {
   const at = path.dirname(path.dirname(HERE));
   const file = [path.join(at, "dashboard"), path.join(path.dirname(at), "dashboard")].map((d) => path.join(d, "core", "config.ts")).find((f) => fs.existsSync(f));
   if (!file) throw new Stop(2, "no-toml-reader", `no dashboard/core/config.ts beside ${at}`, `${SELF} sync --from <jstack dir> --to <kitchen dir>`);
