@@ -10,17 +10,20 @@ const script = fileURLToPath(new URL("./first-look.ts", import.meta.url));
 test("the truth carries the page's records, and act follows its badge, not its tile's words", () => {
   const section = { ok: true, cards: [{ id: "KT-1", title: "The kitchen display", status: "idea" }] };
   const overview = { needs: [], rest: [{ id: "board", title: "Board", tile: { label: "Board: waiting on you", value: 0 }, badge: null }] };
-  const t = truthOf({ id: "board", title: "Board" }, "The first screen.", null, section, overview);
+  const t = truthOf({ id: "board", title: "Board" }, "The first screen.", null, section, overview, Date.parse("2026-12-01T02:00:00Z"));
   // The tile says "waiting on you"; the badge says nothing does, and the records go to the marker beside it.
-  expect(t).toMatchObject({ headline: "Board: waiting on you: 0", act: false, action: null });
+  expect(t).toMatchObject({ headline: "Board: waiting on you: 0", act: false, action: null, at: "2026-12-01T02:00:00.000Z" });
   expect(JSON.parse(t.records)).toEqual(section);
-  expect(truthOf({ id: "board", title: "Board" }, null, 3, section, overview)).toMatchObject({ act: true, action: "3 on its badge: Board: waiting on you: 0" });
+  expect(truthOf({ id: "board", title: "Board" }, null, 3, section, overview, 0)).toMatchObject({ act: true, action: "3 on its badge: Board: waiting on you: 0" });
   // A page the display lists but has no module for: that is the thing to act on.
-  expect(truthOf({ id: "gone", title: "Gone" }, null, null, undefined, overview)).toMatchObject({ act: true, action: "Write the gone module or take gone out of dash.config.ts" });
+  expect(truthOf({ id: "gone", title: "Gone" }, null, null, undefined, overview, 0)).toMatchObject({ act: true, action: "Write the gone module or take gone out of dash.config.ts" });
+  // A long trend keeps its newest points, the ones an age on the page is read from.
+  const trend = Array.from({ length: 40 }, (_, n) => n);
+  expect(JSON.parse(truthOf({ id: "agents", title: "Agents" }, null, null, { trend }, null, 0).records).trend.slice(-11)).toEqual(["…10 more…", ...trend.slice(-10)]);
 });
 
 test("whether to act is scored by code; the marker counts only where the yes or no is right", () => {
-  const t = truthOf({ id: "board", title: "Board" }, null, null, {}, null);
+  const t = truthOf({ id: "board", title: "Board" }, null, null, {}, null, 0);
   const yes = { ok: true, why: "" };
   const marks = { q1: yes, q2: yes, q3: { ok: false, why: "marker" } };
   expect(score({ page: "Board", telling: "t", act: false, action: null }, marks, t).total).toBe(3);

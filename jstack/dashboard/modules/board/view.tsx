@@ -729,11 +729,14 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
           const busy = v.filter((c) => c.state !== "done" && c.state !== "ended");
           return (
             <>
-              {/* What each cook is on, in words: its brief's title, else its task in hand. Its code comes after. */}
+              {/* What each cook is on, in words: its brief's title, else its task in hand. Its code comes after. A
+                  role (named without a digit, as the coordinator) is named as itself, its task under it, so its
+                  task is never read as a slice cook's. */}
               <ul className="board-cooks">
                 {busy.map((c) => {
-                  const what = c.title ?? c.doing ?? NO_BRIEF;
-                  const task = c.note ?? (c.title ? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)` : `${c.done} of ${c.total} done`);
+                  const role = !/\d/.test(c.name);
+                  const what = c.title ?? (role ? c.name.charAt(0).toUpperCase() + c.name.slice(1) : (c.doing ?? NO_BRIEF));
+                  const task = c.note ?? (c.title || role ? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)` : `${c.done} of ${c.total} done`);
                   return (
                     <li key={c.name} className={c.state}>
                       <span className="board-cook">
@@ -742,7 +745,7 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
                       <span className="board-doing">
                         {task}
                         {c.since !== null && ` · last change ${clockTime(c.since, at)}`}
-                        {` · ${c.name}`}
+                        {!role && ` · ${c.name}`}
                       </span>
                     </li>
                   );

@@ -37,6 +37,8 @@ export type Truth = {
   action: string | null;
   /** The module's section as JSON, long strings and lists cut: the records the page draws. */
   records: string;
+  /** When the page was shot, so the marker can tell an age ("31 minutes") from the records' own times. */
+  at: string;
 };
 export type Answer = { page: string; telling: string; act: boolean; action: string | null };
 export type Mark = { ok: boolean; why: string };
@@ -79,7 +81,8 @@ Q2 What is it telling you? Right if it gives the truth's headline in substance (
    number where the headline has one) and says nothing the records contradict. The records are the page's data
    as the display read them from the kitchen's files: where the headline and the records disagree, the records
    are right, and an answer that repeats what the records contradict is wrong. Where the headline is null, right
-   if it gives the main point of the records.
+   if it gives the main point of the records. The truth's "at" is when the screenshot was taken: an age on the
+   page is "at" minus a time in the records (times are ISO, or milliseconds since 1970).
 Q3 Do you need to do anything, and what? Code has already checked the yes or no; mark only the action. Right
    if it addresses what the truth's action and the records say waits on the person. Where the truth's act is
    false, right.
@@ -93,21 +96,24 @@ ${JSON.stringify(answers, null, 2)}
 Reply with one JSON object and nothing else, one entry per answer in the same order, each why under 15 words:
 {"marks":[{"q1":{"ok":true,"why":"..."},"q2":{"ok":false,"why":"..."},"q3":{"ok":true,"why":"..."}}]}`;
 
-/** The records as the marker reads them: strings over 200 characters and lists over 30 items cut, 12000 at most. */
+/** The records as the marker reads them: strings over 200 characters cut; a list over 30 items keeps its first 20
+ *  and its last 10, as a trend's newest points are its last; 12000 characters at most. */
 export function recordsOf(section: unknown): string {
   const text = JSON.stringify(section ?? null, (_, v: unknown) =>
-    typeof v === "string" && v.length > 200 ? `${v.slice(0, 200)}…` : Array.isArray(v) && v.length > 30 ? [...v.slice(0, 30), `…and ${v.length - 30} more`] : v,
+    typeof v === "string" && v.length > 200 ? `${v.slice(0, 200)}…` : Array.isArray(v) && v.length > 30 ? [...v.slice(0, 20), `…${v.length - 30} more…`, ...v.slice(-10)] : v,
   );
   return text.length > 12_000 ? `${text.slice(0, 12_000)}…` : text;
 }
 
 /** The truth for one page. Pure. `section`: the page's module's section, undefined when the display has no
- *  module for it; `overview`: the overview module's section, or null when the display has none. */
-export function truthOf(page: { id: string; title: string }, summary: string | null, badge: Badge, section: unknown, overview: Overview | null): Truth {
+ *  module for it; `overview`: the overview module's section, or null when the display has none; `at`: when the
+ *  page was shot, ms. */
+export function truthOf(page: { id: string; title: string }, summary: string | null, badge: Badge, section: unknown, overview: Overview | null, at: number): Truth {
   const records = recordsOf(section);
+  const when = new Date(at).toISOString();
   if (section === undefined) {
     const headline = `The display lists ${page.id} in dash.config.ts, but has no module for it`;
-    return { id: page.id, title: page.title, summary, headline, act: true, action: `Write the ${page.id} module or take ${page.id} out of dash.config.ts`, records };
+    return { id: page.id, title: page.title, summary, headline, act: true, action: `Write the ${page.id} module or take ${page.id} out of dash.config.ts`, records, at: when };
   }
   const entries = [...(overview?.needs ?? []), ...(overview?.rest ?? [])];
   const kpi = overview?.kpis?.find((k) => k.id === page.id);
@@ -119,7 +125,7 @@ export function truthOf(page: { id: string; title: string }, summary: string | n
     : own ? `${own.label}: ${own.value}` : kpi ? `${kpi.hint ?? kpi.label} (${kpi.value ?? "none"}${kpi.unit ? ` ${kpi.unit}` : ""})` : null;
   const act = badge !== null && badge !== 0 && badge !== "";
   const action = !act ? null : isOverview ? `Deal with: ${needs.join(", ")}` : `${badge} on its badge: ${headline ?? page.title}`;
-  return { id: page.id, title: page.title, summary, headline, act, action, records };
+  return { id: page.id, title: page.title, summary, headline, act, action, records, at: when };
 }
 
 /** One run's score. Pure. Whether to act is all code; the marker's verdict counts only where the yes or no is right. */
@@ -169,7 +175,7 @@ async function frameOf(base: URL, module: string): Promise<Frame> {
   throw new Error(`${base}'s stream ended before its first frame`);
 }
 
-type Shot = { id: string; title: string; file: string; badge: Badge; section: unknown; overview: Overview | null };
+type Shot = { id: string; title: string; file: string; badge: Badge; section: unknown; overview: Overview | null; at: number };
 
 /** How long a page may take to read its sources before first-look gives up on it. */
 const SETTLE_MS = 120_000;
@@ -200,10 +206,11 @@ async function shoot(base: URL, out: string): Promise<Shot[]> {
       await page.waitForTimeout(500);
       const file = path.join(out, `${id}.png`);
       await page.screenshot({ path: file });
+      const at = Date.now();
       const own = await frameOf(base, id);
       const frame = await frameOf(base, "overview");
       const section = own.sections && id in own.sections ? own.sections[id] : undefined;
-      shots.push({ id, title, file, badge: frame.badges?.[id] ?? null, section, overview: (frame.sections?.overview as Overview | undefined) ?? null });
+      shots.push({ id, title, file, badge: frame.badges?.[id] ?? null, section, overview: (frame.sections?.overview as Overview | undefined) ?? null, at });
     }
     return shots;
   } finally {
@@ -263,7 +270,7 @@ async function main() {
   const modules = path.resolve(values.modules ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../modules"));
   const pages: PageResult[] = [];
   for (const shot of shots) {
-    const truth = truthOf(shot, summaryOf(modules, shot.id), shot.badge, shot.section, shot.overview);
+    const truth = truthOf(shot, summaryOf(modules, shot.id), shot.badge, shot.section, shot.overview, shot.at);
     fs.writeFileSync(shot.file.replace(/\.png$/, ".truth.json"), `${JSON.stringify(truth, null, 2)}\n`);
     const scored = await judge(shot, truth, runs, repo);
     const m = median(scored.map((s) => s.total));
