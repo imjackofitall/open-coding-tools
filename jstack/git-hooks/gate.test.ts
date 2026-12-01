@@ -104,10 +104,13 @@ test("GATE-8 an agent's proposed idea goes through, and the same card as ready o
   assert.equal(subject(), "card: PS-14 proposed");
 });
 
+/** An agent's set of suggested checks: five, the first named, each with its metric. */
+const five = (first: string) => [first, "check 2", "check 3", "check 4", "check 5"].flatMap((t) => ["--check", t, "--how", "look"]);
+
 test("GATE-8 a proposal's suggested checks go in unsigned; accepting one needs the owner key, and Ready needs one accepted", async () => {
   const seed = newSeed();
   writeOwnerPublic(k, publicOf(seed)!);
-  const argv = ["card", "propose", "studio", "--title", "Sort the board", "--check", "The board sorts by priority", "--agent", "exec-chef", "--kitchen", k, "--json"];
+  const argv = ["card", "propose", "studio", "--title", "Sort the board", ...five("The board sorts by priority"), "--agent", "exec-chef", "--kitchen", k, "--json"];
   const r = spawnSync(process.execPath, [JSTACK, ...argv], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(subject(), "card: PS-14 proposed");
@@ -125,10 +128,10 @@ test("GATE-8 a proposal's suggested checks go in unsigned; accepting one needs t
 test("GATE-8 an agent's checks suggested on an idea card go in unsigned; accepting one needs the owner key", async () => {
   const seed = newSeed();
   writeOwnerPublic(k, publicOf(seed)!);
-  const argv = ["card", "suggest", "PS-13", "--check", "An idle card shows nobody", "--agent", "exec-chef", "--kitchen", k, "--json"];
+  const argv = ["card", "suggest", "PS-13", ...five("An idle card shows nobody"), "--agent", "exec-chef", "--kitchen", k, "--json"];
   const r = spawnSync(process.execPath, [JSTACK, ...argv], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.equal(subject(), "card: PS-13 suggested check s1");
+  assert.equal(subject(), "card: PS-13 suggested checks s1, s2, s3, s4, s5");
   assert.doesNotMatch(git("log", "-1", "--format=%B").stdout, /^Card-Owner:/m);
   const before = head();
   await assert.rejects(change(k, "PS-13", { do: "decide", suggestion: "s1", state: "accepted" }, ben), (e: Error) => e instanceof Refused && /only the human does that/.test(e.message));
