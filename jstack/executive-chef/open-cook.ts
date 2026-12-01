@@ -217,7 +217,7 @@ function run({ slice, brief, check, area, title, holder, cost, dryRun }: Args): 
   if (!owned) console.error(`open-cook: warning: ${brief} has no "Owns: <paths>" line, so no other station's changes are checked against it`);
   const merged = merges(text);
   const stations = owned ? (station("list", { cwd: root }).data?.stations ?? []) : [];
-  const hit = owned && clash(owned, [slice, ...merged], stations, (s) => stationChanges(root, path.join(root, s.path), s.head));
+  const hit = owned && clash(owned, [slice, ...merged], stations, (s: { slice: string; path: string; head: string }) => stationChanges(root, path.join(root, s.path), s.head));
   if (hit) throw new Error(`station ${hit.slice} has changed ${hit.files.join(", ")}, which ${brief} owns: land or finish ${hit.slice} first, or give this slice other files (a brief that merges it says so: Merges: slice/${hit.slice})`);
   const p = plan({ root, slice, brief, check, cook: teamCook(config), todos, cost });
   const requestId = `cook-${slice}-${randomBytes(4).toString("hex")}`;
