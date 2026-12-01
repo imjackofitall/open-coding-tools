@@ -75,12 +75,12 @@ Kitchens add their own lanes: validators, audio, a simulator, a DAW.
 A plate that passed every lane lands by the kitchen's route, one slice at a time, following the `integrate.md` playbook. On the local route, the one this repo uses:
 
 ```sh
-node kitchen/cli/jstack.ts station land <slice>
+node kitchen/cli/jstack.ts integrate <slice>
 ```
 
-`station land` fast-forwards your local main to the very commit the lanes passed, so main never holds a merge no lane saw. It refuses, with exit 3, a slice that isn't current with main, a main checkout that isn't on main, or an uncommitted change in its way, and a refusal leaves main and every file where they were. Then the kitchen's `check` runs on main, and `station done <slice>` removes the station once every commit on it is on main. The other routes, a local merge queue and pull requests, are on [Where cooking happens](/jstack/where-to-cook/).
+`integrate` merges main into the station if main has moved, tests the station's head on a clean copy, then runs `station land`, which fast-forwards your local main to that very commit, so main never holds a merge no test saw. It refuses a station with uncommitted changes, a merge that conflicts, any failing suite, or an uncommitted change of yours in its way, and a refusal leaves main and every file where they were. Then it pushes main, closes the retired cook's window, runs `station done <slice>`, writes the trail row and tidies the canvas. `jstack line-check` shows every station, its cook and its spend in one table. The other routes, a local merge queue and pull requests, are on [Where cooking happens](/jstack/where-to-cook/).
 
-The executive chef lands verified slices on the local main; pushing, releasing and marking a card Done are yours.
+The executive chef lands verified slices on main and pushes it; releasing and marking a card Done are yours.
 
 ## A quiet cook's station
 

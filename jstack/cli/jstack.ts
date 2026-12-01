@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// jstack sync, check, hooks, card, station and commit: copy jstack's shared parts into a kitchen, keep the copies
-// honest, wire the gates into an agent runtime, work the board's cards, give each cook its own working copy with a
-// lease, and commit each repo's way (commit.ts). Plain Node 24 or later runs it: no build, no deps.
+// jstack sync, check, hooks, card, station, commit, integrate and line-check: copy jstack's shared parts into a
+// kitchen, keep the copies honest, wire the gates into an agent runtime, work the board's cards, give each cook its
+// own working copy with a lease, commit each repo's way (commit.ts), and land a plate or check the line in one
+// command (executive-chef/integrate.ts, line-check.ts). Plain Node 24 or later runs it: no build, no deps.
 //
 // Kitchens copy jstack rather than link it (docs/jstack/adopting.md). sync copies the shared parts into
 // <kitchen>/kitchen/ and the kitchen display's into <kitchen>/dashboard/, and records a sha256 per copied file in
@@ -26,6 +27,8 @@ import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 import type { Action } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import { NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
+import { integrate } from "../executive-chef/integrate.ts";
+import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
 import { q } from "./quote.ts";
 
@@ -849,9 +852,23 @@ function printText(env: Envelope) {
     for (const c of d.calls) console.log(c);
     console.log(`${d.calls.length ? `${d.calls.length} canvas calls` : "the canvas is already in its layout"}${d.dryRun ? " (dry run, nothing moved)" : ""}`);
   }
+  else if (env.verb === "integrate" && env.data) printIntegrate(d);
+  else if (env.verb === "line-check" && env.data) console.log(table(d.stations));
   else if (env.verb.startsWith("commit ")) printCommit(env);
   else if (env.ok) console.log(`jstack ${d.version}: ${d.files} copied files match ${LOCK}`);
   for (const e of env.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
+}
+
+function printIntegrate(d: Data) {
+  if (d.dryRun) return console.log(`dry run: nothing changed\n${d.steps.map((s: string, i: number) => `${i + 1}. ${s}`).join("\n")}`);
+  if (!d.land) return;
+  const { land, tests } = d;
+  console.log(`${d.slice}: ${land.commits} commit${land.commits === 1 ? "" : "s"} landed${d.merged ? " after merging main in" : ""}; ${MAIN} is now ${land.to.slice(0, 12)}, was ${land.from.slice(0, 12)}
+tests    ${tests.passed} suites PASS at ${tests.at.slice(0, 12)}
+push     ${d.pushed ? `${MAIN} pushed to ${d.remote}` : "not pushed"}
+window   ${d.keptOpen ? "kept (--keep-open)" : d.closed.length ? `closed ${d.closed.join(", ")}` : "none closed"}
+station  ${d.done ? "removed" : "kept"}
+trail    ${d.trail}`);
 }
 
 const ago = (s: number | null) => (s === null ? "never" : s < 120 ? `${s}s ago` : s < 7200 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`);
@@ -975,6 +992,19 @@ const VERBS: Record<string, Verb> = {
     opts: { plan: { type: "string", meta: "FILE", help: "an edited `commit plan --json` (- for stdin); default: the plan as it stands" } },
   },
   "commit learn": { help: "a [commit] read off this repo's recent history, as kitchen.config text to check and add", opts: {} },
+  integrate: {
+    help: "land a finished plate: merge main in if it moved, test its head, station land, push main, close the retired cook's window, station done, a trail row, canvas tidy",
+    opts: {
+      "keep-open": { type: "boolean", help: "land what is committed and keep the cook's window and station: for a cook still working" },
+      trail: { type: "string", meta: "FILE", help: "the order's trail (default: the newest .tsv in kitchen.config's trail folder)" },
+      "dry-run": { type: "boolean", help: "print the steps and change nothing" },
+    },
+    args: ["SLICE"],
+  },
+  "line-check": {
+    help: "every station in one table: its cook, commits ahead of main, uncommitted files, last commit, to-dos and spend; flags quiet and retired cooks",
+    opts: {},
+  },
 };
 
 const synopsis = (name: string, v: Verb) => {
@@ -1049,7 +1079,13 @@ export async function main(argv: string[]): Promise<number> {
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);
-  else if (verb === "commit") {
+  else if (verb === "integrate" || verb === "line-check") {
+    const r =
+      verb === "integrate"
+        ? integrate({ slice: a.positionals[0], keepOpen: !!a["keep-open"], dryRun: !!a["dry-run"], trail: a.trail }, station, (line) => console.error(line))
+        : lineCheck(station);
+    env = envelope(name, r.exit, r.data, r.errors, r.sources);
+  } else if (verb === "commit") {
     const r = await commit(sub, { plan: a.plan });
     env = envelope(name, r.exit, r.data, r.errors, r.sources);
   }

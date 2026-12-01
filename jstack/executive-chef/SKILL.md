@@ -18,10 +18,11 @@ missing part of the kitchen: stop, write a trail row with result `BLOCKED`, and 
 ## What you may touch
 
 - Write and edit only the order's plan (`{kitchen: plans path}`) and its trail (`{kitchen: trail path}`).
-- Every other change goes through a knife: `station new|reclaim|done`, `{kitchen: land command}`, `archive`.
+- Every other change goes through a knife: `station new|reclaim|done`, `jstack integrate` (or `{kitchen: land command}`), `archive`.
   A cook works only in its station (`.stations/<slice>`, on the branch `slice/<slice>`), never the main checkout.
-- Never push, tag, release or rewrite history. Those are on the chef's sign-off list, and so is
-  everything else `{kitchen: sign-off list}` names. You prepare them and ask the chef.
+- Never push, tag, release or rewrite history, except main's push that `jstack integrate` makes as it lands a
+  plate. The rest are on the chef's sign-off list, and so is everything else `{kitchen: sign-off list}` names.
+  You prepare them and ask the chef.
 - Ask the chef only a decision that is his (below, "Asking the chef"). Every other choice you make yourself:
   the one that can be undone, with what and why in a trail row.
 - Never claim a state (passed, landed, green, pushed, queued) without a command run in this turn.
@@ -99,7 +100,9 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    two or three plain words, 20 characters at most. open-cook keeps the canvas in one layout, and
    `node {kitchen: jstack path}/cli/jstack.ts canvas tidy` puts it back on demand.
    The brief gives the cook's holder name (its lease check is `station lease --holder <cook>`), the slice's
-   bar, its files and its lanes. open-cook adds the same footer to every brief: read worker.md and craft.md
+   bar, its files as one `Owns: <paths>` line, and its lanes. open-cook refuses a cook whose owned paths another
+   station has changed (committed ahead of main, or uncommitted), naming the station and the files, and warns
+   when a brief names none. It adds the same footer to every brief: read worker.md and craft.md
    first, keep the to-do list current with the todo tool, commit in the station and do not push, and finish
    when the check passes. It saves the brief as sent in `.scratch/orchestration/sent/<slice>.md`, so a fresh
    cook gets the same one. Keep the brief itself in the plan as well. Trail: `split`, then
@@ -109,7 +112,8 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    Lanes run on a clean copy of that commit, never in the shared tree (jstack's own: `jstack/test.sh --at <commit>`).
    Inconclusive is `BLOCKED`, never `PASS`. `ISSUES` goes back to the slice's cook with the findings.
    Trail: one `lane` row per lane result.
-4. **Integrate** in the kitchen's way, one slice at a time: `playbooks/integrate.md`. Trail: `integrate`.
+4. **Integrate** in the kitchen's way, one slice at a time: `playbooks/integrate.md`. On the local route that is
+   one command, `node {kitchen: jstack path}/cli/jstack.ts integrate <slice>`. Trail: it writes the `integrate` row.
 5. **Line check every 30 to 60 minutes**: on every wake, if the last `line-check` row is older than
    30 minutes, run one (below). Trail: `line-check`, and `reclaim` for each cook replaced.
 6. **One trail row per decision**, as above. A decision with no row did not happen.
@@ -120,7 +124,11 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
 
 ## The line check
 
-For each live station, read its side effects, not the cook's account of itself:
+Start with `node {kitchen: jstack path}/cli/jstack.ts line-check` (`--json` for the data): one row per station
+with its cook (alive and since when, from the process list), commits ahead of main, uncommitted files, the last
+commit's age, its to-do list's progress and its spend from omp's session files. It flags a cook alive over 30
+minutes with no commit, and a station with no live cook and no finish event: retired without a plate. Then,
+for each flagged station, read its side effects, not the cook's account of itself:
 
 1. Commits on the slice branch since the last check: `git -C <station> log --since=<last check> --oneline`.
 2. The cook's state and last output, through the orchestrator's read-back.

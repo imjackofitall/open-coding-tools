@@ -5,7 +5,6 @@
 //
 // plan() and the readers are pure; main() is the only part that touches git, the station or nodeterm.
 import { randomBytes } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,15 +12,10 @@ import { parseArgs } from "node:util";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
 import { areaName, nextSlot, nodeterm, parseList, SHIM, tidy } from "./canvas.ts";
+import { EVENTS, mainRoot, NODES, ORCH, overlaps, SENT, stationChanges } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
 
 const STATIONS = ".stations";
-// What the executive chef reads, in the main checkout: a station's own .scratch goes when the station does.
-const ORCH = ".scratch/orchestration";
-// The pass extension's default (.omp/extensions/pass.ts), made absolute.
-const EVENTS = `${ORCH}/events`;
-// Each cook's brief as sent, the standard footer added: what the cook reads, and what a fresh cook is given again.
-const SENT = `${ORCH}/sent`;
 // jstack's own folder, or kitchen/ in a kitchen: where worker.md and craft.md sit beside executive-chef/.
 const PARTS = path.basename(fileURLToPath(new URL("..", import.meta.url)));
 // A launch line typed into a pane is cut at the terminal's line limit (1024 bytes on macOS), dropping the brief.
@@ -32,6 +26,8 @@ const USAGE = `usage: node jstack/executive-chef/open-cook.ts <slice> --brief <f
 export const HELP = `${USAGE}
 
 Opens one cook in its own station, wired to the kitchen:
+  0. reads the files the brief owns, from its \`Owns: <paths>\` line, and refuses when another station has changed
+     one (committed ahead of main, or uncommitted), naming the station and the files. No such line: a warning.
   1. station new <slice> --holder <cook>: a worktree at .stations/<slice> on slice/<slice>, leased to the cook.
   2. writes the brief with the standard footer to ${SENT}/<slice>.md: read worker.md and craft.md first, keep
      the to-do list current, commit in the station and never push, write anything for the executive chef under
@@ -39,8 +35,9 @@ Opens one cook in its own station, wired to the kitchen:
   3. finds the top-level canvas frame titled <area>, or makes one around the new cook at the top level, never
      inside the executive chef's frame. <area> is two or three plain words, 20 characters at most.
   4. opens a nodeterm terminal in that frame, in the station, running kitchen.config's [team] cook with that brief.
-  5. names the terminal <title>, then snaps the canvas to its layout (jstack canvas tidy): windows 1028 by 1100,
-     24 px apart in their area, areas in one row under the chef's view and the executive chef, 48 px apart.
+  5. names the terminal <title>, records its node in ${NODES}/<slice>.json (integrate closes it from there),
+     then snaps the canvas to its layout (jstack canvas tidy): windows 1028 by 1100, 24 px apart in their area,
+     areas in one row under the chef's view and the executive chef, 48 px apart.
 
 The station is a separate copy, so the cook's environment points back at the main checkout:
   COOK_SLICE   <slice>
@@ -56,7 +53,8 @@ itself is read from the main checkout, so the cook can't change the bar it is he
 --brief and --check are relative to the main checkout's root, wherever you run this.
   --holder   the cook's lease name, as its brief gives it (default: the slice). A reclaimed station needs a new one.
   --cost     the cook's spending cap, in place of the cook command's --max-cost.
-  --dry-run  print each step and the cook's command; make nothing, open nothing and never call nodeterm.
+  --dry-run  print each step and the cook's command, after the ownership check; make nothing, open nothing and
+             never call nodeterm.
 
 Run it in a nodeterm agent node, from the main checkout or any of its stations.`;
 
@@ -96,6 +94,17 @@ Every cook, every slice:
 /** The brief as the cook gets it: the coordinator's words, then the footer. */
 export const sentBrief = (brief: string, check: string) => `${brief.trimEnd()}\n${footer(check)}`;
 
+/** The paths a brief owns, from its `Owns:` lines: comma separated up to the line's first full stop, a note in
+ *  brackets dropped (`Owns: jstack/cli/jstack.ts (the verbs), .omp/. Tests...`). Null when the brief names none. */
+export function owns(brief: string): string[] | null {
+  const lines = [...brief.matchAll(/^\s*Owns:\s*(.*)$/gm)].map((m) => m[1]);
+  if (!lines.length) return null;
+  return lines
+    .flatMap((l) => l.replace(/\([^)]*\)/g, "").split(/\.(?:\s|$)/)[0].split(","))
+    .map((p) => p.trim().replace(/`/g, "").split(/\s+/)[0])
+    .filter(Boolean);
+}
+
 /** The station and the line that starts the cook in it. `root` is the main checkout; every other path is
  *  relative to it, and comes out absolute. */
 export function plan(w: Want): Plan {
@@ -123,13 +132,6 @@ export const nodeId = (reply: string) => /\bterm-[a-z0-9]+-[a-f0-9]+\b/.exec(rep
 export const groupId = (reply: string) => /\bgroup-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
 
 // --- the shell -------------------------------------------------------------------------------------------
-
-/** The main checkout's root, from it or from one of its stations. */
-function mainRoot(cwd: string): string {
-  const r = spawnSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`${cwd} is not in a git checkout`);
-  return fs.realpathSync(path.dirname(r.stdout.trim()));
-}
 
 const shim = (args: string[]) => `sh ${q(SHIM)} ${args.map(q).join(" ")}`;
 
@@ -168,6 +170,13 @@ function run({ slice, brief, check, area, title, holder, cost, dryRun }: Args): 
   const todos = sharedPaths(config).todos;
   if (!todos) throw new Error('kitchen.config: [paths.shared] has no todos = "<folder>"');
   for (const f of [brief, check]) if (!fs.statSync(path.resolve(root, f), { throwIfNoEntry: false })?.isFile()) throw new Error(`${f} is not a file in ${root}`);
+  const owned = owns(fs.readFileSync(path.resolve(root, brief), "utf8"));
+  if (!owned) console.error(`open-cook: warning: ${brief} has no "Owns: <paths>" line, so no other station's changes are checked against it`);
+  for (const s of owned ? (station("list", { cwd: root }).data?.stations ?? []) : []) {
+    if (s.slice === slice) continue;
+    const hit = overlaps(owned!, stationChanges(root, path.join(root, s.path), s.head));
+    if (hit.length) throw new Error(`station ${s.slice} has changed ${hit.join(", ")}, which ${brief} owns: land or finish ${s.slice} first, or give this slice other files`);
+  }
   const p = plan({ root, slice, brief, check, cook: teamCook(config), todos, cost });
   const requestId = `cook-${slice}-${randomBytes(4).toString("hex")}`;
   const open = (frame: string | null) => [
@@ -181,12 +190,13 @@ function run({ slice, brief, check, area, title, holder, cost, dryRun }: Args): 
 
   if (dryRun) {
     console.log(`dry run: nothing made, nothing opened
+0. owns     ${owned ? `${owned.join(", ")}: no other station has changed them` : "(none named)"}
 1. station  node ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
             at ${p.station}
 2. brief    ${path.relative(root, p.sent)}: ${brief}, then the footer every cook gets:${footer(check).replace(/\n(?=.)/g, "\n            ")}
 3. frame    the top-level frame titled ${JSON.stringify(area)}, or a new one made around the cook at the top level
 4. open     ${shim(open("<frame>"))}
-5. name     ${shim(["rename", "--node=<node>", `--title=${title}`])}
+5. name     ${shim(["rename", "--node=<node>", `--title=${title}`])}, recorded in ${NODES}/${slice}.json
 6. layout   jstack canvas tidy
 the cook, in ${p.station}:
   ${p.cmd}`);
@@ -207,6 +217,9 @@ the cook, in ${p.station}:
   }
   const node = nodeId(reply);
   if (!node) throw new Error(`nodeterm opened no terminal: ${reply.trim()}`);
+  const record = path.join(root, NODES, `${slice}.json`);
+  fs.mkdirSync(path.dirname(record), { recursive: true });
+  fs.writeFileSync(record, `${JSON.stringify({ slice, node, title })}\n`);
   if (!frame) {
     // A terminal opens beside its opener, which may be inside the executive chef's frame: take it out first.
     nodeterm(["move", `--nodes=${node}`, "--group=top"]);
