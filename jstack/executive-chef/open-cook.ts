@@ -29,8 +29,9 @@ const USAGE = `usage: node jstack/executive-chef/open-cook.ts <slice> --brief <f
 export const HELP = `${USAGE}
 
 Opens one cook in its own station, wired to the kitchen:
-  0. reads the files the brief owns, from its \`Owns: <paths>\` line, and refuses when another station has changed
-     one (committed ahead of main, or uncommitted), naming the station and the files. No such line: a warning.
+  0. refuses a brief without its three lines: \`Owns: <paths>\` (the files it changes), \`Reader: <who the work is
+     for>\` and \`Chef: "<his own words for what he asked>"\`, quoted. Reads the files it owns and refuses when
+     another station has changed one (committed ahead of main, or uncommitted), naming the station and the files.
      A brief whose job is to merge a station says so with \`Merges: slice/<X>\`: X's files are its to take.
      Refuses too when the slice's cook is still running, even if station reclaim released its lease: a process
      running kitchen.config's [team] cook whose folder is the station or whose line names ${SENT}/<slice>.md.
@@ -104,6 +105,8 @@ Every cook, every slice:
 - Commit in your station and do not push: the coordinator lands your work on main.
 - Write anything for the executive chef (verdicts, reports) under $COOK_ORCH, not in your station, which is removed when you finish.
 - You finish when your check passes: \`bash -c "$COOK_CHECK"\` runs ${check} from your station's root.
+- Your brief's Reader: line is who the work is for, and its Chef: line is what the chef asked, in his own words. Build for that reader and those words: where they leave a choice open, make the one you can undo and say so, never a guess at what he meant.
+- Never stop to wait for a reply: send your note and keep working; your turn ends only when you are finished.
 `;
 }
 
@@ -119,6 +122,23 @@ export function owns(brief: string): string[] | null {
     .flatMap((l) => l.replace(/\([^)]*\)/g, "").split(/\.(?:\s|$)/)[0].split(","))
     .map((p) => p.trim().replace(/`/g, "").split(/\s+/)[0])
     .filter(Boolean);
+}
+
+// Requirement: COOK-3 A brief says what it owns, who it is for and what the chef asked
+// open-cook MUST refuse, before it makes anything, a brief without an `Owns:` line, a `Reader:` line naming who the
+// work is for, or a `Chef:` line quoting the chef's own words, naming each one missing. A cook that has to guess
+// who the work is for or what the chef meant guesses wrong (faults F21, F27, F30, F31).
+// Scenario: WHEN a brief has an Owns line and a Reader line but its Chef line quotes nothing THEN open-cook refuses, naming the Chef line.
+// Relied on: COOK-3 a brief without its Owns, Reader or Chef line is refused, naming each
+/** The lines a brief must have and lacks, each as the brief should write it: `Owns:`, `Reader:`, and a `Chef:` line
+ *  quoting the chef. Empty when it has all three. */
+export function unsaid(brief: string): string[] {
+  const has = (re: RegExp) => re.test(brief);
+  return [
+    has(/^\s*Owns:\s*\S/m) ? [] : ["Owns: <the paths it changes>"],
+    has(/^\s*Reader:\s*\S/m) ? [] : ["Reader: <who the work is for>"],
+    has(/^\s*Chef:.*["“][^"“”]*\S[^"“”]*["”]/m) ? [] : ['Chef: "<the chef\'s own words for what he asked>"'],
+  ].flat();
 }
 
 /** The stations a brief merges, from its `Merges: slice/<X>` lines: their changes are the brief's to take. */
@@ -358,11 +378,13 @@ function run({ slice, brief, check, area, title, order, holder, cost, dryRun }: 
   if (!todos) throw new Error('kitchen.config: [paths.shared] has no todos = "<folder>"');
   for (const f of [brief, check]) if (!fs.statSync(path.resolve(root, f), { throwIfNoEntry: false })?.isFile()) throw new Error(`${f} is not a file in ${root}`);
   const text = fs.readFileSync(path.resolve(root, brief), "utf8");
-  const owned = owns(text);
-  if (!owned) console.error(`open-cook: warning: ${brief} has no "Owns: <paths>" line, so no other station's changes are checked against it`);
+  const missing = unsaid(text);
+  if (missing.length)
+    throw new Error(`${brief} lacks ${missing.map((l) => `a line ${l}`).join(", ")}. A brief names what it owns, so no two cooks change one file, who the work is for and the chef's own words, so the cook builds what he asked, not a guess`);
+  const owned = owns(text) ?? [];
   const merged = merges(text);
-  const stations = owned ? (station("list", { cwd: root }).data?.stations ?? []) : [];
-  const hit = owned && clash(owned, [slice, ...merged], stations, (s: { slice: string; path: string; head: string }) => stationChanges(root, path.join(root, s.path), s.head));
+  const stations = station("list", { cwd: root }).data?.stations ?? [];
+  const hit = clash(owned, [slice, ...merged], stations, (s: { slice: string; path: string; head: string }) => stationChanges(root, path.join(root, s.path), s.head));
   if (hit) throw new Error(`station ${hit.slice} has changed ${hit.files.join(", ")}, which ${brief} owns: land or finish ${hit.slice} first, or give this slice other files (a brief that merges it says so: Merges: slice/${hit.slice})`);
   const cook = teamCook(config);
   const p = plan({ root, slice, brief, check, cook, todos, cost });
@@ -385,7 +407,7 @@ function run({ slice, brief, check, area, title, order, holder, cost, dryRun }: 
 
   if (dryRun) {
     console.log(`dry run: nothing made, nothing opened
-0. owns     ${owned ? `${owned.join(", ")}: no other station has changed them${merged.length ? ` (but ${merged.join(", ")}, which it merges)` : ""}` : "(none named)"}
+0. owns     ${owned.join(", ")}: no other station has changed them${merged.length ? ` (but ${merged.join(", ")}, which it merges)` : ""}
 1. station  node ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
             at ${p.station}
 2. brief    ${path.relative(root, p.sent)}: ${brief}, then the footer every cook gets:${footer(check).replace(/\n(?=.)/g, "\n            ")}

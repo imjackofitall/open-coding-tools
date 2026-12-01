@@ -136,8 +136,10 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    each brief and check, then open its cook:
    `node {kitchen: jstack path}/executive-chef/open-cook.ts <slice> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>`
    (`--dry-run` shows each step; `--help` says how the check runs). The brief gives the cook's holder name, the
-   bar, its files as one `Owns: <paths>` line, and its lanes. open-cook refuses files another station has
-   changed, adds the standard footer and saves the brief as sent in `.scratch/orchestration/sent/<slice>.md`.
+   bar, its files as one `Owns: <paths>` line, who the work is for as a `Reader:` line, the chef's own words for
+   what he asked, quoted, as a `Chef:` line, and its lanes. open-cook refuses a brief missing any of those three
+   lines, and files another station has changed; it adds the standard footer and saves the brief as sent in
+   `.scratch/orchestration/sent/<slice>.md`.
    Keep the brief in the plan too. Trail: `split`, then one `open` row per cook.
 3. **Send every plate through every lane** it needs (`{kitchen: lanes}`), each run by a cook who did not cook it,
    on a clean copy of that commit (jstack's own: `jstack/test.sh --at <commit>`). A lane reports `PASS`, `ISSUES`
