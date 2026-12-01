@@ -57,7 +57,7 @@ beforeEach(() => {
   git(REPO, "init", "-q", "-b", "main");
   for (const [k, v] of [["core.hooksPath", "no-hooks"], ["maintenance.auto", "false"], ["gc.auto", "0"], ["user.name", "t"], ["user.email", "t@t"]]) git(REPO, "config", k, v);
   git(REPO, "remote", "add", "origin", path.join(HOME, "origin.git"));
-  commit(REPO, ".gitignore", ".omp/\nkitchen.config\nnotes.txt\n");
+  commit(REPO, ".gitignore", ".omp/\nkitchen.config\nnotes.txt\n.scratch/\n");
   git(REPO, "submodule", "add", "-q", sub, "core/sub");
   git(REPO, "commit", "-qm", "sub");
   git(SUB, "config", "core.hooksPath", "no-hooks");
