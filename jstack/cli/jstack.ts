@@ -24,7 +24,7 @@ import { parseArgs } from "node:util";
 import type * as CardModule from "../dashboard/core/cards/card.ts";
 import type { Card } from "../dashboard/core/cards/card.ts";
 import type * as RulesModule from "../dashboard/core/cards/rules.ts";
-import type { Action } from "../dashboard/core/cards/rules.ts";
+import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import { NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { integrate } from "../executive-chef/integrate.ts";
@@ -394,7 +394,8 @@ export type CardArgs = {
   body?: string;
   priority?: string;
   slice?: string[];
-  check?: string[];
+  /** Each --check with its metric: the --command after it, or --how look. */
+  checks?: Check[];
   estimate?: string;
   confidence?: string;
   why?: string;
@@ -438,7 +439,7 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
       const who = a.agent?.trim() ?? "";
       if (!who || /[\r\n]/.test(who)) throw new CardError("bad-text", "the agent's name must be one line of text", fix("card propose --help"));
       const estimate = a.estimate === undefined ? undefined : { range: a.estimate, confidence: a.confidence as CardModule.Confidence | undefined, why: a.why };
-      const c = await lib.store.create(root, { area: a.id ?? "", title: a.title ?? "", body: proposal(a), checks: a.check, estimate }, { kind: "agent", name: who });
+      const c = await lib.store.create(root, { area: a.id ?? "", title: a.title ?? "", body: proposal(a), checks: a.checks, estimate }, { kind: "agent", name: who });
       sources.push({ source: c.file, readAt: now() });
       return envelope(name, DONE, { ...summary(c, c.file), did: c.log[0].text }, [], sources);
     }
@@ -493,24 +494,17 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
       },
       // A suggestion is one of: checks for an idea card (as propose --check makes them), an estimate of its size,
       // or a change in words.
-      suggest:
-        a.check?.length
-          ? {
+      suggest: a.checks?.length
+        ? { check: by, action: { do: "suggestChecks", checks: a.checks } }
+        : a.estimate !== undefined
+          ? { check: by, action: { do: "estimate", range: a.estimate, confidence: a.confidence as CardModule.Confidence | undefined, why: a.why } }
+          : {
               check: (c) => {
                 by(c);
-                for (const t of a.check ?? []) line(t, "a suggested check");
+                line(words, "a suggestion");
               },
-              action: { do: "suggestChecks", checks: a.check.map((t) => t.trim()) },
-            }
-          : a.estimate !== undefined
-            ? { check: by, action: { do: "estimate", range: a.estimate, confidence: a.confidence as CardModule.Confidence | undefined, why: a.why } }
-            : {
-                check: (c) => {
-                  by(c);
-                  line(words, "a suggestion");
-                },
-                action: { do: "suggest", text: words },
-              },
+              action: { do: "suggest", text: words },
+            },
       review: {
         check: (c) => {
           working(c);
@@ -921,6 +915,12 @@ const ESTIMATE: Record<string, Opt> = {
   confidence: { type: "string", choices: ["1", "2", "3", "4", "5"], help: "how sure you are of the estimate: 5, the same kind of work measured lately; 1, a guess" },
   why: { type: "string", meta: "LINE", help: "the estimate's reason: the work you compared it with, and the main risk" },
 };
+/** The checks an agent suggests, five a card, each with its metric. */
+const CHECK: Record<string, Opt> = {
+  check: { type: "string", multiple: true, meta: "LINE", help: "one check you suggest as an acceptance item, for the chef to accept or reject; give five, each with its metric" },
+  command: { type: "string", multiple: true, meta: "COMMAND", help: "the metric of the --check before it: the command that proves it" },
+  how: { type: "string", multiple: true, choices: ["look"], help: "the metric of the --check before it when no command can prove it: the chef looks" },
+};
 const DRY: Opt = { type: "boolean", help: "say what would change and write nothing" };
 const HOLDER: Opt = { type: "string", required: true, meta: "COOK", help: "the cook holding the lease" };
 const VERBS: Record<string, Verb> = {
@@ -951,7 +951,7 @@ const VERBS: Record<string, Verb> = {
       body: { type: "string", meta: "TEXT", help: "the card's words" },
       priority: { type: "string", choices: ["P0", "P1", "P2", "P3"], help: "the priority you propose, written into the words; the chef sets it" },
       slice: { type: "string", multiple: true, meta: "LINE", help: "one slice of the work; repeat for each" },
-      check: { type: "string", multiple: true, meta: "LINE", help: "one check you suggest as an acceptance item, for the chef to accept or reject; repeat for each" },
+      ...CHECK,
       ...ESTIMATE,
       agent: { ...AGENT, required: true, help: "your name, as the card will show it" },
       kitchen: KITCHEN,
@@ -973,7 +973,7 @@ const VERBS: Record<string, Verb> = {
   "card suggest": {
     help: "propose a change for a human to accept or reject; or with --check, checks for an idea card; or with --estimate, its size",
     opts: {
-      check: { type: "string", multiple: true, meta: "LINE", help: "one check you suggest as an acceptance item on an idea card, for the chef to accept or reject; repeat for each" },
+      ...CHECK,
       ...ESTIMATE,
       agent: AGENT,
       kitchen: KITCHEN,
@@ -1043,13 +1043,32 @@ function usageError(usage: string, why: string): never {
   process.exit(2);
 }
 
+/** Each --check with the --command after it (the command that proves it), or --how look when no command can. A
+ *  check with no metric, or a metric with no check before it, is a usage error. */
+function checksOf(tokens: { kind: string; name?: string; value?: string }[], usage: string): Check[] | undefined {
+  const out: { text: string; how: Check["how"] | null; command: string | null }[] = [];
+  for (const t of tokens) {
+    if (t.kind !== "option") continue;
+    if (t.name === "check") out.push({ text: t.value ?? "", how: null, command: null });
+    else if (t.name === "command" || t.name === "how") {
+      const last = out.at(-1);
+      if (!last || last.how) usageError(usage, `--${t.name} ${t.value} has no --check of its own before it`);
+      last.how = t.name === "command" ? "command" : "look";
+      last.command = t.name === "command" ? (t.value ?? "") : null;
+    }
+  }
+  const bare = out.find((c) => !c.how);
+  if (bare) usageError(usage, `--check "${bare.text}" has no metric: give it --command <the command that proves it>, or --how look when no command can`);
+  return out.length ? (out as Check[]) : undefined;
+}
+
 function parse(name: string, v: Verb, args: string[]): Record<string, any> {
   const options = Object.fromEntries(Object.entries(v.opts).map(([k, o]) => [k, { type: o.type, ...(o.multiple && { multiple: true }) }])) as Record<string, { type: "string" | "boolean"; multiple?: boolean; short?: string }>;
   options.json = { type: "boolean" };
   options.help = { type: "boolean", short: "h" };
-  let r: { values: Record<string, any>; positionals: string[] };
+  let r: { values: Record<string, any>; positionals: string[]; tokens: { kind: string; name?: string; value?: string }[] };
   try {
-    r = parseArgs({ args, options, allowPositionals: true, strict: true });
+    r = parseArgs({ args, options, allowPositionals: true, strict: true, tokens: true });
   } catch (e) {
     usageError(synopsis(name, v), (e as Error).message);
   }
@@ -1071,11 +1090,11 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
   if (!rest && r.positionals.length > want.length + (v.optional ? 1 : 0))
     usageError(synopsis(name, v), `unrecognized arguments: ${r.positionals.slice(want.length + (v.optional ? 1 : 0)).join(" ")}`);
   for (const [k, o] of Object.entries(v.opts)) {
-    if (o.choices && r.values[k] !== undefined && !o.choices.includes(r.values[k]))
-      usageError(synopsis(name, v), `argument --${k}: invalid choice: '${r.values[k]}' (choose from ${o.choices.join(", ")})`);
+    for (const x of [r.values[k] ?? []].flat())
+      if (o.choices && !o.choices.includes(x)) usageError(synopsis(name, v), `argument --${k}: invalid choice: '${x}' (choose from ${o.choices.join(", ")})`);
     r.values[k] ??= o.default;
   }
-  return { ...r.values, positionals: r.positionals };
+  return { ...r.values, positionals: r.positionals, checks: "check" in v.opts ? checksOf(r.tokens, synopsis(name, v)) : undefined };
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -1092,8 +1111,8 @@ export async function main(argv: string[]): Promise<number> {
   if (verb === "card") {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
-    const { agent, result, evidence, note, ready, title, body, priority, slice, estimate, confidence, why } = a;
-    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, check: a.check, estimate, confidence, why }, argv);
+    const { agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why } = a;
+    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why }, argv);
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);

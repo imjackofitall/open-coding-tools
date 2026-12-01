@@ -16,7 +16,10 @@ is the one reader and writer; jstack's CLI (`cli/jstack.ts card`) writes through
      to `"5"`; `confidence` and `why` are null when the chef set the range himself
    - acceptance item: `id text how command claim verified`
    - claim: `result evidence by at note`; verified: `result by at note`
-   - suggestion: `id by at kind text state` (`kind` is `change` or `check`; one written before `kind` reads as `change`); log entry: `at by text`
+   - suggestion: `id by at kind text how command state` (`kind` is `change` or `check`; one written before `kind`
+     reads as `change`. A check's `how` and `command` are its metric, as on an acceptance item; both null on a
+     change, and on a check written before checks carried one. `state` is `open`, `accepted`, `rejected` or
+     `replaced`, when its agent suggested a newer set); log entry: `at by text`
 3. Two-space indent. A list sits under its key as `  - first: key`, the item's other keys at four spaces.
    An empty list is `key: []`. `estimate`, `claim` and `verified` are `null` or a block map two spaces deeper.
 4. Every value is text or `null`. Text is written bare when it matches

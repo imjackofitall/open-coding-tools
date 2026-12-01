@@ -165,40 +165,61 @@ describe("verbs", () => {
     assert.deepEqual(code(cli("propose", "nowhere", "--title", "x", "--agent", "exec-chef")), [3, "refused"]);
   });
 
-  test("propose --check writes each check as the agent's open suggested check, and no acceptance item", () => {
+  /** Five checks as an agent gives them, each with its metric: a command, or --how look for the last. */
+  const five = (tag: string) =>
+    [1, 2, 3, 4, 5].flatMap((n) => ["--check", `${tag} check ${n}`, ...(n === 5 ? ["--how", "look"] : ["--command", `npm test -- ${tag}-${n}`])]);
+  /** A command line the CLI refuses before it reads a card: exit 2 and why, on stderr. */
+  const usage = (...args: string[]) => {
+    const p = spawnSync(process.execPath, [JSTACK, "card", ...args, "--kitchen", k], { encoding: "utf8" });
+    return [p.status, p.stderr.split("\n").find((l) => l.startsWith("jstack: error:"))];
+  };
+
+  test("propose --check writes five checks, each with its metric, as the agent's open suggested checks, and no acceptance item", () => {
     fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
-    const r = cli("propose", "studio", "--title", "Sort the board", "--check", "The board sorts by priority", "--check", "P0 comes first", "--agent", "exec-chef");
+    const r = cli("propose", "studio", "--title", "Sort the board", ...five("sort"), "--agent", "exec-chef");
     assert.equal(r.code, 0);
     const c = read("PS-14");
     assert.deepEqual(c.acceptance, []);
     assert.deepEqual(
-      c.suggestions.map((s) => [s.id, s.by, s.kind, s.text, s.state]),
-      [
-        ["s1", "exec-chef", "check", "The board sorts by priority", "open"],
-        ["s2", "exec-chef", "check", "P0 comes first", "open"],
-      ],
+      c.suggestions.map((s) => [s.id, s.by, s.kind, s.text, s.how, s.command, s.state]),
+      [...[1, 2, 3, 4].map((n) => [`s${n}`, "exec-chef", "check", `sort check ${n}`, "command", `npm test -- sort-${n}`, "open"]), ["s5", "exec-chef", "check", "sort check 5", "look", null, "open"]],
     );
     assert.equal(humanOnly(null, c), null);
-    assert.deepEqual(code(cli("propose", "studio", "--title", "x", "--check", "two\nlines", "--agent", "exec-chef")), [2, "bad-text"]);
+    assert.deepEqual(code(cli("propose", "studio", "--title", "x", ...five("x").map((a) => (a === "x check 1" ? "two\nlines" : a)), "--agent", "exec-chef")), [2, "bad-text"]);
+    assert.deepEqual(code(cli("propose", "studio", "--title", "x", ...five("x").slice(0, 12), "--agent", "exec-chef")), [2, "bad-checks"]);
   });
 
-  test("suggest --check adds the agent's open suggested checks to an idea card, and to no other", () => {
-    assert.deepEqual(code(cli("suggest", "PS-13", "--check", "It shows a name", "--agent", "exec-chef")), [3, "refused"]);
+  test("a check with no metric, or a metric with no check, is refused before anything is written", () => {
+    assert.deepEqual(usage("suggest", "PS-13", "--check", "It shows a name", "--agent", "exec-chef"), [2, 'jstack: error: --check "It shows a name" has no metric: give it --command <the command that proves it>, or --how look when no command can']);
+    assert.deepEqual(usage("suggest", "PS-13", "--command", "npm test", "--check", "It shows a name"), [2, "jstack: error: --command npm test has no --check of its own before it"]);
+    assert.deepEqual(usage("suggest", "PS-13", "--check", "x", "--how", "maybe"), [2, "jstack: error: argument --how: invalid choice: 'maybe' (choose from look)"]);
+  });
+
+  test("suggest --check adds five checks to an idea card, and to no other; a new set closes the agent's open ones as replaced", () => {
+    assert.deepEqual(code(cli("suggest", "PS-13", ...five("name"), "--agent", "exec-chef")), [3, "refused"]);
     fs.writeFileSync(cardPath("PS-13"), text("PS-13").replace("status: ready", "status: idea"));
     const was = read("PS-13");
-    const r = cli("suggest", "PS-13", "--check", "A taken card shows its agent", "--check", "An idle card shows nobody", "--agent", "exec-chef");
-    assert.deepEqual([r.code, r.env.data.did], [0, "suggested checks s1, s2"]);
+    let r = cli("suggest", "PS-13", ...five("name"), "--agent", "exec-chef");
+    assert.deepEqual([r.code, r.env.data.did], [0, "suggested checks s1, s2, s3, s4, s5"]);
+    const first = read("PS-13");
+    assert.deepEqual(first.acceptance, was.acceptance);
+    assert.equal(humanOnly(was, first), null);
+
+    // The chef accepts one; the agent's next set closes the other four, and leaves the accepted one alone.
+    const accepted = apply(first, { do: "decide", suggestion: "s2", state: "accepted" }, { kind: "human", name: "Ben" }, stamp(new Date()));
+    fs.writeFileSync(cardPath("PS-13"), serialiseCard(accepted));
+    r = cli("suggest", "PS-13", ...five("better"), "--agent", "exec-chef");
+    assert.deepEqual([r.code, r.env.data.did], [0, "suggested checks s6, s7, s8, s9, s10; replaced s1, s3, s4, s5"]);
     const c = read("PS-13");
-    assert.deepEqual(c.acceptance, was.acceptance);
     assert.deepEqual(
-      c.suggestions.map((s) => [s.id, s.by, s.kind, s.text, s.state]),
-      [
-        ["s1", "exec-chef", "check", "A taken card shows its agent", "open"],
-        ["s2", "exec-chef", "check", "An idle card shows nobody", "open"],
-      ],
+      c.suggestions.map((s) => s.state),
+      ["replaced", "accepted", "replaced", "replaced", "replaced", "open", "open", "open", "open", "open"],
     );
-    assert.equal(humanOnly(was, c), null);
-    assert.deepEqual(code(cli("suggest", "PS-13", "--check", "two\nlines", "--agent", "exec-chef")), [2, "bad-text"]);
+    assert.equal(humanOnly(accepted, c), null);
+    // Only its own agent's newer set closes a suggestion; anything else is the chef's decision.
+    const closed = { ...accepted, suggestions: accepted.suggestions.map((s) => (s.state === "open" ? { ...s, state: "replaced" as const } : s)) };
+    assert.equal(humanOnly(accepted, closed), "it decides or changes a suggestion");
+    assert.equal(humanOnly(accepted, { ...c, suggestions: c.suggestions.map((s, n) => (n >= 5 ? { ...s, by: "cook-9" } : s)) }), "it decides or changes a suggestion");
   });
 
   test("the agent sizes a card: propose or suggest --estimate sets its range, confidence and reason, and logs it; the chef's size stays his", () => {
@@ -240,17 +261,23 @@ describe("rules", () => {
     assert.match(humanOnly(null, { ...idea(), acceptance: read("PS-13").acceptance }) ?? "", /acceptance items/);
   });
 
-  test("a new card carries no suggestion but its agent's open checks; accepting a check makes it an item, rejecting does not", () => {
-    const check = { id: "s1", by: "exec-chef", at: "2026-11-30T12:00:00Z", kind: "check" as const, text: "It sorts by priority", state: "open" as const };
+  test("a new card carries no suggestion but its agent's open checks; accepting a check makes it an item with its metric, or the chef's own words", () => {
+    const check = { id: "s1", by: "exec-chef", at: "2026-11-30T12:00:00Z", kind: "check" as const, text: "It sorts by priority", how: "command" as const, command: "npm test -- sort", state: "open" as const };
     assert.equal(humanOnly(null, { ...idea(), suggestions: [check] }), null);
     for (const s of [{ ...check, kind: "change" as const }, { ...check, state: "accepted" as const }, { ...check, by: "cook-1" }])
       assert.match(humanOnly(null, { ...idea(), suggestions: [s] }) ?? "", /suggestions other than its agent's open checks/);
     const ben = { kind: "human", name: "Ben" } as const;
-    const c = { ...idea(), suggestions: [check, { ...check, id: "s2", text: "P0 comes first" }] };
+    const c = { ...idea(), suggestions: [check, { ...check, id: "s2", text: "P0 comes first", how: "look" as const, command: null }] };
     const accepted = apply(c, { do: "decide", suggestion: "s1", state: "accepted" }, ben, stamp(new Date()));
-    assert.deepEqual(accepted.acceptance, [{ id: "a1", text: "It sorts by priority", how: "look", command: null, claim: null, verified: null }]);
+    assert.deepEqual(accepted.acceptance, [{ id: "a1", text: "It sorts by priority", how: "command", command: "npm test -- sort", claim: null, verified: null }]);
     assert.equal(accepted.log.at(-1)?.text, "accepted s1 as a1");
     assert.deepEqual(apply(c, { do: "decide", suggestion: "s2", state: "rejected" }, ben, stamp(new Date())).acceptance, []);
+    // Edited, then approved: his words and his metric, and he never has to choose how unless he types a command.
+    const his = apply(c, { do: "decide", suggestion: "s2", state: "accepted", text: "P0 cards come first in every lane", how: "command", command: "npm test -- p0" }, ben, stamp(new Date()));
+    assert.deepEqual(his.acceptance, [{ id: "a1", text: "P0 cards come first in every lane", how: "command", command: "npm test -- p0", claim: null, verified: null }]);
+    assert.equal(his.log.at(-1)?.text, "accepted s2 as a1, edited");
+    assert.equal(his.suggestions[1]!.text, "P0 comes first");
+    assert.throws(() => apply(c, { do: "decide", suggestion: "s1", state: "rejected", text: "x" }, ben, stamp(new Date())), /Only a check is accepted in your own words/);
   });
 
   test("only a human sets the priority", () => {

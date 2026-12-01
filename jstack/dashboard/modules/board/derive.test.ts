@@ -58,29 +58,34 @@ test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, s
     // An agent proposed it; once the chef gives it a priority it is theirs, and no longer waits.
     card({ id: "A-7", status: "idea", agent: "executive chef" }),
     card({ id: "A-8", status: "idea", agent: "executive chef", priority: "P1" }),
+    // Its agent's suggested checks wait to be accepted; the proposal itself asks nothing more on top.
+    card({ id: "A-9", status: "idea", agent: "executive chef", suggestions: [{ ...open("s1"), kind: "check" }, { ...open("s2"), kind: "check" }, { ...open("s3"), kind: "check", state: "replaced" }] }),
   ];
   expect(waitingOnYou(cards).map((c) => [c.id, asksOf(c).map((a) => a.what), forYou(c)])).toEqual([
     ["A-4", ["mark Done", "2 checks to sign off"], 3],
+    ["A-9", ["2 checks to accept"], 2],
     ["A-3", ["2 suggestions to answer"], 2],
-    ["A-2", ["mark Ready"], 1],
-    ["A-7", ["proposed, waiting for you to refine or approve"], 1],
+    ["A-2", ["approve, to move it to Ready"], 1],
+    ["A-7", ["proposed by executive chef, to refine or approve"], 1],
   ]);
-  expect(todoOf(cards)).toBe("Mark 1 card Done, sign off 2 checks, answer 2 suggestions, mark 1 card Ready and refine or approve 1 proposed card");
+  expect(todoOf(cards)).toBe(
+    "Mark 1 card Done, sign off 2 checks, accept or reject 2 suggested checks, answer 2 suggestions, approve 1 card for Ready and refine or approve 1 proposed card",
+  );
   expect(todoOf([cards[0]!])).toBeNull();
 
-  // The sample: PS-5 is back for review with a check to sign off, PS-4 has a claimed check, PS-2 a suggestion, and
-  // the executive chef proposed PS-7.
+  // The sample: PS-5 is back for review with a check to sign off, PS-4 has a claimed check, the executive chef
+  // proposed PS-7 with five checks to accept, and PS-2 has a suggestion and a check, to approve.
   if (!s.ok) throw new Error(s.why);
   expect(waitingOnYou(s.cards).map((c) => [c.id, forYou(c)])).toEqual([
     ["PS-5", 2],
     ["PS-4", 1],
+    ["PS-7", 5],
     ["PS-2", 2],
-    ["PS-7", 1],
   ]);
   expect(module.badge?.(s)).toBe(4);
   // The Overview's tile says the count and what it is, never "waiting on you" over another number.
   expect(module.tile?.(s)).toEqual({
-    label: "Mark 1 card Done, sign off 2 checks, answer 1 suggestion, mark 1 card Ready and refine or approve 1 proposed card",
+    label: "Mark 1 card Done, sign off 2 checks, accept or reject 5 suggested checks, answer 1 suggestion and approve 1 card for Ready",
     value: 4,
     tone: "warn",
     metric: { value: 4, unit: "cards wait on you" },
@@ -117,7 +122,8 @@ test("BOARD-6 the live line says the card's cook, lane verdict and last logged s
   // No cook named for it: what its claims say.
   expect(liveOf(c, [{ ...cook, name: "line-1" }], [])).toEqual({ text: "claude is on it. 1 to check.", last: said });
   expect(liveOf(card({ status: "idea", agent: null }), [], [])).toEqual({ text: null, last: null });
-  expect(["suggested s1", "verified a2: fail", "added a3", "accepted s1", "moved to review", "suggested check s3", "suggested checks s1, s2"].map(plainLog)).toEqual([
+  const lines = ["suggested s1", "verified a2: fail", "added a3", "accepted s1", "moved to review", "suggested check s3", "suggested checks s1, s2", "accepted s2 as a1", "accepted s3 as a2, edited", "suggested checks s6, s7, s8, s9, s10; replaced s1, s3"];
+  expect(lines.map(plainLog)).toEqual([
     "suggested a change",
     "failed a check",
     "added a check",
@@ -125,6 +131,9 @@ test("BOARD-6 the live line says the card's cook, lane verdict and last logged s
     "moved to review",
     "suggested a check",
     "suggested 2 checks",
+    "accepted a check",
+    "accepted a check, reworded",
+    "suggested 5 checks, in place of 2 still open",
   ]);
   expect(agentLine(card({}))).toBe("claude is on it.");
   expect(agentLine(card({ agent: null }))).toBe("No agent has it yet.");

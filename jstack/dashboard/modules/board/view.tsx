@@ -13,7 +13,7 @@ import { type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent,
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ViewProps, Written } from "../../core/contract";
-import { type Card, type Item, PRIORITIES, sizeOf, STATUSES, type Status, suggestedChecks } from "../../core/cards";
+import { type Card, type Item, PRIORITIES, sizeOf, STATUSES, type Status, type Suggestion, suggestedChecks } from "../../core/cards";
 import { inField } from "../../core/shell/keys";
 import { Age, Missing } from "../../core/ui/ui";
 import {
@@ -341,7 +341,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
                     <ul>{strip.map((c) => face(c, true, true))}</ul>
                   </>
                 ) : (
-                  <p className="board-none">Nothing waits on you{none}: no card to mark Ready or Done, no check to sign off, no suggestion to answer, no proposal to approve.</p>
+                  <p className="board-none">Nothing waits on you{none}: no card to approve or mark Done, no check to accept or sign off, no suggestion to answer.</p>
                 )}
               </section>
               {prefs.view === "list" ? (
@@ -512,7 +512,7 @@ function LaneMove({ c, onMove }: { c: Card; onMove: Move }) {
 
 /** Each check as a segment: passed, failed, claimed and waiting on you, or not yet claimed. */
 function Progress({ c }: { c: Card }) {
-  if (!c.acceptance.length) return <p className="board-progress">{((n) => (n ? `${n} ${n === 1 ? "check" : "checks"} suggested, waiting for you` : "No checks yet"))(suggestedChecks(c).length)}</p>;
+  if (!c.acceptance.length) return <p className="board-progress">{((n) => (n ? `${n} ${n === 1 ? "check" : "checks"} to accept` : "No checks yet"))(suggestedChecks(c).length)}</p>;
   const state = (i: Item) => (i.verified ? i.verified.result : i.claim ? "claimed" : "open");
   const word = { pass: "passed", fail: "failed", claimed: "claimed, to check", open: "not claimed" } as const;
   return (
@@ -522,7 +522,7 @@ function Progress({ c }: { c: Card }) {
       </span>
       <span className="board-segs" role="img" aria-label={`${passed(c)} of ${c.acceptance.length} checks passed`}>
         {c.acceptance.map((i) => (
-          <i key={i.id} className={state(i)} data-tip={`${i.id}: ${word[state(i)]}`} />
+          <i key={i.id} className={state(i)} data-tip={`${i.text}: ${word[state(i)]}`} />
         ))}
       </span>
     </p>
@@ -972,11 +972,28 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
               {c.acceptance.length ? (
                 <ul className="board-checks">
                   {c.acceptance.map((i) => (
-                    <Check key={i.id} i={i} />
+                    <Check key={i.id} i={i} chef={chef} />
                   ))}
                 </ul>
               ) : (
                 <p className="board-none">No checks yet. A card needs one before it is Ready.</p>
+              )}
+              {suggestedChecks(c).length > 0 && (
+                <>
+                  <h4>Suggested checks</h4>
+                  <ul className="board-checks">
+                    {suggestedChecks(c).map((s) => (
+                      <Suggested key={s.id} s={s} chef={chef} act={act} />
+                    ))}
+                  </ul>
+                </>
+              )}
+              {c.status === "idea" && (
+                <p className="board-agent">
+                  {c.acceptance.length
+                    ? `You accepted ${c.acceptance.length === 1 ? "a check" : `${c.acceptance.length} checks`}, but the card is still an idea. Approve moves it to Ready, where an agent can take it.`
+                    : "Accepting a check does not approve the card. Approve moves it to Ready, once it has a check."}
+                </p>
               )}
               <AddCheck act={act} chef={chef} />
             </section>
@@ -992,29 +1009,31 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
               </p>
             </section>
             <Size c={c} chef={chef} act={act} />
-            {c.suggestions.length > 0 && (
+            {c.suggestions.some((x) => x.kind !== "check") && (
               <section>
                 <h3>Suggestions</h3>
                 <ul className="board-asks">
-                  {c.suggestions.map((x) => (
-                    <li key={x.id} className={x.state}>
-                      <p>{x.text}</p>
-                      <p className="board-meta">
-                        {x.by}, <Age since={Date.parse(x.at)} />
-                        {x.state !== "open" && `. ${x.state === "accepted" ? "Accepted" : "Rejected"}.`}
-                      </p>
-                      {x.state === "open" && (
-                        <p className="board-actions">
-                          <button type="button" className="btn small primary" onClick={() => act("decide", { suggestion: x.id, state: "accepted" })}>
-                            <span>Accept</span>
-                          </button>
-                          <button type="button" className="btn small" onClick={() => act("decide", { suggestion: x.id, state: "rejected" })}>
-                            <span>Reject</span>
-                          </button>
+                  {c.suggestions
+                    .filter((x) => x.kind !== "check")
+                    .map((x) => (
+                      <li key={x.id} className={x.state}>
+                        <p>{x.text}</p>
+                        <p className="board-meta">
+                          {x.by}, <Age since={Date.parse(x.at)} />
+                          {x.state !== "open" && `. ${x.state[0]!.toUpperCase()}${x.state.slice(1)}.`}
                         </p>
-                      )}
-                    </li>
-                  ))}
+                        {x.state === "open" && (
+                          <p className="board-actions">
+                            <button type="button" className="btn small primary" onClick={() => act("decide", { suggestion: x.id, state: "accepted" })}>
+                              <span>Accept</span>
+                            </button>
+                            <button type="button" className="btn small" onClick={() => act("decide", { suggestion: x.id, state: "rejected" })}>
+                              <span>Reject</span>
+                            </button>
+                          </p>
+                        )}
+                      </li>
+                    ))}
                 </ul>
               </section>
             )}
@@ -1036,8 +1055,15 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
               <button type="button" className="btn small" disabled={!back} onClick={() => onMove(c, back)}>
                 <span>{back ? `Back to ${LANE_NAMES[back]}` : "First lane"}</span>
               </button>
-              <button type="button" className="btn small primary" disabled={!on} onClick={() => onMove(c, on)}>
-                <span>{on ? `On to ${LANE_NAMES[on]}` : "Last lane"}</span>
+              {/* On an idea, the way on is the chef's approval: it moves the card to Ready. */}
+              <button
+                type="button"
+                className="btn small primary"
+                disabled={!on || (c.status === "idea" && !c.acceptance.length)}
+                data-tip={c.status === "idea" && !c.acceptance.length ? "Accept a check first: a card needs one before it is Ready" : undefined}
+                onClick={() => onMove(c, on)}
+              >
+                <span>{c.status === "idea" ? "Approve: move to Ready" : on ? `On to ${LANE_NAMES[on]}` : "Last lane"}</span>
               </button>
               <button type="button" className="btn small ghost" onClick={() => setMode("edit")}>
                 <span>Edit words</span>
@@ -1066,12 +1092,23 @@ const Evidence = ({ of }: { of: string }) =>
     <code>{of}</code>
   );
 
+/** How a check is proved: the command, or the chef looks when no command can. */
+function Metric({ how, command, chef }: { how: Item["how"] | null | undefined; command: string | null | undefined; chef: string }) {
+  if (how === "command" && command)
+    return (
+      <p className="board-meta">
+        Proved by <code>{command}</code>
+      </p>
+    );
+  return <p className="board-meta">{how === "look" ? `${chef} looks at it: no command can prove it.` : "No metric given."}</p>;
+}
+
 /** One check: what done means, how it is checked, the agent's claim and the human's verdict. */
-function Check({ i }: { i: Item }) {
+function Check({ i, chef }: { i: Item; chef: string }) {
   return (
     <li className={`board-check${i.verified ? ` ${i.verified.result}` : ""}`}>
       <p>{i.text}</p>
-      <p className="board-meta">{i.how === "command" && i.command ? <>Run <code>{i.command}</code></> : "Checked by eye."}</p>
+      <Metric how={i.how} command={i.command} chef={chef} />
       {i.claim && (
         <p className="board-agent">
           {i.claim.by} says it {i.claim.result === "pass" ? "passes" : "fails"}, <Age since={Date.parse(i.claim.at)} />
@@ -1097,6 +1134,62 @@ function Check({ i }: { i: Item }) {
 }
 
 type Act = (action: string, input: Record<string, unknown>) => Promise<Written>;
+
+/** A check an agent suggests, with its metric: the chef approves it, rejects it, or edits it and approves his words. */
+function Suggested({ s, chef, act }: { s: Suggestion; chef: string; act: Act }) {
+  const [f, setF] = useState<{ text: string; command: string } | null>(null);
+  const approve = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!f?.text.trim()) return;
+    const command = f.command.trim();
+    if ((await act("decide", { suggestion: s.id, state: "accepted", text: f.text.trim(), how: command ? "command" : "look", command: command || null })).ok) setF(null);
+  };
+  if (f)
+    return (
+      <li className="board-check">
+        <form className="board-add" onSubmit={approve}>
+          <label className="field">
+            <span className="lbl">The check, in your words</span>
+            <span className="wrap">
+              <input value={f.text} autoFocus autoComplete="off" onChange={(e) => setF({ ...f, text: e.target.value })} />
+            </span>
+          </label>
+          <label className="field">
+            <span className="lbl">Command that proves it</span>
+            <span className="wrap">
+              <input value={f.command} autoComplete="off" spellCheck={false} onChange={(e) => setF({ ...f, command: e.target.value })} />
+            </span>
+            <span className="help">Leave it empty and {chef} looks at it.</span>
+          </label>
+          <p className="board-actions">
+            <button type="button" className="btn small ghost" onClick={() => setF(null)}>
+              <span>Cancel</span>
+            </button>
+            <button type="submit" className="btn small primary" disabled={!f.text.trim()}>
+              <span>Approve</span>
+            </button>
+          </p>
+        </form>
+      </li>
+    );
+  return (
+    <li className="board-check">
+      <p>{s.text}</p>
+      <Metric how={s.how} command={s.command} chef={chef} />
+      <p className="board-actions">
+        <button type="button" className="btn small primary" onClick={() => act("decide", { suggestion: s.id, state: "accepted" })}>
+          <span>Approve</span>
+        </button>
+        <button type="button" className="btn small" onClick={() => act("decide", { suggestion: s.id, state: "rejected" })}>
+          <span>Reject</span>
+        </button>
+        <button type="button" className="btn small ghost" onClick={() => setF({ text: s.text, command: s.how === "command" ? (s.command ?? "") : "" })}>
+          <span>Edit</span>
+        </button>
+      </p>
+    </li>
+  );
+}
 
 /** The card's size: the agent's estimate, shown, never asked of the chef. He may change it; then it is his. */
 function Size({ c, chef, act }: { c: Card; chef: string; act: Act }) {
@@ -1148,13 +1241,15 @@ function Size({ c, chef, act }: { c: Card; chef: string; act: Act }) {
   );
 }
 
+/** The chef's own check: his words, and a command if he has one; with none, he looks at it. Never a choice of how. */
 function AddCheck({ act, chef }: { act: Act; chef: string }) {
-  const [f, setF] = useState({ text: "", how: "look" as Item["how"], command: "" });
+  const [f, setF] = useState({ text: "", command: "" });
   const add = async (e: FormEvent) => {
     e.preventDefault();
-    if (!f.text.trim() || (f.how === "command" && !f.command.trim())) return;
-    const r = await act("addItem", { text: f.text.trim(), how: f.how, command: f.how === "command" ? f.command.trim() : null });
-    if (r.ok) setF({ ...f, text: "", command: "" });
+    if (!f.text.trim()) return;
+    const command = f.command.trim();
+    const r = await act("addItem", { text: f.text.trim(), how: command ? "command" : "look", command: command || null });
+    if (r.ok) setF({ text: "", command: "" });
   };
   return (
     <form className="board-add" onSubmit={add}>
@@ -1164,20 +1259,13 @@ function AddCheck({ act, chef }: { act: Act; chef: string }) {
           <input value={f.text} autoComplete="off" placeholder="The board opens in under 100 ms" onChange={(e) => setF({ ...f, text: e.target.value })} />
         </span>
       </label>
-      <p className="board-how" role="radiogroup" aria-labelledby="board-how">
-        <span id="board-how">How is it checked?</span>
-        {(["look", "command"] as const).map((h) => (
-          <label key={h}>
-            <input type="radio" name="board-how" checked={f.how === h} onChange={() => setF({ ...f, how: h })} /> {h === "look" ? `${chef} looks at it` : "A command proves it"}
-          </label>
-        ))}
-      </p>
-      {f.how === "command" && (
+      {f.text.trim() && (
         <label className="field">
-          <span className="lbl">Command</span>
+          <span className="lbl">Command that proves it</span>
           <span className="wrap">
             <input value={f.command} autoComplete="off" spellCheck={false} placeholder="npm test" onChange={(e) => setF({ ...f, command: e.target.value })} />
           </span>
+          <span className="help">Leave it empty and {chef} looks at it.</span>
         </label>
       )}
       <button type="submit" className="btn small">

@@ -5,7 +5,12 @@ area: studio
 status: doing
 owner: Ben
 agent: claude
-size: M
+estimate:
+  range: "0.3-0.7"
+  confidence: "3"
+  why: An app feature slice with its UI tests
+  by: claude
+  at: "2026-11-26T09:00:00Z"
 created: "2026-11-26T09:00:00Z"
 updated: "2026-11-30T10:00:00Z"
 acceptance:

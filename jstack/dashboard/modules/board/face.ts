@@ -3,10 +3,11 @@
 //
 // Requirement: BOARD-1 Waiting on you holds only the chef's decisions, each card also in its own lane
 // The board SHALL draw, above the lanes and never as a lane, each card that needs the chef: one in Review (to mark
-// Done), one with a claimed check to sign off, one with an open suggestion, an idea with a check (to mark Ready),
-// and an idea an agent proposed that the chef has not given a priority (to refine or approve). Each such card SHALL
-// also stay in its own lane, and say on its head how many things are for the chef, and in the strip what they are.
-// Nothing else is drawn there. Cards it cannot read MUST show as Missing, never as nothing needed.
+// Done), one with a claimed check to sign off, one with suggested checks to accept, one with an open suggestion,
+// an idea with a check (to approve, which moves it to Ready), and an idea an agent proposed that the chef has not
+// given a priority (to refine or approve). Each such card SHALL also stay in its own lane, and say on its head how
+// many things are for the chef, and in the strip what they are. Nothing else is drawn there. Cards it cannot read
+// MUST show as Missing, never as nothing needed.
 // Scenario: WHEN one card is in Review, one idea has a check and one Doing card has two open suggestions THEN the strip holds 3 cards.
 // Scenario: WHEN an agent proposed an idea and the chef set no priority THEN it waits on the chef to refine or approve.
 // Relied on: BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, suggestions to answer and proposals, and nothing else
@@ -28,7 +29,7 @@
 // one); the list MUST be reached only by the List switch in the top bar. The chef's choices (sort, filters,
 // Compact, Done, List) SHALL be kept per browser, with Compact on and Done and List off until changed.
 // Relied on: BOARD-5 the board opens as lanes by priority with Compact on and Done and the list off, and keeps the chef's choices
-import { type Card, type Entry, type Priority, PRIORITIES, STATUSES, type Status, waiting } from "../../core/cards";
+import { type Card, type Entry, type Priority, PRIORITIES, STATUSES, type Status, suggestedChecks, waiting } from "../../core/cards";
 import type { Cook, CookState, Plate, Verdict } from "./line";
 
 /** The lanes' names, in STATUSES order. */
@@ -42,14 +43,17 @@ export type Ask = { what: string; n: number; rank: number };
 /** What a card asks of the chef, most pressing first. Pure. */
 export function asksOf(c: Card): Ask[] {
   const check = waiting(c).length;
-  const open = c.suggestions.filter((s) => s.state === "open").length;
+  const checks = suggestedChecks(c).length;
+  const open = c.suggestions.filter((s) => s.state === "open" && s.kind !== "check").length;
   const asks: (Ask | false)[] = [
     c.status === "review" && { what: "mark Done", n: 1, rank: 0 },
     check > 0 && { what: `${check} ${check === 1 ? "check" : "checks"} to sign off`, n: check, rank: 1 },
-    open > 0 && { what: `${open} ${open === 1 ? "suggestion" : "suggestions"} to answer`, n: open, rank: 2 },
-    c.status === "idea" && c.acceptance.length > 0 && { what: "mark Ready", n: 1, rank: 3 },
-    // An agent's proposal: an idea it made, which the chef has not yet given a priority.
-    c.status === "idea" && !!c.agent && !c.priority && { what: "proposed, waiting for you to refine or approve", n: 1, rank: 4 },
+    checks > 0 && { what: `${checks} ${checks === 1 ? "check" : "checks"} to accept`, n: checks, rank: 2 },
+    open > 0 && { what: `${open} ${open === 1 ? "suggestion" : "suggestions"} to answer`, n: open, rank: 3 },
+    // Accepting its checks does not approve an idea: Approve does, and moves it to Ready.
+    c.status === "idea" && c.acceptance.length > 0 && { what: "approve, to move it to Ready", n: 1, rank: 4 },
+    // An agent's proposal: an idea it made, which the chef has not yet given a priority, and that asks nothing else.
+    c.status === "idea" && !!c.agent && !c.priority && !c.acceptance.length && !checks && !open && { what: `proposed by ${c.agent}, to refine or approve`, n: 1, rank: 5 },
   ];
   return asks.filter((a): a is Ask => !!a);
 }
@@ -65,15 +69,16 @@ export function waitingOnYou(cards: readonly Card[]): Card[] {
 
 /** Everything these cards ask of the chef, summed by kind, as one plain sentence; null when nothing does. Pure. */
 export function todoOf(cards: readonly Card[]): string | null {
-  const n = [0, 0, 0, 0, 0];
+  const n = [0, 0, 0, 0, 0, 0];
   for (const c of cards) for (const a of asksOf(c)) n[a.rank]! += a.n;
   const s = (k: number, one: string, many: string) => (k === 1 ? one : many.replace("#", String(k)));
   const parts = [
     n[0] && s(n[0], "mark 1 card Done", "mark # cards Done"),
     n[1] && s(n[1], "sign off 1 check", "sign off # checks"),
-    n[2] && s(n[2], "answer 1 suggestion", "answer # suggestions"),
-    n[3] && s(n[3], "mark 1 card Ready", "mark # cards Ready"),
-    n[4] && s(n[4], "refine or approve 1 proposed card", "refine or approve # proposed cards"),
+    n[2] && s(n[2], "accept or reject 1 suggested check", "accept or reject # suggested checks"),
+    n[3] && s(n[3], "answer 1 suggestion", "answer # suggestions"),
+    n[4] && s(n[4], "approve 1 card for Ready", "approve # cards for Ready"),
+    n[5] && s(n[5], "refine or approve 1 proposed card", "refine or approve # proposed cards"),
   ].filter((p): p is string => !!p);
   if (!parts.length) return null;
   const said = parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
@@ -108,13 +113,15 @@ export type Live = { text: string | null; last: Entry | null };
 
 /** A log line in words: the verbs write a check or suggestion by its id (a1, s2), which means nothing on a face. */
 export function plainLog(text: string): string {
+  const n = (ids: string) => ids.split(",").length;
   return text
     .replace(/^claimed a\d+:? (pass|fail)$/, (_, r: string) => `claimed a check ${r === "pass" ? "passes" : "fails"}`)
     .replace(/^verified a\d+:? (pass|fail)$/, (_, r: string) => `${r === "pass" ? "passed" : "failed"} a check`)
     .replace(/^(added|edited|removed) a\d+$/, "$1 a check")
     .replace(/^suggested s\d+$/, "suggested a change")
     .replace(/^suggested check s\d+$/, "suggested a check")
-    .replace(/^suggested checks s\d+(?:, s\d+)+$/, (said) => `suggested ${said.split(",").length} checks`)
+    .replace(/^suggested checks (s\d+(?:, s\d+)*)(?:; replaced (s\d+(?:, s\d+)*))?$/, (_, made: string, old?: string) => `suggested ${n(made)} checks${old ? `, in place of ${n(old)} still open` : ""}`)
+    .replace(/^accepted s\d+ as a\d+(, edited)?$/, (_, edited?: string) => `accepted a check${edited ? ", reworded" : ""}`)
     .replace(/^(accepted|rejected) s\d+$/, "$1 a suggestion");
 }
 

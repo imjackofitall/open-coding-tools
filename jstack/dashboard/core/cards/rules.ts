@@ -32,8 +32,9 @@ export type Action =
   | { do: "move"; to: Status }
   | { do: "claim"; item: string; result: "pass" | "fail"; evidence: string; note?: string | null }
   | { do: "suggest"; text: string }
-  | { do: "suggestChecks"; checks: string[] }
-  | { do: "decide"; suggestion: string; state: "accepted" | "rejected" }
+  | { do: "suggestChecks"; checks: Check[] }
+  /** On a check, `text`, `how` and `command` accept it in the human's own words and metric. */
+  | { do: "decide"; suggestion: string; state: "accepted" | "rejected"; text?: string; how?: Item["how"]; command?: string | null }
   | { do: "verify"; item: string; result: "pass" | "fail"; note?: string | null }
   | { do: "log"; text: string };
 
@@ -52,6 +53,16 @@ export function oneLine(v: string, what: string, max = 300): string {
   return t;
 }
 const next = (ids: string[], letter: string) => `${letter}${Math.max(0, ...ids.map((id) => Number(id.slice(1)) || 0)) + 1}`;
+
+/** A check an agent suggests, with its metric: the command that proves it, or `look` when no command can. */
+export type Check = { text: string; how: Item["how"]; command?: string | null };
+/** How many checks an agent suggests for a card, each researched: the chef asked for five. */
+export const CHECKS = 5;
+/** An agent's set of suggested checks: five, each one line with its metric. Throws Refused. */
+export function checkSet(checks: readonly Check[]): { text: string; how: Item["how"]; command: string | null }[] {
+  if (checks.length !== CHECKS) no(`Suggest ${CHECKS} checks, each with its metric; this has ${checks.length}`, "bad-checks");
+  return checks.map((k) => ({ text: oneLine(k.text, "A suggested check"), how: k.how, command: command(k) }));
+}
 
 /** A range in % of the chef's week as an estimate gives it, "0.3-0.7" (or one number); refused unless it reads as one. */
 export function range(v: string): string {
@@ -128,8 +139,15 @@ export function humanOnly(was: Card | null, now: Card): string | null {
     // A new claim clears the verdict; nothing else an agent does touches it.
     if (!same(o.verified, i.verified) && !(i.verified === null && !same(o.claim, i.claim))) return `it gives the verdict on ${i.id}`;
   }
-  if (!same(was.suggestions, now.suggestions.slice(0, was.suggestions.length))) return "it decides or changes a suggestion";
-  if (now.suggestions.slice(was.suggestions.length).some((s) => s.state !== "open")) return "it adds a suggestion already decided";
+  // An agent's newer set of suggestions closes its open ones of the same kind as replaced; nothing else an agent
+  // does changes a suggestion already made.
+  const added = now.suggestions.slice(was.suggestions.length);
+  for (const [n, s] of was.suggestions.entries()) {
+    const t = now.suggestions[n];
+    const replaced = s.state === "open" && same({ ...s, state: "replaced" }, t) && added.some((a) => a.kind === s.kind && a.by === s.by);
+    if (!same(s, t) && !replaced) return "it decides or changes a suggestion";
+  }
+  if (added.some((s) => s.state !== "open")) return "it adds a suggestion already decided";
   if (!same(was.log, now.log.slice(0, was.log.length))) return "it rewrites the log";
   return null;
 }
@@ -206,33 +224,39 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     }
     case "suggest": {
       const id = next(card.suggestions.map((s) => s.id), "s");
-      c.suggestions.push({ id, by: who.name, at, kind: "change", text: oneLine(action.text, "The suggestion"), state: "open" });
+      c.suggestions.push({ id, by: who.name, at, kind: "change", text: oneLine(action.text, "The suggestion"), how: null, command: null, state: "open" });
       said = `suggested ${id}`;
       break;
     }
     case "suggestChecks": {
-      // A check is suggested while the chef still shapes the card, so he can accept it before it goes Ready.
+      // A check is suggested while the chef still shapes the card, so he can accept it before it goes Ready. A new
+      // set replaces the agent's open checks: they close as replaced, never left for the chef to reject.
       if (card.status !== "idea") no(`${card.id} is ${card.status}; checks are suggested on an idea card`);
-      if (!action.checks.length) no("Suggest at least one check");
-      const ids = action.checks.map((t) => {
+      const set = checkSet(action.checks);
+      const old = c.suggestions.filter((s) => s.kind === "check" && s.state === "open" && s.by === who.name);
+      for (const s of old) s.state = "replaced";
+      const ids = set.map((k) => {
         const id = next(c.suggestions.map((s) => s.id), "s");
-        c.suggestions.push({ id, by: who.name, at, kind: "check", text: oneLine(t, "A suggested check"), state: "open" });
+        c.suggestions.push({ id, by: who.name, at, kind: "check", ...k, state: "open" });
         return id;
       });
-      said = `suggested ${ids.length === 1 ? "check" : "checks"} ${ids.join(", ")}`;
+      said = `suggested checks ${ids.join(", ")}${old.length ? `; replaced ${old.map((s) => s.id).join(", ")}` : ""}`;
       break;
     }
     case "decide": {
       const s = c.suggestions.find((x) => x.id === action.suggestion) ?? no(`${card.id} has no suggestion ${action.suggestion}`);
       if (s.state !== "open") no(`${s.id} is already ${s.state}`);
+      const edited = action.text !== undefined || action.how !== undefined;
+      if (edited && (s.kind !== "check" || action.state !== "accepted")) no("Only a check is accepted in your own words");
       s.state = action.state;
       said = `${action.state === "accepted" ? "accepted" : "rejected"} ${s.id}`;
-      // An accepted check becomes the human's acceptance item, in the agent's words; the human edits it from there.
+      // An accepted check becomes the human's acceptance item, in the agent's words and metric or in his own.
       if (s.kind === "check" && action.state === "accepted") {
         unlocked();
         const id = next(card.acceptance.map((i) => i.id), "a");
-        c.acceptance.push({ id, text: s.text, how: "look", command: null, claim: null, verified: null });
-        said += ` as ${id}`;
+        const how = action.how ?? s.how ?? "look";
+        c.acceptance.push({ id, text: oneLine(action.text ?? s.text, "The check"), how, command: action.how ? command({ how, command: action.command }) : (s.command ?? null), claim: null, verified: null });
+        said += ` as ${id}${edited ? ", edited" : ""}`;
       }
       break;
     }

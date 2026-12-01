@@ -83,7 +83,7 @@ describe("board view", () => {
     const proposed: Card = { ...base, id: "KT-1", agent: "executive chef", suggestions: [check("s1"), check("s2"), { ...check("s3"), state: "rejected" }] };
     const page = renderToStaticMarkup(<BoardView section={{ ...section, cards: [proposed] }} write={async () => ({ ok: true })} />);
     const lane = page.match(/<li class="board-card[^"]*"[^>]*>.*?<\/li>/g)!.at(-1)!;
-    expect(lane).toContain("2 checks suggested, waiting for you");
+    expect(lane).toContain("2 checks to accept");
     expect(lane).not.toContain("No checks yet");
   });
 

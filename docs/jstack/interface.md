@@ -43,12 +43,12 @@ Agents work the board through `node kitchen/cli/jstack.ts card`, which every kit
 |---|---|
 | `card list [--ready]` | every card, or only the ones a human marked Ready |
 | `card show <id>` | one card: the human's words, its acceptance items, claims, suggestions and log |
-| `card propose <area> --title <line> --agent <name> [--body <text>] [--priority P0-P3] [--slice <line>]… [--check <line>]… [--estimate <range> --confidence 1-5 --why <line>]` | proposes a card: a new idea in the area, the agent named on it, its slices and proposed priority in its words, each `--check` as a suggested check for the chef to accept or reject, and its size as the agent's estimate; the chef sets the priority |
+| `card propose <area> --title <line> --agent <name> [--body <text>] [--priority P0-P3] [--slice <line>]… [--check <line> (--command <command> \| --how look)]… [--estimate <range> --confidence 1-5 --why <line>]` | proposes a card: a new idea in the area, the agent named on it, its slices and proposed priority in its words, five researched checks as suggested checks for the chef to accept or reject, each with its metric, and its size as the agent's estimate; the chef sets the priority |
 | `card take <id> --agent <name>` | takes a Ready card and moves it to Doing |
 | `card claim <id> <item> --result pass\|fail --evidence <ref> --note <line>` | says an acceptance item passes or fails, and points at the proof |
 | `card suggest <id> <text>` | proposes a change for a human to accept or reject |
 | `card suggest <id> --estimate <range> --confidence 1-5 --why <line>` | sizes an idea card, as makersketch does: a range in % of the chef's weekly limit (`0.3-0.7`), how sure the agent is (5: the same kind of work measured lately; 1: a guess) and why. The chef never sizes a card; he may change the range, and then no agent's estimate replaces it. Each estimate is logged on the card, so the actual can be set beside it |
-| `card suggest <id> --check <line> [--check <line>]…` | on an idea card, adds each `--check` as a suggested check for the chef to accept or reject, as `card propose --check` does; accepting one makes it an acceptance item, and needs the owner key |
+| `card suggest <id> --check <line> (--command <command> \| --how look) …` | on an idea card, suggests five checks, as `card propose --check` does. Each carries its metric, set by the agent: `--command`, the command that proves it, or `--how look` only when no command can (the chef looks). The chef approves a check, rejects it, or edits it and approves his words; he is never asked how it is checked. Accepting one makes it an acceptance item, and needs the owner key. A new set closes the agent's open checks as replaced, so the chef never has to reject them |
 | `card review <id>` | hands a Doing card back to a human once every item has a claim |
 | `card log <id> <text>` | adds one line to the card's log |
 

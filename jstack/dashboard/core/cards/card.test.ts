@@ -52,7 +52,8 @@ describe("card format", () => {
         title: w,
         owner: w,
         acceptance: [{ id: "a1", text: w, how: "command", command: w, claim: { result: "pass", evidence: w, by: "cook-1", at: "2026-11-30T12:00:00Z", note: w }, verified: null }],
-        suggestions: [{ id: "s1", by: "cook-1", at: "2026-11-30T12:00:00Z", kind: "change", text: w, state: "open" }],
+        suggestions: [{ id: "s1", by: "cook-1", at: "2026-11-30T12:00:00Z", kind: "check", text: w, how: "command", command: w, state: "open" }],
+        estimate: { range: w, confidence: "2", why: w, by: w, at: "2026-11-30T12:00:00Z" },
         body: `${w}\n---\nmore\n`,
       });
       expect(again(c), w).toEqual(c);

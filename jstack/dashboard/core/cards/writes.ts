@@ -62,7 +62,11 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
     editItem: act({ item, was: z.string(), text: line, how, command }, (i) => ({ do: "editItem", item: i.item, was: i.was, text: i.text, how: i.how, command: i.command })),
     removeItem: act({ item }, (i) => ({ do: "removeItem", item: i.item })),
     move: act({ to: z.enum(STATUSES) }, (i) => ({ do: "move", to: i.to })),
-    decide: act({ suggestion: z.string().regex(/^s\d+$/, "not a suggestion"), state: z.enum(["accepted", "rejected"]) }, (i) => ({ do: "decide", suggestion: i.suggestion, state: i.state })),
+    // An accepted check may be the chef's own words and metric: `text`, and a command or nothing (he looks).
+    decide: act(
+      { suggestion: z.string().regex(/^s\d+$/, "not a suggestion"), state: z.enum(["accepted", "rejected"]), text: line.optional(), how: how.optional(), command },
+      (i) => ({ do: "decide", suggestion: i.suggestion, state: i.state, text: i.text, how: i.how, command: i.command }),
+    ),
     verify: act({ item, result, note }, (i) => ({ do: "verify", item: i.item, result: i.result, note: i.note })),
     log: act({ text: line }, (i) => ({ do: "log", text: i.text })),
   };

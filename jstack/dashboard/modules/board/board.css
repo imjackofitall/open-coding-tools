@@ -210,8 +210,7 @@
 .dash .board-log time { color: var(--secondary); margin-right: .3rem; }
 
 .dash :is(.board-add, .board-edit) { margin-top: 1rem; }
-.dash .board-how { display: flex; gap: 1.2rem; margin: -.4rem 0 .9rem; font-size: .9rem; }
-.dash .board-how label { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+.dash .board-paper h4 { margin: 1rem 0 .4rem; font-size: .95rem; }
 .dash .board-actions { display: flex; flex-wrap: wrap; gap: .7rem; margin: .9rem 0 0; }
 .dash footer.board-actions { margin-top: 1.4rem; padding-top: .9rem; border-top: 1px solid var(--hairline); }
 :root[data-scheme="sketchbook"] .dash footer.board-actions { border-top: 1.4px dashed var(--ink-faint); }
