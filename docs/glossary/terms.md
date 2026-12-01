@@ -149,13 +149,13 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: @Bot
 
 ## Chef
-- Definition: The person: sets the intent and the standard, tastes, owns the result.
+- Definition: The person: says what to build, approves the cards and checks the executive chef proposes (accepted words are his), sets priority, marks cards Done, and signs off releases. Never sizes work.
 - Source: kitchen
 - Kitchen: Chef
 - Synonyms: the human, the operator, the developer
 
 ## Executive chef
-- Definition: The coordinator agent: splits the order, briefs cooks, checks plates, and cooks nothing itself.
+- Definition: The coordinator agent: proposes cards with their checks and size, splits an order into slices, briefs and opens one cook per slice, runs the tastings, and lands and pushes what passes. Cooks nothing itself.
 - Source: kitchen
 - Kitchen: Executive chef
 - Synonyms: coordinator, head of engineering, root agent
@@ -191,13 +191,13 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: unit, card slice
 
 ## Plate
-- Definition: A cook's finished slice, committed at its station with a text report, ready for the verification lanes.
+- Definition: A cook's finished slice, committed at its station with a text report, ready for its tastings.
 - Source: kitchen
 - Kitchen: Plate
 - Synonyms: change, diff, patch
 
 ## Card
-- Definition: One piece of work as one Markdown file on the board (`.plans/<area>/cards/<ID>.md`), its slices inside it. The executive chef proposes it into Ideas; the chef refines and approves its words and acceptance items and moves it to Ready; cooks claim the items with evidence and hand it back for review.
+- Definition: One piece of work as one Markdown file on the board (`.plans/<area>/cards/<ID>.md`), its slices inside it. The executive chef proposes it into Ideas with five researched checks and a size; the chef approves, rejects or edits each check and approves the card into Ready, and accepted words are his; agents take it, claim each item with evidence and hand it back for review.
 - Source: jstack
 - Kitchen: Card
 - Synonyms: ticket
@@ -209,13 +209,13 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: kanban
 
 ## Brief
-- Definition: The written instructions a cook is opened with: first a line to read `worker.md`, then the cook's holder name, the bar, its files and its verification lanes.
+- Definition: The written instructions a cook is opened with: first a line to read `worker.md`, then the cook's holder name, the bar, its files and its tastings, with the same footer on every brief.
 - Source: jstack
 - Kitchen: Brief
 - Synonyms: prompt
 
 ## The pass
-- Definition: Where a cook hands in its plate: the cook's signal that its slice is done, so the executive chef can send it through the verification lanes.
+- Definition: Where a cook hands in its plate: the cook's signal that its slice is done, so the executive chef can send it to its tastings.
 - Source: kitchen
 - Kitchen: The pass
 - Synonyms: pass event, handing in
@@ -227,7 +227,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: sausage dog, dog, mascot
 
 ## Land
-- Definition: A plate's commits reach main. The executive chef lands each verified slice on the local main, one at a time; pushing and releasing stay with the chef.
+- Definition: A plate's commits reach main. The executive chef lands each passed slice on local main, one at a time, and pushes main; releasing stays with the chef.
 - Source: jstack
 - Kitchen: none
 - Synonyms: integrate, merge
@@ -262,17 +262,29 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Kitchen: Orders from the floor
 - Synonyms: outer loop
 
-## Verification lane
-- Definition: One check every plate passes, run by a cook that did not cook it: gates, invariants, live, review, and the kitchen's own.
-- Source: jstack
-- Kitchen: Expo
-- Synonyms: lane, verifier
-
 ## Tasting
-- Definition: The chef sampling finished work, on the kitchen display and in the morning report.
+- Definition: One check every plate passes before it lands, run by an agent that did not cook it: gates, invariants, live, review, and the kitchen's own. Answers PASS, ISSUES or BLOCKED. The chef also tastes a sample of landed plates. The skill and the trail still call a tasting a lane.
 - Source: kitchen
 - Kitchen: Tasting
-- Synonyms: sampling
+- Synonyms: verification lane, verifier, sampling
+
+## Lane
+- Definition: One of the board's five columns a card sits in: Ideas, Ready, Doing, Review or Done.
+- Source: jstack
+- Kitchen: none
+- Synonyms: column
+
+## Check
+- Definition: One test of whether a card is done, researched by the agent with its metric: the command that proves it, or "the chef looks" only when no command can. The chef approves, rejects or edits it.
+- Source: jstack
+- Kitchen: none
+- Synonyms: acceptance item
+
+## Size
+- Definition: The agent's estimate of a card: a range in per cent of the chef's weekly limit, a confidence from 1 to 5, and its reason, logged against the actual. The chef can change it.
+- Source: jstack
+- Kitchen: none
+- Synonyms: estimate
 
 ## Hands and eyes
 - Definition: The verification skill: launch, drive and observe the real app as a person would.
@@ -293,7 +305,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: gardener
 
 ## Fault log
-- Definition: The sous chef's queue of faults: anything the chef corrected, a lane caught, or a cook had to rediscover.
+- Definition: The sous chef's queue of faults: anything the chef corrected, a tasting caught, or a cook had to rediscover.
 - Source: jstack
 - Kitchen: Waste log
 - Synonyms: agent failures, faults
@@ -311,7 +323,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms:
 
 ## Kitchen display
-- Definition: The local page, on 127.0.0.1, where the chef sees a kitchen: the board first, then the cooks, lane verdicts, the decision trail, faults, git and invariants. It reads the kitchen's own records, so agents see the same data.
+- Definition: The local page, on 127.0.0.1, where the chef sees a kitchen: the board first, then the cooks, tasting verdicts, the decision trail, faults, git and invariants. It reads the kitchen's own records, so agents see the same data.
 - Source: jstack
 - Kitchen: KDS (kitchen display system)
 - Synonyms: dashboard, dev dashboard, KDS, the chef's view
@@ -335,7 +347,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: read the logs rule
 
 ## Sign-off list
-- Definition: The irreversible actions a kitchen leaves to the chef: push, release, deploy, paid routes, deleting data.
+- Definition: The irreversible actions a kitchen leaves to the chef: release, deploy, paid routes, deleting data.
 - Source: jstack
 - Kitchen: Sign-off
 - Synonyms: stop list, pause list, operator gates
@@ -347,13 +359,13 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms:
 
 ## doctor
-- Definition: A kitchen's own knife, not one of jstack's five verbs: says whether this machine and toolchain are ready, and whether telemetry is off.
+- Definition: A kitchen's own knife, not one of jstack's commands: says whether this machine and toolchain are ready, and whether telemetry is off.
 - Source: jstack
 - Kitchen: Opening checklist
 - Synonyms:
 
 ## ci-status
-- Definition: A kitchen's own knife, not one of jstack's five verbs: reports runs, queue and failures, local results first, GitHub only with ETag reads and a poll budget.
+- Definition: A kitchen's own knife, not one of jstack's commands: reports runs, queue and failures, local results first, GitHub only with ETag reads and a poll budget.
 - Source: jstack
 - Kitchen: All day
 - Synonyms: queue status
