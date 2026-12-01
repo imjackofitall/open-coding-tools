@@ -267,7 +267,7 @@ const NODETERM = process.env.DASH_NODETERM ?? path.join(os.homedir(), "Library/A
 /** Where `open --canvas` puts the display: the chef's own frame, at the size his view holds. */
 const VIEW = { frame: "Your view", width: 2088, height: 1104 };
 
-/** One canvas call. Its failure names the verb only: an open's address holds the owner key. */
+/** One canvas call. Its failure names the verb only: an open's address holds a one-time code for the owner key. */
 function canvas(...args) {
   if (!fs.existsSync(NODETERM)) fail(`no nodeterm canvas CLI at ${NODETERM}`, `${DASH} open`, "no-canvas");
   const r = spawnSync("sh", [NODETERM, ...args], { encoding: "utf8" });
@@ -307,8 +307,9 @@ function openInCanvas(c, at) {
   console.log(`opened the display ${there}, ${VIEW.width} by ${VIEW.height}, holding the owner key${replaced}`);
 }
 
-/** Opens the page with the owner key in the address: in the default browser, or with --canvas in the chef's
- *  canvas. macOS asks the human before it hands the seed over. */
+/** Opens the page holding the owner key: in the default browser, or with --canvas in the chef's canvas. macOS asks
+ *  the human before it hands the seed over. The seed goes to the display in a request body, and the page's address
+ *  carries only a one-time code for it (core/owner-code.ts): browsers and the canvas keep addresses. */
 async function open(c, args = []) {
   const v = flags(args, { canvas: { type: "boolean" } }, `${DASH} open --canvas`);
   const { url } = where(c);
@@ -320,8 +321,12 @@ async function open(c, args = []) {
   if (!pub) fail(`no owner key from the Keychain (${r.stderr.trim() || "not a key"})`, `${DASH} key`);
   // The Keychain is the truth: this also puts back an owner.pub that is missing or was swapped.
   p.writeOwnerPublic(path.resolve(DIR, c.repo.root), pub);
-  if (v.canvas) return openInCanvas(c, `${url}#owner=${seed}`);
-  spawnSync("open", [`${url}#owner=${seed}`]);
+  const res = await fetch(new URL("api/owner", url), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seed }) });
+  const { code } = res.ok ? await res.json() : {};
+  if (typeof code !== "string") fail(`the display at ${url} gave no code for the owner key (HTTP ${res.status})`, `${DASH} stop && ${DASH} start`);
+  const at = `${url}#code=${code}`;
+  if (v.canvas) return openInCanvas(c, at);
+  spawnSync("open", [at]);
   console.log(`opened ${url} holding the owner key for that tab`);
 }
 

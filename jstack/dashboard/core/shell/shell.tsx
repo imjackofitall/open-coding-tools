@@ -6,7 +6,7 @@
 // Keys: 1 to 9 and 0 open modules in sidebar order, `/` searches the sidebar, Escape leaves the search. A key the
 // open module took first (the board's `/` and a typed card id) is the module's.
 // The open module is in the hash (#ci), so a reload or a link keeps it.
-// Every write carries the owner key (owner.ts): `dash open` puts it in the address, and the page keeps it per tab.
+// Every write carries the owner key (owner.ts): `dash open` hands the page a one-time code for it, never the key.
 import { Puzzle } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DashConfig, ModuleDef, Sources, Written } from "../contract";
@@ -14,7 +14,7 @@ import { Age, Badge, Empty, Missing } from "../ui/ui";
 import Appearance from "./appearance";
 import { fromHash, inField, keyAction, keyFor } from "./keys";
 import { reading, useLive, type Phase } from "./live";
-import { ownerKey } from "./owner";
+import { ownerKey, takeOwnerCode } from "./owner";
 import "./shell.css";
 
 // Loaded after the first paint, out of the initial JS: no tooltip is needed before a hover or focus.
@@ -75,7 +75,7 @@ export function Shell({ config, modules }: ShellProps) {
       if ("go" in action) go(action.go);
       else search.current?.focus();
     };
-    ownerKey();
+    void takeOwnerCode();
     read();
     addEventListener("hashchange", read);
     addEventListener("keydown", key);

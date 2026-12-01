@@ -368,7 +368,19 @@ esac
     });
     fs.chmodSync(path.join(scratch, "bin/security"), 0o755);
     dash(k, "init", "--kitchen", "plate", "--chef", "Ann Lee", "--port", "4187", "--modules", "machine,overview");
-    const server = http.createServer((_, res) => res.end("ok")).listen(4187, "127.0.0.1");
+    // A stand-in display: it gives a one-time code for the owner key, and the address carries only that.
+    const CODE = "c0de".repeat(8);
+    let given = "";
+    const server = http
+      .createServer((req, res) => {
+        let body = "";
+        req.on("data", (d) => (body += d));
+        req.on("end", () => {
+          if (req.method === "POST" && req.url === "/api/owner") given = JSON.parse(body).seed;
+          res.end(req.method === "POST" ? JSON.stringify({ ok: true, code: CODE }) : "ok");
+        });
+      })
+      .listen(4187, "127.0.0.1");
     await once(server, "listening");
     try {
       const env: Record<string, string | undefined> = { ...process.env, PATH: `${path.join(scratch, "bin")}:${process.env.PATH}`, STUB: scratch, DASH_NODETERM: path.join(scratch, "nodeterm") };
@@ -384,7 +396,7 @@ esac
       // The Results page and a display window outside Your view stay; only the one it replaces closes.
       assert.deepEqual(read(path.join(scratch, "calls")).trim().split("\n"), [
         "list --geometry=on",
-        `open-browser --url=http://127.0.0.1:4187/#owner=${seed}`,
+        `open-browser --url=http://127.0.0.1:4187/#code=${CODE}`,
         "list --geometry=on",
         "move --nodes=web-new --group=group-v",
         "resize --nodes=web-new --width=2088 --height=1104",
@@ -392,6 +404,9 @@ esac
         "close --node=web-old",
       ]);
       assert.equal(read(path.join(k, ".git/jstack/owner.pub")).trim(), publicOf(seed));
+      // The key went to the display in a request body, and nowhere it could be kept: no canvas call, no output.
+      assert.equal(given, seed);
+      assert.ok(!read(path.join(scratch, "calls")).includes(seed) && !out.includes(seed));
     } finally {
       server.close();
       fs.rmSync(scratch, { recursive: true, force: true });

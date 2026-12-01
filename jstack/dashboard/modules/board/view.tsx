@@ -15,7 +15,7 @@ import remarkGfm from "remark-gfm";
 import type { ViewProps, Written } from "../../core/contract";
 import { type Card, type Item, PRIORITIES, sizeOf, STATUSES, type Status, type Suggestion, suggestedChecks } from "../../core/cards";
 import { inField } from "../../core/shell/keys";
-import { ownerKey, READ_ONLY } from "../../core/shell/owner";
+import { READ_ONLY, useOwner } from "../../core/shell/owner";
 import { Age, Missing } from "../../core/ui/ui";
 import {
   agentLine,
@@ -83,7 +83,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   const [focus, setFocus] = useState<string | null>(null);
   const [over, setOver] = useState<Status | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
-  const [ro, setRo] = useState(false);
+  const ro = !useOwner();
   // `find` is what the chef typed; `query` is what the board is filtered by, set once per burst of keys.
   const [find, setFind] = useState("");
   const [query, setQuery] = useState("");
@@ -119,7 +119,6 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   const jump = (id: string) => setJumped((j) => ({ id, n: (j?.n ?? 0) + 1 }));
 
   useEffect(() => {
-    setRo(!ownerKey());
     try {
       setPrefs(readPrefs(localStorage.getItem(PREFS)));
       const f = sessionStorage.getItem(FIND) ?? "";
