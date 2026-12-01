@@ -126,3 +126,8 @@ test("new refuses what only a human does, and input it cannot use, writing nothi
   assert.equal(run(["new"], "title: X\narea: studio\nowner: Ben\nacceptance:\n  - text: Runs\n    how: command\n").exit, 2);
   assert.equal(fs.existsSync(path.join(K, ".plans/studio/cards")), false);
 });
+
+test("ORDERS-1 new --help prints the usage and makes no card, whatever is on stdin", () => {
+  const p = spawnSync(process.execPath, [ORDERS, "new", "--kitchen", K, "--help"], { input: "title: X\narea: studio\nowner: Ben\n", encoding: "utf8" });
+  assert.deepEqual([p.status, p.stdout.split("\n")[0], fs.existsSync(path.join(K, ".plans/studio/cards"))], [0, "node orders.ts <verb> [--kitchen DIR] [--json]", false]);
+});

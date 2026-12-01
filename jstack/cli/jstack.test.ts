@@ -307,6 +307,16 @@ describe("bin/dash init and config, in a throwaway repo with the real display sy
     assert.deepEqual([...e.fix.matchAll(/line (\d+):/g)].map((m: RegExpMatchArray) => Number(m[1])), [2, 3, 5, 6, 8, 9]);
   });
 
+  test("DASH-58 a verb given --help prints the usage and does nothing", () => {
+    const p = dash(k, "init", "--help");
+    assert.deepEqual([p.status, p.stdout.split("\n")[0], fs.existsSync(config)], [0, "dash: set up and run the kitchen display from a kitchen's dashboard/ folder. macOS.", false]);
+  });
+
+  test("DASH-58 a verb dash doesn't have fails with --help too", () => {
+    const p = dash(k, "check", "--help");
+    assert.deepEqual([p.status, /unknown verb check/.test(p.stderr)], [2, true]);
+  });
+
   test("config --json reads the loaded config", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {
     let p = dash(k, "config", "--json");
     let env = JSON.parse(p.stdout);
