@@ -37,6 +37,17 @@
 // Scenario: WHEN an earlier plain station land left a submodule unpushed THEN the next integrate of any slice pushes it before main, and a fresh clone with its submodules works.
 // Scenario: WHEN a submodule's push is refused THEN main is not pushed, and both are issues.
 // Relied on: INTEGRATE-4 every submodule ahead of its remote is pushed before main, and a refused one holds main back
+//
+// Requirement: INTEGRATE-6 a plate is tested with the kitchen's own tests, in any kitchen
+// integrate SHALL test the station's head with kitchen.config's [tests] command, run by bash from the root of a
+// clean copy of that commit (a detached worktree under .scratch/, removed after), so a kitchen's untracked files
+// and other cooks' edits never decide the result. A kitchen with no [tests] command MUST be refused before
+// anything moves, saying so and how to add one. A kitchen with no canvas (no nodeterm) has no windows to close
+// or tidy, so that is a note, never an issue.
+// Scenario: WHEN kitchen.config has no [tests] command THEN integrate refuses, naming the key to add, and main does not move.
+// Scenario: WHEN the root holds an untracked file THEN the test command does not see it, and sees the head's files.
+// Relied on: INTEGRATE-6 a kitchen with no [tests] command is refused before anything moves
+// Relied on: INTEGRATE-6 the tests run on a clean copy of the head, not the root's working tree
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -58,18 +69,18 @@ export const TRIES = 3;
 /** The records the executive chef commits on main while slices cook: never code, so a passed suite holds across them. */
 export const RECORDS = ["work", "plans", ".plans"];
 
-// jstack/ here, kitchen/ in a kitchen: test.sh beside executive-chef/, and the display's code beside it here or at
-// the kitchen's root, as sync lays them out.
+// The display's code: beside executive-chef/ here (jstack/dashboard), or at the kitchen's root, as sync lays them out.
 const PARTS = fileURLToPath(new URL("..", import.meta.url));
-const TEST = path.join(path.basename(PARTS), "test.sh");
 export const DISPLAY = fs.existsSync(path.join(PARTS, "dashboard")) ? path.join(path.basename(PARTS), "dashboard") : "dashboard";
+/** What integrate says, and refuses with, when kitchen.config names no test command. */
+export const NO_TESTS = "kitchen.config has no [tests] command, so integrate has nothing to test a plate with before it lands";
 
 /** What integrate will do, in order, for --dry-run and for the chef reading along. */
-export function steps(slice: string, a: { keepOpen: boolean; noRebuild: boolean; tell?: string }, test: string, trail: string, rebuild: string | null): string[] {
+export function steps(slice: string, a: { keepOpen: boolean; noRebuild: boolean; tell?: string }, test: string | null, trail: string, rebuild: string | null): string[] {
   const st = `.stations/${slice}`;
   return [
     `merge   main into slice/${slice} in ${st}, if main has moved: refused if ${st} has uncommitted changes, or if the merge conflicts (aborted, the files named)`,
-    `test    ${test} --at <the station's head>: refused on any FAIL`,
+    test ? `test    ${test}, from the root of a clean copy of the station's head: refused on any failure` : `test    none: ${NO_TESTS}, so it refuses`,
     `land    jstack station land ${slice}: only if slice/${slice} is still the commit tested. If main moved meanwhile, merge it in and land again, re-testing unless its new commits touch only ${RECORDS.map((r) => `${r}/`).join(", ")} and none of the slice's files; ${TRIES} tries, then refused`,
     "push    each submodule whose main is ahead of its remote, git -C <it> push <its remote> main, then git push <main's remote> main, only once each submodule pushed",
     a.noRebuild ? "rebuild skipped (--no-rebuild)" : rebuild ? `rebuild if the landing changes ${DISPLAY}/: ${rebuild}` : "rebuild none: kitchen.config has no [display] rebuild",
@@ -83,7 +94,7 @@ export function steps(slice: string, a: { keepOpen: boolean; noRebuild: boolean;
   ];
 }
 
-/** The suites test.sh reports failing: its `FAIL <suite> ...` lines. */
+/** The suites jstack/test.sh reports failing: its `FAIL <suite> ...` lines. Another kitchen's command fails by its exit. */
 export const failures = (output: string) => output.split("\n").filter((l) => l.startsWith("FAIL "));
 
 /** The paths on main's new commits that make a passed suite stale: any outside the records, and any the slice changed too. */
@@ -100,13 +111,13 @@ export function windowsOf(nodes: readonly Node[], slice: string, recorded: strin
 
 /** The trail row, in trail.ts's column order after ts: phase, decision, why, evidence, result, slice. A landing with
  *  no issue is `done` once a taster passed it, and `untasted` until then (TASTE-1). */
-export function trailRow(slice: string, land: { from: string; to: string; commits: number }, tests: { at: string; passed: number }, issues: readonly Err[], tasted: boolean): string[] {
+export function trailRow(slice: string, land: { from: string; to: string; commits: number }, tests: { at: string; passed: number; command: string }, issues: readonly Err[], tasted: boolean): string[] {
   const commits = `${land.from.slice(0, 12)}..${land.to.slice(0, 12)}, ${land.commits} commit${land.commits === 1 ? "" : "s"}`;
   return [
     "integrate",
     "landed",
-    `${tests.passed} suites PASS at ${tests.at.slice(0, 12)}`,
-    `jstack integrate ${slice}: ${commits}; test.sh --at ${tests.at.slice(0, 12)}${issues.length ? `; issues: ${issues.map((e) => e.code).join(", ")}` : ""}`,
+    `${tests.passed ? `${tests.passed} suites PASS` : "tests passed"} at ${tests.at.slice(0, 12)}`,
+    `jstack integrate ${slice}: ${commits}; ${tests.command} at ${tests.at.slice(0, 12)}${issues.length ? `; issues: ${issues.map((e) => e.code).join(", ")}` : ""}`,
     issues.length ? "ISSUES" : tasted ? "done" : "untasted",
     slice,
   ];
@@ -128,13 +139,31 @@ export function landingNote(repo: string, slice: string, to: string, remote: str
 
 type Station = (verb: string, a: StationArgs) => Envelope;
 /** What integrate runs beyond git and station: the suite, the display's rebuild and the canvas. Tests pass stand-ins. */
-export type Shell = { test: (root: string, test: string, head: string) => Ran; rebuild: (root: string, command: string) => Ran; tidy: () => void };
+export type Shell = { test: (root: string, command: string, head: string) => Ran; rebuild: (root: string, command: string) => Ran; tidy: () => void };
 const run = (cmd: string, args: string[], cwd: string): Ran => {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 64 << 20 });
   return { status: r.status, output: `${r.stdout}${r.stderr}` };
 };
+/** `command` run by bash from the root of a detached worktree of `head` under .scratch/ (git-ignored, and a folder
+ *  ending .noindex, which Spotlight never indexes), removed however the run ends. Below the root, node still finds
+ *  the root's node_modules. */
+export function testAt(root: string, command: string, head: string): Ran {
+  const parent = path.join(root, ".scratch", "at.noindex");
+  fs.mkdirSync(parent, { recursive: true });
+  const wt = fs.mkdtempSync(path.join(parent, `${head.slice(0, 12)}-`));
+  const made = git(root, "worktree", "add", "--quiet", "--detach", wt, head);
+  if (made.status !== 0) {
+    fs.rmSync(wt, { recursive: true, force: true });
+    return { status: made.status, output: `git worktree add ${wt} ${head}: ${made.stderr.trim()}` };
+  }
+  try {
+    return run("bash", ["-c", command], wt);
+  } finally {
+    git(root, "worktree", "remove", "--force", wt);
+  }
+}
 export const shell: Shell = {
-  test: (root, test, head) => run("bash", [test, "--at", head], root),
+  test: testAt,
   rebuild: (root, command) => run("bash", ["-c", command], root),
   tidy: () => void tidy(),
 };
@@ -169,8 +198,13 @@ function unpushed(root: string): { path: string; remote: string }[] {
   return out;
 }
 
-const canvasIssue = (e: unknown, what: string): Err => {
+/** A canvas step that failed, as an issue; null, said as a note, when there is no canvas here at all. */
+const canvasIssue = (e: unknown, what: string, say: (line: string) => void): Err | null => {
   if (!(e instanceof NodetermError)) throw e;
+  if (e.code === "no-canvas") {
+    say(`canvas  none here (no nodeterm), so nothing to do for ${what}`);
+    return null;
+  }
   return { code: e.code, message: `${what}: ${e.message}`, fix: "run it again from a nodeterm agent node, or do it on the canvas" };
 };
 
@@ -185,16 +219,18 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   const file = path.join(root, "kitchen.config");
   const config = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   const rebuild = configTable(config, "display").rebuild ?? null;
+  const command = configTable(config, "tests").command || null;
   const trail = a.trail ?? currentTrail(root, config);
-  const plan = steps(a.slice, a, TEST, trail ?? "<no trail: pass --trail>", rebuild);
+  const plan = steps(a.slice, a, command, trail ?? "<no trail: pass --trail>", rebuild);
   if (a.dryRun) return { exit: DONE, data: { slice: a.slice, dryRun: true, steps: plan, tell: a.tell ?? null }, errors: [], sources };
+  if (!command) return stop(COULD_NOT_RUN, "no-tests", NO_TESTS, `add to ${file}: [tests] then command = "<the command that runs this kitchen's tests>"`);
   if (!trail) return stop(COULD_NOT_RUN, "no-trail", "kitchen.config's [paths.shared] trail folder has no .tsv", `jstack integrate ${a.slice} --trail <file>`);
 
   const ancestor = (x: string, y: string) => git(root, "merge-base", "--is-ancestor", x, y).status === 0;
   const names = (range: string) => git(root, "diff", "--name-only", "-z", "--no-renames", range).stdout.split("\0").filter(Boolean);
   let head: string = s.head;
   let merged = false;
-  let tests: { at: string; passed: number; failed: string[]; runs: number } | null = null;
+  let tests: { at: string; passed: number; failed: string[]; runs: number; command: string } | null = null;
   let land!: { from: string; to: string; commits: number };
   let tries = 0;
   for (;;) {
@@ -231,14 +267,14 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
     if (tests && !stale.length) say(`test    skipped: main's new commits touch only records, so the PASS at ${tests.at.slice(0, 12)} holds`);
     else {
       if (tests) say(`test    again: main's new commits touch ${stale.join(", ")}`);
-      say(`test    ${TEST} --at ${head.slice(0, 12)}`);
-      const t = sh.test(root, TEST, head);
+      say(`test    ${command} at ${head.slice(0, 12)}`);
+      const t = sh.test(root, command, head);
       const failed = failures(t.output);
       say(t.output.trimEnd());
       const runs: number = (tests?.runs ?? 0) + 1;
-      tests = { at: head, passed: t.output.split("\n").filter((l) => l.startsWith("PASS ")).length, failed, runs };
+      tests = { at: head, passed: t.output.split("\n").filter((l) => l.startsWith("PASS ")).length, failed, runs, command };
       if (t.status !== 0 || failed.length)
-        return stop(REFUSED, "tests-failed", `${TEST} --at ${head.slice(0, 12)} failed: ${failed.join("; ") || `exit ${t.status}`}`, `bash ${TEST} --at ${head}`, { slice: a.slice, merged, tests, tries });
+        return stop(REFUSED, "tests-failed", `${command} at ${head.slice(0, 12)} failed: ${failed.join("; ") || `exit ${t.status}`}`, `cd ${s.path} && ${command}  # the station is at ${head.slice(0, 12)}`, { slice: a.slice, merged, tests, tries });
     }
 
     // 3. land, only the commit tested (or merged with records only since)
@@ -316,7 +352,8 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
         nodeterm(["close", `--node=${closed.join(",")}`]);
       }
     } catch (e) {
-      issues.push(canvasIssue(e, "closing the cook's window"));
+      const issue = canvasIssue(e, "closing the cook's window", say);
+      if (issue) issues.push(issue);
       closed = [];
     }
     say(`done    ${a.slice}`);
@@ -353,7 +390,8 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   try {
     sh.tidy();
   } catch (e) {
-    issues.push(canvasIssue(e, "tidying the canvas"));
+    const issue = canvasIssue(e, "tidying the canvas", say);
+    if (issue) issues.push(issue);
   }
   const data = { slice: a.slice, merged, tries, tests, land, pushed: push?.status === 0, remote, rebuilt, closed, done, keptOpen: a.keepOpen, trail, records: recorded ? records : [], local, tasted: wasTasted, note, tell: a.tell ?? null };
   return { exit: issues.length ? ISSUES : DONE, data, errors: issues, sources };

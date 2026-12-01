@@ -250,12 +250,12 @@ function shell(during: (call: number) => void = () => {}, rebuild = { status: 0,
 }
 const integrateA = (sh: Shell, more: Partial<IntegrateArgs> = {}) =>
   integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: false, trail: TRAIL, cwd: REPO, ...more }, stationVerb, () => {}, sh);
-// The main checkout as integrate sees it: a pushable remote, a [display] rebuild, and a slice with one commit.
+// The main checkout as integrate sees it: a pushable remote, a [tests] command, a [display] rebuild, and a slice with one commit.
 function kitchen(sliceFile = "a.txt") {
   git(path.dirname(REPO), "init", "-q", "--bare", ORIGIN);
   git(REPO, "remote", "add", "origin", ORIGIN);
   for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"]]) git(REPO, "config", k, v);
-  commit(REPO, "kitchen.config", '[display]\nrebuild = "the display rebuild"\n');
+  commit(REPO, "kitchen.config", '[tests]\ncommand = "the suite"\n\n[display]\nrebuild = "the display rebuild"\n');
   station(REPO, "new", "A", "--holder", "cook-a");
   fs.mkdirSync(path.dirname(path.join(A, sliceFile)), { recursive: true });
   commit(A, sliceFile, "a\n");
@@ -407,6 +407,7 @@ function withSub() {
   git(path.dirname(REPO), "init", "-q", "--bare", "-b", "main", ORIGIN);
   git(REPO, "remote", "add", "origin", ORIGIN);
   for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"]]) git(REPO, "config", k, v);
+  commit(REPO, "kitchen.config", '[tests]\ncommand = "the suite"\n');
   git(REPO, "-c", "protocol.file.allow=always", "submodule", "add", "-q", SUBGIT, "core/sub");
   git(REPO, "commit", "-qm", "sub");
   git(SUB, "config", "core.hooksPath", "no-hooks");

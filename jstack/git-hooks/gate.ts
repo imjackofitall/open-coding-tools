@@ -7,10 +7,23 @@
 //                                    index: what the commit holds, never the working tree (GATE-9)
 //   node gate.ts commit-msg <file>   a fix commit names the requirement it restores (GATE-7), and every card the
 //                                    commit changes carries its proof (GATE-8)
+//   node gate.ts pre-push <remote>   no commit pushed adds a path kitchen.config's [paths] private names (GATE-11);
+//                                    git's ref lines on stdin
 //
-// Exit 0 lets the commit through. Exit 1 stops it, with each reason and its next step on stderr.
+// Exit 0 lets the commit or push through. Exit 1 stops it, with each reason and its next step on stderr.
 // Plain Node 24 or later. The card check loads the card library (dashboard/core/cards/), which needs the display's
 // dependencies installed; a commit that touches no card never loads it.
+//
+// Requirement: GATE-11 Nothing private is ever pushed
+// A push MUST be refused when any commit it sends that the remote lacks adds or changes a path under one that
+// kitchen.config's [paths] private lists (from the repo's root: `work/` is the folder, `kitchen.config` the file),
+// naming each path and the commit that adds it. A commit that deletes such a path, and a kitchen whose
+// kitchen.config lists none, push as before. Private records that reach a public repo cannot be taken back
+// (faults F36, F37).
+// Scenario: WHEN a commit being pushed adds work/trail/o.tsv and [paths] private lists work/ THEN the push is refused, naming the path and the commit, and the remote is unchanged.
+// Scenario: WHEN the commits being pushed only delete a private path, or touch none THEN the push goes through.
+// Relied on: GATE-11 a push that adds a private path is refused, naming the path and the commit
+// Relied on: GATE-11 a push that deletes a private path or touches none goes through
 //
 // Requirement: GATE-8 A card change is committed only with its proof
 // A commit that changes `.plans/<area>/cards/` MUST be refused unless each changed card carries a Card-Write proof
@@ -54,9 +67,10 @@ import type * as ProofModule from "../dashboard/core/cards/proof.ts";
 import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// kitchen/ in a kitchen, jstack/ in jstack's own repo: the invariants, orders and card library sit beside it.
+// kitchen/ in a kitchen, jstack/ in jstack's own repo: the invariants, orders and the display's core sit beside it.
 const TOP = path.dirname(HERE);
-const LIB = [path.join(TOP, "dashboard/core/cards"), path.join(TOP, "../dashboard/core/cards")].find((d) => fs.existsSync(path.join(d, "proof.ts")));
+const CORE = [path.join(TOP, "dashboard/core"), path.join(TOP, "../dashboard/core")].find((d) => fs.existsSync(path.join(d, "cards/proof.ts")));
+const LIB = CORE && path.join(CORE, "cards");
 const CARD = /^\.plans\/[^/]+\/cards\//;
 const CARD_FILE = /^\.plans\/[^/]+\/cards\/[A-Z][A-Z0-9]*-[1-9][0-9]*\.md$/;
 
@@ -185,19 +199,78 @@ async function cards(message: string, rows: Row[]): Promise<string[]> {
   return out;
 }
 
-const [verb, file] = process.argv.slice(2);
-const rows = staged();
+/** Whether `rel`, from the repo's root, is or sits under a [paths] private entry. */
+const isPrivate = (rel: string, entries: readonly string[]) =>
+  entries.some((e) => {
+    const p = e.replace(/^\.?\/+/, "").replace(/\/+$/, "");
+    return rel === p || rel.startsWith(`${p}/`);
+  });
+
+/** kitchen.config's [paths] private: this checkout's, else the main checkout's (git ignores it in a public repo,
+ *  so a station may lack it). */
+async function privatePaths(): Promise<string[]> {
+  const common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.trim();
+  const file = [path.join(ROOT, "kitchen.config"), path.join(path.dirname(common), "kitchen.config")].find((f) => fs.existsSync(f));
+  const text = file ? fs.readFileSync(file, "utf8") : "";
+  if (!/^\s*\[\s*paths\s*\]/m.test(text)) return [];
+  if (!CORE) throw new Error(`there is no dashboard/core/config.ts beside ${TOP} to read ${file} with. Run jstack sync.`);
+  // Not a static import: the reader sits in a different place in jstack and in a kitchen.
+  const doc = (await import(pathToFileURL(path.join(CORE, "config.ts")).href)).parse(text) as { paths?: { private?: unknown } };
+  const list = doc.paths?.private ?? [];
+  if (!Array.isArray(list) || list.some((p) => typeof p !== "string" || !p.replace(/[./]/g, "")))
+    throw new Error(`${file}: [paths] private must be a list of paths from the repo's root, like ["work/", "kitchen.config"]`);
+  return list;
+}
+
+/** GATE-11: each commit the remote lacks that adds or changes a private path, from git's `<local ref> <sha>
+ *  <remote ref> <sha>` lines. */
+async function prePush(remote: string, lines: string): Promise<string[]> {
+  let entries: string[];
+  try {
+    entries = await privatePaths();
+  } catch (e) {
+    return [`kitchen.config's [paths] private can't be read, so this push can't be checked for private paths: ${(e as Error).message}`];
+  }
+  if (!entries.length) return [];
+  const zero = /^0+$/;
+  const tips: string[] = [];
+  const known: string[] = [];
+  for (const line of lines.split("\n")) {
+    const [, local, , theirs] = line.trim().split(/\s+/);
+    if (!local || zero.test(local)) continue;
+    tips.push(local);
+    if (theirs && !zero.test(theirs) && git("cat-file", "-e", `${theirs}^{commit}`).status === 0) known.push(`^${theirs}`);
+  }
+  if (!tips.length) return [];
+  // Each commit as \x01<sha> <subject>\0, then each path it adds or changes (deletions left out), \0-ended.
+  const log = git("log", "-z", "--format=%x01%h %s", "--name-only", "--diff-filter=d", "--no-renames", "-c", ...tips, ...known, "--not", `--remotes=${remote}`);
+  if (log.status !== 0) return [`git log could not list the commits this push sends, so it can't be checked for private paths:\n${log.stderr.trim()}`];
+  const hits: string[] = [];
+  for (const chunk of log.stdout.split("\x01").filter(Boolean)) {
+    const [commit, ...paths] = chunk.split("\0").map((s) => s.replace(/^\n/, ""));
+    for (const p of paths) if (p && isPrivate(p, entries)) hits.push(`${p}, added by ${commit}`);
+  }
+  if (!hits.length) return [];
+  const shown = hits.slice(0, 20);
+  return [
+    `This push would make public what kitchen.config's [paths] private (${entries.join(", ")}) keeps private:\n  ${shown.join("\n  ")}${hits.length > shown.length ? `\n  and ${hits.length - shown.length} more` : ""}
+Take each out of those commits before pushing (git rm --cached <path>, then amend, or rebase the commits that add it), or, if it is meant to be public, drop it from [paths] private.`,
+  ];
+}
+
+const [verb, arg] = process.argv.slice(2);
 let problems: string[];
-if (verb === "pre-commit") problems = preCommit(rows);
-else if (verb === "commit-msg" && file) {
+if (verb === "pre-commit") problems = preCommit(staged());
+else if (verb === "commit-msg" && arg) {
   // git hands the hook the message before it strips comment lines.
-  const message = fs.readFileSync(file, "utf8").split("\n").filter((l) => !l.startsWith("#")).join("\n");
-  problems = [...fixRule(message), ...(await cards(message, rows))];
-} else {
-  console.error("usage: node gate.ts pre-commit | commit-msg <message file>");
+  const message = fs.readFileSync(arg, "utf8").split("\n").filter((l) => !l.startsWith("#")).join("\n");
+  problems = [...fixRule(message), ...(await cards(message, staged()))];
+} else if (verb === "pre-push" && arg) problems = await prePush(arg, fs.readFileSync(0, "utf8"));
+else {
+  console.error("usage: node gate.ts pre-commit | commit-msg <message file> | pre-push <remote>  (git's ref lines on stdin)");
   process.exit(2);
 }
 if (problems.length) {
-  console.error(`Commit refused by jstack's ${verb} gate:\n\n${problems.join("\n\n")}`);
+  console.error(`${verb === "pre-push" ? "Push" : "Commit"} refused by jstack's ${verb} gate:\n\n${problems.join("\n\n")}`);
   process.exitCode = 1;
 }

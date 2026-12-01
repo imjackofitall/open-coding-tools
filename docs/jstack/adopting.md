@@ -61,6 +61,20 @@ coordinator = "omp"
 cook = "omp --auto-approve --max-cost 10"
 ```
 
+Add two more tables yourself, because Prep can't know them:
+
+```toml
+[tests]
+command = "npm test"
+
+[paths]
+private = ["work/"]
+```
+
+`[tests] command` is how a finished plate is tested before it lands. `jstack integrate` runs it with bash from the root of a clean copy of the plate's commit, and lands only when it exits 0. A kitchen with no `[tests] command` lands nothing: integrate says so and stops before main moves.
+
+`[paths] private` lists what must never leave your machine, as paths from the repo's root (`work/` is the folder, `kitchen.config` the file). Git's pre-push gate refuses a push whose commits add or change any of them, naming each path and the commit that adds it. Leave the table out when your records may be public. A public repo lists more: open-coding-tools keeps `work/`, `.plans/`, `plans/`, `.omp/`, `kitchen.config`, `archive/` and `skills/` private.
+
 `commit learn` reads your last 300 commits and prints a `[commit]` section; read it before you add it.
 
 `hooks` adds jstack's gates to `.claude/settings.json` and points git's `core.hooksPath` at `kitchen/git-hooks/`. Your own git hooks still run after. Add `.scratch/` and `*.md.lock` to `.gitignore`.
@@ -72,6 +86,8 @@ cook = "omp --auto-approve --max-cost 10"
 Run `dashboard/bin/dash open`. macOS asks for the owner key: say Allow, not Always Allow. The display opens on the board, where "Write the first order" waits in Ideas.
 
 Open an agent with the executive chef's skill, `kitchen/executive-chef/SKILL.md`, and tell it what you want. It proposes a card with its slices, a priority, a size and five researched checks. Approve, reject or edit each check, then approve the card into Ready, and it takes it from there: [how work moves](/jstack/executive-chef/). When the card comes back in Review, check the evidence and mark it Done.
+
+Each cook runs `[team] cook` in its own station. With no canvas, `open-cook` starts it in the background and keeps its output in the station's `.scratch/cook.log`. With nodeterm, it opens each cook in a window on the canvas.
 
 ## From first order to nights away
 

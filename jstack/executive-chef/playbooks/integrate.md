@@ -34,8 +34,9 @@ already moved.
    - merges main into `slice/<slice>` in the station if main has moved, and fast-forwards each station submodule
      to the gitlink the merge brings. It refuses a station with uncommitted changes, and a merge that conflicts:
      it aborts the merge and names the files. Both go back to the cook.
-   - runs `test.sh --at <the station's head>` (beside `executive-chef/`), every suite on a clean copy of that
-     commit, and refuses on any `FAIL`. The failing suites go back to the cook.
+   - runs kitchen.config's `[tests] command` from the root of a clean copy of the station's head (here,
+     `jstack/test.sh`), and refuses on a failing exit or any `FAIL` line. The failure goes back to the cook. A
+     kitchen with no `[tests] command` is refused before anything moves.
    - runs `station land <slice>`, only if the branch is still the commit tested. It refuses (exit 3) a main
      checkout or submodule off main (`not-on-main`), a submodule whose main has commits the slice's does not,
      behind or diverged (`not-current`), and a change in its way (`would-overwrite`, naming the paths): the

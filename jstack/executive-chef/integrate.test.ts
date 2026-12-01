@@ -1,10 +1,15 @@
-// What would make integrate close the wrong window, land past a red suite, or write a trail row that hides an
-// issue. Nothing here lands, pushes or touches the canvas.
+// What would make integrate close the wrong window, land past a red suite, test the wrong tree, or write a trail
+// row that hides an issue. Nothing here pushes or touches the canvas.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
+import type { Envelope } from "../cli/jstack.ts";
 import type { Node } from "./canvas.ts";
 import { configTable } from "./measure.ts";
-import { failures, staleBy, steps, trailRow, windowsOf } from "./integrate.ts";
+import { failures, integrate, NO_TESTS, staleBy, steps, testAt, trailRow, windowsOf } from "./integrate.ts";
 
 const node = (id: string, kind: string, title: string): Node => ({ id, kind, title, x: 0, y: 0, w: 1028, h: 1100, parent: null });
 
@@ -28,9 +33,11 @@ test("any FAIL line in test.sh's output is a failure", () => {
 
 test("the trail row says landed, the commits and the test result, and an issue makes it ISSUES", () => {
   const land = { from: "a".repeat(40), to: "b".repeat(40), commits: 2 };
-  const tests = { at: "b".repeat(40), passed: 9 };
+  const tests = { at: "b".repeat(40), passed: 9, command: "jstack/test.sh" };
   const row = trailRow("KX1", land, tests, [], true);
-  assert.deepEqual(row, ["integrate", "landed", "9 suites PASS at bbbbbbbbbbbb", "jstack integrate KX1: aaaaaaaaaaaa..bbbbbbbbbbbb, 2 commits; test.sh --at bbbbbbbbbbbb", "done", "KX1"]);
+  assert.deepEqual(row, ["integrate", "landed", "9 suites PASS at bbbbbbbbbbbb", "jstack integrate KX1: aaaaaaaaaaaa..bbbbbbbbbbbb, 2 commits; jstack/test.sh at bbbbbbbbbbbb", "done", "KX1"]);
+  // A kitchen's own command prints no PASS lines: its exit said it passed.
+  assert.equal(trailRow("KX1", land, { ...tests, passed: 0, command: "npm test" }, [], true)[2], "tests passed at bbbbbbbbbbbb");
   assert.equal(trailRow("KX1", land, tests, [{ code: "push-failed", message: "", fix: "" }], true)[4], "ISSUES");
   // A landing no taster has passed yet is untasted, not done.
   assert.equal(trailRow("KX1", land, tests, [], false)[4], "untasted");
@@ -55,4 +62,51 @@ test("the display's rebuild is kitchen.config's [display] rebuild, and none is n
   assert.equal(configTable('[team]\ncook = "omp"\n', "display").rebuild, undefined);
   assert.match(steps("KX1", { keepOpen: false, noRebuild: false }, "t", "o.tsv", "cd ~/d && bin/dash start")[4], /^rebuild if the landing changes .*dashboard\/: cd ~\/d/);
   assert.match(steps("KX1", { keepOpen: false, noRebuild: true }, "t", "o.tsv", "x")[4], /--no-rebuild/);
+});
+
+/** A throwaway repo with one commit of a.txt, `committed`; removed by the caller. */
+function repo(): { root: string; head: string; git: (...a: string[]) => string } {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "integrate-")));
+  const git = (...a: string[]) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8" }).stdout.trim();
+  git("init", "-q", "-b", "main");
+  for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"], ["maintenance.auto", "false"]]) git("config", k, v);
+  fs.writeFileSync(path.join(root, "a.txt"), "committed\n");
+  fs.writeFileSync(path.join(root, ".gitignore"), ".scratch/\n");
+  git("add", "-A");
+  git("commit", "-q", "--no-verify", "-m", "a");
+  return { root, head: git("rev-parse", "HEAD"), git };
+}
+
+test("INTEGRATE-6 a kitchen with no [tests] command is refused before anything moves", () => {
+  assert.match(steps("KX1", { keepOpen: false, noRebuild: false }, null, "o.tsv", null)[1], /^test +none: kitchen\.config has no \[tests\] command/);
+  const { root, head, git } = repo();
+  try {
+    fs.writeFileSync(path.join(root, "kitchen.config"), '[paths.shared]\ntrail = "work/trail"\n\n[team]\ncook = "omp"\n');
+    const station = (verb: string): Envelope => ({ verb, exit: 0, ok: true, data: { stations: [{ slice: "A", path: ".stations/A", head, branch: "slice/A" }] } as never, errors: [], sources: [] });
+    const ran: string[] = [];
+    const sh = { test: () => (ran.push("test"), { status: 0, output: "" }), rebuild: () => (ran.push("rebuild"), { status: 0, output: "" }), tidy: () => void ran.push("tidy") };
+    const r = integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: false, trail: "work/trail/o.tsv", cwd: root }, station, () => {}, sh);
+    assert.equal(r.exit, 2);
+    assert.equal(r.errors[0].code, "no-tests");
+    assert.equal(r.errors[0].message, NO_TESTS);
+    assert.match(r.errors[0].fix, /\[tests\] then command = /);
+    assert.deepEqual([ran, git("rev-parse", "main")], [[], head]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("INTEGRATE-6 the tests run on a clean copy of the head, not the root's working tree", () => {
+  const { root, head, git } = repo();
+  try {
+    fs.writeFileSync(path.join(root, "a.txt"), "edited, not committed\n");
+    fs.writeFileSync(path.join(root, "junk.txt"), "untracked\n");
+    const r = testAt(root, "grep -qx committed a.txt && test ! -e junk.txt && echo PASS clean", head);
+    assert.deepEqual([r.status, r.output], [0, "PASS clean\n"]);
+    assert.equal(testAt(root, "exit 3", head).status, 3);
+    // The copy is gone after each run, passed or failed.
+    assert.equal(git("worktree", "list").split("\n").length, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

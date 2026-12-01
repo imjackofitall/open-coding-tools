@@ -256,3 +256,64 @@ test("GATE-10 the gate copies the commit into a folder Spotlight never indexes",
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+/** A bare remote, inside .git so it is never in the tree, holding main as it is now; and a kitchen.config, never
+ *  committed, that keeps work/ and itself private. Commits made here skip the commit gates: only the push is tested. */
+function remote(): string {
+  const bare = path.join(k, ".git", "remote.git");
+  spawnSync("git", ["init", "-q", "--bare", bare]);
+  git("remote", "add", "origin", bare);
+  git("push", "-q", "--no-verify", "origin", "main");
+  fs.writeFileSync(path.join(k, "kitchen.config"), '[paths.shared]\ntrail = "work/trail"\n\n[paths]\nprivate = ["work/", "kitchen.config"]\n');
+  fs.appendFileSync(path.join(k, ".git/info/exclude"), "kitchen.config\n");
+  return bare;
+}
+const commitAll = (message: string) => {
+  git("add", "-A");
+  return git("commit", "-q", "--no-verify", "-m", message);
+};
+const short = () => git("rev-parse", "--short", "HEAD").stdout.trim();
+const remoteMain = (bare: string) => spawnSync("git", ["-C", bare, "rev-parse", "main"], { encoding: "utf8" }).stdout.trim();
+
+test("GATE-11 a push that adds a private path is refused, naming the path and the commit", () => {
+  const bare = remote();
+  const before = remoteMain(bare);
+  fs.mkdirSync(path.join(k, "work/trail"), { recursive: true });
+  fs.writeFileSync(path.join(k, "work/trail/o.tsv"), "a row\n");
+  fs.writeFileSync(path.join(k, "notes.md"), "public\n");
+  commitAll("the trail");
+  const trail = short();
+  git("add", "-f", "kitchen.config");
+  git("commit", "-q", "--no-verify", "-m", "the config");
+  const config = short();
+  // A folder whose name only starts like a private one is not private.
+  fs.mkdirSync(path.join(k, "workshop"));
+  fs.writeFileSync(path.join(k, "workshop/a.md"), "public\n");
+  commitAll("the workshop");
+  const r = git("push", "origin", "main");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Push refused by jstack's pre-push gate/);
+  assert.match(r.stderr, new RegExp(`work/trail/o\\.tsv, added by ${trail} the trail`));
+  assert.match(r.stderr, new RegExp(`kitchen\\.config, added by ${config} the config`));
+  assert.doesNotMatch(r.stderr, /notes\.md|workshop/);
+  assert.equal(remoteMain(bare), before);
+});
+
+test("GATE-11 a push that deletes a private path or touches none goes through", () => {
+  const bare = remote();
+  // A private file that reached the remote before the gate: taking it out must push.
+  fs.mkdirSync(path.join(k, "work"));
+  fs.writeFileSync(path.join(k, "work/old.md"), "leaked\n");
+  commitAll("leaked");
+  git("push", "-q", "--no-verify", "origin", "main");
+  git("rm", "-q", "work/old.md");
+  fs.writeFileSync(path.join(k, "notes.md"), "public\n");
+  commitAll("take the leak out");
+  // The kitchen's own pre-push still runs after jstack's, with git's ref lines.
+  const own = path.join(k, ".git/hooks/pre-push");
+  fs.writeFileSync(own, `#!/bin/sh\ncat > "${path.join(k, ".git", "own-pre-push")}"\n`, { mode: 0o755 });
+  const r = git("push", "origin", "main");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(remoteMain(bare), head());
+  assert.match(fs.readFileSync(path.join(k, ".git", "own-pre-push"), "utf8"), new RegExp(`^refs/heads/main ${head()} refs/heads/main [0-9a-f]{40}\\n$`));
+});
