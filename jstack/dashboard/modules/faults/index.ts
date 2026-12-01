@@ -22,11 +22,11 @@
 //
 // Requirement: FAULTS-4 The fault log is checked data
 // Every fault's source MUST be one of SOURCES and its cause one of CAUSES, a short list, so faults that share a
-// cause show as sharing it, and a trail row MUST name each fault by its id. The kitchen's own log is held to this
-// from the first fault logged after the rule (F36); the 35 before it are the chef's to refile.
+// cause show as sharing it, and a trail row MUST name each fault by its id. `check` reads a kitchen's log against
+// every row of its trail folder, both as kitchen.config's [paths.shared] names them.
 // Scenario: WHEN a fault's source is "self", its cause is one of its own, or no trail row names it THEN each is a problem naming its line.
 // Relied on: FAULTS-4 a source or cause off its list, or a fault no trail row names, is a problem naming its line
-// Relied on: FAULTS-4 the kitchen's fault log holds to its lists and the trail names every fault
+// Relied on: FAULTS-4 a kitchen's fault log is checked against every trail row, both found through kitchen.config
 import { Bug } from "lucide-react";
 import { lazy } from "react";
 import type { SharedPaths } from "../../core/config";

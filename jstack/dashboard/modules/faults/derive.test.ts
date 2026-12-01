@@ -76,15 +76,24 @@ test("FAULTS-4 a source or cause off its list, or a fault no trail row names, is
   expect(Object.keys(CAUSES).length).toBeLessThanOrEqual(10);
 });
 
-test("FAULTS-4 the kitchen's fault log holds to its lists and the trail names every fault", () => {
-  const repo = path.join(import.meta.dirname, "../../../..");
-  const paths = readShared(repo);
+test("FAULTS-4 a kitchen's fault log is checked against every trail row, both found through kitchen.config", () => {
+  const paths = readShared(root);
   if (!paths.ok || !paths.value.faults || !paths.value.trail) throw new Error("kitchen.config [paths.shared] names no faults or trail");
-  const s = read(readText(repo, paths.value.faults));
+  const s = read(readText(root, paths.value.faults));
   if (!s.ok) throw new Error(s.why);
-  const dir = path.join(repo, paths.value.trail);
+  const dir = path.join(root, paths.value.trail);
   const trail = fs.readdirSync(dir).filter((f) => f.endsWith(".tsv")).flatMap((f) => fs.readFileSync(path.join(dir, f), "utf8").split("\n"));
-  // The 35 faults logged before the rule are the chef's to refile; from F36 on, every fault holds to it.
-  const after = (p: { why: string }) => Number(/^F(\d+)/.exec(p.why)?.[1]) > 35;
-  expect(check(s, trail).filter(after)).toEqual([]);
+  // The sample predates the lists: two of its causes are off them, and its trail names no fault.
+  const off = (id: string, cause: string) => `${id}: cause "${cause}" is not one of ${Object.keys(CAUSES).join(", ")}`;
+  const unnamed = (id: string) => `${id}: no trail row names it`;
+  expect(check(s, trail).map((p) => `${p.file} ${p.why}`)).toEqual([
+    `work/faults.tsv:2 ${off("F1", "verified-in-dirty-checkout")}`,
+    `work/faults.tsv:2 ${unnamed("F1")}`,
+    `work/faults.tsv:3 ${unnamed("F2")}`,
+    `work/faults.tsv:4 ${off("F3", "verified-in-dirty-checkout")}`,
+    `work/faults.tsv:4 ${unnamed("F3")}`,
+    `work/faults.tsv:5 ${unnamed("F4")}`,
+    `work/faults.tsv:6 ${off("F5", "gated-command-stalls-cook")}`,
+    `work/faults.tsv:6 ${unnamed("F5")}`,
+  ]);
 });

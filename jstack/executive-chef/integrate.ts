@@ -23,9 +23,13 @@
 //
 // Requirement: INTEGRATE-3 an order's records never pile up uncommitted
 // integrate SHALL commit, after the trail row, the uncommitted files under ORDERS and the trail it wrote to, by
-// explicit path in one `orders: ...` commit, and push it with main. It MUST NOT commit any other file.
+// explicit path in one `orders: ...` commit, and push it with main. It MUST NOT commit any other file, and MUST NOT
+// force in a path git ignores: a kitchen whose records are git-ignored (a public repo) keeps them local, and
+// integrate says "records kept local", naming them.
 // Scenario: WHEN a brief, a trail row and a file of the chef's are uncommitted THEN the first two are committed and the chef's stays.
+// Scenario: WHEN the kitchen's records are git-ignored THEN nothing is committed and integrate says they are kept local.
 // Relied on: INTEGRATE-3 the order's records are committed and nothing else
+// Relied on: INTEGRATE-3 git-ignored records are kept local, never forced into a commit
 //
 // Requirement: INTEGRATE-4 main is pushed only when every submodule commit it names is on that submodule's remote
 // integrate SHALL push, before main, every initialised submodule whose main is ahead of its remote's (its
@@ -72,7 +76,7 @@ export function steps(slice: string, a: { keepOpen: boolean; noRebuild: boolean;
     a.keepOpen ? "close   skipped (--keep-open)" : "close   the cook's canvas window, if its cook has retired: by its recorded node, or the slice in its title; its area's frame too, in the same call, when it was the last window there",
     a.keepOpen ? "done    skipped (--keep-open)" : `done    jstack station done ${slice}, if its cook has retired`,
     `trail   ${trail}: integrate, ${slice}, landed, the commits and the test result: done once a taster's PASS in ${LANES}/ names the landed commit or the cook's head, untasted until then`,
-    `records commit the uncommitted files in ${ORDERS}/ and ${trail}, by path, as one "orders: ..." commit, and push it`,
+    `records commit the uncommitted files in ${ORDERS}/ and ${trail}, by path, as one "orders: ..." commit, and push it; any of those git ignores is kept local, never forced in`,
     "tidy    jstack canvas tidy",
     `taste   the landing is recorded in ${LANDINGS}: line-check lists it until a taster's PASS names its commit`,
     a.tell ? `tell    ${a.tell}: what landed in jstack and why (the landed commits' subjects), as the only standard output, and only once main is pushed` : "tell    no one (--tell <agent> writes the note for other kitchens)",
@@ -324,7 +328,10 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   say(`trail   ${trail}`);
   append(path.join(root, trail), trailRow(a.slice, land, tests!, issues, wasTasted));
 
-  // The order's records and the trail, by path: the chef's own uncommitted edits stay his.
+  // The order's records and the trail, by path: the chef's own uncommitted edits stay his. Status lists no ignored
+  // file, so records a kitchen keeps out of git stay local, never forced in; integrate says so.
+  const local = [ORDERS, trail].filter((p) => git(root, "check-ignore", "-q", "--", p).status === 0);
+  if (local.length) say(`records kept local: ${local.join(", ")} git-ignored`);
   const status = git(root, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--", ORDERS, trail);
   const records = parseStatus(status.stdout)
     .filter((e) => e.change !== "conflict")
@@ -348,6 +355,6 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   } catch (e) {
     issues.push(canvasIssue(e, "tidying the canvas"));
   }
-  const data = { slice: a.slice, merged, tries, tests, land, pushed: push?.status === 0, remote, rebuilt, closed, done, keptOpen: a.keepOpen, trail, records: recorded ? records : [], tasted: wasTasted, note, tell: a.tell ?? null };
+  const data = { slice: a.slice, merged, tries, tests, land, pushed: push?.status === 0, remote, rebuilt, closed, done, keptOpen: a.keepOpen, trail, records: recorded ? records : [], local, tasted: wasTasted, note, tell: a.tell ?? null };
   return { exit: issues.length ? ISSUES : DONE, data, errors: issues, sources };
 }

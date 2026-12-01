@@ -373,14 +373,17 @@ function args(argv: string[]): Args | null {
 
 function run({ slice, brief, check, area, title, order, holder, cost, dryRun }: Args): number {
   const root = mainRoot(process.cwd());
-  const config = fs.readFileSync(path.join(root, "kitchen.config"), "utf8");
-  const todos = sharedPaths(config).todos;
-  if (!todos) throw new Error('kitchen.config: [paths.shared] has no todos = "<folder>"');
+  // The brief and check first: they are the command line's, and a clone with no kitchen of its own still says what is wrong with them.
   for (const f of [brief, check]) if (!fs.statSync(path.resolve(root, f), { throwIfNoEntry: false })?.isFile()) throw new Error(`${f} is not a file in ${root}`);
   const text = fs.readFileSync(path.resolve(root, brief), "utf8");
   const missing = unsaid(text);
   if (missing.length)
     throw new Error(`${brief} lacks ${missing.map((l) => `a line ${l}`).join(", ")}. A brief names what it owns, so no two cooks change one file, who the work is for and the chef's own words, so the cook builds what he asked, not a guess`);
+  const kc = path.join(root, "kitchen.config");
+  if (!fs.existsSync(kc)) throw new Error(`no kitchen.config in ${root}: open-cook runs in a kitchen, whose kitchen.config names its [team] cook and [paths.shared] todos`);
+  const config = fs.readFileSync(kc, "utf8");
+  const todos = sharedPaths(config).todos;
+  if (!todos) throw new Error('kitchen.config: [paths.shared] has no todos = "<folder>"');
   const owned = owns(text) ?? [];
   const merged = merges(text);
   const stations = station("list", { cwd: root }).data?.stations ?? [];

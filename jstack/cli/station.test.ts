@@ -339,6 +339,23 @@ test("INTEGRATE-3 the order's records are committed and nothing else", () => {
   landed(r);
 });
 
+test("INTEGRATE-3 git-ignored records are kept local, never forced into a commit", () => {
+  // A public repo's kitchen: its records are git-ignored, so they stay on this machine.
+  kitchen();
+  fs.appendFileSync(path.join(REPO, ".git", "info", "exclude"), "work/\n");
+  fs.mkdirSync(path.join(REPO, "work", "orders", "o", "briefs"), { recursive: true });
+  fs.writeFileSync(path.join(REPO, "work", "orders", "o", "briefs", "A.md"), "the brief\n");
+  const said: string[] = [];
+  const r = integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: false, trail: TRAIL, cwd: REPO }, stationVerb, (l) => said.push(l), shell().sh);
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  assert.deepEqual([r.data!.records, r.data!.local], [[], ["work/orders", TRAIL]]);
+  assert.ok(said.includes(`records kept local: work/orders, ${TRAIL} git-ignored`), said.join("\n"));
+  assert.doesNotMatch(git(REPO, "log", "-1", "--format=%s"), /^orders:/);
+  assert.equal(git(REPO, "status", "--porcelain"), "");
+  assert.ok(fs.existsSync(path.join(REPO, TRAIL)));
+  landed(r);
+});
+
 const trailRows = () => fs.readFileSync(path.join(REPO, TRAIL), "utf8").trim().split("\n").slice(1).map((l) => l.split("\t"));
 
 test("TASTE-1 integrate records a landing untasted, and tasted when a PASS names it", () => {

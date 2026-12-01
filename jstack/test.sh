@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run every jstack test suite: hooks/test/*.test.sh, node --test over each folder's *.test.ts (cli, trail, orders,
-# invariants, formal, and any folder added later) and over .omp/tests (the omp extensions' tests, kept out of
-# .omp/extensions because omp loads every .ts there as an extension), tsc over the .ts files node runs as they are,
-# and jstack's own invariants check. The display's own tests run with vitest from jstack/dashboard, so they are not here.
+# invariants, formal, and any folder added later) and over .omp/tests when the kitchen has one (the omp extensions'
+# tests, kept out of .omp/extensions because omp loads every .ts there as an extension; a public clone has none),
+# tsc over the .ts files node runs as they are, and jstack's own invariants check. The display's own tests run with
+# vitest from jstack/dashboard, so they are not here.
 # One line per suite. A failing suite's full output goes to .scratch/test/jstack/<suite>.log.
 # Exit 0 only when every suite passes. --at <ref> runs them on a clean copy of that commit instead of this tree.
 set -uo pipefail
@@ -70,7 +71,7 @@ done
 
 for dir in jstack/*/ .omp/tests; do
   dir=${dir%/}
-  [ "$dir" = jstack/dashboard ] && continue
+  [ "$dir" = jstack/dashboard ] || [ ! -d "$dir" ] && continue
   tests=()
   while IFS= read -r f; do tests+=("$f"); done < <(find "$dir" -name node_modules -prune -o -name '*.test.ts' -print | sort)
   [ "${#tests[@]}" -gt 0 ] || continue
