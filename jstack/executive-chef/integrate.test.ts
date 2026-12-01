@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Envelope } from "../cli/jstack.ts";
 import type { Node } from "./canvas.ts";
-import { configTable } from "./measure.ts";
+import { kitchenConfig } from "./measure.ts";
 import { failures, integrate, NO_TESTS, staleBy, steps, testAt, trailRow, windowsOf } from "./integrate.ts";
 import { ORDERS } from "./kitchen.ts";
 
@@ -59,8 +59,8 @@ test("a passed suite holds across main's records, but not across code, .omp or t
 
 test("the display's rebuild is kitchen.config's [display] rebuild, and none is named when it has none", () => {
   const config = '[paths.shared]\ntrail = "work/trail"\n\n[display] # the chef\'s\nrebuild = "cd ~/d && bin/dash start"\n[budgets]\nx = []\n';
-  assert.equal(configTable(config, "display").rebuild, "cd ~/d && bin/dash start");
-  assert.equal(configTable('[team]\ncook = "omp"\n', "display").rebuild, undefined);
+  assert.equal(kitchenConfig(config).display.rebuild, "cd ~/d && bin/dash start");
+  assert.equal(kitchenConfig('[team]\ncook = "omp"\n').display.rebuild, undefined);
   assert.match(steps("KX1", { keepOpen: false, noRebuild: false }, "t", "o.tsv", "cd ~/d && bin/dash start")[4], /^rebuild if the landing changes .*dashboard\/: cd ~\/d/);
   assert.match(steps("KX1", { keepOpen: false, noRebuild: true }, "t", "o.tsv", "x")[4], /--no-rebuild/);
 });

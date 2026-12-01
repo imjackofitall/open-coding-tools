@@ -12,7 +12,7 @@ import type { Result } from "../cli/commit.ts";
 import type { Envelope, StationArgs } from "../cli/jstack.ts";
 import { repointed } from "../cli/submodule.ts";
 import { cookOf, EVENTS, git, LANDINGS, LANES, type Landing, landings, mainRoot, passes, processes, untasted } from "./kitchen.ts";
-import { sharedPaths } from "./measure.ts";
+import { kitchenConfig } from "./measure.ts";
 
 export const QUIET_MIN = 30;
 /** The share of its cap at which a cook is flagged, as a fraction n/d so 2.40 of 3 is not missed by rounding. */
@@ -172,7 +172,7 @@ export function lineCheck(station: Station, cwd = "."): Result {
   const now = Date.now();
   const readAt = new Date(now).toISOString().replace(/\.\d+Z$/, "+00:00");
   const procs = processes();
-  const todoDir = sharedPaths(fs.readFileSync(path.join(root, "kitchen.config"), "utf8")).todos ?? "work/todos";
+  const todoDir = kitchenConfig(fs.readFileSync(path.join(root, "kitchen.config"), "utf8")).paths.shared.todos ?? "work/todos";
   const minutes = (ms: number) => Math.max(0, Math.round((now - ms) / 60_000));
   const rows: Row[] = listed.data.stations.map((s: Record<string, any>) => {
     const dir = path.join(root, s.path);

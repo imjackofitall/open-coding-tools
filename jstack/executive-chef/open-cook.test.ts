@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { groupId, nodeId, parseList } from "./canvas.ts";
 import { parsePs } from "./kitchen.ts";
+import { kitchenConfig } from "./measure.ts";
 import {
   activeOrders,
   clash,
@@ -29,7 +30,6 @@ import {
   sentBrief,
   settle,
   startCook,
-  teamCook,
   type Want,
   unsaid,
 } from "./open-cook.ts";
@@ -90,9 +90,9 @@ test("refuses a slice that is not a name, and a launch line the terminal would c
 });
 
 test("the cook command is [team]'s cook, not another table's or cook_env", () => {
-  assert.equal(teamCook(CONFIG), "omp --auto-approve --config .omp/cook.yml --max-cost 10");
-  assert.equal(teamCook('[other]\ncook = "no"\n[team] # the team\ncook_env = []\ncook = "yes" # cook\n'), "yes");
-  assert.throws(() => teamCook('[other]\ncook = "no"\n[team]\ncoordinator = "omp"\n'), /no cook/);
+  assert.equal(kitchenConfig(CONFIG).team.cook, "omp --auto-approve --config .omp/cook.yml --max-cost 10");
+  assert.equal(kitchenConfig('[other]\ncook = "no"\n[team] # the team\ncook_env = []\ncook = "yes" # cook\n').team.cook, "yes");
+  assert.equal(kitchenConfig('[other]\ncook = "no"\n[team]\ncoordinator = "omp"\n').team.cook, undefined);
 });
 
 test("every cook's brief ends with the same footer, whatever the coordinator wrote", () => {
@@ -289,7 +289,7 @@ const SENT_IR1 = "/k/.scratch/orchestration/sent/IR1.md";
 const PS = `  4242 Tue Dec  1 12:19:12 2026 omp --auto-approve --config .omp/cook.yml --max-cost 25 @${SENT_IR1}
   4300 Tue Dec  1 12:20:00 2026 -zsh
   4311 Tue Dec  1 12:21:00 2026 omp --auto-approve --config .omp/cook.yml --max-cost 10 @/k/.scratch/orchestration/sent/L-IR1.md`;
-const COOK = teamCook(CONFIG);
+const COOK = kitchenConfig(CONFIG).team.cook!;
 
 test("COOK-1 a station whose cook is still running is refused, even after reclaim", () => {
   // The lease is not asked: reclaim releases it while the cook's process runs on.

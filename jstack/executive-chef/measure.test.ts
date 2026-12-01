@@ -7,7 +7,7 @@ import { registerHooks } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { type Records, type Row, measure, parseFaults, parseLog, render, sharedPaths } from "./measure.ts";
+import { kitchenConfig, type Records, type Row, measure, parseFaults, parseLog, render } from "./measure.ts";
 
 // The faults module is written for the display's bundler: its own imports leave off ".ts", and it draws with react
 // and lucide-react, which a copy of jstack without node_modules lacks. Its CAUSES needs none of them.
@@ -156,11 +156,12 @@ test("faults count by cause and source; a wave holds those the trail first names
 });
 
 test("parsers read kitchen.config's shared paths, the fault log and git log, and refuse what they can't", () => {
-  assert.deepEqual(sharedPaths('# k\n[team]\ncook = "x"\n[paths.shared]\ntrail = "work/trail" # rows\nfaults = "work/faults.tsv"\n[budgets]\n'), {
+  assert.deepEqual(kitchenConfig('# k\n[team]\ncook = "x"\n[paths.shared]\ntrail = "work/trail" # rows\nfaults = "work/faults.tsv"\n[budgets]\n').paths.shared, {
     trail: "work/trail",
     faults: "work/faults.tsv",
   });
-  assert.throws(() => sharedPaths("[paths.shared]\ntrail = 3\n"), /line 2/);
+  assert.throws(() => kitchenConfig('[paths.shared]\ntrail = "work/trail\n'), /^Error: kitchen.config line 2: a string that never ends/);
+  assert.throws(() => kitchenConfig('[paths.shared]\ntrail = ["work/trail"]\n'), /^Error: kitchen.config: \[paths.shared\] trail is not a string/);
   assert.deepEqual(parseFaults("id\tdate\tsource\tcause\nF1\td\tchef\tc\n", "f"), { faults: [{ id: "F1", source: "chef", cause: "c" }], broken: [] });
   assert.throws(() => parseFaults("id\tdate\n", "work/faults.tsv"), /work\/faults.tsv: the header has no source column/);
   assert.deepEqual(parseLog("\x1eaaa\t2026-01-01T10:00:00+10:00\tsubj\n\nplans/a.md\njstack/b.ts\n"), [

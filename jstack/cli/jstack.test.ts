@@ -61,7 +61,9 @@ test("FIX-1 every refusal's fix line is a command that would succeed, never the 
     assert.equal(p.status, 0, p.stderr);
     return p.stdout.trim();
   };
-  git("init", "-q");
+  // line-check reads kitchen.config; an empty one is a kitchen with no stations.
+  fs.writeFileSync(path.join(k, "kitchen.config"), "");
+  git("init", "-q", "-b", "main");
   for (const [key, v] of [["user.name", "t"], ["user.email", "t@t"], ["core.hooksPath", "no-hooks"]]) git("config", key, v);
   git("add", "-A");
   git("commit", "-qm", "the kitchen");
@@ -103,6 +105,18 @@ test("FIX-1 every refusal's fix line is a command that would succeed, never the 
   assert.equal(card("priority", "PS-12", "P3", ...chef).code, 0);
   refused("card-changed", "undo", first, ...chef);
   assert.equal(card("undo", first, ...chef).code, 0);
+
+  // Verify at a commit no taster passed: the fix lists what waits on a taster.
+  assert.match(refused("untasted", "verify", "PS-12", "--agent", "taster-1"), /line-check$/);
+  // Verify off main: the fix verifies at the commit main is on, once a taster has passed it.
+  git("checkout", "-q", "-b", "side");
+  git("commit", "-q", "--allow-empty", "-m", "not landed");
+  const side = git("rev-parse", "HEAD");
+  git("checkout", "-q", "main");
+  const main = git("rev-parse", "HEAD");
+  fs.mkdirSync(path.join(k, ".scratch/orchestration/lanes/taste-1"), { recursive: true });
+  fs.writeFileSync(path.join(k, ".scratch/orchestration/lanes/taste-1/verdict.md"), `PASS ${main.slice(0, 7)}\n`);
+  assert.match(refused("not-landed", "verify", "PS-12", "--agent", "taster-1", "--at", side), new RegExp(`--at ${main.slice(0, 12)}`));
 
   // Edits nobody committed: the fix shows them.
   fs.appendFileSync(path.join(k, ".plans/studio/cards/PS-12.md"), "A hand edit.\n");

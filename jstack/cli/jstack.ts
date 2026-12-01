@@ -633,10 +633,13 @@ async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string)
   const at = gitAt(root, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).stdout.trim();
   if (!at) throw new CardError("bad-text", `${ref} is not a commit in ${root}`, fix("card verify --help"));
   const short = at.slice(0, 12);
-  const again = fix(`card verify ${seen.id}${a.item ? ` ${a.item}` : ""} --agent ${q(who)} --at ${short}`);
-  if (gitAt(root, "merge-base", "--is-ancestor", at, MAIN).status !== 0) throw new CardError("not-landed", `${short} is not on ${MAIN}: a check is verified at a landed commit`, again);
+  const verifyAt = (c: string) => fix(`card verify ${seen.id}${a.item ? ` ${a.item}` : ""} --agent ${q(who)} --at ${c}`);
+  const again = verifyAt(short);
+  // FIX-1: off main, verify at main's commit; untasted, line-check lists what waits on a taster.
+  if (gitAt(root, "merge-base", "--is-ancestor", at, MAIN).status !== 0)
+    throw new CardError("not-landed", `${short} is not on ${MAIN}: a check is verified at a landed commit`, verifyAt(gitAt(root, "rev-parse", "--short=12", MAIN).stdout.trim()));
   if (!passes(root).some((p) => at.startsWith(p)))
-    throw new CardError("untasted", `no taster's PASS names ${short}: a taster who did not cook it writes \`PASS ${short}\` as the first line of ${LANES}/<lane>/verdict.md`, again);
+    throw new CardError("untasted", `no taster's PASS names ${short}: a taster who did not cook it writes \`PASS ${short}\` as the first line of ${LANES}/<lane>/verdict.md`, `cd ${q(root)} && ${SELF} line-check`);
   const one = a.item ? seen.acceptance.find((i) => i.id === a.item) : undefined;
   if (a.item && !one) throw new CardError("no-item", `${seen.id} has no acceptance item ${a.item}`, fix(`card show ${seen.id}`));
   if (one?.verified) throw new CardError("verified", `${one.id} is already verified ${one.verified.result} by ${one.verified.by}`, fix(`card show ${seen.id}`));
