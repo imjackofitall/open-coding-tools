@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, expect, test } from "vitest";
 import { changed } from "../changed";
-import { latest, now, peek, ranLog, register, setRoot } from "./run";
+import { latest, now, ranLog, register, setRoot } from "./run";
 
 const scratch = path.resolve(import.meta.dirname, "../../../../.scratch/test/d2");
 fs.mkdirSync(scratch, { recursive: true });
@@ -27,7 +27,6 @@ test("a command line, a shell script or an unregistered name is refused", () => 
   expect(() => register({ bad: { argv: ["bash", "-c", "rm -rf ~"], ttl: 1 } })).toThrow(/no shell scripts/);
   expect(() => register({ plain: { argv: ["git", "status"], ttl: 1 } })).toThrow(/already registered/);
   expect(() => latest("git status; rm -rf ~")).toThrow(/not an allowed command/);
-  expect(() => peek("rm")).toThrow(/not an allowed command/);
   return expect(now("rm")).rejects.toThrow(/not an allowed command/);
 });
 

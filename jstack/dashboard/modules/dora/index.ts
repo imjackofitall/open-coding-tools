@@ -14,7 +14,8 @@ import { lazy } from "react";
 import type { CommandSpec, Ran, Sources, Tone } from "../../core/contract";
 import { defineModule } from "../../core/contract";
 import type { Point } from "../../core/history";
-import { type Commit, type DeployMode, gitCommands, Odd, parseGraph, parseMerges, parseTags, type Ref } from "./git";
+import { failedRow, iso, odd, type Part, part } from "../git";
+import { type Commit, type DeployMode, gitCommands, parseGraph, parseMerges, parseTags, type Ref } from "./git";
 
 export type DoraAdapter = {
   /** What a deploy is. Default "tags". */
@@ -45,9 +46,6 @@ const WEEK = 7 * 86_400_000;
 const HOUR = 3_600_000;
 const SHOWN = 12;
 
-export type Failed = { ok: false; pending: boolean; why: string; command: string };
-export type Part<T> = { ok: true; value: T } | Failed;
-
 /** `failed`: null while its window is open and nothing has followed it yet. `cause`: what failed it. */
 export type Deploy = { name: string; sha: string; at: number; changes: number; leadHours: number | null; failed: boolean | null; cause: string | null };
 export type Keys = {
@@ -72,18 +70,6 @@ export type Inputs = { deploys: Ran; graph: Ran; now: number; ci?: Ran };
 
 /** A command as the chef would type it, for a Missing state. */
 const shown = (spec: CommandSpec) => spec.argv.filter((a) => a !== "--no-optional-locks").join(" ");
-
-function part<T>(command: string, r: Ran, parse: (stdout: string) => T): Part<T> {
-  if (!r.done) return { ok: false, pending: true, why: "Reading…", command };
-  const failed = (why: string): Failed => ({ ok: false, pending: false, why: `${why}: ${(r.stderr || r.stdout).trim().slice(0, 200)}`, command });
-  if (r.code !== 0) return failed(`exited ${r.code}`);
-  try {
-    return { ok: true, value: parse(r.stdout) };
-  } catch (e) {
-    if (e instanceof Odd || e instanceof SyntaxError) return failed(`printed something else (${e.message})`);
-    throw e;
-  }
-}
 
 export function median(values: number[]): number | null {
   if (!values.length) return null;
@@ -178,8 +164,7 @@ export function restore(runs: GhRun[], now: number): Restore {
 
 function parseRuns(stdout: string): GhRun[] {
   const v: unknown = JSON.parse(stdout);
-  if (!Array.isArray(v)) throw new Odd("not a JSON array");
-  return v as GhRun[];
+  return Array.isArray(v) ? v : odd("not a JSON array");
 }
 
 /** Hours in words: minutes under an hour, hours under two days, else days. */
@@ -207,9 +192,6 @@ function tile(s: Dora): { value: string; tone: Tone } {
   const failing = s.restore?.ok && s.restore.value.open !== null;
   return { value: parts.join(", "), tone: (v.failureRate ?? 0) > 0.15 || failing ? "warn" : "ok" };
 }
-
-const iso = (ms: number) => `${new Date(ms).toISOString().slice(0, 16)}Z`;
-const failedRow = (what: string, p: Failed) => [what, p.pending ? "reading" : "failed", `${p.command}: ${p.why}`];
 
 /** The module for one kitchen, and its commands for the allowlist. */
 export function dora(adapter: DoraAdapter = {}) {

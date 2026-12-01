@@ -116,13 +116,6 @@ changed.addEventListener("written", () => {
   }
 });
 
-/** The latest result of a read command without starting or refreshing it: for callers that pace
- *  how many commands they start at once. */
-export function peek(name: string, arg?: string): Ran {
-  checked(name, arg);
-  return results.get(`${name} ${arg ?? ""}`) ?? { done: false };
-}
-
 /** Run a command now and wait for it: a write, or the check after it. */
 export function now(name: string, arg?: string, input?: string): Promise<Ran & { done: true }> {
   let spec: CommandSpec;
