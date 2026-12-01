@@ -22,11 +22,11 @@ This site is how I run coding agents. It starts from [Lauren Tan's pstack](/psta
 - [Bend 2](https://bend2.dev/learn/types-as-specifications/) laws for the rules every part of an app must keep, [chosen over TLA+ and Quint](/jstack/decisions/formal-tool/).
 - My own agent sessions: about fifty Claude Code and omp sessions across two repos, mined for the corrections I gave more than once.
 
-**jstack** is the part of this site you can run: a set of shared files that lets one person run a team of AI coding agents on their own repo. A coordinator agent splits the work, worker agents each build one piece, and other agents check every piece before it reaches main. My own two kitchens are the examples. It fits how I work: one developer, Apple hardware, private repos, no paid services beyond GitHub Pro, and a strong dislike of being the meat proxy, the person carrying results between tools by hand.
+**jstack** is the part of this site you can run: a set of shared files that lets one person run a team of AI coding agents on their own repo. A coordinator agent proposes the work and splits it, worker agents each cook one piece, and other agents taste every piece before it reaches main. My own two kitchens are the examples. It fits how I work: one developer, Apple hardware, private repos, no paid services beyond GitHub Pro, and a strong dislike of being the meat proxy, the person carrying results between tools by hand.
 
 <aside class="callout idea" aria-label="Why I adjust Lauren's work">
 
-**Why I adjust Lauren's work.** I work on a much smaller scale and budget than her team. pstack assumes cloud agents with their own computers, several model families per role, and swarms of verifiers on every pull request. I have one person, a few Macs and GitHub Pro. So jstack keeps her ideas and changes the machinery: my own machines instead of the cloud, a few verification lanes instead of a swarm, and nothing that costs money without my say-so.
+**Why I adjust Lauren's work.** I work on a much smaller scale and budget than her team. pstack assumes cloud agents with their own computers, several model families per role, and swarms of verifiers on every pull request. I have one person, a few Macs and GitHub Pro. So jstack keeps her ideas and changes the machinery: my own machines instead of the cloud, a few tastings instead of a swarm, and nothing that costs money without my say-so.
 
 </aside>
 
@@ -68,7 +68,7 @@ Then the kitchens feed back what they sharpen:
 | The executive chef | a coordinator agent that splits the order and checks plates, and cooks nothing |
 | The cooks | agents at their own stations, one slice each |
 | The knives | skills and small CLIs with fixed names |
-| Tasting | verification lanes, the kitchen display, and the chef's sample of finished work |
+| Tasting | checks by agents that didn't cook it, the kitchen display, and the chef's sample of finished work |
 | The sous chef | every repeated mistake becomes a rule in the kitchen |
 
 ## Reading this site
