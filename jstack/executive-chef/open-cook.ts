@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
-import { areaName, nextSlot, nodeterm, parseList, SHIM, tidy } from "./canvas.ts";
+import { areaName, type Call, nextSlot, nodeterm, parseList, SHIM, tidy } from "./canvas.ts";
 import { EVENTS, mainRoot, NODES, ORCH, overlaps, SENT, stationChanges } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
 
@@ -28,6 +28,7 @@ export const HELP = `${USAGE}
 Opens one cook in its own station, wired to the kitchen:
   0. reads the files the brief owns, from its \`Owns: <paths>\` line, and refuses when another station has changed
      one (committed ahead of main, or uncommitted), naming the station and the files. No such line: a warning.
+     A brief whose job is to merge a station says so with \`Merges: slice/<X>\`: X's files are its to take.
   1. station new <slice> --holder <cook>: a worktree at .stations/<slice> on slice/<slice>, leased to the cook.
   2. writes the brief with the standard footer to ${SENT}/<slice>.md: read worker.md and craft.md first, keep
      the to-do list current, commit in the station and never push, write anything for the executive chef under
@@ -38,6 +39,7 @@ Opens one cook in its own station, wired to the kitchen:
   5. names the terminal <title>, records its node in ${NODES}/<slice>.json (integrate closes it from there),
      then snaps the canvas to its layout (jstack canvas tidy): windows 1028 by 1100, 24 px apart in their area,
      areas in one row under the chef's view and the executive chef, 48 px apart.
+     Framing, naming and tidying each run whatever the one before did; any that failed are named at the end.
 
 The station is a separate copy, so the cook's environment points back at the main checkout:
   COOK_SLICE   <slice>
@@ -105,6 +107,21 @@ export function owns(brief: string): string[] | null {
     .filter(Boolean);
 }
 
+/** The stations a brief merges, from its `Merges: slice/<X>` lines: their changes are the brief's to take. */
+export function merges(brief: string): string[] {
+  return [...brief.matchAll(/^\s*Merges:\s*(.*)$/gm)].flatMap((m) => [...m[1].matchAll(/\bslice\/([A-Za-z0-9](?:[\w.-]*[\w-])?)/g)].map((x) => x[1]));
+}
+
+/** The first station, other than those in `mine`, that has changed a file in `owned`, with those files; null if none. */
+export function clash<S extends { slice: string }>(owned: string[], mine: string[], stations: S[], changed: (s: S) => string[]) {
+  for (const s of stations) {
+    if (mine.includes(s.slice)) continue;
+    const files = overlaps(owned, changed(s));
+    if (files.length) return { slice: s.slice, files };
+  }
+  return null;
+}
+
 /** The station and the line that starts the cook in it. `root` is the main checkout; every other path is
  *  relative to it, and comes out absolute. */
 export function plan(w: Want): Plan {
@@ -130,6 +147,31 @@ export function plan(w: Want): Plan {
 /** The first terminal or frame id in a nodeterm reply: `opened 1 terminal(s): term-…`, `grouped 1 node(s) into group-…`. */
 export const nodeId = (reply: string) => /\bterm-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
 export const groupId = (reply: string) => /\bgroup-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
+
+/** Steps 3 and 5 once the terminal is open: a new area frame at the end of the row when the area has none, the
+ *  name, the tidy. Each runs whatever the one before did; returns the frame and the failures, in order. */
+export function settle(run: (c: Call) => string, node: string, frame: string | null, area: string, title: string) {
+  const failed: string[] = [];
+  const step = (f: () => unknown) => {
+    try {
+      f();
+    } catch (e) {
+      failed.push((e as Error).message);
+    }
+  };
+  if (!frame)
+    step(() => {
+      // A terminal opens beside its opener, which may be inside the executive chef's frame: take it out first. One
+      // already at the top level stays put: nodeterm refuses a move that moves nothing.
+      if (parseList(run(["list", "--geometry=on"])).find((n) => n.id === node)?.parent) run(["move", `--nodes=${node}`, "--group=top"]);
+      frame = groupId(run(["group", `--nodes=${node}`, `--label=${area}`]));
+      // At the end of the area row, so tidy keeps the row's order and puts the new area last.
+      if (frame) run(nextSlot(parseList(run(["list", "--geometry=on"])), frame));
+    });
+  step(() => run(["rename", `--node=${node}`, `--title=${title}`]));
+  step(() => tidy(run));
+  return { frame, failed };
+}
 
 // --- the shell -------------------------------------------------------------------------------------------
 
@@ -170,13 +212,13 @@ function run({ slice, brief, check, area, title, holder, cost, dryRun }: Args): 
   const todos = sharedPaths(config).todos;
   if (!todos) throw new Error('kitchen.config: [paths.shared] has no todos = "<folder>"');
   for (const f of [brief, check]) if (!fs.statSync(path.resolve(root, f), { throwIfNoEntry: false })?.isFile()) throw new Error(`${f} is not a file in ${root}`);
-  const owned = owns(fs.readFileSync(path.resolve(root, brief), "utf8"));
+  const text = fs.readFileSync(path.resolve(root, brief), "utf8");
+  const owned = owns(text);
   if (!owned) console.error(`open-cook: warning: ${brief} has no "Owns: <paths>" line, so no other station's changes are checked against it`);
-  for (const s of owned ? (station("list", { cwd: root }).data?.stations ?? []) : []) {
-    if (s.slice === slice) continue;
-    const hit = overlaps(owned!, stationChanges(root, path.join(root, s.path), s.head));
-    if (hit.length) throw new Error(`station ${s.slice} has changed ${hit.join(", ")}, which ${brief} owns: land or finish ${s.slice} first, or give this slice other files`);
-  }
+  const merged = merges(text);
+  const stations = owned ? (station("list", { cwd: root }).data?.stations ?? []) : [];
+  const hit = owned && clash(owned, [slice, ...merged], stations, (s) => stationChanges(root, path.join(root, s.path), s.head));
+  if (hit) throw new Error(`station ${hit.slice} has changed ${hit.files.join(", ")}, which ${brief} owns: land or finish ${hit.slice} first, or give this slice other files (a brief that merges it says so: Merges: slice/${hit.slice})`);
   const p = plan({ root, slice, brief, check, cook: teamCook(config), todos, cost });
   const requestId = `cook-${slice}-${randomBytes(4).toString("hex")}`;
   const open = (frame: string | null) => [
@@ -190,7 +232,7 @@ function run({ slice, brief, check, area, title, holder, cost, dryRun }: Args): 
 
   if (dryRun) {
     console.log(`dry run: nothing made, nothing opened
-0. owns     ${owned ? `${owned.join(", ")}: no other station has changed them` : "(none named)"}
+0. owns     ${owned ? `${owned.join(", ")}: no other station has changed them${merged.length ? ` (but ${merged.join(", ")}, which it merges)` : ""}` : "(none named)"}
 1. station  node ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
             at ${p.station}
 2. brief    ${path.relative(root, p.sent)}: ${brief}, then the footer every cook gets:${footer(check).replace(/\n(?=.)/g, "\n            ")}
@@ -207,8 +249,8 @@ the cook, in ${p.station}:
   for (const e of made.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
   if (!made.data) return made.exit;
   fs.mkdirSync(path.dirname(p.sent), { recursive: true });
-  fs.writeFileSync(p.sent, sentBrief(fs.readFileSync(path.resolve(root, brief), "utf8"), check));
-  let frame = parseList(nodeterm(["list", "--geometry=on"])).find((n) => n.kind === "group" && !n.parent && n.title === area)?.id ?? null;
+  fs.writeFileSync(p.sent, sentBrief(text, check));
+  const frame = parseList(nodeterm(["list", "--geometry=on"])).find((n) => n.kind === "group" && !n.parent && n.title === area)?.id ?? null;
   let reply: string;
   try {
     reply = nodeterm(open(frame));
@@ -220,22 +262,11 @@ the cook, in ${p.station}:
   const record = path.join(root, NODES, `${slice}.json`);
   fs.mkdirSync(path.dirname(record), { recursive: true });
   fs.writeFileSync(record, `${JSON.stringify({ slice, node, title })}\n`);
-  if (!frame) {
-    // A terminal opens beside its opener, which may be inside the executive chef's frame: take it out first.
-    nodeterm(["move", `--nodes=${node}`, "--group=top"]);
-    frame = groupId(nodeterm(["group", `--nodes=${node}`, `--label=${area}`]));
-    // At the end of the area row, so tidy keeps the row's order and puts the new area last.
-    if (frame) nodeterm(nextSlot(parseList(nodeterm(["list", "--geometry=on"])), frame));
-  }
-  try {
-    nodeterm(["rename", `--node=${node}`, `--title=${title}`]);
-    tidy();
-  } catch (e) {
-    throw new Error(`${(e as Error).message}\nThe cook is open in ${node}, in frame ${frame ?? "(none made)"}; only naming it or tidying the canvas failed.`);
-  }
-  console.log(`node     ${node} ${JSON.stringify(title)}, in frame ${frame ?? "(none made)"} ${JSON.stringify(area)}
+  const done = settle(nodeterm, node, frame, area, title);
+  console.log(`node     ${node} ${JSON.stringify(title)}, in frame ${done.frame ?? "(none made)"} ${JSON.stringify(area)}
 station  ${p.station}, held by ${holder}
 ${reply.trim()}`);
+  if (done.failed.length) throw new Error(`${done.failed.join("\n")}\nThe cook is open in ${node}; only the canvas steps above failed, and every other step ran.`);
   return 0;
 }
 

@@ -8,7 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { footer, groupId, nodeId, owns, plan, sentBrief, teamCook, type Want } from "./open-cook.ts";
+import { parseList } from "./canvas.ts";
+import { clash, footer, groupId, merges, nodeId, owns, plan, sentBrief, settle, teamCook, type Want } from "./open-cook.ts";
 
 const CONFIG = `# a kitchen
 [paths.shared]
@@ -110,4 +111,76 @@ Owns: jstack/executive-chef/, \`jstack/cli/jstack.ts\` (wiring the verbs, and mo
 `;
   assert.deepEqual(owns(brief), ["jstack/executive-chef/", "jstack/cli/jstack.ts", ".omp/", "docs/jstack/executive-chef.md"]);
   assert.equal(owns("# A slice\nNo files named.\n"), null);
+});
+
+test("a brief that merges a station may take that station's files; its other stations' files still count", () => {
+  const stations = [
+    { slice: "DG4", files: ["docs/b.md", "jstack/a.ts"] },
+    { slice: "OC9", files: ["jstack/c.ts"] },
+  ];
+  const changed = (s: (typeof stations)[number]) => s.files;
+  const merger = "# Merge DG4\nOwns: jstack/a.ts, docs/b.md.\nMerges: slice/DG4. Then run the tests.\n";
+  assert.deepEqual(merges(merger), ["DG4"]);
+  assert.equal(clash(owns(merger)!, ["MG1", ...merges(merger)], stations, changed), null);
+  // Merging DG4 clears DG4 alone: OC9's changes under jstack/ still stop the merge cook.
+  assert.deepEqual(clash(["jstack/"], ["MG1", "DG4"], stations, changed), { slice: "OC9", files: ["jstack/c.ts"] });
+  // A brief that merges nothing is still refused DG4's files.
+  const other = "# Other\nOwns: jstack/a.ts.\n";
+  assert.deepEqual(merges(other), []);
+  assert.deepEqual(clash(owns(other)!, ["OT1", ...merges(other)], stations, changed), { slice: "DG4", files: ["jstack/a.ts"] });
+});
+
+// A stand-in nodeterm, never the real canvas: it answers `list` from a canvas it keeps, refuses a move that moves
+// nothing in nodeterm's own words, frames a grouped node, records every call, and refuses one verb when asked.
+const NEW = "term-mx50aaaa-00000001";
+const FRAME = "group-mx50bbbb-00000002";
+const CHEF = "group-mx39i0ew-004fcbf0";
+const TOP_ROW = `group-mx39eqsy-bd0830dc [group] Your view @ 0,0 3192×1200
+${CHEF} [group] Executive chef @ 3216,0 1104×1200
+term-mx2uk4ii-00f74332 [terminal] Executive chef @ 3264,62 1028×1100 in ${CHEF} — WORKING`;
+
+function standIn(canvas: string, refuse = "") {
+  const calls: string[] = [];
+  const run = (c: string[]) => {
+    calls.push(c[0]);
+    const id = c[1]?.split("=")[1];
+    if (c[0] === refuse) throw new Error(`nodeterm ${c.join(" ")} failed: ${refuse}: refused`);
+    if (c[0] === "list") return canvas;
+    if (c[0] === "move") {
+      if (!parseList(canvas).find((n) => n.id === id)?.parent) throw new Error(`nodeterm ${c.join(" ")} failed: move: nothing moved (unknown ids, already there, or an invalid group cycle)`);
+      canvas = canvas.replace(new RegExp(`^(${id} .*) in \\S+`, "m"), "$1");
+      return "moved 1 node(s)\n";
+    }
+    if (c[0] === "group") {
+      canvas = `${canvas.replace(new RegExp(`^${id} .*$`, "m"), (l) => `${l} in ${FRAME}`)}\n${FRAME} [group] ${c[2].split("=")[1]} @ 0,0 1104×1200`;
+      return `grouped 1 node(s) into ${FRAME}\n`;
+    }
+    return "ok\n";
+  };
+  return { run, calls };
+}
+
+test("a cook opened at the top level is framed, named and tidied, with no move for nodeterm to refuse", () => {
+  const s = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 4400,0 800×600`);
+  assert.deepEqual(settle(s.run, NEW, null, "Kitchen", "Board test"), { frame: FRAME, failed: [] });
+  assert.deepEqual(s.calls, ["list", "group", "list", "place", "rename", "list", "resize", "arrange", "list", "place"]);
+});
+
+test("a cook opened inside the executive chef's frame is moved out before it is framed", () => {
+  const s = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 3300,100 800×600 in ${CHEF}`);
+  assert.deepEqual(settle(s.run, NEW, null, "Kitchen", "Board test"), { frame: FRAME, failed: [] });
+  assert.deepEqual(s.calls, ["list", "move", "group", "list", "place", "rename", "list", "resize", "arrange", "list", "place"]);
+});
+
+test("a canvas step that fails is reported, and the steps after it still run", () => {
+  const framing = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 4400,0 800×600`, "group");
+  const r = settle(framing.run, NEW, null, "Kitchen", "Board test");
+  assert.equal(r.frame, null);
+  assert.deepEqual([r.failed.length, /group/.test(r.failed[0])], [1, true]);
+  assert.deepEqual(framing.calls, ["list", "group", "rename", "list", "list"]);
+  // An area that has its frame already: a refused name still leaves the canvas tidied.
+  const naming = standIn(`${TOP_ROW}\n${FRAME} [group] Kitchen @ 0,1248 1104×1200\n${NEW} [terminal] cook @ 24,1310 800×600 in ${FRAME}`, "rename");
+  const n = settle(naming.run, NEW, FRAME, "Kitchen", "Board test");
+  assert.deepEqual([n.frame, n.failed.length], [FRAME, 1]);
+  assert.deepEqual(naming.calls, ["rename", "list", "resize", "arrange", "list"]);
 });
