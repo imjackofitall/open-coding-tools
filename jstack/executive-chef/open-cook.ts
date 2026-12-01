@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { isMain } from "../cli/entry.ts";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
 import { areaFrame, areaName, type Call, groupId, guard, keep, list, NodetermError, nextSlot, nodeId, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
@@ -535,4 +536,4 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
