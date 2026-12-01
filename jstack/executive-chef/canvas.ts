@@ -44,15 +44,17 @@ function row(nodes: Node[]) {
   return t.length ? { x: Math.min(...t.map((n) => n.x)), y: Math.max(...t.map((n) => n.y + n.h)) + GAP.area } : { x: 0, y: 0 };
 }
 
-/** The area frames in row order: those already in the row by x, then any other (a new one) by y and x. */
+/** The area frames, left to right: the row keeps its order, and a frame that drifted keeps its place in it. */
 export function areas(nodes: Node[]): Node[] {
-  const { y } = row(nodes);
-  const frames = nodes.filter((n) => n.kind === "group" && !n.parent && !TOP.includes(n.title));
-  const key = (n: Node) => [n.y === y ? 0 : 1, n.y === y ? 0 : n.y, n.x];
-  return frames.sort((a, b) => {
-    const [p, q] = [key(a), key(b)];
-    return p[0] - q[0] || p[1] - q[1] || p[2] - q[2];
-  });
+  return nodes.filter((n) => n.kind === "group" && !n.parent && !TOP.includes(n.title)).sort((a, b) => a.x - b.x || a.y - b.y);
+}
+
+/** Where a new area's frame goes: 48 px after the rightmost other area, in the row. */
+export function nextSlot(nodes: Node[], frame: string): Call {
+  const start = row(nodes);
+  const others = areas(nodes).filter((a) => a.id !== frame);
+  const x = others.length ? Math.max(...others.map((a) => a.x + a.w)) + GAP.area : start.x;
+  return ["place", `--nodes=${frame}`, `--x=${x}`, `--y=${start.y}`];
 }
 
 /** First pass: each area's windows to 1028 by 1100, then laid out in a row 24 px apart. */

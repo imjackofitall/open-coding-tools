@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { q, station } from "../cli/jstack.ts";
-import { areaName, nodeterm, parseList, SHIM, tidy } from "./canvas.ts";
+import { areaName, nextSlot, nodeterm, parseList, SHIM, tidy } from "./canvas.ts";
 import { sharedPaths } from "./measure.ts";
 
 const STATIONS = ".stations";
@@ -202,6 +202,8 @@ the cook, in ${p.station}:
     // A terminal opens beside its opener, which may be inside the executive chef's frame: take it out first.
     nodeterm(["move", `--nodes=${node}`, "--group=top"]);
     frame = groupId(nodeterm(["group", `--nodes=${node}`, `--label=${area}`]));
+    // At the end of the area row, so tidy keeps the row's order and puts the new area last.
+    if (frame) nodeterm(nextSlot(parseList(nodeterm(["list", "--geometry=on"])), frame));
   }
   nodeterm(["rename", `--node=${node}`, `--title=${title}`]);
   tidy();

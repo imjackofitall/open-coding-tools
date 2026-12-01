@@ -3,7 +3,7 @@
 // or the executive chef moved, or a label the canvas cuts. Pure parts only, read from a real `list --geometry on`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areaName, areas, parseList, placeCalls, windowCalls } from "./canvas.ts";
+import { areaName, areas, nextSlot, parseList, placeCalls, windowCalls } from "./canvas.ts";
 
 // The chef's canvas on 1 December, already in the layout.
 const LIST = `group-mx39i0ew-004fcbf0 [group] Executive chef @ 3216,0 1104×1200
@@ -45,12 +45,22 @@ test("a canvas already in the layout moves nothing; the chef's view and the exec
 });
 
 test("a new area goes at the end of the row, 48 px on, its window sized 1028 by 1100", () => {
-  const nodes = parseList(`${LIST}
+  const made = `${LIST}
 group-new1-00000001 [group] Board cards @ 3300,40 900×700
-term-new1-00000002 [terminal] Building: propose @ 3320,80 800×600 in group-new1-00000001 — WORKING`);
+term-new1-00000002 [terminal] Building: propose @ 3320,80 800×600 in group-new1-00000001 — WORKING`;
+  const nodes = parseList(made);
+  assert.deepEqual(nextSlot(nodes, "group-new1-00000001"), ["place", "--nodes=group-new1-00000001", "--x=6600", "--y=1248"]);
   assert.deepEqual(windowCalls(nodes).filter((c) => c[0] === "resize"), [["resize", "--nodes=term-new1-00000002", "--width=1028", "--height=1100"]]);
   assert.ok(windowCalls(nodes).some((c) => c.join(" ") === "arrange --group=group-new1-00000001 --layout=row --gap=24"));
-  assert.deepEqual(placeCalls(nodes), [["place", "--nodes=group-new1-00000001", "--x=6600", "--y=1248"]]);
+  // Once placed there, the row is in order and nothing else moves.
+  const placed = parseList(made.replace("Board cards @ 3300,40 900×700", "Board cards @ 6600,1248 900×700"));
+  assert.deepEqual(areas(placed).map((a) => a.title), ["The display", "Gates and stations", "Docs", "Board cards"]);
+  assert.deepEqual(placeCalls(placed), []);
+});
+
+test("a frame that drifted out of the row goes back to its place in it, not to the end", () => {
+  const nodes = parseList(`${LIST.replace("Docs @ 5448,1248", "Docs @ 5448,1224")}\ngroup-mx41iup7-9da6e206 [group] Tasting @ 6600,1248 1104×1200`);
+  assert.deepEqual(placeCalls(nodes), [["place", "--nodes=group-mx40v08o-e2441b7b", "--x=5448", "--y=1248"]]);
 });
 
 test("a frame that grows pushes the frames after it along, keeping the 48 px gap", () => {
