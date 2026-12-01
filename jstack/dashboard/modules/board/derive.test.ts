@@ -7,7 +7,7 @@ import { describe, expect, it, test } from "vitest";
 import type { Card } from "../../core/cards";
 import own, { modules as ownModules } from "../../dash.config";
 import sampleConfig, { modules as sampleModules } from "../../fixtures/kitchen/dash.config";
-import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, liveOf, plainLog, priorityOf, proposer, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
+import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, latest, liveOf, plainLog, priorityOf, proposer, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
 import { board } from "./index";
 
 const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
@@ -22,6 +22,20 @@ const card = (c: Partial<Card>): Card => ({
 });
 const claimed = (id: string, result: "pass" | "fail" = "pass") => ({ id, text: "t", how: "look" as const, command: null, claim: { result, evidence: "e", by: "claude", at: "", note: null }, verified: null });
 const open = (id: string) => ({ id, by: "claude", at: "", text: "maybe", state: "open" as const });
+
+test("BOARD-10 a card a write returned is drawn until the stream's copy is as new", () => {
+  const idea = card({ id: "PS-7", status: "idea", updated: "2026-12-01T04:00:00Z" });
+  const approved = card({ id: "PS-7", status: "ready", updated: "2026-12-01T04:00:05Z" });
+  const made = card({ id: "PS-8", status: "idea", updated: "2026-12-01T04:00:06Z" });
+  const fresh = new Map([approved, made].map((c) => [c.id, c]));
+  // The stream still holds the idea and has not seen the new card: the write's copies are drawn.
+  expect(latest([idea], fresh).map((c) => [c.id, c.status])).toEqual([["PS-7", "ready"], ["PS-8", "idea"]]);
+  // The stream has caught up, then moved on: its copy is drawn.
+  const moved = card({ id: "PS-7", status: "doing", updated: "2026-12-01T04:00:09Z" });
+  expect(latest([moved, { ...made }], fresh).map((c) => [c.id, c.status])).toEqual([["PS-7", "doing"], ["PS-8", "idea"]]);
+  const streamedCopy = { ...approved };
+  expect(latest([streamedCopy], fresh)[0]).toBe(streamedCopy);
+});
 
 describe("board derive", () => {
   it("puts each sample card in its lane, newest change first", () => {

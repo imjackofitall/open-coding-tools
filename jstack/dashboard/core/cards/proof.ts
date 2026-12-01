@@ -16,12 +16,15 @@
 // A card write in a kitchen that keeps its cards in git MUST land as one commit of that card alone, subject
 // `card: <ID> <what>`, carrying the Card-Write proof (and Card-Owner, when the owner's key came with it). When git
 // refuses the commit, the card MUST go back to what it was. A card with edits nobody committed is refused
-// before anything is written.
+// before anything is written. A write of several steps (an approval accepting every proposed check and moving the
+// card to Ready, an edit of its title and words) MUST land as one commit, its subject naming each step.
 // Scenario: WHEN the human moves a card through the display THEN one commit holds that card and its proof.
 // Scenario: WHEN the commit gate refuses the commit THEN the card file is as it was before the write.
+// Scenario: WHEN the human approves an idea with five proposed checks THEN one commit accepts them and moves it.
 // Relied on: CARD-1 a write lands as one commit of the card, with its proof
 // Relied on: CARD-1 a refused commit puts the card back
 // Relied on: CARD-1 a card with uncommitted edits is refused
+// Relied on: CARD-1 a write of several steps lands as one commit: an approval of five checks, an edit of title and words
 import { spawnSync } from "node:child_process";
 import { createHmac, createPrivateKey, createPublicKey, randomBytes, sign, timingSafeEqual, verify } from "node:crypto";
 import fs from "node:fs";

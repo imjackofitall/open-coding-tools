@@ -40,6 +40,7 @@ const section: Board = {
       ok: true,
       value: [
         { slice: "TR1", title: "The trail and faults modules", verdict: "ISSUES", commit: "c539697", at: null, from: "ln/TR1/verdict.md" },
+        { slice: "KB2", title: "Fix what the independent check found", verdict: "BLOCKED", commit: "4ea598f", at: null, from: "ln/KB2/verdict.md" },
         { slice: "MS1", title: null, verdict: "PASS", commit: null, at: null, from: "t/o.tsv:4" },
       ],
     },
@@ -70,11 +71,12 @@ describe("board view", () => {
     expect(page).toContain("Nothing waits on you");
   });
 
-  it("marks the card back for review in the strip and in its lane, the strip saying what is for the chef", () => {
-    const [strip, lane] = faces.filter((c) => c.includes('data-id="PS-5"'));
-    for (const f of [strip!, lane!]) expect(f).toContain('class="board-card sk tint needs"');
+  it("marks the card back for review in its lane, and says in the strip what it wants, without drawing it twice", () => {
+    const [lane, twice] = faces.filter((c) => c.includes('data-id="PS-5"'));
+    expect(twice).toBeUndefined();
+    expect(lane).toContain('class="board-card sk needs"');
     expect(html).toContain('<p class="board-todo">Mark 1 card Done and sign off 1 check.</p>');
-    expect(strip).toContain("<b>For you</b> mark Done; 1 check to sign off");
+    expect(html.replaceAll("<!-- -->", "")).toContain('<b>mark Done; 1 check to sign off</b> Accents <code class="board-id">PS-5</code>');
     expect(lane).toContain("2 for you");
     expect(lane).toContain("Checks <b>1/2</b>");
     // Its cook is named for it, so the live line is the cook's.
@@ -101,9 +103,11 @@ describe("board view", () => {
     expect(side).toContain('<li class="stuck"><span class="board-cook"><b>fix the table</b> <span class="board-state">stuck</span>');
     // A role is named as itself, its task under it, so the task is never read as a slice cook's.
     expect(side).toContain('<li class="idle"><span class="board-cook"><b>Coordinator</b> <span class="board-state">idle</span></span><span class="board-doing">Watch the line (1 of 3 done)</span>');
-    // Cooks that ended and plates that passed fold away, so trouble and work in hand fit the screen.
+    // Cooks that ended and plates that passed fold away, so trouble and work in hand fit the screen; so does
+    // trouble on a slice no cook still works, while a working cook's trouble stays in view.
     expect(side).toContain('<summary><b>Ended</b> (1)</summary><ul class="board-names"><li>The first screen answers the chef<span class="board-code"> · DB1</span></li>');
-    expect(side).toContain('<b>The trail and faults modules</b> <span class="board-state">found issues</span><span class="board-code">TR1 at c539697</span>');
+    expect(side).toContain('<ul class="board-trouble"><li><b>Fix what the independent check found</b> <span class="board-state">blocked</span><span class="board-code">KB2 at 4ea598f</span>');
+    expect(side).toContain('<summary><b>Earlier trouble</b> (1)</summary><ul class="board-names"><li>The trail and faults modules <span class="board-state">found issues</span> <span class="board-code">TR1 at c539697</span>');
     expect(side).toContain("<summary><b>Passed</b> (1)</summary>");
     expect(side).toContain("<b>52</b> decisions today");
     expect(side).toContain("Hypotheses <b>not measured</b>: only one wave so far");

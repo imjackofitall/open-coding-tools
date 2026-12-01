@@ -107,8 +107,11 @@ export async function loadCards(root: string, dir = DIR): Promise<{ cards: Card[
   return { cards, problems };
 }
 
-/** Applies `action` by `who` to card `id` and saves it. Throws Refused with the reason. */
-export async function change(root: string, id: string, action: Action, who: Actor, { dir = DIR, seen, now = () => new Date(), check, owner }: Options = {}): Promise<Card> {
+/** Applies `action` by `who` to card `id` and saves it: several actions apply in turn and land as one write, one
+ *  commit with one proof, as one press of a button. Throws Refused with the reason. */
+export async function change(root: string, id: string, action: Action | readonly Action[], who: Actor, { dir = DIR, seen, now = () => new Date(), check, owner }: Options = {}): Promise<Card> {
+  const actions: readonly Action[] = Array.isArray(action) ? action : [action as Action];
+  if (!actions.length) throw new Refused(`nothing to change on ${id}`);
   const rel = await locate(root, dir, id);
   const file = path.join(/* turbopackIgnore: true */ root, rel);
   for (let attempt = 0; ; attempt++) {
@@ -117,11 +120,12 @@ export async function change(root: string, id: string, action: Action, who: Acto
       if (seen !== undefined && card.updated !== seen) return { stale: card.updated };
       check?.(card);
       clean(root, rel);
-      const next = apply(card, action, who, stamp(now()));
+      const at = stamp(now());
+      const next = actions.reduce((c, a) => apply(c, a, who, at), card);
       const bytes = serialiseCard(next);
       if (!(await save(file, text, bytes))) return { stale: card.updated };
       try {
-        await commitCard(root, rel, `card: ${id} ${next.log[next.log.length - 1]!.text}`, owner);
+        await commitCard(root, rel, `card: ${id} ${next.log.slice(card.log.length).map((l) => l.text).join("; ")}`, owner);
       } catch (e) {
         await save(file, bytes, text);
         throw e;
@@ -141,7 +145,7 @@ export async function change(root: string, id: string, action: Action, who: Acto
  *  area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
 export async function create(
   root: string,
-  input: { area: string; title: string; body?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } },
+  input: { area: string; title: string; body?: string; from?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } },
   who: Actor,
   { dir = DIR, now = () => new Date(), owner }: Options = {},
 ): Promise<Card> {
@@ -168,7 +172,11 @@ export async function create(
     archived: null,
     acceptance: [],
     suggestions: (input.checks?.length ? checkSet(input.checks) : []).map((k, n) => ({ id: `s${n + 1}`, by: who.name, at, kind: "check", ...k, state: "open" })),
-    log: [{ at, by: who.name, text: who.kind === "agent" ? "proposed" : "created" }, ...(estimate ? [{ at, by: who.name, text: estimated(estimate) }] : [])],
+    log: [
+      { at, by: who.name, text: who.kind === "agent" ? "proposed" : "created" },
+      ...(input.from ? [{ at, by: who.name, text: `split from ${input.from}` }] : []),
+      ...(estimate ? [{ at, by: who.name, text: estimated(estimate) }] : []),
+    ],
     body: input.body ?? "",
   };
   // Written to a temp file, then linked to its name: a reader never sees half a card, and two makers
