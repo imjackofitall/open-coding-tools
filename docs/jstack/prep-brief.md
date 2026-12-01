@@ -1,8 +1,8 @@
 ---
 title: "Prep's artist brief"
-nav: Prep's artist brief
+nav: "House style: Prep's artist brief"
 summary: The look and voice every Prep screen is reviewed against. Paper and ink, pastels, type, drawing, Chipolata, motion, the five effect rules, flashing and budgets, each with why it holds and how to check it. The show is frozen. The working screens are open to refinement.
-order: 6.5
+order: 13
 ---
 
 Prep is the setup of open-coding-tools. `prep/prep` copies jstack into a repo, wires the gates, builds the kitchen display and starts it, one real command at a time. It's drawn in the Sketchbook's pencil on dark paper, with Chipolata under the pass.

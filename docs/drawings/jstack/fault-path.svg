@@ -1,0 +1,69 @@
+<svg class="art art-fault" viewBox="0 0 640 430" xmlns="http://www.w3.org/2000/svg">
+<!-- A fault's path, on "The sous chef" (N10): a fault found (a tasting spoon over a plate, a cross
+     beside it), logged (a sheet of rows), grouped by cause (tickets on a spike), then the kitchen
+     changed as high on the four-rung ladder as the fix can go. -->
+<title>A fault's path</title>
+<desc>A fault's path, left to right, then down a ladder. 1, found: the chef corrects something, a lane catches it, or a cook has to rediscover it. 2, logged: one row in the fault log. 3, grouped by cause, every few days, like tickets on a spike. 4, change the kitchen, for a cause several cooks share: the fix goes to the highest rung of a four-rung ladder it fits, from the top, architecture or data structures, then a lint rule or a test, then a hook or a script, then a line in a skill. A human reading the diff is not a rung.</desc>
+<style>
+  .art-fault .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- 1 Found: a tasting spoon over a plate, and a cross -->
+<g class="wob">
+  <ellipse class="ln f-paper" cx="100" cy="88" rx="44" ry="12"/>
+  <ellipse class="ln f-paper" cx="100" cy="85" rx="26" ry="6"/>
+  <ellipse class="ln f-metal" cx="116" cy="56" rx="11" ry="7"/>
+  <path class="ln" d="M126,52 L150,38"/>
+  <path class="ln" d="M64,40 L80,56 M80,40 L64,56"/>
+</g>
+<g class="label"><rect class="tag ln f-check" x="44" y="114" width="112" height="28"/><text class="lbl on" x="100" y="133" text-anchor="middle">1 Found</text></g>
+<text class="hand" x="100" y="168" text-anchor="middle">chef, lane or cook</text>
+
+<!-- 2 Logged: one row in the fault log -->
+<g class="wob">
+  <rect class="ln f-paper" x="290" y="40" width="60" height="60" rx="3"/>
+  <path class="ln fine" d="M296,52 L344,52 M296,62 L344,62 M296,72 L344,72 M296,82 L336,82 M308,44 L308,96"/>
+  <rect class="ln f-check" x="294" y="78" width="52" height="8" rx="1"/>
+</g>
+<g class="label"><rect class="tag ln f-paper" x="264" y="114" width="112" height="28"/><text class="lbl" x="320" y="133" text-anchor="middle">2 Logged</text></g>
+<text class="hand" x="320" y="168" text-anchor="middle">the fault log</text>
+
+<!-- 3 Grouped by cause: tickets on a spike -->
+<g class="wob">
+  <rect class="ln f-metal" x="504" y="100" width="52" height="7" rx="2"/>
+  <path class="ln" d="M530,100 L530,32"/>
+  <rect class="ln f-paper" x="508" y="54" width="44" height="32" rx="2" transform="rotate(-9 530 70)"/>
+  <rect class="ln f-paper" x="508" y="58" width="44" height="32" rx="2" transform="rotate(7 530 74)"/>
+  <rect class="ln f-paper" x="508" y="62" width="44" height="32" rx="2"/>
+  <path class="ln fine" d="M514,72 L546,72 M514,80 L540,80"/>
+</g>
+<g class="label"><rect class="tag ln f-paper" x="440" y="114" width="180" height="28"/><text class="lbl" x="530" y="133" text-anchor="middle">3 Grouped by cause</text></g>
+<text class="hand" x="530" y="168" text-anchor="middle">every few days</text>
+
+<g class="wob">
+  <path class="edge" d="M164,72 C200,66 234,66 270,72"/>
+  <path class="head" d="M258,64 L271,72 L258,80"/>
+  <path class="edge" d="M372,72 C410,66 450,66 486,72"/>
+  <path class="head" d="M474,64 L487,72 L474,80"/>
+  <path class="edge" d="M530,178 C532,192 528,204 530,216"/>
+  <path class="head" d="M522,204 L530,217 L538,204"/>
+</g>
+
+<!-- 4 Change the kitchen: as high on the ladder as it fits -->
+<g class="label"><rect class="tag ln f-knife" x="436" y="222" width="188" height="28"/><text class="lbl on" x="530" y="241" text-anchor="middle">4 Change the kitchen</text></g>
+<g class="wob">
+  <path class="edge" d="M432,236 C410,238 392,240 372,244"/>
+  <path class="head" d="M384,236 L371,244 L384,252"/>
+</g>
+<text class="hand" x="530" y="282" text-anchor="middle">as high as it fits</text>
+
+<g class="wob">
+  <path class="ln" d="M42,220 L42,396 M78,220 L78,396"/>
+  <path class="ln" d="M42,244 L78,244 M42,289 L78,289 M42,334 L78,334 M42,379 L78,379"/>
+</g>
+<text class="lbl" x="96" y="249">Architecture or data</text>
+<text class="lbl" x="96" y="294">A lint rule or a test</text>
+<text class="lbl" x="96" y="339">A hook or a script</text>
+<text class="lbl" x="96" y="384">A line in a skill</text>
+<text class="hand" x="96" y="418">reading the diff is not a rung</text>
+</svg>

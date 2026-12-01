@@ -1,8 +1,11 @@
 ---
-title: Diagrams of state
-summary: How jstack shows application and architecture state, following Lauren Tan's rules. Pictures are generated from the code or from measured values, in the reader's words, small, and built up one part at a time.
-order: 4
+title: Drawing rules
+nav: "House style: drawing rules"
+summary: The house style for pictures on this site and in every kitchen built from jstack. Six rules for showing state, following Lauren Tan's, then how this site draws, its colours, charts and tables.
+order: 12
 ---
+
+This page is house style: the rules every picture of state follows, here and in any kitchen built from jstack, and how this site draws. Nothing here is needed to understand or use jstack. Read it before you draw for these docs or for a kitchen's display.
 
 ## The rules
 
@@ -10,8 +13,8 @@ order: 4
 2. **In the reader's words.** A state is what the reader sees: "Lease reclaimed, A quiet". An arrow is what happens: "the executive chef reclaims the lease". No variable or function names.
 3. **Broken states are marked.** A state that breaks a rule is red, and the page gives the shortest path to it in plain words. A check you have never seen fail proves nothing, so a rule is shown failing once, without its guard.
 4. **Small.** A picture of states has about 20 arrows or fewer. A summary picture has at most six boxes, with at most eight words each. Never boxes with nothing connecting them, never a status list.
-5. **Built up, not dumped.** For three or more moving parts, draw a short series. Each diagram redraws the last and adds one part. [The interface](/jstack/interface/#the-parts) and [the jstack overview](/jstack/#from-one-kitchen-to-a-group) build up their drawings this way.
-6. **The right picture for the fact.** Mermaid for how things connect, a chart for numbers, a screenshot for a screen. A table is not a picture. Never an invented number, never a screen that was not captured.
+5. **Built up, not dumped.** For three or more moving parts, draw a short series. Each diagram redraws the last and adds one part. [The jstack overview](/jstack/#the-kitchen-at-a-glance) and [How work moves](/jstack/executive-chef/#opening-a-cook) build up their drawings this way.
+6. **The right picture for the fact.** A drawing for how things connect, a chart for numbers, a screenshot for a screen. A table is not a picture. Never an invented number, never a screen that was not captured.
 
 ## How this site draws
 
