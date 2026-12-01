@@ -41,9 +41,11 @@ missing part of the kitchen: stop, write a trail row with result `BLOCKED`, and 
 
 The board's lanes are Ideas, Ready, Doing, Review, Done. A card is one piece of work, with its slices inside it.
 
-- **You propose; the chef decides.** Propose each piece of work as a card in Ideas:
-  `node {kitchen: jstack path}/cli/jstack.ts card propose <area> --title "<plain words>" --body "<why and what>" --slice "<slice>" --priority P1 --agent <you>`.
-  On an idea card the chef refines, edits and leaves notes, or approves it. Once he approves it, its words are his.
+- **You propose; the chef decides.** Propose each piece of work as a card in Ideas, with the checks you suggest:
+  `node {kitchen: jstack path}/cli/jstack.ts card propose <area> --title "<plain words>" --body "<why and what>" --slice "<slice>" --check "<one checkable line>" --priority P1 --agent <you>`.
+  Repeat `--check` for each check. A card needs an accepted check before it goes Ready, and only the chef writes
+  checks, so a proposal without suggested checks waits on him to write them all. He accepts or rejects each one,
+  and an accepted one is his to edit. On an idea card the chef refines, edits and leaves notes, or approves it. Once he approves it, its words are his.
 - **Only the chef** moves a card to Ready or Done, writes its acceptance items and sets its priority. Git
   refuses those changes without his owner key.
 - **Priority** runs from P0 (most urgent) to P3. You propose one in the card's words (`--priority`), and the chef sets it.
