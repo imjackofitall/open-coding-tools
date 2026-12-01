@@ -2,7 +2,7 @@
 title: The board
 nav: The board
 summary: The board is where you say what gets built and sign it off. Each piece of work is one card in one of five lanes. Agents propose and report; only you move a card to Ready or Done.
-order: 0.3
+order: 2
 ---
 
 The board is where you say what you want built, and where you sign it off. Each piece of work is one card: a short Markdown file with your words and the checks that say it's done. The headline: agents propose and report, and you decide. Only you move a card to Ready, which makes it an order, and to Done.

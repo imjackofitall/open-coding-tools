@@ -99,20 +99,24 @@ Each is explained where it's first used above. Here they are in one place. The [
 
 ## The pages
 
+In reading order. Each page's Next button follows it.
+
 **Understand it**
 
 | Page | What it holds |
 |---|---|
-| [Executive chef and cooks](/jstack/executive-chef/) | how work moves: the loop, the verification lanes, a plate's life, a station when its cook goes quiet |
-| [Building a kitchen](/jstack/adopting/) | jstack on your repo: the steps, and how kitchens feed back what they learn |
-| [The kitchen display](/jstack/dashboard/) | the dashboard: what it shows, its modules and its speed budgets |
-| [The sous chef](/jstack/sous-chef/) | the fault log, the order for changing the kitchen, the trust ladder |
+| [How work moves](/jstack/executive-chef/) | a piece of work from your order to main: the loop, the cooks, the lanes, a quiet cook |
+| [The board](/jstack/board/) | cards: who writes what, the five lanes, the card verbs |
+| [Start on your repo](/jstack/adopting/) | Prep, or the same steps by hand; then your first card and order |
+| [The kitchen display](/jstack/dashboard/) | the dashboard: what it shows and how agents read it |
+| [The sous chef](/jstack/sous-chef/) | how the kitchen learns: the fault log, the order for changing the kitchen, the trust ladder |
 
 **Around it**
 
 | Page | What it holds |
 |---|---|
-| [Orchestrator and agent harness](/jstack/orchestrator/) | the two layers under every kitchen, and what jstack asks of each |
+| [jstack and your kitchen](/jstack/kitchen/) | what is copied into your repo, why a copy is never edited in place, how fixes reach every kitchen |
+| [Orchestrator and agent harness](/jstack/orchestrator/) | the two programs under every kitchen, what jstack asks of each, and phone pushes |
 | [Where cooking happens](/jstack/where-to-cook/) | sandboxes, your own build machines, when to use the cloud, how a plate reaches main |
 
 **Reference and house style**
@@ -121,5 +125,5 @@ Each is explained where it's first used above. Here they are in one place. The [
 |---|---|
 | [The interface](/jstack/interface/) | every part a kitchen provides: layout and prep, tools, the kitchen rules, gates, budgets |
 | [Decision: formal tool](/jstack/decisions/formal-tool/) | why Bend 2 is the one formal tool, how it installs, and who reads a law |
-| [Diagrams of state](/jstack/diagrams/) | the rules for drawing state, and how this site draws |
-| [Prep's artist brief](/jstack/prep-brief/) | the look and voice Prep's screens are reviewed against |
+| [Drawing rules](/jstack/diagrams/) | house style: the rules for drawing state, and how this site draws |
+| [Prep's artist brief](/jstack/prep-brief/) | house style: the look and voice Prep's screens are reviewed against |

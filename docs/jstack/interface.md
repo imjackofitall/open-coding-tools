@@ -1,7 +1,7 @@
 ---
 title: The interface
 summary: What a kitchen must provide to be built from jstack. Fixed names for the parts and the verbs, so any executive chef can work in any kitchen. `jstack check` refuses a copied part that was edited in place.
-order: 1
+order: 9
 ---
 
 ## The parts

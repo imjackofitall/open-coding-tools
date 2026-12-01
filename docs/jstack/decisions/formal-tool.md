@@ -2,7 +2,7 @@
 title: "Decision: Bend 2 is the one formal tool"
 nav: "Decision: formal tool"
 summary: jstack proves the pure decision rules behind its requirements with Bend 2 laws, and uses no other formal tool. TLA+ and Quint lost because their checkers need Java. This page says why, how Bend installs on a clean Mac, who reads a law, and what happened to the statecharts.
-order: 7
+order: 11
 ---
 
 ## The decision

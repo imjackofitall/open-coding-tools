@@ -1,7 +1,7 @@
 ---
 title: Where cooking happens
 summary: Interface guidance for the choices that depend most on money, machines and team. Every station is sandboxed; heavy builds run on your own machines; the cloud is for what your machines cannot do; a plate reaches main by the kitchen's own route; CI runs locally first and remotely only when the remote run proves something new.
-order: 1.5
+order: 8
 ---
 
 These are the defaults I use: one developer, Apple hardware, private repos, nothing paid beyond GitHub Pro. Change them for your own kitchen; keep the questions.
