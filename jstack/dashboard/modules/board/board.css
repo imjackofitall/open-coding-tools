@@ -49,6 +49,8 @@
 .dash .board-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; align-items: start; }
 .dash .board-wrap.with-line { grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); }
 @media (max-width: 1100px) { .dash .board-wrap.with-line { grid-template-columns: minmax(0, 1fr); } }
+/* Beside the lanes, the panel ends at the window's foot and scrolls on its own (--side-max, set by the view). */
+@media (min-width: 1101px) { .dash .board-wrap.with-line .board-side { max-height: var(--side-max, none); overflow-y: auto; } }
 .dash .board-main { min-width: 0; container-type: inline-size; }
 
 /* Waiting on you: a shaded strip above the lanes, never a lane. */
@@ -73,7 +75,7 @@
 @container (max-width: 520px) { .dash .board-lanes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container (max-width: 360px) { .dash .board-lanes { grid-template-columns: minmax(0, 1fr); } }
 /* Each lane is its own container: a narrow one (five lanes with Done on) drops the arrows, the lane menu still moves. */
-.dash .board-lane { min-width: 0; min-height: 6rem; padding: .35rem; margin: -.35rem; border-radius: var(--radius-s); container-type: inline-size; }
+.dash .board-lane { display: flex; flex-direction: column; min-width: 0; min-height: 6rem; max-height: var(--lanes-max, none); padding: .35rem; margin: -.35rem; border-radius: var(--radius-s); container-type: inline-size; }
 @container (max-width: 11rem) { .dash .board-lane .board-arrow { display: none; } }
 /* Where a dragged card will land. */
 .dash .board-lane.over { outline: 2px dashed var(--accent); outline-offset: -2px; }
@@ -82,8 +84,9 @@
 :root[data-scheme="sketchbook"] .dash .board-lane h2 { margin: 0 0 .7rem; font: 700 19px/1.2 var(--display); letter-spacing: -.01em; }
 .dash :is(.board-lane, .board-strip) h2 .count { margin-left: .35rem; padding: 0 .45rem; border-radius: 999px; font: 700 .75rem/1.4rem var(--font); background: var(--inset); color: var(--secondary); }
 :root[data-scheme="sketchbook"] .dash :is(.board-lane, .board-strip) h2 .count { background: var(--paper-shade); color: var(--ink); font-family: var(--mono); }
-/* A long lane scrolls on its own, so it never pushes the rest of the board below the fold. */
-.dash .board-lane ul { list-style: none; margin: 0 -.4rem; padding: .2rem .4rem .5rem; display: grid; gap: .8rem; max-height: max(20rem, calc(100vh - 20rem)); overflow-y: auto; }
+/* A long lane scrolls on its own and ends at the window's foot (--lanes-max, set by the view), so it never pushes
+   the rest of the board below the fold. */
+.dash .board-lane ul { list-style: none; min-height: 0; margin: 0 -.4rem; padding: .2rem .4rem .5rem; display: grid; align-content: start; gap: .8rem; overflow-y: auto; }
 .dash .board-none { margin: 0; font-size: .86rem; color: var(--secondary); }
 .dash .board-keys { margin: 1.2rem 0 0; font-size: .78rem; color: var(--secondary); }
 :root[data-scheme="sketchbook"] .dash .board-keys { font: 600 19px/1.3 var(--hand); color: var(--ink-soft); }

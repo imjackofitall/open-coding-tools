@@ -85,6 +85,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   // The card a jump went to: drawn whatever the filters say, then focused and flashed.
   const [jumped, setJumped] = useState<{ id: string; n: number } | null>(null);
   const lanes = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const later = useRef<ReturnType<typeof setTimeout>>(undefined);
   const ids = useRef<string[]>([]);
@@ -159,6 +160,33 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
     const t = setTimeout(() => el.classList.remove("flash"), 1600);
     return () => clearTimeout(t);
   }, [jumped]);
+
+  // A long lane, and the kitchen panel, scroll on their own and end at the window's foot, so nothing on the first
+  // screen is below the fold. Measured, because the heading, the bar and the strip above them vary in height.
+  useEffect(() => {
+    const fit = () => {
+      const box = wrap.current;
+      if (!box) return;
+      // What the page draws under the board: each enclosing sheet's padding and edge.
+      let below = 0;
+      for (let el = box.parentElement; el && el !== document.body; el = el.parentElement) {
+        const st = getComputedStyle(el);
+        below += parseFloat(st.paddingBottom) + parseFloat(st.borderBottomWidth);
+      }
+      const foot = innerHeight - below - scrollY;
+      const room = (el: Element | null | undefined, after = 0) => el && `${Math.max(320, Math.floor(foot - el.getBoundingClientRect().top - after))}px`;
+      const main = box.querySelector(".board-main")?.getBoundingClientRect();
+      const ln = lanes.current?.getBoundingClientRect();
+      const set = (name: string, v: string | null | undefined) => (v ? box.style.setProperty(name, v) : box.style.removeProperty(name));
+      set("--lanes-max", room(lanes.current, main && ln ? main.bottom - ln.bottom : 0));
+      set("--side-max", room(box.querySelector(".board-side")));
+    };
+    fit();
+    const seen = new ResizeObserver(fit);
+    seen.observe(document.body);
+    addEventListener("resize", fit);
+    return () => (seen.disconnect(), removeEventListener("resize", fit));
+  }, []);
 
   const show = (id: string | null) => {
     if (!id && open) setFocus(open);
@@ -292,7 +320,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
       <p className={`board-said${said?.bad ? " bad" : ""}`} role="status">
         {said?.text}
       </p>
-      <div className={`board-wrap${line ? " with-line" : ""}`}>
+      <div className={`board-wrap${line ? " with-line" : ""}`} ref={wrap}>
         <div className="board-main" onKeyDown={keys}>
           {!s.ok ? (
             s.pending ? (
