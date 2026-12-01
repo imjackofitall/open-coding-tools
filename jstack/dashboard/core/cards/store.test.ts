@@ -307,10 +307,10 @@ describe("card rules", () => {
     await refused(act(id, { do: "move", to: "review" }, other), /only the agent working/);
   });
 
-  it("never lets an agent verify, edit the human's words or decide", async () => {
+  it("never lets an agent fail a check, edit the human's words or decide", async () => {
     const id = await ready();
     const card = await loadCard(root, id);
-    await refused(act(id, { do: "verify", item: "a1", result: "pass" }, cook), /agents never verify/);
+    await refused(act(id, { do: "verify", item: "a1", result: "fail" }, cook), /only a pass its command gave/);
     await refused(act(id, { do: "edit", field: "body", was: card.body, to: "Better words" }, cook), /may not edit/);
     await refused(act(id, { do: "editItem", item: "a1", was: "Opens in under 100 ms", text: "Opens", how: "look" }, cook), /may not/);
     await act(id, { do: "suggest", text: "Measure a cold start too" }, cook);
