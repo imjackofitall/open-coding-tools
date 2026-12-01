@@ -33,7 +33,7 @@ export default function FaultsView({ section: s }: ViewProps<Faults>) {
           <h2>{c.cause}</h2>
           <p>
             {c.faults.length} {c.faults.length === 1 ? "fault" : "faults"}.{" "}
-            {c.open ? <strong>{c.open === c.faults.length ? "No change has removed it yet." : `${c.open} not removed yet.`}</strong> : `Removed by ${c.changes.join("; ")}.`}
+            {c.open ? <strong>{c.open === c.faults.length ? "No change has removed it yet." : `${c.open} not removed yet: ${c.faults.filter((f) => !f.change).map((f) => f.id).join(", ")}.`}</strong> : `Removed by ${c.changes.join("; ")}.`}
             {c.open > 0 && c.changes.length > 0 && ` Changed so far: ${c.changes.join("; ")}.`}
           </p>
           <table>

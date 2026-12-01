@@ -50,10 +50,10 @@ Opens one cook in its own station, wired to the kitchen:
   1. station new <slice> --holder <cook>: a worktree at .stations/<slice> on slice/<slice>, leased to the cook.
      Then takes the --card for the cook, Ready to Doing, by the board's own card write, so the chef's History
      shows it; a --serves card moves nowhere.
-  2. writes the brief with the standard footer to ${SENT}/<slice>.md: read worker.md and craft.md first, keep
-     the to-do list current, commit in the station and never push, write anything for the executive chef under
-     $COOK_ORCH, finish when the check passes. Copies that brief and the check into the order's records,
-     ${ORDERS}/<order>/briefs/<slice>.md and checks/<slice>.<ext>, for the executive chef to commit.
+  2. writes the brief with the standard footer to ${SENT}/<slice>.md: read worker.md and craft.md first, use the
+     ponytail skill at full, keep the to-do list current, commit in the station and never push, write anything for
+     the executive chef under $COOK_ORCH, finish when the check passes. Copies that brief and the check into the
+     order's records, ${ORDERS}/<order>/briefs/<slice>.md and checks/<slice>.<ext>, for the executive chef to commit.
   3. finds the top-level canvas frame titled <area> that open-cook made (one its records name, or one holding only
      windows they name), or makes one around the new cook at the top level, never inside the executive chef's
      frame. <area> is two or three plain words, 20 characters at most.
@@ -112,6 +112,11 @@ export function teamCook(text: string): string {
 export type Want = { root: string; slice: string; brief: string; check: string; cook: string; todos: string; cost?: number };
 export type Plan = { station: string; env: [string, string][]; cmd: string; sent: string };
 
+// Requirement: PONYTAIL-1 Every cook works by the ponytail skill at full
+// Every brief's footer MUST tell the cook to use the ponytail skill at full. The chef wants the smallest code that
+// fully does the job everywhere in the stack, and a cook only follows the rules its brief hands it.
+// Scenario: WHEN open-cook sends any brief THEN its footer names the ponytail skill at full.
+// Relied on: PONYTAIL-1 every brief tells the cook to use the ponytail skill at full
 /** The lines every cook's brief ends with, so the coordinator never has to remember them. */
 export function footer(check: string): string {
   return `
@@ -120,6 +125,7 @@ export function footer(check: string): string {
 Every cook, every slice:
 
 - Read ${PARTS}/worker.md and ${PARTS}/craft.md first.
+- Use the ponytail skill at full on all your code: the smallest change that fully does the job.
 - Keep your to-do list current with the todo tool.
 - Commit in your station and do not push: the coordinator lands your work on main.
 - Write anything for the executive chef (verdicts, reports) under $COOK_ORCH, not in your station, which is removed when you finish.

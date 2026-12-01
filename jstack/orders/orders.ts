@@ -340,13 +340,12 @@ const VERBS: Record<string, string> = {
 
 function args(argv: string[]) {
   const [verb, ...rest] = argv;
-  const a = { verb: verb ?? "", kitchen: undefined as string | undefined, json: false, days: 3, help: false };
+  const a = { verb: verb ?? "", kitchen: undefined as string | undefined, json: false, days: 3 };
   for (let n = 0; n < rest.length; n++) {
     const f = rest[n];
     if (f === "--json") a.json = true;
     else if (f === "--kitchen" && rest[n + 1] !== undefined) a.kitchen = rest[++n];
     else if (f === "--days" && verb === "stale" && Number(rest[n + 1]) >= 0) a.days = Number(rest[++n]);
-    else if (f === "--help" || f === "-h") a.help = true;
     else throw new Failed(COULD_NOT_RUN, "bad-args", `${f} is not an option of ${verb}`, `node ${q(SELF)} --help`);
   }
   if (!(a.verb in VERBS)) throw new Failed(COULD_NOT_RUN, "bad-args", a.verb ? `${a.verb} is not a verb` : "no verb given", `node ${q(SELF)} --help`);
@@ -363,8 +362,13 @@ function summary(verb: string, env: { exit: number; data: Record<string, unknown
   return `${d.id} ${d.path}`;
 }
 
+// Requirement: ORDERS-1 --help never runs a verb
+// `orders.ts <verb> --help` (or -h) SHALL print the usage and exit 0 before the verb runs, so asking how `new` works
+// never makes a card from whatever is on stdin.
+// Scenario: WHEN new --help runs with a card on stdin THEN it prints the usage and makes no card.
+// Relied on: ORDERS-1 new --help prints the usage and makes no card, whatever is on stdin
 async function main(argv: string[]): Promise<number> {
-  if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h") {
+  if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h" || (argv[0]! in VERBS && (argv.includes("--help") || argv.includes("-h")))) {
     console.log(`node orders.ts <verb> [--kitchen DIR] [--json]\n${Object.entries(VERBS).map(([v, about]) => `  ${v.padEnd(6)} ${about}`).join("\n")}`);
     return DONE;
   }

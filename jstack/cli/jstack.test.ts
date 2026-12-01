@@ -11,6 +11,7 @@ import path from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { publicOf } from "../dashboard/core/cards/proof.ts";
+import { q } from "./quote.ts";
 
 const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
 const J = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
@@ -49,6 +50,64 @@ test("CLI-1 jstack's scripts run through a symlinked path", () => {
   } finally {
     fs.rmSync(link, { force: true });
   }
+});
+
+test("FIX-1 every refusal's fix line is a command that would succeed, never the refused one", () => {
+  const k = path.join(ROOT, ".scratch", "test", "fix-1");
+  fs.rmSync(k, { recursive: true, force: true });
+  fs.cpSync(fileURLToPath(new URL("fixtures/kitchen/", import.meta.url)), k, { recursive: true });
+  const git = (...args: string[]) => {
+    const p = spawnSync("git", ["-C", k, ...args], { encoding: "utf8" });
+    assert.equal(p.status, 0, p.stderr);
+    return p.stdout.trim();
+  };
+  git("init", "-q");
+  for (const [key, v] of [["user.name", "t"], ["user.email", "t@t"], ["core.hooksPath", "no-hooks"]]) git("config", key, v);
+  git("add", "-A");
+  git("commit", "-qm", "the kitchen");
+  const card = (...args: string[]) => run("card", ...args, "--kitchen", k);
+  const chef = ["--chef", "exec-chef"];
+  /** The refusal's fix line is not the refused command, and exits 0 where the refused one ran. */
+  const refused = (code: string, ...args: string[]) => {
+    const r = card(...args);
+    assert.deepEqual([r.code, r.env.errors[0]?.code], [3, code], JSON.stringify(r.env));
+    const fix: string = r.env.errors[0].fix;
+    assert.ok(!fix.includes(args.map(q).join(" ")), fix);
+    const ran = spawnSync("bash", ["-c", fix], { encoding: "utf8" });
+    assert.equal(ran.status, 0, `${fix}\n${ran.stderr}`);
+    return fix;
+  };
+
+  // An archived card: the chef's fix brings it back, and then his edit goes through; an agent's lists the ready cards.
+  assert.equal(card("archive", "PS-13", ...chef).code, 0);
+  const edit = ["edit", "PS-13", "--check", "a1", "--how", "command", "--command", "npm test -- a1", ...chef];
+  assert.match(refused("archived", ...edit), /card archive PS-13 --back --chef exec-chef/);
+  assert.equal(card(...edit).code, 0);
+  assert.equal(card("archive", "PS-13", ...chef).code, 0);
+  assert.match(refused("archived", "take", "PS-13", "--agent", "cook-1"), /card list --ready/);
+  assert.equal(card("archive", "PS-13", "--back", ...chef).code, 0);
+
+  // A check the card does not have, and a suggestion that is no check: the card as it is now.
+  assert.match(refused("refused", "edit", "PS-13", "--check", "s9", "--command", "x", ...chef), /card show PS-13/);
+  assert.equal(card("suggest", "PS-13", "Show", "the", "name", "--agent", "cook-1").code, 0);
+  assert.match(refused("refused", "edit", "PS-13", "--check", "s1", "--command", "x", ...chef), /card show PS-13/);
+
+  // A claim on a ready card nobody has taken: the fix takes it, and the claim then goes through.
+  const claim = ["claim", "PS-13", "a1", "--result", "pass", "--evidence", "x", "--note", "y", "--agent", "cook-1"];
+  assert.match(refused("not-taken", ...claim), /card take PS-13 --agent cook-1/);
+  assert.equal(card(...claim).code, 0);
+
+  // An undo with a later change in its way: the fix undoes that one, and the undo then goes through.
+  assert.equal(card("priority", "PS-12", "P2", ...chef).code, 0);
+  const first = git("rev-parse", "HEAD");
+  assert.equal(card("priority", "PS-12", "P3", ...chef).code, 0);
+  refused("card-changed", "undo", first, ...chef);
+  assert.equal(card("undo", first, ...chef).code, 0);
+
+  // Edits nobody committed: the fix shows them.
+  fs.appendFileSync(path.join(k, ".plans/studio/cards/PS-12.md"), "A hand edit.\n");
+  assert.match(refused("card-dirty", "priority", "PS-12", "P1", ...chef), /git -C .* diff -- \.plans\/studio\/cards\/PS-12\.md/);
+  fs.rmSync(k, { recursive: true, force: true });
 });
 
 describe("sync and check", () => {
@@ -305,6 +364,16 @@ describe("bin/dash init and config, in a throwaway repo with the real display sy
     assert.equal(e.code, "removed-module");
     assert.match(e.message, /dash\.config\.ts still uses the orders module, which jstack removed/);
     assert.deepEqual([...e.fix.matchAll(/line (\d+):/g)].map((m: RegExpMatchArray) => Number(m[1])), [2, 3, 5, 6, 8, 9]);
+  });
+
+  test("DASH-58 a verb given --help prints the usage and does nothing", () => {
+    const p = dash(k, "init", "--help");
+    assert.deepEqual([p.status, p.stdout.split("\n")[0], fs.existsSync(config)], [0, "dash: set up and run the kitchen display from a kitchen's dashboard/ folder. macOS.", false]);
+  });
+
+  test("DASH-58 a verb dash doesn't have fails with --help too", () => {
+    const p = dash(k, "check", "--help");
+    assert.deepEqual([p.status, /unknown verb check/.test(p.stderr)], [2, true]);
   });
 
   test("config --json reads the loaded config", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {

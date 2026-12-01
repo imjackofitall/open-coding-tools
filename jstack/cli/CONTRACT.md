@@ -162,8 +162,10 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     the slice changes; changes elsewhere stay). `main-moved` exits 2 when `main` moved during the land, which then
     puts its files back.
   - `station done [<slice>]` removes a station whose commits are all on `main`, and its `slice/` branch. It lands
-    nothing, and refuses a station with uncommitted changes (`station-dirty`) or commits `main` does not have
-    (`unlanded`). How a plate reaches `main` is `executive-chef/playbooks/integrate.md`.
+    nothing and never moves `main`: `integrate` lands. A commit counts as on `main` when `main` has its patch, so a
+    station cut from a history `main` has since rewritten is removed. It refuses a station with uncommitted changes
+    (`station-dirty`) or with commits `main` lacks (`unlanded`, naming each and fixed by `integrate <slice>`). How a
+    plate reaches `main` is `executive-chef/playbooks/integrate.md`.
   Missing input exits 2: `not-a-repo`, `not-in-station`, `no-station`, `no-holder`, `bad-slice`, `bad-lease`,
   `no-worktree`, `not-removed`, `no-slice`.
 - `canvas tidy [--dry-run]` snaps what open-cook made to the one layout (`executive-chef/canvas.ts`): each area

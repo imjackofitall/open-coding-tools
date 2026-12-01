@@ -66,6 +66,6 @@ None of it is linked. `sync` copies it into your `kitchen/` and `dashboard/` fol
 
 ## Start on your repo
 
-You need macOS, Node 24 or later, and an open-coding-tools checkout beside your repo. From your repo's root, run `../open-coding-tools/prep/prep`. Prep copies jstack in, wires the gates for Claude Code and git, builds and starts the display, and commits. Then open an agent with the executive chef's skill, tell it what you want, and approve its first card. The same steps by hand are on [start on your repo](/jstack/adopting/), and the kitchen words are in the [glossary](/glossary/).
+You need macOS, Node 24 or later, and an open-coding-tools checkout beside your repo. From your repo's root, run `../open-coding-tools/prep/prep`. Prep copies jstack in with `sync`, wires the gates for Claude Code and git with `hooks`, sets up the display with `dash init`, `dash install` and `dash start` (the owner key goes in your macOS Keychain), and commits. Then run `dashboard/bin/dash open`, open an agent with the executive chef's skill, tell it what you want, and approve its first card. The same steps by hand are on [start on your repo](/jstack/adopting/), and the kitchen words are in the [glossary](/glossary/).
 
 Building a kitchen, or an agent working in one? Every path, command, gate and commit rule is in [the interface reference](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/interface.md), on GitHub.
