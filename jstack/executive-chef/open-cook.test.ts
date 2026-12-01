@@ -44,6 +44,7 @@ test("every path the cook writes to is absolute and in the main checkout, not th
   assert.deepEqual(Object.fromEntries(p.env), {
     COOK_SLICE: "OC1",
     COOK_CHECK: "cd /k/.stations/OC1 && bash /k/c.sh",
+    COOK_ORCH: "/k/.scratch/orchestration",
     COOK_EVENTS: "/k/.scratch/orchestration/events",
     COOK_TODOS: "/k/work/todos",
   });
@@ -77,6 +78,7 @@ test("every cook's brief ends with the same footer, whatever the coordinator wro
     "- Read jstack/worker.md and jstack/craft.md first.",
     "- Keep your to-do list current with the todo tool.",
     "- Commit in your station and do not push: the coordinator lands your work on main.",
+    "- Write anything for the executive chef (verdicts, reports) under $COOK_ORCH, not in your station, which is removed when you finish.",
     '- You finish when your check passes: `bash -c "$COOK_CHECK"` runs checks/OC1.sh from your station\'s root.',
   ])
     assert.ok(sent.includes(`\n${line}\n`), line);
