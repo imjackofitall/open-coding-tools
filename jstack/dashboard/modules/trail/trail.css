@@ -1,2 +1,4 @@
-/* The Trail page. A value keeps the tabs and line breaks its escapes came undone into (README "What it shows"). */
-.dash .trail-table td { white-space: pre-wrap; tab-size: 4; }
+/* The Trail page. A value keeps the tabs and line breaks its escapes came undone into (README "What it shows"),
+   and a long path, hash or command breaks anywhere, so the table fits its sheet and the page never scrolls
+   sideways. */
+.dash .trail-table td { white-space: pre-wrap; tab-size: 4; overflow-wrap: anywhere; }

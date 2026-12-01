@@ -181,11 +181,13 @@ function parseEndpointEnv(text: string): Record<string, string> {
 }
 
 type Poster = (p: Post) => Promise<void>;
+// The signal that ends one post after `ms`. Injected so a test fires it itself rather than racing the wall clock.
+type Timeout = (ms: number) => AbortSignal;
 
 // How long one hook post may take. nodeterm answers on localhost in milliseconds; a stuck one must not hold omp up.
 export const HOOK_TIMEOUT_MS = 500;
 
-function makePoster(): Poster | null {
+function makePoster(timeout: Timeout): Poster | null {
 	const nodeId = process.env.NODETERM_NODE_ID;
 	if (!nodeId) return null;
 
@@ -236,7 +238,7 @@ function makePoster(): Poster | null {
 				"nodeId=" + encodeURIComponent(nodeId) +
 				"&version=" + encodeURIComponent(version ?? "") +
 				"&payload=" + encodeURIComponent(JSON.stringify(payload));
-			const signal = AbortSignal.timeout(HOOK_TIMEOUT_MS);
+			const signal = timeout(HOOK_TIMEOUT_MS);
 			// Bun's fetch takes a unix socket; omp runs extensions in Bun.
 			await (sock
 				? fetch(`http://localhost/hook/${agent}`, { method: "POST", headers, body, signal, unix: sock } as RequestInit)
@@ -271,7 +273,11 @@ type Omp = {
 };
 
 export default function nodetermStatus(pi: Omp) {
-	const send = makePoster();
+	bridge(pi, (ms) => AbortSignal.timeout(ms));
+}
+
+export function bridge(pi: Omp, timeout: Timeout) {
+	const send = makePoster(timeout);
 	if (!send) return;
 	const who = role(process.env.COOK_SLICE, inKitchen(process.cwd()));
 

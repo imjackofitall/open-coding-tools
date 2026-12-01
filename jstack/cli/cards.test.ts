@@ -337,7 +337,7 @@ describe("writes", () => {
   const cook3 = { kind: "agent", name: "cook-3" } as const;
   const refusedWith = (code: string) => (e: unknown) => e instanceof Refused && e.code === code;
 
-  test("concurrent writes lose nothing", async () => {
+  test("CARD-2 concurrent writes lose nothing", async () => {
     const codes = await Promise.all(
       Array.from({ length: 8 }, async (_, n) => {
         const [exit] = await once(spawn(process.execPath, [JSTACK, "card", "log", "PS-12", `line ${n}`, "--kitchen", k, "--json"], { stdio: "ignore" }), "exit");

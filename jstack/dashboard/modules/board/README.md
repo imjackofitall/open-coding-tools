@@ -16,22 +16,24 @@ card reader, the rules and the writes are `core/cards`'.
   card's id jumps to it; the count of cards found shows inside it), the Area filter and **Needs me**, Sort
   (priority, last changed, for you, title, size, id), **Compact** (on at first), **Done** (off at first) and
   **List**, then **New idea**. The browser keeps every choice; the search lasts the tab.
-- **Waiting on you**, a strip above the lanes, never a lane: each card in Review (to mark Done), with a claimed
+- **Waiting on you**, above the lanes, never a lane: each card in Review (to mark Done), with a claimed
   check to sign off, with a suggestion to answer, an idea with a check (to mark Ready), or an idea an agent
   proposed that you have not given a priority (to refine or approve). One sentence says it all ("Mark 1 card
-  Done, sign off 2 checks and answer 1 suggestion"), and each card in the strip says what it wants of you. The
-  strip is one row that scrolls on its own. Each card is also in its own lane, tinted, with "n for you" on its
-  head. With none, it says so in words (BOARD-1).
-- **Five lanes**: Ideas, Ready, Doing, Review, and Done while its toggle is on (or a search or a jump finds a done
-  card). Ready and Done are the human's gates. In a lane P0 is on top, then P1 to P3, then cards with no
-  priority, unless Sort says otherwise (BOARD-5). A long lane scrolls on its own, so it never pushes the rest of
-  the board below the fold.
-- **A card**: its id, its priority, "n for you", a More menu (Copy id, Copy path) and its lane, ‹ [Review ▾] ›,
-  whose badge lists the other lanes and whose arrows move it one along (a narrow lane drops the arrows). A
-  priority the executive chef proposed in the card's words ("Proposed priority: P1") shows dashed, marked
-  proposed, until you set one. Its title in two lines. A **Live** line made only from records, in words: its cook
-  (the to-do list named for the card), its independent check, else what its claims say, then the last step its
-  log verbs wrote, a check or suggestion never named by its id (BOARD-6). Its checks as segments, passed,
+  Done, sign off 2 checks and answer 1 suggestion"), then one line a card: what it wants of you, its title, its id
+  last. The lines wrap into columns, none cut off; past six, "Show all" lists the rest. The card itself is drawn
+  only in its own lane, with "n for you" on its head. With none, it says so in words (BOARD-1).
+- **Five lanes**, each as wide as the next: Ideas, Ready, Doing, Review, and Done while its toggle is on (or a
+  search or a jump finds a done card). Ready and Done are the human's gates. In a lane P0 is on top, then P1 to
+  P3, then cards with no priority, unless Sort says otherwise (BOARD-5). A long lane scrolls on its own, so it
+  never pushes the rest of the board below the fold. No page heading and no key hint: the side list names the
+  page, and the keys are below.
+- **A card**: its id, its priority and "n for you" on its head. While the pointer or the keyboard is on it, a More
+  menu (Copy id, Copy path) and its lane, ‹ [Review ▾] ›, whose badge lists the other lanes and whose arrows move it
+  one along (a narrow lane drops the arrows); a touch screen always shows them. A priority the executive chef
+  proposed in the card's words ("Proposed priority: P1") shows dashed, marked proposed, until you set one. Its
+  whole title. While an agent works it (Doing or Review), a **Live** line made only from records, in words: its
+  cook (the to-do list named for the card), its independent check, else what its claims say, then the last step
+  its log verbs wrote, a check or suggestion never named by its id (BOARD-6). Its checks as segments, passed,
   claimed or failed. Who is on it. With Compact off, the first paragraph of its words and its checks.
 - **In the kitchen**, a narrow panel beside the lanes, as makersketch puts Tests and builds: today's decisions,
   the faults turned into kitchen changes and whether the hypotheses were measured; each cook (working, stuck,
@@ -40,8 +42,9 @@ card reader, the rules and the writes are `core/cards`'.
   brief's title (line 1 of `<briefs>/<slice>.md`), else a plate by its lane row's words, else "Work with no
   brief"; a role such as the coordinator by its role, its task under it. The slice code and the commit come
   after, small, never alone on a first line (BOARD-2, BOARD-3, BOARD-4, BOARD-8). Done and ended cooks and passed
-  plates fold away under one line each. Beside the lanes, the panel ends at the window's foot and scrolls on its
-  own.
+  plates fold away under one line each, and so does trouble on a slice no cook still works ("Earlier trouble"):
+  it was fixed or handed on. Beside the lanes from 1360 px wide, the panel ends at the window's foot and scrolls
+  on its own; narrower, it sits under the lanes.
 - **The list**, only by the List switch: a row a card, lane by lane (BOARD-5).
 - **An open card.** Its id and title stay at the top and its actions at the foot; only what is between scrolls,
   inside the card's frame. Done when comes first: each check, what holds it (a test or law that runs by itself,
@@ -79,6 +82,10 @@ and moves it to Ready, in one write you sign ("Approve: accept the 5 checks and 
 to Ready on the board approves it the same way. Agents write the checks; "Add your own check" under them is
 there for the rare one they missed. You pass or fail a check on the Verify page. Removing a check needs the
 owner token, so the board does not offer it.
+
+Each press is one write and one commit, however many steps it takes: an approval of five checks, an edit of the
+title and the words, a split's old card (CARD-1). The board draws what a write returned at once, never waiting
+for the next read of the cards (BOARD-10).
 
 The open card is in the address (`#board/PS-12`): a link opens it, and Back closes it.
 

@@ -67,8 +67,15 @@ For one of those:
 ## Cards
 
 Ideas → Ready → Doing → Review → Done. One card per piece of work, its slices and their commits inside it.
-You propose; only the chef moves a card to Ready or Done, accepts its checks and sets its priority, and git
-refuses those changes without his owner key. Every card verb is a commit: keep them few.
+You edit the board for the chef (card decision 18): merge, split, archive, reword, set the priority and size,
+decide suggestions and move cards between lanes, each a `jstack card` verb with `--chef <you>`, signed as you. He
+sees every one in the board's History and can undo it there. Only he gives a verdict, and Done still needs every
+check passed. Cooks only take, claim and hand back. Every card verb is a commit: keep them few.
+
+- **Your verbs:** `card merge <into> <from>`, `card split <ID> --title … --words … [--keep …]`, `card edit <ID>
+  [--title …] [--words …]`, `card archive <ID> [--back]`, `card priority <ID> <P0-P3|none>`, `card size <ID>
+  <range>`, `card decide <ID> <s1> accept|reject`, `card move <ID> <lane>` (an idea to ready is approved, its
+  proposed checks accepted) and `card undo <commit>`, each with `--chef <you>`.
 
 - **Propose a card once, complete, in one command:** its words, slices, proposed priority, your estimate of its
   size, and five checks you thought up and researched, each with its metric on the card's face:
@@ -148,8 +155,10 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
 ## The line check
 
 Run `node {kitchen: jstack path}/cli/jstack.ts line-check` (`--json` for the data): one row per station with its
-cook, commits ahead of main, uncommitted files, last commit's age, to-dos and spend. It flags a cook alive over
-30 minutes with no commit, and a station with no live cook and no finish event (retired without a plate).
+cook, commits ahead of main, uncommitted files, last commit's age, to-dos and spend: a live cook's own spend
+against its `--max-cost`, or every cook's total on a station with none live. It flags a cook alive over 30
+minutes with no commit, a cook at 80 per cent of its cap, and a station with no live cook and no finish event
+(retired without a plate).
 Then act, the same turn:
 
 - **Idle:** a Ready card or unblocked slice with no cook gets one now (step 2).

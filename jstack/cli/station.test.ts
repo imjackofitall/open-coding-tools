@@ -1,4 +1,4 @@
-// Tests for jstack station: new, list, lease, reclaim, land and done, in a throwaway repo. Run: node --test jstack/cli/
+// Tests for jstack station: new, list, lease, reclaim, land and done, with and without a submodule, in a throwaway repo. Run: node --test jstack/cli/
 // The repo lives in .scratch/test/station/ and is made fresh for each test.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -6,6 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { type IntegrateArgs, integrate, type Shell } from "../executive-chef/integrate.ts";
+import { station as stationVerb } from "./jstack.ts";
 
 const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -144,4 +146,195 @@ test("STATION-4 land fast-forwards main to the slice's head and never overwrites
   assert.equal(fs.readFileSync(path.join(REPO, "package.json"), "utf8"), '{"name":"a"}\n');
   assert.equal(git(REPO, "status", "--porcelain"), "M .gitignore");
   assert.equal(station(REPO, "land", "A").env.data.commits, 0);
+});
+
+test("STATION-5 a station's submodules are worktrees of the main checkout's, and land moves them before main", () => {
+  const src = path.join(path.dirname(REPO), "sub");
+  fs.mkdirSync(src);
+  git(src, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(src, ".gitignore"), "node_modules/\n");
+  fs.writeFileSync(path.join(src, "package.json"), "{}\n");
+  git(src, "add", ".");
+  git(src, "commit", "-qm", "sub base");
+  git(REPO, "-c", "protocol.file.allow=always", "submodule", "add", "-q", src, "core/sub");
+  git(REPO, "commit", "-qm", "sub");
+  const SUB = path.join(REPO, "core", "sub");
+  const ASUB = path.join(A, "core", "sub");
+  git(SUB, "config", "core.hooksPath", "no-hooks");
+  git(SUB, "checkout", "-q", "main");
+  fs.mkdirSync(path.join(SUB, "node_modules"));
+  const main = (repo: string) => git(repo, "rev-parse", "main");
+
+  const r = station(REPO, "new", "A", "--holder", "cook-a");
+  assert.equal(r.code, 0, JSON.stringify(r.env));
+  assert.deepEqual(r.env.data.dependencies.cloned, ["node_modules", "core/sub/node_modules"]);
+  // One object store: the station's submodule commits are the main checkout's submodule's.
+  assert.equal(git(ASUB, "branch", "--show-current"), "slice/A");
+  assert.equal(git(ASUB, "rev-parse", "--path-format=absolute", "--git-common-dir"), git(SUB, "rev-parse", "--path-format=absolute", "--git-common-dir"));
+  assert.equal(git(A, "status", "--porcelain"), "");
+
+  // Behind: the slice's gitlink is a commit the submodule's main has moved past.
+  commit(ASUB, "x.txt", "x\n");
+  git(A, "add", "core/sub");
+  git(A, "commit", "-qm", "sub x");
+  git(SUB, "merge", "-q", "--ff-only", "slice/A");
+  commit(SUB, "y.txt", "y\n");
+  const parentBase = main(REPO);
+  let land = station(REPO, "land", "A");
+  assert.deepEqual([land.code, land.env.errors[0].code], [3, "not-current"]);
+  assert.match(land.env.errors[0].message, /^core\/sub: /);
+  git(ASUB, "merge", "-q", "--ff-only", "main");
+  // Diverged: each side has a commit the other lacks.
+  commit(ASUB, "z.txt", "z\n");
+  commit(SUB, "w.txt", "w\n");
+  git(A, "add", "core/sub");
+  git(A, "commit", "-qm", "sub z");
+  land = station(REPO, "land", "A");
+  assert.deepEqual([land.code, land.env.errors[0].code], [3, "not-current"]);
+  git(ASUB, "merge", "-q", "--no-edit", "main");
+  git(A, "add", "core/sub");
+  commit(A, "a.txt", "a\n");
+  const subBase = main(SUB);
+  const subHead = git(ASUB, "rev-parse", "HEAD");
+
+  // Dirty: the chef's uncommitted change in the submodule's way.
+  fs.writeFileSync(path.join(SUB, "z.txt"), "the chef's\n");
+  land = station(REPO, "land", "A");
+  assert.deepEqual([land.code, land.env.errors[0].code], [3, "would-overwrite"]);
+  assert.match(land.env.errors[0].message, /^core\/sub: .*z\.txt/s);
+  fs.rmSync(path.join(SUB, "z.txt"));
+  // In main's way, after the submodule moved: the submodule is put back too.
+  fs.writeFileSync(path.join(REPO, "a.txt"), "the chef's\n");
+  land = station(REPO, "land", "A");
+  assert.deepEqual([land.code, land.env.errors[0].code], [3, "would-overwrite"]);
+  assert.deepEqual([main(REPO), main(SUB), fs.existsSync(path.join(SUB, "z.txt"))], [parentBase, subBase, false]);
+  fs.rmSync(path.join(REPO, "a.txt"));
+
+  land = station(REPO, "land", "A");
+  assert.equal(land.code, 0, JSON.stringify(land.env));
+  assert.deepEqual(land.env.data.submodules, [{ path: "core/sub", from: subBase, to: subHead, commits: 2 }]);
+  assert.deepEqual([main(REPO), main(SUB), git(REPO, "rev-parse", "main:core/sub")], [git(A, "rev-parse", "HEAD"), subHead, subHead]);
+  assert.equal(fs.readFileSync(path.join(SUB, "z.txt"), "utf8"), "z\n");
+  assert.equal(git(REPO, "status", "--porcelain"), "");
+
+  // done refuses uncommitted work in the station's submodule, then removes both worktrees and both branches.
+  fs.writeFileSync(path.join(ASUB, "loose.txt"), "loose\n");
+  assert.equal(station(REPO, "done", "A").env.errors[0].code, "station-dirty");
+  fs.rmSync(path.join(ASUB, "loose.txt"));
+  const done = station(REPO, "done", "A");
+  assert.equal(done.code, 0, JSON.stringify(done.env));
+  assert.ok(!fs.existsSync(A));
+  assert.deepEqual([git(REPO, "branch", "--list", "slice/*"), git(SUB, "branch", "--list", "slice/*")], ["", ""]);
+  assert.equal(git(SUB, "worktree", "list").split("\n").length, 1);
+});
+
+// --- integrate, end to end in the throwaway repo: stand-ins run the suite, rebuild the display and tidy the canvas,
+// and the suite's stand-in commits on main as the executive chef does while a real suite runs. ---
+
+const ORIGIN = path.join(path.dirname(REPO), "origin.git");
+const TRAIL = "work/trail/o.tsv";
+function shell(during: (call: number) => void = () => {}, rebuild = { status: 0, output: "" }) {
+  const ran = { tests: 0, rebuilds: [] as string[] };
+  const sh: Shell = {
+    test: () => {
+      during(++ran.tests);
+      return { status: 0, output: "PASS stand-in suite\n" };
+    },
+    rebuild: (_root, command) => {
+      ran.rebuilds.push(command);
+      return rebuild;
+    },
+    tidy: () => {},
+  };
+  return { ran, sh };
+}
+const integrateA = (sh: Shell, more: Partial<IntegrateArgs> = {}) =>
+  integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: false, trail: TRAIL, cwd: REPO, ...more }, stationVerb, () => {}, sh);
+// The main checkout as integrate sees it: a pushable remote, a [display] rebuild, and a slice with one commit.
+function kitchen(sliceFile = "a.txt") {
+  git(path.dirname(REPO), "init", "-q", "--bare", ORIGIN);
+  git(REPO, "remote", "add", "origin", ORIGIN);
+  for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"]]) git(REPO, "config", k, v);
+  commit(REPO, "kitchen.config", '[display]\nrebuild = "the display rebuild"\n');
+  station(REPO, "new", "A", "--holder", "cook-a");
+  fs.mkdirSync(path.dirname(path.join(A, sliceFile)), { recursive: true });
+  commit(A, sliceFile, "a\n");
+}
+const onMain = (file: string) => {
+  fs.mkdirSync(path.dirname(path.join(REPO, file)), { recursive: true });
+  commit(REPO, file, `${file}\n`);
+};
+// Landed and pushed: main holds the slice's head, and the remote has main.
+function landed(r: { data: Record<string, any> | null }) {
+  assert.equal(r.data!.land.to, git(A, "rev-parse", "HEAD"));
+  git(REPO, "merge-base", "--is-ancestor", r.data!.land.to, "main");
+  assert.equal(git(REPO, "rev-parse", "main"), git(ORIGIN, "rev-parse", "main"));
+}
+
+test("INTEGRATE-1 main moving during the suite is merged in and landed, re-tested only for code", () => {
+  kitchen();
+  // A record lands on main during the suite: merged in and landed, with no second suite.
+  let { ran, sh } = shell((n) => n === 1 && onMain("work/note.md"));
+  let r = integrateA(sh);
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  assert.deepEqual([ran.tests, r.data!.tries, r.data!.tests.runs], [1, 2, 1]);
+  assert.notEqual(r.data!.tests.at, r.data!.land.to);
+  landed(r);
+  assert.ok(fs.existsSync(path.join(REPO, "work", "note.md")));
+
+  // Code lands on main during the suite: merged in, and the suite runs again before main moves.
+  commit(A, "b.txt", "b\n");
+  ({ ran, sh } = shell((n) => n === 1 && onMain("src/code.ts")));
+  r = integrateA(sh);
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  assert.deepEqual([ran.tests, r.data!.tries], [2, 2]);
+  assert.equal(r.data!.tests.at, r.data!.land.to);
+  landed(r);
+
+  // Main moves during every suite: three tries, then a refusal that says why, and main never takes the slice.
+  commit(A, "c.txt", "c\n");
+  ({ ran, sh } = shell((n) => onMain(`src/code${n}.ts`)));
+  r = integrateA(sh);
+  assert.deepEqual([r.exit, r.errors[0].code, ran.tests], [3, "main-kept-moving", 3]);
+  assert.ok(!fs.existsSync(path.join(REPO, "c.txt")));
+});
+
+test("INTEGRATE-2 a display landing rebuilds the display, and a failed rebuild is an issue", () => {
+  kitchen("jstack/dashboard/page.tsx");
+  // A failed rebuild: the landing stands, and the failure is reported with what the rebuild said.
+  let { ran, sh } = shell(undefined, { status: 1, output: "build: boom" });
+  let r = integrateA(sh);
+  assert.deepEqual([r.exit, r.errors.map((e) => e.code), ran.rebuilds], [1, ["rebuild-failed"], ["the display rebuild"]]);
+  assert.match(r.errors[0].message, /build: boom/);
+  landed(r);
+
+  // --no-rebuild skips it; a landing that leaves the display alone runs none.
+  commit(A, "jstack/dashboard/page.tsx", "b\n");
+  ({ ran, sh } = shell());
+  r = integrateA(sh, { noRebuild: true });
+  assert.deepEqual([r.exit, r.data!.rebuilt.result, ran.rebuilds], [0, "skipped", []]);
+  commit(A, "a.txt", "a\n");
+  ({ ran, sh } = shell());
+  r = integrateA(sh);
+  assert.deepEqual([r.exit, r.data!.rebuilt, ran.rebuilds], [0, null, []]);
+  commit(A, "jstack/dashboard/page.tsx", "c\n");
+  ({ ran, sh } = shell());
+  r = integrateA(sh);
+  assert.deepEqual([r.exit, r.data!.rebuilt.result, ran.rebuilds], [0, "done", ["the display rebuild"]]);
+  landed(r);
+});
+
+test("INTEGRATE-3 the order's records are committed and nothing else", () => {
+  kitchen();
+  fs.mkdirSync(path.join(REPO, "work", "orders", "o", "briefs"), { recursive: true });
+  fs.writeFileSync(path.join(REPO, "work", "orders", "o", "briefs", "A.md"), "the brief\n");
+  fs.writeFileSync(path.join(REPO, "chef.md"), "the chef's own\n");
+  const r = integrateA(shell().sh);
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  const records = ["work/orders/o/briefs/A.md", TRAIL];
+  assert.deepEqual(r.data!.records, records);
+  assert.match(git(REPO, "log", "-1", "--format=%s"), /^orders: A landed/);
+  assert.deepEqual(git(REPO, "show", "--name-only", "--format=", "HEAD").split("\n"), records);
+  assert.equal(git(REPO, "status", "--porcelain"), "?? chef.md");
+  landed(r);
 });
