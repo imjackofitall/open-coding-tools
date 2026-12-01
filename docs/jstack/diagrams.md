@@ -1,78 +1,37 @@
 ---
 title: Drawing rules
 nav: "House style: drawing rules"
-summary: The house style for pictures on this site and in every kitchen built from jstack. Six rules for showing state, following Lauren Tan's, then how this site draws, its colours, charts and tables.
+summary: The house style for pictures here and in every kitchen built from jstack. Six rules for showing state, after Lauren Tan's, then how this site draws.
 order: 12
 ---
 
-This page is house style: the rules every picture of state follows, here and in any kitchen built from jstack, and how this site draws. Nothing here is needed to understand or use jstack. Read it before you draw for these docs or for a kitchen's display.
+House style, for anyone drawing for these docs or a kitchen's display. You don't need it to use jstack.
 
 ## The rules
 
-1. **Generated wherever it can drift.** Architecture is drawn from the code or `kitchen.config`, and numbers from measured values. A drifted picture fails the kitchen's check. No picture claims a check that doesn't run: the rules behind behaviour are [Bend 2 laws](/jstack/decisions/formal-tool/), proved, not drawn.
-2. **In the reader's words.** A state is what the reader sees: "Lease reclaimed, A quiet". An arrow is what happens: "the executive chef reclaims the lease". No variable or function names.
-3. **Broken states are marked.** A state that breaks a rule is red, and the page gives the shortest path to it in plain words. A check you have never seen fail proves nothing, so a rule is shown failing once, without its guard.
-4. **Small.** A picture of states has about 20 arrows or fewer. A summary picture has at most six boxes, with at most eight words each. Never boxes with nothing connecting them, never a status list.
-5. **Built up, not dumped.** For three or more moving parts, draw a short series. Each diagram redraws the last and adds one part. [The jstack overview](/jstack/#the-kitchen-at-a-glance) and [How work moves](/jstack/executive-chef/#opening-a-cook) build up their drawings this way.
-6. **The right picture for the fact.** A drawing for how things connect, a chart for numbers, a screenshot for a screen. A table is not a picture. Never an invented number, never a screen that was not captured.
+1. **Generated wherever it can drift.** Architecture comes from the code or `kitchen.config`, numbers from measurements, and a drifted picture fails the check. No picture claims a check that doesn't run: rules behind behaviour are [Bend 2 laws](/jstack/decisions/formal-tool/), proved, not drawn.
+2. **In the reader's words.** A state is what the reader sees, "Lease reclaimed, A quiet". An arrow is what happens. No variable or function names.
+3. **Broken states are red,** with the shortest path to them in plain words. A check you've never seen fail proves nothing, so show a rule failing once, without its guard.
+4. **Small.** About 20 arrows at most. A summary has six boxes or fewer, eight words a box. No boxes with nothing between them, no status lists.
+5. **Built up, not dumped.** Three or more moving parts get a short series, each drawing adding one part, like [the overview](/jstack/#the-kitchen-at-a-glance) and [opening a cook](/jstack/executive-chef/#opening-a-cook).
+6. **The right picture for the fact.** A drawing for how things connect, a chart for numbers, a screenshot for a screen. A table isn't a picture. Never an invented number or a screen nobody captured.
 
 ## How this site draws
 
-| Kind | Source | Drawn by |
-|---|---|---|
-| Flow and structure | an SVG drawing in `docs/drawings/` | by hand, written into the page at build time |
-| Numbers | an `xychart-beta` block with measured values | Pele, at build time |
-
-Pele is the Mermaid renderer pstack's statechart skill uses. It draws SVG at build time, so a page needs no script to show a picture. A diagram wider than the text column is laid out again to fit. One that still does not fit is drawn at no less than 80% of full size and scrolls sideways, so its words stay readable. A picture of states that big breaks rule 4: split it. On a phone every picture shrinks to the screen's width instead, so nothing scrolls sideways.
-
-## Drawing one here
-
-### Drawings
-
-How things connect is drawn by hand as a small scene from the kitchen, so the picture says what the page says before the reader reads a word. The chef's order is a ticket on a rail, jstack is a knife block, a kitchen is a stove or a little restaurant. Each drawing is an SVG file in `docs/drawings/<page>/`, written into the page at build time:
+How things connect is drawn by hand as a small scene from the kitchen, so the picture says what the page says before you read a word. The chef's order is a ticket on a rail, jstack is a knife block, a kitchen is a stove or a little restaurant. Each is an SVG in `docs/drawings/<page>/`, written into the page at build time:
 
 ```text
 {% raw %}{% drawing "drawings/jstack/pass.svg", "A caption, if the page needs one", 2 %}{% endraw %}
 ```
 
-The step (here 2) is for a series, where each drawing redraws the last and adds one part. One file holds every step: a part between `<!--from 2-->` and `<!--/from-->` appears from step 2 on, and is marked as new in step 2 (a marker swipe on its label and a "new" note); a part between `<!--only 2-->` and `<!--/only-->` appears in step 2 alone, which is how each step gets its own title and description.
+The number is the step in a series. One file holds every step: a part between `<!--from 2-->` and `<!--/from-->` appears from step 2 and is marked new there, and a part between `<!--only 2-->` and `<!--/only-->` appears in step 2 alone, which is how each step gets its own title and description.
 
-The SVG sits in the page itself, not in an `<img>`, so the scheme colours it. Every colour is a class from `packages/design/css/components.css` (`f-chef`, `ln`, `lbl` and the rest), never a colour of its own, so light and dark come free. The words in a drawing are real text, in the page's own words. Each role keeps its colour on every page, and a label always names the thing, so neither the picture nor the colour carries the meaning alone. The roles live in `docs/colours.json`.
-
-Chipolata, the kitchen's dog, is the one exception. The dog keeps fixed colours, every one a Sketchbook token, so its black coat never turns light on dark paper; its thin paper edge holds it off a dark page instead. Its poses are drawn and kept in `jstack/mascot/`, by the rules in its README, and the site serves them from there, never from a copy.
+The SVG sits in the page, not an `<img>`, and every colour is a class from `packages/design/css/components.css`, so light and dark come free. The words are real text. Each role keeps its colour on every page and a label always names the thing, so colour never carries the meaning alone. The roles live in `docs/colours.json`: the chef blue, whoever directs purple (pstack too, as Lauren's cookbook), whoever does the work tan, verification teal, skills, rules, gates and jstack itself pink, and machinery plain paper.
 
 {% drawing "drawings/jstack/cast.svg" %}
 
-| Role | Colour | For | Drawn as |
-|---|---|---|---|
-| `chef` | blue | a person, and what they ask or get | the chef in a blue jacket |
-| `coord` | purple | who directs: the executive chef, an orchestrator, the router, a merge | the executive chef with a clipboard |
-| `upstream` | purple | pstack, on the repo maps | Lauren's cookbook |
-| `cook` | tan | who does the work: cooks, agents, a kitchen | a cook at a stove, a stove, a little restaurant |
-| `check` | teal | verification: lanes, checks, CI, the kitchen display | a lane with a tasting spoon and a tick |
-| `knife` | pink | skills, rules, hooks, gates, playbooks, and jstack itself | a knife, the knife block |
-| none | paper | machinery, files and outputs | pots, pans, tickets, plates under a cloche |
+Chipolata, the kitchen's dog, is the exception: fixed Sketchbook colours, so its black coat stays black on dark paper, held off it by a thin paper edge. Its poses live in `jstack/mascot/`, and the site serves them from there.
 
-### Charts, as Pele reads them
+Numbers are Mermaid `xychart-beta` blocks, drawn to SVG at build time by Pele, the renderer pstack's statechart skill uses, so no page needs a script. Every chart has an `accTitle` and an `accDescr` with its values, and goes horizontal with bars largest first when the labels are long. Pele 1.9 ignores a chart's own palette, so every bar is the theme's teal, from the `--pele-*` variables. A diagram too wide for the column is laid out again, then drawn at no less than 80% and scrolls; on a phone it shrinks to fit.
 
-Bar charts are Mermaid `xychart-beta` blocks. Pele reads Mermaid 12.1 syntax with its own layout: no ELK, no Mermaid themes.
-
-```text
-xychart-beta horizontal             horizontal when the labels are long, bars sorted largest first
-  accTitle: Short title             every chart needs one
-  accDescr: A 3, B 1.               and an accDescr with its values
-  title "What is measured (unit)"
-  x-axis ["A", "B"]
-  y-axis "unit" 0 --> 4
-  bar [3, 1]
-```
-
-- Pele 1.9 ignores a chart's own `plotColorPalette`, so every bar takes the theme's teal.
-- The theme is in `packages/design/css/components.css`: `--pele-*` variables set from the scheme's tokens, so light and dark come free.
-
-### Tables
-
-- The first column is the key the reader scans. Headers are three words or fewer, with no asides in brackets.
-- Every table has a header row. Text is left-aligned; only a column of plain numbers is right-aligned (`---:`).
-- A cell is at most about 25 words, with no commands in it. Past about 12 rows, or when a cell needs more than two sentences, split the table into sections or a list.
-- A `#` column is a numbered list. A connection is a diagram; a value someone looks up is a table.
+Tables: the first column is the key you scan, headers three words or fewer, text left-aligned and only plain numbers right. A cell holds 25 words at most and no commands. Past about 12 rows, split it. A connection is a diagram; a value someone looks up is a table.
