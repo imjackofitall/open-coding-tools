@@ -148,8 +148,10 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
 ## The line check
 
 Run `node {kitchen: jstack path}/cli/jstack.ts line-check` (`--json` for the data): one row per station with its
-cook, commits ahead of main, uncommitted files, last commit's age, to-dos and spend. It flags a cook alive over
-30 minutes with no commit, and a station with no live cook and no finish event (retired without a plate).
+cook, commits ahead of main, uncommitted files, last commit's age, to-dos and spend: a live cook's own spend
+against its `--max-cost`, or every cook's total on a station with none live. It flags a cook alive over 30
+minutes with no commit, a cook at 80 per cent of its cap, and a station with no live cook and no finish event
+(retired without a plate).
 Then act, the same turn:
 
 - **Idle:** a Ready card or unblocked slice with no cook gets one now (step 2).

@@ -1,7 +1,7 @@
 // The line check in one table: every station, its cook, its commits, its to-dos and its spend, each read from a
 // side effect (the process list, git, the published to-do list, omp's session files), never from the cook's
-// account of itself. It flags a cook alive over 30 minutes that has committed nothing, and a station whose cook
-// is gone without a finish event: retired without a plate.
+// account of itself. It flags a cook alive over 30 minutes that has committed nothing, a live cook at 80 per cent
+// of its cap, and a station whose cook is gone without a finish event: retired without a plate.
 //
 // The readers and `flags` are pure; `lineCheck` is the shell.
 import fs from "node:fs";
@@ -13,18 +13,22 @@ import { cookOf, EVENTS, git, mainRoot, processes } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
 
 export const QUIET_MIN = 30;
+/** The share of its cap at which a cook is flagged, as a fraction n/d so 2.40 of 3 is not missed by rounding. */
+const NEAR_CAP = { n: 4, d: 5 };
 
 export type Row = {
   slice: string;
   holder: string | null;
-  /** The cook's process, or null when none runs on the slice's brief. */
-  cook: { pid: number; since: string; minutes: number } | null;
+  /** The cook's process, or null when none runs on the slice's brief. `spend` is its own session's dollars (null
+   *  when omp has recorded none yet), `cap` its `--max-cost` (null when launched without one). */
+  cook: { pid: number; since: string; minutes: number; spend: number | null; cap: number | null } | null;
   ahead: number | null;
   uncommitted: number;
   /** The station head's commit time, and its age in minutes. */
   lastCommit: { at: string; minutes: number } | null;
   todos: { done: number; total: number } | null;
-  /** Dollars, from omp's session files for the station; null when omp recorded no session there. */
+  /** Dollars across every session omp kept for the station since it was made, every cook's summed; null when omp
+   *  recorded none there. Not any one cook's spend: that is `cook.spend`. */
   spend: number | null;
   /** A finish event (the pass extension's, pass or stuck) written since the station was made. */
   finished: boolean;
@@ -70,14 +74,44 @@ export function sessionCost(text: string): number {
 }
 type Usage = { cost?: { total?: number } };
 
-/** The row's flags: a cook alive over 30 minutes with no commit since it started, or no cook and no finish event. */
+/** A cook's cap: the `--max-cost N` on its command line, or null when it has none. */
+export function maxCost(args: string): number | null {
+  const m = /(?:^|\s)--max-cost(?:=|\s+)(\d+(?:\.\d+)?)(?=\s|$)/.exec(args);
+  return m ? Number(m[1]) : null;
+}
+
+/** One session file in a station's folder: its name and what it and its subagents spent. */
+export type Session = { name: string; cost: number };
+
+/** Every cook's spend on the station since `since`, summed. */
+export function stationSpend(sessions: readonly Session[], since: number): number | null {
+  const own = sessions.filter((s) => sessionStart(s.name) >= since);
+  return own.length ? own.reduce((sum, s) => sum + s.cost, 0) : null;
+}
+
+/** A live cook's own spend: the first session begun at or after its process started, the one that process opened.
+ *  An earlier cook's sessions on the same station began before it, so they never count here. */
+export function cookSpend(sessions: readonly Session[], start: number): number | null {
+  const mine = sessions.filter((s) => sessionStart(s.name) >= start).sort((a, b) => sessionStart(a.name) - sessionStart(b.name));
+  return mine[0]?.cost ?? null;
+}
+
+/** The row's flags: a cook alive over 30 minutes with no commit since it started, a cook at 80 per cent of its cap,
+ *  or no cook and no finish event. */
 export function flags(r: Omit<Row, "flags">): string[] {
   if (r.cook) {
-    const committed = r.lastCommit && Date.parse(r.lastCommit.at) >= Date.parse(r.cook.since);
-    return r.cook.minutes > QUIET_MIN && !committed ? [`quiet: cook alive ${r.cook.minutes}m, no commit`] : [];
+    const { spend, cap, minutes, since } = r.cook;
+    const committed = r.lastCommit && Date.parse(r.lastCommit.at) >= Date.parse(since);
+    const out = minutes > QUIET_MIN && !committed ? [`quiet: cook alive ${minutes}m, no commit`] : [];
+    if (spend !== null && cap && spend * NEAR_CAP.d >= cap * NEAR_CAP.n) out.push(`near cap: ${cookCost(r.cook)}`);
+    return out;
   }
   return r.finished ? [] : ["retired without a plate"];
 }
+
+/** A live cook's spend against its cap, `$8.10 of $10`, as the table and the near-cap flag both show it. */
+const cookCost = (c: { spend: number | null; cap: number | null }) =>
+  `${c.spend === null ? "none" : `$${c.spend.toFixed(2)}`} ${c.cap === null ? "(no cap)" : `of $${c.cap}`}`;
 
 const age = (m: number) => (m < 120 ? `${m}m` : `${Math.round(m / 60)}h`);
 
@@ -91,33 +125,35 @@ export function table(rows: readonly Row[]): string {
     String(r.uncommitted),
     r.lastCommit ? `${age(r.lastCommit.minutes)} ago` : "none",
     r.todos ? `${r.todos.done}/${r.todos.total}` : "none",
-    r.spend === null ? "none" : `$${r.spend.toFixed(2)}`,
+    r.cook ? cookCost(r.cook) : r.spend === null ? "none" : `$${r.spend.toFixed(2)} all cooks`,
     r.flags.join("; "),
   ]);
   const widths = head.map((h, i) => Math.max(h.length, ...cells.map((c) => c[i].length)));
   const line = (c: string[]) => c.map((x, i) => x.padEnd(widths[i])).join("  ").trimEnd();
   const flagged = rows.filter((r) => r.flags.length).length;
   const summary = !rows.length ? "no stations" : flagged ? `${flagged} of ${rows.length} stations need you` : `${rows.length} stations, nothing needs you`;
-  return [summary, "", line(head), ...cells.map(line), "", "spend: omp's session files for each station, since the station was made"].join("\n");
+  const foot = "spend: a live cook's own session against its --max-cost; with no live cook, every cook's since the station was made";
+  return [summary, "", line(head), ...cells.map(line), "", foot].join("\n");
 }
 
 // --- the shell -------------------------------------------------------------------------------------------
 
 type Station = (verb: string, a: StationArgs) => Envelope;
 
-/** Sessions omp keeps for `dir` since `since`, each with its subagents' (`<session>/<agent>.jsonl`). */
-function spend(dir: string, since: number): number | null {
+/** Each session omp kept for `dir` since `since`, its cost with its subagents' (`<session>/<agent>.jsonl`). */
+function sessions(dir: string, since: number): Session[] {
   const agent = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".omp", "agent");
   const bucket = path.join(agent, "sessions", sessionBucket(os.homedir(), dir));
-  if (!fs.existsSync(bucket)) return null;
-  const files: string[] = [];
-  for (const f of fs.readdirSync(bucket)) {
-    if (!f.endsWith(".jsonl") || !(sessionStart(f) >= since)) continue;
-    files.push(path.join(bucket, f));
-    const sub = path.join(bucket, f.slice(0, -".jsonl".length));
-    if (fs.existsSync(sub)) for (const s of fs.readdirSync(sub)) if (s.endsWith(".jsonl") && s !== "changes.jsonl") files.push(path.join(sub, s));
+  if (!fs.existsSync(bucket)) return [];
+  const cost = (f: string) => sessionCost(fs.readFileSync(f, "utf8"));
+  const out: Session[] = [];
+  for (const name of fs.readdirSync(bucket)) {
+    if (!name.endsWith(".jsonl") || !(sessionStart(name) >= since)) continue;
+    const sub = path.join(bucket, name.slice(0, -".jsonl".length));
+    const subs = fs.existsSync(sub) ? fs.readdirSync(sub).filter((s) => s.endsWith(".jsonl") && s !== "changes.jsonl") : [];
+    out.push({ name, cost: subs.reduce((sum, s) => sum + cost(path.join(sub, s)), cost(path.join(bucket, name))) });
   }
-  return files.length ? files.reduce((sum, f) => sum + sessionCost(fs.readFileSync(f, "utf8")), 0) : null;
+  return out;
 }
 
 export function lineCheck(station: Station, cwd = "."): Result {
@@ -137,15 +173,22 @@ export function lineCheck(station: Station, cwd = "."): Result {
     const ct = Number(git(root, "log", "-1", "--format=%ct", s.head).stdout.trim()) * 1000;
     const todoFile = path.join(root, todoDir, `${s.slice}.json`);
     const event = fs.statSync(path.join(root, EVENTS, `${s.slice}.json`), { throwIfNoEntry: false })?.mtimeMs ?? null;
+    const spent = sessions(dir, made);
     const row = {
       slice: s.slice,
       holder: s.holder,
-      cook: cook && { pid: cook.pid, since: new Date(cook.start).toISOString(), minutes: minutes(cook.start) },
+      cook: cook && {
+        pid: cook.pid,
+        since: new Date(cook.start).toISOString(),
+        minutes: minutes(cook.start),
+        spend: cookSpend(spent, cook.start),
+        cap: maxCost(cook.args),
+      },
       ahead: s.ahead,
       uncommitted: s.dirty,
       lastCommit: ct ? { at: new Date(ct).toISOString(), minutes: minutes(ct) } : null,
       todos: fs.existsSync(todoFile) ? progress(JSON.parse(fs.readFileSync(todoFile, "utf8"))) : null,
-      spend: spend(dir, made),
+      spend: stationSpend(spent, made),
       finished: event !== null && event >= made,
     };
     return { ...row, flags: flags(row) };
