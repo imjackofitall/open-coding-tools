@@ -243,7 +243,8 @@ describe("verbs", () => {
     assert.equal(edit("--check", "s1", "--how", "look", "--why", "Only Ben can judge it").code, 0);
     const c = read("PS-13");
     assert.deepEqual(c.acceptance.map((i) => [i.id, i.how, i.command]), [["a1", "command", "npm test -- names"]]);
-    assert.deepEqual(c.suggestions.map((s) => [s.id, s.how, s.why ?? null]), [["s1", "look", "Only Ben can judge it"], ...[2, 3, 4].map((n) => [`s${n}`, "command", null]), ["s5", "command", null]]);
+    // CARD-7: s1 made the look check goes last, taking the next id.
+    assert.deepEqual(c.suggestions.map((s) => [s.id, s.how, s.why ?? null]), [...[2, 3, 4, 5].map((n) => [`s${n}`, "command", null]), ["s6", "look", "Only Ben can judge it"]]);
     assert.deepEqual(code(edit("--check", "a1")), [2, "bad-text"]);
   });
 
