@@ -7,7 +7,7 @@ order: 11
 
 ## The decision
 
-Bend 2 is jstack's one formal tool. When a requirement rests on a pure decision rule, such as which lane an agent may move a card to, the rule is a Bend 2 law with a proof, and the requirement links it with a `Proved:` line. Nothing else in a kitchen models or checks state. The chef chose Bend, as makersketch's spike had on 29 November 2026.
+Bend 2 is jstack's one formal tool. When a requirement rests on a pure decision rule, such as which board lane an agent may move a card to, the rule is a Bend 2 law with a proof, and the requirement links it with a `Proved:` line. Nothing else in a kitchen models or checks state. The chef chose Bend, as a spike in makersketch had on 29 November 2026. makersketch is an iPad CAD app whose repo is the [mstack](/kitchens/) kitchen; the spike was a short trial of Bend on that app's real rules.
 
 ## Why TLA+ and Quint lost
 
@@ -17,7 +17,7 @@ Bend 2 is jstack's one formal tool. When a requirement rests on a pure decision 
 | Quint | the same models, in a typed syntax, from npm | Quint runs on Node, but `quint verify` uses Apalache, which also runs on Java. Without it Quint only simulates: random runs that sample states. That's a test, and kitchens already have tests. |
 | Bend 2 | a law, for every input | One binary with no Java and no Node. A proof covers every case, not a sample. |
 
-makersketch's spike proved four of its invariants (ASKPART-1, FIN-3, BOUNDSFOLD-1, ANGLE-1). With FIN-3's count check reversed, or the bounds fold started at 0, the proof failed at the step that broke. All four check in under half a second.
+makersketch's spike proved four of the app's invariants, the rules its requirements name by ID (ASKPART-1, FIN-3, BOUNDSFOLD-1, ANGLE-1). With FIN-3's count check reversed, or the bounds fold started at 0, the proof failed at the step that broke. All four check in under half a second.
 
 ## What it costs
 

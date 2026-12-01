@@ -1,80 +1,39 @@
 <svg class="art art-interface" viewBox="0 0 640 452" data-viewbox-1="0 0 640 240" xmlns="http://www.w3.org/2000/svg">
-<!-- The interface, a series of two on "The interface". Step 1, what the cooks stand on: the floor
-     plan pinned above the prep board leads to the knives on their magnetic strip, which lead to a
-     cook at a stove with worker.md pinned beside them. Step 2, what keeps them honest: a gate
-     leads into the cook too, and the cook's plates go through the verification lanes to the
-     kitchen display on the wall. -->
-<!--only 1--><title>What a kitchen provides</title>
-<desc>A floor plan pinned above a board of prepped vegetables, the kitchen layout and prep, leads to a magnetic strip of knives. The knives lead to a cook at a stove, reading a sheet pinned beside them: cooks follow worker.md.</desc><!--/only-->
+<!-- The interface, a series of two on "The interface". Step 1, what the cooks stand on, in two
+     colours of knife: jstack's knife block (pink, the knife role) on the left, and the kitchen's
+     own knives, tan-handled (the cook role), on a magnetic strip beside its pinned floor plan on
+     the right. Both lead to a cook at a stove with worker.md pinned beside them. Step 2, what
+     keeps them honest: a gate leads into the cook, and the cook's plates go down through the
+     verification lanes to the kitchen display. -->
+<!--only 1--><title>What jstack ships, and what your kitchen adds</title>
+<desc>Two things lead to a cook at a stove, who reads a sheet pinned beside them: cooks follow worker.md. On the left, jstack's knife block, in pink: jstack ships the kitchen rules, the gates, its command line tool and the display's core, copied in unchanged. On the right, knives with tan handles on a magnetic strip, beside a pinned floor plan: your kitchen adds its own commands, its map of its code, and the display's adapters.</desc><!--/only-->
 <!--only 2--><title>The whole interface</title>
-<desc>The kitchen layout and prep leads to the knives, which lead to the cook: cooks follow worker.md. New in this step: a gate, the gates every kitchen keeps, also leads to the cook; the cook's plates go to three verification lanes, where a spoon tastes them, and on to the kitchen display, a screen of ticked tickets.</desc><!--/only-->
+<desc>jstack's pink knife block and the kitchen's own tan-handled knives and floor plan both lead to the cook, who follows worker.md. New in this step: a gate, the gates every kitchen keeps, also leads to the cook. The cook's plates go down through three verification lanes, where a spoon tastes them, and on to the kitchen display, a screen of ticked tickets.</desc><!--/only-->
 <style>
   .art-interface .tick { stroke-width: 2.6px; }
   .art-interface .fine { stroke-width: 1.2px; }
 </style>
 
-<!-- Kitchen layout and prep: the floor plan pinned up, the prep board and a bowl below it -->
-<g class="wob">
-  <g transform="rotate(-6 100 74)">
-    <path class="ln f-paper" d="M36,26 L164,26 L164,102 L144,122 L36,122 Z"/>
-    <path class="ln f-shade" d="M164,102 L148,105 L144,122 Z"/>
-    <rect class="ln f-shade" x="58" y="46" width="20" height="12" rx="2"/>
-    <rect class="ln f-shade" x="84" y="46" width="20" height="12" rx="2"/>
-    <rect class="ln f-shade" x="110" y="46" width="20" height="12" rx="2"/>
-    <rect class="ln f-shade" x="60" y="70" width="56" height="7" rx="2"/>
-    <path class="ln fine" d="M94,108 L50,108 L50,40 L144,40 L144,86 L122,86 L122,108 L112,108 M112,108 L112,90 A18,18 0 0 0 94,108"/>
-    <circle class="ln f-metal" cx="44" cy="31" r="3.2"/><circle class="ln f-metal" cx="156" cy="31" r="3.2"/>
-  </g>
-  <rect class="ln f-shade" x="38" y="134" width="94" height="22" rx="6"/>
-  <circle class="ln" cx="124" cy="145" r="3"/>
-  <circle class="ln f-cook" cx="56" cy="142" r="4.5"/><circle class="ln f-cook" cx="66" cy="147" r="4.5"/><circle class="ln f-cook" cx="58" cy="151" r="4"/>
-  <ellipse class="ln f-check" cx="88" cy="141" rx="4" ry="2.6"/><ellipse class="ln f-check" cx="96" cy="148" rx="4" ry="2.6"/><ellipse class="ln f-check" cx="104" cy="141" rx="4" ry="2.6"/>
-  <circle class="ln f-knife" cx="148" cy="138" r="3.2"/><circle class="ln f-check" cx="156" cy="135" r="3.2"/><circle class="ln f-cook" cx="164" cy="138" r="3.2"/>
-  <path class="ln f-metal" d="M138,140 C138,159 174,159 174,140 Z"/>
+<!-- What jstack ships: its knife block, every slot full -->
+<g class="lift" transform="translate(104,92) scale(.75) translate(-362,-168)">
+  <g transform="translate(312,118) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-40" width="13" height="52" rx="5.5"/><circle class="f-paper" cx="0" cy="-28" r="1.5"/><circle class="f-paper" cx="0" cy="-14" r="1.5"/></g>
+  <g transform="translate(335,125) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-47" width="13" height="59" rx="5.5"/><circle class="f-paper" cx="0" cy="-34" r="1.5"/><circle class="f-paper" cx="0" cy="-18" r="1.5"/></g>
+  <g transform="translate(358,132) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-37" width="13" height="49" rx="5.5"/><circle class="f-paper" cx="0" cy="-26" r="1.5"/><circle class="f-paper" cx="0" cy="-12" r="1.5"/></g>
+  <g transform="translate(381,139) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-42" width="13" height="54" rx="5.5"/><circle class="f-paper" cx="0" cy="-30" r="1.5"/><circle class="f-paper" cx="0" cy="-16" r="1.5"/></g>
+  <g transform="translate(402,145) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-33" width="13" height="45" rx="5.5"/><circle class="f-paper" cx="0" cy="-22" r="1.5"/><circle class="f-paper" cx="0" cy="-10" r="1.5"/></g>
+  <path class="ln f-knife" d="M414,148 L428,141 L432,214 L418,224 Z"/>
+  <path class="ln f-knife" d="M298,112 L414,148 L418,224 L292,224 Z"/>
+  <path class="on-ln" d="M421,160 C423,175 422,190 424,206"/>
 </g>
-<g class="label"><rect class="tag" x="4" y="186" width="192" height="24"/><text class="lbl" x="100" y="203" text-anchor="middle">Kitchen layout and prep</text></g>
+<g class="label"><rect class="tag" x="4" y="170" width="200" height="64"/><text class="lbl" x="104" y="187" text-anchor="middle">jstack ships:</text><text class="lbl" x="104" y="206" text-anchor="middle">rules, gates, jstack.ts</text><text class="lbl" x="104" y="225" text-anchor="middle">and the display core</text></g>
 
 <g class="wob">
-  <path class="edge" d="M180,96 C206,86 236,86 258,96"/>
-  <path class="head" d="M246,86 L259,96 L245,101"/>
-</g>
-
-<!-- Knives: the kitchen's own, on a magnetic strip, the chef's knife glinting -->
-<g class="lift">
-  <rect class="ln f-metal" x="268" y="50" width="112" height="10" rx="4"/>
-  <circle class="f-ink" cx="275" cy="55" r="1.8"/><circle class="f-ink" cx="373" cy="55" r="1.8"/>
-  <g transform="translate(290,55) rotate(90) scale(1.1)">
-    <path class="ln f-metal" d="M0,-6 L34,-7.5 C47,-7.5 55,-2.5 58,3.5 L0,6 Z"/>
-    <path class="ln f-knife" d="M0,-7 L-29,-7 C-36,-7 -36,7 -29,7 L0,7 Z"/>
-    <circle class="f-ink" cx="-21" cy="0" r="1.8"/><circle class="f-ink" cx="-9" cy="0" r="1.8"/>
-  </g>
-  <g transform="translate(314,55) rotate(90) scale(.8)">
-    <path class="ln f-metal" d="M0,-6 L34,-7.5 C47,-7.5 55,-2.5 58,3.5 L0,6 Z"/>
-    <path class="ln f-knife" d="M0,-7 L-29,-7 C-36,-7 -36,7 -29,7 L0,7 Z"/>
-    <circle class="f-ink" cx="-21" cy="0" r="1.8"/><circle class="f-ink" cx="-9" cy="0" r="1.8"/>
-  </g>
-  <g transform="translate(338,55) rotate(90)">
-    <path class="ln f-metal" d="M0,-7 L44,-7 C46,-7 47,-6 47,-4 L47,16 L0,16 Z"/>
-    <circle class="ln f-paper" cx="39" cy="9" r="2.6"/>
-    <path class="ln f-knife" d="M0,-7 L-29,-7 C-36,-7 -36,7 -29,7 L0,7 Z"/>
-    <circle class="f-ink" cx="-21" cy="0" r="1.8"/><circle class="f-ink" cx="-9" cy="0" r="1.8"/>
-  </g>
-  <g transform="translate(362,55) rotate(90) scale(1.05)">
-    <path class="ln f-metal" d="M0,-5 L66,-5 C72,-5 74,0 72,5 L0,5 Z"/>
-    <path class="ln f-knife" d="M0,-7 L-29,-7 C-36,-7 -36,7 -29,7 L0,7 Z"/>
-    <circle class="f-ink" cx="-21" cy="0" r="1.8"/><circle class="f-ink" cx="-9" cy="0" r="1.8"/>
-  </g>
-</g>
-<path class="ln f-paper" d="M272,104 L273.6,109.4 L279,111 L273.6,112.6 L272,118 L270.4,112.6 L265,111 L270.4,109.4 Z"/>
-<g class="label"><rect class="tag" x="284" y="186" width="72" height="24"/><text class="lbl" x="320" y="203" text-anchor="middle">Knives</text></g>
-
-<g class="wob">
-  <path class="edge" d="M384,100 C412,88 446,90 472,104"/>
-  <path class="head" d="M459,95 L473,104 L458,109"/>
+  <path class="edge" d="M166,96 C194,86 226,86 254,96"/>
+  <path class="head" d="M242,86 L255,96 L241,101"/>
 </g>
 
 <!-- A cook at a stove, glancing at worker.md pinned up beside them -->
-<g class="wob" transform="translate(520,96) scale(.85)">
+<g class="wob" transform="translate(320,96) scale(.85)">
   <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
   <circle class="ln f-paper" cx="0" cy="4" r="17"/>
   <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
@@ -84,23 +43,70 @@
   <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
 </g>
 <g class="wob">
-  <g transform="rotate(5 590 88)">
-    <rect class="ln f-paper" x="574" y="66" width="32" height="42" rx="1.5"/>
-    <path class="ln" d="M579,77 L601,77"/>
-    <path class="ln fine" d="M579,85 L598,85 M579,92 L601,92 M579,99 L594,99"/>
-    <circle class="ln f-metal" cx="590" cy="68" r="3.2"/>
+  <g transform="rotate(5 390 88)">
+    <rect class="ln f-paper" x="374" y="66" width="32" height="42" rx="1.5"/>
+    <path class="ln" d="M379,77 L401,77"/>
+    <path class="ln fine" d="M379,85 L398,85 M379,92 L401,92 M379,99 L394,99"/>
+    <circle class="ln f-metal" cx="390" cy="68" r="3.2"/>
   </g>
-  <path class="ln f-metal" d="M500,136 C502,145 528,145 531,136 Z"/><path class="ln" d="M500,137 L482,130"/>
-  <path class="ln soft" d="M508,128 c-2,-3 2,-5 0,-8 M522,128 c-2,-3 2,-5 0,-8"/>
-  <rect class="ln f-metal" x="476" y="142" width="88" height="8" rx="3"/>
-  <rect class="ln f-metal" x="482" y="150" width="76" height="26" rx="4"/>
-  <rect class="ln f-shade" x="496" y="155" width="48" height="16" rx="3"/>
+  <path class="ln f-metal" d="M300,136 C302,145 328,145 331,136 Z"/><path class="ln" d="M300,137 L282,130"/>
+  <path class="ln soft" d="M308,128 c-2,-3 2,-5 0,-8 M322,128 c-2,-3 2,-5 0,-8"/>
+  <rect class="ln f-metal" x="276" y="142" width="88" height="8" rx="3"/>
+  <rect class="ln f-metal" x="282" y="150" width="76" height="26" rx="4"/>
+  <rect class="ln f-shade" x="296" y="155" width="48" height="16" rx="3"/>
 </g>
-<g class="label"><rect class="tag" x="468" y="186" width="120" height="44"/><text class="lbl" x="528" y="203" text-anchor="middle">Cooks follow</text><text class="lbl" x="528" y="222" text-anchor="middle">worker.md</text></g>
+<g class="label"><rect class="tag" x="262" y="186" width="116" height="44"/><text class="lbl" x="320" y="203" text-anchor="middle">Cooks follow</text><text class="lbl" x="320" y="222" text-anchor="middle">worker.md</text></g>
+
+<g class="wob">
+  <path class="edge" d="M450,120 C426,130 400,140 374,146"/>
+  <path class="head" d="M386,136 L373,146 L388,152"/>
+</g>
+
+<!-- What the kitchen adds: its own knives, tan-handled, on a magnetic strip -->
+<g class="lift">
+  <rect class="ln f-metal" x="452" y="40" width="104" height="10" rx="4"/>
+  <circle class="f-ink" cx="459" cy="45" r="1.8"/><circle class="f-ink" cx="549" cy="45" r="1.8"/>
+  <g transform="translate(472,45) rotate(90) scale(1.1)">
+    <path class="ln f-metal" d="M0,-6 L34,-7.5 C47,-7.5 55,-2.5 58,3.5 L0,6 Z"/>
+    <path class="ln f-cook" d="M0,-7 L-29,-7 C-36,-7 -36,7 -29,7 L0,7 Z"/>
+    <circle class="f-ink" cx="-21" cy="0" r="1.8"/><circle class="f-ink" cx="-9" cy="0" r="1.8"/>
+  </g>
+  <g transform="translate(496,45) rotate(90) scale(.8)">
+    <path class="ln f-metal" d="M0,-6 L34,-7.5 C47,-7.5 55,-2.5 58,3.5 L0,6 Z"/>
+    <path class="ln f-cook" d="M0,-7 L-29,-7 C-36,-7 -36,7 -29,7 L0,7 Z"/>
+    <circle class="f-ink" cx="-21" cy="0" r="1.8"/><circle class="f-ink" cx="-9" cy="0" r="1.8"/>
+  </g>
+  <g transform="translate(522,45) rotate(90)">
+    <path class="ln f-metal" d="M0,-7 L44,-7 C46,-7 47,-6 47,-4 L47,16 L0,16 Z"/>
+    <circle class="ln f-paper" cx="39" cy="9" r="2.6"/>
+    <path class="ln f-cook" d="M0,-7 L-29,-7 C-36,-7 -36,7 -29,7 L0,7 Z"/>
+    <circle class="f-ink" cx="-21" cy="0" r="1.8"/><circle class="f-ink" cx="-9" cy="0" r="1.8"/>
+  </g>
+  <g transform="translate(546,45) rotate(90) scale(1.05)">
+    <path class="ln f-metal" d="M0,-5 L66,-5 C72,-5 74,0 72,5 L0,5 Z"/>
+    <path class="ln f-cook" d="M0,-7 L-29,-7 C-36,-7 -36,7 -29,7 L0,7 Z"/>
+    <circle class="f-ink" cx="-21" cy="0" r="1.8"/><circle class="f-ink" cx="-9" cy="0" r="1.8"/>
+  </g>
+</g>
+
+<!-- ...and its map: the floor plan of its own code, pinned up -->
+<g class="wob" transform="translate(598,86) scale(.42) translate(-100,-74)">
+  <g transform="rotate(-6 100 74)">
+    <path class="ln f-paper" d="M36,26 L164,26 L164,102 L144,122 L36,122 Z"/>
+    <path class="ln f-shade" d="M164,102 L148,105 L144,122 Z"/>
+    <rect class="ln f-cook" x="58" y="46" width="20" height="12" rx="2"/>
+    <rect class="ln f-cook" x="84" y="46" width="20" height="12" rx="2"/>
+    <rect class="ln f-cook" x="110" y="46" width="20" height="12" rx="2"/>
+    <rect class="ln f-shade" x="60" y="70" width="56" height="7" rx="2"/>
+    <path class="ln" d="M94,108 L50,108 L50,40 L144,40 L144,86 L122,86 L122,108 L112,108 M112,108 L112,90 A18,18 0 0 0 94,108"/>
+    <circle class="ln f-metal" cx="44" cy="31" r="5"/><circle class="ln f-metal" cx="156" cy="31" r="5"/>
+  </g>
+</g>
+<g class="label"><rect class="tag" x="440" y="170" width="196" height="64"/><text class="lbl" x="538" y="187" text-anchor="middle">Your kitchen adds:</text><text class="lbl" x="538" y="206" text-anchor="middle">its commands, its map</text><text class="lbl" x="538" y="225" text-anchor="middle">and display adapters</text></g>
 
 <!--from 2-->
 <!-- Gates every kitchen keeps: a garden gate, latched, leading in to the cook -->
-<g class="wob">
+<g class="wob" transform="translate(-440,0)">
   <rect class="ln f-knife" x="500" y="302" width="100" height="8" rx="2"/>
   <rect class="ln f-knife" x="500" y="356" width="100" height="8" rx="2"/>
   <path class="ln f-knife" d="M506,376 L506,298 L512,290 L518,298 L518,376 Z"/>
@@ -115,40 +121,40 @@
   <rect class="ln f-metal" x="588" y="326" width="18" height="7" rx="2"/>
   <path class="ln" d="M470,384 L630,384"/>
 </g>
-<g class="label"><rect class="tag" x="490" y="398" width="120" height="44"/><text class="lbl" x="550" y="415" text-anchor="middle">Gates every</text><text class="lbl" x="550" y="434" text-anchor="middle">kitchen keeps</text></g>
+<g class="label"><rect class="tag" x="50" y="398" width="120" height="44"/><text class="lbl" x="110" y="415" text-anchor="middle">Gates every</text><text class="lbl" x="110" y="434" text-anchor="middle">kitchen keeps</text></g>
 <g class="wob">
-  <path class="edge" d="M604,266 C620,238 618,200 580,178"/>
-  <path class="head" d="M589,190 L580,178 L595,180"/>
+  <path class="edge" d="M178,280 C204,262 228,246 252,234"/>
+  <path class="head" d="M238,233 L253,233 L246,247"/>
 </g>
 
 <!-- the cook's plates, down to the lanes -->
 <g class="wob">
-  <path class="edge" d="M468,160 C446,200 444,256 424,294"/>
-  <path class="head" d="M436,285 L424,294 L425,279"/>
+  <path class="edge" d="M352,236 C356,254 350,272 354,290"/>
+  <path class="head" d="M346,278 L354,291 L361,278"/>
 </g>
 
-<!-- Verification lanes: three, a plate in each going left, one being tasted, ticks at the end -->
+<!-- Verification lanes: three, a plate in each, one being tasted, ticks at the far end -->
 <g class="wob">
-  <rect class="ln f-check" x="252" y="300" width="168" height="22" rx="11"/>
-  <rect class="ln f-check" x="252" y="330" width="168" height="22" rx="11"/>
-  <rect class="ln f-check" x="252" y="360" width="168" height="22" rx="11"/>
-  <ellipse class="ln f-paper" cx="344" cy="312" rx="16" ry="6"/><path class="ln f-cook" d="M333,310 C335,303 353,303 355,310 Z"/>
-  <ellipse class="ln f-paper" cx="384" cy="342" rx="16" ry="6"/><path class="ln f-cook" d="M373,340 C375,333 393,333 395,340 Z"/>
-  <ellipse class="ln f-paper" cx="318" cy="372" rx="16" ry="6"/><path class="ln f-cook" d="M307,370 C309,363 327,363 329,370 Z"/>
-  <path class="ln soft" d="M366,308 L378,308 M366,315 L374,315 M406,338 L414,338 M406,345 L412,345 M340,368 L352,368 M340,375 L348,375"/>
-  <path class="ln tick" d="M262,311 L267,316 L278,305 M262,341 L267,346 L278,335 M262,371 L267,376 L278,365"/>
-  <path class="ln" d="M296,262 C310,274 324,284 340,294"/>
-  <ellipse class="ln f-metal" cx="345" cy="297" rx="8" ry="5" transform="rotate(32 345 297)"/>
+  <rect class="ln f-check" x="236" y="300" width="168" height="22" rx="11"/>
+  <rect class="ln f-check" x="236" y="330" width="168" height="22" rx="11"/>
+  <rect class="ln f-check" x="236" y="360" width="168" height="22" rx="11"/>
+  <ellipse class="ln f-paper" cx="296" cy="312" rx="16" ry="6"/><path class="ln f-cook" d="M285,310 C287,303 305,303 307,310 Z"/>
+  <ellipse class="ln f-paper" cx="256" cy="342" rx="16" ry="6"/><path class="ln f-cook" d="M245,340 C247,333 265,333 267,340 Z"/>
+  <ellipse class="ln f-paper" cx="322" cy="372" rx="16" ry="6"/><path class="ln f-cook" d="M311,370 C313,363 331,363 333,370 Z"/>
+  <path class="ln soft" d="M266,308 L278,308 M270,315 L278,315 M226,338 L238,338 M230,345 L238,345 M292,368 L304,368 M296,375 L304,375"/>
+  <path class="ln tick" d="M378,311 L383,316 L394,305 M378,341 L383,346 L394,335 M378,371 L383,376 L394,365"/>
+  <path class="ln" d="M268,262 C280,274 286,284 294,294"/>
+  <ellipse class="ln f-metal" cx="298" cy="297" rx="8" ry="5" transform="rotate(50 298 297)"/>
 </g>
-<g class="label"><rect class="tag" x="258" y="400" width="156" height="24"/><text class="lbl" x="336" y="417" text-anchor="middle">Verification lanes</text></g>
+<g class="label"><rect class="tag" x="242" y="400" width="156" height="24"/><text class="lbl" x="320" y="417" text-anchor="middle">Verification lanes</text></g>
 
 <g class="wob">
-  <path class="edge" d="M244,340 C230,334 210,334 192,340"/>
-  <path class="head" d="M203,330 L192,340 L207,342"/>
+  <path class="edge" d="M412,340 C426,334 442,334 456,340"/>
+  <path class="head" d="M445,331 L457,340 L444,345"/>
 </g>
 
 <!-- The kitchen display: a screen on the wall, a ticked ticket for each passed plate -->
-<g class="wob">
+<g class="wob" transform="translate(440,0)">
   <rect class="ln f-metal" x="60" y="250" width="80" height="6" rx="2"/>
   <path class="ln" d="M72,256 L72,280 M128,256 L128,280"/>
   <rect class="ln f-check" x="26" y="280" width="148" height="104" rx="8"/>
@@ -160,7 +166,7 @@
   <path class="ln tick" d="M52,342 L57,347 L68,336 M92,342 L97,347 L108,336 M132,342 L137,347 L148,336"/>
   <circle class="ln f-paper" cx="100" cy="377" r="2.6"/>
 </g>
-<g class="label"><rect class="tag" x="18" y="400" width="164" height="24"/><text class="lbl" x="100" y="417" text-anchor="middle">The kitchen display</text></g>
-<g class="flag label" transform="rotate(-8 214 262)"><rect class="tag" x="190" y="246" width="48" height="32"/><text class="hand" x="214" y="269" text-anchor="middle">new</text></g>
+<g class="label"><rect class="tag" x="458" y="400" width="164" height="24"/><text class="lbl" x="540" y="417" text-anchor="middle">The kitchen display</text></g>
+<g class="flag label" transform="rotate(-8 416 262)"><rect class="tag" x="392" y="246" width="48" height="32"/><text class="hand" x="416" y="269" text-anchor="middle">new</text></g>
 <!--/from-->
 </svg>
