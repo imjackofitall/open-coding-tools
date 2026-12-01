@@ -1,7 +1,7 @@
 ---
 title: "The kitchen display: the chef's view of the kitchen"
 nav: The kitchen display
-summary: Every kitchen runs one local kitchen display, its dashboard, and it opens on the board. The chef reads a page; the executive chef and cooks read the same data as JSON or plain text.
+summary: Every kitchen runs one local kitchen display, its dashboard, and it opens on the board. The chef reads a page; the executive chef and cooks read the same data as JSON.
 order: 4
 dog: asleep
 ---
@@ -22,7 +22,7 @@ Every value comes from its source as it is now. A missing or broken file shows a
 
 Your actions are writes: answer a question, move a card, archive. A module declares each one, and nothing else writes. Every write needs the owner key, which only the page opened by `dash open` holds, so a cook posting without it gets a 403. Pages update within 200 ms.
 
-The agents read the same section you do. `dash <id> --json` puts `{source, readAt}` on every value, so a cook's claim about state can cite it, and `dash <id>` prints the same rows as text.
+The agents read the same section you do. The page's stream, `/api/stream?module=<id>` on the display's port, sends it as JSON, and a source that couldn't be read names its file there too.
 
 ## First look
 
@@ -32,8 +32,8 @@ Someone seeing a page for the first time should know within seconds what it is, 
 
 ## Fast and local
 
-A page answers in 100 ms and new data shows within 2 seconds. `dash check` holds those [speed budgets](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/dashboard/budgets.md) in the Gates tasting, on the kitchen's real data.
+A page answers in 100 ms and new data shows within 2 seconds. Those are its [speed budgets](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/dashboard/budgets.md), measured on the built display.
 
-It's local only: bound to `127.0.0.1`, a built Next.js with its telemetry off, fonts bundled, a `default-src 'self'` policy, and no request out except the allowlisted commands. `dash check` refuses an analytics package.
+It's local only: bound to `127.0.0.1`, a built Next.js with its telemetry off, fonts bundled, a `default-src 'self'` policy, and no request out except the allowlisted commands. A gate stops any cook adding an analytics package.
 
-The core and generic modules carry a version and a hash, and `dash check` refuses a copy that differs, so changes go to jstack first. Setting it up: [start on your repo](/jstack/adopting/).
+The core and generic modules carry jstack's version and a hash each in `kitchen/jstack.lock`, and `check` refuses a copy that differs, so changes go to jstack first. Setting it up: [start on your repo](/jstack/adopting/).
