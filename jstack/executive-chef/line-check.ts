@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Result } from "../cli/commit.ts";
 import type { Envelope, StationArgs } from "../cli/jstack.ts";
+import { repointed } from "../cli/submodule.ts";
 import { cookOf, EVENTS, git, LANDINGS, LANES, type Landing, landings, mainRoot, passes, processes, untasted } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
 
@@ -208,5 +209,8 @@ export function lineCheck(station: Station, cwd = "."): Result {
     { source: `${LANDINGS}, ${LANES}/<lane>/verdict.md`, readAt },
   ];
   const waiting = untasted(landings(root), passes(root)).map((l) => ({ ...l, minutes: minutes(Date.parse(l.at)) }));
-  return { exit: rows.some((r) => r.flags.length) || waiting.length ? 1 : 0, data: { stations: rows, untasted: waiting }, errors: [], sources };
+  // A submodule repointed into a station breaks the main checkout for every cook: an error, not a flag.
+  const broken = repointed(root);
+  const exit = broken.length || rows.some((r) => r.flags.length) || waiting.length ? 1 : 0;
+  return { exit, data: { stations: rows, untasted: waiting }, errors: broken, sources };
 }
