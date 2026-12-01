@@ -57,11 +57,14 @@ export function nextSlot(nodes: Node[], frame: string): Call {
   return ["place", `--nodes=${frame}`, `--x=${x}`, `--y=${start.y}`];
 }
 
-/** First pass: each area's windows to 1028 by 1100, then laid out in a row 24 px apart. */
+/** First pass: each area's windows to 1028 by 1100, then laid out in a row 24 px apart. An empty frame has
+ *  nothing to lay out (nodeterm refuses: "this group is empty"); the second pass still places it in the row. */
 export function windowCalls(nodes: Node[]): Call[] {
   const calls: Call[] = [];
   for (const a of areas(nodes)) {
-    const wrong = nodes.filter((n) => n.parent === a.id && n.kind !== "group" && (n.w !== WINDOW.width || n.h !== WINDOW.height));
+    const inside = nodes.filter((n) => n.parent === a.id);
+    if (!inside.length) continue;
+    const wrong = inside.filter((n) => n.kind !== "group" && (n.w !== WINDOW.width || n.h !== WINDOW.height));
     if (wrong.length) calls.push(["resize", `--nodes=${wrong.map((n) => n.id).join(",")}`, `--width=${WINDOW.width}`, `--height=${WINDOW.height}`]);
     calls.push(["arrange", `--group=${a.id}`, "--layout=row", `--gap=${GAP.window}`]);
   }
@@ -79,11 +82,20 @@ export function placeCalls(nodes: Node[]): Call[] {
   return calls;
 }
 
-/** One nodeterm call through the shim; throws with its words when it fails. */
+/** `no-canvas`: no nodeterm here at all. `canvas-call`: nodeterm answered a call with a failure. */
+export class NodetermError extends Error {
+  code: "no-canvas" | "canvas-call";
+  constructor(code: "no-canvas" | "canvas-call", message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** One nodeterm call through the shim; throws a NodetermError with its words when it fails. */
 export function nodeterm(args: Call): string {
-  if (!fs.existsSync(SHIM)) throw new Error(`no nodeterm CLI at ${SHIM}: run this in a nodeterm agent node`);
+  if (!fs.existsSync(SHIM)) throw new NodetermError("no-canvas", `no nodeterm CLI at ${SHIM}: run this in a nodeterm agent node`);
   const r = spawnSync("sh", [SHIM, ...args], { encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`nodeterm ${args[0]} failed: ${(r.stderr || r.stdout).trim()}`);
+  if (r.status !== 0) throw new NodetermError("canvas-call", `nodeterm ${args.join(" ")} failed: ${(r.stderr || r.stdout).trim()}`);
   return r.stdout;
 }
 

@@ -161,9 +161,10 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   `no-worktree`, `not-removed`, `no-slice`.
 - `canvas tidy [--dry-run]` snaps the nodeterm canvas to the one layout (`executive-chef/canvas.ts`): each area
   frame's windows 1028 by 1100, in a row 24 px apart; the area frames in one row, 48 px apart, 48 px below the
-  frames titled `Your view` and `Executive chef`, which never move. It closes nothing. `data.calls` lists the
-  nodeterm calls made (with `--dry-run`, the ones it would make). Outside a nodeterm agent node it exits 2 with
-  `no-canvas`.
+  frames titled `Your view` and `Executive chef`, which never move. It closes nothing. An empty area frame is not
+  arranged (nodeterm refuses an empty group) but still takes its place in the row. `data.calls` lists the
+  nodeterm calls made (with `--dry-run`, the ones it would make). With no nodeterm CLI here it exits 2 with
+  `no-canvas`; when nodeterm refuses a call it exits 2 with `canvas-call`, the call and nodeterm's words.
 - `commit <verb>` commits each repo its own way, as `kitchen.config`'s `[commit]` says (`commit.ts`; the form,
   the rules and the reasons are in `docs/jstack/interface.md`, "Committing"). It runs in the repo the current folder
   is in, and reads that checkout's `kitchen.config`.

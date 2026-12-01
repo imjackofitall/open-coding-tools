@@ -25,7 +25,7 @@ import type { Card } from "../dashboard/core/cards/card.ts";
 import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 import type { Action } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
-import { nodeterm, tidy } from "../executive-chef/canvas.ts";
+import { NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { commit } from "./commit.ts";
 import { q } from "./quote.ts";
 
@@ -811,7 +811,10 @@ export function canvasTidy(dryRun = false): Envelope {
     const calls = tidy(nodeterm, dryRun).map((c) => c.join(" "));
     return envelope("canvas tidy", DONE, { calls, dryRun }, [], sources);
   } catch (e) {
-    return envelope("canvas tidy", COULD_NOT_RUN, null, [err("no-canvas", (e as Error).message, `${SELF} canvas tidy, from a nodeterm agent node`)], sources);
+    if (!(e instanceof NodetermError)) throw e;
+    // Only a missing nodeterm is fixed by moving to a nodeterm agent node; a refused call says what nodeterm said.
+    const fix = e.code === "no-canvas" ? `${SELF} canvas tidy, from a nodeterm agent node` : `${SELF} canvas tidy --dry-run, to see each call it would make`;
+    return envelope("canvas tidy", COULD_NOT_RUN, null, [err(e.code, e.message, fix)], sources);
   }
 }
 
