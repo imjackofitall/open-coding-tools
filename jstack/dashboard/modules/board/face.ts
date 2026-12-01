@@ -71,7 +71,7 @@ export function asksOf(c: Card): Ask[] {
     checks > 0 && { what: `${checks} ${checks === 1 ? "check" : "checks"} to accept`, n: checks, rank: 2 },
     open > 0 && { what: `${open} ${open === 1 ? "suggestion" : "suggestions"} to answer`, n: open, rank: 3 },
     // Accepting its checks does not approve an idea: Approve does, and moves it to Ready.
-    c.status === "idea" && c.acceptance.length > 0 && { what: "approve, to move it to Ready", n: 1, rank: 4 },
+    c.status === "idea" && c.acceptance.length > 0 && { what: "approve it for Ready", n: 1, rank: 4 },
     // An agent's proposal: an idea it made, which the chef has not yet given a priority, and that asks nothing else.
     c.status === "idea" && !!c.agent && !c.priority && !c.acceptance.length && !checks && !open && { what: `proposed by ${c.agent}, to refine or approve`, n: 1, rank: 5 },
   ];

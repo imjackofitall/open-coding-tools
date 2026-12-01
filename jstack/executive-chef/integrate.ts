@@ -26,6 +26,13 @@
 // explicit path in one `orders: ...` commit, and push it with main. It MUST NOT commit any other file.
 // Scenario: WHEN a brief, a trail row and a file of the chef's are uncommitted THEN the first two are committed and the chef's stays.
 // Relied on: INTEGRATE-3 the order's records are committed and nothing else
+//
+// Requirement: INTEGRATE-4 main is pushed only when every submodule commit it names is on that submodule's remote
+// integrate SHALL push, before main, every initialised submodule whose main is ahead of its remote's (its
+// remote-tracking ref), not only those the landing moved. When any of those pushes fails it MUST NOT push main.
+// Scenario: WHEN an earlier plain station land left a submodule unpushed THEN the next integrate of any slice pushes it before main, and a fresh clone with its submodules works.
+// Scenario: WHEN a submodule's push is refused THEN main is not pushed, and both are issues.
+// Relied on: INTEGRATE-4 every submodule ahead of its remote is pushed before main, and a refused one holds main back
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -59,7 +66,7 @@ export function steps(slice: string, a: { keepOpen: boolean; noRebuild: boolean 
     `merge   main into slice/${slice} in ${st}, if main has moved: refused if ${st} has uncommitted changes, or if the merge conflicts (aborted, the files named)`,
     `test    ${test} --at <the station's head>: refused on any FAIL`,
     `land    jstack station land ${slice}: only if slice/${slice} is still the commit tested. If main moved meanwhile, merge it in and land again, re-testing unless its new commits touch only ${RECORDS.map((r) => `${r}/`).join(", ")} and none of the slice's files; ${TRIES} tries, then refused`,
-    "push    each submodule the slice moved, git -C <it> push <its remote> main, then git push <main's remote> main",
+    "push    each submodule whose main is ahead of its remote, git -C <it> push <its remote> main, then git push <main's remote> main, only once each submodule pushed",
     a.noRebuild ? "rebuild skipped (--no-rebuild)" : rebuild ? `rebuild if the landing changes ${DISPLAY}/: ${rebuild}` : "rebuild none: kitchen.config has no [display] rebuild",
     a.keepOpen ? "close   skipped (--keep-open)" : "close   the cook's canvas window, if its cook has retired: by its recorded node, or the slice in its title",
     a.keepOpen ? "done    skipped (--keep-open)" : `done    jstack station done ${slice}, if its cook has retired`,
@@ -126,6 +133,22 @@ function currentTrail(root: string, config: string): string | null {
   return newest ? path.join(dir, newest.f) : null;
 }
 
+/** Each initialised submodule main names whose main has commits its remote's tracking ref lacks, or that has no
+ *  tracking ref: what must be pushed before main is. One with no main branch was never landed on, so it is not. */
+function unpushed(root: string): { path: string; remote: string }[] {
+  const out: { path: string; remote: string }[] = [];
+  for (const entry of git(root, "ls-tree", "-r", "-z", "main").stdout.split("\0")) {
+    const [meta, p] = entry.split("\t");
+    if (!meta?.startsWith("160000 ") || !fs.existsSync(path.join(root, p, ".git"))) continue;
+    const repo = path.join(root, p);
+    if (git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/main").status !== 0) continue;
+    const remote = git(repo, "config", "--get", "branch.main.remote").stdout.trim() || "origin";
+    const ahead = git(repo, "rev-list", "--count", `refs/remotes/${remote}/main..main`);
+    if (ahead.status !== 0 || ahead.stdout.trim() !== "0") out.push({ path: p, remote });
+  }
+  return out;
+}
+
 const canvasIssue = (e: unknown, what: string): Err => {
   if (!(e instanceof NodetermError)) throw e;
   return { code: e.code, message: `${what}: ${e.message}`, fix: "run it again from a nodeterm agent node, or do it on the canvas" };
@@ -152,7 +175,7 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   let head: string = s.head;
   let merged = false;
   let tests: { at: string; passed: number; failed: string[]; runs: number } | null = null;
-  let land!: { from: string; to: string; commits: number; submodules: { path: string }[] };
+  let land!: { from: string; to: string; commits: number };
   let tries = 0;
   for (;;) {
     tries++;
@@ -218,13 +241,12 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   // Main has moved: from here a failing step is an issue, and the rest still run.
   const issues: Err[] = [];
   const remote = git(root, "config", "--get", "branch.main.remote").stdout.trim() || "origin";
-  // Each submodule first: a pushed gitlink to a commit its remote lacks breaks every fresh clone.
-  for (const m of land.submodules) {
-    const repo = path.join(root, m.path);
-    const r = git(repo, "config", "--get", "branch.main.remote").stdout.trim() || "origin";
-    say(`push    ${m.path}: ${r} main`);
-    const p = git(repo, "push", r, "main");
-    if (p.status !== 0) issues.push({ code: "push-failed", message: `${m.path}: ${p.stderr.trim()}`, fix: `git -C ${m.path} push ${r} main` });
+  // Every submodule ahead of its remote first, not only those this landing moved: an earlier landing may have left
+  // one unpushed, and a pushed gitlink to a commit its remote lacks breaks every fresh clone.
+  for (const m of unpushed(root)) {
+    say(`push    ${m.path}: ${m.remote} main`);
+    const p = git(path.join(root, m.path), "push", m.remote, "main");
+    if (p.status !== 0) issues.push({ code: "push-failed", message: `${m.path}: ${p.stderr.trim()}`, fix: `git -C ${m.path} push ${m.remote} main` });
   }
   const push = issues.length ? null : git(root, "push", remote, "main");
   if (push) say(`push    ${remote} main`);

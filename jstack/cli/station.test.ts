@@ -338,3 +338,81 @@ test("INTEGRATE-3 the order's records are committed and nothing else", () => {
   assert.equal(git(REPO, "status", "--porcelain"), "?? chef.md");
   landed(r);
 });
+
+// --- a parent with a submodule, each with a bare remote, as a kitchen with submodules has. ---
+
+const SUBGIT = path.join(path.dirname(REPO), "sub.git");
+const SUB = path.join(REPO, "core", "sub");
+/** The submodule at core/sub, cloned from its bare remote, and the parent's main pushed to its own. */
+function withSub() {
+  const seed = path.join(path.dirname(REPO), "seed");
+  git(path.dirname(REPO), "init", "-q", "--bare", "-b", "main", SUBGIT);
+  git(path.dirname(REPO), "init", "-q", "-b", "main", seed);
+  commit(seed, "s.txt", "s\n");
+  git(seed, "push", "-q", SUBGIT, "main");
+  git(path.dirname(REPO), "init", "-q", "--bare", "-b", "main", ORIGIN);
+  git(REPO, "remote", "add", "origin", ORIGIN);
+  for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"]]) git(REPO, "config", k, v);
+  git(REPO, "-c", "protocol.file.allow=always", "submodule", "add", "-q", SUBGIT, "core/sub");
+  git(REPO, "commit", "-qm", "sub");
+  git(SUB, "config", "core.hooksPath", "no-hooks");
+  git(REPO, "push", "-q", "-u", "origin", "main");
+}
+/** A commit on the submodule's remote that the kitchen does not have: someone else's push. */
+function pushedElsewhere(file: string) {
+  const other = path.join(path.dirname(REPO), `other-${file}`);
+  git(path.dirname(REPO), "clone", "-q", SUBGIT, other);
+  commit(other, file, `${file}\n`);
+  git(other, "push", "-q", "origin", "main");
+  return git(other, "rev-parse", "HEAD");
+}
+/** Station `slice` moves the submodule by one commit. */
+function moveSub(slice: string, file: string) {
+  const dir = path.join(REPO, ".stations", slice);
+  station(REPO, "new", slice, "--holder", `cook-${slice}`);
+  commit(path.join(dir, "core", "sub"), file, `${file}\n`);
+  git(dir, "add", "core/sub");
+  git(dir, "commit", "-qm", `sub ${file}`);
+}
+const integrateSlice = (slice: string) => integrate({ slice, keepOpen: true, dryRun: false, noRebuild: false, trail: TRAIL, cwd: REPO }, stationVerb, () => {}, shell().sh);
+
+test("INTEGRATE-4 every submodule ahead of its remote is pushed before main, and a refused one holds main back", () => {
+  withSub();
+  // A plain station land moves the submodule and pushes nothing.
+  moveSub("A", "x.txt");
+  assert.equal(station(REPO, "land", "A").code, 0);
+  // B leaves the submodule alone, and its landing still pushes the submodule commit main names.
+  const B = path.join(REPO, ".stations", "B");
+  station(REPO, "new", "B", "--holder", "cook-b");
+  commit(B, "b.txt", "b\n");
+  let r = integrateSlice("B");
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  assert.deepEqual([git(SUBGIT, "rev-parse", "main"), git(ORIGIN, "rev-parse", "main")], [git(SUB, "rev-parse", "main"), git(REPO, "rev-parse", "main")]);
+  const clone = path.join(path.dirname(REPO), "clone");
+  git(path.dirname(REPO), "-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules", ORIGIN, clone);
+  assert.equal(fs.readFileSync(path.join(clone, "core", "sub", "x.txt"), "utf8"), "x.txt\n");
+
+  // The submodule's remote has moved on, so its push is refused: main stays unpushed.
+  pushedElsewhere("o.txt");
+  moveSub("C", "y.txt");
+  const pushed = git(ORIGIN, "rev-parse", "main");
+  r = integrateSlice("C");
+  assert.deepEqual([r.exit, r.errors.map((e) => e.code)], [1, ["push-failed", "push-skipped"]]);
+  assert.match(r.errors[0].message, /^core\/sub: /);
+  assert.equal(git(ORIGIN, "rev-parse", "main"), pushed);
+});
+
+test("STATION-5 a gitlink only the submodule's remote has is refused with a fix line that works", () => {
+  withSub();
+  const theirs = pushedElsewhere("r.txt");
+  station(REPO, "new", "A", "--holder", "cook-a");
+  git(A, "update-index", "--cacheinfo", `160000,${theirs},core/sub`);
+  git(A, "commit", "-qm", "sub r");
+  let land = station(REPO, "land", "A");
+  assert.deepEqual([land.code, land.env.errors[0].code], [3, "submodule-missing"]);
+  const fix = spawnSync("bash", ["-c", land.env.errors[0].fix], { cwd: REPO, encoding: "utf8" });
+  assert.equal(fix.status, 0, `${land.env.errors[0].fix}: ${fix.stderr}`);
+  land = station(REPO, "land", "A");
+  assert.equal(land.code, 0, JSON.stringify(land.env));
+  assert.equal(git(SUB, "rev-parse", "main"), theirs);
+});

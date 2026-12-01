@@ -93,22 +93,26 @@ describe("board view", () => {
     const proposed: Card = { ...base, id: "KT-1", agent: "executive chef", suggestions: [check("s1"), check("s2"), { ...check("s3"), state: "rejected" }] };
     const page = renderToStaticMarkup(<BoardView section={{ ...section, cards: [proposed] }} write={async () => ({ ok: true })} />);
     const lane = page.match(/<li class="board-card[^"]*"[^>]*>.*?<\/li>/g)!.at(-1)!;
-    expect(lane).toContain("2 checks to accept");
+    // Counted in its "n for you", which names them; the face does not say them twice.
+    expect(lane).toContain("2 for you");
+    expect(lane).toContain('data-tip="2 checks to accept"');
+    expect(lane).not.toContain("board-progress");
     expect(lane).not.toContain("No checks yet");
   });
 
   it("puts the kitchen line beside the lanes in plain words, codes after", () => {
     const side = html.slice(html.indexOf('class="board-side')).replaceAll("<!-- -->", "");
     // A cook with a brief is named by it; one without, by its task in hand.
-    expect(side).toMatch(/<li class="working"><span class="board-cook"><b>Fix what the independent check found<\/b> <span class="board-state">working<\/span><\/span><span class="board-doing">write the tests \(3 of 9 done\) · last change \d\d:\d\d · KB2<\/span>/);
-    expect(side).toContain('<li class="stuck"><span class="board-cook"><b>fix the table</b> <span class="board-state">stuck</span>');
+    // A cook's state leads the line under its name, so it never reads as part of the name.
+    expect(side).toMatch(/<li class="working"><b class="board-cook">Fix what the independent check found<\/b><span class="board-doing"><span class="board-state">Working<\/span>: write the tests \(3 of 9 done\) · last change \d\d:\d\d · KB2<\/span>/);
+    expect(side).toContain('<li class="stuck"><b class="board-cook">fix the table</b><span class="board-doing"><span class="board-state">Stuck</span>:');
     // A role is named as itself, its task under it, so the task is never read as a slice cook's.
-    expect(side).toContain('<li class="idle"><span class="board-cook"><b>Coordinator</b> <span class="board-state">idle</span></span><span class="board-doing">Watch the line (1 of 3 done)</span>');
+    expect(side).toContain('<li class="idle"><b class="board-cook">Coordinator</b><span class="board-doing"><span class="board-state">Idle</span>: Watch the line (1 of 3 done)</span>');
     // Cooks that ended and plates that passed fold away, so trouble and work in hand fit the screen; so does
     // trouble on a slice no cook still works, while a working cook's trouble stays in view.
     expect(side).toContain('<summary><b>Ended</b> (1)</summary><ul class="board-names"><li>The first screen answers the chef<span class="board-code"> · DB1</span></li>');
-    expect(side).toContain('<ul class="board-trouble"><li><b>Fix what the independent check found</b> <span class="board-state">blocked</span><span class="board-code">KB2 at 4ea598f</span>');
-    expect(side).toContain('<summary><b>Earlier trouble</b> (1)</summary><ul class="board-names"><li>The trail and faults modules <span class="board-state">found issues</span> <span class="board-code">TR1 at c539697</span>');
+    expect(side).toContain('<ul class="board-trouble"><li><b>Fix what the independent check found</b><span class="board-doing"><span class="board-state">Blocked</span> · KB2 at 4ea598f</span>');
+    expect(side).toContain('<summary><b>Earlier trouble</b> (1)</summary><ul class="board-names"><li>The trail and faults modules: found issues<span class="board-code"> · TR1 at c539697</span>');
     expect(side).toContain("<summary><b>Passed</b> (1)</summary>");
     expect(side).toContain("<b>52</b> decisions today");
     expect(side).toContain("Hypotheses <b>not measured</b>: only one wave so far");
