@@ -66,7 +66,8 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
 - `sync --from <jstack dir> --to <kitchen dir>` copies `worker.md`, `craft.md`, `hooks/`, `git-hooks/`, `trail/`,
   `executive-chef/`, `cli/`, `orders/`, `invariants/` and `formal/` into `<kitchen>/kitchen/`, and the display's `core/`, `app/`,
   `bin/`, `modules/`, `package.json`, `tsconfig.json`, `next.config.ts`, `proxy.ts`, `vitest.config.ts` and
-  `VERSION` into `<kitchen>/dashboard/`.
+  `VERSION` into `<kitchen>/dashboard/`, all but the display's tests (`*.test.ts`, `*.test.tsx`): they read
+  jstack's fixtures, which a kitchen does not get, and a kitchen's build type-checks every file there.
   Lock entries under `dashboard/` live there; every other entry lives under `kitchen/`. The kitchen's own
   `dashboard/dash.config.ts`, `dashboard/adapters/` and `dashboard/modules/<kitchen>/` are never written.
   It writes `kitchen/jstack.lock`: the version (jstack's `VERSION` file,
@@ -95,9 +96,14 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   `kitchen/` in a kitchen), so they need the display's dependencies installed (`npm install`); without them a
   verb exits 2 with `no-card-library`. `--kitchen` defaults to the current folder.
   - `card list [--ready]`: `data.cards`, each with `id`, `title`, `area`, `status`, `owner`, `agent`, `size`,
-    `updated`, `path` and `acceptance` (`items`, `claimed`, `verified` counts). It exits 1 naming a card it
-    cannot read, and lists the rest.
+    `priority`, `updated`, `path` and `acceptance` (`items`, `claimed`, `verified` counts). It exits 1 naming a
+    card it cannot read, and lists the rest.
   - `card show <id>`: the whole card, its `body` and `path`.
+  - `card propose <area> --title <line> --agent <name> [--body <text>] [--priority P0-P3] [--slice <line>]...`:
+    a new card in `.plans/<area>/cards/`, status `idea`, its `owner` and `agent` the proposing agent, its ID the
+    next free number after the prefix in `.plans/<area>/README.md`'s front matter. Its body is `--body`, then a
+    `## Slices` list of each `--slice`, then `Proposed priority: <P>. The chef sets it.`; its `priority` field
+    stays null. `did` is `proposed`. An area with no README prefix is refused (`refused`).
   - `card take <id> --agent <name>`: a `ready` card only; sets `agent` and moves it to `doing`.
   - `card claim <id> <acceptance id> --result pass|fail --evidence <ref> --note <line>`: writes the item's
     `claim`, and clears a `fail` verdict. The card must be taken; an item already verified pass is refused.
@@ -109,9 +115,10 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   also adds a log line and sets `updated`; its `data` is the card's summary and `did`, the log line. In a kitchen
   whose repo top is the kitchen and that does not ignore the card, every write is then its own commit of that card
   alone, `card: <ID> <did>`, with a `Card-Write:` proof that git's commit gate checks; if git refuses it, the card
-  goes back as it was and the verb exits 3 with `commit-refused`. No verb writes a card's body, title or acceptance
-  text, a verdict, or the status `ready` or `done`: those are the human's, and git refuses them without the owner
-  key's signature. Refusals exit 3: `not-ready`, `not-taken`, `not-yours`, `verified`, `unclaimed`, `not-doing`,
+  goes back as it was and the verb exits 3 with `commit-refused`. No verb changes a card's body, title or
+  acceptance text, its priority, a verdict, or the status `ready` or `done`: those are the human's, and git
+  refuses them without the owner key's signature. Only `propose` makes a card, and only as an idea with its
+  agent set and no priority. Refusals exit 3: `not-ready`, `not-taken`, `not-yours`, `verified`, `unclaimed`, `not-doing`,
   `card-locked`, `card-changed`, `card-dirty` (the card has edits nobody committed), `commit-refused`, and `refused`
   for any other rule the card library holds. Missing input exits 2:
   `no-card`, `bad-id`, `no-item`, `no-agent`, `bad-text`, `bad-card`, `no-card-library`.
@@ -148,6 +155,11 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     (`unlanded`). How a plate reaches `main` is `executive-chef/playbooks/integrate.md`.
   Missing input exits 2: `not-a-repo`, `not-in-station`, `no-station`, `no-holder`, `bad-slice`, `bad-lease`,
   `no-worktree`, `not-removed`, `no-slice`.
+- `canvas tidy [--dry-run]` snaps the nodeterm canvas to the one layout (`executive-chef/canvas.ts`): each area
+  frame's windows 1028 by 1100, in a row 24 px apart; the area frames in one row, 48 px apart, 48 px below the
+  frames titled `Your view` and `Executive chef`, which never move. It closes nothing. `data.calls` lists the
+  nodeterm calls made (with `--dry-run`, the ones it would make). Outside a nodeterm agent node it exits 2 with
+  `no-canvas`.
 
 ## dash
 

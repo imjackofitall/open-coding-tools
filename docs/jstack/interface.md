@@ -37,12 +37,13 @@ Every kitchen ships one small CLI with at least these verbs. The names are fixed
 
 The verification skill wraps `snapshot` and `screenshot` with launch, drive, evidence and cleanup steps, and owns the Feature Map: `features/README.md` plus one file per feature, each saying what the feature is, how a user reaches it, how to drive it and what proves it works. Both follow pstack's `create-verification-skill`.
 
-Agents work the board through `node kitchen/cli/jstack.ts card`, which every kitchen gets from jstack. A card is one file, `.plans/<area>/cards/<ID>.md`. Humans write the idea and the acceptance items, and only a human moves a card to Ready or Done. The card verbs read and write through the display's card library, so they need its dependencies installed: `npm --prefix dashboard install` (`dashboard/bin/dash install` does it too). In a kitchen that keeps its cards in git, every card write, the agent's or the human's, is its own commit (`card: <ID> <what>`) with a proof git's commit gate checks (section 4), so a card's history is git's.
+Agents work the board through `node kitchen/cli/jstack.ts card`, which every kitchen gets from jstack. A card is one file, `.plans/<area>/cards/<ID>.md`, and the board's lanes are Ideas, Ready, Doing, Review and Done. The executive chef proposes a card into Ideas with `card propose`. The chef refines it, edits it, leaves notes on it or approves it, and once approved its words are his. Only the chef writes the acceptance items, sets the priority (P0 to P3, which the executive chef may propose in the card's words) and moves a card to Ready or Done. A card holds one piece of work, with its slices inside it. The card verbs read and write through the display's card library, so they need its dependencies installed: `npm --prefix dashboard install` (`dashboard/bin/dash install` does it too). In a kitchen that keeps its cards in git, every card write, the agent's or the human's, is its own commit (`card: <ID> <what>`) with a proof git's commit gate checks (section 4), so a card's history is git's.
 
 | Verb | Does |
 |---|---|
 | `card list [--ready]` | every card, or only the ones a human marked Ready |
 | `card show <id>` | one card: the human's words, its acceptance items, claims, suggestions and log |
+| `card propose <area> --title <line> --agent <name> [--body <text>] [--priority P0-P3] [--slice <line>]…` | proposes a card: a new idea in the area, the agent named on it, its slices and proposed priority in its words; the chef sets the priority |
 | `card take <id> --agent <name>` | takes a Ready card and moves it to Doing |
 | `card claim <id> <item> --result pass\|fail --evidence <ref> --note <line>` | says an acceptance item passes or fails, and points at the proof |
 | `card suggest <id> <text>` | proposes a change for a human to accept or reject |
@@ -51,7 +52,7 @@ Agents work the board through `node kitchen/cli/jstack.ts card`, which every kit
 
 ## 3. The kitchen rules
 
-`worker.md` is the first line of every brief: `Read <path>/worker.md before anything else.`
+Every brief ends with the footer `open-cook` adds: read `worker.md` and `craft.md` first, keep the to-do list current, commit in the station and don't push, and finish when the check passes.
 
 - The brief's bar is the whole bar. With no bar: no worse than the base, and passes its own tests.
 - Never ask the chef. Make the choice that can be undone, and say what and why.
@@ -91,7 +92,7 @@ All of them ship in `jstack/hooks/`. A tool-call gate exits 2 to block, with the
 | `pre-commit` | the invariants check fails (when the commit stages anything outside `.plans/`), or the orders check fails (when it stages anything under `.plans/`) |
 | `commit-msg` | a `fix:` names no requirement and adds none; or a card changes without its proof |
 
-A card's proof is a `Card-Write:` line in the commit message, an HMAC over the change keyed by `.git/jstack/card.key`, which only `jstack card` and the display write. A change only a human makes (a new card, a move to Ready, Done or Idea, a verdict, the words, a decided suggestion) also needs a `Card-Owner:` line, signed with the owner key. The owner key's seed lives only in the login Keychain, made by `dash install` with an empty trust list, so macOS asks the human each time something reads it; its public half is `.git/jstack/owner.pub`. `dash open` reads the seed once and hands it to the page, and every page write carries it. A card is never deleted, and a card with edits nobody committed is refused before anything is written.
+A card's proof is a `Card-Write:` line in the commit message, an HMAC over the change keyed by `.git/jstack/card.key`, which only `jstack card` and the display write. A change only a human makes also needs a `Card-Owner:` line, signed with the owner key: a new card other than an agent's proposed idea (an idea with its agent set, no priority and no acceptance items), a move to Ready, Done or Idea, a verdict, the words, the priority, or a decided suggestion. The owner key's seed lives only in the login Keychain, made by `dash install` with an empty trust list, so macOS asks the human each time something reads it; its public half is `.git/jstack/owner.pub`. `dash open` reads the seed once and hands it to the page, and every page write carries it. A card is never deleted, and a card with edits nobody committed is refused before anything is written.
 
 What this stops: a cook editing a card file, a cook calling the card library as the human, and a cook posting to the display. What it doesn't: a process that turns the hooks off or commits with `--no-verify`, and one that reads `card.key` to forge a write an agent could make anyway. A card commit made that way has no valid proof line, so it shows, and the owner's signature can't be made without the human saying yes.
 

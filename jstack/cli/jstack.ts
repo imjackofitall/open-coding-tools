@@ -25,6 +25,7 @@ import type { Card } from "../dashboard/core/cards/card.ts";
 import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 import type { Action } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
+import { nodeterm, tidy } from "../executive-chef/canvas.ts";
 
 const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
 // The display's shared parts, copied to <kitchen>/dashboard/. The kitchen's own files there
@@ -792,6 +793,18 @@ export function station(verb: string, a: StationArgs): Envelope {
   }
 }
 
+// --- canvas: every cook's window in the one layout (executive-chef/canvas.ts) ---------------------------
+
+export function canvasTidy(dryRun = false): Envelope {
+  const sources = [{ source: "nodeterm list --geometry=on", readAt: now() }];
+  try {
+    const calls = tidy(nodeterm, dryRun).map((c) => c.join(" "));
+    return envelope("canvas tidy", DONE, { calls, dryRun }, [], sources);
+  } catch (e) {
+    return envelope("canvas tidy", COULD_NOT_RUN, null, [err("no-canvas", (e as Error).message, `${SELF} canvas tidy, from a nodeterm agent node`)], sources);
+  }
+}
+
 // --- the command line -----------------------------------------------------------------------------------
 
 function printCard(env: Envelope) {
@@ -819,6 +832,10 @@ function printText(env: Envelope) {
     console.log(`${d.settings}: ${d.added.length} gates added, ${d.wired.length} already wired${dry}`);
   } else if (env.verb.startsWith("card ") && env.data) printCard(env);
   else if (env.verb.startsWith("station ") && env.data) printStation(env);
+  else if (env.verb === "canvas tidy" && env.data) {
+    for (const c of d.calls) console.log(c);
+    console.log(`${d.calls.length ? `${d.calls.length} canvas calls` : "the canvas is already in its layout"}${d.dryRun ? " (dry run, nothing moved)" : ""}`);
+  }
   else if (env.ok) console.log(`jstack ${d.version}: ${d.files} copied files match ${LOCK}`);
   for (const e of env.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
 }
@@ -907,6 +924,10 @@ const VERBS: Record<string, Verb> = {
   "station reclaim": { help: "take a quiet cook's lease back, so a fresh cook can take the station", opts: {}, args: ["SLICE"] },
   "station land": { help: "fast-forward main to slice/<slice>'s head in the main checkout, never over an uncommitted change", opts: {}, args: ["SLICE"] },
   "station done": { help: "remove a station whose work is all on main, and its branch", opts: {}, optional: "SLICE" },
+  "canvas tidy": {
+    help: "snap every cook's window to the layout: 1028 by 1100, 24 px apart in its area; areas in one row, 48 px apart",
+    opts: { "dry-run": { type: "boolean", help: "say what would move and move nothing" } },
+  },
 };
 
 const synopsis = (name: string, v: Verb) => {
@@ -916,7 +937,7 @@ const synopsis = (name: string, v: Verb) => {
   });
   return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [`${v.rest} [${v.rest} ...]`] : [])].join(" ")}`;
 };
-const GROUPS = ["card", "station"];
+const GROUPS = ["card", "station", "canvas"];
 /** Every verb, or only a group's. */
 const topUsage = (group?: string) => {
   const verbs = Object.entries(VERBS).filter(([k]) => !group || k.startsWith(`${group} `));
@@ -977,6 +998,7 @@ export async function main(argv: string[]): Promise<number> {
     env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice }, argv);
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
+  else if (verb === "canvas") env = canvasTidy(a["dry-run"]);
   else if (verb === "hooks") env = a.runtime === "git" ? gitHooks(a.kitchen, a["dry-run"]) : hooks(a.kitchen, a["dry-run"]);
   else env = check(a.kitchen);
   if (a.json) console.log(dumps(env));
