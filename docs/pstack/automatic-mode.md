@@ -5,50 +5,26 @@ summary: How pstack runs while the chef is away. autonomous-run drives one check
 order: 3
 ---
 
-Three playbooks run without the chef.
+Three of pstack's playbooks run while the chef is away. This is where Lauren's scale shows: a cloud agent for every PR, swarms of verifiers, a model picked per role, an audit every hour. I have a few Macs. So jstack keeps the shape here and swaps the machinery.
 
-| Playbook | Owns | Stops at |
-|---|---|---|
-| [autonomous-run](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autonomous-run.md) | "the exit condition", stated first as a checkable predicate | the predicate met, or a real dead end |
-| [autopilot-full](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autopilot-full.md) | "the verdicts, never the PRs" | merged, for every PR in the operator's grant |
-| [autopilot-stack](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autopilot-stack.md) | autopilot-full, without the merge | verified and green at the current head; the operator merges |
+## A PR's life under autopilot-full
 
-## The rules they share
+One owner, a Cursor cloud agent, carries each PR from build to merge, in parallel with the others, never stacked.
 
-Irreversible writes still [pause](/pstack/#the-router). In autonomous-run and autopilot-full, each iteration or finished unit adds a row to a decision trail (`show-me-your-work`).
+The owner builds, then reports the code-ready head. A swarm of verifiers checks it while CI runs. When the swarm passes and CI goes green, the owner merges. When CI goes red or the swarm finds a bug, the owner runs a fix round, and that new head starts the verdict and CI again. "A verdict covers one patch and green CI covers one head."
 
-In autonomous-run, a watcher subagent wakes the run on an event such as CI, with a long heartbeat as fallback. Each iteration makes the smallest change the evidence justifies and reverts what did not help. Fixes found on the way are the run's, in their own PR. "A plateau is not a stop", and the predicate is never relaxed.
+So a PR merges only with the swarm's pass and green CI on the head that lands, because "Green CI alone never authorizes a merge." And an operator's PR never merges.
 
-## Autopilot-full and autopilot-stack
+[autopilot-full](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autopilot-full.md) owns "the verdicts, never the PRs", and stops when every PR in the operator's grant is merged. [autopilot-stack](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autopilot-stack.md) is the same without the merge: it stops with each PR verified and green, and the operator merges.
 
-One owner, a Cursor cloud agent, carries each PR from build to merge. Owners run in parallel off trunk, never stacked. "A verdict covers one patch and green CI covers one head."
+In jstack, each slice gets one cook at a local station instead, and cloud agents come in only once the chef approves the cost. The swarm, which never wrote the code, becomes [tastings](/jstack/executive-chef/) run by cooks that didn't cook the plate. And each kitchen takes [its own route to main](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md#how-a-plate-reaches-main): a local merge and a push, a local merge queue, or PRs with review.
 
-- A full swarm verifies once, at the code-ready head, and again only for new behaviour, a redesign or a large new diff. A rebase or a minor fix gets one verifier.
-- A PR is blocked only for a problem the swarm can show: a failing run at the head, or a doc line the PR made wrong.
-- "Green CI alone never authorizes a merge." Before merging, the owner rebases only when the code that would land was never tested.
-- PRs the operator names as theirs, and PRs outside the queue, stop at merge-ready.
+## autonomous-run
 
-autopilot-stack stacks a PR only when it builds on another. A PR whose `git patch-id` a restack leaves unchanged keeps its verdict.
+[autonomous-run](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autonomous-run.md) owns "the exit condition", which it states first, as a checkable predicate, and it doesn't stop until the predicate is met or it hits a real dead end. Each iteration makes the smallest change the evidence justifies, and reverts what didn't help. "A plateau is not a stop", and the predicate is never relaxed.
 
-## A PR under autopilot-full
+## Nobody around doesn't mean anything goes
 
-1. The owner builds, then reports the code-ready head. The swarm verifies it while CI runs.
-2. When the swarm passes and CI goes green, the PR is merge-ready, and the owner merges it.
-3. When CI goes red or the swarm finds a bug, the owner runs a fix round. That makes a new head, so the verdict and CI start again.
-4. When trunk moves before the merge, the owner rebases and CI runs again.
+Irreversible writes still [pause](/pstack/#the-router-picks-a-playbook). In autonomous-run and autopilot-full, each iteration or finished unit adds a row to a decision trail (`show-me-your-work`), so you can read what happened when you're back. And on the operator's go, the coordinator audits every hour, judges each agent by its side effects, not its status text, and replaces a stuck one at once.
 
-Two rules hold in every state: a PR merges only with the swarm's pass and green CI on the head that lands, and an operator's PR never merges.
-
-## The root layer
-
-On the operator's go, the coordinator audits hourly: it re-reads the playbook, probes every agent down to the leaf lanes, judges each by its side effects, not its status text, and replaces a stuck agent at once. Loosening a gate needs a verifier's proof and the coordinator's fresh countersign. On the operator's stop, every owner gets a zero-writes order.
-
-## What jstack keeps, and what it changes
-
-| pstack | jstack |
-|---|---|
-| one owner per PR, a cloud agent | one cook per slice at a local station; cloud agents only once the chef approves the cost |
-| the swarm, which never wrote the code | [verification lanes](/jstack/executive-chef/), run by cooks that did not cook the plate |
-| the hourly root audit | the executive chef's line check every 30 to 60 minutes |
-| a model per role | none; the runtime picks the model |
-| merge through the forge's PRs | [each kitchen's own route](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md#how-a-plate-reaches-main): a local merge and a push, a local merge queue, or PRs with review |
+jstack's version is the executive chef's line check, on every event and at least every 30 minutes. And there's no model per role: the runtime picks the model.

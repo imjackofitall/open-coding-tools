@@ -5,26 +5,19 @@ summary: Six pictures behind pstack, as Barnaby Robson drew them from Lauren Tan
 order: 2
 ---
 
-The six-way split and the numbering are Barnaby Robson's, in [On pstack](https://barnabyrobson.org/on-pstack/); the pictures and the quoted words are [Lauren's](/chefs/lauren-tan/). Both are credited in [Chefs I admire](/chefs/). The skills that put them to work are on the [Overview](/pstack/).
+These six pictures are why this site talks about chefs, cooks and knives at all. jstack takes its words from them. The pictures and the quoted words are [Lauren's](/chefs/lauren-tan/). The six-way split and the numbering are Barnaby Robson's, in [On pstack](https://barnabyrobson.org/on-pstack/). Both are credited in [Chefs I admire](/chefs/), and the skills that put the pictures to work are on the [Overview](/pstack/).
 
 ## 1. The Michelin kitchen
 
 A Michelin kitchen has a factory's volume, plus craft. As the kitchen grows, the chef cooks less and organises more, and the chef's name stays on every plate.
 
-| In the kitchen | With agents |
-|---|---|
-| Chef | you: set the intent and the standard, and own the result |
-| Executive chef | a coordinator agent that delegates and supervises, and cooks nothing |
-| Cooks | sub-agents that write, run and check the code |
-| Knives | skills, small CLIs and verification tools |
-| Kitchen layout and prep | the codebase, its types and its lint rules |
-| Tasting | sampling merged work |
+With agents, you're the chef. You set the intent and the standard, and you own the result. The executive chef is a coordinator agent that delegates and supervises, and cooks nothing. The cooks are sub-agents that write, run and check the code. The knives are skills, small CLIs and verification tools. The kitchen's layout and prep is the codebase, its types and its lint rules. And tasting is sampling merged work.
 
 Your work moves from cooking to preparing stations: tools, rules and a codebase that guides each cook. A cook's career runs home cook, family in the kitchen, head chef, restaurant group, and each stage needs the one before.
 
 ## 2. The trust ladder
 
-The more you trust your agents, the larger the order and the more cooks at once. Agents earn trust with evidence, and "[trust to me is really about trust in your own tools](https://www.youtube.com/watch?v=MN9dGgmLyso&t=3693s)."
+The more you trust your agents, the larger the order and the more cooks at once. Agents earn that trust with evidence, and "[trust to me is really about trust in your own tools](https://www.youtube.com/watch?v=MN9dGgmLyso&t=3693s)."
 
 {% drawing "drawings/pstack/ladder.svg" %}
 
@@ -32,7 +25,7 @@ Each rung is a tool you build that lets cooks prove their own work.
 
 ## 3. Inner and outer loops
 
-The agents work towards "[a snapshot of my intent](https://www.youtube.com/watch?v=MN9dGgmLyso&t=2132s)", and the snapshot goes stale. The outer loop brings in fresh orders; the inner loop cooks, tastes and corrects until the dish passes.
+The agents work towards "[a snapshot of my intent](https://www.youtube.com/watch?v=MN9dGgmLyso&t=2132s)", and the snapshot goes stale. The outer loop brings in fresh orders. The inner loop cooks, tastes and corrects until the dish passes.
 
 {% drawing "drawings/pstack/loops.svg" %}
 
@@ -42,16 +35,16 @@ You stop carrying context to the agents by hand and give them enough to work alo
 
 "[every team needs a gardener](https://x.com/poteto/status/2090546476464451907). someone quietly watching the stream of PRs flowing into your codebase, noticing the smells". And "every weed you pull becomes a rule, so it can't grow back."
 
-Queue the smells without fixing them, group them by cause, sample merged work, and change the bed when several agents take the same shortcut. Put each correction [as high as it goes](https://x.com/poteto/status/2089067865098113024): the architecture or the data structures, then a lint rule or a test, then a skill or a rule. A human reviewing the code is last ("ngmi"). jstack calls this role [the sous chef](/jstack/sous-chef/).
+The gardener queues the smells without fixing them, groups them by cause, samples merged work, and changes the bed when several agents take the same shortcut. Each correction goes [as high as it can](https://x.com/poteto/status/2089067865098113024): the architecture or the data structures first, then a lint rule or a test, then a skill or a rule. A human reviewing the code comes last ("ngmi"). jstack calls this role [the sous chef](/jstack/sous-chef/).
 
 ## 5. Hands and eyes
 
 An agent with hands and eyes runs the app, uses it as a person would, debugs it and takes traces, so it keeps going without you in the middle. "[The most critical skill to have in your toolbox is a high quality verification skill.](https://x.com/poteto/status/2094457600259842065)"
 
-Build that skill first, keep it sharp each day, and give it a map of every feature and how to reach it.
+So build that skill first, keep it sharp each day, and give it a map of every feature and how to reach it.
 
 ## 6. Measure a hundred times, cut once
 
-Her heading, in [Part 2 of her guide](https://x.com/poteto/status/2097732320606507506). Once agents can verify, the question is what to build: "I do plan, but I do so through code."
+That's her heading, in [Part 2 of her guide](https://x.com/poteto/status/2097732320606507506). Once agents can verify, the question is what to build: "I do plan, but I do so through code."
 
 The agent restates the problem in its own words before any code. Then you plan with code: two or three prototypes behind a switcher, each driven and measured, and a written plan only once the design settles. Never take the first design.

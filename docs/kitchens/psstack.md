@@ -5,50 +5,29 @@ order: 2
 dog: trotting
 ---
 
-## The kitchen
+Once, the film checks passed while I heard a muddy mix and an inaudible filter. I ended that session.
 
-| jstack | In this kitchen |
-|---|---|
-| Chef | the studio's developer |
-| Executive chef | a coordinator skill with this kitchen's playbooks |
-| Cooks and stations | one cook per slice, each in a worktree with a lease under one stations folder |
-| Orders from the floor | a plan index, slice folders with their verify scripts, an issue list |
-| Knives | one `ps` CLI with jstack's verbs, plus build, validate, verify and sync |
-| Hands and eyes | the studio's own MCP server and window walks in both themes, with a Feature Map |
-| Tasting | the jstack kitchen display with release, validator, audio and film modules |
-| Sous chef | a fault log, grouped by cause |
+That's psstack, the kitchen for my audio plugin studio: plugins in C++, a Rust studio app, a test host, a film recorder and an iPad port. It starts nearly empty, with three git hooks and three skills, so it's built from jstack almost whole. In psstack, a sound change gets its own tasting, golden render parity and producer-ear thresholds, and a check and the output it judges never change together.
 
-## How a plate reaches main
+## Cooks in one checkout
+
+I mined 23 Claude Code sessions and 12 omp sessions, about 735 MB over two weeks. Codex had none.
+
+Lauren's guide says it plainly: parallel agents in one worktree overwrite each other. Mine did, at least 3 times. A branch switch leaked into two other sessions. A history rewrite ran under live work. Two renames deleted live working directories. That was the worst of it.
+
+So each cook gets its own worktree, with a lease so no other cook works there. Edits had also failed on stale anchors when files changed underneath them, 377 times, about 20% of omp edits.
+
+## The version bump
+
+Every app commit bumps the version in three files, so parallel cooks would always conflict. The version hook was bypassed by hand 63 times.
+
+So cooks commit without a bump, the executive chef squashes each slice onto local main, and the hook bumps once. Nothing leaves the machine until I say "push".
 
 {% drawing "drawings/kitchens/psstack-push.svg" %}
 
-Every app commit bumps the version in three files, so parallel cooks would always conflict. Cooks commit without a bump; the executive chef squashes each slice onto local main and the hook bumps once.
+The studio's own MCP server had been driven by hand-written clients about 70 times. In psstack it's the cooks' hands and eyes: they walk the studio's windows in both themes. The rest of the kitchen, every tasting and gate, is in [the psstack spec](https://github.com/imjackofitall/open-coding-tools/blob/main/plans/psstack-spec.md).
 
-## What the sessions showed
-
-Mined from 23 Claude Code sessions and 12 omp sessions (about 735 MB over two weeks). Codex had none.
-
-| Finding | Evidence |
-|---|---|
-| Cooks shared one checkout: a branch switch leaked into two other sessions, a history rewrite ran under live work, two renames deleted live working directories | at least 3 overlaps |
-| Edits failed on stale anchors when files changed underneath | 377 failures, about 20% of omp edits |
-| The version hook bypassed by hand | 63 times |
-| The studio's own MCP driven by hand-written clients | about 70 times |
-| Film checks passed while the chef heard a muddy mix and an inaudible filter | 1 session, ended by the chef |
-
-## Verification lanes
-
-| Lane | Runs | When |
-|---|---|---|
-| Gates | `ps check`: cargo test, cmake and ctest, the design lint | every slice |
-| Invariants | Bend 2 proofs and conformance tests | every slice |
-| Validators | VST3, pluginval and AU validators, through the GUI session, under one machine-wide lock | plugin changes |
-| Windows on Mac | a MinGW build and render parity under Wine | Windows-affecting changes |
-| Live | window walks at real sizes, both themes, the hosted editor | UI changes |
-| Audio | golden render parity and producer-ear thresholds; a check and the output it judges never change together | sound changes |
-| Review | a diff audit by a cook that did not cook it | every slice |
-
-## Cost of turning on hosted CI
+## Why CI is the local Mac
 
 ```mermaid
 xychart-beta horizontal
@@ -60,4 +39,4 @@ xychart-beta horizontal
   bar [0.03, 0.52]
 ```
 
-At $0.52 a run, the account's included compute covers about 34 full runs a month: one busy day of cooks. So the kitchen's CI is `ps check` on the Mac, and the hosted Windows check runs once per release.
+At $0.52 a run, the account's included compute covers about 34 full runs a month. That's one busy day of cooks. So the kitchen's CI is `ps check` on the Mac, and the hosted Windows check runs once per release.
