@@ -13,7 +13,7 @@ import { type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent,
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ViewProps, Written } from "../../core/contract";
-import { type Card, type Item, SIZES, STATUSES, type Status } from "../../core/cards";
+import { type Card, type Item, SIZES, STATUSES, type Status, suggestedChecks } from "../../core/cards";
 import { inField } from "../../core/shell/keys";
 import { Age, Missing } from "../../core/ui/ui";
 import {
@@ -484,7 +484,7 @@ function LaneMove({ c, onMove }: { c: Card; onMove: Move }) {
 
 /** Each check as a segment: passed, failed, claimed and waiting on you, or not yet claimed. */
 function Progress({ c }: { c: Card }) {
-  if (!c.acceptance.length) return <p className="board-progress">No checks yet</p>;
+  if (!c.acceptance.length) return <p className="board-progress">{((n) => (n ? `${n} ${n === 1 ? "check" : "checks"} suggested, waiting for you` : "No checks yet"))(suggestedChecks(c).length)}</p>;
   const state = (i: Item) => (i.verified ? i.verified.result : i.claim ? "claimed" : "open");
   const word = { pass: "passed", fail: "failed", claimed: "claimed, to check", open: "not claimed" } as const;
   return (

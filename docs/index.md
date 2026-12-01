@@ -22,7 +22,7 @@ This site is how I run coding agents. It starts from [Lauren Tan's pstack](/psta
 - [Bend 2](https://bend2.dev/learn/types-as-specifications/) laws for the rules every part of an app must keep, [chosen over TLA+ and Quint](/jstack/decisions/formal-tool/).
 - My own agent sessions: about fifty Claude Code and omp sessions across two repos, mined for the corrections I gave more than once.
 
-**jstack** is an interface every repo's kitchen is built from, with my own two kitchens as examples. It fits how I work: one developer, Apple hardware, private repos, no paid services beyond GitHub Pro, and a strong dislike of being the meat proxy between my tools.
+**jstack** is the part of this site you can run: a set of shared files that lets one person run a team of AI coding agents on their own repo. A coordinator agent splits the work, worker agents each build one piece, and other agents check every piece before it reaches main. My own two kitchens are the examples. It fits how I work: one developer, Apple hardware, private repos, no paid services beyond GitHub Pro, and a strong dislike of being the meat proxy, the person carrying results between tools by hand.
 
 <aside class="callout idea" aria-label="Why I adjust Lauren's work">
 
@@ -32,16 +32,16 @@ This site is how I run coding agents. It starts from [Lauren Tan's pstack](/psta
 
 ## How to use it
 
-As inspiration, not a kit.
+As inspiration, not a kit. Both are true of jstack: it's my kitchen, shaped by my work, and it's also built so you can try it. If you want to, [start on your repo](/jstack/#start-on-your-repo). Either way:
 
 1. Start from [pstack](/pstack/), and from your own past sessions: what did you correct twice?
-2. Read [jstack's interface](/jstack/interface/) as one answer to "what does every kitchen need", then keep what matches your work and drop the rest.
+2. Read [what jstack is](/jstack/), then keep what matches your work and drop the rest. [The interface](/jstack/interface/) lists every part when you want the detail.
 3. Look at [where cooking happens](/jstack/where-to-cook/) before you copy any CI or sandbox rule: those choices depend most on your money, your machines and your team.
 4. Name your kitchen's knives after your own commands. The words matter less than having one name for each thing. The [glossary](/glossary/) shows mine.
 
 <div class="cards">
   <a class="card sk" href="/pstack/"><strong>pstack</strong><span>Lauren Tan's skills, playbooks and principles, and the mental models behind them.</span></a>
-  <a class="card sk" href="/jstack/"><strong>jstack</strong><span>The abstract kitchen every kitchen builds from, and the source of truth.</span></a>
+  <a class="card sk" href="/jstack/"><strong>jstack</strong><span>Shared files that let one person run a team of coding agents on their own repo.</span></a>
   <a class="card sk" href="/kitchens/"><strong>Kitchens</strong><span>mstack and psstack: two example kitchens built from jstack.</span></a>
   <a class="card sk" href="/glossary/"><strong>Glossary</strong><span>Every term on this site, filterable by where it comes from, with its kitchen word and synonyms.</span></a>
 </div>

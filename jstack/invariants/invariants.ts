@@ -222,11 +222,11 @@ function byId(found: Test[]): Map<string, Test[]> {
 // Scenario: WHEN a block names no test and says neither Planned nor Stated THEN the check names it as missing.
 // Scenario: WHEN a test is named after a block with no Relied on line THEN the check names the test and the block.
 // Relied on: REQ-1 each block takes the status its links and tests give
-function status(r: Req, names: Map<string, Test>, hits: Test[]): { status: Status; linked: Test[]; errors: Err[] } {
+function status(r: Req, names: Map<string, Test>, hits: Test[], copied: Set<string>): { status: Status; linked: Test[]; errors: Err[] } {
   const where = `${r.file}:${r.line}`;
   const resolve = (v: string) => names.get(v) ?? (v.startsWith(r.id + " ") ? names.get(v.slice(r.id.length + 1).trim()) : undefined);
   const linked = r.relied.map(resolve).filter((t): t is Test => !!t);
-  const absent = r.relied.filter((v) => !resolve(v));
+  const absent = copied.has(r.file) ? [] : r.relied.filter((v) => !resolve(v));
   if (r.relied.length && !absent.length) return { status: "ok", linked, errors: [] };
   if (absent.length) {
     if (r.planned) return { status: "planned", linked, errors: [] };
@@ -238,6 +238,24 @@ function status(r: Req, names: Map<string, Test>, hits: Test[]): { status: Statu
   if (r.planned) return { status: "planned", linked, errors: [] };
   if (r.stated) return { status: "stated", linked, errors: [] };
   return { status: "missing", linked, errors: [err("missing", `${r.id} (${where}) names no test. Add "Relied on: ${r.id} <test name>", or "Planned" (its test comes later), or "Stated" (no test can fail it).`, open(r.file, r.line))] };
+}
+
+// Requirement: REQ-7 A requirement jstack copied into a kitchen is held by jstack's own tests
+// In a kitchen, a block in a file that kitchen/jstack.lock lists SHALL count every test it relies on as held, and that
+// file SHALL count toward no source check: jstack's own tests and baseline hold it upstream, and sync copies only what
+// a kitchen runs, not the display's tests. A block in the kitchen's own files MUST still name tests that exist. In
+// jstack itself, which has no kitchen/jstack.lock, nothing changes.
+// Scenario: WHEN a copied file's block relies on a test the kitchen does not have THEN it is ok.
+// Scenario: WHEN the kitchen's own file relies on a test it does not have THEN it is missing.
+// Relied on: REQ-7 a block jstack copied is held by jstack's tests
+function copiedFiles(): Set<string> {
+  const lock = path.join(ROOT, "kitchen", "jstack.lock");
+  if (!fs.existsSync(lock)) return new Set();
+  // jstack sync writes this file; `check` refuses one edited in place.
+  const written: { files?: Record<string, string> } = JSON.parse(fs.readFileSync(lock, "utf8"));
+  const files = Object.keys(written.files ?? {});
+  // As jstack sync places them: the display's parts under dashboard/, the rest under kitchen/.
+  return new Set(files.map((f) => (f.startsWith("dashboard/") ? f : `kitchen/${f}`)));
 }
 
 // Requirement: REQ-6 A proved law exists in its file and shows what the last proof run found
@@ -411,7 +429,8 @@ function run(o: Opts) {
   for (const f of [BASELINE, RESULTS]) if (fs.existsSync(f)) sources.push({ source: f, readAt: now() });
 
   const files = walk();
-  const counts = sourceCounts(files, checks);
+  const copied = copiedFiles();
+  const counts = sourceCounts(files.filter((f) => !copied.has(f)), checks);
   if (o.tighten) {
     const base = baseline.sources ?? {};
     const said: string[] = [];
@@ -440,7 +459,7 @@ function run(o: Opts) {
   });
   const rows = order.map((r) => {
     const hits = hitsOf.get(r.id) ?? [];
-    const s = status(r, names, hits);
+    const s = status(r, names, hits, copied);
     const p = proofs(r, files, results);
     errors.push(...s.errors, ...p.errors);
     const seen = new Set<Test>();

@@ -390,4 +390,7 @@ test("the real jstack synced into a throwaway repo, checked, then dash init, sto
   fs.writeFileSync(path.join(k, "dashboard/tsconfig.check.json"), JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { types: ["node"] } }));
   const tsc = spawnSync(TSC, ["--noEmit", "-p", path.join(k, "dashboard/tsconfig.check.json")], { encoding: "utf8", timeout: 120_000 });
   assert.equal(tsc.status, 0, tsc.stdout + tsc.stderr);
+  // The kitchen's own invariants check passes: the copied blocks rely on tests that stayed in jstack.
+  const inv = spawnSync(process.execPath, [path.join(k, "kitchen/invariants/invariants.ts"), "--check"], { encoding: "utf8", timeout: 120_000 });
+  assert.equal(inv.status, 0, inv.stdout + inv.stderr);
 });

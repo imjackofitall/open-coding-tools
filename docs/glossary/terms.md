@@ -71,7 +71,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: catch-up, morning report
 
 ## Decision trail
-- Definition: One TSV row per decision (time, phase, decision, why, evidence, result), kept for a reviewer who stepped away.
+- Definition: One TSV row per decision the executive chef takes (time, phase, decision, why, evidence, result, slice), one file per order, kept for a reviewer who stepped away.
 - Source: pstack
 - Kitchen: Log book
 - Synonyms: show-me-your-work, trail
@@ -113,7 +113,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: gardening
 
 ## jstack
-- Definition: The abstract kitchen: the interface every repo's kitchen is built from. Its source of truth is this site.
+- Definition: Shared files that let one person run a team of coding agents on a repo: the kitchen rules, gates, a small CLI, the executive chef's skill and the kitchen display, copied into each kitchen. Its source of truth is this site.
 - Source: jstack
 - Kitchen: Operations manual
 - Synonyms: the interface
@@ -133,19 +133,19 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 ## Orchestrator
 - Definition: The program that opens many agents, gives each a place to work, wakes one when another is done and shows them all to the chef, whichever agent harness each runs in. Lauren Tan's is Grok Bot; this site's chef uses nodeterm.
 - Source: jstack
-- Kitchen: The pass
+- Kitchen: none
 - Synonyms: agent orchestrator, canvas
 
 ## nodeterm
 - Definition: The orchestrator this site's chef uses: a canvas of agent sessions in any agent CLI, each in its own worktree, started when the sessions it waits on finish, linked back to the session that opened it, with a board of the work.
 - Source: tools
-- Kitchen: The pass
+- Kitchen: none
 - Synonyms: node terminal
 
 ## Grok Bot
 - Definition: Lauren Tan's orchestrator: routines a message or a webhook wakes, and the way she launches cloud agents. pstack's make-bot-ui skill builds a page whose buttons wake it.
 - Source: pstack
-- Kitchen: The pass
+- Kitchen: none
 - Synonyms: @Bot
 
 ## Chef
@@ -179,10 +179,10 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: claim
 
 ## Order
-- Definition: What the chef asked for, stated as a checkable predicate before any cooking starts.
+- Definition: What the chef asked for, stated as a checkable predicate before any cooking starts. A Ready card is an order, which the executive chef splits into slices.
 - Source: kitchen
 - Kitchen: Order
-- Synonyms: task, card, exit condition
+- Synonyms: task, exit condition
 
 ## Slice
 - Definition: One independently landable piece of an order, cooked by one cook.
@@ -195,6 +195,48 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Source: kitchen
 - Kitchen: Plate
 - Synonyms: change, diff, patch
+
+## Card
+- Definition: One piece of work as one Markdown file on the board (`.plans/<area>/cards/<ID>.md`), its slices inside it. The executive chef proposes it into Ideas; the chef refines and approves its words and acceptance items and moves it to Ready; cooks claim the items with evidence and hand it back for review.
+- Source: jstack
+- Kitchen: Card
+- Synonyms: ticket
+
+## Board
+- Definition: Every card of a kitchen in five lanes, Ideas, Ready, Doing, Review and Done, kept under `.plans/` and shown as the kitchen display's first screen. Only the chef moves a card to Ready or Done; every change is its own commit.
+- Source: jstack
+- Kitchen: Board
+- Synonyms: kanban
+
+## Brief
+- Definition: The written instructions a cook is opened with: first a line to read `worker.md`, then the cook's holder name, the bar, its files and its verification lanes.
+- Source: jstack
+- Kitchen: Brief
+- Synonyms: prompt
+
+## The pass
+- Definition: Where a cook hands in its plate: the cook's signal that its slice is done, so the executive chef can send it through the verification lanes.
+- Source: kitchen
+- Kitchen: The pass
+- Synonyms: pass event, handing in
+
+## Land
+- Definition: A plate's commits reach main. The executive chef lands each verified slice on the local main, one at a time; pushing and releasing stay with the chef.
+- Source: jstack
+- Kitchen: none
+- Synonyms: integrate, merge
+
+## Retire
+- Definition: A cook finishing its shift and ending. A cook that retires without handing in its plate is the case the kitchen watches for.
+- Source: kitchen
+- Kitchen: Retire
+- Synonyms: finish, end
+
+## Prep
+- Definition: The guided setup that makes a repo into a kitchen: run `../open-coding-tools/prep/prep` from the repo's root, or add `--plain` for plain text. Not the same as kitchen layout and prep.
+- Source: tools
+- Kitchen: none
+- Synonyms: setup
 
 ## Knives
 - Definition: Skills, small CLIs and verification tools. Every kitchen's CLI has the same fixed verbs.
@@ -212,7 +254,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Definition: Bug reports and requests arriving from outside the kitchen: the board, the issue list, chat.
 - Source: kitchen
 - Kitchen: Orders from the floor
-- Synonyms: outer loop, board
+- Synonyms: outer loop
 
 ## Verification lane
 - Definition: One check every plate passes, run by a cook that did not cook it: gates, invariants, live, review, and the kitchen's own.
@@ -263,13 +305,13 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms:
 
 ## Kitchen display
-- Definition: The local page where the chef sees each kitchen: orders, cooks, lanes, CI, invariants and statecharts, also readable by agents as JSON.
+- Definition: The local page, on 127.0.0.1, where the chef sees a kitchen: the board first, then the cooks, lane verdicts, the decision trail, faults, git and invariants. It reads the kitchen's own records, so agents see the same data.
 - Source: jstack
 - Kitchen: KDS (kitchen display system)
 - Synonyms: dashboard, dev dashboard, KDS, the chef's view
 
 ## Module
-- Definition: One screen of the kitchen display (orders, ci, cooks, states...) with its own sources, derive function, view and CLI text.
+- Definition: One screen of the kitchen display (board, cooks, trail, faults...) with its own sources, derive function and view.
 - Source: jstack
 - Kitchen: Screen
 - Synonyms: tab
@@ -299,13 +341,13 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms:
 
 ## doctor
-- Definition: The knife that says whether this machine and toolchain are ready, and whether telemetry is off.
+- Definition: A kitchen's own knife, not one of jstack's five verbs: says whether this machine and toolchain are ready, and whether telemetry is off.
 - Source: jstack
 - Kitchen: Opening checklist
 - Synonyms:
 
 ## ci-status
-- Definition: The knife that reports runs, queue and failures: local results first, GitHub only with ETag reads and a poll budget.
+- Definition: A kitchen's own knife, not one of jstack's five verbs: reports runs, queue and failures, local results first, GitHub only with ETag reads and a poll budget.
 - Source: jstack
 - Kitchen: All day
 - Synonyms: queue status
@@ -373,7 +415,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 ## Merge queue
 - Definition: The local queue that tests landing changes together and moves main; mstack's way a plate reaches main.
 - Source: tools
-- Kitchen: The pass
+- Kitchen: none
 - Synonyms:
 
 ## Self-hosted runner

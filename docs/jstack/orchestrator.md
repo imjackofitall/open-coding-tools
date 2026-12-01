@@ -44,6 +44,30 @@ Each need comes from the kitchen: one slice per cook at its own station, no poll
 | Taste with other cooks | `verify`: reviewers who each look through one lens |
 | Leave the irreversible to the chef | merging and "done" stay with the person |
 
+## Phone pushes
+
+nodeterm pushes to the chef's phone each time a session finishes a turn ("done") or waits on him ("needs you"). Its switches for that cover the whole machine, not one window, so a kitchen of ten omp sessions buzzed his phone ten times in a few minutes. jstack's omp bridge, `jstack/runtimes/omp/nodeterm-status.ts`, sorts what reaches the phone by who the session is.
+
+| Session | Reaches the phone | Canvas |
+|---|---|---|
+| A cook (`COOK_SLICE` set) | nothing, ever | working while it works, then no state |
+| The executive chef (any other omp session in a folder with `kitchen.config`) | its questions, tools waiting for his approval, and an order it says is done or blocked, with what it said | working while it works, then no state; idle after a "done", needs you after a "blocked" |
+| Any other omp session | every turn end, question and approval, as nodeterm's own omp bridge did | as before |
+
+The executive chef says an order is done or blocked with its `tell_chef` tool: the order's name, `done` or `blocked`, and one line the chef reads on his lock screen. The push goes when that turn ends. A turn that ends without it reaches no phone. The tool needs no approval, and only the chef's own session has it: its subagents don't, so they report back and it tells him. A question's push carries the first 120 characters of the question form's text.
+
+Why it works this way: in nodeterm every move into "done" pushes, and nothing can be marked done quietly. So a quiet turn end clears the session's state instead (nodeterm's copilot `SessionEnd` event), which pushes nothing. One cost: nodeterm's `--after` waits for "done", so it cannot wait on an omp cook. The pass's event file in `COOK_EVENTS` says when an omp cook is done.
+
+The bridge never waits on nodeterm, so a stuck nodeterm can't hold up an omp session: only the last post, as the session shuts down, is waited on, for half a second at most.
+
+nodeterm's own settings still apply on top: `mobilePushDone` must stay on for an order's "done" to arrive, and with `mobilePushPresenceAware` on, a push waits while the chef is at the Mac. `mobileLiveActivities` shows working sessions, cooks included, on the lock screen without an alert; turning it off removes those. nodeterm sends every move into working, needs you or done, and every end of one, to the Live Activity, whatever the session, so a cook can only stay off it by showing nothing on the canvas either.
+
+Install it once per machine, from jstack's own checkout (this repo's main checkout, not a station). It backs up the file there and points omp at jstack's copy:
+
+```sh
+f=~/.omp/agent/extensions/nodeterm-status.ts; [ -L "$f" ] || [ ! -e "$f" ] || mv "$f" "$f.bak-$(date +%Y%m%d%H%M%S)"; ln -sfn "$PWD/jstack/runtimes/omp/nodeterm-status.ts" "$f"
+```
+
 ## What jstack asks of an agent harness
 
 - **The kitchen rules from the repo** (`AGENTS.md`, `worker.md`), so every cook follows the same rules whatever agent harness it runs in.

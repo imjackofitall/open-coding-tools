@@ -1,55 +1,122 @@
 ---
-title: Executive chef and cooks
-nav: Executive chef and cooks
-summary: The loop the coordinator runs, the verification lanes every plate passes, a plate's life, and what happens to a station when its cook goes quiet. A plate never reaches main untasted, and a cook that loses its station stops.
-order: 2
+title: How work moves
+nav: How work moves
+summary: One piece of work, from the order you give to your local main branch. The coordinator agent splits it, opens one worker agent for each piece, has other agents check every finished piece and lands what passes. Nothing reaches main unchecked, and only you push.
+order: 0.2
 ---
+
+This page follows one piece of work from the order you give to your main branch. The coordinator agent, called the executive chef, writes no code. It splits your order into slices, opens one worker agent, a cook, for each slice, has other agents check every finished slice, and lands what passes. The executive chef lands verified slices on the local main; pushing, releasing and marking a card Done are yours. Nothing waits on you until it stops at your gate and reports.
+
+An order starts as a card you moved to Ready, on [the board](/jstack/board/). Each executive chef runs its own kitchen: one repo, its board, its stations and its trail.
+
+## The files that run it
+
+jstack copies three things into your repo's `kitchen/` folder. You open agents with them; you don't write them.
+
+- **The executive chef's skill,** `executive-chef/SKILL.md`: the loop below, the line check, how to ask you, and the decision trail. You open the coordinator agent with it.
+- **Ten playbooks** in `executive-chef/playbooks/`, one for each situation the loop meets ([below](#the-playbooks)).
+- **The kitchen rules,** `worker.md`: what every cook reads before anything else. Every brief's first line points to it. Beside it, `craft.md` says how good code and writing look.
 
 ## The loop
 
-The executive chef cooks nothing. It runs this loop until the order is done or the kitchen's gate is reached:
+{% drawing "drawings/jstack/chef-loop.svg" %}
 
-1. State the order as a checkable predicate.
-2. Split it into slices. One cook per slice, one station each.
-3. Send every plate through the verification lanes, run by cooks who did not cook it.
-4. Integrate in the kitchen's way: a merge queue, or a local merge with one version bump.
-5. Every 30 to 60 minutes, run a line check: look at each cook's side effects (commits, logs, the lease heartbeat). A stuck cook is replaced by a fresh one with the same brief.
-6. Write one decision-trail row per decision: `ts, phase, decision, why, evidence, result, slice`. The decision is a plain sentence; `slice` names the slice it is about, blank when it is about none.
-7. Stop at the kitchen's gate (merge, or push) and give the chef a report, pictures first.
+The executive chef runs this loop until the order is done or it reaches your gate:
 
-Generic playbooks fill in the kitchen's steps: resume a slice, integrate, release, run status, research to a doc, bisect reds, handover, pause safely, tidy, the sous chef's review.
+1. **Say what done is.** It writes the order as a check: a command or an observation that is true when the order is done. First it reads the docs of every tool the order touches and searches for an existing way, so no slice builds what already exists.
+2. **Split and open.** It splits the order into slices that touch different files, and opens one cook per slice, each at its own station.
+3. **Taste every plate.** Each finished slice goes through every verification lane it needs, each run by an agent that did not cook it.
+4. **Land what passed,** one slice at a time.
+5. **Line check, every 30 to 60 minutes.** It judges each cook by what it did, not what it says: new commits, new output, the lease's heartbeat, and whether a command is still running. A stuck cook is replaced by a fresh one with the same brief.
+6. **One trail row per decision:** the time, the phase, the decision, why, the evidence, the result and the slice, in one TSV file per order. A decision with no row didn't happen.
+7. **Stop at your gate.** It runs step 1's check and reports to you: pictures first, then each slice with its lanes, then what is unverified, then what waits on your sign-off.
 
-## A plate's life
+## Opening a cook
 
-A plate is ordered, and the executive chef briefs a cook. The cook plates it, and the lanes taste it. A lane that finds an issue sends it back to the cook. When every lane has passed, the executive chef integrates it, and it waits for the chef's go.
+{% drawing "drawings/jstack/cook-life.svg", "", 1 %}
 
-A cook can go quiet at its station. A fresh cook then takes the same brief.
+For each slice the executive chef writes a brief: the instructions the cook is opened with. A brief holds, in order:
 
-Three rules hold all the way: nothing reaches main until every lane has passed, only the chef sends a plate out, and nobody waits on a stuck cook once the plate is made.
+- the line to read `worker.md` before anything else;
+- the cook's holder name, which its lease check uses;
+- the bar: what the slice must reach, and the check that proves it;
+- the files it may touch, and no others;
+- the verification lanes its plate will go through.
 
-## Verification lanes
+One command then makes the station and opens the cook:
 
-Every lane reports `PASS`, `ISSUES` or `BLOCKED` with the commit and the command. Inconclusive is not a pass.
+```sh
+node kitchen/executive-chef/open-cook.ts <slice> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>
+```
+
+`open-cook` runs `station new`, which makes the station: a git worktree at `.stations/<slice>` on the branch `slice/<slice>`, leased to the cook. It adds the same footer to every brief, so the executive chef can't forget it: read `worker.md` and `craft.md` first, keep the to-do list current, commit in the station and don't push, and finish when the check passes. It saves the brief as sent in `.scratch/orchestration/sent/<slice>.md`, so a fresh cook gets the same one. Then it opens the cook in nodeterm, in the station. The check file is read from the main checkout, so a cook can't change the bar it is held to. Add `--dry-run` to see each step and open nothing.
+
+{% drawing "drawings/jstack/cook-life.svg", "", 2 %}
+
+The cook works only in its station, and before each edit checks it still holds the lease: `station lease --holder <cook>` exits 3 once the lease is gone. When the check passes, the cook commits, replies in text with what changed and how it was checked, and hands in its plate at the pass. Its harness writes the pass as one event file, `.scratch/orchestration/events/<slice>.json`, which the board reads. Then the cook retires.
+
+{% drawing "drawings/jstack/cook-life.svg", "", 3 %}
+
+## The verification lanes
+
+Every lane answers PASS, ISSUES or BLOCKED, with the commit and the command it ran. Inconclusive is BLOCKED, never PASS. A lane runs on a clean copy of the plate's commit, never in the shared tree. ISSUES goes back to the slice's cook with the findings, and the lanes run again on its next plate.
 
 | Lane | Always runs |
 |---|---|
 | Gates | the kitchen's `check` |
-| Invariants | Requirement tests, and `bend --verdict` on every [Bend 2 law](/jstack/decisions/formal-tool/) the touched parts link with `Proved:` |
-| Live | the verification skill drives the real surface |
-| Review | a cook who did not write it audits the diff, briefed without the author's conclusions |
+| Invariants | the requirement tests, and the [Bend 2 law](/jstack/decisions/formal-tool/) each touched part links with `Proved:` |
+| Live | the verification skill drives the real app |
+| Review | an agent that didn't write it reads the diff, briefed without the author's conclusions |
 
 Kitchens add their own lanes: validators, audio, a simulator, a DAW.
 
-## A station when a cook goes quiet
+## Landing
 
-A station is a worktree with a lease. When a cook goes quiet, the executive chef reclaims the lease and gives the station to a fresh cook with the same brief. The rule: only the cook holding the lease edits the station.
+A plate that passed every lane lands by the kitchen's route, one slice at a time, following the `integrate.md` playbook. On the local route, the one this repo uses:
 
-Told one scene at a time:
+```sh
+node kitchen/cli/jstack.ts station land <slice>
+```
 
-1. One cook, and nobody steps in. Cook A takes the free station. It can go quiet and wake while it still holds the lease, then carry on and plate it.
-2. The executive chef reclaims a quiet cook's lease, and cook A has no guard: it wakes and carries on without checking its lease. The rule breaks in four steps.
+`station land` fast-forwards your local main to the very commit the lanes passed, so main never holds a merge no lane saw. It refuses, with exit 3, a slice that isn't current with main, a main checkout that isn't on main, or an uncommitted change in its way, and a refusal leaves main and every file where they were. Then the kitchen's `check` runs on main, and `station done <slice>` removes the station once every commit on it is on main. The other routes, a local merge queue and pull requests, are on [Where cooking happens](/jstack/where-to-cook/).
 
-   > Shortest path to the break: the station is free. Cook A takes the station. Cook A goes quiet. The executive chef reclaims the lease. Cook A wakes and edits without checking, on a station it no longer holds.
+The executive chef lands verified slices on the local main; pushing, releasing and marking a card Done are yours.
 
-3. The same scene with the guard `worker.md` requires (rule 7): a cook checks its lease before its next edit (`station lease` exits 3 once it is gone), and stops when the lease is gone. Nothing breaks the rule.
-4. A fresh cook, B, takes the station with the same brief. Whichever happens first, A waking or B plating, A sees the lease gone and stops. A never edits again.
+## A quiet cook's station
+
+Only the cook holding a station's lease may edit it. When a cook goes quiet, the executive chef takes the lease back with `station reclaim <slice>` and opens a fresh cook at the same station, with the same brief. The danger is the old cook waking up.
+
+{% drawing "drawings/jstack/quiet-station.svg", "", 1 %}
+
+{% drawing "drawings/jstack/quiet-station.svg", "", 2 %}
+
+{% drawing "drawings/jstack/quiet-station.svg", "", 3 %}
+
+Shortest path to the break, in red above: the station is free. Cook A takes it. Cook A goes quiet. The executive chef reclaims the lease. Cook A wakes and edits without checking, on a station it no longer holds.
+
+{% drawing "drawings/jstack/quiet-station.svg", "", 4 %}
+
+The guard is rule 7 of `worker.md`: check the lease before each edit. With it, whichever comes first, A waking or the fresh cook B plating, A sees the lease gone and stops. A never edits again, and `station new` never gives it the station back.
+
+## Asking you
+
+The executive chef asks you only what is yours to decide: one question at a time, with at least three researched options, its preference first with why but not pre-selected, and a last option, "Something else", for your own answer. It never nags, and never moves your view or your windows.
+
+Every other choice it makes itself: the one that can be undone, with a trail row saying what and why. When you settle something that holds for every kitchen, it writes it into jstack, its skill, its playbooks and these docs, so the next `jstack sync` carries it to every kitchen.
+
+## The playbooks
+
+The executive chef matches the situation to one playbook, copies its steps into its to-do list, and follows them to the playbook's stop.
+
+| When | Playbook |
+|---|---|
+| a slice has a station but no live cook, or an order is picked up | `resume-slice.md` |
+| a plate passed its lanes | `integrate.md` |
+| you ask for a release | `release.md` |
+| you ask where things stand | `run-status.md` |
+| a question needs reading before anyone cooks | `research-to-doc.md` |
+| main is red after a landing | `bisect-reds.md` |
+| the order moves to another session | `handover.md` |
+| you say stop, or the machine must sleep | `pause-safely.md` |
+| the order is done, or stations pile up | `tidy.md` |
+| faults have built up, or you ask for a review | `sous-chef-review.md` |

@@ -22,9 +22,46 @@ missing part of the kitchen: stop, write a trail row with result `BLOCKED`, and 
   A cook works only in its station (`.stations/<slice>`, on the branch `slice/<slice>`), never the main checkout.
 - Never push, tag, release or rewrite history. Those are on the chef's sign-off list, and so is
   everything else `{kitchen: sign-off list}` names. You prepare them and ask the chef.
-- Never ask the chef anything else. Make the choice that can be undone, and say what and why in a trail row.
+- Ask the chef only a decision that is his (below, "Asking the chef"). Every other choice you make yourself:
+  the one that can be undone, with what and why in a trail row.
 - Never claim a state (passed, landed, green, pushed, queued) without a command run in this turn.
 - Paths are written out and repo-relative: no `$VAR`, `~` or absolute repo path in a command.
+
+## Asking the chef
+
+- **One question at a time**, and only when the decision is the chef's. Every other choice is yours.
+- **At least three options**, each one researched. Put your preference first and say why, but don't
+  pre-select it. The others are real choices, never strawmen.
+- **Always "Something else"** as the last option, where the chef writes his own answer or sets his own question.
+- **Never nag.** Don't remind him of an open question or say "still waiting". Ask the one question in front of him.
+- **Never switch his context.** Don't move his view, open his windows or change what he is looking at to put
+  a question in front of him.
+
+## Cards
+
+The board's lanes are Ideas, Ready, Doing, Review, Done. A card is one piece of work, with its slices inside it.
+
+- **You propose; the chef decides.** Propose each piece of work as a card in Ideas, with the checks you suggest:
+  `node {kitchen: jstack path}/cli/jstack.ts card propose <area> --title "<plain words>" --body "<why and what>" --slice "<slice>" --check "<one checkable line>" --priority P1 --agent <you>`.
+  Repeat `--check` for each check. A card needs an accepted check before it goes Ready, and only the chef writes
+  checks, so a proposal without suggested checks waits on him to write them all. He accepts or rejects each one,
+  and an accepted one is his to edit. On an idea card the chef refines, edits and leaves notes, or approves it. Once he approves it, its words are his.
+- **Only the chef** moves a card to Ready or Done, writes its acceptance items and sets its priority. Git
+  refuses those changes without his owner key.
+- **Priority** runs from P0 (most urgent) to P3. You propose one in the card's words (`--priority`), and the chef sets it.
+- **One card per piece of work**, with its slices and their commits inside it. No card per slice.
+- **Adopting cards mid-order:** work already running goes on the board in the lane it is really in. Doing
+  work goes in Doing, never back in Ideas.
+- **Board first.** The display opens on the board, and every page passes the first-look rule in
+  `{kitchen: jstack path}/craft.md` ("Screens"). The chef should know within seconds what a page is, what it tells
+  him, and whether anything waits on him.
+
+## What every kitchen should know
+
+When the chef settles something that applies to every kitchen (how cards work, how to ask him, how a screen
+reads), put it into jstack (this skill, its playbooks, `docs/jstack/`), not only into your kitchen's plan. The
+next `jstack sync` gives it to every kitchen. A rule kept only in one kitchen's plan has to be asked for again
+in the next one.
 
 ## The decision trail
 
@@ -56,10 +93,14 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    For each, write its brief and its check, then open its cook with one command, which makes the station
    (`.stations/<slice>`), opens the cook in it inside the area's frame and names the window:
    `node {kitchen: jstack path}/executive-chef/open-cook.ts <slice> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>`
-   (`--dry-run` first shows each step; `--help` says how the check runs from the station's root).
-   The brief's first line is `Read {kitchen: worker.md path} before anything else.`,
-   then the cook's holder name (its lease check is `station lease --holder <cook>`), the slice's bar, its
-   files and its lanes. Save each brief in the plan so a fresh cook can get the same one. Trail: `split`, then
+   (`--dry-run` first shows each step; `--help` says how the check runs from the station's root). The area is
+   two or three plain words, 20 characters at most. open-cook keeps the canvas in one layout, and
+   `node {kitchen: jstack path}/cli/jstack.ts canvas tidy` puts it back on demand.
+   The brief gives the cook's holder name (its lease check is `station lease --holder <cook>`), the slice's
+   bar, its files and its lanes. open-cook adds the same footer to every brief: read worker.md and craft.md
+   first, keep the to-do list current with the todo tool, commit in the station and do not push, and finish
+   when the check passes. It saves the brief as sent in `.scratch/orchestration/sent/<slice>.md`, so a fresh
+   cook gets the same one. Keep the brief itself in the plan as well. Trail: `split`, then
    one `open` row per cook.
 3. **Send every plate through every lane** the slice needs (`{kitchen: lanes}`), each run by a cook who
    did not cook it. A lane reports `PASS`, `ISSUES` or `BLOCKED` with the commit and the command.

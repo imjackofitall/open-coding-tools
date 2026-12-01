@@ -17,7 +17,9 @@ export type Priority = (typeof PRIORITIES)[number];
 export type Claim = { result: "pass" | "fail"; evidence: string; by: string; at: string; note: string | null };
 export type Verdict = { result: "pass" | "fail"; by: string; at: string; note: string | null };
 export type Item = { id: string; text: string; how: "command" | "look"; command: string | null; claim: Claim | null; verified: Verdict | null };
-export type Suggestion = { id: string; by: string; at: string; text: string; state: "open" | "accepted" | "rejected" };
+/** `kind`: a change to the card, or a check the agent suggests as an acceptance item. Accepting a check makes it one.
+ *  Optional only so a suggestion built in memory may leave it out; read and written, it is always there. */
+export type Suggestion = { id: string; by: string; at: string; kind?: "change" | "check"; text: string; state: "open" | "accepted" | "rejected" };
 export type Entry = { at: string; by: string; text: string };
 /** `body`: the human's words after the front matter. `file`: the card's path, relative to the repo root. */
 export type Card = {
@@ -90,9 +92,10 @@ function item(v: unknown, at: string): Item {
   return { id: str(o, "id", p), text: str(o, "text", p), how: one(o, "how", p, ["command", "look"] as const), command: maybe(o, "command", p), claim: claim(o.claim, `${p}claim`), verified: verdict(o.verified, `${p}verified`) };
 }
 function suggestion(v: unknown, at: string): Suggestion {
-  const o = obj(v, at, ["id", "by", "at", "text", "state"]);
+  const o = obj(v, at, ["id", "by", "at", "kind", "text", "state"]);
   const p = `${at}.`;
-  return { id: str(o, "id", p), by: str(o, "by", p), at: str(o, "at", p), text: str(o, "text", p), state: one(o, "state", p, ["open", "accepted", "rejected"] as const, "open") };
+  // A suggestion written before suggestions had a kind is a change.
+  return { id: str(o, "id", p), by: str(o, "by", p), at: str(o, "at", p), kind: one(o, "kind", p, ["change", "check"] as const, "change"), text: str(o, "text", p), state: one(o, "state", p, ["open", "accepted", "rejected"] as const, "open") };
 }
 function entry(v: unknown, at: string): Entry {
   const o = obj(v, at, ["at", "by", "text"]);
@@ -172,7 +175,7 @@ export function serialiseCard(c: Card): string {
       nested("claim", i.claim && [["result", i.claim.result], ["evidence", i.claim.evidence], ["by", i.claim.by], ["at", i.claim.at], ["note", i.claim.note]]) +
       nested("verified", i.verified && [["result", i.verified.result], ["by", i.verified.by], ["at", i.verified.at], ["note", i.verified.note]]),
   );
-  const suggestions = c.suggestions.map((s) => block([["id", s.id], ["by", s.by], ["at", s.at], ["text", s.text], ["state", s.state]], 4));
+  const suggestions = c.suggestions.map((s) => block([["id", s.id], ["by", s.by], ["at", s.at], ["kind", s.kind ?? "change"], ["text", s.text], ["state", s.state]], 4));
   const log = c.log.map((e) => block([["at", e.at], ["by", e.by], ["text", e.text]], 4));
   return `---\n${top}${list("acceptance", items)}${list("suggestions", suggestions)}${list("log", log)}---\n\n${c.body}`;
 }

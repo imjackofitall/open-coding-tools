@@ -1,0 +1,149 @@
+<svg class="art art-cook" viewBox="0 0 640 510" data-viewbox-1="0 0 640 196" data-viewbox-2="0 0 640 330" xmlns="http://www.w3.org/2000/svg">
+<!-- A cook's life, brief to landing, a series of three on "How work moves". Step 1: the executive
+     chef writes a brief, and open-cook makes the station, leases it to the cook and opens the cook
+     there. Step 2: the cook checks its lease before each edit, commits its plate with a reply and
+     hands it in at the pass. Step 3: the verification lanes taste it; ISSUES goes back to the cook,
+     PASS lands it on local main, and the station is removed. Follows executive-chef/SKILL.md,
+     open-cook.ts and playbooks/integrate.md. -->
+<!--only 1--><title>A brief, a station and a cook</title>
+<desc>The executive chef writes a brief. One command, open-cook, makes the station, leases it to the cook, and opens the cook there with the brief.</desc><!--/only-->
+<!--only 2--><title>The cook works and hands in its plate</title>
+<desc>The executive chef writes a brief, and open-cook makes the station, leases it and opens the cook there. New in this step: the cook checks it still holds the lease before each edit. When its check passes, it commits its plate, replies with what changed, and hands the plate in at the pass.</desc><!--/only-->
+<!--only 3--><title>The plate is tasted, then lands</title>
+<desc>The executive chef writes a brief, open-cook makes and leases the station and opens the cook, and the cook hands in its plate at the pass. New in this step: the verification lanes taste the plate. ISSUES sends it back to the cook, a dotted arrow. PASS lands it on local main, and the station is removed.</desc><!--/only-->
+<style>
+  .art-cook .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- The executive chef, with a clipboard -->
+<g class="wob" transform="translate(64,80) scale(.7)">
+  <path class="ln f-coord" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-16,-19 C-28,-22 -30,-44 -18,-47 C-17,-62 1,-64 5,-54 C14,-64 32,-55 24,-42 C32,-36 28,-20 16,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-30 -5,-38 -2,-43 M6,-20 C7,-30 6,-36 4,-40"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="0" y="142" width="128" height="24"/><text class="lbl" x="64" y="159" text-anchor="middle">Executive chef</text></g>
+
+<!-- writes a brief -->
+<g class="wob">
+  <path class="edge" d="M106,96 C126,90 148,90 166,94"/>
+  <path class="head" d="M156,86 L167,94 L156,102"/>
+</g>
+<text class="hand" x="138" y="76" text-anchor="middle">writes</text>
+<g class="lift">
+  <path class="ln f-paper" d="M176,64 L220,64 L220,118 L215,124 L209,118 L203,124 L198,118 L192,124 L187,118 L181,124 L176,118 Z"/>
+</g>
+<path class="ln fine" d="M183,76 L213,76 M183,86 L207,86 M183,96 L213,96 M183,106 L203,106"/>
+<g class="label"><rect class="tag" x="166" y="142" width="64" height="24"/><text class="lbl" x="198" y="159" text-anchor="middle">Brief</text></g>
+
+<!-- open-cook -->
+<g class="wob">
+  <path class="edge" d="M230,96 C252,90 276,90 298,96"/>
+  <path class="head" d="M288,87 L299,96 L288,104"/>
+</g>
+<text class="hand" x="264" y="76" text-anchor="middle">open-cook</text>
+
+<!-- The cook, behind its stove: the station, with its lease tag -->
+<g class="wob" transform="translate(390,66) scale(.7)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="wob">
+  <rect class="ln f-metal" x="312" y="100" width="156" height="8" rx="3"/>
+  <rect class="ln f-metal" x="318" y="108" width="144" height="34" rx="5"/>
+  <rect class="ln f-shade" x="334" y="116" width="112" height="20" rx="4"/>
+  <circle class="ln f-paper" cx="326" cy="114" r="2.6"/><circle class="ln f-paper" cx="454" cy="114" r="2.6"/>
+  <path class="ln" d="M468,112 L486,118"/>
+  <rect class="ln f-paper" x="486" y="108" width="62" height="24" rx="4"/>
+  <circle class="ln" cx="494" cy="120" r="2.4"/>
+</g>
+<text class="lbl" x="522" y="125" text-anchor="middle">lease</text>
+<g class="label"><rect class="tag" x="300" y="152" width="180" height="24"/><text class="lbl" x="390" y="169" text-anchor="middle">Cook at its station</text></g>
+
+<!--from 2-->
+<!-- checks the lease before each edit -->
+<g class="wob">
+  <path class="edge back" d="M424,38 C440,28 456,34 458,50"/>
+  <path class="head" d="M451,42 L458,51 L465,41"/>
+</g>
+<text class="hand" x="470" y="40">checks the lease</text>
+<text class="hand" x="470" y="64">before each edit</text>
+
+<!-- commits and replies: the plate -->
+<g class="wob">
+  <path class="edge" d="M390,182 C392,200 392,214 390,230"/>
+  <path class="head" d="M382,220 L390,231 L398,220"/>
+</g>
+<text class="hand" x="404" y="212">commits, replies</text>
+<g class="wob">
+  <path class="ln" d="M362,270 L418,270"/>
+  <path class="ln f-metal" d="M368,269 C368,244 412,244 412,269 Z"/>
+  <circle class="ln f-paper" cx="390" cy="243" r="3"/>
+  <rect class="ln f-paper" x="428" y="240" width="30" height="34" rx="2"/>
+  <path class="ln fine" d="M433,249 L453,249 M433,257 L449,257 M433,265 L453,265"/>
+</g>
+<g class="label"><rect class="tag" x="350" y="282" width="120" height="24"/><text class="lbl" x="410" y="299" text-anchor="middle">The plate</text></g>
+
+<!-- hands it in at the pass -->
+<g class="wob">
+  <path class="edge" d="M352,262 C320,254 284,254 246,262"/>
+  <path class="head" d="M256,254 L245,262 L256,270"/>
+</g>
+<text class="hand" x="300" y="244" text-anchor="middle">hands in</text>
+<g class="wob">
+  <rect class="ln f-metal" x="112" y="262" width="124" height="10" rx="3"/>
+  <path class="ln" d="M124,272 L124,290 M224,272 L224,290"/>
+  <path class="ln f-metal" d="M206,261 C206,247 226,247 226,261 Z"/>
+  <path class="ln" d="M216,247 L216,243"/>
+</g>
+<g class="label"><rect class="tag" x="124" y="282" width="88" height="24"/><text class="lbl" x="168" y="299" text-anchor="middle">The pass</text></g>
+<!--/from-->
+
+<!--from 3-->
+<!-- tasted in the verification lanes -->
+<g class="wob">
+  <path class="edge" d="M168,316 C170,328 170,338 168,350"/>
+  <path class="head" d="M160,340 L168,351 L176,340"/>
+</g>
+<g class="wob">
+  <rect class="ln f-check" x="48" y="358" width="240" height="20" rx="10"/>
+  <rect class="ln f-check" x="48" y="384" width="240" height="20" rx="10"/>
+  <rect class="ln f-check" x="48" y="410" width="240" height="20" rx="10"/>
+</g>
+<g class="label"><rect class="tag" x="78" y="440" width="180" height="24"/><text class="lbl" x="168" y="457" text-anchor="middle">Verification lanes</text></g>
+
+<!-- ISSUES goes back to the cook -->
+<g class="wob">
+  <path class="edge back" d="M296,366 C430,372 548,300 548,190 C548,170 520,152 482,146"/>
+  <path class="head" d="M493,139 L481,146 L492,154"/>
+</g>
+<text class="hand" x="560" y="300">ISSUES:</text>
+<text class="hand" x="560" y="324">back</text>
+
+<!-- PASS lands it on local main -->
+<g class="wob">
+  <path class="edge" d="M296,412 C330,420 352,430 370,442"/>
+  <path class="head" d="M358,441 L371,443 L366,431"/>
+</g>
+<text class="hand" x="314" y="452" text-anchor="end">PASS</text>
+<g class="wob">
+  <path class="ln f-metal" d="M384,464 L452,464 L444,470 L392,470 Z"/>
+  <path class="ln" d="M418,470 L418,484 M402,486 L434,486"/>
+  <path class="ln f-metal" d="M392,463 C392,432 444,432 444,463 Z"/>
+  <circle class="ln f-paper" cx="418" cy="431" r="3"/>
+</g>
+<g class="label"><rect class="tag" x="364" y="488" width="108" height="22"/><text class="lbl" x="418" y="504" text-anchor="middle">Local main</text></g>
+<text class="hand" x="470" y="440">lands; then</text>
+<text class="hand" x="470" y="464">station done</text>
+<!--/from-->
+</svg>

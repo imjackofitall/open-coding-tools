@@ -124,8 +124,14 @@ export async function change(root: string, id: string, action: Action, who: Acto
 
 /** A new card in `area`, status idea, owned by whoever made it. An agent's card is a proposal: its `agent` is the
  *  agent, so git's gate lets it in without the owner key, and the human refines it, sets its priority and moves it
- *  on. Its ID takes the next free number after the area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
-export async function create(root: string, input: { area: string; title: string; body?: string }, who: Actor, { dir = DIR, now = () => new Date(), owner }: Options = {}): Promise<Card> {
+ *  on. `checks` become its maker's suggested checks, open for the human to accept or reject. Its ID takes the next
+ *  free number after the area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
+export async function create(
+  root: string,
+  input: { area: string; title: string; body?: string; checks?: string[] },
+  who: Actor,
+  { dir = DIR, now = () => new Date(), owner }: Options = {},
+): Promise<Card> {
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(input.area)) throw new Refused(`${input.area} is not an area`);
   const readme = await fs.readFile(path.join(root, dir, input.area, "README.md"), "utf8").catch(() => "");
   const front = /^---\n([\s\S]*?)\n---/.exec(readme)?.[1];
@@ -146,7 +152,7 @@ export async function create(root: string, input: { area: string; title: string;
     created: at,
     updated: at,
     acceptance: [],
-    suggestions: [],
+    suggestions: (input.checks ?? []).map((t, n) => ({ id: `s${n + 1}`, by: who.name, at, kind: "check", text: oneLine(t, "A suggested check"), state: "open" })),
     log: [{ at, by: who.name, text: who.kind === "agent" ? "proposed" : "created" }],
     body: input.body ?? "",
   };

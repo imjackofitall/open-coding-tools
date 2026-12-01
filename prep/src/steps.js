@@ -9,7 +9,7 @@ export const KITCHEN = [
   { n: 2, name: "checkout", title: "the checkout", writes: "nothing" },
   { n: 3, name: "kitchen", title: "the kitchen", writes: "nothing" },
   { n: 4, name: "sync", title: "copy jstack in", writes: "kitchen/ (with kitchen/invariants-baseline.json), dashboard/" },
-  { n: 5, name: "team", title: "the team", writes: "kitchen.config" },
+  { n: 5, name: "team", title: "the team", writes: "kitchen.config, and its [commit] once you say yes" },
   { n: 6, name: "board", title: "the board", writes: ".plans/kitchen/ and its first card, each its own commit; .git/jstack/card.key" },
   { n: 7, name: "gates", title: "the gates", writes: ".claude/settings.json, git's core.hooksPath" },
   { n: 8, name: "card", title: "the kitchen's card", writes: "dashboard/dash.config.ts, dashboard/.gitignore, .gitignore" },
@@ -107,6 +107,9 @@ export function commands({ j, card = {}, version = "", plate = WRITES }) {
     initDry: [...init, "--dry-run"],
     // set -C: the shell refuses to write over a file that is there, so neither write ever clobbers the chef's own.
     team: ["sh", "-c", "set -C; cat > kitchen.config"],
+    // How this repo commits, read off its history by the kitchen's own copy; appended only once the chef says yes.
+    commitLearn: [...kcli, "commit", "learn", "--json"],
+    commitAdd: ["sh", "-c", "cat >> kitchen.config"],
     area: ["sh", "-c", `mkdir -p ${AREA.dir} && set -C && cat > ${AREA.readme}`],
     checkIgnoreArea: ["git", "check-ignore", "-q", AREA.readme],
     areaAdd: ["git", "add", "--", AREA.readme],
