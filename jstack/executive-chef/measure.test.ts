@@ -153,7 +153,28 @@ test("parsers read kitchen.config's shared paths, the fault log and git log, and
   ]);
 });
 
-test("the CLI measures a kitchen from its files, events (relative or absolute) and git", () => {
+test("MEASURE-2 shared-checkout and chef-attention faults count the causes the fault log files them under", () => {
+  const r = measure({
+    rows: [row("10:00", "review", "F1 and F2 filed")],
+    events: [],
+    faults: [
+      { id: "F1", source: "lane", cause: "two-on-one-thing" },
+      { id: "F2", source: "chef", cause: "cost-the-chef-attention" },
+      { id: "F3", source: "lane", cause: "check-missed-it" },
+    ],
+    commits: [],
+    ledgers: [],
+  });
+  assert.deepEqual([r.metrics.dirty_checkout_faults.ids, r.metrics.chef_attention_faults.ids, r.metrics.chef_corrections.ids], [["F1"], ["F2"], ["F2"]]);
+  assert.deepEqual(
+    r.hypotheses.map((h) => [h.id, h.number]),
+    [["H1", 0], ["H2", 1], ["H3", null], ["H4", 0], ["H5", 1], ["H6", 1]],
+  );
+});
+
+// A kitchen in SCRATCH: the coordinator's fix, a trail of three rows, a fault log of three causes, and AA1's pass
+// event in elsewhere/events.
+function kitchen() {
   fs.rmSync(SCRATCH, { recursive: true, force: true });
   fs.mkdirSync(path.join(SCRATCH, "jstack"), { recursive: true });
   const git = (...args: string[]) =>
@@ -177,7 +198,10 @@ test("the CLI measures a kitchen from its files, events (relative or absolute) a
     ["2026-01-01T10:30:00+00:00", "lane", "AA1 review", "", "F1", "ISSUES"],
   ];
   fs.writeFileSync(path.join(SCRATCH, "work/trail/order.tsv"), tsv.map((r) => `${r.join("\t")}\n`).join(""));
-  fs.writeFileSync(path.join(SCRATCH, "work/faults.tsv"), "id\tdate\tsource\tcause\nF1\t2026-01-01\tchef\tverified-in-dirty-checkout\n");
+  fs.writeFileSync(
+    path.join(SCRATCH, "work/faults.tsv"),
+    "id\tdate\tsource\tcause\nF1\t2026-01-01\tchef\tverified-in-dirty-checkout\nF2\t2026-01-01\tcoordinator\tcost-the-chef-attention\nF3\t2026-01-01\tlane\ttwo-on-one-thing\n",
+  );
   fs.writeFileSync(path.join(SCRATCH, "jstack/y.ts"), "2\n");
   git("add", "jstack/y.ts", "work/faults.tsv");
   git("commit", "-qm", "a fault and its fix");
@@ -186,14 +210,50 @@ test("the CLI measures a kitchen from its files, events (relative or absolute) a
   fs.mkdirSync(events, { recursive: true });
   fs.writeFileSync(path.join(events, "AA1.json"), '{"key":"AA1","result":"pass"}');
   fs.utimesSync(path.join(events, "AA1.json"), new Date("2026-01-01T10:15:00Z"), new Date("2026-01-01T10:15:00Z"));
+  return { sha, logged, events };
+}
 
+test("MEASURE-1 --json reports all six hypotheses, each with its number and the records it read", () => {
+  const { events } = kitchen();
+  const out = JSON.parse(execFileSync(process.execPath, [SCRIPT, "--json", "--events", events], { cwd: SCRATCH, encoding: "utf8" }));
+  const trail = "trail 3 work/trail/order.tsv";
+  const faults = "faults 3 work/faults.tsv";
+  const evs = "events 1 elsewhere/events";
+  assert.deepEqual(
+    out.hypotheses.map((h: { id: string; number: number | null; text: string; read: { record: string; count: number; from: string }[] }) => [
+      h.id,
+      h.number,
+      h.text,
+      h.read.map((r) => `${r.record} ${r.count} ${r.from}`),
+    ]),
+    [
+      ["H1", 1, "1 of 1 laned plates escaped", [evs, trail]],
+      ["H2", 1, "1: F2", [faults, trail]],
+      ["H3", 15, "median 15 min (max 15, n 1)", [evs, trail]],
+      ["H4", 2, "2 of 2 commits", ["git 2 git log --no-merges --since=2026-01-01T10:00:00+00:00", trail]],
+      ["H5", 2, "2: F1, F3", [faults, trail]],
+      ["H6", 1, "1: F1", [faults, trail]],
+    ],
+  );
+  for (const h of out.hypotheses) {
+    assert.ok(h.claim && h.metric && h.refuted_by, `${h.id} says what it claims, measures and is refuted by`);
+    assert.deepEqual(
+      h.by_wave.map((w: { wave: number; number: number | null }) => [w.wave, w.number]),
+      [[1, h.number]],
+      h.id,
+    );
+  }
+});
+
+test("the CLI measures a kitchen from its files, events (relative or absolute) and git", () => {
+  const { sha, logged, events } = kitchen();
   const out = JSON.parse(execFileSync(process.execPath, [SCRIPT, "--json", "--events", events], { cwd: SCRATCH, encoding: "utf8" }));
   assert.equal(out.source, "work/trail/order.tsv");
   assert.deepEqual(out.metrics.lane_escapes, { escapes: 1, plates: 1, escaped: ["AA1"], unlaned: [], no_event: [], unnamed: 0 });
   assert.deepEqual(out.metrics.wake_minutes, { median: 15, max: 15, answered: 1, unanswered: [] });
   // The second commit is named by no row; it writes the fault log, which only the coordinator writes.
   assert.deepEqual(out.metrics.coordinator_commits, { count: 2, at_least: 2, at_most: 2, shas: [logged, sha], cook: 0, unattributed: 0 });
-  assert.deepEqual([out.metrics.dirty_checkout_faults.count, out.metrics.chef_corrections.count], [1, 1]);
+  assert.deepEqual([out.metrics.dirty_checkout_faults.count, out.metrics.chef_corrections.count], [2, 1]);
 
   const text = execFileSync(process.execPath, [SCRIPT, "--events", "elsewhere/events"], { cwd: SCRATCH, encoding: "utf8" });
   assert.match(text, /^wave 1 .* 1 of 1 .* 15 \/ 15 \(1\)/m);
