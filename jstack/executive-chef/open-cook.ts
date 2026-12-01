@@ -11,13 +11,11 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
-import { areaName, type Call, nextSlot, nodeterm, parseList, SHIM, tidy } from "./canvas.ts";
-import { EVENTS, mainRoot, NODES, ORCH, overlaps, SENT, stationChanges } from "./kitchen.ts";
+import { areaName, type Call, guard, list, NodetermError, nextSlot, nodeterm, recorded, type Run, SHIM, tidy } from "./canvas.ts";
+import { cookOf, EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
 
 const STATIONS = ".stations";
-// Where each order keeps its records: the briefs as sent and the checks, beside its plan in plans/<order>-order.md.
-const ORDERS = "work/orders";
 // A slice's or an order's name: it becomes a folder, a branch and a file name.
 const NAME = /^[A-Za-z0-9][\w.-]*$/;
 // jstack's own folder, or kitchen/ in a kitchen: where worker.md and craft.md sit beside executive-chef/.
@@ -33,18 +31,22 @@ Opens one cook in its own station, wired to the kitchen:
   0. reads the files the brief owns, from its \`Owns: <paths>\` line, and refuses when another station has changed
      one (committed ahead of main, or uncommitted), naming the station and the files. No such line: a warning.
      A brief whose job is to merge a station says so with \`Merges: slice/<X>\`: X's files are its to take.
+     Refuses too when the slice's cook is still running (ps -ww), even if station reclaim released its lease.
   1. station new <slice> --holder <cook>: a worktree at .stations/<slice> on slice/<slice>, leased to the cook.
   2. writes the brief with the standard footer to ${SENT}/<slice>.md: read worker.md and craft.md first, keep
      the to-do list current, commit in the station and never push, write anything for the executive chef under
      $COOK_ORCH, finish when the check passes. Copies that brief and the check into the order's records,
      ${ORDERS}/<order>/briefs/<slice>.md and checks/<slice>.<ext>, for the executive chef to commit.
-  3. finds the top-level canvas frame titled <area>, or makes one around the new cook at the top level, never
-     inside the executive chef's frame. <area> is two or three plain words, 20 characters at most.
-  4. opens a nodeterm terminal in that frame, in the station, running kitchen.config's [team] cook with that brief.
-  5. names the terminal <title>, records its node in ${NODES}/<slice>.json (integrate closes it from there),
-     then snaps the canvas to its layout (jstack canvas tidy): the executive chef top left at the size the chef
-     gave it, the chef's view to its right, the areas in one row below both, 48 px apart, their windows 1028 by
-     1100 and 24 px apart.
+  3. finds the top-level canvas frame titled <area> that open-cook made, or makes one around the new cook at the
+     top level, never inside the executive chef's frame. <area> is two or three plain words, 20 characters at most.
+  4. opens a nodeterm terminal in that frame, in the station, running kitchen.config's [team] cook with that brief,
+     and waits up to 30 s for the cook's process. With none, it closes that window and opens one more; when that
+     one starts no cook either, it closes it too and fails, giving the cook's line to run by hand.
+  5. names the terminal <title>, records it and its area frame in ${NODES}/<slice>.json (integrate closes the
+     window from there), then snaps what open-cook made to its layout (jstack canvas tidy): the areas in one row
+     below the executive chef and the chef's view, 48 px apart, their windows 1028 by 1100 and 24 px apart.
+     Nothing open-cook did not make is moved: each canvas call runs between two lists of the canvas, and one that
+     moved anything else fails, naming it, and no call follows it.
      Framing, naming and tidying each run whatever the one before did; any that failed are named at the end.
 
 The station is a separate copy, so the cook's environment points back at the main checkout:
@@ -173,34 +175,104 @@ export function keepWithOrder(root: string, order: string, slice: string, sent: 
 export const nodeId = (reply: string) => /\bterm-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
 export const groupId = (reply: string) => /\bgroup-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
 
+// Requirement: COOK-1 One cook to a station
+// open-cook MUST refuse a slice whose cook is still running (its process, as kitchen.ts cookOf finds it in ps -ww),
+// even when station reclaim has released the lease, naming the pid and what to do, and make nothing. Two cooks in
+// one station overwrite each other's work (fault F33).
+// Scenario: WHEN a reclaimed station's cook process is still alive THEN open-cook refuses, naming its pid.
+// Relied on: COOK-1 a station whose cook is still running is refused, even after reclaim
+/** Why `slice` may not have another cook: its cook's process is alive. Null when it has none. */
+export function liveCook(procs: readonly Proc[], slice: string): string | null {
+  const cook = cookOf(procs, slice);
+  if (!cook) return null;
+  return `${slice}'s cook is still running (pid ${cook.pid}: ${cook.args}), so a second cook would share its station, even if its lease was reclaimed: close its window or kill ${cook.pid}, then open the cook again`;
+}
+
+// Requirement: COOK-2 A cook opened is a cook running
+// open-cook MUST see the cook's process (ps -ww, its command line naming the brief as sent) within 30 s of opening
+// its window. When none shows, it SHALL close that window and open one more, and when that one shows none either,
+// close it too and fail loudly. A window with no cook in it looks like a cook at work and is not.
+// Scenario: WHEN the cook's process shows on the second look THEN open-cook goes on with that window.
+// Scenario: WHEN no cook's process ever shows THEN each window is closed, the second is the last, and open-cook fails.
+// Relied on: COOK-2 a cook that shows on the second look is taken
+// Relied on: COOK-2 a cook that never starts has its window closed, one more try, then a loud failure
+/** How long a cook has to show in ps once its window opens, and how often to look. */
+export const START = { wait: 30_000, every: 1_000 };
+
+/** What open-cook runs against, passed in so the tests need no canvas, processes or clock. */
+export type Shell = { run: Run; ps: () => Proc[]; sleep: (ms: number) => void; now: () => number };
+
+/** The process started on `sent`, its `@<sent>` argument as plan() writes it, within START.wait, looking every
+ *  START.every; null when none shows. */
+export function cookStarted(sh: Shell, sent: string): Proc | null {
+  const end = sh.now() + START.wait;
+  const arg = ` @${sent} `;
+  for (;;) {
+    const cook = sh.ps().find((p) => ` ${p.args} `.includes(arg));
+    if (cook || sh.now() >= end) return cook ?? null;
+    sh.sleep(START.every);
+  }
+}
+
+/** Opens the cook's window, `open(n)` being the nth try's call, and returns it once its cook shows. With no cook,
+ *  closes it and tries once more. Each window it opens is added to `mine`, so the canvas steps may move it. */
+export function startCook(sh: Shell, open: (n: number) => Call, sent: string, mine: Set<string>): { node: string; reply: string } {
+  for (const n of [1, 2]) {
+    const call = open(n);
+    let reply: string;
+    try {
+      reply = sh.run(call);
+    } catch (e) {
+      if (e instanceof NodetermError && e.code === "moved-other") throw e;
+      throw new Error(`${(e as Error).message}\nIf the reply was lost, retry with the same request id:\n  ${shim(call)}`);
+    }
+    const node = nodeId(reply);
+    if (!node) throw new Error(`nodeterm opened no terminal: ${reply.trim()}`);
+    mine.add(node);
+    if (cookStarted(sh, sent)) return { node, reply };
+    sh.run(["close", `--node=${node}`]);
+  }
+  throw new Error(`no cook started on ${sent} within ${START.wait / 1000} s, in either of two windows; both are closed. Run the cook's line by hand to see why.`);
+}
+
 /** Steps 3 and 5 once the terminal is open: a new area frame at the end of the row when the area has none, the
- *  name, the tidy. Each runs whatever the one before did; returns the frame and the failures, in order. */
-export function settle(run: (c: Call) => string, node: string, frame: string | null, area: string, title: string) {
+ *  name, the tidy. Each runs whatever the one before did, unless it moved a node open-cook did not make: then
+ *  nothing more runs. Every change goes through `guard`; a frame made is added to `mine`. Returns the frame and
+ *  the failures, in order. */
+export function settle(run: Run, node: string, frame: string | null, area: string, title: string, mine: Set<string>) {
+  const go = guard(run, mine);
   const failed: string[] = [];
+  let stop = false;
   const step = (f: () => unknown) => {
+    if (stop) return;
     try {
       f();
     } catch (e) {
       failed.push((e as Error).message);
+      stop = e instanceof NodetermError && e.code === "moved-other";
     }
   };
   if (!frame)
     step(() => {
       // A terminal opens beside its opener, which may be inside the executive chef's frame: take it out first. One
       // already at the top level stays put: nodeterm refuses a move that moves nothing.
-      if (parseList(run(["list", "--geometry=on"])).find((n) => n.id === node)?.parent) run(["move", `--nodes=${node}`, "--group=top"]);
-      frame = groupId(run(["group", `--nodes=${node}`, `--label=${area}`]));
+      if (list(run).find((n) => n.id === node)?.parent) go(["move", `--nodes=${node}`, "--group=top"]);
+      frame = groupId(go(["group", `--nodes=${node}`, `--label=${area}`]));
+      if (!frame) return;
+      mine.add(frame);
       // At the end of the area row, so tidy keeps the row's order and puts the new area last.
-      if (frame) run(nextSlot(parseList(run(["list", "--geometry=on"])), frame));
+      go(nextSlot(list(run), frame));
     });
-  step(() => run(["rename", `--node=${node}`, `--title=${title}`]));
-  step(() => tidy(run));
+  step(() => go(["rename", `--node=${node}`, `--title=${title}`]));
+  step(() => tidy(run, false, mine));
   return { frame, failed };
 }
 
 // --- the shell -------------------------------------------------------------------------------------------
 
 const shim = (args: string[]) => `sh ${q(SHIM)} ${args.map(q).join(" ")}`;
+// open-cook runs straight through, so it waits for a cook by blocking, not by a timer.
+const sleep = (ms: number) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 type Args = { slice: string; brief: string; check: string; area: string; title: string; order?: string; holder: string; cost?: number; dryRun: boolean };
 
@@ -246,18 +318,21 @@ function run({ slice, brief, check, area, title, order, holder, cost, dryRun }: 
   const stations = owned ? (station("list", { cwd: root }).data?.stations ?? []) : [];
   const hit = owned && clash(owned, [slice, ...merged], stations, (s: { slice: string; path: string; head: string }) => stationChanges(root, path.join(root, s.path), s.head));
   if (hit) throw new Error(`station ${hit.slice} has changed ${hit.files.join(", ")}, which ${brief} owns: land or finish ${hit.slice} first, or give this slice other files (a brief that merges it says so: Merges: slice/${hit.slice})`);
+  const alive = liveCook(processes(), slice);
+  if (alive) throw new Error(alive);
   const p = plan({ root, slice, brief, check, cook: teamCook(config), todos, cost });
   const plans = path.join(root, "plans");
   const orders = order ? [order] : activeOrders(fs.existsSync(plans) ? fs.readdirSync(plans) : []);
   const kept = orders.length === 1 ? orders[0] : null;
   if (!kept) console.error(`open-cook: warning: no --order, and plans/ has ${orders.length ? `several orders (${orders.join(", ")})` : "no <order>-order.md"}, so the brief and check are kept in no order's records`);
   const requestId = `cook-${slice}-${randomBytes(4).toString("hex")}`;
-  const open = (frame: string | null) => [
+  // Each try its own request id: the same one again would hand back the window that started no cook.
+  const open = (frame: string | null, n: number) => [
     "open-terminal",
     `--cwd=${p.station}`,
     `--cmd=${p.cmd}`,
     ...(frame ? [`--group=${frame}`] : []),
-    `--request-id=${requestId}`,
+    `--request-id=${requestId}-${n}`,
     "--run-now", // last: an older shim takes the token after a flag as its value
   ];
 
@@ -268,9 +343,10 @@ function run({ slice, brief, check, area, title, order, holder, cost, dryRun }: 
             at ${p.station}
 2. brief    ${path.relative(root, p.sent)}: ${brief}, then the footer every cook gets:${footer(check).replace(/\n(?=.)/g, "\n            ")}
    order    ${kept ? `${ORDERS}/${kept}/briefs/${slice}.md and checks/${slice}${path.extname(check)}` : "(none: kept in no order's records)"}
-3. frame    the top-level frame titled ${JSON.stringify(area)}, or a new one made around the cook at the top level
-4. open     ${shim(open("<frame>"))}
-5. name     ${shim(["rename", "--node=<node>", `--title=${title}`])}, recorded in ${NODES}/${slice}.json
+3. frame    the top-level frame titled ${JSON.stringify(area)} that open-cook made, or a new one made around the cook at the top level
+4. open     ${shim(open("<frame>", 1))}
+            then up to ${START.wait / 1000} s for the cook's process; with none, the window closed and one more try
+5. name     ${shim(["rename", "--node=<node>", `--title=${title}`])}, recorded with its frame in ${NODES}/${slice}.json
 6. layout   jstack canvas tidy
 the cook, in ${p.station}:
   ${p.cmd}`);
@@ -284,19 +360,19 @@ the cook, in ${p.station}:
   const sent = sentBrief(text, check);
   fs.writeFileSync(p.sent, sent);
   const records = kept ? keepWithOrder(root, kept, slice, sent, check) : [];
-  const frame = parseList(nodeterm(["list", "--geometry=on"])).find((n) => n.kind === "group" && !n.parent && n.title === area)?.id ?? null;
-  let reply: string;
+  const mine = recorded(path.join(root, NODES));
+  const frame = list(nodeterm).find((n) => n.kind === "group" && !n.parent && n.title === area && mine.has(n.id))?.id ?? null;
+  let opened: { node: string; reply: string };
   try {
-    reply = nodeterm(open(frame));
+    opened = startCook({ run: guard(nodeterm, mine), ps: processes, sleep, now: Date.now }, (n) => open(frame, n), p.sent, mine);
   } catch (e) {
-    throw new Error(`${(e as Error).message}\nThe station is made and held by ${holder}. If the reply was lost, retry with the same request id:\n  ${shim(open(frame))}`);
+    throw new Error(`${(e as Error).message}\nThe station is made and held by ${holder}. The cook's line, from ${p.station}:\n  ${p.cmd}`);
   }
-  const node = nodeId(reply);
-  if (!node) throw new Error(`nodeterm opened no terminal: ${reply.trim()}`);
+  const { node, reply } = opened;
+  const done = settle(nodeterm, node, frame, area, title, mine);
   const record = path.join(root, NODES, `${slice}.json`);
   fs.mkdirSync(path.dirname(record), { recursive: true });
-  fs.writeFileSync(record, `${JSON.stringify({ slice, node, title })}\n`);
-  const done = settle(nodeterm, node, frame, area, title);
+  fs.writeFileSync(record, `${JSON.stringify({ slice, node, title, frame: done.frame })}\n`);
   console.log(`node     ${node} ${JSON.stringify(title)}, in frame ${done.frame ?? "(none made)"} ${JSON.stringify(area)}
 station  ${p.station}, held by ${holder}${records.length ? `\nrecords  ${records.join(", ")}` : ""}
 ${reply.trim()}`);

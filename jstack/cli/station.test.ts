@@ -6,6 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { type IntegrateArgs, integrate, type Shell } from "../executive-chef/integrate.ts";
+import { station as stationVerb } from "./jstack.ts";
 
 const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -224,4 +226,115 @@ test("STATION-5 a station's submodules are worktrees of the main checkout's, and
   assert.ok(!fs.existsSync(A));
   assert.deepEqual([git(REPO, "branch", "--list", "slice/*"), git(SUB, "branch", "--list", "slice/*")], ["", ""]);
   assert.equal(git(SUB, "worktree", "list").split("\n").length, 1);
+});
+
+// --- integrate, end to end in the throwaway repo: stand-ins run the suite, rebuild the display and tidy the canvas,
+// and the suite's stand-in commits on main as the executive chef does while a real suite runs. ---
+
+const ORIGIN = path.join(path.dirname(REPO), "origin.git");
+const TRAIL = "work/trail/o.tsv";
+function shell(during: (call: number) => void = () => {}, rebuild = { status: 0, output: "" }) {
+  const ran = { tests: 0, rebuilds: [] as string[] };
+  const sh: Shell = {
+    test: () => {
+      during(++ran.tests);
+      return { status: 0, output: "PASS stand-in suite\n" };
+    },
+    rebuild: (_root, command) => {
+      ran.rebuilds.push(command);
+      return rebuild;
+    },
+    tidy: () => {},
+  };
+  return { ran, sh };
+}
+const integrateA = (sh: Shell, more: Partial<IntegrateArgs> = {}) =>
+  integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: false, trail: TRAIL, cwd: REPO, ...more }, stationVerb, () => {}, sh);
+// The main checkout as integrate sees it: a pushable remote, a [display] rebuild, and a slice with one commit.
+function kitchen(sliceFile = "a.txt") {
+  git(path.dirname(REPO), "init", "-q", "--bare", ORIGIN);
+  git(REPO, "remote", "add", "origin", ORIGIN);
+  for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"]]) git(REPO, "config", k, v);
+  commit(REPO, "kitchen.config", '[display]\nrebuild = "the display rebuild"\n');
+  station(REPO, "new", "A", "--holder", "cook-a");
+  fs.mkdirSync(path.dirname(path.join(A, sliceFile)), { recursive: true });
+  commit(A, sliceFile, "a\n");
+}
+const onMain = (file: string) => {
+  fs.mkdirSync(path.dirname(path.join(REPO, file)), { recursive: true });
+  commit(REPO, file, `${file}\n`);
+};
+// Landed and pushed: main holds the slice's head, and the remote has main.
+function landed(r: { data: Record<string, any> | null }) {
+  assert.equal(r.data!.land.to, git(A, "rev-parse", "HEAD"));
+  git(REPO, "merge-base", "--is-ancestor", r.data!.land.to, "main");
+  assert.equal(git(REPO, "rev-parse", "main"), git(ORIGIN, "rev-parse", "main"));
+}
+
+test("INTEGRATE-1 main moving during the suite is merged in and landed, re-tested only for code", () => {
+  kitchen();
+  // A record lands on main during the suite: merged in and landed, with no second suite.
+  let { ran, sh } = shell((n) => n === 1 && onMain("work/note.md"));
+  let r = integrateA(sh);
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  assert.deepEqual([ran.tests, r.data!.tries, r.data!.tests.runs], [1, 2, 1]);
+  assert.notEqual(r.data!.tests.at, r.data!.land.to);
+  landed(r);
+  assert.ok(fs.existsSync(path.join(REPO, "work", "note.md")));
+
+  // Code lands on main during the suite: merged in, and the suite runs again before main moves.
+  commit(A, "b.txt", "b\n");
+  ({ ran, sh } = shell((n) => n === 1 && onMain("src/code.ts")));
+  r = integrateA(sh);
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  assert.deepEqual([ran.tests, r.data!.tries], [2, 2]);
+  assert.equal(r.data!.tests.at, r.data!.land.to);
+  landed(r);
+
+  // Main moves during every suite: three tries, then a refusal that says why, and main never takes the slice.
+  commit(A, "c.txt", "c\n");
+  ({ ran, sh } = shell((n) => onMain(`src/code${n}.ts`)));
+  r = integrateA(sh);
+  assert.deepEqual([r.exit, r.errors[0].code, ran.tests], [3, "main-kept-moving", 3]);
+  assert.ok(!fs.existsSync(path.join(REPO, "c.txt")));
+});
+
+test("INTEGRATE-2 a display landing rebuilds the display, and a failed rebuild is an issue", () => {
+  kitchen("jstack/dashboard/page.tsx");
+  // A failed rebuild: the landing stands, and the failure is reported with what the rebuild said.
+  let { ran, sh } = shell(undefined, { status: 1, output: "build: boom" });
+  let r = integrateA(sh);
+  assert.deepEqual([r.exit, r.errors.map((e) => e.code), ran.rebuilds], [1, ["rebuild-failed"], ["the display rebuild"]]);
+  assert.match(r.errors[0].message, /build: boom/);
+  landed(r);
+
+  // --no-rebuild skips it; a landing that leaves the display alone runs none.
+  commit(A, "jstack/dashboard/page.tsx", "b\n");
+  ({ ran, sh } = shell());
+  r = integrateA(sh, { noRebuild: true });
+  assert.deepEqual([r.exit, r.data!.rebuilt.result, ran.rebuilds], [0, "skipped", []]);
+  commit(A, "a.txt", "a\n");
+  ({ ran, sh } = shell());
+  r = integrateA(sh);
+  assert.deepEqual([r.exit, r.data!.rebuilt, ran.rebuilds], [0, null, []]);
+  commit(A, "jstack/dashboard/page.tsx", "c\n");
+  ({ ran, sh } = shell());
+  r = integrateA(sh);
+  assert.deepEqual([r.exit, r.data!.rebuilt.result, ran.rebuilds], [0, "done", ["the display rebuild"]]);
+  landed(r);
+});
+
+test("INTEGRATE-3 the order's records are committed and nothing else", () => {
+  kitchen();
+  fs.mkdirSync(path.join(REPO, "work", "orders", "o", "briefs"), { recursive: true });
+  fs.writeFileSync(path.join(REPO, "work", "orders", "o", "briefs", "A.md"), "the brief\n");
+  fs.writeFileSync(path.join(REPO, "chef.md"), "the chef's own\n");
+  const r = integrateA(shell().sh);
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  const records = ["work/orders/o/briefs/A.md", TRAIL];
+  assert.deepEqual(r.data!.records, records);
+  assert.match(git(REPO, "log", "-1", "--format=%s"), /^orders: A landed/);
+  assert.deepEqual(git(REPO, "show", "--name-only", "--format=", "HEAD").split("\n"), records);
+  assert.equal(git(REPO, "status", "--porcelain"), "?? chef.md");
+  landed(r);
 });

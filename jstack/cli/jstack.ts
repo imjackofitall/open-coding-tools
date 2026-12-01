@@ -1018,12 +1018,14 @@ function printIntegrate(d: Data) {
   if (d.dryRun) return console.log(`dry run: nothing changed\n${d.steps.map((s: string, i: number) => `${i + 1}. ${s}`).join("\n")}`);
   if (!d.land) return;
   const { land, tests } = d;
-  console.log(`${d.slice}: ${land.commits} commit${land.commits === 1 ? "" : "s"} landed${d.merged ? " after merging main in" : ""}; ${MAIN} is now ${land.to.slice(0, 12)}, was ${land.from.slice(0, 12)}
-tests    ${tests.passed} suites PASS at ${tests.at.slice(0, 12)}
+  console.log(`${d.slice}: ${land.commits} commit${land.commits === 1 ? "" : "s"} landed${d.merged ? " after merging main in" : ""}${d.tries > 1 ? ` on try ${d.tries}, as main moved meanwhile` : ""}; ${MAIN} is now ${land.to.slice(0, 12)}, was ${land.from.slice(0, 12)}
+tests    ${tests.passed} suites PASS at ${tests.at.slice(0, 12)}${tests.at === land.to ? "" : ", with only main's records merged in since"}
 push     ${d.pushed ? `${MAIN} pushed to ${d.remote}` : "not pushed"}
+rebuild  ${d.rebuilt ? `${d.rebuilt.result}: ${d.rebuilt.why}` : "not needed: the display's code did not change"}
 window   ${d.keptOpen ? "kept (--keep-open)" : d.closed.length ? `closed ${d.closed.join(", ")}` : "none closed"}
 station  ${d.done ? "removed" : "kept"}
-trail    ${d.trail}`);
+trail    ${d.trail}
+records  ${d.records.length ? `committed ${d.records.join(", ")}` : "none to commit"}`);
 }
 
 const ago = (s: number | null) => (s === null ? "never" : s < 120 ? `${s}s ago` : s < 7200 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`);
@@ -1184,9 +1186,10 @@ const VERBS: Record<string, Verb> = {
   },
   "commit learn": { help: "a [commit] read off this repo's recent history, as kitchen.config text to check and add", opts: {} },
   integrate: {
-    help: "land a finished plate: merge main in if it moved, test its head, station land, push main, close the retired cook's window, station done, a trail row, canvas tidy",
+    help: "land a finished plate: merge main in if it moved, test its head, station land (again if main moved meanwhile), push main, rebuild the chef's display, close the retired cook's window, station done, a trail row, commit the order's records, canvas tidy",
     opts: {
       "keep-open": { type: "boolean", help: "land what is committed and keep the cook's window and station: for a cook still working" },
+      "no-rebuild": { type: "boolean", help: "skip kitchen.config's [display] rebuild after a landing that changes the display" },
       trail: { type: "string", meta: "FILE", help: "the order's trail (default: the newest .tsv in kitchen.config's trail folder)" },
       "dry-run": { type: "boolean", help: "print the steps and change nothing" },
     },
@@ -1295,7 +1298,7 @@ export async function main(argv: string[]): Promise<number> {
   else if (verb === "integrate" || verb === "line-check") {
     const r =
       verb === "integrate"
-        ? integrate({ slice: a.positionals[0], keepOpen: !!a["keep-open"], dryRun: !!a["dry-run"], trail: a.trail }, station, (line) => console.error(line))
+        ? integrate({ slice: a.positionals[0], keepOpen: !!a["keep-open"], noRebuild: !!a["no-rebuild"], dryRun: !!a["dry-run"], trail: a.trail }, station, (line) => console.error(line))
         : lineCheck(station);
     env = envelope(name, r.exit, r.data, r.errors, r.sources);
   } else if (verb === "commit") {

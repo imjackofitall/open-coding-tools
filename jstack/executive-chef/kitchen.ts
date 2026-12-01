@@ -13,8 +13,11 @@ export const ORCH = ".scratch/orchestration";
 export const EVENTS = `${ORCH}/events`;
 // Each cook's brief as sent, the standard footer added: what the cook reads, and what a fresh cook is given again.
 export const SENT = `${ORCH}/sent`;
-// The canvas node each cook was opened in, by slice, so integrate closes the right window.
+// What open-cook made on the canvas, by slice: the cook's window and its area frame, so integrate closes the right
+// window and tidy moves only what open-cook made.
 export const NODES = `${ORCH}/nodes`;
+// Each order's records: the briefs and checks open-cook keeps, which integrate commits once a slice lands.
+export const ORDERS = "work/orders";
 
 /** One process: its pid, when it started (ms since the epoch) and its command line. */
 export type Proc = { pid: number; start: number; args: string };

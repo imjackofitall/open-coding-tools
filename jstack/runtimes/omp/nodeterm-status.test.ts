@@ -5,7 +5,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import nodetermStatus, { askText, type Event, HOOK_TIMEOUT_MS, policy, type Post, role } from "./nodeterm-status.ts";
+import { setImmediate as tick, setTimeout as sleep } from "node:timers/promises";
+import nodetermStatus, { askText, bridge, type Event, HOOK_TIMEOUT_MS, policy, type Post, role } from "./nodeterm-status.ts";
 
 // What nodeterm does with a post (its normalizeOpencode / normalizeCopilot, then the inbox): the state it sets,
 // and whether that state change sends a phone push. Done and needs-you push; working and a cleared state don't.
@@ -163,30 +164,48 @@ test("PUSH-2 tell_chef is the main session's alone and needs no approval", () =>
 	}
 });
 
+// Whether `p` has settled once the callbacks already due have run. A post nodeterm never answers, with its timeout
+// not yet fired, keeps a handler that waits on it pending however loaded the machine is.
+const settled = (p: unknown) => Promise.race([Promise.resolve(p).then(() => true), tick(false)]);
+
 test("PUSH-4 a nodeterm that never answers holds no turn up past the hook timeout", { timeout: 10_000 }, async () => {
 	// Accepts every connection and reads the request, then never answers: a beachballed nodeterm.
 	let posts = 0;
+	let arrived = () => {};
 	const sockets = new Set<net.Socket>();
 	const server = net.createServer((s) => {
 		sockets.add(s);
-		s.on("data", (d) => void (posts += d.toString().split("POST /hook/copilot").length - 1));
+		s.on("data", (d) => {
+			posts += d.toString().split("POST /hook/copilot").length - 1;
+			arrived();
+		});
 	});
+	const until = (n: number) => {
+		const { promise, resolve } = Promise.withResolvers<void>();
+		arrived = () => void (posts >= n && resolve());
+		arrived();
+		return promise;
+	};
 	server.listen(0, "127.0.0.1");
 	await once(server, "listening");
 	const { port } = server.address() as net.AddressInfo;
 	const undo = bridgeEnv({ NODETERM_NODE_ID: "n1", NODETERM_HOOK_PORT: String(port), NODETERM_HOOK_TOKEN: "t", COOK_SLICE: "NT2" });
+	// The hook timeout fires when the test says, not when a wall clock under load happens to reach it.
+	const timeout = new AbortController();
+	const asked: number[] = [];
 	try {
 		const omp = fakeOmp();
-		nodetermStatus(omp.pi);
-		let start = performance.now();
-		for (const event of ["session_start", "agent_start", "tool_execution_start", "agent_end"]) await omp.fire(event);
-		const turn = performance.now() - start;
-		// A turn event that waited on its post would wait out HOOK_TIMEOUT_MS: a tighter wall-clock bound only measures load.
-		assert.ok(turn < HOOK_TIMEOUT_MS, `a turn's events took ${turn} ms`);
-		start = performance.now();
-		await omp.fire("session_shutdown");
-		const shutdown = performance.now() - start;
-		assert.ok(shutdown < HOOK_TIMEOUT_MS + 250, `the shutdown clear took ${shutdown} ms`);
+		bridge(omp.pi, (ms) => (asked.push(ms), timeout.signal));
+		for (const event of ["session_start", "agent_start", "tool_execution_start", "agent_end"])
+			assert.ok(await settled(omp.fire(event)), `${event} waited on a post nodeterm never answers`);
+		await until(4);
+		// The shutdown clear waits on its post until the hook timeout, and no longer.
+		const shutdown = Promise.resolve(omp.fire("session_shutdown"));
+		await until(5);
+		assert.equal(await settled(shutdown), false, "the shutdown clear did not wait for its post");
+		assert.deepEqual(asked, Array(5).fill(HOOK_TIMEOUT_MS));
+		timeout.abort();
+		assert.equal(await Promise.race([shutdown.then(() => "cleared"), sleep(5_000, "held", { ref: false })]), "cleared");
 		// They were sent: nodeterm got every one, it just never answered.
 		assert.equal(posts, 5);
 	} finally {
