@@ -102,6 +102,9 @@ test("BOARD-5 the board opens as lanes by priority with Compact on and Done and 
   const byPriority = [card({ id: "B-1" }), proposed, card({ id: "B-3", priority: "P2" }), card({ id: "B-4", priority: "P0" })];
   expect(sortCards(byPriority, DEFAULT_PREFS.sort).map((c) => c.id)).toEqual(["B-4", "B-2", "B-3", "B-1"]);
   expect([priorityOf(proposed), priorityOf({ ...proposed, priority: "P3" }), priorityOf(card({}))]).toEqual([{ p: "P1", proposed: true }, { p: "P3", proposed: false }, null]);
+  // Waiting on you follows the same order: of ten proposals, P0 first, then by id in number order (KT-2 before KT-10).
+  const proposals = ["KT-10", "KT-2", "KT-1"].map((id, n) => card({ id, status: "idea", agent: "executive chef", body: `Proposed priority: P${n ? 0 : 1}.` }));
+  expect(waitingOnYou(proposals).map((c) => c.id)).toEqual(["KT-1", "KT-2", "KT-10"]);
 });
 
 test("BOARD-6 the live line says the card's cook, lane verdict and last logged step, from records only", () => {

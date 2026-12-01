@@ -57,10 +57,10 @@ export function asksOf(c: Card): Ask[] {
 /** How many things on the card are for the chef: the "n for you" on its head. */
 export const forYou = (c: Card) => asksOf(c).reduce((n, a) => n + a.n, 0);
 
-/** The cards that need the chef, most pressing first, then by id. Pure. */
+/** The cards that need the chef, most pressing first, then by priority (P0 first), then by id in number order. Pure. */
 export function waitingOnYou(cards: readonly Card[]): Card[] {
   const rank = (c: Card) => asksOf(c)[0]?.rank ?? Infinity;
-  return cards.filter((c) => asksOf(c).length).sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+  return cards.filter((c) => asksOf(c).length).sort((a, b) => rank(a) - rank(b) || rankOf(a) - rankOf(b) || a.id.localeCompare(b.id, undefined, { numeric: true }));
 }
 
 /** Everything these cards ask of the chef, summed by kind, as one plain sentence; null when nothing does. Pure. */
