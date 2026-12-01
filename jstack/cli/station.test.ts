@@ -38,7 +38,7 @@ beforeEach(() => {
   fs.writeFileSync(path.join(REPO, "node_modules", "dep", "index.js"), "main's\n");
   git(REPO, "init", "-q", "-b", "main");
   for (const [k, v] of [["core.hooksPath", "no-hooks"], ["maintenance.auto", "false"], ["gc.auto", "0"]]) git(REPO, "config", k, v);
-  fs.writeFileSync(path.join(REPO, ".gitignore"), "node_modules/\n");
+  fs.writeFileSync(path.join(REPO, ".gitignore"), "node_modules/\n.scratch/\n");
   fs.writeFileSync(path.join(REPO, "package.json"), "{}\n");
   git(REPO, "add", ".");
   git(REPO, "commit", "-qm", "base");
@@ -337,6 +337,43 @@ test("INTEGRATE-3 the order's records are committed and nothing else", () => {
   assert.deepEqual(git(REPO, "show", "--name-only", "--format=", "HEAD").split("\n"), records);
   assert.equal(git(REPO, "status", "--porcelain"), "?? chef.md");
   landed(r);
+});
+
+const trailRows = () => fs.readFileSync(path.join(REPO, TRAIL), "utf8").trim().split("\n").slice(1).map((l) => l.split("\t"));
+
+test("TASTE-1 integrate records a landing untasted, and tasted when a PASS names it", () => {
+  kitchen();
+  let r = integrateA(shell().sh);
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  assert.equal(r.data!.tasted, false);
+  assert.equal(trailRows().at(-1)![5], "untasted");
+  const recorded = fs.readFileSync(path.join(REPO, ".scratch/orchestration/landings.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(recorded.map((l) => [l.slice, l.from, l.to, l.head]), [["A", r.data!.land.from, r.data!.land.to, r.data!.land.to]]);
+
+  // A taster passed the cook's next head before it landed: that landing is done.
+  commit(A, "b.txt", "b\n");
+  const lane = path.join(REPO, ".scratch/orchestration/lanes/L-A");
+  fs.mkdirSync(lane, { recursive: true });
+  fs.writeFileSync(path.join(lane, "verdict.md"), `PASS ${git(A, "rev-parse", "--short", "HEAD")}\n\nChecked by L-A, who did not cook it.\n`);
+  r = integrateA(shell().sh);
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  assert.equal(r.data!.tasted, true);
+  assert.equal(trailRows().at(-1)![5], "done");
+});
+
+test("INTEGRATE-5 the landing note comes from a pushed landing's commits, and never from a failed one", () => {
+  kitchen("jstack/skill.md");
+  commit(A, "a.txt", "a\n");
+  let r = integrateA(shell().sh, { tell: "41700" });
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  // Only the commits that change jstack, by their subjects.
+  assert.equal(r.data!.note, `From repo's executive chef: landed in jstack, A, main ${r.data!.land.to.slice(0, 12)}, pushed to origin:\n- jstack/skill.md`);
+
+  // The push fails: main moved, but there is no note to claim it landed.
+  commit(A, "jstack/two.md", "2\n");
+  git(REPO, "remote", "set-url", "origin", path.join(path.dirname(REPO), "gone.git"));
+  r = integrateA(shell().sh, { tell: "41700" });
+  assert.deepEqual([r.data!.pushed, r.data!.note, r.errors[0].code], [false, null, "push-failed"]);
 });
 
 // --- a parent with a submodule, each with a bare remote, as a kitchen with submodules has. ---

@@ -41,10 +41,11 @@ import { parseStatus, type Result } from "../cli/commit.ts";
 import type { Envelope, StationArgs } from "../cli/jstack.ts";
 import { append } from "../trail/trail.ts";
 import { emptiedBy, type Node, NodetermError, nodeterm, ours, parseList, recorded as openCookRecords, tidy } from "./canvas.ts";
-import { cookOf, git, mainRoot, NODES, ORDERS, overlaps, processes } from "./kitchen.ts";
+import { cookOf, git, LANDINGS, LANES, type Landing, mainRoot, NODES, ORDERS, overlaps, passes, processes, tasted } from "./kitchen.ts";
 import { configTable, sharedPaths } from "./measure.ts";
 
-export type IntegrateArgs = { slice: string; keepOpen: boolean; dryRun: boolean; noRebuild: boolean; trail?: string; cwd?: string };
+/** `tell`: the agent the landing note is for; with it the note is the CLI's only standard output, and only once pushed. */
+export type IntegrateArgs = { slice: string; keepOpen: boolean; dryRun: boolean; noRebuild: boolean; trail?: string; cwd?: string; tell?: string };
 type Err = { code: string; message: string; fix: string };
 type Ran = { status: number | null; output: string };
 
@@ -60,7 +61,7 @@ const TEST = path.join(path.basename(PARTS), "test.sh");
 export const DISPLAY = fs.existsSync(path.join(PARTS, "dashboard")) ? path.join(path.basename(PARTS), "dashboard") : "dashboard";
 
 /** What integrate will do, in order, for --dry-run and for the chef reading along. */
-export function steps(slice: string, a: { keepOpen: boolean; noRebuild: boolean }, test: string, trail: string, rebuild: string | null): string[] {
+export function steps(slice: string, a: { keepOpen: boolean; noRebuild: boolean; tell?: string }, test: string, trail: string, rebuild: string | null): string[] {
   const st = `.stations/${slice}`;
   return [
     `merge   main into slice/${slice} in ${st}, if main has moved: refused if ${st} has uncommitted changes, or if the merge conflicts (aborted, the files named)`,
@@ -70,9 +71,11 @@ export function steps(slice: string, a: { keepOpen: boolean; noRebuild: boolean 
     a.noRebuild ? "rebuild skipped (--no-rebuild)" : rebuild ? `rebuild if the landing changes ${DISPLAY}/: ${rebuild}` : "rebuild none: kitchen.config has no [display] rebuild",
     a.keepOpen ? "close   skipped (--keep-open)" : "close   the cook's canvas window, if its cook has retired: by its recorded node, or the slice in its title; its area's frame too, in the same call, when it was the last window there",
     a.keepOpen ? "done    skipped (--keep-open)" : `done    jstack station done ${slice}, if its cook has retired`,
-    `trail   ${trail}: integrate, ${slice}, landed, the commits and the test result`,
+    `trail   ${trail}: integrate, ${slice}, landed, the commits and the test result: done once a taster's PASS in ${LANES}/ names the landed commit or the cook's head, untasted until then`,
     `records commit the uncommitted files in ${ORDERS}/ and ${trail}, by path, as one "orders: ..." commit, and push it`,
     "tidy    jstack canvas tidy",
+    `taste   the landing is recorded in ${LANDINGS}: line-check lists it until a taster's PASS names its commit`,
+    a.tell ? `tell    ${a.tell}: what landed in jstack and why (the landed commits' subjects), as the only standard output, and only once main is pushed` : "tell    no one (--tell <agent> writes the note for other kitchens)",
   ];
 }
 
@@ -91,17 +94,30 @@ export function windowsOf(nodes: readonly Node[], slice: string, recorded: strin
   return nodes.filter((n) => n.kind !== "group" && (n.id === recorded || word.test(n.title))).map((n) => n.id);
 }
 
-/** The trail row, in trail.ts's column order after ts: phase, decision, why, evidence, result, slice. */
-export function trailRow(slice: string, land: { from: string; to: string; commits: number }, tests: { at: string; passed: number }, issues: readonly Err[]): string[] {
+/** The trail row, in trail.ts's column order after ts: phase, decision, why, evidence, result, slice. A landing with
+ *  no issue is `done` once a taster passed it, and `untasted` until then (TASTE-1). */
+export function trailRow(slice: string, land: { from: string; to: string; commits: number }, tests: { at: string; passed: number }, issues: readonly Err[], tasted: boolean): string[] {
   const commits = `${land.from.slice(0, 12)}..${land.to.slice(0, 12)}, ${land.commits} commit${land.commits === 1 ? "" : "s"}`;
   return [
     "integrate",
     "landed",
     `${tests.passed} suites PASS at ${tests.at.slice(0, 12)}`,
     `jstack integrate ${slice}: ${commits}; test.sh --at ${tests.at.slice(0, 12)}${issues.length ? `; issues: ${issues.map((e) => e.code).join(", ")}` : ""}`,
-    issues.length ? "ISSUES" : "done",
+    issues.length ? "ISSUES" : tasted ? "done" : "untasted",
     slice,
   ];
+}
+
+// Requirement: INTEGRATE-5 other kitchens hear what landed only from a landing that was pushed
+// integrate --tell <agent> SHALL write, as its only standard output, a note of what landed in jstack and why, made
+// from its own result: the subjects of the landed commits that change jstack. It MUST write nothing there when main
+// was not pushed, or when no landed commit changes jstack, so a note never claims a landing that failed (F34).
+// Scenario: WHEN a pushed landing changes jstack THEN the note names main's commit and each commit's subject; WHEN the push failed THEN there is no note.
+// Relied on: INTEGRATE-5 the landing note comes from a pushed landing's commits, and never from a failed one
+/** The note for other kitchens: what landed in jstack and why, from the landed commits' subjects. Null with none. */
+export function landingNote(repo: string, slice: string, to: string, remote: string, subjects: readonly string[]): string | null {
+  if (!subjects.length) return null;
+  return [`From ${repo}'s executive chef: landed in jstack, ${slice}, main ${to.slice(0, 12)}, pushed to ${remote}:`, ...subjects.map((s) => `- ${s}`)].join("\n");
 }
 
 // --- the shell -------------------------------------------------------------------------------------------
@@ -167,7 +183,7 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   const rebuild = configTable(config, "display").rebuild ?? null;
   const trail = a.trail ?? currentTrail(root, config);
   const plan = steps(a.slice, a, TEST, trail ?? "<no trail: pass --trail>", rebuild);
-  if (a.dryRun) return { exit: DONE, data: { slice: a.slice, dryRun: true, steps: plan }, errors: [], sources };
+  if (a.dryRun) return { exit: DONE, data: { slice: a.slice, dryRun: true, steps: plan, tell: a.tell ?? null }, errors: [], sources };
   if (!trail) return stop(COULD_NOT_RUN, "no-trail", "kitchen.config's [paths.shared] trail folder has no .tsv", `jstack integrate ${a.slice} --trail <file>`);
 
   const ancestor = (x: string, y: string) => git(root, "merge-base", "--is-ancestor", x, y).status === 0;
@@ -240,6 +256,12 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
 
   // Main has moved: from here a failing step is an issue, and the rest still run.
   const issues: Err[] = [];
+  // Landed, so recorded, and untasted until a taster's PASS names the commit (TASTE-1).
+  const landing: Landing = { slice: a.slice, at: now(), from: land.from, to: land.to, head: s.head };
+  fs.mkdirSync(path.dirname(path.join(root, LANDINGS)), { recursive: true });
+  fs.appendFileSync(path.join(root, LANDINGS), `${JSON.stringify(landing)}\n`);
+  const wasTasted = tasted(landing, passes(root));
+  if (!wasTasted) say(`taste   no taster's PASS names ${land.to.slice(0, 12)} yet: untasted until one does`);
   const remote = git(root, "config", "--get", "branch.main.remote").stdout.trim() || "origin";
   // Every submodule ahead of its remote first, not only those this landing moved: an earlier landing may have left
   // one unpushed, and a pushed gitlink to a commit its remote lacks breaks every fresh clone.
@@ -252,6 +274,9 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   if (push) say(`push    ${remote} main`);
   if (!push) issues.push({ code: "push-skipped", message: `main is not pushed: its gitlink names a submodule commit that is not pushed`, fix: `git push ${remote} main  # once the submodule is pushed` });
   else if (push.status !== 0) issues.push({ code: "push-failed", message: push.stderr.trim(), fix: `git push ${remote} main` });
+  // Written from the result: only a pushed landing has a note, and only its commits that change jstack go in it.
+  const subjects = git(root, "log", "--no-merges", "--reverse", "--format=%s", `${land.from}..${land.to}`, "--", path.basename(PARTS)).stdout.split("\n").filter(Boolean);
+  const note = push?.status === 0 ? landingNote(path.basename(root), a.slice, land.to, remote, subjects) : null;
 
   // The chef's display runs main's code from its own checkout: a landing that changes it shows once it is rebuilt.
   let rebuilt: { command: string | null; result: "done" | "failed" | "skipped"; why: string } | null = null;
@@ -297,7 +322,7 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   }
 
   say(`trail   ${trail}`);
-  append(path.join(root, trail), trailRow(a.slice, land, tests!, issues));
+  append(path.join(root, trail), trailRow(a.slice, land, tests!, issues, wasTasted));
 
   // The order's records and the trail, by path: the chef's own uncommitted edits stay his.
   const status = git(root, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--", ORDERS, trail);
@@ -323,6 +348,6 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   } catch (e) {
     issues.push(canvasIssue(e, "tidying the canvas"));
   }
-  const data = { slice: a.slice, merged, tries, tests, land, pushed: push?.status === 0, remote, rebuilt, closed, done, keptOpen: a.keepOpen, trail, records: recorded ? records : [] };
+  const data = { slice: a.slice, merged, tries, tests, land, pushed: push?.status === 0, remote, rebuilt, closed, done, keptOpen: a.keepOpen, trail, records: recorded ? records : [], tasted: wasTasted, note, tell: a.tell ?? null };
   return { exit: issues.length ? ISSUES : DONE, data, errors: issues, sources };
 }

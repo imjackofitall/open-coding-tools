@@ -29,9 +29,11 @@ test("any FAIL line in test.sh's output is a failure", () => {
 test("the trail row says landed, the commits and the test result, and an issue makes it ISSUES", () => {
   const land = { from: "a".repeat(40), to: "b".repeat(40), commits: 2 };
   const tests = { at: "b".repeat(40), passed: 9 };
-  const row = trailRow("KX1", land, tests, []);
+  const row = trailRow("KX1", land, tests, [], true);
   assert.deepEqual(row, ["integrate", "landed", "9 suites PASS at bbbbbbbbbbbb", "jstack integrate KX1: aaaaaaaaaaaa..bbbbbbbbbbbb, 2 commits; test.sh --at bbbbbbbbbbbb", "done", "KX1"]);
-  assert.equal(trailRow("KX1", land, tests, [{ code: "push-failed", message: "", fix: "" }])[4], "ISSUES");
+  assert.equal(trailRow("KX1", land, tests, [{ code: "push-failed", message: "", fix: "" }], true)[4], "ISSUES");
+  // A landing no taster has passed yet is untasted, not done.
+  assert.equal(trailRow("KX1", land, tests, [], false)[4], "untasted");
 });
 
 test("--keep-open leaves the window and the station", () => {

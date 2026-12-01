@@ -3,6 +3,7 @@
 // missed, or a to-do list's progress off.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { passed, untasted } from "./kitchen.ts";
 import { cookSpend, flags, maxCost, progress, type Row, sessionBucket, sessionCost, sessionStart, stationSpend, table } from "./line-check.ts";
 
 const row = (r: Partial<Row>): Omit<Row, "flags"> => ({
@@ -30,6 +31,26 @@ test("a station with no cook and no finish event retired without a plate", () =>
   assert.deepEqual(flags(row({ finished: true })), []);
   const out = table([{ ...row({}), flags: ["retired without a plate"] }, { ...row({ slice: "B2", finished: true }), flags: [] }]);
   assert.match(out.split("\n")[0], /^1 of 2 stations need you$/);
+});
+
+test("TASTE-1 a landing no taster passed is untasted until a PASS names its commit", () => {
+  const landing = (slice: string, at: string, to: string, head: string) => ({ slice, at, from: "0".repeat(40), to, head });
+  const landed = [
+    landing("B2", "2026-12-01T03:00:00Z", "b".repeat(40), "b".repeat(40)),
+    landing("A1", "2026-12-01T01:00:00Z", "a".repeat(40), "c".repeat(40)),
+    landing("D4", "2026-12-01T02:00:00Z", "d".repeat(40), "e".repeat(40)),
+  ];
+  // Only a PASS counts: an ISSUES verdict, or a line that is not a verdict, names nothing.
+  const ok = passed(["ISSUES bbbbbbb", "PASS ccccccc", "the plate looks fine", "BLOCKED ddddddd"]);
+  assert.deepEqual(ok, ["ccccccc"]);
+  // A1 is tasted by its cook's head; the rest wait, oldest first.
+  assert.deepEqual(untasted(landed, ok).map((l) => l.slice), ["D4", "B2"]);
+  assert.deepEqual(untasted(landed, [...ok, "ddddddddd", "bbbbbbb"]).map((l) => l.slice), []);
+  const waiting = untasted(landed, ok).map((l, i) => ({ ...l, minutes: [180, 60][i] }));
+  const out = table([{ ...row({ finished: true }), flags: [] }], waiting);
+  assert.match(out.split("\n")[0], /^1 stations; 2 landings untasted, the oldest 3h ago$/);
+  assert.match(out, /untasted landings, oldest first[^\n]*\n {2}D4 {2}landed 3h ago {2}main dddddddddddd, the cook's head eeeeeeeeeeee\n {2}B2 /);
+  assert.match(table([{ ...row({ finished: true }), flags: [] }]).split("\n")[0], /^1 stations, nothing needs you$/);
 });
 
 test("spend is read from omp's folder for the station, and counts replies and side calls", () => {

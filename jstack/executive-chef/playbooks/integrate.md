@@ -18,13 +18,18 @@ submodule's main to the commit the slice's gitlink names, then main, so main's g
 main checkout's submodule has. A submodule gets every refusal main gets, and a refusal puts back any submodule
 already moved.
 
-1. Check every lane the slice needs has a `PASS` for the slice's current commit, `git rev-parse slice/<slice>`
-   (`{kitchen: where lane results live}`). A result for an older commit does not count. A lane run by a
-   cook in the slice's lease history (`station list --json`, `history`) does not count. Missing or not
-   `PASS`: refuse, and send the slice back with what is owed.
+1. Check no lane has said `ISSUES` or `BLOCKED` for the slice's current commit, `git rev-parse slice/<slice>`
+   (`{kitchen: where lane results live}`); one has: refuse, and send the slice back with what is owed. A lane
+   run by a cook in the slice's lease history (`station list --json`, `history`) does not count. No taster yet
+   does not hold the landing: it lands `untasted`, and is done only once a taster who did not cook it writes
+   `PASS <commit>` for the landed commit or the cook's head. `line-check` lists it, oldest first, until then, so
+   open its taster as you land it.
 2. See what it will do: `jstack integrate <slice> --dry-run`. Add `--keep-open` for a cook still working that
    committed part of its work: it lands what is committed and leaves the cook's window and station. Add
-   `--no-rebuild` to leave the chef's display as it is.
+   `--no-rebuild` to leave the chef's display as it is. For another kitchen that takes jstack, add
+   `--tell <agent> > agent://<agent>`: the note of what landed in jstack and why (the landed commits' subjects)
+   is then the only standard output, written only once main is pushed, so nothing is sent for a landing that
+   failed. Never write that note by hand.
 3. Land it: `jstack integrate <slice>`. In order, it:
    - merges main into `slice/<slice>` in the station if main has moved, and fast-forwards each station submodule
      to the gitlink the merge brings. It refuses a station with uncommitted changes, and a merge that conflicts:
@@ -48,7 +53,9 @@ already moved.
    - closes the cook's canvas window once its cook has retired, with its area's frame in the same call when it
      was the last window there, runs `station done <slice>`, which removes the
      submodules' worktrees and branches too, and appends the trail row (`integrate`, the slice, `landed`, the
-     commits, the test result) to the newest trail (`--trail <file>` for another).
+     commits, the test result) to the newest trail (`--trail <file>` for another). Its result is `done` when a
+     taster's PASS already names the landed commit or the cook's head, else `untasted`; every landing is also
+     recorded in `.scratch/orchestration/landings.jsonl`, which `line-check` reads.
    - commits the order's records, the uncommitted files under `work/orders/` and the trail, by path in one
      `orders: ...` commit, and pushes it. Every other uncommitted file stays yours. Then it runs `canvas tidy`.
 
