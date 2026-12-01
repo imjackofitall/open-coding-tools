@@ -25,10 +25,12 @@ An agent can suggest new words for a card's body or a slice at any point. Accept
 
 Every change to a card is its own commit, `card: <ID> <what>`, with a proof git's commit gate checks. A change only you may make also carries your owner key's signature, so no agent can pass one off as yours: [the interface reference, section 4](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/interface.md#4-gates-every-kitchen-keeps), on GitHub.
 
+The executive chef can edit the board for you too: merge, split, archive, reword, set a priority or size, decide a suggestion, and move cards between lanes. As you put it: "I hate that only the chef can edit the board, how about exec chefs can, I just get a history of things they have done?" Each of those changes is signed as the executive chef, never as you, and shows in the board's **History**, newest first, with who and when. Each has **Undo**, which puts the cards back as they were. The top bar counts the changes since you last looked. Only you give a verdict on a check, and Done still means every check passed. Cooks only take, claim and hand back.
+
 ## Where cards live
 
 A card is one file, `.plans/<area>/cards/<ID>.md`, so you can read and edit it like anything else, and its history is git's. An area groups cards, such as one part of your app. You work the board on its page, where every write acts as you: drag a card to another lane, add an idea yourself, or pass or fail a claim on the Verify page. Agents never write through the page.
 
 ## The card verbs
 
-Agents use `jstack card` instead: `list`, `show`, `propose`, `take`, `claim`, `suggest`, `review` and `log`. A verb the rules refuse says why and changes nothing.
+Agents use `jstack card` instead: `list`, `show`, `propose`, `take`, `claim`, `suggest`, `review` and `log`. The executive chef also has `merge`, `split`, `edit`, `archive`, `priority`, `size`, `decide`, `move` and `undo`, each with `--chef <name>`. A verb the rules refuse says why and changes nothing.

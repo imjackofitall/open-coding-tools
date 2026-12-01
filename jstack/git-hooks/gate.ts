@@ -16,8 +16,8 @@
 // A commit that changes `.plans/<area>/cards/` MUST be refused unless each changed card carries a Card-Write proof
 // (core/cards/proof.ts) for exactly that change, which only `jstack card` and the display make. A change only a human
 // makes (a new card other than an agent's proposed idea, a move to ready or done, a verdict, the words, the priority)
-// MUST also carry the owner key's signature. An agent's proposal is a new card in idea, with its agent set, no
-// priority and no acceptance items.
+// MUST also carry the owner key's signature, or, for anything but a verdict, the executive chef's proof (CARD-5).
+// An agent's proposal is a new card in idea, with its agent set, no priority and no acceptance items.
 // A card is never deleted, and nothing but cards lives in a cards/ folder.
 // Scenario: WHEN an agent edits a card file by hand and commits it THEN the commit is refused.
 // Scenario: WHEN an agent signs a move to ready with the card key alone THEN the commit is refused.
@@ -160,8 +160,17 @@ async function cards(message: string, rows: Row[]): Promise<string[]> {
     if (!why) continue;
     const pub = proof.ownerPublic(ROOT);
     const o = seals.find((p) => p.kind === "Card-Owner" && p.rel === r.rel && p.old === r.old && p.next === r.next);
-    if (!pub || !o || !proof.ownerSigned(pub, r.rel, r.old, r.next, o.seal))
-      out.push(`${r.rel}: ${why}, and only the human does that, on the board with the owner key (dash open asks for it once).${pub ? "" : " This clone has no owner key yet: dash install makes one."}`);
+    if (pub && o && proof.ownerSigned(pub, r.rel, r.old, r.next, o.seal)) continue;
+    // The executive chef may make it for the human, but never a verdict.
+    const chef = proof.chefKey(ROOT);
+    const c = seals.find((p) => p.kind === "Card-Chef" && p.rel === r.rel && p.old === r.old && p.next === r.next);
+    const cmac = chef && c ? Buffer.from(proof.chefMacOf(chef, r.rel, r.old, r.next), "hex") : null;
+    const signed = !!cmac && !!c && c.seal.length === cmac.length * 2 && timingSafeEqual(cmac, Buffer.from(c.seal, "hex")) && !!proof.chefOf(message);
+    const owners = rules.ownerOnly(before?.ok ? before.card : null, now.card);
+    if (signed && !owners) continue;
+    out.push(
+      `${r.rel}: ${signed ? owners : why}, and only the human does that${signed ? "" : " (or the executive chef for him, through jstack card --chef)"}, on the board with the owner key (dash open asks for it once).${pub ? "" : " This clone has no owner key yet: dash install makes one."}`,
+    );
   }
   return out;
 }

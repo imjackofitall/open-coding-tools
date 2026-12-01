@@ -20,11 +20,11 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
   const note = line.nullable().optional();
   const words = z.object({ was: z.string(), to: z.string().max(100_000) });
 
-  // The reply carries the card as written, so the page shows it at once, not at the stream's next tick.
-  const done = async (run: () => Promise<Card>): Promise<Written> => {
+  // The reply carries the cards as written, so the page shows them at once, not at the stream's next tick.
+  const done = async (run: () => Promise<Card | Card[]>): Promise<Written> => {
     try {
-      const card = await run();
-      return { ok: true, text: card.id, value: card };
+      const cards = [await run()].flat();
+      return { ok: true, text: cards.map((c) => c.id).join(", "), value: cards };
     } catch (e) {
       if (e instanceof Refused) return { ok: false, why: e.message };
       throw e;
@@ -56,6 +56,15 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
         done(async () => {
           const { create } = await store();
           return create(root, input, who, { dir, owner });
+        }),
+    }),
+    // Undo a card commit the board's History lists: each card back as it was, in one commit you sign.
+    undo: spec({
+      input: z.object({ sha: z.string().regex(/^[0-9a-f]{7,40}$/, "not a commit") }),
+      run: (input, { root, owner }) =>
+        done(async () => {
+          const { undo } = await store();
+          return undo(root, input.sha, who, { dir, owner });
         }),
     }),
     // The title, the words or both, as one commit; `was` is each as the page showed it.

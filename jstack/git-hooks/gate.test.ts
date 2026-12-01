@@ -173,6 +173,34 @@ test("CARD-1 a write of several steps lands as one commit: an approval of five c
   assert.equal(git("status", "--porcelain").stdout, "");
 });
 
+test("CARD-5 an executive chef's merge is one signed commit, and its undo puts both cards back", () => {
+  writeOwnerPublic(k, publicOf(newSeed())!);
+  const card = (...argv: string[]) => spawnSync(process.execPath, [JSTACK, "card", ...argv, "--kitchen", k, "--json"], { encoding: "utf8" });
+  const both = () => [".plans/studio/cards/PS-12.md", CARD].map((rel) => fs.readFileSync(path.join(k, rel), "utf8"));
+  const was = both();
+  // A cook has no such verb: without --chef it is a usage error, and nothing changes.
+  assert.equal(card("merge", "PS-13", "PS-12").status, 2);
+  let before = head();
+  const r = card("merge", "PS-13", "PS-12", "--chef", "executive-chef");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(git("rev-list", "--count", `${before}..HEAD`).stdout.trim(), "1");
+  assert.equal(git("show", "--format=", "--name-only", "HEAD").stdout.trim().split("\n").sort().join(" "), `.plans/studio/cards/PS-12.md ${CARD}`);
+  assert.equal(subject(), "card: PS-13 merged PS-12 into it; PS-12 archived; merged into PS-13");
+  assert.match(git("log", "-1", "--format=%B").stdout, /^Card-By: executive-chef$/m);
+  assert.match(text(), /## From PS-12: Board: open it fast/);
+  // Undo, by the executive chef here (the board's History does it with the owner key): one commit, both back.
+  const merged = head();
+  before = merged;
+  const u = card("undo", merged.slice(0, 7), "--chef", "executive-chef");
+  assert.equal(u.status, 0, u.stdout + u.stderr);
+  assert.equal(git("rev-list", "--count", `${before}..HEAD`).stdout.trim(), "1");
+  assert.match(subject(), new RegExp(`^card: PS-12 undid ${merged.slice(0, 7)} \\(PS-13 merged PS-12 into it`));
+  const [ps12, ps13] = both().map((t) => t.replace(/\nupdated: .*\n/, "\n").replace(/\nlog:[\s\S]*?\n---/, "\n---"));
+  const [w12, w13] = was.map((t) => t.replace(/\nupdated: .*\n/, "\n").replace(/\nlog:[\s\S]*?\n---/, "\n---"));
+  assert.deepEqual([ps12, ps13], [w12, w13]);
+  assert.equal(git("status", "--porcelain").stdout, "");
+});
+
 test("CARD-1 a refused commit puts the card back", async () => {
   // No owner key in this clone at all: the human-only move cannot be signed, so git refuses it.
   const before = [head(), text()];
