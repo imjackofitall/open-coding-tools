@@ -23,7 +23,10 @@ test("DASH-54 this repo's display reads this repo's trail and faults and never s
   expect(faults.causes.length).toBeGreaterThan(0);
 
   for (const [m, s] of [[byId.get("trail")!, trail], [byId.get("faults")!, faults]] as const) {
-    expect(m.text(s).flat().filter((cell: string) => /sample/i.test(cell))).toEqual([]);
+    // A record may quote the word (a trail row about the sample pages); the display's own words never say it.
+    const recorded = new Set<string>();
+    JSON.stringify(s, (_, v) => (typeof v === "string" && recorded.add(v), v));
+    expect(m.text(s).flat().filter((cell: string) => /sample/i.test(cell) && !recorded.has(cell))).toEqual([]);
   }
   for (const m of modules) expect(`${m.title} ${m.summary}`).not.toMatch(/sample/i);
 });

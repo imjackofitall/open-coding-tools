@@ -60,7 +60,8 @@ Reply with one JSON object and nothing else, in exactly this shape:
 Use null for "cooks" or "landed" when the screen shows none of them, and null for any number it does not show.`;
 
 const up = (s: string) => s.trim().toUpperCase();
-const sameCommit = (a: string | null, b: string | null) => !!a && !!b && a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a));
+// A plate whose lane named no commit is read right as null; one that names a commit must match it.
+const sameCommit = (a: string | null, b: string | null) => (a === null && b === null) || (!!a && !!b && a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a)));
 
 /** Scores one answer against the truth. Pure. Each question is all or nothing. */
 export function score(a: Answers, t: Answers): Scored {

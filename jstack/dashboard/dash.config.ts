@@ -1,5 +1,5 @@
 // open-coding-tools' own display: this repo's records, read from its root, with nothing marked as sample. Only
-// modules this repo has real records for: its trail and fault log ([paths.shared] in the root kitchen.config), git,
+// modules this repo has real records for: the first screen (now), its trail and fault log ([paths.shared] in the root kitchen.config), git,
 // deploys and this computer. In a kitchen this file is the kitchen's own, written by `dash init`; jstack sync never
 // copies it.
 // NEXT_PUBLIC_DASH_SAMPLE=1, set for both the build and the start, shows the sample kitchen instead
@@ -8,7 +8,8 @@
 //
 // Requirement: DASH-54 This repo's display shows this repo's records, never marked as sample
 // Unless NEXT_PUBLIC_DASH_SAMPLE is 1, the display SHALL read the trail and fault log the root kitchen.config
-// names, and no module's name, summary or text MAY say "sample".
+// names, and no module's name, summary or text MAY say "sample" in its own words. A record that quotes the word
+// is shown as written.
 // Scenario: WHEN the display starts with no environment set THEN Trail shows kitchen-and-team's decisions, unmarked.
 // Relied on: DASH-54 this repo's display reads this repo's trail and faults and never says sample
 import { readShared } from "./core/config";
@@ -18,6 +19,7 @@ import { type DoraAdapter, dora } from "./modules/dora";
 import { faults } from "./modules/faults";
 import { commands as gitCommands, git } from "./modules/git";
 import machine, { commands as machineCommands } from "./modules/machine";
+import { now } from "./modules/now";
 import { overview } from "./modules/overview";
 import { trail } from "./modules/trail";
 
@@ -33,7 +35,7 @@ const own = defineConfig({
   repo: { root: process.env.DASH_ROOT ?? "../..", remote: "origin" },
   port: Number(process.env.DASH_PORT ?? 3333),
   design: { scheme: "sketchbook" },
-  modules: ["overview", "trail", "faults", "git", "dora", "machine"],
+  modules: ["now", "overview", "trail", "faults", "git", "dora", "machine"],
   adapters,
   github: { pollSeconds: 45, hourlyCap: 60 },
 });
@@ -42,9 +44,11 @@ const own = defineConfig({
 const shared = readShared(own.repo.root);
 const decisions = trail(shared);
 const delivery = dora(adapters.dora);
-const others = [decisions.module, faults(shared), git(own.repo), delivery.module, machine];
+// The first screen: this repo's cards, trail, faults and to-do lists, the coordinator's events and lanes, and measure.ts.
+const first = now({ shared, cards: ".plans", events: ".scratch/orchestration/events", lanes: ".scratch/orchestration/lanes", measure: ["node", "jstack/executive-chef/measure.ts", "--json"] });
+const others = [first.module, decisions.module, faults(shared), git(own.repo), delivery.module, machine];
 
 const isSample = process.env.NEXT_PUBLIC_DASH_SAMPLE === "1";
-export const modules = isSample ? sample.modules : [overview(others), ...others];
-export const commands: Record<string, CommandSpec> = isSample ? sample.commands : { ...decisions.commands, ...gitCommands, ...delivery.commands, ...machineCommands };
+export const modules = isSample ? sample.modules : [first.module, overview(others), ...others.slice(1)];
+export const commands: Record<string, CommandSpec> = isSample ? sample.commands : { ...first.commands, ...decisions.commands, ...gitCommands, ...delivery.commands, ...machineCommands };
 export default isSample ? sample.default : own;

@@ -169,11 +169,11 @@ type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null;
 
 /** Lists every `<name>.json` in a folder: `find <dir> -print -exec cat {} ;` prints each path line, then the file. */
-const findJson = (d: string): CommandSpec => ({ argv: ["find", d, "-maxdepth", "1", "-name", "*.json", "-print", "-exec", "cat", "{}", ";"], ttl: 10_000 });
+export const findJson = (d: string): CommandSpec => ({ argv: ["find", d, "-maxdepth", "1", "-name", "*.json", "-print", "-exec", "cat", "{}", ";"], ttl: 10_000 });
 
 /** A find over a folder: pending until it has run, no folder as no files (quiet, not a failure), any
  *  other failure as missing. */
-function found(ran: Ran, d: string): { stdout: string; missing: Missing[]; pending: boolean } {
+export function found(ran: Ran, d: string): { stdout: string; missing: Missing[]; pending: boolean } {
   if (!ran.done) return { stdout: "", missing: [], pending: true };
   if (ran.code !== 0 && /no such file/i.test(ran.stderr)) return { stdout: "", missing: [], pending: false };
   if (ran.code !== 0) return { stdout: "", missing: [{ file: `${d}/*.json`, why: `find exited ${ran.code}: ${(ran.stderr || ran.stdout).trim().split("\n")[0]!.slice(0, 200)}` }], pending: false };

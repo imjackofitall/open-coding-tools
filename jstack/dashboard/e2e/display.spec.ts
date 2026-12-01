@@ -15,21 +15,21 @@ test("loads, switches by key, says Reconnecting, stays local, reads in light, da
   const live = page.locator("header .live");
   const h1 = page.getByRole("heading", { level: 1 });
 
-  // The sample kitchen lists overview, orders, cooks, git, machine, then ci, which has no module.
+  // The sample kitchen lists now, overview, orders, cooks, git, machine, then ci, which has no module.
   await page.goto("/");
-  await expect(h1).toHaveText("Overview");
+  await expect(h1).toHaveText("Now (sample)");
   await expect(live).toHaveText("Live");
 
   await test.step("keys switch modules, and a listed module with no code says so", async () => {
-    await page.keyboard.press("5");
+    await page.keyboard.press("6");
     await expect(h1).toHaveText("Machine");
     await expect(page.locator("main")).toContainText(/Cores|sysctl/);
-    await page.keyboard.press("6");
+    await page.keyboard.press("7");
     await expect(h1).toHaveText("CI");
     await expect(page.locator("main .missing")).toContainText("no module has that id");
     expect(new URL(page.url()).hash).toBe("#ci");
     await page.keyboard.press("1");
-    await expect(h1).toHaveText("Overview");
+    await expect(h1).toHaveText("Now (sample)");
   });
 
   await test.step("a dropped stream shows Reconnecting, never Live, and recovers", async () => {
@@ -52,7 +52,7 @@ test("loads, switches by key, says Reconnecting, stays local, reads in light, da
     }
     expect(seen[0], "dark mode changed nothing").not.toBe(seen[1]);
     // Every module on the phone, with its data in (a wide table must scroll inside its sheet).
-    for (const key of ["2", "3", "4", "5", "6"]) {
+    for (const key of ["2", "3", "4", "5", "6", "7"]) {
       await page.keyboard.press(key);
       await expect(page.locator("main .sheet > :not(.empty)").first()).toBeVisible();
       expect(await fits(page), `module ${key} on a phone scrolls sideways`).toBe(true);
