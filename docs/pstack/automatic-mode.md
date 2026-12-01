@@ -29,4 +29,4 @@ The third playbook, [autonomous-run](https://github.com/cursor/plugins/blob/main
 
 The rails stay up while you're away. Anything that can't be undone still [waits for a person](/pstack/#follow-one-task). In the two playbooks that run longest on their own, every round or finished piece of work leaves a row in a decision trail, so when you're back you can read what happened. And if the operator asks for it, the coordinator audits every hour. It judges each agent by what it actually changed, not by what its status says, and replaces a stuck one on the spot.
 
-My executive chef does that same audit, as its line check. It runs on every event, and never goes more than 30 minutes without one. I left out the model per role, though. The runtime picks.
+My executive chef does the same audit, and I call it the line check. It doesn't wait to be asked, though. It runs on every event, and never lets 30 minutes go by without one. I left out the model per role. The runtime picks.

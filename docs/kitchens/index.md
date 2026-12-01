@@ -1,7 +1,7 @@
 ---
 title: Kitchens
 nav: Overview
-summary: My two kitchens, built from jstack. Same chef, same way of giving orders. They differ in what they cook, how finished work reaches main, and where their CI runs.
+summary: My two kitchens, built from jstack. Same chef, same way of giving orders, and the same complaint where both of them started.
 order: 0
 ---
 
@@ -9,7 +9,7 @@ order: 0
 
 I've said that to AI coding agents in both my repos, more than once. It's also where both kitchens started.
 
-On each repo I run a team of those agents, set up as the kitchen on [the home page](/). I'm the chef. One agent hands out the work and never cooks, and the rest each take a slice in their own copy of the repo. Each repo's version of [jstack](/jstack/) is its own kitchen.
+Each of my repos runs a team of those agents, the kitchen from [the home page](/), on its own version of [jstack](/jstack/).
 
 ## Reading my own complaints back
 
@@ -17,11 +17,11 @@ Neither kitchen started from a blank page. Before I designed either one, I went 
 
 Reading back weeks of yourself telling a computer off is humbling. The same few lines kept turning up, some of them in both repos. "Read the logs." "Don't make me do it." "Send a reviewer." "Use the harness", and also "don't use the harness". Yes, both.
 
-"Your memories mean nothing" was the loudest, and it's why the rules live in config, hooks and scripts now, never in an agent's memory. Every job I kept doing by hand became a knife, a small tool the agents can run themselves. And the cook that made a plate never tastes it.
+"Your memories mean nothing" was the loudest. That one's why the rules live in config, hooks and scripts now, and never in an agent's memory. Every job I kept doing by hand became a knife, a small tool the agents can run themselves. And the cook that made a plate never gets to taste it.
 
 ## Two kitchens, one chef
 
-Both kitchens run on the same [orchestrator and agent harnesses](/jstack/orchestrator/), the programs that hand out the work and run the agents, so I give orders to both the same way. What differs is what they cook, how a plate reaches main, and where their CI runs. The detailed designs live in their own repos.
+Both kitchens run on the same [orchestrator and agent harnesses](/jstack/orchestrator/), the programs that hand out the work and run the agents, so I give orders to both the same way. Past that, they're different kitchens. They cook different things, they get a plate to main differently, and their CI runs in different places. The full designs live in their own repos.
 
 {% drawing "drawings/kitchens/two.svg" %}
 
