@@ -3,8 +3,15 @@
 // its name, in one step instead of a launch line typed by hand. A station is a separate copy of the repo, so every
 // path the cook's tools write to points back at the main checkout. Run with --help for the whole story.
 //
-// plan() and the readers are pure; main() is the only part that touches git, the station or nodeterm.
-import { spawnSync } from "node:child_process";
+// plan() and the readers are pure; main() is the only part that touches git, the station, nodeterm or processes.
+//
+// Requirement: COOK-4 A cook opens in any kitchen, with or without a canvas
+// open-cook SHALL, when there is no nodeterm here, start the cook as a background process in its station, with
+// its output in the station's LOG, and say so: jstack depends on no canvas. It MUST see the cook's process as
+// COOK-2 does, and fail naming the log when none shows. With nodeterm it opens the cook on the canvas as before.
+// Scenario: WHEN there is no nodeterm THEN the cook runs in the background in its station, its output in the log there.
+// Relied on: COOK-4 with no nodeterm the cook runs in the background, its output logged in the station
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -25,6 +32,8 @@ const PARTS = path.basename(fileURLToPath(new URL("..", import.meta.url)));
 // A launch line typed into a pane is cut at the terminal's line limit (1024 bytes on macOS), dropping the brief.
 const LINE = 1024;
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
+/** Where a cook started with no canvas writes its output, in its station: .scratch/ is git-ignored in every kitchen. */
+export const LOG = ".scratch/cook.log";
 
 const USAGE = `usage: node jstack/executive-chef/open-cook.ts <slice> (--card <ID> | --serves <ID>) --brief <file> --check <file> --area "<frame title>" --title "<plain words>" [--order <order>] [--holder <cook>] [--cost N] [--dry-run]`;
 export const HELP = `${USAGE}
@@ -51,6 +60,9 @@ Opens one cook in its own station, wired to the kitchen:
   4. opens a nodeterm terminal in that frame, in the station, running kitchen.config's [team] cook with that brief,
      and waits up to 30 s for the cook's process. With none, it closes that window and opens one more; when that
      one starts no cook either, it closes it too and fails, giving the cook's line to run by hand.
+     With no nodeterm here, it starts the cook as a background process in the station instead, its output in
+     <station>/${LOG}, waits the same 30 s for its process, and skips the canvas steps 3 and 5. The cook then
+     runs with no terminal, so [team] cook must work without one (omp does: it answers and exits).
   5. names the terminal <title>, records it and its area frame in ${NODES}/<slice>.json (integrate closes the
      window from there, with its frame when it was the last one), then snaps what open-cook made to its layout
      (jstack canvas tidy): one frame to an area, frames left empty closed in one call, the areas in one row from
@@ -80,7 +92,7 @@ itself is read from the main checkout, so the cook can't change the bar it is he
   --dry-run  print each step and the cook's command, after the ownership check; make nothing, open nothing and
              never call nodeterm.
 
-Run it in a nodeterm agent node, from the main checkout or any of its stations.`;
+Run it from the main checkout or any of its stations. In a nodeterm agent node the cook opens on the canvas.`;
 
 /** kitchen.config's [team] cook: the command that starts a cook. */
 export function teamCook(text: string): string {
@@ -262,7 +274,7 @@ export type Shell = { run: Run; ps: () => Proc[]; sleep: (ms: number) => void; n
 
 /** The process started on `sent`, its `@<sent>` argument as plan() writes it, within START.wait, looking every
  *  START.every; null when none shows. */
-export function cookStarted(sh: Shell, sent: string): Proc | null {
+export function cookStarted(sh: Omit<Shell, "run">, sent: string): Proc | null {
   const end = sh.now() + START.wait;
   const arg = ` @${sent} `;
   for (;;) {
@@ -343,6 +355,21 @@ function cooks(cook: string): Seen[] {
   return procs.map((p) => ({ ...p, cwd: cwds.get(p.pid) }));
 }
 
+/** COOK-4: the cook as a background process in its station, its output in LOG there, once its process shows. */
+function startAlone(p: Plan): Proc {
+  const log = path.join(p.station, LOG);
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  const out = fs.openSync(log, "a");
+  try {
+    spawn("bash", ["-c", p.cmd], { cwd: p.station, detached: true, stdio: ["ignore", out, out] }).unref();
+  } finally {
+    fs.closeSync(out);
+  }
+  const cook = cookStarted({ ps: processes, sleep, now: Date.now }, p.sent);
+  if (!cook) throw new Error(`no cook started on ${p.sent} within ${START.wait / 1000} s; what it wrote is in ${log}`);
+  return cook;
+}
+
 type Args = { slice: string; card?: string; serves?: string; brief: string; check: string; area: string; title: string; order?: string; holder: string; cost?: number; dryRun: boolean };
 
 /** The command line, checked; null for --help. Whatever it throws is an argument error, the only kind that
@@ -415,7 +442,16 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
     "--run-now", // last: an older shim takes the token after a flag as its value
   ];
 
+  const onCanvas = fs.existsSync(SHIM);
   if (dryRun) {
+    const steps = onCanvas
+      ? `3. frame    the top-level frame titled ${JSON.stringify(area)} that open-cook made, or a new one made around the cook at the top level
+4. open     ${shim(open("<frame>", 1))}
+            then up to ${START.wait / 1000} s for the cook's process; with none, the window closed and one more try
+5. name     ${shim(["rename", "--node=<node>", `--title=${title}`])}, recorded with its frame in ${NODES}/${slice}.json
+6. layout   jstack canvas tidy`
+      : `3. start    no nodeterm here, so no canvas: the cook as a background process in the station, its output in ${path.join(p.station, LOG)},
+            then up to ${START.wait / 1000} s for the cook's process`;
     console.log(`dry run: nothing made, nothing opened
 0. owns     ${owned.join(", ")}: no other station has changed them${merged.length ? ` (but ${merged.join(", ")}, which it merges)` : ""}
 1. station  node ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
@@ -423,11 +459,7 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
    card     ${gate.says}
 2. brief    ${path.relative(root, p.sent)}: ${brief}, then the footer every cook gets:${footer(check).replace(/\n(?=.)/g, "\n            ")}
    order    ${kept ? `${ORDERS}/${kept}/briefs/${slice}.md and checks/${slice}${path.extname(check)}` : "(none: kept in no order's records)"}
-3. frame    the top-level frame titled ${JSON.stringify(area)} that open-cook made, or a new one made around the cook at the top level
-4. open     ${shim(open("<frame>", 1))}
-            then up to ${START.wait / 1000} s for the cook's process; with none, the window closed and one more try
-5. name     ${shim(["rename", "--node=<node>", `--title=${title}`])}, recorded with its frame in ${NODES}/${slice}.json
-6. layout   jstack canvas tidy
+${steps}
 the cook, in ${p.station}:
   ${p.cmd}`);
     return 0;
@@ -441,6 +473,19 @@ the cook, in ${p.station}:
   const sent = sentBrief(text, check);
   fs.writeFileSync(p.sent, sent);
   const records = kept ? keepWithOrder(root, kept, slice, sent, check) : [];
+  if (!onCanvas) {
+    let cook: Proc;
+    try {
+      cook = startAlone(p);
+    } catch (e) {
+      throw new Error(`${(e as Error).message}\nThe station is made and held by ${holder}. The cook's line, from ${p.station}:\n  ${p.cmd}`);
+    }
+    console.log(`cook     pid ${cook.pid}, in the background: no nodeterm here, so no canvas window
+log      ${path.join(p.station, LOG)}
+station  ${p.station}, held by ${holder}${records.length ? `\nrecords  ${records.join(", ")}` : ""}
+card     ${took}`);
+    return 0;
+  }
   const canvas = list(nodeterm);
   const mine = ours(canvas, recorded(path.join(root, NODES)));
   const frame = areaFrame(canvas, area, mine);

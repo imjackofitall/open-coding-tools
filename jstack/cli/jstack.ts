@@ -1043,7 +1043,7 @@ function printIntegrate(d: Data) {
   if (!d.land) return;
   const { land, tests } = d;
   out(`${d.slice}: ${land.commits} commit${land.commits === 1 ? "" : "s"} landed${d.merged ? " after merging main in" : ""}${d.tries > 1 ? ` on try ${d.tries}, as main moved meanwhile` : ""}; ${MAIN} is now ${land.to.slice(0, 12)}, was ${land.from.slice(0, 12)}
-tests    ${tests.passed} suites PASS at ${tests.at.slice(0, 12)}${tests.at === land.to ? "" : ", with only main's records merged in since"}
+tests    ${tests.passed ? `${tests.passed} suites PASS` : `${tests.command} passed`} at ${tests.at.slice(0, 12)}${tests.at === land.to ? "" : ", with only main's records merged in since"}
 push     ${d.pushed ? `${MAIN} pushed to ${d.remote}` : "not pushed"}
 tasted   ${d.tasted ? "yes: a taster's PASS names it" : "not yet: untasted until a taster's PASS names it"}
 rebuild  ${d.rebuilt ? `${d.rebuilt.result}: ${d.rebuilt.why}` : "not needed: the display's code did not change"}

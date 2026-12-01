@@ -63,7 +63,7 @@ beforeEach(() => {
   git(SUB, "config", "core.hooksPath", "no-hooks");
   git(REPO, "push", "-q", "-u", "origin", "main");
   git(REPO, "config", "submodule.recurse", "true");
-  fs.writeFileSync(path.join(REPO, "kitchen.config"), '[paths.shared]\ntodos = "work/todos"\ntrail = "work/trail"\n');
+  fs.writeFileSync(path.join(REPO, "kitchen.config"), '[tests]\ncommand = "the suite"\n\n[paths.shared]\ntodos = "work/todos"\ntrail = "work/trail"\n');
 });
 
 /** Station A moves the submodule by one commit, as a cook does. */

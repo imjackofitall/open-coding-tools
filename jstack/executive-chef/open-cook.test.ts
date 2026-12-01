@@ -1,8 +1,8 @@
 // What would break a cook opened in a station: a path that resolves in the station instead of the main checkout
 // (its to-dos and events lost, its check testing the wrong tree), a launch line the shell mangles, the cook
 // landing in the wrong frame, a usage text over a real failure, a second cook in a station whose cook still runs,
-// a window with no cook in it, or a canvas step that moves what open-cook did not make. Nothing here makes a
-// station or opens a cook.
+// a window with no cook in it, or a canvas step that moves what open-cook did not make. Only the COOK-4 test makes
+// a station and starts a cook, a stand-in script, in a throwaway repo.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -18,6 +18,7 @@ import {
   cookStarted,
   footer,
   keepWithOrder,
+  LOG,
   liveCook,
   merges,
   owns,
@@ -353,4 +354,47 @@ test("the cook is found by its brief as sent, not by another kitchen's brief who
   assert.equal(cookStarted(s.sh, SENT_IR1), null);
   s.sh.ps = () => parsePs(PS);
   assert.equal(cookStarted(s.sh, SENT_IR1)?.pid, 4242);
+});
+
+test("COOK-4 with no nodeterm the cook runs in the background, its output logged in the station", () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "alone-")));
+  const root = path.join(tmp, "k");
+  // HOME has no nodeterm under it, so there is no canvas.
+  const home = path.join(tmp, "home");
+  let pid = 0;
+  try {
+    fs.mkdirSync(root);
+    fs.mkdirSync(home);
+    const git = (...a: string[]) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"], ["maintenance.auto", "false"]]) git("config", k, v);
+    fs.writeFileSync(path.join(root, ".gitignore"), ".scratch/\n.stations/\nkitchen.config\n");
+    git("add", "-A");
+    git("commit", "-q", "--no-verify", "-m", "the kitchen");
+    // The cook: says what it got, and stays long enough to be seen.
+    const cook = path.join(tmp, "cook.sh");
+    fs.writeFileSync(cook, '#!/bin/sh\necho "cook got $*"\nsleep 30\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(root, "kitchen.config"), `[paths.shared]\ntodos = "work/todos"\n[team]\ncook = "${cook}"\n`);
+    fs.writeFileSync(path.join(tmp, "b.md"), 'Owns: a.ts.\nReader: a kitchen with no canvas\nChef: "a kitchen that is actually working"\n');
+    fs.writeFileSync(path.join(tmp, "c.sh"), "true\n");
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("open-cook.ts", import.meta.url)), "AL1", "--brief", "../b.md", "--check", "../c.sh", "--area", "Probe", "--title", "x"], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, HOME: home },
+    });
+    pid = Number(/^cook +pid (\d+)/m.exec(r.stdout)?.[1] ?? 0);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /in the background: no nodeterm here, so no canvas window/);
+    const log = path.join(root, ".stations/AL1", LOG);
+    assert.match(r.stdout, new RegExp(`^log +${log}$`, "m"));
+    const said = `cook got @${path.join(root, ".scratch/orchestration/sent/AL1.md")}`;
+    for (let i = 0; i < 50 && !fs.readFileSync(log, "utf8").includes(said); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    assert.equal(fs.readFileSync(log, "utf8"), `${said}\n`);
+    // The log is git-ignored, so the station stays clean for the cook's own commits.
+    assert.equal(spawnSync("git", ["-C", path.join(root, ".stations/AL1"), "status", "--porcelain"], { encoding: "utf8" }).stdout, "");
+  } finally {
+    // open-cook started it as the leader of its own process group: this takes its sleep too.
+    if (pid) process.kill(-pid);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
