@@ -17,7 +17,7 @@
 // what the executive chef does shows in the board's History, where the human can undo it.
 //
 // Requirement: CARD-1 A card write lands as its own commit, with its proof
-// A card write in a kitchen that keeps its cards in git MUST land as one commit of that card alone, subject
+// A card write in a Git kitchen MUST land as one commit of that card alone, subject
 // `card: <ID> <what>`, carrying the Card-Write proof (and Card-Owner, when the owner's key came with it). When git
 // refuses the commit, the card MUST go back to what it was. A card with edits nobody committed is refused
 // before anything is written. A write of several steps (an approval accepting every proposed check and moving the
@@ -43,9 +43,9 @@ const SPKI = Buffer.from("302a300506032b6570032100", "hex");
 const HEX32 = /^[0-9a-f]{64}$/;
 
 /** git in `root`, with none of a running hook's GIT_* settings: a writer always means the kitchen's own repo. */
-function git(root: string, args: string[], input?: string) {
+export function git(root: string, args: string[], input?: string) {
   const env = { ...process.env };
-  for (const k of ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PREFIX"]) delete env[k];
+  for (const k of ["GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PREFIX"]) delete env[k];
   return spawnSync("git", ["-C", root, ...args], { encoding: "utf8", env, input });
 }
 
@@ -132,11 +132,27 @@ export function proofs(message: string): Proof[] {
 /** The executive chef named in a commit message (`Card-By: <name>`), or null. */
 export const chefOf = (message: string) => /^Card-By: (.+)$/m.exec(message)?.[1]?.trim() ?? null;
 
-/** How the kitchen keeps the card at `rel`: in git (tracked, or new and not ignored), or not at all. Only a
- *  repo whose top level is `root` counts: a sample kitchen inside another repo commits nothing. */
-export function kept(root: string, rel: string): { tracked: boolean } | null {
+function isRoot(root: string) {
   const top = git(root, ["rev-parse", "--show-toplevel"]);
-  if (top.status !== 0 || fs.realpathSync(top.stdout.trim()) !== fs.realpathSync(root)) return null;
+  return top.status === 0 && fs.realpathSync(top.stdout.trim()) === fs.realpathSync(root);
+}
+
+/** Ignored plans keep their own history. A read never creates a repository. */
+export function cardRepo(root: string, dir: string, init = false): string {
+  const plans = path.join(root, dir);
+  if (fs.existsSync(path.join(plans, ".git")) && isRoot(plans)) return plans;
+  if (!init || !isRoot(root) || git(root, ["check-ignore", "-q", "--", `${dir}/`]).status !== 0) return root;
+  // A kitchen may have tracked cards even after adding an ignore rule.
+  const tracked = git(root, ["ls-files", "--", `:(glob)${dir}/*/cards/*.md`]);
+  if (tracked.status === 0 && tracked.stdout) return root;
+  const r = git(plans, ["init", "-q", "--template="]);
+  if (r.status !== 0) throw new Refused(`cannot initialise private card Git history in ${dir}: ${r.stderr.trim()}`, "commit-refused");
+  return plans;
+}
+
+/** How the kitchen keeps the card at `rel`: tracked, new and not ignored, or outside Git. */
+function kept(root: string, rel: string): { tracked: boolean } | null {
+  if (!isRoot(root)) return null;
   if (git(root, ["ls-files", "--error-unmatch", "--", rel]).status === 0) return { tracked: true };
   return git(root, ["check-ignore", "-q", "--", rel]).status === 0 ? null : { tracked: false };
 }
@@ -144,19 +160,25 @@ export function kept(root: string, rel: string): { tracked: boolean } | null {
 /** Refuses a tracked card whose file is not what HEAD holds: a hand edit would ride in on the next write. */
 export function clean(root: string, rel: string) {
   const k = kept(root, rel);
-  if (!k?.tracked) return;
+  if (!k?.tracked) return false;
   if (git(root, ["diff", "--quiet", "HEAD", "--", rel]).status !== 0)
     throw new Refused(`${rel} has edits nobody committed; a card changes only through jstack card or the display. See them with git diff -- ${rel}, drop them with git restore -- ${rel}`, "card-dirty");
+  return true;
 }
 
 /** Commits the cards at `rels` and nothing else, as `card: <ID> <what>`, each with its proof: the owner's
  *  signature too when `sign.owner` (the seed) is given, or the executive chef's proof and name when `sign.chef`
- *  is. Several cards (a merge) land as one commit. Does nothing when the kitchen keeps no cards in git. Throws
- *  Refused with git's words when the commit fails; the caller puts the cards back. */
-export async function commitCard(root: string, rels: string | readonly string[], subject: string, sign: { owner?: string; chef?: string } = {}): Promise<void> {
+ *  is. Several cards (a merge) land as one commit. Does nothing outside Git. Throws Refused with git's words
+ *  when the commit fails; the caller puts the cards back. */
+export async function commitCard(
+  root: string, rels: string | readonly string[], subject: string, sign: { owner?: string; chef?: string } = {}, kitchen = root,
+): Promise<void> {
   const all = typeof rels === "string" ? [rels] : rels;
   const files = all.map((rel) => ({ rel, k: kept(root, rel) }));
-  if (files.some((x) => !x.k)) return;
+  if (files.some((x) => !x.k)) {
+    if (kitchen !== root) throw new Refused(`private card Git history cannot track ${all.join(", ")}`, "commit-refused");
+    return;
+  }
   const key = cardKey(root, true);
   if (!key) throw new Refused(`no card key in ${keyDir(root)}`, "no-card-key");
   const chef = sign.chef ? chefKey(root, true) : null;
@@ -170,11 +192,15 @@ export async function commitCard(root: string, rels: string | readonly string[],
     if (chef) lines.push(`Card-Chef: ${old} ${next} ${chefMacOf(chef, rel, old, next)} ${rel}`);
   }
   if (sign.chef) lines.push(`Card-By: ${sign.chef}`);
+  const identity = kitchen === root ? [] : ["user.name", "user.email"].flatMap((name) => {
+    const { status, stdout } = git(kitchen, ["config", "--get", name]);
+    return status === 0 ? ["-c", `${name}=${stdout.trimEnd()}`] : [];
+  });
   const added = files.filter((x) => !x.k!.tracked).map((x) => x.rel);
   // Another commit in this checkout holds index.lock for a moment: wait for it, up to about 3 s.
   for (let tries = 0; ; tries++) {
     if (added.length) git(root, ["add", "--", ...added]);
-    const r = git(root, ["commit", "-q", "--only", "-F", "-", "--", ...all], `${subject}\n\n${lines.join("\n")}\n`);
+    const r = git(root, [...identity, "commit", "-q", "--only", "-F", "-", "--", ...all], `${subject}\n\n${lines.join("\n")}\n`);
     if (r.status === 0) return;
     const why = `${r.stderr}${r.stdout}`.trim();
     if (/index\.lock/.test(why) && tries < 30) {

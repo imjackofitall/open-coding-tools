@@ -19,8 +19,6 @@
 // target changed while saving (it throws Conflict) runs again, at most twice more.
 // Relied on: DASH-11 answers 409 and keeps the newer text when the file is not what the write saw
 // Relied on: DASH-11 retries a conflict twice, then gives up with 409
-import fs from "node:fs";
-import path from "node:path";
 import { changed } from "./changed";
 import { isOwner } from "./cards/proof";
 import type { DashConfig, ModuleDef, Written } from "./contract";
@@ -72,23 +70,4 @@ export async function handleWrite(request: Request, modules: readonly ModuleDef[
   });
   if (result.ok) changed.dispatchEvent(new Event("written"));
   return Response.json(result, { status: result.ok ? 200 : 409 });
-}
-
-/** Replace a file under the repo root, only if it still holds `was`, the text the page showed.
- *  Written to a temporary file and renamed, so a reader never sees half of it. */
-export function replaceText(root: string, rel: string, was: string, text: string): Written {
-  const file = path.resolve(root, rel);
-  if (path.relative(path.resolve(root), file).startsWith("..") || path.isAbsolute(rel)) return { ok: false, why: `${rel} is outside the repo` };
-  let current: string;
-  try {
-    current = fs.readFileSync(file, "utf8");
-  } catch {
-    return { ok: false, why: `${rel} is missing` };
-  }
-  if (current !== was) return { ok: false, why: `${rel} changed since the page showed it; reload it and try again` };
-  // ponytail: no file lock, so an agent's save between this read and the rename is lost; take the kitchen's lock in the module if it has one.
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, file);
-  return { ok: true };
 }
