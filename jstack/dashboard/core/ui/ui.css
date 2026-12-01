@@ -22,8 +22,10 @@
 
 /* Missing: the design's Heads up callout; the file in mono under the words. */
 .dash :is(.missing, .note).callout { margin: 0 0 1rem; max-width: 44rem; }
-/* A note (such as "Sample data"): the same callout, sky not apricot, since nothing is wrong. */
-.dash .note.callout { --edge: var(--sky); }
+/* A note (such as "Sample data"): the same callout, sky not apricot, since nothing is wrong. One tight line atop
+   the page, so it never pushes the page's own first screen below the fold. */
+.dash .note.callout, :root[data-scheme] .dash .note.callout { --edge: var(--sky); margin: 0 0 .8rem; padding: .45rem .9rem; max-width: none; }
+.dash .note.callout p { max-width: none; }
 .dash .missing span { display: block; margin-top: .25rem; font: .8rem/1.35 var(--mono); color: var(--secondary); overflow-wrap: anywhere; }
 
 /* A module's bare table: no card inside the sheet's card, no grey slab behind row labels.

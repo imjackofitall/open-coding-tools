@@ -174,7 +174,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
         below += parseFloat(st.paddingBottom) + parseFloat(st.borderBottomWidth);
       }
       const foot = innerHeight - below - scrollY;
-      const room = (el: Element | null | undefined, after = 0) => el && `${Math.max(320, Math.floor(foot - el.getBoundingClientRect().top - after))}px`;
+      const room = (el: Element | null | undefined, after = 0) => el && `${Math.max(192, Math.floor(foot - el.getBoundingClientRect().top - after))}px`;
       const main = box.querySelector(".board-main")?.getBoundingClientRect();
       const ln = lanes.current?.getBoundingClientRect();
       const set = (name: string, v: string | null | undefined) => (v ? box.style.setProperty(name, v) : box.style.removeProperty(name));
