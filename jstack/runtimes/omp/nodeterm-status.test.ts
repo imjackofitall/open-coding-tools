@@ -181,7 +181,8 @@ test("PUSH-4 a nodeterm that never answers holds no turn up past the hook timeou
 		let start = performance.now();
 		for (const event of ["session_start", "agent_start", "tool_execution_start", "agent_end"]) await omp.fire(event);
 		const turn = performance.now() - start;
-		assert.ok(turn < 100, `a turn's events took ${turn} ms`);
+		// A turn event that waited on its post would wait out HOOK_TIMEOUT_MS: a tighter wall-clock bound only measures load.
+		assert.ok(turn < HOOK_TIMEOUT_MS, `a turn's events took ${turn} ms`);
 		start = performance.now();
 		await omp.fire("session_shutdown");
 		const shutdown = performance.now() - start;
