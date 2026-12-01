@@ -113,6 +113,8 @@ export function plainLog(text: string): string {
     .replace(/^verified a\d+:? (pass|fail)$/, (_, r: string) => `${r === "pass" ? "passed" : "failed"} a check`)
     .replace(/^(added|edited|removed) a\d+$/, "$1 a check")
     .replace(/^suggested s\d+$/, "suggested a change")
+    .replace(/^suggested check s\d+$/, "suggested a check")
+    .replace(/^suggested checks s\d+(?:, s\d+)+$/, (said) => `suggested ${said.split(",").length} checks`)
     .replace(/^(accepted|rejected) s\d+$/, "$1 a suggestion");
 }
 

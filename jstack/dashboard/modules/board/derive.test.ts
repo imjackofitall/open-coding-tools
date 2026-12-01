@@ -117,7 +117,15 @@ test("BOARD-6 the live line says the card's cook, lane verdict and last logged s
   // No cook named for it: what its claims say.
   expect(liveOf(c, [{ ...cook, name: "line-1" }], [])).toEqual({ text: "claude is on it. 1 to check.", last: said });
   expect(liveOf(card({ status: "idea", agent: null }), [], [])).toEqual({ text: null, last: null });
-  expect(["suggested s1", "verified a2: fail", "added a3", "accepted s1", "moved to review"].map(plainLog)).toEqual(["suggested a change", "failed a check", "added a check", "accepted a suggestion", "moved to review"]);
+  expect(["suggested s1", "verified a2: fail", "added a3", "accepted s1", "moved to review", "suggested check s3", "suggested checks s1, s2"].map(plainLog)).toEqual([
+    "suggested a change",
+    "failed a check",
+    "added a check",
+    "accepted a suggestion",
+    "moved to review",
+    "suggested a check",
+    "suggested 2 checks",
+  ]);
   expect(agentLine(card({}))).toBe("claude is on it.");
   expect(agentLine(card({ agent: null }))).toBe("No agent has it yet.");
   expect(agentLine(card({ status: "review", acceptance: [claimed("a1"), claimed("a2", "fail")] }))).toBe("claude says it's done. 2 to check, 1 failing.");
