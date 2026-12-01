@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { isMain } from "../cli/entry.ts";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
 import { areaFrame, areaName, type Call, groupId, guard, keep, list, NodetermError, nextSlot, nodeId, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
@@ -80,7 +81,8 @@ The station is a separate copy, so the cook's environment points back at the mai
 
 The check runs from the station's root: COOK_CHECK changes into the station first, so a check's relative paths
 (git diff, jstack/test.sh, ...) test the cook's work, wherever the cook's session happens to be. The check file
-itself is read from the main checkout, so the cook can't change the bar it is held to.
+itself is read from the main checkout, so the cook can't change the bar it is held to. The station's ${ORCH} is a
+link to the main checkout's, so a check can name its files from the station root too.
 
 --brief and --check are relative to the main checkout's root, wherever you run this.
   --card     the Ready card the cook works: node jstack/cli/jstack.ts card list --ready.
@@ -476,6 +478,10 @@ the cook, in ${p.station}:
   if (!made.data) return made.exit;
   const took = await take(root, { card, serves }, holder);
   fs.mkdirSync(path.dirname(p.sent), { recursive: true });
+  // A check runs from the station root and may name the orchestration files from there, as it would in the main checkout.
+  const orch = path.join(p.station, ORCH);
+  fs.mkdirSync(path.dirname(orch), { recursive: true });
+  if (!fs.existsSync(orch)) fs.symlinkSync(path.join(root, ORCH), orch);
   const sent = sentBrief(text, check);
   fs.writeFileSync(p.sent, sent);
   const records = kept ? keepWithOrder(root, kept, slice, sent, check) : [];
@@ -535,4 +541,4 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

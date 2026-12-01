@@ -15,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { isMain } from "../../cli/entry.ts";
 
 export type CookState = "working" | "idle" | "stuck" | "done" | "ended" | "failed";
 export type Verdict = "PASS" | "ISSUES" | "BLOCKED";
@@ -167,7 +168,7 @@ async function main() {
   console.log(`median ${result.median}/4`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   main().catch((e) => {
     console.error(`cold-read: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
