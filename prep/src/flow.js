@@ -493,8 +493,13 @@ export class Run {
     else if (st.build.state === "done") await this.#skip(9, "already done");
     else {
       this.#step(9);
-      // Whether the owner key was there before: dash install makes it, and undo deletes it only when this run did.
-      this.manifest.set({ keychainExisted: (await capture(c().keychain)).code === 0 });
+      // Whether the owner key and its public half were there before: dash install makes them, and undo deletes each
+      // only when this run did.
+      const common = (await capture(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"])).out.trim();
+      this.manifest.set({
+        keychainExisted: (await capture(c().keychain)).code === 0,
+        ownerPubExisted: fs.existsSync(path.join(common, "jstack", "owner.pub")),
+      });
       const r = this.#must(await this.#sh(c().install, { env: { npm_config_progress: "false" } }));
       if (!has("dashboard/.next/BUILD_ID")) {
         throw new Fail(1, { exit: 0, cmd: r.cmd, message: "dash install exited 0 but there is no dashboard/.next/BUILD_ID", fix: shq(c().install) });

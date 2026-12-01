@@ -137,11 +137,15 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    wrote a 140-line watcher three times, then found the harness already had the hook, in 19 lines.
 2. **Split it into slices**, one cook per slice, one station each, no two slices touching the same files. Write
    each brief and check, then open its cook:
-   `node {kitchen: jstack path}/executive-chef/open-cook.ts <slice> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>`
+   `node {kitchen: jstack path}/executive-chef/open-cook.ts <slice> --card <ID> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>`
    (`--dry-run` shows each step; `--help` says how the check runs). The brief gives the cook's holder name, the
    bar, its files as one `Owns: <paths>` line, who the work is for as a `Reader:` line, the chef's own words for
    what he asked, quoted, as a `Chef:` line, and its lanes. open-cook refuses a brief missing any of those three
-   lines, and files another station has changed; it adds the standard footer and saves the brief as sent in
+   lines. It refuses a card not in Ready, naming its title and lane, and on a start moves it to Doing for the
+   cook, which the chef sees in his History. A taster, or a fix a taster found, names the card it serves with
+   `--serves <ID>` instead. Move a card to Ready yourself only once its checks are complete
+   (`card move <ID> ready --chef <you>`); he stops the work by undoing it. open-cook also refuses files another
+   station has changed; it adds the standard footer and saves the brief as sent in
    `.scratch/orchestration/sent/<slice>.md`.
    Keep the brief in the plan too. Trail: `split`, then one `open` row per cook.
 3. **Send every plate through every lane** it needs (`{kitchen: lanes}`), each run by a cook who did not cook it,

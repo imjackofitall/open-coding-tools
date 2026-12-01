@@ -5,6 +5,7 @@ import path from "node:path";
 import { Events } from "./events.js";
 import { Run } from "./flow.js";
 import { undo } from "./manifest.js";
+import { shq } from "./run.js";
 
 const USAGE = `usage: prep [--repo <path>] [--dry-run] [--plain] [--yes] [--json] [--offline]
             [--motion=show|live|calm] [--sound=off|events|all] [--intro=full|short|none] [--paper=day|night] [--tier=b|c|d|e]
@@ -61,7 +62,9 @@ async function main() {
   const { flags } = p;
   const tty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   if ((!tty || flags.json) && !flags.yes) {
-    console.error(flags.json ? "prep: --json needs --plain --yes" : "prep: not a terminal: run prep --plain --yes, or run it in a terminal");
+    // The command they ran, with what it lacks: `prep undo --dry-run` stays an undo.
+    const again = shq(["prep", ...process.argv.slice(2), ...(flags.plain || flags.json ? [] : ["--plain"]), "--yes"]);
+    console.error(`prep: ${flags.json ? "--json needs --yes" : "not a terminal"}: run ${again}, or run it in a terminal`);
     return 2;
   }
   const show = path.join(import.meta.dirname, "show", "index.js");

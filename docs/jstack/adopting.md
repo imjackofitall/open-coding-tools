@@ -13,7 +13,9 @@ npm --prefix ../open-coding-tools install
 ../open-coding-tools/prep/prep
 ```
 
-That's Prep. It checks your machine and both repos, then asks a few things: the kitchen's name, who the chef is, whether to add the commit style it read off your history, the display's port and modules (the board first, so the display opens on it), and whether to start the display at login. Then it runs every step below, showing each command as it goes, and commits what it wrote once you say yes. `--yes` takes every default, so it commits too. `--plain` is for a screen reader, `--dry-run` writes nothing, and `prep undo` takes the last run back.
+That's Prep. It checks your machine and both repos, then asks a few things: the kitchen's name, who the chef is, whether to add the commit style it read off your history, the display's port and modules (the board first, so the display opens on it), and whether to start the display at login. Then it runs every step below, showing each command as it goes, and commits what it wrote once you say yes. `--yes` takes every default, so it commits too. `--plain` is for a screen reader, and `--dry-run` writes nothing.
+
+`../open-coding-tools/prep/prep undo` takes the last run back, committed or not: its commits, the display it started and its LaunchAgent, the gates it wired into git, the keys it made and every file it wrote. It ends by saying what it took back. It won't take back commits once you've committed on top of them, so it never touches your work. `prep undo --dry-run` shows what it would do.
 
 It won't start while a file it would write has changes of yours that aren't committed, so your work never mixes with its own. Run it again and it only does what's left, after a failed step too: what the last run wrote, still as that run left it, is Prep's own, so it carries that run on, and `prep undo` takes both back. Without macOS it still copies jstack in and wires the gates, and skips the display.
 

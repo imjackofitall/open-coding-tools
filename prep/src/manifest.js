@@ -157,13 +157,23 @@ function prune(repo, rel) {
   }
 }
 
+const short = (s) => s.slice(0, 7);
+/** "a", "a and b", "a, b and c". */
+const and = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+
+// Requirement: PREP-6 prep undo takes back a run that plated
+// A run that committed MUST come back out whole: every commit it made (the board's, the first card's and step 12's),
+// the display it started, the core.hooksPath it set, the keys and files it wrote. It does so only while the run's
+// commits are the branch's newest and nothing else sits between them; otherwise it MUST refuse and change nothing.
+// It ends saying what it took back and the command that sets the kitchen up again (fault T5-4).
+// Relied on: PREP-6 a plated run comes back out whole: its commits, the gates and every file
 /** `prep undo [<run>]`: shows its plan, then does it, newest step first. Returns prep's exit code. */
 export async function undo(flags, events, which) {
   const repo = await toplevel(flags.repo ?? process.cwd());
   events.emit({ type: "begin", route: "undo", oct: null, dryRun: flags.dryRun, steps: [{ n: 1, name: "undo", title: "undo" }] });
   const end = (exit, summary) => (events.emit({ type: "end", exit, summary, run: null }), exit);
-  const fail = (exit, message, fix = null) => {
-    events.emit({ type: "failed", n: 1, exit, cmd: "prep undo", code: null, message, fix, log: null });
+  const fail = (exit, message, fix = null, log = null) => {
+    events.emit({ type: "failed", n: 1, exit, cmd: "prep undo", code: null, message, fix, log });
     return end(exit, message);
   };
   events.emit({ type: "step", n: 1, name: "undo", title: "undo" });
@@ -174,7 +184,35 @@ export async function undo(flags, events, which) {
   const file = path.join(prepDir(repo), "runs", name);
   const m = JSON.parse(fs.readFileSync(file, "utf8"));
   if (m.undoneAt) return fail(3, `run ${m.id} was undone at ${m.undoneAt}`, `ls ${path.dirname(file)}`);
-  if (m.commit) return fail(3, `run ${m.id} made commit ${m.commit.slice(0, 7)}; undo won't undo a commit`, `git revert ${m.commit}`);
+  const git = async (...a) => (await capture(["git", "-C", repo, ...a])).out.trim() || null;
+  const head = await git("rev-parse", "-q", "--verify", "HEAD");
+  const b = m.board;
+
+  // A run that plated: its commits come off too, only while they are the branch's newest and only the run's, so
+  // undo never takes back a commit that isn't prep's.
+  let plated = null;
+  if (m.commit) {
+    if (head !== m.commit) {
+      return fail(3, `HEAD has moved on from run ${m.id}'s commit ${short(m.commit)}, and undo takes back only the run's own commits`, `git log --oneline ${short(m.commit)}..HEAD`);
+    }
+    const parent = await git("rev-parse", "-q", "--verify", `${m.commit}^`);
+    if ((b && b.from !== m.head) || parent !== (b?.to ?? m.head)) {
+      return fail(3, `commits that aren't run ${m.id}'s sit between its own, and undo takes back only the run's own commits`, `git log --oneline ${m.head ? `${short(m.head)}..` : ""}${short(m.commit)}`);
+    }
+    const list = m.head ? ["diff", "--name-only", "-z", "--no-renames", m.head, m.commit] : ["ls-tree", "-r", "-z", "--name-only", m.commit];
+    plated = {
+      log: ((await git("log", "--format=%h %s", ...(m.head ? [`${m.head}..${m.commit}`] : [m.commit]))) ?? "").split("\n"),
+      ref: m.head ? ["git", "update-ref", "-m", "prep undo", "HEAD", m.head, m.commit] : ["git", "update-ref", "-d", "HEAD", m.commit],
+      // The index holds the commits' files: put each back as it was at the run's start.
+      index: m.head
+        ? ["git", "restore", `--source=${m.head}`, "--staged", "--pathspec-from-file=-", "--pathspec-file-nul"]
+        : ["git", "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--pathspec-from-file=-", "--pathspec-file-nul"],
+      input: (await capture(["git", "-C", repo, ...list])).out,
+      show: m.head
+        ? `git restore --source=${short(m.head)} --staged -- $(git diff --name-only ${short(m.head)} ${short(m.commit)})`
+        : `git rm -r -q --cached -- $(git ls-tree -r --name-only ${short(m.commit)})`,
+    };
+  }
 
   // The plan.
   const say = (text, level = "info") => events.emit({ type: "note", n: 1, level, text });
@@ -184,7 +222,7 @@ export async function undo(flags, events, which) {
     service: m.loginExisted === false && (m.serviceInstalled || fs.existsSync(plist(m.kitchen))),
     stop: m.displayStarted && !m.displayRunning,
     keychain: m.keychainExisted === false && (await capture(c.keychain)).code === 0,
-    hooksPath: [], board: [], cardKey: null,
+    hooksPath: [], board: [], keys: [],
     remove: [], restore: [], rewrite: [], kept: [], extra: [],
   };
   // core.hooksPath, only when the run set it and nobody has moved it since.
@@ -192,23 +230,25 @@ export async function undo(flags, events, which) {
     act.hooksPath.push(m.hooksPathBefore ? ["git", "config", "core.hooksPath", m.hooksPathBefore] : ["git", "config", "--unset", "core.hooksPath"]);
     if (m.chainSet) act.hooksPath.push(["git", "config", "--unset", "jstack.hooks.chain"]);
   }
-  // The board (step 6): its commits come off and its files go only while HEAD is where the run left it and each file
-  // is as the run wrote it. Otherwise someone has built on it, and it stays.
-  const b = m.board;
+  // The board (step 6): its files go only while each is as the run wrote it. Its commits come off with a plated run's;
+  // otherwise only while HEAD is where the run left it. Else someone has built on it, and it stays.
   if (b) {
-    const head = (await capture(["git", "-C", repo, "rev-parse", "-q", "--verify", "HEAD"])).out.trim() || null;
     const left = b.files.filter((f) => sha(path.join(repo, f.path)) !== null);
-    if (head !== b.to || left.some((f) => sha(path.join(repo, f.path)) !== f.sha)) act.kept.push(path.dirname(b.files[0]?.path ?? ".plans"));
+    if ((!plated && head !== b.to) || left.some((f) => sha(path.join(repo, f.path)) !== f.sha)) act.kept.push(path.dirname(b.files[0]?.path ?? ".plans"));
     else {
       const paths = left.map((f) => f.path);
-      if (b.to !== b.from) {
+      if (!plated && b.to !== b.from) {
         act.board.push(b.from ? ["git", "update-ref", "-m", "prep undo", "HEAD", b.from, b.to] : ["git", "update-ref", "-d", "HEAD", b.to]);
         if (paths.length) act.board.push(["git", "rm", "-q", "--cached", "--ignore-unmatch", "--", ...paths]);
       }
       act.remove.push(...paths);
-      if (b.key && fs.existsSync(b.key)) act.cardKey = b.key;
+      if (b.key && fs.existsSync(b.key)) act.keys.push([b.key, "the card key"]);
     }
   }
+  // The owner key's public half, which step 9's dash install writes beside git's own files.
+  const common = await git("rev-parse", "--path-format=absolute", "--git-common-dir");
+  const pub = common && path.join(common, "jstack", "owner.pub");
+  if (m.ownerPubExisted === false && pub && fs.existsSync(pub)) act.keys.push([pub, "the owner key's public half"]);
   for (const [p, f] of Object.entries(m.files ?? {})) {
     const now = sha(path.join(repo, p));
     if (f.kind === "created" && now === null) continue; // already gone
@@ -219,12 +259,16 @@ export async function undo(flags, events, which) {
   }
   for (const [p, was] of Object.entries(m.existed ?? {})) if (!was && fs.existsSync(path.join(repo, p))) act.extra.push(p);
   say(`undo run ${m.id} in ${repo}, newest step first:`);
+  if (plated) {
+    say(`run ${shq(plated.ref)}: it takes off the run's ${plated.log.length} commits: ${plated.log.join("; ")}`);
+    say(`run ${plated.show}: the index goes back to ${short(m.head ?? "nothing")}`);
+  }
   if (act.service) say(`run ${shq(c.serviceRemove)}: it removes ${plist(m.kitchen)}, which the run made`);
   if (act.stop) say(`run ${shq(c.stop)}`);
   if (act.keychain) say(`run ${shq(c.keychainDelete)}: the run made that Keychain item`);
   for (const argv of act.hooksPath) say(`run ${shq(argv)}: the run set git's core.hooksPath`);
   for (const argv of act.board) say(`run ${shq(argv)}: the run committed the board`);
-  if (act.cardKey) say(`delete ${act.cardKey}, the card key the run made`);
+  for (const [p, what] of act.keys) say(`delete ${p}, ${what} the run made`);
   if (act.restore.length) say(`restore ${act.restore.length} changed files from ${m.head?.slice(0, 7)}`);
   for (const [p] of act.rewrite) say(`put back ${p} as it was before the run`);
   if (act.remove.length) say(`delete ${act.remove.length} files the run made`);
@@ -237,21 +281,41 @@ export async function undo(flags, events, which) {
   const log = new Log();
   log.open(path.join(prepDir(repo), "logs", m.id));
   const runner = new Runner(events, log);
-  const sh = (argv) => runner.run(1, "undo.log", argv, { cwd: repo });
-  let failed = 0;
-  if (act.service) failed += (await sh(c.serviceRemove)).exit !== 0;
-  if (act.stop) failed += (await sh(c.stop)).exit !== 0;
-  if (act.keychain) failed += (await sh(c.keychainDelete)).exit !== 0;
-  for (const argv of act.hooksPath) failed += (await sh(argv)).exit !== 0;
-  for (const argv of act.board) failed += (await sh(argv)).exit !== 0;
-  if (act.cardKey) {
-    fs.rmSync(act.cardKey, { force: true });
-    try {
-      fs.rmdirSync(path.dirname(act.cardKey));
-    } catch {}
-    events.emit({ type: "line", n: 1, stream: "out", text: `deleted ${act.cardKey}` });
+  const failures = [];
+  const sh = async (argv, opts = {}) => {
+    const r = await runner.run(1, "undo.log", argv, { cwd: repo, ...opts });
+    if (r.exit !== 0) failures.push(r.cmd);
+    return r.exit === 0;
+  };
+  // Every command, even after one fails, so one stuck part never holds the rest back. True when all exit 0.
+  const each = async (argvs) => {
+    let ok = true;
+    for (const argv of argvs) ok = (await sh(argv)) && ok;
+    return ok;
+  };
+  const took = [];
+  // The commits first, as they are the newest. If they won't come off, nothing else is touched.
+  if (plated) {
+    if (!(await sh(plated.ref)) || !(await sh(plated.index, { input: plated.input, show: plated.show }))) {
+      return fail(1, `run ${m.id}'s commits didn't come off, so undo changed nothing else`, failures[0], log.where("undo.log"));
+    }
+    took.push(`its ${plated.log.length} commits (${plated.log.map((l) => l.split(" ")[0]).join(", ")})`);
   }
-  if (act.restore.length) failed += (await sh(["git", "restore", `--source=${m.head}`, "--", ...act.restore])).exit !== 0;
+  if (act.service && (await sh(c.serviceRemove))) took.push("the LaunchAgent");
+  if (act.stop && (await sh(c.stop))) took.push("the display it started");
+  if (act.keychain && (await sh(c.keychainDelete))) took.push("the Keychain item");
+  if (act.hooksPath.length && (await each(act.hooksPath))) took.push("git's core.hooksPath");
+  if (act.board.length && (await each(act.board))) took.push("the board's commits");
+  for (const [p, what] of act.keys) {
+    fs.rmSync(p, { force: true });
+    try {
+      fs.rmdirSync(path.dirname(p));
+    } catch {}
+    events.emit({ type: "line", n: 1, stream: "out", text: `deleted ${p}` });
+    took.push(what);
+  }
+  const wrote = act.restore.length + act.rewrite.length + act.remove.length + act.extra.length;
+  if (act.restore.length) await sh(["git", "restore", `--source=${m.head}`, "--", ...act.restore]);
   for (const [p, text] of act.rewrite) {
     fs.writeFileSync(path.join(repo, p), text);
     events.emit({ type: "line", n: 1, stream: "out", text: `put back ${p}` });
@@ -265,9 +329,16 @@ export async function undo(flags, events, which) {
     events.emit({ type: "line", n: 1, stream: "out", text: `deleted ${p}` });
   }
   for (const p of [...act.remove, ...act.extra]) prune(repo, p);
+  if (wrote) took.push(`the ${wrote} ${act.extra.length ? "files and folders" : "files"} it wrote`);
   m.undoneAt = new Date().toISOString();
   fs.writeFileSync(file, JSON.stringify(m, null, 2) + "\n");
-  if (failed) return fail(1, "a command failed; the tape says which");
-  events.emit({ type: "done", n: 1, ms: 0, summary: act.kept.length ? `undone; kept ${act.kept.join(", ")}` : "undone" });
-  return end(0, `undid run ${m.id}`);
+  const what = took.length ? `took back ${and(took)}` : "nothing was left to take back";
+  const kept = act.kept.length ? `; kept ${and(act.kept)}, edited since the run` : "";
+  if (failures.length) return fail(1, `run ${m.id}: ${what}${kept}, but ${failures[0]} failed`, failures[0], log.where("undo.log"));
+  events.emit({ type: "done", n: 1, ms: 0, summary: `${what}${kept}` });
+  // The next command: prep again, from where the chef stands, should he want the kitchen set up after all.
+  const cwd = fs.realpathSync(process.cwd());
+  const bin = m.oct ? path.relative(cwd, path.join(m.oct, "prep", "prep")) : "prep";
+  const again = shq([m.oct && !bin.startsWith(".") && !path.isAbsolute(bin) ? `./${bin}` : bin, ...(cwd === repo ? [] : ["--repo", repo])]);
+  return end(0, `undid run ${m.id}: ${what}${kept}. To set the kitchen up again: ${again}`);
 }
