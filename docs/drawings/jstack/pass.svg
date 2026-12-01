@@ -1,15 +1,15 @@
 <svg class="art art-pass" viewBox="0 0 640 580" data-viewbox-1="0 0 640 440" data-viewbox-2="0 0 640 440" xmlns="http://www.w3.org/2000/svg">
 <!-- One kitchen, a series of three on jstack's overview. Step 1: the chef's order slides along the
      ticket rail to the executive chef, who hands a brief per slice to three cooks at their
-     stoves. Step 2 adds tasting: the plate goes through three verification lanes, and passed
-     plates come back to the chef. Step 3 shows where they really go: the executive chef lands
-     them on main, and only the chef sends anything out the door. -->
+     stoves. Step 2 adds tasting: the plate goes through three tastings, and passed plates come
+     back to the chef. Step 3 shows where they really go: the executive chef lands them on main
+     and pushes it, and only the chef releases anything out the door. -->
 <!--only 1--><title>The chef's order reaches the cooks</title>
 <desc>The chef sends the order along the ticket rail to the executive chef, who holds a clipboard. The executive chef hands a brief per slice to three cooks, each at a stove: the cooks at stations.</desc><!--/only-->
 <!--only 2--><title>Plates are tasted before the chef sees them</title>
-<desc>The chef sends the order to the executive chef, who hands a brief per slice to the cooks at stations. New in this step: the cooks send the plate to three verification lanes, where it is tasted, and passed plates go back to the chef.</desc><!--/only-->
-<!--only 3--><title>Passed plates land on main, and only the chef sends them out</title>
-<desc>The chef sends the order to the executive chef, who hands a brief per slice to the cooks at stations, and their plates are tasted in three verification lanes. New in this step: the executive chef lands each passed plate on main, a covered dish on a cake stand. Nothing leaves the kitchen until the chef sends it out the door: a push or a release.</desc><!--/only-->
+<desc>The chef sends the order to the executive chef, who hands a brief per slice to the cooks at stations. New in this step: the cooks send the plate to three tastings, checks by agents that did not cook it, and passed plates go back to the chef.</desc><!--/only-->
+<!--only 3--><title>Passed plates land on main, and only the chef releases them</title>
+<desc>The chef sends the order to the executive chef, who hands a brief per slice to the cooks at stations, and their plates go through three tastings. New in this step: the executive chef lands each passed plate on main, a covered dish on a cake stand, and pushes main. Nothing is released or deployed until the chef sends it out the door.</desc><!--/only-->
 <style>
   .art-pass .tick { stroke-width: 2.6px; }
   .art-pass .fine { stroke-width: 1.2px; }
@@ -143,7 +143,7 @@
   <circle class="ln f-paper" cx="310" cy="333" r="3"/>
 </g>
 <text class="hand" x="310" y="320" text-anchor="middle">the plate</text>
-<!-- Three verification lanes, a plate in each, one being tasted -->
+<!-- Three tastings, a plate in each, one being tasted -->
 <g class="wob">
   <rect class="ln f-check" x="30" y="300" width="212" height="22" rx="11"/>
   <rect class="ln f-check" x="30" y="330" width="212" height="22" rx="11"/>
@@ -155,7 +155,7 @@
   <path class="ln" d="M58,262 C72,274 86,284 102,294"/>
   <ellipse class="ln f-metal" cx="107" cy="297" rx="8" ry="5" transform="rotate(32 107 297)"/>
 </g>
-<g class="label"><rect class="tag" x="62" y="400" width="156" height="24"/><text class="lbl" x="140" y="417" text-anchor="middle">Verification lanes</text></g>
+<g class="label"><rect class="tag" x="62" y="400" width="156" height="24"/><text class="lbl" x="140" y="417" text-anchor="middle">Tastings</text></g>
 <g class="flag label" transform="rotate(-8 262 283)"><rect class="tag" x="238" y="266" width="48" height="32"/><text class="hand" x="262" y="289" text-anchor="middle">new</text></g>
 <!--/from-->
 <!--only 2--><g class="new">
@@ -187,12 +187,12 @@
   <ellipse class="ln f-paper" cx="140" cy="536" rx="26" ry="6"/>
 </g>
 <g class="label"><rect class="tag" x="96" y="548" width="88" height="24"/><text class="lbl" x="140" y="565" text-anchor="middle">Main</text></g>
-<!-- out the door, which only the chef opens: a push or a release -->
+<!-- out the door, which only the chef opens: a release or a deploy -->
 <g class="wob">
   <path class="edge" d="M200,512 C280,534 400,534 486,512"/>
   <path class="head" d="M474,506 L487,512 L479,523"/>
 </g>
-<text class="hand" x="240" y="500">only the chef sends it out</text>
+<text class="hand" x="240" y="500">only the chef releases it</text>
 <g class="wob">
   <rect class="ln f-shade" x="500" y="444" width="64" height="96" rx="2"/>
   <path class="ln f-paper" d="M564,444 L590,452 L590,534 L564,540 Z"/>
@@ -201,7 +201,7 @@
   <path class="on-ln" d="M516,465 L548,465"/>
   <path class="ln" d="M490,540 L600,540"/>
 </g>
-<g class="label"><rect class="tag" x="466" y="548" width="136" height="24"/><text class="lbl" x="534" y="565" text-anchor="middle">Push or release</text></g>
+<g class="label"><rect class="tag" x="458" y="548" width="152" height="24"/><text class="lbl" x="534" y="565" text-anchor="middle">Release or deploy</text></g>
 <g class="flag label" transform="rotate(-8 48 468)"><rect class="tag" x="24" y="452" width="48" height="32"/><text class="hand" x="48" y="475" text-anchor="middle">new</text></g>
 <!--/from-->
 </svg>

@@ -1,16 +1,16 @@
 <svg class="art art-map" viewBox="0 0 640 520" data-viewbox-1="0 0 440 210" data-viewbox-2="0 0 640 440" xmlns="http://www.w3.org/2000/svg">
 <!-- The kitchen at a glance, a series of three on jstack's overview: a concept map, each arrow a
      verb. Step 1: you and the board, a screen of five lanes of cards. Step 2: the executive chef
-     takes a Ready card as an order, proposes cards back, and splits the order among cooks at
-     stations. Step 3: the cooks' plates go through the verification lanes, whose verdicts show on
+     proposes cards with their checks, takes a Ready card as an order, and splits the order among
+     cooks at stations. Step 3: the cooks' plates go through their tastings, whose verdicts show on
      the board; faults go to the sous chef, who changes the kitchen. Six parts, the most a summary
      picture holds (diagrams.md, rule 4). -->
 <!--only 1--><title>You and the board</title>
-<desc>You, the chef, write cards on the board: a screen on the kitchen display with five lanes of cards, Ideas, Ready, Doing, Review and Done. One card waits in Review for you.</desc><!--/only-->
+<desc>You, the chef, approve cards on the board: a screen on the kitchen display with five lanes of cards, Ideas, Ready, Doing, Review and Done. One card waits in Review for you.</desc><!--/only-->
 <!--only 2--><title>The executive chef and the cooks</title>
-<desc>You write cards on the board. New in this step: the executive chef takes a Ready card as an order and proposes new cards back into Ideas, a dotted arrow. It splits the order into slices, one for each cook, and each cook works at a station of its own.</desc><!--/only-->
+<desc>You approve cards on the board. New in this step: the executive chef proposes cards into Ideas, each with five researched checks, a dotted arrow, and takes a card you approved into Ready as an order. It splits the order into slices, one for each cook, and each cook works at a station of its own.</desc><!--/only-->
 <!--only 3--><title>The kitchen at a glance</title>
-<desc>You write cards on the board. The executive chef takes a Ready card as an order, proposes cards back, and splits the order into slices among cooks at their stations. New in this step: the cooks' plates go through three verification lanes, whose verdicts show on the board; the faults the lanes find go to the sous chef, who changes the kitchen so they cannot come back, a dotted arrow.</desc><!--/only-->
+<desc>You approve cards on the board. The executive chef proposes cards with their checks, takes a Ready card as an order, and splits the order into slices among cooks at their stations. New in this step: the cooks' plates go through three tastings, checks by agents that did not cook them, whose verdicts show on the board; the faults the tastings find go to the sous chef, who changes the kitchen so they cannot come back, a dotted arrow.</desc><!--/only-->
 <style>
   .art-map .tick { stroke-width: 2.6px; }
   .art-map .fine { stroke-width: 1.2px; }
@@ -31,12 +31,12 @@
 </g>
 <g class="label"><rect class="tag" x="20" y="164" width="120" height="24"/><text class="lbl" x="80" y="181" text-anchor="middle">You, the chef</text></g>
 
-<!-- writes cards -->
+<!-- approves cards -->
 <g class="wob">
   <path class="edge" d="M128,100 C160,92 200,92 228,100"/>
   <path class="head" d="M221,89 L229,100 L216,106"/>
 </g>
-<text class="hand" x="178" y="76" text-anchor="middle">writes cards</text>
+<text class="hand" x="178" y="76" text-anchor="middle">approves cards</text>
 
 <!-- The board: a screen on the wall, five lanes of cards, one in Review waiting on you -->
 <g class="wob">
@@ -145,7 +145,7 @@
 </g>
 <text class="hand" x="410" y="296" text-anchor="middle">plates</text>
 
-<!-- Verification lanes: three, a plate in each, one being tasted, ticks at the end -->
+<!-- Tastings: three, a plate in each, one being tasted, ticks at the end -->
 <g class="wob">
   <rect class="ln f-check" x="224" y="300" width="160" height="22" rx="11"/>
   <rect class="ln f-check" x="224" y="330" width="160" height="22" rx="11"/>
@@ -155,7 +155,7 @@
   <ellipse class="ln f-paper" cx="276" cy="372" rx="16" ry="6"/><path class="ln f-cook" d="M265,370 C267,363 285,363 287,370 Z"/>
   <path class="ln tick" d="M234,311 L239,316 L250,305 M234,341 L239,346 L250,335 M234,371 L239,376 L250,365"/>
 </g>
-<g class="label"><rect class="tag" x="226" y="408" width="156" height="24"/><text class="lbl" x="304" y="425" text-anchor="middle">Verification lanes</text></g>
+<g class="label"><rect class="tag" x="226" y="408" width="156" height="24"/><text class="lbl" x="304" y="425" text-anchor="middle">Tastings</text></g>
 
 <!-- verdicts show on the board -->
 <g class="wob">
