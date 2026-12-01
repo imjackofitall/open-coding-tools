@@ -10,8 +10,6 @@
 # It runs orders.ts check on the kitchen and, when anything breaks, exits 2 so
 # every breach and its fix go back to the agent. A Bash command counts when it
 # names .plans.
-#
-# There is deliberately no escape hatch.
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 
