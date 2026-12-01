@@ -1,16 +1,16 @@
 <svg class="art art-cook" viewBox="0 0 640 510" data-viewbox-1="0 0 640 196" data-viewbox-2="0 0 640 330" xmlns="http://www.w3.org/2000/svg">
 <!-- A cook's life, brief to landing, a series of three on "How work moves". Step 1: the executive
      chef writes a brief, and open-cook makes the station, leases it to the cook and opens the cook
-     there. Step 2: the cook checks its lease before each edit, commits its plate with a reply and
-     hands it in at the pass. Step 3: the verification lanes taste it; ISSUES goes back to the cook,
-     PASS lands it on local main, and the station is removed. Follows executive-chef/SKILL.md,
+     there. Step 2: the cook checks its lease before each edit, commits its plate with a reply,
+     hands it in at the pass and retires. Step 3: the tastings taste it; ISSUES goes back to the
+     cook, PASS lands it on main, and the station is removed. Follows executive-chef/SKILL.md,
      open-cook.ts and playbooks/integrate.md. -->
 <!--only 1--><title>A brief, a station and a cook</title>
 <desc>The executive chef writes a brief. One command, open-cook, makes the station, leases it to the cook, and opens the cook there with the brief.</desc><!--/only-->
 <!--only 2--><title>The cook works and hands in its plate</title>
-<desc>The executive chef writes a brief, and open-cook makes the station, leases it and opens the cook there. New in this step: the cook checks it still holds the lease before each edit. When its check passes, it commits its plate, replies with what changed, and hands the plate in at the pass.</desc><!--/only-->
+<desc>The executive chef writes a brief, and open-cook makes the station, leases it and opens the cook there. New in this step: the cook checks it still holds the lease before each edit. When its check passes, it commits its plate, replies with what changed, hands the plate in at the pass, and retires.</desc><!--/only-->
 <!--only 3--><title>The plate is tasted, then lands</title>
-<desc>The executive chef writes a brief, open-cook makes and leases the station and opens the cook, and the cook hands in its plate at the pass. New in this step: the verification lanes taste the plate. ISSUES sends it back to the cook, a dotted arrow. PASS lands it on local main, and the station is removed.</desc><!--/only-->
+<desc>The executive chef writes a brief, open-cook makes and leases the station and opens the cook, and the cook hands in its plate at the pass. New in this step: the plate's tastings, checks by agents that did not cook it. ISSUES sends it back to the cook, a dotted arrow. PASS lands it on main, the executive chef pushes main, and the station is removed.</desc><!--/only-->
 <style>
   .art-cook .fine { stroke-width: 1.2px; }
 </style>
@@ -110,7 +110,7 @@
 <!--/from-->
 
 <!--from 3-->
-<!-- tasted in the verification lanes -->
+<!-- tasted in its tastings -->
 <g class="wob">
   <path class="edge" d="M168,316 C170,328 170,338 168,350"/>
   <path class="head" d="M160,340 L168,351 L176,340"/>
@@ -120,7 +120,7 @@
   <rect class="ln f-check" x="48" y="384" width="240" height="20" rx="10"/>
   <rect class="ln f-check" x="48" y="410" width="240" height="20" rx="10"/>
 </g>
-<g class="label"><rect class="tag" x="78" y="440" width="180" height="24"/><text class="lbl" x="168" y="457" text-anchor="middle">Verification lanes</text></g>
+<g class="label"><rect class="tag" x="78" y="440" width="180" height="24"/><text class="lbl" x="168" y="457" text-anchor="middle">Tastings</text></g>
 
 <!-- ISSUES goes back to the cook -->
 <g class="wob">

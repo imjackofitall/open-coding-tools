@@ -3,7 +3,7 @@
      It says what done is once, then goes round split and open, taste, land, for each slice, with
      a line check on the clock and a trail row for every decision, until it stops at your gate. -->
 <title>The executive chef's loop</title>
-<desc>The executive chef in the middle of a loop. Step 1, once: say what done is. Then round the loop for each slice: 2, split the order and open cooks; 3, the verification lanes taste each plate; 4, land what passed, and back to 2 for the next slice. On the side, 5: a line check on the clock, every 30 to 60 minutes. Underneath, 6: a trail row for every decision. When the order is done, 7: stop at your gate and report to you.</desc>
+<desc>The executive chef in the middle of a loop. Step 1, once: say what done is. Then round the loop for each slice: 2, split the order and open cooks; 3, taste each plate, checks by agents that did not cook it; 4, land what passed and push main, and back to 2 for the next slice. On the side, 5: a line check on the clock, every 30 to 60 minutes. Underneath, 6: a trail row for every decision. When the order is done, 7: stop at your gate and report to you.</desc>
 <style>
   .art-loop .fine { stroke-width: 1.2px; }
 </style>
@@ -17,7 +17,7 @@
 
 <!-- 2, 3 and 4, round the loop -->
 <g class="label"><rect class="tag ln f-paper" x="236" y="62" width="168" height="28"/><text class="lbl" x="320" y="81" text-anchor="middle">2 Split, open cooks</text></g>
-<g class="label"><rect class="tag ln f-check" x="14" y="300" width="178" height="28"/><text class="lbl on" x="103" y="319" text-anchor="middle">3 Lanes taste plates</text></g>
+<g class="label"><rect class="tag ln f-check" x="14" y="300" width="178" height="28"/><text class="lbl on" x="103" y="319" text-anchor="middle">3 Taste every plate</text></g>
 <g class="label"><rect class="tag ln f-paper" x="430" y="300" width="164" height="28"/><text class="lbl" x="512" y="319" text-anchor="middle">4 Land what passed</text></g>
 <g class="wob">
   <path class="edge" d="M234,84 C160,110 110,200 106,292"/>
