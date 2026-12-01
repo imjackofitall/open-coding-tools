@@ -25,7 +25,7 @@ export function steps(slice: string, keepOpen: boolean, test: string, trail: str
     `merge  main into slice/${slice} in ${st}, if main has moved: refused if ${st} has uncommitted changes, or if the merge conflicts (aborted, the files named)`,
     `test   ${test} --at <the station's head>: refused on any FAIL`,
     `land   jstack station land ${slice}: only if slice/${slice} is still the commit tested`,
-    "push   git push <main's remote> main",
+    "push   each submodule the slice moved, git -C <it> push <its remote> main, then git push <main's remote> main",
     keepOpen ? "close  skipped (--keep-open)" : "close  the cook's canvas window, if its cook has retired: by its recorded node, or the slice in its title",
     keepOpen ? "done   skipped (--keep-open)" : `done   jstack station done ${slice}, if its cook has retired`,
     `trail  ${trail}: integrate, ${slice}, landed, the commits and the test result`,
@@ -104,6 +104,16 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
       return stop(REFUSED, "merge-conflict", `merging main into ${s.branch} conflicts in ${files.join(", ") || "(git named no file)"}; the merge is aborted`, `git -C ${s.path} merge main  # the cook resolves it`);
     }
     head = git(dir, "rev-parse", "HEAD").stdout.trim();
+    // A gitlink the merge moved: the station's submodule fast-forwards its slice branch to it, so the station stays clean.
+    const raw = git(dir, "diff-tree", "-r", "-z", "--no-renames", s.head, head).stdout.split("\0");
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      const [, mode, , sha] = raw[i].split(" ");
+      const sub = path.join(s.path, raw[i + 1]);
+      if (mode !== "160000" || !fs.existsSync(path.join(root, sub, ".git"))) continue;
+      const ff = git(path.join(root, sub), "merge", "--ff-only", "--quiet", sha);
+      if (ff.status !== 0)
+        return stop(REFUSED, "merge-conflict", `${sub} can't fast-forward to ${sha.slice(0, 12)}, the commit the merge of main names: ${ff.stderr.trim()}`, `git -C ${sub} merge ${sha}  # the cook resolves it`);
+    }
   }
 
   // 2. test the head on a clean copy
@@ -122,14 +132,23 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   say(`land   ${a.slice}`);
   const landed = station("land", { slice: a.slice, cwd: root });
   if (!landed.data) return { exit: landed.exit, data: { slice: a.slice, merged, tests }, errors: landed.errors, sources };
-  const land = landed.data as { from: string; to: string; commits: number };
+  const land = landed.data as { from: string; to: string; commits: number; submodules: { path: string }[] };
 
   // Main has moved: from here a failing step is an issue, and the rest still run.
   const issues: Err[] = [];
   const remote = git(root, "config", "--get", "branch.main.remote").stdout.trim() || "origin";
-  say(`push   ${remote} main`);
-  const push = git(root, "push", remote, "main");
-  if (push.status !== 0) issues.push({ code: "push-failed", message: push.stderr.trim(), fix: `git push ${remote} main` });
+  // Each submodule first: a pushed gitlink to a commit its remote lacks breaks every fresh clone.
+  for (const m of land.submodules) {
+    const repo = path.join(root, m.path);
+    const r = git(repo, "config", "--get", "branch.main.remote").stdout.trim() || "origin";
+    say(`push   ${m.path}: ${r} main`);
+    const p = git(repo, "push", r, "main");
+    if (p.status !== 0) issues.push({ code: "push-failed", message: `${m.path}: ${p.stderr.trim()}`, fix: `git -C ${m.path} push ${r} main` });
+  }
+  const push = issues.length ? null : git(root, "push", remote, "main");
+  if (push) say(`push   ${remote} main`);
+  if (!push) issues.push({ code: "push-skipped", message: `main is not pushed: its gitlink names a submodule commit that is not pushed`, fix: `git push ${remote} main  # once the submodule is pushed` });
+  else if (push.status !== 0) issues.push({ code: "push-failed", message: push.stderr.trim(), fix: `git push ${remote} main` });
 
   const cook = cookOf(processes(), a.slice);
   let closed: string[] = [];
@@ -161,6 +180,6 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   } catch (e) {
     issues.push(canvasIssue(e, "tidying the canvas"));
   }
-  const data = { slice: a.slice, merged, tests, land, pushed: push.status === 0, remote, closed, done, keptOpen: a.keepOpen, trail };
+  const data = { slice: a.slice, merged, tests, land, pushed: push?.status === 0, remote, closed, done, keptOpen: a.keepOpen, trail };
   return { exit: issues.length ? ISSUES : DONE, data, errors: issues, sources };
 }

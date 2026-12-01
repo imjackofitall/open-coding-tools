@@ -12,6 +12,12 @@ very commit the test passed, with no merge commit whose tree no test saw, and st
 checkout, which omp's git guard (`bash.gitGuard`) refuses. Like git's fast-forward, it refuses rather than
 overwrite an uncommitted change or an untracked file, and a refusal leaves main and every file where they were.
 
+A submodule lands the same way, first. A station's submodule is a worktree of the main checkout's, on its own
+`slice/<slice>`, so its commits are already in the main checkout's submodule. `station land` fast-forwards each
+submodule's main to the commit the slice's gitlink names, then main, so main's gitlink always names a commit the
+main checkout's submodule has. A submodule gets every refusal main gets, and a refusal puts back any submodule
+already moved.
+
 1. Check every lane the slice needs has a `PASS` for the slice's current commit, `git rev-parse slice/<slice>`
    (`{kitchen: where lane results live}`). A result for an older commit does not count. A lane run by a
    cook in the slice's lease history (`station list --json`, `history`) does not count. Missing or not
@@ -19,21 +25,24 @@ overwrite an uncommitted change or an untracked file, and a refusal leaves main 
 2. See what it will do: `jstack integrate <slice> --dry-run`. Add `--keep-open` for a cook still working that
    committed part of its work: it lands what is committed and leaves the cook's window and station.
 3. Land it: `jstack integrate <slice>`. In order, it:
-   - merges main into `slice/<slice>` in the station if main has moved. It refuses a station with uncommitted
-     changes, and a merge that conflicts: it aborts the merge and names the files. Both go back to the cook.
+   - merges main into `slice/<slice>` in the station if main has moved, and fast-forwards each station submodule
+     to the gitlink the merge brings. It refuses a station with uncommitted changes, and a merge that conflicts:
+     it aborts the merge and names the files. Both go back to the cook.
    - runs `test.sh --at <the station's head>` (beside `executive-chef/`), every suite on a clean copy of that
      commit, and refuses on any `FAIL`. The failing suites go back to the cook.
    - runs `station land <slice>`, only if the branch is still the commit tested. It refuses (exit 3) a main
-     checkout off main (`not-on-main`) and a change in its way (`would-overwrite`, naming the paths): the
+     checkout or submodule off main (`not-on-main`), a submodule whose main has commits the slice's does not,
+     behind or diverged (`not-current`), and a change in its way (`would-overwrite`, naming the paths): the
      chef's uncommitted work is never overwritten, so tell the chef which paths.
-   - pushes main, closes the cook's canvas window once its cook has retired, runs `station done <slice>`,
-     appends the trail row (`integrate`, the slice, `landed`, the commits, the test result) to the newest
-     trail (`--trail <file>` for another) and runs `canvas tidy`.
+   - pushes each submodule the slice moved, then main, and main only once every submodule is pushed. It closes
+     the cook's canvas window once its cook has retired, runs `station done <slice>`, which removes the
+     submodules' worktrees and branches too, appends the trail row (`integrate`, the slice, `landed`, the
+     commits, the test result) to the newest trail (`--trail <file>` for another) and runs `canvas tidy`.
 
    A refusal stops before main moves. Once main has moved, a step that fails is an issue: integrate reports
    it, runs the rest and exits 1. A cook still running keeps its window and station (`cook-alive`); run
    `station done <slice>` once it retires. Then `{kitchen: version move}`, once, and
-   `{kitchen: the same landing for each submodule or second repo}`.
+   `{kitchen: the same landing for each second repo that is not a submodule}`.
 4. On a refusal, write the trail row by hand: `--phase integrate --decision "land <slice>" --result refused`
    with the reason.
 
