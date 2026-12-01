@@ -33,6 +33,7 @@ import { integrate } from "../executive-chef/integrate.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
 import { q } from "./quote.ts";
+import { atMain, gitNoRecurse as gitAt, keepWorktrees, linkPrivate, moveMain, repointed, submodulesOf } from "./submodule.ts";
 
 const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
 // The display's shared parts, copied to <kitchen>/dashboard/. The kitchen's own files there
@@ -641,8 +642,6 @@ class StationError extends Error {
   }
 }
 
-const gitAt = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
-
 /** The main checkout's root, from anywhere in it or in one of its stations. */
 function repoRoot(cwd: string): string {
   const r = gitAt(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
@@ -673,14 +672,6 @@ function stationHere(root: string, cwd: string): string {
 }
 
 const leaseFile = (dir: string) => gitAt(dir, "rev-parse", "--path-format=absolute", "--git-path", LEASE_FILE).stdout.trim();
-
-/** The submodules checked out in dir: each gitlink in its index with a .git in its folder. */
-const submodulesOf = (dir: string) =>
-  gitAt(dir, "ls-files", "-z", "--stage")
-    .stdout.split("\0")
-    .filter((l) => l.startsWith("160000 "))
-    .map((l) => l.slice(l.indexOf("\t") + 1))
-    .filter((p) => fs.existsSync(path.join(dir, p, ".git")));
 
 function readLease(file: string): Lease | null {
   try {
@@ -766,7 +757,7 @@ function fastForward(m: Move, slice: string, at: (p: string) => string) {
   gitAt(m.repo, "update-index", "-q", "--refresh");
   const tree = gitAt(m.repo, "read-tree", "-m", "-u", m.from, m.to);
   if (tree.status !== 0) throw new StationError(REFUSED, "would-overwrite", `${m.where}${tree.stderr.trim()}`, `git -C ${at(m.repo)} status --short`);
-  const ref = gitAt(m.repo, "update-ref", "-m", `jstack station land ${slice}`, `refs/heads/${MAIN}`, m.to, m.from);
+  const ref = moveMain(m.repo, m.from, m.to, `jstack station land ${slice}`);
   if (ref.status !== 0) {
     const back = gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.from);
     const why = back.status === 0 ? "its files are back as they were" : `its files could not be put back: ${back.stderr.trim()}`;
@@ -815,7 +806,7 @@ function land(root: string, slice: string, at: (p: string) => string) {
         const remote = gitAt(repo, "config", "--get", `branch.${MAIN}.remote`).stdout.trim() || "origin";
         throw new StationError(REFUSED, "submodule-missing", `${branch} moves ${p} to ${subTo.slice(0, 12)}, which the main checkout's ${p} does not have`, `git -C ${at(repo)} fetch ${q(remote)} ${subTo}`);
       }
-      if (!onMain(repo)) throw new StationError(REFUSED, "not-on-main", `${where}the main checkout's ${p} is not on ${MAIN}`, `git -C ${at(repo)} switch ${MAIN}`);
+      if (!atMain(repo)) throw new StationError(REFUSED, "not-on-main", `${where}the main checkout's ${p} is not on ${MAIN}`, `git -C ${at(repo)} switch ${MAIN}`);
       const subFrom = rev(repo, `refs/heads/${MAIN}`);
       if (subFrom === subTo) continue;
       // Behind or diverged: a gitlink that does not descend from the submodule's main would undo its commits.
@@ -835,7 +826,7 @@ function land(root: string, slice: string, at: (p: string) => string) {
       // Put back each landed move: the ref, then the files, each only from where the land left it.
       const stuck = landed
         .reverse()
-        .filter((m) => gitAt(m.repo, "update-ref", "-m", "jstack station land: put back", `refs/heads/${MAIN}`, m.from, m.to).status !== 0 || gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.from).status !== 0);
+        .filter((m) => moveMain(m.repo, m.to, m.from, "jstack station land: put back").status !== 0 || gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.from).status !== 0);
       if (stuck.length && e instanceof StationError) e.message += `; ${stuck.map((m) => m.where.slice(0, -2)).join(", ")} could not be put back from ${branch}'s commit to ${MAIN}'s`;
       throw e;
     }
@@ -880,6 +871,8 @@ export function station(verb: string, a: StationArgs): Envelope {
     if (verb === "new") {
       if (!/^[A-Za-z0-9][\w.-]*$/.test(slice))
         throw new StationError(COULD_NOT_RUN, "bad-slice", `${slice} is not a slice name: letters, digits, '.', '_' and '-'`, `${SELF} station list`);
+      const broken = repointed(root);
+      if (broken.length) throw new StationError(COULD_NOT_RUN, "submodule-repointed", broken.map((b) => b.message).join("; "), broken.map((b) => b.fix).join(" && "));
       if (s) {
         const lease = readLease(leaseFile(s.dir));
         if (lease?.holder) throw new StationError(REFUSED, "station-held", `${lease.holder} holds ${slice}`, `${SELF} station reclaim ${q(slice)}`);
@@ -893,7 +886,7 @@ export function station(verb: string, a: StationArgs): Envelope {
         }
         const branch = `slice/${slice}`;
         const has = gitAt(root, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).status === 0;
-        const add = gitAt(root, "worktree", "add", "--quiet", ...(has ? [rel, branch] : ["-b", branch, rel, MAIN]));
+        const add = keepWorktrees(root, () => gitAt(root, "worktree", "add", "--quiet", ...(has ? [rel, branch] : ["-b", branch, rel, MAIN])));
         if (add.status !== 0) throw new StationError(COULD_NOT_RUN, "no-worktree", add.stderr.trim(), `git -C ${at(root)} worktree list`);
         for (const p of submodulesOf(root)) {
           const sub = path.join(root, p);
@@ -901,7 +894,7 @@ export function station(verb: string, a: StationArgs): Envelope {
           if (!gitlink) continue;
           const subHas = gitAt(sub, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).status === 0;
           const to = path.join(root, rel, p);
-          const subAdd = gitAt(sub, "worktree", "add", "--quiet", ...(subHas ? [to, branch] : ["-b", branch, to, gitlink]));
+          const subAdd = keepWorktrees(root, () => gitAt(sub, "worktree", "add", "--quiet", ...(subHas ? [to, branch] : ["-b", branch, to, gitlink])));
           if (subAdd.status !== 0) throw new StationError(COULD_NOT_RUN, "no-worktree", `${p}: ${subAdd.stderr.trim()}`, `git -C ${at(sub)} worktree list`);
         }
       }
@@ -909,7 +902,7 @@ export function station(verb: string, a: StationArgs): Envelope {
       const file = leaseFile(dir);
       writeLease(file, { slice, holder: holder!, since: now(), history: [...(readLease(file)?.history ?? []), holder!] });
       const deps = dependencies(root, dir, submodulesOf(dir));
-      const data = { ...describe(root, stationsOf(root).find((x) => x.slice === slice)!), dependencies: deps };
+      const data = { ...describe(root, stationsOf(root).find((x) => x.slice === slice)!), dependencies: deps, linked: linkPrivate(root, dir) };
       if (!deps.missing.length) return envelope(name, DONE, data, [], sources);
       const why = `${deps.missing.join(", ")} could not be cloned from the main checkout`;
       return envelope(name, ISSUES, data, [err("no-dependencies", why, `npm --prefix ${at(dir)} ci`)], sources);
@@ -935,7 +928,7 @@ export function station(verb: string, a: StationArgs): Envelope {
       return envelope(name, DONE, { ...describe(root, s!), was: lease?.holder ?? null }, [], sources);
     }
 
-    if (verb === "land") return envelope(name, DONE, land(root, slice, at), [], sources);
+    if (verb === "land") return envelope(name, DONE, keepWorktrees(root, () => land(root, slice, at)), [], sources);
 
     // done
     const d = describe(root, s!);
@@ -951,13 +944,13 @@ export function station(verb: string, a: StationArgs): Envelope {
     }
     for (const x of subs) {
       const branch = gitAt(x.dir, "branch", "--show-current").stdout.trim();
-      const rm = gitAt(x.repo, "worktree", "remove", x.dir);
+      const rm = keepWorktrees(root, () => gitAt(x.repo, "worktree", "remove", x.dir));
       if (rm.status !== 0) throw new StationError(COULD_NOT_RUN, "not-removed", `${x.p}: ${rm.stderr.trim()}`, `git -C ${at(x.repo)} worktree list`);
       // An empty folder, as worktree add left it: an unpopulated submodule, not a deleted one.
       fs.mkdirSync(x.dir);
       if (branch.startsWith("slice/")) gitAt(x.repo, "branch", "-D", branch);
     }
-    const rm = gitAt(root, "worktree", "remove", s!.dir);
+    const rm = keepWorktrees(root, () => gitAt(root, "worktree", "remove", s!.dir));
     if (rm.status !== 0) throw new StationError(COULD_NOT_RUN, "not-removed", rm.stderr.trim(), `git -C ${at(root)} worktree list`);
     // Every commit on it is on main, so nothing is lost.
     if (s!.branch?.startsWith("slice/")) gitAt(root, "branch", "-D", s!.branch);

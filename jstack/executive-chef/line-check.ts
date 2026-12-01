@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Result } from "../cli/commit.ts";
 import type { Envelope, StationArgs } from "../cli/jstack.ts";
+import { repointed } from "../cli/submodule.ts";
 import { cookOf, EVENTS, git, mainRoot, processes } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
 
@@ -198,5 +199,7 @@ export function lineCheck(station: Station, cwd = "."): Result {
     { source: "ps -ww -axo pid=,lstart=,args=", readAt },
     { source: `${todoDir}/<slice>.json, ${EVENTS}/<slice>.json, omp's sessions for each station`, readAt },
   ];
-  return { exit: rows.some((r) => r.flags.length) ? 1 : 0, data: { stations: rows }, errors: [], sources };
+  // A submodule repointed into a station breaks the main checkout for every cook: an error, not a flag.
+  const broken = repointed(root);
+  return { exit: broken.length || rows.some((r) => r.flags.length) ? 1 : 0, data: { stations: rows }, errors: broken, sources };
 }
