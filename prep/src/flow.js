@@ -115,12 +115,16 @@ export class Run {
     if (r.exit === 0) return r;
     const env = P.envelope(r.out);
     const e = env?.errors?.[0];
-    const lines = `${r.err}\n${r.out}`.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("fix:"));
+    // jstack and dash print the error, then its `fix:` line: the error is the line before the last fix, so a
+    // warning printed earlier (npm's, say) never stands in for it.
+    const all = `${r.err}\n${r.out}`.split("\n").map((l) => l.trim()).filter(Boolean);
+    const at = all.findLastIndex((l) => l.startsWith("fix:"));
+    const said = at > 0 && !all[at - 1].startsWith("fix:") ? all[at - 1] : all.find((l) => !l.startsWith("fix:"));
     throw new Fail(1, {
       exit: r.exit,
       cmd: r.cmd,
       code: e?.code ?? null,
-      message: e?.message ?? lines[0] ?? `exited ${r.exit}`,
+      message: e?.message ?? said ?? `exited ${r.exit}`,
       fix: e?.fix ?? P.fixIn(`${r.err}\n${r.out}`),
     });
   }
@@ -348,7 +352,8 @@ export class Run {
     }
     this.resume = this.work && f.dirty.some(ours) ? open : null;
     if (this.resume) this.#note(`carrying on run ${open.id}: its files are as it left them, and prep undo takes both back`);
-    await this.#done(this.work ? `${repo}, clean where prep writes` : `${repo}, already plated`);
+    const clean = this.resume ? "nothing of yours uncommitted where prep writes" : "clean where prep writes";
+    await this.#done(this.work ? `${repo}, ${clean}` : `${repo}, already plated`);
     this.#sheet();
   }
 
