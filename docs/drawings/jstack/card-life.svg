@@ -1,11 +1,12 @@
 <svg class="art art-card" viewBox="0 0 640 440" xmlns="http://www.w3.org/2000/svg">
 <!-- A card's life, on jstack's board page: the board's five lanes in a row, a card in each. You,
      above, approve a card into Ready and pass it into Done. The agents, below, move it the other
-     ways: the executive chef proposes it into Ideas, an agent takes it into Doing, then claims its
-     items and hands it back into Review. A dotted arrow from the agent to you is a suggestion,
-     which only you accept or reject. The rules are core/cards/rules.ts (canMove, humanOnly). -->
+     ways: the executive chef proposes it into Ideas with five checks and a size, an agent takes it
+     into Doing, then claims its items and hands it back into Review. A dotted arrow from the agent
+     to you is a suggestion, which only you accept or reject. The rules are core/cards/rules.ts
+     (canMove, humanOnly). -->
 <title>A card's life</title>
-<desc>The board's five lanes in a row: Ideas, Ready, Doing, Review and Done, a card in each. Below, the executive chef proposes the card into Ideas. Above, you approve it and move it to Ready once it has acceptance items. Below, an agent takes it into Doing, then claims each item with evidence and hands it back into Review. Above, you pass every item and move it to Done. A dotted arrow from the agent to you is a suggestion: your yes or no. Every move is its own commit, which git checks.</desc>
+<desc>The board's five lanes in a row: Ideas, Ready, Doing, Review and Done, a card in each. Below, the executive chef proposes the card into Ideas, with five researched checks, each with its metric, and a size. Above, you approve, reject or edit each check, then approve the card, which moves it to Ready; it needs an accepted check. Below, an agent takes it into Doing, then claims each item with evidence and hands it back into Review. Above, you pass every item and move it to Done. A dotted arrow from the agent to you is a suggestion: your yes or no. Every move is its own commit, which git checks.</desc>
 <style>
   .art-card .fine { stroke-width: 1.2px; }
   .art-card .tick { stroke-width: 2.6px; }
@@ -100,7 +101,8 @@
   <path class="edge" d="M74,326 C84,310 82,292 72,278"/>
   <path class="head" d="M67,289 L72,277 L81,287"/>
 </g>
-<text class="hand" x="92" y="314">proposes</text>
+<text class="hand" x="92" y="314">proposes, with</text>
+<text class="hand" x="92" y="338">five checks, a size</text>
 
 <!-- An agent -->
 <g class="wob" transform="translate(385,352) scale(.7)">
