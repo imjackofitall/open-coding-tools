@@ -5,8 +5,8 @@
 //   verified pass.
 //   An agent may propose a card (a new idea, `agent` set to its name, no priority and no acceptance items, perhaps
 //   with checks it suggests), take a ready card (to doing, `agent` set to its name), move its own card from doing to
-//   review, claim items on its own card, suggest, and add to the log. Nothing else. A suggested check is only words
-//   until a human accepts it: then it is an acceptance item, the human's.
+//   review, claim items on its own card, suggest changes, suggest checks on an idea card, and add to the log.
+//   Nothing else. A suggested check is only words until a human accepts it: then it is an acceptance item, the human's.
 import type { Card, Item, Priority, Size, Status } from "./card.ts";
 
 export type Actor = { kind: "human" | "agent"; name: string };
@@ -31,11 +31,12 @@ export type Action =
   | { do: "move"; to: Status }
   | { do: "claim"; item: string; result: "pass" | "fail"; evidence: string; note?: string | null }
   | { do: "suggest"; text: string }
+  | { do: "suggestChecks"; checks: string[] }
   | { do: "decide"; suggestion: string; state: "accepted" | "rejected" }
   | { do: "verify"; item: string; result: "pass" | "fail"; note?: string | null }
   | { do: "log"; text: string };
 
-const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "log"];
+const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "log"];
 const HUMAN_ONLY_MOVES: Status[] = ["idea", "ready", "done"];
 
 const no = (why: string, code?: string): never => {
@@ -176,6 +177,18 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       const id = next(card.suggestions.map((s) => s.id), "s");
       c.suggestions.push({ id, by: who.name, at, kind: "change", text: oneLine(action.text, "The suggestion"), state: "open" });
       said = `suggested ${id}`;
+      break;
+    }
+    case "suggestChecks": {
+      // A check is suggested while the chef still shapes the card, so he can accept it before it goes Ready.
+      if (card.status !== "idea") no(`${card.id} is ${card.status}; checks are suggested on an idea card`);
+      if (!action.checks.length) no("Suggest at least one check");
+      const ids = action.checks.map((t) => {
+        const id = next(c.suggestions.map((s) => s.id), "s");
+        c.suggestions.push({ id, by: who.name, at, kind: "check", text: oneLine(t, "A suggested check"), state: "open" });
+        return id;
+      });
+      said = `suggested ${ids.length === 1 ? "check" : "checks"} ${ids.join(", ")}`;
       break;
     }
     case "decide": {

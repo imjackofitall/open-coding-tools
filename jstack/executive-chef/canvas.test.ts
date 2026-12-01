@@ -1,8 +1,14 @@
 // What would put a cook where the chef can't find it: a window the wrong size, a new area's frame left beside the
 // executive chef instead of at the end of the area row, a frame that grew overlapping the next, the chef's own view
-// or the executive chef moved, or a label the canvas cuts. Pure parts only, read from a real `list --geometry on`.
+// or the executive chef moved, or a label the canvas cuts. Pure parts read from a real `list --geometry on`, and
+// the CLI against a stand-in nodeterm that answers as the real one does.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { areaName, areas, nextSlot, parseList, placeCalls, windowCalls } from "./canvas.ts";
 
 // The chef's canvas on 1 December, already in the layout.
@@ -73,4 +79,48 @@ test("an area's name fits the frame's label: 20 characters at most, no prefix", 
   assert.throws(() => areaName("Card and question rules"), /20 characters/);
   assert.throws(() => areaName("Cooks · board"), /no prefix/);
   assert.throws(() => areaName(""), /20 characters/);
+});
+
+// A canvas with an empty area frame, drifted out of the row. The stand-in refuses to arrange an empty group, as
+// nodeterm does, and refuses every place once `refuse-place` exists.
+const EMPTY = "group-empty-00000001";
+const STAND_IN = `echo "$*" >>"$HOME/calls"
+case "$1" in
+  list) cat "$HOME/list" ;;
+  arrange) [ "$2" = "--group=${EMPTY}" ] && { echo "arrange: this group is empty" >&2; exit 1; } ;;
+  place) [ -f "$HOME/refuse-place" ] && { echo "place: no such node" >&2; exit 1; } ;;
+esac
+exit 0
+`;
+function tidyWith(refusePlace: boolean) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "tidy-"));
+  try {
+    const shim = path.join(home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
+    fs.mkdirSync(path.dirname(shim), { recursive: true });
+    fs.writeFileSync(shim, STAND_IN);
+    fs.writeFileSync(path.join(home, "list"), `${LIST}\n${EMPTY} [group] Tasting @ 7000,1300 600×400\n`);
+    if (refusePlace) fs.writeFileSync(path.join(home, "refuse-place"), "");
+    const jstack = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
+    const r = spawnSync(process.execPath, [jstack, "canvas", "tidy", "--json"], { encoding: "utf8", env: { ...process.env, HOME: home } });
+    return { code: r.status, env: JSON.parse(r.stdout), calls: fs.readFileSync(path.join(home, "calls"), "utf8").trim().split("\n") };
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
+test("an empty area frame is never arranged, still takes its place in the row, and is never closed", () => {
+  assert.ok(!windowCalls(parseList(`${LIST}\n${EMPTY} [group] Tasting @ 7000,1300 600×400`)).flat().some((a) => a.includes(EMPTY)));
+  const r = tidyWith(false);
+  assert.equal(r.code, 0, JSON.stringify(r.env));
+  assert.deepEqual(r.calls.filter((c) => c.includes(EMPTY)), [`place --nodes=${EMPTY} --x=6600 --y=1248`]);
+  assert.ok(!r.calls.some((c) => /^(close|remove|delete)/.test(c)));
+});
+
+test("a refused canvas call is reported as nodeterm's refusal, not as a missing agent node", () => {
+  const r = tidyWith(true);
+  assert.equal(r.code, 2);
+  const [e] = r.env.errors;
+  assert.equal(e.code, "canvas-call");
+  assert.match(e.message, /^nodeterm place --nodes=group-empty-00000001 .* failed: place: no such node$/);
+  assert.doesNotMatch(e.fix, /agent node/);
 });

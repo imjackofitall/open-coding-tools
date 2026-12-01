@@ -7,14 +7,14 @@ order: 0.3
 
 The board is where you say what you want built, and where you sign it off. Each piece of work is one card: a short Markdown file with your words and the checks that say it's done. The headline: agents propose and report, and you decide. Only you move a card to Ready, which makes it an order, and to Done.
 
-It's the first screen of [the kitchen display](/jstack/dashboard/), and every card sits in one of five lanes: Ideas, Ready, Doing, Review and Done. A strip above them, Waiting on you, lists each card that needs you, or says in words that nothing does.
+It's the first screen of [the kitchen display](/jstack/dashboard/), and every card sits in one of five lanes. In your words: "Ideas → Ready → Doing → Review → Done. No Shaping lane: refining happens on the Idea card itself." A strip above them, Waiting on you, lists each card that needs you, or says in words that nothing does.
 
 ## A card's life
 
 {% drawing "drawings/jstack/card-life.svg" %}
 
-1. **Ideas.** The executive chef proposes a card: a title, why and what, its slices, a priority it suggests and the checks it suggests, all in the card's words. You can add an idea yourself too. You refine it, edit it, leave notes on it, or approve it. Once you approve it, its words are yours.
-2. **Ready.** You write its acceptance items: the checks that say it's done, each a command to run or something you look at. You set its priority, from P0, the most urgent, to P3. Then you move it to Ready. The board refuses a card with no acceptance item. A Ready card is an order for the executive chef, who splits it into slices: [How work moves](/jstack/executive-chef/).
+1. **Ideas.** The executive chef proposes a card: a title, why and what, its slices, a priority it suggests and the checks it suggests, all in the card's words. For an idea proposed without checks, `card suggest <id> --check` adds them; you accept or reject each, and one you accept becomes an acceptance item. You can add an idea yourself too. On it, in your words, "the chef can refine, edit, adjust and leave notes, or approve it". Once you approve it, its words are yours.
+2. **Ready.** You write its acceptance items: the checks that say it's done, each a command to run or something you look at. You set its priority: "each card carries P0 to P3; the board sorts by it", P0 first. Then you move it to Ready. The board refuses a card with no acceptance item. A Ready card is an order for the executive chef, who splits it into slices: [How work moves](/jstack/executive-chef/).
 3. **Doing.** An agent takes the card, and it moves to Doing with that agent's name on it. One card holds the whole piece of work, with its slices and their commits inside it: never a card per slice.
 4. **Review.** The agent on the card claims each acceptance item, pass or fail, with its evidence: a path, a commit or a link. Then it hands the card back to you. You pass or fail each claim yourself.
 5. **Done.** You move it to Done once you've passed every item. The board refuses before that.
@@ -42,7 +42,7 @@ Agents work the board through `node kitchen/cli/jstack.ts card`, which every kit
 | `propose` | proposes a new card in Ideas, with the agent's name, its slices and a suggested priority in its words |
 | `take` | takes a Ready card and moves it to Doing, with the agent's name on it |
 | `claim` | says an acceptance item passes or fails, and points at the proof |
-| `suggest` | proposes a change for you to accept or reject |
+| `suggest` | proposes a change for you to accept or reject; with `--check`, adds suggested checks to an idea card |
 | `review` | hands a Doing card back to you, in Review |
 | `log` | adds one line to the card's log |
 
