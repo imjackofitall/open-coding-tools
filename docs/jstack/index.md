@@ -6,7 +6,7 @@ order: 0
 dog: false
 ---
 
-jstack is a set of shared files that lets one person run a team of AI coding agents on their own repo. You say what you want. A coordinator agent proposes it as cards for you to approve, then splits each approved card into pieces. Worker agents each build one piece in their own copy of the repo, and other agents check every piece before it reaches your main branch. The coordinator lands and pushes what passes. Releases, deploys and anything else on your sign-off list wait for you.
+jstack is a set of shared files that lets one person run a team of AI coding agents on their own repo. It is built from Lauren Tan's [pstack](/pstack/), and borrows its restaurant kitchen words. You say what you want. A coordinator agent proposes it as cards for you to approve, then splits each approved card into pieces. Worker agents each build one piece in their own copy of the repo, and other agents check every piece before it reaches your main branch. The coordinator lands and pushes what passes. Releases, deploys and anything else on your sign-off list wait for you.
 
 It is for a developer working alone or nearly alone, who wants many agents working at once without babysitting each one. You copy jstack's files into your repo: rules every agent reads first, gates that refuse risky actions, a small command line tool, the coordinator's instructions, and a local dashboard. These pages define those parts, so any repo can build the same thing. Why I built it is on [About me, and why this exists](/about/).
 
@@ -14,7 +14,7 @@ It is for a developer working alone or nearly alone, who wants many agents worki
 
 jstack sits on top of the tools you already use, and is neither of them. An agent harness, such as Claude Code, Codex or omp, turns a model into one working agent. An orchestrator, such as nodeterm, opens many agents and shows them to you. jstack works with any of either: [Orchestrator and agent harness](/jstack/orchestrator/).
 
-The words come from a restaurant kitchen, by way of Lauren Tan's [pstack](/pstack/), which jstack is built from. You are the chef. The coordinator agent is the executive chef. The worker agents are cooks.
+In those kitchen words, you are the chef. The coordinator agent is the executive chef. The worker agents are cooks.
 
 {% drawing "../jstack/mascot/svg/sitting.svg", "Chipolata, the kitchen's sausage dog, waits under the pass: the counter where cooks hand in their finished work." %}
 
@@ -93,7 +93,7 @@ jstack is copied, not linked. Its parts land in two folders of your repo, `kitch
 
 You need macOS, Node 24 or later, and a checkout of this repo, open-coding-tools, beside your own.
 
-1. From your repo's root, run `../open-coding-tools/prep/prep`. Prep is a guided setup. It copies jstack in, makes the board with a first card, wires the gates, builds and starts the display, and commits what it wrote. Add `--plain` for plain text and a screen reader.
+1. From your repo's root, run `../open-coding-tools/prep/prep`. Prep is a guided setup. It copies jstack in (`jstack.ts sync`, then `check`), makes the board with a first card, wires the gates for Claude Code and for git (`jstack.ts hooks`), builds and starts the display (`dash init`, `dash install`, `dash start`), and commits what it wrote. Add `--plain` for plain text and a screen reader.
 2. Open an agent with the executive chef's skill, `kitchen/executive-chef/SKILL.md`, and tell it what you want. It proposes cards into Ideas, each with five checks and a size.
 3. Open the board. Approve, reject or edit each check, then approve the card: it moves to Ready, and the executive chef takes it as its order.
 
