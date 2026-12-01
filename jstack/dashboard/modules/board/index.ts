@@ -41,7 +41,7 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
     summary: "The first screen: what waits on you, every card in its lane, and beside them each cook, each lane verdict and what changed today.",
     sources,
     tick: 5_000,
-    // Reading parses front matter: on the server only, so the browser build leaves the parser out (as orders does).
+    // Reading parses front matter: on the server only, so the browser build leaves the parser out.
     derive:
       typeof window === "undefined"
         ? (s): Board => {

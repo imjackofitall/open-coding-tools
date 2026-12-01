@@ -73,7 +73,8 @@ sees every one in the board's History and can undo it there. Only he gives a ver
 check passed. Cooks only take, claim and hand back. Every card verb is a commit: keep them few.
 
 - **Your verbs:** `card merge <into> <from>`, `card split <ID> --title … --words … [--keep …]`, `card edit <ID>
-  [--title …] [--words …]`, `card archive <ID> [--back]`, `card priority <ID> <P0-P3|none>`, `card size <ID>
+  [--title …] [--words …] [--check <a2|s3> --how command|test|look --command "<cmd>" [--why "<why no command can>"]]`,
+  `card archive <ID> [--back]`, `card priority <ID> <P0-P3|none>`, `card size <ID>
   <range>`, `card decide <ID> <s1> accept|reject`, `card move <ID> <lane>` (an idea to ready is approved, its
   proposed checks accepted) and `card undo <commit>`, each with `--chef <you>`.
 
@@ -89,8 +90,9 @@ check passed. Cooks only take, claim and hand back. Every card verb is a commit:
 
 - **Checks are automatic.** A metric is a command that runs without him: an invariant held by a test (a
   `Requirement:` and the test that fails without it), a Bend 2 law (`jstack/decisions/formal-tool.md`), the
-  kitchen's check, as pstack's verifiers do. `--how look` (the chef looks) is the last resort, when no command
-  can, and the check says why.
+  kitchen's check, as pstack's verifiers do. `--look "<why no command can>"` (the chef looks) is the last resort:
+  at most one look check a card, kept last, and it says why (CARD-7). Turn an old look check into a command with
+  `card edit <ID> --check a2 --how command --command "<cmd>"`.
 - **Reword with `card suggest <ID> --words "<new body>"`** (and `--slice`), never by replacing a card. The
   chef accepts or rejects, and accepted words are his.
 - **Batch.** A card's checks go in one `card propose` or one `card suggest <ID> --check …` call, never one call
@@ -122,7 +124,8 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
   decision is a plain sentence for the chef.
 - Phases: `order`, `split`, `open`, `lane`, `integrate`, `line-check`, `reclaim`, `bisect`, `research`,
   `release`, `handover`, `pause`, `resume`, `tidy`, `review`, `stop`.
-- Results: `PASS`, `ISSUES`, `BLOCKED`, `done`, `refused`, `waiting`.
+- Results: `PASS`, `ISSUES`, `BLOCKED`, `done`, `refused`, `waiting`, and `untasted` (integrate's, for a landing
+  no taster has passed yet).
 - Evidence is the command you ran or the file it wrote, never your memory of it.
 - Read it back with `node {kitchen: jstack path}/trail/trail.ts show {kitchen: trail path}/<order>.tsv`.
 
@@ -136,11 +139,13 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    each brief and check, then open its cook:
    `node {kitchen: jstack path}/executive-chef/open-cook.ts <slice> --card <ID> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>`
    (`--dry-run` shows each step; `--help` says how the check runs). The brief gives the cook's holder name, the
-   bar, its files as one `Owns: <paths>` line, and its lanes. open-cook refuses a card not in Ready, naming its
-   title and lane, and on a start moves it to Doing for the cook, which the chef sees in his History. A taster, or
-   a fix a taster found, names the card it serves with `--serves <ID>` instead. Move a card to Ready yourself only
-   once its checks are complete (`card move <ID> ready --chef <you>`); he stops the work by undoing it. open-cook
-   refuses files another station has changed, adds the standard footer and saves the brief as sent in
+   bar, its files as one `Owns: <paths>` line, who the work is for as a `Reader:` line, the chef's own words for
+   what he asked, quoted, as a `Chef:` line, and its lanes. open-cook refuses a brief missing any of those three
+   lines. It refuses a card not in Ready, naming its title and lane, and on a start moves it to Doing for the
+   cook, which the chef sees in his History. A taster, or a fix a taster found, names the card it serves with
+   `--serves <ID>` instead. Move a card to Ready yourself only once its checks are complete
+   (`card move <ID> ready --chef <you>`); he stops the work by undoing it. open-cook also refuses files another
+   station has changed; it adds the standard footer and saves the brief as sent in
    `.scratch/orchestration/sent/<slice>.md`.
    Keep the brief in the plan too. Trail: `split`, then one `open` row per cook.
 3. **Send every plate through every lane** it needs (`{kitchen: lanes}`), each run by a cook who did not cook it,
@@ -162,10 +167,11 @@ Run `node {kitchen: jstack path}/cli/jstack.ts line-check` (`--json` for the dat
 cook, commits ahead of main, uncommitted files, last commit's age, to-dos and spend: a live cook's own spend
 against its `--max-cost`, or every cook's total on a station with none live. It flags a cook alive over 30
 minutes with no commit, a cook at 80 per cent of its cap, and a station with no live cook and no finish event
-(retired without a plate).
+(retired without a plate). Under the table it lists every landing no taster has passed, oldest first.
 Then act, the same turn:
 
 - **Idle:** a Ready card or unblocked slice with no cook gets one now (step 2).
+- **Untasted:** each landing line-check lists gets a taster who did not cook it, now (step 3): done means tasted.
 - **Near its limit:** a cook whose spend or context is close to its cap hands over to a fresh cook
   (`playbooks/resume-slice.md`) before it runs out.
 - **Sharing files:** two stations that changed the same file (`git -C <station> diff --name-only main...HEAD`)

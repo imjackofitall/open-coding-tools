@@ -13,14 +13,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parse as parseYaml } from "yaml";
 import { type Card, type Confidence, ID, parseCard, serialiseCard } from "./card.ts";
 import { clean, commitCard } from "./proof.ts";
-import { type Action, type Actor, apply, type Check, checkSet, estimateBy, estimated, oneLine, Refused } from "./rules.ts";
+import { type Action, type Actor, apply, type Check, checkSet, estimateBy, estimated, oneLine, partsChanged, Refused, revert, undoOf } from "./rules.ts";
 
 export const DIR = ".plans";
 const WAIT = 2_000;
 const LEFT_BEHIND = 30_000;
 
-/** `check`: called holding the lock with the card as read, before the change; it may throw to refuse. */
-export type Options = { dir?: string; seen?: string; now?: () => Date; check?: (card: Card) => void; owner?: string };
+/** `check`: called holding the lock with the card as read, before the change; it may throw to refuse. `made`: a new
+ *  card this write made, its file not yet committed, to land in the same commit (a split's new card). */
+export type Options = { dir?: string; seen?: string; now?: () => Date; check?: (card: Card) => void; owner?: string; made?: Card };
 
 /** UTC to the second, as cards write times: 2026-11-30T12:00:00Z. */
 export const stamp = (d: Date) => d.toISOString().replace(/\.\d+Z$/, "Z");
@@ -132,7 +133,7 @@ export async function changeCards(
   ids: readonly string[],
   plan: (cards: Card[]) => readonly (readonly Action[])[],
   who: Actor,
-  { dir = DIR, seen, now = () => new Date(), check, owner }: Options = {},
+  { dir = DIR, seen, now = () => new Date(), check, owner, made }: Options = {},
 ): Promise<Card[]> {
   if (new Set(ids).size !== ids.length) throw new Refused(`${ids.join(" and ")} name one card twice`);
   const files = await Promise.all(ids.map(async (id) => ({ id, rel: await locate(root, dir, id) })));
@@ -156,7 +157,8 @@ export async function changeCards(
         done.push(f);
       }
       try {
-        await commitCard(root, changed.map((f) => f.rel), `card: ${changed.map((f) => `${f.id} ${f.said}`).join("; ")}`, signer(who, owner));
+        const said = [...changed.map((f) => `${f.id} ${f.said}`), ...(made ? [`${made.id} ${made.log[0]!.text}`] : [])];
+        await commitCard(root, [...changed.map((f) => f.rel), ...(made ? [made.file] : [])], `card: ${said.join("; ")}`, signer(who, owner));
       } catch (e) {
         await undoSaves();
         throw e;
@@ -174,50 +176,105 @@ export async function changeCards(
 export const merge = (root: string, into: string, from: string, who: Actor, options: Options = {}) =>
   changeCards(root, [into, from], ([a, b]) => [[{ do: "absorb", from: b! }], [{ do: "archive", archived: true }, { do: "log", text: `merged into ${a!.id}` }]], who, options);
 
-/** Undoes the card commit `sha`: each card it changed goes back to what it held before, in one write, its log
- *  keeping every line and saying what was undone. Refused when a card changed since (undo the later change first),
- *  or when the commit made the card: a card is never deleted, so archive it instead. Returns the cards. */
+/** Splits card `id` in two, one write and one commit: a new card in its area, owned by `id`'s owner, takes `title`
+ *  and `body` and says where it came from, and `id` keeps `keep.to` in place of its words (unchanged when no `keep`)
+ *  and says where the rest went. Its undo puts `id` back and archives the new card. Returns both, `id` first. */
+export async function split(root: string, id: string, input: { title: string; body?: string; keep?: { was: string; to: string } }, who: Actor, options: Options = {}): Promise<Card[]> {
+  const { area, owner } = await loadCard(root, id, options.dir);
+  const made = await make(root, { area, title: input.title, body: input.body, from: id, owner }, who, options);
+  const kept: Action[] = input.keep ? [{ do: "edit", field: "body", was: input.keep.was, to: input.keep.to }] : [];
+  try {
+    const [was] = await changeCards(root, [id], () => [[...kept, { do: "log", text: `split into ${made.id}` }]], who, { ...options, made });
+    return [was!, made];
+  } catch (e) {
+    await fs.rm(path.join(root, made.file), { force: true });
+    throw e;
+  }
+}
+
+/** Undoes the card commit `sha`: each part of each card it changed (a field, an acceptance item, a suggestion) goes
+ *  back to what it held before, in one write, every other part kept as it is now, and its log keeping every line.
+ *  A card the commit made is archived, since a card is never deleted. The log line names the change itself, never
+ *  an undo: `undid <sha> (…)`, or `put back <sha> (…)` when `sha` was an undo of it. Refused when a later change
+ *  still in force holds a part `sha` made (undo that first): the refusal names that commit, in `first` and in words.
+ *  Returns the cards. */
 export async function undo(root: string, sha: string, who: Actor, options: Options = {}): Promise<Card[]> {
   const dir = options.dir ?? DIR;
   const git = (...a: string[]) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8" });
-  const full = /^[0-9a-f]{7,40}$/.test(sha) ? git("rev-parse", "--verify", "-q", `${sha}^{commit}`).stdout.trim() : "";
-  if (!full) throw new Refused(`${sha} is not a commit here`, "no-commit");
-  const subject = git("log", "-1", "--format=%s", full).stdout.trim();
+  const commit = (rev: string) => (/^[0-9a-f]{7,40}$/.test(rev) ? git("rev-parse", "--verify", "-q", `${rev}^{commit}`).stdout.trim() : "");
+  const subject = (rev: string) => git("log", "-1", "--format=%s", rev).stdout.trim().replace(/^card: /, "");
+  const short = (rev: string) => rev.slice(0, 7);
+  const full = commit(sha);
+  if (!full) throw new Refused(`${short(sha)} is not a commit here`, "no-commit");
   const rels = git("show", "--format=", "--name-only", full).stdout.split("\n").filter((r) => r.startsWith(`${dir}/`) && /\/cards\/[^/]+\.md$/.test(r));
-  if (!rels.length) throw new Refused(`${sha} changed no card`, "no-card");
+  if (!rels.length) throw new Refused(`${short(full)} changed no card`, "no-card");
   const ids = rels.map((r) => path.basename(r, ".md"));
   const version = (rev: string, rel: string) => {
     const r = git("show", `${rev}:${rel}`);
     const p = r.status === 0 ? parseCard(r.stdout, rel) : null;
     return p?.ok ? p.card : null;
   };
-  const what = `${full.slice(0, 7)} (${subject.replace(/^card: /, "")})`;
+  // The change this undo is about, and how often it has turned: each undo turns it once, and a put back names it
+  // as turned twice. An older undo of an undo (`undid <undo> (…)`) is followed back to the change.
+  let about = full;
+  let turns = 1;
+  for (let u = undoOf(subject(about)); u && commit(u.sha); u = undoOf(subject(about))) {
+    turns += u.verb === "put back" ? 2 : 1;
+    about = commit(u.sha);
+  }
+  const said = `${turns % 2 ? "undid" : "put back"} ${short(about)} (${subject(about)})`;
+  // The newest commit after `full` that changed one of `held` on the card at `rel`: the one to undo first.
+  const blocker = (rel: string, held: string[]) =>
+    git("log", "--format=%H", `${full}..HEAD`, "--", rel)
+      .stdout.split("\n")
+      .filter(Boolean)
+      .find((c) => {
+        const [was, now] = [version(`${c}^`, rel), version(c, rel)];
+        return !!was && !!now && partsChanged(was, now).some((p) => held.includes(p));
+      });
+  const named = (p: string) => (/^a\d+$/.test(p) ? `check ${p}` : /^s\d+$/.test(p) ? `suggestion ${p}` : p === "body" ? "words" : p);
   return changeCards(
     root,
     ids,
     (cards) =>
       cards.map((c, n) => {
         const before = version(`${full}^`, rels[n]!);
-        if (!before) throw new Refused(`${sha} made ${c.id}; a card is never deleted, so archive it instead`, "made-card");
-        if (JSON.stringify(version(full, rels[n]!)) !== JSON.stringify(c)) throw new Refused(`${c.id} changed since ${full.slice(0, 7)}; undo the later change first`, "card-changed");
-        return [{ do: "restore", to: before, what }];
+        if (!before) return [{ do: "restore", to: null, said }];
+        const after = version(full, rels[n]!);
+        if (!after) throw new Refused(`${c.id} as ${short(full)} left it cannot be read`, "card-changed");
+        const { card, held } = revert(before, after, c);
+        if (!held.length) return [{ do: "restore", to: card, said }];
+        const what = `${c.id}'s ${held.map(named).join(" and ")}`;
+        const by = blocker(rels[n]!, held);
+        if (!by) throw new Refused(`${what} changed since ${short(full)}`, "card-changed");
+        throw new Refused(`${what} changed again after ${short(full)}, in ${short(by)} (${subject(by)}); undo ${short(by)} first`, "card-changed", short(by));
       }),
     who,
     options,
   );
 }
 
-/** A new card in `area`, status idea, owned by whoever made it. An agent's card is a proposal: its `agent` is the
+/** A new card in `area`, status idea, owned by whoever made it (by `owner`, for a split: the owner of the card it
+ *  came from). An agent's card is a proposal: its `agent` is the
  *  agent, so git's gate lets it in without the owner key, and the human refines it, sets its priority and moves it
  *  on. `checks` (five, each with its metric) become its maker's suggested checks, open for the human to accept or
  *  reject; `estimate` is its maker's estimate of its size, logged. Its ID takes the next free number after the
  *  area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
-export async function create(
-  root: string,
-  input: { area: string; title: string; body?: string; from?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } },
-  who: Actor,
-  { dir = DIR, now = () => new Date(), owner }: Options = {},
-): Promise<Card> {
+export async function create(root: string, input: NewCard, who: Actor, options: Options = {}): Promise<Card> {
+  const made = await make(root, input, who, options);
+  try {
+    await commitCard(root, made.file, `card: ${made.id} ${made.log[0]!.text}`, signer(who, options.owner));
+  } catch (e) {
+    await fs.rm(path.join(root, made.file), { force: true });
+    throw e;
+  }
+  return made;
+}
+
+type NewCard = { area: string; title: string; body?: string; from?: string; owner?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } };
+
+/** Writes a new card's file, not yet committed: the caller commits it, or removes it when it cannot. */
+async function make(root: string, input: NewCard, who: Actor, { dir = DIR, now = () => new Date() }: Options): Promise<Card> {
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(input.area)) throw new Refused(`${input.area} is not an area`);
   const readme = await fs.readFile(path.join(root, dir, input.area, "README.md"), "utf8").catch(() => "");
   const front = /^---\n([\s\S]*?)\n---/.exec(readme)?.[1];
@@ -232,7 +289,7 @@ export async function create(
     title: oneLine(input.title, "The title", 120),
     area: input.area,
     status: "idea",
-    owner: who.name,
+    owner: input.owner ?? who.name,
     agent: who.kind === "agent" ? who.name : null,
     estimate,
     priority: null,
@@ -263,12 +320,6 @@ export async function create(
       continue;
     } finally {
       await fs.rm(tmp, { force: true });
-    }
-    try {
-      await commitCard(root, rel, `card: ${id} ${card.log[0]!.text}`, signer(who, owner));
-    } catch (e) {
-      await fs.rm(path.join(root, rel), { force: true });
-      throw e;
     }
     return full;
   }

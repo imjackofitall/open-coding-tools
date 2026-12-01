@@ -69,12 +69,13 @@ function anyCard(n: number, rand: () => number, text: () => string): Card {
       text: text(),
       how: pick(hows),
       command: or(text),
+      ...(rand() < 0.5 ? { why: text() } : {}),
       claim: or(() => ({ result: pick(results), evidence: text(), by: text(), at: text(), note: or(text) })),
       verified: or(() => ({ result: pick(results), by: text(), at: text(), note: or(text) })),
     })),
     suggestions: some(4, (k) => {
       const kind = pick(["change", "check", "words"] as const);
-      return { id: `s${k + 1}`, by: text(), at: text(), kind, text: kind === "words" ? `New words${lines()}` : text(), how: or(() => pick(hows)), command: or(text), state: pick(["open", "accepted", "rejected", "replaced"] as const) };
+      return { id: `s${k + 1}`, by: text(), at: text(), kind, text: kind === "words" ? `New words${lines()}` : text(), how: or(() => pick(hows)), command: or(text), ...(rand() < 0.5 ? { why: text() } : {}), state: pick(["open", "accepted", "rejected", "replaced"] as const) };
     }),
     log: [{ at: text(), by: text(), text: text() }, ...some(3, () => ({ at: text(), by: text(), text: text() }))],
     body: lines(),

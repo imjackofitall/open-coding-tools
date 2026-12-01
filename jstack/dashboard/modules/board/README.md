@@ -78,7 +78,14 @@ Or drag a card to any lane, or use its ‹ [lane ▾] › control. A typed id ta
 digit in it never opens another module; an id starting with N is reached from the search. In an open card: edit
 your words, add a check, set the priority, change the agent's estimate of its size, or split the card in two. A split divides your words between
 this card and a new one in the same area; the new card starts in Ideas, and both logs say so. The checks stay
-with this card.
+with this card. Undoing a split from History puts this card's words back and archives the new card, since a card
+is never deleted.
+
+History lists what the executive chef changed on the board for you, newest first, in words: each card by its
+title and each suggestion or check by its text (the commit sits in the tooltip). Undo takes a change back and
+leaves the rest of the card as it is, so changes undo in any order unless a later one changed the same thing:
+then it says which, and that one goes first. An undo reads "Undid: …" with Put back beside it; a put back reads
+"Put back: …", and the change is in force again, with its Undo.
 
 The rules are `core/cards`', and a refused move says why: a card goes to Ready only with at least one check, and
 to Done only when you have passed every check. On an idea, one **Approve** accepts every check proposed for it
@@ -87,8 +94,13 @@ to Ready on the board approves it the same way. Agents write the checks; "Add yo
 there for the rare one they missed. You pass or fail a check on the Verify page. Removing a check needs the
 owner token, so the board does not offer it.
 
+Checks carry their metric: a command first, and you look only where no command can (CARD-7). A card has at most
+one check you look at, kept last, and it says why no command can prove it; your own check or an edited one with
+no command asks for that reason, and a second one is refused, naming the rule. Waiting on you says how many
+checks wait on your eyes.
+
 Each press is one write and one commit, however many steps it takes: an approval of five checks, an edit of the
-title and the words, a split's old card (CARD-1). The board draws what a write returned at once, never waiting
+title and the words, a split's two cards (CARD-1). The board draws what a write returned at once, never waiting
 for the next read of the cards (BOARD-10).
 
 The open card is in the address (`#board/PS-12`): a link opens it, and Back closes it.

@@ -3,7 +3,7 @@
 // agent health, then every other module as a compact tile. Each part links to its module (the shell
 // follows the hash). A part with nothing to say is left out, so the page has no empty boxes.
 import type { ViewProps } from "../../core/contract";
-import { Bars, Kpi, Sparkline, Split } from "../../core/ui/charts";
+import { Bars, Kpi, Split } from "../../core/ui/charts";
 import { Badge, Missing } from "../../core/ui/ui";
 import type { Overview, Row } from "./index";
 import "./overview.css";
@@ -24,7 +24,6 @@ export default function OverviewView({ section: s }: ViewProps<Overview>) {
   if (!s.needs.length && !s.kpis.length && !s.rest.length) return <Missing file="dash.config.ts" why="lists no module besides overview." />;
   const a = s.activity;
   const commits = !!a && a.commits.length > 0;
-  const wip = !!a && a.wip.length > 0;
   const rest = s.rest.length > 0 && (
     <section aria-labelledby="overview-rest">
       <h2 id="overview-rest">Everything else</h2>
@@ -74,7 +73,7 @@ export default function OverviewView({ section: s }: ViewProps<Overview>) {
         </ul>
       )}
 
-      {(commits || wip || s.agents) && (
+      {(commits || s.agents) && (
         <div className="graphs">
           {commits && (
             <section className="box sk" aria-labelledby="overview-commits">
@@ -91,12 +90,6 @@ export default function OverviewView({ section: s }: ViewProps<Overview>) {
                   <a href={`#${s.agents.id}`}>Agents</a>
                 </h2>
                 <Split parts={s.agents.parts} label="Agents by state" />
-              </section>
-            )}
-            {wip && (
-              <section className="box sk" aria-labelledby="overview-wip">
-                <h2 id="overview-wip">Orders in progress, 14 days</h2>
-                <Sparkline points={a!.wip} label="Orders in progress" />
               </section>
             )}
             {/* The commits list is tall: the other tiles fill the column beside it. */}

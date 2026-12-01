@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
-import { areaName, type Call, guard, list, NodetermError, nextSlot, nodeterm, recorded, type Run, SHIM, tidy } from "./canvas.ts";
+import { areaFrame, areaName, type Call, groupId, guard, keep, list, NodetermError, nextSlot, nodeId, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
 import { EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
 import { check as readyGate, take } from "./ready-gate.ts";
@@ -30,8 +30,9 @@ const USAGE = `usage: node jstack/executive-chef/open-cook.ts <slice> (--card <I
 export const HELP = `${USAGE}
 
 Opens one cook in its own station, wired to the kitchen:
-  0. reads the files the brief owns, from its \`Owns: <paths>\` line, and refuses when another station has changed
-     one (committed ahead of main, or uncommitted), naming the station and the files. No such line: a warning.
+  0. refuses a brief without its three lines: \`Owns: <paths>\` (the files it changes), \`Reader: <who the work is
+     for>\` and \`Chef: "<his own words for what he asked>"\`, quoted. Reads the files it owns and refuses when
+     another station has changed one (committed ahead of main, or uncommitted), naming the station and the files.
      A brief whose job is to merge a station says so with \`Merges: slice/<X>\`: X's files are its to take.
      Refuses too when the slice's cook is still running, even if station reclaim released its lease: a process
      running kitchen.config's [team] cook whose folder is the station or whose line names ${SENT}/<slice>.md.
@@ -44,14 +45,16 @@ Opens one cook in its own station, wired to the kitchen:
      the to-do list current, commit in the station and never push, write anything for the executive chef under
      $COOK_ORCH, finish when the check passes. Copies that brief and the check into the order's records,
      ${ORDERS}/<order>/briefs/<slice>.md and checks/<slice>.<ext>, for the executive chef to commit.
-  3. finds the top-level canvas frame titled <area> that open-cook made, or makes one around the new cook at the
-     top level, never inside the executive chef's frame. <area> is two or three plain words, 20 characters at most.
+  3. finds the top-level canvas frame titled <area> that open-cook made (one its records name, or one holding only
+     windows they name), or makes one around the new cook at the top level, never inside the executive chef's
+     frame. <area> is two or three plain words, 20 characters at most.
   4. opens a nodeterm terminal in that frame, in the station, running kitchen.config's [team] cook with that brief,
      and waits up to 30 s for the cook's process. With none, it closes that window and opens one more; when that
      one starts no cook either, it closes it too and fails, giving the cook's line to run by hand.
   5. names the terminal <title>, records it and its area frame in ${NODES}/<slice>.json (integrate closes the
-     window from there), then snaps what open-cook made to its layout (jstack canvas tidy): the areas in one row
-     below the executive chef and the chef's view, 48 px apart, their windows 1028 by 1100 and 24 px apart.
+     window from there, with its frame when it was the last one), then snaps what open-cook made to its layout
+     (jstack canvas tidy): one frame to an area, frames left empty closed in one call, the areas in one row from
+     the left edge below the executive chef and the chef's view, 48 px apart, their windows 1028 by 1100 and 24 px apart.
      Nothing open-cook did not make is moved: each canvas call runs between two lists of the canvas, and one that
      moved anything else fails, naming it, and no call follows it.
      Framing, naming and tidying each run whatever the one before did; any that failed are named at the end.
@@ -109,6 +112,8 @@ Every cook, every slice:
 - Commit in your station and do not push: the coordinator lands your work on main.
 - Write anything for the executive chef (verdicts, reports) under $COOK_ORCH, not in your station, which is removed when you finish.
 - You finish when your check passes: \`bash -c "$COOK_CHECK"\` runs ${check} from your station's root.
+- Your brief's Reader: line is who the work is for, and its Chef: line is what the chef asked, in his own words. Build for that reader and those words: where they leave a choice open, make the one you can undo and say so, never a guess at what he meant.
+- Never stop to wait for a reply: send your note and keep working; your turn ends only when you are finished.
 `;
 }
 
@@ -124,6 +129,23 @@ export function owns(brief: string): string[] | null {
     .flatMap((l) => l.replace(/\([^)]*\)/g, "").split(/\.(?:\s|$)/)[0].split(","))
     .map((p) => p.trim().replace(/`/g, "").split(/\s+/)[0])
     .filter(Boolean);
+}
+
+// Requirement: COOK-3 A brief says what it owns, who it is for and what the chef asked
+// open-cook MUST refuse, before it makes anything, a brief without an `Owns:` line, a `Reader:` line naming who the
+// work is for, or a `Chef:` line quoting the chef's own words, naming each one missing. A cook that has to guess
+// who the work is for or what the chef meant guesses wrong (faults F21, F27, F30, F31).
+// Scenario: WHEN a brief has an Owns line and a Reader line but its Chef line quotes nothing THEN open-cook refuses, naming the Chef line.
+// Relied on: COOK-3 a brief without its Owns, Reader or Chef line is refused, naming each
+/** The lines a brief must have and lacks, each as the brief should write it: `Owns:`, `Reader:`, and a `Chef:` line
+ *  quoting the chef. Empty when it has all three. */
+export function unsaid(brief: string): string[] {
+  const has = (re: RegExp) => re.test(brief);
+  return [
+    has(/^\s*Owns:\s*\S/m) ? [] : ["Owns: <the paths it changes>"],
+    has(/^\s*Reader:\s*\S/m) ? [] : ["Reader: <who the work is for>"],
+    has(/^\s*Chef:.*["“][^"“”]*\S[^"“”]*["”]/m) ? [] : ['Chef: "<the chef\'s own words for what he asked>"'],
+  ].flat();
 }
 
 /** The stations a brief merges, from its `Merges: slice/<X>` lines: their changes are the brief's to take. */
@@ -179,10 +201,6 @@ export function keepWithOrder(root: string, order: string, slice: string, sent: 
   }
   return files.map(([rel]) => rel);
 }
-
-/** The first terminal or frame id in a nodeterm reply: `opened 1 terminal(s): term-…`, `grouped 1 node(s) into group-…`. */
-export const nodeId = (reply: string) => /\bterm-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
-export const groupId = (reply: string) => /\bgroup-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
 
 // Requirement: COOK-1 One cook to a station
 // open-cook MUST refuse a slice whose cook is still running, even when station reclaim has released the lease,
@@ -280,7 +298,7 @@ export function startCook(sh: Shell, open: (n: number) => Call, sent: string, mi
  *  nothing more runs. Every change goes through `guard`; a frame made is added to `mine`. Returns the frame and
  *  the failures, in order. */
 export function settle(run: Run, node: string, frame: string | null, area: string, title: string, mine: Set<string>) {
-  const go = guard(run, mine);
+  const go = guard(keep(run), mine);
   const failed: string[] = [];
   let stop = false;
   const step = (f: () => unknown) => {
@@ -360,16 +378,21 @@ function args(argv: string[]): Args | null {
 
 async function run({ slice, card, serves, brief, check, area, title, order, holder, cost, dryRun }: Args): Promise<number> {
   const root = mainRoot(process.cwd());
-  const config = fs.readFileSync(path.join(root, "kitchen.config"), "utf8");
-  const todos = sharedPaths(config).todos;
-  if (!todos) throw new Error('kitchen.config: [paths.shared] has no todos = "<folder>"');
+  // The brief and check first: they are the command line's, and a clone with no kitchen of its own still says what is wrong with them.
   for (const f of [brief, check]) if (!fs.statSync(path.resolve(root, f), { throwIfNoEntry: false })?.isFile()) throw new Error(`${f} is not a file in ${root}`);
   const text = fs.readFileSync(path.resolve(root, brief), "utf8");
-  const owned = owns(text);
-  if (!owned) console.error(`open-cook: warning: ${brief} has no "Owns: <paths>" line, so no other station's changes are checked against it`);
+  const missing = unsaid(text);
+  if (missing.length)
+    throw new Error(`${brief} lacks ${missing.map((l) => `a line ${l}`).join(", ")}. A brief names what it owns, so no two cooks change one file, who the work is for and the chef's own words, so the cook builds what he asked, not a guess`);
+  const kc = path.join(root, "kitchen.config");
+  if (!fs.existsSync(kc)) throw new Error(`no kitchen.config in ${root}: open-cook runs in a kitchen, whose kitchen.config names its [team] cook and [paths.shared] todos`);
+  const config = fs.readFileSync(kc, "utf8");
+  const todos = sharedPaths(config).todos;
+  if (!todos) throw new Error('kitchen.config: [paths.shared] has no todos = "<folder>"');
+  const owned = owns(text) ?? [];
   const merged = merges(text);
-  const stations = owned ? (station("list", { cwd: root }).data?.stations ?? []) : [];
-  const hit = owned && clash(owned, [slice, ...merged], stations, (s: { slice: string; path: string; head: string }) => stationChanges(root, path.join(root, s.path), s.head));
+  const stations = station("list", { cwd: root }).data?.stations ?? [];
+  const hit = clash(owned, [slice, ...merged], stations, (s: { slice: string; path: string; head: string }) => stationChanges(root, path.join(root, s.path), s.head));
   if (hit) throw new Error(`station ${hit.slice} has changed ${hit.files.join(", ")}, which ${brief} owns: land or finish ${hit.slice} first, or give this slice other files (a brief that merges it says so: Merges: slice/${hit.slice})`);
   const cook = teamCook(config);
   const p = plan({ root, slice, brief, check, cook, todos, cost });
@@ -394,7 +417,7 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
 
   if (dryRun) {
     console.log(`dry run: nothing made, nothing opened
-0. owns     ${owned ? `${owned.join(", ")}: no other station has changed them${merged.length ? ` (but ${merged.join(", ")}, which it merges)` : ""}` : "(none named)"}
+0. owns     ${owned.join(", ")}: no other station has changed them${merged.length ? ` (but ${merged.join(", ")}, which it merges)` : ""}
 1. station  node ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
             at ${p.station}
    card     ${gate.says}
@@ -418,8 +441,9 @@ the cook, in ${p.station}:
   const sent = sentBrief(text, check);
   fs.writeFileSync(p.sent, sent);
   const records = kept ? keepWithOrder(root, kept, slice, sent, check) : [];
-  const mine = recorded(path.join(root, NODES));
-  const frame = list(nodeterm).find((n) => n.kind === "group" && !n.parent && n.title === area && mine.has(n.id))?.id ?? null;
+  const canvas = list(nodeterm);
+  const mine = ours(canvas, recorded(path.join(root, NODES)));
+  const frame = areaFrame(canvas, area, mine);
   let opened: { node: string; reply: string };
   try {
     opened = startCook({ run: guard(nodeterm, mine), ps: processes, sleep, now: Date.now }, (n) => open(frame, n), p.sent, mine);
@@ -428,9 +452,10 @@ the cook, in ${p.station}:
   }
   const { node, reply } = opened;
   const done = settle(nodeterm, node, frame, area, title, mine);
-  const record = path.join(root, NODES, `${slice}.json`);
-  fs.mkdirSync(path.dirname(record), { recursive: true });
-  fs.writeFileSync(record, `${JSON.stringify({ slice, node, title, frame: done.frame })}\n`);
+  const file = path.join(root, NODES, `${slice}.json`);
+  const before = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(record(slice, node, title, done.frame, before))}\n`);
   console.log(`node     ${node} ${JSON.stringify(title)}, in frame ${done.frame ?? "(none made)"} ${JSON.stringify(area)}
 station  ${p.station}, held by ${holder}${records.length ? `\nrecords  ${records.join(", ")}` : ""}
 card     ${took}

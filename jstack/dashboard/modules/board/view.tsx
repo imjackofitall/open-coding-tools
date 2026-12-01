@@ -25,6 +25,7 @@ import {
   clockTime,
   COOK_WORD,
   DEFAULT_PREFS,
+  eyesOf,
   forYou,
   LANE_NAMES,
   type Live,
@@ -47,7 +48,7 @@ import {
   wordsOf,
 } from "./face";
 import type { Board } from "./index";
-import type { Change } from "./history";
+import { type Change, pressOf, said, stateOf } from "./history";
 import type { Line, Part } from "./line";
 import "./board.css";
 
@@ -265,6 +266,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     c.id === jumped?.id || ((!c.archived || prefs.archived || words.length > 0) && matches(c, words) && (!prefs.area || c.area === prefs.area) && (!prefs.needs || asksOf(c).length > 0));
   const shown = sortCards(cards.filter(keep), prefs.sort);
   const strip = waitingOnYou(shown);
+  const eyes = s.ok ? eyesOf(s.cards) : 0;
   // Done is drawn while its toggle is on, while a search finds a card in it, and for a jump to one of its cards.
   const doneShown = prefs.done || shown.some((c) => c.status === "done" && (words.length > 0 || c.id === jumped?.id));
   const lanesShown = STATUSES.filter((st) => st !== "done" || doneShown);
@@ -397,6 +399,11 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
                 <h2 id="board-waiting">
                   <Hand aria-hidden size={20} strokeWidth={2} /> Waiting on you <span className="count">{strip.length}</span>
                 </h2>
+                {eyes > 0 && (
+                  <p className="board-meta">
+                    {eyes === 1 ? "1 check waits" : `${eyes} checks wait`} on your eyes: no command can prove {eyes === 1 ? "it" : "them"}.
+                  </p>
+                )}
                 {strip.length ? (
                   <>
                     <p className="board-todo">{todoOf(strip)}.</p>
@@ -461,7 +468,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
         />
       )}
       {card && <Sheet key={card.id} c={card} chef={s.ok ? s.chef : ""} write={write} onClose={() => show(null)} onMove={move} onSaid={setSaid} />}
-      {history && <HistorySheet changes={s.history} write={write} onClose={() => setHistory(false)} />}
+      {history && <HistorySheet changes={s.history} cards={s.ok ? s.cards : []} write={write} onClose={() => setHistory(false)} />}
     </ReadOnly.Provider>
   );
 }
@@ -1041,52 +1048,53 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
   );
 }
 
-/** What the executive chef changed on the board for the chef, newest first, each with Undo (BOARD-11). */
-function HistorySheet({ changes, write, onClose }: { changes: Change[]; write: Write; onClose: () => void }) {
+/** What the executive chef changed on the board for the chef, newest first, in words, each with Undo (BOARD-11). */
+function HistorySheet({ changes, cards, write, onClose }: { changes: Change[]; cards: readonly Card[]; write: Write; onClose: () => void }) {
   const ro = useContext(ReadOnly);
   const { ref, away } = useModal(true);
   const [why, setWhy] = useState("");
-  // Undone here: said at once, before the next read of the history catches up.
-  const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
+  // Pressed here: said at once, before the next read of the history catches up.
+  const [pressed, setPressed] = useState<ReadonlySet<string>>(new Set());
   const undo = async (sha: string) => {
     const r = await write("undo", { sha });
     setWhy(r.ok ? "" : r.why);
-    if (r.ok) setUndone((u) => new Set([...u, sha]));
+    if (r.ok) setPressed((u) => new Set([...u, sha]));
   };
   return (
     <dialog ref={ref} className="board-sheet" tabIndex={-1} aria-labelledby="board-history" onClose={onClose} {...away}>
       <div className="board-paper sk">
         <header>
           <h2 id="board-history">History</h2>
-          <p className="board-meta">What the executive chef changed on the board for you, newest first. Undo puts the cards back as they were before it.</p>
+          <p className="board-meta">What the executive chef changed on the board for you, newest first. Undo takes a change back and Put back makes it again; the rest of each card stays as it is.</p>
         </header>
         {why && (
           <p className="board-why" role="alert">
-            Not undone: {why}
+            Not done: {why}
           </p>
         )}
         <div className="board-scroll">
           {changes.length ? (
             <ul className="board-checks">
-              {changes.map((c) => (
-                <li key={c.sha} className="board-check proposed">
-                  <p>
-                    {c.by} {c.what}
-                  </p>
-                  <p className="board-meta">
-                    <Age since={Date.parse(c.at)} /> · <code>{c.sha.slice(0, 7)}</code>
-                  </p>
-                  <p className="board-actions">
-                    {c.undone || undone.has(c.sha) ? (
-                      <span className="board-meta">Undone</span>
-                    ) : (
-                      <button type="button" className="btn small" disabled={ro} onClick={() => undo(c.sha)}>
-                        <span>Undo</span>
-                      </button>
-                    )}
-                  </p>
-                </li>
-              ))}
+              {changes.map((c) => {
+                const shown = pressed.has(c.sha) ? { ...c, live: false } : c;
+                return (
+                  <li key={c.sha} className="board-check proposed">
+                    <p title={`${c.sha.slice(0, 7)}: ${c.what}`}>{said(c, cards)}</p>
+                    <p className="board-meta">
+                      {c.by} · <Age since={Date.parse(c.at)} />
+                    </p>
+                    <p className="board-actions">
+                      {shown.live ? (
+                        <button type="button" className="btn small" disabled={ro} onClick={() => undo(c.sha)}>
+                          <span>{pressOf(c)}</span>
+                        </button>
+                      ) : (
+                        <span className="board-meta">{stateOf(shown)}</span>
+                      )}
+                    </p>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <p className="board-none">The executive chef has changed nothing on the board yet.</p>
@@ -1167,7 +1175,7 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
         {mode === "edit" ? (
           <EditWords c={c} act={act} onDone={() => setMode("read")} />
         ) : mode === "split" ? (
-          <Split c={c} write={write} act={act} onWhy={setWhy} onDone={(id) => (setMode("read"), id && onSaid({ text: `Split ${c.id}: added ${id}.` }))} />
+          <Split c={c} act={act} onDone={(id) => (setMode("read"), id && onSaid({ text: `Split ${c.id}: added ${id}.` }))} />
         ) : (
           <>
             {/* What the chef has to do comes first: the checks, the agent's proposals among them, then the words. */}
@@ -1313,15 +1321,29 @@ const Evidence = ({ of }: { of: string }) =>
     <code>{of}</code>
   );
 
-/** What holds a check: a test or law that runs by itself, or the chef looks when nothing automatic can. */
-function Metric({ how, command, chef }: { how: Item["how"] | null | undefined; command: string | null | undefined; chef: string }) {
+/** What holds a check: a test or law that runs by itself, or the chef looks when nothing automatic can, and why. */
+function Metric({ how, command, why, chef }: { how: Item["how"] | null | undefined; command: string | null | undefined; why?: string; chef: string }) {
   if (how === "command" && command)
     return (
       <p className="board-meta">
         Held automatically by <code>{command}</code>
       </p>
     );
-  return <p className="board-meta">{how === "look" ? `${chef.charAt(0).toUpperCase()}${chef.slice(1)} looks at it: nothing automatic can hold it.` : "Nothing holds it yet."}</p>;
+  const who = `${chef.charAt(0).toUpperCase()}${chef.slice(1)}`;
+  return <p className="board-meta">{how === "look" ? `${who} looks at it: ${why ?? "nothing automatic can hold it."}` : "Nothing holds it yet."}</p>;
+}
+
+/** The reason field a look check needs (CARD-7): shown while no command is given. */
+function Why({ value, onChange }: { value: string; onChange: (why: string) => void }) {
+  return (
+    <label className="field">
+      <span className="lbl">Why no command can prove it</span>
+      <span className="wrap">
+        <input value={value} autoComplete="off" onChange={(e) => onChange(e.target.value)} />
+      </span>
+      <span className="help">A card has at most one check you look at, and it comes last.</span>
+    </label>
+  );
 }
 
 /** One check: what done means, how it is checked, the agent's claim and the human's verdict. */
@@ -1329,7 +1351,7 @@ function Check({ i, chef }: { i: Item; chef: string }) {
   return (
     <li className={`board-check${i.verified ? ` ${i.verified.result}` : ""}`}>
       <p>{i.text}</p>
-      <Metric how={i.how} command={i.command} chef={chef} />
+      <Metric how={i.how} command={i.command} why={i.why} chef={chef} />
       {i.claim && (
         <p className="board-agent">
           {i.claim.by} says it {i.claim.result === "pass" ? "passes" : "fails"}, <Age since={Date.parse(i.claim.at)} />
@@ -1358,12 +1380,13 @@ type Act = (action: string, input: Record<string, unknown>) => Promise<Written>;
 
 /** A check an agent suggests, with its metric: the chef approves it, rejects it, or edits it and approves his words. */
 function Suggested({ s, chef, act }: { s: Suggestion; chef: string; act: Act }) {
-  const [f, setF] = useState<{ text: string; command: string } | null>(null);
+  const [f, setF] = useState<{ text: string; command: string; why: string } | null>(null);
   const approve = async (e: FormEvent) => {
     e.preventDefault();
     if (!f?.text.trim()) return;
     const command = f.command.trim();
-    if ((await act("decide", { suggestion: s.id, state: "accepted", text: f.text.trim(), how: command ? "command" : "look", command: command || null })).ok) setF(null);
+    const metric = command ? { how: "command", command } : { how: "look", command: null, why: f.why.trim() || null };
+    if ((await act("decide", { suggestion: s.id, state: "accepted", text: f.text.trim(), ...metric })).ok) setF(null);
   };
   if (f)
     return (
@@ -1382,12 +1405,13 @@ function Suggested({ s, chef, act }: { s: Suggestion; chef: string; act: Act }) 
             </span>
             <span className="help">Leave it empty only when nothing automatic can hold it: then {chef} looks at it.</span>
           </label>
+          {!f.command.trim() && <Why value={f.why} onChange={(why) => setF({ ...f, why })} />}
           <p className="board-actions">
-            <button type="button" className="btn small ghost" onClick={() => setF(null)}>
-              <span>Cancel</span>
-            </button>
             <button type="submit" className="btn small primary" disabled={!f.text.trim()}>
               <span>Approve</span>
+            </button>
+            <button type="button" className="btn small ghost board-close" onClick={() => setF(null)}>
+              <span>Cancel</span>
             </button>
           </p>
         </form>
@@ -1396,12 +1420,12 @@ function Suggested({ s, chef, act }: { s: Suggestion; chef: string; act: Act }) 
   return (
     <li className="board-check proposed">
       <p>{s.text}</p>
-      <Metric how={s.how} command={s.command} chef={chef} />
+      <Metric how={s.how} command={s.command} why={s.why} chef={chef} />
       <p className="board-actions">
         <button type="button" className="btn small primary" onClick={() => act("decide", { suggestion: s.id, state: "accepted" })}>
           <span>Approve</span>
         </button>
-        <button type="button" className="btn small ghost" onClick={() => setF({ text: s.text, command: s.how === "command" ? (s.command ?? "") : "" })}>
+        <button type="button" className="btn small ghost" onClick={() => setF({ text: s.text, command: s.how === "command" ? (s.command ?? "") : "", why: s.why ?? "" })}>
           <span>Edit</span>
         </button>
         <button type="button" className="btn small" onClick={() => act("decide", { suggestion: s.id, state: "rejected" })}>
@@ -1449,11 +1473,11 @@ function Size({ c, chef, act }: { c: Card; chef: string; act: Act }) {
             </span>
           </label>
           <p className="board-actions">
-            <button type="button" className="btn small ghost" onClick={() => setTo(null)}>
-              <span>Cancel</span>
-            </button>
             <button type="submit" className="btn small primary" disabled={!to.trim()}>
               <span>Save</span>
+            </button>
+            <button type="button" className="btn small ghost board-close" onClick={() => setTo(null)}>
+              <span>Cancel</span>
             </button>
           </p>
         </form>
@@ -1465,18 +1489,18 @@ function Size({ c, chef, act }: { c: Card; chef: string; act: Act }) {
 /** The chef's own check, behind a link under the proposals: the agent writes checks, he approves them. His words,
  *  and the test or law that holds it; with none, he looks at it. */
 function AddCheck({ act, chef }: { act: Act; chef: string }) {
-  const [f, setF] = useState<{ text: string; command: string } | null>(null);
+  const [f, setF] = useState<{ text: string; command: string; why: string } | null>(null);
   const add = async (e: FormEvent) => {
     e.preventDefault();
     if (!f?.text.trim()) return;
     const command = f.command.trim();
-    const r = await act("addItem", { text: f.text.trim(), how: command ? "command" : "look", command: command || null });
+    const r = await act("addItem", { text: f.text.trim(), ...(command ? { how: "command", command } : { how: "look", command: null, why: f.why.trim() || null }) });
     if (r.ok) setF(null);
   };
   if (!f)
     return (
       <p className="board-actions">
-        <button type="button" className="board-link" onClick={() => setF({ text: "", command: "" })}>
+        <button type="button" className="board-link" onClick={() => setF({ text: "", command: "", why: "" })}>
           Add your own check
         </button>
       </p>
@@ -1496,12 +1520,13 @@ function AddCheck({ act, chef }: { act: Act; chef: string }) {
         </span>
         <span className="help">Leave it empty only when nothing automatic can hold it: then {chef} looks at it.</span>
       </label>
+      {!f.command.trim() && <Why value={f.why} onChange={(why) => setF({ ...f, why })} />}
       <p className="board-actions">
-        <button type="button" className="btn small ghost" onClick={() => setF(null)}>
-          <span>Cancel</span>
-        </button>
         <button type="submit" className="btn small primary" disabled={!f.text.trim()}>
           <span>Add check</span>
+        </button>
+        <button type="button" className="btn small ghost board-close" onClick={() => setF(null)}>
+          <span>Cancel</span>
         </button>
       </p>
     </form>
@@ -1539,11 +1564,11 @@ function EditWords({ c, act, onDone }: { c: Card; act: Act; onDone: () => void }
         </span>
       </label>
       <p className="board-actions">
-        <button type="button" className="btn small ghost" onClick={onDone}>
-          <span>Cancel</span>
-        </button>
         <button type="submit" className="btn small primary" disabled={!title.trim()}>
           <span>Save</span>
+        </button>
+        <button type="button" className="btn small ghost board-close" onClick={onDone}>
+          <span>Cancel</span>
         </button>
       </p>
     </form>
@@ -1552,15 +1577,13 @@ function EditWords({ c, act, onDone }: { c: Card; act: Act; onDone: () => void }
 
 /** Split a card in two: its words divide between it and a new card in the same area. The new card starts in
  *  Ideas, as every new card does; both logs say so. */
-function Split({ c, write, act, onWhy, onDone }: { c: Card; write: Write; act: Act; onWhy: (why: string) => void; onDone: (id?: string) => void }) {
+function Split({ c, act, onDone }: { c: Card; act: Act; onDone: (id?: string) => void }) {
   const [f, setF] = useState({ stays: c.body, title: "", moves: "" });
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    // Two cards, so two writes, one each: the new card says where it came from as it is made.
-    const made = await write("create", { area: c.area, title: f.title.trim(), body: f.moves, from: c.id });
-    if (!made.ok || !made.text) return onWhy(made.ok ? "no id came back" : made.why);
-    const id = made.text;
-    if ((await act("split", { into: id, ...(f.stays !== c.body && { body: { was: c.body, to: f.stays } }) })).ok) onDone(id);
+    // One write, one commit: the new card says where it came from, this one where the rest went.
+    const r = await act("split", { title: f.title.trim(), body: f.moves, ...(f.stays !== c.body && { keep: { was: c.body, to: f.stays } }) });
+    if (r.ok) onDone((r.value as Card[])[1]!.id);
   };
   return (
     <form className="board-edit" onSubmit={save}>
@@ -1584,11 +1607,11 @@ function Split({ c, write, act, onWhy, onDone }: { c: Card; write: Write; act: A
         <span className="help">Its checks stay with {c.id}. Add the new card&rsquo;s own once it is made.</span>
       </label>
       <p className="board-actions">
-        <button type="button" className="btn small ghost" onClick={() => onDone()}>
-          <span>Cancel</span>
-        </button>
         <button type="submit" className="btn small primary" disabled={!f.title.trim()}>
           <span>Split</span>
+        </button>
+        <button type="button" className="btn small ghost board-close" onClick={() => onDone()}>
+          <span>Cancel</span>
         </button>
       </p>
     </form>

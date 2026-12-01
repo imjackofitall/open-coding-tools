@@ -1,40 +1,32 @@
 ---
 title: mstack
-summary: An example kitchen for an iPad CAD app. Most of it existed before jstack, so mstack adds the missing knives, tastings run by other cooks, Bend 2 invariants and the sous chef's review, and gives jstack its dashboard core.
+summary: The kitchen for my iPad CAD app. Most of it was already there before jstack, so mstack is about what kept going wrong anyway, and it gave jstack its dashboard in return.
 order: 1
 dog: trotting
 ---
 
-In 5 sessions, I asked the agents to bypass the harness because it was slow, then to use it again after a bypass blocked another cook. Yes, both.
+In five sessions I told the agents to bypass the harness because it was slow. Then I told them to use it again, because a bypass had blocked another cook. Yes, both.
 
-That's mstack, the kitchen for my iPad CAD app: a Swift engine, the app, a web API, a dashboard and a site. It's the busy one. Stations, a pool of Macs for CI, a merge queue, overnight seats and a dashboard all existed before jstack did. So the question was what was still going wrong. I mined 13 Claude Code sessions and 1 omp session, 90 MB over three weeks, to find out. Codex had none.
+That's mstack, the kitchen for my iPad CAD app: a Swift engine, the app, a web API, a dashboard and a site. It's the busy one. It also had most of a kitchen before jstack existed: stations, a pool of Macs for CI, a merge queue, overnight seats and a dashboard. So I never had to work out how to build a kitchen. I had to work out why the one I already had kept going wrong. I went back through three weeks of my sessions to find out.
 
 ## What kept going wrong
 
-The harness one has a rule now: the executive chef decides on a fast path, and a cook never bypasses one.
+The harness flip-flop was the easy one. The executive chef decides when there's a fast path now. The cooks don't get a vote, and they never bypass one.
 
-In 4 sessions I had to say "read the logs", because the status I was given was inference. Now no cook states a run, queue or push state without a command run that turn.
+The guessing was worse. Four times I had to say "read the logs", because the status I'd been handed was a guess. So a cook can't tell me where a run, a queue or a push stands any more unless it ran a command that turn to find out.
 
-4 whole sessions went on nothing but getting main back in sync. In mstack, main belongs to the merge queue, and the queue tests on the kitchen's own Macs:
+Then there was main. Four whole sessions went on nothing but getting main back in sync. Four sessions I'm not getting back. So nobody pushes to main now. Every change waits in a merge queue, and the queue tests it on the kitchen's own Macs before it lands.
 
 {% drawing "drawings/kitchens/mstack-main.svg" %}
 
-That pool of Macs does about 28 runs a day, was 87% green over 100 runs, and bills nothing. A slice is sent once, when it's ready. After a failure, only what failed is sent again.
+A slice goes in once, when it's ready. If something fails, only what failed goes again. The Macs do about 28 runs a day and bill nothing.
 
-And every session since the session-start hooks landed opened with 50 to 200 KB of injected text, so mstack caps hook output. The hooks still earn their keep. This is which ones stopped a cook, and how often:
-
-```mermaid
-xychart-beta horizontal
-  accTitle: Hooks that blocked a cook
-  accDescr: main is the queue's 16; reply first, plan-card edits and plans structure 5 each; full path to the CLI 4; paid routes 2.
-  title "Hooks that blocked a cook, by count"
-  x-axis ["main is the queue's", "reply first", "plan-card edits", "plans structure", "full path to the CLI", "paid routes"]
-  y-axis "Blocks" 0 --> 18
-  bar [16, 5, 5, 5, 4, 2]
-```
+Then the hooks bit back. Once the hooks that run at session start landed, every session opened with 50 to 200 KB of their text before I'd typed a word, so hook output is capped now. They still earn their keep. The one that stops cooks most is the one that says main is the queue's. It fires three times as often as any other.
 
 ## Who runs it
 
-The executive chef is a head-of-engineering agent with its own guide of rules, and every rule in it is a correction I gave. The kitchen waits on me for paid model runs, device installs, acceptance and deploys. Building from jstack, mstack adds the rest: tastings by cooks that didn't cook the plate, Bend 2 laws for the rules each part of the app must keep, and a sous chef that groups recorded agent failures by cause.
+The executive chef here is a head-of-engineering agent with its own guide, and every rule in that guide is a correction I gave. It waits on me for paid model runs, device installs, acceptance and deploys. Everything else, it just gets on with.
 
-mstack gives back, too. Its dashboard is where jstack's kitchen display comes from. It now streams per module, so a frame drops from 868 KB to under 150 KB, and those modules move into jstack. The measured frame is on [The kitchen display](/jstack/dashboard/).
+What mstack was missing, jstack brought. A plate gets tasted now by a cook that didn't cook it. The rules each part of the app has to keep got written down as laws, in Bend 2. And the sous chef does a version of what I did by hand at the start of all this, going back through the agents' recorded failures and sorting them by cause.
+
+mstack gave something back, too. Its dashboard is where jstack's [kitchen display](/jstack/dashboard/) came from. It streams each module on its own now, so a frame went from 868 KB to under 150 KB, and those modules are moving into jstack.

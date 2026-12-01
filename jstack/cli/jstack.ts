@@ -33,6 +33,7 @@ import { integrate } from "../executive-chef/integrate.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
 import { q } from "./quote.ts";
+import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf } from "./submodule.ts";
 
 const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
 // The display's shared parts, copied to <kitchen>/dashboard/. The kitchen's own files there
@@ -328,7 +329,7 @@ class CardError extends Error {
     this.fix = fix;
   }
 }
-const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "made-card", "refused"];
+const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "refused"];
 
 type Lib = { card: typeof CardModule; rules: typeof RulesModule; store: typeof StoreModule };
 let lib: Lib;
@@ -404,6 +405,8 @@ export type CardArgs = {
   estimate?: string;
   confidence?: string;
   why?: string;
+  /** card edit's --check, --how and --command: a new metric for an acceptance item or an open suggested check. */
+  metric?: { check: string; how?: string; command?: string };
   words?: string;
   /** The executive chef's name, for his verbs (CARD-5). */
   chef?: string;
@@ -472,36 +475,45 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
         for (const c of cards) sources.push({ source: c.file, readAt: now() });
         return envelope(name, DONE, { cards: cards.map((c) => summary(c, c.file)), did: cards.map((c) => `${c.id} ${c.log[c.log.length - 1].text}`).join("; ") }, [], sources);
       };
-      if (verb === "undo") return many(await lib.store.undo(root, a.id ?? "", who));
+      // A refused undo names the later change to undo first (`first`): its fix is that undo, not this one again.
+      if (verb === "undo")
+        return many(
+          await lib.store.undo(root, a.id ?? "", who).catch((e) => {
+            throw e instanceof lib.rules.Refused && e.first ? new CardError(e.code ?? "refused", e.message, fix(`card undo ${e.first} --chef ${q(chef)}`)) : e;
+          }),
+        );
       const id = a.id as string;
       const rel = find(root, id, fix);
       sources.push({ source: rel, readAt: now() });
       if (verb === "merge") return many(await lib.store.merge(root, id, (find(root, a.item ?? "", fix), a.item as string), who));
       const was = await lib.store.loadCard(root, id);
-      if (verb === "split") {
-        const made = await lib.store.create(root, { area: was.area, title: a.title ?? "", body: a.words ?? "", from: id }, who);
-        const kept: Action[] = a.keep === undefined ? [] : [{ do: "edit", field: "body", was: was.body, to: a.keep }];
-        return many([await lib.store.change(root, id, [...kept, { do: "log", text: `split into ${made.id}` }], who), made]);
-      }
+      if (verb === "split")
+        return many(await lib.store.split(root, id, { title: a.title ?? "", body: a.words ?? "", keep: a.keep === undefined ? undefined : { was: was.body, to: a.keep } }, who));
       const to = a.item ?? "";
       const choose = (what: string, from: readonly string[]) => {
         if (!from.includes(to)) throw new CardError("bad-text", `${to} is not a ${what}: choose from ${from.join(", ")}`, fix(`card ${verb} --help`));
       };
       if (verb === "move") choose("lane", lib.card.STATUSES);
       if (verb === "priority") choose("priority", [...lib.card.PRIORITIES, "none"]);
-      if (verb === "decide" && !["accept", "reject"].includes(a.text?.[1] ?? "")) throw new CardError("bad-text", "say accept or reject", fix("card decide --help"));
+      // The chef and the docs say "accepted" and "rejected" as often as "accept" and "reject": either is the verdict.
+      const verdict = ({ accept: "accepted", accepted: "accepted", reject: "rejected", rejected: "rejected" } as const)[a.text?.[1] ?? ""];
+      if (verb === "decide" && !verdict) throw new CardError("bad-text", "say accept, accepted, reject or rejected", fix("card decide --help"));
+      // card edit --check: a new metric, in the same commit as any new title or words. A test is a command that proves it.
+      const how = a.metric && (a.metric.how ?? (a.metric.command !== undefined ? "command" : undefined));
+      if (a.metric && !how) throw new CardError("bad-text", `say how ${a.metric.check} is proved: --how command, test or look`, fix("card edit --help"));
+      const metric: Action[] = a.metric ? [{ do: "metric", check: a.metric.check, how: how === "look" ? "look" : "command", command: a.metric.command ?? null, why: a.why }] : [];
       const actions: Action[] =
         verb === "move"
           ? [was.status === "idea" && to === "ready" ? { do: "approve" } : { do: "move", to: to as CardModule.Status }]
           : verb === "edit"
-            ? [...(a.title !== undefined ? [{ do: "edit" as const, field: "title" as const, was: was.title, to: a.title }] : []), ...(a.words !== undefined ? [{ do: "edit" as const, field: "body" as const, was: was.body, to: a.words }] : [])]
+            ? [...(a.title !== undefined ? [{ do: "edit" as const, field: "title" as const, was: was.title, to: a.title }] : []), ...(a.words !== undefined ? [{ do: "edit" as const, field: "body" as const, was: was.body, to: a.words }] : []), ...metric]
             : verb === "archive"
               ? [{ do: "archive", archived: !a.back }]
               : verb === "priority"
                 ? [{ do: "priority", priority: to === "none" ? null : (to as CardModule.Priority) }]
                 : verb === "size"
                   ? [{ do: "estimate", range: to }]
-                  : [{ do: "decide", suggestion: to, state: a.text?.[1] === "accept" ? "accepted" : "rejected" }];
+                  : [{ do: "decide", suggestion: to, state: verdict! }];
       const c = await lib.store.change(root, id, actions, who);
       return envelope(name, DONE, { ...summary(c, rel), did: c.log.slice(was.log.length).map((l) => l.text).join("; ") }, [], sources);
     }
@@ -641,8 +653,6 @@ class StationError extends Error {
   }
 }
 
-const gitAt = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
-
 /** The main checkout's root, from anywhere in it or in one of its stations. */
 function repoRoot(cwd: string): string {
   const r = gitAt(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
@@ -673,14 +683,6 @@ function stationHere(root: string, cwd: string): string {
 }
 
 const leaseFile = (dir: string) => gitAt(dir, "rev-parse", "--path-format=absolute", "--git-path", LEASE_FILE).stdout.trim();
-
-/** The submodules checked out in dir: each gitlink in its index with a .git in its folder. */
-const submodulesOf = (dir: string) =>
-  gitAt(dir, "ls-files", "-z", "--stage")
-    .stdout.split("\0")
-    .filter((l) => l.startsWith("160000 "))
-    .map((l) => l.slice(l.indexOf("\t") + 1))
-    .filter((p) => fs.existsSync(path.join(dir, p, ".git")));
 
 function readLease(file: string): Lease | null {
   try {
@@ -758,17 +760,19 @@ function dependencies(root: string, dir: string, subs: readonly string[]) {
 // Relied on: STATION-5 a station's submodules are worktrees of the main checkout's, and land moves them before main
 // Relied on: STATION-5 a gitlink only the submodule's remote has is refused with a fix line that works
 const LAND_LOCK = "jstack-land.lock";
-type Move = { repo: string; where: string; from: string; to: string };
+/** One repo's land: main and HEAD from `was` (HEAD at main's commit, or behind it for a detached submodule) to `to`. */
+type Move = { repo: string; where: string; was: At; to: string };
 
-/** The fast-forward merge's own two steps in one repo: the checkout, which writes nothing when a change or untracked
- * file is in its way, then the ref, only from the head the tree moved from, so a commit made meanwhile is never lost. */
+/** The fast-forward merge's own two steps in one repo: the checkout, from HEAD's commit, which writes nothing when a
+ * change or untracked file is in its way, then the refs, only from where they were, so a commit made meanwhile is
+ * never lost. */
 function fastForward(m: Move, slice: string, at: (p: string) => string) {
   gitAt(m.repo, "update-index", "-q", "--refresh");
-  const tree = gitAt(m.repo, "read-tree", "-m", "-u", m.from, m.to);
+  const tree = gitAt(m.repo, "read-tree", "-m", "-u", m.was.head, m.to);
   if (tree.status !== 0) throw new StationError(REFUSED, "would-overwrite", `${m.where}${tree.stderr.trim()}`, `git -C ${at(m.repo)} status --short`);
-  const ref = gitAt(m.repo, "update-ref", "-m", `jstack station land ${slice}`, `refs/heads/${MAIN}`, m.to, m.from);
+  const ref = moveMain(m.repo, m.was, { main: m.to, head: m.to }, `jstack station land ${slice}`);
   if (ref.status !== 0) {
-    const back = gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.from);
+    const back = gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.was.head);
     const why = back.status === 0 ? "its files are back as they were" : `its files could not be put back: ${back.stderr.trim()}`;
     throw new StationError(COULD_NOT_RUN, "main-moved", `${m.where}${MAIN} moved during the land, so nothing landed and ${why}`, `git -C ${at(m.repo)} status --short`);
   }
@@ -815,27 +819,31 @@ function land(root: string, slice: string, at: (p: string) => string) {
         const remote = gitAt(repo, "config", "--get", `branch.${MAIN}.remote`).stdout.trim() || "origin";
         throw new StationError(REFUSED, "submodule-missing", `${branch} moves ${p} to ${subTo.slice(0, 12)}, which the main checkout's ${p} does not have`, `git -C ${at(repo)} fetch ${q(remote)} ${subTo}`);
       }
-      if (!onMain(repo)) throw new StationError(REFUSED, "not-on-main", `${where}the main checkout's ${p} is not on ${MAIN}`, `git -C ${at(repo)} switch ${MAIN}`);
+      // On main, or detached at it or behind it, as a recursing pull leaves it: the checkout moves to the landed
+      // commit with main, so a submodule whose main already names it can still have a checkout to move.
+      const head = landable(repo);
+      if (!head)
+        throw new StationError(REFUSED, "not-on-main", `${where}the main checkout's ${p} is not on ${MAIN}, nor detached at it or behind it`, `git -C ${at(repo)} checkout --detach ${MAIN}`);
       const subFrom = rev(repo, `refs/heads/${MAIN}`);
-      if (subFrom === subTo) continue;
+      if (subFrom === subTo && head === subTo) continue;
       // Behind or diverged: a gitlink that does not descend from the submodule's main would undo its commits.
       if (gitAt(repo, "merge-base", "--is-ancestor", subFrom, subTo).status !== 0)
         throw new StationError(REFUSED, "not-current", `${where}${p}'s ${MAIN} has commits ${branch}'s ${p} does not: the cook merges it in, then the lanes run again`, `git -C ${at(path.join(station, p))} merge ${MAIN}`);
-      moves.push({ repo, where, from: subFrom, to: subTo });
-      submodules.push({ path: p, from: subFrom, to: subTo, commits: Number(gitAt(repo, "rev-list", "--count", `${subFrom}..${subTo}`).stdout) });
+      moves.push({ repo, where, was: { main: subFrom, head }, to: subTo });
+      if (subFrom !== subTo) submodules.push({ path: p, from: subFrom, to: subTo, commits: Number(gitAt(repo, "rev-list", "--count", `${subFrom}..${subTo}`).stdout) });
     }
 
     const landed: Move[] = [];
     try {
-      for (const m of [...moves, { repo: root, where: "", from, to }]) {
+      for (const m of [...moves, { repo: root, where: "", was: { main: from, head: from }, to }]) {
         fastForward(m, slice, at);
         landed.push(m);
       }
     } catch (e) {
-      // Put back each landed move: the ref, then the files, each only from where the land left it.
+      // Put back each landed move: the refs, then the files, each only from where the land left them.
       const stuck = landed
         .reverse()
-        .filter((m) => gitAt(m.repo, "update-ref", "-m", "jstack station land: put back", `refs/heads/${MAIN}`, m.from, m.to).status !== 0 || gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.from).status !== 0);
+        .filter((m) => moveMain(m.repo, { main: m.to, head: m.to }, m.was, "jstack station land: put back").status !== 0 || gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.was.head).status !== 0);
       if (stuck.length && e instanceof StationError) e.message += `; ${stuck.map((m) => m.where.slice(0, -2)).join(", ")} could not be put back from ${branch}'s commit to ${MAIN}'s`;
       throw e;
     }
@@ -880,6 +888,8 @@ export function station(verb: string, a: StationArgs): Envelope {
     if (verb === "new") {
       if (!/^[A-Za-z0-9][\w.-]*$/.test(slice))
         throw new StationError(COULD_NOT_RUN, "bad-slice", `${slice} is not a slice name: letters, digits, '.', '_' and '-'`, `${SELF} station list`);
+      const broken = repointed(root);
+      if (broken.length) throw new StationError(COULD_NOT_RUN, "submodule-repointed", broken.map((b) => b.message).join("; "), broken.map((b) => b.fix).join(" && "));
       if (s) {
         const lease = readLease(leaseFile(s.dir));
         if (lease?.holder) throw new StationError(REFUSED, "station-held", `${lease.holder} holds ${slice}`, `${SELF} station reclaim ${q(slice)}`);
@@ -893,7 +903,7 @@ export function station(verb: string, a: StationArgs): Envelope {
         }
         const branch = `slice/${slice}`;
         const has = gitAt(root, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).status === 0;
-        const add = gitAt(root, "worktree", "add", "--quiet", ...(has ? [rel, branch] : ["-b", branch, rel, MAIN]));
+        const add = keepWorktrees(root, () => gitAt(root, "worktree", "add", "--quiet", ...(has ? [rel, branch] : ["-b", branch, rel, MAIN])));
         if (add.status !== 0) throw new StationError(COULD_NOT_RUN, "no-worktree", add.stderr.trim(), `git -C ${at(root)} worktree list`);
         for (const p of submodulesOf(root)) {
           const sub = path.join(root, p);
@@ -901,15 +911,18 @@ export function station(verb: string, a: StationArgs): Envelope {
           if (!gitlink) continue;
           const subHas = gitAt(sub, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).status === 0;
           const to = path.join(root, rel, p);
-          const subAdd = gitAt(sub, "worktree", "add", "--quiet", ...(subHas ? [to, branch] : ["-b", branch, to, gitlink]));
+          const subAdd = keepWorktrees(root, () => gitAt(sub, "worktree", "add", "--quiet", ...(subHas ? [to, branch] : ["-b", branch, to, gitlink])));
           if (subAdd.status !== 0) throw new StationError(COULD_NOT_RUN, "no-worktree", `${p}: ${subAdd.stderr.trim()}`, `git -C ${at(sub)} worktree list`);
         }
       }
       const dir = path.join(root, rel);
+      const shallow = noRecurseIn(root, dir);
+      if (shallow.status !== 0)
+        throw new StationError(COULD_NOT_RUN, "no-worktree-config", `${rel}: submodule.recurse=false could not be set in its worktree config: ${shallow.stderr.trim()}`, `git -C ${at(root)} config extensions.worktreeConfig true && git -C ${at(dir)} config --worktree submodule.recurse false`);
       const file = leaseFile(dir);
       writeLease(file, { slice, holder: holder!, since: now(), history: [...(readLease(file)?.history ?? []), holder!] });
       const deps = dependencies(root, dir, submodulesOf(dir));
-      const data = { ...describe(root, stationsOf(root).find((x) => x.slice === slice)!), dependencies: deps };
+      const data = { ...describe(root, stationsOf(root).find((x) => x.slice === slice)!), dependencies: deps, linked: linkPrivate(root, dir) };
       if (!deps.missing.length) return envelope(name, DONE, data, [], sources);
       const why = `${deps.missing.join(", ")} could not be cloned from the main checkout`;
       return envelope(name, ISSUES, data, [err("no-dependencies", why, `npm --prefix ${at(dir)} ci`)], sources);
@@ -935,7 +948,7 @@ export function station(verb: string, a: StationArgs): Envelope {
       return envelope(name, DONE, { ...describe(root, s!), was: lease?.holder ?? null }, [], sources);
     }
 
-    if (verb === "land") return envelope(name, DONE, land(root, slice, at), [], sources);
+    if (verb === "land") return envelope(name, DONE, keepWorktrees(root, () => land(root, slice, at)), [], sources);
 
     // done
     const d = describe(root, s!);
@@ -951,13 +964,13 @@ export function station(verb: string, a: StationArgs): Envelope {
     }
     for (const x of subs) {
       const branch = gitAt(x.dir, "branch", "--show-current").stdout.trim();
-      const rm = gitAt(x.repo, "worktree", "remove", x.dir);
+      const rm = keepWorktrees(root, () => gitAt(x.repo, "worktree", "remove", x.dir));
       if (rm.status !== 0) throw new StationError(COULD_NOT_RUN, "not-removed", `${x.p}: ${rm.stderr.trim()}`, `git -C ${at(x.repo)} worktree list`);
       // An empty folder, as worktree add left it: an unpopulated submodule, not a deleted one.
       fs.mkdirSync(x.dir);
       if (branch.startsWith("slice/")) gitAt(x.repo, "branch", "-D", branch);
     }
-    const rm = gitAt(root, "worktree", "remove", s!.dir);
+    const rm = keepWorktrees(root, () => gitAt(root, "worktree", "remove", s!.dir));
     if (rm.status !== 0) throw new StationError(COULD_NOT_RUN, "not-removed", rm.stderr.trim(), `git -C ${at(root)} worktree list`);
     // Every commit on it is on main, so nothing is lost.
     if (s!.branch?.startsWith("slice/")) gitAt(root, "branch", "-D", s!.branch);
@@ -1016,24 +1029,29 @@ function printText(env: Envelope) {
     console.log(`${d.calls.length ? `${d.calls.length} canvas calls` : "the canvas is already in its layout"}${d.dryRun ? " (dry run, nothing moved)" : ""}`);
   }
   else if (env.verb === "integrate" && env.data) printIntegrate(d);
-  else if (env.verb === "line-check" && env.data) console.log(table(d.stations));
+  else if (env.verb === "line-check" && env.data) console.log(table(d.stations, d.untasted));
   else if (env.verb.startsWith("commit ")) printCommit(env);
   else if (env.ok) console.log(`jstack ${d.version}: ${d.files} copied files match ${LOCK}`);
   for (const e of env.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
 }
 
+// With --tell, standard output is the landing note alone, so `> agent://<agent>` sends it, and sends nothing when
+// there is none: the report goes to standard error.
 function printIntegrate(d: Data) {
-  if (d.dryRun) return console.log(`dry run: nothing changed\n${d.steps.map((s: string, i: number) => `${i + 1}. ${s}`).join("\n")}`);
+  const out = d.tell ? console.error : console.log;
+  if (d.dryRun) return out(`dry run: nothing changed\n${d.steps.map((s: string, i: number) => `${i + 1}. ${s}`).join("\n")}`);
   if (!d.land) return;
   const { land, tests } = d;
-  console.log(`${d.slice}: ${land.commits} commit${land.commits === 1 ? "" : "s"} landed${d.merged ? " after merging main in" : ""}${d.tries > 1 ? ` on try ${d.tries}, as main moved meanwhile` : ""}; ${MAIN} is now ${land.to.slice(0, 12)}, was ${land.from.slice(0, 12)}
+  out(`${d.slice}: ${land.commits} commit${land.commits === 1 ? "" : "s"} landed${d.merged ? " after merging main in" : ""}${d.tries > 1 ? ` on try ${d.tries}, as main moved meanwhile` : ""}; ${MAIN} is now ${land.to.slice(0, 12)}, was ${land.from.slice(0, 12)}
 tests    ${tests.passed} suites PASS at ${tests.at.slice(0, 12)}${tests.at === land.to ? "" : ", with only main's records merged in since"}
 push     ${d.pushed ? `${MAIN} pushed to ${d.remote}` : "not pushed"}
+tasted   ${d.tasted ? "yes: a taster's PASS names it" : "not yet: untasted until a taster's PASS names it"}
 rebuild  ${d.rebuilt ? `${d.rebuilt.result}: ${d.rebuilt.why}` : "not needed: the display's code did not change"}
 window   ${d.keptOpen ? "kept (--keep-open)" : d.closed.length ? `closed ${d.closed.join(", ")}` : "none closed"}
 station  ${d.done ? "removed" : "kept"}
 trail    ${d.trail}
-records  ${d.records.length ? `committed ${d.records.join(", ")}` : "none to commit"}`);
+records  ${d.records.length ? `committed ${d.records.join(", ")}` : "none to commit"}${d.tell ? `\ntell     ${d.note ? `${d.tell}: the note is on standard output` : `${d.tell}: no note, as ${d.pushed ? "nothing landed in jstack" : "main was not pushed"}`}` : ""}`);
+  if (d.tell && d.note) console.log(d.note);
 }
 
 const ago = (s: number | null) => (s === null ? "never" : s < 120 ? `${s}s ago` : s < 7200 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`);
@@ -1085,7 +1103,8 @@ const ESTIMATE: Record<string, Opt> = {
 const CHECK: Record<string, Opt> = {
   check: { type: "string", multiple: true, meta: "LINE", help: "one check you suggest as an acceptance item, for the chef to accept or reject; give five, each with its metric" },
   command: { type: "string", multiple: true, meta: "COMMAND", help: "the metric of the --check before it: the command that proves it" },
-  how: { type: "string", multiple: true, choices: ["look"], help: "the metric of the --check before it when no command can prove it: the chef looks" },
+  how: { type: "string", multiple: true, choices: ["look"], help: "the metric of the --check before it when no command can prove it: the chef looks; give the reason with --look" },
+  look: { type: "string", multiple: true, meta: "LINE", help: "the metric of the --check before it when no command can prove it: why not; the chef looks (one look check a card, kept last)" },
 };
 const DRY: Opt = { type: "boolean", help: "say what would change and write nothing" };
 const HOLDER: Opt = { type: "string", required: true, meta: "COOK", help: "the cook holding the lease" };
@@ -1155,8 +1174,17 @@ const VERBS: Record<string, Verb> = {
   "card merge": { help: "the executive chef's: merge the second card into the first, which takes its words and checks; the second is archived", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "OTHER_ID"] },
   "card move": { help: "the executive chef's: move a card to a lane; an idea to ready is approved, its proposed checks accepted", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "LANE"] },
   "card edit": {
-    help: "the executive chef's: reword a card's title or words",
-    opts: { title: { type: "string", meta: "LINE", help: "the new title" }, words: { type: "string", meta: "TEXT", help: "the new words" }, chef: CHEF, kitchen: KITCHEN },
+    help: "the executive chef's: reword a card's title or words, or change how a check (a2) or an open suggested check (s3) is proved",
+    opts: {
+      title: { type: "string", meta: "LINE", help: "the new title" },
+      words: { type: "string", meta: "TEXT", help: "the new words" },
+      check: { type: "string", meta: "ID", help: "the check or suggested check whose metric changes, like a2 or s3" },
+      how: { type: "string", choices: ["command", "test", "look"], help: "how the --check is proved: a command (a test is one), or the chef looks" },
+      command: { type: "string", meta: "COMMAND", help: "the command that proves the --check" },
+      why: { type: "string", meta: "LINE", help: "with --how look: why no command can prove it (one look check a card, kept last)" },
+      chef: CHEF,
+      kitchen: KITCHEN,
+    },
     args: ["CARD_ID"],
   },
   "card archive": { help: "the executive chef's: take a card off the lanes, its file and id kept; --back brings it back", opts: { back: { type: "boolean", help: "bring it back from the archive" }, chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID"] },
@@ -1184,7 +1212,7 @@ const VERBS: Record<string, Verb> = {
   "station land": { help: "fast-forward main to slice/<slice>'s head in the main checkout, never over an uncommitted change", opts: {}, args: ["SLICE"] },
   "station done": { help: "remove a station whose work is all on main, and its branch", opts: {}, optional: "SLICE" },
   "canvas tidy": {
-    help: "snap every cook's window to the layout: 1028 by 1100, 24 px apart in its area; areas in one row, 48 px apart",
+    help: "snap every cook's window to the layout: 1028 by 1100, 24 px apart in its area; one frame to an area, empty ones closed in one call; areas in one row from x 0, 48 px apart",
     opts: { "dry-run": { type: "boolean", help: "say what would move and move nothing" } },
   },
   "commit plan": { help: "the uncommitted changes as logical commits in kitchen.config's [commit] form", opts: {} },
@@ -1199,12 +1227,13 @@ const VERBS: Record<string, Verb> = {
       "keep-open": { type: "boolean", help: "land what is committed and keep the cook's window and station: for a cook still working" },
       "no-rebuild": { type: "boolean", help: "skip kitchen.config's [display] rebuild after a landing that changes the display" },
       trail: { type: "string", meta: "FILE", help: "the order's trail (default: the newest .tsv in kitchen.config's trail folder)" },
+      tell: { type: "string", meta: "AGENT", help: "write what landed in jstack and why, for another kitchen's agent, as the only standard output, once main is pushed: run it as `> agent://AGENT`" },
       "dry-run": { type: "boolean", help: "print the steps and change nothing" },
     },
     args: ["SLICE"],
   },
   "line-check": {
-    help: "every station in one table: its cook, commits ahead of main, uncommitted files, last commit, to-dos and spend; flags quiet and retired cooks",
+    help: "every station in one table: its cook, commits ahead of main, uncommitted files, last commit, to-dos and spend; flags quiet and retired cooks; lists landings no taster has passed, oldest first",
     opts: {},
   },
 };
@@ -1230,22 +1259,24 @@ function usageError(usage: string, why: string): never {
   process.exit(2);
 }
 
-/** Each --check with the --command after it (the command that proves it), or --how look when no command can. A
- *  check with no metric, or a metric with no check before it, is a usage error. */
+/** Each --check with the --command after it (the command that proves it), or --look and why no command can (or
+ *  --how look, which the rules refuse for want of the reason). A check with no metric, or a metric with no check
+ *  before it, is a usage error. */
 function checksOf(tokens: { kind: string; name?: string; value?: string }[], usage: string): Check[] | undefined {
-  const out: { text: string; how: Check["how"] | null; command: string | null }[] = [];
+  const out: { text: string; how: Check["how"] | null; command: string | null; why?: string }[] = [];
   for (const t of tokens) {
     if (t.kind !== "option") continue;
     if (t.name === "check") out.push({ text: t.value ?? "", how: null, command: null });
-    else if (t.name === "command" || t.name === "how") {
+    else if (t.name === "command" || t.name === "how" || t.name === "look") {
       const last = out.at(-1);
       if (!last || last.how) usageError(usage, `--${t.name} ${t.value} has no --check of its own before it`);
       last.how = t.name === "command" ? "command" : "look";
       last.command = t.name === "command" ? (t.value ?? "") : null;
+      if (t.name === "look") last.why = t.value ?? "";
     }
   }
   const bare = out.find((c) => !c.how);
-  if (bare) usageError(usage, `--check "${bare.text}" has no metric: give it --command <the command that proves it>, or --how look when no command can`);
+  if (bare) usageError(usage, `--check "${bare.text}" has no metric: give it --command <the command that proves it>, or --look <why no command can>`);
   return out.length ? (out as Check[]) : undefined;
 }
 
@@ -1281,7 +1312,7 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
       if (o.choices && !o.choices.includes(x)) usageError(synopsis(name, v), `argument --${k}: invalid choice: '${x}' (choose from ${o.choices.join(", ")})`);
     r.values[k] ??= o.default;
   }
-  return { ...r.values, positionals: r.positionals, checks: "check" in v.opts ? checksOf(r.tokens, synopsis(name, v)) : undefined };
+  return { ...r.values, positionals: r.positionals, checks: v.opts.check?.multiple ? checksOf(r.tokens, synopsis(name, v)) : undefined };
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -1299,14 +1330,15 @@ export async function main(argv: string[]): Promise<number> {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
     const { agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why, words, chef, back, keep } = a;
-    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why, words, chef, back, keep }, argv);
+    const metric = sub === "edit" && a.check !== undefined ? { check: a.check as string, how: a.how as string | undefined, command: a.command as string | undefined } : undefined;
+    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why, words, chef, back, keep, metric }, argv);
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);
   else if (verb === "integrate" || verb === "line-check") {
     const r =
       verb === "integrate"
-        ? integrate({ slice: a.positionals[0], keepOpen: !!a["keep-open"], noRebuild: !!a["no-rebuild"], dryRun: !!a["dry-run"], trail: a.trail }, station, (line) => console.error(line))
+        ? integrate({ slice: a.positionals[0], keepOpen: !!a["keep-open"], noRebuild: !!a["no-rebuild"], dryRun: !!a["dry-run"], trail: a.trail, tell: a.tell }, station, (line) => console.error(line))
         : lineCheck(station);
     env = envelope(name, r.exit, r.data, r.errors, r.sources);
   } else if (verb === "commit") {

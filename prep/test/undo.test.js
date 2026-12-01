@@ -13,7 +13,7 @@ const { parent, oct } = checkout();
 const SKIP = [".git", ".scratch/prep"];
 
 async function run(dir, answers) {
-  const { events, seen } = scripted(answers);
+  const { events, seen } = scripted({ commit: false, ...answers });
   const r = new Run({}, events, { oct, cwd: dir });
   r.mac = false;
   const exit = await r.go();
