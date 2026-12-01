@@ -18,11 +18,6 @@
 #
 # Note this cannot ban absolute paths outright: Read, Write and Edit require
 # them. What it enforces is that the path, once resolved, is under the repo.
-#
-# There is deliberately no escape hatch. A hatch the agent can invoke itself is
-# not a constraint on the agent. When this hook blocks something that genuinely
-# needs to happen, that is a decision for the user, not a comment the agent
-# writes to talk its way past the check.
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 

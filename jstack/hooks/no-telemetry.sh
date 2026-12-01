@@ -19,7 +19,7 @@
 # this gate does not know is refused unless it is read-only, because an unknown
 # name is how a harness bridge would slip past every gate.
 #
-# There is deliberately no escape hatch. Adding telemetry is the chef's call.
+# Adding telemetry is the chef's call.
 #
 # Requirement: GATE-4 No new telemetry dependency gets into a manifest
 # An install command or manifest edit that adds a package telemetry-packages.txt
