@@ -74,6 +74,26 @@ describe("format", () => {
   });
 });
 
+test("CARD-8 card show and log from a station work the main checkout's cards", () => {
+  const git = (cwd: string, ...args: string[]) => assert.equal(spawnSync("git", ["-C", cwd, "-c", "core.hooksPath=no-hooks", ...args]).status, 0, args.join(" "));
+  git(k, "init", "-q", "-b", "main");
+  for (const [key, v] of [["user.name", "t"], ["user.email", "t@t"]]) git(k, "config", key, v);
+  // The cards are git-ignored, as in a kitchen: a station has none of its own.
+  fs.writeFileSync(path.join(k, ".gitignore"), ".plans/\n.stations/\n");
+  git(k, "add", ".gitignore");
+  git(k, "commit", "-qm", "base");
+  const station = path.join(k, ".stations", "A");
+  git(k, "worktree", "add", "-q", "-b", "slice/A", station);
+  const here = (...args: string[]) => spawnSync(process.execPath, [JSTACK, "card", ...args, "--json"], { cwd: station, encoding: "utf8", timeout: 30_000 });
+  const shown = here("show", "PS-13");
+  assert.equal(shown.status, 0, shown.stdout);
+  assert.equal(JSON.parse(shown.stdout).data.id, "PS-13");
+  const logged = here("log", "PS-13", "from the station", "--agent", "cook-a");
+  assert.equal(logged.status, 0, logged.stdout);
+  assert.equal(read("PS-13").log.at(-1)?.text, "from the station");
+  assert.ok(!fs.existsSync(path.join(station, ".plans")));
+});
+
 describe("verbs", () => {
   test("list shows every card, and --ready only the ready ones", () => {
     let r = cli("list");
@@ -243,7 +263,8 @@ describe("verbs", () => {
     assert.equal(edit("--check", "s1", "--how", "look", "--why", "Only Ben can judge it").code, 0);
     const c = read("PS-13");
     assert.deepEqual(c.acceptance.map((i) => [i.id, i.how, i.command]), [["a1", "command", "npm test -- names"]]);
-    assert.deepEqual(c.suggestions.map((s) => [s.id, s.how, s.why ?? null]), [["s1", "look", "Only Ben can judge it"], ...[2, 3, 4].map((n) => [`s${n}`, "command", null]), ["s5", "command", null]]);
+    // CARD-7: s1 made the look check goes last, taking the next id.
+    assert.deepEqual(c.suggestions.map((s) => [s.id, s.how, s.why ?? null]), [...[2, 3, 4, 5].map((n) => [`s${n}`, "command", null]), ["s6", "look", "Only Ben can judge it"]]);
     assert.deepEqual(code(edit("--check", "a1")), [2, "bad-text"]);
   });
 

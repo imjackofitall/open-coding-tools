@@ -185,7 +185,7 @@ describe("card rules", () => {
   }, 60_000);
 
   it("CARD-5 a change still blocking an undo is named by its commit and words", async () => {
-    const { k, git } = gated("k1-undo-blocked");
+    const { k, git, post } = gated("k1-undo-blocked");
     const chef: Actor = { kind: "chef", name: "executive chef" };
     const head = () => git("rev-parse", "HEAD").stdout.trim();
     await create(k, { area: "studio", title: "Robots" }, chef);
@@ -199,6 +199,8 @@ describe("card rules", () => {
       first: second,
       message: `PS-1's priority changed again after ${first.slice(0, 7)}, in ${second} (PS-1 set the priority to P2); undo ${second} first`,
     });
+    // The page gets that change as data, so it can name it as its History row reads.
+    expect(await (await post("undo", { sha: first })).json()).toMatchObject({ ok: false, value: { first: second, what: "PS-1 set the priority to P2" } });
     // The named undo works, and then the first one does.
     await undo(k, second, chef);
     expect(await undo(k, first, chef)).toMatchObject([{ priority: null }]);
@@ -220,7 +222,8 @@ describe("card rules", () => {
     expect((await loadCard(k, "PS-1")).log.at(-1)?.text).toBe(`put back ${told}`);
     await undo(k, head(), chef);
     expect((await loadCard(k, "PS-2")).archived).not.toBeNull();
-    expect(git("log", "-1", "--format=%s").stdout).toBe(`card: PS-1 undid ${told}; PS-2 undid ${told}\n`);
+    // One undo of two cards says it once, naming both.
+    expect(git("log", "-1", "--format=%s").stdout).toBe(`card: PS-1, PS-2 undid ${told}\n`);
   }, 60_000);
 
   it("CARD-7 a look check needs its reason, a card takes one, and it stays last", async () => {
@@ -229,11 +232,11 @@ describe("card rules", () => {
     await refused(act(id, { do: "addItem", text: "It reads well", how: "look" }), rule);
     await act(id, { do: "addItem", text: "It reads well", how: "look", why: "Only Ben can judge how it reads" });
     await refused(act(id, { do: "addItem", text: "It looks right", how: "look", why: "Taste" }), /would have 2 look checks/);
-    // A command check goes before the look check, which stays last, as written and as read back.
+    // A command check goes before the look check, which stays last and takes the next id, as written and as read back.
     await act(id, { do: "addItem", text: "It builds", how: "command", command: "npm run build" });
     expect((await loadCard(root, id)).acceptance.map((i) => [i.id, i.how, i.why ?? null])).toEqual([
       ["a2", "command", null],
-      ["a1", "look", "Only Ben can judge how it reads"],
+      ["a3", "look", "Only Ben can judge how it reads"],
     ]);
     // A set of suggested checks takes one look check, put last.
     const set = (looks: number) => [1, 2, 3, 4, 5].map((n) => (n <= looks ? { text: `Look ${n}`, how: "look" as const, why: "Taste" } : { text: `Run ${n}`, how: "command" as const, command: `npm test -- ${n}` }));
@@ -250,12 +253,36 @@ describe("card rules", () => {
     const c = await change(k, "PS-1", { do: "metric", check: "a1", how: "command", command: "npm test -- robots" }, chef);
     expect(c.acceptance).toEqual([{ id: "a1", text: "It works", how: "command", command: "npm test -- robots", claim: null, verified: null }]);
     expect(git("rev-list", "--count", `${before}..HEAD`).stdout.trim()).toBe("1");
-    expect(git("log", "-1", "--format=%s").stdout).toBe("card: PS-1 changed how a1 is checked\n");
+    expect(git("log", "-1", "--format=%s").stdout).toBe("card: PS-1 changed how a1 is checked from a look to `npm test -- robots`\n");
     expect(git("log", "-1", "--format=%b").stdout).toMatch(/^Card-By: executive chef$/m);
     const [back] = await undo(k, git("rev-parse", "HEAD").stdout.trim(), chef);
     expect(back!.acceptance).toMatchObject([{ id: "a1", how: "look", command: null, why: "Only Ben can tell" }]);
     expect(git("status", "--porcelain").stdout).toBe("");
   }, 60_000);
+
+  it("CARD-7 the look check is numbered last: an added check, an approval and a metric change keep ids in order", async () => {
+    const { id } = await create(root, { area: "studio", title: "Robots" }, ben);
+    const checks = [1, 2, 3, 4, 5].map((n) => ({ text: `Run ${n}`, how: "command" as const, command: `npm test -- ${n}` }));
+    await act(id, { do: "suggestChecks", checks }, cook);
+    // The third suggestion made the look check goes last, with the next id, and the log says so.
+    const looked = await act(id, { do: "metric", check: "s3", how: "look", why: "Only Ben can judge it" });
+    expect(looked.suggestions.map((s) => `${s.id} ${s.text}`)).toEqual(["s1 Run 1", "s2 Run 2", "s4 Run 4", "s5 Run 5", "s6 Run 3"]);
+    expect(looked.log.at(-1)?.text).toBe("changed how s3 is checked from `npm test -- 3` to a look; renumbered s3 as s6");
+    // Approved, the checks read a1 to a5, the look check a5.
+    const approved = await act(id, { do: "approve" });
+    expect(approved.acceptance.map((i) => `${i.id} ${i.text}`)).toEqual(["a1 Run 1", "a2 Run 2", "a3 Run 4", "a4 Run 5", "a5 Run 3"]);
+    // An added check goes before it, and it takes the next id: never an id another check had.
+    const added = await act(id, { do: "addItem", text: "It builds", how: "command", command: "npm run build" });
+    expect(added.acceptance.map((i) => `${i.id} ${i.text}`)).toEqual(["a1 Run 1", "a2 Run 2", "a3 Run 4", "a4 Run 5", "a6 It builds", "a7 Run 3"]);
+    expect(added.log.at(-1)?.text).toBe("added a6; renumbered a5 as a7");
+    // A check made the look check goes last with the next id.
+    const other = await create(root, { area: "studio", title: "Lanes" }, ben);
+    await act(other.id, { do: "addItem", text: "It opens", how: "command", command: "npm test -- open" });
+    await act(other.id, { do: "addItem", text: "It reads", how: "command", command: "npm test -- read" });
+    const moved = await act(other.id, { do: "metric", check: "a1", how: "look", why: "Only Ben can tell" });
+    expect(moved.acceptance.map((i) => `${i.id} ${i.how}`)).toEqual(["a2 command", "a3 look"]);
+    expect(moved.log.at(-1)?.text).toBe("changed how a1 is checked from `npm test -- open` to a look; renumbered a1 as a3");
+  });
 
   it("moves a card to done only when every item is verified pass", async () => {
     const id = await ready();

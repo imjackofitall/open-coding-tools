@@ -94,7 +94,8 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   `.plans/<area>/cards/<ID>.md`; `fixtures/README.md` gives its exact bytes and its lock. The verbs read and
   write cards through the display's card library, `dashboard/core/cards/` (beside `cli/` in jstack, beside
   `kitchen/` in a kitchen), so they need the display's dependencies installed (`npm install`); without them a
-  verb exits 2 with `no-card-library`. `--kitchen` defaults to the current folder.
+  verb exits 2 with `no-card-library`. `--kitchen` defaults to the current folder; in a station, the same folder
+  in the main checkout, where the git-ignored cards are (CARD-8).
   - `card list [--ready]`: `data.cards`, each with `id`, `title`, `area`, `status`, `owner`, `agent`, `size`,
     `priority`, `updated`, `path` and `acceptance` (`items`, `claimed`, `verified` counts). It exits 1 naming a
     card it cannot read, and lists the rest.

@@ -8,7 +8,7 @@ import type { Card } from "../../core/cards";
 import own, { modules as ownModules } from "../../dash.config";
 import sampleConfig, { modules as sampleModules } from "../../fixtures/kitchen/dash.config";
 import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, latest, liveOf, plainLog, priorityOf, proposer, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
-import { type Change, pressOf, readHistory, said, stateOf, words } from "./history";
+import { type Change, newSince, pressOf, readHistory, refusal, said, stateOf, words } from "./history";
 import { board } from "./index";
 
 const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
@@ -51,6 +51,7 @@ test("BOARD-11 History lists the executive chef's changes newest first, an undon
     ),
   );
   expect(history.map((c) => [c.sha[0], c.by, c.what, c.live, c.live ? pressOf(c) : stateOf(c)])).toEqual([
+    ["c", null, "PS-3 undid aaaaaaa (PS-4 archived)", true, "Put back"],
     ["b", "executive-chef", "PS-3 merged PS-5 into it; PS-5 archived; merged into PS-3", true, "Undo"],
     ["a", "executive-chef", "PS-4 archived", false, "Undone"],
   ]);
@@ -66,26 +67,87 @@ test("BOARD-11 a change an undo put back is in force again, and each undo reads 
   const nested = `card: PS-3 undid 5555555 (${undid}); PS-8 undid 5555555 (${undid})`;
   const rows = [row("6".repeat(40), "2026-12-01T05:00:00+10:00", nested, BY), row("5".repeat(40), "2026-12-01T04:00:00+10:00", `card: ${undid}`, BY), row("4".repeat(40), "2026-12-01T03:00:00+10:00", `card: ${split}`, BY)];
   const shown = (h: Change[]) => h.map((c) => [said(c, cards), c.live ? pressOf(c) : stateOf(c)]);
-  const told = "“Board and cooks”: edited the words, split into “Show the cooks”; “Show the cooks”: created";
+  const told = "“Board and cooks”: edited the words, split into “Show the cooks”";
   expect(shown(readHistory(ran(...rows)))).toEqual([
     [`Put back: ${told}`, "Undo again"],
     [`Undid: ${told}`, "Put back since"],
     [told, "Undo"],
   ]);
   // The chef's own undo of the put back, as undo writes it now: naming the split itself, never the undo.
-  const again = row("7".repeat(40), "2026-12-01T06:00:00+10:00", `card: PS-3 undid 4444444 (${split}); PS-8 undid 4444444 (${split})`, "Card-Write: 1 2 3 x\nCard-Owner: 1 2 3 x\n");
+  const again = row("7".repeat(40), "2026-12-01T06:00:00+10:00", `card: PS-3, PS-8 undid 4444444 (${split})`, "Card-Write: 1 2 3 x\nCard-Owner: 1 2 3 x\n");
   expect(shown(readHistory(ran(again, ...rows)))).toEqual([
+    [`Undid: ${told}`, "Put back"],
     [`Put back: ${told}`, "Undone"],
     [`Undid: ${told}`, "Put back since"],
     [told, "Undone"],
   ]);
-  const back = row("8".repeat(40), "2026-12-01T07:00:00+10:00", `card: PS-3 put back 4444444 (${split}); PS-8 put back 4444444 (${split})`, BY);
+  const back = row("8".repeat(40), "2026-12-01T07:00:00+10:00", `card: PS-3, PS-8 put back 4444444 (${split})`, BY);
   expect(shown(readHistory(ran(back, again, ...rows)))).toEqual([
     [`Put back: ${told}`, "Undo again"],
+    [`Undid: ${told}`, "Put back since"],
     [`Put back: ${told}`, "Undone"],
     [`Undid: ${told}`, "Put back since"],
     [told, "Undo"],
   ]);
+});
+
+test("BOARD-11 the chef's own undo is listed as his, with Put back, and is not counted as new", () => {
+  const cards = [card({ id: "PS-4", title: "Sign in with a passkey" })];
+  const OWNER = "Card-Write: 1 2 3 x\nCard-Owner: 1 2 3 x\n";
+  const history = readHistory(
+    ran(
+      // An undo neither the chef nor the executive chef signed is no row of his.
+      row("e".repeat(40), "2026-12-01T06:00:00+10:00", "card: PS-4 undid ddddddd (PS-4 set the priority to P1)", "Card-Write: 1 2 3 x\n"),
+      row("b".repeat(40), "2026-12-01T05:00:00+10:00", "card: PS-4 undid aaaaaaa (PS-4 set the size to 0.3–0.7% of the week)", OWNER),
+      row("a".repeat(40), "2026-12-01T04:00:00+10:00", "card: PS-4 set the size to 0.3–0.7% of the week", BY),
+    ),
+  );
+  expect(history.map((c) => [c.by, said(c, cards), c.live ? pressOf(c) : stateOf(c)])).toEqual([
+    [null, "Undid: “Sign in with a passkey”: set the size to 0.3–0.7% of the week", "Put back"],
+    ["executive-chef", "“Sign in with a passkey”: set the size to 0.3–0.7% of the week", "Undone"],
+  ]);
+  // Opened before both: only the executive chef's change is new to him.
+  expect(newSince(history, Date.parse("2026-12-01T03:00:00+10:00"))).toBe(1);
+});
+
+test("BOARD-11 a row says what changed once: a title's words, a check's metric, a split or merge", () => {
+  // PS-5's look check was a1 until a2 was added; its log says so, and a row naming a1 still finds it.
+  const passkeys = card({
+    id: "PS-5",
+    title: "Passkeys",
+    acceptance: [{ ...claimed("a2"), text: "A passkey signs in" }, { ...claimed("a3"), text: "Errors are logged" }],
+    log: [{ at: "", by: "exec-chef", text: "added a2; renumbered a1 as a3" }],
+  });
+  const cards = [card({ id: "PS-7", title: "Robots", acceptance: [{ ...claimed("a1"), text: "Count the robots" }] }), card({ id: "PS-2", title: "Lanes" }), passkeys];
+  expect(
+    [
+      "PS-7 edited the title from “Old robots; v1” to “Robots”",
+      "PS-7 changed how a1 is checked from a look to `npm test -- a1 PS-2; echo`",
+      "PS-2 edited the words; split into PS-7; PS-7 created",
+      "PS-2 merged PS-7 into it; PS-7 archived; merged into PS-2",
+      "PS-5 added a1",
+      "PS-5 added a2; renumbered a1 as a3",
+    ].map((w) => words(w, cards)),
+  ).toEqual([
+    "“Robots”: edited the title from “Old robots; v1” to “Robots”",
+    "“Robots”: changed how “Count the robots” is checked from a look to `npm test -- a1 PS-2; echo`",
+    "“Lanes”: edited the words, split into “Robots”",
+    "“Lanes”: merged “Robots” into it; “Robots”: archived",
+    "“Passkeys”: added “Errors are logged”",
+    "“Passkeys”: added “A passkey signs in”",
+  ]);
+});
+
+test("BOARD-11 a refused Undo names the change to undo first as its row reads", () => {
+  const cards = [card({ id: "PS-1", title: "Sign in with a passkey" })];
+  const history = readHistory(ran(row("d".repeat(40), "2026-12-01T05:00:00+10:00", "card: PS-1 set the priority to P0", BY), row("b".repeat(40), "2026-12-01T04:00:00+10:00", "card: PS-1 set the priority to P1", BY)));
+  const why = "PS-1's priority changed again after bbbbbbb, in ddddddd (PS-1 set the priority to P0); undo ddddddd first";
+  expect(refusal(why, { first: "ddddddd", what: "PS-1 set the priority to P0" }, history, cards)).toBe("it was changed again later. Undo this first: “Sign in with a passkey”: set the priority to P0");
+  // A later change History does not list, such as the chef's own: named in words, with nothing to undo here.
+  expect(refusal(why, { first: "fffffff", what: "PS-1 set the priority to P2" }, history, cards)).toBe(
+    "it was changed again later, by a change History does not list: “Sign in with a passkey”: set the priority to P2",
+  );
+  expect(refusal("PS-1 is archived; bring it back from the archive first", undefined, history, cards)).toBe("PS-1 is archived; bring it back from the archive first");
 });
 
 test("BOARD-11 History says each change in words, with the card's title and the suggestion's text", () => {

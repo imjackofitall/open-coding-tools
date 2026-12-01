@@ -433,9 +433,25 @@ function suggestedWords(a: CardArgs, body: string): string {
   return SLICES.test(body) ? body.replace(SLICES, section) : `${body.trimEnd()}${body.trim() ? "\n\n" : ""}${section}`;
 }
 
+// Requirement: CARD-8 A cook's card verbs reach the kitchen's cards from its station
+// A card verb run with no --kitchen SHALL work the cards of the kitchen it runs in: from inside a station, the
+// main checkout's, as the cards live in .plans/, which git ignores, so no station has them.
+// Scenario: WHEN a cook runs card show from its station THEN it reads the card in the main checkout.
+// Relied on: CARD-8 card show and log from a station work the main checkout's cards
+/** The kitchen "here" names: `cwd`, or in a station (a worktree of the main checkout) the same folder in the main
+ *  checkout. A submodule's or a plain folder's here stays itself. */
+function hereKitchen(cwd: string): string {
+  const r = gitAt(cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir");
+  if (r.status !== 0) return cwd;
+  const [tree, common] = r.stdout.trim().split("\n");
+  const main = path.dirname(common);
+  if (path.basename(common) !== ".git" || tree === main) return cwd;
+  return path.join(main, path.relative(tree, fs.realpathSync(cwd)));
+}
+
 /** The agent's side of a card. `a` holds the verb's arguments; `argv` the command line, to re-run it. */
 export async function card(verb: string, kitchen: string, a: CardArgs, argv: string[] = []): Promise<Envelope> {
-  const root = path.resolve(kitchen);
+  const root = kitchen === "." ? hereKitchen(process.cwd()) : path.resolve(kitchen);
   const name = `card ${verb}`;
   const sources: Source[] = [];
   const fix = (rest: string) => `${SELF} ${rest}${kitchen === "." ? "" : ` --kitchen ${q(kitchen)}`}`;
@@ -1091,7 +1107,7 @@ type Opt = { type: "string" | "boolean"; required?: boolean; multiple?: boolean;
 /** `or`: groups of options that stand in for the `rest` words: give the words, or options from one group. */
 type Verb = { help: string; opts: Record<string, Opt>; args?: string[]; optional?: string; rest?: string; or?: string[][] };
 
-const KITCHEN: Opt = { type: "string", default: ".", meta: "KITCHEN_DIR", help: "the kitchen's root (default: here)" };
+const KITCHEN: Opt = { type: "string", default: ".", meta: "KITCHEN_DIR", help: "the kitchen's root (default: here; in a station, the main checkout)" };
 const AGENT: Opt = { type: "string", meta: "NAME", help: "your name; defaults to the card's agent" };
 const CHEF: Opt = { type: "string", required: true, meta: "NAME", help: "the executive chef's name: these changes are his, signed as his, and the chef sees each in the board's History" };
 /** An agent's estimate of a card's size, as makersketch sizes work (.plans/areas/estimation.md). */
