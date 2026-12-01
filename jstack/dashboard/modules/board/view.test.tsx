@@ -65,13 +65,14 @@ describe("board view", () => {
   });
 
   it("puts the kitchen line beside the lanes in plain words", () => {
-    const side = html.slice(html.indexOf('class="board-side'));
+    const side = html.slice(html.indexOf('class="board-side')).replaceAll("<!-- -->", "");
     expect(side).toContain('<li class="stuck"><span class="board-cook"><b>PS-5</b> <span class="board-state">stuck</span>');
-    expect(side).toContain('<li class="ended"><span class="board-cook"><b>DB1</b> <span class="board-state">ended</span>');
-    expect(side).toContain('<tr class="trouble"><td>TR1</td><td>issues</td><td><code>c539697</code></td></tr>');
-    expect(side).toContain("<td>MS1</td><td>passed</td><td>no commit named</td>");
-    expect(side).toContain("<dt>Decisions today</dt><dd>52</dd>");
-    expect(side).toContain("not measured: only one wave so far");
+    // Cooks that ended and plates that passed are one line each, so trouble and work in hand fit the screen.
+    expect(side).toContain('<p class="board-group-line"><b>Ended</b> (1): DB1</p>');
+    expect(side).toContain('<li><b>TR1 issues</b> at <span class="board-sha">c539697</span></li>');
+    expect(side).toContain("<li>MS1 no commit named</li>");
+    expect(side).toContain("<b>52</b> decisions today");
+    expect(side).toContain("Hypotheses <b>not measured</b>: only one wave so far");
     expect(side).toMatch(/<strong>Missing<\/strong> missing<span>work\/faults.tsv<\/span>/);
   });
 });

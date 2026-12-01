@@ -590,21 +590,41 @@ function show<T>(p: Part<T>, body: (v: T) => ReactNode) {
 }
 
 /** The kitchen line beside the lanes, as makersketch puts Tests and builds beside its Board: what changed today,
- *  each cook and each lane verdict, in plain words and the chef's own clock. */
+ *  each cook and each lane verdict, in plain words and the chef's own clock. Cooks that are done or ended, and
+ *  plates that passed, are one line each, so trouble and work in hand fit the first screen. */
 function Kitchen({ line: l, at }: { line: Line; at: number }) {
   return (
     <aside className="board-side sk" aria-labelledby="board-kitchen">
       <h2 id="board-kitchen">In the kitchen</h2>
       <section aria-labelledby="board-today">
         <h3 id="board-today">Today</h3>
-        <dl className="board-today">
-          <dt>Decisions today</dt>
-          <dd>{show(l.decisions, (n) => n)}</dd>
-          <dt>Faults turned into kitchen changes</dt>
-          <dd>{show(l.faults, (f) => `${f.changed} of ${f.logged} logged today`)}</dd>
-          <dt>Hypotheses</dt>
-          <dd>{show(l.hypotheses, (h) => (h.measured ? `measured, ${h.from} to ${h.to}` : "not measured: only one wave so far"))}</dd>
-        </dl>
+        {show(l.decisions, (n) => (
+          <p>
+            <b>{n}</b> decisions today
+          </p>
+        ))}
+        {show(l.faults, (f) => (
+          <p>
+            <b>
+              {f.changed} of {f.logged}
+            </b>{" "}
+            faults today turned into kitchen changes
+          </p>
+        ))}
+        {show(l.hypotheses, (h) => (
+          <p>
+            Hypotheses{" "}
+            {h.measured ? (
+              <>
+                <b>measured</b>, {h.from} to {h.to}
+              </>
+            ) : (
+              <>
+                <b>not measured</b>: only one wave so far
+              </>
+            )}
+          </p>
+        ))}
         {l.hypotheses.ok && l.hypotheses.value.measured && (
           <table className="board-rows">
             <thead>
@@ -628,50 +648,78 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
       </section>
       <section aria-labelledby="board-cooks">
         <h3 id="board-cooks">Cooks</h3>
-        {show(l.cooks, (v) =>
-          v.length ? (
-            <ul className="board-cooks">
-              {v.map((c) => (
-                <li key={c.name} className={c.state}>
-                  <span className="board-cook">
-                    <b>{c.name}</b> <span className="board-state">{COOK_WORD[c.state]}</span>
-                    {c.since !== null && <span className="board-time"> · last change {clockTime(c.since, at)}</span>}
-                  </span>
-                  <span className="board-doing">{c.note ?? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)`}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="board-none">No cook has a to-do list.</p>
-          ),
-        )}
+        {show(l.cooks, (v) => {
+          if (!v.length) return <p className="board-none">No cook has a to-do list.</p>;
+          const busy = v.filter((c) => c.state !== "done" && c.state !== "ended");
+          return (
+            <>
+              <ul className="board-cooks">
+                {busy.map((c) => (
+                  <li key={c.name} className={c.state}>
+                    <span className="board-cook">
+                      <b>{c.name}</b> <span className="board-state">{COOK_WORD[c.state]}</span>
+                      {c.since !== null && <span className="board-time"> · last change {clockTime(c.since, at)}</span>}
+                    </span>
+                    <span className="board-doing">{c.note ?? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)`}</span>
+                  </li>
+                ))}
+              </ul>
+              {(
+                [
+                  ["done", "Done"],
+                  ["ended", "Ended"],
+                ] as const
+              ).map(([st, name]) => {
+                const these = v.filter((c) => c.state === st);
+                return (
+                  these.length > 0 && (
+                    <p key={st} className="board-group-line">
+                      <b>{name}</b> ({these.length}): {these.map((c) => c.name).join(", ")}
+                    </p>
+                  )
+                );
+              })}
+            </>
+          );
+        })}
       </section>
       <section aria-labelledby="board-plates">
         <h3 id="board-plates">Lane verdicts</h3>
-        {show(l.plates, (v) =>
-          v.length ? (
-            <table className="board-rows">
-              <thead>
-                <tr>
-                  <th scope="col">Slice</th>
-                  <th scope="col">Verdict</th>
-                  <th scope="col">Commit</th>
-                </tr>
-              </thead>
-              <tbody>
-                {v.map((p) => (
-                  <tr key={p.slice} className={p.verdict === "PASS" ? "" : "trouble"}>
-                    <td>{p.slice}</td>
-                    <td>{VERDICT_WORD[p.verdict]}</td>
-                    <td>{p.commit ? <code>{p.commit}</code> : "no commit named"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="board-none">No lane has judged a plate yet.</p>
-          ),
-        )}
+        {show(l.plates, (v) => {
+          if (!v.length) return <p className="board-none">No lane has judged a plate yet.</p>;
+          const trouble = v.filter((p) => p.verdict !== "PASS");
+          const passed = v.filter((p) => p.verdict === "PASS");
+          return (
+            <>
+              {trouble.length > 0 && (
+                <ul className="board-trouble">
+                  {trouble.map((p) => (
+                    <li key={p.slice}>
+                      <b>
+                        {p.slice} {VERDICT_WORD[p.verdict]}
+                      </b>{" "}
+                      at {p.commit ? <span className="board-sha">{p.commit}</span> : "no commit named"}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {passed.length > 0 && (
+                <>
+                  <p className="board-group-line">
+                    <b>Passed</b> ({passed.length}), each at its commit:
+                  </p>
+                  <ul className="board-passed">
+                    {passed.map((p) => (
+                      <li key={p.slice}>
+                        {p.slice} {p.commit ? <span className="board-sha">{p.commit}</span> : "no commit named"}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </>
+          );
+        })}
       </section>
     </aside>
   );

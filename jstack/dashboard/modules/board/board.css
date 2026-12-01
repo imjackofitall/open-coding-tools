@@ -43,7 +43,7 @@
 
 /* The lanes and the kitchen line side by side; the line drops under them on a narrow sheet. */
 .dash .board-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; align-items: start; }
-.dash .board-wrap.with-line { grid-template-columns: minmax(0, 1fr) minmax(15rem, 17rem); }
+.dash .board-wrap.with-line { grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); }
 @media (max-width: 1100px) { .dash .board-wrap.with-line { grid-template-columns: minmax(0, 1fr); } }
 .dash .board-main { min-width: 0; container-type: inline-size; }
 
@@ -58,8 +58,8 @@
 
 /* The lanes side by side; three across in a narrow sheet; stacked on a phone. */
 .dash .board-lanes { display: grid; grid-template-columns: repeat(var(--lanes, 5), minmax(0, 1fr)); gap: .8rem; align-items: start; }
-@container (max-width: 760px) { .dash .board-lanes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container (max-width: 480px) { .dash .board-lanes { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 520px) { .dash .board-lanes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 360px) { .dash .board-lanes { grid-template-columns: minmax(0, 1fr); } }
 .dash .board-lane { min-width: 0; min-height: 6rem; padding: .35rem; margin: -.35rem; border-radius: var(--radius-s); }
 /* Where a dragged card will land. */
 .dash .board-lane.over { outline: 2px dashed var(--accent); outline-offset: -2px; }
@@ -126,26 +126,27 @@
 .dash .board-list tr[data-card]:focus-visible { outline: 2.5px solid var(--accent); outline-offset: -2px; }
 
 /* The kitchen line beside the lanes: today, cooks and lane verdicts, in tight rows so they fit one screen. */
-.dash .board-side { min-width: 0; padding: .8rem .9rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); font-size: .82rem; }
-:root[data-scheme="sketchbook"] .dash .board-side { padding: 14px 16px; background: none; border: 0; border-radius: 0; box-shadow: none; font-size: 14px; }
+.dash .board-side { min-width: 0; padding: .7rem .8rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); font-size: .8rem; line-height: 1.35; }
+:root[data-scheme="sketchbook"] .dash .board-side { padding: 12px 14px; background: none; border: 0; border-radius: 0; box-shadow: none; font-size: 13px; }
 .dash .board-side h2 { margin: 0 0 .5rem; font: 750 1.05rem/1.2 var(--font); }
 :root[data-scheme="sketchbook"] .dash .board-side h2 { margin: 0 0 .5rem; font: 700 19px/1.2 var(--display); }
 .dash .board-side h3 { margin: .8rem 0 .3rem; font: 700 .72rem/1.3 var(--font); letter-spacing: .07em; text-transform: uppercase; color: var(--secondary); }
 :root[data-scheme="sketchbook"] .dash .board-side h3 { margin: .8rem 0 .3rem; font: 600 11px/1.3 var(--mono); letter-spacing: .16em; color: var(--ink-soft); }
-.dash .board-side p { margin: 0; }
-.dash .board-today { display: grid; grid-template-columns: 1fr auto; gap: .15rem .6rem; margin: 0; }
-.dash .board-today dd { margin: 0; font-weight: 700; text-align: right; }
-.dash .board-cooks { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
-.dash .board-cooks li { display: grid; line-height: 1.35; }
+.dash .board-side p { margin: 0 0 .15rem; }
+.dash .board-side .board-group-line { margin: .3rem 0 0; }
+.dash :is(.board-passed, .board-trouble) { list-style: none; margin: .1rem 0 0; padding: 0; display: grid; gap: .05rem .6rem; }
+.dash .board-passed { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dash .board-cooks { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+.dash .board-cooks li { display: grid; }
 .dash .board-cooks li:is(.stuck, .failed) .board-state { font-weight: 800; color: var(--destructive); }
 :root[data-scheme="sketchbook"] .dash .board-cooks li:is(.stuck, .failed) .board-state { color: var(--ink); background: color-mix(in srgb, var(--rose) 45%, transparent); padding: 0 .25rem; }
 .dash .board-cooks li.working .board-state { font-weight: 700; }
 .dash :is(.board-time, .board-doing) { color: var(--secondary); }
 :root[data-scheme="sketchbook"] .dash :is(.board-time, .board-doing) { color: var(--ink-soft); }
-.dash .board-doing { font-size: .92em; }
-:root[data-scheme] .dash .sheet .board-side table.board-rows { width: 100%; margin: 0; font-size: inherit; }
-:root[data-scheme] .dash .sheet .board-side .board-rows :is(th, td) { padding: 2px 8px 2px 0; }
-:root[data-scheme] .dash .sheet .board-side .board-rows th { padding-top: 0; font-size: 10px; line-height: 1.6; }
+.dash .board-doing { font-size: .92em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A commit in mono, unboxed, so a row of them stays one line high. */
+.dash .board-sha { font: 600 .92em var(--mono); }
+.dash .board-side li { margin: 0; }
 .dash .board-rows tr.trouble td { font-weight: 800; }
 
 /* The open card, and the new idea form: a dialog that scrolls, holding one drawn surface as tall as what
