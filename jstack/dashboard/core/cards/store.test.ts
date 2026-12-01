@@ -9,6 +9,7 @@ import { newSeed, publicOf, writeOwnerPublic } from "./proof.ts";
 import { checkSet } from "./rules.ts";
 import { change, create, loadCard, merge, split, undo } from "./store.ts";
 import { cardWrites } from "./writes.ts";
+import { historyCommand, pressOf, readHistory } from "../../modules/board/history.ts";
 
 const root = fileURLToPath(new URL("../../../../.scratch/test/k1/", import.meta.url));
 const ben: Actor = { kind: "human", name: "Ben" };
@@ -36,7 +37,7 @@ beforeEach(() => {
 
 /** A kitchen of its own: a git repo with jstack's commit gate as its hooks path and an owner key, and the
  *  display's write route into it. */
-function gated(name: string) {
+function gated(name: string, ignored = false) {
   const k = fileURLToPath(new URL(`../../../../.scratch/test/${name}/`, import.meta.url));
   fs.rmSync(k, { recursive: true, force: true });
   fs.mkdirSync(`${k}.plans/studio`, { recursive: true });
@@ -45,6 +46,7 @@ function gated(name: string) {
   git("init", "-q");
   git("config", "user.name", "Test");
   git("config", "user.email", "test@example.com");
+  if (ignored) fs.writeFileSync(`${k}.gitignore`, ".plans/\n");
   git("add", "-A");
   git("commit", "-q", "-m", "the kitchen");
   git("config", "core.hooksPath", fileURLToPath(new URL("../../../git-hooks", import.meta.url)));
@@ -111,6 +113,30 @@ describe("card rules", () => {
     await refused(act(id, { do: "verify", item: "a1", result: "pass" }, chef), /never claims or gives a verdict/);
     await refused(act(id, { do: "claim", item: "a1", result: "pass", evidence: "y.log" }, chef), /never claims or gives a verdict/);
     expect((await act(id, { do: "archive", archived: true }, chef)).archived).not.toBeNull();
+  });
+
+  it("BOARD-11 private card changes appear in History and the chef can undo and put them back", async () => {
+    const { k, git, post } = gated("k1-private", true);
+    const outer = git("rev-parse", "HEAD").stdout;
+    const chef: Actor = { kind: "chef", name: "executive chef" };
+    const { id } = await create(k, { area: "studio", title: "Robots" }, cook);
+    await change(k, id, { do: "priority", priority: "P1" }, chef);
+
+    const [command, ...args] = historyCommand(".plans").argv;
+    const history = () => {
+      const r = spawnSync(command!, args, { cwd: k, encoding: "utf8" });
+      return readHistory({ done: true, code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr, at: 0 });
+    };
+    const [moved] = history();
+    expect(moved).toMatchObject({ by: "executive chef", kind: "change", live: true });
+    expect(pressOf(moved!)).toBe("Undo");
+    expect(await (await post("undo", { sha: moved!.sha })).json()).toMatchObject({ ok: true, value: [{ priority: null }] });
+    const [undid, changeRow] = history();
+    expect(undid).toMatchObject({ by: null, kind: "undid", live: true });
+    expect(changeRow).toMatchObject({ live: false });
+    expect(pressOf(undid!)).toBe("Put back");
+    expect(await (await post("undo", { sha: undid!.sha })).json()).toMatchObject({ ok: true, value: [{ priority: "P1" }] });
+    expect(git("rev-parse", "HEAD").stdout).toBe(outer);
   });
 
   it("CARD-5 a split is one signed commit, and its undo puts the card back and archives the new one", async () => {
