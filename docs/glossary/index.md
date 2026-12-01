@@ -7,4 +7,4 @@ summary: Every term on this site, with its kitchen word (if any) and synonyms. F
 
 The source is [`glossary/terms.md`](/glossary/terms.md), one entry per term, so agents read the same words as the page.
 
-{% glossary "glossary/terms.md" %}
+{% glossary "glossary/terms.md", "sniffing" %}

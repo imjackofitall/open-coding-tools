@@ -3,6 +3,7 @@ title: "The kitchen display: the chef's view of the kitchen"
 nav: The kitchen display
 summary: Every kitchen runs one local kitchen display (a KDS, its dashboard), jstack's core copied unchanged plus modules. The chef reads a page; the executive chef and cooks read the same data as JSON or plain text.
 order: 4
+dog: asleep
 ---
 
 A module that two kitchens use moves into jstack, so what one kitchen sharpens reaches the others. The core comes from the source kitchen's dashboard, which already has schema-checked sources, an allowlist of commands, one shared sampler, a server-sent event stream, and a requirement with a test for every behaviour.

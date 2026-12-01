@@ -39,6 +39,8 @@ The step (here 2) is for a series, where each drawing redraws the last and adds 
 
 The SVG sits in the page itself, not in an `<img>`, so the scheme colours it. Every colour is a class from `packages/design/css/components.css` (`f-chef`, `ln`, `lbl` and the rest), never a colour of its own, so light and dark come free. The words in a drawing are real text, in the page's own words. Each role keeps its colour on every page, and a label always names the thing, so neither the picture nor the colour carries the meaning alone. The roles live in `docs/colours.json`.
 
+Chipolata, the kitchen's dog, is the one exception. The dog keeps fixed colours, every one a Sketchbook token, so its black coat never turns light on dark paper; its thin paper edge holds it off a dark page instead. Its poses are drawn and kept in `jstack/mascot/`, by the rules in its README, and the site serves them from there, never from a copy.
+
 {% drawing "drawings/jstack/cast.svg" %}
 
 | Role | Colour | For | Drawn as |

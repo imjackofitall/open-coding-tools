@@ -10,6 +10,8 @@ export default function (config) {
   config.ignores.add("glossary/terms.md");
   config.setTemplateFormats(["md", "njk"]);
   config.addPassthroughCopy("glossary/terms.md");
+  // Chipolata's poses, served from the mascot's own folder so the site never holds a copy.
+  config.addPassthroughCopy({ "../jstack/mascot/svg": "assets/chipolata" });
 
   config.addPlugin(design, {
     title: "Open Coding Tools",
@@ -17,6 +19,12 @@ export default function (config) {
     store: "oct.docs",
     twins: true,
     base: import.meta.dirname,
+    icons: [
+      { href: "/assets/chipolata/favicon-32.svg", sizes: "32x32" },
+      { href: "/assets/chipolata/favicon-16.svg", sizes: "16x16" },
+    ],
+    // A page's `dog: <pose>` and the print view's dog; the poses are in jstack/mascot/README.md.
+    mascot: { path: "/assets/chipolata/", print: "sitting" },
     sections: [
       { id: "home", name: "Start here" },
       { id: "pstack", name: "pstack" },

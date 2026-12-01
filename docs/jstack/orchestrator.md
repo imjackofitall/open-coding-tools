@@ -3,6 +3,7 @@ title: Orchestrator and agent harness
 nav: Orchestrator and harness
 summary: Two programs sit under every kitchen. An agent harness, such as Claude Code, Codex, omp or Cursor, runs one agent. An orchestrator, such as nodeterm or Lauren Tan's Grok Bot, opens many agents and wakes each in turn. jstack sits on top of both and depends on neither.
 order: 7
+dog: sitting
 ---
 
 Two programs sit under jstack, and this page says what each does and what jstack asks of it. An agent harness runs one AI coding agent: Claude Code, Codex, omp or Cursor. An orchestrator opens many agents, wakes each when its turn comes, and shows them all to you: nodeterm here, Grok Bot for Lauren Tan. jstack's files sit on top of both, so you can swap either without touching your kitchen. Nothing here needs you, unless you use nodeterm and want [phone pushes](#phone-pushes).

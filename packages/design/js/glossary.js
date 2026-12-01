@@ -7,6 +7,7 @@ addEventListener("DOMContentLoaded", () => {
   const search = form.querySelector('input[name="q"]');
   const boxes = [...form.querySelectorAll('input[name="source"]')];
   const count = form.querySelector(".glossary-count");
+  const none = document.querySelector(".glossary-none");
 
   const params = new URLSearchParams(location.search);
   if (params.has("q")) search.value = params.get("q");
@@ -28,6 +29,7 @@ addEventListener("DOMContentLoaded", () => {
       if (visible) shown++;
     }
     count.textContent = `${shown} of ${terms.length} terms`;
+    none.hidden = shown > 0;
     // Each letter jumps to its first shown term, and disappears when none is shown.
     for (const letter of document.querySelectorAll(".glossary-letters a")) {
       const first = terms.find((t) => !t.hidden && t.dataset.letter === letter.dataset.letter);

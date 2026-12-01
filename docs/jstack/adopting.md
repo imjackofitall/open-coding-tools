@@ -2,6 +2,7 @@
 title: Start on your repo
 summary: Get jstack running on your own repo with one command, Prep, or the same steps by hand. Then write your first card, move it to Ready and give the executive chef its first order.
 order: 3
+dog: tail-going
 ---
 
 This page gets jstack running on your own repo, then gets you to your first piece of work. One command does the setup: Prep, a guided setup that asks a few questions and runs every step for you. After it, you write a card, move it to Ready and hand it to the executive chef, the coordinator agent, as its order.

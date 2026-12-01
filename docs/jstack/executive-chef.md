@@ -3,6 +3,7 @@ title: How work moves
 nav: How work moves
 summary: One piece of work, from the order you give to your local main branch. The coordinator agent splits it, opens one worker agent for each piece, has other agents check every finished piece and lands what passes. Nothing reaches main unchecked, and only you push.
 order: 1
+dog: trotting
 ---
 
 This page follows one piece of work from the order you give to your main branch. The coordinator agent, called the executive chef, writes no code. It splits your order into slices, opens one worker agent, a cook, for each slice, has other agents check every finished slice, and lands what passes. The executive chef lands verified slices on the local main; pushing, releasing and marking a card Done are yours. Nothing waits on you until it stops at your gate and reports.

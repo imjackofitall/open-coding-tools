@@ -146,15 +146,21 @@ export default function design(config, options = {}) {
   // caption and the step (of a series, from 1) may be left out.
   config.addShortcode("drawing", (file, caption, step) =>
     drawing(fs.readFileSync(path.join(settings.base, file), "utf8"), caption || "", step || Infinity, file));
-  // A page's Markdown twin, for agents: a drawing there is its title and description in words.
-  // One shown as an example ({% raw %}…) stays as it is.
+  // {% dog "pose", "class" %}: the site's mascot (`mascot.path` + pose + ".svg") as decoration: no
+  // alt text, no tab stop, and left out of the Markdown twin. Nothing when the site has no mascot.
+  const dog = (pose, extra) => (settings.mascot && pose
+    ? `<img class="dog${extra ? ` ${escape(extra)}` : ""}" data-pose="${escape(pose)}" src="${escape(settings.mascot.path)}${escape(pose)}.svg" alt="">` : "");
+  config.addShortcode("dog", dog);
+  // A page's Markdown twin, for agents: a drawing there is its title and description in words, and
+  // a dog is left out. One shown as an example ({% raw %}…) stays as it is.
   const twinOf = (md) => md.replace(/(\{% raw %\})?\{%\s*drawing\s+"([^"]+)"([^%]*)%\}/g, (all, raw, file, rest) => {
     if (raw) return all;
     const svg = drawing(fs.readFileSync(path.join(settings.base, file), "utf8"), "", Number(rest.match(/(\d+)\s*$/)?.[1]) || Infinity, file);
     return `*A drawing. ${svg.match(/<title[^>]*>([^<]*)/)[1]}: ${svg.match(/<desc[^>]*>([^<]*)/)[1]}*`;
-  }).replace(/\{% raw %\}|\{% endraw %\}/g, "");
-  // {% glossary "glossary/terms.md" %}: the filterable glossary, from its Markdown source.
-  config.addShortcode("glossary", (file) => glossaryHtml(parseGlossary(fs.readFileSync(path.join(settings.base, file), "utf8")), inline));
+  }).replace(/\{%\s*dog\s[^%]*%\}[ \t]*/g, "").replace(/\{% raw %\}|\{% endraw %\}/g, "");
+  // {% glossary "glossary/terms.md", "pose" %}: the filterable glossary, from its Markdown source.
+  // The pose, if given, is the dog beside the line a search that matches nothing shows.
+  config.addShortcode("glossary", (file, pose) => glossaryHtml(parseGlossary(fs.readFileSync(path.join(settings.base, file), "utf8")), inline, dog(pose)));
 
   config.addTransform("design-shape", (content, out) => (out && out.endsWith(".html") ? shape(content) : content));
   // `--serve` rebuilds when the package itself changes, not only the site.
@@ -176,9 +182,10 @@ export default function design(config, options = {}) {
 
 const escape = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-/** The glossary as HTML: a filter bar of sources, a search box, then one entry per term. `inline`
- *  renders a definition's one-line Markdown. */
-function glossaryHtml(entries, inline) {
+/** The glossary as HTML: a filter bar of sources, a search box, then one entry per term, and a
+ *  line (with `dog`, if any) shown only when a search matches nothing. `inline` renders a
+ *  definition's one-line Markdown. */
+function glossaryHtml(entries, inline, dog) {
   const sources = [...new Set(entries.map((e) => e.source))];
   const chips = sources.map((s) => `<label class="pill"><input type="checkbox" name="source" value="${escape(s)}" checked> ${escape(s)}</label>`).join("");
   const letterOf = (term) => (/[a-z]/i.test(term[0]) ? term[0].toUpperCase() : "#");
@@ -199,5 +206,6 @@ function glossaryHtml(entries, inline) {
     `<label class="field"><span class="lbl">Find a term or synonym</span><span class="wrap"><input type="search" name="q" autocomplete="off"></span></label>` +
     `<fieldset><legend>Sources</legend>${chips}</fieldset><p class="glossary-count" aria-live="polite"></p></form>` +
     `<nav class="glossary-letters" aria-label="Terms by first letter">${letters}</nav>` +
-    `<div class="glossary-terms">${items}</div></div>`;
+    `<div class="glossary-terms">${items}</div>` +
+    `<p class="glossary-none" hidden>${dog}<span>No term matches that. Try a shorter word, or tick every source.</span></p></div>`;
 }

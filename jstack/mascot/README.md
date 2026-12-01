@@ -25,8 +25,8 @@ Each pose is a kitchen moment. Use the one that matches what the kitchen is doin
 | Avatar | `svg/avatar.svg` | The round badge, for profiles and app icons. |
 | Favicon | `svg/favicon-16.svg`, `svg/favicon-32.svg` | Browser tabs. Pixel art so it stays a sausage dog at 16 px. |
 
-The docs site uses a copy of the sitting pose at `docs/src/assets/jstack/chipolata-sitting.svg`. These files are the
-source: change them here, then copy.
+The docs site serves these files as they are, from `/assets/chipolata/` (a passthrough copy in `docs/eleventy.config.js`),
+so there is no second copy to change.
 
 ## The ink
 

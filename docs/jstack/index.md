@@ -3,6 +3,7 @@ title: jstack
 nav: Overview
 summary: jstack is a set of shared files that lets one person run a team of AI coding agents on their own repo. A coordinator agent splits the work, worker agents each build one piece in their own copy of the repo, other agents check every piece, and nothing leaves your machine without you.
 order: 0
+dog: false
 ---
 
 jstack is a set of shared files that lets one person run a team of AI coding agents on their own repo. You say what you want. A coordinator agent splits it into pieces, worker agents each build one piece in their own copy of the repo, and other agents check every piece before it reaches your main branch. Nothing is pushed or released without you.
@@ -15,7 +16,7 @@ jstack sits on top of the tools you already use, and is neither of them. An agen
 
 The words come from a restaurant kitchen, by way of Lauren Tan's [pstack](/pstack/), which jstack is built from. You are the chef. The coordinator agent is the executive chef. The worker agents are cooks.
 
-{% drawing "src/assets/jstack/chipolata-sitting.svg", "Chipolata, the kitchen's sausage dog, waits under the pass: the counter where cooks hand in their finished work." %}
+{% drawing "../jstack/mascot/svg/sitting.svg", "Chipolata, the kitchen's sausage dog, waits under the pass: the counter where cooks hand in their finished work." %}
 
 ## The kitchen at a glance
 

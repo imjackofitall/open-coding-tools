@@ -2,6 +2,7 @@
 title: psstack
 summary: An example kitchen for an audio plugin studio. It starts nearly empty, so psstack is built from jstack almost whole. Its worst failures came from cooks sharing one station; its local Mac is the CI.
 order: 2
+dog: trotting
 ---
 
 ## The kitchen

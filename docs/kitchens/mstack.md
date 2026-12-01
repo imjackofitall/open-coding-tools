@@ -2,6 +2,7 @@
 title: mstack
 summary: An example kitchen for an iPad CAD app. Most of it existed before jstack, so mstack adds the missing knives, lanes run by other cooks, Bend 2 invariants and the sous chef's review, and gives jstack its dashboard core.
 order: 1
+dog: trotting
 ---
 
 ## The kitchen

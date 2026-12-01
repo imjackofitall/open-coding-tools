@@ -220,6 +220,12 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Kitchen: The pass
 - Synonyms: pass event, handing in
 
+## Chipolata
+- Definition: jstack's sausage dog, who lives under the pass. Each pose is a kitchen state: sitting, trotting, sniffing, asleep, tail going, ears flat.
+- Source: jstack
+- Kitchen: none
+- Synonyms: sausage dog, dog, mascot
+
 ## Land
 - Definition: A plate's commits reach main. The executive chef lands each verified slice on the local main, one at a time; pushing and releasing stay with the chef.
 - Source: jstack

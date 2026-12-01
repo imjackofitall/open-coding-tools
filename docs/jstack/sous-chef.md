@@ -2,6 +2,7 @@
 title: The sous chef
 summary: How the kitchen learns from what goes wrong. Every fault goes into one log, faults are grouped by cause, and the kitchen changes so the same fault can't come back. Each change lets the cooks prove more of their own work, so they can take bigger orders.
 order: 5
+dog: sniffing
 ---
 
 This page is about how the kitchen learns from what goes wrong. The headline: a fault is never fixed on its own. It goes into one log, the log is grouped by cause every few days, and a cause several worker agents (cooks) share changes the kitchen itself, so the same fault can't come back. The role that does this is the sous chef. The coordinator agent (the executive chef) plays it, with the `sous-chef-review.md` playbook, when faults build up or when you ask for a review. What waits on you: tasting the sample of landed plates it lists for you.
