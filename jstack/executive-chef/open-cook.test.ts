@@ -404,6 +404,8 @@ test("COOK-4 with no nodeterm the cook runs in the background, its output logged
     const said = `cook got @${path.join(root, ".scratch/orchestration/sent/AL1.md")}`;
     for (let i = 0; i < 50 && !fs.readFileSync(log, "utf8").includes(said); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     assert.equal(fs.readFileSync(log, "utf8"), `${said}\n`);
+    // A check run from the station root finds the main checkout's orchestration files by their usual path.
+    assert.equal(fs.realpathSync(path.join(root, ".stations/AL1/.scratch/orchestration/sent/AL1.md")), path.join(root, ".scratch/orchestration/sent/AL1.md"));
     // The log is git-ignored, so the station stays clean for the cook's own commits.
     assert.equal(spawnSync("git", ["-C", path.join(root, ".stations/AL1"), "status", "--porcelain"], { encoding: "utf8" }).stdout, "");
   } finally {
