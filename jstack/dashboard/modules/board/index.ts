@@ -11,6 +11,7 @@ import { defineModule } from "../../core/contract";
 import { cardsCommand, type Deck, readDeck, sizeOf, STATUSES } from "../../core/cards";
 import { cardWrites } from "../../core/cards/writes";
 import { agentLine, asksOf, LANE_NAMES, passed, todoOf, waitingOnYou } from "./face";
+import { type Change, historyCommand, readHistory } from "./history";
 import { type Line, type LineOptions, line, lineText } from "./line";
 
 export type BoardOptions = {
@@ -22,17 +23,17 @@ export type BoardOptions = {
   line?: LineOptions | null;
 };
 
-/** The board's section: the deck, and the kitchen line when the kitchen names its records. `at`: the clock;
- *  `chef`: the human the page acts as, named in its words ("Ben looks at it"). */
-export type Board = Deck & { at: number; line: Line | null; chef: string };
+/** The board's section: the deck, the executive chef's changes for History, and the kitchen line when the kitchen
+ *  names its records. `at`: the clock; `chef`: the human the page acts as, named in its words ("Ben looks at it"). */
+export type Board = Deck & { at: number; line: Line | null; chef: string; history: Change[] };
 
 /** Newest change first in every lane, so a card just moved is at the top of its new lane. */
 const newest = (a: { updated: string; id: string }, b: { updated: string; id: string }) => b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id);
 
 export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
   const kitchen = lineOptions && line(lineOptions);
-  const commands: Record<string, CommandSpec> = { cards: cardsCommand(dir), ...kitchen?.commands };
-  const sources: Record<string, SourceSpec> = { cards: { kind: "command", name: "cards" }, ...kitchen?.sources, now: { kind: "clock" } };
+  const commands: Record<string, CommandSpec> = { cards: cardsCommand(dir), "board-history": historyCommand(dir), ...kitchen?.commands };
+  const sources: Record<string, SourceSpec> = { cards: { kind: "command", name: "cards" }, history: { kind: "command", name: "board-history" }, ...kitchen?.sources, now: { kind: "clock" } };
   const module = defineModule({
     id: "board",
     title: "Board",
@@ -47,7 +48,8 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
             const at = s.now as number;
             const deck = readDeck(s.cards as never, dir);
             const ln = kitchen ? kitchen.derive(s as Record<string, unknown>, at) : null;
-            return deck.ok ? { ...deck, cards: [...deck.cards].sort(newest), at, line: ln, chef } : { ...deck, at, line: ln, chef };
+            const history = readHistory(s.history as never);
+            return deck.ok ? { ...deck, cards: [...deck.cards].sort(newest), at, line: ln, chef, history } : { ...deck, at, line: ln, chef, history };
           }
         : () => {
             throw new Error("board: a derive ran in the browser");

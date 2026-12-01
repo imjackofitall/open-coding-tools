@@ -26,6 +26,7 @@ const section: Board = {
   problems: [],
   at,
   chef: "Ben",
+  history: [],
   line: {
     cooks: {
       ok: true,

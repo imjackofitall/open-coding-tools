@@ -8,6 +8,7 @@ import type { Card } from "../../core/cards";
 import own, { modules as ownModules } from "../../dash.config";
 import sampleConfig, { modules as sampleModules } from "../../fixtures/kitchen/dash.config";
 import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, latest, liveOf, plainLog, priorityOf, proposer, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
+import { readHistory } from "./history";
 import { board } from "./index";
 
 const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
@@ -35,6 +36,21 @@ test("BOARD-10 a card a write returned is drawn until the stream's copy is as ne
   expect(latest([moved, { ...made }], fresh).map((c) => [c.id, c.status])).toEqual([["PS-7", "doing"], ["PS-8", "idea"]]);
   const streamedCopy = { ...approved };
   expect(latest([streamedCopy], fresh)[0]).toBe(streamedCopy);
+});
+
+test("BOARD-11 History lists the executive chef's changes newest first, an undone one marked", () => {
+  const row = (sha: string, at: string, subject: string, body: string) => `${sha}\x1f${at}\x1f${subject}\x1f${body}\x1e\n`;
+  const stdout = [
+    row("c".repeat(40), "2026-12-01T05:00:00+10:00", "card: PS-3 undid aaaaaaa (PS-4 archived)", "Card-Write: 1 2 3 x\nCard-Owner: 1 2 3 x\n"),
+    row("b".repeat(40), "2026-12-01T04:00:00+10:00", "card: PS-3 merged PS-5 into it; PS-5 archived; merged into PS-3", "Card-Write: 1 2 3 x\nCard-Chef: 1 2 3 x\nCard-By: executive-chef\n"),
+    row("a".repeat(40), "2026-12-01T03:00:00+10:00", "card: PS-4 archived", "Card-Write: 1 2 3 x\nCard-Chef: 1 2 3 x\nCard-By: executive-chef\n"),
+  ].join("");
+  expect(readHistory({ done: true, code: 0, stdout, stderr: "", at: 1 } as never).map((c) => [c.sha[0], c.by, c.what, c.undone])).toEqual([
+    ["b", "executive-chef", "PS-3 merged PS-5 into it; PS-5 archived; merged into PS-3", false],
+    ["a", "executive-chef", "PS-4 archived", true],
+  ]);
+  // Not a git repo, or still reading: nothing to list, never a made-up change.
+  expect(readHistory({ done: true, code: 128, stdout: "", stderr: "fatal: not a git repository", at: 1 } as never)).toEqual([]);
 });
 
 describe("board derive", () => {

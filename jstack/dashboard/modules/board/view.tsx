@@ -47,6 +47,7 @@ import {
   wordsOf,
 } from "./face";
 import type { Board } from "./index";
+import type { Change } from "./history";
 import type { Line, Part } from "./line";
 import "./board.css";
 
@@ -68,6 +69,8 @@ const NONE: Record<Status, string> = {
 // was the default.
 const PREFS = "dash.board.2";
 const FIND = "dash.board.find";
+/** When the chef last opened History, per browser: changes after it count as new in the top bar. */
+const HISTORY_SEEN = "dash.board.history-seen";
 /** The search filters once per burst of keys, as makersketch's does. */
 const SEARCH_MS = 150;
 /** How long a typed id waits for a longer one (PS-1, then PS-12). */
@@ -85,6 +88,8 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [allAsks, setAllAsks] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [historySeen, setHistorySeen] = useState(0);
   const [said, setSaid] = useState<Said>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [over, setOver] = useState<Status | null>(null);
@@ -106,11 +111,12 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const [fresh, setFresh] = useState<ReadonlyMap<string, Card>>(new Map());
   const write: Write = async (action, input) => {
     const r = await send(action, input);
-    const made = r.ok ? (r.value as Card | undefined) : undefined;
-    if (made?.id) setFresh((m) => new Map(m).set(made.id, made));
+    const made = r.ok && Array.isArray(r.value) ? (r.value as Card[]) : [];
+    if (made.length) setFresh((m) => new Map([...m, ...made.map((c) => [c.id, c] as const)]));
     return r;
   };
   const cards = s.ok ? latest(s.cards, fresh) : [];
+  const unseen = s.history.filter((h) => Date.parse(h.at) > historySeen).length;
   ids.current = cards.map((c) => c.id);
 
   const set = (p: Partial<Prefs>) =>
@@ -139,6 +145,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
       const f = sessionStorage.getItem(FIND) ?? "";
       setFind(f);
       setQuery(f);
+      setHistorySeen(Number(localStorage.getItem(HISTORY_SEEN)) || 0);
     } catch {}
     const read = () => setOpen(at(location.hash));
     let typed = "";
@@ -346,6 +353,22 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
           </Toggle>
         </div>
         <div className="board-group" role="group" aria-label="Make">
+          {/* What the executive chef changed for the chef, with Undo; the count is what came since he last looked. */}
+          <button
+            type="button"
+            className="board-tool"
+            aria-haspopup="dialog"
+            onClick={() => {
+              const now = Date.now();
+              setHistory(true);
+              setHistorySeen(now);
+              try {
+                localStorage.setItem(HISTORY_SEEN, String(now));
+              } catch {}
+            }}
+          >
+            History{unseen > 0 && <b className="board-new">{unseen} new</b>}
+          </button>
           <button type="button" className="board-tool primary" disabled={ro} onClick={() => setAdding(true)}>
             New idea
           </button>
@@ -438,6 +461,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
         />
       )}
       {card && <Sheet key={card.id} c={card} chef={s.ok ? s.chef : ""} write={write} onClose={() => show(null)} onMove={move} onSaid={setSaid} />}
+      {history && <HistorySheet changes={s.history} write={write} onClose={() => setHistory(false)} />}
     </ReadOnly.Provider>
   );
 }
@@ -1008,6 +1032,67 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
           </button>
         </footer>
       </form>
+    </dialog>
+  );
+}
+
+/** What the executive chef changed on the board for the chef, newest first, each with Undo (BOARD-11). */
+function HistorySheet({ changes, write, onClose }: { changes: Change[]; write: Write; onClose: () => void }) {
+  const ro = useContext(ReadOnly);
+  const { ref, away } = useModal(true);
+  const [why, setWhy] = useState("");
+  // Undone here: said at once, before the next read of the history catches up.
+  const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
+  const undo = async (sha: string) => {
+    const r = await write("undo", { sha });
+    setWhy(r.ok ? "" : r.why);
+    if (r.ok) setUndone((u) => new Set([...u, sha]));
+  };
+  return (
+    <dialog ref={ref} className="board-sheet" tabIndex={-1} aria-labelledby="board-history" onClose={onClose} {...away}>
+      <div className="board-paper sk">
+        <header>
+          <h2 id="board-history">History</h2>
+          <p className="board-meta">What the executive chef changed on the board for you, newest first. Undo puts the cards back as they were before it.</p>
+        </header>
+        {why && (
+          <p className="board-why" role="alert">
+            Not undone: {why}
+          </p>
+        )}
+        <div className="board-scroll">
+          {changes.length ? (
+            <ul className="board-checks">
+              {changes.map((c) => (
+                <li key={c.sha} className="board-check proposed">
+                  <p>
+                    {c.by} {c.what}
+                  </p>
+                  <p className="board-meta">
+                    <Age since={Date.parse(c.at)} /> · <code>{c.sha.slice(0, 7)}</code>
+                  </p>
+                  <p className="board-actions">
+                    {c.undone || undone.has(c.sha) ? (
+                      <span className="board-meta">Undone</span>
+                    ) : (
+                      <button type="button" className="btn small" disabled={ro} onClick={() => undo(c.sha)}>
+                        <span>Undo</span>
+                      </button>
+                    )}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="board-none">The executive chef has changed nothing on the board yet.</p>
+          )}
+        </div>
+        <footer className="board-actions">
+          <button type="button" className="btn small ghost board-close" onClick={() => ref.current?.close()}>
+            <span>Close</span>
+          </button>
+        </footer>
+      </div>
     </dialog>
   );
 }
