@@ -369,6 +369,8 @@ test("COOK-4 with no nodeterm the cook runs in the background, its output logged
     git("init", "-q", "-b", "main");
     for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"], ["maintenance.auto", "false"]]) git("config", k, v);
     fs.writeFileSync(path.join(root, ".gitignore"), ".scratch/\n.stations/\nkitchen.config\n");
+    // The Ready card the cook works.
+    fs.cpSync(fileURLToPath(new URL("../cli/fixtures/kitchen/.plans/", import.meta.url)), path.join(root, ".plans"), { recursive: true });
     git("add", "-A");
     git("commit", "-q", "--no-verify", "-m", "the kitchen");
     // The cook: says what it got, and stays long enough to be seen.
@@ -377,7 +379,7 @@ test("COOK-4 with no nodeterm the cook runs in the background, its output logged
     fs.writeFileSync(path.join(root, "kitchen.config"), `[paths.shared]\ntodos = "work/todos"\n[team]\ncook = "${cook}"\n`);
     fs.writeFileSync(path.join(tmp, "b.md"), 'Owns: a.ts.\nReader: a kitchen with no canvas\nChef: "a kitchen that is actually working"\n');
     fs.writeFileSync(path.join(tmp, "c.sh"), "true\n");
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("open-cook.ts", import.meta.url)), "AL1", "--brief", "../b.md", "--check", "../c.sh", "--area", "Probe", "--title", "x"], {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("open-cook.ts", import.meta.url)), "AL1", "--card", "PS-13", "--brief", "../b.md", "--check", "../c.sh", "--area", "Probe", "--title", "x"], {
       cwd: root,
       encoding: "utf8",
       env: { ...process.env, HOME: home },
@@ -385,6 +387,7 @@ test("COOK-4 with no nodeterm the cook runs in the background, its output logged
     pid = Number(/^cook +pid (\d+)/m.exec(r.stdout)?.[1] ?? 0);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /in the background: no nodeterm here, so no canvas window/);
+    assert.match(r.stdout, /^card +PS-13: took the card$/m);
     const log = path.join(root, ".stations/AL1", LOG);
     assert.match(r.stdout, new RegExp(`^log +${log}$`, "m"));
     const said = `cook got @${path.join(root, ".scratch/orchestration/sent/AL1.md")}`;
