@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { type Card, cardsCommand, parseCard, readDeck, serialiseCard } from "./index.ts";
+import { type Card, CONFIDENCES, cardsCommand, PRIORITIES, parseCard, readDeck, STATUSES, serialiseCard } from "./index.ts";
 
 // The cards jstack's Python CLI writes and round-trips too (jstack/cli/fixtures/README.md).
 const kitchen = fileURLToPath(new URL("../../../cli/fixtures/kitchen/", import.meta.url));
@@ -29,36 +29,80 @@ const card = (over: Partial<Card> = {}): Card => ({
   file: ".plans/studio/cards/PS-1.md",
   ...over,
 });
-const again = (c: Card) => {
-  const parsed = parseCard(serialiseCard(c), c.file);
-  if (!parsed.ok) throw new Error(parsed.why);
-  return parsed.card;
+
+// Words a human might type, each a trap for one writer or another: YAML's words and indicators, numbers and times,
+// spaces at either end, control characters, line and page separators, a byte order mark, a lone surrogate.
+const WORDS = ["null", "Yes", "N", "~", "100", "1e3", ".inf", "0x1F", " lead", "trail ", "a: b", "a #b", "# hash", "Short, human words", "it's done?", 'say "hi"', "tab\there", "Café 🍣", "- dash", "[x]", "{y}", "@me", "!tag", "&a", "*b", "| >", "%x", "`x`", "'q'", "a\\b", "a\rb", "\x00\x1b\x7f\x85", "\u2028\u2029", "\ufeff", "\ud800", "2026-11-30T12:00:00Z"];
+const ENDS = ["", "\n", "\n\n", "\r\n", "\n---\n"];
+
+/** mulberry32: a seeded random source, so a failing card is the same card on every run. */
+const seeded = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
 };
 
+/** A card of any shape the format allows, its text from `text`. */
+function anyCard(n: number, rand: () => number, text: () => string): Card {
+  const pick = <T>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)]!;
+  const some = <T>(max: number, f: (k: number) => T) => Array.from({ length: Math.floor(rand() * (max + 1)) }, (_, k) => f(k));
+  const or = <T>(f: () => T) => (rand() < 0.5 ? null : f());
+  const results = ["pass", "fail"] as const;
+  const hows = ["command", "look"] as const;
+  // Of every text, only the body and a suggestion's new words may span lines.
+  const lines = () => [pick(ENDS.slice(0, 3)), ...some(4, () => `${text()}${pick(ENDS)}`)].join("");
+  return {
+    id: `PS-${n}`,
+    title: text(),
+    area: text(),
+    status: pick(STATUSES),
+    owner: text(),
+    agent: or(text),
+    estimate: or(() => ({ range: text(), confidence: or(() => pick(CONFIDENCES)), why: or(text), by: text(), at: text() })),
+    priority: or(() => pick(PRIORITIES)),
+    created: text(),
+    updated: text(),
+    archived: or(text),
+    acceptance: some(3, (k) => ({
+      id: `a${k + 1}`,
+      text: text(),
+      how: pick(hows),
+      command: or(text),
+      claim: or(() => ({ result: pick(results), evidence: text(), by: text(), at: text(), note: or(text) })),
+      verified: or(() => ({ result: pick(results), by: text(), at: text(), note: or(text) })),
+    })),
+    suggestions: some(4, (k) => {
+      const kind = pick(["change", "check", "words"] as const);
+      return { id: `s${k + 1}`, by: text(), at: text(), kind, text: kind === "words" ? `New words${lines()}` : text(), how: or(() => pick(hows)), command: or(text), state: pick(["open", "accepted", "rejected", "replaced"] as const) };
+    }),
+    log: [{ at: text(), by: text(), text: text() }, ...some(3, () => ({ at: text(), by: text(), text: text() }))],
+    body: lines(),
+    file: `.plans/studio/cards/PS-${n}.md`,
+  };
+}
+
 describe("card format", () => {
-  it("writes the Python CLI's fixture cards back byte for byte", () => {
+  it("CARD-6 any card, written, reads back and writes again byte for byte", () => {
+    // The cards jstack's Python CLI wrote: read and written, they are the same file.
     expect(fixtures.length).toBeGreaterThanOrEqual(2);
     for (const rel of fixtures) {
       const text = fs.readFileSync(path.join(kitchen, rel), "utf8");
       const parsed = parseCard(text, rel);
       expect(parsed.ok, rel).toBe(true);
-      if (parsed.ok) expect(serialiseCard(parsed.card)).toBe(text);
+      if (parsed.ok) expect(serialiseCard(parsed.card), rel).toBe(text);
     }
-  });
-
-  it("keeps any words a human types, through a write and a read", () => {
-    const words = ["null", "Yes", "N", "100", "", " lead", "trail ", "a: b", "# hash", "Short, human words", "it's done?", 'say "hi"', "tab\there", "Café 🍣", "- dash", "[x]", "{y}", "@me", "a\\b", "2026-11-30T12:00:00Z"];
-    for (const w of words.filter(Boolean)) {
-      const c = card({
-        title: w,
-        owner: w,
-        acceptance: [{ id: "a1", text: w, how: "command", command: w, claim: { result: "pass", evidence: w, by: "cook-1", at: "2026-11-30T12:00:00Z", note: w }, verified: null }],
-        suggestions: [{ id: "s1", by: "cook-1", at: "2026-11-30T12:00:00Z", kind: "check", text: w, how: "command", command: w, state: "open" }],
-        estimate: { range: w, confidence: "2", why: w, by: w, at: "2026-11-30T12:00:00Z" },
-        body: `${w}\n---\nmore\n`,
-      });
-      expect(again(c), w).toEqual(c);
-      expect(serialiseCard(again(c))).toBe(serialiseCard(c));
+    // Any card, of any shape: one per word with that word in every field, then a thousand mixed at random.
+    const rand = seeded(6);
+    const mixed = () => Array.from({ length: 1 + Math.floor(rand() * 3) }, () => WORDS[Math.floor(rand() * WORDS.length)]!).join(rand() < 0.5 ? " " : "");
+    const cards = [...WORDS.map((w, n) => anyCard(n + 1, rand, () => w)), ...Array.from({ length: 1000 }, (_, n) => anyCard(WORDS.length + n + 1, rand, mixed))];
+    for (const c of cards) {
+      const text = serialiseCard(c);
+      const parsed = parseCard(text, c.file);
+      expect(parsed, c.id).toEqual({ ok: true, card: c });
+      if (parsed.ok) expect(serialiseCard(parsed.card), c.id).toBe(text);
+      // LF only: every \r a field holds is written as JSON writes it, so only the body may carry one.
+      expect(text.slice(0, text.length - c.body.length), c.id).not.toContain("\r");
     }
   });
 
