@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
-import { areaName, type Call, guard, list, NodetermError, nextSlot, nodeterm, recorded, type Run, SHIM, tidy } from "./canvas.ts";
+import { areaFrame, areaName, type Call, guard, list, NodetermError, nextSlot, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
 import { EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
 
@@ -39,14 +39,16 @@ Opens one cook in its own station, wired to the kitchen:
      the to-do list current, commit in the station and never push, write anything for the executive chef under
      $COOK_ORCH, finish when the check passes. Copies that brief and the check into the order's records,
      ${ORDERS}/<order>/briefs/<slice>.md and checks/<slice>.<ext>, for the executive chef to commit.
-  3. finds the top-level canvas frame titled <area> that open-cook made, or makes one around the new cook at the
-     top level, never inside the executive chef's frame. <area> is two or three plain words, 20 characters at most.
+  3. finds the top-level canvas frame titled <area> that open-cook made (one its records name, or one holding only
+     windows they name), or makes one around the new cook at the top level, never inside the executive chef's
+     frame. <area> is two or three plain words, 20 characters at most.
   4. opens a nodeterm terminal in that frame, in the station, running kitchen.config's [team] cook with that brief,
      and waits up to 30 s for the cook's process. With none, it closes that window and opens one more; when that
      one starts no cook either, it closes it too and fails, giving the cook's line to run by hand.
   5. names the terminal <title>, records it and its area frame in ${NODES}/<slice>.json (integrate closes the
-     window from there), then snaps what open-cook made to its layout (jstack canvas tidy): the areas in one row
-     below the executive chef and the chef's view, 48 px apart, their windows 1028 by 1100 and 24 px apart.
+     window from there, with its frame when it was the last one), then snaps what open-cook made to its layout
+     (jstack canvas tidy): one frame to an area, frames left empty closed in one call, the areas in one row from
+     the left edge below the executive chef and the chef's view, 48 px apart, their windows 1028 by 1100 and 24 px apart.
      Nothing open-cook did not make is moved: each canvas call runs between two lists of the canvas, and one that
      moved anything else fails, naming it, and no call follows it.
      Framing, naming and tidying each run whatever the one before did; any that failed are named at the end.
@@ -405,8 +407,9 @@ the cook, in ${p.station}:
   const sent = sentBrief(text, check);
   fs.writeFileSync(p.sent, sent);
   const records = kept ? keepWithOrder(root, kept, slice, sent, check) : [];
-  const mine = recorded(path.join(root, NODES));
-  const frame = list(nodeterm).find((n) => n.kind === "group" && !n.parent && n.title === area && mine.has(n.id))?.id ?? null;
+  const canvas = list(nodeterm);
+  const mine = ours(canvas, recorded(path.join(root, NODES)));
+  const frame = areaFrame(canvas, area, mine);
   let opened: { node: string; reply: string };
   try {
     opened = startCook({ run: guard(nodeterm, mine), ps: processes, sleep, now: Date.now }, (n) => open(frame, n), p.sent, mine);
@@ -415,9 +418,10 @@ the cook, in ${p.station}:
   }
   const { node, reply } = opened;
   const done = settle(nodeterm, node, frame, area, title, mine);
-  const record = path.join(root, NODES, `${slice}.json`);
-  fs.mkdirSync(path.dirname(record), { recursive: true });
-  fs.writeFileSync(record, `${JSON.stringify({ slice, node, title, frame: done.frame })}\n`);
+  const file = path.join(root, NODES, `${slice}.json`);
+  const before = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(record(slice, node, title, done.frame, before))}\n`);
   console.log(`node     ${node} ${JSON.stringify(title)}, in frame ${done.frame ?? "(none made)"} ${JSON.stringify(area)}
 station  ${p.station}, held by ${holder}${records.length ? `\nrecords  ${records.join(", ")}` : ""}
 ${reply.trim()}`);

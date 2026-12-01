@@ -1184,7 +1184,7 @@ const VERBS: Record<string, Verb> = {
   "station land": { help: "fast-forward main to slice/<slice>'s head in the main checkout, never over an uncommitted change", opts: {}, args: ["SLICE"] },
   "station done": { help: "remove a station whose work is all on main, and its branch", opts: {}, optional: "SLICE" },
   "canvas tidy": {
-    help: "snap every cook's window to the layout: 1028 by 1100, 24 px apart in its area; areas in one row, 48 px apart",
+    help: "snap every cook's window to the layout: 1028 by 1100, 24 px apart in its area; one frame to an area, empty ones closed in one call; areas in one row from x 0, 48 px apart",
     opts: { "dry-run": { type: "boolean", help: "say what would move and move nothing" } },
   },
   "commit plan": { help: "the uncommitted changes as logical commits in kitchen.config's [commit] form", opts: {} },

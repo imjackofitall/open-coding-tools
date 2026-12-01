@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { areaName, areas, NodetermError, nextSlot, parseList, placeCalls, tidy, windowCalls } from "./canvas.ts";
+import { areaFrame, areaName, areas, emptiedBy, NodetermError, nextSlot, ours, parseList, placeCalls, record, recorded, tidy, windowCalls } from "./canvas.ts";
 
 // The chef's canvas on 1 December, after decision 17: the executive chef at the size the chef gave it, top left.
 const LIST = `group-mx39i0ew-004fcbf0 [group] Executive chef @ 0,0 1560×1848
@@ -202,11 +202,64 @@ test("tidy on the canvas as it is now arranges each of open-cook's areas, each b
   ]);
 });
 
-test("an empty area frame is skipped: never arranged, never placed, never closed", () => {
+test("an empty frame of open-cook's is closed, in one call, and never arranged or placed", () => {
   const r = tidyWith(`${LIST}\n${EMPTY} [group] Tasting @ 7000,1300 600×400`);
   assert.equal(r.code, 0, JSON.stringify(r.env));
-  assert.deepEqual(r.calls.filter((c) => c.includes(EMPTY)), []);
-  assert.ok(!r.calls.some((c) => /^(close|remove|delete)/.test(c)));
+  assert.deepEqual(r.calls.filter((c) => c.includes(EMPTY)), [`close --node=${EMPTY}`]);
+});
+
+// What nodeterm does with a call, on the canvas text: close drops nodes, move puts them in a frame, place moves one.
+function act(t: string, c: string[]) {
+  const val = (k: string) => c.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? "";
+  const lines = t.split("\n");
+  const id = (l: string) => l.split(" ")[0];
+  if (c[0] === "close") return lines.filter((l) => !val("node").split(",").includes(id(l))).join("\n");
+  if (c[0] === "move") return lines.map((l) => (val("nodes").split(",").includes(id(l)) ? l.replace(/( in \S+)?( — .*)?$/, (_, _in, state) => ` in ${val("group")}${state ?? ""}`) : l)).join("\n");
+  if (c[0] === "place") return lines.map((l) => (id(l) === val("nodes") ? l.replace(/@ -?\d+,-?\d+/, `@ ${val("x")},${val("y")}`) : l)).join("\n");
+  return t;
+}
+const DOCS2 = "group-mx50gggg-00000007";
+const DUP = "term-mx50hhhh-00000008";
+// The chef's canvas after open-cook made frames it did not reuse: a second Docs, an empty Tasting, and the areas far
+// right. The display's frame predates frame records: only its window is recorded, as is the second Docs's.
+const MESSY = `${LIST.replace("The display @ 0,1896", "The display @ 4000,1896").replace("Docs @ 1152,1896", "Docs @ 5200,1896")}
+${DOCS2} [group] Docs @ 7500,1896 1100×1200
+${DUP} [terminal] Fixing: more docs @ 7528,1958 1028×1100 in ${DOCS2} — WORKING
+${EMPTY} [group] Tasting @ 9000,1896 600×400`;
+const MESSY_RECORDS = new Set(["term-mx43qluj-2039793a", DOCS, "term-mx441ifu-df40a7a4", DUP, EMPTY]);
+
+test("CANVAS-2 duplicate area frames are merged, empties closed in one call, and the row starts at x 0", () => {
+  const s = canvasOf(MESSY, act);
+  tidy(s.run, false, MESSY_RECORDS);
+  assert.deepEqual(s.changes(), [
+    `move --nodes=${DUP} --group=${DOCS}`,
+    `close --node=${DOCS2},${EMPTY}`,
+    ...[DISPLAY, DOCS].map((g) => `arrange --group=${g} --layout=row --gap=24`),
+    place(DISPLAY, 0, 1896).join(" "),
+    place(DOCS, 1152, 1896).join(" "),
+  ]);
+  for (const id of [CHEF, VIEW, "term-mx2uk4ii-00f74332"]) assert.ok(!s.changes().some((c) => c.includes(id)), id);
+});
+
+test("CANVAS-2 a frame closes with its last window, and a frame holding only recorded windows is open-cook's", () => {
+  const nodes = parseList(MESSY);
+  const mine = ours(nodes, MESSY_RECORDS);
+  assert.deepEqual([DISPLAY, DOCS, DOCS2, CHEF, VIEW].map((id) => mine.has(id)), [true, true, true, false, false]);
+  // open-cook puts a cook in the leftmost frame of its area, and never in one it did not make.
+  assert.equal(areaFrame(nodes, "Docs", mine), DOCS);
+  assert.equal(areaFrame(nodes, "Executive chef", mine), null);
+  // integrate closes a frame with its last window, never the executive chef's.
+  assert.deepEqual(emptiedBy(nodes, ["term-mx43qluj-2039793a"], mine), [DISPLAY]);
+  assert.deepEqual(emptiedBy(nodes, [DUP], mine), [DOCS2]);
+  assert.deepEqual(emptiedBy(nodes, ["term-mx2uk4ii-00f74332"], mine), []);
+  // A slice opened again keeps what its first cook made among open-cook's own.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nodes-"));
+  try {
+    fs.writeFileSync(path.join(dir, "TS1.json"), JSON.stringify(record("TS1", "term-new", "Tasting", "group-new", { node: "term-old", frame: "group-old" })));
+    assert.deepEqual([...recorded(dir)].sort(), ["group-new", "group-old", "term-new", "term-old"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a refused canvas call is reported as nodeterm's refusal, not as a missing agent node", () => {

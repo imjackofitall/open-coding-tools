@@ -40,7 +40,7 @@ import { fileURLToPath } from "node:url";
 import { parseStatus, type Result } from "../cli/commit.ts";
 import type { Envelope, StationArgs } from "../cli/jstack.ts";
 import { append } from "../trail/trail.ts";
-import { type Node, NodetermError, nodeterm, parseList, tidy } from "./canvas.ts";
+import { emptiedBy, type Node, NodetermError, nodeterm, ours, parseList, recorded as openCookRecords, tidy } from "./canvas.ts";
 import { cookOf, git, mainRoot, NODES, ORDERS, overlaps, processes } from "./kitchen.ts";
 import { configTable, sharedPaths } from "./measure.ts";
 
@@ -68,7 +68,7 @@ export function steps(slice: string, a: { keepOpen: boolean; noRebuild: boolean 
     `land    jstack station land ${slice}: only if slice/${slice} is still the commit tested. If main moved meanwhile, merge it in and land again, re-testing unless its new commits touch only ${RECORDS.map((r) => `${r}/`).join(", ")} and none of the slice's files; ${TRIES} tries, then refused`,
     "push    each submodule whose main is ahead of its remote, git -C <it> push <its remote> main, then git push <main's remote> main, only once each submodule pushed",
     a.noRebuild ? "rebuild skipped (--no-rebuild)" : rebuild ? `rebuild if the landing changes ${DISPLAY}/: ${rebuild}` : "rebuild none: kitchen.config has no [display] rebuild",
-    a.keepOpen ? "close   skipped (--keep-open)" : "close   the cook's canvas window, if its cook has retired: by its recorded node, or the slice in its title",
+    a.keepOpen ? "close   skipped (--keep-open)" : "close   the cook's canvas window, if its cook has retired: by its recorded node, or the slice in its title; its area's frame too, in the same call, when it was the last window there",
     a.keepOpen ? "done    skipped (--keep-open)" : `done    jstack station done ${slice}, if its cook has retired`,
     `trail   ${trail}: integrate, ${slice}, landed, the commits and the test result`,
     `records commit the uncommitted files in ${ORDERS}/ and ${trail}, by path, as one "orders: ..." commit, and push it`,
@@ -275,10 +275,13 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   let done = false;
   if (!a.keepOpen && cook) issues.push({ code: "cook-alive", message: `${a.slice}'s cook (pid ${cook.pid}) is still running, so its window and station stay`, fix: `jstack station done ${a.slice}  # once it retires` });
   if (!a.keepOpen && !cook) {
-    const record = path.join(root, NODES, `${a.slice}.json`);
-    const recorded = fs.existsSync(record) ? (JSON.parse(fs.readFileSync(record, "utf8")).node as string) : null;
+    const file = path.join(root, NODES, `${a.slice}.json`);
+    const node = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")).node as string) : null;
     try {
-      closed = windowsOf(parseList(nodeterm(["list", "--geometry=on"])), a.slice, recorded);
+      const nodes = parseList(nodeterm(["list", "--geometry=on"]));
+      const windows = windowsOf(nodes, a.slice, node);
+      // The area's frame goes in the same call as its last window: one confirm, and no empty frame left behind.
+      closed = [...windows, ...emptiedBy(nodes, windows, ours(nodes, openCookRecords(path.join(root, NODES))))];
       if (closed.length) {
         say(`close   ${closed.join(", ")}`);
         nodeterm(["close", `--node=${closed.join(",")}`]);

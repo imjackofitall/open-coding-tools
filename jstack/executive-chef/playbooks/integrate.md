@@ -45,7 +45,8 @@ already moved.
      folder), with kitchen.config's `[display]` `rebuild` command, and says what it did. A failed rebuild is
      an issue (`rebuild-failed`, with the rebuild's last lines); the landing stands. Run the command yourself
      once it is fixed, then look at the display.
-   - closes the cook's canvas window once its cook has retired, runs `station done <slice>`, which removes the
+   - closes the cook's canvas window once its cook has retired, with its area's frame in the same call when it
+     was the last window there, runs `station done <slice>`, which removes the
      submodules' worktrees and branches too, and appends the trail row (`integrate`, the slice, `landed`, the
      commits, the test result) to the newest trail (`--trail <file>` for another).
    - commits the order's records, the uncommitted files under `work/orders/` and the trail, by path in one
