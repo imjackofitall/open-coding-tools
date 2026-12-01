@@ -5,33 +5,35 @@ summary: Two example kitchens built from jstack. Both serve the same chef from t
 order: 0
 ---
 
-A kitchen is one repo's rules, knives, map and lanes, built from [jstack](/jstack/) and running on an [orchestrator and agent harnesses](/jstack/orchestrator/). These two are real kitchens, shown as examples; the detailed designs live in their own repos. Both were designed from the chef's past sessions, mined with pstack's `recall` and `automate-me` methods: parallel miners over Claude Code, omp and Codex history, one schema per session, and a rule counted only when two or more sessions showed it.
+"Your memories mean nothing." I said that to AI coding agents in both my repos.
+
+I run a team of those agents on each repo, set up like a restaurant kitchen. I'm the chef. A coordinator agent, the executive chef, splits the work into slices and cooks nothing. Worker agents, the cooks, each take one slice at their own station, a separate copy of the repo. A finished slice is a plate, and before it reaches main it's tasted by agents that didn't cook it. The setup comes from [jstack](/jstack/), and each repo's version of it is a kitchen.
+
+Neither kitchen started from a blank page. Before designing either, I mined my past sessions with pstack's `recall` and `automate-me` methods: parallel miners over my Claude Code, omp and Codex history, one schema per session. A rule only counted when two or more sessions showed it.
+
+Some of what I kept telling the agents came up in both repos, so both kitchens answer it the same way.
+
+"Your memories mean nothing." That one is why rules go into config, hooks and scripts, never agent memory.
+
+"Read the logs." So there's a gate on status claims: no agent says what state a run, queue or push is in without a command run this turn.
+
+"Don't make me do it." Every unblock I did by hand becomes a knife, a small tool the agents can run.
+
+"Use the harness", and also "don't use the harness". So the executive chef decides on a fast path, and a cook never bypasses one.
+
+"Send a reviewer." The review tasting is done by a cook that didn't cook the plate.
 
 ## Two kitchens, one interface
 
+A kitchen is one repo's rules, knives, map and tastings, built from jstack and running on an [orchestrator and agent harnesses](/jstack/orchestrator/). Both of mine serve the same chef from the same interface. They differ in what they cook, how a plate reaches main, and where their CI runs. Their detailed designs live in their own repos.
+
 {% drawing "drawings/kitchens/two.svg" %}
 
-| | mstack | psstack |
-|---|---|---|
-| Cooks | an iPad CAD app: a Swift engine, the app, a web API, a dashboard, a site | audio plugins in C++, a Rust studio app, a test host, a film recorder, an iPad port |
-| Where the kitchen stands today | most of the kitchen exists: stations, a pool of Macs for CI, a merge queue, overnight seats, a dashboard | three git hooks and three skills; no stations, leases, status knife or dashboard |
-| How a plate reaches main | through a local merge queue, tested in the pool | a local merge with one version bump; the chef says "push" |
-| Where CI runs | the kitchen's own Macs, as self-hosted runners | this Mac; one hosted Windows check per release |
-| The chef's sign-off list | paid model runs, device installs, acceptance, deploys | push, release, history rewrites, repo renames |
-
-## What the sessions said, in both kitchens
-
-| Correction | What the kitchen does about it |
-|---|---|
-| "Read the logs" | a status-claim gate: no run, queue or push state without a command run this turn |
-| "Don't make me do it" | every unblock the chef did by hand becomes a knife |
-| "Use the harness" and "don't use the harness" | the executive chef decides a fast path; a cook never bypasses one |
-| "Send a reviewer" | the Review lane, by a cook that did not cook the plate |
-| "Your memories mean nothing" | rules go into config, hooks and scripts, never agent memory |
+[mstack](/kitchens/mstack/) is the busy one. Most of its kitchen existed before jstack did, and its dashboard became jstack's kitchen display. [psstack](/kitchens/psstack/) is the one just starting, with three git hooks and three skills, so it's built from jstack almost whole.
 
 ## Both run on free CI
 
-GitHub Pro's included Actions compute is one allowance for the whole account. Hosted macOS minutes cost about ten times Linux, so both kitchens keep their heavy checks on their own machines.
+GitHub Pro's included Actions compute is one allowance for the whole account. Hosted macOS minutes cost about ten times Linux, so both kitchens keep their heavy checks on their own machines. For mstack, that's the difference between nothing and $290 a month.
 
 ```mermaid
 xychart-beta horizontal
@@ -42,5 +44,3 @@ xychart-beta horizontal
   y-axis "USD a month" 0 --> 300
   bar [0, 290]
 ```
-
-The pages: [mstack](/kitchens/mstack/) and [psstack](/kitchens/psstack/).

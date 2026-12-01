@@ -4,9 +4,9 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ModuleDef } from "../contract.ts";
 import { handleWrite, OWNER_HEADER } from "../writes.ts";
-import type { Action, Actor } from "./index.ts";
+import { type Action, type Actor, parseCard, serialiseCard } from "./index.ts";
 import { newSeed, publicOf, writeOwnerPublic } from "./proof.ts";
-import { change, create, loadCard } from "./store.ts";
+import { change, create, loadCard, merge } from "./store.ts";
 import { cardWrites } from "./writes.ts";
 
 const root = fileURLToPath(new URL("../../../../.scratch/test/k1/", import.meta.url));
@@ -185,6 +185,46 @@ describe("card writes", () => {
     await refused(act(id, { do: "log", text: "Blocked" }), /being saved by someone else/);
     fs.rmSync(lock);
     expect((await loadCard(root, id)).log.at(-1)?.text).toBe("After the old lock");
+  });
+
+  it("CARD-6 every card shape the store writes reads back byte for byte", async () => {
+    // After every write, each card's file, read and written again, is the same bytes.
+    const holds = () => {
+      for (const name of fs.readdirSync(`${root}.plans/studio/cards`)) {
+        const rel = `.plans/studio/cards/${name}`;
+        const text = fs.readFileSync(`${root}${rel}`, "utf8");
+        const parsed = parseCard(text, rel);
+        expect(parsed.ok, rel).toBe(true);
+        if (parsed.ok) expect(serialiseCard(parsed.card), rel).toBe(text);
+      }
+    };
+    const steps = async (id: string, who: Actor, actions: Action[]) => {
+      for (const a of actions) {
+        await act(id, a, who);
+        holds();
+      }
+    };
+    const checks = [1, 2, 3, 4, 5].map((n) => (n < 5 ? { text: `Check ${n}: it holds`, how: "command" as const, command: `npm test -- "c${n}"` } : { text: "It reads well", how: "look" as const }));
+    // An agent's idea, with its five checks, its estimate, and words with no last newline.
+    const { id } = await create(root, { area: "studio", title: "Show who holds each card", body: "No last newline", checks, estimate: { range: "0.3-0.7", confidence: "3", why: "Like PS-12's # board slice" } }, cook);
+    holds();
+    // Its suggestions: a change, new words over several lines, a newer set of checks replacing the first.
+    await steps(id, cook, [{ do: "suggest", text: "Split it in two?" }, { do: "suggestWords", text: "\nNew words,\r\nover lines\n\n" }, { do: "suggestChecks", checks }]);
+    // The chef's: a priority, his own size, one suggestion rejected, the words accepted, the idea approved.
+    await steps(id, ben, [{ do: "priority", priority: "P1" }, { do: "estimate", range: "1" }, { do: "decide", suggestion: "s6", state: "rejected" }, { do: "decide", suggestion: "s7", state: "accepted" }, { do: "approve" }]);
+    // Worked, claimed and judged.
+    await steps(id, cook, [{ do: "move", to: "doing" }, { do: "claim", item: "a1", result: "pass", evidence: ".scratch/c1.log", note: "Passes: 5 of 5" }, { do: "claim", item: "a2", result: "fail", evidence: "c2.log" }, { do: "move", to: "review" }]);
+    await steps(id, ben, [{ do: "verify", item: "a1", result: "pass" }, { do: "verify", item: "a2", result: "fail", note: "null" }, { do: "log", text: "Café's tab\tand a # hash" }]);
+    // Another card merged into it, then archived and brought back.
+    const { id: other } = await create(root, { area: "studio", title: "Show it on the board", body: "Two at the end\n\n" }, ben);
+    await steps(other, ben, [{ do: "addItem", text: "Its name shows", how: "look" }]);
+    await merge(root, id, other, ben);
+    holds();
+    await steps(id, ben, [{ do: "archive", archived: true }, { do: "archive", archived: false }]);
+    const card = await loadCard(root, id);
+    expect(card).toMatchObject({ status: "review", priority: "P1", archived: null, estimate: { range: "1", confidence: null }, body: "\nNew words,\r\nover lines\n\n## From PS-2: Show it on the board\n\nTwo at the end\n" });
+    expect(card.suggestions.map((s) => s.state).join(" ")).toBe("replaced replaced replaced replaced replaced rejected accepted accepted accepted accepted accepted accepted");
+    expect((await loadCard(root, other)).archived).not.toBeNull();
   });
 
   it("gives racing new cards their own IDs", async () => {

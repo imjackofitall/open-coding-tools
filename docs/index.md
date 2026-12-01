@@ -7,37 +7,49 @@ swipe: kitchens
 order: 0
 ---
 
+In four sessions I had to tell an agent to read the logs, because it had told me where things stood from inference. In another repo, agents shared one checkout, and two renames deleted live working directories. I wanted a dozen AI coding agents working on one repo without babysitting each one, and I have a strong dislike of being the meat proxy, the person carrying results between tools by hand.
+
+This site is how I run them now, written down.
+
 <aside class="callout heads-up">
 
 **Not to be used by itself.** This is one person's kitchen, written down. Copying it whole gives you rules shaped by my repos, my machines and my mistakes, not yours.
 
 </aside>
 
-## What this is
+## Lauren's kitchen
 
-This site is how I run coding agents. It starts from [Lauren Tan's pstack](/pstack/), the skills she built to ship thousands of changes a month, and her picture of engineering with agents as running a Michelin kitchen. I took her words and patterns and mixed in other work I trust:
+None of it starts with me. It starts from [Lauren Tan's pstack](/pstack/), the skills she built to ship thousands of changes a month, and her picture of engineering with agents as running a Michelin kitchen. As the kitchen grows, the chef cooks less and organises more.
 
-- Birgitta Böckeler's [*Harness Engineering*](https://martinfowler.com/articles/harness-engineering.html): an agent is a model plus a harness, and the harness is the part you own.
-- Jake Van Clief and David McDermott's [*Interpretable Context Methodology*](https://arxiv.org/abs/2603.16021): plain folders and readable Markdown over hidden state.
-- [Bend 2](https://bend2.dev/learn/types-as-specifications/) laws for the rules every part of an app must keep, [chosen over TLA+ and Quint](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/decisions/formal-tool.md).
-- My own agent sessions: about fifty Claude Code and omp sessions across two repos, mined for the corrections I gave more than once.
+You're the chef. You set the intent and the standard, you taste, and you own the result. A coordinator agent, the executive chef, splits the order and checks the plates, and cooks nothing. The cooks are agents at their own stations, one slice each, and their knives are skills and small CLIs with fixed names. Tasting is checks by agents that didn't cook the plate, the kitchen display, and your own sample of finished work. And the sous chef turns every repeated mistake into a rule, so it can't happen again.
 
-**jstack** is the part of this site you can run: a set of shared files that lets one person run a team of AI coding agents on their own repo. A coordinator agent proposes the work and splits it, worker agents each cook one piece, and other agents taste every piece before it reaches main. My own two kitchens are the examples. It fits how I work: one developer, Apple hardware, private repos, no paid services beyond GitHub Pro, and a strong dislike of being the meat proxy, the person carrying results between tools by hand.
+## Made smaller, for one person
 
-<aside class="callout idea" aria-label="Why I adjust Lauren's work">
+Lauren works on a much bigger scale and budget than I do. pstack assumes cloud agents with their own computers, several model families per role, and swarms of verifiers on every pull request. I have one person, a few Macs, private repos and GitHub Pro, and no paid services beyond it.
 
-**Why I adjust Lauren's work.** I work on a much smaller scale and budget than her team. pstack assumes cloud agents with their own computers, several model families per role, and swarms of verifiers on every pull request. I have one person, a few Macs and GitHub Pro. So jstack keeps her ideas and changes the machinery: my own machines instead of the cloud, a few tastings instead of a swarm, and nothing that costs money without my say-so.
+So [jstack](/jstack/) keeps her ideas and changes the machinery: my own machines instead of the cloud, a few tastings instead of a swarm, and nothing that costs money without my say-so. It's a set of shared files that lets one person run a team of AI coding agents on their own repo, and it's the part of this site you can run.
 
-</aside>
+The rules come from my own sessions: about fifty Claude Code and omp sessions across two repos, mined for the corrections I gave more than once. "Read the logs." "Don't make me do it." "Your memories mean nothing." A correction that showed up in two sessions became a rule, in config, hooks and scripts, never agent memory.
 
-## How to use it
+I mixed in other work I trust, too. Birgitta Böckeler's [*Harness Engineering*](https://martinfowler.com/articles/harness-engineering.html): an agent is a model plus a harness, and the harness is the part you own. Jake Van Clief and David McDermott's [*Interpretable Context Methodology*](https://arxiv.org/abs/2603.16021): plain folders and readable Markdown over hidden state. And [Bend 2](https://bend2.dev/learn/types-as-specifications/) laws for the rules every part of an app must keep, [chosen over TLA+ and Quint](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/decisions/formal-tool.md). The people I learned the most from are in [Chefs I admire](/chefs/).
 
-As inspiration, not a kit. Both are true of jstack: it's my kitchen, shaped by my work, and it's also built so you can try it. If you want to, [start on your repo](/jstack/#start-on-your-repo). Either way:
+## How the three fit
 
-1. Start from [pstack](/pstack/), and from your own past sessions: what did you correct twice?
-2. Read [what jstack is](/jstack/), then keep what matches your work and drop the rest. [The interface reference](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/interface.md), on GitHub, lists every part when you build a kitchen.
-3. Look at [where cooking happens](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md) before you copy any CI or sandbox rule: those choices depend most on your money, your machines and your team.
-4. Name your kitchen's knives after your own commands. The words matter less than having one name for each thing. The [glossary](/glossary/) shows mine.
+pstack came first:
+
+{% drawing "drawings/home/fit.svg", "", 1 %}
+
+Then each repo's kitchen is built from jstack. My two, [mstack and psstack](/kitchens/), are where those agents misbehaved:
+
+{% drawing "drawings/home/fit.svg", "", 2 %}
+
+Then the kitchens feed back what they sharpen:
+
+{% drawing "drawings/home/fit.svg", "", 3 %}
+
+## If you want to use it
+
+Use it as inspiration, not a kit. It's built so you can try it ([start on your repo](/jstack/#start-on-your-repo)), but start from pstack and your own past sessions. What did you correct twice? Keep what matches your work and drop the rest. CI and sandbox rules depend most on your money, your machines and your team, so read [where cooking happens](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md) before copying any. And name your knives after your own commands. The words matter less than having one name for each thing. Mine are in the [glossary](/glossary/).
 
 <div class="cards">
   <a class="card sk" href="/pstack/"><strong>pstack</strong><span>Lauren Tan's skills, playbooks and principles, and the mental models behind them.</span></a>
@@ -46,33 +58,4 @@ As inspiration, not a kit. Both are true of jstack: it's my kitchen, shaped by m
   <a class="card sk" href="/glossary/"><strong>Glossary</strong><span>Every term on this site, filterable by where it comes from, with its kitchen word and synonyms.</span></a>
 </div>
 
-## How the three fit
-
-pstack came first:
-
-{% drawing "drawings/home/fit.svg", "", 1 %}
-
-Then each repo's kitchen is built from jstack:
-
-{% drawing "drawings/home/fit.svg", "", 2 %}
-
-Then the kitchens feed back what they sharpen:
-
-{% drawing "drawings/home/fit.svg", "", 3 %}
-
-## The idea in one table
-
-| In the kitchen | Is |
-|---|---|
-| The chef | you: set the intent and the standard, taste, own the result |
-| The executive chef | a coordinator agent that splits the order and checks plates, and cooks nothing |
-| The cooks | agents at their own stations, one slice each |
-| The knives | skills and small CLIs with fixed names |
-| Tasting | checks by agents that didn't cook it, the kitchen display, and the chef's sample of finished work |
-| The sous chef | every repeated mistake becomes a rule in the kitchen |
-
-## Reading this site
-
-Written for people first. Every page's Markdown is published next to it for agents (the link at the foot of each page), and [`/llms.txt`](/llms.txt) lists every page with its summary. Pictures of how things connect are drawn by hand. Charts are drawn at build time by Pele, the Mermaid renderer pstack's `statechart` uses. The site loads nothing from the internet and sends nothing anywhere.
-
-The planning and review skills this repo used to hold are deprecated and archived in `archive/`.
+The pictures are drawn by hand. The site loads nothing from the internet and sends nothing anywhere.

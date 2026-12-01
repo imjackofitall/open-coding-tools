@@ -4,6 +4,15 @@
 // is set out in jstack/cli/fixtures/README.md, and the tests round-trip the cards there. In short: every key, in
 // a fixed order; two-space indent; list items and claim/verified as block maps; `[]` for an empty list;
 // text bare only when BARE allows it, else as JSON writes it; then `---`, a blank line and the body.
+//
+// Requirement: CARD-6 A card the library writes reads back byte for byte
+// Reading a card the library wrote and writing it again MUST give the same bytes: its keys in their order, the
+// quoting, the indent and blank lines, LF line endings, and the body to its last byte, with or without a last
+// newline. The read SHALL give back every field as written, so a save's `was` and git's diff see only the change.
+// Scenario: WHEN any card is written, read and written again THEN the file is unchanged.
+// Scenario: WHEN the store writes an idea with suggestions, a merge, an archive, a size or a priority THEN it reads back.
+// Relied on: CARD-6 any card, written, reads back and writes again byte for byte
+// Relied on: CARD-6 every card shape the store writes reads back byte for byte
 import { parse as parseYaml } from "yaml";
 
 export const STATUSES = ["idea", "ready", "doing", "review", "done"] as const;
