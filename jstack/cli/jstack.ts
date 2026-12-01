@@ -484,13 +484,22 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
         },
         action: { do: "claim", item: a.item ?? "", result: a.result as "pass" | "fail", evidence: a.evidence ?? "", note: a.note?.trim() },
       },
-      suggest: {
-        check: (c) => {
-          by(c);
-          line(words, "a suggestion");
-        },
-        action: { do: "suggest", text: words },
-      },
+      // --check suggests acceptance items on an idea card, as propose --check does on a new one.
+      suggest: a.check?.length
+        ? {
+            check: (c) => {
+              by(c);
+              for (const t of a.check ?? []) line(t, "a suggested check");
+            },
+            action: { do: "suggestChecks", checks: a.check.map((t) => t.trim()) },
+          }
+        : {
+            check: (c) => {
+              by(c);
+              line(words, "a suggestion");
+            },
+            action: { do: "suggest", text: words },
+          },
       review: {
         check: (c) => {
           working(c);
@@ -873,7 +882,8 @@ function printCommit(env: Envelope) {
 }
 
 type Opt = { type: "string" | "boolean"; required?: boolean; multiple?: boolean; choices?: string[]; default?: string; meta?: string; help: string };
-type Verb = { help: string; opts: Record<string, Opt>; args?: string[]; optional?: string; rest?: string };
+/** `or`: an option that stands in for the `rest` words: give one or the other. */
+type Verb = { help: string; opts: Record<string, Opt>; args?: string[]; optional?: string; rest?: string; or?: string };
 
 const KITCHEN: Opt = { type: "string", default: ".", meta: "KITCHEN_DIR", help: "the kitchen's root (default: here)" };
 const AGENT: Opt = { type: "string", meta: "NAME", help: "your name; defaults to the card's agent" };
@@ -925,7 +935,17 @@ const VERBS: Record<string, Verb> = {
     },
     args: ["CARD_ID", "ACCEPTANCE_ID"],
   },
-  "card suggest": { help: "propose a change for a human to accept or reject", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"], rest: "TEXT" },
+  "card suggest": {
+    help: "propose a change for a human to accept or reject, or with --check, checks for an idea card",
+    opts: {
+      check: { type: "string", multiple: true, meta: "LINE", help: "one check you suggest as an acceptance item on an idea card, for the chef to accept or reject; repeat for each" },
+      agent: AGENT,
+      kitchen: KITCHEN,
+    },
+    args: ["CARD_ID"],
+    rest: "TEXT",
+    or: "check",
+  },
   "card review": { help: "hand a doing card to a human: it moves to review", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"] },
   "card log": { help: "add one line to the card's log", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"], rest: "TEXT" },
   "station new": {
@@ -959,7 +979,8 @@ const synopsis = (name: string, v: Verb) => {
     const s = `--${k}${o.type === "string" ? ` ${o.choices ? `{${o.choices.join(",")}}` : (o.meta ?? k.toUpperCase())}` : ""}`;
     return o.required ? s : `[${s}]`;
   });
-  return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [`${v.rest} [${v.rest} ...]`] : [])].join(" ")}`;
+  const words = `${v.rest} [${v.rest} ...]`;
+  return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [v.or ? `{${words} | --${v.or} ...}` : words] : [])].join(" ")}`;
 };
 const GROUPS = ["card", "station", "canvas", "commit"];
 /** Every verb, or only a group's. */
@@ -992,9 +1013,11 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
     .filter(([k, o]) => o.required && r.values[k] === undefined)
     .map(([k]) => `--${k}`);
   const want = v.args ?? [];
-  if (r.positionals.length < want.length + (v.rest ? 1 : 0)) missing.push(...[...want, ...(v.rest ? [v.rest] : [])].slice(r.positionals.length));
+  // A verb's `or` option stands in for its rest words, and leaves no room for them.
+  const rest = v.or && r.values[v.or] !== undefined ? undefined : v.rest;
+  if (r.positionals.length < want.length + (rest ? 1 : 0)) missing.push(...[...want, ...(rest ? [rest] : [])].slice(r.positionals.length));
   if (missing.length) usageError(synopsis(name, v), `the following arguments are required: ${missing.join(", ")}`);
-  if (!v.rest && r.positionals.length > want.length + (v.optional ? 1 : 0))
+  if (!rest && r.positionals.length > want.length + (v.optional ? 1 : 0))
     usageError(synopsis(name, v), `unrecognized arguments: ${r.positionals.slice(want.length + (v.optional ? 1 : 0)).join(" ")}`);
   for (const [k, o] of Object.entries(v.opts)) {
     if (o.choices && r.values[k] !== undefined && !o.choices.includes(r.values[k]))
