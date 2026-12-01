@@ -122,6 +122,8 @@ export function plainLog(text: string): string {
     .replace(/^suggested check s\d+$/, "suggested a check")
     .replace(/^suggested checks (s\d+(?:, s\d+)*)(?:; replaced (s\d+(?:, s\d+)*))?$/, (_, made: string, old?: string) => `suggested ${n(made)} checks${old ? `, in place of ${n(old)} still open` : ""}`)
     .replace(/^accepted s\d+ as a\d+(, edited)?$/, (_, edited?: string) => `accepted a check${edited ? ", reworded" : ""}`)
+    .replace(/^suggested new words s\d+(?:; replaced .*)?$/, "suggested new words")
+    .replace(/^accepted s\d+ as the words$/, "accepted new words")
     .replace(/^(accepted|rejected) s\d+$/, "$1 a suggestion");
 }
 

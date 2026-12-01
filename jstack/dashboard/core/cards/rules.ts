@@ -33,12 +33,14 @@ export type Action =
   | { do: "claim"; item: string; result: "pass" | "fail"; evidence: string; note?: string | null }
   | { do: "suggest"; text: string }
   | { do: "suggestChecks"; checks: Check[] }
+  /** New words for the card's body, which replace them when the chef accepts. */
+  | { do: "suggestWords"; text: string }
   /** On a check, `text`, `how` and `command` accept it in the human's own words and metric. */
   | { do: "decide"; suggestion: string; state: "accepted" | "rejected"; text?: string; how?: Item["how"]; command?: string | null }
   | { do: "verify"; item: string; result: "pass" | "fail"; note?: string | null }
   | { do: "log"; text: string };
 
-const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "estimate", "log"];
+const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "suggestWords", "estimate", "log"];
 const HUMAN_ONLY_MOVES: Status[] = ["idea", "ready", "done"];
 
 const no = (why: string, code?: string): never => {
@@ -147,7 +149,9 @@ export function humanOnly(was: Card | null, now: Card): string | null {
     const replaced = s.state === "open" && same({ ...s, state: "replaced" }, t) && added.some((a) => a.kind === s.kind && a.by === s.by);
     if (!same(s, t) && !replaced) return "it decides or changes a suggestion";
   }
-  if (added.some((s) => s.state !== "open")) return "it adds a suggestion already decided";
+  // A suggestion added already replaced is one a later agent write in the same change replaced.
+  const later = (s: (typeof added)[number], n: number) => s.state === "replaced" && added.slice(n + 1).some((a) => a.kind === s.kind && a.by === s.by);
+  if (added.some((s, n) => s.state !== "open" && !later(s, n))) return "it adds a suggestion already decided";
   if (!same(was.log, now.log.slice(0, was.log.length))) return "it rewrites the log";
   return null;
 }
@@ -243,6 +247,18 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       said = `suggested checks ${ids.join(", ")}${old.length ? `; replaced ${old.map((s) => s.id).join(", ")}` : ""}`;
       break;
     }
+    case "suggestWords": {
+      // The agent's newer words replace its open ones, so the chef only ever answers its latest.
+      if (card.status === "done") no(`${card.id} is done; its words stay as they are`);
+      const text = action.text.trim() ? action.text : no("The suggested words are empty", "bad-text");
+      if (text.length > 100_000) no("The suggested words are longer than 100000 characters", "bad-text");
+      const old = c.suggestions.filter((s) => s.kind === "words" && s.state === "open" && s.by === who.name);
+      for (const s of old) s.state = "replaced";
+      const id = next(c.suggestions.map((s) => s.id), "s");
+      c.suggestions.push({ id, by: who.name, at, kind: "words", text, how: null, command: null, state: "open" });
+      said = `suggested new words ${id}${old.length ? `; replaced ${old.map((s) => s.id).join(", ")}` : ""}`;
+      break;
+    }
     case "decide": {
       const s = c.suggestions.find((x) => x.id === action.suggestion) ?? no(`${card.id} has no suggestion ${action.suggestion}`);
       if (s.state !== "open") no(`${s.id} is already ${s.state}`);
@@ -257,6 +273,11 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
         const how = action.how ?? s.how ?? "look";
         c.acceptance.push({ id, text: oneLine(action.text ?? s.text, "The check"), how, command: action.how ? command({ how, command: action.command }) : (s.command ?? null), claim: null, verified: null });
         said += ` as ${id}${edited ? ", edited" : ""}`;
+      }
+      // Accepted words replace the card's: from then on they are the human's.
+      if (s.kind === "words" && action.state === "accepted") {
+        c.body = s.text;
+        said += " as the words";
       }
       break;
     }

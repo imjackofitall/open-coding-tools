@@ -1017,7 +1017,18 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
                     .filter((x) => x.kind !== "check")
                     .map((x) => (
                       <li key={x.id} className={x.state}>
-                        <p>{x.text}</p>
+                        {x.kind !== "words" ? (
+                          <p>{x.text}</p>
+                        ) : x.state === "open" ? (
+                          <>
+                            <p>New words for this card. Accepting replaces yours with these, and they are yours from then on:</p>
+                            <div className="board-body">
+                              <Markdown remarkPlugins={[remarkGfm]}>{x.text}</Markdown>
+                            </div>
+                          </>
+                        ) : (
+                          <p>New words for this card.</p>
+                        )}
                         <p className="board-meta">
                           {x.by}, <Age since={Date.parse(x.at)} />
                           {x.state !== "open" && `. ${x.state[0]!.toUpperCase()}${x.state.slice(1)}.`}

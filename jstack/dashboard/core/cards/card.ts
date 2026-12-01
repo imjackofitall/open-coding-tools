@@ -18,7 +18,8 @@ export type Priority = (typeof PRIORITIES)[number];
 export type Claim = { result: "pass" | "fail"; evidence: string; by: string; at: string; note: string | null };
 export type Verdict = { result: "pass" | "fail"; by: string; at: string; note: string | null };
 export type Item = { id: string; text: string; how: "command" | "look"; command: string | null; claim: Claim | null; verified: Verdict | null };
-/** `kind`: a change to the card, or a check the agent suggests as an acceptance item. Accepting a check makes it one.
+/** `kind`: a change to the card; a check the agent suggests as an acceptance item (accepting it makes it one); or
+ *  new `words` for the card's body, which replace them when the chef accepts (the one text that may span lines).
  *  A check carries its metric, set by the agent: `how` it is proved, the `command` that proves it, or the chef
  *  looks when no command can (null on a change, and on a check written before checks carried one). `replaced`: an
  *  open suggestion its agent replaced with a newer set, closed so the chef never has to reject it.
@@ -28,7 +29,7 @@ export type Suggestion = {
   id: string;
   by: string;
   at: string;
-  kind?: "change" | "check";
+  kind?: "change" | "check" | "words";
   text: string;
   how?: Item["how"] | null;
   command?: string | null;
@@ -115,12 +116,14 @@ function suggestion(v: unknown, at: string): Suggestion {
   const o = obj(v, at, ["id", "by", "at", "kind", "text", "how", "command", "state"]);
   const p = `${at}.`;
   // A suggestion written before suggestions had a kind is a change; one written before checks had a metric has none.
+  const kind = one(o, "kind", p, ["change", "check", "words"] as const, "change");
+  if (kind === "words" && (typeof o.text !== "string" || !o.text.trim())) throw new Bad(`${p}text: must be text`);
   return {
     id: str(o, "id", p),
     by: str(o, "by", p),
     at: str(o, "at", p),
-    kind: one(o, "kind", p, ["change", "check"] as const, "change"),
-    text: str(o, "text", p),
+    kind,
+    text: kind === "words" ? (o.text as string) : str(o, "text", p),
     how: o.how === null || o.how === undefined ? null : one(o, "how", p, ["command", "look"] as const),
     command: maybe(o, "command", p),
     state: one(o, "state", p, ["open", "accepted", "rejected", "replaced"] as const, "open"),

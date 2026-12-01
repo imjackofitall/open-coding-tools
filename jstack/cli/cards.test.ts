@@ -222,6 +222,28 @@ describe("verbs", () => {
     assert.equal(humanOnly(accepted, { ...c, suggestions: c.suggestions.map((s, n) => (n >= 5 ? { ...s, by: "cook-9" } : s)) }), "it decides or changes a suggestion");
   });
 
+  test("suggest --words offers new words, --slice alone new slices; the newest replaces the agent's open ones, and accepting makes them the chef's", () => {
+    fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
+    cli("propose", "studio", "--title", "Sort", "--body", "The chef asked.", "--slice", "KB1 sort", "--priority", "P1", "--agent", "exec-chef");
+    const was = read("PS-14");
+    let r = cli("suggest", "PS-14", "--slice", "KB1 sort by priority", "--slice", "KB2 badge");
+    assert.deepEqual([r.code, r.env.data.did], [0, "suggested new words s1"]);
+    assert.equal(read("PS-14").suggestions[0]!.text, "The chef asked.\n\n## Slices\n\n- KB1 sort by priority\n- KB2 badge\n\nProposed priority: P1. The chef sets it.\n");
+    r = cli("suggest", "PS-14", "--words", "Sort the board.\n\nP0 first.", "--slice", "KB1 sort");
+    assert.deepEqual([r.code, r.env.data.did], [0, "suggested new words s2; replaced s1"]);
+    const c = read("PS-14");
+    assert.deepEqual([c.body, c.suggestions.map((s) => [s.kind, s.state])], [was.body, [["words", "replaced"], ["words", "open"]]]);
+    assert.equal(c.suggestions[1]!.text, "Sort the board.\n\nP0 first.\n\n## Slices\n\n- KB1 sort\n");
+    assert.equal(humanOnly(was, c), null);
+    assert.deepEqual(usage("suggest", "PS-14", "--words", "x", "--check", "y", "--how", "look"), [2, "jstack: error: give one of --check or --words, not both"]);
+
+    const ben = { kind: "human", name: "Ben" } as const;
+    const accepted = apply(c, { do: "decide", suggestion: "s2", state: "accepted" }, ben, stamp(new Date()));
+    assert.deepEqual([accepted.body, accepted.log.at(-1)?.text], [c.suggestions[1]!.text, "accepted s2 as the words"]);
+    assert.equal(humanOnly(c, accepted), "it changes the body");
+    assert.throws(() => apply(c, { do: "decide", suggestion: "s2", state: "accepted" }, { kind: "agent", name: "exec-chef" }, stamp(new Date())), /may not decide/);
+  });
+
   test("the agent sizes a card: propose or suggest --estimate sets its range, confidence and reason, and logs it; the chef's size stays his", () => {
     fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
     const est = ["--estimate", "0.3-0.7", "--confidence", "3", "--why", "Like the last board slice"];
