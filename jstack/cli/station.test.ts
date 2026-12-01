@@ -1,4 +1,4 @@
-// Tests for jstack station: new, list, lease, reclaim and done, in a throwaway repo. Run: node --test jstack/cli/
+// Tests for jstack station: new, list, lease, reclaim, land and done, in a throwaway repo. Run: node --test jstack/cli/
 // The repo lives in .scratch/test/station/ and is made fresh for each test.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -102,11 +102,46 @@ test("STATION-2 done refuses unlanded or uncommitted work and removes a landed s
   assert.deepEqual([r.code, r.env.errors[0].code], [3, "unlanded"]);
   assert.ok(fs.existsSync(path.join(A, "a.txt")));
   // The executive chef lands it on main (integrate.md), then the cook's own done cleans up.
-  git(REPO, "merge", "-q", "--ff-only", "slice/A");
+  assert.equal(station(REPO, "land", "A").code, 0);
   r = station(A, "done");
   assert.equal(r.code, 0, JSON.stringify(r.env));
   assert.ok(!fs.existsSync(A));
   assert.equal(git(REPO, "branch", "--list", "slice/*"), "");
   assert.deepEqual(station(REPO, "list").env.data.stations, []);
   assert.equal(station(REPO, "lease", "A", "--holder", "cook-a").env.errors[0].code, "lease-gone");
+});
+
+test("STATION-4 land fast-forwards main to the slice's head and never overwrites uncommitted work", () => {
+  station(REPO, "new", "A", "--holder", "cook-a");
+  commit(A, "package.json", '{"name":"a"}\n');
+  commit(REPO, "main.txt", "main\n");
+  const base = git(REPO, "rev-parse", "main");
+  // main moved on, so the slice is not current: the lanes never saw main's commit.
+  let r = station(REPO, "land", "A");
+  assert.deepEqual([r.code, r.env.errors[0].code], [3, "not-current"]);
+  git(A, "merge", "-q", "main");
+  commit(A, "a.txt", "a\n");
+  const head = git(A, "rev-parse", "HEAD");
+  // The chef's uncommitted work: one change in a path the slice changes, one elsewhere, one untracked in its way.
+  fs.writeFileSync(path.join(REPO, "package.json"), '{"name":"chef"}\n');
+  fs.writeFileSync(path.join(REPO, ".gitignore"), "node_modules/\nchef/\n");
+  r = station(REPO, "land", "A");
+  assert.deepEqual([r.code, r.env.errors[0].code], [3, "would-overwrite"]);
+  assert.match(r.env.errors[0].message, /package\.json/);
+  git(REPO, "checkout", "--", "package.json");
+  fs.writeFileSync(path.join(REPO, "a.txt"), "the chef's\n");
+  r = station(REPO, "land", "A");
+  assert.deepEqual([r.code, r.env.errors[0].code], [3, "would-overwrite"]);
+  assert.equal(git(REPO, "rev-parse", "main"), base);
+  assert.equal(fs.readFileSync(path.join(REPO, "a.txt"), "utf8"), "the chef's\n");
+  fs.rmSync(path.join(REPO, "a.txt"));
+
+  r = station(REPO, "land", "A");
+  assert.equal(r.code, 0, JSON.stringify(r.env));
+  assert.deepEqual([r.env.data.from, r.env.data.to, r.env.data.commits], [base, head, 3]);
+  // main's head is the slice's own commit, with no merge commit, and the files followed it.
+  assert.equal(git(REPO, "rev-parse", "main"), head);
+  assert.equal(fs.readFileSync(path.join(REPO, "package.json"), "utf8"), '{"name":"a"}\n');
+  assert.equal(git(REPO, "status", "--porcelain"), "M .gitignore");
+  assert.equal(station(REPO, "land", "A").env.data.commits, 0);
 });

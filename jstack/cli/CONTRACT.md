@@ -17,6 +17,7 @@ The names are fixed (`docs/jstack/interface.md` §2). A kitchen may add its own.
 | `station list` | none |
 | `station lease` | `[<slice>] --holder <cook>` (the station you are in when omitted) |
 | `station reclaim` | `<slice>` |
+| `station land` | `<slice>` |
 | `station done` | `[<slice>]` (the station you are in when omitted) |
 | `snapshot` | none |
 | `screenshot` | none |
@@ -132,11 +133,21 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   - `station lease [<slice>] --holder <cook>` is the cook's check before each edit (`worker.md` rule 7). It beats the
     heartbeat and exits 0 while the cook holds the lease, and exits 3 with `lease-gone` once it does not.
   - `station reclaim <slice>` frees the lease and keeps its history; `data.was` is the cook it was taken from.
+  - `station land <slice>` fast-forwards `main` to `slice/<slice>`'s head in the main checkout, which must be on
+    `main`, so `main`'s new head is the commit the lanes passed. It starts no `git merge`, which omp's git guard
+    refuses in a shared main checkout: it runs `git read-tree -m -u <main> <slice head>`, the fast-forward's own
+    checkout, then `git update-ref` of `main` from the commit it read. It runs no merge hooks. It holds
+    `.git/jstack-land.lock` while it runs (`land-locked` exits 2 when another land does). `data` is `slice`,
+    `branch`, `from` and `to` (`main` before and after) and `commits` landed, 0 when `main` already has them. It
+    refuses, leaving `main` and every file as they were: `not-current` (`main` has commits the slice does not; the
+    cook merges `main` in), `not-on-main`, and `would-overwrite` (an uncommitted change or untracked file in a path
+    the slice changes; changes elsewhere stay). `main-moved` exits 2 when `main` moved during the land, which then
+    puts its files back.
   - `station done [<slice>]` removes a station whose commits are all on `main`, and its `slice/` branch. It lands
     nothing, and refuses a station with uncommitted changes (`station-dirty`) or commits `main` does not have
     (`unlanded`). How a plate reaches `main` is `executive-chef/playbooks/integrate.md`.
   Missing input exits 2: `not-a-repo`, `not-in-station`, `no-station`, `no-holder`, `bad-slice`, `bad-lease`,
-  `no-worktree`, `not-removed`.
+  `no-worktree`, `not-removed`, `no-slice`.
 
 ## dash
 

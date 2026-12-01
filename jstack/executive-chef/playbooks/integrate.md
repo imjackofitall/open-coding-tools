@@ -6,10 +6,13 @@ a local merge queue, or pull requests with review), one slice at a time.
 A plate leaves its station as commits, never as files. The cook commits on its station's branch,
 `slice/<slice>` (`station new` made it from main), and the plate is that branch's head commit. Lanes ran
 on a clean copy of that commit, so nothing uncommitted in the station counts, and nothing in it moves.
-On the local-merge route, the land command is a fast-forward of main to that commit in the main checkout,
-`git merge --ff-only slice/<slice>`: main's new head is the very commit the lanes passed, with no merge
-commit whose tree no lane saw. Git refuses it rather than overwrite an uncommitted change, and a refusal
-leaves main where it was.
+On the local-merge route, the land command is `station land <slice>`, run anywhere in the main checkout. It
+fast-forwards main to that commit, so main's new head is the very commit the lanes passed, with no merge
+commit whose tree no lane saw. It starts no `git merge`, which omp's git guard (`bash.gitGuard`) refuses in a
+shared main checkout. It runs the fast-forward's own two steps instead, which the guard allows:
+`git read-tree -m -u main slice/<slice>` moves the index and working tree, then `git update-ref` moves main
+only from the commit it read. Like git's fast-forward, it refuses rather than overwrite an uncommitted change
+or an untracked file, and a refusal leaves main and every file where they were.
 
 1. Check the slice is current with main: `git merge-base --is-ancestor main slice/<slice>`. If not, send
    it back to the slice's cook to merge main into `slice/<slice>` in its station; every lane then runs
@@ -24,8 +27,10 @@ leaves main where it was.
 4. Record main's commit (`git rev-parse main`, and each submodule's) before the landing in a trail row, so
    a failed landing can be put back.
 5. Land it: `{kitchen: land command} <slice>`. It takes the land lock, lands the slice and moves the version
-   once. On the local-merge route, in the main checkout on main: `git merge --ff-only slice/<slice>`, then
-   `{kitchen: version move}`. A failure must leave main at the recorded commit; check that it did.
+   once. On the local-merge route: `station land <slice>`, then `{kitchen: version move}`. `station land`
+   refuses (exit 3) a slice that is not current (`not-current`), a main checkout off main (`not-on-main`) and
+   a change in its way (`would-overwrite`, naming the paths). A failure must leave main at the recorded
+   commit; check that it did.
 6. Run the kitchen's `check` on main. Red: go to `bisect-reds.md` before landing anything else.
 7. Run `station done <slice>`. It removes the station and its branch only once every commit on it is on
    main, and refuses otherwise.

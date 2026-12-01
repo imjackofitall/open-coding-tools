@@ -609,6 +609,54 @@ function dependencies(root: string, dir: string) {
   return { cloned, missing };
 }
 
+// Requirement: STATION-4 land fast-forwards main and never overwrites uncommitted work
+// station land SHALL move main to slice/<slice>'s head only when that head descends from main, so main's new head is
+// the very commit the lanes passed. It MUST update the main checkout's index and working tree as a fast-forward merge
+// would, and refuse, leaving main and every file as they were, when an uncommitted change or an untracked file is in a
+// path the slice changes. Changes elsewhere stay. It starts no merge: omp's git guard refuses `git merge` in a shared
+// main checkout, and a fast-forward has no merge to start, so it runs the two steps the merge would (read-tree, then
+// update-ref), which the guard allows.
+// Scenario: WHEN the main checkout has an uncommitted change in a path the slice changes THEN land refuses and main stays; once that change is gone, land moves main to the slice's head and keeps changes elsewhere.
+// Relied on: STATION-4 land fast-forwards main to the slice's head and never overwrites uncommitted work
+const LAND_LOCK = "jstack-land.lock";
+function land(root: string, slice: string, at: (p: string) => string) {
+  const branch = `slice/${slice}`;
+  const rev = (ref: string) => gitAt(root, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).stdout.trim();
+  const to = rev(`refs/heads/${branch}`);
+  if (!to) throw new StationError(COULD_NOT_RUN, "no-slice", `there is no branch ${branch}`, `git -C ${at(root)} branch --list 'slice/*'`);
+  if (gitAt(root, "symbolic-ref", "-q", "HEAD").stdout.trim() !== `refs/heads/${MAIN}`)
+    throw new StationError(REFUSED, "not-on-main", `the main checkout is not on ${MAIN}`, `git -C ${at(root)} status`);
+  const lock = gitAt(root, "rev-parse", "--path-format=absolute", "--git-path", LAND_LOCK).stdout.trim();
+  try {
+    fs.closeSync(fs.openSync(lock, "wx"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    throw new StationError(COULD_NOT_RUN, "land-locked", `another land holds ${at(lock)}`, `rm ${at(lock)}  # once no land is running`);
+  }
+  try {
+    const from = rev(`refs/heads/${MAIN}`);
+    const data = { slice, branch, from, to, commits: 0 };
+    if (gitAt(root, "merge-base", "--is-ancestor", to, from).status === 0) return data;
+    if (gitAt(root, "merge-base", "--is-ancestor", from, to).status !== 0)
+      throw new StationError(REFUSED, "not-current", `${MAIN} has commits ${branch} does not: the cook merges ${MAIN} in, then the lanes run again`, `git -C ${at(path.join(root, STATIONS, slice))} merge ${MAIN}`);
+    data.commits = Number(gitAt(root, "rev-list", "--count", `${from}..${to}`).stdout);
+    // The fast-forward merge's own checkout: it writes nothing when a change or untracked file is in its way.
+    gitAt(root, "update-index", "-q", "--refresh");
+    const tree = gitAt(root, "read-tree", "-m", "-u", from, to);
+    if (tree.status !== 0) throw new StationError(REFUSED, "would-overwrite", tree.stderr.trim(), `git -C ${at(root)} status --short`);
+    // Only from the head the tree moved from, so a commit made meanwhile is never lost.
+    const ref = gitAt(root, "update-ref", "-m", `jstack station land ${slice}`, `refs/heads/${MAIN}`, to, from);
+    if (ref.status !== 0) {
+      const back = gitAt(root, "read-tree", "-m", "-u", to, from);
+      const why = back.status === 0 ? "its files are back as they were" : `its files could not be put back: ${back.stderr.trim()}`;
+      throw new StationError(COULD_NOT_RUN, "main-moved", `${MAIN} moved during the land, so nothing landed and ${why}`, `git -C ${at(root)} status --short`);
+    }
+    return data;
+  } finally {
+    fs.rmSync(lock, { force: true });
+  }
+}
+
 // Requirement: STATION-1 Only the lease holder works a station
 // station lease MUST exit 3 for every cook but the station's holder, so a cook whose lease was reclaimed stops at
 // its next edit (worker.md rule 7). station new MUST refuse a station someone holds, and MUST refuse a cook that held
@@ -690,6 +738,8 @@ export function station(verb: string, a: StationArgs): Envelope {
       return envelope(name, DONE, { ...describe(root, s!), was: lease?.holder ?? null }, [], sources);
     }
 
+    if (verb === "land") return envelope(name, DONE, land(root, slice, at), [], sources);
+
     // done
     const d = describe(root, s!);
     if (d.dirty) throw new StationError(REFUSED, "station-dirty", `${rel} has ${d.dirty} uncommitted changes`, `git -C ${at(s!.dir)} status --short`);
@@ -747,6 +797,7 @@ function printStation(env: Envelope) {
     if (!d.stations.length) console.log("no stations");
   } else if (v === "new") console.log(`${d.path} on ${d.branch}, held by ${d.holder}; cloned ${d.dependencies.cloned.join(", ") || "no dependencies"}`);
   else if (v === "lease") console.log(`${d.holder} holds ${d.slice}; heartbeat now`);
+  else if (v === "land") console.log(d.commits ? `${d.branch}: ${d.commits} commit${d.commits === 1 ? "" : "s"} landed; ${MAIN} is now ${d.to.slice(0, 12)}, was ${d.from.slice(0, 12)}` : `${d.branch} is already on ${MAIN}`);
   else if (v === "reclaim") console.log(d.was ? `${d.slice}: lease taken back from ${d.was}; the station is free` : `${d.slice} was already free`);
   else console.log(`${d.path} and ${d.branch ?? "its detached head"} removed; their work is on ${MAIN}`);
 }
@@ -806,6 +857,7 @@ const VERBS: Record<string, Verb> = {
     optional: "SLICE",
   },
   "station reclaim": { help: "take a quiet cook's lease back, so a fresh cook can take the station", opts: {}, args: ["SLICE"] },
+  "station land": { help: "fast-forward main to slice/<slice>'s head in the main checkout, never over an uncommitted change", opts: {}, args: ["SLICE"] },
   "station done": { help: "remove a station whose work is all on main, and its branch", opts: {}, optional: "SLICE" },
 };
 

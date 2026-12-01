@@ -30,7 +30,7 @@ Every kitchen ships one small CLI with at least these verbs. The names are fixed
 | `status` | per repo: branch, uncommitted, unlanded, unpushed, last tag |
 | `check [--base REF]` | the kitchen's gates for the changed paths, under its locks; one JSON result keyed by tree |
 | `ci-status` | runs, queue and failures: local results first, GitHub only with ETag reads and a poll budget |
-| `station new <slice> --holder <cook>`, `station list`, `station lease [<slice>] --holder <cook>`, `station reclaim <slice>`, `station done [<slice>]` | a worktree at `.stations/<slice>` on the branch `slice/<slice>`, its dependencies cloned, leased to one cook; each station's holder, heartbeat age and commits ahead of main; the cook's check, before each edit, that it still holds its lease; taking a quiet or finished cook's lease back; cleanup once the slice is on main |
+| `station new <slice> --holder <cook>`, `station list`, `station lease [<slice>] --holder <cook>`, `station reclaim <slice>`, `station land <slice>`, `station done [<slice>]` | a worktree at `.stations/<slice>` on the branch `slice/<slice>`, its dependencies cloned, leased to one cook; each station's holder, heartbeat age and commits ahead of main; the cook's check, before each edit, that it still holds its lease; taking a quiet or finished cook's lease back; a fast-forward of main to the slice's head that the git guard allows and that never overwrites uncommitted work; cleanup once the slice is on main |
 | `snapshot`, `screenshot` | hands and eyes: the app's state and its picture |
 | `handover` | a short, task-only file, copied to the clipboard |
 | `archive <path>` | move aside instead of `rm -rf` |
