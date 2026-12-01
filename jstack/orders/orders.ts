@@ -356,7 +356,7 @@ function summary(verb: string, env: { exit: number; data: Record<string, unknown
   const d = env.data as Record<string, never> | null;
   if (!d) return `${verb}: ${env.exit === REFUSED ? "refused" : "could not run"}`;
   if (verb === "check")
-    return d.breaches ? `${s(d.breaches, "breach").replace("breachs", "breaches")} in ${s(d.cards, "card")} and ${s(d.plans, "plan")}` : `ok: ${s(d.cards, "card")} and ${s(d.plans, "plan")} in ${s(d.areas, "area")}`;
+    return d.breaches ? `${d.breaches === 1 ? "1 breach" : `${d.breaches} breaches`} in ${s(d.cards, "card")} and ${s(d.plans, "plan")}` : `ok: ${s(d.cards, "card")} and ${s(d.plans, "plan")} in ${s(d.areas, "area")}`;
   if (verb === "list") return (d.list as string).replace(/\n+$/, "");
   if (verb === "stale") return (d.stale as unknown[]).length ? `${s((d.stale as unknown[]).length, "card")} untouched for more than ${s(d.days, "day")}` : "no stale cards";
   return `${d.id} ${d.path}`;

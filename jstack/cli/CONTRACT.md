@@ -179,6 +179,11 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   anything else. `data.calls` lists the nodeterm calls made (with `--dry-run`, the ones it would make). With no
   nodeterm CLI here it exits 2 with `no-canvas`; when nodeterm refuses a call it exits 2 with `canvas-call`, the
   call and nodeterm's words.
+- `results add --title LINE --text TEXT [--image FILE]` adds one result to the display's Results page (`/results`),
+  newest first (`results.ts`, RESULTS-1). It appends to the kitchen's private `.scratch/results/results.jsonl` in the
+  main checkout, from any station of it, and copies the screenshot beside it. `data` is the entry (`at`, `title`,
+  `text`, `image`, the screenshot's name there or null) and `log`, the file. A screenshot that is missing or not a
+  png, jpg, gif or webp, or an empty title or text, exits 2 with `bad-result` and adds nothing.
 - `commit <verb>` commits each repo its own way, as `kitchen.config`'s `[commit]` says (`commit.ts`; the form,
   the rules and the reasons are in jstack's `jstack/interface.md`, "Committing"). It runs in the repo the current folder
   is in, and reads that checkout's `kitchen.config`.

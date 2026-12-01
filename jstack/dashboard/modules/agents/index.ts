@@ -182,7 +182,7 @@ export function found(ran: Ran, d: string): { stdout: string; missing: Missing[]
 
 /** Splits findJson's output into each file's name and JSON object; `json` is undefined when the file
  *  is not JSON, null when it is JSON but not an object. */
-function jsonFiles(stdout: string, dir: string): { id: string; json: Json | null | undefined }[] {
+export function jsonFiles(stdout: string, dir: string): { id: string; json: Json | null | undefined }[] {
   const parts = stdout.split(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/([^/\\n]+)\\.json\\n`));
   const out: { id: string; json: Json | null | undefined }[] = [];
   for (let i = 1; i < parts.length; i += 2) {

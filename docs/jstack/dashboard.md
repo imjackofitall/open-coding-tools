@@ -20,9 +20,15 @@ Every value comes from its source as it is now. A missing or broken file shows a
 
 {% drawing "drawings/jstack/dashboard.svg", "", 2 %}
 
-Your actions are writes: answer a question, move a card, archive. A module declares each one, and nothing else writes. Every write needs the owner key, which only the page opened by `dash open` holds, so a cook posting without it gets a 403. Pages update within 200 ms.
+Your actions are writes: answer a question, move a card, archive. A module declares each one, and nothing else writes. Every write needs the owner key, which only the page opened by `dash open` holds, so a cook posting without it gets a 403. Pages update within 200 ms. Restarting the display (`dash start`, as a rebuild after a landing does) never asks you for the key and leaves the board on your canvas as it is, so it may say Read only until you run `dash open --canvas`.
 
 The agents read the same section you do. The page's stream, `/api/stream?module=<id>` on the display's port, sends it as JSON, and a source that couldn't be read names its file there too.
+
+## Results
+
+The display's Results page, at `/results`, is where the cooks and the executive chef show you what they finished: newest first, a title, a few words and a screenshot each. It refreshes itself every 20 seconds. `jstack results add --title "…" --text "…" --image shot.png` adds one, kept in the kitchen's private `.scratch/results/`.
+
+`dash open --canvas` puts Results in your Your view frame, then the board, at the sizes you set by hand: your terminal 1488 by 1752, Results 1608 by 1704, the board 2088 by 1680, tops aligned, and each cook's window 1028 by 1100 in the row below. It makes a window bigger to reach those sizes, never smaller, so a window you made bigger keeps your size.
 
 ## First look
 

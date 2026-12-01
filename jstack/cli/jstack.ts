@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// jstack's command line: sync, check, hooks, card, station, canvas, commit, integrate and line-check. CONTRACT.md
+// jstack's command line: sync, check, hooks, card, station, canvas, results, commit, integrate and line-check. CONTRACT.md
 // holds each verb's arguments, envelope (--json) and exit codes, and `jstack <verb> --help` says what each does.
 // Kitchens copy jstack rather than link it (docs/jstack/adopting.md). Plain Node 24 runs it, no build. The card
 // verbs need the display's dependencies (npm install); the rest need only Node.
@@ -17,13 +17,15 @@ import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import { NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { integrate } from "../executive-chef/integrate.ts";
-import { LANES, passes } from "../executive-chef/kitchen.ts";
+import { LANES, mainRoot, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
 import { isMain } from "./entry.ts";
 import { q } from "./quote.ts";
+import { addResult } from "./results.ts";
 import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf, toMain } from "./submodule.ts";
 
+const OMP_PARTS = ["runtimes/omp/house-rules.ts"];
 const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
 const DASH_PARTS = ["core", "app", "bin", "modules", "package.json", "tsconfig.json", "next.config.ts", "proxy.ts", "vitest.config.ts", "VERSION"].map(
   (p) => `dashboard/${p}`,
@@ -84,7 +86,7 @@ function files(src: string): Record<string, string> {
       else if (isFile(path.join(src, r))) out[r] = sha(path.join(src, r));
     }
   };
-  for (const part of [...PARTS, ...DASH_PARTS]) {
+  for (const part of [...PARTS, ...DASH_PARTS, ...OMP_PARTS]) {
     const st = fs.statSync(path.join(src, part), { throwIfNoEntry: false });
     if (st?.isFile()) out[part] = sha(path.join(src, part));
     else if (st?.isDirectory()) walk(part);
@@ -93,7 +95,8 @@ function files(src: string): Record<string, string> {
 }
 
 // Older locks name kitchen/ files without the prefix.
-const dest = (rel: string) => (rel.startsWith("dashboard/") ? rel : `kitchen/${rel}`);
+const dest = (rel: string) =>
+  rel.startsWith("runtimes/omp/") ? `.omp/extensions/${path.basename(rel)}` : rel.startsWith("dashboard/") ? rel : `kitchen/${rel}`;
 const readLock = (kitchen: string) => JSON.parse(fs.readFileSync(path.join(kitchen, "kitchen", LOCK), "utf8"));
 const syncCmd = (src: string, kitchen: string) => `${SELF} sync --from ${q(src)} --to ${q(kitchen)}`;
 const edited = (kitchen: string, rel: string, src: string) =>
@@ -154,7 +157,7 @@ export function sync(srcDir: string, kitchenDir: string, allowUncommitted = fals
   if (!Object.keys(next).length)
     return envelope("sync", COULD_NOT_RUN, null, [err("no-jstack", `${src} has none of ${PARTS.join(", ")}`, syncCmd("<jstack dir>", kitchen))], sources);
   // The lock holds hashes, not a commit: a copy of unfinished work would pass for jstack. Outside git, nothing to check.
-  const parts = [...PARTS, ...DASH_PARTS].filter((p) => fs.existsSync(path.join(src, p)));
+  const parts = [...PARTS, ...DASH_PARTS, ...OMP_PARTS].filter((p) => fs.existsSync(path.join(src, p)));
   const dirty = spawnSync("git", ["-C", src, "status", "--porcelain", "--untracked-files=all", "--", ...parts], { encoding: "utf8" });
   if (dirty.status === 0 && dirty.stdout.trim() && !allowUncommitted) {
     const changed = dirty.stdout.split("\n").filter(Boolean).map((l) => l.slice(3));
@@ -1043,6 +1046,14 @@ export function canvasTidy(dryRun = false): Envelope {
   }
 }
 
+// --- results
+
+export function resultsAdd(title: string, text: string, image?: string): Envelope {
+  const r = addResult(mainRoot(process.cwd()), { title, text, image }, now());
+  if ("refused" in r) return envelope("results add", COULD_NOT_RUN, null, [err("bad-result", r.refused, `${SELF} results add --title <line> --text <words> --image <shot.png>`)], []);
+  return envelope("results add", DONE, { ...r.entry, log: r.log }, [], []);
+}
+
 // --- command line
 
 function printCard(env: Envelope) {
@@ -1075,6 +1086,7 @@ function printText(env: Envelope) {
     for (const c of d.calls) console.log(c);
     console.log(`${d.calls.length ? `${d.calls.length} canvas calls` : "the canvas is already in its layout"}${d.dryRun ? " (dry run, nothing moved)" : ""}`);
   }
+  else if (env.verb === "results add" && env.data) console.log(`added "${d.title}" to the display's Results page (${d.log})`);
   else if (env.verb === "integrate" && env.data) printIntegrate(d);
   else if (env.verb === "line-check" && env.data) console.log(table(d.stations, d.untasted));
   else if (env.verb.startsWith("commit ")) printCommit(env);
@@ -1269,6 +1281,14 @@ const VERBS: Record<string, Verb> = {
     help: "snap every cook's window to the layout: 1028 by 1100, 24 px apart in its area; one frame to an area, empty ones closed in one call; areas in one row from x 0, 48 px apart",
     opts: { "dry-run": { type: "boolean", help: "say what would move and move nothing" } },
   },
+  "results add": {
+    help: "add a result to the display's Results page, newest first: a title, a few words and a screenshot",
+    opts: {
+      title: { type: "string", required: true, meta: "LINE", help: "what was done, one line" },
+      text: { type: "string", required: true, meta: "TEXT", help: "the words: what changed, how it was checked, what is still wrong" },
+      image: { type: "string", meta: "FILE", help: "a screenshot: png, jpg, gif or webp" },
+    },
+  },
   "commit plan": { help: "the uncommitted changes as logical commits in kitchen.config's [commit] form", opts: {} },
   "commit apply": {
     help: "make the planned commits with explicit paths, through the repo's hooks; the first refusal stops the rest",
@@ -1301,7 +1321,7 @@ const synopsis = (name: string, v: Verb) => {
   const or = (g: string[]) => g.map((o, n) => (n ? `[--${o} ...]` : `--${o} ...`)).join(" ");
   return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [v.or ? `{${[words, ...v.or.map(or)].join(" | ")}}` : words] : [])].join(" ")}`;
 };
-const GROUPS = ["card", "station", "canvas", "commit"];
+const GROUPS = ["card", "station", "canvas", "results", "commit"];
 const topUsage = (group?: string) => {
   const verbs = Object.entries(VERBS).filter(([k]) => !group || k.startsWith(`${group} `));
   const heads = [...new Set(verbs.map(([k]) => k.split(" ")[group ? 1 : 0]))];
@@ -1413,6 +1433,7 @@ export async function main(argv: string[]): Promise<number> {
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);
+  else if (verb === "results") env = resultsAdd(a.title, a.text, a.image);
   else if (verb === "integrate" || verb === "line-check") {
     const r =
       verb === "integrate"
