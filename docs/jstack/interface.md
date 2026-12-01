@@ -50,6 +50,42 @@ Agents work the board through `node kitchen/cli/jstack.ts card`, which every kit
 | `card review <id>` | hands a Doing card back to a human once every item has a claim |
 | `card log <id> <text>` | adds one line to the card's log |
 
+### Committing
+
+Each repo commits its own way, and the way is written down in `kitchen.config` under `[commit]`, so the agent that commits needs no memory of it. One repo writes `feat(booking-ui): …`; this repo writes `feat(board): …` for code and `trail: …` for its records. Whoever finishes a piece of work runs `jstack commit`, so changes don't pile up uncommitted while everyone assumes someone else will commit them.
+
+```toml
+[commit]
+form = "{type}({scope}): {subject}"   # or "{scope}: {subject}", or "{subject}"
+types = ["feat", "fix", "docs", "chore", "test"]
+never = [".env*", "*.pem", "*.key"]   # no agent ever commits these
+
+[[commit.record]]                     # records commit together, as their own commit
+scope = "trail"
+paths = ["work/trail"]
+form = "{scope}: {subject}"           # a record can keep a form of its own
+
+[[commit.scope]]                      # first match wins, so the deeper folder goes first
+scope = "board"
+paths = ["jstack/dashboard/modules/board"]
+
+[[commit.scope]]
+scope = "dashboard"
+paths = ["jstack/dashboard"]
+```
+
+Paths read as `.gitignore` reads them: a slash anywhere but the end ties the path to the repo's top, a name without one matches at any depth, and a folder takes everything in it. A rule can name a `type` its commits always take; otherwise a group of only `.md` files takes `docs`, only tests takes `test`, and anything else takes the first type in the list. The files the chef is working on himself go in git's config, not the tracked file, and they hold in every station: `git config --add jstack.commit.hold docs/jstack/index.md` (`git config --unset jstack.commit.hold <path>` lets it go).
+
+| Verb | Does |
+|---|---|
+| `commit plan [--json]` | reads `git status` and `git diff --numstat` and proposes the commits: one for each record and each scope, with a message in the repo's form. A path no rule places stands alone, flagged, and the verb exits 1. Paths under `never`, held by the chef, or in a merge conflict go in no commit, listed as held |
+| `commit apply [--plan FILE]` | makes the planned commits with their paths named, through the repo's own hooks and never with `--no-verify`. It leaves flagged commits out, along with anything already staged that isn't in the plan. The first commit git refuses stops the rest (exit 3, with git's reason) |
+| `commit learn [--json]` | reads the last 300 commits and writes a `[commit]` from them: the form most subjects use, their types, the folders each scope owns, and the records. It prints `kitchen.config` text to check before you add it |
+
+The plan's subjects only say what changed (`update 3 files in jstack/cli`). The agent writes the reason into each subject in `commit plan --json`, then runs `commit apply --plan <that file>` (`-` reads stdin). Apply checks each message against the form and the types, and refuses the whole plan, committing nothing, if a path is held back, has no change, or appears twice. A commit with an agent's own lines among other people's uncommitted edits in the same file still needs a line-by-line tool (omp's `commit` in eval), since `apply` commits whole files.
+
+Prep proposes `[commit]` when it sets up a kitchen: step 5 runs `commit learn` on the kitchen's history, writes the proposal to `.scratch/prep/commit.toml`, and adds it to `kitchen.config` only if the chef says yes. The default is no, so `--yes` never adds it.
+
 ## 3. The kitchen rules
 
 Every brief ends with the footer `open-cook` adds: read `worker.md` and `craft.md` first, keep the to-do list current, commit in the station and don't push, and finish when the check passes.

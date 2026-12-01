@@ -5,7 +5,7 @@ summary: Lauren Tan's agent skills for Cursor, MIT licensed, version 0.15.48. A 
 order: 0
 ---
 
-[Lauren Tan](/pstack/lauren-tan/) keeps it in the `pstack/` folder of [`cursor/plugins`](https://github.com/cursor/plugins/tree/main/pstack): 59 skills, 24 of them principles, and two agents.
+[Lauren Tan](/chefs/lauren-tan/) keeps it in the `pstack/` folder of [`cursor/plugins`](https://github.com/cursor/plugins/tree/main/pstack): 59 skills, 24 of them principles, and two agents. She leads [Chefs I admire](/chefs/), the people this site learned from.
 
 ## The router
 
@@ -56,6 +56,6 @@ The guide ends with [prompts to copy and common mistakes](https://github.com/cur
 
 | Page | What it holds |
 |---|---|
-| [Lauren Tan](/pstack/lauren-tan/) | who she is, her public work, her ideas in her own words |
+| [Lauren Tan](/chefs/lauren-tan/), in Chefs I admire | who she is, her public work, what of hers I use, her ideas in her own words |
 | [Mental models](/pstack/mental-models/) | the ideas: the kitchen, the trust ladder, the loops, the gardener, hands and eyes, measure twice |
 | [Automatic mode](/pstack/automatic-mode/) | running unattended: autonomous-run, autopilot and the rules they keep |

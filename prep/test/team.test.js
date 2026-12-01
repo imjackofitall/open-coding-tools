@@ -72,6 +72,20 @@ test("a run writes kitchen.config's team and seeds the board with the chef's fir
   assert.match(git(dir, "log", "-1", "--format=%B"), /^Card-Write: 0+ [0-9a-f]+ [0-9a-f]{64} \.plans\/kitchen\/cards\/KIT-1\.md$/m);
 });
 
+test("the team step proposes how the repo commits, and adds it to kitchen.config only on a yes", async () => {
+  const dir = kitchen(parent, "team-commit");
+  const seen = await run(dir, { convention: true });
+  const ask = seen.find((e) => e.type === "ask" && e.id === "convention");
+  assert.match(ask.text, /^Add the \[commit\] in \.scratch\/prep\/commit\.toml to kitchen\.config\? Read from your last commit, /);
+  assert.equal(ask.default, false, "no means nothing is written, so --yes never adds it");
+  const proposal = fs.readFileSync(path.join(dir, ".scratch/prep/commit.toml"), "utf8");
+  const text = fs.readFileSync(path.join(dir, "kitchen.config"), "utf8");
+  assert.ok(text.endsWith(`\n\n${proposal}`));
+  assert.deepEqual(Object.keys(sections(text)), ["paths.shared", "team", "commit"]);
+  // One commit, "fixture", in no form: the proposal takes the subject as it is.
+  assert.match(proposal, /^form = "\{subject\}"$/m);
+});
+
 test("a re-run skips the team and the board, and leaves the chef's own kitchen.config alone", async () => {
   const dir = kitchen(parent, "team-rerun");
   const own = "# mine\n\n[team]\ncoordinator = \"claude\"\n";

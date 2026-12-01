@@ -35,7 +35,7 @@ jstack/
   craft.md             the code style, philosophy and ways of working
   executive-chef/      the loop skill and ten generic playbooks
   hooks/               the gates every kitchen keeps, with their tests
-  cli/                 the verb contract and jstack.ts (sync, check, hooks, card)
+  cli/                 the verb contract and jstack.ts (sync, check, hooks, card, station, commit)
   trail/               the decision-trail script and its header
   dashboard/           the kitchen display: core, app, generic modules and bin/dash
   test.sh              runs every hook test and every node --test suite

@@ -21,6 +21,7 @@ export default function (config) {
       { id: "home", name: "Start here" },
       { id: "pstack", name: "pstack" },
       { id: "jstack", name: "jstack" },
+      { id: "chefs", name: "Chefs I admire" },
       { id: "kitchens", name: "Kitchens" },
     ],
   });
