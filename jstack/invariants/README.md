@@ -10,6 +10,7 @@ node kitchen/invariants/invariants.ts --json [ID]     # the CLI envelope (cli/CO
 node kitchen/invariants/invariants.ts --commits A..B  # also refuse a fix commit that names no requirement
 node kitchen/invariants/invariants.ts --sources       # also list each source check's count per file
 node kitchen/invariants/invariants.ts --tighten       # lower the source baseline to today's counts
+node kitchen/invariants/invariants.ts --root DIR ...  # judge DIR, a copy of the repo (the git gate's copy of a commit)
 ```
 
 Plain Node 24 or later. No dependencies, no build. Tests: `node --test kitchen/invariants/`.

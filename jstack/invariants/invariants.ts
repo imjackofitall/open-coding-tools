@@ -7,6 +7,8 @@
 //   node invariants.ts --commits A..B   also refuse a fix commit in A..B that names no requirement and adds none
 //   node invariants.ts --sources        also list each source check's count per file
 //   node invariants.ts --tighten        lower the source baseline to today's counts; it never rises
+//   node invariants.ts --root DIR ...   judge DIR, a copy of this repo, in place of the repo (the git gate's copy of
+//                                       what a commit stages); DIR holds its own baseline and proof results
 //
 // Every mode but --tighten exits 1 when anything fails. The repo is the folder two up from this file (a
 // kitchen's root, from kitchen/invariants/). README.md beside this file says how a requirement is written.
@@ -17,12 +19,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, "../..");
-const BASELINE = path.join(HERE, "..", "invariants-baseline.json");
+const HOME = path.resolve(HERE, "../..");
+const OPTS = parse(process.argv.slice(2));
+const ROOT = typeof OPTS === "object" && OPTS.root ? path.resolve(OPTS.root) : HOME;
+const BASELINE = path.join(ROOT, path.relative(HOME, path.join(HERE, "..", "invariants-baseline.json")));
 // What the last proof run found, as {"<file>!<law>": "proved" | "failed"}. Machine-local, so in scratch.
 const RESULTS = path.join(ROOT, ".scratch/formal/results.json");
-const SELF = path.relative(ROOT, fileURLToPath(import.meta.url));
-const OWN = path.relative(ROOT, HERE) + "/";
+const SELF = path.relative(HOME, fileURLToPath(import.meta.url));
+const OWN = path.relative(HOME, HERE) + "/";
 const FILE_CAP = 1024 * 1024;
 // Build output, dependencies and archives hold no live requirement. Hidden folders are tooling and scratch,
 // except .plans, where a kitchen keeps its plans.
@@ -360,10 +364,10 @@ function loadJson<T>(file: string, fallback: T): T {
   return JSON.parse(fs.readFileSync(file, "utf8")) as T;
 }
 
-type Opts = { check: boolean; json: boolean; id: string; commits: string; sources: boolean; tighten: boolean };
+type Opts = { check: boolean; json: boolean; id: string; commits: string; sources: boolean; tighten: boolean; root: string };
 
 function parse(argv: string[]): Opts | string {
-  const o: Opts = { check: false, json: false, id: "", commits: "", sources: false, tighten: false };
+  const o: Opts = { check: false, json: false, id: "", commits: "", sources: false, tighten: false, root: "" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--check") o.check = true;
@@ -375,6 +379,9 @@ function parse(argv: string[]): Opts | string {
     } else if (a === "--commits") {
       if (!argv[i + 1] || argv[i + 1].startsWith("--")) return "--commits needs a range, A..B";
       o.commits = argv[++i];
+    } else if (a === "--root") {
+      if (!argv[i + 1] || argv[i + 1].startsWith("--")) return "--root needs a folder";
+      o.root = argv[++i];
     } else return `unknown argument ${a}`;
   }
   return o;
@@ -463,9 +470,9 @@ function run(o: Opts) {
 }
 
 function main(): number {
-  const o = parse(process.argv.slice(2));
+  const o = OPTS;
   if (typeof o === "string") {
-    process.stderr.write(`${o}\nusage: node ${SELF} [--check] [--json [ID]] [--commits A..B] [--sources] [--tighten]\n`);
+    process.stderr.write(`${o}\nusage: node ${SELF} [--check] [--json [ID]] [--commits A..B] [--sources] [--tighten] [--root DIR]\n`);
     return 2;
   }
   const { env, loose } = run(o);

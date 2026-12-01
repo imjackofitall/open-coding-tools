@@ -3,7 +3,8 @@
 // (Claude Code, omp, Codex, anything that runs git) and the human alike: nothing here asks which tool made the commit.
 //
 //   node gate.ts pre-commit          the invariants check when the commit stages anything outside .plans/, and the
-//                                    orders check when it stages anything under .plans/
+//                                    orders check when it stages anything under .plans/, both over a copy of the
+//                                    index: what the commit holds, never the working tree (GATE-9)
 //   node gate.ts commit-msg <file>   a fix commit names the requirement it restores (GATE-7), and every card the
 //                                    commit changes carries its proof (GATE-8)
 //
@@ -23,9 +24,17 @@
 // Relied on: GATE-8 a move to ready without the owner key is refused
 // Relied on: GATE-8 the human's move with the owner key goes through
 // Relied on: GATE-8 an agent's take through jstack card goes through
+//
+// Requirement: GATE-9 A commit is judged on what it commits
+// The pre-commit checks MUST judge the commit's index (GIT_INDEX_FILE in a hook), never the working tree: one cook's
+// untracked or unstaged work MUST NOT refuse another's commit, and a broken requirement that is staged MUST.
+// Scenario: WHEN an untracked file holds a broken requirement and a clean file is staged THEN the commit goes through.
+// Scenario: WHEN that broken requirement is staged THEN the commit is refused.
+// Relied on: GATE-9 only what is staged decides the invariants check
 import { spawnSync } from "node:child_process";
 import { timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type * as CardModule from "../dashboard/core/cards/card.ts";
@@ -59,12 +68,23 @@ function staged(): Row[] {
 
 function preCommit(rows: Row[]): string[] {
   const out: string[] = [];
-  const run = (what: string, args: string[]) => {
-    const r = spawnSync(process.execPath, args, { encoding: "utf8", cwd: ROOT });
-    if (r.status !== 0) out.push(`The ${what} fails, so this commit waits until it passes:\n${`${r.stdout}${r.stderr}`.trim()}`);
-  };
-  if (rows.some((r) => !r.rel.startsWith(".plans/"))) run("invariants check", [path.join(TOP, "invariants/invariants.ts"), "--check"]);
-  if (rows.some((r) => r.rel.startsWith(".plans/"))) run("orders check", [path.join(TOP, "orders/orders.ts"), "check", "--kitchen", ROOT]);
+  // GATE-9: the commit as it will be. checkout-index writes this commit's index into the copy.
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), "jstack-gate-"));
+  try {
+    const made = git("checkout-index", "-a", `--prefix=${copy}/`);
+    if (made.status !== 0) return [`git checkout-index could not copy what this commit stages, so it cannot be checked:\n${made.stderr.trim()}`];
+    // The last proof run's results are machine-local and never committed; the invariants check reads them.
+    const results = path.join(ROOT, ".scratch/formal/results.json");
+    if (fs.existsSync(results)) fs.cpSync(results, path.join(copy, ".scratch/formal/results.json"));
+    const run = (what: string, args: string[]) => {
+      const r = spawnSync(process.execPath, args, { encoding: "utf8", cwd: ROOT });
+      if (r.status !== 0) out.push(`The ${what} fails on what this commit stages, so it waits until it passes:\n${`${r.stdout}${r.stderr}`.trim()}`);
+    };
+    if (rows.some((r) => !r.rel.startsWith(".plans/"))) run("invariants check", [path.join(TOP, "invariants/invariants.ts"), "--check", "--root", copy]);
+    if (rows.some((r) => r.rel.startsWith(".plans/"))) run("orders check", [path.join(TOP, "orders/orders.ts"), "check", "--kitchen", copy]);
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
+  }
   return out;
 }
 

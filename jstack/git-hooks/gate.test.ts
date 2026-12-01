@@ -125,3 +125,17 @@ test("a card is never deleted, and a fix commit names its requirement", () => {
   r = git("commit", "-q", "-m", "fix(notes): restores GATE-8");
   assert.equal(r.status, 0, r.stderr);
 });
+
+test("GATE-9 only what is staged decides the invariants check", () => {
+  // Another cook's unfinished work: a requirement whose test does not exist yet, untracked.
+  fs.writeFileSync(path.join(k, "wip.ts"), "// Requirement: WIP-1 Half done\n// Relied on: WIP-1 a test nobody wrote yet\n");
+  fs.writeFileSync(path.join(k, "notes.md"), "clean\n");
+  git("add", "notes.md");
+  let r = git("commit", "-q", "-m", "notes");
+  assert.equal(r.status, 0, r.stderr);
+  git("add", "wip.ts");
+  const before = head();
+  r = git("commit", "-q", "-m", "wip");
+  assert.match(r.stderr, /invariants check fails on what this commit stages[\s\S]*WIP-1/);
+  assert.equal(head(), before);
+});
