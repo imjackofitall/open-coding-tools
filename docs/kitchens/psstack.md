@@ -7,7 +7,7 @@ dog: trotting
 
 Once, the film checks passed while I heard a muddy mix and an inaudible filter. I ended that session.
 
-That's psstack, the kitchen for my audio plugin studio. It starts nearly empty, with three git hooks and three skills, so it's built from jstack almost whole. In psstack, a sound change gets its own tasting, golden render parity and producer-ear thresholds, and a check and the output it judges never change together.
+That's psstack, the kitchen for my audio plugin studio: plugins in C++, a Rust studio app, a test host, a film recorder and an iPad port. It starts nearly empty, with three git hooks and three skills, so it's built from jstack almost whole. In psstack, a sound change gets its own tasting, golden render parity and producer-ear thresholds, and a check and the output it judges never change together.
 
 ## Cooks in one checkout
 

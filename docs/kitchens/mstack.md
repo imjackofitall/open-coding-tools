@@ -7,7 +7,7 @@ dog: trotting
 
 In 5 sessions, I asked the agents to bypass the harness because it was slow, then to use it again after a bypass blocked another cook. Yes, both.
 
-That's mstack, the kitchen for my iPad CAD app, and the busy one. Stations, a pool of Macs for CI, a merge queue, overnight seats and a dashboard all existed before jstack did. So the question was what was still going wrong. I mined 13 Claude Code sessions and 1 omp session, 90 MB over three weeks, to find out. Codex had none.
+That's mstack, the kitchen for my iPad CAD app: a Swift engine, the app, a web API, a dashboard and a site. It's the busy one. Stations, a pool of Macs for CI, a merge queue, overnight seats and a dashboard all existed before jstack did. So the question was what was still going wrong. I mined 13 Claude Code sessions and 1 omp session, 90 MB over three weeks, to find out. Codex had none.
 
 ## What kept going wrong
 
