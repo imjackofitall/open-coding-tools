@@ -75,8 +75,8 @@ const HISTORY_SEEN = "dash.board.history-seen";
 const SEARCH_MS = 150;
 /** How long a typed id waits for a longer one (PS-1, then PS-12). */
 const TYPED_MS = 800;
-/** How many cards Waiting on you lists before "Show all". */
-const ASKS_SHOWN = 6;
+/** How many cards Waiting on you lists before "Show all": two rows at most, so the lanes start on the first screen. */
+const ASKS_SHOWN = 4;
 /** A lane verdict older than this is history, not news. */
 const DAY = 24 * 3_600_000;
 
@@ -375,9 +375,9 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
         </div>
       </div>
       {ro && (
-        <p className="board-readonly" role="note">
-          {READ_ONLY}
-        </p>
+        <div className="note sk callout" role="note">
+          <p>{READ_ONLY}</p>
+        </div>
       )}
       <p className={`board-said${said?.bad ? " bad" : ""}`} role="status">
         {said?.text}
@@ -504,10 +504,10 @@ function Menu<T extends string>({
   const open = at !== null;
   const setOpen = (on: boolean) => {
     const r = box.current?.getBoundingClientRect();
-    // A card's menus open leftwards from its right edge, the bar's rightwards. A long list ends at the window's foot
-    // and scrolls inside its own frame.
-    const room = r && { top: r.bottom + 4, maxHeight: innerHeight - r.bottom - 12 };
-    setAt(on && r ? (box.current?.closest(".board-controls") ? { ...room, right: innerWidth - r.right } : { ...room, left: r.left }) : null);
+    // Every list opens rightwards from its button's left edge: a card's controls sit at its right end, so a list
+    // opened leftwards from them would spill out of the first lane over the side list. A long list ends at the
+    // window's foot and scrolls inside its own frame.
+    setAt(on && r ? { top: r.bottom + 4, maxHeight: innerHeight - r.bottom - 12, left: r.left } : null);
   };
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -596,9 +596,10 @@ function LaneMove({ c, onMove }: { c: Card; onMove: Move }) {
   );
 }
 
-/** Each check as a segment: passed, failed, claimed and waiting on you, or not yet claimed. */
+/** Each check as a segment: passed, failed, claimed and waiting on you, or not yet claimed. With none yet, checks
+ *  proposed for it are already counted in its "n for you", so the face says nothing more. */
 function Progress({ c }: { c: Card }) {
-  if (!c.acceptance.length) return <p className="board-progress">{((n) => (n ? `${n} ${n === 1 ? "check" : "checks"} to accept` : "No checks yet"))(suggestedChecks(c).length)}</p>;
+  if (!c.acceptance.length) return suggestedChecks(c).length ? null : <p className="board-progress">No checks yet</p>;
   const state = (i: Item) => (i.verified ? i.verified.result : i.claim ? "claimed" : "open");
   const word = { pass: "passed", fail: "failed", claimed: "claimed, to check", open: "not claimed" } as const;
   return (
@@ -639,9 +640,12 @@ function Face({ c, tab, compact, live, onOpen, onMove, onMenu }: FaceProps) {
       <div className="board-head">
         <code className="board-id">{c.id}</code>
         {pri && (
-          <span className={`board-pri${pri.proposed ? " proposed" : ""}`} data-tip={pri.proposed ? `Proposed priority ${pri.p}: yours to set` : `Priority ${pri.p}`}>
+          <span
+            className={`board-pri${pri.proposed ? " proposed" : ""}`}
+            aria-label={pri.proposed ? `${pri.p}, proposed` : `Priority ${pri.p}`}
+            data-tip={pri.proposed ? `Proposed priority ${pri.p}: yours to set` : `Priority ${pri.p}`}
+          >
             {pri.p}
-            {pri.proposed && <small> proposed</small>}
           </span>
         )}
         {n > 0 && (
@@ -753,6 +757,7 @@ function show<T>(p: Part<T>, body: (v: T) => ReactNode) {
 
 /** A cook or plate with no brief and no words in its records: said so, its code after, never the code alone. */
 const NO_BRIEF = "Work with no brief";
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The kitchen line beside the lanes, as makersketch puts Tests and builds beside its Board: what changed today,
  *  each cook and each lane verdict, in plain words and the chef's own clock. Cooks that are done or ended, and
@@ -824,15 +829,14 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
               <ul className="board-cooks">
                 {busy.map((c) => {
                   const role = !/\d/.test(c.name);
-                  const what = c.title ?? (role ? c.name.charAt(0).toUpperCase() + c.name.slice(1) : (c.doing ?? NO_BRIEF));
+                  const what = c.title ?? (role ? cap(c.name) : (c.doing ?? NO_BRIEF));
                   const task = c.note ?? (c.title || role ? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)` : `${c.done} of ${c.total} done`);
                   return (
                     <li key={c.name} className={c.state}>
-                      <span className="board-cook">
-                        <b>{what}</b> <span className="board-state">{COOK_WORD[c.state]}</span>
-                      </span>
+                      <b className="board-cook">{what}</b>
+                      {/* Its state leads the line under its name, so "working" never reads as part of the name. */}
                       <span className="board-doing">
-                        {task}
+                        <span className="board-state">{cap(COOK_WORD[c.state])}</span>: {task}
                         {c.since !== null && ` · last change ${clockTime(c.since, at)}`}
                         {!role && ` · ${c.name}`}
                       </span>
@@ -881,18 +885,17 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
           const older = v.filter((p) => p.verdict !== "PASS" && !live(p));
           const passed = v.filter((p) => p.verdict === "PASS");
           // The slice and commit follow the words, small, for the reader who wants them.
-          const code = (p: (typeof v)[number]) => {
-            const said = [p.slice, p.commit && `at ${p.commit}`].filter(Boolean).join(" ");
-            return said && <span className="board-code">{said}</span>;
-          };
+          const code = (p: (typeof v)[number]) => [p.slice, p.commit && `at ${p.commit}`].filter(Boolean).join(" ");
           return (
             <>
               {trouble.length > 0 && (
                 <ul className="board-trouble">
                   {trouble.map((p) => (
                     <li key={p.slice}>
-                      <b>{p.title ?? NO_BRIEF}</b> <span className="board-state">{VERDICT_WORD[p.verdict]}</span>
-                      {code(p)}
+                      <b>{p.title ?? NO_BRIEF}</b>
+                      <span className="board-doing">
+                        <span className="board-state">{cap(VERDICT_WORD[p.verdict])}</span> · {code(p)}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -905,7 +908,8 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
                   <ul className="board-names">
                     {older.map((p) => (
                       <li key={p.slice}>
-                        {p.title ?? NO_BRIEF} <span className="board-state">{VERDICT_WORD[p.verdict]}</span> {code(p)}
+                        {p.title ?? NO_BRIEF}: {VERDICT_WORD[p.verdict]}
+                        <span className="board-code"> · {code(p)}</span>
                       </li>
                     ))}
                   </ul>
@@ -919,7 +923,8 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
                   <ul className="board-names">
                     {passed.map((p) => (
                       <li key={p.slice}>
-                        {p.title ?? NO_BRIEF} {code(p)}
+                        {p.title ?? NO_BRIEF}
+                        <span className="board-code"> · {code(p)}</span>
                       </li>
                     ))}
                   </ul>
@@ -1024,11 +1029,11 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
         )}
         </div>
         <footer className="board-actions">
-          <button type="button" className="btn small ghost" onClick={() => ref.current?.close()}>
-            <span>Cancel</span>
-          </button>
           <button type="submit" className="btn small primary" disabled={busy}>
             <span>{busy ? "Adding…" : "Add idea"}</span>
+          </button>
+          <button type="button" className="btn small ghost board-close" onClick={() => ref.current?.close()}>
+            <span>Cancel</span>
           </button>
         </footer>
       </form>

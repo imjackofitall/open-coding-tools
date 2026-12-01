@@ -20,27 +20,31 @@ card reader, the rules and the writes are `core/cards`'.
   check to sign off, with a suggestion to answer, an idea with a check (to mark Ready), or an idea an agent
   proposed that you have not given a priority (to refine or approve). One sentence says it all ("Mark 1 card
   Done, sign off 2 checks and answer 1 suggestion"), then one line a card: what it wants of you, its title, its id
-  last. The lines wrap into columns, none cut off; past six, "Show all" lists the rest. The card itself is drawn
-  only in its own lane, with "n for you" on its head. With none, it says so in words (BOARD-1).
+  last. The lines wrap into columns, none cut off; past four, "Show all" lists the rest, so the lanes start on the
+  first screen. The card itself is drawn only in its own lane, with "n for you" on its head. With none, it says
+  so in words (BOARD-1).
 - **Five lanes**, each as wide as the next: Ideas, Ready, Doing, Review, and Done while its toggle is on (or a
   search or a jump finds a done card). Ready and Done are the human's gates. In a lane P0 is on top, then P1 to
   P3, then cards with no priority, unless Sort says otherwise (BOARD-5). A long lane scrolls on its own, so it
-  never pushes the rest of the board below the fold. No page heading and no key hint: the side list names the
-  page, and the keys are below.
-- **A card**: its id, its priority and "n for you" on its head. While the pointer or the keyboard is on it, a More
-  menu (Copy id, Copy path) and its lane, ‹ [Review ▾] ›, whose badge lists the other lanes and whose arrows move it
-  one along (a narrow lane drops the arrows); a touch screen always shows them. A priority the executive chef
-  proposed in the card's words ("Proposed priority: P1") shows dashed, marked proposed, until you set one. Its
-  whole title. While an agent works it (Doing or Review), a **Live** line made only from records, in words: its
-  cook (the to-do list named for the card), its independent check, else what its claims say, then the last step
+  never pushes the rest of the board below the fold. No page heading, no key hint and no sheet drawn round the
+  board, as makersketch has none: the side list names the page, and the keys are below.
+- **A card**: its id, its priority and "n for you" on its head. While the pointer or the keyboard is on it, a tab
+  on its top edge holds a More menu (Copy id, Copy path) and its lane, ‹ [Review ▾] ›, whose badge lists the other
+  lanes and whose arrows move it one along (a narrow lane drops the arrows); a touch screen always shows them at
+  the head's end. A priority the executive chef proposed in the card's words ("Proposed priority: P1") shows
+  dashed, its tip saying proposed, until you set one. Its whole title. While an agent works it (Doing or Review),
+  a **Live** line made only from records, in words: its cook (the to-do list named for the card), its independent
+  check, else what its claims say, then the last step
   its log verbs wrote, a check or suggestion never named by its id (BOARD-6). Its checks as segments, passed,
-  claimed or failed. Who is on it. With Compact off, the first paragraph of its words and its checks.
+  claimed or failed; proposed checks are counted in "n for you" instead. Who is on it. With Compact off, the first
+  paragraph of its words and its checks.
 - **In the kitchen**, a narrow panel beside the lanes, as makersketch puts Tests and builds: today's decisions,
-  the faults turned into kitchen changes and whether the hypotheses were measured; each cook (working, stuck,
-  idle, done, ended, or a list it can't read), named by what it is on, with its task in progress and its last
-  change in local time; and each slice's latest independent check. Cooks and plates are named in words by their
-  brief's title (line 1 of `<briefs>/<slice>.md`), else a plate by its lane row's words, else "Work with no
-  brief"; a role such as the coordinator by its role, its task under it. The slice code and the commit come
+  the faults turned into kitchen changes and whether the hypotheses were measured; each cook, named by what it is
+  on, its state leading the line under the name (Working, Stuck, Idle, or Can't read its list) with its task in
+  progress and its last change in local time; and each slice's latest independent check. Cooks and plates are
+  named in words by their brief's title (line 1 of `<briefs>/<slice>.md`), else a plate by its lane row's words,
+  else "Work with no brief"; a role such as the coordinator by its role, its task under it. The slice code and
+  the commit come
   after, small, never alone on a first line (BOARD-2, BOARD-3, BOARD-4, BOARD-8). Done and ended cooks and passed
   plates fold away under one line each, and so does trouble on a slice no cook still works ("Earlier trouble"):
   it was fixed or handed on. Beside the lanes from 1360 px wide, the panel ends at the window's foot and scrolls
@@ -54,9 +58,9 @@ card reader, the rules and the writes are `core/cards`'.
 
 A cook is done when its pass event exists or every task on its list is done. Quiet for over 10 minutes it is
 stuck, and after an hour its session has ended: an ended cook never reads as stuck. A stuck event stops counting
-once the cook's list is written after it, as when a fresh cook takes the station over. A role named without a
-digit, such as `coordinator`, is idle instead. A list written by hand with `items` in place of `tasks` reads the
-same.
+once the cook's list is written after it, as when a fresh cook takes the station over, or once an hour passes
+with no change: that cook has retired, so it has ended. A role named without a digit, such as `coordinator`, is
+idle instead. A list written by hand with `items` in place of `tasks` reads the same.
 A source the board cannot read shows as Missing in its part, naming the file, never as zero or nothing.
 
 ## What you do

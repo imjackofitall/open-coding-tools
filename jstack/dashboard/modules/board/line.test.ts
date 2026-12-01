@@ -55,6 +55,8 @@ test("BOARD-2 a cook is done by its pass event or its list, stuck when quiet ove
     // KB2's cook was stuck, then a fresh cook took over and wrote its list since: working. KB3's stuck came after.
     list("KB2", 1),
     list("KB3", 30),
+    // KB4's cook was stuck two hours ago and nothing has changed since: it retired, so it ended, never stuck.
+    list("KB4", 180),
   ];
   // MS2 passed; PT1's list is old but its event file changed 2 minutes ago, and it has not passed.
   const events = [
@@ -63,6 +65,7 @@ test("BOARD-2 a cook is done by its pass event or its list, stuck when quiet ove
     { key: "AB1", at, result: "pass" },
     { key: "KB2", at: at - 20 * 60_000, result: "stuck" },
     { key: "KB3", at: at - 5 * 60_000, result: "stuck" },
+    { key: "KB4", at: at - 120 * 60_000, result: "stuck" },
   ];
   expect(cooksOf(lists, events, at).map((c) => [c.name, c.state, c.since === null ? null : (at - c.since) / 60_000, c.doing, `${c.done} of ${c.total}`])).toEqual([
     ["KB3", "stuck", 5, "build it", "1 of 2"],
@@ -75,6 +78,7 @@ test("BOARD-2 a cook is done by its pass event or its list, stuck when quiet ove
     ["MS2", "done", 25, "build it", "1 of 2"],
     ["TR3", "done", 180, null, "2 of 2"],
     ["DB0", "ended", 180, "build it", "1 of 2"],
+    ["KB4", "ended", 120, "build it", "1 of 2"],
   ]);
 
   // A coordinator's list written by hand from omp's own to-do tool says `items`, not `tasks`: it reads the same.

@@ -8,10 +8,11 @@
 // task is done, is done. One with no pass event and no list or event change for over 10 minutes is stuck, and
 // after an hour it has ended: a cook that ended MUST NOT read as stuck. A role named without a digit, such as the
 // coordinator, is idle instead of either. A list written by hand with `items` in place of `tasks` reads the same.
-// A stuck event is stuck until the list is written after it (a fresh cook took the station over). Any other cook
-// is working.
+// A stuck event is stuck until the list is written after it (a fresh cook took the station over), or until an hour
+// passes with no change: the cook has retired, and it has ended. Any other cook is working.
 // Scenario: WHEN a cook's list changed 30 minutes ago and it has no pass event THEN it is stuck for 30 min.
 // Scenario: WHEN a cook's list changed 3 hours ago with a task still in progress THEN it has ended, not stuck.
+// Scenario: WHEN a cook's stuck event is 2 hours old and its list is older THEN it has ended, not stuck.
 // Relied on: BOARD-2 a cook is done by its pass event or its list, stuck when quiet over 10 minutes, ended after an hour
 //
 // Requirement: BOARD-3 Each slice shows its latest lane verdict and commit
@@ -123,7 +124,8 @@ export function cooksOf(lists: readonly TodoList[], events: readonly Event[], no
     const stuck = e?.result === "stuck" && e.at >= (l.at ?? -Infinity);
     if (!stuck && quiet <= QUIET) return { ...base, state: "working" };
     if (!/\d/.test(l.name)) return { ...base, state: "idle" };
-    return { ...base, state: !stuck && quiet > ENDED ? "ended" : "stuck" };
+    // An hour with no change ends a cook even after a stuck event: a retired cook never reads as stuck.
+    return { ...base, state: quiet > ENDED ? "ended" : "stuck" };
   });
   return cooks.sort((a, b) => COOK_RANK[a.state] - COOK_RANK[b.state] || a.name.localeCompare(b.name));
 }
