@@ -23,6 +23,7 @@ import {
   merges,
   nodeId,
   owns,
+  parseCwds,
   plan,
   START,
   type Shell,
@@ -248,16 +249,39 @@ test("a canvas step that moves the executive chef's window fails naming it, and 
 
 // ps -ww -axo pid=,lstart=,args= on a kitchen whose IR1 station was reclaimed while its cook kept running.
 const SENT_IR1 = "/k/.scratch/orchestration/sent/IR1.md";
-const PS = `  4242 Tue Dec  1 12:19:12 2026 node /opt/omp/bin/omp --auto-approve --max-cost 10 @${SENT_IR1}
+const PS = `  4242 Tue Dec  1 12:19:12 2026 omp --auto-approve --config .omp/cook.yml --max-cost 25 @${SENT_IR1}
   4300 Tue Dec  1 12:20:00 2026 -zsh
-  4311 Tue Dec  1 12:21:00 2026 node /opt/omp/bin/omp --auto-approve @/k/.scratch/orchestration/sent/L-IR1.md`;
+  4311 Tue Dec  1 12:21:00 2026 omp --auto-approve --config .omp/cook.yml --max-cost 10 @/k/.scratch/orchestration/sent/L-IR1.md`;
+const COOK = teamCook(CONFIG);
 
 test("COOK-1 a station whose cook is still running is refused, even after reclaim", () => {
   // The lease is not asked: reclaim releases it while the cook's process runs on.
-  const refused = liveCook(parsePs(PS), "IR1");
+  const refused = liveCook(parsePs(PS), "IR1", COOK, "/k/.stations/IR1", SENT_IR1);
   assert.match(refused ?? "", /IR1's cook is still running \(pid 4242: .*sent\/IR1\.md\)/);
   assert.match(refused ?? "", /close its window or kill 4242, then open the cook again/);
-  assert.equal(liveCook(parsePs(PS), "IR2"), null);
+  assert.equal(liveCook(parsePs(PS), "IR2", COOK, "/k/.stations/IR2", "/k/.scratch/orchestration/sent/IR2.md"), null);
+});
+
+test("COOK-1 only a cook's process counts, never open-cook's own", () => {
+  const station = "/k/.stations/IR2";
+  const sent = "/k/.scratch/orchestration/sent/IR2.md";
+  // open-cook naming the slice's brief, the coordinator and an omp worker running a cook's server, all in the station.
+  const others = `  5000 Tue Dec  1 12:30:00 2026 node jstack/executive-chef/open-cook.ts IR2 --brief ${sent} --check .scratch/orchestration/checks/IR2.sh
+  5001 Tue Dec  1 12:30:00 2026 omp
+  5002 Tue Dec  1 12:30:00 2026 /u/.local/bin/omp __omp_worker_shell_process --source s.sh -- npm run dev`;
+  // Every process in the station, as lsof -Fn reports it.
+  const seen = (ps: string) => {
+    const procs = parsePs(ps);
+    const cwds = parseCwds(procs.map((p) => `p${p.pid}\nfcwd\nn${station}\n`).join(""));
+    return procs.map((p) => ({ ...p, cwd: cwds.get(p.pid) }));
+  };
+  assert.equal(liveCook(seen(others), "IR2", COOK, station, sent), null);
+  // A cook in the station counts by its folder, even started on an older brief path.
+  const inStation = `${others}\n  5003 Tue Dec  1 12:31:00 2026 omp --auto-approve --config .omp/cook.yml --max-cost 10 @/k/.scratch/orchestration/slices/IR2.md`;
+  assert.match(liveCook(seen(inStation), "IR2", COOK, station, sent) ?? "", /pid 5003:/);
+  // A cook on the sent brief counts wherever it runs.
+  const onBrief = `${others}\n  5004 Tue Dec  1 12:32:00 2026 omp --auto-approve --config .omp/cook.yml @${sent}`;
+  assert.match(liveCook(parsePs(onBrief), "IR2", COOK, station, sent) ?? "", /pid 5004:/);
 });
 
 // A stand-in shell: a clock that moves only when open-cook sleeps, and ps that shows the cook from a given look on.
