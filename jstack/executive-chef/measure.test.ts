@@ -3,10 +3,23 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { registerHooks } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type Records, type Row, measure, parseFaults, parseLog, render, sharedPaths } from "./measure.ts";
+
+// The faults module is written for the display's bundler: its own imports leave off ".ts", and it draws with react
+// and lucide-react, which a copy of jstack without node_modules lacks. Its CAUSES needs none of them.
+registerHooks({
+  resolve: (spec, ctx, next) =>
+    spec === "react" || spec === "lucide-react"
+      ? { url: `data:text/javascript,${encodeURIComponent("export const lazy = () => null, Bug = null;")}`, shortCircuit: true }
+      : next(spec.startsWith(".") && !path.extname(spec) ? `${spec}.ts` : spec, ctx),
+});
+// Imported after the hook, which a static import would run before; and by URL, so tsc leaves the display's module
+// to the display's own build.
+const { CAUSES }: { CAUSES: Record<string, string> } = await import(new URL("../dashboard/modules/faults/index.ts", import.meta.url).href);
 
 const SCRIPT = fileURLToPath(new URL("measure.ts", import.meta.url));
 const SCRATCH = fileURLToPath(new URL("../../.scratch/test/ms1-measure/", import.meta.url));
@@ -52,8 +65,8 @@ const records: Records = {
     { key: "EE1", result: "pass", at: at("11:00") },
   ],
   faults: [
-    { id: "F1", source: "chef", cause: "verified-in-dirty-checkout" },
-    { id: "F2", source: "lane", cause: "verified-in-dirty-checkout" },
+    { id: "F1", source: "chef", cause: "two-on-one-thing" },
+    { id: "F2", source: "lane", cause: "two-on-one-thing" },
     { id: "F3", source: "chef", cause: "no-line-check" },
   ],
   commits: [
@@ -133,7 +146,7 @@ test("a commit is the coordinator's when it writes a ledger or only its rows nam
 test("faults count by cause and source; a wave holds those the trail first names in it, an unnamed one goes with the fault logged before it", () => {
   assert.deepEqual(report.metrics.dirty_checkout_faults, { count: 2, ids: ["F1", "F2"] });
   assert.deepEqual(report.metrics.chef_corrections, { count: 2, ids: ["F1", "F3"] });
-  assert.deepEqual(report.metrics.faults_by_cause, { "verified-in-dirty-checkout": 2, "no-line-check": 1 });
+  assert.deepEqual(report.metrics.faults_by_cause, { "two-on-one-thing": 2, "no-line-check": 1 });
   assert.deepEqual(report.metrics.faults_by_source, { chef: 2, lane: 1 });
   assert.deepEqual([wave(1).dirty_checkout_faults.ids, wave(2).dirty_checkout_faults.ids], [["F1"], ["F2"]]);
   assert.deepEqual([wave(1).chef_corrections.ids, wave(2).chef_corrections.ids], [["F1"], ["F3"]]);
@@ -146,35 +159,83 @@ test("parsers read kitchen.config's shared paths, the fault log and git log, and
     faults: "work/faults.tsv",
   });
   assert.throws(() => sharedPaths("[paths.shared]\ntrail = 3\n"), /line 2/);
-  assert.deepEqual(parseFaults("id\tdate\tsource\tcause\nF1\td\tchef\tc\n", "f"), [{ id: "F1", source: "chef", cause: "c" }]);
+  assert.deepEqual(parseFaults("id\tdate\tsource\tcause\nF1\td\tchef\tc\n", "f"), { faults: [{ id: "F1", source: "chef", cause: "c" }], broken: [] });
   assert.throws(() => parseFaults("id\tdate\n", "work/faults.tsv"), /work\/faults.tsv: the header has no source column/);
   assert.deepEqual(parseLog("\x1eaaa\t2026-01-01T10:00:00+10:00\tsubj\n\nplans/a.md\njstack/b.ts\n"), [
     { sha: "aaa", at: Date.parse("2026-01-01T00:00:00Z"), subject: "subj", files: ["plans/a.md", "jstack/b.ts"] },
   ]);
 });
 
-test("MEASURE-2 shared-checkout and chef-attention faults count the causes the fault log files them under", () => {
-  const r = measure({
-    rows: [row("10:00", "review", "F1 and F2 filed")],
-    events: [],
-    faults: [
-      { id: "F1", source: "lane", cause: "two-on-one-thing" },
-      { id: "F2", source: "chef", cause: "cost-the-chef-attention" },
-      { id: "F3", source: "lane", cause: "check-missed-it" },
-    ],
-    commits: [],
-    ledgers: [],
-  });
-  assert.deepEqual([r.metrics.dirty_checkout_faults.ids, r.metrics.chef_attention_faults.ids, r.metrics.chef_corrections.ids], [["F1"], ["F2"], ["F2"]]);
+test("MEASURE-2 H2 and H5 each count one cause on the faults module's CAUSES list", () => {
+  const faults = Object.keys(CAUSES).map((cause, i) => ({ id: `F${i + 1}`, source: "lane", cause }));
+  const r = measure({ rows: [], events: [], faults, commits: [], ledgers: [] });
   assert.deepEqual(
-    r.hypotheses.map((h) => [h.id, h.number]),
-    [["H1", 0], ["H2", 1], ["H3", null], ["H4", 0], ["H5", 1], ["H6", 1]],
+    r.hypotheses.filter((h) => h.id === "H2" || h.id === "H5").map((h) => [h.id, h.number]),
+    [
+      ["H2", 1],
+      ["H5", 1],
+    ],
   );
 });
 
-// A kitchen in SCRATCH: the coordinator's fix, a trail of three rows, a fault log of three causes, and AA1's pass
-// event in elsewhere/events.
-function kitchen() {
+// Wave 1: AA1 escapes its lane 5 minutes after its pass; F1 and F2, both the chef's, are filed. Wave 2: BB1 passes
+// its lane 2 minutes after its pass; the coordinator commits the fault log with code; F3, the chef's, is filed.
+test("MEASURE-1 on a two-wave kitchen each hypothesis's by_wave is that wave's own, H6 falling from 2 to 1", () => {
+  const r = measure({
+    rows: [
+      row("10:00", "open", "AA1 cook opened", { why: "wave 1" }),
+      row("10:10", "lane", "AA1 gates", { result: "ISSUES" }),
+      row("10:12", "review", "F1 and F2 filed"),
+      row("10:30", "open", "BB1 cook opened", { why: "wave 2" }),
+      row("10:40", "lane", "BB1 gates", { result: "PASS" }),
+      row("10:41", "review", "F3 filed"),
+    ],
+    events: [
+      { key: "AA1", result: "pass", at: at("10:05") },
+      { key: "BB1", result: "pass", at: at("10:38") },
+    ],
+    faults: [
+      { id: "F1", source: "chef", cause: "cost-the-chef-attention" },
+      { id: "F2", source: "chef", cause: "two-on-one-thing" },
+      { id: "F3", source: "chef", cause: "check-missed-it" },
+    ],
+    commits: [{ sha: "5555555aaaa", at: at("10:41"), subject: "F3 and its fix", files: ["jstack/a.ts", "work/faults.tsv"] }],
+    ledgers: ["work/faults.tsv"],
+  });
+  assert.deepEqual(
+    r.hypotheses.map((h) => [h.id, h.by_wave.map((w) => [w.wave, w.number])]),
+    [
+      ["H1", [[1, 1], [2, 0]]],
+      ["H2", [[1, 1], [2, 0]]],
+      ["H3", [[1, 5], [2, 2]]],
+      ["H4", [[1, 0], [2, 1]]],
+      ["H5", [[1, 1], [2, 0]]],
+      ["H6", [[1, 2], [2, 1]]],
+    ],
+  );
+});
+
+test("MEASURE-3 the plain report opens with what it is, a verdict per hypothesis and whether anything needs the chef", () => {
+  assert.deepEqual(render(report, "t.tsv").split("\n").slice(0, 11), [
+    "Is your executive chef getting better? Its six hypotheses, measured from t.tsv over 2 waves.",
+    "No. Chef corrections did not fall wave over wave: 1, 1.",
+    "2 hold, 3 refuted, 1 can't be judged yet.",
+    "Needs you: the records refute H1, H4, H6, so it's your call whether to keep or change what they test.",
+    "",
+    'H1 refuted: A neutral check plus the pass stops "done but not done". 2 of 3 laned plates escaped.',
+    "H2 holds: The cook overlay ends approval prompts. No fault is filed as cost-the-chef-attention.",
+    "H3 holds: Events wake the coordinator faster than timers. Median 2 min (max 4, n 5).",
+    "H4 refuted: Delegating lanes keeps the coordinator responsive. Its own commits: at least 2 of 5.",
+    "H5 can't judge yet: Stations end shared-checkout faults. 2 filed as two-on-one-thing, and the log doesn't say which were a shared checkout after ST1 landed.",
+    "H6 refuted: The method makes the chef a chef, not a meat proxy. Chef corrections did not fall wave over wave: 1, 1.",
+  ]);
+});
+
+const FAULTS = "id\tdate\tsource\tcause\nF1\t2026-01-01\tchef\ttwo-on-one-thing\nF2\t2026-01-01\tcoordinator\tcost-the-chef-attention\nF3\t2026-01-01\tlane\ttwo-on-one-thing\n";
+
+// A kitchen in SCRATCH: the coordinator's fix, a trail of three rows, a fault log (none when `faults` is null),
+// and AA1's pass event in elsewhere/events.
+function kitchen(faults: string | null = FAULTS) {
   fs.rmSync(SCRATCH, { recursive: true, force: true });
   fs.mkdirSync(path.join(SCRATCH, "jstack"), { recursive: true });
   const git = (...args: string[]) =>
@@ -198,12 +259,9 @@ function kitchen() {
     ["2026-01-01T10:30:00+00:00", "lane", "AA1 review", "", "F1", "ISSUES"],
   ];
   fs.writeFileSync(path.join(SCRATCH, "work/trail/order.tsv"), tsv.map((r) => `${r.join("\t")}\n`).join(""));
-  fs.writeFileSync(
-    path.join(SCRATCH, "work/faults.tsv"),
-    "id\tdate\tsource\tcause\nF1\t2026-01-01\tchef\tverified-in-dirty-checkout\nF2\t2026-01-01\tcoordinator\tcost-the-chef-attention\nF3\t2026-01-01\tlane\ttwo-on-one-thing\n",
-  );
+  if (faults !== null) fs.writeFileSync(path.join(SCRATCH, "work/faults.tsv"), faults);
   fs.writeFileSync(path.join(SCRATCH, "jstack/y.ts"), "2\n");
-  git("add", "jstack/y.ts", "work/faults.tsv");
+  git("add", "jstack/y.ts", ...(faults === null ? [] : ["work/faults.tsv"]));
   git("commit", "-qm", "a fault and its fix");
   const logged = git("rev-parse", "--short=7", "HEAD");
   const events = path.join(SCRATCH, "elsewhere/events");
@@ -212,6 +270,25 @@ function kitchen() {
   fs.utimesSync(path.join(events, "AA1.json"), new Date("2026-01-01T10:15:00Z"), new Date("2026-01-01T10:15:00Z"));
   return { sha, logged, events };
 }
+
+// measure.ts on the kitchen in SCRATCH, plain or with --json.
+const runIn = (events: string, ...args: string[]) => execFileSync(process.execPath, [SCRIPT, ...args, "--events", events], { cwd: SCRATCH, encoding: "utf8" });
+
+test("MEASURE-4 a fault row with too few columns is named by file and line, not counted", () => {
+  const { events } = kitchen("id\tdate\tsource\tcause\nF1\t2026-01-01\tchef\tcheck-missed-it\nF2 no tabs\n");
+  const json = JSON.parse(runIn(events, "--json"));
+  assert.deepEqual(
+    [json.counts.faults, json.broken, runIn(events).includes("\nNot counted: work/faults.tsv:3 has 1 column, not 4.\n")],
+    [1, ["work/faults.tsv:3 has 1 column, not 4"], true],
+  );
+});
+
+test("MEASURE-5 a kitchen with no fault log reports H2, H5 and H6 as 0 and says no faults are logged", () => {
+  const { events } = kitchen(null);
+  const json = JSON.parse(runIn(events, "--json"));
+  const zeros = json.hypotheses.filter((h: { id: string }) => ["H2", "H5", "H6"].includes(h.id)).map((h: { number: number }) => h.number);
+  assert.deepEqual([zeros, runIn(events).includes("\nNo faults are logged yet, so H2, H5 and H6 read 0.\n")], [[0, 0, 0], true]);
+});
 
 test("MEASURE-1 --json reports all six hypotheses, each with its number and the records it read", () => {
   const { events } = kitchen();
@@ -257,7 +334,6 @@ test("the CLI measures a kitchen from its files, events (relative or absolute) a
 
   const text = execFileSync(process.execPath, [SCRIPT, "--events", "elsewhere/events"], { cwd: SCRATCH, encoding: "utf8" });
   assert.match(text, /^wave 1 .* 1 of 1 .* 15 \/ 15 \(1\)/m);
-  assert.match(text, /can't see: /);
 
   // With no --events, the events are $COOK_ORCH's, the main checkout's, wherever measure runs; with no COOK_ORCH,
   // the kitchen's own .scratch/orchestration/events, which holds none here.
