@@ -1015,24 +1015,29 @@ function printText(env: Envelope) {
     console.log(`${d.calls.length ? `${d.calls.length} canvas calls` : "the canvas is already in its layout"}${d.dryRun ? " (dry run, nothing moved)" : ""}`);
   }
   else if (env.verb === "integrate" && env.data) printIntegrate(d);
-  else if (env.verb === "line-check" && env.data) console.log(table(d.stations));
+  else if (env.verb === "line-check" && env.data) console.log(table(d.stations, d.untasted));
   else if (env.verb.startsWith("commit ")) printCommit(env);
   else if (env.ok) console.log(`jstack ${d.version}: ${d.files} copied files match ${LOCK}`);
   for (const e of env.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
 }
 
+// With --tell, standard output is the landing note alone, so `> agent://<agent>` sends it, and sends nothing when
+// there is none: the report goes to standard error.
 function printIntegrate(d: Data) {
-  if (d.dryRun) return console.log(`dry run: nothing changed\n${d.steps.map((s: string, i: number) => `${i + 1}. ${s}`).join("\n")}`);
+  const out = d.tell ? console.error : console.log;
+  if (d.dryRun) return out(`dry run: nothing changed\n${d.steps.map((s: string, i: number) => `${i + 1}. ${s}`).join("\n")}`);
   if (!d.land) return;
   const { land, tests } = d;
-  console.log(`${d.slice}: ${land.commits} commit${land.commits === 1 ? "" : "s"} landed${d.merged ? " after merging main in" : ""}${d.tries > 1 ? ` on try ${d.tries}, as main moved meanwhile` : ""}; ${MAIN} is now ${land.to.slice(0, 12)}, was ${land.from.slice(0, 12)}
+  out(`${d.slice}: ${land.commits} commit${land.commits === 1 ? "" : "s"} landed${d.merged ? " after merging main in" : ""}${d.tries > 1 ? ` on try ${d.tries}, as main moved meanwhile` : ""}; ${MAIN} is now ${land.to.slice(0, 12)}, was ${land.from.slice(0, 12)}
 tests    ${tests.passed} suites PASS at ${tests.at.slice(0, 12)}${tests.at === land.to ? "" : ", with only main's records merged in since"}
 push     ${d.pushed ? `${MAIN} pushed to ${d.remote}` : "not pushed"}
+tasted   ${d.tasted ? "yes: a taster's PASS names it" : "not yet: untasted until a taster's PASS names it"}
 rebuild  ${d.rebuilt ? `${d.rebuilt.result}: ${d.rebuilt.why}` : "not needed: the display's code did not change"}
 window   ${d.keptOpen ? "kept (--keep-open)" : d.closed.length ? `closed ${d.closed.join(", ")}` : "none closed"}
 station  ${d.done ? "removed" : "kept"}
 trail    ${d.trail}
-records  ${d.records.length ? `committed ${d.records.join(", ")}` : "none to commit"}`);
+records  ${d.records.length ? `committed ${d.records.join(", ")}` : "none to commit"}${d.tell ? `\ntell     ${d.note ? `${d.tell}: the note is on standard output` : `${d.tell}: no note, as ${d.pushed ? "nothing landed in jstack" : "main was not pushed"}`}` : ""}`);
+  if (d.tell && d.note) console.log(d.note);
 }
 
 const ago = (s: number | null) => (s === null ? "never" : s < 120 ? `${s}s ago` : s < 7200 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`);
@@ -1183,7 +1188,7 @@ const VERBS: Record<string, Verb> = {
   "station land": { help: "fast-forward main to slice/<slice>'s head in the main checkout, never over an uncommitted change", opts: {}, args: ["SLICE"] },
   "station done": { help: "remove a station whose work is all on main, and its branch", opts: {}, optional: "SLICE" },
   "canvas tidy": {
-    help: "snap every cook's window to the layout: 1028 by 1100, 24 px apart in its area; areas in one row, 48 px apart",
+    help: "snap every cook's window to the layout: 1028 by 1100, 24 px apart in its area; one frame to an area, empty ones closed in one call; areas in one row from x 0, 48 px apart",
     opts: { "dry-run": { type: "boolean", help: "say what would move and move nothing" } },
   },
   "commit plan": { help: "the uncommitted changes as logical commits in kitchen.config's [commit] form", opts: {} },
@@ -1198,12 +1203,13 @@ const VERBS: Record<string, Verb> = {
       "keep-open": { type: "boolean", help: "land what is committed and keep the cook's window and station: for a cook still working" },
       "no-rebuild": { type: "boolean", help: "skip kitchen.config's [display] rebuild after a landing that changes the display" },
       trail: { type: "string", meta: "FILE", help: "the order's trail (default: the newest .tsv in kitchen.config's trail folder)" },
+      tell: { type: "string", meta: "AGENT", help: "write what landed in jstack and why, for another kitchen's agent, as the only standard output, once main is pushed: run it as `> agent://AGENT`" },
       "dry-run": { type: "boolean", help: "print the steps and change nothing" },
     },
     args: ["SLICE"],
   },
   "line-check": {
-    help: "every station in one table: its cook, commits ahead of main, uncommitted files, last commit, to-dos and spend; flags quiet and retired cooks",
+    help: "every station in one table: its cook, commits ahead of main, uncommitted files, last commit, to-dos and spend; flags quiet and retired cooks; lists landings no taster has passed, oldest first",
     opts: {},
   },
 };
@@ -1305,7 +1311,7 @@ export async function main(argv: string[]): Promise<number> {
   else if (verb === "integrate" || verb === "line-check") {
     const r =
       verb === "integrate"
-        ? integrate({ slice: a.positionals[0], keepOpen: !!a["keep-open"], noRebuild: !!a["no-rebuild"], dryRun: !!a["dry-run"], trail: a.trail }, station, (line) => console.error(line))
+        ? integrate({ slice: a.positionals[0], keepOpen: !!a["keep-open"], noRebuild: !!a["no-rebuild"], dryRun: !!a["dry-run"], trail: a.trail, tell: a.tell }, station, (line) => console.error(line))
         : lineCheck(station);
     env = envelope(name, r.exit, r.data, r.errors, r.sources);
   } else if (verb === "commit") {

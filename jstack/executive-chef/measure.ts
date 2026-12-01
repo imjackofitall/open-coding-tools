@@ -6,9 +6,10 @@
 //   node jstack/executive-chef/measure.ts [--order NAME] [--events DIR] [--json]
 //
 // Run from the kitchen's root. The trail and fault log come from kitchen.config [paths.shared] (`trail`, `faults`);
-// --order picks <trail>/<NAME>.tsv when the trail folder holds more than one. Events default to
-// .scratch/orchestration/events. Plain Node 24, no dependencies: measure() is pure over parsed records, and
-// load() is the only part that reads files or runs git.
+// --order picks <trail>/<NAME>.tsv when the trail folder holds more than one. Events default to $COOK_ORCH/events,
+// the main checkout's, so a run from a station counts the kitchen's events, not the station's empty folder; with
+// no COOK_ORCH, to .scratch/orchestration/events. Plain Node 24, no dependencies: measure() is pure over parsed
+// records, and load() is the only part that reads files or runs git.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -431,7 +432,9 @@ function main(argv: string[]) {
   }
   let loaded: Loaded;
   try {
-    loaded = load(process.cwd(), { order: values.order, events: values.events ?? ".scratch/orchestration/events" });
+    // The main checkout's events, through COOK_ORCH (open-cook sets it), so a run from a station counts the kitchen's.
+    const events = values.events ?? (process.env.COOK_ORCH ? path.join(process.env.COOK_ORCH, "events") : ".scratch/orchestration/events");
+    loaded = load(process.cwd(), { order: values.order, events });
   } catch (e) {
     console.error(`measure: ${(e as Error).message}`);
     process.exit(1);

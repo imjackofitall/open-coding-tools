@@ -8,10 +8,12 @@
 //   dash key                        make the owner key if there is none
 //   dash start | stop | status
 //   dash open [--canvas]            open the page holding the owner key (macOS asks you for it); --canvas opens it
-//                                   in the chef's canvas, in the Your view frame, in place of a display window there
+//                                   in the chef's canvas, in the Your view frame, in place of a display window there,
+//                                   beside the Executive chef frame (each made when missing), the cooks tidied below
 //   dash service install | remove   a per-user launchd agent, so the display starts at login
 // Plain Node and no dependencies, so it runs before `dash install`. The display binds 127.0.0.1 on the
-// config's port. Its pid file and log live in <repo root>/.scratch/dash/, which the kitchen ignores.
+// config's port, or the port its service runs it on when the environment names none. Its pid file and log live in
+// <repo root>/.scratch/dash/, which the kitchen ignores.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire, registerHooks } from "node:module";
@@ -182,11 +184,30 @@ async function load() {
       return { format: "module", source: out.code, shortCircuit: true };
     },
   });
+  let c;
   try {
-    return (await import(pathToFileURL(CONFIG).href)).default;
+    c = (await import(pathToFileURL(CONFIG).href)).default;
   } catch (e) {
     fail(`cannot load ${CONFIG}: ${e.message}`, `${DASH} install`, "bad-config");
   }
+  return served(c);
+}
+
+/** The config as this kitchen's display service runs it: a port or root its LaunchAgent sets (DASH_PORT, DASH_ROOT)
+ *  and the environment does not, in place of the config's defaults, which another kitchen's display may hold. */
+function served(c) {
+  const file = plistPath(c);
+  if (!fs.existsSync(file)) return c;
+  const set = (key) => {
+    if (process.env[key] !== undefined) return null;
+    const r = spawnSync("plutil", ["-extract", `EnvironmentVariables.${key}`, "raw", "-o", "-", file], { encoding: "utf8" });
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
+  const port = set("DASH_PORT");
+  const root = set("DASH_ROOT");
+  if (port) c.port = Number(port);
+  if (root) c.repo = { ...c.repo, root };
+  return c;
 }
 
 /** @open-coding-tools/design is not on npm. In a kitchen, copy its served files from the jstack checkout
@@ -264,8 +285,8 @@ async function key(c) {
 
 // The nodeterm canvas's CLI. DASH_NODETERM names a stand-in, for tests.
 const NODETERM = process.env.DASH_NODETERM ?? path.join(os.homedir(), "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
-/** Where `open --canvas` puts the display: the chef's own frame, at the size his view holds. */
-const VIEW = { frame: "Your view", width: 2088, height: 1104 };
+/** The chef's frame `open --canvas` puts the display in. */
+const VIEW = "Your view";
 
 /** One canvas call. Its failure names the verb only: an open's address holds a one-time code for the owner key. */
 function canvas(...args) {
@@ -275,36 +296,44 @@ function canvas(...args) {
   return r.stdout;
 }
 
-/** The canvas's nodes, from `list --geometry on`: `<id> [<kind>] <title> @ x,y w×h[ in <frame>][ — <state>]`. */
-function nodes() {
-  const out = [];
-  for (const line of canvas("list", "--geometry=on").split("\n")) {
-    const m = /^(\S+) \[([^\]]+)\] (.*) @ (-?\d+),(-?\d+) (\d+)×(\d+)(?: in (\S+))?(?: — .*)?$/.exec(line);
-    if (m) out.push({ id: m[1], kind: m[2], title: m[3], x: +m[4], y: +m[5], parent: m[8] ?? null });
-  }
-  return out;
+/** jstack's executive-chef modules beside this display: ../executive-chef in jstack itself, ../kitchen/executive-chef
+ *  in a kitchen jstack is synced into. They hold the canvas's one layout (canvas.ts), shared with open-cook. */
+async function chef() {
+  const dir = [path.join(DIR, "..", "executive-chef"), path.join(DIR, "..", "kitchen", "executive-chef")].find((d) => fs.existsSync(path.join(d, "canvas.ts")));
+  if (!dir) fail(`no jstack executive-chef/canvas.ts beside ${DIR}`, `node <jstack dir>/cli/jstack.ts sync --from <jstack dir> --to ${path.dirname(DIR)}`, "no-canvas");
+  const [canvas, kitchen] = await Promise.all(["canvas.ts", "kitchen.ts"].map((f) => import(pathToFileURL(path.join(dir, f)).href)));
+  return { canvas, kitchen };
 }
 
-/** Opens the display in the chef's canvas holding the owner key: in his Your view frame, 2088 by 1104, where a
- *  display window already there stood, and closes that one (it may hold no key). */
-function openInCanvas(c, at) {
-  const before = nodes();
-  const frame = before.find((n) => n.kind === "group" && !n.parent && n.title === VIEW.frame);
+/** Opens the display in the chef's canvas holding the owner key (CANVAS-3 in canvas.ts): in his Your view frame,
+ *  2088 by 1104, beside the Executive chef frame, making either frame when the canvas has none; it closes a display
+ *  window already in Your view (it may hold no key), then tidies the cooks under both. The display's size is put
+ *  back once more at the end when anything left it smaller. */
+async function openInCanvas(c, at) {
+  const { canvas: cv, kitchen } = await chef();
+  const run = (args) => canvas(...args);
+  const before = cv.list(run);
+  const frame = before.find((n) => n.kind === "group" && !n.parent && n.title === VIEW);
   const host = new URL(at).host;
   const display = (n) => ["web", "browser"].includes(n.kind) && (n.title.includes(host) || n.title.endsWith(` · ${c.kitchen}`));
   const old = frame ? before.filter((n) => n.parent === frame.id && display(n)) : [];
   canvas("open-browser", `--url=${at}`);
-  const made = nodes().find((n) => !before.some((b) => b.id === n.id));
+  const made = cv.list(run).find((n) => !before.some((b) => b.id === n.id));
   if (!made) fail("the canvas opened no window for the display", `${DASH} open`, "canvas-call");
-  if (frame) canvas("move", `--nodes=${made.id}`, `--group=${frame.id}`);
-  canvas("resize", `--nodes=${made.id}`, `--width=${VIEW.width}`, `--height=${VIEW.height}`);
-  if (old.length) {
-    canvas("place", `--nodes=${made.id}`, `--x=${old[0].x}`, `--y=${old[0].y}`);
-    canvas("close", `--node=${old.map((n) => n.id).join(",")}`);
+  if (old.length) canvas("close", `--node=${old.map((n) => n.id).join(",")}`);
+  let frames;
+  try {
+    ({ made: frames } = cv.showView(run, made.id));
+    cv.tidy(run, false, cv.recorded(path.join(path.resolve(DIR, c.repo.root), kitchen.NODES)));
+  } catch (e) {
+    fail(e.message, `${DASH} open --canvas`, e.code ?? "canvas-call");
   }
-  const there = frame ? `in ${VIEW.frame}` : `on the canvas (it has no ${VIEW.frame} frame)`;
+  const { width, height } = cv.DISPLAY;
+  const now = cv.list(run).find((n) => n.id === made.id);
+  if (now && (now.w < width || now.h < height)) canvas("resize", `--nodes=${made.id}`, `--width=${width}`, `--height=${height}`);
   const replaced = old.length ? `, in place of ${old.length === 1 ? "the display window" : `${old.length} display windows`} there` : "";
-  console.log(`opened the display ${there}, ${VIEW.width} by ${VIEW.height}, holding the owner key${replaced}`);
+  const framed = frames.length ? `; made the ${frames.join(" and ")} frame${frames.length > 1 ? "s" : ""}` : "";
+  console.log(`opened the display in ${VIEW}, ${width} by ${height}, holding the owner key${replaced}${framed}`);
 }
 
 /** Opens the page holding the owner key: in the default browser, or with --canvas in the chef's canvas. macOS asks
@@ -406,7 +435,7 @@ function service(c, sub) {
 <key>Label</key><string>${esc(label(c))}</string>
 <key>ProgramArguments</key><array>${args}</array>
 <key>WorkingDirectory</key><string>${esc(DIR)}</string>
-<key>EnvironmentVariables</key><dict><key>PATH</key><string>${esc(process.env.PATH)}</string></dict>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>${esc(process.env.PATH)}</string><key>DASH_PORT</key><string>${esc(c.port)}</string><key>DASH_ROOT</key><string>${esc(path.resolve(DIR, c.repo.root))}</string></dict>
 <key>RunAtLoad</key><true/>
 <key>AbandonProcessGroup</key><true/>
 <key>StandardOutPath</key><string>${esc(w.log)}</string>

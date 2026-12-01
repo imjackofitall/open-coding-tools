@@ -161,9 +161,11 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   `no-worktree`, `not-removed`, `no-slice`.
 - `canvas tidy [--dry-run]` snaps what open-cook made to the one layout (`executive-chef/canvas.ts`): each area
   frame's windows 1028 by 1100, in a row 24 px apart; the area frames in one row, 48 px apart, 48 px below the
-  lower of the frames titled `Your view` and `Executive chef`. It moves only the cook windows and area frames in
-  open-cook's records (`.scratch/orchestration/nodes/`), never the chef's notes, the executive chef or another
-  kitchen's nodes, and closes nothing. An empty area frame is not arranged (nodeterm refuses an empty group). It
+  lower of the frames titled `Your view` and `Executive chef`, and of the chef's window and any display window left
+  outside them. Each place puts back the size of every window it moved, as nodeterm's resets it to 768 by 432. It
+  moves only the cook windows and area frames in open-cook's records (`.scratch/orchestration/nodes/`), never the
+  chef's notes, the executive chef, a display or another kitchen's nodes, and closes nothing. An empty area frame
+  is not arranged (nodeterm refuses an empty group). It
   lists the canvas before and after each call, and exits 2 with `moved-other`, naming each node, when a call moved
   anything else. `data.calls` lists the nodeterm calls made (with `--dry-run`, the ones it would make). With no
   nodeterm CLI here it exits 2 with `no-canvas`; when nodeterm refuses a call it exits 2 with `canvas-call`, the
