@@ -18,10 +18,17 @@ now (`private: true`, used through the repo's npm workspace).
   into the page, coloured only by the `.art` classes in `css/components.css`, so every scheme and
   mode paints it. One file can hold a series: `<!--from N-->` parts appear from step N, marked
   new there. With `twins: true`, the Markdown twin says the drawing's title and description.
-- **The glossary.** `{% glossary "path/terms.md" %}` draws a filterable glossary from a Markdown
-  source: `## Term`, then `- Definition:`, `- Source:`, `- Kitchen:`, `- Synonyms:`.
+- **The glossary.** `{% glossary "path/terms.md", "pose" %}` draws a filterable glossary from a Markdown
+  source: `## Term`, then `- Definition:`, `- Source:`, `- Kitchen:`, `- Synonyms:`. A search that
+  matches nothing says so, with the mascot in `pose` beside the line if one is given.
   `@open-coding-tools/design/glossary` exports the parser for other tools, such as a dashboard.
 - **For agents.** With `twins: true`, every Markdown page is published beside its HTML.
+- **A mascot, as decoration.** With `mascot: { path, print }`, `{% dog "pose" %}` writes
+  `path` + pose + `.svg` as an `<img alt="">` (no tab stop, left out of the Markdown twin), and a
+  page's `dog: <pose>` puts one at its foot. A page without one prints the `print` pose at its
+  foot instead; `dog: false` is a page whose text already draws the dog. A trotting dog trots
+  in place on hover, and holds still under reduced motion. `icons: [{ href, sizes }]` sets the
+  SVG favicons.
 
 ## Use it in an Eleventy site
 
