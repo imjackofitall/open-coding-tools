@@ -527,6 +527,20 @@ test("CANVAS-3 a re-key keeps the chef's wider board and leaves his terminal and
   assert.deepEqual([term, results, fresh].map(s.at), [...his, `3268,62 2400×1600 in ${VIEW}`]);
 });
 
+test("CANVAS-3 dash open restores undersized Results without moving it or its existing frame", () => {
+  const [results, fresh] = ["web-mx334htl-3949f62f", "web-mx60new0-00000003"];
+  const handPlaced = LIST
+    .replace("Your view @ 1608,0", "Your view @ 2000,120")
+    .replace("Results @ 1636,62 1608×1704", "Results @ 2028,182 768×432");
+  const s = nodetermOf(`${handPlaced}\n${fresh} [web] Board · plate @ 0,0 768×432`);
+  showView(s.run, fresh, NOWHERE, VIEW, results);
+  tidy(s.run, false, MINE);
+  assert.deepEqual([s.at(results), s.at(fresh)], [
+    `2028,182 1608×1600 in ${VIEW}`,
+    `3660,182 2088×1600 in ${VIEW}`,
+  ]);
+});
+
 test("CANVAS-3 tidy never moves Your view or the Executive chef frame even when their nodes are recorded", () => {
   const board = "web-mx60brd0-00000002";
   const s = nodetermOf(`${LIST}\n${board} [web] Board · plate @ 3268,62 2088×1680 in ${VIEW}`);
