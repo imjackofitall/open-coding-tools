@@ -9,8 +9,11 @@ up an order from a handover.
 3. Read the station's state: `station list` (lease, heartbeat, holder) and
    `git -C <station> log main..HEAD --oneline` and `git -C <station> status --short`.
 4. If the holder is a live cook (the orchestrator shows it working, or it is running a command), leave it.
+   One near its spend or context limit: have it commit what it has and retire, run `station reclaim <slice>`,
+   and go to step 6.
 5. Otherwise, when the heartbeat is older than `{kitchen: lease stale time}`, run `station reclaim <slice>`
-   (`station list` shows `(free)` when nobody holds it).
+   (`station list` shows `(free)` when nobody holds it). Not stale yet? Don't wait on it: keep the other
+   slices moving and come back at the next line check.
 6. Give the station to a fresh cook, a name no cook on this slice has had: `station new <slice> --holder <cook>`.
    Open that cook in the station with the orchestrator's open verb. The brief is the slice's saved
    brief from the plan, plus: its holder name, the last commit, the uncommitted files, the lanes still owed
