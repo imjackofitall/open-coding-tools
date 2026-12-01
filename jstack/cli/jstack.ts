@@ -32,8 +32,9 @@ import { NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { integrate } from "../executive-chef/integrate.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
+import { isMain } from "./entry.ts";
 import { q } from "./quote.ts";
-import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf } from "./submodule.ts";
+import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf, toMain } from "./submodule.ts";
 
 const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
 // The display's shared parts, copied to <kitchen>/dashboard/. The kitchen's own files there
@@ -823,7 +824,7 @@ function land(root: string, slice: string, at: (p: string) => string) {
       // commit with main, so a submodule whose main already names it can still have a checkout to move.
       const head = landable(repo);
       if (!head)
-        throw new StationError(REFUSED, "not-on-main", `${where}the main checkout's ${p} is not on ${MAIN}, nor detached at it or behind it`, `git -C ${at(repo)} checkout --detach ${MAIN}`);
+        throw new StationError(REFUSED, "not-on-main", `${where}the main checkout's ${p} is not on ${MAIN}, nor detached at it or behind it`, toMain(repo, at(repo)));
       const subFrom = rev(repo, `refs/heads/${MAIN}`);
       if (subFrom === subTo && head === subTo) continue;
       // Behind or diverged: a gitlink that does not descend from the submodule's main would undo its commits.
@@ -1352,4 +1353,4 @@ export async function main(argv: string[]): Promise<number> {
   return env.exit;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === HERE) process.exitCode = await main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

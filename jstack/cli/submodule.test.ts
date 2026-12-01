@@ -153,6 +153,13 @@ test("STATION-7 detached at or behind main lands, detached elsewhere is refused"
   assert.deepEqual([refused.code, refused.env.errors[0].code], [3, "not-on-main"]);
   assert.doesNotMatch(refused.env.errors[0].fix, /switch/);
   assert.deepEqual([git(REPO, "rev-parse", "main"), git(SUB, "rev-parse", "main"), git(SUB, "rev-parse", "HEAD")], [parentBase, subBase, off]);
+  // The fix keeps the chef's commit on a branch before it detaches at main, so it leaves nothing behind.
+  const kept = `kept-${off.slice(0, 12)}`;
+  assert.equal(refused.env.errors[0].fix, `git -C core/sub branch ${kept} ${off} && git -C core/sub checkout --detach main`);
+  const fixed = spawnSync("sh", ["-c", refused.env.errors[0].fix], { cwd: REPO, encoding: "utf8" });
+  assert.equal(fixed.status, 0, fixed.stderr);
+  assert.doesNotMatch(fixed.stderr, /leaving|behind/);
+  assert.deepEqual([git(SUB, "rev-parse", kept), git(SUB, "rev-parse", "HEAD")], [off, subBase]);
 
   // Detached behind main: main and the checkout move to the slice's commit, by ref, still detached.
   git(SUB, "checkout", "-q", "--detach", gitlink);

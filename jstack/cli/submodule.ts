@@ -26,8 +26,10 @@
 // station land SHALL take a main checkout's submodule whose HEAD is on its main, or detached at its main's commit or
 // an ancestor of it, and land it by moving its main to the slice's commit and its checkout there with it, by ref: a
 // detached checkout stays detached. A submodule anywhere else MUST still be refused as not on main, with a fix that
-// never switches it.
+// never switches it and never leaves a commit behind: a detached HEAD no branch, tag or remote holds gets a branch
+// first, named for its commit, so the chef's own commit stays reachable without the reflog.
 // Scenario: WHEN the submodule's main has moved on and the checkout is detached behind it, at main's gitlink THEN land moves its main and HEAD to the slice's commit, still detached, and core.worktree is unchanged; WHEN it is detached off main THEN land refuses not-on-main and nothing moves.
+// Scenario: WHEN the chef committed in the submodule while detached off main THEN the fix line keeps that commit on a branch, and running it leaves the checkout at main with nothing left behind.
 // Relied on: STATION-7 detached at or behind main lands, detached elsewhere is refused
 //
 // Requirement: STATION-9 a cook's plain git in a station never recurses
@@ -127,6 +129,16 @@ export function landable(repo: string): string | null {
   const sym = gitNoRecurse(repo, "symbolic-ref", "-q", "HEAD");
   if (sym.status === 0) return sym.stdout.trim() === `refs/heads/${MAIN}` ? head : null;
   return head && gitNoRecurse(repo, "merge-base", "--is-ancestor", head, `refs/heads/${MAIN}`).status === 0 ? head : null;
+}
+
+/** The fix for a checkout `landable` refuses: detach at main, after keeping a detached HEAD that no ref holds on a
+ *  branch named for it (STATION-7). `at` is how the fix names the repo. */
+export function toMain(repo: string, at: string): string {
+  const head = rev(repo, "HEAD");
+  const detached = gitNoRecurse(repo, "symbolic-ref", "-q", "HEAD").status !== 0;
+  const held = gitNoRecurse(repo, "for-each-ref", "--count=1", "--contains", head).stdout.trim();
+  const keep = head && detached && !held ? `git -C ${at} branch kept-${head.slice(0, 12)} ${head} && ` : "";
+  return `${keep}git -C ${at} checkout --detach ${MAIN}`;
 }
 
 /** Where main and HEAD point. On main they are the same commit. */

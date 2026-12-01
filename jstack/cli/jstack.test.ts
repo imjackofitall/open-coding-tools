@@ -31,6 +31,26 @@ const write = (dir: string, files: Record<string, string>) => {
 };
 const read = (f: string) => fs.readFileSync(f, "utf8");
 
+test("CLI-1 jstack's scripts run through a symlinked path", () => {
+  // As /tmp is on macOS, or a symlinked checkout: every path to the scripts goes through a link.
+  const link = path.join(ROOT, ".scratch", "test", "linked-jstack");
+  fs.rmSync(link, { force: true });
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(J, link);
+  try {
+    const node = (script: string, ...args: string[]) => spawnSync(process.execPath, [path.join(link, script), ...args], { encoding: "utf8", timeout: 30_000 });
+    const help = node("cli/jstack.ts", "--help");
+    assert.deepEqual([help.status, help.stdout.startsWith("usage: jstack")], [0, true], help.stderr);
+    // Each refuses a bad call out loud, where a skipped main exits 0 saying nothing.
+    const trail = node("trail/trail.ts");
+    assert.deepEqual([trail.status, /trail\.ts: error: say append or show/.test(trail.stderr)], [2, true], trail.stderr);
+    const measure = node("executive-chef/measure.ts", "--no-such-flag");
+    assert.deepEqual([measure.status, measure.stderr.startsWith("usage: measure.ts")], [2, true], measure.stderr);
+  } finally {
+    fs.rmSync(link, { force: true });
+  }
+});
+
 describe("sync and check", () => {
   const js = path.join(TMP, "jstack");
   const k = path.join(TMP, "kitchen");
@@ -374,9 +394,14 @@ esac
     fs.rmSync(path.dirname(bin), { recursive: true, force: true });
   });
 
+  /** The kitchen's LaunchAgent as `dash service install` writes it: the display's port and root. */
+  const agentPlist = (port: number, root: string) =>
+    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>com.jstack.dash.plate</string><key>EnvironmentVariables</key><dict><key>DASH_PORT</key><string>${port}</string><key>DASH_ROOT</key><string>${root}</string></dict></dict></plist>\n`;
+
   test("open --canvas takes the key as open does, on the port the kitchen's service runs its display on, and opens it in Your view in place of the old display window", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, async () => {
     // Stand-ins first on PATH and in DASH_NODETERM: the Keychain is never read, and no canvas is touched. HOME holds
-    // the kitchen's LaunchAgent, which alone names the display's port: the config's own (9) answers nothing.
+    // the kitchen's LaunchAgent, which alone names the display's port: the config's own (9) answers nothing. Another
+    // kitchen's Your view is listed first (CANVAS-5): it is left alone.
     const scratch = path.join(ROOT, ".scratch/kb2-canvas");
     fs.rmSync(scratch, { recursive: true, force: true });
     const seed = "ab".repeat(32);
@@ -386,6 +411,8 @@ esac
         '#!/bin/sh\necho "$*" >> "$STUB/calls"\ncase $1 in\n  list) cat "$STUB/list" ;;\n' +
         '  open-browser) echo "web-new [browser] Board · plate @ 0,0 800×600" >> "$STUB/list" ;;\nesac\n',
       list: [
+        "group-o [group] Your view @ 5000,0 2144×1200",
+        "web-o [web] Board · other @ 5028,62 2088×1104 in group-o",
         "group-v [group] Your view @ 1608,0 1680×1800",
         "web-res [web] Results @ 1636,62 1608×1704 in group-v",
         "web-old [web] Board · plate @ 1636,900 1608×800 in group-v",
@@ -412,13 +439,14 @@ esac
     // A TCP server listening on a host and port has an AddressInfo, never a pipe name.
     const { port } = server.address() as AddressInfo;
     write(scratch, {
-      "home/Library/LaunchAgents/com.jstack.dash.plate.plist": `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>com.jstack.dash.plate</string><key>EnvironmentVariables</key><dict><key>DASH_PORT</key><string>${port}</string></dict></dict></plist>\n`,
+      "home/Library/LaunchAgents/com.jstack.dash.plate.plist": agentPlist(port, k),
     });
     dash(k, "init", "--kitchen", "plate", "--chef", "Ann Lee", "--port", "9", "--modules", "machine,overview");
     try {
       const env: Record<string, string | undefined> = { ...process.env, HOME: path.join(scratch, "home"), PATH: `${path.join(scratch, "bin")}:${process.env.PATH}`, STUB: scratch, DASH_NODETERM: path.join(scratch, "nodeterm") };
       delete env.DASH_PORT;
       delete env.DASH_ROOT;
+      delete env.NODETERM_NODE_ID;
       const child = spawn(path.join(k, "dashboard/bin/dash"), ["open", "--canvas"], { env });
       let out = "";
       child.stdout.on("data", (d) => (out += d));
@@ -455,6 +483,41 @@ esac
     }
     const help = dash(k, "--help");
     assert.match(help.stdout, /dash open \[--canvas\] .*\n.*in the chef's canvas, in the Your view frame/);
+  });
+
+  test("DASH-57 a clone takes the kitchen's service only when it runs this repo's display", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {
+    // The kitchen's agent, named after the kitchen as every clone of it names it, in a stand-in HOME.
+    const scratch = path.join(ROOT, ".scratch/dash-57");
+    const plist = path.join(scratch, "home/Library/LaunchAgents/com.jstack.dash.plate.plist");
+    fs.rmSync(scratch, { recursive: true, force: true });
+    dash(k, "init", ...FLAGS);
+    const env: Record<string, string | undefined> = { ...process.env, HOME: path.join(scratch, "home") };
+    delete env.DASH_PORT;
+    delete env.DASH_ROOT;
+    const inHome = (...args: string[]) => spawnSync(path.join(k, "dashboard/bin/dash"), args, { encoding: "utf8", timeout: 60_000, env });
+    const served = () => {
+      const { port, root } = JSON.parse(inHome("config", "--json").stdout).data;
+      return [port, root];
+    };
+    const git = (...a: string[]) => assert.equal(spawnSync("git", ["-C", k, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", ...a]).status, 0, a.join(" "));
+    try {
+      // Another clone's display, here this checkout's: this clone keeps its own port and root, and won't replace it.
+      write(scratch, { "home/Library/LaunchAgents/com.jstack.dash.plate.plist": agentPlist(4999, ROOT) });
+      assert.deepEqual(served(), [4100, fs.realpathSync(k)]);
+      const install = inHome("service", "install");
+      assert.equal(install.status, 2, install.stdout + install.stderr);
+      assert.ok(install.stderr.includes(`runs the display of another clone, ${ROOT}`), install.stderr);
+      assert.equal(read(plist), agentPlist(4999, ROOT));
+      // A worktree of this repo, as a station is of its main checkout: its display is this repo's.
+      git("commit", "-q", "--allow-empty", "-m", "base");
+      const wt = path.join(scratch, "wt");
+      git("worktree", "add", "-q", "--detach", wt);
+      write(scratch, { "home/Library/LaunchAgents/com.jstack.dash.plate.plist": agentPlist(4999, wt) });
+      assert.deepEqual(served(), [4999, wt]);
+    } finally {
+      spawnSync("git", ["-C", k, "worktree", "remove", "--force", path.join(scratch, "wt")]);
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });
 

@@ -246,20 +246,46 @@ async function load() {
   return served(c);
 }
 
-/** The config as this kitchen's display service runs it: a port or root its LaunchAgent sets (DASH_PORT, DASH_ROOT)
- *  and the environment does not, in place of the config's defaults, which another kitchen's display may hold. */
-function served(c) {
+// Requirement: DASH-57 A clone finds its display by its own root
+// The kitchen's LaunchAgent is named after the kitchen, so every clone of a repo names the same one. dash SHALL take
+// the display's port and root from it only when its DASH_ROOT is in this repo: the same git common dir, so a station
+// of the main checkout counts and another clone does not. `service install` and `remove` MUST refuse an agent whose
+// DASH_ROOT is in another clone, and leave it as it is.
+// Scenario: WHEN the agent runs another clone's display THEN dash config gives this clone's own port and root, and service install refuses, leaving the agent as it was.
+// Scenario: WHEN the agent runs a worktree of this repo THEN dash config gives the agent's port and root.
+// Relied on: DASH-57 a clone takes the kitchen's service only when it runs this repo's display
+
+/** The kitchen's LaunchAgent, when it has one: its file, and the port and root it runs the display on. */
+function agent(c) {
   const file = plistPath(c);
-  if (!fs.existsSync(file)) return c;
-  const set = (key) => {
-    if (process.env[key] !== undefined) return null;
+  if (!fs.existsSync(file)) return null;
+  const get = (key) => {
     const r = spawnSync("plutil", ["-extract", `EnvironmentVariables.${key}`, "raw", "-o", "-", file], { encoding: "utf8" });
     return r.status === 0 ? r.stdout.trim() : null;
   };
-  const port = set("DASH_PORT");
-  const root = set("DASH_ROOT");
-  if (port) c.port = Number(port);
-  if (root) c.repo = { ...c.repo, root };
+  return { file, port: get("DASH_PORT"), root: get("DASH_ROOT") };
+}
+
+/** The repo a folder is in, as its git common dir's real path: a station shares its main checkout's, a clone has its own. */
+function repoOf(dir) {
+  const r = spawnSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" });
+  return r.status === 0 ? fs.realpathSync(r.stdout.trim()) : null;
+}
+
+/** Whether agent `a` runs this repo's display (DASH-57): true or false when it names its root, null when it names none. */
+function ours(a, c) {
+  if (!a?.root) return null;
+  const here = repoOf(path.resolve(DIR, c.repo.root));
+  return here !== null && repoOf(a.root) === here;
+}
+
+/** The config as this kitchen's display service runs it: when the agent runs this repo's display, its port and root
+ *  in place of the config's defaults, which another kitchen's display may hold; the environment's own win. */
+function served(c) {
+  const a = agent(c);
+  if (!ours(a, c)) return c;
+  if (a.port && process.env.DASH_PORT === undefined) c.port = Number(a.port);
+  if (process.env.DASH_ROOT === undefined) c.repo = { ...c.repo, root: a.root };
   return c;
 }
 
@@ -360,15 +386,17 @@ async function chef() {
 
 /** Opens the display in the chef's canvas holding the owner key (CANVAS-3 in canvas.ts): in his Your view frame,
  *  2088 by 1104, beside the Executive chef frame, making either frame when the canvas has none; it closes a display
- *  window already in Your view (it may hold no key), then tidies the cooks under both. The display's size is put
- *  back once more at the end when anything left it smaller. */
+ *  window already in Your view (it may hold no key), then tidies the cooks under both. Both frames are this
+ *  kitchen's own (CANVAS-5): the Executive chef frame holding the terminal this runs in, and the Your view frame
+ *  holding this kitchen's display. The display's size is put back once more at the end when anything left it smaller. */
 async function openInCanvas(c, at) {
   const { canvas: cv, kitchen } = await chef();
   const run = (args) => canvas(...args);
   const before = cv.list(run);
-  const frame = before.find((n) => n.kind === "group" && !n.parent && n.title === VIEW);
   const host = new URL(at).host;
   const display = (n) => ["web", "browser"].includes(n.kind) && (n.title.includes(host) || n.title.endsWith(` · ${c.kitchen}`));
+  const session = process.env.NODETERM_NODE_ID ?? null;
+  const frame = cv.topOf(before, { session, display }).view;
   const old = frame ? before.filter((n) => n.parent === frame.id && display(n)) : [];
   canvas("open-browser", `--url=${at}`);
   const made = cv.list(run).find((n) => !before.some((b) => b.id === n.id));
@@ -376,8 +404,9 @@ async function openInCanvas(c, at) {
   if (old.length) canvas("close", `--node=${old.map((n) => n.id).join(",")}`);
   let frames;
   try {
-    ({ made: frames } = cv.showView(run, made.id));
-    cv.tidy(run, false, cv.recorded(path.join(path.resolve(DIR, c.repo.root), kitchen.NODES)));
+    const here = { session, display: (n) => n.id === made.id };
+    ({ made: frames } = cv.showView(run, made.id, here, frame?.id ?? null));
+    cv.tidy(run, false, cv.recorded(path.join(path.resolve(DIR, c.repo.root), kitchen.NODES)), here);
   } catch (e) {
     fail(e.message, `${DASH} open --canvas`, e.code ?? "canvas-call");
   }
@@ -463,7 +492,8 @@ async function status(c) {
   const up = await answers(w.url);
   console.log(pid ? `running, pid ${pid}: ${w.url}${up ? "" : " (not answering)"}` : up ? `not ours, but something answers on ${w.url}` : "stopped");
   console.log(`log: ${w.log}`);
-  console.log(`service: ${fs.existsSync(plistPath(c)) ? plistPath(c) : "none (dash service install)"}`);
+  const a = agent(c);
+  console.log(`service: ${!a ? "none (dash service install)" : ours(a, c) === false ? `none here; ${a.file} runs the display of another clone, ${a.root}` : a.file}`);
   process.exitCode = pid && up ? 0 : 1;
 }
 
@@ -471,6 +501,9 @@ const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 function service(c, sub) {
   const file = plistPath(c);
+  const a = agent(c);
+  if (ours(a, c) === false)
+    fail(`${file} runs the display of another clone, ${a.root}: this clone shares its kitchen name, ${c.kitchen}`, `give this clone its own kitchen in ${CONFIG}, then ${DASH} service ${sub ?? "install"}`, "other-clone");
   spawnSync("launchctl", ["bootout", `${domain()}/${label(c)}`], { stdio: "ignore" });
   if (sub === "remove") {
     fs.rmSync(file, { force: true });
