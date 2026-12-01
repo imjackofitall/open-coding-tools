@@ -111,6 +111,10 @@ test("every cook's brief ends with the same footer, whatever the coordinator wro
     assert.ok(sent.includes(`\n${line}\n`), line);
 });
 
+test("PONYTAIL-1 every brief tells the cook to use the ponytail skill at full", () => {
+  assert.ok(sentBrief("Fix the board.", "checks/OC1.sh").includes("\n- Use the ponytail skill at full on all your code: the smallest change that fully does the job.\n"));
+});
+
 test("the brief as sent and its check are kept in the order's records, in the main checkout", () => {
   // The active order is the one <order>-order.md in plans/; other plans and the archive folder are not orders.
   assert.deepEqual(activeOrders(["archive", "kitchen-and-team-order.md", "setup-tui-plan.md", "tui.md"]), ["kitchen-and-team"]);
