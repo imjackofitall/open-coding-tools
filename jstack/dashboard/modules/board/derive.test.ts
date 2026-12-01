@@ -97,7 +97,7 @@ test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, s
     ["A-4", ["mark Done", "2 checks to sign off"], 3],
     ["A-9", ["2 checks to accept"], 2],
     ["A-3", ["2 suggestions to answer"], 2],
-    ["A-2", ["approve, to move it to Ready"], 1],
+    ["A-2", ["approve it for Ready"], 1],
     ["A-7", ["proposed by executive chef, to refine or approve"], 1],
   ]);
   expect(todoOf(cards)).toBe(
