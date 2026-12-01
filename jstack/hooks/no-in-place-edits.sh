@@ -16,9 +16,6 @@
 # Bash only. Write and Edit are the route this points to. Any other tool fails
 # closed unless it only reads.
 #
-# There is deliberately no escape hatch. A hatch the agent can invoke itself is
-# not a constraint on the agent.
-#
 # Requirement: GATE-2 A tracked file changes only through the edit tools
 # `sed -i`, `perl -i`, `ruby -i`, and a redirect or `tee` onto a tracked file
 # MUST be refused. A redirect to a new or untracked file goes through.
@@ -27,9 +24,9 @@
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 
-case "$(tr '[:upper:]' '[:lower:]' <<<"$tool")" in
-  bash) ;;
-  read|grep|glob|ls|write|edit|multiedit|notebookedit) exit 0 ;;
+case "$tool" in
+  Bash) ;;
+  Read|Grep|Glob|LS|Write|Edit|MultiEdit|NotebookEdit) exit 0 ;;
   *) deny "Blocked: no-in-place-edits does not know the tool '$tool', so it refuses it." ;;
 esac
 
@@ -47,18 +44,9 @@ tracked() {
   git -C "$(dirname "$p")" ls-files --error-unmatch -- "$(basename "$p")" >/dev/null 2>&1
 }
 
-# One command per line: fd duplications (2>&1) and quotes dropped, parens
-# turned to spaces, then split on the control operators.
-segments=$(sed -E 's/[0-9]*>&[0-9-]+/ /g; s/&>/>/g; s/>\|/>/g' <<<"$cmd" \
-  | tr -d "\"'" \
-  | awk '{ gsub(/\|\||&&|;|\||&|\$\(|`/, "\n"); print }' \
-  | tr '()' '  ')
-
 while IFS= read -r seg; do
   words=()
   read -r -a words <<<"$seg" || true
-  n=${#words[@]}
-  [ "$n" -gt 0 ] || continue
 
   # A redirect over a tracked file, whatever the command.
   while IFS= read -r target; do
@@ -67,27 +55,7 @@ while IFS= read -r seg; do
 $ROUTE"
   done < <(grep -oE '>[[:space:]]*[^[:space:]<>]+' <<<"$seg")
 
-  # Step past wrappers to the command that actually runs.
-  i=0
-  while [ "$i" -lt "$n" ]; do
-    case "${words[i]}" in
-      '{'|'!'|then|do|else|if|while|until|*=*) i=$((i + 1)) ;;
-      sudo|command|builtin|exec|nohup|time|nice|env|xargs|bash|sh|zsh|dash)
-        i=$((i + 1))
-        while [ "$i" -lt "$n" ]; do
-          case "${words[i]}" in
-            -I|-n|-P|-L|-d|-E|-s|-u|-g) i=$((i + 2)) ;;
-            -*|*=*) i=$((i + 1)) ;;
-            *) break ;;
-          esac
-        done
-        ;;
-      *) break ;;
-    esac
-  done
-  [ "$i" -lt "$n" ] || continue
-  bin=${words[i]##*/}
-  bin=${bin#\\}
+  find_command || continue
 
   for a in "${words[@]:i+1}"; do
     case "$bin" in
@@ -127,6 +95,6 @@ $ROUTE"
       *) break ;;
     esac
   done
-done <<<"$segments"
+done < <(split_commands "$cmd")
 
 exit 0
