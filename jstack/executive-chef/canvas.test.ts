@@ -378,6 +378,52 @@ test("CANVAS-3 the display opens in a Your view made beside an Executive chef ma
   assert.deepEqual([t.byId(VIEW).x, t.byId(VIEW).y], [1608, 0]);
 });
 
+// plugin-studio's canvas on 2 December, before `dash open --canvas`: the chef's frame wider than the one made around
+// its terminal, and the cook row nodeterm left above it.
+const STUDIO_CHEF_FRAME = "group-mx4lvha1-bb9a5648";
+const SPEED = "group-mx55krjm-2ac556ac";
+const SPEED_COOKS = ["term-mx55kquo-89cd1745", "term-mx55l0o2-f7a4718a", "term-mx55lav4-c8df73e1"];
+const SPEED_MINE = new Set([SPEED, ...SPEED_COOKS]);
+const STUDIO_BEFORE = `${STUDIO_CHEF_FRAME} [group] Executive chef @ 0,568 1224×744
+${SPEED} [group] Plugin speed @ 0,0 2424×528
+${STUDIO_CHEF} [terminal] Executive chef @ 44,630 1152×648 in ${STUDIO_CHEF_FRAME} — WORKING
+${SPEED_COOKS[0]} [terminal] Every plugin: sound @ 828,62 768×432 in ${SPEED} — WORKING
+${SPEED_COOKS[1]} [terminal] Every plugin: screen @ 28,62 768×432 in ${SPEED} — WORKING
+${SPEED_COOKS[2]} [terminal] Every plugin: export @ 1628,62 768×432 in ${SPEED} — WORKING`;
+// The same canvas after it: Your view at 1704, inside the chef's frame (856..2080), and the cook row on Your view.
+const STUDIO_VIEW = "group-mx55u9z0-3453e49d";
+const STUDIO_AFTER = `${STUDIO_VIEW} [group] Your view @ 1704,0 2160×1200
+${STUDIO_CHEF_FRAME} [group] Executive chef @ 856,0 1224×744
+${SPEED} [group] Plugin speed @ 856,792 3192×1200
+${STUDIO_CHEF} [terminal] Executive chef @ 884,62 1152×648 in ${STUDIO_CHEF_FRAME} — WORKING
+${SPEED_COOKS[0]} [terminal] Every plugin: sound @ 1936,854 1028×1100 in ${SPEED} — WORKING
+${SPEED_COOKS[1]} [terminal] Every plugin: screen @ 884,854 1028×1100 in ${SPEED} — WORKING
+${SPEED_COOKS[2]} [terminal] Every plugin: export @ 2988,854 1028×1100 in ${SPEED} — WORKING
+browser-mx55u9fi-d08e07af [browser] Board · plugin-studio @ 1740,62 2088×1104 in ${STUDIO_VIEW}`;
+// `canvas tidy` there: this session is the chef's, and the display's title names the kitchen, not the folder.
+const STUDIO_HERE: Here = { session: STUDIO_CHEF, display: () => false };
+
+test("CANVAS-3 Your view is made at the Executive chef frame's right edge + 48 when that frame is wider than the default", () => {
+  const display = "browser-mx50new0-00000001";
+  const s = nodetermOf(`${STUDIO_BEFORE}\n${display} [browser] Board · plugin-studio @ 0,0 768×432`);
+  const { view } = showView(s.run, display, { session: STUDIO_CHEF, display: (n) => n.id === display });
+  assert.deepEqual([s.byId(view).x, s.byId(view).y], [0 + 1224 + 48, 568]);
+});
+
+test("CANVAS-3 tidy puts the cooks 48 below the lower of the Executive chef and Your view", () => {
+  const s = nodetermOf(STUDIO_AFTER);
+  tidy(s.run, false, SPEED_MINE, STUDIO_HERE);
+  assert.deepEqual([s.byId(SPEED).x, s.byId(SPEED).y], [856, 1200 + 48]);
+});
+
+test("CANVAS-3 no frame tidy places overlaps Your view or the Executive chef frame", () => {
+  const s = nodetermOf(STUDIO_AFTER);
+  tidy(s.run, false, SPEED_MINE, STUDIO_HERE);
+  const meets = (a: Node, b: Node) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const hits = [STUDIO_CHEF_FRAME, STUDIO_VIEW].filter((t) => meets(s.byId(SPEED), s.byId(t))).map((t) => s.byId(t).title);
+  assert.deepEqual(hits, []);
+});
+
 // Another kitchen on the same canvas, listed first: its Executive chef, taller than ours, and its Your view beside it
 // holding its display.
 const THEIRS = ["group-other1-0000000a", "term-other2-0000000b", "group-other3-0000000c", "web-other4-0000000d"];

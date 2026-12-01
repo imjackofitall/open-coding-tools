@@ -16,8 +16,6 @@
 # This is the complement of keep-paths-in-repo.sh, not a duplicate: that one
 # stops paths that escape the tree, this one stops paths that are absolute while
 # pointing back inside it.
-#
-# There is deliberately no escape hatch.
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 

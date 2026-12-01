@@ -1,6 +1,12 @@
 # Shared setup for the hooks. Sourced, not run.
 #
-# Sets: input (raw hook JSON), tool, cwd, root. Defines deny.
+# Sets: input (raw hook JSON), tool, cwd, root. Defines deny, split_commands
+# and find_command.
+#
+# There is deliberately no escape hatch in any hook. A hatch the agent can
+# invoke itself is not a constraint on the agent. When a hook blocks something
+# that genuinely needs to happen, that is a decision for the user, not a comment
+# the agent writes to talk its way past the check.
 
 input=$(cat)
 tool=$(jq -r '.tool_name // empty' <<<"$input")
@@ -21,6 +27,41 @@ case "$(printf '%s' "$tool" | tr '[:upper:]' '[:lower:]')" in
   glob) tool=Glob ;;
   ls) tool=LS ;;
 esac
+
+# Print a shell command one command per line: fd duplications (2>&1) and
+# quotes dropped, parens turned to spaces, then split on the control operators.
+split_commands() {
+  sed -E 's/[0-9]*>&[0-9-]+/ /g; s/&>/>/g; s/>\|/>/g' <<<"$1" \
+    | tr -d "\"'" \
+    | awk '{ gsub(/\|\||&&|;|\||&|\$\(|`/, "\n"); print }' \
+    | tr '()' '  '
+}
+
+# Step past wrappers in the array words to the command that actually runs. Sets
+# i to its index and bin to its bare name; fails when there is none.
+find_command() {
+  local n=${#words[@]}
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    case "${words[i]}" in
+      '{'|'!'|then|do|else|if|while|until|*=*) i=$((i + 1)) ;;
+      sudo|command|builtin|exec|nohup|time|nice|env|xargs|bash|sh|zsh|dash)
+        i=$((i + 1))
+        while [ "$i" -lt "$n" ]; do
+          case "${words[i]}" in
+            -I|-n|-P|-L|-d|-E|-s|-u|-g) i=$((i + 2)) ;;
+            -*|*=*) i=$((i + 1)) ;;
+            *) break ;;
+          esac
+        done
+        ;;
+      *) break ;;
+    esac
+  done
+  [ "$i" -lt "$n" ] || return 1
+  bin=${words[i]##*/}
+  bin=${bin#\\}
+}
 
 # Exit 2 blocks outside the permission flow: the reason on stderr goes to the
 # agent as the blocking message, and the user is never prompted about it.
