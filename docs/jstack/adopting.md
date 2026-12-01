@@ -75,7 +75,7 @@ private = ["work/"]
 
 `[tests] command` is how a finished plate is tested before it lands. `jstack integrate` runs it with bash from the root of a clean copy of the plate's commit, and lands only when it exits 0. A kitchen with no `[tests] command` lands nothing: integrate says so and stops before main moves.
 
-`[paths] private` lists what must never leave your machine, as paths from the repo's root (`work/` is the folder, `kitchen.config` the file). Git's pre-push gate refuses a push whose commits add or change any of them, naming each path and the commit that adds it. Add them to `.gitignore` too, so integrate keeps those records local instead of committing them. Leave the table out when your records may be public. A public repo lists more: open-coding-tools keeps `work/`, `.plans/`, `plans/`, `.omp/`, `kitchen.config`, `archive/` and `skills/` private.
+`[paths] private` lists what must never leave your machine, as paths from the repo's root (`work/` is the folder, `kitchen.config` the file). Git's pre-push gate refuses a push whose commits add or change any of them, naming each path and the commit that adds it. It reads the main checkout's kitchen.config, for `[git] emails` too, so a push from a station or worktree is checked against the same lists even when its own copy is older. integrate keeps the records it writes under them local instead of committing them. Add them to `.gitignore` too, so nothing else commits them by mistake. Leave the table out when your records may be public. A public repo lists more: open-coding-tools keeps `work/`, `.plans/`, `plans/`, `.omp/`, `kitchen.config`, `archive/` and `skills/` private.
 
 `commit learn` reads your last 300 commits and prints a `[commit]` section; read it before you add it.
 

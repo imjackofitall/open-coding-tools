@@ -220,25 +220,37 @@ test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, s
   );
   expect(todoOf([cards[0]!])).toBeNull();
 
-  // The sample: PS-5 is back for review with a check to sign off, PS-4 has a claimed check, the executive chef
-  // proposed PS-7 with five checks to accept, and PS-2 has a suggestion and a check, to approve.
+  // The sample: PS-5 is back for review with a check to sign off, the executive chef proposed PS-7 with five checks
+  // to accept, and PS-2 has a suggestion and a check, to approve. PS-4's claimed check is a command check: its
+  // command verifies it, so it waits on nobody here (VERIFY-3).
   if (!s.ok) throw new Error(s.why);
   expect(waitingOnYou(s.cards).map((c) => [c.id, forYou(c)])).toEqual([
     ["PS-5", 2],
-    ["PS-4", 1],
     ["PS-7", 5],
     ["PS-2", 2],
   ]);
-  expect(module.badge?.(s)).toBe(4);
+  expect(module.badge?.(s)).toBe(3);
   // The Overview's tile says the count and what it is, never "waiting on you" over another number.
   expect(module.tile?.(s)).toEqual({
-    label: "Mark 1 card Done, sign off 2 checks, accept or reject 5 suggested checks, answer 1 suggestion and approve 1 card for Ready",
-    value: 4,
+    label: "Mark 1 card Done, sign off 1 check, accept or reject 5 suggested checks, answer 1 suggestion and approve 1 card for Ready",
+    value: 3,
     tone: "warn",
-    metric: { value: 4, unit: "cards wait on you" },
+    metric: { value: 3, unit: "cards wait on you" },
   });
   expect(module.tile?.({ ...s, cards: [] })).toMatchObject({ label: "Nothing waits on you", value: 0, tone: "ok", metric: { value: 0 } });
   expect(module.text(s)[0]).toEqual(["waiting on you", "PS-5", "Preset names keep their accents", "mark Done; 1 check to sign off"]);
+});
+
+test("VERIFY-3 only a claimed look check waits on the chef, never a claimed command check", () => {
+  const command = { ...claimed("a1"), how: "command" as const, command: "npm test" };
+  const cards = [card({ id: "B-1", acceptance: [command] }), card({ id: "B-2", acceptance: [command, claimed("a2")] })];
+  expect(waitingOnYou(cards).map((c) => [c.id, asksOf(c).map((a) => a.what)])).toEqual([["B-2", ["1 check to sign off"]]]);
+});
+
+test("VERIFY-5 a review card with only command checks asks the chef nothing", () => {
+  const command = { ...claimed("a1"), how: "command" as const, command: "npm test", claim: null };
+  const cards = [card({ id: "C-1", status: "review", acceptance: [command] }), card({ id: "C-2", status: "review", acceptance: [command, { ...claimed("a2"), claim: null }] })];
+  expect([waitingOnYou(cards).map((c) => [c.id, forYou(c)]), todoOf(cards)]).toEqual([[["C-2", 1]], "Mark 1 card Done"]);
 });
 
 test("BOARD-5 the board opens as lanes by priority with Compact on and Done and the list off, and keeps the chef's choices", () => {

@@ -13,8 +13,6 @@
 # It blocks once: when stop_hook_active is set the agent has already been told,
 # and a second block would loop.
 #
-# There is deliberately no escape hatch.
-#
 # Requirement: GATE-5 A reply claims run, push or build state only with a command behind it
 # A final reply that states such a state MUST be blocked once unless a Bash
 # call in the same turn could show it.

@@ -33,9 +33,9 @@ the choice that can be undone, write a trail row saying so, and name the slot in
   only what is his ("Asking the chef").
 - **Check before you explain.** Read a tool's docs or run it before you tell him how it works. Not checked? Say
   "I don't know", then check. A wrong explanation costs more than none.
-- **Mind the machine.** Run `uptime` before a build, test run or lane. Load above the core count
-  (`sysctl -n hw.ncpu`) means one heavy run at a time: queue the next and do other work meanwhile. Never start
-  heavy runs in parallel.
+- **Mind the machine.** How many cooks run at once is yours to set: check `uptime` against the core count
+  (`sysctl -n hw.ncpu`) before you open more, and open fewer when load stays far above it. Never make a cook wait
+  for the load to drop: a cook that is ready runs its checks now, and a wait on load never ends while others run.
 - **Keep the line busy:** a line check on every event (below). No cook idle, none near its limit unseen, no two
   sharing files.
 - **Report outcomes, not activity:** what landed, what he can see now, what's next.

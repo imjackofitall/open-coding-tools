@@ -1,28 +1,15 @@
 #!/usr/bin/env node
-// jstack sync, check, hooks, card, station, commit, integrate and line-check: copy jstack's shared parts into a
-// kitchen, keep the copies honest, wire the gates into an agent runtime, work the board's cards, give each cook its
-// own working copy with a lease, commit each repo's way (commit.ts), and land a plate or check the line in one
-// command (executive-chef/integrate.ts, line-check.ts). Plain Node 24 or later runs it: no build, no deps.
-//
-// Kitchens copy jstack rather than link it (docs/jstack/adopting.md). sync copies the shared parts into
-// <kitchen>/kitchen/ and the kitchen display's into <kitchen>/dashboard/, and records a sha256 per copied file in
-// kitchen/jstack.lock. check refuses a copy whose hash no longer matches, because a change to a shared part lands
-// in jstack first. sync refuses too rather than overwrite a local edit. hooks wires the copied gates into an agent
-// runtime (<kitchen>/.claude/settings.json), or the git gates into git itself (core.hooksPath), which binds every
-// agent and the human alike. card is the agents' side of the board: a cook lists, shows, proposes, takes, claims,
-// suggests, hands to review and logs; the executive chef (--chef) also merges, moves, edits, archives, sets the
-// priority and size, splits, decides suggestions and undoes, every change the chef makes but a verdict (CARD-5).
-// It reads and writes cards through the one card library, dashboard/core/cards/, which needs the display's
-// dependencies (npm install); sync, check and hooks need nothing but Node.
-//
-// Every verb prints the envelope in CONTRACT.md with --json, and exits with its code.
+// jstack's command line: sync, check, hooks, card, station, canvas, commit, integrate and line-check. CONTRACT.md
+// holds each verb's arguments, envelope (--json) and exit codes, and `jstack <verb> --help` says what each does.
+// Kitchens copy jstack rather than link it (docs/jstack/adopting.md). Plain Node 24 runs it, no build. The card
+// verbs need the display's dependencies (npm install); the rest need only Node.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-// Types only: erased when Node runs this, so the paths need not hold in a kitchen (cardLibrary finds the files).
+// Types only, erased at run time, so the paths need not hold in a kitchen (cardLibrary finds the files).
 import type * as CardModule from "../dashboard/core/cards/card.ts";
 import type { Card } from "../dashboard/core/cards/card.ts";
 import type * as RulesModule from "../dashboard/core/cards/rules.ts";
@@ -30,6 +17,7 @@ import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import { NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { integrate } from "../executive-chef/integrate.ts";
+import { LANES, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
 import { isMain } from "./entry.ts";
@@ -37,14 +25,11 @@ import { q } from "./quote.ts";
 import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf, toMain } from "./submodule.ts";
 
 const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
-// The display's shared parts, copied to <kitchen>/dashboard/. The kitchen's own files there
-// (dash.config.ts, adapters/, modules/<kitchen>/) are never in this list, so sync never writes them.
 const DASH_PARTS = ["core", "app", "bin", "modules", "package.json", "tsconfig.json", "next.config.ts", "proxy.ts", "vitest.config.ts", "VERSION"].map(
   (p) => `dashboard/${p}`,
 );
 const SKIP = new Set([".DS_Store", "node_modules", ".next"]);
-// The display's own tests read jstack's fixtures, which a kitchen does not get, and a kitchen's build type-checks
-// every file in dashboard/: a copied test would fail it. So the display's tests stay in jstack.
+// A kitchen's build type-checks dashboard/, and the display's tests need jstack's fixtures, so they stay in jstack.
 const DASH_TEST = /\.test\.tsx?$/;
 const LOCK = "jstack.lock";
 const DONE = 0;
@@ -55,9 +40,7 @@ const HERE = fileURLToPath(import.meta.url);
 
 const SELF = `node ${q(HERE)}`;
 
-// Each gate's Claude Code hook event and matcher, as its header comment and code describe it: the Bash-only gates
-// on Bash; the gates that also read file writes on every write tool; status-claim on Stop; orders-check after a
-// write lands. The test pins these and fails when jstack ships a gate that is not here.
+// Each gate's hook event and matcher. The test fails when jstack ships a gate missing here.
 const WRITES = "Bash|Write|Edit|MultiEdit|NotebookEdit";
 const GATES: Record<string, [string, string | null]> = {
   "archive-not-delete": ["PreToolUse", "Bash"],
@@ -84,14 +67,12 @@ const envelope = (verb: string, exit: number, data: Data | null, errors: Err[], 
 const err = (code: string, message: string, fix: string): Err => ({ code, message, fix });
 const isFile = (p: string) => fs.statSync(p, { throwIfNoEntry: false })?.isFile() ?? false;
 
-// JSON as jstack has always written it (Python's json.dumps): non-ASCII escaped, so a lock written by an older
-// jstack and one written now hold the same bytes.
+// Python's json.dumps form, so a lock an older jstack wrote keeps the same bytes.
 const ascii = (s: string) => s.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 const sortKeys = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys((v as Data)[k])])) : v;
 export const dumps = (v: unknown, sorted = false) => ascii(JSON.stringify(sorted ? sortKeys(v) : v, null, 2));
 
-/** Every file in the shared parts, as {path relative to src: sha256}. */
 function files(src: string): Record<string, string> {
   const out: Record<string, string> = {};
   const walk = (rel: string) => {
@@ -111,11 +92,10 @@ function files(src: string): Record<string, string> {
   return out;
 }
 
-/** Where a lock entry lives, relative to the kitchen. Older locks hold only kitchen/ entries. */
+// Older locks name kitchen/ files without the prefix.
 const dest = (rel: string) => (rel.startsWith("dashboard/") ? rel : `kitchen/${rel}`);
 const readLock = (kitchen: string) => JSON.parse(fs.readFileSync(path.join(kitchen, "kitchen", LOCK), "utf8"));
 const syncCmd = (src: string, kitchen: string) => `${SELF} sync --from ${q(src)} --to ${q(kitchen)}`;
-// The next step is to land the edit in jstack, then sync it back out.
 const edited = (kitchen: string, rel: string, src: string) =>
   err("edited-in-place", `${dest(rel)} differs from ${LOCK}; land the change in jstack first`, `cp ${q(path.join(kitchen, dest(rel)))} ${q(path.join(src, rel))}`);
 
@@ -135,7 +115,6 @@ export function check(kitchenDir: string): Envelope {
   } catch (e) {
     return envelope("check", COULD_NOT_RUN, null, [err("no-lock", `cannot read ${lockPath}: ${(e as Error).message}`, `${SELF} sync --from <jstack dir> --to ${q(kitchen)}`)], sources);
   }
-  // sync stores where jstack was, relative to the kitchen, so the fix is exact.
   const src = lock.from ? path.join(kitchen, lock.from) : "<jstack dir>";
   const errors: Err[] = [];
   const drifted: string[] = [];
@@ -174,8 +153,7 @@ export function sync(srcDir: string, kitchenDir: string, allowUncommitted = fals
   const next = files(src);
   if (!Object.keys(next).length)
     return envelope("sync", COULD_NOT_RUN, null, [err("no-jstack", `${src} has none of ${PARTS.join(", ")}`, syncCmd("<jstack dir>", kitchen))], sources);
-  // The lock holds hashes, not a commit, so a copy of unfinished work would pass for jstack.
-  // Outside git (a downloaded release) there is nothing to check.
+  // The lock holds hashes, not a commit: a copy of unfinished work would pass for jstack. Outside git, nothing to check.
   const parts = [...PARTS, ...DASH_PARTS].filter((p) => fs.existsSync(path.join(src, p)));
   const dirty = spawnSync("git", ["-C", src, "status", "--porcelain", "--untracked-files=all", "--", ...parts], { encoding: "utf8" });
   if (dirty.status === 0 && dirty.stdout.trim() && !allowUncommitted) {
@@ -191,8 +169,7 @@ export function sync(srcDir: string, kitchenDir: string, allowUncommitted = fals
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
 
-  // A target whose content is neither what jstack last shipped nor what it ships now holds a local edit.
-  // Copying over it would lose that edit.
+  // Neither what jstack last shipped nor what it ships now: a local edit that a copy would lose.
   const errors: Err[] = [];
   for (const rel of [...new Set([...Object.keys(old), ...Object.keys(next)])].sort()) {
     const f = path.join(kitchen, dest(rel));
@@ -221,7 +198,7 @@ export function sync(srcDir: string, kitchenDir: string, allowUncommitted = fals
     fs.chmodSync(tmp, fs.statSync(path.join(src, rel)).mode & 0o777);
     fs.renameSync(tmp, f);
   }
-  // Safe: the check above proved each copy is unedited jstack content.
+  // Each was proved unedited above.
   for (const rel of removed) fs.rmSync(path.join(kitchen, dest(rel)), { force: true });
 
   const lock = { version, from: path.relative(kitchen, src) || ".", files: next };
@@ -236,7 +213,6 @@ export function sync(srcDir: string, kitchenDir: string, allowUncommitted = fals
 // settings.json alone, and change nothing on a second run.
 // Scenario: WHEN hooks runs twice on a settings file with the kitchen's own hooks THEN each gate is there once and the rest is unchanged.
 // Relied on: SYNC-5 wires every gate under its matcher once and leaves the rest
-/** Merge the copied gates into <kitchen>/.claude/settings.json, leaving every other entry alone. */
 export function hooks(kitchenDir: string, dryRun = false): Envelope {
   const kitchen = path.resolve(kitchenDir);
   const gatesDir = path.join(kitchen, "kitchen", "hooks");
@@ -298,7 +274,6 @@ export function hooks(kitchenDir: string, dryRun = false): Envelope {
 // run after jstack's, and change nothing on a second run.
 // Scenario: WHEN a kitchen with its own .githooks runs hooks --runtime git twice THEN core.hooksPath is kitchen/git-hooks and .githooks still runs.
 // Relied on: SYNC-6 wires git's hooks path once and keeps the kitchen's own hooks running
-/** Point git at the gates: core.hooksPath, keeping the path it had in jstack.hooks.chain. */
 export function gitHooks(kitchenDir: string, dryRun = false): Envelope {
   const kitchen = path.resolve(kitchenDir);
   const sources = [{ source: kitchen, readAt: now() }];
@@ -318,7 +293,7 @@ export function gitHooks(kitchenDir: string, dryRun = false): Envelope {
   return envelope("hooks", DONE, { runtime: "git", hooksPath: dir, was, chain, changed, dryRun }, [], sources);
 }
 
-// --- card: the agent's side of the board ----------------------------------------------------------------
+// --- card
 
 // Requirement: FIX-1 A refusal's fix line is a command that would succeed
 // A card refusal's fix line SHALL be the next command to run, one that succeeds as things stand, and MUST NOT be the
@@ -328,7 +303,6 @@ export function gitHooks(kitchenDir: string, dryRun = false): Envelope {
 // Scenario: WHEN card edit names an archived card, a check it does not have or a suggestion that is no check THEN each fix line exits 0, and once the card is brought back the edit goes through.
 // Scenario: WHEN an agent claims a ready card it has not taken, or the chef changes a card with uncommitted edits THEN the fix takes the card, or shows the edits.
 // Relied on: FIX-1 every refusal's fix line is a command that would succeed, never the refused one
-/** A card verb that cannot run (exit 2) or that the rules refuse (exit 3). `fix` is the next command. */
 class CardError extends Error {
   code: string;
   fix: string;
@@ -338,14 +312,13 @@ class CardError extends Error {
     this.fix = fix;
   }
 }
-const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "refused"];
+const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "self-verify", "not-landed", "untasted", "refused"];
 
 type Lib = { card: typeof CardModule; rules: typeof RulesModule; store: typeof StoreModule };
 let lib: Lib;
 
-/** The executive chef's verbs, each needing --chef (CARD-5): cooks only take, claim, review, propose, suggest and log. */
+/** Each needs --chef (CARD-5). */
 const CHEF_VERBS = ["merge", "move", "edit", "archive", "priority", "size", "split", "decide", "undo"];
-/** The card library: dashboard/core/cards/ beside jstack's cli/, or in the kitchen's dashboard/ beside kitchen/cli/. */
 async function cardLibrary(): Promise<Lib> {
   const top = path.dirname(path.dirname(HERE));
   const dash = [path.join(top, "dashboard"), path.join(path.dirname(top), "dashboard")].find((d) => isFile(path.join(d, "core", "cards", "store.ts")));
@@ -375,7 +348,6 @@ const summary = (c: Card, rel: string) => ({
   acceptance: { items: c.acceptance.length, claimed: c.acceptance.filter((i) => i.claim).length, verified: c.acceptance.filter((i) => i.verified?.result === "pass").length },
 });
 
-/** The cards' sort: area folder, then the ID's prefix and number. */
 const order = (rel: string): [string, string, number] => {
   const id = path.basename(rel, ".md");
   const cut = id.lastIndexOf("-");
@@ -386,7 +358,6 @@ const byOrder = (a: string, b: string) => {
   return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : x[2] - y[2];
 };
 
-/** The card's file, relative to the kitchen: the first `.plans/<area>/cards/<id>.md`, by area. */
 function find(root: string, id: string, fix: (rest: string) => string): string {
   if (!lib.card.ID.test(id)) throw new CardError("bad-id", `${id} is not a card id (like PS-12)`, fix("card list"));
   const plans = fs.statSync(path.join(root, ".plans"), { throwIfNoEntry: false })?.isDirectory() ? fs.readdirSync(path.join(root, ".plans"), { withFileTypes: true }) : [];
@@ -409,34 +380,28 @@ export type CardArgs = {
   body?: string;
   priority?: string;
   slice?: string[];
-  /** Each --check with its metric: the --command after it, or --how look. */
   checks?: Check[];
   estimate?: string;
   confidence?: string;
   why?: string;
-  /** card edit's --check, --how, --command and --why: a new metric for each acceptance item or open suggested check. */
   metrics?: Metric[];
   words?: string;
-  /** The executive chef's name, for his verbs (CARD-5). */
   chef?: string;
   back?: boolean;
   keep?: string;
+  at?: string;
 };
-/** One --check of card edit, with the --how, --command and --why after it. */
 type Metric = { check: string; how?: string; command?: string; why?: string };
 
-/** A card's slices section: a heading, then one line each. */
 const slicesOf = (slice: string[]) => `## Slices\n\n${slice.map((s) => `- ${s.trim()}`).join("\n")}`;
 const SLICES = /^## Slices\n\n(?:- .*(?:\n|$))*/m;
 
-/** A proposed card's words: the agent's body, its slices, and the priority it proposes, which only the chef sets. */
 function proposal(a: CardArgs): string {
   const parts = [a.body?.trim(), a.slice?.length ? slicesOf(a.slice) : "", a.priority ? `Proposed priority: ${a.priority}. The chef sets it.` : ""].filter(Boolean);
   return parts.length ? `${parts.join("\n\n")}\n` : "";
 }
 
-/** The words an agent suggests for a card: --words (with any --slice) as a whole new body, or --slice alone as a
- *  new slices section in the card's own words. */
+/** --slice alone replaces only the card's slices section. */
 function suggestedWords(a: CardArgs, body: string): string {
   if (a.words !== undefined) return proposal({ body: a.words, slice: a.slice });
   const section = `${slicesOf(a.slice ?? [])}\n`;
@@ -448,8 +413,6 @@ function suggestedWords(a: CardArgs, body: string): string {
 // main checkout's, as the cards live in .plans/, which git ignores, so no station has them.
 // Scenario: WHEN a cook runs card show from its station THEN it reads the card in the main checkout.
 // Relied on: CARD-8 card show and log from a station work the main checkout's cards
-/** The kitchen "here" names: `cwd`, or in a station (a worktree of the main checkout) the same folder in the main
- *  checkout. A submodule's or a plain folder's here stays itself. */
 function hereKitchen(cwd: string): string {
   const r = gitAt(cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir");
   if (r.status !== 0) return cwd;
@@ -459,7 +422,6 @@ function hereKitchen(cwd: string): string {
   return path.join(main, path.relative(tree, fs.realpathSync(cwd)));
 }
 
-/** The agent's side of a card. `a` holds the verb's arguments. */
 export async function card(verb: string, kitchen: string, a: CardArgs): Promise<Envelope> {
   const root = kitchen === "." ? hereKitchen(process.cwd()) : path.resolve(kitchen);
   const name = `card ${verb}`;
@@ -477,13 +439,11 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
         .map((p) => err("bad-card", `${p.file}: ${p.why}`, `git diff -- ${q(p.file)}`));
       const rows = cards
         .sort((x, y) => byOrder(x.file, y.file))
-        // An archived card is put away: never one for an agent to take.
         .filter((c) => !a.ready || (c.status === "ready" && !c.archived))
         .map((c) => summary(c, c.file));
       return envelope(name, errors.length ? ISSUES : DONE, { cards: rows }, errors, sources);
     }
     if (verb === "propose") {
-      // An agent's card is an idea with its agent set: the chef refines it, sets its priority and moves it on.
       const who = a.agent?.trim() ?? "";
       if (!who || /[\r\n]/.test(who)) throw new CardError("bad-text", "the agent's name must be one line of text", fix("card propose --help"));
       const estimate = a.estimate === undefined ? undefined : { range: a.estimate, confidence: a.confidence as CardModule.Confidence | undefined, why: a.why };
@@ -491,8 +451,6 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       sources.push({ source: c.file, readAt: now() });
       return envelope(name, DONE, { ...summary(c, c.file), did: c.log[0].text }, [], sources);
     }
-    // The executive chef's verbs: every change the chef makes on the board but a verdict, each signed as the
-    // executive chef, so the board's History shows it and the chef can undo it (CARD-5).
     if (CHEF_VERBS.includes(verb)) {
       const chef = a.chef?.trim() ?? "";
       if (!chef || /[\r\n]/.test(chef)) throw new CardError("bad-text", "the executive chef's name must be one line of text", fix(`card ${verb} --help`));
@@ -501,7 +459,7 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
         for (const c of cards) sources.push({ source: c.file, readAt: now() });
         return envelope(name, DONE, { cards: cards.map((c) => summary(c, c.file)), did: cards.map((c) => `${c.id} ${c.log[c.log.length - 1].text}`).join("; ") }, [], sources);
       };
-      // A refused undo names the later change to undo first (`first`): its fix is that undo, not this one again.
+      // A refused undo's fix is the later undo it names (FIX-1).
       if (verb === "undo")
         return many(
           await lib.store.undo(root, a.id ?? "", who).catch((e) => {
@@ -521,11 +479,9 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       };
       if (verb === "move") choose("lane", lib.card.STATUSES);
       if (verb === "priority") choose("priority", [...lib.card.PRIORITIES, "none"]);
-      // The chef and the docs say "accepted" and "rejected" as often as "accept" and "reject": either is the verdict.
+      // Both forms are in use.
       const verdict = ({ accept: "accepted", accepted: "accepted", reject: "rejected", rejected: "rejected" } as const)[a.text?.[1] ?? ""];
       if (verb === "decide" && !verdict) throw new CardError("bad-text", "say accept, accepted, reject or rejected", fix("card decide --help"));
-      // card edit --check: a new metric for each check named, in the same commit as any new title or words. A test
-      // is a command that proves it.
       const metrics: Action[] = (a.metrics ?? []).map((m) => {
         const how = m.how ?? (m.command !== undefined ? "command" : undefined);
         if (!how) throw new CardError("bad-text", `say how ${m.check} is proved: --how command, test or look`, fix("card edit --help"));
@@ -554,8 +510,9 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       const { file: _, ...c } = seen;
       return envelope(name, DONE, { ...c, path: rel }, [], sources);
     }
+    if (verb === "verify") return await verify(root, seen, a, fix, sources);
 
-    // The checks below run holding the card's lock, on the card as it is then; the library applies the change.
+    // These checks run under the card's lock, on the card as it is then.
     const line = (text: string | undefined, what: string) => {
       if (!text?.trim() || /[\r\n]/.test(text)) throw new CardError("bad-text", `${what} must be one line of text`);
       return text.trim();
@@ -570,7 +527,6 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       if (!i) throw new CardError("no-item", `${c.id} has no acceptance item ${a.item}`, fix(`card show ${c.id}`));
       return i;
     };
-    /** Who writes a suggestion or log line: --agent, else the card's agent. */
     const by = (c: Card) => {
       if (!(a.agent || c.agent)) throw new CardError("no-agent", `${c.id} has no agent; say who you are`, fix(`card ${verb} ${c.id} --agent <name> <text>`));
       line(a.agent || c.agent || "", "the agent's name");
@@ -596,8 +552,6 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
         },
         action: { do: "claim", item: a.item ?? "", result: a.result as "pass" | "fail", evidence: a.evidence ?? "", note: a.note?.trim() },
       },
-      // A suggestion is one of: checks for an idea card (as propose --check makes them), an estimate of its size,
-      // or a change in words.
       suggest: a.checks?.length
         ? { check: by, action: { do: "suggestChecks", checks: a.checks } }
         : a.words !== undefined || a.slice?.length
@@ -640,7 +594,6 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       const refused = REFUSALS.includes(c);
       const given = e instanceof CardError ? e.fix : "";
       const file = sources[0]?.source;
-      // A refusal's fix clears it, or shows the card as it is now: never the refused command again (FIX-1).
       const next =
         c === "archived"
           ? CHEF_VERBS.includes(verb) ? fix(`card archive ${q(a.id ?? "")} --back --chef ${q(a.chef?.trim() ?? "")}`) : fix("card list --ready")
@@ -651,7 +604,6 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       return envelope(name, refused ? REFUSED : COULD_NOT_RUN, null, [err(c, e.message, f)], sources);
     }
     if (code && /^E[A-Z]+$/.test(code)) {
-      // The nearest file or folder that is there, listed by itself: ls never reads into it.
       let there = path.resolve(root, (e as NodeJS.ErrnoException).path ?? ".");
       while (!fs.existsSync(there)) there = path.dirname(there);
       return envelope(name, COULD_NOT_RUN, null, [err("unreadable", e.message, `ls -ld ${q(there)}`)], sources);
@@ -660,22 +612,71 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
   }
 }
 
-// --- station: each cook's own working copy, with a lease ----------------------------------------------
+// Requirement: VERIFY-1 A command check verifies itself at a landed commit a taster passed
+// `card verify <ID> [aN] --agent <name> [--at <commit>]` SHALL run each command check with no verdict yet (or aN
+// alone) in a clean worktree of the commit, which MUST be on main and named by a taster's PASS (TASTE-1), and SHALL
+// write each one whose command passes verified pass, signed as the agent, with no owner key. A look check MUST stay
+// the chef's, and a name that worked the card or claimed the check MUST NOT verify it (rules.ts, apply).
+// Scenario: WHEN a check's command passes at a landed commit a taster passed THEN it is verified pass, by the agent.
+// Relied on: VERIFY-1 a command check whose command passes at a tasted landed commit is verified pass, signed as the agent
+// Relied on: VERIFY-1 nothing is verified at a commit no taster passed, off main, by the cook who worked it, or on a look check
 //
-// Cooks sharing one checkout deleted each other's files, blocked each other's commits and passed checks on
-// uncommitted work (work/faults.tsv, verified-in-dirty-checkout). So each slice gets a station: a worktree at
-// .stations/<slice>, a hidden folder git ignores, on the branch slice/<slice> made from main. A branch rather than
-// a detached head, so the slice's commits stay reachable once the worktree is gone, and the executive chef lands
-// the slice by name (executive-chef/playbooks/integrate.md).
-//
-// A submodule the main checkout has initialised gets its own worktree inside the station, on the submodule's own
-// slice/<slice> made from the commit the station's gitlink names. So the station's submodule commits go into the
-// main checkout's submodule object store, and landing one is a fast-forward there, never a fetch from a stray clone.
-//
-// The lease lives in the station's own git metadata (.git/worktrees/<slice>/jstack-lease.json): the station's
-// sandbox lets its cook read it, and it goes when the worktree does. The file names the holder and every cook that
-// ever held it; its mtime is the heartbeat. A beat only touches the mtime, so it can never write back a holder that
-// reclaim has just taken away.
+// Requirement: VERIFY-2 A failing command leaves its check unverified, its output the reason
+// A check whose command fails at the commit SHALL stay unverified, the card's log SHALL say so with the end of the
+// command's output, and the verb SHALL exit 1 naming the check.
+// Scenario: WHEN a check's command fails THEN it stays unverified and its log line holds the output.
+// Relied on: VERIFY-2 a failing command leaves its check unverified, with its output as the reason
+async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string) => string, sources: Source[]): Promise<Envelope> {
+  const who = a.agent?.trim() ?? "";
+  if (!who || /[\r\n]/.test(who)) throw new CardError("bad-text", "the agent's name must be one line of text", fix("card verify --help"));
+  const ref = a.at ?? MAIN;
+  const at = gitAt(root, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).stdout.trim();
+  if (!at) throw new CardError("bad-text", `${ref} is not a commit in ${root}`, fix("card verify --help"));
+  const short = at.slice(0, 12);
+  const verifyAt = (c: string) => fix(`card verify ${seen.id}${a.item ? ` ${a.item}` : ""} --agent ${q(who)} --at ${c}`);
+  const again = verifyAt(short);
+  // FIX-1: off main, verify at main's commit; untasted, line-check lists what waits on a taster.
+  if (gitAt(root, "merge-base", "--is-ancestor", at, MAIN).status !== 0)
+    throw new CardError("not-landed", `${short} is not on ${MAIN}: a check is verified at a landed commit`, verifyAt(gitAt(root, "rev-parse", "--short=12", MAIN).stdout.trim()));
+  if (!passes(root).some((p) => at.startsWith(p)))
+    throw new CardError("untasted", `no taster's PASS names ${short}: a taster who did not cook it writes \`PASS ${short}\` as the first line of ${LANES}/<lane>/verdict.md`, `cd ${q(root)} && ${SELF} line-check`);
+  const one = a.item ? seen.acceptance.find((i) => i.id === a.item) : undefined;
+  if (a.item && !one) throw new CardError("no-item", `${seen.id} has no acceptance item ${a.item}`, fix(`card show ${seen.id}`));
+  if (one?.verified) throw new CardError("verified", `${one.id} is already verified ${one.verified.result} by ${one.verified.by}`, fix(`card show ${seen.id}`));
+  const checks = one ? [one] : seen.acceptance.filter((i) => i.how === "command" && !i.verified);
+  const actor = { kind: "agent" as const, name: who };
+  // Refuse a look check or the cook's own card before any command runs.
+  for (const i of checks) lib.rules.apply(seen, { do: "verify", item: i.id, result: "pass" }, actor, now());
+  if (!checks.length) return envelope("card verify", DONE, { ...summary(seen, seen.file), did: "nothing to verify: every command check has its verdict" }, [], sources);
+
+  // A clean worktree, so the tree's own edits decide nothing; dependencies linked in as test.sh --at does.
+  const wt = path.join(root, ".scratch", "at.noindex", `${at}-${process.pid}`);
+  if (gitAt(root, "worktree", "add", "--quiet", "--detach", wt, at).status !== 0) throw new CardError("unreadable", `git cannot check out ${short} in ${wt}`, again);
+  let ran: { id: string; ok: boolean; out: string }[];
+  try {
+    for (const nm of ["node_modules", "jstack/dashboard/node_modules", "dashboard/node_modules"])
+      if (fs.existsSync(path.join(root, nm)) && fs.existsSync(path.dirname(path.join(wt, nm))) && !fs.existsSync(path.join(wt, nm))) fs.symlinkSync(path.join(root, nm), path.join(wt, nm));
+    ran = checks.map((i) => {
+      const r = spawnSync("bash", ["-c", i.command as string], { cwd: wt, encoding: "utf8", maxBuffer: 64 << 20 });
+      return { id: i.id, ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+    });
+  } finally {
+    gitAt(root, "worktree", "remove", "--force", wt);
+  }
+  const tail = (out: string) => out.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean).slice(-3).join(" / ").slice(-200) || "no output";
+  const actions: Action[] = ran.map((r) =>
+    r.ok ? { do: "verify", item: r.id, result: "pass", note: `its command passed at ${short}, which a taster passed` } : { do: "log", text: `${r.id} stays unverified: its command failed at ${short}: ${tail(r.out)}` },
+  );
+  const c = await lib.store.change(root, seen.id, actions, actor);
+  const failed = ran.filter((r) => !r.ok).map((r) => err("command-failed", `${r.id} stays unverified: its command failed at ${short}: ${tail(r.out)}`, again));
+  return envelope("card verify", failed.length ? ISSUES : DONE, { ...summary(c, c.file), did: c.log.slice(seen.log.length).map((l) => l.text).join("; ") }, failed, sources);
+}
+
+// --- station
+// Cooks sharing one checkout lost each other's work (work/faults.tsv, verified-in-dirty-checkout), so each slice gets
+// its own worktree (CONTRACT.md). A branch, not a detached head, so its commits outlive the worktree. A station's
+// submodule is a worktree of the main checkout's, so landing it is a fast-forward there. A beat only touches the
+// lease's mtime, so it never writes back a holder reclaim took.
 const STATIONS = ".stations";
 const MAIN = "main";
 const LEASE_FILE = "jstack-lease.json";
@@ -683,7 +684,6 @@ type Lease = { slice: string; holder: string | null; since: string; history: str
 type Station = { slice: string; dir: string; head: string; branch: string | null };
 export type StationArgs = { slice?: string; holder?: string; cwd?: string };
 
-/** A station verb that cannot run (exit 2) or is refused (exit 3). `fix` is the next command. */
 class StationError extends Error {
   exit: number;
   code: string;
@@ -696,7 +696,6 @@ class StationError extends Error {
   }
 }
 
-/** The main checkout's root, from anywhere in it or in one of its stations. */
 function repoRoot(cwd: string): string {
   const r = gitAt(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
   const common = r.stdout.trim();
@@ -705,7 +704,6 @@ function repoRoot(cwd: string): string {
   return fs.realpathSync(path.dirname(common));
 }
 
-/** Every worktree git knows in .stations/, by slice. */
 function stationsOf(root: string): Station[] {
   const home = path.join(root, STATIONS);
   const out: Station[] = [];
@@ -718,7 +716,6 @@ function stationsOf(root: string): Station[] {
   return out.sort((a, b) => (a.slice < b.slice ? -1 : 1));
 }
 
-/** The station cwd is in, when the slice is not named. */
 function stationHere(root: string, cwd: string): string {
   const top = gitAt(cwd, "rev-parse", "--show-toplevel").stdout.trim();
   if (top && path.dirname(fs.realpathSync(top)) === path.join(root, STATIONS)) return path.basename(top);
@@ -770,7 +767,7 @@ function dependencies(root: string, dir: string, subs: readonly string[]) {
   const cloned: string[] = [];
   const missing: string[] = [];
   const cp = process.platform === "darwin" ? ["-c", "-R"] : ["--reflink=auto", "-R"];
-  // A submodule's package.json is in its own index, not the station's.
+  // A submodule's package.json is in its own index.
   for (const [sub, pkg] of ["", ...subs].flatMap((sub) => gitAt(path.join(dir, sub), "ls-files", "-z", "--", ":(glob)**/package.json").stdout.split("\0").filter(Boolean).map((p) => [sub, p]))) {
     const rel = path.join(sub, path.dirname(pkg), "node_modules");
     const to = path.join(dir, rel);
@@ -803,12 +800,10 @@ function dependencies(root: string, dir: string, subs: readonly string[]) {
 // Relied on: STATION-5 a station's submodules are worktrees of the main checkout's, and land moves them before main
 // Relied on: STATION-5 a gitlink only the submodule's remote has is refused with a fix line that works
 const LAND_LOCK = "jstack-land.lock";
-/** One repo's land: main and HEAD from `was` (HEAD at main's commit, or behind it for a detached submodule) to `to`. */
 type Move = { repo: string; where: string; was: At; to: string };
 
-/** The fast-forward merge's own two steps in one repo: the checkout, from HEAD's commit, which writes nothing when a
- * change or untracked file is in its way, then the refs, only from where they were, so a commit made meanwhile is
- * never lost. */
+/** read-tree writes nothing when a change is in its way; the refs move only from where they were, so a commit made
+ *  meanwhile is never lost. */
 function fastForward(m: Move, slice: string, at: (p: string) => string) {
   gitAt(m.repo, "update-index", "-q", "--refresh");
   const tree = gitAt(m.repo, "read-tree", "-m", "-u", m.was.head, m.to);
@@ -845,7 +840,7 @@ function land(root: string, slice: string, at: (p: string) => string) {
       throw new StationError(REFUSED, "not-current", `${MAIN} has commits ${branch} does not: the cook merges ${MAIN} in, then the lanes run again`, `git -C ${at(station)} merge ${MAIN}`);
     data.commits = Number(gitAt(root, "rev-list", "--count", `${from}..${to}`).stdout);
 
-    // Each gitlink the slice moves, from `:oldmode newmode oldsha newsha status`, then the path.
+    // diff-tree -z: `:oldmode newmode oldsha newsha status`, then the path.
     const moves: Move[] = [];
     const raw = gitAt(root, "diff-tree", "-r", "-z", "--no-renames", from, to).stdout.split("\0");
     for (let i = 0; i + 1 < raw.length; i += 2) {
@@ -854,22 +849,20 @@ function land(root: string, slice: string, at: (p: string) => string) {
       const p = raw[i + 1];
       const repo = path.join(root, p);
       const where = `${p}: `;
-      // The station's submodule shares the main checkout's object store, so only the submodule's remote can have the
-      // commit; an uninitialised submodule is cloned first.
+      // The station's submodule shares this object store: only the remote can have the commit.
       if (!fs.existsSync(path.join(repo, ".git")))
         throw new StationError(REFUSED, "submodule-missing", `${branch} moves ${p}, which the main checkout has not initialised`, `git -C ${at(root)} submodule update --init -- ${q(p)}`);
       if (!rev(repo, subTo)) {
         const remote = gitAt(repo, "config", "--get", `branch.${MAIN}.remote`).stdout.trim() || "origin";
         throw new StationError(REFUSED, "submodule-missing", `${branch} moves ${p} to ${subTo.slice(0, 12)}, which the main checkout's ${p} does not have`, `git -C ${at(repo)} fetch ${q(remote)} ${subTo}`);
       }
-      // On main, or detached at it or behind it, as a recursing pull leaves it: the checkout moves to the landed
-      // commit with main, so a submodule whose main already names it can still have a checkout to move.
+      // A recursing pull leaves a submodule detached at or behind main; its checkout still moves with main.
       const head = landable(repo);
       if (!head)
         throw new StationError(REFUSED, "not-on-main", `${where}the main checkout's ${p} is not on ${MAIN}, nor detached at it or behind it`, toMain(repo, at(repo)));
       const subFrom = rev(repo, `refs/heads/${MAIN}`);
       if (subFrom === subTo && head === subTo) continue;
-      // Behind or diverged: a gitlink that does not descend from the submodule's main would undo its commits.
+      // A gitlink not descending from the submodule's main would undo its commits.
       if (gitAt(repo, "merge-base", "--is-ancestor", subFrom, subTo).status !== 0)
         throw new StationError(REFUSED, "not-current", `${where}${p}'s ${MAIN} has commits ${branch}'s ${p} does not: the cook merges it in, then the lanes run again`, `git -C ${at(path.join(station, p))} merge ${MAIN}`);
       moves.push({ repo, where, was: { main: subFrom, head }, to: subTo });
@@ -883,7 +876,7 @@ function land(root: string, slice: string, at: (p: string) => string) {
         landed.push(m);
       }
     } catch (e) {
-      // Put back each landed move: the refs, then the files, each only from where the land left them.
+      // Put each landed move back, refs then files.
       const stuck = landed
         .reverse()
         .filter((m) => moveMain(m.repo, { main: m.to, head: m.to }, m.was, "jstack station land: put back").status !== 0 || gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.was.head).status !== 0);
@@ -1005,7 +998,6 @@ export function station(verb: string, a: StationArgs): Envelope {
 
     if (verb === "land") return envelope(name, DONE, keepWorktrees(root, () => land(root, slice, at)), [], sources);
 
-    // done: it only removes. integrate lands; done never moves main (F43).
     const d = describe(root, s!);
     if (d.dirty) throw new StationError(REFUSED, "station-dirty", `${rel} has ${d.dirty} uncommitted changes`, `git -C ${at(s!.dir)} status --short`);
     const lacks = (dir: string, label: string, head: string) => {
@@ -1023,13 +1015,12 @@ export function station(verb: string, a: StationArgs): Envelope {
       const branch = gitAt(x.dir, "branch", "--show-current").stdout.trim();
       const rm = keepWorktrees(root, () => gitAt(x.repo, "worktree", "remove", x.dir));
       if (rm.status !== 0) throw new StationError(COULD_NOT_RUN, "not-removed", `${x.p}: ${rm.stderr.trim()}`, `git -C ${at(x.repo)} worktree list`);
-      // An empty folder, as worktree add left it: an unpopulated submodule, not a deleted one.
+      // Leave the empty folder: an unpopulated submodule, not a deleted one.
       fs.mkdirSync(x.dir);
       if (branch.startsWith("slice/")) gitAt(x.repo, "branch", "-D", branch);
     }
     const rm = keepWorktrees(root, () => gitAt(root, "worktree", "remove", s!.dir));
     if (rm.status !== 0) throw new StationError(COULD_NOT_RUN, "not-removed", rm.stderr.trim(), `git -C ${at(root)} worktree list`);
-    // Every commit on it is on main, so nothing is lost.
     if (s!.branch?.startsWith("slice/")) gitAt(root, "branch", "-D", s!.branch);
     return envelope(name, DONE, { slice, path: rel, branch: s!.branch, head: s!.head }, [], sources);
   } catch (e) {
@@ -1038,7 +1029,7 @@ export function station(verb: string, a: StationArgs): Envelope {
   }
 }
 
-// --- canvas: every cook's window in the one layout (executive-chef/canvas.ts) ---------------------------
+// --- canvas
 
 export function canvasTidy(dryRun = false): Envelope {
   const sources = [{ source: "nodeterm list --geometry=on", readAt: now() }];
@@ -1047,13 +1038,12 @@ export function canvasTidy(dryRun = false): Envelope {
     return envelope("canvas tidy", DONE, { calls, dryRun }, [], sources);
   } catch (e) {
     if (!(e instanceof NodetermError)) throw e;
-    // Only a missing nodeterm is fixed by moving to a nodeterm agent node; a refused call says what nodeterm said.
     const fix = e.code === "no-canvas" ? `${SELF} canvas tidy, from a nodeterm agent node` : `${SELF} canvas tidy --dry-run, to see each call it would make`;
     return envelope("canvas tidy", COULD_NOT_RUN, null, [err(e.code, e.message, fix)], sources);
   }
 }
 
-// --- the command line -----------------------------------------------------------------------------------
+// --- command line
 
 function printCard(env: Envelope) {
   const d = env.data as Data;
@@ -1092,8 +1082,7 @@ function printText(env: Envelope) {
   for (const e of env.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
 }
 
-// With --tell, standard output is the landing note alone, so `> agent://<agent>` sends it, and sends nothing when
-// there is none: the report goes to standard error.
+// With --tell, standard output is the landing note alone, so `> agent://<agent>` sends it.
 function printIntegrate(d: Data) {
   const out = d.tell ? console.error : console.log;
   if (d.dryRun) return out(`dry run: nothing changed\n${d.steps.map((s: string, i: number) => `${i + 1}. ${s}`).join("\n")}`);
@@ -1144,19 +1133,17 @@ function printCommit(env: Envelope) {
 }
 
 type Opt = { type: "string" | "boolean"; required?: boolean; multiple?: boolean; choices?: string[]; default?: string; meta?: string; help: string };
-/** `or`: groups of options that stand in for the `rest` words: give the words, or options from one group. */
+/** `or`: option groups that stand in for the `rest` words. */
 type Verb = { help: string; opts: Record<string, Opt>; args?: string[]; optional?: string; rest?: string; or?: string[][] };
 
 const KITCHEN: Opt = { type: "string", default: ".", meta: "KITCHEN_DIR", help: "the kitchen's root (default: here; in a station, the main checkout)" };
 const AGENT: Opt = { type: "string", meta: "NAME", help: "your name; defaults to the card's agent" };
 const CHEF: Opt = { type: "string", required: true, meta: "NAME", help: "the executive chef's name: these changes are his, signed as his, and the chef sees each in the board's History" };
-/** An agent's estimate of a card's size, as makersketch sizes work (.plans/areas/estimation.md). */
 const ESTIMATE: Record<string, Opt> = {
   estimate: { type: "string", meta: "RANGE", help: "your estimate of its size: a range in % of the chef's weekly limit, like 0.3-0.7; the chef never sizes" },
   confidence: { type: "string", choices: ["1", "2", "3", "4", "5"], help: "how sure you are of the estimate: 5, the same kind of work measured lately; 1, a guess" },
   why: { type: "string", meta: "LINE", help: "the estimate's reason: the work you compared it with, and the main risk" },
 };
-/** The checks an agent suggests, five a card, each with its metric. */
 const CHECK: Record<string, Opt> = {
   check: { type: "string", multiple: true, meta: "LINE", help: "one check you suggest as an acceptance item, for the chef to accept or reject; give five, each with its metric" },
   command: { type: "string", multiple: true, meta: "COMMAND", help: "the metric of the --check before it: the command that proves it" },
@@ -1227,6 +1214,16 @@ const VERBS: Record<string, Verb> = {
     or: [["check"], ["estimate"], ["words", "slice"]],
   },
   "card review": { help: "hand a doing card to a human: it moves to review", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"] },
+  "card verify": {
+    help: "run a card's command checks (or one) at a landed commit a taster passed: each that passes is verified pass, signed as you; each that fails stays unverified, its output in the log",
+    opts: {
+      agent: { ...AGENT, required: true, help: "your name: a taster or the executive chef, never the cook who worked the card" },
+      at: { type: "string", meta: "COMMIT", help: "the landed commit to run them at, which a taster's PASS names (default: main)" },
+      kitchen: KITCHEN,
+    },
+    args: ["CARD_ID"],
+    optional: "ACCEPTANCE_ID",
+  },
   "card log": { help: "add one line to the card's log", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"], rest: "TEXT" },
   "card merge": { help: "the executive chef's: merge the second card into the first, which takes its words and checks; the second is archived", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "OTHER_ID"] },
   "card move": { help: "the executive chef's: move a card to a lane; an idea to ready is approved, its proposed checks accepted", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "LANE"] },
@@ -1305,7 +1302,6 @@ const synopsis = (name: string, v: Verb) => {
   return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [v.or ? `{${[words, ...v.or.map(or)].join(" | ")}}` : words] : [])].join(" ")}`;
 };
 const GROUPS = ["card", "station", "canvas", "commit"];
-/** Every verb, or only a group's. */
 const topUsage = (group?: string) => {
   const verbs = Object.entries(VERBS).filter(([k]) => !group || k.startsWith(`${group} `));
   const heads = [...new Set(verbs.map(([k]) => k.split(" ")[group ? 1 : 0]))];
@@ -1316,9 +1312,7 @@ function usageError(usage: string, why: string): never {
   process.exit(2);
 }
 
-/** Each --check with the --command after it (the command that proves it), or --look and why no command can (or
- *  --how look, which the rules refuse for want of the reason). A check with no metric, or a metric with no check
- *  before it, is a usage error. */
+/** Each --check with its metric: --command, or --look and why no command can. */
 function checksOf(tokens: { kind: string; name?: string; value?: string }[], usage: string): Check[] | undefined {
   const out: { text: string; how: Check["how"] | null; command: string | null; why?: string }[] = [];
   for (const t of tokens) {
@@ -1380,7 +1374,6 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
     .filter(([k, o]) => o.required && r.values[k] === undefined)
     .map(([k]) => `--${k}`);
   const want = v.args ?? [];
-  // A verb's `or` options stand in for its rest words: one of them, and no room for the words.
   const given = v.or?.filter((g) => g.some((o) => r.values[o] !== undefined)) ?? [];
   if (given.length > 1) usageError(synopsis(name, v), `give one of ${given.map((g) => `--${g[0]}`).join(" or ")}, not both`);
   const rest = given.length ? undefined : v.rest;
@@ -1394,7 +1387,7 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
     r.values[k] ??= o.default;
   }
   if (!v.opts.check?.multiple) return { ...r.values, positionals: r.positionals };
-  // card edit's --check names a check to change; the others' --check is a new check's line.
+  // card edit's --check names an existing check; the others' a new one.
   const usage = synopsis(name, v);
   return { ...r.values, positionals: r.positionals, ...(name === "card edit" ? { metrics: metricsOf(r.tokens, usage) } : { checks: checksOf(r.tokens, usage) }) };
 }
@@ -1413,10 +1406,10 @@ export async function main(argv: string[]): Promise<number> {
   if (verb === "card") {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
-    const { agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, words, chef, back, keep } = a;
+    const { agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, words, chef, back, keep, at } = a;
     // card edit's --why belongs to each --check, in metrics.
     const why = sub === "edit" ? undefined : a.why;
-    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, why, words, chef, back, keep });
+    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, why, words, chef, back, keep, at });
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);

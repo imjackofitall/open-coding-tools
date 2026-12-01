@@ -24,12 +24,14 @@
 // Requirement: INTEGRATE-3 an order's records never pile up uncommitted
 // integrate SHALL commit, after the trail row, the uncommitted files under ORDERS and the trail it wrote to, by
 // explicit path in one `orders: ...` commit, and push it with main. It MUST NOT commit any other file, and MUST NOT
-// force in a path git ignores: a kitchen whose records are git-ignored (a public repo) keeps them local, and
-// integrate says "records kept local", naming them.
+// commit a path git ignores or kitchen.config's [paths] private names: a kitchen whose records are git-ignored (a
+// public repo), or private while .gitignore misses them, keeps them local, and integrate says "records kept local",
+// naming them, so the pre-push gate never refuses main for them (GATE-11).
 // Scenario: WHEN a brief, a trail row and a file of the chef's are uncommitted THEN the first two are committed and the chef's stays.
-// Scenario: WHEN the kitchen's records are git-ignored THEN nothing is committed and integrate says they are kept local.
+// Scenario: WHEN the kitchen's records are git-ignored, or under a [paths] private folder .gitignore misses, THEN nothing is committed and integrate says they are kept local.
 // Relied on: INTEGRATE-3 the order's records are committed and nothing else
 // Relied on: INTEGRATE-3 git-ignored records are kept local, never forced into a commit
+// Relied on: INTEGRATE-3 records kitchen.config's [paths] private names are kept local, even when .gitignore misses them
 //
 // Requirement: INTEGRATE-4 main is pushed only when every submodule commit it names is on that submodule's remote
 // integrate SHALL push, before main, every initialised submodule whose main is ahead of its remote's (its
@@ -58,7 +60,7 @@ import { gitNoRecurse, keepWorktrees } from "../cli/submodule.ts";
 import { append } from "../trail/trail.ts";
 import { emptiedBy, type Node, NodetermError, nodeterm, ours, parseList, recorded as openCookRecords, tidy } from "./canvas.ts";
 import { cookOf, git, LANDINGS, LANES, type Landing, mainRoot, NODES, ORDERS, overlaps, passes, processes, tasted } from "./kitchen.ts";
-import { configTable, sharedPaths } from "./measure.ts";
+import { kitchenConfig } from "./measure.ts";
 
 /** `tell`: the agent the landing note is for; with it the note is the CLI's only standard output, and only once pushed. */
 export type IntegrateArgs = { slice: string; keepOpen: boolean; dryRun: boolean; noRebuild: boolean; trail?: string; cwd?: string; tell?: string };
@@ -88,7 +90,7 @@ export function steps(slice: string, a: { keepOpen: boolean; noRebuild: boolean;
     a.keepOpen ? "close   skipped (--keep-open)" : "close   the cook's canvas window, if its cook has retired: by its recorded node, or the slice in its title; its area's frame too, in the same call, when it was the last window there",
     a.keepOpen ? "done    skipped (--keep-open)" : `done    jstack station done ${slice}, if its cook has retired`,
     `trail   ${trail}: integrate, ${slice}, landed, the commits and the test result: done once a taster's PASS in ${LANES}/ names the landed commit or the cook's head, untasted until then`,
-    `records commit the uncommitted files in ${ORDERS}/ and ${trail}, by path, as one "orders: ..." commit, and push it; any of those git ignores is kept local, never forced in`,
+    `records commit the uncommitted files in ${ORDERS}/ and ${trail}, by path, as one "orders: ..." commit, and push it; any of those git ignores or kitchen.config's [paths] private names is kept local, never forced in`,
     "tidy    jstack canvas tidy",
     `taste   the landing is recorded in ${LANDINGS}: line-check lists it until a taster's PASS names its commit`,
     a.tell ? `tell    ${a.tell}: what landed in jstack and why (the landed commits' subjects), as the only standard output, and only once main is pushed` : "tell    no one (--tell <agent> writes the note for other kitchens)",
@@ -175,8 +177,7 @@ const COULD_NOT_RUN = 2;
 const REFUSED = 3;
 
 /** The newest .tsv in kitchen.config's [paths.shared] trail folder: the order under way. */
-function currentTrail(root: string, config: string): string | null {
-  const dir = sharedPaths(config).trail;
+function currentTrail(root: string, dir: string | undefined): string | null {
   if (!dir || !fs.existsSync(path.join(root, dir))) return null;
   const tsv = fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith(".tsv"));
   const newest = tsv.map((f) => ({ f, t: fs.statSync(path.join(root, dir, f)).mtimeMs })).sort((a, b) => b.t - a.t || (a.f < b.f ? -1 : 1))[0];
@@ -218,10 +219,10 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   if (!s) return stop(COULD_NOT_RUN, "no-station", `there is no station ${a.slice}`, "jstack station list");
   const dir = path.join(root, s.path);
   const file = path.join(root, "kitchen.config");
-  const config = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-  const rebuild = configTable(config, "display").rebuild ?? null;
-  const command = configTable(config, "tests").command || null;
-  const trail = a.trail ?? currentTrail(root, config);
+  const config = kitchenConfig(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+  const rebuild = config.display.rebuild ?? null;
+  const command = config.tests.command || null;
+  const trail = a.trail ?? currentTrail(root, config.paths.shared.trail);
   const plan = steps(a.slice, a, command, trail ?? "<no trail: pass --trail>", rebuild);
   if (a.dryRun) return { exit: DONE, data: { slice: a.slice, dryRun: true, steps: plan, tell: a.tell ?? null }, errors: [], sources };
   if (!command) return stop(COULD_NOT_RUN, "no-tests", NO_TESTS, `add to ${file}: [tests] then command = "<the command that runs this kitchen's tests>"`);
@@ -366,13 +367,18 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   say(`trail   ${trail}`);
   append(path.join(root, trail), trailRow(a.slice, land, tests!, issues, wasTasted));
 
-  // The order's records and the trail, by path: the chef's own uncommitted edits stay his. Status lists no ignored
-  // file, so records a kitchen keeps out of git stay local, never forced in; integrate says so.
-  const local = [ORDERS, trail].filter((p) => git(root, "check-ignore", "-q", "--", p).status === 0);
-  if (local.length) say(`records kept local: ${local.join(", ")} git-ignored`);
+  // The order's records and the trail, by path: the chef's own uncommitted edits stay his. Records git ignores, or
+  // that [paths] private names (as the pre-push gate reads it), stay local, never forced in; integrate says so.
+  const privates = config.paths.private.map((e) => e.replace(/^\.?\/+|\/+$/g, ""));
+  const isPrivate = (rel: string) => privates.some((p) => rel === p || rel.startsWith(`${p}/`));
+  const ignored = [ORDERS, trail].filter((p) => git(root, "check-ignore", "-q", "--", p).status === 0);
+  const kept = [ORDERS, trail].filter((p) => isPrivate(p) && !ignored.includes(p));
+  if (ignored.length) say(`records kept local: ${ignored.join(", ")} git-ignored`);
+  if (kept.length) say(`records kept local: ${kept.join(", ")} private in kitchen.config's [paths]`);
+  const local = [...ignored, ...kept];
   const status = git(root, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--", ORDERS, trail);
   const records = parseStatus(status.stdout)
-    .filter((e) => e.change !== "conflict")
+    .filter((e) => e.change !== "conflict" && !isPrivate(e.path))
     .map((e) => e.path);
   let recorded = false;
   if (records.length) {

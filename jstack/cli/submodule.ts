@@ -1,18 +1,5 @@
-// A kitchen whose code sits in a submodule, with submodule.recurse=true in its git config, as plugin-studio's is.
-// Stations must never break the main checkout under the other cooks, and three things did:
-//
-// - `git submodule update` in a station (a cook's, or any command that runs it) rewrites a core.worktree it finds in
-//   the submodule's shared config, .git/modules/<sub>/config, to the station's path, so every `git -C <sub>` in the
-//   main checkout failed "cannot chdir". It writes none when there is none, and git finds each checkout's work tree
-//   from its .git file without one. So the main checkout's submodule keeps no core.worktree: station new and each
-//   station step unset it before they start and after they end. A station's submodule is a worktree with its own git
-//   dir (.git/modules/<sub>/worktrees/<slice>), and with no core.worktree to find, git run in a station writes none.
-//   Station new turns recursion off in the station's own worktree config too; station new and line-check refuse a
-//   repointed one, naming the fix.
-// - A recursing checkout or pull in the main checkout leaves its submodule detached at the commit main's gitlink
-//   names, which is the submodule's main or, once the submodule's main has moved on, behind it. So land takes a
-//   submodule detached at its main or behind it, moves its main by ref, and moves the detached checkout to the
-//   landed commit: it never switches or reattaches the shared checkout.
+// For a kitchen whose code sits in a submodule with submodule.recurse=true in its git config, as plugin-studio's does:
+// a station must never break the main checkout's submodule under the other cooks.
 //
 // Requirement: STATION-6 a station never repoints the main checkout's submodule
 // jstack's station new, land and done and integrate's merges SHALL run git with -c submodule.recurse=false, and MUST
@@ -63,7 +50,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { configTable } from "../executive-chef/measure.ts";
+import { kitchenConfig } from "../executive-chef/measure.ts";
 import { q } from "./quote.ts";
 
 const MAIN = "main";
@@ -184,7 +171,7 @@ export function noRecurseIn(root: string, station: string) {
 /** Links each ignored private path of the main checkout into the station; returns those it linked. */
 export function linkPrivate(root: string, station: string): string[] {
   const config = path.join(root, "kitchen.config");
-  const local = fs.existsSync(config) ? Object.values(configTable(fs.readFileSync(config, "utf8"), "paths.local")) : [];
+  const local = fs.existsSync(config) ? Object.values(kitchenConfig(fs.readFileSync(config, "utf8")).paths.local) : [];
   const linked: string[] = [];
   for (const p of [...new Set([...PRIVATE, ...local])]) {
     const to = path.join(station, p);

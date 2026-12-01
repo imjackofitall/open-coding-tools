@@ -115,9 +115,12 @@ addEventListener("DOMContentLoaded", () => {
     figure ? figure.prepend(hint) : (box.closest(".sk.table") ?? box).before(hint);
     return hint;
   };
-  // Wider means its content, not scrollWidth: a Sketchbook frame's offset shadow is drawn inside a
-  // code block and reaches a few pixels past it, which scrollWidth counts.
+  // A code block's code is its scroller, and the frame's offset shadow sits outside it, so its
+  // scrollWidth is honest. Elsewhere wider means its content, not scrollWidth: that shadow is drawn
+  // inside the box and reaches a few pixels past it, which scrollWidth counts.
   const wider = (box) => {
+    const code = box.querySelector(":scope > code");
+    if (code && getComputedStyle(code).overflowX !== "visible") return code.scrollWidth > code.clientWidth + 1;
     const r = box.getBoundingClientRect();
     const edge = r.left + box.clientLeft - box.scrollLeft + box.clientWidth - parseFloat(getComputedStyle(box).paddingRight);
     return [...box.children].some((c) => c.getBoundingClientRect().right > edge + 1);

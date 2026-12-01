@@ -110,6 +110,10 @@ body.dots{
 .sk > *{position:relative;z-index:1}
 .sk.tint::after{background:var(--tint,var(--paper))}
 .sk.flat::before{display:none}
+/* Not in the source system: the surface is inset 0 on the block, so a scrolling block slides it
+   away. The block stays still and its code scrolls. */
+pre.sk{overflow:visible}
+pre.sk > code{display:block;overflow-x:auto}
 
 /* ============================================================
    TYPE

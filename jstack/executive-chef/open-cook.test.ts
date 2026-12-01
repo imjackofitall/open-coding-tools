@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { groupId, nodeId, parseList } from "./canvas.ts";
 import { parsePs } from "./kitchen.ts";
+import { kitchenConfig } from "./measure.ts";
 import {
   activeOrders,
   clash,
@@ -29,7 +30,6 @@ import {
   sentBrief,
   settle,
   startCook,
-  teamCook,
   type Want,
   unsaid,
 } from "./open-cook.ts";
@@ -90,9 +90,9 @@ test("refuses a slice that is not a name, and a launch line the terminal would c
 });
 
 test("the cook command is [team]'s cook, not another table's or cook_env", () => {
-  assert.equal(teamCook(CONFIG), "omp --auto-approve --config .omp/cook.yml --max-cost 10");
-  assert.equal(teamCook('[other]\ncook = "no"\n[team] # the team\ncook_env = []\ncook = "yes" # cook\n'), "yes");
-  assert.throws(() => teamCook('[other]\ncook = "no"\n[team]\ncoordinator = "omp"\n'), /no cook/);
+  assert.equal(kitchenConfig(CONFIG).team.cook, "omp --auto-approve --config .omp/cook.yml --max-cost 10");
+  assert.equal(kitchenConfig('[other]\ncook = "no"\n[team] # the team\ncook_env = []\ncook = "yes" # cook\n').team.cook, "yes");
+  assert.equal(kitchenConfig('[other]\ncook = "no"\n[team]\ncoordinator = "omp"\n').team.cook, undefined);
 });
 
 test("every cook's brief ends with the same footer, whatever the coordinator wrote", () => {
@@ -154,6 +154,13 @@ test("the usage prints only for an argument the command line got wrong", () => {
   const later = openCook("ZZ9", "--brief", "no/such/brief.md", "--check", "no/such/check.sh", "--area", "Probe", "--title", "x", "--dry-run");
   assert.deepEqual([later.status, later.stderr.includes("usage:")], [1, false]);
   assert.match(later.stderr, /no\/such\/brief\.md is not a file/);
+});
+
+test("CLI-1 open-cook answers when run through a symlinked folder, as /tmp is on macOS", () => {
+  const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "open-cook-")), "linked");
+  fs.symlinkSync(fileURLToPath(new URL(".", import.meta.url)), link);
+  const r = spawnSync(process.execPath, [path.join(link, "open-cook.ts"), "--help"], { encoding: "utf8" });
+  assert.deepEqual([r.status, r.stdout.includes("usage:")], [0, true], r.stderr);
 });
 
 test("a brief's Owns line gives the paths it owns, notes and the sentences after it left out", () => {
@@ -282,7 +289,7 @@ const SENT_IR1 = "/k/.scratch/orchestration/sent/IR1.md";
 const PS = `  4242 Tue Dec  1 12:19:12 2026 omp --auto-approve --config .omp/cook.yml --max-cost 25 @${SENT_IR1}
   4300 Tue Dec  1 12:20:00 2026 -zsh
   4311 Tue Dec  1 12:21:00 2026 omp --auto-approve --config .omp/cook.yml --max-cost 10 @/k/.scratch/orchestration/sent/L-IR1.md`;
-const COOK = teamCook(CONFIG);
+const COOK = kitchenConfig(CONFIG).team.cook!;
 
 test("COOK-1 a station whose cook is still running is refused, even after reclaim", () => {
   // The lease is not asked: reclaim releases it while the cook's process runs on.
@@ -397,6 +404,8 @@ test("COOK-4 with no nodeterm the cook runs in the background, its output logged
     const said = `cook got @${path.join(root, ".scratch/orchestration/sent/AL1.md")}`;
     for (let i = 0; i < 50 && !fs.readFileSync(log, "utf8").includes(said); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     assert.equal(fs.readFileSync(log, "utf8"), `${said}\n`);
+    // A check run from the station root finds the main checkout's orchestration files by their usual path.
+    assert.equal(fs.realpathSync(path.join(root, ".stations/AL1/.scratch/orchestration/sent/AL1.md")), path.join(root, ".scratch/orchestration/sent/AL1.md"));
     // The log is git-ignored, so the station stays clean for the cook's own commits.
     assert.equal(spawnSync("git", ["-C", path.join(root, ".stations/AL1"), "status", "--porcelain"], { encoding: "utf8" }).stdout, "");
   } finally {

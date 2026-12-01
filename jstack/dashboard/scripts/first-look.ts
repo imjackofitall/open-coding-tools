@@ -18,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
+import { isMain } from "../../cli/entry.ts";
 import { ask, lastObject, median } from "./cold-read.ts";
 
 type Badge = number | string | null;
@@ -282,7 +283,7 @@ async function main() {
   if (!pass) process.exitCode = 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   // Could not run is 2, never 1: a lane must tell a failing page from a check that never got to judge one.
   main().catch((e) => {
     console.error(`first-look: ${e instanceof Error ? e.message : String(e)}`);

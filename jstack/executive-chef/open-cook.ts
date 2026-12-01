@@ -17,11 +17,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { isMain } from "../cli/entry.ts";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
 import { areaFrame, areaName, type Call, groupId, guard, keep, list, NodetermError, nextSlot, nodeId, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
 import { EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
-import { sharedPaths } from "./measure.ts";
+import { kitchenConfig } from "./measure.ts";
 import { check as readyGate, take } from "./ready-gate.ts";
 
 const STATIONS = ".stations";
@@ -80,7 +81,8 @@ The station is a separate copy, so the cook's environment points back at the mai
 
 The check runs from the station's root: COOK_CHECK changes into the station first, so a check's relative paths
 (git diff, jstack/test.sh, ...) test the cook's work, wherever the cook's session happens to be. The check file
-itself is read from the main checkout, so the cook can't change the bar it is held to.
+itself is read from the main checkout, so the cook can't change the bar it is held to. The station's ${ORCH} is a
+link to the main checkout's, so a check can name its files from the station root too.
 
 --brief and --check are relative to the main checkout's root, wherever you run this.
   --card     the Ready card the cook works: node jstack/cli/jstack.ts card list --ready.
@@ -93,21 +95,6 @@ itself is read from the main checkout, so the cook can't change the bar it is he
              never call nodeterm.
 
 Run it from the main checkout or any of its stations. In a nodeterm agent node the cook opens on the canvas.`;
-
-/** kitchen.config's [team] cook: the command that starts a cook. */
-export function teamCook(text: string): string {
-  let team = false;
-  for (const raw of text.split("\n")) {
-    const line = raw.trim();
-    if (line.startsWith("[")) {
-      team = /^\[\s*team\s*\]\s*(#.*)?$/.test(line);
-      continue;
-    }
-    const m = team && /^cook\s*=\s*"([^"\\]*)"\s*(#.*)?$/.exec(line);
-    if (m) return m[1];
-  }
-  throw new Error('kitchen.config: [team] has no cook = "<command>" line');
-}
 
 export type Want = { root: string; slice: string; brief: string; check: string; cook: string; todos: string; cost?: number };
 export type Plan = { station: string; env: [string, string][]; cmd: string; sent: string };
@@ -132,6 +119,7 @@ Every cook, every slice:
 - You finish when your check passes: \`bash -c "$COOK_CHECK"\` runs ${check} from your station's root.
 - Your brief's Reader: line is who the work is for, and its Chef: line is what the chef asked, in his own words. Build for that reader and those words: where they leave a choice open, make the one you can undo and say so, never a guess at what he meant.
 - Never stop to wait for a reply: send your note and keep working; your turn ends only when you are finished.
+- Never wait for the machine to go quiet or its load to drop: run your checks as soon as you're ready, alongside other cooks. How many cooks run at once is the executive chef's call, not yours.
 `;
 }
 
@@ -419,15 +407,16 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
     throw new Error(`${brief} lacks ${missing.map((l) => `a line ${l}`).join(", ")}. A brief names what it owns, so no two cooks change one file, who the work is for and the chef's own words, so the cook builds what he asked, not a guess`);
   const kc = path.join(root, "kitchen.config");
   if (!fs.existsSync(kc)) throw new Error(`no kitchen.config in ${root}: open-cook runs in a kitchen, whose kitchen.config names its [team] cook and [paths.shared] todos`);
-  const config = fs.readFileSync(kc, "utf8");
-  const todos = sharedPaths(config).todos;
+  const config = kitchenConfig(fs.readFileSync(kc, "utf8"));
+  const todos = config.paths.shared.todos;
   if (!todos) throw new Error('kitchen.config: [paths.shared] has no todos = "<folder>"');
   const owned = owns(text) ?? [];
   const merged = merges(text);
   const stations = station("list", { cwd: root }).data?.stations ?? [];
   const hit = clash(owned, [slice, ...merged], stations, (s: { slice: string; path: string; head: string }) => stationChanges(root, path.join(root, s.path), s.head));
   if (hit) throw new Error(`station ${hit.slice} has changed ${hit.files.join(", ")}, which ${brief} owns: land or finish ${hit.slice} first, or give this slice other files (a brief that merges it says so: Merges: slice/${hit.slice})`);
-  const cook = teamCook(config);
+  const cook = config.team.cook;
+  if (!cook) throw new Error('kitchen.config: [team] has no cook = "<command>" line');
   const p = plan({ root, slice, brief, check, cook, todos, cost });
   const alive = liveCook(cooks(cook), slice, cook, p.station, p.sent);
   if (alive) throw new Error(alive);
@@ -476,6 +465,10 @@ the cook, in ${p.station}:
   if (!made.data) return made.exit;
   const took = await take(root, { card, serves }, holder);
   fs.mkdirSync(path.dirname(p.sent), { recursive: true });
+  // A check runs from the station root and may name the orchestration files from there, as it would in the main checkout.
+  const orch = path.join(p.station, ORCH);
+  fs.mkdirSync(path.dirname(orch), { recursive: true });
+  if (!fs.existsSync(orch)) fs.symlinkSync(path.join(root, ORCH), orch);
   const sent = sentBrief(text, check);
   fs.writeFileSync(p.sent, sent);
   const records = kept ? keepWithOrder(root, kept, slice, sent, check) : [];
@@ -535,4 +528,4 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

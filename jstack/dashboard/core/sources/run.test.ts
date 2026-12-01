@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, expect, test } from "vitest";
 import { changed } from "../changed";
-import { latest, now, ranLog, register, setRoot } from "./run";
+import { latest, now, peek, register, setRoot } from "./run";
 
 const scratch = path.resolve(import.meta.dirname, "../../../../.scratch/test/d2");
 fs.mkdirSync(scratch, { recursive: true });
@@ -10,15 +11,19 @@ const root = fs.mkdtempSync(path.join(scratch, "run-"));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 setRoot(root);
 
-// node itself is the program, so the tests need nothing installed and no shell.
+// node itself is the program, so the tests need nothing installed and no shell. Each command adds a line to its log
+// in the root as it runs, so a test counts runs by their effect.
 const node = process.execPath;
-const echo = [node, "-e", "process.stdout.write(process.argv.slice(1).join('|'))"];
+const logged = (log: string, code: string) => [node, "-e", `require("fs").appendFileSync("${log}", "ran\\n"); ${code}`];
+const runs = (log: string) => fs.readFileSync(path.join(root, log), "utf8").split("\n").length - 1;
+const echo = logged("echo.log", "process.stdout.write(process.argv.slice(1).join('|'))");
+fs.writeFileSync(path.join(root, "echo.log"), "");
 register({
   echoAny: { argv: echo, arg: /^.+$/, ttl: 0 },
   echoId: { argv: echo, arg: /^[A-Z]+-\d+$/, ttl: 60_000 },
   plain: { argv: echo, ttl: 60_000 },
   save: { argv: [node, "-e", "process.stdin.pipe(process.stdout)"], input: true, ttl: 0 },
-  cwd: { argv: [node, "-e", "process.stdout.write(process.cwd())"], ttl: 60_000 },
+  cwd: { argv: logged("cwd.log", "process.stdout.write(process.cwd())"), ttl: 60_000 },
 });
 
 test("a command line, a shell script or an unregistered name is refused", () => {
@@ -27,16 +32,19 @@ test("a command line, a shell script or an unregistered name is refused", () => 
   expect(() => register({ bad: { argv: ["bash", "-c", "rm -rf ~"], ttl: 1 } })).toThrow(/no shell scripts/);
   expect(() => register({ plain: { argv: ["git", "status"], ttl: 1 } })).toThrow(/already registered/);
   expect(() => latest("git status; rm -rf ~")).toThrow(/not an allowed command/);
+  expect(() => peek("rm")).toThrow(/not an allowed command/);
   return expect(now("rm")).rejects.toThrow(/not an allowed command/);
 });
 
 test("an argument outside the pattern, a missing one or one the command takes none of is refused before anything runs", async () => {
-  const ran = ranLog.length;
+  const ran = runs("echo.log");
   for (const arg of ["INV-1; rm -rf ~", "INV-1\n--exec=x", "--upload-pack=x", ""]) expect(() => latest("echoId", arg)).toThrow(/not allowed/);
   expect(() => latest("echoId")).toThrow(/not allowed/);
   expect(() => latest("plain", "x")).toThrow(/not allowed/);
   await expect(now("echoId", "$(id)")).rejects.toThrow(/not allowed/);
-  expect(ranLog.length).toBe(ran);
+  // Nothing signals a run that should not have started: give one time to land.
+  await sleep(300);
+  expect(runs("echo.log")).toBe(ran);
 });
 
 test("an allowed argument reaches the program as one literal entry, never through a shell", async () => {
@@ -55,13 +63,14 @@ test("a write runs only through now(), with its input on stdin", async () => {
 
 test("a read runs once per TTL from the root, and the cached result is served in between", async () => {
   expect(latest("cwd")).toEqual({ done: false });
-  const runs = () => ranLog.filter((l) => l.includes("process.stdout.write(process.cwd())")).length;
-  await expect.poll(() => latest("cwd").done).toBe(true);
+  await expect.poll(() => peek("cwd").done).toBe(true);
   expect(latest("cwd")).toMatchObject({ code: 0, stdout: fs.realpathSync(root) });
-  expect(runs()).toBe(1);
+  // Nothing signals a run that should not have started: give one time to land.
+  await sleep(300);
+  expect(runs("cwd.log")).toBe(1);
   // A shorter pace from the caller refreshes it.
   latest("cwd", undefined, -1);
-  expect(runs()).toBe(2);
+  await expect.poll(() => runs("cwd.log")).toBe(2);
 });
 
 test("after a write, every cached read runs again at once and `refreshed` says when it has landed", async () => {

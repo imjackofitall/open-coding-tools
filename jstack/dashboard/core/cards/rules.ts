@@ -1,13 +1,5 @@
-// What may change a card, and who may change it. Pure: a card and an action in, the new card out, or
-// Refused with the reason in plain words. The store (store.ts) and jstack's CLI (cli/jstack.ts) apply these rules.
-//   Humans do the deciding: they edit the words and the acceptance items, set the priority, move cards, decide
-//   suggestions and give the verdicts. Only a human, or the executive chef for him, moves a card to ready or done;
-//   done needs every item verified pass. The chef never sizes a card: an agent estimates it, and he may change the estimate.
-//   An agent may propose a card (a new idea, `agent` set to its name, no priority and no acceptance items, perhaps
-//   with checks it suggests and its estimate), take a ready card (to doing, `agent` set to its name), move its own
-//   card from doing to review, claim items on its own card, suggest changes, suggest checks on an idea card,
-//   estimate an idea card the chef has not sized himself, and add to the log. Nothing else. A suggested check is
-//   only words until a human accepts it: then it is an acceptance item, the human's.
+// What may change a card, and who may change it: the blocks below and docs/jstack/board.md say it. Pure: a card and
+// an action in, the new card or Refused out. The store (store.ts) and jstack's CLI (cli/jstack.ts) apply these rules.
 //
 // Requirement: CARD-4 One approval readies an idea with every check proposed for it
 // The chef's approval of an idea SHALL, in one write, make each open check an agent proposed for it an acceptance
@@ -19,7 +11,7 @@
 // Requirement: CARD-5 The executive chef edits the board for the chef; cooks only take, claim and hand back
 // An agent acting as the executive chef SHALL make every change the chef makes on the board (merge, split, archive,
 // reword, priority, size, decide a suggestion, move between lanes, approve) except a verdict: only a human passes
-// or fails a check, and Done still needs every check passed. A cook (any other agent) MUST be refused these. Each
+// or fails a look check, and Done still needs every check passed. A cook (any other agent) MUST be refused these. Each
 // executive chef change SHALL carry the executive chef's proof and name, so the chef sees it in the board's History
 // and can undo it.
 // Scenario: WHEN the executive chef merges two cards THEN one commit holds both, signed as the executive chef.
@@ -33,12 +25,11 @@
 // Relied on: CARD-5 undoing an undo puts the change back, and every undo names the change itself, never an undo
 import type { Card, Confidence, Estimate, Item, Priority, Status } from "./card.ts";
 
-/** `chef`: an agent acting as the executive chef, for the human: every change he makes but a verdict. */
+/** `chef`: an agent acting as the executive chef, for the human (CARD-5). */
 export type Actor = { kind: "human" | "chef" | "agent"; name: string };
 
-/** A change the rules refuse, or a write that cannot land. The message is for the human; `code`, when set,
- *  names the refusal for a script (jstack's CLI puts it in its envelope); `first`, when set, is the commit to undo
- *  before this undo can land, and `what` its subject, so a page can name it as its History does. */
+/** A refusal, or a write that cannot land. `code` names it for a script; `first` is the commit to undo before
+ *  this undo can land, and `what` its subject. */
 export class Refused extends Error {
   code?: string;
   first?: string;
@@ -64,29 +55,24 @@ export type Action =
   | { do: "claim"; item: string; result: "pass" | "fail"; evidence: string; note?: string | null }
   | { do: "suggest"; text: string }
   | { do: "suggestChecks"; checks: Check[] }
-  /** New words for the card's body, which replace them when the chef accepts. */
   | { do: "suggestWords"; text: string }
-  /** On a check, `text`, `how`, `command` and `why` accept it in the human's own words and metric. */
+  /** On a check, `text`, `how`, `command` and `why` are the human's own words and metric. */
   | { do: "decide"; suggestion: string; state: "accepted" | "rejected"; text?: string; how?: Item["how"]; command?: string | null; why?: string | null }
   | { do: "verify"; item: string; result: "pass" | "fail"; note?: string | null }
   | { do: "log"; text: string }
-  /** The chef's approval of an idea, in one step: every check its agents propose becomes his, and it goes Ready. */
   | { do: "approve" }
-  /** The chef's: off the lanes and out of Waiting on you, its file and ID kept; or back again. */
   | { do: "archive"; archived: boolean }
-  /** Takes in another card's words and checks, as a merge does; that card is archived in the same write. */
+  /** A merge: the other card is archived in the same write. */
   | { do: "absorb"; from: Pick<Card, "id" | "title" | "body" | "acceptance"> }
-  /** Undo: the card as `to` holds it, its log kept whole with the line `said` (`undid <sha> (…)` or `put back <sha>
-   *  (…)`). `to` is null when the undone write made the card: a card is never deleted, so it is archived. */
+  /** Undo. `to` is null when the undone write made the card: a card is never deleted, so it is archived. */
   | { do: "restore"; to: Card | null; said: string };
 
-const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "suggestWords", "estimate", "log"];
+const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "suggestWords", "estimate", "verify", "log"];
 const HUMAN_ONLY_MOVES: Status[] = ["idea", "ready", "done"];
 
 const no = (why: string, code?: string): never => {
   throw new Refused(why, code);
 };
-/** One line of text, trimmed; refused when empty or longer than `max`. */
 export function oneLine(v: string, what: string, max = 300): string {
   const t = v.trim();
   if (!t) no(`${what} is empty`, "bad-text");
@@ -96,9 +82,8 @@ export function oneLine(v: string, what: string, max = 300): string {
 }
 const next = (ids: string[], letter: string) => `${letter}${Math.max(0, ...ids.map((id) => Number(id.slice(1)) || 0)) + 1}`;
 
-/** A check an agent suggests, with its metric: the command that proves it, or `look` with the reason no command can. */
 export type Check = { text: string; how: Item["how"]; command?: string | null; why?: string | null };
-/** How many checks an agent suggests for a card, each researched: the chef asked for five. */
+/** The chef asked for five. */
 export const CHECKS = 5;
 
 // Requirement: CARD-7 Checks carry their metric: automatic first, at most one look check a card, kept last
@@ -115,7 +100,7 @@ export const CHECKS = 5;
 // Relied on: CARD-7 the look check is numbered last: an added check, an approval and a metric change keep ids in order
 const RULE = "checks carry their metric: automatic first, at most one look check a card, kept last";
 
-/** A check's metric: the command that proves it, or `look` with the reason no command can (CARD-7). Throws Refused. */
+/** A check's metric (CARD-7). Throws Refused. */
 function metric(k: { text: string; how?: Item["how"] | null; command?: string | null; why?: string | null }): Pick<Item, "how" | "command" | "why"> {
   const how = k.how ?? "look";
   if (how === "command") return { how, command: command({ how, command: k.command }) };
@@ -123,7 +108,7 @@ function metric(k: { text: string; how?: Item["how"] | null; command?: string | 
   return { how, command: null, why: oneLine(k.why!, "The reason no command can prove it") };
 }
 
-/** An agent's set of suggested checks: five, each one line with its metric, at most one a look check, put last. Throws Refused. */
+/** An agent's suggested checks (CARD-7). Throws Refused. */
 export function checkSet(checks: readonly Check[]): { text: string; how: Item["how"]; command: string | null; why?: string }[] {
   if (checks.length !== CHECKS) no(`Suggest ${CHECKS} checks, each with its metric; this has ${checks.length}`, "bad-checks");
   const set = checks.map((k) => {
@@ -135,7 +120,7 @@ export function checkSet(checks: readonly Check[]): { text: string; how: Item["h
   return [...set.filter((k) => k.how !== "look"), ...looks];
 }
 
-/** A range in % of the chef's week as an estimate gives it, "0.3-0.7" (or one number); refused unless it reads as one. */
+/** "0.3-0.7" or one number, in % of the chef's week; refused unless it reads as one. */
 export function range(v: string): string {
   const m = /^(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?\s*%?$/.exec(v.trim()) ?? no(`"${v}" is not a range in % of the week, like 0.3-0.7`, "bad-text");
   const [lo, hi] = [m[1]!, m[2] ?? m[1]!];
@@ -144,20 +129,23 @@ export function range(v: string): string {
   return lo === hi ? lo : `${lo}-${hi}`;
 }
 
-/** An estimate by `who`: an agent's carries its confidence and reason; the chef's (or the executive chef's for him)
- *  is the range alone. Throws Refused. */
+/** An agent's estimate carries its confidence and reason; the chef's is the range alone. Throws Refused. */
 export function estimateBy(e: { range: string; confidence?: Confidence | null; why?: string | null }, who: Actor, at: string): Estimate {
   if (who.kind !== "agent") return { range: range(e.range), confidence: null, why: null, by: who.name, at };
   if (!e.confidence) no("An estimate needs its confidence, 1 to 5", "bad-text");
   return { range: range(e.range), confidence: e.confidence!, why: oneLine(e.why ?? "", "The estimate's reason"), by: who.name, at };
 }
 
-/** The size in the chef's words: "0.3–0.7% of the week". */
 export const sizeOf = (e: Estimate) => `${e.range.replace("-", "–")}% of the week`;
-/** An estimate as the log keeps it, so the actual can be set beside it later. */
+/** As the log keeps it, so the actual can be set beside it later. */
 export const estimated = (e: Estimate) => (e.confidence ? `estimated ${sizeOf(e)}, confidence ${e.confidence}: ${e.why}` : `set the size to ${sizeOf(e)}`);
 
-/** Can this actor move this card to `to`? null if so, else why not (a page greys out the lane with it). */
+// Requirement: VERIFY-4 The executive chef moves a card whose checks all passed to Done
+// The executive chef SHALL move a card whose every check is verified pass to Done, signed as him, so the chef sees
+// it in the board's History and can undo it. A card with a check not verified pass MUST stay out of Done.
+// Scenario: WHEN a card's command checks all verified pass THEN the executive chef moves it to Done, and its undo puts it back.
+// Relied on: VERIFY-4 the executive chef moves a card whose checks all passed to Done, and its undo puts it back
+/** null if `who` may move the card to `to`, else why not (a page greys out the lane with it). */
 export function canMove(card: Card, to: Status, who: Actor): string | null {
   if (card.status === to) return `${card.id} is already in ${to}`;
   if (who.kind === "agent") {
@@ -175,36 +163,42 @@ export function canMove(card: Card, to: Status, who: Actor): string | null {
   return null;
 }
 
-/** The items waiting for a human's verdict: claimed, not yet verified. */
-export const waiting = (card: Card) => card.acceptance.filter((i) => i.claim && !i.verified);
+// Requirement: VERIFY-3 Only a look check waits on the chef
+// A claimed check SHALL wait on the chef (in Waiting on you and its sign-off count) only when it is a look check. A
+// command check MUST NOT: its command, run by `jstack card verify` at a tasted commit, gives its verdict (VERIFY-1).
+// Scenario: WHEN a card has a claimed command check and a claimed look check THEN only the look check waits on the chef.
+// Relied on: VERIFY-3 only a claimed look check waits on the chef, never a claimed command check
+export const waiting = (card: Card) => card.acceptance.filter((i) => i.how === "look" && i.claim && !i.verified);
 
-/** The checks an agent suggested that wait on a human to accept or reject. */
 export const suggestedChecks = (card: Card) => card.suggestions.filter((s) => s.kind === "check" && s.state === "open");
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** One part of a card a change makes: a field, or an acceptance item or suggestion by its ID (a2, s3). */
+/** A pass `card verify` wrote, which needs no owner key (VERIFY-1): a command check with no verdict before (`o`),
+ *  its claim untouched, passed by a name that did not work the card or claim the check. */
+const ran = (o: Item | undefined, i: Item, c: Card) =>
+  i.how === "command" && i.verified?.result === "pass" && !o?.verified && same(o?.claim ?? null, i.claim) && ![c.agent, i.claim?.by].includes(i.verified.by);
+
+/** A field, or an item or suggestion by its ID (a2, s3). */
 const part = (c: Card, name: string): unknown =>
   /^a\d+$/.test(name) ? c.acceptance.find((i) => i.id === name) : /^s\d+$/.test(name) ? c.suggestions.find((s) => s.id === name) : c[name as keyof Card];
 
-/** The parts the change from `was` to `now` made: each field but the log and when, and each acceptance item and
- *  suggestion by its ID, so a change to one suggestion is not a change to another. */
+/** By ID, so a change to one suggestion is not a change to another. The log and `updated` are left out. */
 export function partsChanged(was: Card, now: Card): string[] {
   const fields = Object.keys({ ...was, ...now }).filter((k) => !["id", "file", "log", "updated", "acceptance", "suggestions"].includes(k));
   const ids = (k: "acceptance" | "suggestions") => [...new Set([...was[k], ...now[k]].map((x) => x.id))];
   return [...fields, ...ids("acceptance"), ...ids("suggestions")].filter((p) => !same(part(was, p), part(now, p)));
 }
 
-/** A list with the entry `id` as `was` held it: gone when `was` is undefined, at its old place `at` when `now` lost it. */
+/** `was` undefined removes the entry; one `now` lost goes back at `at`. */
 function put<T extends { id: string }>(now: readonly T[], id: string, was: T | undefined, at: number): T[] {
   if (!was) return now.filter((x) => x.id !== id);
   if (now.some((x) => x.id === id)) return now.map((x) => (x.id === id ? was : x));
   return [...now.slice(0, at), was, ...now.slice(at)];
 }
 
-/** `now` with the change from `before` to `after` taken back: each part it made as `before` held it, every other
- *  part as `now` holds it, so a later change to another field, item or suggestion stays. `held`: the parts it made
- *  that `now` no longer holds as it left them, so a later change still in force made them; the undo waits on it. */
+/** `now` with only the parts the change made taken back, so a later change elsewhere stays. `held`: the parts a
+ *  later change still in force holds; the undo waits on it. */
 export function revert(before: Card, after: Card, now: Card): { card: Card; held: string[] } {
   const made = partsChanged(before, after);
   const card: Card = { ...now };
@@ -216,17 +210,15 @@ export function revert(before: Card, after: Card, now: Card): { card: Card; held
   return { card, held: made.filter((p) => !same(part(now, p), part(after, p))) };
 }
 
-/** What an undo's subject (`card: ` or not) says it did, `undid` or `put back`, and the change it names: always a
- *  change itself, never another undo, since an undo of an undo puts that change back. Several cards one undo
- *  changed are named together (`PS-1, PS-2 undid …`). Null for any other subject. */
+/** An undo's subject read: `undid` or `put back`, and the change's sha, never another undo's. Null for any other
+ *  subject. */
 export function undoOf(subject: string): { verb: "undid" | "put back"; sha: string } | null {
   const m = /^(?:card: )?\S+(?:, \S+)* (undid|put back) ([0-9a-f]{7,40}) \(/.exec(subject);
   return m ? { verb: m[1] as "undid" | "put back", sha: m[2]! } : null;
 }
 
-/** Why the change from `was` to `now` is one only a human makes, or null when an agent's verbs could have made
- *  it: propose an idea, take a ready card, claim its items, hand it to review, suggest, log. Git's commit gate asks
- *  this of every card a commit changes, and a human-only change needs the owner's key. `was` is null for a new card. */
+/** Why only a human makes this change, or null when an agent's verbs could have. Git's commit gate asks it of every
+ *  card a commit changes; a human-only change needs the owner's key. `was` is null for a new card. */
 export function humanOnly(was: Card | null, now: Card): string | null {
   // An agent's estimate has its confidence; the chef's has none, and no agent replaces it.
   const agents = (e: Estimate | null) => !!e && e.confidence !== null;
@@ -236,7 +228,7 @@ export function humanOnly(was: Card | null, now: Card): string | null {
     if (now.acceptance.length) return "it makes a new card with acceptance items";
     if (now.archived) return "it makes a new card archived";
     if (now.estimate && (!agents(now.estimate) || now.estimate.by !== now.agent)) return "it makes a new card with a size its agent did not estimate";
-    // A proposal may carry the checks its agent suggests, still open: they are not acceptance items until a human accepts them.
+    // An agent's proposed checks stay open suggestions until a human accepts them.
     if (now.suggestions.some((s) => s.kind !== "check" || s.state !== "open" || s.by !== now.agent)) return "it makes a new card with suggestions other than its agent's open checks";
     return null;
   }
@@ -251,11 +243,10 @@ export function humanOnly(was: Card | null, now: Card): string | null {
   for (const [n, i] of now.acceptance.entries()) {
     const o = was.acceptance[n]!;
     if (o.text !== i.text || o.how !== i.how || o.command !== i.command || o.why !== i.why) return `it changes the words of ${i.id}`;
-    // A new claim clears the verdict; nothing else an agent does touches it.
-    if (!same(o.verified, i.verified) && !(i.verified === null && !same(o.claim, i.claim))) return `it gives the verdict on ${i.id}`;
+    // A new claim clears the verdict; nothing else an agent does touches it but a pass its command gave.
+    if (!same(o.verified, i.verified) && !(i.verified === null && !same(o.claim, i.claim)) && !ran(o, i, now)) return `it gives the verdict on ${i.id}`;
   }
-  // An agent's newer set of suggestions closes its open ones of the same kind as replaced; nothing else an agent
-  // does changes a suggestion already made.
+  // An agent's newer set closes its open suggestions of the same kind as replaced; nothing else changes one.
   const added = now.suggestions.slice(was.suggestions.length);
   for (const [n, s] of was.suggestions.entries()) {
     const t = now.suggestions[n];
@@ -269,28 +260,22 @@ export function humanOnly(was: Card | null, now: Card): string | null {
   return null;
 }
 
-/** Why the change from `was` to `now` is one only the human makes, not even the executive chef for him: a verdict.
- *  Git's gate asks this of a human-only change signed as the executive chef. */
+/** Why not even the executive chef makes this change: a verdict. Git's gate asks it of a human-only change signed as
+ *  him. */
 export function ownerOnly(was: Card | null, now: Card): string | null {
   for (const i of now.acceptance) {
     const o = was?.acceptance.find((x) => x.id === i.id);
-    // A new claim clears the verdict; only a human gives one.
-    if (i.verified && !same(o?.verified ?? null, i.verified)) return `it gives the verdict on ${i.id}`;
+    if (i.verified && !same(o?.verified ?? null, i.verified) && !ran(o, i, now)) return `it gives the verdict on ${i.id}`;
   }
   return null;
 }
 
-/** The card after `action` by `who` at time `at`, with `updated` and the log line set. Throws Refused. */
+/** The card after `action` by `who` at `at`, its log line added. Throws Refused. */
 export function apply(card: Card, action: Action, who: Actor, at: string): Card {
   if (who.kind === "agent" && !AGENT_MAY.includes(action.do))
-    no(
-      action.do === "verify"
-        ? "agents never verify; a human gives the verdict"
-        : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : action.do === "archive" ? "archive a card" : action.do === "approve" ? "approve a card" : "change acceptance items or priority"}`,
-    );
+    no(`agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : action.do === "archive" ? "archive a card" : action.do === "approve" ? "approve a card" : "change acceptance items or priority"}`);
   if (who.kind === "human" && action.do === "claim") no("claims are an agent's; a human verifies");
   if (who.kind === "chef" && (action.do === "verify" || action.do === "claim")) no("the executive chef never claims or gives a verdict: a cook claims, a human verifies");
-  // An archived card is put away: nothing changes it but bringing it back, or a line in its log.
   if (card.archived && !["archive", "log", "restore"].includes(action.do)) no(`${card.id} is archived; bring it back from the archive first`, "archived");
   const c: Card = { ...card, acceptance: card.acceptance.map((i) => ({ ...i })), suggestions: card.suggestions.map((s) => ({ ...s })) };
   const item = (id: string) => c.acceptance.find((i) => i.id === id) ?? no(`${card.id} has no acceptance item ${id}`);
@@ -343,7 +328,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       if (/^a\d+$/.test(action.check)) {
         unlocked();
         const i = item(action.check);
-        // A new metric needs a new claim and a new verdict, as new words do.
+        // A new metric needs a new claim and verdict.
         const to: Item = { id: i.id, text: i.text, ...metric({ ...action, text: i.text }), claim: null, verified: null };
         c.acceptance = c.acceptance.map((x) => (x.id === i.id ? to : x));
         said = `changed how ${i.id} is checked from ${proof(i)} to ${proof(to)}`;
@@ -352,7 +337,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
         if (s.kind !== "check" || s.state !== "open") no(`${s.id} is not an open suggested check; only a check has a metric`);
         const to = { id: s.id, by: s.by, at: s.at, kind: s.kind, text: s.text, ...metric({ ...action, text: s.text }), state: s.state };
         said = `changed how ${s.id} is checked from ${proof(s)} to ${proof(to)}`;
-        // CARD-7: a suggested check made the look check goes last, taking the next id, so ids stay in order.
+        // CARD-7: a suggested check made the look check goes last, with the next id.
         if (to.how === "look" && s !== c.suggestions.at(-1)) {
           const id = next(c.suggestions.map((x) => x.id), "s");
           c.suggestions = [...c.suggestions.filter((x) => x !== s), { ...to, id }];
@@ -372,7 +357,6 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       if (why) no(why);
       c.status = action.to;
       if (who.kind === "agent" && action.to === "doing") c.agent = who.name;
-      // Back to the start or the queue: no agent holds it any more.
       if (who.kind !== "agent" && ["idea", "ready"].includes(action.to)) c.agent = null;
       said = who.kind === "agent" && action.to === "doing" ? "took the card" : `moved to ${action.to}`;
       break;
@@ -380,7 +364,6 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     case "claim": {
       if (card.agent !== who.name || !["doing", "review"].includes(card.status)) no(`only the agent working ${card.id} claims its items, while it is in doing or review`);
       const i = item(action.item);
-      // A new claim needs a new verdict.
       i.claim = { result: action.result, evidence: oneLine(action.evidence, "The evidence"), by: who.name, at, note: note(action.note) };
       i.verified = null;
       said = `claimed ${i.id}: ${action.result}`;
@@ -393,8 +376,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       break;
     }
     case "suggestChecks": {
-      // A check is suggested while the chef still shapes the card, so he can accept it before it goes Ready. A new
-      // set replaces the agent's open checks: they close as replaced, never left for the chef to reject.
+      // A new set closes the agent's open checks as replaced, so the chef never rejects them.
       if (card.status !== "idea") no(`${card.id} is ${card.status}; checks are suggested on an idea card`);
       const set = checkSet(action.checks);
       const old = c.suggestions.filter((s) => s.kind === "check" && s.state === "open" && s.by === who.name);
@@ -408,7 +390,6 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       break;
     }
     case "suggestWords": {
-      // The agent's newer words replace its open ones, so the chef only ever answers its latest.
       if (card.status === "done") no(`${card.id} is done; its words stay as they are`);
       const text = action.text.trim() ? action.text : no("The suggested words are empty", "bad-text");
       if (text.length > 100_000) no("The suggested words are longer than 100000 characters", "bad-text");
@@ -426,7 +407,6 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       if (edited && (s.kind !== "check" || action.state !== "accepted")) no("Only a check is accepted in your own words");
       s.state = action.state;
       said = `${action.state === "accepted" ? "accepted" : "rejected"} ${s.id}`;
-      // An accepted check becomes the human's acceptance item, in the agent's words and metric or in his own.
       if (s.kind === "check" && action.state === "accepted") {
         unlocked();
         const id = next(card.acceptance.map((i) => i.id), "a");
@@ -435,7 +415,6 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
         c.acceptance.push({ id, text, ...metric({ text, ...how }), claim: null, verified: null });
         said += ` as ${id}${edited ? ", edited" : ""}`;
       }
-      // Accepted words replace the card's: from then on they are the human's.
       if (s.kind === "words" && action.state === "accepted") {
         c.body = s.text;
         said += " as the words";
@@ -444,8 +423,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     }
     case "approve": {
       if (card.status !== "idea") no(`${card.id} is ${card.status}; only an idea is approved`);
-      // Each open check becomes an acceptance item in its agent's words and metric, as accepting it alone does.
-      // A look check is taken last, so it gets the last id (CARD-7).
+      // The look check is taken last, so it gets the last id (CARD-7).
       const took = c.suggestions
         .filter((s) => s.kind === "check" && s.state === "open")
         .sort((a, b) => Number(a.how === "look") - Number(b.how === "look"))
@@ -466,7 +444,6 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       break;
     }
     case "absorb": {
-      // The other card's words follow these under its title, and its checks become new items here, unclaimed.
       const f = action.from;
       if (f.id === card.id) no(`${card.id} cannot be merged into itself`);
       c.body = `${card.body.trimEnd()}${card.body.trim() ? "\n\n" : ""}## From ${f.id}: ${f.title}\n\n${f.body.trim() ? `${f.body.trim()}\n` : ""}`;
@@ -485,6 +462,11 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     case "verify": {
       unlocked();
       const i = item(action.item);
+      if (who.kind === "agent") {
+        if (i.how !== "command") no(`${i.id} is a look check: only the chef gives its verdict`);
+        if (action.result !== "pass" || i.verified) no(`an agent's verdict is only a pass its command gave, never over the chef's: ${i.id} stays as it is`);
+        if ([card.agent, i.claim?.by].includes(who.name)) no(`${who.name} worked ${card.id}; a taster or the executive chef runs its commands`, "self-verify");
+      }
       i.verified = { result: action.result, by: who.name, at, note: note(action.note) };
       said = `verified ${i.id}: ${action.result}`;
       break;
@@ -493,8 +475,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       said = oneLine(action.text, "The log line");
       break;
   }
-  // CARD-7: no write adds a look check past one a card (or past what an older card had), and the look check is last,
-  // its ids in order. A claim or a verdict never renumbers: only a write that adds, removes or re-proves a check.
+  // CARD-7. Only a write that adds, removes or re-proves a check renumbers.
   if (action.do !== "restore") {
     const looks = (x: Card) => x.acceptance.filter((i) => i.how === "look").length;
     const asked = (x: Card) => x.suggestions.filter((s) => s.kind === "check" && s.state === "open" && s.how === "look").length;
@@ -504,19 +485,18 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     if (!same(shape(card), shape(c))) {
       const { items, renamed } = lookLast(c.acceptance);
       c.acceptance = items;
-      // The log says which check took a new id, so a line naming its old one still finds it (the board's History).
+      // So a log line naming the old id still finds it.
       if (renamed.length) said += `; ${RENUMBERED} ${renamed.join(", ")}`;
     }
   }
   return { ...c, updated: at, log: [...card.log, { at, by: who.name, text: said }] };
 }
 
-/** How a log line starts that says which checks took a new id: `renumbered a1 as a3, s3 as s6`. */
+/** Starts the log line `renumbered a1 as a3, s3 as s6`. */
 export const RENUMBERED = "renumbered";
 
-/** CARD-7's order: the checks with the look check last and their ids ascending. A check left out of order (the look
- *  check behind a newer one, or a check that just became the look check) takes the next id, never a lower one
- *  another check holds, so an id a cook already has names its old check or none. `renamed`: "a1 as a3", each. */
+/** CARD-7's order: the look check last, ids ascending. A check out of order takes the next id, never one another
+ *  check holds. `renamed`: "a1 as a3", each. */
 function lookLast(items: readonly Item[]): { items: Item[]; renamed: string[] } {
   const num = (id: string) => Number(id.slice(1)) || 0;
   let max = Math.max(0, ...items.map((i) => num(i.id)));
@@ -534,8 +514,7 @@ function lookLast(items: readonly Item[]): { items: Item[]; renamed: string[] } 
   return { items: ordered, renamed };
 }
 
-/** How a check is proved, for a log line: its command in backticks, a look, or nothing set (a check made before
- *  checks carried a metric). */
+/** For a log line: its command, a look, or no metric (a check from before checks had one). */
 const proof = (k: { how?: Item["how"] | null; command?: string | null }) => (k.how === "command" ? `\`${k.command}\`` : k.how === "look" ? "a look" : "no metric");
 
 function command(a: { how: Item["how"]; command?: string | null }): string | null {
