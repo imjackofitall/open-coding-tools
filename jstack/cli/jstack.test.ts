@@ -1,7 +1,9 @@
 // Tests for jstack sync, check and hooks, and bin/dash init and config. Run: node --test jstack/cli/
 // Uses a small fixture jstack in .scratch/test/j7/; "the real display" syncs the real one into a throwaway repo there.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import http from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import fs from "node:fs";
 import path from "node:path";
@@ -344,6 +346,73 @@ esac
     assert.equal(p.status, 0, p.stdout + p.stderr);
     assert.equal(read(path.join(items, "calls")).match(/^add-generic-password/gm)?.length, 1);
     fs.rmSync(path.dirname(bin), { recursive: true, force: true });
+  });
+
+  test("open --canvas takes the key as open does, and opens the display in Your view in place of the old display window", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, async () => {
+    // Stand-ins first on PATH and in DASH_NODETERM: the Keychain is never read, and no canvas is touched.
+    const scratch = path.join(ROOT, ".scratch/kb2-canvas");
+    fs.rmSync(scratch, { recursive: true, force: true });
+    const seed = "ab".repeat(32);
+    write(scratch, {
+      "bin/security": '#!/bin/sh\necho "$*" >> "$STUB/security-calls"\n[ "$1" = find-generic-password ] && printf %s ' + seed + "\n",
+      nodeterm:
+        '#!/bin/sh\necho "$*" >> "$STUB/calls"\ncase $1 in\n  list) cat "$STUB/list" ;;\n' +
+        '  open-browser) echo "web-new [browser] Board · plate @ 0,0 800×600" >> "$STUB/list" ;;\nesac\n',
+      list: [
+        "group-v [group] Your view @ 1608,0 1680×1800",
+        "web-res [web] Results @ 1636,62 1608×1704 in group-v",
+        "web-old [web] Board · plate @ 1636,900 1608×800 in group-v",
+        "web-far [web] Board · plate @ 0,0 800×600",
+        "",
+      ].join("\n"),
+    });
+    fs.chmodSync(path.join(scratch, "bin/security"), 0o755);
+    dash(k, "init", "--kitchen", "plate", "--chef", "Ann Lee", "--port", "4187", "--modules", "machine,overview");
+    // A stand-in display: it gives a one-time code for the owner key, and the address carries only that.
+    const CODE = "c0de".repeat(8);
+    let given = "";
+    const server = http
+      .createServer((req, res) => {
+        let body = "";
+        req.on("data", (d) => (body += d));
+        req.on("end", () => {
+          if (req.method === "POST" && req.url === "/api/owner") given = JSON.parse(body).seed;
+          res.end(req.method === "POST" ? JSON.stringify({ ok: true, code: CODE }) : "ok");
+        });
+      })
+      .listen(4187, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const env: Record<string, string | undefined> = { ...process.env, PATH: `${path.join(scratch, "bin")}:${process.env.PATH}`, STUB: scratch, DASH_NODETERM: path.join(scratch, "nodeterm") };
+      delete env.DASH_PORT;
+      delete env.DASH_ROOT;
+      const child = spawn(path.join(k, "dashboard/bin/dash"), ["open", "--canvas"], { env });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.stderr.on("data", (d) => (out += d));
+      const [code] = await once(child, "exit");
+      assert.equal(code, 0, out);
+      assert.equal(out.trim(), "opened the display in Your view, 2088 by 1104, holding the owner key, in place of the display window there");
+      // The Results page and a display window outside Your view stay; only the one it replaces closes.
+      assert.deepEqual(read(path.join(scratch, "calls")).trim().split("\n"), [
+        "list --geometry=on",
+        `open-browser --url=http://127.0.0.1:4187/#code=${CODE}`,
+        "list --geometry=on",
+        "move --nodes=web-new --group=group-v",
+        "resize --nodes=web-new --width=2088 --height=1104",
+        "place --nodes=web-new --x=1636 --y=900",
+        "close --node=web-old",
+      ]);
+      assert.equal(read(path.join(k, ".git/jstack/owner.pub")).trim(), publicOf(seed));
+      // The key went to the display in a request body, and nowhere it could be kept: no canvas call, no output.
+      assert.equal(given, seed);
+      assert.ok(!read(path.join(scratch, "calls")).includes(seed) && !out.includes(seed));
+    } finally {
+      server.close();
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
+    const help = dash(k, "--help");
+    assert.match(help.stdout, /dash open \[--canvas\] .*\n.*in the chef's canvas, in the Your view frame/);
   });
 });
 

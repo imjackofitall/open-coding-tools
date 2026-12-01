@@ -5,7 +5,12 @@ area: studio
 status: idea
 owner: Ben
 agent: null
-size: M
+estimate:
+  range: "0.3-0.7"
+  confidence: "2"
+  why: A first measure of the board; no timing of it yet
+  by: claude
+  at: "2026-11-28T10:00:00Z"
 created: "2026-11-28T10:00:00Z"
 updated: "2026-11-30T08:00:00Z"
 acceptance:

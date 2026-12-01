@@ -17,8 +17,9 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
 - `app/`: the Next.js app. `app/kitchen.ts` reads the kitchen's `dash.config.ts` beside it: the config, `modules`
   (each module's code) and `commands`. It names no kitchen. `app/server.ts` holds the one sampler and stream.
   `proxy.ts` puts `core/guard.ts` in front of every route.
-- `bin/dash`: installs and runs the display in a kitchen: `init`, `install`, `start`, `stop`, `status`, `open`,
-  `service install` and `service remove`.
+- `bin/dash`: installs and runs the display in a kitchen: `init`, `install`, `start`, `stop`, `status`, `open`
+  (`open --canvas` opens it in the chef's canvas, in his Your view frame, holding the owner key), `service install`
+  and `service remove`. `dash --help` lists them.
 - `dash.config.ts`: here, open-coding-tools' own: board (the first screen), overview, trail, faults, git, dora and
   machine, reading this repo from its root (the trail, fault log and to-do lists its `kitchen.config` names, the
   coordinator's events and lanes under `.scratch/orchestration/`), with nothing marked as sample.

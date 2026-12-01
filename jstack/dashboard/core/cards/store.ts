@@ -10,9 +10,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parse as parseYaml } from "yaml";
-import { type Card, ID, parseCard, serialiseCard } from "./card.ts";
+import { type Card, type Confidence, ID, parseCard, serialiseCard } from "./card.ts";
 import { clean, commitCard } from "./proof.ts";
-import { type Action, type Actor, apply, oneLine, Refused } from "./rules.ts";
+import { type Action, type Actor, apply, type Check, checkSet, estimateBy, estimated, oneLine, Refused } from "./rules.ts";
 
 export const DIR = ".plans";
 const WAIT = 2_000;
@@ -124,11 +124,12 @@ export async function change(root: string, id: string, action: Action, who: Acto
 
 /** A new card in `area`, status idea, owned by whoever made it. An agent's card is a proposal: its `agent` is the
  *  agent, so git's gate lets it in without the owner key, and the human refines it, sets its priority and moves it
- *  on. `checks` become its maker's suggested checks, open for the human to accept or reject. Its ID takes the next
- *  free number after the area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
+ *  on. `checks` (five, each with its metric) become its maker's suggested checks, open for the human to accept or
+ *  reject; `estimate` is its maker's estimate of its size, logged. Its ID takes the next free number after the
+ *  area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
 export async function create(
   root: string,
-  input: { area: string; title: string; body?: string; checks?: string[] },
+  input: { area: string; title: string; body?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } },
   who: Actor,
   { dir = DIR, now = () => new Date(), owner }: Options = {},
 ): Promise<Card> {
@@ -141,19 +142,21 @@ export async function create(
   await fs.mkdir(cardsDir, { recursive: true });
   const taken = (await fs.readdir(cardsDir)).map((n) => new RegExp(`^${prefix}-(\\d+)\\.md$`).exec(n)?.[1]).map(Number).filter(Boolean);
   const at = stamp(now());
+  const estimate = input.estimate ? estimateBy(input.estimate, who, at) : null;
   const card: Omit<Card, "id" | "file"> = {
     title: oneLine(input.title, "The title", 120),
     area: input.area,
     status: "idea",
     owner: who.name,
     agent: who.kind === "agent" ? who.name : null,
-    size: null,
+    estimate,
     priority: null,
     created: at,
     updated: at,
+    archived: null,
     acceptance: [],
-    suggestions: (input.checks ?? []).map((t, n) => ({ id: `s${n + 1}`, by: who.name, at, kind: "check", text: oneLine(t, "A suggested check"), state: "open" })),
-    log: [{ at, by: who.name, text: who.kind === "agent" ? "proposed" : "created" }],
+    suggestions: (input.checks?.length ? checkSet(input.checks) : []).map((k, n) => ({ id: `s${n + 1}`, by: who.name, at, kind: "check", ...k, state: "open" })),
+    log: [{ at, by: who.name, text: who.kind === "agent" ? "proposed" : "created" }, ...(estimate ? [{ at, by: who.name, text: estimated(estimate) }] : [])],
     body: input.body ?? "",
   };
   // Written to a temp file, then linked to its name: a reader never sees half a card, and two makers

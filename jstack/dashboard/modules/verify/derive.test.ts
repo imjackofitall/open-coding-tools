@@ -8,8 +8,8 @@ import verify, { queue, type Verify } from "./index";
 const item = (id: string, more: Partial<Item> = {}): Item => ({ id, text: `criterion ${id}`, how: "command", command: "npm test", claim: null, verified: null, ...more });
 const claim = (at: string, result: "pass" | "fail" = "pass") => ({ result, evidence: "logs/test.txt", by: "cook-1", at, note: null });
 const card = (id: string, status: Card["status"], acceptance: Item[]): Card => ({
-  id, title: `Card ${id}`, area: "studio", status, owner: "Ben", agent: "cook-1", size: "S", priority: null,
-  created: "2026-11-30T00:00:00Z", updated: "2026-11-30T01:00:00Z", acceptance, suggestions: [], log: [], body: "", file: `.plans/studio/cards/${id}.md`,
+  id, title: `Card ${id}`, area: "studio", status, owner: "Ben", agent: "cook-1", estimate: null, priority: null,
+  created: "2026-11-30T00:00:00Z", updated: "2026-11-30T01:00:00Z", archived: null, acceptance, suggestions: [], log: [], body: "", file: `.plans/studio/cards/${id}.md`,
 });
 
 describe("queue", () => {

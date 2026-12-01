@@ -8,8 +8,9 @@ import { parse as parseYaml } from "yaml";
 
 export const STATUSES = ["idea", "ready", "doing", "review", "done"] as const;
 export type Status = (typeof STATUSES)[number];
-export const SIZES = ["S", "M", "L"] as const;
-export type Size = (typeof SIZES)[number];
+/** How sure an agent is of its estimate, 1 (a guess that says so) to 5 (the same kind of work measured lately). */
+export const CONFIDENCES = ["1", "2", "3", "4", "5"] as const;
+export type Confidence = (typeof CONFIDENCES)[number];
 /** P0 is the most urgent. The executive chef proposes one in a card's words; only the chef sets it. */
 export const PRIORITIES = ["P0", "P1", "P2", "P3"] as const;
 export type Priority = (typeof PRIORITIES)[number];
@@ -17,10 +18,29 @@ export type Priority = (typeof PRIORITIES)[number];
 export type Claim = { result: "pass" | "fail"; evidence: string; by: string; at: string; note: string | null };
 export type Verdict = { result: "pass" | "fail"; by: string; at: string; note: string | null };
 export type Item = { id: string; text: string; how: "command" | "look"; command: string | null; claim: Claim | null; verified: Verdict | null };
-/** `kind`: a change to the card, or a check the agent suggests as an acceptance item. Accepting a check makes it one.
- *  Optional only so a suggestion built in memory may leave it out; read and written, it is always there. */
-export type Suggestion = { id: string; by: string; at: string; kind?: "change" | "check"; text: string; state: "open" | "accepted" | "rejected" };
+/** `kind`: a change to the card; a check the agent suggests as an acceptance item (accepting it makes it one); or
+ *  new `words` for the card's body, which replace them when the chef accepts (the one text that may span lines).
+ *  A check carries its metric, set by the agent: `how` it is proved, the `command` that proves it, or the chef
+ *  looks when no command can (null on a change, and on a check written before checks carried one). `replaced`: an
+ *  open suggestion its agent replaced with a newer set, closed so the chef never has to reject it.
+ *  `kind`, `how` and `command` are optional only so a suggestion built in memory may leave them out; read and
+ *  written, they are always there. */
+export type Suggestion = {
+  id: string;
+  by: string;
+  at: string;
+  kind?: "change" | "check" | "words";
+  text: string;
+  how?: Item["how"] | null;
+  command?: string | null;
+  state: "open" | "accepted" | "rejected" | "replaced";
+};
 export type Entry = { at: string; by: string; text: string };
+/** A card's size, as makersketch sizes work (.plans/areas/estimation.md): `range` in % of the chef's weekly limit
+ *  ("0.3-0.7", or one number), set by an agent with its `confidence` and the reason (`why`). The chef never sizes,
+ *  but may change the range: then it is his, and `confidence` and `why` are null. The log keeps each estimate, so
+ *  the actual can be set beside it later. */
+export type Estimate = { range: string; confidence: Confidence | null; why: string | null; by: string; at: string };
 /** `body`: the human's words after the front matter. `file`: the card's path, relative to the repo root. */
 export type Card = {
   id: string;
@@ -29,10 +49,12 @@ export type Card = {
   status: Status;
   owner: string;
   agent: string | null;
-  size: Size | null;
+  estimate: Estimate | null;
   priority: Priority | null;
   created: string;
   updated: string;
+  /** When the chef archived it, or null: an archived card keeps its file and its ID, off the lanes. */
+  archived: string | null;
   acceptance: Item[];
   suggestions: Suggestion[];
   log: Entry[];
@@ -46,7 +68,8 @@ export const ID = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/;
 // Checked by hand, not with zod: the page imports this file, and zod would add about 33 KB to it.
 class Bad extends Error {}
 type Obj = Record<string, unknown>;
-const KEYS = ["id", "title", "area", "status", "owner", "agent", "size", "priority", "created", "updated", "acceptance", "suggestions", "log"];
+// `size` was the chef's S, M or L before cards carried an estimate: still read, never written.
+const KEYS = ["id", "title", "area", "status", "owner", "agent", "estimate", "size", "priority", "created", "updated", "archived", "acceptance", "suggestions", "log"];
 
 function obj(v: unknown, at: string, keys: string[]): Obj {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Bad(`${at}: must be a map`);
@@ -92,10 +115,27 @@ function item(v: unknown, at: string): Item {
   return { id: str(o, "id", p), text: str(o, "text", p), how: one(o, "how", p, ["command", "look"] as const), command: maybe(o, "command", p), claim: claim(o.claim, `${p}claim`), verified: verdict(o.verified, `${p}verified`) };
 }
 function suggestion(v: unknown, at: string): Suggestion {
-  const o = obj(v, at, ["id", "by", "at", "kind", "text", "state"]);
+  const o = obj(v, at, ["id", "by", "at", "kind", "text", "how", "command", "state"]);
   const p = `${at}.`;
-  // A suggestion written before suggestions had a kind is a change.
-  return { id: str(o, "id", p), by: str(o, "by", p), at: str(o, "at", p), kind: one(o, "kind", p, ["change", "check"] as const, "change"), text: str(o, "text", p), state: one(o, "state", p, ["open", "accepted", "rejected"] as const, "open") };
+  // A suggestion written before suggestions had a kind is a change; one written before checks had a metric has none.
+  const kind = one(o, "kind", p, ["change", "check", "words"] as const, "change");
+  if (kind === "words" && (typeof o.text !== "string" || !o.text.trim())) throw new Bad(`${p}text: must be text`);
+  return {
+    id: str(o, "id", p),
+    by: str(o, "by", p),
+    at: str(o, "at", p),
+    kind,
+    text: kind === "words" ? (o.text as string) : str(o, "text", p),
+    how: o.how === null || o.how === undefined ? null : one(o, "how", p, ["command", "look"] as const),
+    command: maybe(o, "command", p),
+    state: one(o, "state", p, ["open", "accepted", "rejected", "replaced"] as const, "open"),
+  };
+}
+function estimate(v: unknown): Estimate | null {
+  if (v === null || v === undefined) return null;
+  const o = obj(v, "estimate", ["range", "confidence", "why", "by", "at"]);
+  const p = "estimate.";
+  return { range: str(o, "range", p), confidence: o.confidence === null || o.confidence === undefined ? null : one(o, "confidence", p, CONFIDENCES), why: maybe(o, "why", p), by: str(o, "by", p), at: str(o, "at", p) };
 }
 function entry(v: unknown, at: string): Entry {
   const o = obj(v, at, ["at", "by", "text"]);
@@ -114,11 +154,13 @@ function front(v: unknown): Omit<Card, "body" | "file"> {
     status: o.status === "shaping" ? "idea" : one(o, "status", "", STATUSES),
     owner: str(o, "owner", ""),
     agent: maybe(o, "agent", ""),
-    size: o.size === null || o.size === undefined ? null : one(o, "size", "", SIZES),
+    estimate: estimate(o.estimate),
     // A card written before cards had a priority has none.
     priority: o.priority === null || o.priority === undefined ? null : one(o, "priority", "", PRIORITIES),
     created: str(o, "created", ""),
     updated: str(o, "updated", ""),
+    // A card written before cards could be archived is not.
+    archived: maybe(o, "archived", ""),
     acceptance: rows(o, "acceptance", item),
     suggestions: rows(o, "suggestions", suggestion),
     log: rows(o, "log", entry),
@@ -168,14 +210,21 @@ const list = (key: string, items: string[]) => (items.length ? `${key}:\n${items
 
 /** A card in canonical form: the same card always gives the same bytes. */
 export function serialiseCard(c: Card): string {
-  const top = block((["id", "title", "area", "status", "owner", "agent", "size", "priority", "created", "updated"] as const).map((k) => [k, c[k]]), 0);
+  const head = (keys: readonly (keyof Card)[]) => block(keys.map((k) => [k, c[k] as string | null]), 0);
+  const e = c.estimate;
+  const top =
+    head(["id", "title", "area", "status", "owner", "agent"]) +
+    `estimate:${e ? `\n  ${block([["range", e.range], ["confidence", e.confidence], ["why", e.why], ["by", e.by], ["at", e.at]], 2)}` : " null\n"}` +
+    head(["priority", "created", "updated", "archived"]);
   const items = c.acceptance.map(
     (i) =>
       block([["id", i.id], ["text", i.text], ["how", i.how], ["command", i.command]], 4) +
       nested("claim", i.claim && [["result", i.claim.result], ["evidence", i.claim.evidence], ["by", i.claim.by], ["at", i.claim.at], ["note", i.claim.note]]) +
       nested("verified", i.verified && [["result", i.verified.result], ["by", i.verified.by], ["at", i.verified.at], ["note", i.verified.note]]),
   );
-  const suggestions = c.suggestions.map((s) => block([["id", s.id], ["by", s.by], ["at", s.at], ["kind", s.kind ?? "change"], ["text", s.text], ["state", s.state]], 4));
+  const suggestions = c.suggestions.map((s) =>
+    block([["id", s.id], ["by", s.by], ["at", s.at], ["kind", s.kind ?? "change"], ["text", s.text], ["how", s.how ?? null], ["command", s.command ?? null], ["state", s.state]], 4),
+  );
   const log = c.log.map((e) => block([["at", e.at], ["by", e.by], ["text", e.text]], 4));
   return `---\n${top}${list("acceptance", items)}${list("suggestions", suggestions)}${list("log", log)}---\n\n${c.body}`;
 }

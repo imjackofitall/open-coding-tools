@@ -66,7 +66,7 @@ A source the board cannot read shows as Missing in its part, naming the file, ne
 
 Or drag a card to any lane, or use its ‹ [lane ▾] › control. A typed id takes its keys from the display, so a
 digit in it never opens another module; an id starting with N is reached from the search. In an open card: edit
-your words, add a check, set the size (S, M or L), or split the card in two. A split divides your words between
+your words, add a check, set the priority, change the agent's estimate of its size, or split the card in two. A split divides your words between
 this card and a new one in the same area; the new card starts in Ideas, and both logs say so. The checks stay
 with this card.
 

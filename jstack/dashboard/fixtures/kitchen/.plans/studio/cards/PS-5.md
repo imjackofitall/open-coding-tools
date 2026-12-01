@@ -5,7 +5,12 @@ area: studio
 status: review
 owner: Ben
 agent: codex
-size: S
+estimate:
+  range: "0.1-0.2"
+  confidence: "4"
+  why: One finding and its test
+  by: codex
+  at: "2026-11-25T09:00:00Z"
 created: "2026-11-25T09:00:00Z"
 updated: "2026-11-30T11:00:00Z"
 acceptance:

@@ -5,7 +5,7 @@ area: studio
 status: idea
 owner: Ben
 agent: null
-size: null
+estimate: null
 created: "2026-11-29T09:00:00Z"
 updated: "2026-11-29T09:00:00Z"
 acceptance: []

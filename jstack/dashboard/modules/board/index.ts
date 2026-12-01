@@ -8,7 +8,7 @@ import { SquareKanban } from "lucide-react";
 import { lazy } from "react";
 import type { CommandSpec, SourceSpec } from "../../core/contract";
 import { defineModule } from "../../core/contract";
-import { cardsCommand, type Deck, readDeck, STATUSES } from "../../core/cards";
+import { cardsCommand, type Deck, readDeck, sizeOf, STATUSES } from "../../core/cards";
 import { cardWrites } from "../../core/cards/writes";
 import { agentLine, asksOf, LANE_NAMES, passed, todoOf, waitingOnYou } from "./face";
 import { type Line, type LineOptions, line, lineText } from "./line";
@@ -66,9 +66,10 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
             ...waitingOnYou(s.cards).map((c) => ["waiting on you", c.id, c.title, asksOf(c).map((a) => a.what).join("; ")]),
             ...STATUSES.flatMap((st) =>
               s.cards
-                .filter((c) => c.status === st)
-                .map((c) => [LANE_NAMES[st], c.id, c.title, c.size ?? "", `${passed(c)} of ${c.acceptance.length} passed`, agentLine(c) ?? ""]),
+                .filter((c) => c.status === st && !c.archived)
+                .map((c) => [LANE_NAMES[st], c.id, c.title, c.estimate ? sizeOf(c.estimate) : "", `${passed(c)} of ${c.acceptance.length} passed`, agentLine(c) ?? ""]),
             ),
+            ...s.cards.filter((c) => c.archived).map((c) => ["archived", c.id, c.title]),
           ]
         : [[s.pending ? "reading" : "missing", s.file, s.why]]),
       ...(s.line ? lineText(s.line, s.at) : []),
