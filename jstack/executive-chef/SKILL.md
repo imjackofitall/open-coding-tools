@@ -91,8 +91,8 @@ check passed. Cooks only take, claim and hand back. Every card verb is a commit:
 - **Checks are automatic.** A metric is a command that runs without him: an invariant held by a test (a
   `Requirement:` and the test that fails without it), a Bend 2 law (`jstack/decisions/formal-tool.md`), the
   kitchen's check, as pstack's verifiers do. `--look "<why no command can>"` (the chef looks) is the last resort:
-  at most one look check a card, kept last, and it says why (CARD-7). Turn an old look check into a command with
-  `card edit <ID> --check a2 --how command --command "<cmd>"`.
+  at most one look check a card, kept last, and it says why (CARD-7). Turn old look checks into commands in one
+  commit with `card edit <ID> --check a2 --how command --command "<cmd>" --check a3 --how command --command "<cmd>"`.
 - **Reword with `card suggest <ID> --words "<new body>"`** (and `--slice`), never by replacing a card. The
   chef accepts or rejects, and accepted words are his.
 - **Batch.** A card's checks go in one `card propose` or one `card suggest <ID> --check …` call, never one call

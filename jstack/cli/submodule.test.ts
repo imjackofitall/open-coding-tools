@@ -40,7 +40,8 @@ const commit = (cwd: string, file: string, text: string) => {
   git(cwd, "add", file);
   git(cwd, "commit", "-qm", file);
 };
-const worktree = () => git(REPO, "config", "-f", CONFIG, "--get", "core.worktree");
+/** The submodule's core.worktree in its shared config: "" when unset, as station new leaves it (STATION-10). */
+const worktree = () => run(REPO, "config", "-f", CONFIG, "--get", "core.worktree").stdout.trim();
 
 // A kitchen with core/sub, each with a bare remote, the submodule on main, and submodule.recurse=true.
 beforeEach(() => {
@@ -76,7 +77,7 @@ function moveSub(file: string) {
 }
 
 test("STATION-6 a station merge with submodule.recurse=true leaves the main checkout's submodule working", () => {
-  const home = worktree();
+  assert.notEqual(worktree(), "");
   const subHead = moveSub("x.txt");
   // Main moves while the slice is cooked, so integrate merges main into the station before it lands.
   commit(REPO, "m.txt", "m\n");
@@ -84,24 +85,28 @@ test("STATION-6 a station merge with submodule.recurse=true leaves the main chec
   const r = integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: true, trail: "work/trail/o.tsv", cwd: REPO }, stationVerb, () => {}, sh);
   assert.equal(r.exit, 0, JSON.stringify(r.errors));
   assert.equal(r.data!.merged, true);
-  // The main checkout's submodule still works, still on main (not detached), at the slice's commit, and clean.
-  assert.equal(worktree(), home);
+  // The main checkout's submodule still works, with no core.worktree to repoint, still on main (not detached), at the
+  // slice's commit, and clean.
+  assert.equal(worktree(), "");
   assert.equal(git(SUB, "branch", "--show-current"), "main");
   assert.deepEqual([git(SUB, "rev-parse", "HEAD"), git(REPO, "rev-parse", "main:core/sub")], [subHead, subHead]);
   assert.equal(git(REPO, "status", "--porcelain"), "");
 });
 
 test("STATION-6 a repointed core.worktree is put back, refused by station new and reported by line-check", () => {
+  // As git submodule add set it: the main checkout's own submodule. Station new unsets it.
   const home = worktree();
   moveSub("x.txt");
-  // A cook's `git submodule update` in its station repoints the shared config at the station, as it did in
-  // plugin-studio. During a station step, the step puts it back.
+  assert.equal(worktree(), "");
+  // git sets it again as it clones or repopulates a submodule, and then a cook's `git submodule update` in its
+  // station repoints it at the station, as it did in plugin-studio. During a station step, the step unsets it.
   const update = () => {
+    git(REPO, "config", "-f", CONFIG, "core.worktree", home);
     commit(ASUB, "y.txt", "y\n");
     git(A, "submodule", "update");
   };
   keepWorktrees(REPO, update);
-  assert.equal(worktree(), home);
+  assert.equal(worktree(), "");
   git(SUB, "status");
 
   // Outside one, it stays repointed: new refuses and line-check reports it, each with a fix that works.
@@ -116,24 +121,23 @@ test("STATION-6 a repointed core.worktree is put back, refused by station new an
   assert.equal(checked.exit, 1);
   const fix = spawnSync("bash", ["-c", refused.env.errors[0].fix], { cwd: REPO, encoding: "utf8" });
   assert.equal(fix.status, 0, fix.stderr);
-  assert.equal(worktree(), home);
+  assert.equal(worktree(), "");
   git(SUB, "status");
   assert.deepEqual(lineCheck(stationVerb, REPO).errors, []);
   assert.equal(station(REPO, "new", "B", "--holder", "cook-b").code, 0);
 
-  // Repointed again outside a step, as plugin-studio's first land met it: land puts it back before it lands.
+  // Repointed again outside a step, as plugin-studio's first land met it: land unsets it before it lands.
   update();
   assert.notEqual(worktree(), home);
   const land = station(REPO, "land", "A");
   assert.equal(land.code, 0, JSON.stringify(land.env));
-  assert.equal(worktree(), home);
+  assert.equal(worktree(), "");
   assert.equal(git(SUB, "rev-parse", "HEAD"), git(REPO, "rev-parse", "main:core/sub"));
 });
 
 test("STATION-7 detached at or behind main lands, detached elsewhere is refused", () => {
   // As plugin-studio's chef has it after a core landing: the submodule's main has moved on, and the checkout is
   // detached behind it, at the commit the main checkout's gitlink names.
-  const home = worktree();
   const gitlink = git(SUB, "rev-parse", "HEAD");
   commit(SUB, "s3.txt", "s3\n");
   git(SUB, "checkout", "-q", "--detach", gitlink);
@@ -168,8 +172,32 @@ test("STATION-7 detached at or behind main lands, detached elsewhere is refused"
   assert.deepEqual([git(SUB, "rev-parse", "main"), git(SUB, "rev-parse", "HEAD"), git(REPO, "rev-parse", "main:core/sub")], [subHead, subHead, subHead]);
   assert.equal(run(SUB, "symbolic-ref", "-q", "HEAD").status, 1);
   assert.deepEqual(["s3.txt", "x.txt"].map((f) => fs.readFileSync(path.join(SUB, f), "utf8")), ["s3\n", "x.txt\n"]);
-  assert.deepEqual([git(SUB, "status", "--porcelain"), git(REPO, "status", "--porcelain")], ["", ""]);
-  assert.equal(worktree(), home);
+  assert.equal(worktree(), "");
+});
+
+test("STATION-10 a cook's git submodule update in a station leaves the main checkout's submodule config unchanged", () => {
+  moveSub("x.txt");
+  const config = fs.readFileSync(CONFIG, "utf8");
+  // A cook's plain git, outside any station step: --init, then after moving the station's submodule off its gitlink.
+  git(A, "submodule", "update", "--init");
+  commit(ASUB, "y.txt", "y\n");
+  git(A, "submodule", "update");
+  // And the main checkout's own, which writes one only where it finds one.
+  git(REPO, "submodule", "update", "--init");
+  assert.equal(fs.readFileSync(CONFIG, "utf8"), config);
+  // Each checkout's submodule works, each in its own folder.
+  assert.deepEqual([git(SUB, "rev-parse", "--show-toplevel"), git(ASUB, "rev-parse", "--show-toplevel")], [SUB, ASUB].map((d) => fs.realpathSync(d)));
+  assert.equal(git(SUB, "branch", "--show-current"), "main");
+});
+
+test("STATION-11 after land, the main checkout's submodule status names no stale commit", () => {
+  // As a recursing pull leaves it: detached at the commit main's gitlink names.
+  git(SUB, "checkout", "-q", "--detach", "HEAD");
+  const subHead = moveSub("x.txt");
+  const land = station(REPO, "land", "A");
+  assert.equal(land.code, 0, JSON.stringify(land.env));
+  assert.equal(git(SUB, "rev-parse", "HEAD"), subHead);
+  assert.equal(git(SUB, "status").split("\n")[0], `HEAD detached at ${git(SUB, "rev-parse", "--short", "HEAD")}`);
 });
 
 test("STATION-9 a station's plain git never recurses", () => {

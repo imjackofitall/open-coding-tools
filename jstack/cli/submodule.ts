@@ -1,12 +1,14 @@
 // A kitchen whose code sits in a submodule, with submodule.recurse=true in its git config, as plugin-studio's is.
 // Stations must never break the main checkout under the other cooks, and three things did:
 //
-// - `git submodule update` in a station (a cook's, or any command that runs it) writes the station's path into
-//   core.worktree of the submodule's shared config, .git/modules/<sub>/config, so every `git -C <sub>` in the main
-//   checkout failed "cannot chdir". jstack's own git never recurses (-c submodule.recurse=false), but a cook's plain
-//   git did. So station new turns recursion off in the station's own worktree config, and each station step points
-//   core.worktree back at the main checkout's submodule before it starts and after it ends; station new and
-//   line-check refuse a broken one, naming the fix.
+// - `git submodule update` in a station (a cook's, or any command that runs it) rewrites a core.worktree it finds in
+//   the submodule's shared config, .git/modules/<sub>/config, to the station's path, so every `git -C <sub>` in the
+//   main checkout failed "cannot chdir". It writes none when there is none, and git finds each checkout's work tree
+//   from its .git file without one. So the main checkout's submodule keeps no core.worktree: station new and each
+//   station step unset it before they start and after they end. A station's submodule is a worktree with its own git
+//   dir (.git/modules/<sub>/worktrees/<slice>), and with no core.worktree to find, git run in a station writes none.
+//   Station new turns recursion off in the station's own worktree config too; station new and line-check refuse a
+//   repointed one, naming the fix.
 // - A recursing checkout or pull in the main checkout leaves its submodule detached at the commit main's gitlink
 //   names, which is the submodule's main or, once the submodule's main has moved on, behind it. So land takes a
 //   submodule detached at its main or behind it, moves its main by ref, and moves the detached checkout to the
@@ -14,13 +16,27 @@
 //
 // Requirement: STATION-6 a station never repoints the main checkout's submodule
 // jstack's station new, land and done and integrate's merges SHALL run git with -c submodule.recurse=false, and MUST
-// leave core.worktree in each submodule's shared config pointing at the main checkout's submodule, putting it back
-// before and after each step. station new MUST refuse, and line-check MUST report, a core.worktree that does not
-// point at the main checkout's submodule, with the command that repairs it.
+// leave no core.worktree in each submodule's shared config, unsetting it before and after each step: git finds the
+// main checkout's submodule from its .git file. station new MUST refuse, and line-check MUST report, a core.worktree
+// that does not point at the main checkout's submodule, with the command that repairs it.
 // Scenario: WHEN submodule.recurse=true, a station is made, the cook commits, main moves the gitlink and integrate merges main in and lands THEN the main checkout's submodule still works, on main.
-// Scenario: WHEN a station's `git submodule update` repoints core.worktree during a station step THEN it is put back; WHEN it is repointed outside one THEN station new refuses and line-check reports it, each fix line works, and the next land puts it back before it lands.
+// Scenario: WHEN git has set core.worktree again and a station's `git submodule update` repoints it during a station step THEN it is unset; WHEN it is repointed outside one THEN station new refuses and line-check reports it, each fix line works, and the next land unsets it before it lands.
 // Relied on: STATION-6 a station merge with submodule.recurse=true leaves the main checkout's submodule working
 // Relied on: STATION-6 a repointed core.worktree is put back, refused by station new and reported by line-check
+//
+// Requirement: STATION-10 a cook's git in a station never writes the main checkout's submodule config
+// station new SHALL leave the main checkout's submodule with no core.worktree in its shared config, so a cook's plain
+// `git submodule update` in a station, with --init or after the cook moves the submodule, MUST leave that config byte
+// for byte as it was, and every `git -C <sub>` in the main checkout working, between station steps as during them.
+// Scenario: WHEN a cook moves the station's submodule and runs git submodule update --init, then the main checkout runs git submodule update THEN the shared config is as station new left it, and both checkouts' submodules work, each in its own folder.
+// Relied on: STATION-10 a cook's git submodule update in a station leaves the main checkout's submodule config unchanged
+//
+// Requirement: STATION-11 after land, the main checkout's submodule status names no stale commit
+// land SHALL move a detached submodule checkout with a reflog entry in git's own checkout form, from the old commit to
+// the landed one, so `git status` there says HEAD is detached at the landed commit, never "detached from" the old
+// gitlink.
+// Scenario: WHEN land moves a submodule detached behind its main THEN its git status says HEAD detached at the landed commit.
+// Relied on: STATION-11 after land, the main checkout's submodule status names no stale commit
 //
 // Requirement: STATION-7 a submodule detached at or behind its main lands
 // station land SHALL take a main checkout's submodule whose HEAD is on its main, or detached at its main's commit or
@@ -89,34 +105,34 @@ function links(root: string): Link[] {
 
 const away = (l: Link) => l.worktree !== null && path.resolve(path.dirname(l.config), l.worktree) !== path.resolve(path.dirname(l.config), l.want);
 
-/** Each main checkout submodule whose core.worktree points away from it, with the command that points it back. */
+/** Each main checkout submodule whose core.worktree points away from it, with the command that unsets it. */
 export function repointed(root: string): { code: string; message: string; fix: string }[] {
   return links(root)
     .filter(away)
     .map((l) => ({
       code: "submodule-repointed",
       message: `${l.path}: core.worktree in ${l.config} is ${l.worktree}, not the main checkout's ${l.path}, so every git -C ${l.path} in the main checkout fails`,
-      fix: `git config -f ${q(l.config)} core.worktree ${q(l.want)}`,
+      fix: `git config -f ${q(l.config)} --unset core.worktree`,
     }));
 }
 
-/** Points each core.worktree that points away from the main checkout's submodule back at it, saying so on stderr. */
-function putBack(root: string) {
-  for (const l of links(root).filter(away)) {
-    gitNoRecurse(root, "config", "-f", l.config, "core.worktree", l.want);
-    console.error(`jstack: ${l.path}'s core.worktree pointed at ${l.worktree}; put back to ${l.want}`);
+/** Unsets each core.worktree in the main checkout's submodules (STATION-10), saying so on stderr when it pointed away. */
+function unsetWorktrees(root: string) {
+  for (const l of links(root).filter((x) => x.worktree !== null)) {
+    gitNoRecurse(root, "config", "-f", l.config, "--unset", "core.worktree");
+    if (away(l)) console.error(`jstack: ${l.path}'s core.worktree pointed at ${l.worktree}; unset, so git finds ${l.path} from its .git file`);
   }
 }
 
-/** Runs step with each core.worktree pointing at the main checkout's submodule, before it starts and after it ends,
- *  even when it throws: a cook's `git submodule update` in a station repoints it outside any step, and a station step
- *  must neither run on nor leave the main checkout's submodule pointing into a station. */
+/** Runs step with no core.worktree in the main checkout's submodules, before it starts and after it ends, even when
+ *  it throws: git sets one again as it clones or repopulates a submodule, a cook's `git submodule update` in a
+ *  station repoints one it finds, and a station step must neither run on nor leave one pointing into a station. */
 export function keepWorktrees<T>(root: string, step: () => T): T {
-  putBack(root);
+  unsetWorktrees(root);
   try {
     return step();
   } finally {
-    putBack(root);
+    unsetWorktrees(root);
   }
 }
 
@@ -145,11 +161,14 @@ export function toMain(repo: string, at: string): string {
 export type At = { main: string; head: string };
 
 /** Moves main and a detached HEAD from `was` to `now` in one ref transaction, each only from where it was: either both
- *  move or neither. An attached HEAD moves with main. */
+ *  move or neither. An attached HEAD moves with main. git status names a detached HEAD by the last checkout in its
+ *  reflog, so the move is logged as one, to the commit HEAD is then at (STATION-11). */
 export function moveMain(repo: string, was: At, now: At, why: string) {
   const lines = was.main === now.main ? [] : [`update refs/heads/${MAIN} ${now.main} ${was.main}`];
-  if (gitNoRecurse(repo, "symbolic-ref", "-q", "HEAD").status !== 0) lines.push(`update HEAD ${now.head} ${was.head}`);
-  return spawnSync("git", ["-C", repo, "update-ref", "--no-deref", "-m", why, "--stdin"], { input: `${lines.join("\n")}\n`, encoding: "utf8" });
+  const detached = gitNoRecurse(repo, "symbolic-ref", "-q", "HEAD").status !== 0;
+  if (detached) lines.push(`update HEAD ${now.head} ${was.head}`);
+  const message = detached ? `checkout: moving from ${was.head} to ${now.head} (${why})` : why;
+  return spawnSync("git", ["-C", repo, "update-ref", "--no-deref", "-m", message, "--stdin"], { input: `${lines.join("\n")}\n`, encoding: "utf8" });
 }
 
 /** Plain git in the station never recurses into submodules, whatever the shared config says: submodule.recurse=false
