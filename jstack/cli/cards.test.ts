@@ -164,6 +164,23 @@ describe("verbs", () => {
     assert.equal(humanOnly(null, c), null);
     assert.deepEqual(code(cli("propose", "nowhere", "--title", "x", "--agent", "exec-chef")), [3, "refused"]);
   });
+
+  test("propose --check writes each check as the agent's open suggested check, and no acceptance item", () => {
+    fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
+    const r = cli("propose", "studio", "--title", "Sort the board", "--check", "The board sorts by priority", "--check", "P0 comes first", "--agent", "exec-chef");
+    assert.equal(r.code, 0);
+    const c = read("PS-14");
+    assert.deepEqual(c.acceptance, []);
+    assert.deepEqual(
+      c.suggestions.map((s) => [s.id, s.by, s.kind, s.text, s.state]),
+      [
+        ["s1", "exec-chef", "check", "The board sorts by priority", "open"],
+        ["s2", "exec-chef", "check", "P0 comes first", "open"],
+      ],
+    );
+    assert.equal(humanOnly(null, c), null);
+    assert.deepEqual(code(cli("propose", "studio", "--title", "x", "--check", "two\nlines", "--agent", "exec-chef")), [2, "bad-text"]);
+  });
 });
 
 describe("rules", () => {
@@ -175,6 +192,19 @@ describe("rules", () => {
     assert.match(humanOnly(null, { ...idea(), priority: "P1" }) ?? "", /with a priority/);
     assert.match(humanOnly(null, { ...idea(), agent: null }) ?? "", /no agent proposing it/);
     assert.match(humanOnly(null, { ...idea(), acceptance: read("PS-13").acceptance }) ?? "", /acceptance items/);
+  });
+
+  test("a new card carries no suggestion but its agent's open checks; accepting a check makes it an item, rejecting does not", () => {
+    const check = { id: "s1", by: "exec-chef", at: "2026-11-30T12:00:00Z", kind: "check" as const, text: "It sorts by priority", state: "open" as const };
+    assert.equal(humanOnly(null, { ...idea(), suggestions: [check] }), null);
+    for (const s of [{ ...check, kind: "change" as const }, { ...check, state: "accepted" as const }, { ...check, by: "cook-1" }])
+      assert.match(humanOnly(null, { ...idea(), suggestions: [s] }) ?? "", /suggestions other than its agent's open checks/);
+    const ben = { kind: "human", name: "Ben" } as const;
+    const c = { ...idea(), suggestions: [check, { ...check, id: "s2", text: "P0 comes first" }] };
+    const accepted = apply(c, { do: "decide", suggestion: "s1", state: "accepted" }, ben, stamp(new Date()));
+    assert.deepEqual(accepted.acceptance, [{ id: "a1", text: "It sorts by priority", how: "look", command: null, claim: null, verified: null }]);
+    assert.equal(accepted.log.at(-1)?.text, "accepted s1 as a1");
+    assert.deepEqual(apply(c, { do: "decide", suggestion: "s2", state: "rejected" }, ben, stamp(new Date())).acceptance, []);
   });
 
   test("only a human sets the priority", () => {

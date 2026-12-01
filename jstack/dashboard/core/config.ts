@@ -32,8 +32,8 @@ const BASIC = /"(?:[^"\\\n]|\\.)*"/y;
 // What a basic string may hold bare but JSON may not: a multi-line string's quotes, tabs and line breaks.
 const BARE_IN_BASIC: Record<string, string> = { '"': '\\"', "\t": "\\t", "\n": "\\n", "\r": "\\r" };
 
-/** The whole document. Throws `line N: why` on anything it cannot read. Pure. */
-function parse(s: string): Table {
+/** The whole document. Throws `line N: why` on anything it cannot read. Pure. `jstack commit` reads [commit] with it. */
+export function parse(s: string): Table {
   let i = 0;
   function fail(why: string): never {
     throw new Error(`line ${s.slice(0, i).split("\n").length}: ${why}`);

@@ -80,4 +80,5 @@ A dry run sends the same events. Its steps 4 to 12 run only the preview commands
 ## Files prep writes
 
 Only under `<repo>/.scratch/prep/`, and never on a dry run: `runs/<time>.json` (the manifest), `logs/<time>/<n>-<name>.log`,
-`state.json`, and a `.gitignore` holding `*` so git never sees any of it.
+`state.json`, `commit.toml` (step 5's proposed `[commit]`, for the chef to read before saying yes), and a `.gitignore`
+holding `*` so git never sees any of it.

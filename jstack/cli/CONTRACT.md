@@ -160,6 +160,24 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   frames titled `Your view` and `Executive chef`, which never move. It closes nothing. `data.calls` lists the
   nodeterm calls made (with `--dry-run`, the ones it would make). Outside a nodeterm agent node it exits 2 with
   `no-canvas`.
+- `commit <verb>` commits each repo its own way, as `kitchen.config`'s `[commit]` says (`commit.ts`; the form,
+  the rules and the reasons are in `docs/jstack/interface.md`, "Committing"). It runs in the repo the current folder
+  is in, and reads that checkout's `kitchen.config`.
+  - `commit plan`: `data` is `form`, `commits` (each `kind` `scope`, `record` or `alone`, `scope`, `type`,
+    `message`, `flagged`, `paths` and `files`, each file's `path`, `change` and its `added` and `deleted` lines,
+    null for a binary or untracked file) and `held` (each `path`, `why`: `never`, `hold` or `conflict`, and the
+    `rule` that held it). It exits 1 with `unplaced` when a commit is flagged.
+  - `commit apply [--plan FILE]`: commits the plan as it stands, or the one in FILE (an edited `commit plan --json`,
+    or `{"commits": [...]}`; `-` reads stdin), each with `git commit --only` and its paths. `data` is `made` (each
+    `sha`, `message`, `paths`), `refused` (the commit git refused and `why`, or null) and `left`, the paths it did
+    not commit. It exits 1 with `unplaced` when it left flagged commits out, and 3 with `commit-refused` when git
+    refused one; the commits before it stay. Before committing anything it refuses (exit 3) `held-path`,
+    `stale-plan` (a path with no change), `bad-plan` (a path twice) and `bad-message` (not in the form).
+  - `commit learn`: `data` is `commits` (how many it read), `forms` (how many subjects were `typed`, `area`
+    and `free`), `commit` (the `[commit]` it read) and `toml`, the text to add. Without `--json` it prints only
+    the text, so `commit learn >> kitchen.config` adds it once checked.
+  Missing input exits 2: `not-a-repo`, `no-kitchen-config`, `no-commit-config`, `bad-config`, `no-toml-reader`,
+  `no-status`, `no-history`, `bad-plan` (a FILE that is not a plan).
 
 ## dash
 
