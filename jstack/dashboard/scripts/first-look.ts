@@ -4,7 +4,7 @@
 // written from the page's real data at that moment. A page's score is the median of its runs; it passes at 3 of
 // 3. The rule is in jstack/craft.md ("Screens"); the slice is .scratch/orchestration/slices/FL1.md.
 //
-//   node jstack/dashboard/scripts/first-look.ts [url] [--runs 3] [--json] [--out <dir>]
+//   node jstack/dashboard/scripts/first-look.ts [url] [--runs 3] [--json] [--out <dir>] [--modules <dir>]
 //
 // Readers run as cold-read.ts runs them: `omp -p --config .omp/cook.yml --max-cost 0.5` in an empty folder with
 // no tools, so the screenshot is all they have. The truth is the page's h1, its module README's summary, its
@@ -40,7 +40,7 @@ export type Mark = { ok: boolean; why: string };
 export type Marks = { q1: Mark; q2: Mark; q3: Mark };
 export type Scored = { total: number; questions: ({ q: 1 | 2 | 3 } & Mark)[] };
 
-const USAGE = `usage: node jstack/dashboard/scripts/first-look.ts [url] [--runs 3] [--json] [--out <dir>]
+const USAGE = `usage: node jstack/dashboard/scripts/first-look.ts [url] [--runs 3] [--json] [--out <dir>] [--modules <dir>]
 
 Screenshots every page of a running display (default http://127.0.0.1:3335/), asks fresh headless readers
 who see only the screenshot what the page is, what it tells them and whether they need to act, and scores
@@ -48,6 +48,7 @@ each answer against the page's real data. A page passes at 3 of 3, the median of
   --runs    readers per page, run side by side (default 3)
   --json    print {url, pages: [{id, title, truth, runs, median, pass}], pass} instead of a table
   --out     where screenshots, truths and answers go (default .scratch/first-look/<host>-<port>)
+  --modules the display's modules folder, for each page's README summary (default this checkout's)
 Exits 1 if any page fails, 2 on bad arguments.`;
 
 export const PROMPT = `The attached image is a screenshot of one page of a web dashboard, exactly as you would see it the first
@@ -147,9 +148,10 @@ async function frameOf(base: URL, module: string): Promise<Frame> {
   throw new Error(`${base}'s stream ended before its first frame`);
 }
 
-type Shot = { id: string; title: string; text: string; file: string };
+type Shot = { id: string; title: string; text: string; file: string; badge: Badge; overview: Overview | null };
 
-/** Every page in the sidebar, as a newcomer meets it: 1280 by 800, light, settled. */
+/** Every page in the sidebar, as a newcomer meets it: 1280 by 800, light, settled. Its badge and the overview's
+ *  tiles are read from the stream straight after its screenshot, so the truth is the data the reader saw. */
 async function shoot(base: URL, out: string): Promise<Shot[]> {
   const browser = await chromium.launch();
   try {
@@ -167,7 +169,9 @@ async function shoot(base: URL, out: string): Promise<Shot[]> {
       await page.waitForTimeout(500);
       const file = path.join(out, `${id}.png`);
       await page.screenshot({ path: file });
-      shots.push({ id, title, text: (await page.locator("main").innerText()).trim(), file });
+      const text = (await page.locator("main").innerText()).trim();
+      const frame = await frameOf(base, "overview");
+      shots.push({ id, title, text, file, badge: frame.badges?.[id] ?? null, overview: (frame.sections?.overview as Overview | undefined) ?? null });
     }
     return shots;
   } finally {
@@ -206,7 +210,7 @@ function table(url: string, pages: PageResult[]): string {
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { runs: { type: "string", default: "3" }, json: { type: "boolean" }, out: { type: "string" }, help: { type: "boolean", short: "h" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { runs: { type: "string", default: "3" }, json: { type: "boolean" }, out: { type: "string" }, modules: { type: "string" }, help: { type: "boolean", short: "h" } } });
   if (values.help) return console.log(USAGE);
   const runs = Number(values.runs);
   let base: URL;
@@ -223,13 +227,11 @@ async function main() {
   const out = path.resolve(values.out ?? path.join(repo, ".scratch/first-look", `${base.hostname}-${base.port || "80"}`));
   fs.mkdirSync(out, { recursive: true });
 
-  const first = await frameOf(base, "overview");
-  const overview = (first.sections?.overview as Overview | undefined) ?? null;
   const shots = await shoot(base, out);
-  const modules = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../modules");
+  const modules = path.resolve(values.modules ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../modules"));
   const pages: PageResult[] = [];
   for (const shot of shots) {
-    const truth = truthOf(shot, summaryOf(modules, shot.id), first.badges?.[shot.id] ?? null, overview);
+    const truth = truthOf(shot, summaryOf(modules, shot.id), shot.badge, shot.overview);
     fs.writeFileSync(shot.file.replace(/\.png$/, ".truth.json"), `${JSON.stringify(truth, null, 2)}\n`);
     const scored = await judge(shot, truth, runs, repo);
     const m = median(scored.map((s) => s.total));
