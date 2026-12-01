@@ -1,0 +1,156 @@
+<svg class="art art-gates" viewBox="0 0 640 440" data-viewbox-1="0 0 640 212" xmlns="http://www.w3.org/2000/svg">
+<!-- Where the gates bite, a series of two on "The interface": one change's path out of the
+     kitchen, with each gate on it. Step 1, on this machine: a cook acts, the tool-call hooks
+     check the action before it runs, git's gates check the commit, and what passes is a plate.
+     Step 2, the way out, read right to left on the second row: the verification lanes taste the
+     plate before it lands on local main, and the chef is the last gate before anything leaves.
+     Gates are pink (the knife role, jstack's own); the lanes teal; the chef blue. -->
+<!--only 1--><title>Two gates on this machine</title>
+<desc>A cook acts, and meets a pink gate: the hooks check each action before a tool runs, and refuse a write outside the repo, a delete or a paid run. The cook commits, and meets a second pink gate: git's gates check every commit, whoever makes it. What passes both is a plate under a cloche: the cook's commits.</desc><!--/only-->
+<!--only 2--><title>Where the gates bite</title>
+<desc>A cook's action passes the hooks, before a tool runs, and its commit passes git's gates: a plate. New in this step: the plate goes through three verification lanes, run by agents that did not cook it, before it lands on local main, a line of commits. Then the last gate is you, the chef: nothing is pushed or released, the cloud on the left, until you say so.</desc><!--/only-->
+<style>
+  .art-gates .tick { stroke-width: 2.6px; }
+</style>
+
+<!-- A cook -->
+<g class="wob" transform="translate(64,84) scale(.7)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="24" y="150" width="80" height="24"/><text class="lbl" x="64" y="167" text-anchor="middle">A cook</text></g>
+
+<g class="wob">
+  <path class="edge" d="M104,100 C126,92 150,92 170,98"/>
+  <path class="head" d="M159,89 L171,98 L158,104"/>
+</g>
+<text class="hand" x="136" y="78" text-anchor="middle">acts</text>
+
+<!-- Gate 1, the hooks: a garden gate, latched -->
+<g class="wob" transform="translate(220,96) scale(.5) translate(-550,-331)">
+  <rect class="ln f-knife" x="500" y="302" width="100" height="8" rx="2"/>
+  <rect class="ln f-knife" x="500" y="356" width="100" height="8" rx="2"/>
+  <path class="ln f-knife" d="M506,376 L506,298 L512,290 L518,298 L518,376 Z"/>
+  <path class="ln f-knife" d="M524,376 L524,298 L530,290 L536,298 L536,376 Z"/>
+  <path class="ln f-knife" d="M542,376 L542,298 L548,290 L554,298 L554,376 Z"/>
+  <path class="ln f-knife" d="M560,376 L560,298 L566,290 L572,298 L572,376 Z"/>
+  <path class="ln f-knife" d="M578,376 L578,298 L584,290 L590,298 L590,376 Z"/>
+  <path class="ln f-knife" d="M486,384 L486,286 L493,278 L500,286 L500,384 Z"/>
+  <path class="ln f-knife" d="M600,384 L600,286 L607,278 L614,286 L614,384 Z"/>
+  <rect class="ln f-metal" x="588" y="326" width="18" height="7" rx="2"/>
+  <path class="ln" d="M470,384 L630,384"/>
+</g>
+<g class="label"><rect class="tag" x="144" y="150" width="152" height="44"/><text class="lbl" x="220" y="167" text-anchor="middle">Hooks:</text><text class="lbl" x="220" y="186" text-anchor="middle">before a tool runs</text></g>
+
+<g class="wob">
+  <path class="edge" d="M268,98 C300,90 324,90 350,98"/>
+  <path class="head" d="M339,89 L351,98 L338,104"/>
+</g>
+<text class="hand" x="310" y="78" text-anchor="middle">commits</text>
+
+<!-- Gate 2, git's gates -->
+<g class="wob" transform="translate(400,96) scale(.5) translate(-550,-331)">
+  <rect class="ln f-knife" x="500" y="302" width="100" height="8" rx="2"/>
+  <rect class="ln f-knife" x="500" y="356" width="100" height="8" rx="2"/>
+  <path class="ln f-knife" d="M506,376 L506,298 L512,290 L518,298 L518,376 Z"/>
+  <path class="ln f-knife" d="M524,376 L524,298 L530,290 L536,298 L536,376 Z"/>
+  <path class="ln f-knife" d="M542,376 L542,298 L548,290 L554,298 L554,376 Z"/>
+  <path class="ln f-knife" d="M560,376 L560,298 L566,290 L572,298 L572,376 Z"/>
+  <path class="ln f-knife" d="M578,376 L578,298 L584,290 L590,298 L590,376 Z"/>
+  <path class="ln f-knife" d="M486,384 L486,286 L493,278 L500,286 L500,384 Z"/>
+  <path class="ln f-knife" d="M600,384 L600,286 L607,278 L614,286 L614,384 Z"/>
+  <rect class="ln f-metal" x="588" y="326" width="18" height="7" rx="2"/>
+  <path class="ln" d="M470,384 L630,384"/>
+</g>
+<g class="label"><rect class="tag" x="330" y="150" width="140" height="44"/><text class="lbl" x="400" y="167" text-anchor="middle">Git's gates:</text><text class="lbl" x="400" y="186" text-anchor="middle">at every commit</text></g>
+
+<g class="wob">
+  <path class="edge" d="M448,98 C474,90 498,90 522,98"/>
+  <path class="head" d="M511,89 L523,98 L510,104"/>
+</g>
+
+<!-- A plate: the cook's commits, under a cloche -->
+<g class="lift" transform="translate(570,92)">
+  <ellipse class="ln f-paper" cx="0" cy="18" rx="36" ry="9"/>
+  <path class="ln f-metal" d="M-28,16 C-28,-16 28,-16 28,16 Z"/>
+  <circle class="ln f-metal" cx="0" cy="-12" r="4"/>
+  <path class="on-ln" d="M-16,6 C-14,-2 -8,-6 -2,-8"/>
+</g>
+<g class="label"><rect class="tag" x="526" y="150" width="88" height="24"/><text class="lbl" x="570" y="167" text-anchor="middle">A plate</text></g>
+
+<!--from 2-->
+<!-- the plate, down to the lanes -->
+<g class="wob">
+  <path class="edge" d="M604,180 C620,206 620,236 604,262"/>
+  <path class="head" d="M603,248 L603,263 L616,256"/>
+</g>
+<text class="hand" x="594" y="226" text-anchor="end">hands in</text>
+
+<!-- Gate 3, the verification lanes: three, a plate in each going left, ticks at the far end -->
+<g class="wob">
+  <rect class="ln f-check" x="478" y="290" width="140" height="20" rx="10"/>
+  <rect class="ln f-check" x="478" y="316" width="140" height="20" rx="10"/>
+  <rect class="ln f-check" x="478" y="342" width="140" height="20" rx="10"/>
+  <ellipse class="ln f-paper" cx="560" cy="301" rx="14" ry="5"/><path class="ln f-cook" d="M550,299 C552,293 568,293 570,299 Z"/>
+  <ellipse class="ln f-paper" cx="590" cy="327" rx="14" ry="5"/><path class="ln f-cook" d="M580,325 C582,319 598,319 600,325 Z"/>
+  <ellipse class="ln f-paper" cx="536" cy="353" rx="14" ry="5"/><path class="ln f-cook" d="M526,351 C528,345 544,345 546,351 Z"/>
+  <path class="ln soft" d="M580,297 L592,297 M582,304 L590,304 M608,323 L614,323 M556,349 L566,349 M558,356 L564,356"/>
+  <path class="ln tick" d="M488,300 L493,305 L503,295 M488,326 L493,331 L503,321 M488,352 L493,357 L503,347"/>
+</g>
+<g class="label"><rect class="tag" x="464" y="384" width="168" height="44"/><text class="lbl" x="548" y="401" text-anchor="middle">Verification lanes:</text><text class="lbl" x="548" y="420" text-anchor="middle">before landing</text></g>
+
+<g class="wob">
+  <path class="edge" d="M472,326 C460,320 446,320 432,326"/>
+  <path class="head" d="M443,317 L431,326 L444,332"/>
+</g>
+<text class="hand" x="446" y="306" text-anchor="middle">lands</text>
+
+<!-- Local main: a line of commits, the newest just landed -->
+<g class="wob">
+  <path class="ln" d="M328,326 L420,326"/>
+  <circle class="ln f-paper" cx="336" cy="326" r="7"/>
+  <circle class="ln f-paper" cx="362" cy="326" r="7"/>
+  <circle class="ln f-paper" cx="388" cy="326" r="7"/>
+  <circle class="ln f-check" cx="414" cy="326" r="7"/>
+</g>
+<g class="label"><rect class="tag" x="324" y="384" width="110" height="24"/><text class="lbl" x="379" y="401" text-anchor="middle">Local main</text></g>
+
+<g class="wob">
+  <path class="edge" d="M320,326 C306,320 292,320 276,326"/>
+  <path class="head" d="M287,317 L275,326 L288,332"/>
+</g>
+
+<!-- Gate 4, you, the chef -->
+<g class="wob" transform="translate(234,306) scale(.7)">
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="160" y="384" width="148" height="44"/><text class="lbl" x="234" y="401" text-anchor="middle">You:</text><text class="lbl" x="234" y="420" text-anchor="middle">before it leaves</text></g>
+
+<g class="wob">
+  <path class="edge" d="M192,326 C170,320 148,320 128,326"/>
+  <path class="head" d="M139,317 L127,326 L140,332"/>
+</g>
+<text class="hand" x="160" y="300" text-anchor="middle">push</text>
+
+<!-- Outside the kitchen: a cloud -->
+<g class="wob" transform="translate(66,326)">
+  <path class="ln f-paper" d="M-40,16 C-58,16 -58,-8 -38,-8 C-36,-28 -10,-32 -2,-17 C6,-34 36,-30 36,-8 C54,-8 54,16 36,16 Z"/>
+</g>
+<g class="label"><rect class="tag" x="0" y="384" width="140" height="24"/><text class="lbl" x="70" y="401" text-anchor="middle">Push and release</text></g>
+<g class="flag label" transform="rotate(-8 44 252)"><rect class="tag" x="20" y="236" width="48" height="32"/><text class="hand" x="44" y="259" text-anchor="middle">new</text></g>
+<!--/from-->
+</svg>
