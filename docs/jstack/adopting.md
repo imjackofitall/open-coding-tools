@@ -1,70 +1,166 @@
 ---
-title: Building a kitchen
-summary: How a repo builds its kitchen from jstack, in the order that removes the chef as meat proxy first, and how kitchens feed what they sharpen back into jstack.
-order: 6
+title: Start on your repo
+summary: Get jstack running on your own repo with one command, Prep, or the same steps by hand. Then write your first card, move it to Ready and give the executive chef its first order.
+order: 3
 ---
 
-## In order
+This page gets jstack running on your own repo, then gets you to your first piece of work. One command does the setup: Prep, a guided setup that asks a few questions and runs every step for you. After it, you write a card, move it to Ready and hand it to the executive chef, the coordinator agent, as its order.
 
-| Step | Delivers | Done when |
-|---|---|---|
-| 1 | Copy jstack in: `worker.md`, the decision trail, the lanes, the shared gates | `jstack check` passes |
-| 2 | Knives: the fixed verbs, mapped onto what the repo already has | a fresh session reaches its first edit with no step from the chef |
-| 3 | Hands, eyes and the map: the verification skill and its Feature Map | a cook drives one mapped feature end to end and keeps the evidence |
-| 4 | The kitchen display: jstack's core, the kitchen's adapters and modules | `dash check` passes on the kitchen's real data |
-| 5 | Invariants: a requirement and its test for every rule, and a [Bend 2](/jstack/decisions/formal-tool/) law for each pure decision rule | `invariants.ts --check` passes, every `Proved:` law passes `bend --verdict`, the chef accepted each requirement |
-| 6 | The executive chef's loop on one real order with two cooks | every plate passes every lane, with a trail row each |
-| 7 | Unattended runs | one night with no step from the chef; the report shows trails and charts |
-| 8 | The sous chef's review | every new fault links the kitchen change that removed it |
+You need macOS, Node 24 or later, and a checkout of this repo, open-coding-tools, beside your own. Without macOS, Prep still copies jstack in and wires the gates, and skips the steps that build and start the display.
 
-## How kitchens improve jstack
+## With Prep
 
-{% drawing "drawings/jstack/adopting.svg" %}
+From your repo's root:
 
-1. Kitchens copy jstack rather than link it, and record its version and file hashes. `jstack check` refuses a copied file that was edited in place: a change to a shared part lands in jstack first.
-2. `jstack sync` copies a new version into a kitchen and lists what changed.
-3. A knife or module that a second kitchen needs moves into jstack, with the kitchen-specific part behind an adapter.
-4. A jstack change passes against every kitchen's fixtures, kept in jstack as sample data.
-5. A kitchen's sous chef can propose a jstack change. The chef approves it.
-
-## Layout of the jstack folder
-
-```
-jstack/
-  worker.md            the kitchen rules every cook reads first
-  craft.md             the code style, philosophy and ways of working
-  executive-chef/      the loop skill and ten generic playbooks
-  hooks/               the gates every kitchen keeps, with their tests
-  cli/                 the verb contract and jstack.ts (sync, check, hooks, card, station, commit)
-  trail/               the decision-trail script and its header
-  dashboard/           the kitchen display: core, app, generic modules and bin/dash
-  test.sh              runs every hook test and every node --test suite
+```sh
+../open-coding-tools/prep/prep
 ```
 
-`jstack sync` copies `worker.md`, `craft.md`, `executive-chef/`, `hooks/`, `cli/`, `trail/`, `orders/`, `invariants/` and `formal/` into a kitchen's `kitchen/` folder, and the kitchen display's shared parts (`core/`, `app/`, `bin/`, the generic `modules/`, `package.json` and the build config) into its `dashboard/` folder. `jstack check` refuses a copy edited in place. Neither touches the kitchen's own display files: `dashboard/dash.config.ts`, `dashboard/adapters/` and `dashboard/modules/<kitchen>/`.
+Prep checks your machine and both repos, then asks a few questions: the kitchen's name, who the chef is, whether to add the commit convention it reads off your history, the display's port and modules, and whether to start the display at login. Then it runs the steps below, showing each command as it runs it, and commits what it wrote.
 
-The documentation, the source of truth for the interface, lives in `docs/jstack/`. `jstack/README.md` lists every file.
+- `--plain` gives plain text, for a screen reader or a log.
+- `--dry-run` shows every command and writes nothing.
+- `prep undo` takes back what the last run did.
+- `prep --help` lists the rest.
 
-## Install jstack and the display
+Prep refuses to start while any file it would write holds uncommitted changes, so your work never mixes with its own. Run it again later and it does only the steps that still need doing.
 
-From the kitchen's root, with `open-coding-tools` checked out beside it. jstack's scripts are TypeScript that plain Node 24 or later runs, with no build:
+{% drawing "drawings/jstack/your-repo.svg" %}
+
+## The same steps by hand
+
+These are Prep's steps, in its order. Steps 1 to 3 only look: your machine, the open-coding-tools checkout, and your repo. Run the rest from your repo's root, with the checkout beside it.
+
+**4. Copy jstack in.**
 
 ```sh
 node ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to .
 node kitchen/cli/jstack.ts check --kitchen .
+node kitchen/invariants/invariants.ts --tighten
+```
+
+`sync` puts jstack's shared parts in `kitchen/` and the display's in `dashboard/`, and records each file's hash in `kitchen/jstack.lock`. `check` confirms every copy matches its hash. `sync` refuses while the checkout has uncommitted changes in jstack's shared parts, since the lock records hashes, not a commit: pull to a pushed commit first. `--dry-run` shows the change and writes nothing. The last line writes `kitchen/invariants-baseline.json`, today's counts for the source checks, so the invariants check starts from your repo as it is. What `sync` copies, and why: [jstack and your kitchen](/jstack/kitchen/).
+
+**5. Name the team.** Write `kitchen.config` at your repo's root. Its `[team]` section says which agent command runs as the executive chef and which as a worker agent (a cook). Its `[paths.shared]` section says where the decision trail, the fault log and the to-do lists go. Prep copies both sections from open-coding-tools' own `kitchen.config`, and never writes over one you have.
+
+Then say how agents commit here. `commit learn` reads your last 300 commits and prints a `[commit]` section: the form most subjects use, their types and the folders each scope owns. Read what it prints, then add it:
+
+```sh
+node kitchen/cli/jstack.ts commit learn
+node kitchen/cli/jstack.ts commit learn >> kitchen.config
+```
+
+Prep writes the same text to `.scratch/prep/commit.toml` and adds it only if you say yes. The default is no, so `--yes` leaves it out. What `[commit]` holds: [committing](/jstack/interface/#committing).
+
+**6. Open the board.** The board is the cards under `.plans/`, in areas. Make the first area, `.plans/kitchen/`, with a `README.md` whose front matter gives its cards their ID prefix, and commit it:
+
+```markdown
+---
+title: The kitchen
+prefix: KIT
+status: active
+---
+```
+
+Then make the first card from its front matter, on standard input:
+
+```sh
+printf 'title: Write the first order\narea: kitchen\nowner: "Your Name"\n' | node ../open-coding-tools/jstack/orders/orders.ts new --kitchen .
+```
+
+This runs the checkout's copy of the card tool, because the kitchen's copy needs the packages step 9 installs. If it says it can't load, the checkout needs its own packages first: `npm --prefix ../open-coding-tools install`. The card starts in Ideas, and is its own commit.
+
+**7. Wire the gates.**
+
+```sh
 node kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code
 node kitchen/cli/jstack.ts hooks --kitchen . --runtime git
+```
+
+The first adds jstack's gates to `.claude/settings.json` for Claude Code and leaves every other entry alone; a second run changes nothing. The second points git's `core.hooksPath` at `kitchen/git-hooks/`, the gates git runs for every commit, whoever makes it. Your own git hooks still run after them. `--dry-run` shows the change and writes nothing. Prep then tries one gate: it hands `kitchen/hooks/archive-not-delete.sh` a `git clean -fdx` and checks it is refused. What each gate refuses is on [the interface](/jstack/interface/).
+
+**8. Describe the kitchen to the display.**
+
+```sh
 dashboard/bin/dash init
 ```
 
-`hooks --runtime claude-code` wires jstack's gates into `.claude/settings.json` for Claude Code and leaves every other entry alone; a second run changes nothing. `hooks --runtime git` points git's `core.hooksPath` at `kitchen/git-hooks/`, the gates git runs for every commit whoever makes it (the [interface](/jstack/interface/#gits-gates) says what they refuse); the kitchen's own hooks still run after them. `sync --dry-run` and `hooks --dry-run` show the change and write nothing. Add `*.md.lock` to the kitchen's `.gitignore`: a card write holds `<ID>.md.lock` for a moment.
+`dash init` writes `dashboard/dash.config.ts` and `dashboard/.gitignore`, and never overwrites a config you have. The config takes its name from your repo, the chef from `git config user.name`, the board as the first screen, and the modules that need no adapter. To set the values up front, pass `--kitchen <name>`, `--chef <name>`, `--port <n>` (3333 by default) or `--modules <id,id>`, in sidebar order; `--dry-run` prints the config and writes nothing. `dashboard/bin/dash config --json` prints what the display will load.
 
-Edit `dashboard/dash.config.ts` for this kitchen (its port and modules), or give `dash init` the values up front with `--kitchen`, `--chef`, `--port` and `--modules` (`--dry-run` prints the config and writes nothing). `dash config --json` prints the loaded config. Then:
+Then add two lines to your `.gitignore`: `.scratch/`, where the display keeps its pid file and log, and `*.md.lock`, which a card write holds for a moment.
+
+Later, to show more: a module built from an adapter, such as `orders` or `cooks`, says how to wire it in its `README.md`. Your adapters go in `dashboard/adapters/`, your own modules in `dashboard/modules/<kitchen>/`, and `dash.config.ts` lists the ids shown. `sync` never writes any of these.
+
+**9. Build the display.**
 
 ```sh
 dashboard/bin/dash install
-dashboard/bin/dash start
-dashboard/bin/dash open
 ```
 
-`dash install` also makes the owner key, in the login Keychain. `dash open` asks macOS for it (macOS asks you) and opens the page holding it: every write from the page needs it. [Install the display in a kitchen](/jstack/dashboard/#install-the-display-in-a-kitchen) walks through each step, the owner key and starting at login.
+This runs `npm install`, copies the design system's stylesheets and fonts from the checkout `kitchen/jstack.lock` names, runs `next build`, and makes the owner key. Every write from the display's page needs that key. It lives in your login Keychain (service `jstack dash owner`, account the kitchen's name) with an empty trust list, so macOS asks you each time anything reads it. Its public half goes in `.git/jstack/owner.pub`, which git's gates check every card write against.
+
+**10. Start it.**
+
+```sh
+dashboard/bin/dash start
+dashboard/bin/dash status
+```
+
+The display runs on `127.0.0.1` at the config's port. `dash status` exits 0 when it runs and answers, and `dash stop` stops it. Its pid file and log are in `.scratch/dash/`.
+
+**11. Start it at login, if you want.**
+
+```sh
+dashboard/bin/dash service install
+```
+
+This writes a per-user launchd agent in `~/Library/LaunchAgents/`, the one file outside your repo, and needs no `sudo`. `dashboard/bin/dash service remove` takes it out.
+
+**12. Commit it.**
+
+```sh
+git add -- kitchen dashboard .claude/settings.json .gitignore kitchen.config
+git commit -m "Build the kitchen from jstack"
+```
+
+`dashboard/.gitignore` keeps out `node_modules/` and the build.
+
+## Your first order
+
+Setup is done. Now give the kitchen its first piece of work.
+
+1. Open the board: `dashboard/bin/dash open`. macOS asks you for the owner key: say Allow, not Always Allow. The page keeps the key for that tab. The board shows five lanes, Ideas, Ready, Doing, Review and Done, and the first card, "Write the first order", waits in Ideas.
+2. Write the card: what you want and why, and at least one acceptance item, a check that is true when it's done. The board won't move a card to Ready without one. Then move it to Ready. Only you can.
+3. Open an agent with the executive chef's skill, `kitchen/executive-chef/SKILL.md`, and give it that card as its order. It splits the order into slices, opens a worker agent (a cook) for each, sends every finished slice through the verification lanes and lands what passes on your local main.
+4. When the cooks hand the card back, it waits in Review with their evidence. Check it, and mark it Done. Pushing and releasing stay with you.
+
+From then on, the executive chef proposes cards into Ideas, each with suggested checks. You refine them, approve them and move them to Ready. How work moves after that: [Executive chef and cooks](/jstack/executive-chef/).
+
+## From first order to nights away
+
+Setup is the first of eight steps a kitchen grows through. Each removes a step you'd otherwise do by hand.
+
+| Step | Delivers | Done when |
+|---|---|---|
+| 1 | jstack copied in: the kitchen rules, gates, command line tool, the executive chef's skill, the display | jstack's check passes and the gates are wired; Prep does this step |
+| 2 | Your kitchen's own commands, to the contract in `kitchen/cli/CONTRACT.md`, mapped onto what the repo already has | a fresh session reaches its first edit with no step from you |
+| 3 | A verification skill that drives your app, and the Feature Map, a list of the features it can drive | a cook drives one mapped feature end to end and keeps the evidence |
+| 4 | The display on your real data: your adapters and modules | the board and every module you chose show the kitchen's own records |
+| 5 | Invariants: a requirement and its test for every rule, and a [Bend 2](/jstack/decisions/formal-tool/) law for each pure decision rule | the invariants check and every law pass, and you accepted each requirement |
+| 6 | The executive chef's loop on one real order with two cooks | every finished slice passes every verification lane, with a decision-trail row each |
+| 7 | Unattended runs | one night with no step from you; the report shows trails and charts |
+| 8 | The sous chef's review: each fault turned into a kitchen change | every new fault links the kitchen change that removed it |
+
+## A new jstack version
+
+See what would change, take it, then rebuild and restart the display:
+
+```sh
+node ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to . --dry-run
+node ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to .
+dashboard/bin/dash install
+dashboard/bin/dash stop
+dashboard/bin/dash start
+```
+
+Or run Prep again: it does only the steps a new version changes. If you edited a copied file in place, `sync` refuses and changes nothing: [jstack and your kitchen](/jstack/kitchen/) says what to do.
