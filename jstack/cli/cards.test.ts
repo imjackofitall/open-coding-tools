@@ -181,6 +181,25 @@ describe("verbs", () => {
     assert.equal(humanOnly(null, c), null);
     assert.deepEqual(code(cli("propose", "studio", "--title", "x", "--check", "two\nlines", "--agent", "exec-chef")), [2, "bad-text"]);
   });
+
+  test("suggest --check adds the agent's open suggested checks to an idea card, and to no other", () => {
+    assert.deepEqual(code(cli("suggest", "PS-13", "--check", "It shows a name", "--agent", "exec-chef")), [3, "refused"]);
+    fs.writeFileSync(cardPath("PS-13"), text("PS-13").replace("status: ready", "status: idea"));
+    const was = read("PS-13");
+    const r = cli("suggest", "PS-13", "--check", "A taken card shows its agent", "--check", "An idle card shows nobody", "--agent", "exec-chef");
+    assert.deepEqual([r.code, r.env.data.did], [0, "suggested checks s1, s2"]);
+    const c = read("PS-13");
+    assert.deepEqual(c.acceptance, was.acceptance);
+    assert.deepEqual(
+      c.suggestions.map((s) => [s.id, s.by, s.kind, s.text, s.state]),
+      [
+        ["s1", "exec-chef", "check", "A taken card shows its agent", "open"],
+        ["s2", "exec-chef", "check", "An idle card shows nobody", "open"],
+      ],
+    );
+    assert.equal(humanOnly(was, c), null);
+    assert.deepEqual(code(cli("suggest", "PS-13", "--check", "two\nlines", "--agent", "exec-chef")), [2, "bad-text"]);
+  });
 });
 
 describe("rules", () => {

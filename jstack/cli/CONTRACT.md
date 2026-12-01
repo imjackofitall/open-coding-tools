@@ -108,6 +108,10 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   - `card claim <id> <acceptance id> --result pass|fail --evidence <ref> --note <line>`: writes the item's
     `claim`, and clears a `fail` verdict. The card must be taken; an item already verified pass is refused.
   - `card suggest <id> <text>`: adds an `open` suggestion.
+  - `card suggest <id> --check <line> [--check <line>]...`: on an `idea` card, adds each line as an `open`
+    suggestion of kind `check`, as `propose --check` does; a card in any other status is refused (`refused`).
+    `did` is `suggested check s<n>` (`suggested checks s<n>, s<m>` for more than one). Text and `--check` do not
+    go together.
   - `card review <id>`: moves `doing` to `review`, once every acceptance item has a claim.
   - `card log <id> <text>`: adds a log line.
 
@@ -157,9 +161,10 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   `no-worktree`, `not-removed`, `no-slice`.
 - `canvas tidy [--dry-run]` snaps the nodeterm canvas to the one layout (`executive-chef/canvas.ts`): each area
   frame's windows 1028 by 1100, in a row 24 px apart; the area frames in one row, 48 px apart, 48 px below the
-  frames titled `Your view` and `Executive chef`, which never move. It closes nothing. `data.calls` lists the
-  nodeterm calls made (with `--dry-run`, the ones it would make). Outside a nodeterm agent node it exits 2 with
-  `no-canvas`.
+  frames titled `Your view` and `Executive chef`, which never move. It closes nothing. An empty area frame is not
+  arranged (nodeterm refuses an empty group) but still takes its place in the row. `data.calls` lists the
+  nodeterm calls made (with `--dry-run`, the ones it would make). With no nodeterm CLI here it exits 2 with
+  `no-canvas`; when nodeterm refuses a call it exits 2 with `canvas-call`, the call and nodeterm's words.
 - `commit <verb>` commits each repo its own way, as `kitchen.config`'s `[commit]` says (`commit.ts`; the form,
   the rules and the reasons are in `docs/jstack/interface.md`, "Committing"). It runs in the repo the current folder
   is in, and reads that checkout's `kitchen.config`.
