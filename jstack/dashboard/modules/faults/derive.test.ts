@@ -1,11 +1,12 @@
 // The faults module on the sample kitchen's fault log, read from disk as the sampler reads it, then the rows and
 // files it must name rather than drop.
+import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { readShared, type SharedPaths } from "../../core/config";
 import type { Read } from "../../core/contract";
 import { readText } from "../../core/sources/files";
-import { faults, read } from "./index";
+import { CAUSES, check, faults, read } from "./index";
 
 const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
 const shared = (value: Record<string, string>) => ({ ok: true as const, file: "kitchen.config", value });
@@ -60,4 +61,30 @@ test("FAULTS-2 a fault log it cannot read shows as missing, naming the file", ()
     file: "work/trail/sample-order.tsv",
     why: "has no fault log header (id, date, source, cause, station, fault, change)",
   });
+});
+
+test("FAULTS-4 a source or cause off its list, or a fault no trail row names, is a problem naming its line", () => {
+  const s = read(log("F1\td\tchef\tbuilt-before-research\tS1\tx\t", "F2\td\tself\tmy-own-cause\tS2\ty\t", "F3\td\tlane\tcheck-missed-it\tS3\tz\t", "F3-correction\td\tcoordinator\tcook-unseen\tS3\tw\t"));
+  if (!s.ok) throw new Error(s.why);
+  // F3 is named only inside F30 and F3-correction's own name, which do not name F3.
+  const trail = ["2026-12-01\treview\tfiled F1 and F2\t\t\tdone", "2026-12-01\treview\tF30 and F3-correction\t\t\tdone"];
+  expect(check(s, trail)).toEqual([
+    { file: "f.tsv:3", why: 'F2: source "self" is not one of chef, lane, rediscovered, coordinator' },
+    { file: "f.tsv:3", why: `F2: cause "my-own-cause" is not one of ${Object.keys(CAUSES).join(", ")}` },
+    { file: "f.tsv:4", why: "F3: no trail row names it" },
+  ]);
+  expect(Object.keys(CAUSES).length).toBeLessThanOrEqual(10);
+});
+
+test("FAULTS-4 the kitchen's fault log holds to its lists and the trail names every fault", () => {
+  const repo = path.join(import.meta.dirname, "../../../..");
+  const paths = readShared(repo);
+  if (!paths.ok || !paths.value.faults || !paths.value.trail) throw new Error("kitchen.config [paths.shared] names no faults or trail");
+  const s = read(readText(repo, paths.value.faults));
+  if (!s.ok) throw new Error(s.why);
+  const dir = path.join(repo, paths.value.trail);
+  const trail = fs.readdirSync(dir).filter((f) => f.endsWith(".tsv")).flatMap((f) => fs.readFileSync(path.join(dir, f), "utf8").split("\n"));
+  // The 35 faults logged before the rule are the chef's to refile; from F36 on, every fault holds to it.
+  const after = (p: { why: string }) => Number(/^F(\d+)/.exec(p.why)?.[1]) > 35;
+  expect(check(s, trail).filter(after)).toEqual([]);
 });

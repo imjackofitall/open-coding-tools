@@ -19,6 +19,14 @@
 // yet" strong for a fault no change names.
 // Scenario: WHEN a cause has faults THEN each id reads as a cell beside its date and source.
 // Relied on: FAULTS-3 draws each id as a plain cell and a fault no change names strong
+//
+// Requirement: FAULTS-4 The fault log is checked data
+// Every fault's source MUST be one of SOURCES and its cause one of CAUSES, a short list, so faults that share a
+// cause show as sharing it, and a trail row MUST name each fault by its id. The kitchen's own log is held to this
+// from the first fault logged after the rule (F36); the 35 before it are the chef's to refile.
+// Scenario: WHEN a fault's source is "self", its cause is one of its own, or no trail row names it THEN each is a problem naming its line.
+// Relied on: FAULTS-4 a source or cause off its list, or a fault no trail row names, is a problem naming its line
+// Relied on: FAULTS-4 the kitchen's fault log holds to its lists and the trail names every fault
 import { Bug } from "lucide-react";
 import { lazy } from "react";
 import type { SharedPaths } from "../../core/config";
@@ -36,6 +44,37 @@ export type Faults = { ok: true; file: string; causes: Cause[]; problems: Proble
 
 const HEADER = COLUMNS.join("\t");
 const ids = new Intl.Collator(undefined, { numeric: true });
+
+/** Who found a fault: the chef, a lane, a review that found it again, or the coordinator itself. */
+export const SOURCES = ["chef", "lane", "rediscovered", "coordinator"];
+
+/** The causes a fault is filed under, each with what it means. Few, so that faults sharing a cause show: on
+ *  1 December 35 faults carried 27 causes, and the shared ones were hidden. */
+export const CAUSES: Record<string, string> = {
+  "built-before-research": "built before reading what already exists",
+  "guessed-the-chef": "acted on a guess about what the chef wants instead of his words",
+  "claimed-before-reading": "said a state (passed, landed, pushed) before a command showed it",
+  "two-on-one-thing": "two actors on one file, checkout or station",
+  "cook-unseen": "a cook's state (idle, stuck, retired, spending) went unseen",
+  "rule-only-in-prose": "a rule lived in a plan, a doc or a skill line, not in code or a test",
+  "check-missed-it": "a check or lane passed what it should have failed",
+  "done-by-hand": "a step done by hand instead of by the script that does it",
+  "cost-the-chef-attention": "took the chef's attention he had not offered: a prompt, a question, a reminder",
+};
+
+/** Each way the log breaks its rules: a source or cause off its list, or a fault no trail row names. `trail` is
+ *  every trail row's text; a row names a fault by its id as a word. Pure. */
+export function check(log: Extract<Faults, { ok: true }>, trail: readonly string[]): Problem[] {
+  const problems: Problem[] = [];
+  for (const f of log.causes.flatMap((c) => c.faults).sort((a, b) => a.line - b.line)) {
+    const where = `${log.file}:${f.line}`;
+    if (!SOURCES.includes(f.source)) problems.push({ file: where, why: `${f.id}: source "${f.source}" is not one of ${SOURCES.join(", ")}` });
+    if (!Object.hasOwn(CAUSES, f.cause)) problems.push({ file: where, why: `${f.id}: cause "${f.cause}" is not one of ${Object.keys(CAUSES).join(", ")}` });
+    const named = new RegExp(`(?<![\\w-])${f.id.replace(/[^\w-]/g, "\\$&")}(?![\\w-])`);
+    if (!trail.some((row) => named.test(row))) problems.push({ file: where, why: `${f.id}: no trail row names it` });
+  }
+  return problems;
+}
 
 /** The fault log's text to causes. Pure. */
 export function read(log: Read<string>): Faults {

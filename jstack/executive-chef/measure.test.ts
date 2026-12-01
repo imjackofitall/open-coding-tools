@@ -199,6 +199,12 @@ test("the CLI measures a kitchen from its files, events (relative or absolute) a
   assert.match(text, /^wave 1 .* 1 of 1 .* 15 \/ 15 \(1\)/m);
   assert.match(text, /can't see: /);
 
+  // With no --events, the events are $COOK_ORCH's, the main checkout's, wherever measure runs; with no COOK_ORCH,
+  // the kitchen's own .scratch/orchestration/events, which holds none here.
+  const run = (env: NodeJS.ProcessEnv) => JSON.parse(execFileSync(process.execPath, [SCRIPT, "--json"], { cwd: SCRATCH, encoding: "utf8", env }));
+  const { COOK_ORCH: _, ...plain } = process.env;
+  assert.deepEqual([run({ ...plain, COOK_ORCH: path.join(SCRATCH, "elsewhere") }).counts.events, run(plain).counts.events], [1, 0]);
+
   const lost = spawnSync(process.execPath, [SCRIPT], { cwd: path.join(SCRATCH, "jstack"), encoding: "utf8" });
   assert.equal(lost.status, 1);
   assert.match(lost.stderr, /no kitchen.config in .*: run from the kitchen's root/);
