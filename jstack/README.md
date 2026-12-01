@@ -38,6 +38,7 @@ The shared parts a kitchen is built from. The interface they implement is in `do
 | `cli/quote.ts` | Shell quoting for the `fix` commands the CLI prints. |
 | `cli/*.test.ts` | Tests for `jstack.ts`, its card, station and commit verbs, and for `dashboard/bin/dash init` and `dash config`. |
 | `dashboard/` | The kitchen display's core. See `dashboard/README.md`. |
+| `tools/serve.ts` | A static file server on Node's `http`, no deps: `node jstack/tools/serve.ts --dir <folder> --port <n> [--host 127.0.0.1]`. It serves the canvas's Results page, and never anything outside `--dir`. |
 | `test.sh` | Runs every test suite below. |
 
 `jstack sync` copies `worker.md`, `craft.md`, `executive-chef/`, `hooks/`, `git-hooks/`, `cli/`, `trail/`, `orders/`, `invariants/` and
