@@ -28,7 +28,7 @@ Mine is Claude Code, Codex and omp under nodeterm, all reading the same kitchen.
 
 Each need comes from how the kitchen works: no agent polls another, and you never carry messages between them. Of the orchestrator: open a cook at its station, which jstack's `open-cook.ts` makes first so the lease is held from the start; wake an agent when its input is ready (nodeterm's `--after`); read back each cook's work; show each cook working, idle or needing you; open reviewers through other lenses (nodeterm's `verify`); and never push or release anything itself.
 
-On the canvas the executive chef is always top left, at the size you gave it, the largest window. Your view sits to its right, and the cooks' areas go in a row below both, evenly spaced.
+On the canvas the executive chef sits top left, at the size you gave it, the largest window, and your view to its right: both are yours, and jstack never moves them or your notes. The cooks' areas go in a row below both, evenly spaced: jstack moves only the windows and frames it made.
 
 Of the harness: the kitchen rules and skills from the repo (`AGENTS.md`, `worker.md`), so every cook follows the same ones; the kitchen's hooks, or an equivalent guard, before a tool runs; a model per cook, because a small slice doesn't need the largest model; and the station's sandbox.
 
