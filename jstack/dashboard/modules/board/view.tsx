@@ -1248,7 +1248,7 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
                         )}
                         <p className="board-meta">
                           {x.by}, <Age since={Date.parse(x.at)} />
-                          {x.state !== "open" && `. ${x.state[0]!.toUpperCase()}${x.state.slice(1)}.`}
+                          {x.state !== "open" && `. ${cap(x.state)}.`}
                         </p>
                         {x.state === "open" && (
                           <p className="board-actions">
@@ -1314,16 +1314,6 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
   );
 }
 
-/** Evidence as a link when it is one, else as written: a path or a commit. */
-const Evidence = ({ of }: { of: string }) =>
-  /^https?:\/\//.test(of) ? (
-    <a href={of} target="_blank" rel="noreferrer">
-      {of}
-    </a>
-  ) : (
-    <code>{of}</code>
-  );
-
 /** What holds a check: a test or law that runs by itself, or the chef looks when nothing automatic can, and why. */
 function Metric({ how, command, why, chef }: { how: Item["how"] | null | undefined; command: string | null | undefined; why?: string; chef: string }) {
   if (how === "command" && command)
@@ -1332,8 +1322,7 @@ function Metric({ how, command, why, chef }: { how: Item["how"] | null | undefin
         Held automatically by <code>{command}</code>
       </p>
     );
-  const who = `${chef.charAt(0).toUpperCase()}${chef.slice(1)}`;
-  return <p className="board-meta">{how === "look" ? `${who} looks at it: ${why ?? "nothing automatic can hold it."}` : "Nothing holds it yet."}</p>;
+  return <p className="board-meta">{how === "look" ? `${cap(chef)} looks at it: ${why ?? "nothing automatic can hold it."}` : "Nothing holds it yet."}</p>;
 }
 
 /** The reason field a look check needs (CARD-7): shown while no command is given. */
@@ -1358,7 +1347,14 @@ function Check({ i, chef }: { i: Item; chef: string }) {
       {i.claim && (
         <p className="board-agent">
           {i.claim.by} says it {i.claim.result === "pass" ? "passes" : "fails"}, <Age since={Date.parse(i.claim.at)} />
-          {i.claim.note && `: ${i.claim.note}`}. Evidence: <Evidence of={i.claim.evidence} />
+          {i.claim.note && `: ${i.claim.note}`}. Evidence:{" "}
+          {/^https?:\/\//.test(i.claim.evidence) ? (
+            <a href={i.claim.evidence} target="_blank" rel="noreferrer">
+              {i.claim.evidence}
+            </a>
+          ) : (
+            <code>{i.claim.evidence}</code>
+          )}
         </p>
       )}
       <p className="board-verdict">

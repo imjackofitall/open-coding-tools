@@ -5,7 +5,6 @@
 //   node invariants.ts --check          the failures only
 //   node invariants.ts --json [ID]      the CLI envelope (cli/CONTRACT.md) of every requirement, or of the one ID names
 //   node invariants.ts --commits A..B   also refuse a fix commit in A..B that names no requirement and adds none
-//   node invariants.ts --sources        also list each source check's count per file
 //   node invariants.ts --tighten        lower the source baseline to today's counts; it never rises
 //   node invariants.ts --root DIR ...   judge DIR, a copy of this repo, in place of the repo (the git gate's copy of
 //                                       what a commit stages); DIR holds its own baseline and proof results
@@ -382,17 +381,16 @@ function loadJson<T>(file: string, fallback: T): T {
   return JSON.parse(fs.readFileSync(file, "utf8")) as T;
 }
 
-type Opts = { help: boolean; check: boolean; json: boolean; id: string; commits: string; sources: boolean; tighten: boolean; root: string };
+type Opts = { help: boolean; check: boolean; json: boolean; id: string; commits: string; tighten: boolean; root: string };
 
-const USAGE = `usage: node ${SELF} [--check] [--json [ID]] [--commits A..B] [--sources] [--tighten] [--root DIR]\n`;
+const USAGE = `usage: node ${SELF} [--check] [--json [ID]] [--commits A..B] [--tighten] [--root DIR]\n`;
 
 function parse(argv: string[]): Opts | string {
-  const o: Opts = { help: false, check: false, json: false, id: "", commits: "", sources: false, tighten: false, root: "" };
+  const o: Opts = { help: false, check: false, json: false, id: "", commits: "", tighten: false, root: "" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--help" || a === "-h") o.help = true;
     else if (a === "--check") o.check = true;
-    else if (a === "--sources") o.sources = true;
     else if (a === "--tighten") o.tighten = true;
     else if (a === "--json") {
       o.json = true;
@@ -506,19 +504,13 @@ function main(): number {
     process.stdout.write(JSON.stringify(env, null, 2) + "\n");
     return env.exit;
   }
-  const data = env.data as { requirements?: { id: string; name: string; status: string; file: string; line: number }[]; counts?: Record<string, number>; checks?: { name: string; why: string; files: { file: string; count: number; baseline: number }[] }[] } | null;
+  const data = env.data as { requirements?: { id: string; name: string; status: string; file: string; line: number }[]; counts?: Record<string, number> } | null;
   if (o.tighten) for (const l of loose) console.log(l);
   else if (data?.requirements && !o.check) {
     const w = Math.max(2, ...data.requirements.map((r) => r.id.length));
     for (const r of data.requirements) console.log(`${r.id.padEnd(w)}  ${r.status.padEnd(8)}  ${r.name.slice(0, 60).padEnd(60)}  ${r.file}:${r.line}`);
     const c = data.counts ?? {};
     console.log(`\n${data.requirements.length} requirements: ${STATUSES.filter((s) => c[s]).map((s) => `${c[s]} ${s}`).join(", ") || "none"}`);
-    if (o.sources) {
-      for (const ch of data.checks ?? []) {
-        console.log(`\n${ch.name}: ${ch.why}`);
-        for (const f of ch.files) console.log(`  ${String(f.count).padStart(3)}  (baseline ${f.baseline})  ${f.file}`);
-      }
-    }
     for (const l of loose) console.log(`lower the baseline (node ${SELF} --tighten): ${l}`);
   }
   for (const e of env.errors) process.stderr.write(`${e.code}: ${e.message}\n  fix: ${e.fix}\n`);
