@@ -24,7 +24,7 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
   machine, reading this repo from its root (the trail, fault log and to-do lists its `kitchen.config` names, the
   coordinator's events and lanes under `.scratch/orchestration/`), with nothing marked as sample.
   `NEXT_PUBLIC_DASH_SAMPLE=1`, set for the build and the start, shows the sample kitchen in `fixtures/kitchen/`
-  instead. It wires every generic module; orders and cooks read made-up files beside it, so
+  instead. It wires every generic module; cooks and agents read made-up files beside it, so
   `fixtures/kitchen/sample.tsx` marks them "(sample)" with a line atop each page. It also lists `ci`, which has no
   module yet, so the shell's Missing state is on show.
 - `e2e/`: one Playwright spec and its config.

@@ -43,6 +43,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseStatus, type Result } from "../cli/commit.ts";
 import type { Envelope, StationArgs } from "../cli/jstack.ts";
+import { gitNoRecurse, keepWorktrees } from "../cli/submodule.ts";
 import { append } from "../trail/trail.ts";
 import { emptiedBy, type Node, NodetermError, nodeterm, ours, parseList, recorded as openCookRecords, tidy } from "./canvas.ts";
 import { cookOf, git, LANDINGS, LANES, type Landing, mainRoot, NODES, ORDERS, overlaps, passes, processes, tasted } from "./kitchen.ts";
@@ -207,9 +208,9 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
       // Read before the merge: what main's new commits touch, and what the slice changed since they parted.
       stale = staleBy(names(`${head}...main`), names(`main...${head}`));
       say(`merge   main into ${s.branch} in ${s.path}`);
-      if (git(dir, "merge", "--no-edit", "main").status !== 0) {
+      if (keepWorktrees(root, () => gitNoRecurse(dir, "merge", "--no-edit", "main")).status !== 0) {
         const files = git(dir, "diff", "--name-only", "--diff-filter=U").stdout.split("\n").filter(Boolean);
-        git(dir, "merge", "--abort");
+        keepWorktrees(root, () => gitNoRecurse(dir, "merge", "--abort"));
         return stop(REFUSED, "merge-conflict", `merging main into ${s.branch} conflicts in ${files.join(", ") || "(git named no file)"}; the merge is aborted`, `git -C ${s.path} merge main  # the cook resolves it`);
       }
       const before = head;
@@ -221,7 +222,7 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
         const [, mode, , sha] = raw[i].split(" ");
         const sub = path.join(s.path, raw[i + 1]);
         if (mode !== "160000" || !fs.existsSync(path.join(root, sub, ".git"))) continue;
-        const ff = git(path.join(root, sub), "merge", "--ff-only", "--quiet", sha);
+        const ff = keepWorktrees(root, () => gitNoRecurse(path.join(root, sub), "merge", "--ff-only", "--quiet", sha));
         if (ff.status !== 0)
           return stop(REFUSED, "merge-conflict", `${sub} can't fast-forward to ${sha.slice(0, 12)}, the commit the merge of main names: ${ff.stderr.trim()}`, `git -C ${sub} merge ${sha}  # the cook resolves it`);
       }

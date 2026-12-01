@@ -29,8 +29,8 @@ type PartTone = "ok" | "warn" | "bad" | "idle";
 export type Row = { id: string; title: string; tile: Tile | null; badge: Badge; rank: 0 | 1 | 2 };
 /** One number in the strip. `id`: the module it opens. */
 export type Kpi = { id: string; label: string; value: number | string; unit?: string; trend?: Point[]; good?: Good; hint?: string };
-/** `commits`: each day's count, for the days history has. `wip`: each day's last level. */
-export type Activity = { id: string; commits: Point[]; wip: Point[] };
+/** `commits`: each day's count, for the days history has. */
+export type Activity = { id: string; commits: Point[] };
 export type Agents = { id: string; parts: { label: string; value: number; tone: PartTone }[] };
 export type Overview = { needs: Row[]; kpis: Kpi[]; activity: Activity | null; agents: Agents | null; rest: Row[] };
 
@@ -40,8 +40,6 @@ export type Options = {
   kpis: Record<string, { label: string; unit?: string; good?: Good }>;
   /** A daily counter ("commits today"): the activity graph shows each day's last value. */
   commits: string;
-  /** A level: work in progress. Open work is the orders tile's own metric, so it is not drawn twice. */
-  wip: string;
   /** One stacked bar of agent states, from the live `record` values. */
   agents: { key: string; label: string; tone: PartTone }[];
 };
@@ -54,7 +52,6 @@ export const DEFAULTS: Options = {
     "dora.restoreHours": { label: "Time to restore", unit: "h", good: "down" },
   },
   commits: "git.commitsToday",
-  wip: "orders.inProgress",
   agents: [
     { key: "agents.working", label: "Working", tone: "ok" },
     { key: "agents.idle", label: "Idle", tone: "idle" },
@@ -101,7 +98,7 @@ export function overview(modules: readonly AnyModule[], options: Options = DEFAU
   const siblings = modules.filter((m) => m.id !== "overview");
   const sources: Sources = {};
   for (const m of siblings) for (const [name, spec] of Object.entries(m.sources as Sources)) sources[`${m.id}${SEP}${name}`] = spec;
-  const keys = [...Object.keys(options.kpis), options.commits, options.wip];
+  const keys = [...Object.keys(options.kpis), options.commits];
   sources.history = { kind: "history", keys, days: DAYS };
   sources.now = { kind: "clock" };
 
@@ -145,15 +142,12 @@ export function overview(modules: readonly AnyModule[], options: Options = DEFAU
       });
       const shown = new Set(kpis.map((k) => k.id));
       const parts = options.agents.filter((p) => p.key in live).map((p) => ({ label: p.label, value: live[p.key]!, tone: p.tone }));
-      const day = (key: string) => daily(history[key], now, live[key]);
-      const wip = day(options.wip);
-      // One day of a level is a dot, not a trend: drawn from the second day on.
-      const activity = { id: owner(options.commits), commits: day(options.commits), wip: wip.length > 1 ? wip : [] };
+      const commits = daily(history[options.commits], now, live[options.commits]);
       return {
         // Array.prototype.sort is stable, so each group keeps the sidebar order.
         needs: rows.filter((r) => r.rank < 2).sort((a, b) => a.rank - b.rank),
         kpis,
-        activity: activity.commits.length || activity.wip.length ? activity : null,
+        activity: commits.length ? { id: owner(options.commits), commits } : null,
         agents: parts.length ? { id: owner(options.agents[0]!.key), parts } : null,
         rest: rows.filter((r) => r.rank === 2 && !shown.has(r.id)),
       };

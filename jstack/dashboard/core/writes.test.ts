@@ -16,7 +16,7 @@ const Edit = z.object({ was: z.string(), text: z.string() });
 let seen: { root: string; owner: string } | undefined;
 const edit: WriteSpec<typeof Edit> = { input: Edit, run: (i, ctx) => ((seen = ctx), replaceText(ctx.root, "plan.md", i.was, i.text)) };
 let flaky: ReturnType<typeof vi.fn>;
-const mod = () => ({ id: "orders", writes: { edit, flaky: { input: z.object({}), run: flaky } } }) as unknown as ModuleDef;
+const mod = () => ({ id: "board", writes: { edit, flaky: { input: z.object({}), run: flaky } } }) as unknown as ModuleDef;
 
 const post = (body: unknown, headers: Record<string, string> = { [OWNER_HEADER]: SEED }) =>
   handleWrite(new Request("http://127.0.0.1:3333/api/write", { method: "POST", headers, body: JSON.stringify(body) }), [mod()], config);
@@ -36,14 +36,14 @@ beforeEach(() => {
 
 describe("writes", () => {
   it("DASH-27 runs a write with the owner key and hands it the seed", async () => {
-    const res = await post({ module: "orders", action: "edit", input: { was: "v1", text: "v2" } });
+    const res = await post({ module: "board", action: "edit", input: { was: "v1", text: "v2" } });
     expect(res.status).toBe(200);
     expect(plan()).toBe("v2");
     expect(seen).toEqual({ root, owner: SEED });
   });
 
   it("DASH-27 refuses a write with no owner key, a wrong one, or only same-origin", async () => {
-    const input = { module: "orders", action: "edit", input: { was: "v1", text: "v2" } };
+    const input = { module: "board", action: "edit", input: { was: "v1", text: "v2" } };
     const tries: Record<string, string>[] = [{}, { [OWNER_HEADER]: newSeed() }, { [OWNER_HEADER]: "x".repeat(64) }, { "sec-fetch-site": "same-origin" }];
     for (const headers of tries) {
       const res = await post(input, headers);
@@ -54,21 +54,21 @@ describe("writes", () => {
   });
 
   it("refuses every write in a repo with no owner key, and an undeclared action", async () => {
-    expect((await post({ module: "orders", action: "constructor", input: {} })).status).toBe(404);
+    expect((await post({ module: "board", action: "constructor", input: {} })).status).toBe(404);
     fs.rmSync(`${root}.git/jstack/owner.pub`);
-    expect((await post({ module: "orders", action: "edit", input: { was: "v1", text: "v2" } })).status).toBe(403);
+    expect((await post({ module: "board", action: "edit", input: { was: "v1", text: "v2" } })).status).toBe(403);
     expect(plan()).toBe("v1");
   });
 
   it("DASH-11 answers 409 and keeps the newer text when the file is not what the write saw", async () => {
     fs.writeFileSync(`${root}plan.md`, "agent's edit");
-    const res = await post({ module: "orders", action: "edit", input: { was: "v1", text: "v2" } });
+    const res = await post({ module: "board", action: "edit", input: { was: "v1", text: "v2" } });
     expect(res.status).toBe(409);
     expect(plan()).toBe("agent's edit");
   });
 
   it("DASH-11 retries a conflict twice, then gives up with 409", async () => {
-    const res = await post({ module: "orders", action: "flaky", input: {} });
+    const res = await post({ module: "board", action: "flaky", input: {} });
     expect(res.status).toBe(409);
     expect(flaky).toHaveBeenCalledTimes(3);
   });
