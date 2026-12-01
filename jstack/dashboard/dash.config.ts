@@ -1,6 +1,7 @@
-// open-coding-tools' own display: this repo's records, read from its root, with nothing marked as sample. The board
-// comes first, so the display opens on it: this repo's cards, and beside them the cooks' to-do lists, the
-// coordinator's events and lanes, the trail, the fault log and measure.ts. Then its trail and fault log (the paths
+// open-coding-tools' own display: this repo's records, read from its root, with nothing marked as sample. Health
+// comes first, so the display opens on whether the kitchen is working, from measure.ts. Then the board: this repo's
+// cards, and beside them the cooks' to-do lists, the coordinator's events and lanes, the trail, the fault log and
+// measure.ts. Then Verify, for the checks waiting on the chef's verdict, then the trail and fault log (the paths
 // the root kitchen.config shares), git, deploys and this computer. In a kitchen this file is the kitchen's own,
 // written by `dash init`; jstack sync never copies it.
 // NEXT_PUBLIC_DASH_SAMPLE=1, set for both the build and the start, shows the sample kitchen instead
@@ -19,10 +20,12 @@ import * as sample from "./fixtures/kitchen/dash.config";
 import { board } from "./modules/board";
 import { type DoraAdapter, dora } from "./modules/dora";
 import { faults } from "./modules/faults";
+import { health } from "./modules/health";
 import { commands as gitCommands, git } from "./modules/git";
 import machine, { commands as machineCommands } from "./modules/machine";
 import { overview } from "./modules/overview";
 import { trail } from "./modules/trail";
+import verify from "./modules/verify";
 
 const adapters = {
   // Deploys are `v` tags on main, the default.
@@ -36,7 +39,7 @@ const own = defineConfig({
   repo: { root: process.env.DASH_ROOT ?? "../..", remote: "origin" },
   port: Number(process.env.DASH_PORT ?? 3333),
   design: { scheme: "sketchbook" },
-  modules: ["board", "overview", "trail", "faults", "git", "dora", "machine"],
+  modules: ["health", "board", "verify", "overview", "trail", "faults", "git", "dora", "machine"],
   adapters,
   github: { pollSeconds: 45, hourlyCap: 60 },
 });
@@ -45,14 +48,17 @@ const own = defineConfig({
 const shared = readShared(own.repo.root);
 const decisions = trail(shared);
 const delivery = dora(adapters.dora);
-const first = board({
+const measure = ["node", "jstack/executive-chef/measure.ts", "--json"];
+const oct = health({ kitchen: own.kitchen, measure });
+const cards = board({
   dir: ".plans",
   chef: own.chef,
-  line: { shared, events: ".scratch/orchestration/events", lanes: ".scratch/orchestration/lanes", briefs: ".scratch/orchestration/slices", measure: ["node", "jstack/executive-chef/measure.ts", "--json"] },
+  line: { shared, events: ".scratch/orchestration/events", lanes: ".scratch/orchestration/lanes", briefs: ".scratch/orchestration/slices", measure },
 });
-const others = [first.module, decisions.module, faults(shared), git(own.repo), delivery.module, machine];
+const checks = verify({ chef: own.chef, dir: ".plans" });
+const others = [oct.module, cards.module, checks.module, decisions.module, faults(shared), git(own.repo), delivery.module, machine];
 
 const isSample = process.env.NEXT_PUBLIC_DASH_SAMPLE === "1";
-export const modules = isSample ? sample.modules : [first.module, overview(others), ...others.slice(1)];
-export const commands: Record<string, CommandSpec> = isSample ? sample.commands : { ...first.commands, ...decisions.commands, ...gitCommands, ...delivery.commands, ...machineCommands };
+export const modules = isSample ? sample.modules : [...others.slice(0, 3), overview(others), ...others.slice(3)];
+export const commands: Record<string, CommandSpec> = isSample ? sample.commands : { ...oct.commands, ...cards.commands, ...checks.commands, ...decisions.commands, ...gitCommands, ...delivery.commands, ...machineCommands };
 export default isSample ? sample.default : own;

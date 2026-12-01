@@ -1,2 +1,4 @@
 .next/
 next-env.d.ts
+# Playwright run without e2e/playwright.config.ts (as a card's check runs a spec) writes here.
+test-results/
