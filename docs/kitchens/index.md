@@ -1,39 +1,43 @@
 ---
 title: Kitchens
 nav: Overview
-summary: Two example kitchens built from jstack. Both serve the same chef from the same interface and differ in what they cook, how a plate reaches main, and where their CI runs.
+summary: My two kitchens, built from jstack. Same chef, same way of giving orders. They differ in what they cook, how finished work reaches main, and where their CI runs.
 order: 0
 ---
 
-"Your memories mean nothing." I said that to AI coding agents in both my repos.
+"Your memories mean nothing."
 
-I run a team of those agents on each repo, set up like a restaurant kitchen. I'm the chef. A coordinator agent, the executive chef, splits the work into slices and cooks nothing. Worker agents, the cooks, each take one slice at their own station, a separate copy of the repo. A finished slice is a plate, and before it reaches main it's tasted by agents that didn't cook it. The setup comes from [jstack](/jstack/), and each repo's version of it is a kitchen.
+I've said that to AI coding agents in both my repos, more than once. It's also where both kitchens started.
 
-Neither kitchen started from a blank page. Before designing either, I mined my past sessions with pstack's `recall` and `automate-me` methods: parallel miners over my Claude Code, omp and Codex history, one schema per session. A rule only counted when two or more sessions showed it.
+On each repo I run a team of those agents, set up like a restaurant kitchen. I'm the chef. A coordinator agent, the executive chef, splits the work into slices and never cooks. The cooks are worker agents, each with one slice at its own station, which is a separate copy of the repo. A finished slice is a plate, and an agent that didn't cook it tastes it before it reaches main. The setup comes from [jstack](/jstack/), and each repo's version of it is a kitchen.
 
-Some of what I kept telling the agents came up in both repos, so both kitchens answer it the same way.
+## Reading my own complaints back
 
-"Your memories mean nothing." That one is why rules go into config, hooks and scripts, never agent memory.
+Neither kitchen started from a blank page. Before I designed either one, I went back through my old sessions to see what I kept telling the agents. I borrowed two of pstack's methods for it and ran miners in parallel over my Claude Code, omp and Codex history. A complaint only became a rule when two or more sessions had it.
 
-"Read the logs." So there's a gate on status claims: no agent says what state a run, queue or push is in without a command run this turn.
+Reading back weeks of yourself telling a computer off is humbling. The same few lines kept turning up, and some of them turned up in both repos.
 
-"Don't make me do it." Every unblock I did by hand becomes a knife, a small tool the agents can run.
+"Your memories mean nothing" was the loudest. So the rules live in config, hooks and scripts now, never in an agent's memory.
 
-"Use the harness", and also "don't use the harness". So the executive chef decides on a fast path, and a cook never bypasses one.
+"Read the logs" came from agents telling me where things stood without looking. Now no agent tells me what state a run, a queue or a push is in without a command it ran this turn.
 
-"Send a reviewer." The review tasting is done by a cook that didn't cook the plate.
+"Don't make me do it" was me, unblocking things by hand. Every one of those became a knife, a small tool the agents can run themselves.
 
-## Two kitchens, one interface
+Then "use the harness". Also "don't use the harness". Yes, both. So the executive chef decides when there's a fast path, and a cook never bypasses one.
 
-A kitchen is one repo's rules, knives, map and tastings, built from jstack and running on an [orchestrator and agent harnesses](/jstack/orchestrator/). Both of mine serve the same chef from the same interface. They differ in what they cook, how a plate reaches main, and where their CI runs. Their detailed designs live in their own repos.
+And "send a reviewer", which is why a plate is always tasted by a cook that didn't cook it.
+
+## Two kitchens, one chef
+
+Both kitchens run on the same [orchestrator and agent harnesses](/jstack/orchestrator/), so I give orders to both the same way. What differs is what they cook, how a plate reaches main, and where their CI runs. The detailed designs live in their own repos.
 
 {% drawing "drawings/kitchens/two.svg" %}
 
-[mstack](/kitchens/mstack/) is the busy one. Most of its kitchen existed before jstack did, and its dashboard became jstack's kitchen display. [psstack](/kitchens/psstack/) is the one just starting, with three git hooks and three skills, so it's built from jstack almost whole.
+[mstack](/kitchens/mstack/) is the busy one, for my iPad CAD app. Most of its kitchen was there before jstack was, and its dashboard grew into jstack's kitchen display. [psstack](/kitchens/psstack/) is the new one, for my audio plugin studio. It had three git hooks and three skills when I started, so it's built from jstack almost whole.
 
-## Both run on free CI
+## Neither pays for CI
 
-GitHub Pro's included Actions compute is one allowance for the whole account. Hosted macOS minutes cost about ten times Linux, so both kitchens keep their heavy checks on their own machines. For mstack, that's the difference between nothing and $290 a month.
+Then there's the money. GitHub Pro comes with some Actions compute, but it's one allowance for the whole account, and hosted macOS minutes cost about ten times what Linux does. So both kitchens run their heavy checks on my own Macs. For mstack, that's the difference between paying nothing and paying $290 a month.
 
 ```mermaid
 xychart-beta horizontal
