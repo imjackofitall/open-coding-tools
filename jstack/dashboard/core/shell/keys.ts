@@ -1,5 +1,5 @@
 // The shell's keyboard and hash routing, kept pure so it is tested without a browser.
-// From makersketch's app/page.tsx. Its plan-id jump (typing DD01) belongs to the orders module.
+// From makersketch's app/page.tsx. Its card-id jump (typing PS-12) belongs to the board module.
 
 export type KeyPress = { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; inField?: boolean };
 export type KeyAction = { go: string } | { search: true } | null;

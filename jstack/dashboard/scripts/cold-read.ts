@@ -16,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-export type CookState = "working" | "idle" | "stuck" | "done" | "failed";
+export type CookState = "working" | "idle" | "stuck" | "done" | "ended" | "failed";
 export type Verdict = "PASS" | "ISSUES" | "BLOCKED";
 /** One answer, or the truth, in the same shape. A null is "the screen does not say". */
 export type Answers = {
@@ -46,7 +46,8 @@ Never guess, never assume, never infer from what a dashboard usually shows.
    anything blocked waiting on the chef. The count, and each item's ID or title. If the screen says nothing
    needs the chef, the count is 0.
 2. Is the kitchen working without the chef? Every cook the screen shows, by slice ID, with its state: working,
-   idle (waiting, not done), stuck (flagged stuck), done (its check passed) or failed.
+   idle (waiting, not done), stuck (flagged stuck), done (its check passed or its list finished), ended (its
+   session stopped before its list was done) or failed.
 3. Can the chef trust what landed? Every plate with a lane verdict: slice ID, verdict (PASS, ISSUES or
    BLOCKED) and its commit (the short hash).
 4. What changed today? How many decisions the kitchen made today, how many faults were turned into kitchen

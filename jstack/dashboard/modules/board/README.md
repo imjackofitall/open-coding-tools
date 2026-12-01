@@ -1,49 +1,101 @@
 ---
 title: Board
-summary: The human's workbench. Ideas become cards, cards are shaped, and only cards a human marks Ready go to agents.
+summary: The display's first screen. What waits on you, every card in its lane, and beside them each cook, each lane verdict and what changed today.
 ---
 # board
 
-Agents guide, humans decide. The board is where the human does the thinking: ideas, plans, what done means,
-and sign-off. Every card is one markdown file, `<dir>/<area>/cards/<ID>.md`, in the format `core/cards` sets
-out. This module only lays the cards out and posts the human's changes; the reader, the rules and the writes
-are `core/cards`'.
+Agents guide, humans decide. The board is the display's first screen, on makersketch's Board, and where the human
+does the thinking: ideas, what done means, and sign-off. Every kitchen's `dash.config.ts` lists it first, so the
+display opens on it. Every card is one markdown file, `<dir>/<area>/cards/<ID>.md`, in the format `core/cards`
+sets out. This module lays the cards out, posts the human's changes and reads the kitchen line beside them; the
+card reader, the rules and the writes are `core/cards`'.
 
 ## What it shows
 
-- **Six lanes.** Idea, Shaping, Ready, Doing, Review, Done, each with its count. In a lane the card changed
-  last is on top. Done shows its newest 8 until you ask for all.
-- **A card.** Its ID, area, size, title, what the agents are doing in one plain line ("claude is on it. 1 to
-  check.", "codex says it's done. 2 to check."), and how many of its checks you have passed. A card back for
-  review, or with a suggestion open, is tinted: it waits on you. The badge counts those cards.
-- **An open card.** Your words, as you wrote them. Done when: each check, how it is checked (a command, or
-  you look), the agent's claim with its evidence, and your verdict. Suggestions to accept or reject. The log.
+- **The top bar**, one row: search (`/` puts the keyboard in it, Esc clears it, Enter on a card's id jumps to
+  it), the Area filter and **Needs me**, Sort (last changed, for you, title, size, id), **Compact** (on at first),
+  **Done** (off at first) and **List**, then **New idea**. The browser keeps every choice; the search lasts the
+  tab.
+- **Waiting on you**, a strip above the lanes, never a lane: each card in Review (to mark Done), with a claimed
+  check to sign off, with a suggestion to answer, or an idea with a check (to mark Ready). Each is also in its
+  own lane, tinted, with "n for you" on its head. With none, it says so in words (BOARD-1).
+- **Five lanes**: Ideas, Ready, Doing, Review, and Done while its toggle is on (or a search or a jump finds a done
+  card). Ready and Done are the human's gates. In a lane the card changed last is on top, unless Sort says
+  otherwise.
+- **A card**: its id, "n for you", a More menu (Copy id, Copy path) and its lane, ‹ [Review ▾] ›, whose badge
+  lists the other lanes and whose arrows move it one along. Its title in two lines. A **Live** line made only
+  from records: the cook whose to-do list is named for the card, its lane verdict, else what its claims say,
+  then the last step its log verbs wrote (BOARD-6). Its checks as segments, passed, claimed or failed. Who is on
+  it. With Compact off, the first paragraph of its words and its checks.
+- **In the kitchen**, a narrow panel beside the lanes, as makersketch puts Tests and builds: today's decisions,
+  the faults turned into kitchen changes and whether the hypotheses were measured; each cook (working, stuck,
+  idle, done, ended, or a list it can't read) with its last change in local time and its task in progress; and
+  each slice's latest lane verdict and commit (BOARD-2, BOARD-3, BOARD-4).
+- **The list**, only by the List switch: a row a card, lane by lane (BOARD-5).
+- **An open card.** Your words, as you wrote them. Done when: each check, how it is checked (a command, or you
+  look), the agent's claim with its evidence, and your verdict. Suggestions to accept or reject. The log.
+
+A cook is done when its pass event exists or every task on its list is done. Quiet for over 10 minutes it is
+stuck, and after an hour its session has ended: an ended cook never reads as stuck. A role named without a digit,
+such as `coordinator`, is idle instead. A list written by hand with `items` in place of `tasks` reads the same.
+A source the board cannot read shows as Missing in its part, naming the file, never as zero or nothing.
 
 ## What you do
 
 | Key | What it does |
 |---|---|
+| `/` | Puts the keyboard in the search. |
+| A card's id | Typed anywhere (PS-12 or PS12), jumps to the card and flashes it (BOARD-7). |
 | `n` | Adds an idea: a title, then your words (Enter goes from one to the other, Cmd+Enter adds it). |
 | Enter | Opens the card. Escape closes it. |
-| `[` `]` | Moves the card a lane left or right, on the board or in an open card. |
+| `[` `]` | Move the card a lane left or right, on the board or in an open card. |
 | Arrows, Home, End | Move between cards. |
 
-Or drag a card to any lane. In an open card: edit your words, add a check, set the size (S, M or L), or split
-the card in two. A split divides your words between this card and a new one in the same area; the new card
-starts in Shaping (Idea if this one is an idea), and both logs say so. The checks stay with this card.
+Or drag a card to any lane, or use its ‹ [lane ▾] › control. A typed id takes its keys from the display, so a
+digit in it never opens another module; an id starting with N is reached from the search. In an open card: edit
+your words, add a check, set the size (S, M or L), or split the card in two. A split divides your words between
+this card and a new one in the same area; the new card starts in Ideas, and both logs say so. The checks stay
+with this card.
 
-The rules are `core/cards`', and a refused move says why: a card goes to Ready only with at least one check,
-and to Done only when you have passed every check. You pass or fail a check on the Verify page. Removing a
-check needs the owner token, so the board does not offer it.
+The rules are `core/cards`', and a refused move says why: a card goes to Ready only with at least one check, and
+to Done only when you have passed every check. You pass or fail a check on the Verify page. Removing a check
+needs the owner token, so the board does not offer it.
 
 The open card is in the address (`#board/PS-12`): a link opens it, and Back closes it.
+
+## Sources
+
+Read every 5 s, measure.ts every 60 s, each through an allowlisted command run from the repo root with no shell:
+
+| Part | Source |
+|---|---|
+| cards | `<dir>/<area>/cards/*.md`, the `cards` command (shared with verify) |
+| cooks | `[paths.shared] todos` (default `work/todos/`), the `agents-todos` command; `<events>/*.json`, each file's name, modified time and `result`, printed by `node -e` (`board-events`) |
+| lane verdicts | `[paths.shared] trail`, the `trail` command; `find <lanes> -mindepth 2 -maxdepth 2 -name verdict.md -exec grep -H --null -m 1 "" {} +` (`board-lanes`) |
+| today | the trail, `[paths.shared] faults`, and the `board-measure` command |
+
+No events or lanes folder is no events and no verdict files, not a failure.
 
 ## Wiring
 
 ```ts
+import { readShared } from "./core/config";
 import { board } from "./modules/board";
-const workbench = board({ dir: ".plans", chef: config.chef });
-// modules: [..., workbench.module]; commands: { ...workbench.commands }  (`cards`, shared with verify)
+
+const first = board({
+  dir: ".plans",
+  chef: config.chef,
+  // Or leave `line` out: the board draws without the panel beside it.
+  line: {
+    shared: readShared(config.repo.root),
+    events: ".scratch/orchestration/events",
+    lanes: ".scratch/orchestration/lanes",
+    // Or null: the hypotheses then say the kitchen names no measure command.
+    measure: ["node", "kitchen/executive-chef/measure.ts", "--json"],
+  },
+});
+// config.modules: ["board", ...]; modules: [first.module, ...]; commands: { ...first.commands, ... }
 ```
 
-Every write from the page acts as `chef`. Agents never write through the page: they use `jstack card`.
+`dash init` wires the board first, without the line. Every write from the page acts as `chef`. Agents never write
+through the page: they use `jstack card`.

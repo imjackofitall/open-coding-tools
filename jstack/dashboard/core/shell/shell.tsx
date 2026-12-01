@@ -3,7 +3,8 @@
 // modules with icon, name and badge, and the open module under its h1. From makersketch's
 // app/page.tsx; the module list, names and the chef come from the kitchen's DashConfig.
 //
-// Keys: 1 to 9 and 0 open modules in sidebar order, `/` searches the sidebar, Escape leaves the search.
+// Keys: 1 to 9 and 0 open modules in sidebar order, `/` searches the sidebar, Escape leaves the search. A key the
+// open module took first (the board's `/` and a typed card id) is the module's.
 // The open module is in the hash (#ci), so a reload or a link keeps it.
 // Every write carries the owner key. `dash open` reads it from the Keychain (the human says yes once) and opens the
 // page at #owner=<key>; the page keeps it in this tab's sessionStorage and takes it out of the address at once.
@@ -76,6 +77,7 @@ export function Shell({ config, modules }: ShellProps) {
       if (h) setId(h);
     };
     const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const action = keyAction({ key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, inField: inField(e.target) }, ids);
       if (!action) return;
       e.preventDefault();

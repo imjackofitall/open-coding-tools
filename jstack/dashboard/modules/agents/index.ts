@@ -224,8 +224,11 @@ const TODO_RANK: Record<TodoStatus, number> = { in_progress: 0, pending: 1, comp
 export const TODO_WORD: Record<TodoStatus, string> = { in_progress: "in progress", pending: "pending", completed: "done", abandoned: "dropped" };
 const isTask = (t: unknown): t is { content: string; status: TodoStatus } =>
   isObj(t) && typeof t.content === "string" && typeof t.status === "string" && Object.hasOwn(TODO_RANK, t.status);
-const isPhase = (p: unknown): p is { name: string; tasks: { content: string; status: TodoStatus }[] } =>
-  isObj(p) && typeof p.name === "string" && Array.isArray(p.tasks) && p.tasks.every(isTask);
+/** A phase's tasks. omp's own to-do tool writes them as `items`, so a list a coordinator wrote by hand from it
+ *  reads the same as one the kitchen-todos backend published as `tasks`. */
+const tasksOf = (p: unknown) => (isObj(p) ? (p.tasks ?? p.items) : undefined);
+const isPhase = (p: unknown): p is { name: string } =>
+  isObj(p) && typeof p.name === "string" && Array.isArray(tasksOf(p)) && (tasksOf(p) as unknown[]).every(isTask);
 
 /** To-do files, `{ name, at, phases }` each, by file name. Tasks are flattened with their phase and
  *  ordered in progress, pending, done, keeping the list's order within each. A file that is not a list
@@ -236,7 +239,7 @@ export function parseTodos(stdout: string, dir: string): TodoList[] {
     const phases = f?.phases;
     if (f === undefined) return { ...base, tasks: [], problem: "To-do list unreadable: not JSON" };
     if (!Array.isArray(phases) || !phases.every(isPhase)) return { ...base, tasks: [], problem: "To-do list unreadable: no phases of tasks with content and status" };
-    const tasks = phases.flatMap((p) => p.tasks.map((t) => ({ content: t.content, status: t.status, phase: p.name })));
+    const tasks = phases.flatMap((p) => (tasksOf(p) as { content: string; status: TodoStatus }[]).map((t) => ({ content: t.content, status: t.status, phase: p.name })));
     return { ...base, tasks: tasks.sort((a, b) => TODO_RANK[a.status] - TODO_RANK[b.status]) };
   });
   return lists.sort((a, b) => a.name.localeCompare(b.name));

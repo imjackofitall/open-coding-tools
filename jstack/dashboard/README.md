@@ -19,7 +19,7 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
   `proxy.ts` puts `core/guard.ts` in front of every route.
 - `bin/dash`: installs and runs the display in a kitchen: `init`, `install`, `start`, `stop`, `status`, `open`,
   `service install` and `service remove`.
-- `dash.config.ts`: here, open-coding-tools' own: now (the first screen), overview, trail, faults, git, dora and
+- `dash.config.ts`: here, open-coding-tools' own: board (the first screen), overview, trail, faults, git, dora and
   machine, reading this repo from its root (the trail, fault log and to-do lists its `kitchen.config` names, the
   coordinator's events and lanes under `.scratch/orchestration/`), with nothing marked as sample.
   `NEXT_PUBLIC_DASH_SAMPLE=1`, set for the build and the start, shows the sample kitchen in `fixtures/kitchen/`

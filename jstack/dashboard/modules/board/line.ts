@@ -1,49 +1,39 @@
-// The generic `now` module: the display's first screen. It answers the chef's four questions from the kitchen's
-// own records, on one screen with no scrolling or clicking: what needs me, is the kitchen working without me, can
-// I trust what landed, and what changed today. It reads the cards, the trail, the fault log, the cooks' to-do
-// lists, their pass events, the lanes' verdict files and measure.ts, and changes nothing. See README.md.
+// The kitchen line beside the board: how each cook is doing, what the lanes said of each plate, and what changed
+// today. Read from the kitchen's own records (the cooks' to-do lists, their pass events, the lanes' verdict files,
+// the trail, the fault log and measure.ts); it changes nothing. Moved here from the first screen that came before
+// the board (DB1's `now` module), so the chef's four answers sit on the board's one screen.
 //
-// Requirement: NOW-1 Needs you holds only the chef's decisions, with their count
-// The module SHALL list, with their count, each card in Review (to mark Done), each card in Shaping (to mark
-// Ready) and each card with an open suggestion, and nothing else. Cards it cannot read MUST show as Missing,
-// never as nothing needed.
-// Scenario: WHEN one card is in Review, one in Shaping and one Doing with an open suggestion THEN the count is 3.
-// Relied on: NOW-1 lists cards to mark Done or Ready and open suggestions, with their count, and nothing else
-//
-// Requirement: NOW-2 Each cook shows its state: done, working or stuck
-// Every to-do list SHALL show as a cook with its in-progress task. A cook whose pass event exists is done. One
-// with no pass event and no list or event change for over 10 minutes is stuck (a role such as the coordinator,
-// named without a digit, is idle). Any other cook is working.
+// Requirement: BOARD-2 Each cook shows its state: working, stuck, idle, done, ended or failed
+// Every to-do list SHALL show as a cook with its in-progress task. A cook whose pass event exists, or whose every
+// task is done, is done. One with no pass event and no list or event change for over 10 minutes is stuck, and
+// after an hour it has ended: a cook that ended MUST NOT read as stuck. A role named without a digit, such as the
+// coordinator, is idle instead of either. A list written by hand with `items` in place of `tasks` reads the same.
+// Any other cook is working.
 // Scenario: WHEN a cook's list changed 30 minutes ago and it has no pass event THEN it is stuck for 30 min.
-// Relied on: NOW-2 a cook is done by its pass event, stuck when quiet over 10 minutes, else working
+// Scenario: WHEN a cook's list changed 3 hours ago with a task still in progress THEN it has ended, not stuck.
+// Relied on: BOARD-2 a cook is done by its pass event or its list, stuck when quiet over 10 minutes, ended after an hour
 //
-// Requirement: NOW-3 Each slice shows its latest lane verdict and commit
-// The module SHALL show one plate per slice a lane judged: the first line of the lane's verdict.md when there is
+// Requirement: BOARD-3 Each slice shows its latest lane verdict and commit
+// The board SHALL show one plate per slice a lane judged: the first line of the lane's verdict.md when there is
 // one, else the newest lane row in the trail that names the slice first, with its PASS, ISSUES or BLOCKED and
 // the commit it names. ISSUES and BLOCKED come first.
 // Scenario: WHEN a slice has a PASS row, a later ISSUES row and a verdict.md saying ISSUES c539697 THEN it shows ISSUES c539697.
-// Relied on: NOW-3 one plate per slice: its verdict file, else its newest lane row, trouble first
+// Relied on: BOARD-3 one plate per slice: its verdict file, else its newest lane row, trouble first
 //
-// Requirement: NOW-4 Today's numbers count today only, and say when they cannot
-// The module SHALL count the trail's decisions made today, the faults logged today that name a kitchen change,
+// Requirement: BOARD-4 Today's numbers count today only, and say when they cannot
+// The board SHALL count the trail's decisions made today, the faults logged today that name a kitchen change,
 // and show each hypothesis number before and after (measure.ts's first and last wave). With one wave the
 // hypotheses MUST read not measured; a source it cannot read MUST show as Missing, never as zero.
-// Relied on: NOW-4 counts today's decisions and changed faults, and hypotheses before and after
-import { Gauge } from "lucide-react";
-import { lazy } from "react";
+// Relied on: BOARD-4 counts today's decisions and changed faults, and hypotheses before and after
 import type { SharedPaths } from "../../core/config";
 import type { CommandSpec, Ran, Read, SourceSpec } from "../../core/contract";
-import { defineModule } from "../../core/contract";
-import { type Card, cardsCommand, readDeck } from "../../core/cards";
 import { age, findJson, found, parseTodos, type TodoList } from "../agents";
 import { faults, type Faults } from "../faults";
 import { trail, type Trail } from "../trail";
 
-export type NowOptions = {
+export type LineOptions = {
   /** kitchen.config's [paths.shared]: trail, faults and todos. */
   shared: Read<SharedPaths>;
-  /** The plans folder the cards live in, e.g. ".plans". */
-  cards: string;
   /** Where cooks' pass events land, one `<slice>.json` each. */
   events: string;
   /** Where lane cooks write `<slice>/verdict.md`. */
@@ -56,8 +46,7 @@ export type NowOptions = {
 export type Gap = { ok: false; pending: boolean; file: string; why: string };
 export type Part<T> = { ok: true; value: T } | Gap;
 
-export type Need = { id: string; title: string; ask: string; file: string };
-export type CookState = "working" | "idle" | "stuck" | "done" | "failed";
+export type CookState = "working" | "idle" | "stuck" | "done" | "ended" | "failed";
 /** `since`: the list's or event's last change, ms; `doing`: the task in progress. */
 export type Cook = { name: string; state: CookState; since: number | null; doing: string | null; done: number; total: number; note?: string };
 export type Verdict = "PASS" | "ISSUES" | "BLOCKED";
@@ -66,9 +55,7 @@ export type Plate = { slice: string; verdict: Verdict; commit: string | null; at
 export type Measure = { label: string; before: string; after: string };
 export type Hypotheses = { measured: boolean; from: string; to: string; rows: Measure[] };
 
-export type Now = {
-  at: number;
-  needs: Part<Need[]>;
+export type Line = {
   cooks: Part<Cook[]>;
   plates: Part<Plate[]>;
   decisions: Part<number>;
@@ -77,31 +64,23 @@ export type Now = {
 };
 
 const QUIET = 10 * 60_000;
+// omp rewrites a cook's list on every task it starts or finishes, so an hour with no change is a session that
+// has gone, not one that is stuck on a task.
+const ENDED = 60 * 60_000;
 /** A slice ID as the trail writes it first in a decision: V4, TR1, L-TR1, DB1b. */
 const SLICE = /^([A-Z][A-Z0-9-]*\d[A-Za-z0-9]*)(?=[\s:(]|$)/;
 /** A short or full commit hash: hex with a letter and a digit, so a number or a word is not one. */
 const COMMIT = /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/;
 const TROUBLE: Record<Verdict, number> = { BLOCKED: 0, ISSUES: 0, PASS: 1 };
-const COOK_RANK: Record<CookState, number> = { failed: 0, stuck: 0, working: 1, idle: 2, done: 3 };
+const COOK_RANK: Record<CookState, number> = { failed: 0, stuck: 0, working: 1, idle: 2, done: 3, ended: 4 };
 
-const gap = (file: string, why: string, pending = false): Gap => ({ ok: false, pending, file, why });
+export const gap = (file: string, why: string, pending = false): Gap => ({ ok: false, pending, file, why });
 const time = (ts: string | null) => (ts && Date.parse(ts)) || -Infinity;
 /** Local midnight of `now`, and its date as the fault log writes it. */
 function today(now: number) {
   const d = new Date(now);
   d.setHours(0, 0, 0, 0);
   return { from: d.getTime(), date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` };
-}
-
-/** Cards waiting on the chef: Review first, then open suggestions, then Shaping. Pure. */
-export function needsOf(cards: readonly Card[]): Need[] {
-  const out: (Need & { rank: number })[] = [];
-  for (const c of cards) {
-    const open = c.suggestions.filter((s) => s.state === "open").length;
-    const asks = [c.status === "review" && "mark Done", c.status === "shaping" && "mark Ready", open && `${open} ${open === 1 ? "suggestion" : "suggestions"} to answer`].filter(Boolean);
-    if (asks.length) out.push({ id: c.id, title: c.title, ask: asks.join("; "), file: c.file, rank: c.status === "review" ? 0 : open ? 1 : 2 });
-  }
-  return out.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id)).map(({ rank: _, ...n }) => n);
 }
 
 export type Event = { key: string; at: number; result: string | null };
@@ -122,11 +101,14 @@ export function cooksOf(lists: readonly TodoList[], events: readonly Event[], no
     const since = Math.max(l.at ?? -Infinity, e?.at ?? -Infinity);
     const last = Number.isFinite(since) ? since : null;
     const live = l.tasks.filter((t) => t.status !== "abandoned");
-    const base = { name: l.name, since: last, doing: l.tasks.find((t) => t.status === "in_progress")?.content ?? null, done: live.filter((t) => t.status === "completed").length, total: live.length };
+    const done = live.filter((t) => t.status === "completed").length;
+    const base = { name: l.name, since: last, doing: l.tasks.find((t) => t.status === "in_progress")?.content ?? null, done, total: live.length };
     if (l.problem) return { ...base, state: "failed", note: l.problem };
-    if (e?.result === "pass") return { ...base, state: "done" };
-    if (e?.result === "stuck" || last === null || now - last > QUIET) return { ...base, state: /\d/.test(l.name) ? "stuck" : "idle" };
-    return { ...base, state: "working" };
+    if (e?.result === "pass" || (live.length > 0 && done === live.length)) return { ...base, state: "done" };
+    const quiet = last === null ? Infinity : now - last;
+    if (e?.result !== "stuck" && quiet <= QUIET) return { ...base, state: "working" };
+    if (!/\d/.test(l.name)) return { ...base, state: "idle" };
+    return { ...base, state: e?.result !== "stuck" && quiet > ENDED ? "ended" : "stuck" };
   });
   return cooks.sort((a, b) => COOK_RANK[a.state] - COOK_RANK[b.state] || a.name.localeCompare(b.name));
 }
@@ -194,7 +176,7 @@ export function hypothesesOf(r: Ran, file: string): Part<Hypotheses> {
 /** Refuses a folder that find or node could take as an option, or that leaves the repo. */
 function inside(dir: string, what: string): string {
   const d = dir.replace(/\/+$/, "");
-  if (!/^[\w.][\w./-]*$/.test(d) || d.split("/").includes("..")) throw new Error(`now: the ${what} folder must be inside the repo, got ${dir}`);
+  if (!/^[\w.][\w./-]*$/.test(d) || d.split("/").includes("..")) throw new Error(`board: the ${what} folder must be inside the repo, got ${dir}`);
   return d;
 }
 
@@ -202,8 +184,8 @@ function inside(dir: string, what: string): string {
 // same way on macOS and Linux, and node is the display's own runtime.
 const EVENTS_JS = `const fs=require("node:fs"),d=process.argv[1];for(const f of fs.readdirSync(d).sort())if(f.endsWith(".json")){const p=d+"/"+f;let r=null;try{r=JSON.parse(fs.readFileSync(p,"utf8")).result??null}catch{}console.log(JSON.stringify({key:f.slice(0,-5),at:fs.statSync(p).mtimeMs,result:r}))}`;
 
-/** The module and its commands. Register the commands in run's allowlist. */
-export function now(o: NowOptions) {
+/** The line's commands, sources and derive. Register the commands in run's allowlist. */
+export function line(o: LineOptions) {
   const t = trail(o.shared);
   const f = faults(o.shared);
   const todos = inside((o.shared.ok && o.shared.value.todos) || "work/todos", "to-do");
@@ -211,40 +193,32 @@ export function now(o: NowOptions) {
   const lanes = inside(o.lanes, "lanes");
   const commands: Record<string, CommandSpec> = {
     ...t.commands,
-    cards: cardsCommand(o.cards),
     "agents-todos": findJson(todos),
-    "now-events": { argv: ["node", "-e", EVENTS_JS, events], ttl: 5_000 },
-    "now-lanes": { argv: ["find", lanes, "-mindepth", "2", "-maxdepth", "2", "-name", "verdict.md", "-exec", "grep", "-H", "--null", "-m", "1", "", "{}", "+"], ttl: 5_000 },
-    ...(o.measure && { "now-measure": { argv: o.measure, ttl: 60_000 } }),
+    "board-events": { argv: ["node", "-e", EVENTS_JS, events], ttl: 5_000 },
+    "board-lanes": { argv: ["find", lanes, "-mindepth", "2", "-maxdepth", "2", "-name", "verdict.md", "-exec", "grep", "-H", "--null", "-m", "1", "", "{}", "+"], ttl: 5_000 },
+    ...(o.measure && { "board-measure": { argv: o.measure, ttl: 60_000 } }),
   };
   const sources: Record<string, SourceSpec> = {
     ...t.module.sources,
     ...f.sources,
-    cards: { kind: "command", name: "cards" },
     todos: { kind: "command", name: "agents-todos" },
-    events: { kind: "command", name: "now-events" },
-    lanes: { kind: "command", name: "now-lanes" },
-    ...(o.measure && { measure: { kind: "command", name: "now-measure" } }),
-    now: { kind: "clock" },
+    events: { kind: "command", name: "board-events" },
+    lanes: { kind: "command", name: "board-lanes" },
+    ...(o.measure && { measure: { kind: "command", name: "board-measure" } }),
   };
   const measureFile = o.measure ? o.measure.join(" ") : "dash.config.ts";
 
-  const derive = (s: Record<string, unknown>): Now => {
-    const at = s.now as number;
+  const derive = (s: Record<string, unknown>, at: number): Line => {
     const day = today(at);
-    const deck = readDeck(s.cards as Ran, o.cards);
     const tr = t.module.derive({ trail: s.trail } as never);
     const fl: Faults = f.derive({ log: s.log } as never);
     const td = found(s.todos as Ran, todos);
     const ev = found(s.events as Ran, events);
     const ln = found(s.lanes as Ran, lanes);
     const verdicts = parseVerdicts(ln.stdout);
-
     const missing = [...td.missing, ...ev.missing][0];
     const unread = ln.missing[0] ?? verdicts.problems[0];
     return {
-      at,
-      needs: deck.ok ? { ok: true, value: needsOf(deck.cards) } : gap(deck.file, deck.why, deck.pending),
       cooks: td.pending || ev.pending ? gap(`${todos}/`, "Reading…", true) : missing ? gap(missing.file, missing.why) : { ok: true, value: cooksOf(parseTodos(td.stdout, todos), parseEvents(ev.stdout), at) },
       plates: !tr.ok
         ? gap(tr.file, tr.why, tr.pending)
@@ -263,42 +237,21 @@ export function now(o: NowOptions) {
       hypotheses: o.measure ? hypothesesOf(s.measure as Ran, measureFile) : gap(measureFile, "names no measure command for this kitchen"),
     };
   };
+  return { commands, sources, derive };
+}
 
-  const module = defineModule({
-    id: "now",
-    title: "Now",
-    icon: Gauge,
-    summary: "The chef's four questions on one screen: what needs you, how each cook is doing, what the lanes said of each plate, and what changed today.",
-    sources,
-    tick: 5_000,
-    // derive runs on the server only, so the browser build leaves the card and trail readers out of the page's JS.
-    derive:
-      typeof window === "undefined"
-        ? (s): Now => derive(s as Record<string, unknown>)
-        : () => {
-            throw new Error("now: a derive ran in the browser");
-          },
-    badge: (s) => (s.needs.ok ? s.needs.value.length || null : s.needs.pending ? null : "missing"),
-    tile: (s) =>
-      s.needs.ok
-        ? { label: "Needs you", value: s.needs.value.length, tone: s.needs.value.length ? "warn" : "ok" }
-        : { label: "Needs you", value: s.needs.pending ? "…" : "missing", tone: s.needs.pending ? "run" : "bad" },
-    text: (s) => {
-      const gapRow = (what: string, g: Gap) => [[what, g.pending ? "reading" : "missing", g.file, g.why]];
-      return [
-        ...(s.needs.ok ? (s.needs.value.length ? s.needs.value.map((n) => ["needs you", n.id, n.title, n.ask]) : [["needs you", "nothing"]]) : gapRow("needs you", s.needs)),
-        ...(s.cooks.ok ? s.cooks.value.map((c) => ["cook", c.name, c.state, c.since === null ? "" : `${age(s.at - c.since)} ago`, c.doing ?? ""]) : gapRow("cooks", s.cooks)),
-        ...(s.plates.ok ? s.plates.value.map((p) => ["plate", p.slice, p.verdict, p.commit ?? "", p.from]) : gapRow("plates", s.plates)),
-        s.decisions.ok ? ["today", "decisions", String(s.decisions.value)] : ["today", "decisions", "missing", s.decisions.file],
-        s.faults.ok ? ["today", "faults changed", `${s.faults.value.changed} of ${s.faults.value.logged}`] : ["today", "faults changed", "missing", s.faults.file],
-        ...(s.hypotheses.ok
-          ? s.hypotheses.value.measured
-            ? s.hypotheses.value.rows.map((h) => ["hypothesis", h.label, h.before, h.after])
-            : [["hypotheses", "not measured"]]
-          : gapRow("hypotheses", s.hypotheses)),
-      ];
-    },
-    View: lazy(() => import("./view")),
-  });
-  return { module, commands };
+/** The CLI's rows for the line: one per cook, plate and number. */
+export function lineText(l: Line, at: number): string[][] {
+  const gapRow = (what: string, g: Gap) => [[what, g.pending ? "reading" : "missing", g.file, g.why]];
+  return [
+    ...(l.cooks.ok ? l.cooks.value.map((c) => ["cook", c.name, c.state, c.since === null ? "" : `${age(at - c.since)} ago`, c.doing ?? ""]) : gapRow("cooks", l.cooks)),
+    ...(l.plates.ok ? l.plates.value.map((p) => ["plate", p.slice, p.verdict, p.commit ?? "", p.from]) : gapRow("plates", l.plates)),
+    l.decisions.ok ? ["today", "decisions", String(l.decisions.value)] : ["today", "decisions", "missing", l.decisions.file],
+    l.faults.ok ? ["today", "faults changed", `${l.faults.value.changed} of ${l.faults.value.logged}`] : ["today", "faults changed", "missing", l.faults.file],
+    ...(l.hypotheses.ok
+      ? l.hypotheses.value.measured
+        ? l.hypotheses.value.rows.map((h) => ["hypothesis", h.label, h.before, h.after])
+        : [["hypotheses", "not measured"]]
+      : gapRow("hypotheses", l.hypotheses)),
+  ];
 }

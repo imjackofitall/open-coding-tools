@@ -1,10 +1,13 @@
-// The board as the human first sees it: six lanes with their counts, a card waiting on them marked, the
-// agents' work in plain words, and a card's words never taken as HTML.
+// The board as the chef first sees it: Waiting on you above five lanes, Done behind its toggle, the card waiting
+// on them marked with what is for them, the live line from records, the kitchen line beside the lanes in plain
+// words, a part it cannot read as Missing, and a card's words never taken as HTML.
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { Card, Deck } from "../../core/cards";
+import type { Card } from "../../core/cards";
+import type { Board } from "./index";
 import BoardView from "./view";
 
+const at = Date.parse("2026-11-30T12:00:00Z");
 const base: Card = {
   id: "PS-1", title: "Idea with <b>tags</b>", area: "studio", status: "idea", owner: "Ben", agent: null, size: null,
   created: "2026-11-30T09:00:00Z", updated: "2026-11-30T09:00:00Z", acceptance: [], suggestions: [], log: [], body: "", file: ".plans/studio/cards/PS-1.md",
@@ -16,21 +19,59 @@ const review: Card = {
     { id: "a2", text: "t", how: "look", command: null, claim: { result: "pass", evidence: "e", by: "codex", at: "2026-11-30T10:00:00Z", note: null }, verified: null },
   ],
 };
-const section: Deck = { ok: true, cards: [review, base], problems: [] };
+const done: Card = { ...base, id: "PS-6", title: "Saved", status: "done" };
+const section: Board = {
+  ok: true,
+  cards: [review, base, done],
+  problems: [],
+  at,
+  line: {
+    cooks: { ok: true, value: [{ name: "PS-5", state: "stuck", since: at - 30 * 60_000, doing: "fix the table", done: 1, total: 2 }, { name: "DB1", state: "ended", since: at - 3 * 3_600_000, doing: "build", done: 1, total: 4 }] },
+    plates: { ok: true, value: [{ slice: "TR1", verdict: "ISSUES", commit: "c539697", at: null, from: "ln/TR1/verdict.md" }, { slice: "MS1", verdict: "PASS", commit: null, at: null, from: "t/o.tsv:4" }] },
+    decisions: { ok: true, value: 52 },
+    faults: { ok: false, pending: false, file: "work/faults.tsv", why: "missing" },
+    hypotheses: { ok: true, value: { measured: false, from: "wave 1", to: "", rows: [] } },
+  },
+};
 
 describe("board view", () => {
-  it("draws six lanes, marks the card back for review, and says the agent's work plainly", () => {
-    const html = renderToStaticMarkup(<BoardView section={section} write={async () => ({ ok: true })} />);
-    for (const [lane, n] of [["Idea", 1], ["Shaping", 0], ["Ready", 0], ["Doing", 0], ["Review", 1], ["Done", 0]] as const) expect(html).toContain(`${lane} <span class="count">${n}</span>`);
-    const cards = html.match(/<li class="board-card[^"]*"[^>]*>.*?<\/li>/g)!;
-    expect(cards).toHaveLength(2);
-    const [idea, back] = [cards.find((c) => c.includes("PS-1"))!, cards.find((c) => c.includes("PS-5"))!];
-    expect(back).toContain('class="board-card sk tint needs"');
-    expect(back).toContain("codex says it&#x27;s done. 1 to check.");
-    expect(back).toContain("1 of 2 checks passed");
+  const html = renderToStaticMarkup(<BoardView section={section} write={async () => ({ ok: true })} />);
+  const faces = html.match(/<li class="board-card[^"]*"[^>]*>.*?<\/li>/g)!;
+
+  it("draws Waiting on you above five lanes, Done behind its toggle, and no list", () => {
+    expect(html.indexOf("Waiting on you")).toBeLessThan(html.indexOf('id="board-idea"'));
+    for (const [lane, name, n] of [["idea", "Ideas", 1], ["ready", "Ready", 0], ["doing", "Doing", 0], ["review", "Review", 1]] as const) expect(html).toContain(`id="board-${lane}">${name} <span class="count">${n}</span>`);
+    expect(html).not.toContain('id="board-done"');
+    expect(html).not.toContain("board-list");
+    // Compact on, Done and List off, as the board first opens.
+    const toggles = [...html.matchAll(/aria-pressed="(true|false)"><svg.*?<\/svg> ([A-Za-z ]+)</g)].map((m) => [m[2], m[1]]);
+    expect(toggles).toEqual([["Needs me", "false"], ["Compact", "true"], ["Done", "false"], ["List", "false"]]);
+  });
+
+  it("marks the card back for review in the strip and in its lane, with what is for the chef", () => {
+    const back = faces.filter((c) => c.includes('data-id="PS-5"'));
+    expect(back).toHaveLength(2);
+    for (const f of back) {
+      expect(f).toContain('class="board-card sk tint needs"');
+      expect(f).toContain("2 for you");
+      expect(f).toContain("Checks <b>1/2</b>");
+      // Its cook is named for it, so the live line is the cook's.
+      expect(f).toContain("<b>Live</b> PS-5 stuck: fix the table (1 of 2)");
+    }
+    const idea = faces.find((c) => c.includes('data-id="PS-1"'))!;
     expect(idea).toContain('class="board-card sk"');
     expect(idea).toContain("No checks yet");
     expect(idea).toContain("Idea with &lt;b&gt;tags&lt;/b&gt;");
-    expect(html).toContain("Nothing ready for an agent.");
+  });
+
+  it("puts the kitchen line beside the lanes in plain words", () => {
+    const side = html.slice(html.indexOf('class="board-side'));
+    expect(side).toContain('<li class="stuck"><span class="board-cook"><b>PS-5</b> <span class="board-state">stuck</span>');
+    expect(side).toContain('<li class="ended"><span class="board-cook"><b>DB1</b> <span class="board-state">ended</span>');
+    expect(side).toContain('<tr class="trouble"><td>TR1</td><td>issues</td><td><code>c539697</code></td></tr>');
+    expect(side).toContain("<td>MS1</td><td>passed</td><td>no commit named</td>");
+    expect(side).toContain("<dt>Decisions today</dt><dd>52</dd>");
+    expect(side).toContain("not measured: only one wave so far");
+    expect(side).toMatch(/<strong>Missing<\/strong> missing<span>work\/faults.tsv<\/span>/);
   });
 });

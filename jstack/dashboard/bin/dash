@@ -61,9 +61,10 @@ function sh(cmd, args) {
 }
 
 /** The starter config: the repo's name, the chef from git, and every generic module that needs no adapter:
- *  each `export default defineModule(…)`, plus git (built from the config's repo) and overview (built from
- *  the others, and shown first so key 1 opens it). `kitchen`, `chef`, `port` and `modules` replace those
- *  guesses; `modules` picks from the ones it can wire, in sidebar order. */
+ *  the board (the cards in .plans, shown first so the display opens on it), each `export default
+ *  defineModule(…)`, plus git (built from the config's repo) and overview (built from the others, shown next).
+ *  `kitchen`, `chef`, `port` and `modules` replace those guesses; `modules` picks from the ones it can wire, in
+ *  sidebar order. */
 function starter({ kitchen, chef, port = 3333, modules } = {}) {
   const top = git("rev-parse", "--show-toplevel") || path.dirname(DIR);
   kitchen ??= path.basename(top);
@@ -73,6 +74,7 @@ function starter({ kitchen, chef, port = 3333, modules } = {}) {
   let wired = [];
   const later = [];
   let first = false;
+  let cards = false;
   for (const id of ids) {
     const index = path.join(DIR, "modules", id, "index.ts");
     if (!fs.existsSync(index)) continue;
@@ -80,11 +82,12 @@ function starter({ kitchen, chef, port = 3333, modules } = {}) {
     const name = id.replace(/-(.)/g, (_, c) => c.toUpperCase());
     const commands = /^export const commands\b/m.test(src) ? `${name}Commands` : null;
     if (id === "overview" && /^export function overview\(/m.test(src)) first = true;
+    else if (id === "board" && /^export function board\(/m.test(src)) cards = true;
     else if (id === "git" && /^export function git\(/m.test(src)) wired.push({ id, imp: `{ commands as gitCommands, git }`, make: "git(config.repo)", commands });
     else if (/^export default defineModule\(/m.test(src)) wired.push({ id, imp: name + (commands ? `, { commands as ${commands} }` : ""), make: name, commands });
     else later.push(id);
   }
-  const can = [...(first ? ["overview"] : []), ...wired.map((m) => m.id)];
+  const can = [...(cards ? ["board"] : []), ...(first ? ["overview"] : []), ...wired.map((m) => m.id)];
   let shown = can;
   if (modules) {
     const bad = modules.filter((id) => !can.includes(id));
@@ -92,8 +95,11 @@ function starter({ kitchen, chef, port = 3333, modules } = {}) {
     shown = modules;
     wired = wired.filter((m) => modules.includes(m.id));
     first &&= modules.includes("overview");
+    cards &&= modules.includes("board");
   }
-  const imports = [...wired, ...(first ? [{ id: "overview", imp: "{ overview }" }] : [])].sort((a, b) => a.id.localeCompare(b.id));
+  const imports = [...wired, ...(first ? [{ id: "overview", imp: "{ overview }" }] : []), ...(cards ? [{ id: "board", imp: "{ board }" }] : [])].sort((a, b) => a.id.localeCompare(b.id));
+  const makes = [...(cards ? ["workbench.module"] : []), ...wired.map((m) => m.make)];
+  const commands = [...(cards ? ["workbench.commands"] : []), ...wired.filter((m) => m.commands).map((m) => m.commands)];
   const q = JSON.stringify;
   return [
     `// The kitchen display's config for ${kitchen}. The kitchen's own file: jstack sync never touches it.`,
@@ -115,9 +121,10 @@ function starter({ kitchen, chef, port = 3333, modules } = {}) {
     "  github: { pollSeconds: 45, hourlyCap: 60 },",
     "});",
     "",
-    `const others = [${wired.map((m) => m.make).join(", ")}];`,
-    `export const modules = ${first ? "[overview(others), ...others]" : "others"};`,
-    `export const commands = { ${wired.filter((m) => m.commands).map((m) => `...${m.commands}`).join(", ")} };`,
+    ...(cards ? ["// The board: this repo's cards in .plans/<area>/cards/. Its README says how to add the kitchen line beside it.", 'const workbench = board({ dir: ".plans", chef: config.chef });'] : []),
+    `const others = [${makes.join(", ")}];`,
+    `export const modules = ${first ? (cards ? "[workbench.module, overview(others), ...others.slice(1)]" : "[overview(others), ...others]") : "others"};`,
+    `export const commands = { ${commands.map((c) => `...${c}`).join(", ")} };`,
     "export default config;",
     "",
   ].join("\n");

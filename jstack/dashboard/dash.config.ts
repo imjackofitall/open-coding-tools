@@ -1,7 +1,8 @@
-// open-coding-tools' own display: this repo's records, read from its root, with nothing marked as sample. Only
-// modules this repo has real records for: the first screen (now), its trail and fault log ([paths.shared] in the root kitchen.config), git,
-// deploys and this computer. In a kitchen this file is the kitchen's own, written by `dash init`; jstack sync never
-// copies it.
+// open-coding-tools' own display: this repo's records, read from its root, with nothing marked as sample. The board
+// comes first, so the display opens on it: this repo's cards, and beside them the cooks' to-do lists, the
+// coordinator's events and lanes, the trail, the fault log and measure.ts. Then its trail and fault log (the paths
+// the root kitchen.config shares), git, deploys and this computer. In a kitchen this file is the kitchen's own,
+// written by `dash init`; jstack sync never copies it.
 // NEXT_PUBLIC_DASH_SAMPLE=1, set for both the build and the start, shows the sample kitchen instead
 // (fixtures/kitchen/, its made-up pages marked "(sample)"). Next writes the value into the page as it builds,
 // so the page and the server list the same modules.
@@ -15,11 +16,11 @@
 import { readShared } from "./core/config";
 import { type CommandSpec, defineConfig } from "./core/contract";
 import * as sample from "./fixtures/kitchen/dash.config";
+import { board } from "./modules/board";
 import { type DoraAdapter, dora } from "./modules/dora";
 import { faults } from "./modules/faults";
 import { commands as gitCommands, git } from "./modules/git";
 import machine, { commands as machineCommands } from "./modules/machine";
-import { now } from "./modules/now";
 import { overview } from "./modules/overview";
 import { trail } from "./modules/trail";
 
@@ -35,17 +36,20 @@ const own = defineConfig({
   repo: { root: process.env.DASH_ROOT ?? "../..", remote: "origin" },
   port: Number(process.env.DASH_PORT ?? 3333),
   design: { scheme: "sketchbook" },
-  modules: ["now", "overview", "trail", "faults", "git", "dora", "machine"],
+  modules: ["board", "overview", "trail", "faults", "git", "dora", "machine"],
   adapters,
   github: { pollSeconds: 45, hourlyCap: 60 },
 });
 
-// Read once, as the config loads: the root kitchen.config's [paths.shared] names where trail and faults read.
+// Read once, as the config loads: the root kitchen.config's shared paths name where trail and faults read.
 const shared = readShared(own.repo.root);
 const decisions = trail(shared);
 const delivery = dora(adapters.dora);
-// The first screen: this repo's cards, trail, faults and to-do lists, the coordinator's events and lanes, and measure.ts.
-const first = now({ shared, cards: ".plans", events: ".scratch/orchestration/events", lanes: ".scratch/orchestration/lanes", measure: ["node", "jstack/executive-chef/measure.ts", "--json"] });
+const first = board({
+  dir: ".plans",
+  chef: own.chef,
+  line: { shared, events: ".scratch/orchestration/events", lanes: ".scratch/orchestration/lanes", measure: ["node", "jstack/executive-chef/measure.ts", "--json"] },
+});
 const others = [first.module, decisions.module, faults(shared), git(own.repo), delivery.module, machine];
 
 const isSample = process.env.NEXT_PUBLIC_DASH_SAMPLE === "1";

@@ -149,7 +149,7 @@ One path, run from the kitchen's root. It needs macOS, Node 24 or later, and an 
 
    `sync` refuses while the checkout has uncommitted changes in jstack's shared parts, since the lock records hashes and not a commit. Pull to a pushed commit first.
 
-2. Write the kitchen's config. `dash init` writes `dashboard/dash.config.ts` from this repo (its name, the chef from `git config user.name`, the generic modules that need no adapter) and `dashboard/.gitignore`. It never overwrites a config that exists.
+2. Write the kitchen's config. `dash init` writes `dashboard/dash.config.ts` from this repo (its name, the chef from `git config user.name`, the board first, so the display opens on it, then the generic modules that need no adapter) and `dashboard/.gitignore`. It never overwrites a config that exists.
 
    ```sh
    dashboard/bin/dash init

@@ -1,60 +1,142 @@
 "use client";
-// The board: six lanes, a card per idea. `n` adds an idea, Enter opens a card, `[` and `]` move it a lane
-// left or right, and a card can be dragged to any lane. An open card shows the human's words, what done
-// means (each check with the agent's claim and the human's verdict), the agents' suggestions to accept or
-// reject, and the log. Shaping: edit the words, add checks, set the size, split the card in two.
-// The rules (Ready needs a check, Done needs every check passed) are core/cards'; a refused write says why.
-import { type DragEvent, type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+// The board, the display's first screen, on makersketch's Board. One row of tools on top (search, filters,
+// Sort, Compact, Done, List, New idea), Waiting on you above the lanes, five lanes (Ideas, Ready, Doing, Review,
+// and Done behind its toggle), and the kitchen line in a narrow panel beside them: cooks, lane verdicts and today.
+// The list is a switch, never the default. Choices are kept per browser, the search per tab.
+// Keys: `/` searches, a card's id typed anywhere jumps to it, `n` adds an idea, Enter opens a card, `[` and `]`
+// move it a lane, arrows move between cards; a card can be dragged to any lane. An open card shows the human's
+// words, what done means (each check with the agent's claim and the human's verdict), the agents' suggestions to
+// accept or reject, and the log. The rules (Ready needs a check, Done needs every check passed) are core/cards';
+// a refused write says why.
+import { ArrowUpDown, Bot, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Ellipsis, Hand, ListFilter, Search, X } from "lucide-react";
+import { type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ViewProps, Written } from "../../core/contract";
-import { type Card, type Deck, type Item, SIZES, STATUSES, type Status } from "../../core/cards";
+import { type Card, type Item, SIZES, STATUSES, type Status } from "../../core/cards";
 import { inField } from "../../core/shell/keys";
-import { Age, Empty, Missing } from "../../core/ui/ui";
-import { agentLine, LANE_NAMES, needsYou, passed } from "./index";
+import { Age, Missing } from "../../core/ui/ui";
+import {
+  agentLine,
+  asksOf,
+  beside,
+  cardIdOf,
+  clockTime,
+  COOK_WORD,
+  DEFAULT_PREFS,
+  forYou,
+  LANE_NAMES,
+  type Live,
+  liveOf,
+  matches,
+  passed,
+  type Prefs,
+  readPrefs,
+  type SortKey,
+  SORTS,
+  sortCards,
+  typedId,
+  VERDICT_WORD,
+  waitingOnYou,
+  wordsOf,
+} from "./face";
+import type { Board } from "./index";
+import type { Line, Part } from "./line";
 import "./board.css";
 
-type Write = ViewProps<Deck>["write"];
+type Write = ViewProps<Board>["write"];
 type Said = { text: string; bad?: boolean } | null;
+type Move = (c: Card, to: Status | undefined) => Promise<void>;
 
 /** What an empty lane says. */
 const NONE: Record<Status, string> = {
   idea: "Press n to add an idea.",
-  shaping: "Nothing being shaped.",
   ready: "Nothing ready for an agent.",
   doing: "No agent is on anything.",
   review: "Nothing to check.",
   done: "Nothing done yet.",
 };
-/** Done grows for ever: the newest few show until asked. */
-const DONE_SHOWN = 8;
+const PREFS = "dash.board";
+const FIND = "dash.board.find";
+/** The search filters once per burst of keys, as makersketch's does. */
+const SEARCH_MS = 150;
+/** How long a typed id waits for a longer one (PS-1, then PS-12). */
+const TYPED_MS = 800;
 
-/** The lane `by` steps from a card's own, if there is one. */
-const beside = (c: Card, by: -1 | 1): Status | undefined => STATUSES[STATUSES.indexOf(c.status) + by];
 const at = (hash: string) => decodeURIComponent(/^#board\/(.+)$/.exec(hash)?.[1] ?? "") || null;
 const plain = (e: KeyboardEvent | globalThis.KeyboardEvent) => !(e.metaKey || e.ctrlKey || e.altKey);
 
-export default function BoardView({ section: s, write }: ViewProps<Deck>) {
+export default function BoardView({ section: s, write }: ViewProps<Board>) {
   // The open card lives in the hash (#board/PS-12), so a link opens it and Back closes it.
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [said, setSaid] = useState<Said>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [over, setOver] = useState<Status | null>(null);
-  const [allDone, setAllDone] = useState(false);
+  const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
+  // `find` is what the chef typed; `query` is what the board is filtered by, set once per burst of keys.
+  const [find, setFind] = useState("");
+  const [query, setQuery] = useState("");
+  const [missed, setMissed] = useState("");
+  // The card a jump went to: drawn whatever the filters say, then focused and flashed.
+  const [jumped, setJumped] = useState<{ id: string; n: number } | null>(null);
   const lanes = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const later = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const ids = useRef<string[]>([]);
+  const cards = s.ok ? s.cards : [];
+  ids.current = cards.map((c) => c.id);
+
+  const set = (p: Partial<Prefs>) =>
+    setPrefs((old) => {
+      const next = { ...old, ...p };
+      try {
+        localStorage.setItem(PREFS, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  const search = (text: string, now = false) => {
+    setFind(text);
+    setMissed("");
+    try {
+      sessionStorage.setItem(FIND, text);
+    } catch {}
+    clearTimeout(later.current);
+    if (now) setQuery(text);
+    else later.current = setTimeout(() => setQuery(text), SEARCH_MS);
+  };
+  const jump = (id: string) => setJumped((j) => ({ id, n: (j?.n ?? 0) + 1 }));
 
   useEffect(() => {
+    try {
+      setPrefs(readPrefs(localStorage.getItem(PREFS)));
+      const f = sessionStorage.getItem(FIND) ?? "";
+      setFind(f);
+      setQuery(f);
+    } catch {}
     const read = () => setOpen(at(location.hash));
+    let typed = "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // In the capture phase, so the shell's keys (digits open modules, / searches them) see these as taken.
     const key = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "n" || !plain(e) || inField(e.target) || document.querySelector("dialog[open]")) return;
+      if (!plain(e) || inField(e.target) || document.querySelector("dialog[open]")) return;
+      if (e.key === "/") return (e.preventDefault(), field.current?.focus());
+      if (e.key.length !== 1) return;
+      clearTimeout(timer);
+      if (!typed && e.key === "n") return (e.preventDefault(), setAdding(true));
+      let m = typedId(typed + e.key, ids.current);
+      typed = m.begins ? typed + e.key : e.key;
+      if (!m.begins) m = typedId(typed, ids.current);
+      if (!m.begins) return void (typed = "");
       e.preventDefault();
-      setAdding(true);
+      const id = m.id;
+      if (id && !m.more) return (jump(id), void (typed = ""));
+      timer = setTimeout(() => (id && jump(id), (typed = "")), TYPED_MS);
     };
     read();
     addEventListener("hashchange", read);
-    addEventListener("keydown", key);
-    return () => (removeEventListener("hashchange", read), removeEventListener("keydown", key));
+    addEventListener("keydown", key, true);
+    return () => (clearTimeout(timer), clearTimeout(later.current), removeEventListener("hashchange", read), removeEventListener("keydown", key, true));
   }, []);
 
   // A moved card is drawn again in its new lane: keep the keyboard on it.
@@ -62,13 +144,23 @@ export default function BoardView({ section: s, write }: ViewProps<Deck>) {
     if (focus && !open) lanes.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(focus)}"]`)?.focus();
   }, [s, focus, open]);
 
-  if (!s.ok) return s.pending ? <Empty>{s.why}</Empty> : <Missing file={s.file} why={s.why} />;
+  // A jump lands once the card is drawn: in view, focused and flashed.
+  useEffect(() => {
+    if (!jumped) return;
+    const el = document.querySelector<HTMLElement>(`.board-main [data-card]:not([data-copy])[data-id="${CSS.escape(jumped.id)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", inline: "nearest" });
+    el.focus({ preventScroll: true });
+    el.classList.add("flash");
+    const t = setTimeout(() => el.classList.remove("flash"), 1600);
+    return () => clearTimeout(t);
+  }, [jumped]);
 
   const show = (id: string | null) => {
     if (!id && open) setFocus(open);
     location.hash = id ? `board/${encodeURIComponent(id)}` : "board";
   };
-  const move = async (c: Card, to: Status | undefined) => {
+  const move: Move = async (c, to) => {
     if (!to || to === c.status) return;
     setFocus(c.id);
     const r = await write("move", { id: c.id, seen: c.updated, to });
@@ -76,8 +168,9 @@ export default function BoardView({ section: s, write }: ViewProps<Deck>) {
   };
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-card]");
-    const c = el && s.cards.find((x) => x.id === el.dataset.id);
-    if (!el || !c || !plain(e) || e.shiftKey) return;
+    const c = el && cards.find((x) => x.id === el.dataset.id);
+    // Only a card itself: Enter on a control inside it presses that control.
+    if (!el || el !== e.target || !c || !plain(e) || e.shiftKey) return;
     if (e.key === "Enter") return (e.preventDefault(), show(c.id));
     if (e.key === "[" || e.key === "]") return (e.preventDefault(), void move(c, beside(c, e.key === "[" ? -1 : 1)));
     const next = step(el, e.key);
@@ -89,60 +182,157 @@ export default function BoardView({ section: s, write }: ViewProps<Deck>) {
   const drop = (to: Status, e: DragEvent) => {
     e.preventDefault();
     setOver(null);
-    const c = s.cards.find((x) => x.id === e.dataTransfer.getData("text/plain"));
+    const c = cards.find((x) => x.id === e.dataTransfer.getData("text/plain"));
     if (c) void move(c, to);
   };
-  // New cards go in the area of the last card touched; the reader can pick another.
-  const areas = [...new Set(s.cards.map((c) => c.area))];
-  const card = open ? s.cards.find((c) => c.id === open) : undefined;
+  const copy = (text: string, what: string) =>
+    navigator.clipboard.writeText(text).then(
+      () => setSaid({ text: `Copied ${what}.` }),
+      () => setSaid({ text: `Could not copy ${what}.`, bad: true }),
+    );
+
+  const words = wordsOf(query);
+  const areas = [...new Set(cards.map((c) => c.area))].sort();
+  const filtered = !!(prefs.area || prefs.needs);
+  const keep = (c: Card) => c.id === jumped?.id || (matches(c, words) && (!prefs.area || c.area === prefs.area) && (!prefs.needs || asksOf(c).length > 0));
+  const shown = sortCards(cards.filter(keep), prefs.sort);
+  const strip = waitingOnYou(shown);
+  // Done is drawn while its toggle is on, while a search finds a card in it, and for a jump to one of its cards.
+  const doneShown = prefs.done || shown.some((c) => c.status === "done" && (words.length > 0 || c.id === jumped?.id));
+  const lanesShown = STATUSES.filter((st) => st !== "done" || doneShown);
+  const line = s.line;
+  const live = (c: Card) => liveOf(c, line?.cooks.ok ? line.cooks.value : [], line?.plates.ok ? line.plates.value : []);
+  const face = (c: Card, tab: boolean, copy?: boolean) => (
+    <Face key={c.id} c={c} tab={tab} copy={copy} compact={prefs.compact} live={live(c)} onOpen={show} onMove={move} onCopy={copyOf} />
+  );
+  const copyOf = (c: Card, what: "id" | "path") => void (what === "id" ? copy(c.id, c.id) : copy(c.file, `${c.id}'s path`));
+  const card = open ? cards.find((c) => c.id === open) : undefined;
+  const none = words.length ? " for this search" : filtered ? " with these filters" : "";
 
   return (
     <>
-      {s.problems.map((p) => (
-        <Missing key={p.file + p.why} file={p.file} why={p.why} />
-      ))}
-      <div className="board-bar">
-        <button type="button" className="btn small primary" onClick={() => setAdding(true)}>
-          <span>New idea</span>
-        </button>
-        <p className="board-keys">n adds an idea. Enter opens a card. [ and ] move it, or drag it.</p>
-        <p className={`board-said${said?.bad ? " bad" : ""}`} role="status">
-          {said?.text}
-        </p>
+      {s.ok && s.problems.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
+      {/* One row in four groups: find a card, filter the cards, choose how they are shown, make one. */}
+      <div className="board-bar" role="toolbar" aria-label="Find, filter and view the board">
+        <form
+          className="board-group"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            search(find, true);
+            const id = cardIdOf(find, ids.current);
+            if (id) jump(id);
+            else if (/^[a-z]+-?\d+$/i.test(find.trim())) setMissed(find.trim().toUpperCase());
+          }}
+        >
+          <label className="board-find">
+            <Search aria-hidden size={16} />
+            <input
+              ref={field}
+              aria-label="Search cards, Done included"
+              aria-keyshortcuts="/"
+              value={find}
+              onChange={(e) => search(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && (find ? search("", true) : e.currentTarget.blur())}
+              placeholder="Search cards, Done too"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            {find ? (
+              <button type="button" className="board-clear" aria-label="Clear search" onClick={() => (search("", true), field.current?.focus())}>
+                <X aria-hidden size={14} strokeWidth={2.4} />
+              </button>
+            ) : (
+              <kbd aria-hidden>/</kbd>
+            )}
+          </label>
+          {words.length > 0 && <span role="status">{shown.length === 1 ? "1 card" : `${shown.length} cards`}</span>}
+          {missed && <span className="board-said bad">No card {missed}</span>}
+        </form>
+        <div className="board-group" role="group" aria-label="Filter">
+          <ListFilter aria-hidden size={16} />
+          <Menu label="Area" value={prefs.area} options={[{ value: "", label: "Every area" }, ...areas.map((a) => ({ value: a, label: a }))]} onChange={(area) => set({ area })} />
+          <Toggle on={prefs.needs} onChange={(needs) => set({ needs })}>
+            Needs me
+          </Toggle>
+          {filtered && (
+            <button type="button" className="board-link" onClick={() => set({ area: "", needs: false })}>
+              Clear filters
+            </button>
+          )}
+        </div>
+        <div className="board-group" role="group" aria-label="View">
+          <ArrowUpDown aria-hidden size={16} />
+          <Menu<SortKey> label="Sort" value={prefs.sort} options={Object.entries(SORTS).map(([k, v]) => ({ value: k as SortKey, label: v.name }))} onChange={(sort) => set({ sort })} />
+          <Toggle on={prefs.compact} onChange={(compact) => set({ compact })}>
+            Compact
+          </Toggle>
+          <Toggle on={prefs.done} onChange={(done) => set({ done })}>
+            Done
+          </Toggle>
+          <Toggle on={prefs.view === "list"} onChange={(on) => set({ view: on ? "list" : "board" })}>
+            List
+          </Toggle>
+        </div>
+        <div className="board-group" role="group" aria-label="Make">
+          <button type="button" className="board-tool primary" onClick={() => setAdding(true)}>
+            New idea
+          </button>
+        </div>
       </div>
-      <div className="board-lanes" ref={lanes} onKeyDown={keys}>
-        {STATUSES.map((st) => {
-          const all = s.cards.filter((c) => c.status === st);
-          const cards = st === "done" && !allDone ? all.slice(0, DONE_SHOWN) : all;
-          return (
-            <section
-              key={st}
-              className={`board-lane${over === st ? " over" : ""}`}
-              aria-labelledby={`board-${st}`}
-              onDragOver={(e) => (e.preventDefault(), over !== st && setOver(st))}
-              onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(null)}
-              onDrop={(e) => drop(st, e)}
-            >
-              <h2 id={`board-${st}`}>
-                {LANE_NAMES[st]} <span className="count">{all.length}</span>
-              </h2>
-              {cards.length ? (
-                <ul data-lane={st}>
-                  {cards.map((c, n) => (
-                    <Face key={c.id} c={c} tab={n === 0} onOpen={show} />
-                  ))}
-                </ul>
+      <p className={`board-said${said?.bad ? " bad" : ""}`} role="status">
+        {said?.text}
+      </p>
+      <div className={`board-wrap${line ? " with-line" : ""}`}>
+        <div className="board-main" onKeyDown={keys}>
+          {!s.ok ? (
+            s.pending ? (
+              <p className="board-none">{s.why}</p>
+            ) : (
+              <Missing file={s.file} why={s.why} />
+            )
+          ) : (
+            <>
+              {/* What needs the chef, each card also in its own lane below. Never a lane. */}
+              <section className={`board-strip${strip.length ? "" : " none"}`} aria-labelledby="board-waiting">
+                <h2 id="board-waiting">
+                  <Hand aria-hidden size={20} strokeWidth={2} /> Waiting on you <span className="count">{strip.length}</span>
+                </h2>
+                {strip.length ? (
+                  <ul>{strip.map((c) => face(c, true, true))}</ul>
+                ) : (
+                  <p className="board-none">Nothing waits on you{none}: no card to mark Ready or Done, no check to sign off, no suggestion to answer.</p>
+                )}
+              </section>
+              {prefs.view === "list" ? (
+                <List cards={lanesShown.flatMap((st) => shown.filter((c) => c.status === st))} onOpen={show} />
               ) : (
-                <p className="board-none">{NONE[st]}</p>
+                <div className="board-lanes" ref={lanes} style={{ "--lanes": lanesShown.length } as CSSProperties}>
+                  {lanesShown.map((st) => {
+                    const here = shown.filter((c) => c.status === st);
+                    return (
+                      <section
+                        key={st}
+                        className={`board-lane${over === st ? " over" : ""}`}
+                        aria-labelledby={`board-${st}`}
+                        onDragOver={(e) => (e.preventDefault(), over !== st && setOver(st))}
+                        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(null)}
+                        onDrop={(e) => drop(st, e)}
+                      >
+                        <h2 id={`board-${st}`}>
+                          {LANE_NAMES[st]} <span className="count">{here.length}</span>
+                        </h2>
+                        {here.length ? <ul data-lane={st}>{here.map((c, n) => face(c, n === 0))}</ul> : <p className="board-none">{none ? `Nothing here${none}.` : NONE[st]}</p>}
+                      </section>
+                    );
+                  })}
+                </div>
               )}
-              {cards.length < all.length && (
-                <button type="button" className="board-more" onClick={() => setAllDone(true)}>
-                  Show all {all.length}
-                </button>
-              )}
-            </section>
-          );
-        })}
+              <p className="board-keys">/ searches. Type a card&rsquo;s id to jump to it. n adds an idea. Enter opens a card; [ and ] move it, or drag it.</p>
+            </>
+          )}
+        </div>
+        {line && <Kitchen line={line} at={s.at} />}
       </div>
       {adding && (
         <NewIdea
@@ -179,36 +369,311 @@ function step(card: HTMLElement, key: string): HTMLElement | null | undefined {
     Home: () => here[0] ?? null,
     End: () => here.at(-1) ?? null,
   };
-  return to[key]?.();
+  return at < 0 ? undefined : to[key]?.();
 }
 
-/** A card in its lane: id, area, size, title, what the agents are doing, and how far its checks are. */
-function Face({ c, tab, onOpen }: { c: Card; tab: boolean; onOpen: (id: string) => void }) {
-  const line = agentLine(c);
-  const asks = c.suggestions.filter((x) => x.state === "open").length;
-  const checks = c.acceptance.length ? `${passed(c)} of ${c.acceptance.length} checks passed` : "No checks yet";
+/** A menu button: its list of choices opens under it. Escape, a choice or a click elsewhere closes it. */
+function Menu<T extends string>({ label, value, options, onChange, trigger, className = "" }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; trigger?: ReactNode; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    addEventListener("pointerdown", away);
+    return () => removeEventListener("pointerdown", away);
+  }, [open]);
+  const current = options.find((o) => o.value === value)?.label ?? label;
+  return (
+    <span
+      className={`board-menu ${className}`}
+      ref={box}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        box.current?.querySelector("button")?.focus();
+      }}
+    >
+      <button type="button" className="board-tool" aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${current}`} onClick={() => setOpen(!open)}>
+        {trigger ?? (
+          <>
+            {current} <ChevronDown aria-hidden size={12} strokeWidth={2.4} />
+          </>
+        )}
+      </button>
+      {open && (
+        <span className="board-pop" role="menu" aria-label={label}>
+          {options.map((o) => (
+            <button key={o.value} type="button" role="menuitemradio" aria-checked={o.value === value} onClick={() => (setOpen(false), onChange(o.value))}>
+              {o.label}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** An on/off choice, named by what it is and pressed while on. The mark is always drawn, so its width holds. */
+function Toggle({ on, onChange, children }: { on: boolean; onChange: (on: boolean) => void; children: ReactNode }) {
+  const Mark = on ? CircleCheck : Circle;
+  return (
+    <button type="button" className="board-tool" aria-pressed={on} onClick={() => onChange(!on)}>
+      <Mark aria-hidden size={14} strokeWidth={2.2} /> {children}
+    </button>
+  );
+}
+
+/** The card's lane, ‹ [Lane ▾] ›: the badge lists every other lane, the arrows move it one along. */
+function LaneMove({ c, onMove }: { c: Card; onMove: Move }) {
+  const arrow = (by: -1 | 1) => {
+    const to = beside(c, by);
+    const Icon = by < 0 ? ChevronLeft : ChevronRight;
+    return (
+      <button type="button" className="board-arrow" disabled={!to} aria-label={to ? `Move ${c.id} to ${LANE_NAMES[to]}` : `${c.id} is in the ${by < 0 ? "first" : "last"} lane`} data-tip={to ? `Move to ${LANE_NAMES[to]}` : undefined} onClick={() => onMove(c, to)}>
+        <Icon aria-hidden size={13} strokeWidth={2.4} />
+      </button>
+    );
+  };
+  return (
+    <span className="board-lane-move" role="group" aria-label={`${c.id}'s lane`}>
+      {arrow(-1)}
+      <Menu<Status>
+        label={`${c.id}'s lane`}
+        className="board-lane-menu"
+        value={c.status}
+        options={STATUSES.filter((st) => st !== c.status).map((st) => ({ value: st, label: LANE_NAMES[st] }))}
+        onChange={(to) => onMove(c, to)}
+        trigger={
+          <span className="board-lane-name">
+            {LANE_NAMES[c.status]} <ChevronDown aria-hidden size={11} strokeWidth={2.4} />
+          </span>
+        }
+      />
+      {arrow(1)}
+    </span>
+  );
+}
+
+/** Each check as a segment: passed, failed, claimed and waiting on you, or not yet claimed. */
+function Progress({ c }: { c: Card }) {
+  if (!c.acceptance.length) return <p className="board-progress">No checks yet</p>;
+  const state = (i: Item) => (i.verified ? i.verified.result : i.claim ? "claimed" : "open");
+  const word = { pass: "passed", fail: "failed", claimed: "claimed, to check", open: "not claimed" } as const;
+  return (
+    <p className="board-progress">
+      <span>
+        Checks <b>{passed(c)}/{c.acceptance.length}</b>
+      </span>
+      <span className="board-segs" role="img" aria-label={`${passed(c)} of ${c.acceptance.length} checks passed`}>
+        {c.acceptance.map((i) => (
+          <i key={i.id} className={state(i)} data-tip={`${i.id}: ${word[state(i)]}`} />
+        ))}
+      </span>
+    </p>
+  );
+}
+
+type FaceProps = { c: Card; tab: boolean; copy?: boolean; compact: boolean; live: Live; onOpen: (id: string) => void; onMove: Move; onCopy: (c: Card, what: "id" | "path") => void };
+
+/** A card on the board: its id, what is for you, More and its lane on the head; the title in two lines; the live
+ *  line from the kitchen's records; its checks as segments; who is on it. Compact off adds its words and checks. */
+function Face({ c, tab, copy, compact, live, onOpen, onMove, onCopy }: FaceProps) {
+  const asks = asksOf(c);
+  const n = forYou(c);
   return (
     <li
-      className={`board-card sk${needsYou(c) ? " tint needs" : ""}`}
+      className={`board-card sk${n ? " tint needs" : ""}${compact ? "" : " full"}`}
       data-card
+      data-copy={copy ? "" : undefined}
       data-id={c.id}
       tabIndex={tab ? 0 : -1}
       draggable
       onDragStart={(e) => (e.dataTransfer.setData("text/plain", c.id), (e.dataTransfer.effectAllowed = "move"))}
-      onClick={() => onOpen(c.id)}
+      onClick={(e) => !(e.target as HTMLElement).closest("button, a, .board-menu") && onOpen(c.id)}
     >
-      <p className="board-head">
+      <div className="board-head">
         <code className="board-id">{c.id}</code>
+        {n > 0 && (
+          <button type="button" className="board-for-you" data-tip={asks.map((a) => a.what).join("; ")} onClick={() => onOpen(c.id)}>
+            {n} for you
+          </button>
+        )}
+        <span className="board-controls">
+          <Menu
+            label={`${c.id} more`}
+            className="board-more"
+            value=""
+            options={[
+              { value: "id", label: "Copy id" },
+              { value: "path", label: "Copy path" },
+            ]}
+            onChange={(v) => v && onCopy(c, v as "id" | "path")}
+            trigger={<Ellipsis aria-hidden size={14} strokeWidth={2} />}
+          />
+          <LaneMove c={c} onMove={onMove} />
+        </span>
+      </div>
+      <p className="board-title">{c.title}</p>
+      {(live.text || live.last) && (
+        <p className="board-live">
+          <b>Live</b> {live.text}
+          {live.text && live.last && " · "}
+          {live.last && (
+            <>
+              {live.last.by} {live.last.text}, <Age since={Date.parse(live.last.at)} />
+            </>
+          )}
+        </p>
+      )}
+      {!compact && c.body.trim() && <p className="board-about">{c.body.trim().split(/\n\s*\n/)[0]}</p>}
+      {!compact && c.acceptance.length > 0 && (
+        <p className="board-about">
+          <b>Done when</b> {c.acceptance.map((i) => i.text).join("; ")}
+        </p>
+      )}
+      <Progress c={c} />
+      <p className="board-foot">
+        {c.agent && (
+          <span className="board-who">
+            <Bot aria-hidden size={14} strokeWidth={2.2} /> {c.agent}
+          </span>
+        )}
         <span className="board-area">{c.area}</span>
         {c.size && <span className="board-size">{c.size}</span>}
       </p>
-      <p className="board-title">{c.title}</p>
-      {line && <p className="board-agent">{line}</p>}
-      <p className="board-foot">
-        {checks}
-        {asks > 0 && `, ${asks} ${asks === 1 ? "suggestion" : "suggestions"}`}
-      </p>
     </li>
+  );
+}
+
+/** The list: every shown card as a row, lane by lane. Reached only by the List switch. */
+function List({ cards, onOpen }: { cards: Card[]; onOpen: (id: string) => void }) {
+  return (
+    <table className="board-list">
+      <thead>
+        <tr>
+          <th scope="col">Card</th>
+          <th scope="col">Title</th>
+          <th scope="col">Lane</th>
+          <th scope="col">For you</th>
+          <th scope="col">Checks</th>
+          <th scope="col">Who</th>
+          <th scope="col">Changed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {cards.map((c, n) => (
+          <tr key={c.id} data-card data-id={c.id} tabIndex={n === 0 ? 0 : -1} onClick={() => onOpen(c.id)}>
+            <td>
+              <code>{c.id}</code>
+            </td>
+            <td>{c.title}</td>
+            <td>{LANE_NAMES[c.status]}</td>
+            <td>{forYou(c) || ""}</td>
+            <td>{c.acceptance.length ? `${passed(c)} of ${c.acceptance.length}` : "none"}</td>
+            <td>{c.agent ?? ""}</td>
+            <td>
+              <Age since={Date.parse(c.updated)} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** The part's answer, or why it can't say: still reading, or Missing naming the file. */
+function show<T>(p: Part<T>, body: (v: T) => ReactNode) {
+  if (p.ok) return body(p.value);
+  return p.pending ? <p className="board-none">{p.why}</p> : <Missing file={p.file} why={p.why} />;
+}
+
+/** The kitchen line beside the lanes, as makersketch puts Tests and builds beside its Board: what changed today,
+ *  each cook and each lane verdict, in plain words and the chef's own clock. */
+function Kitchen({ line: l, at }: { line: Line; at: number }) {
+  return (
+    <aside className="board-side sk" aria-labelledby="board-kitchen">
+      <h2 id="board-kitchen">In the kitchen</h2>
+      <section aria-labelledby="board-today">
+        <h3 id="board-today">Today</h3>
+        <dl className="board-today">
+          <dt>Decisions today</dt>
+          <dd>{show(l.decisions, (n) => n)}</dd>
+          <dt>Faults turned into kitchen changes</dt>
+          <dd>{show(l.faults, (f) => `${f.changed} of ${f.logged} logged today`)}</dd>
+          <dt>Hypotheses</dt>
+          <dd>{show(l.hypotheses, (h) => (h.measured ? `measured, ${h.from} to ${h.to}` : "not measured: only one wave so far"))}</dd>
+        </dl>
+        {l.hypotheses.ok && l.hypotheses.value.measured && (
+          <table className="board-rows">
+            <thead>
+              <tr>
+                <th scope="col">Hypothesis</th>
+                <th scope="col">Before</th>
+                <th scope="col">After</th>
+              </tr>
+            </thead>
+            <tbody>
+              {l.hypotheses.value.rows.map((r) => (
+                <tr key={r.label}>
+                  <td>{r.label}</td>
+                  <td>{r.before}</td>
+                  <td>{r.after}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+      <section aria-labelledby="board-cooks">
+        <h3 id="board-cooks">Cooks</h3>
+        {show(l.cooks, (v) =>
+          v.length ? (
+            <ul className="board-cooks">
+              {v.map((c) => (
+                <li key={c.name} className={c.state}>
+                  <span className="board-cook">
+                    <b>{c.name}</b> <span className="board-state">{COOK_WORD[c.state]}</span>
+                    {c.since !== null && <span className="board-time"> · last change {clockTime(c.since, at)}</span>}
+                  </span>
+                  <span className="board-doing">{c.note ?? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)`}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="board-none">No cook has a to-do list.</p>
+          ),
+        )}
+      </section>
+      <section aria-labelledby="board-plates">
+        <h3 id="board-plates">Lane verdicts</h3>
+        {show(l.plates, (v) =>
+          v.length ? (
+            <table className="board-rows">
+              <thead>
+                <tr>
+                  <th scope="col">Slice</th>
+                  <th scope="col">Verdict</th>
+                  <th scope="col">Commit</th>
+                </tr>
+              </thead>
+              <tbody>
+                {v.map((p) => (
+                  <tr key={p.slice} className={p.verdict === "PASS" ? "" : "trouble"}>
+                    <td>{p.slice}</td>
+                    <td>{VERDICT_WORD[p.verdict]}</td>
+                    <td>{p.commit ? <code>{p.commit}</code> : "no commit named"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="board-none">No lane has judged a plate yet.</p>
+          ),
+        )}
+      </section>
+    </aside>
   );
 }
 
@@ -553,8 +1018,8 @@ function EditWords({ c, act, onDone }: { c: Card; act: Act; onDone: () => void }
   );
 }
 
-/** Split a card in two: its words divide between it and a new card in the same area. The new card starts
- *  where this one is, as far as Shaping; both logs say so. */
+/** Split a card in two: its words divide between it and a new card in the same area. The new card starts in
+ *  Ideas, as every new card does; both logs say so. */
 function Split({ c, write, act, onWhy, onDone }: { c: Card; write: Write; act: Act; onWhy: (why: string) => void; onDone: (id?: string) => void }) {
   const [f, setF] = useState({ stays: c.body, title: "", moves: "" });
   const save = async (e: FormEvent) => {
@@ -562,14 +1027,8 @@ function Split({ c, write, act, onWhy, onDone }: { c: Card; write: Write; act: A
     const made = await write("create", { area: c.area, title: f.title.trim(), body: f.moves });
     if (!made.ok || !made.text) return onWhy(made.ok ? "no id came back" : made.why);
     const id = made.text;
-    const steps: [string, Record<string, unknown>][] = [
-      ...(c.status === "idea" ? [] : [["move", { id, to: "shaping" }] as [string, Record<string, unknown>]]),
-      ["log", { id, text: `split from ${c.id}` }],
-    ];
-    for (const [action, input] of steps) {
-      const r = await write(action, input);
-      if (!r.ok) return onWhy(`${id} added, but ${r.why}`);
-    }
+    const logged = await write("log", { id, text: `split from ${c.id}` });
+    if (!logged.ok) return onWhy(`${id} added, but ${logged.why}`);
     if (f.stays !== c.body && !(await act("edit", { field: "body", was: c.body, to: f.stays })).ok) return;
     if ((await act("log", { text: `split into ${id}` })).ok) onDone(id);
   };
