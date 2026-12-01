@@ -25,7 +25,7 @@ The executive chef asks the chef only what is his to decide, and asks it well:
 
 - One question at a time.
 - At least three options, each researched. The executive chef's preference comes first, with why, but is not pre-selected. The others are real choices, not strawmen.
-- Always a last option, "Something else", where the chef writes his own answer or asks his own question.
+- Always a last option, "Something else", "where the chef writes his own answer or sets his own question".
 - No nagging: no reminders of an open question and no "still waiting".
 - Never switching his context: his view, his windows and what he is looking at stay his.
 
@@ -33,11 +33,11 @@ Every other choice the executive chef makes itself: the one that can be undone, 
 
 ## Cards
 
-The board is where the chef sees the order. Its lanes are Ideas, Ready, Doing, Review and Done.
+The board is where the chef sees the order. In the chef's words, its lanes are "Ideas → Ready → Doing → Review → Done. No Shaping lane: refining happens on the Idea card itself."
 
-- The executive chef proposes each piece of work as a card in Ideas (`jstack card propose`). The chef refines it, edits it, leaves notes on it, or approves it. Once he approves it, its words are his.
+- The executive chef proposes each piece of work as a card in Ideas (`jstack card propose`). On it "the chef can refine, edit, adjust and leave notes, or approve it". Once he approves it, its words are his.
 - Only the chef moves a card to Ready or Done, writes its acceptance items and sets its priority. Git refuses those changes without his owner key ([the interface](/jstack/interface/), section 4).
-- Priority runs from P0, the most urgent, to P3. The executive chef proposes one, and the chef sets it.
+- Priority: "each card carries P0 to P3; the board sorts by it", P0 first. The executive chef proposes one, and the chef sets it.
 - One card per piece of work, with its slices and their commits inside it.
 - When a kitchen starts using cards partway through an order, work already running goes on the board in the lane it is really in.
 - The display opens on the board, and every page passes the first-look rule in `craft.md` and [the display](/jstack/dashboard/#first-look): within seconds the chef knows what the page is, what it tells him, and whether anything waits on him.

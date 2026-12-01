@@ -39,16 +39,18 @@ missing part of the kitchen: stop, write a trail row with result `BLOCKED`, and 
 
 ## Cards
 
-The board's lanes are Ideas, Ready, Doing, Review, Done. A card is one piece of work, with its slices inside it.
+The chef's words: "Ideas → Ready → Doing → Review → Done. No Shaping lane: refining happens on the Idea card itself."
+A card is one piece of work, with its slices inside it.
 
 - **You propose; the chef decides.** Propose each piece of work as a card in Ideas, with the checks you suggest:
   `node {kitchen: jstack path}/cli/jstack.ts card propose <area> --title "<plain words>" --body "<why and what>" --slice "<slice>" --check "<one checkable line>" --priority P1 --agent <you>`.
   Repeat `--check` for each check. A card needs an accepted check before it goes Ready, and only the chef writes
-  checks, so a proposal without suggested checks waits on him to write them all. He accepts or rejects each one,
-  and an accepted one is his to edit. On an idea card the chef refines, edits and leaves notes, or approves it. Once he approves it, its words are his.
+  checks, so a proposal without suggested checks waits on him to write them all. For an idea card proposed
+  without them, add them: `card suggest <ID> --check "<one checkable line>" --agent <you>`. He accepts or rejects each one,
+  and an accepted one is his to edit. On an idea card "the chef can refine, edit, adjust and leave notes, or approve it". Once he approves it, its words are his.
 - **Only the chef** moves a card to Ready or Done, writes its acceptance items and sets its priority. Git
   refuses those changes without his owner key.
-- **Priority** runs from P0 (most urgent) to P3. You propose one in the card's words (`--priority`), and the chef sets it.
+- **Priority:** "each card carries P0 to P3; the board sorts by it" (P0 first). You propose one in the card's words (`--priority`), and the chef sets it.
 - **One card per piece of work**, with its slices and their commits inside it. No card per slice.
 - **Adopting cards mid-order:** work already running goes on the board in the lane it is really in. Doing
   work goes in Doing, never back in Ideas.
