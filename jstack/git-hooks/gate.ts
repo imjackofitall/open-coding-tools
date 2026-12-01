@@ -7,8 +7,8 @@
 //                                    index: what the commit holds, never the working tree (GATE-9)
 //   node gate.ts commit-msg <file>   a fix commit names the requirement it restores (GATE-7), and every card the
 //                                    commit changes carries its proof (GATE-8)
-//   node gate.ts pre-push <remote>   no commit pushed adds a path kitchen.config's [paths] private names (GATE-11);
-//                                    git's ref lines on stdin
+//   node gate.ts pre-push <remote>   no commit pushed adds a path kitchen.config's [paths] private names (GATE-11),
+//                                    or is by an email its [git] emails leaves out (GATE-12); git's ref lines on stdin
 //
 // Exit 0 lets the commit or push through. Exit 1 stops it, with each reason and its next step on stderr.
 // Plain Node 24 or later. The card check loads the card library (dashboard/core/cards/), which needs the display's
@@ -24,6 +24,15 @@
 // Scenario: WHEN the commits being pushed only delete a private path, or touch none THEN the push goes through.
 // Relied on: GATE-11 a push that adds a private path is refused, naming the path and the commit
 // Relied on: GATE-11 a push that deletes a private path or touches none goes through
+//
+// Requirement: GATE-12 Only the kitchen's emails are ever pushed
+// When kitchen.config's [git] emails lists any, a push MUST be refused when any commit it sends that the remote
+// lacks has an author or committer email outside that list, naming each commit and email. A commit keeps its author
+// when it is cherry-picked or rebased, so work written under an old email carries it into a public repo, where only
+// a force push takes it out (fault F45). No [git] emails, and the push goes as before.
+// Scenario: WHEN [git] emails lists test@example.com and a commit being pushed is authored by me@work.example THEN the push is refused, naming the commit and the email, and the remote is unchanged.
+// Scenario: WHEN that commit is rewritten under test@example.com THEN the push goes through.
+// Relied on: GATE-12 a push holding a commit by an email [git] emails doesn't list is refused, naming the commit and email
 //
 // Requirement: GATE-8 A card change is committed only with its proof
 // A commit that changes `.plans/<area>/cards/` MUST be refused unless each changed card carries a Card-Write proof
@@ -206,32 +215,39 @@ const isPrivate = (rel: string, entries: readonly string[]) =>
     return rel === p || rel.startsWith(`${p}/`);
   });
 
-/** kitchen.config's [paths] private: this checkout's, else the main checkout's (git ignores it in a public repo,
- *  so a station may lack it). */
-async function privatePaths(): Promise<string[]> {
+/** kitchen.config's [paths] private and [git] emails: this checkout's, else the main checkout's (git ignores it in
+ *  a public repo, so a station may lack it). */
+async function pushRules(): Promise<{ privatePaths: string[]; emails: string[] }> {
   const common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.trim();
   const file = [path.join(ROOT, "kitchen.config"), path.join(path.dirname(common), "kitchen.config")].find((f) => fs.existsSync(f));
   const text = file ? fs.readFileSync(file, "utf8") : "";
-  if (!/^\s*\[\s*paths\s*\]/m.test(text)) return [];
+  if (!/^\s*\[\s*(paths|git)\s*\]/m.test(text)) return { privatePaths: [], emails: [] };
   if (!CORE) throw new Error(`there is no dashboard/core/config.ts beside ${TOP} to read ${file} with. Run jstack sync.`);
   // Not a static import: the reader sits in a different place in jstack and in a kitchen.
-  const doc = (await import(pathToFileURL(path.join(CORE, "config.ts")).href)).parse(text) as { paths?: { private?: unknown } };
+  const doc = (await import(pathToFileURL(path.join(CORE, "config.ts")).href)).parse(text) as {
+    paths?: { private?: unknown };
+    git?: { emails?: unknown };
+  };
   const list = doc.paths?.private ?? [];
   if (!Array.isArray(list) || list.some((p) => typeof p !== "string" || !p.replace(/[./]/g, "")))
     throw new Error(`${file}: [paths] private must be a list of paths from the repo's root, like ["work/", "kitchen.config"]`);
-  return list;
+  const emails = doc.git?.emails ?? [];
+  if (!Array.isArray(emails) || emails.some((e) => typeof e !== "string" || !e.includes("@")))
+    throw new Error(`${file}: [git] emails must be a list of emails, like ["you@example.com"]`);
+  return { privatePaths: list, emails: emails.map((e: string) => e.toLowerCase()) };
 }
 
-/** GATE-11: each commit the remote lacks that adds or changes a private path, from git's `<local ref> <sha>
- *  <remote ref> <sha>` lines. */
+/** GATE-11 and GATE-12: each commit the remote lacks, from git's `<local ref> <sha> <remote ref> <sha>` lines, that
+ *  adds or changes a private path, or is by an email the kitchen doesn't list. */
 async function prePush(remote: string, lines: string): Promise<string[]> {
-  let entries: string[];
+  let rules: { privatePaths: string[]; emails: string[] };
   try {
-    entries = await privatePaths();
+    rules = await pushRules();
   } catch (e) {
-    return [`kitchen.config's [paths] private can't be read, so this push can't be checked for private paths: ${(e as Error).message}`];
+    return [`kitchen.config can't be read, so this push can't be checked for private paths or emails: ${(e as Error).message}`];
   }
-  if (!entries.length) return [];
+  const { privatePaths: entries, emails } = rules;
+  if (!entries.length && !emails.length) return [];
   const zero = /^0+$/;
   const tips: string[] = [];
   const known: string[] = [];
@@ -242,20 +258,39 @@ async function prePush(remote: string, lines: string): Promise<string[]> {
     if (theirs && !zero.test(theirs) && git("cat-file", "-e", `${theirs}^{commit}`).status === 0) known.push(`^${theirs}`);
   }
   if (!tips.length) return [];
-  // Each commit as \x01<sha> <subject>\0, then each path it adds or changes (deletions left out), \0-ended.
-  const log = git("log", "-z", "--format=%x01%h %s", "--name-only", "--diff-filter=d", "--no-renames", "-c", ...tips, ...known, "--not", `--remotes=${remote}`);
-  if (log.status !== 0) return [`git log could not list the commits this push sends, so it can't be checked for private paths:\n${log.stderr.trim()}`];
-  const hits: string[] = [];
-  for (const chunk of log.stdout.split("\x01").filter(Boolean)) {
-    const [commit, ...paths] = chunk.split("\0").map((s) => s.replace(/^\n/, ""));
-    for (const p of paths) if (p && isPrivate(p, entries)) hits.push(`${p}, added by ${commit}`);
+  const range = [...tips, ...known, "--not", `--remotes=${remote}`];
+  const problems: string[] = [];
+  if (entries.length) {
+    // Each commit as \x01<sha> <subject>\0, then each path it adds or changes (deletions left out), \0-ended.
+    const log = git("log", "-z", "--format=%x01%h %s", "--name-only", "--diff-filter=d", "--no-renames", "-c", ...range);
+    if (log.status !== 0) return [`git log could not list the commits this push sends, so it can't be checked:\n${log.stderr.trim()}`];
+    const hits: string[] = [];
+    for (const chunk of log.stdout.split("\x01").filter(Boolean)) {
+      const [commit, ...paths] = chunk.split("\0").map((s) => s.replace(/^\n/, ""));
+      for (const p of paths) if (p && isPrivate(p, entries)) hits.push(`${p}, added by ${commit}`);
+    }
+    if (hits.length) {
+      const shown = hits.slice(0, 20);
+      problems.push(`This push would make public what kitchen.config's [paths] private (${entries.join(", ")}) keeps private:\n  ${shown.join("\n  ")}${hits.length > shown.length ? `\n  and ${hits.length - shown.length} more` : ""}
+Take each out of those commits before pushing (git rm --cached <path>, then amend, or rebase the commits that add it), or, if it is meant to be public, drop it from [paths] private.`);
+    }
   }
-  if (!hits.length) return [];
-  const shown = hits.slice(0, 20);
-  return [
-    `This push would make public what kitchen.config's [paths] private (${entries.join(", ")}) keeps private:\n  ${shown.join("\n  ")}${hits.length > shown.length ? `\n  and ${hits.length - shown.length} more` : ""}
-Take each out of those commits before pushing (git rm --cached <path>, then amend, or rebase the commits that add it), or, if it is meant to be public, drop it from [paths] private.`,
-  ];
+  if (emails.length) {
+    const log = git("log", "--format=%h%x00%ae%x00%ce%x00%s", ...range);
+    if (log.status !== 0) return [`git log could not list the commits this push sends, so it can't be checked:\n${log.stderr.trim()}`];
+    const hits: string[] = [];
+    for (const row of log.stdout.split("\n").filter(Boolean)) {
+      const [commit, author, committer, subject] = row.split("\0");
+      const others = [...new Set([author, committer].filter((e) => !emails.includes(e.toLowerCase())))];
+      if (others.length) hits.push(`${commit} ${subject}, by ${others.join(" and ")}`);
+    }
+    if (hits.length) {
+      const shown = hits.slice(0, 20);
+      problems.push(`This push would make public commits by an email kitchen.config's [git] emails (${emails.join(", ")}) leaves out:\n  ${shown.join("\n  ")}${hits.length > shown.length ? `\n  and ${hits.length - shown.length} more` : ""}
+Rewrite each under the kitchen's email before pushing (git commit --amend --reset-author --no-edit for the last one, or git rebase -r --exec 'git commit --amend --no-edit --reset-author' <base>), or, if that email is meant to be public, add it to [git] emails.`);
+    }
+  }
+  return problems;
 }
 
 const [verb, arg] = process.argv.slice(2);
