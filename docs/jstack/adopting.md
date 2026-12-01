@@ -43,7 +43,7 @@ git add -- kitchen dashboard .claude/settings.json .gitignore kitchen.config
 git commit -m "Build the kitchen from jstack"
 ```
 
-`sync` puts the shared parts in `kitchen/` and the display in `dashboard/`, with each file's hash in `kitchen/jstack.lock`. `kitchen.config` names the team: in `[team]`, which agent command runs as the executive chef and which as a cook, and in `[paths.shared]`, where the trail, fault log and to-do lists go. `commit learn` reads your last 300 commits and prints a `[commit]` section; read it before you add it.
+`sync` puts the shared parts in `kitchen/` and the display in `dashboard/`, with each file's hash in `kitchen/jstack.lock`. Because the lock records hashes, not a commit, `sync` refuses while your open-coding-tools checkout has uncommitted changes in jstack's shared parts: pull to a pushed commit first. `kitchen.config` names the team: in `[team]`, which agent command runs as the executive chef and which as a cook, and in `[paths.shared]`, where the trail, fault log and to-do lists go. Prep copies both from open-coding-tools' own `kitchen.config`, and never writes over one you have. `commit learn` reads your last 300 commits and prints a `[commit]` section; read it before you add it.
 
 `hooks` adds jstack's gates to `.claude/settings.json` and points git's `core.hooksPath` at `kitchen/git-hooks/`. Your own git hooks still run after. Add `.scratch/` and `*.md.lock` to `.gitignore`.
 
