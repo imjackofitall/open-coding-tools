@@ -4,7 +4,7 @@
      the executive chef and a cook, holds everything that can be undone. The lines follow
      worker.md (rules 2, 3 and 8), the executive chef's skill and the card verbs. -->
 <title>Who decides what</title>
-<desc>Two order tickets. Yours, under the chef: what to build and why, approving each card and its checks, its priority and Done, yes or no to a suggestion, releases and deploys, and anything that costs money. The agents', under the executive chef and a cook: proposed cards with their checks and size, splitting an order into slices, choices that can be undone, claims with evidence, and landing passed plates on main and pushing it.</desc>
+<desc>Two order tickets. Yours: what to build, approving each card and its checks, priority, Done, releases, deploys, and anything that costs money. The agents': proposing cards with checks and size, splitting orders, choices that can be undone, claims with evidence, and landing and pushing passed plates.</desc>
 <style>
   .art-decides .fine { stroke-width: 1.2px; }
 </style>

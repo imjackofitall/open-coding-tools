@@ -3,7 +3,7 @@
      It says what done is once, then goes round split and open, taste, land, for each slice, with
      a line check on the clock and a trail row for every decision, until it stops at your gate. -->
 <title>The executive chef's loop</title>
-<desc>The executive chef in the middle of a loop. Step 1, once: say what done is. Then round the loop for each slice: 2, split the order and open cooks; 3, taste each plate, checks by agents that did not cook it; 4, land what passed and push main, and back to 2 for the next slice. On the side, 5: a line check on the clock, every 30 to 60 minutes. Underneath, 6: a trail row for every decision. When the order is done, 7: stop at your gate and report to you.</desc>
+<desc>The executive chef in a loop. 1: say what done is. Then for each slice: 2, split and open cooks; 3, taste each plate; 4, land what passed and push main. On the side, 5: a line check every 30 to 60 minutes. Underneath, 6: a trail row per decision. At the end, 7: stop at your gate and report.</desc>
 <style>
   .art-loop .fine { stroke-width: 1.2px; }
 </style>

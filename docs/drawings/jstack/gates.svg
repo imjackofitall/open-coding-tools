@@ -8,7 +8,7 @@
 <!--only 1--><title>Two gates on this machine</title>
 <desc>A cook acts, and meets a pink gate: the hooks check each action before a tool runs, and refuse a write outside the repo, a delete or a paid run. The cook commits, and meets a second pink gate: git's gates check every commit, whoever makes it. What passes both is a plate under a cloche: the cook's commits.</desc><!--/only-->
 <!--only 2--><title>Where the gates bite</title>
-<desc>A cook's action passes the hooks, before a tool runs, and its commit passes git's gates: a plate. New in this step: the plate goes through three verification lanes, run by agents that did not cook it, before it lands on local main, a line of commits. Then the last gate is you, the chef: nothing is pushed or released, the cloud on the left, until you say so.</desc><!--/only-->
+<desc>A cook's action passes the hooks and its commit passes git's gates: a plate. New in this step: the plate goes through three tastings by agents that didn't cook it before it lands on main. The last gate is you, the chef: nothing goes out the door, to the cloud on the left, until you say so.</desc><!--/only-->
 <style>
   .art-gates .tick { stroke-width: 2.6px; }
 </style>

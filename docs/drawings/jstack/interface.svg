@@ -6,9 +6,9 @@
      keeps them honest: a gate leads into the cook, and the cook's plates go down through the
      verification lanes to the kitchen display. -->
 <!--only 1--><title>What jstack ships, and what your kitchen adds</title>
-<desc>Two things lead to a cook at a stove, who reads a sheet pinned beside them: cooks follow worker.md. On the left, jstack's knife block, in pink: jstack ships the kitchen rules, the gates, its command line tool and the display's core, copied in unchanged. On the right, knives with tan handles on a magnetic strip, beside a pinned floor plan: your kitchen adds its own commands, its map of its code, and the display's adapters.</desc><!--/only-->
+<desc>A cook reads worker.md. On the left, jstack's pink knife block: the rules, gates, command line tool and display core, copied in unchanged. On the right, tan-handled knives and a floor plan: your kitchen's own commands, its map of its code, and the display's adapters.</desc><!--/only-->
 <!--only 2--><title>The whole interface</title>
-<desc>jstack's pink knife block and the kitchen's own tan-handled knives and floor plan both lead to the cook, who follows worker.md. New in this step: a gate, the gates every kitchen keeps, also leads to the cook. The cook's plates go down through three verification lanes, where a spoon tastes them, and on to the kitchen display, a screen of ticked tickets.</desc><!--/only-->
+<desc>jstack's knife block and your kitchen's own knives both lead to the cook, who follows worker.md. New in this step: the gates every kitchen keeps lead to the cook too, and its plates go through three tastings to the kitchen display.</desc><!--/only-->
 <style>
   .art-interface .tick { stroke-width: 2.6px; }
   .art-interface .fine { stroke-width: 1.2px; }

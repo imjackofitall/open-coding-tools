@@ -4,7 +4,7 @@
      tasted plates float down by parachute. Each rung's scene sits on one side, alternating, with
      its words just above it on the same side (the top rung's words in the sky, beside the moon). -->
 <title>The trust ladder</title>
-<desc>A ladder of five rungs, climbed from the bottom, an arrow leading from each rung up to the next. Rung one: watch one cook closely, the chef leaning over a cook's stove with a magnifying glass. Rung two: stop being the meat proxy, an hourglass and a steak set down. Rung three: cooks verify their own plates, a cook tasting from a spoon over a plate with a tick. Rung four: a prepared kitchen, prep bowls and a knife laid out on a board. Rung five, at the top: plates land overnight, tasted, the chef asleep on the moon while plates, each with a tick, float down by parachute.</desc>
+<desc>A ladder of five rungs. One: watch one cook closely, through a magnifying glass. Two: stop being the meat proxy. Three: cooks verify their own plates. Four: a prepared kitchen, prep bowls and a knife laid out. Five, at the top: plates land overnight, tasted, while the chef sleeps on the moon.</desc>
 <style>
   .art-ladder .tick { stroke-width: 2.6px; }
   .art-ladder .fine { stroke-width: 1.2px; }

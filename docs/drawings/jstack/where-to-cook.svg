@@ -5,7 +5,7 @@
      down a floor only when the floor above can't run it, and out of the bottom floor's window to
      the cloud. -->
 <title>Where a check runs, nearest first</title>
-<desc>A kitchen house cut open, three floors going down. Top floor: the cook's sandboxed station, a cook standing in a sandbox with a pan. Middle floor: this machine's checks, a laptop on the counter. Bottom floor: a build pool of your own machines, a rack of small Macs. A dumbwaiter carries the check down one floor at a time, each time asking "can't run it here?", and from the bottom floor out of the window to a cloud outside: the cloud, for what the pool cannot do. Each place is used only for what the one before it cannot run.</desc>
+<desc>A kitchen house cut open, three floors. Top: the cook's sandboxed station. Middle: this machine's checks, a laptop. Bottom: a build pool of your own Macs. A dumbwaiter carries a check down a floor only when the one above can't run it, and out the window to the cloud for what the pool can't do.</desc>
 <style>
   .art-floors .tick { stroke-width: 2.6px; }
   .art-floors .fine { stroke-width: 1.2px; }

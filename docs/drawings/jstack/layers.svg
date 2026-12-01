@@ -3,7 +3,7 @@
      binder every agent reads; under it the orchestrator, a purple frame; inside the frame three
      agent harnesses, each a box with one cook in it. Drawn before the two setups. -->
 <title>Three layers under every kitchen</title>
-<desc>Three layers. On top, the kitchen: jstack's files in your repo, an open binder of rules, skills, gates and tastings, which every agent reads. Under it, the orchestrator, such as nodeterm or Grok Bot: a purple frame that opens each agent, wakes it and shows it to you. Inside the orchestrator, three agent harnesses, Claude Code, Codex and omp, each running one cook. Swap a harness or the orchestrator, and the kitchen on top stays the same.</desc>
+<desc>Three layers. On top, the kitchen: jstack's files in your repo, a binder every agent reads. Under it, the orchestrator, such as nodeterm or Grok Bot, which opens, wakes and shows each agent. Inside it, three agent harnesses, Claude Code, Codex and omp, each running a cook. Swap either layer and the kitchen stays the same.</desc>
 <style>
   .art-layers .fine { stroke-width: 1.2px; }
 </style>

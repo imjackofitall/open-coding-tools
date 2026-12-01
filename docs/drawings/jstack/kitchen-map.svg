@@ -10,7 +10,7 @@
 <!--only 2--><title>The executive chef and the cooks</title>
 <desc>You approve cards on the board. New in this step: the executive chef proposes cards into Ideas, each with five researched checks, a dotted arrow, and takes a card you approved into Ready as an order. It splits the order into slices, one for each cook, and each cook works at a station of its own.</desc><!--/only-->
 <!--only 3--><title>The kitchen at a glance</title>
-<desc>You approve cards on the board. The executive chef proposes cards with their checks, takes a Ready card as an order, and splits the order into slices among cooks at their stations. New in this step: the cooks' plates go through three tastings, checks by agents that did not cook them, whose verdicts show on the board; the faults the tastings find go to the sous chef, who changes the kitchen so they cannot come back, a dotted arrow.</desc><!--/only-->
+<desc>You approve cards; the executive chef proposes them, takes a Ready card as an order and splits it among cooks at their stations. New in this step: every plate goes through three tastings by agents that didn't cook it, verdicts on the board, and faults go to the sous chef, who changes the kitchen so they can't come back.</desc><!--/only-->
 <style>
   .art-map .tick { stroke-width: 2.6px; }
   .art-map .fine { stroke-width: 1.2px; }

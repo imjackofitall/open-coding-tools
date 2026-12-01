@@ -3,7 +3,7 @@
      beside it), logged (a sheet of rows), grouped by cause (tickets on a spike), then the kitchen
      changed as high on the four-rung ladder as the fix can go. -->
 <title>A fault's path</title>
-<desc>A fault's path, left to right, then down a ladder. 1, found: the chef corrects something, a lane catches it, or a cook has to rediscover it. 2, logged: one row in the fault log. 3, grouped by cause, every few days, like tickets on a spike. 4, change the kitchen, for a cause several cooks share: the fix goes to the highest rung of a four-rung ladder it fits, from the top, architecture or data structures, then a lint rule or a test, then a hook or a script, then a line in a skill. A human reading the diff is not a rung.</desc>
+<desc>A fault's path. 1, found: you correct something, a tasting catches it, or a cook works it out again. 2, logged: one row in the fault log. 3, grouped by cause, like tickets on a spike. 4, the kitchen changes at the highest rung that fits: architecture, then a lint rule or test, then a hook or script, then a line in a skill.</desc>
 <style>
   .art-fault .fine { stroke-width: 1.2px; }
 </style>

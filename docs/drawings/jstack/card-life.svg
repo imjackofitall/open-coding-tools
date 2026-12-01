@@ -6,7 +6,7 @@
      to you is a suggestion, which only you accept or reject. The rules are core/cards/rules.ts
      (canMove, humanOnly). -->
 <title>A card's life</title>
-<desc>The board's five lanes in a row: Ideas, Ready, Doing, Review and Done, a card in each. Below, the executive chef proposes the card into Ideas, with five researched checks, each with its metric, and a size. Above, you approve, reject or edit each check, then approve the card, which moves it to Ready; it needs an accepted check. Below, an agent takes it into Doing, then claims each item with evidence and hands it back into Review. Above, you pass every item and move it to Done. A dotted arrow from the agent to you is a suggestion: your yes or no. Every move is its own commit, which git checks.</desc>
+<desc>The board's five lanes: Ideas, Ready, Doing, Review and Done. The executive chef proposes a card with five researched checks and a size; you approve the checks and the card into Ready. An agent takes it into Doing, claims each item with evidence and hands it back in Review; you move it to Done. Every move is its own commit.</desc>
 <style>
   .art-card .fine { stroke-width: 1.2px; }
   .art-card .tick { stroke-width: 2.6px; }
