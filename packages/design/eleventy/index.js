@@ -13,7 +13,8 @@ import { PeleError, render } from "pele";
 import { parseGlossary } from "../js/glossary-parse.js";
 
 const here = import.meta.dirname;
-const pkg = path.resolve(here, "..");
+// The real path: under --preserve-symlinks `here` runs through node_modules, which Eleventy's watcher ignores.
+const pkg = fs.realpathSync(path.resolve(here, ".."));
 // Labels wrap at 300px, not Pele's 200 (flowcharts) or 120 (statecharts): at those widths a short
 // label such as "Cooks verify their own plates" leaves its last word alone on a second line. Chart
 // bars carry their value, so a bar of 0 reads as 0 rather than as a gap.
