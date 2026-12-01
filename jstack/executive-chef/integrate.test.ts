@@ -5,12 +5,12 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
-import type { Envelope } from "../cli/jstack.ts";
+import { test, type TestContext } from "node:test";
+import { station as stationVerb, type Envelope } from "../cli/jstack.ts";
 import type { Node } from "./canvas.ts";
 import { kitchenConfig } from "./measure.ts";
 import { failures, integrate, NO_TESTS, staleBy, steps, testAt, trailRow, windowsOf } from "./integrate.ts";
-import { ORDERS } from "./kitchen.ts";
+import { LANES, ORDERS } from "./kitchen.ts";
 
 const node = (id: string, kind: string, title: string): Node => ({ id, kind, title, x: 0, y: 0, w: 1028, h: 1100, parent: null });
 
@@ -132,4 +132,170 @@ test("INTEGRATE-3 records kitchen.config's [paths] private names are kept local,
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(origin, { recursive: true, force: true });
   }
+});
+
+function candidate(t: TestContext, { file = "a.txt", check = "grep -qx candidate a.txt && test ! -e private.txt && echo PASS card", lane = true } = {}) {
+  const { root, git } = repo();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const save = (rel: string, body: string | Buffer) => {
+    const to = path.join(root, rel);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(to, body);
+  };
+  const commit = (cwd: string, rel: string, body: string) => {
+    save(path.join(cwd, rel), body);
+    for (const args of [["add", "--", rel], ["commit", "-qm", rel]]) {
+      const r = spawnSync("git", ["-C", path.join(root, cwd), ...args], { encoding: "utf8" });
+      assert.equal(r.status, 0, r.stderr);
+    }
+  };
+  const suite = `grep -qx candidate ${file} && test ! -e private.txt && echo PASS suite`;
+  commit(".", "kitchen.config", `[tests]\ncommand = ${JSON.stringify(suite)}\n${lane ? '\n[lanes]\nactive = ["review"]\n[lanes.when]\nreview = ["*.txt"]\n' : ""}`);
+  git("init", "-q", "--bare", "-b", "main", ".scratch/origin.git");
+  git("remote", "add", "origin", path.join(root, ".scratch/origin.git"));
+  const main = git("rev-parse", "main");
+  save(".plans/test/cards/KT-9.md", `---
+id: KT-9
+title: Land only checked changes
+area: test
+status: doing
+owner: Chef
+agent: cook-a
+estimate: null
+created: "2026-11-30T12:05:00Z"
+updated: "2026-11-30T12:05:00Z"
+acceptance:
+  - id: a1
+    text: The candidate passes its command
+    how: command
+    command: ${JSON.stringify(check)}
+    claim: null
+    verified: null
+suggestions: []
+log: []
+---
+`);
+  const made = stationVerb("new", { slice: "A", cwd: root, holder: "cook-a", card: "KT-9" });
+  assert.equal(made.exit, 0, JSON.stringify(made.errors));
+  commit(".stations/A", file, "candidate\n");
+  save("private.txt", "not in the candidate\n");
+  const head = git("rev-parse", "slice/A");
+  const verdict = (state: string, at = head, by = "taster", rel = `${LANES}/A.review/verdict.md`) =>
+    save(rel, `${state} ${at}\nBy: ${by}\nCommand: inspect the candidate\n`);
+  const said: string[] = [];
+  const land = (advance?: () => void, beforeLand?: () => void) =>
+    integrate({ slice: "A", cwd: root, keepOpen: true, dryRun: false, noRebuild: true, trail: "work/trail/o.tsv" }, stationVerb, (s) => {
+      said.push(s);
+      if (s.startsWith("land ")) beforeLand?.();
+    }, {
+      test: (repo, command, sha) => {
+        const result = testAt(repo, command, sha);
+        if (command === suite && advance) {
+          advance();
+          advance = undefined;
+        }
+        return result;
+      },
+      rebuild: () => ({ status: 0, output: "" }),
+      tidy: () => {},
+    });
+  return { root, git, head, main, verdict, land, save, said, commit, advance: (rel: string) => commit(".", rel, "new on main\n") };
+}
+
+test("LAND-EVIDENCE-1 a red card command leaves main and the station in place", (t) => {
+  const c = candidate(t, { check: "exit 7" });
+  c.verdict("PASS");
+  const raw = stationVerb("land", { slice: "A", cwd: c.root });
+  assert.deepEqual([raw.exit, raw.errors[0]?.code], [3, "integrate-required"]);
+  const r = c.land();
+  assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main"), c.git("-C", ".stations/A", "rev-parse", "HEAD")],
+    [3, "card-command-failed", c.main, c.head]);
+  assert.match(r.errors[0].message, /KT-9 a1.*exit 7/);
+});
+
+test("LAND-EVIDENCE-2 missing, self-authored and inconclusive lanes hold main", (t) => {
+  const c = candidate(t);
+  for (const [state, by, reason] of [["", "", "missing"], ["PASS", "", "author"], ["PASS", "cook-a", "cook-a"], ["BLOCKED", "taster", "BLOCKED"], ["ISSUES", "taster", "ISSUES"]]) {
+    if (state) c.verdict(state, c.head, by);
+    const r = c.land();
+    assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main")], [3, "lane-evidence", c.main]);
+    assert.ok(r.errors[0].message.includes(reason), r.errors[0].message);
+  }
+});
+
+test("LAND-EVIDENCE-3 a PASS on another code commit does not cover the candidate", (t) => {
+  const c = candidate(t);
+  c.verdict("PASS", c.main);
+  const r = c.land();
+  assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main")], [3, "lane-evidence", c.main]);
+  assert.match(r.errors[0].message, /stale/);
+});
+
+test("LAND-EVIDENCE-3 a station commit made at handoff cannot replace the tested one", (t) => {
+  const c = candidate(t);
+  c.verdict("PASS");
+  const r = c.land(undefined, () => c.commit(".stations/A", "a.txt", "untested\n"));
+  assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main")], [3, "moved", c.main]);
+});
+
+test("LAND-EVIDENCE-4 the card command and suite pass on the clean candidate, and the lane lets it land", (t) => {
+  const c = candidate(t);
+  c.verdict("PASS", c.head.slice(0, 12));
+  const r = c.land();
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  assert.equal(r.data?.tasted, true);
+  assert.equal(c.git("show", "main:a.txt"), "candidate");
+  assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite"]);
+});
+
+test("LAND-EVIDENCE-5 a record-only advance retains evidence; a code advance needs fresh evidence", async (t) => {
+  await t.test("records only", (t) => {
+    const c = candidate(t);
+    c.verdict("PASS");
+    const r = c.land(() => c.advance("work/note.md"));
+    assert.equal(r.exit, 0, JSON.stringify(r.errors));
+    assert.equal(c.git("show", "main:work/note.md"), "new on main");
+    assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite"]);
+  });
+  await t.test("code", (t) => {
+    const c = candidate(t);
+    c.verdict("PASS");
+    let updated = "";
+    const r = c.land(() => {
+      c.advance("code.ts");
+      updated = c.git("rev-parse", "main");
+    });
+    assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main")], [3, "lane-evidence", updated]);
+    assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite", "PASS card", "PASS suite"]);
+    c.verdict("PASS", c.git("rev-parse", "slice/A"));
+    assert.equal(c.land().exit, 0);
+    assert.equal(c.git("show", "main:a.txt"), "candidate");
+  });
+});
+
+test("LAND-EVIDENCE-6 visible changes need an independent review and both screenshots before they land", (t) => {
+  const file = "jstack/dashboard/modules/verify/page.tsx";
+  const c = candidate(t, { file, check: `grep -qx candidate ${file}`, lane: false });
+  const dir = `${LANES}/A`;
+  const refused = (reason: RegExp) => {
+    const r = c.land();
+    assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main")], [3, "surface-review", c.main]);
+    assert.match(r.errors[0].message, reason);
+    assert.match(r.errors[0].fix, /review\.md.*before\.png.*after\.png/);
+  };
+  refused(/missing/);
+  c.verdict("PASS", c.head, "cook-a", `${dir}/review.md`);
+  refused(/cook-a/);
+  c.verdict("PASS", c.main, "taster", `${dir}/review.md`);
+  refused(/stale/);
+  c.verdict("PASS", c.head, "taster", `${dir}/review.md`);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv1sAAAAASUVORK5CYII=", "base64");
+  c.save(`${dir}/before.png`, png);
+  refused(/after\.png/);
+  c.save(`${dir}/after.png`, "not a screenshot");
+  refused(/after\.png.*not a PNG/);
+  c.save(`${dir}/after.png`, png);
+  const r = c.land();
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  assert.equal(c.git("show", `main:${file}`), "candidate");
 });

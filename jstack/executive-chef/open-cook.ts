@@ -460,7 +460,7 @@ the cook, in ${p.station}:
     return 0;
   }
 
-  const made = station("new", { slice, holder, cwd: root });
+  const made = station("new", { slice, holder, cwd: root, card: card ?? serves });
   for (const e of made.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
   if (!made.data) return made.exit;
   const took = await take(root, { card, serves }, holder);

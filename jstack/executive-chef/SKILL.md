@@ -148,16 +148,12 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    station has changed; it adds the standard footer and saves the brief as sent in
    `.scratch/orchestration/sent/<slice>.md`.
    Keep the brief in the plan too. Trail: `split`, then one `open` row per cook.
-3. **Send every plate through every lane** it needs (`{kitchen: lanes}`), each run by a cook who did not cook it,
-   on a clean copy of that commit (jstack's own: `jstack/test.sh --at <commit>`). A lane reports `PASS`, `ISSUES`
-   or `BLOCKED` with the commit and the command; inconclusive is `BLOCKED`. `ISSUES` goes back to the slice's
-   cook. Trail: one `lane` row per result.
-4. **Integrate** one slice at a time: `playbooks/integrate.md`. Locally that is
+3. **Integrate** one slice at a time: `playbooks/integrate.md`. Locally that is
    `node {kitchen: jstack path}/cli/jstack.ts integrate <slice>`, which writes the `integrate` row.
-5. **Line check on every event** (a plate handed in, a lane result, a landing, a word from the chef) and at
+4. **Line check on every event** (a plate handed in, a lane result, a landing, a word from the chef) and at
    least every 30 minutes (below).
-6. **One trail row per decision**, as above.
-7. **Stop at the kitchen's gate** (`{kitchen: gate}`). Check the predicate from step 1 with a command, write a
+5. **One trail row per decision**, as above.
+6. **Stop at the kitchen's gate** (`{kitchen: gate}`). Check the predicate from step 1 with a command, write a
    `stop` row, and report: pictures first, then what landed and what he can see, then what is unverified, then
    what waits on his sign-off.
 

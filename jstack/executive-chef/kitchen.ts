@@ -24,23 +24,22 @@ export const LANES = `${ORCH}/lanes`;
 export const LANDINGS = `${ORCH}/landings.jsonl`;
 
 // Requirement: TASTE-1 A landing is done only once a taster passed it
-// integrate SHALL record every landing in LANDINGS and write its trail row's result as `untasted` unless a taster's
-// PASS verdict (a `PASS <commit>` first line under LANES) names the commit it landed or the cook's own head it
-// carried. line-check MUST list every recorded landing no such verdict names, oldest first, and exit 1 while any
-// is listed. Landing stays fast; done means tasted.
+// integrate SHALL record every landing in LANDINGS and write its trail row's result as `untasted` unless
+// it required and accepted independent evidence, or a legacy PASS under LANES names the landed or cook's commit.
+// line-check MUST list every landing without a PASS, oldest first, and exit 1 while any is listed.
 // Scenario: WHEN a slice lands with no verdict THEN its trail row says untasted and line-check lists it; WHEN a lane writes PASS for its commit THEN it is no longer listed.
 // Relied on: TASTE-1 a landing no taster passed is untasted until a PASS names its commit
 // Relied on: TASTE-1 integrate records a landing untasted, and tasted when a PASS names it
 /** One landing: the slice, when, main before and after, and the cook's own head it carried (before main was merged in). */
-export type Landing = { slice: string; at: string; from: string; to: string; head: string };
+export type Landing = { slice: string; at: string; from: string; to: string; head: string; evidenced?: true };
 
 /** The commits tasters passed, from each verdict file's first line (`PASS 7cdc86e`). */
 export function passed(firstLines: readonly string[]): string[] {
   return firstLines.flatMap((l) => /^PASS\s+([0-9a-f]{7,40})\b/.exec(l.trim())?.[1] ?? []);
 }
 
-/** Whether a PASS names the commit a landing put on main or the cook's head it carried. */
-export const tasted = (l: Landing, ok: readonly string[]) => ok.some((c) => l.to.startsWith(c) || l.head.startsWith(c));
+/** Whether a lane passed before landing, or a legacy PASS names the landed or cook's commit. */
+export const tasted = (l: Landing, ok: readonly string[]) => l.evidenced === true || ok.some((c) => l.to.startsWith(c) || l.head.startsWith(c));
 
 /** The landings no PASS names, oldest first. */
 export function untasted(landed: readonly Landing[], ok: readonly string[]): Landing[] {

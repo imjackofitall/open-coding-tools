@@ -769,6 +769,7 @@ export type KitchenConfig = {
   paths: { shared: Strings; local: Strings; private: string[] };
   display: { rebuild?: string };
   tests: { command?: string };
+  lanes: { active: string[]; when: Record<string, string[]> };
   team: { cook?: string };
 };
 
@@ -798,10 +799,19 @@ export function kitchenConfig(text: string): KitchenConfig {
   };
   const list = doc.paths?.private ?? [];
   if (!Array.isArray(list) || list.some((p) => typeof p !== "string")) fail("[paths] private is not a list of paths");
+  if (doc.lanes !== undefined && (typeof doc.lanes !== "object" || Array.isArray(doc.lanes))) fail("[lanes] is not a table");
+  const active = doc.lanes?.active ?? [];
+  if (!Array.isArray(active) || active.some((lane) => typeof lane !== "string" || !/^[A-Za-z0-9][\w.-]*$/.test(lane)))
+    fail("[lanes] active must list lane names using letters, digits, dots, underscores or hyphens");
+  const when = doc.lanes?.when ?? {};
+  if (typeof when !== "object" || Array.isArray(when)) fail("[lanes.when] is not a table");
+  for (const [lane, globs] of Object.entries(when))
+    if (!Array.isArray(globs) || globs.some((glob) => typeof glob !== "string")) fail(`[lanes.when] ${lane} is not a list of path globs`);
   return {
     paths: { shared: strings("shared"), local: strings("local"), private: list },
     display: { rebuild: str("display", "rebuild") },
     tests: { command: str("tests", "command") },
+    lanes: { active, when },
     team: { cook: str("team", "cook") },
   };
 }

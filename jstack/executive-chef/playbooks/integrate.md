@@ -18,12 +18,13 @@ submodule's main to the commit the slice's gitlink names, then main, so main's g
 main checkout's submodule has. A submodule gets every refusal main gets, and a refusal puts back any submodule
 already moved.
 
-1. Check no lane has said `ISSUES` or `BLOCKED` for the slice's current commit, `git rev-parse slice/<slice>`
-   (`{kitchen: where lane results live}`); one has: refuse, and send the slice back with what is owed. A lane
-   run by a cook in the slice's lease history (`station list --json`, `history`) does not count. No taster yet
-   does not hold the landing: it lands `untasted`, and is done only once a taster who did not cook it writes
-   `PASS <commit>` for the landed commit or the cook's head. `line-check` lists it, oldest first, until then, so
-   open its taster as you land it.
+1. Find the required lanes in kitchen.config's `[lanes] active`. A lane runs on every slice unless
+   `[lanes.when]` gives it path globs. The taster writes `.scratch/orchestration/lanes/<slice>.<lane>/verdict.md`:
+   `PASS <commit>` on the first line, `By: <taster>` and `Command: <check run>` below it. Use `ISSUES` for
+   a failed check and `BLOCKED` if it was inconclusive. For changes to the dashboard's modules, app or UI
+   core, top-level `app/` or `core/ui/`, `packages/design/` or `docs/`, an independent reviewer tests the
+   affected surface and functionality, including Verify if affected. The reviewer uses
+   `.scratch/orchestration/lanes/<slice>/review.md` and saves `before.png` and `after.png` beside it.
 2. See what it will do: `jstack integrate <slice> --dry-run`. Add `--keep-open` for a cook still working that
    committed part of its work: it lands what is committed and leaves the cook's window and station. Add
    `--no-rebuild` to leave the chef's display as it is. For another kitchen that takes jstack, add
@@ -34,16 +35,17 @@ already moved.
    - merges main into `slice/<slice>` in the station if main has moved, and fast-forwards each station submodule
      to the gitlink the merge brings. It refuses a station with uncommitted changes, and a merge that conflicts:
      it aborts the merge and names the files. Both go back to the cook.
-   - runs kitchen.config's `[tests] command` from the root of a clean copy of the station's head (here,
-     `jstack/test.sh`), and refuses on a failing exit or any `FAIL` line. The failure goes back to the cook. A
-     kitchen with no `[tests] command` is refused before anything moves.
+   - runs the launched card's accepted commands and kitchen.config's `[tests] command` on clean copies of
+     the station's head. A failing command, a `FAIL` line from the suite or a missing suite command stops
+     the landing. Missing, stale, self-authored, `ISSUES` and `BLOCKED` verdicts also stop it.
+     Use `integrate` for a station opened on a card. `station land` alone refuses it.
    - runs `station land <slice>`, only if the branch is still the commit tested. It refuses (exit 3) a main
      checkout or submodule off main (`not-on-main`), a submodule whose main has commits the slice's does not,
      behind or diverged (`not-current`), and a change in its way (`would-overwrite`, naming the paths): the
      chef's uncommitted work is never overwritten, so tell the chef which paths.
-   - when main moved while the suite ran (you committed a record meanwhile), merges main in again and lands,
-     up to three tries. It runs the suite again unless main's new commits touch only records (`work/`,
-     `plans/`, `.plans/`) and none of the slice's own files. Main still moving after three tries: refused
+   - when main moved during the checks, merges it in and tries again, up to three tries.
+     It requires fresh evidence unless main brought only records (`work/`, `plans/`, `.plans/`) and
+     none of the slice's own files. Main still moving after three tries: refused
      (`main-kept-moving`); land it again once main is still.
    - pushes each submodule whose main is ahead of its remote, whichever landing moved it, then main, and main
      only once every such submodule is pushed: a gitlink its submodule's remote lacks breaks every fresh clone.
@@ -54,8 +56,8 @@ already moved.
    - closes the cook's canvas window once its cook has retired, with its area's frame in the same call when it
      was the last window there, runs `station done <slice>`, which removes the
      submodules' worktrees and branches too, and appends the trail row (`integrate`, the slice, `landed`, the
-     commits, the test result) to the newest trail (`--trail <file>` for another). Its result is `done` when a
-     taster's PASS already names the landed commit or the cook's head, else `untasted`; every landing is also
+     commits, the test result) to the newest trail (`--trail <file>` for another). Its result is `done` with
+     a taster's PASS, else `untasted`; every landing is also
      recorded in `.scratch/orchestration/landings.jsonl`, which `line-check` reads.
    - commits the order's records, the uncommitted files under `work/orders/` and the trail, by path in one
      `orders: ...` commit, and pushes it. Every other uncommitted file stays yours. Then it runs `canvas tidy`.
