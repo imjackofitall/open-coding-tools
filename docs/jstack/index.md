@@ -6,7 +6,7 @@ order: 0
 dog: false
 ---
 
-I have a strong dislike of being the meat proxy, the person carrying results between tools by hand. I wanted a dozen AI coding agents working on one repo without babysitting each one. jstack is how I do it: a set of shared files you copy into your repo, and these pages, which define them as an interface so any repo can build the same thing.
+I have a strong dislike of being the meat proxy, the person carrying results between tools by hand. I wanted a dozen AI coding agents working on one repo without babysitting each one. jstack is how I do it: a set of shared files you copy into your repo, and these pages, which define them as an interface so any repo can build the same thing. It's for a developer working alone, or nearly alone.
 
 It's built from Lauren Tan's [pstack](/pstack/), and borrows her restaurant kitchen and its words. You're the chef. The coordinator agent is the executive chef: it runs the kitchen and cooks nothing. The worker agents are cooks, each cooking one piece. Why I built it: [About](/about/).
 
