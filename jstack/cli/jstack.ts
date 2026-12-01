@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// jstack sync, check, hooks, card and station: copy jstack's shared parts into a kitchen, keep the copies honest,
-// wire the gates into an agent runtime, work the board's cards, and give each cook its own working copy with a
-// lease. Plain Node 24 or later runs it: no build, no deps.
+// jstack sync, check, hooks, card, station and commit: copy jstack's shared parts into a kitchen, keep the copies
+// honest, wire the gates into an agent runtime, work the board's cards, give each cook its own working copy with a
+// lease, and commit each repo's way (commit.ts). Plain Node 24 or later runs it: no build, no deps.
 //
 // Kitchens copy jstack rather than link it (docs/jstack/adopting.md). sync copies the shared parts into
 // <kitchen>/kitchen/ and the kitchen display's into <kitchen>/dashboard/, and records a sha256 per copied file in
@@ -25,6 +25,8 @@ import type { Card } from "../dashboard/core/cards/card.ts";
 import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 import type { Action } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
+import { commit } from "./commit.ts";
+import { q } from "./quote.ts";
 
 const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
 // The display's shared parts, copied to <kitchen>/dashboard/. The kitchen's own files there
@@ -40,8 +42,6 @@ const COULD_NOT_RUN = 2;
 const REFUSED = 3;
 const HERE = fileURLToPath(import.meta.url);
 
-/** shlex.quote: the word as is when it is safe in a shell, else in single quotes. */
-export const q = (s: string) => (!s ? "''" : /[^\w@%+=:,./-]/.test(s) ? `'${s.replaceAll("'", `'"'"'`)}'` : s);
 const SELF = `node ${q(HERE)}`;
 
 // Each gate's Claude Code hook event and matcher, as its header comment and code describe it: the Bash-only gates
@@ -783,6 +783,7 @@ function printText(env: Envelope) {
     console.log(`${d.settings}: ${d.added.length} gates added, ${d.wired.length} already wired${dry}`);
   } else if (env.verb.startsWith("card ") && env.data) printCard(env);
   else if (env.verb.startsWith("station ") && env.data) printStation(env);
+  else if (env.verb.startsWith("commit ")) printCommit(env);
   else if (env.ok) console.log(`jstack ${d.version}: ${d.files} copied files match ${LOCK}`);
   for (const e of env.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
 }
@@ -800,6 +801,21 @@ function printStation(env: Envelope) {
   else if (v === "land") console.log(d.commits ? `${d.branch}: ${d.commits} commit${d.commits === 1 ? "" : "s"} landed; ${MAIN} is now ${d.to.slice(0, 12)}, was ${d.from.slice(0, 12)}` : `${d.branch} is already on ${MAIN}`);
   else if (v === "reclaim") console.log(d.was ? `${d.slice}: lease taken back from ${d.was}; the station is free` : `${d.slice} was already free`);
   else console.log(`${d.path} and ${d.branch ?? "its detached head"} removed; their work is on ${MAIN}`);
+}
+
+function printCommit(env: Envelope) {
+  const d = env.data;
+  if (!d) return;
+  if (env.verb === "commit learn") process.stdout.write(d.toml);
+  else if (env.verb === "commit plan") {
+    for (const c of d.commits) console.log(`${c.flagged ? "? " : ""}${c.message}\n${c.paths.map((p: string) => `    ${p}`).join("\n")}`);
+    for (const h of d.held) console.log(`held ${h.path} (${h.why}${h.rule ? `: ${h.rule}` : ""})`);
+    if (!d.commits.length) console.log("nothing to commit");
+  } else {
+    for (const c of d.made) console.log(`${c.sha.slice(0, 12)} ${c.message.split("\n")[0]}`);
+    if (d.refused) console.log(`refused: ${d.refused.message.split("\n")[0]}\n${d.refused.why}`);
+    if (!d.made.length && !d.refused) console.log("nothing committed");
+  }
 }
 
 type Opt = { type: "string" | "boolean"; required?: boolean; choices?: string[]; default?: string; meta?: string; help: string };
@@ -859,6 +875,12 @@ const VERBS: Record<string, Verb> = {
   "station reclaim": { help: "take a quiet cook's lease back, so a fresh cook can take the station", opts: {}, args: ["SLICE"] },
   "station land": { help: "fast-forward main to slice/<slice>'s head in the main checkout, never over an uncommitted change", opts: {}, args: ["SLICE"] },
   "station done": { help: "remove a station whose work is all on main, and its branch", opts: {}, optional: "SLICE" },
+  "commit plan": { help: "the uncommitted changes as logical commits in kitchen.config's [commit] form", opts: {} },
+  "commit apply": {
+    help: "make the planned commits with explicit paths, through the repo's hooks; the first refusal stops the rest",
+    opts: { plan: { type: "string", meta: "FILE", help: "an edited `commit plan --json` (- for stdin); default: the plan as it stands" } },
+  },
+  "commit learn": { help: "a [commit] read off this repo's recent history, as kitchen.config text to check and add", opts: {} },
 };
 
 const synopsis = (name: string, v: Verb) => {
@@ -868,7 +890,7 @@ const synopsis = (name: string, v: Verb) => {
   });
   return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [`${v.rest} [${v.rest} ...]`] : [])].join(" ")}`;
 };
-const GROUPS = ["card", "station"];
+const GROUPS = ["card", "station", "commit"];
 /** Every verb, or only a group's. */
 const topUsage = (group?: string) => {
   const verbs = Object.entries(VERBS).filter(([k]) => !group || k.startsWith(`${group} `));
@@ -928,6 +950,10 @@ export async function main(argv: string[]): Promise<number> {
     env = await card(sub, a.kitchen, { id, item, text, agent: a.agent, result: a.result, evidence: a.evidence, note: a.note, ready: a.ready }, argv);
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
+  else if (verb === "commit") {
+    const r = await commit(sub, { plan: a.plan });
+    env = envelope(name, r.exit, r.data, r.errors, r.sources);
+  }
   else if (verb === "hooks") env = a.runtime === "git" ? gitHooks(a.kitchen, a["dry-run"]) : hooks(a.kitchen, a["dry-run"]);
   else env = check(a.kitchen);
   if (a.json) console.log(dumps(env));

@@ -11,7 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { q, station } from "../cli/jstack.ts";
+import { station } from "../cli/jstack.ts";
+import { q } from "../cli/quote.ts";
 import { sharedPaths } from "./measure.ts";
 
 const STATIONS = ".stations";
