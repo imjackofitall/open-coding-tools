@@ -11,7 +11,7 @@
 // Unless NEXT_PUBLIC_DASH_SAMPLE is 1, the display SHALL read the trail and fault log the root kitchen.config
 // names, and no module's name, summary or text MAY say "sample" in its own words. A record that quotes the word
 // is shown as written.
-// Scenario: WHEN the display starts with no environment set THEN Trail shows kitchen-and-team's decisions, unmarked.
+// Scenario: WHEN the display starts with no environment set THEN Trail shows the orders in the trail folder kitchen.config names, unmarked.
 // Relied on: DASH-54 this repo's display reads this repo's trail and faults and never says sample
 import { readShared } from "./core/config";
 import { type CommandSpec, defineConfig } from "./core/contract";
