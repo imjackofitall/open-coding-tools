@@ -3,12 +3,13 @@
      kitchen, with each gate on it. Step 1, on this machine: a cook acts, the tool-call hooks
      check the action before it runs, git's gates check the commit, and what passes is a plate.
      Step 2, the way out, read right to left on the second row: the verification lanes taste the
-     plate before it lands on local main, and the chef is the last gate before anything leaves.
+     plate before the executive chef lands it on main and pushes, and the chef is the last gate
+     before a release or a deploy.
      Gates are pink (the knife role, jstack's own); the lanes teal; the chef blue. -->
 <!--only 1--><title>Two gates on this machine</title>
 <desc>A cook acts, and meets a pink gate: the hooks check each action before a tool runs, and refuse a write outside the repo, a delete or a paid run. The cook commits, and meets a second pink gate: git's gates check every commit, whoever makes it. What passes both is a plate under a cloche: the cook's commits.</desc><!--/only-->
 <!--only 2--><title>Where the gates bite</title>
-<desc>A cook's action passes the hooks and its commit passes git's gates: a plate. New in this step: the plate goes through three tastings by agents that didn't cook it before it lands on main. The last gate is you, the chef: nothing goes out the door, to the cloud on the left, until you say so.</desc><!--/only-->
+<desc>A cook's action passes the hooks and its commit passes git's gates: a plate. New in this step: the plate goes through three tastings by agents that didn't cook it, then the executive chef lands it on main and pushes. The last gate is you, the chef: no release or deploy goes out the door, to the cloud on the left, until you say so.</desc><!--/only-->
 <style>
   .art-gates .tick { stroke-width: 2.6px; }
 </style>
@@ -110,7 +111,7 @@
 </g>
 <text class="hand" x="446" y="306" text-anchor="middle">lands</text>
 
-<!-- Local main: a line of commits, the newest just landed -->
+<!-- Main, pushed: a line of commits, the newest just landed -->
 <g class="wob">
   <path class="ln" d="M328,326 L420,326"/>
   <circle class="ln f-paper" cx="336" cy="326" r="7"/>
@@ -118,7 +119,7 @@
   <circle class="ln f-paper" cx="388" cy="326" r="7"/>
   <circle class="ln f-check" cx="414" cy="326" r="7"/>
 </g>
-<g class="label"><rect class="tag" x="324" y="384" width="110" height="24"/><text class="lbl" x="379" y="401" text-anchor="middle">Local main</text></g>
+<g class="label"><rect class="tag" x="324" y="384" width="110" height="24"/><text class="lbl" x="379" y="401" text-anchor="middle">Main, pushed</text></g>
 
 <g class="wob">
   <path class="edge" d="M320,326 C306,320 292,320 276,326"/>
@@ -138,19 +139,19 @@
   <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
   <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
 </g>
-<g class="label"><rect class="tag" x="160" y="384" width="148" height="44"/><text class="lbl" x="234" y="401" text-anchor="middle">You:</text><text class="lbl" x="234" y="420" text-anchor="middle">before it leaves</text></g>
+<g class="label"><rect class="tag" x="160" y="384" width="148" height="44"/><text class="lbl" x="234" y="401" text-anchor="middle">You:</text><text class="lbl" x="234" y="420" text-anchor="middle">before a release</text></g>
 
 <g class="wob">
   <path class="edge" d="M192,326 C170,320 148,320 128,326"/>
   <path class="head" d="M139,317 L127,326 L140,332"/>
 </g>
-<text class="hand" x="160" y="300" text-anchor="middle">push</text>
+<text class="hand" x="160" y="300" text-anchor="middle">release</text>
 
 <!-- Outside the kitchen: a cloud -->
 <g class="wob" transform="translate(66,326)">
   <path class="ln f-paper" d="M-40,16 C-58,16 -58,-8 -38,-8 C-36,-28 -10,-32 -2,-17 C6,-34 36,-30 36,-8 C54,-8 54,16 36,16 Z"/>
 </g>
-<g class="label"><rect class="tag" x="0" y="384" width="140" height="24"/><text class="lbl" x="70" y="401" text-anchor="middle">Push and release</text></g>
+<g class="label"><rect class="tag" x="0" y="384" width="140" height="24"/><text class="lbl" x="70" y="401" text-anchor="middle">Release, deploy</text></g>
 <g class="flag label" transform="rotate(-8 44 252)"><rect class="tag" x="20" y="236" width="48" height="32"/><text class="hand" x="44" y="259" text-anchor="middle">new</text></g>
 <!--/from-->
 </svg>

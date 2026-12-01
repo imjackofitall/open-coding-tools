@@ -8,6 +8,13 @@
 //   card from doing to review, claim items on its own card, suggest changes, suggest checks on an idea card,
 //   estimate an idea card the chef has not sized himself, and add to the log. Nothing else. A suggested check is
 //   only words until a human accepts it: then it is an acceptance item, the human's.
+//
+// Requirement: CARD-4 One approval readies an idea with every check proposed for it
+// The chef's approval of an idea SHALL, in one write, make each open check an agent proposed for it an acceptance
+// item in that agent's words and metric, and move the card to Ready. A rejected check MUST stay rejected; an idea
+// with no check, accepted or proposed, MUST stay an idea; an agent MUST NOT approve.
+// Scenario: WHEN an idea has five proposed checks, one rejected, and the chef approves it THEN it is Ready with four items.
+// Relied on: CARD-4 approves an idea in one step: every open proposed check becomes an item, and it goes ready
 import type { Card, Confidence, Estimate, Item, Priority, Status } from "./card.ts";
 
 export type Actor = { kind: "human" | "agent"; name: string };
@@ -39,6 +46,8 @@ export type Action =
   | { do: "decide"; suggestion: string; state: "accepted" | "rejected"; text?: string; how?: Item["how"]; command?: string | null }
   | { do: "verify"; item: string; result: "pass" | "fail"; note?: string | null }
   | { do: "log"; text: string }
+  /** The chef's approval of an idea, in one step: every check its agents propose becomes his, and it goes Ready. */
+  | { do: "approve" }
   /** The chef's: off the lanes and out of Waiting on you, its file and ID kept; or back again. */
   | { do: "archive"; archived: boolean };
 
@@ -166,7 +175,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     no(
       action.do === "verify"
         ? "agents never verify; a human gives the verdict"
-        : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : action.do === "archive" ? "archive a card" : "change acceptance items or priority"}`,
+        : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : action.do === "archive" ? "archive a card" : action.do === "approve" ? "approve a card" : "change acceptance items or priority"}`,
     );
   if (who.kind === "human" && action.do === "claim") no("claims are an agent's; a human verifies");
   // An archived card is put away: nothing changes it but bringing it back, or a line in its log.
@@ -294,6 +303,24 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
         c.body = s.text;
         said += " as the words";
       }
+      break;
+    }
+    case "approve": {
+      if (card.status !== "idea") no(`${card.id} is ${card.status}; only an idea is approved`);
+      // Each open check becomes an acceptance item in its agent's words and metric, as accepting it alone does.
+      const took = c.suggestions
+        .filter((s) => s.kind === "check" && s.state === "open")
+        .map((s) => {
+          s.state = "accepted";
+          const id = next(c.acceptance.map((i) => i.id), "a");
+          c.acceptance.push({ id, text: oneLine(s.text, "The check"), how: s.how ?? "look", command: s.command ?? null, claim: null, verified: null });
+          return `${s.id} as ${id}`;
+        });
+      const why = canMove(c, "ready", who);
+      if (why) no(why);
+      c.status = "ready";
+      c.agent = null;
+      said = `approved${took.length ? `, accepting ${took.join(", ")}` : ""}; moved to ready`;
       break;
     }
     case "verify": {

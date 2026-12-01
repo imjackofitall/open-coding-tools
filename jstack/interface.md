@@ -1,22 +1,14 @@
----
-title: The interface
-summary: "Reference: every part of a kitchen built from jstack, sorted by who supplies it. jstack ships the kitchen rules, the gates, one command line tool, the executive chef's skill and the display's core. Your kitchen supplies its own commands, its map of its code and the display's adapters."
-order: 9
----
+# The interface
 
-This page is the reference for every part of a kitchen built from jstack, sorted by who supplies it. The headline: jstack ships the kitchen rules, the gates, one command line tool, `jstack.ts`, the executive chef's skill and the display's core, and you copy them in unchanged. Your kitchen supplies the rest: its own commands, its map of its code, and the adapters that feed the display its records. Nothing here needs you to act. To set a kitchen up, see [Start on your repo](/jstack/adopting/).
+The reference for building a kitchen from jstack, and for the agents that work in one: every part, sorted by who supplies it. jstack ships the kitchen rules, the gates, one command line tool, `jstack.ts`, the executive chef's skill and the display's core, and a kitchen copies them in unchanged. The kitchen supplies the rest: its own commands, its map of its code, and the adapters that feed the display its records. "You" here is the chef, the human who owns the kitchen. What jstack is and how to use it are on [the docs site](../docs/jstack/index.md); setting a kitchen up is [Start on your repo](../docs/jstack/adopting.md).
 
-The names are fixed, so any executive chef, the coordinator agent, can work in any kitchen. `jstack check` refuses a copied part that was edited in place, so a fix to a shared part goes into jstack first: [jstack and your kitchen](/jstack/kitchen/).
+The names are fixed, so any executive chef, the coordinator agent, can work in any kitchen. `jstack check` refuses a copied part that was edited in place, so a fix to a shared part goes into jstack first: [jstack and your kitchen](../docs/jstack/kitchen.md).
 
 ## The parts
 
-Built up in two steps. What the worker agents, the cooks, stand on, in two colours: pink for what jstack ships, tan for what your kitchen adds.
+What the worker agents, the cooks, stand on, in two colours: pink for what jstack ships, tan for what your kitchen adds. Then, along the bottom, what keeps them honest.
 
-{% drawing "drawings/jstack/interface.svg", "", 1 %}
-
-Then what keeps them honest:
-
-{% drawing "drawings/jstack/interface.svg", "", 2 %}
+![The parts of a kitchen: what jstack ships in pink, what your kitchen adds in tan, and the gates, lanes and display that keep the cooks honest](../docs/drawings/jstack/interface.svg)
 
 | Part | jstack ships | Your kitchen supplies |
 |---|---|---|
@@ -33,12 +25,12 @@ Then what keeps them honest:
 The map is what your kitchen writes about itself, so the cooks stay on a narrow path (the glossary calls it kitchen layout and prep). jstack ships none of it.
 
 - One rules file the cooks read (`AGENTS.md`, with `CLAUDE.md` importing it). It points at enforcement and never restates it.
-- Invariants for each part of the app, in two forms. A requirement block with one test (`Relied on:`). And, for the part's pure decision rules, a [Bend 2](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/decisions/formal-tool.md) law the block links with `Proved: <file>!<law>`. The chef accepts the requirement's words; the cooks write the model, the law and its proof, and `bend <file> --verdict` checks it. The block's test runs the law's cases through the real code, so the model and the code cannot drift. No cook deletes or weakens an accepted requirement or its law to pass.
-- `kitchen.config`: paths, stations, verification lanes, the gate map, budgets, how the repo commits, and the [orchestrator and agent harnesses](/jstack/orchestrator/) the kitchen runs on. Every script reads paths from it. Nothing hard-codes a home folder or a repo name.
+- Invariants for each part of the app, in two forms. A requirement block with one test (`Relied on:`). And, for the part's pure decision rules, a [Bend 2](decisions/formal-tool.md) law the block links with `Proved: <file>!<law>`. The chef accepts the requirement's words; the cooks write the model, the law and its proof, and `bend <file> --verdict` checks it. The block's test runs the law's cases through the real code, so the model and the code cannot drift. No cook deletes or weakens an accepted requirement or its law to pass.
+- `kitchen.config`: paths, stations, verification lanes, the gate map, budgets, how the repo commits, and the [orchestrator and agent harnesses](../docs/jstack/orchestrator.md) the kitchen runs on. Every script reads paths from it. Nothing hard-codes a home folder or a repo name.
 
 ## 2. Commands
 
-A kitchen's commands are its knives: small tools an agent runs instead of improvising. Some jstack ships, and every kitchen has the same ones. The rest each kitchen writes for itself, to names jstack fixes. Every verb of `jstack.ts` and of your kitchen's own tool takes `--json` and answers with one envelope, and its exit code says what happened: 0 done, 1 found issues, 2 could not run, 3 refused. The contract is `kitchen/cli/CONTRACT.md`.
+A kitchen's commands are its knives: small tools an agent runs instead of improvising. Some jstack ships, and every kitchen has the same ones. The rest each kitchen writes for itself, to names jstack fixes. Every verb of `jstack.ts` and of your kitchen's own tool takes `--json` and answers with one envelope, and its exit code says what happened: 0 done, 1 found issues, 2 could not run, 3 refused. The envelope, the exit codes and each verb's arguments are in [`cli/CONTRACT.md`](cli/CONTRACT.md), which `sync` copies to `kitchen/cli/CONTRACT.md`.
 
 ### What jstack ships
 
@@ -49,7 +41,7 @@ A kitchen's commands are its knives: small tools an agent runs instead of improv
 | `sync` | copies jstack's shared parts into `kitchen/` and `dashboard/`, and records each file's hash |
 | `check` | refuses any copied file edited in place, naming each one |
 | `hooks` | wires the gates into Claude Code's settings, or git's gates into the repo |
-| `card` | the agents' side of the board: eight verbs, on [the board](/jstack/board/#the-card-verbs) |
+| `card` | the agents' side of the board: eight verbs, [below](#the-card-verbs) |
 | `station` | each cook's own working copy and its lease, below |
 | `canvas` | `canvas tidy` lays out every cook's window on the nodeterm canvas |
 | `commit` | commits the repo's own way, from `kitchen.config`: [committing](#committing) |
@@ -65,9 +57,9 @@ A station is a git worktree at `.stations/<slice>`, on the branch `slice/<slice>
 | `station land` | fast-forwards local main to the slice's head, never over uncommitted work |
 | `station done` | removes a station once every commit on it is on main |
 
-How the executive chef uses them, from opening a cook to landing its slice: [How work moves](/jstack/executive-chef/).
+How the executive chef uses them, from opening a cook to landing its slice: [How work moves](../docs/jstack/executive-chef.md).
 
-The display has its own command, `dashboard/bin/dash`, with the verbs `init`, `config`, `install`, `key`, `start`, `stop`, `status`, `open` and `service`. How to run each in order: [Start on your repo](/jstack/adopting/).
+The display has its own command, `dashboard/bin/dash`, with the verbs `init`, `config`, `install`, `key`, `start`, `stop`, `status`, `open` and `service`. How to run each in order: [Start on your repo](../docs/jstack/adopting.md).
 
 ### What your kitchen supplies
 
@@ -141,19 +133,17 @@ Prep, the guided setup, proposes `[commit]` when it sets up a kitchen: step 5 ru
 
 ## 3. The kitchen rules
 
-The kitchen rules are `worker.md`, which jstack ships and `sync` copies to `kitchen/worker.md`. Every cook reads it before anything else: the first line of every brief says so. It holds nine rules, each with the reason behind it. Read it whole, in [`jstack/worker.md`](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/worker.md). This page doesn't summarise it, so the two can't drift apart.
+The kitchen rules are `worker.md`, which jstack ships and `sync` copies to `kitchen/worker.md`. Every cook reads it before anything else: the first line of every brief says so. It holds nine rules, each with the reason behind it. Read it whole, in [`jstack/worker.md`](worker.md). This page doesn't summarise it, so the two can't drift apart.
 
-Beside it, [`craft.md`](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/craft.md) says how good code and writing look, for agents and people alike. What a brief adds to the rules is on [How work moves](/jstack/executive-chef/#opening-a-cook).
+Beside it, [`craft.md`](craft.md) says how good code and writing look, for agents and people alike. What a brief adds to the rules is on [How work moves](../docs/jstack/executive-chef.md#opening-a-cook).
 
 ## 4. Gates every kitchen keeps
 
 A gate is a check that refuses an action, whoever asks for it. One change meets four of them on its way out of the kitchen:
 
-{% drawing "drawings/jstack/gates.svg", "", 1 %}
+![Where the gates bite: a cook's action passes the hooks and its commit passes git's gates, making a plate; three tastings check the plate before the executive chef lands it on main and pushes; you, the chef, are the last gate before a release or a deploy](../docs/drawings/jstack/gates.svg)
 
-{% drawing "drawings/jstack/gates.svg", "", 2 %}
-
-jstack ships the first two, below. The tastings are on [How work moves](/jstack/executive-chef/#the-tastings), and what waits on you is on [the overview](/jstack/#who-decides-what).
+jstack ships the first two, below. The tastings are on [How work moves](../docs/jstack/executive-chef.md#the-tastings), and what waits on you is on [the overview](../docs/jstack/index.md#who-decides-what).
 
 ### Before a tool runs
 
@@ -186,7 +176,7 @@ The tool-call gates are in `kitchen/hooks/`. Each exits 2 to block, with the rea
 
 ### A card's proof
 
-A card is one piece of work on [the board](/jstack/board/), and only you may move it to Ready or Done. Git's `commit-msg` gate holds that line.
+A card is one piece of work on [the board](../docs/jstack/board.md), and only you may move it to Ready or Done. Git's `commit-msg` gate holds that line.
 
 A card's proof is a `Card-Write:` line in the commit message, an HMAC over the change keyed by `.git/jstack/card.key`, which only `jstack card` and the display write. A change only a human makes also needs a `Card-Owner:` line, signed with the owner key. Those changes are:
 
@@ -203,10 +193,10 @@ What this stops: a cook editing a card file, a cook calling the card library as 
 
 ## 5. Budgets
 
-A kitchen's budgets, for Actions minutes, GitHub API calls and telemetry, live in `kitchen.config`. What they are and why: [Where cooking happens](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md#budgets).
+A kitchen's budgets, for Actions minutes, GitHub API calls and telemetry, live in `kitchen.config`. What they are and why: [Where cooking happens](where-to-cook.md#budgets).
 
 ## Not in the interface
 
 Model routing per role. pstack picks a model per role; jstack leaves the model to the runtime, as open-coding-tools' skills already did.
 
-The orchestrator and the agent harnesses. The interface states what each must do ([Orchestrator and agent harness](/jstack/orchestrator/)); the kitchen picks them.
+The orchestrator and the agent harnesses. The interface states what each must do ([Orchestrator and agent harness](../docs/jstack/orchestrator.md)); the kitchen picks them.

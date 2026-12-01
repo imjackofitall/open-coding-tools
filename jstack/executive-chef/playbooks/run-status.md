@@ -1,16 +1,20 @@
 # Run status
 
-The chef asks where things stand. Every claim cites a command run in this turn.
+The chef asks where things stand. He wants outcomes, not activity: what landed, what he can see, what's next.
+Every claim cites a command run in this turn.
 
-1. Run `status` (branch, uncommitted, unlanded, unpushed, last tag per repo).
-2. Run `station list` (each station's lease, heartbeat age, commits ahead of main, dirty files).
-3. Run `ci-status` (local results first, then one read of the remote runs within the poll budget).
-4. Read each cook's state through the orchestrator's read-back.
-5. Read the order's trail for its last rows.
-6. Report, pictures first if the kitchen has a display (`{kitchen: display}`), the board first. Open with
-   whether anything waits on the chef and what, or say "nothing needs you". Then, per card and its slices,
-   its state, its lanes and what it waits on. Each line names the command it came from.
-7. Write the trail row:
-   `--phase line-check --decision "status for the chef" --why "chef asked" --evidence "status; station list; ci-status" --result done`.
+1. Run `git log main --since=<last report> --oneline` and read the trail's `integrate` rows since then: what landed.
+2. Run `status` (branch, uncommitted, unlanded, unpushed, last tag per repo) and `ci-status` (local results
+   first, then one read of the remote runs within the poll budget).
+3. Run `line-check`, and act on what it flags before you report (`SKILL.md`, "The line check").
+4. Report, pictures first if the kitchen has a display (`{kitchen: display}`), the board first:
+   - **Waiting on him:** his decision or sign-off, one line each, or "nothing needs you". Never a step an agent
+     can do: do it before you report.
+   - **Landed:** each plate since the last report, in plain words: what he can now do or see, and where
+     (a page, a command, a screenshot). None landed? Say why, and what you changed about it.
+   - **Next:** the slices cooking, each with what it will land and what stands in its way.
+   Each line names the command it came from. No card admin, briefs or messages counted as progress.
+5. Write the trail row:
+   `--phase line-check --decision "status for the chef" --why "chef asked" --evidence "git log main; status; line-check; ci-status" --result done`.
 
-**Stop when** the report is sent and every state in it names its command. Status changes nothing.
+**Stop when** the report is sent and every state in it names its command.

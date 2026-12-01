@@ -9,7 +9,7 @@
 // accept or reject, and the log. The rules (Ready needs a check, Done needs every check passed) are core/cards';
 // a refused write says why.
 import { ArrowUpDown, Bot, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Ellipsis, Hand, ListFilter, Search, X } from "lucide-react";
-import { createContext, type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ViewProps, Written } from "../../core/contract";
@@ -202,6 +202,11 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
     if (!to || to === c.status) return;
     if (ro) return setSaid({ text: READ_ONLY, bad: true });
     setFocus(c.id);
+    // An idea moved to Ready is approved: its proposed checks become the chef's in the same step.
+    if (c.status === "idea" && to === "ready") {
+      const r = await write("approve", { id: c.id, seen: c.updated });
+      return setSaid(r.ok ? { text: approved(c) } : { text: `${c.id} not approved: ${r.why}`, bad: true });
+    }
     const r = await write("move", { id: c.id, seen: c.updated, to });
     setSaid(r.ok ? { text: `Moved ${c.id} to ${LANE_NAMES[to]}.` } : { text: `${c.id} not moved: ${r.why}`, bad: true });
   };
@@ -454,14 +459,17 @@ function Menu<T extends string>({
   const open = at !== null;
   const setOpen = (on: boolean) => {
     const r = box.current?.getBoundingClientRect();
-    // A card's menus open leftwards from its right edge, the bar's rightwards.
-    setAt(on && r ? (box.current?.closest(".board-controls") ? { top: r.bottom + 4, right: innerWidth - r.right } : { top: r.bottom + 4, left: r.left }) : null);
+    // A card's menus open leftwards from its right edge, the bar's rightwards. A long list ends at the window's foot
+    // and scrolls inside its own frame.
+    const room = r && { top: r.bottom + 4, maxHeight: innerHeight - r.bottom - 12 };
+    setAt(on && r ? (box.current?.closest(".board-controls") ? { ...room, right: innerWidth - r.right } : { ...room, left: r.left }) : null);
   };
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setAt(null);
-    const moved = () => setAt(null);
+    // The page scrolling moves the button from under the list; the list scrolling inside itself does not.
+    const moved = (e: Event) => !box.current?.contains(e.target as Node) && setAt(null);
     addEventListener("pointerdown", away);
     addEventListener("scroll", moved, true);
     addEventListener("resize", moved);
@@ -872,21 +880,35 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
   );
 }
 
-/** A modal dialog, open while mounted. Escape closes it. */
-/** `self`: focus the dialog, not its first field, so its keys work at once. */
+// Requirement: BOARD-9 An open card keeps its whole frame in view, and a click outside closes it
+// An open card SHALL keep its frame, its id and title and its actions in view however far it scrolls: only what
+// is between them scrolls, inside the frame. A click on the dimmed backdrop SHALL close it as Escape does, and hand
+// the keyboard back to the card that opened it. A form with words typed in it MUST NOT close on such a click.
+// Relied on: BOARD-9 the open card keeps its frame while it scrolls, and a click outside closes it
+
+/** A modal dialog, open while mounted. Escape closes it, and so does a click on the dimmed backdrop outside its
+ *  frame, as makersketch's open card does: spread `away` on the dialog. A press must start and end there, so a drag
+ *  that selects text inside and lets go outside closes nothing. Closing hands focus back to what opened it.
+ *  `self`: focus the dialog, not its first field, so its keys work at once. */
 function useModal(self = false) {
   const ref = useRef<HTMLDialogElement>(null);
+  const down = useRef(false);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
     // showModal focuses the first control it can, which in a read-only sheet is Close at the foot: open at the top.
-    if (self && d) (d.focus(), (d.scrollTop = 0));
+    if (self && d) d.focus();
   }, [self]);
-  return ref;
+  const away = {
+    onPointerDown: (e: Press<HTMLDialogElement>) => void (down.current = e.target === e.currentTarget),
+    onClick: (e: Click<HTMLDialogElement>) => void (down.current && e.target === e.currentTarget && e.currentTarget.close()),
+  };
+  return { ref, away };
 }
 
 function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDone: (id?: string) => void }) {
-  const ref = useModal();
+  // A click outside drops nothing typed: the form closes on one only while it is empty.
+  const { ref, away } = useModal();
   const words = useRef<HTMLTextAreaElement>(null);
   const [f, setF] = useState({ title: "", body: "", area: areas[0] ?? "" });
   const [why, setWhy] = useState("");
@@ -901,9 +923,12 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
     onDone(r.text);
   };
   return (
-    <dialog ref={ref} className="board-sheet" aria-labelledby="board-new" onClose={() => onDone()}>
+    <dialog ref={ref} className="board-sheet" aria-labelledby="board-new" onClose={() => onDone()} {...(f.title || f.body ? {} : away)}>
       <form className="board-paper sk" onSubmit={make}>
-        <h2 id="board-new">New idea</h2>
+        <header>
+          <h2 id="board-new">New idea</h2>
+        </header>
+        <div className="board-scroll">
         <label className="field">
           <span className="lbl">Title</span>
           <span className="wrap">
@@ -944,14 +969,15 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
             Not added: {why}
           </p>
         )}
-        <p className="board-actions">
+        </div>
+        <footer className="board-actions">
           <button type="button" className="btn small ghost" onClick={() => ref.current?.close()}>
             <span>Cancel</span>
           </button>
           <button type="submit" className="btn small primary" disabled={busy}>
             <span>{busy ? "Adding…" : "Add idea"}</span>
           </button>
-        </p>
+        </footer>
       </form>
     </dialog>
   );
@@ -963,7 +989,8 @@ type SheetProps = { c: Card; chef: string; write: Write; onClose: () => void; on
 function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
   const ro = useContext(ReadOnly);
   const by = proposer(c);
-  const ref = useModal(true);
+  const proposed = suggestedChecks(c);
+  const { ref, away } = useModal(true);
   const [mode, setMode] = useState<"read" | "edit" | "split">("read");
   const [why, setWhy] = useState("");
   const act = async (action: string, input: Record<string, unknown>) => {
@@ -978,7 +1005,7 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
     if (e.key === "[" || e.key === "]") (e.preventDefault(), void onMove(c, e.key === "[" ? back : on));
   };
   return (
-    <dialog ref={ref} className="board-sheet" tabIndex={-1} aria-labelledby="board-card-title" onClose={onClose} onKeyDown={keys}>
+    <dialog ref={ref} className="board-sheet" tabIndex={-1} aria-labelledby="board-card-title" onClose={onClose} onKeyDown={keys} {...away}>
       <div className="board-paper sk">
         <header>
           <p className="board-head">
@@ -998,21 +1025,23 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
               </>
             )}
           </p>
-          {!by && agentLine(c) && <p className="board-agent">{agentLine(c)}</p>}
-          {c.archived && (
-            <p className="board-agent">
-              Archived <Age since={Date.parse(c.archived)} />: off the lanes, and nothing changes it until you bring it back from its menu.
-            </p>
-          )}
         </header>
-        {ro && (
-          <p className="board-readonly" role="note">
-            {READ_ONLY}
-          </p>
-        )}
         {why && (
           <p className="board-why" role="alert">
             Not saved: {why}
+          </p>
+        )}
+        {/* Only this scrolls: the frame, the header and the actions stay in view. */}
+        <div className="board-scroll">
+        {!by && agentLine(c) && <p className="board-agent">{agentLine(c)}</p>}
+        {c.archived && (
+          <p className="board-agent">
+            Archived <Age since={Date.parse(c.archived)} />: off the lanes, and nothing changes it until you bring it back from its menu.
+          </p>
+        )}
+        {ro && (
+          <p className="board-readonly" role="note">
+            {READ_ONLY}
           </p>
         )}
         <fieldset className="board-fieldset" disabled={ro}>
@@ -1022,6 +1051,29 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
           <Split c={c} write={write} act={act} onWhy={setWhy} onDone={(id) => (setMode("read"), id && onSaid({ text: `Split ${c.id}: added ${id}.` }))} />
         ) : (
           <>
+            {/* What the chef has to do comes first: the checks, the agent's proposals among them, then the words. */}
+            <section>
+              <h3>Done when</h3>
+              {c.acceptance.length > 0 && (
+                <ul className="board-checks">
+                  {c.acceptance.map((i) => (
+                    <Check key={i.id} i={i} chef={chef} />
+                  ))}
+                </ul>
+              )}
+              {proposed.length > 0 && (
+                <>
+                  <h4>{proposed.length === 1 ? "A check" : `${proposed.length} checks`} proposed for you to approve</h4>
+                  <ul className="board-checks">
+                    {proposed.map((s) => (
+                      <Suggested key={s.id} s={s} chef={chef} act={act} />
+                    ))}
+                  </ul>
+                </>
+              )}
+              {!c.acceptance.length && !proposed.length && <p className="board-none">No checks yet. An agent proposes them for you to approve; a card needs one before it is Ready.</p>}
+              <AddCheck act={act} chef={chef} />
+            </section>
             <section>
               <h3>{by ? `Proposed by ${by}` : "Your words"}</h3>
               {c.body.trim() ? (
@@ -1031,36 +1083,6 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
               ) : (
                 <p className="board-none">No words yet.</p>
               )}
-            </section>
-            <section>
-              <h3>Done when</h3>
-              {c.acceptance.length ? (
-                <ul className="board-checks">
-                  {c.acceptance.map((i) => (
-                    <Check key={i.id} i={i} chef={chef} />
-                  ))}
-                </ul>
-              ) : (
-                <p className="board-none">No checks yet. A card needs one before it is Ready.</p>
-              )}
-              {suggestedChecks(c).length > 0 && (
-                <>
-                  <h4>Suggested checks</h4>
-                  <ul className="board-checks">
-                    {suggestedChecks(c).map((s) => (
-                      <Suggested key={s.id} s={s} chef={chef} act={act} />
-                    ))}
-                  </ul>
-                </>
-              )}
-              {c.status === "idea" && (
-                <p className="board-agent">
-                  {c.acceptance.length
-                    ? `You accepted ${c.acceptance.length === 1 ? "a check" : `${c.acceptance.length} checks`}, but the card is still an idea. Approve moves it to Ready, where an agent can take it.`
-                    : "Accepting a check does not approve the card. Approve moves it to Ready, once it has a check."}
-                </p>
-              )}
-              <AddCheck act={act} chef={chef} />
             </section>
             <section>
               <h3>Priority</h3>
@@ -1126,21 +1148,24 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
           </>
         )}
         </fieldset>
+        </div>
         <footer className="board-actions">
           {mode === "read" && (
             <fieldset className="board-fieldset" disabled={ro}>
-              <button type="button" className="btn small" disabled={!back} onClick={() => onMove(c, back)}>
-                <span>{back ? `Back to ${LANE_NAMES[back]}` : "First lane"}</span>
-              </button>
-              {/* On an idea, the way on is the chef's approval: it moves the card to Ready. */}
+              {back && (
+                <button type="button" className="btn small" onClick={() => onMove(c, back)}>
+                  <span>Back to {LANE_NAMES[back]}</span>
+                </button>
+              )}
+              {/* On an idea, the way on is the chef's approval: his proposed checks accepted and Ready, in one step. */}
               <button
                 type="button"
                 className="btn small primary"
-                disabled={!on || (c.status === "idea" && !c.acceptance.length)}
-                data-tip={c.status === "idea" && !c.acceptance.length ? "Accept a check first: a card needs one before it is Ready" : undefined}
-                onClick={() => onMove(c, on)}
+                disabled={!on || (c.status === "idea" && !c.acceptance.length && !proposed.length)}
+                data-tip={c.status === "idea" && !c.acceptance.length && !proposed.length ? "No checks yet: a card needs one before it is Ready" : undefined}
+                onClick={async () => (c.status === "idea" ? (await act("approve", {})).ok && onSaid({ text: approved(c) }) : onMove(c, on))}
               >
-                <span>{c.status === "idea" ? "Approve: move to Ready" : on ? `On to ${LANE_NAMES[on]}` : "Last lane"}</span>
+                <span>{c.status === "idea" ? (proposed.length ? `Approve: accept the ${proposed.length === 1 ? "check" : `${proposed.length} checks`} and move to Ready` : "Approve: move to Ready") : on ? `On to ${LANE_NAMES[on]}` : "Last lane"}</span>
               </button>
               <button type="button" className="btn small ghost" onClick={() => setMode("edit")}>
                 <span>Edit words</span>
@@ -1169,15 +1194,15 @@ const Evidence = ({ of }: { of: string }) =>
     <code>{of}</code>
   );
 
-/** How a check is proved: the command, or the chef looks when no command can. */
+/** What holds a check: a test or law that runs by itself, or the chef looks when nothing automatic can. */
 function Metric({ how, command, chef }: { how: Item["how"] | null | undefined; command: string | null | undefined; chef: string }) {
   if (how === "command" && command)
     return (
       <p className="board-meta">
-        Proved by <code>{command}</code>
+        Held automatically by <code>{command}</code>
       </p>
     );
-  return <p className="board-meta">{how === "look" ? `${chef} looks at it: no command can prove it.` : "No metric given."}</p>;
+  return <p className="board-meta">{how === "look" ? `${chef.charAt(0).toUpperCase()}${chef.slice(1)} looks at it: nothing automatic can hold it.` : "Nothing holds it yet."}</p>;
 }
 
 /** One check: what done means, how it is checked, the agent's claim and the human's verdict. */
@@ -1232,11 +1257,11 @@ function Suggested({ s, chef, act }: { s: Suggestion; chef: string; act: Act }) 
             </span>
           </label>
           <label className="field">
-            <span className="lbl">Command that proves it</span>
+            <span className="lbl">Test or law that holds it</span>
             <span className="wrap">
               <input value={f.command} autoComplete="off" spellCheck={false} onChange={(e) => setF({ ...f, command: e.target.value })} />
             </span>
-            <span className="help">Leave it empty and {chef} looks at it.</span>
+            <span className="help">Leave it empty only when nothing automatic can hold it: then {chef} looks at it.</span>
           </label>
           <p className="board-actions">
             <button type="button" className="btn small ghost" onClick={() => setF(null)}>
@@ -1250,18 +1275,18 @@ function Suggested({ s, chef, act }: { s: Suggestion; chef: string; act: Act }) 
       </li>
     );
   return (
-    <li className="board-check">
+    <li className="board-check proposed">
       <p>{s.text}</p>
       <Metric how={s.how} command={s.command} chef={chef} />
       <p className="board-actions">
         <button type="button" className="btn small primary" onClick={() => act("decide", { suggestion: s.id, state: "accepted" })}>
           <span>Approve</span>
         </button>
-        <button type="button" className="btn small" onClick={() => act("decide", { suggestion: s.id, state: "rejected" })}>
-          <span>Reject</span>
-        </button>
         <button type="button" className="btn small ghost" onClick={() => setF({ text: s.text, command: s.how === "command" ? (s.command ?? "") : "" })}>
           <span>Edit</span>
+        </button>
+        <button type="button" className="btn small" onClick={() => act("decide", { suggestion: s.id, state: "rejected" })}>
+          <span>Reject</span>
         </button>
       </p>
     </li>
@@ -1318,38 +1343,56 @@ function Size({ c, chef, act }: { c: Card; chef: string; act: Act }) {
   );
 }
 
-/** The chef's own check: his words, and a command if he has one; with none, he looks at it. Never a choice of how. */
+/** The chef's own check, behind a link under the proposals: the agent writes checks, he approves them. His words,
+ *  and the test or law that holds it; with none, he looks at it. */
 function AddCheck({ act, chef }: { act: Act; chef: string }) {
-  const [f, setF] = useState({ text: "", command: "" });
+  const [f, setF] = useState<{ text: string; command: string } | null>(null);
   const add = async (e: FormEvent) => {
     e.preventDefault();
-    if (!f.text.trim()) return;
+    if (!f?.text.trim()) return;
     const command = f.command.trim();
     const r = await act("addItem", { text: f.text.trim(), how: command ? "command" : "look", command: command || null });
-    if (r.ok) setF({ text: "", command: "" });
+    if (r.ok) setF(null);
   };
+  if (!f)
+    return (
+      <p className="board-actions">
+        <button type="button" className="board-link" onClick={() => setF({ text: "", command: "" })}>
+          Add your own check
+        </button>
+      </p>
+    );
   return (
     <form className="board-add" onSubmit={add}>
       <label className="field">
-        <span className="lbl">Add a check</span>
+        <span className="lbl">Your check</span>
         <span className="wrap">
-          <input value={f.text} autoComplete="off" placeholder="The board opens in under 100 ms" onChange={(e) => setF({ ...f, text: e.target.value })} />
+          <input value={f.text} autoFocus autoComplete="off" onChange={(e) => setF({ ...f, text: e.target.value })} />
         </span>
       </label>
-      {f.text.trim() && (
-        <label className="field">
-          <span className="lbl">Command that proves it</span>
-          <span className="wrap">
-            <input value={f.command} autoComplete="off" spellCheck={false} placeholder="npm test" onChange={(e) => setF({ ...f, command: e.target.value })} />
-          </span>
-          <span className="help">Leave it empty and {chef} looks at it.</span>
-        </label>
-      )}
-      <button type="submit" className="btn small">
-        <span>Add check</span>
-      </button>
+      <label className="field">
+        <span className="lbl">Test or law that holds it</span>
+        <span className="wrap">
+          <input value={f.command} autoComplete="off" spellCheck={false} onChange={(e) => setF({ ...f, command: e.target.value })} />
+        </span>
+        <span className="help">Leave it empty only when nothing automatic can hold it: then {chef} looks at it.</span>
+      </label>
+      <p className="board-actions">
+        <button type="button" className="btn small ghost" onClick={() => setF(null)}>
+          <span>Cancel</span>
+        </button>
+        <button type="submit" className="btn small primary" disabled={!f.text.trim()}>
+          <span>Add check</span>
+        </button>
+      </p>
     </form>
   );
+}
+
+/** What the board says when the chef approves an idea: its proposed checks became his and it went Ready. */
+function approved(c: Card) {
+  const n = suggestedChecks(c).length;
+  return `Approved ${c.id}: ${n ? `accepted ${n === 1 ? "its proposed check" : `its ${n} proposed checks`} and ` : ""}moved it to Ready.`;
 }
 
 function EditWords({ c, act, onDone }: { c: Card; act: Act; onDone: () => void }) {

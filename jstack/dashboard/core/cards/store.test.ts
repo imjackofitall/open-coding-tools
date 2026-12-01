@@ -51,6 +51,26 @@ describe("card rules", () => {
     await refused(act(id, { do: "move", to: "ready" }), /at least one acceptance item/);
   });
 
+  it("CARD-4 approves an idea in one step: every open proposed check becomes an item, and it goes ready", async () => {
+    const { id } = await create(root, { area: "studio", title: "An idea" }, ben);
+    await refused(act(id, { do: "approve" }), /at least one acceptance item/);
+    const checks = [1, 2, 3, 4, 5].map((n) => (n < 5 ? { text: `Check ${n}`, how: "command" as const, command: `npm test -- c${n}` } : { text: "It reads well", how: "look" as const }));
+    await act(id, { do: "suggestChecks", checks }, cook);
+    await act(id, { do: "decide", suggestion: "s2", state: "rejected" });
+    await refused(act(id, { do: "approve" }, cook), /may not approve/);
+    const card = await act(id, { do: "approve" });
+    expect(card).toMatchObject({ status: "ready", agent: null });
+    expect(card.acceptance.map((i) => [i.id, i.text, i.how, i.command])).toEqual([
+      ["a1", "Check 1", "command", "npm test -- c1"],
+      ["a2", "Check 3", "command", "npm test -- c3"],
+      ["a3", "Check 4", "command", "npm test -- c4"],
+      ["a4", "It reads well", "look", null],
+    ]);
+    expect(card.suggestions.map((s) => s.state)).toEqual(["accepted", "rejected", "accepted", "accepted", "accepted"]);
+    expect(card.log.at(-1)?.text).toBe("approved, accepting s1 as a1, s3 as a2, s4 as a3, s5 as a4; moved to ready");
+    await refused(act(id, { do: "approve" }), /only an idea is approved/);
+  });
+
   it("moves a card to done only when every item is verified pass", async () => {
     const id = await ready();
     await act(id, { do: "addItem", text: "Lanes read Idea to Done", how: "look" });

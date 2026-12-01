@@ -43,8 +43,11 @@ card reader, the rules and the writes are `core/cards`'.
   plates fold away under one line each. Beside the lanes, the panel ends at the window's foot and scrolls on its
   own.
 - **The list**, only by the List switch: a row a card, lane by lane (BOARD-5).
-- **An open card.** Your words, as you wrote them. Done when: each check, how it is checked (a command, or you
-  look), the agent's claim with its evidence, and your verdict. Suggestions to accept or reject. The log.
+- **An open card.** Its id and title stay at the top and its actions at the foot; only what is between scrolls,
+  inside the card's frame. Done when comes first: each check, what holds it (a test or law that runs by itself,
+  or you look when nothing automatic can), the agent's claim with its evidence, and your verdict. Under them, the
+  checks an agent proposes, each with Approve, Edit and Reject. Then your words, other suggestions to accept or
+  reject, and the log.
 
 A cook is done when its pass event exists or every task on its list is done. Quiet for over 10 minutes it is
 stuck, and after an hour its session has ended: an ended cook never reads as stuck. A stuck event stops counting
@@ -71,8 +74,11 @@ this card and a new one in the same area; the new card starts in Ideas, and both
 with this card.
 
 The rules are `core/cards`', and a refused move says why: a card goes to Ready only with at least one check, and
-to Done only when you have passed every check. You pass or fail a check on the Verify page. Removing a check
-needs the owner token, so the board does not offer it.
+to Done only when you have passed every check. On an idea, one **Approve** accepts every check proposed for it
+and moves it to Ready, in one write you sign ("Approve: accept the 5 checks and move to Ready"); moving an idea
+to Ready on the board approves it the same way. Agents write the checks; "Add your own check" under them is
+there for the rare one they missed. You pass or fail a check on the Verify page. Removing a check needs the
+owner token, so the board does not offer it.
 
 The open card is in the address (`#board/PS-12`): a link opens it, and Back closes it.
 

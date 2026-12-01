@@ -30,7 +30,7 @@ A change to a shared part lands in jstack with its tests, and passes against eve
 
 ## What stays yours
 
-`sync` never writes your kitchen's own files: `dashboard/dash.config.ts`, `dashboard/adapters/`, `dashboard/modules/<kitchen>/`, `kitchen.config`, the board under `.plans/`, and the rest of your repo. If jstack starts shipping a file you already have, `sync` refuses, and its fix line renames yours to `<file>.kitchen`. Which parts are jstack's and which are yours: [the interface](/jstack/interface/).
+`sync` never writes your kitchen's own files: `dashboard/dash.config.ts`, `dashboard/adapters/`, `dashboard/modules/<kitchen>/`, `kitchen.config`, the board under `.plans/`, and the rest of your repo. If jstack starts shipping a file you already have, `sync` refuses, and its fix line renames yours to `<file>.kitchen`. Which parts are jstack's and which are yours: [the interface reference](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/interface.md), on GitHub.
 
 ## Where it runs
 
