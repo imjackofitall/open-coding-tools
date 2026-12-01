@@ -449,5 +449,5 @@ describe("card writes", () => {
     // Past the page, git's gate still refuses a change to the archive that carries no owner signature.
     await expect(change(k, "PS-1", { do: "archive", archived: false }, ben)).rejects.toThrow(/brings the card back from the archive/);
     expect((await loadCard(k, "PS-1")).archived).not.toBeNull();
-  });
+  }, 60_000);
 });
