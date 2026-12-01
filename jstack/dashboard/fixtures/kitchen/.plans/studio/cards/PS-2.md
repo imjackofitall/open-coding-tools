@@ -2,7 +2,7 @@
 id: PS-2
 title: Board opens fast
 area: studio
-status: shaping
+status: idea
 owner: Ben
 agent: null
 size: M

@@ -33,7 +33,7 @@ export type Action =
   | { do: "log"; text: string };
 
 const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "log"];
-const HUMAN_ONLY_MOVES: Status[] = ["idea", "shaping", "ready", "done"];
+const HUMAN_ONLY_MOVES: Status[] = ["idea", "ready", "done"];
 
 const no = (why: string, code?: string): never => {
   throw new Refused(why, code);
@@ -142,7 +142,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       c.status = action.to;
       if (who.kind === "agent" && action.to === "doing") c.agent = who.name;
       // Back to the start or the queue: no agent holds it any more.
-      if (who.kind === "human" && ["idea", "shaping", "ready"].includes(action.to)) c.agent = null;
+      if (who.kind === "human" && ["idea", "ready"].includes(action.to)) c.agent = null;
       said = who.kind === "agent" && action.to === "doing" ? "took the card" : `moved to ${action.to}`;
       break;
     }

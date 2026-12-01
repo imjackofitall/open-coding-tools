@@ -42,7 +42,7 @@ describe("card rules", () => {
     await act(id, { do: "move", to: "doing" }, cook);
     await act(id, { do: "move", to: "review" }, cook);
     await refused(act(id, { do: "move", to: "done" }, cook), /only a human moves a card to done/);
-    await refused(act(id, { do: "move", to: "shaping" }, cook), /only a human/);
+    await refused(act(id, { do: "move", to: "idea" }, cook), /only a human/);
     expect((await loadCard(root, id)).status).toBe("review");
   });
 

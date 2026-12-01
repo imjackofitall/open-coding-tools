@@ -27,9 +27,9 @@ const text = () => fs.readFileSync(path.join(k, CARD), "utf8");
 beforeEach(() => {
   k = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gate-")));
   fs.cpSync(FIXTURES, k, { recursive: true });
-  // PS-13 waits in shaping, so moving it to ready is the human's next step. Its area has the README orders wants.
+  // PS-13 waits as an idea, so moving it to ready is the human's next step. Its area has the README orders wants.
   fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\nstatus: active\n---\n");
-  fs.writeFileSync(path.join(k, CARD), text().replace("status: ready", "status: shaping"));
+  fs.writeFileSync(path.join(k, CARD), text().replace("status: ready", "status: idea"));
   git("init", "-q", "-b", "main");
   // Every commit starts a detached `git maintenance run --auto`, which can still be writing into .git while
   // afterEach removes the repo (ENOTEMPTY). These repos are thrown away, so they never need it.
@@ -51,7 +51,7 @@ function commitByHand(message: string) {
 
 test("GATE-8 a card edited by hand is refused at commit", () => {
   const before = head();
-  fs.writeFileSync(path.join(k, CARD), text().replace("status: shaping", "status: ready"));
+  fs.writeFileSync(path.join(k, CARD), text().replace("status: idea", "status: ready"));
   const r = commitByHand("move PS-13 to ready");
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /PS-13\.md was changed by hand/);
@@ -108,7 +108,7 @@ test("CARD-1 a refused commit puts the card back", async () => {
 });
 
 test("CARD-1 a card with uncommitted edits is refused", async () => {
-  fs.writeFileSync(path.join(k, CARD), text().replace("status: shaping", "status: ready"));
+  fs.writeFileSync(path.join(k, CARD), text().replace("status: idea", "status: ready"));
   await assert.rejects(change(k, "PS-13", { do: "log", text: "Hi" }, ben, { owner: newSeed() }), (e: Error) => e instanceof Refused && /edits nobody committed/.test(e.message));
 });
 

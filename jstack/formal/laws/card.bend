@@ -7,7 +7,7 @@ import Base
 #
 # Requirement: LANE-1 An agent's move lands a card only in doing or review
 # An agent SHALL move a card only to doing (taking a ready card) or to review. A move to idea,
-# shaping, ready or done by an agent MUST be refused.
+# ready or done by an agent MUST be refused.
 # Scenario: WHEN an agent moves a card to ready or done THEN the move is refused and the card stays.
 # Relied on: LANE-1 lets only a human move a card to ready or done
 # Proved: formal/laws/card.bend!agent_lands_in_doing_or_review
@@ -21,13 +21,12 @@ import Base
 # Requirement: LANE-3 No run of agent moves puts a card in ready or done
 # Whatever moves agents try, in any order and any number, a card that was not in ready or done
 # MUST NOT end up in either. Only a human puts it there.
-# Scenario: WHEN agents try any list of moves on a card in shaping THEN it never reaches ready or done.
+# Scenario: WHEN agents try any list of moves on a card in idea THEN it never reaches ready or done.
 # Relied on: LANE-3 lets an agent take only a ready card, and work only its own
 # Proved: formal/laws/card.bend!agents_never_reach_ready_or_done
 
 type Lane is Data:
   InIdea{}
-  InShaping{}
   InReady{}
   InDoing{}
   InReview{}
@@ -44,16 +43,14 @@ def rank(l: Lane) -> Nat:
   match l:
     case InIdea{}:
       0n
-    case InShaping{}:
-      1n
     case InReady{}:
-      2n
+      1n
     case InDoing{}:
-      3n
+      2n
     case InReview{}:
-      4n
+      3n
     case InDone{}:
-      5n
+      4n
 
 def is_ready(l: Lane) -> Bool:
   match l:
@@ -193,8 +190,6 @@ def agent_lands_in_doing_or_review(c, to, ok):
       match to:
         case InIdea{}:
           Empty.absurd({False{} == True{} : Bool}, bool_clash(ok))
-        case InShaping{}:
-          Empty.absurd({False{} == True{} : Bool}, bool_clash(ok))
         case InReady{}:
           Empty.absurd({False{} == True{} : Bool}, bool_clash(ok))
         case InDoing{}:
@@ -231,7 +226,7 @@ def done_needs_every_item_pass(c, who, ok):
         case Agent{}:
           Empty.absurd({passed(items) == True{} : Bool}, bool_clash(ok))
         case Human{}:
-          and_right(Bool.not(Nat.is_eq(rank(lane), 5n)), passed(items), ok)
+          and_right(Bool.not(Nat.is_eq(rank(lane), 4n)), passed(items), ok)
 
 # One agent move keeps a card out of ready and done.
 law step_stays_out:
@@ -248,8 +243,6 @@ def step_stays_out(c, to, e):
       match lane held to:
         case _ _ InIdea{}:
           e
-        case _ _ InShaping{}:
-          e
         case _ _ InReady{}:
           e
         case _ _ InDone{}:
@@ -257,8 +250,6 @@ def step_stays_out(c, to, e):
         case InReady{} _ InDoing{}:
           {==}
         case InIdea{} _ InDoing{}:
-          e
-        case InShaping{} _ InDoing{}:
           e
         case InDoing{} _ InDoing{}:
           e
@@ -271,8 +262,6 @@ def step_stays_out(c, to, e):
         case InDoing{} False{} InReview{}:
           e
         case InIdea{} _ InReview{}:
-          e
-        case InShaping{} _ InReview{}:
           e
         case InReady{} _ InReview{}:
           e

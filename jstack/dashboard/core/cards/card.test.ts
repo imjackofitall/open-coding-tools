@@ -68,6 +68,13 @@ describe("card format", () => {
     expect(parseCard("no front matter", "x/PS-1.md")).toMatchObject({ ok: false });
   });
 
+  it("reads a card from the old shaping lane as an idea, and writes it back as one", () => {
+    const text = serialiseCard(card()).replace("status: idea", "status: shaping");
+    const parsed = parseCard(text, "x/PS-1.md");
+    expect(parsed).toMatchObject({ ok: true, card: { status: "idea" } });
+    if (parsed.ok) expect(serialiseCard(parsed.card)).toContain("\nstatus: idea\n");
+  });
+
   it("reads every card through its command, and names a broken one", () => {
     const spec = cardsCommand(".plans");
     expect(cardsCommand(".plans/")).toBe(spec);

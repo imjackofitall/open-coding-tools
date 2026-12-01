@@ -1,5 +1,5 @@
 // The verify list: what waits on the chef comes first, newest claim first; a pass leaves the list; a
-// look item on a card in review waits on the chef with no claim; ideas and shaping cards stay out
+// look item on a card in review waits on the chef with no claim; idea cards stay out
 // unless an agent claimed one of their items. The tile, badge and record count only what waits on the chef.
 import { describe, expect, it } from "vitest";
 import type { Card, Item } from "../../core/cards";
@@ -25,7 +25,7 @@ describe("queue", () => {
       item("a3", { verified: { result: "fail", by: "Ben", at: "2026-11-30T08:00:00Z", note: "still slow" } }),
     ]),
     card("PS-3", "idea", [item("a1")]),
-    card("PS-4", "shaping", [item("a1", { claim: claim("2026-11-30T12:00:00Z") })]),
+    card("PS-4", "idea", [item("a1", { claim: claim("2026-11-30T12:00:00Z") })]),
   ]);
   const keys = rows.map((r) => `${r.card}/${r.item}${r.yours ? " yours" : ""}`);
 

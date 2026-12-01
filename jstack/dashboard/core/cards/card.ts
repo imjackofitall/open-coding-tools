@@ -6,7 +6,7 @@
 // text bare only when BARE allows it, else as JSON writes it; then `---`, a blank line and the body.
 import { parse as parseYaml } from "yaml";
 
-export const STATUSES = ["idea", "shaping", "ready", "doing", "review", "done"] as const;
+export const STATUSES = ["idea", "ready", "doing", "review", "done"] as const;
 export type Status = (typeof STATUSES)[number];
 export const SIZES = ["S", "M", "L"] as const;
 export type Size = (typeof SIZES)[number];
@@ -103,7 +103,8 @@ function front(v: unknown): Omit<Card, "body" | "file"> {
     id,
     title: str(o, "title", ""),
     area: str(o, "area", ""),
-    status: one(o, "status", "", STATUSES),
+    // Shaping was a lane once; refining now happens on the idea itself, so an old card reads as an idea.
+    status: o.status === "shaping" ? "idea" : one(o, "status", "", STATUSES),
     owner: str(o, "owner", ""),
     agent: maybe(o, "agent", ""),
     size: o.size === null || o.size === undefined ? null : one(o, "size", "", SIZES),

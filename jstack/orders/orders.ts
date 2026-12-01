@@ -6,7 +6,8 @@
 //                                files each time; it writes nothing (the display's Board is the other view)
 //   orders.ts stale [--days N]   doing and review cards not updated in N days (default 3); exit 1 if any
 //   orders.ts new < card.md      a new card from front matter on stdin: title, area, owner (the human), and optional
-//                                size, status (idea or shaping), acceptance and body; prints its id
+//                                size, status (idea; an old spec's shaping reads as idea), acceptance and body;
+//                                prints its id
 //
 // Every verb takes --kitchen DIR (default: the nearest folder up from here with a .plans/) and --json.
 // It reads:
@@ -23,7 +24,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SELF = path.join(HERE, "orders.ts");
 const DONE = 0, ISSUES = 1, COULD_NOT_RUN = 2, REFUSED = 3;
 const PARKED = ["deferred", "parked", "done", "archived"];
-const LANES = [["review", "Review"], ["doing", "Doing"], ["ready", "Ready"], ["shaping", "Shaping"], ["idea", "Ideas"]] as const;
+const LANES = [["review", "Review"], ["doing", "Doing"], ["ready", "Ready"], ["idea", "Ideas"]] as const;
 const PLAN_NAME = /^([A-Z]+[0-9]+) - (.+)\.md$/;
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
 const NEW_KEYS = ["title", "area", "owner", "size", "status", "acceptance", "body"];
@@ -185,8 +186,8 @@ function checkCard(k: Kitchen, a: Area, e: Entry, breach: Breach, unique: (id: s
   const human = { kind: "human", name: c.owner };
   // Ready and done must be where a human could have moved the card: the library's own rule.
   if (c.status === "ready" || c.status === "done") {
-    const why = lib.canMove({ ...c, status: c.status === "ready" ? "shaping" : "review" }, c.status, human);
-    if (why) breach(c.status === "done" ? "done-unverified" : "not-ready", e.path, `${c.id} is ${c.status}, but ${why}`, `a human finishes ${c.id} on the board, or moves it back to ${c.status === "done" ? "review" : "shaping"}`);
+    const why = lib.canMove({ ...c, status: c.status === "ready" ? "idea" : "review" }, c.status, human);
+    if (why) breach(c.status === "done" ? "done-unverified" : "not-ready", e.path, `${c.id} is ${c.status}, but ${why}`, `a human finishes ${c.id} on the board, or moves it back to ${c.status === "done" ? "review" : "idea"}`);
   }
   if ((c.status === "doing" || c.status === "review") && !c.agent)
     breach("no-agent", e.path, `${c.id} is ${c.status} but no agent has it`, `a human moves ${c.id} back to ready, so an agent can take it`);
@@ -306,9 +307,10 @@ async function newCard(k: Kitchen, text: string) {
   if (extra.length) throw bad(`unknown keys: ${extra.join(", ")}; a new card takes ${NEW_KEYS.join(", ")}`);
   const gaps = ["title", "area", "owner"].filter((key) => typeof spec[key] !== "string" || !spec[key]);
   if (gaps.length) throw bad(`the card needs ${gaps.join(", ")}`, "give title, area and owner, one per line, like title: <text>");
+  // Every new card is an idea. Shaping was a lane once, so a spec that still says it means idea.
   const status = (spec.status as string | undefined) ?? "idea";
   if (status !== "idea" && status !== "shaping")
-    throw new Failed(REFUSED, "human-only", `a new card starts as an idea or shaping, not ${status}; only a human moves it on, on the board`, "run it again with status: idea or status: shaping");
+    throw new Failed(REFUSED, "human-only", `a new card starts as an idea, not ${status}; only a human moves it on, on the board`, "run it again with status: idea, or leave status out");
   const size = (spec.size as string | null | undefined) ?? null;
   if (size !== null && !lib.SIZES.includes(size)) throw bad(`size is ${size}; it is ${lib.SIZES.join(", ")}`);
   const items = (spec.acceptance ?? []) as { text?: unknown; how?: unknown; command?: unknown }[];
@@ -323,7 +325,6 @@ async function newCard(k: Kitchen, text: string) {
     if (size) card = await store.change(k.root, card.id, { do: "size", size }, who);
     for (const i of items)
       card = await store.change(k.root, card.id, { do: "addItem", text: i.text, how: i.how ?? (i.command ? "command" : "look"), command: i.command ?? null }, who);
-    if (status === "shaping") card = await store.change(k.root, card.id, { do: "move", to: "shaping" }, who);
   } catch (e) {
     throw new Failed(REFUSED, "refused", (e as Error).message, `fix the input and run ${k.orders("new")} again`);
   }

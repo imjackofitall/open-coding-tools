@@ -23,7 +23,7 @@ evidence. Pick one and give your verdict.
   the repo is never read.
 - **Filters.** Area and card. `#verify/PS-12` opens on one card's items, so the board can link here.
 
-Cards in Idea or Shaping are left out unless an agent has claimed one of their items: their acceptance is
+Cards in Idea are left out unless an agent has claimed one of their items: their acceptance is
 still being written.
 
 ## Keys

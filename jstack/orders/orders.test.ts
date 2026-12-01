@@ -100,20 +100,21 @@ test("stale finds doing and review cards untouched past the limit, and nothing e
   assert.equal(run(["stale", "--days", "30"]).exit, 0);
 });
 
-test("new makes a human's card from front matter, takes the next id and leaves .plans/README.md alone", () => {
+test("new makes a human's card from front matter as an idea, takes the next id and leaves .plans/README.md alone", () => {
   card("studio", "PS-4");
   const yaml = "title: The board opens fast\narea: studio\nowner: Ben\nsize: M\nstatus: shaping\nacceptance:\n  - text: Opens in under 100 ms\n    how: command\n    command: npm run bench\n  - text: Looks right in dark mode\n---\nWhy this matters, in Ben's words.\n";
   const env = run(["new"], yaml);
   assert.equal(env.exit, 0, JSON.stringify(env.errors));
   assert.deepEqual([env.data?.id, env.data?.path], ["PS-5", ".plans/studio/cards/PS-5.md"]);
   const text = read(".plans/studio/cards/PS-5.md");
-  assert.match(text, /^status: shaping$/m);
+  // An old spec's shaping reads as idea: there is no shaping lane now.
+  assert.match(text, /^status: idea$/m);
   assert.match(text, /^owner: Ben$/m);
   assert.match(text, /command: npm run bench/);
   assert.match(text, /how: look/);
   assert.ok(text.endsWith("\nWhy this matters, in Ben's words.\n"));
   assert.equal(read(".plans/README.md"), "# Plans\n\nBen's own words.\n");
-  assert.match(String(run(["list"]).data?.list), /## Shaping\n\n- `PS-5` \[The board opens fast\]/);
+  assert.match(String(run(["list"]).data?.list), /## Ideas\n\n- `PS-4` .*\n- `PS-5` \[The board opens fast\]/);
   assert.equal(run(["check"]).exit, 0);
 });
 
