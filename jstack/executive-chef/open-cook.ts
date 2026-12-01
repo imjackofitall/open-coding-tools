@@ -4,6 +4,7 @@
 // path the cook's tools write to points back at the main checkout. Run with --help for the whole story.
 //
 // plan() and the readers are pure; main() is the only part that touches git, the station or nodeterm.
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -12,7 +13,7 @@ import { parseArgs } from "node:util";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
 import { areaName, type Call, guard, list, NodetermError, nextSlot, nodeterm, recorded, type Run, SHIM, tidy } from "./canvas.ts";
-import { cookOf, EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
+import { EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
 
 const STATIONS = ".stations";
@@ -31,7 +32,8 @@ Opens one cook in its own station, wired to the kitchen:
   0. reads the files the brief owns, from its \`Owns: <paths>\` line, and refuses when another station has changed
      one (committed ahead of main, or uncommitted), naming the station and the files. No such line: a warning.
      A brief whose job is to merge a station says so with \`Merges: slice/<X>\`: X's files are its to take.
-     Refuses too when the slice's cook is still running (ps -ww), even if station reclaim released its lease.
+     Refuses too when the slice's cook is still running, even if station reclaim released its lease: a process
+     running kitchen.config's [team] cook whose folder is the station or whose line names ${SENT}/<slice>.md.
   1. station new <slice> --holder <cook>: a worktree at .stations/<slice> on slice/<slice>, leased to the cook.
   2. writes the brief with the standard footer to ${SENT}/<slice>.md: read worker.md and craft.md first, keep
      the to-do list current, commit in the station and never push, write anything for the executive chef under
@@ -176,16 +178,47 @@ export const nodeId = (reply: string) => /\bterm-[a-z0-9]+-[a-f0-9]+\b/.exec(rep
 export const groupId = (reply: string) => /\bgroup-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
 
 // Requirement: COOK-1 One cook to a station
-// open-cook MUST refuse a slice whose cook is still running (its process, as kitchen.ts cookOf finds it in ps -ww),
-// even when station reclaim has released the lease, naming the pid and what to do, and make nothing. Two cooks in
-// one station overwrite each other's work (fault F33).
+// open-cook MUST refuse a slice whose cook is still running, even when station reclaim has released the lease,
+// naming the pid and what to do, and make nothing. Two cooks in one station overwrite each other's work (fault F33).
+// A cook is a process running kitchen.config's [team] cook command whose folder is the station or whose line names
+// the slice's brief as sent. Nothing else counts: open-cook's own line names the slice's brief too, and refusing on
+// it blocked every launch (fault OG1).
 // Scenario: WHEN a reclaimed station's cook process is still alive THEN open-cook refuses, naming its pid.
+// Scenario: WHEN only open-cook's own process names the slice's brief THEN open-cook goes on.
 // Relied on: COOK-1 a station whose cook is still running is refused, even after reclaim
-/** Why `slice` may not have another cook: its cook's process is alive. Null when it has none. */
-export function liveCook(procs: readonly Proc[], slice: string): string | null {
-  const cook = cookOf(procs, slice);
-  if (!cook) return null;
-  return `${slice}'s cook is still running (pid ${cook.pid}: ${cook.args}), so a second cook would share its station, even if its lease was reclaimed: close its window or kill ${cook.pid}, then open the cook again`;
+// Relied on: COOK-1 only a cook's process counts, never open-cook's own
+/** A process with its working folder, where known. */
+export type Seen = Proc & { cwd?: string };
+
+// A command's words, without --max-cost and its value: --cost changes it, so a cook may run with any.
+const words = (line: string) => line.replace(/--max-cost\s+\S+/g, " ").trim().split(/\s+/);
+
+/** Whether `args` runs the cook command `cook`: the same program, then the same words. */
+export function runsCook(args: string, cook: string): boolean {
+  const want = words(cook);
+  const got = words(args);
+  return path.basename(got[0]) === path.basename(want[0]) && want.every((w, i) => i === 0 || got[i] === w);
+}
+
+/** Why the slice may not have another cook: the oldest process running `cook` in `station`, or on `sent`, the
+ *  brief as sent. Null when there is none. */
+export function liveCook(procs: readonly Seen[], slice: string, cook: string, station: string, sent: string): string | null {
+  const found = procs
+    .filter((p) => runsCook(p.args, cook) && (p.cwd === station || words(p.args).some((w) => w === sent || w === `@${sent}`)))
+    .sort((a, b) => a.start - b.start)[0];
+  if (!found) return null;
+  return `${slice}'s cook is still running (pid ${found.pid}: ${found.args}), so a second cook would share its station, even if its lease was reclaimed: close its window or kill ${found.pid}, then open the cook again`;
+}
+
+/** `lsof -a -d cwd -Fn -p <pids>`: each process's working folder, by pid. */
+export function parseCwds(text: string): Map<number, string> {
+  const out = new Map<number, string>();
+  let pid = 0;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1));
+    else if (line.startsWith("n") && pid) out.set(pid, line.slice(1));
+  }
+  return out;
 }
 
 // Requirement: COOK-2 A cook opened is a cook running
@@ -274,6 +307,17 @@ const shim = (args: string[]) => `sh ${q(SHIM)} ${args.map(q).join(" ")}`;
 // open-cook runs straight through, so it waits for a cook by blocking, not by a timer.
 const sleep = (ms: number) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
+/** The processes running the cook command, with their working folders. Never open-cook or its parent. */
+function cooks(cook: string): Seen[] {
+  const procs = processes().filter((p) => p.pid !== process.pid && p.pid !== process.ppid && runsCook(p.args, cook));
+  if (!procs.length) return [];
+  // lsof exits 1 when a process ended before it looked; what it printed for the rest still holds.
+  const r = spawnSync("lsof", ["-a", "-d", "cwd", "-Fn", "-p", procs.map((p) => p.pid).join(",")], { encoding: "utf8" });
+  if (r.error) throw new Error(`lsof failed: ${r.error.message}`);
+  const cwds = parseCwds(r.stdout);
+  return procs.map((p) => ({ ...p, cwd: cwds.get(p.pid) }));
+}
+
 type Args = { slice: string; brief: string; check: string; area: string; title: string; order?: string; holder: string; cost?: number; dryRun: boolean };
 
 /** The command line, checked; null for --help. Whatever it throws is an argument error, the only kind that
@@ -318,9 +362,10 @@ function run({ slice, brief, check, area, title, order, holder, cost, dryRun }: 
   const stations = owned ? (station("list", { cwd: root }).data?.stations ?? []) : [];
   const hit = owned && clash(owned, [slice, ...merged], stations, (s: { slice: string; path: string; head: string }) => stationChanges(root, path.join(root, s.path), s.head));
   if (hit) throw new Error(`station ${hit.slice} has changed ${hit.files.join(", ")}, which ${brief} owns: land or finish ${hit.slice} first, or give this slice other files (a brief that merges it says so: Merges: slice/${hit.slice})`);
-  const alive = liveCook(processes(), slice);
+  const cook = teamCook(config);
+  const p = plan({ root, slice, brief, check, cook, todos, cost });
+  const alive = liveCook(cooks(cook), slice, cook, p.station, p.sent);
   if (alive) throw new Error(alive);
-  const p = plan({ root, slice, brief, check, cook: teamCook(config), todos, cost });
   const plans = path.join(root, "plans");
   const orders = order ? [order] : activeOrders(fs.existsSync(plans) ? fs.readdirSync(plans) : []);
   const kept = orders.length === 1 ? orders[0] : null;
