@@ -1,6 +1,7 @@
-// The verify list: what waits on the chef comes first, newest claim first; a pass leaves the list; a
-// look item on a card in review waits on the chef with no claim; idea cards stay out
-// unless an agent claimed one of their items. The tile, badge and record count only what waits on the chef.
+// The verify list: what waits on the chef comes first, then newest claim first; a pass leaves the list; a
+// look item on a card in review waits on the chef with no claim, and a claimed command item waits on its command
+// (`jstack card verify`, VERIFY-3), not on him; idea cards stay out unless an agent claimed one of their items. The
+// tile, badge and record count only what waits on the chef.
 import { describe, expect, it } from "vitest";
 import type { Card, Item } from "../../core/cards";
 import verify, { queue, type Verify } from "./index";
@@ -30,7 +31,7 @@ describe("queue", () => {
   const keys = rows.map((r) => `${r.card}/${r.item}${r.yours ? " yours" : ""}`);
 
   it("puts the chef's items first, newest claim first, and leaves passes and idea cards out", () => {
-    expect(keys).toEqual(["PS-4/a1 yours", "PS-2/a1 yours", "PS-1/a1 yours", "PS-1/a3 yours", "PS-2/a2", "PS-2/a3"]);
+    expect(keys).toEqual(["PS-1/a3 yours", "PS-4/a1", "PS-2/a1", "PS-1/a1", "PS-2/a2", "PS-2/a3"]);
   });
 
   it("keeps a fail verdict so the chef sees why it went back", () => {
@@ -45,9 +46,9 @@ describe("queue", () => {
   it("counts only what waits on the chef in the tile, badge and record", () => {
     const { module } = verify({ chef: "Ben" });
     const s: Verify = { ok: true, rows, problems: [], trend: [] };
-    expect(module.tile!(s)).toMatchObject({ label: "Waiting for your verdict", value: 4, tone: "warn", metric: { value: 4, good: "down" } });
-    expect(module.badge!(s)).toBe(4);
-    expect(module.record!(s)).toEqual({ "verify.waiting": 4 });
+    expect(module.tile!(s)).toMatchObject({ label: "Waiting for your verdict", value: 1, tone: "warn", metric: { value: 1, good: "down" } });
+    expect(module.badge!(s)).toBe(1);
+    expect(module.record!(s)).toEqual({ "verify.waiting": 1 });
     const calm: Verify = { ok: true, rows: [], problems: [], trend: [] };
     expect(module.tile!(calm)).toMatchObject({ value: 0, tone: "ok" });
     expect(module.badge!(calm)).toBeNull();

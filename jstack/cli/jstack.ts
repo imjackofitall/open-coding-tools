@@ -10,8 +10,9 @@
 // in jstack first. sync refuses too rather than overwrite a local edit. hooks wires the copied gates into an agent
 // runtime (<kitchen>/.claude/settings.json), or the git gates into git itself (core.hooksPath), which binds every
 // agent and the human alike. card is the agents' side of the board: a cook lists, shows, proposes, takes, claims,
-// suggests, hands to review and logs; the executive chef (--chef) also merges, moves, edits, archives, sets the
-// priority and size, splits, decides suggestions and undoes, every change the chef makes but a verdict (CARD-5).
+// suggests, hands to review and logs; a taster verifies a command check by running it (VERIFY-1); the executive
+// chef (--chef) also merges, moves, edits, archives, sets the priority and size, splits, decides suggestions and
+// undoes, every change the chef makes but a verdict (CARD-5).
 // It reads and writes cards through the one card library, dashboard/core/cards/, which needs the display's
 // dependencies (npm install); sync, check and hooks need nothing but Node.
 //
@@ -30,6 +31,7 @@ import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import { NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { integrate } from "../executive-chef/integrate.ts";
+import { LANES, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
 import { isMain } from "./entry.ts";
@@ -338,7 +340,7 @@ class CardError extends Error {
     this.fix = fix;
   }
 }
-const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "refused"];
+const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "self-verify", "not-landed", "untasted", "refused"];
 
 type Lib = { card: typeof CardModule; rules: typeof RulesModule; store: typeof StoreModule };
 let lib: Lib;
@@ -421,6 +423,8 @@ export type CardArgs = {
   chef?: string;
   back?: boolean;
   keep?: string;
+  /** card verify's commit to run the checks at. */
+  at?: string;
 };
 /** One --check of card edit, with the --how, --command and --why after it. */
 type Metric = { check: string; how?: string; command?: string; why?: string };
@@ -554,6 +558,7 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       const { file: _, ...c } = seen;
       return envelope(name, DONE, { ...c, path: rel }, [], sources);
     }
+    if (verb === "verify") return await verify(root, seen, a, fix, sources);
 
     // The checks below run holding the card's lock, on the card as it is then; the library applies the change.
     const line = (text: string | undefined, what: string) => {
@@ -658,6 +663,66 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
     }
     throw e;
   }
+}
+
+// Requirement: VERIFY-1 A command check verifies itself at a landed commit a taster passed
+// `card verify <ID> [aN] --agent <name> [--at <commit>]` SHALL run each command check with no verdict yet (or aN
+// alone) in a clean worktree of the commit, which MUST be on main and named by a taster's PASS (TASTE-1), and SHALL
+// write each one whose command passes verified pass, signed as the agent, with no owner key. A look check MUST stay
+// the chef's, and a name that worked the card or claimed the check MUST NOT verify it (rules.ts, apply).
+// Scenario: WHEN a check's command passes at a landed commit a taster passed THEN it is verified pass, by the agent.
+// Relied on: VERIFY-1 a command check whose command passes at a tasted landed commit is verified pass, signed as the agent
+// Relied on: VERIFY-1 nothing is verified at a commit no taster passed, off main, by the cook who worked it, or on a look check
+//
+// Requirement: VERIFY-2 A failing command leaves its check unverified, its output the reason
+// A check whose command fails at the commit SHALL stay unverified, the card's log SHALL say so with the end of the
+// command's output, and the verb SHALL exit 1 naming the check.
+// Scenario: WHEN a check's command fails THEN it stays unverified and its log line holds the output.
+// Relied on: VERIFY-2 a failing command leaves its check unverified, with its output as the reason
+/** card verify: runs a card's command checks at a landed commit a taster passed, and writes what they say. */
+async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string) => string, sources: Source[]): Promise<Envelope> {
+  const who = a.agent?.trim() ?? "";
+  if (!who || /[\r\n]/.test(who)) throw new CardError("bad-text", "the agent's name must be one line of text", fix("card verify --help"));
+  const ref = a.at ?? MAIN;
+  const at = gitAt(root, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).stdout.trim();
+  if (!at) throw new CardError("bad-text", `${ref} is not a commit in ${root}`, fix("card verify --help"));
+  const short = at.slice(0, 12);
+  const again = fix(`card verify ${seen.id}${a.item ? ` ${a.item}` : ""} --agent ${q(who)} --at ${short}`);
+  if (gitAt(root, "merge-base", "--is-ancestor", at, MAIN).status !== 0) throw new CardError("not-landed", `${short} is not on ${MAIN}: a check is verified at a landed commit`, again);
+  if (!passes(root).some((p) => at.startsWith(p)))
+    throw new CardError("untasted", `no taster's PASS names ${short}: a taster who did not cook it writes \`PASS ${short}\` as the first line of ${LANES}/<lane>/verdict.md`, again);
+  const one = a.item ? seen.acceptance.find((i) => i.id === a.item) : undefined;
+  if (a.item && !one) throw new CardError("no-item", `${seen.id} has no acceptance item ${a.item}`, fix(`card show ${seen.id}`));
+  if (one?.verified) throw new CardError("verified", `${one.id} is already verified ${one.verified.result} by ${one.verified.by}`, fix(`card show ${seen.id}`));
+  const checks = one ? [one] : seen.acceptance.filter((i) => i.how === "command" && !i.verified);
+  const actor = { kind: "agent" as const, name: who };
+  // The rules refuse a look check or the cook's own card here, before any command runs.
+  for (const i of checks) lib.rules.apply(seen, { do: "verify", item: i.id, result: "pass" }, actor, now());
+  if (!checks.length) return envelope("card verify", DONE, { ...summary(seen, seen.file), did: "nothing to verify: every command check has its verdict" }, [], sources);
+
+  // A clean copy of the commit, so the tree's own edits decide nothing; the checkout's dependencies are linked in,
+  // as jstack/test.sh --at does.
+  const wt = path.join(root, ".scratch", "at.noindex", `${at}-${process.pid}`);
+  if (gitAt(root, "worktree", "add", "--quiet", "--detach", wt, at).status !== 0) throw new CardError("unreadable", `git cannot check out ${short} in ${wt}`, again);
+  let ran: { id: string; ok: boolean; out: string }[];
+  try {
+    for (const nm of ["node_modules", "jstack/dashboard/node_modules", "dashboard/node_modules"])
+      if (fs.existsSync(path.join(root, nm)) && fs.existsSync(path.dirname(path.join(wt, nm))) && !fs.existsSync(path.join(wt, nm))) fs.symlinkSync(path.join(root, nm), path.join(wt, nm));
+    ran = checks.map((i) => {
+      const r = spawnSync("bash", ["-c", i.command as string], { cwd: wt, encoding: "utf8", maxBuffer: 64 << 20 });
+      return { id: i.id, ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+    });
+  } finally {
+    gitAt(root, "worktree", "remove", "--force", wt);
+  }
+  // The end of a failing command's output, as one line the log can hold.
+  const tail = (out: string) => out.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean).slice(-3).join(" / ").slice(-200) || "no output";
+  const actions: Action[] = ran.map((r) =>
+    r.ok ? { do: "verify", item: r.id, result: "pass", note: `its command passed at ${short}, which a taster passed` } : { do: "log", text: `${r.id} stays unverified: its command failed at ${short}: ${tail(r.out)}` },
+  );
+  const c = await lib.store.change(root, seen.id, actions, actor);
+  const failed = ran.filter((r) => !r.ok).map((r) => err("command-failed", `${r.id} stays unverified: its command failed at ${short}: ${tail(r.out)}`, again));
+  return envelope("card verify", failed.length ? ISSUES : DONE, { ...summary(c, c.file), did: c.log.slice(seen.log.length).map((l) => l.text).join("; ") }, failed, sources);
 }
 
 // --- station: each cook's own working copy, with a lease ----------------------------------------------
@@ -1227,6 +1292,16 @@ const VERBS: Record<string, Verb> = {
     or: [["check"], ["estimate"], ["words", "slice"]],
   },
   "card review": { help: "hand a doing card to a human: it moves to review", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"] },
+  "card verify": {
+    help: "run a card's command checks (or one) at a landed commit a taster passed: each that passes is verified pass, signed as you; each that fails stays unverified, its output in the log",
+    opts: {
+      agent: { ...AGENT, required: true, help: "your name: a taster or the executive chef, never the cook who worked the card" },
+      at: { type: "string", meta: "COMMIT", help: "the landed commit to run them at, which a taster's PASS names (default: main)" },
+      kitchen: KITCHEN,
+    },
+    args: ["CARD_ID"],
+    optional: "ACCEPTANCE_ID",
+  },
   "card log": { help: "add one line to the card's log", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"], rest: "TEXT" },
   "card merge": { help: "the executive chef's: merge the second card into the first, which takes its words and checks; the second is archived", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "OTHER_ID"] },
   "card move": { help: "the executive chef's: move a card to a lane; an idea to ready is approved, its proposed checks accepted", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "LANE"] },
@@ -1413,10 +1488,10 @@ export async function main(argv: string[]): Promise<number> {
   if (verb === "card") {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
-    const { agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, words, chef, back, keep } = a;
+    const { agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, words, chef, back, keep, at } = a;
     // card edit's --why belongs to each --check, in metrics.
     const why = sub === "edit" ? undefined : a.why;
-    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, why, words, chef, back, keep });
+    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, why, words, chef, back, keep, at });
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);
