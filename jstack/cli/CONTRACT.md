@@ -5,7 +5,7 @@ Every kitchen CLI follows this. `jstack.ts` here is the first one; plain Node 24
 
 ## Verbs
 
-The names are fixed (`docs/jstack/interface.md` §2). A kitchen may add its own.
+The names are fixed (jstack's `jstack/interface.md` §2). A kitchen may add its own.
 
 | Verb | Arguments |
 |---|---|
@@ -166,7 +166,7 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   nodeterm calls made (with `--dry-run`, the ones it would make). With no nodeterm CLI here it exits 2 with
   `no-canvas`; when nodeterm refuses a call it exits 2 with `canvas-call`, the call and nodeterm's words.
 - `commit <verb>` commits each repo its own way, as `kitchen.config`'s `[commit]` says (`commit.ts`; the form,
-  the rules and the reasons are in `docs/jstack/interface.md`, "Committing"). It runs in the repo the current folder
+  the rules and the reasons are in jstack's `jstack/interface.md`, "Committing"). It runs in the repo the current folder
   is in, and reads that checkout's `kitchen.config`.
   - `commit plan`: `data` is `form`, `commits` (each `kind` `scope`, `record` or `alone`, `scope`, `type`,
     `message`, `flagged`, `paths` and `files`, each file's `path`, `change` and its `added` and `deleted` lines,

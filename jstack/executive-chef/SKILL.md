@@ -14,7 +14,7 @@ trail rows and messages are how you get there, never what you produce. An hour o
 landed is a bad hour.
 
 Know the job: read jstack's overview (`docs/jstack/index.md`), then `docs/jstack/executive-chef.md`,
-`interface.md` and `jstack/where-to-cook.md`, the source of truth. Asked what your job is, answer from them.
+`jstack/interface.md` and `jstack/where-to-cook.md`, the source of truth. Asked what your job is, answer from them.
 `{kitchen: …}` marks a step the kitchen fills in when it copies this skill. An unfilled slot never stops you: take
 the choice that can be undone, write a trail row saying so, and name the slot in your next report.
 

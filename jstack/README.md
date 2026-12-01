@@ -1,12 +1,14 @@
 # jstack
 
-The shared parts a kitchen is built from. The interface they implement is in `docs/jstack/` (start at
-`interface.md`); when this folder and the docs disagree, the docs win and this folder is fixed.
+The shared parts a kitchen is built from. The interface they implement is `interface.md`, beside this file, with the
+verb contract in `cli/CONTRACT.md`; `docs/jstack/` explains jstack to the people who use it. When this folder's parts
+and the interface or the docs disagree, the interface and the docs win and the parts are fixed.
 
 ## Layout
 
 | Part | What it is |
 |---|---|
+| `interface.md` | The interface reference, for kitchen builders and their agents: every part, verb and gate, by who supplies it. Not copied into kitchens. |
 | `worker.md` | The kitchen rules. The first line of every brief: `Read <path>/worker.md before anything else.` |
 | `craft.md` | The code style, philosophy and ways of working, for any agent or person. |
 | `executive-chef/SKILL.md` | The executive chef's loop, with `{kitchen: …}` slots the kitchen fills in. |

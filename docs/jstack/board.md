@@ -23,7 +23,7 @@ You never size work. The size is the agent's estimate: a range in per cent of yo
 
 An agent can suggest new words for a card's body or a slice at any point. Accept them and they replace the old words, and they're yours.
 
-Every change to a card is its own commit, `card: <ID> <what>`, with a proof git's commit gate checks. A change only you may make also carries your owner key's signature, so no agent can pass one off as yours: [the interface, section 4](/jstack/interface/#4-gates-every-kitchen-keeps).
+Every change to a card is its own commit, `card: <ID> <what>`, with a proof git's commit gate checks. A change only you may make also carries your owner key's signature, so no agent can pass one off as yours: [the interface reference, section 4](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/interface.md#4-gates-every-kitchen-keeps), on GitHub.
 
 ## Where cards live
 
