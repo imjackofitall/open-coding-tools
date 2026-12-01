@@ -9,11 +9,11 @@ order: 0
 
 I've said that to AI coding agents in both my repos, more than once. It's also where both kitchens started.
 
-On each repo I run a team of those agents, set up as the kitchen on [the home page](/). I'm the chef in both. Each repo's version of [jstack](/jstack/) is its own kitchen.
+On each repo I run a team of those agents, set up as the kitchen on [the home page](/). I'm the chef. One agent hands out the work and never cooks, and the rest each take a slice in their own copy of the repo. Each repo's version of [jstack](/jstack/) is its own kitchen.
 
 ## Reading my own complaints back
 
-Neither kitchen started from a blank page. Before I designed either one, I went back through my old sessions to see what I kept telling the agents. I borrowed two of pstack's methods for it and ran miners in parallel over my Claude Code, omp and Codex history. A complaint only became a rule when two or more sessions had it.
+Neither kitchen started from a blank page. Before I designed either one, I went back through my old sessions to see what I kept telling the agents. I borrowed two of pstack's methods for it and set several agents loose on my Claude Code, omp and Codex history at once. A complaint only became a rule when two or more sessions had it.
 
 Reading back weeks of yourself telling a computer off is humbling. The same few lines kept turning up, some of them in both repos.
 
@@ -27,7 +27,7 @@ And "send a reviewer", which is why the cook that made a plate never tastes it.
 
 ## Two kitchens, one chef
 
-Both kitchens run on the same [orchestrator and agent harnesses](/jstack/orchestrator/), so I give orders to both the same way. What differs is what they cook, how a plate reaches main, and where their CI runs. The detailed designs live in their own repos.
+Both kitchens run on the same [orchestrator and agent harnesses](/jstack/orchestrator/), the programs that hand out the work and run the agents, so I give orders to both the same way. What differs is what they cook, how a plate reaches main, and where their CI runs. The detailed designs live in their own repos.
 
 {% drawing "drawings/kitchens/two.svg" %}
 
