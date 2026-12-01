@@ -1,11 +1,11 @@
 ---
 title: Start on your repo
-summary: Get jstack running on your own repo with one command, Prep, or the same steps by hand. Then write your first card, move it to Ready and give the executive chef its first order.
+summary: Get jstack running on your own repo with one command, Prep, or the same steps by hand. Then the executive chef proposes your first card, you approve it into Ready, and it becomes the kitchen's first order.
 order: 3
 dog: tail-going
 ---
 
-This page gets jstack running on your own repo, then gets you to your first piece of work. One command does the setup: Prep, a guided setup that asks a few questions and runs every step for you. After it, you write a card, move it to Ready and hand it to the executive chef, the coordinator agent, as its order.
+This page gets jstack running on your own repo, then gets you to your first piece of work. One command does the setup: Prep, a guided setup that asks a few questions and runs every step for you. After it, the executive chef, the coordinator agent, proposes your first card, and you approve it into Ready as its first order.
 
 You need macOS, Node 24 or later, and a checkout of this repo, open-coding-tools, beside your own. Without macOS, Prep still copies jstack in and wires the gates, and skips the steps that build and start the display.
 
@@ -131,11 +131,12 @@ git commit -m "Build the kitchen from jstack"
 Setup is done. Now give the kitchen its first piece of work.
 
 1. Open the board: `dashboard/bin/dash open`. macOS asks you for the owner key: say Allow, not Always Allow. The page keeps the key for that tab. The board shows five lanes, Ideas, Ready, Doing, Review and Done, and the first card, "Write the first order", waits in Ideas.
-2. Write the card: what you want and why, and at least one acceptance item, a check that is true when it's done. The board won't move a card to Ready without one. Then move it to Ready. Only you can.
-3. Open an agent with the executive chef's skill, `kitchen/executive-chef/SKILL.md`, and give it that card as its order. It splits the order into slices, opens a worker agent (a cook) for each, sends every finished slice through the verification lanes and lands what passes on your local main.
-4. When the cooks hand the card back, it waits in Review with their evidence. Check it, and mark it Done. Pushing and releasing stay with you.
+2. Open an agent with the executive chef's skill, `kitchen/executive-chef/SKILL.md`, and tell it what you want first. It proposes it as a card in Ideas: its words, its slices, a priority, a size it estimates, and five researched checks, each with its metric.
+3. On the board, approve, reject or edit each check in place, refine the words if you want, and approve the card. It moves to Ready; it needs at least one accepted check. Only you can approve it.
+4. The executive chef takes the Ready card as its order. It splits the order into slices, opens a worker agent (a cook) for each, sends every finished slice through its tastings, and lands and pushes what passes.
+5. When the cooks hand the card back, it waits in Review with their evidence. Check it, and mark it Done. Releases and deploys stay with you.
 
-From then on, the executive chef proposes cards into Ideas, each with suggested checks. You refine them, approve them and move them to Ready. How work moves after that: [Executive chef and cooks](/jstack/executive-chef/).
+From then on, every piece of work starts the same way: the executive chef proposes, and you approve. How work moves after that: [Executive chef and cooks](/jstack/executive-chef/).
 
 ## From first order to nights away
 
@@ -148,7 +149,7 @@ Setup is the first of eight steps a kitchen grows through. Each removes a step y
 | 3 | A verification skill that drives your app, and the Feature Map, a list of the features it can drive | a cook drives one mapped feature end to end and keeps the evidence |
 | 4 | The display on your real data: your adapters and modules | the board and every module you chose show the kitchen's own records |
 | 5 | Invariants: a requirement and its test for every rule, and a [Bend 2](/jstack/decisions/formal-tool/) law for each pure decision rule | the invariants check and every law pass, and you accepted each requirement |
-| 6 | The executive chef's loop on one real order with two cooks | every finished slice passes every verification lane, with a decision-trail row each |
+| 6 | The executive chef's loop on one real order with two cooks | every finished slice passes every tasting, with a decision-trail row each |
 | 7 | Unattended runs | one night with no step from you; the report shows trails and charts |
 | 8 | The sous chef's review: each fault turned into a kitchen change | every new fault links the kitchen change that removed it |
 
