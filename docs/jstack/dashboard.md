@@ -6,9 +6,9 @@ order: 4
 dog: asleep
 ---
 
-Every kitchen runs one kitchen display, a dashboard on your own machine. It serves you first and the agents second, and it always opens on [the board](/jstack/board/). What the old now screen tried to say belongs in the board's sidebar, not a page of its own.
+Every kitchen runs one kitchen display, a dashboard on your own machine. It serves you first and the agents second, and it always opens on [the board](/jstack/board/). The old "now" screen was unreadable as a page of its own, so what it tried to say belongs in the board's sidebar.
 
-The core came from makersketch's dashboard, and jstack copies it into each kitchen unchanged. Each kitchen picks its own modules.
+The core came from makersketch's dashboard, and jstack copies it into each kitchen unchanged. Each kitchen picks its own modules. Beside the board, jstack's own modules show the cooks, git, the invariants, the trail, the faults and this machine, and an overview tiles them all.
 
 ## How a value reaches the page
 
@@ -20,7 +20,7 @@ Every value comes from its source as it is now. A missing or broken file shows a
 
 {% drawing "drawings/jstack/dashboard.svg", "", 2 %}
 
-Your actions are writes: answer a question, move a card, archive. A module declares each one, and nothing else writes. Every write needs the owner key, which only the page `dash open` opened holds, so a cook posting without it gets a 403. Pages update within 200 ms.
+Your actions are writes: answer a question, move a card, archive. A module declares each one, and nothing else writes. Every write needs the owner key, which only the page opened by `dash open` holds, so a cook posting without it gets a 403. Pages update within 200 ms.
 
 The agents read the same section you do. `dash <id> --json` puts `{source, readAt}` on every value, so a cook's claim about state can cite it, and `dash <id>` prints the same rows as text.
 
