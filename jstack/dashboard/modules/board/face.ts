@@ -2,8 +2,8 @@
 // safe for the page: no fs, no clock. index.ts reads the records; view.tsx draws what this file says.
 //
 // Requirement: BOARD-1 Waiting on you holds only the chef's decisions, each card also in its own lane
-// The board SHALL draw, above the lanes and never as a lane, each card that needs the chef: one in Review (to mark
-// Done), one with a claimed check to sign off, one with suggested checks to accept, one with an open suggestion,
+// The board SHALL draw, above the lanes and never as a lane, each card that needs the chef: one in Review with a look
+// check (to mark Done, VERIFY-5), one with a claimed check to sign off, one with suggested checks to accept, one with an open suggestion,
 // an idea with a check (to approve, which moves it to Ready), and an idea an agent proposed that the chef has not
 // given a priority (to refine or approve). Each such card SHALL also stay in its own lane, and say on its head how
 // many things are for the chef, and in the strip what they are. Nothing else is drawn there: an archived card asks
@@ -36,6 +36,13 @@
 // for the stream's next tick. The stream's copy MUST take over once it is as new or newer.
 // Scenario: WHEN the chef approves an idea and the stream still holds it as an idea THEN the board draws it in Ready.
 // Relied on: BOARD-10 a card a write returned is drawn until the stream's copy is as new
+//
+// Requirement: VERIFY-5 A review card asks the chef to mark it Done only when it has a look check
+// A card in Review SHALL ask the chef to mark it Done only when one of its checks is a look check. A card whose
+// checks are all commands MUST NOT ask him: `jstack card verify` passes them and the executive chef moves it to Done
+// (VERIFY-4). Its head and the to-do sentence SHALL count the same asks.
+// Scenario: WHEN a review card has only command checks THEN it is not in Waiting on you.
+// Relied on: VERIFY-5 a review card with only command checks asks the chef nothing
 import { type Card, type Entry, type Priority, PRIORITIES, STATUSES, type Status, suggestedChecks, waiting } from "../../core/cards";
 import type { Cook, CookState, Plate, Verdict } from "./line";
 
@@ -66,7 +73,8 @@ export function asksOf(c: Card): Ask[] {
   const checks = suggestedChecks(c).length;
   const open = c.suggestions.filter((s) => s.state === "open" && s.kind !== "check").length;
   const asks: (Ask | false)[] = [
-    c.status === "review" && { what: "mark Done", n: 1, rank: 0 },
+    // A card with only command checks is the executive chef's to move to Done (VERIFY-4, VERIFY-5).
+    c.status === "review" && c.acceptance.some((i) => i.how === "look") && { what: "mark Done", n: 1, rank: 0 },
     check > 0 && { what: `${check} ${check === 1 ? "check" : "checks"} to sign off`, n: check, rank: 1 },
     checks > 0 && { what: `${checks} ${checks === 1 ? "check" : "checks"} to accept`, n: checks, rank: 2 },
     open > 0 && { what: `${open} ${open === 1 ? "suggestion" : "suggestions"} to answer`, n: open, rank: 3 },

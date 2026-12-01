@@ -11,8 +11,6 @@
 # Root a search at src/, apps/, packages/, docs/, tests/ or a named file.
 # Never at /, ~, $HOME, .., or a bare dot. A bare dot also drags in .next build
 # output, which has already returned a 3.3MB result from a one-line grep.
-#
-# There is deliberately no escape hatch.
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
 

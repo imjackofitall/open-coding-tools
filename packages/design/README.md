@@ -59,7 +59,7 @@ title with the Sketchbook highlighter, and `summary` is the lede.
 |---|---|
 | `css/themes.css` | the three schemes' colour tokens, light and dark |
 | `css/docs.css` | page layout: header, Appearance menu, sidebar, "On this page", type, tables, callouts |
-| `css/sketchbook.css` | Ben's Sketchbook design system, verbatim (switched on only in that scheme) |
+| `css/sketchbook.css` | Ben's Sketchbook design system, verbatim but for its marked code-block rule (switched on only in that scheme) |
 | `css/sketchbook-docs.css` | the documentation's rules for Sketchbook, including its dark paper |
 | `css/fonts.css` | the self-hosted font faces (loaded only in Sketchbook) |
 | `css/components.css` | code blocks, link cards, the page foot, diagrams and the glossary |
@@ -69,3 +69,10 @@ title with the Sketchbook highlighter, and `summary` is the lede.
 | `eleventy/` | the plugin and its page layout |
 
 Pages need a content security policy that allows only their own origin; the layout sets one.
+
+## Requirements
+
+Requirement: DESIGN-1 A Sketchbook code block keeps its frame when scrolled sideways
+A long command in a Sketchbook code block SHALL scroll sideways inside its drawn frame: the frame (`.sk::after`,
+inset 0 on the block) stays put and only the code scrolls, so the code never runs out over the bare page.
+Relied on: DESIGN-1 a long code block scrolled to its far right keeps its surface under the code
