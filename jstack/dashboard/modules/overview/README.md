@@ -15,7 +15,6 @@ The chef's first glance, readable from across the room. Top to bottom:
    lead time, change failure rate and time to restore; deploys a week is DORA's own tile metric).
 3. **Commits a day**: one bar per day of the last 14, from the history of `git.commitsToday`.
 4. **Agents**: one stacked bar of `agents.working`, `idle`, `needsYou`, `stuck` and `failed`, live.
-   Beside it, **orders in progress** over 14 days, from `orders.inProgress`, once there are two days of it.
 5. **Everything else**: every module not shown above, as a compact tile. A module with no `metric`
    always lands here or in Needs you now. A module with no `tile` shows "no tile".
 
@@ -30,7 +29,7 @@ Requirement OVERVIEW-1 is in `index.ts`; `derive.test.ts` and `view.test.tsx` ch
 
 It reads only what other modules' `tile`, `badge` and `record` return, never their sections, plus:
 
-- `history`: `{ kind: "history", keys, days: 14 }` for the commit, work in progress and extra KPI keys.
+- `history`: `{ kind: "history", keys, days: 14 }` for the commit and extra KPI keys.
 - `now`: the clock, to cut the history into local days.
 
 The contract gives a module no way to read another module's tile: `derive` gets only its own sources.
@@ -53,11 +52,11 @@ None. `dash init` wires it. By hand, in the kitchen's `dash.config.ts`, after it
 ```ts
 import { overview } from "./modules/overview";
 
-const others = [machine /* , orders, ci, cooks, … */];
+const others = [machine /* , ci, cooks, … */];
 export const modules = [overview(others), ...others];
 ```
 
 and list `"overview"` first in the config's `modules`, so key 1 opens it.
 
 A kitchen whose modules record other keys passes its own `options` (`DEFAULTS` in `index.ts` is the shape):
-`kpis` (key to label, unit and which way is good), `commits`, `wip` and `agents`.
+`kpis` (key to label, unit and which way is good), `commits` and `agents`.

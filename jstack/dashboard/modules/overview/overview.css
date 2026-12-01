@@ -46,7 +46,7 @@
 @media (max-width: 640px) { :root[data-scheme] .dash .overview .kpis .box { padding: 12px; } }
 .dash .overview .kpis .box { height: 100%; box-sizing: border-box; }
 
-/* The graphs: commits beside agents, orders and the other tiles; one column on a phone. */
+/* The graphs: commits beside agents and the other tiles; one column on a phone. */
 .dash .overview .graphs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; align-items: start; }
 .dash .overview .stack { display: grid; gap: 1rem; }
 .dash .overview .stack:empty { display: none; }

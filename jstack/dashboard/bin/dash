@@ -30,6 +30,16 @@ const DASH = path.relative(process.cwd(), SELF) || SELF;
 const KEYCHAIN = "jstack dash owner";
 const OLD_KEYCHAIN = "jstack dash";
 
+// Requirement: DASH-56 A config naming a removed module is told which lines to change
+// A dash.config.ts that imports a module jstack removed, or lists its id in `modules`, SHALL make dash stop with a
+// plain message naming the module, what does its work now, and each line of the config that still uses it: the
+// import, what is imported and built from it, and the id. dash SHALL say so before `install` builds and in place
+// of the failed import or the Missing page, never with a stack trace.
+// Scenario: WHEN a config still imports ./modules/orders THEN dash config exits 2 naming those lines.
+// Scenario: WHEN init is asked for orders THEN it exits 2 saying the board does its work.
+// Relied on: DASH-56 a config that still uses orders is told the lines to change
+const GONE = { orders: "the board shows every card, and what waits on you first" };
+
 // Set by a verb run with --json: fail() then prints the envelope (jstack/cli/CONTRACT.md) on stdout.
 let jsonVerb = null;
 
@@ -49,6 +59,45 @@ function flags(args, options, fix) {
     return parseArgs({ args, options, strict: true }).values;
   } catch (e) {
     fail(e.message, fix, "bad-flag");
+  }
+}
+
+/** The lines of a dash.config.ts's `text` that use the module `id`, as `{ n, text }` with n from 1: each import
+ *  from modules/<id>, each line using a name it imports or a const built by calling one, and each line listing
+ *  "<id>". Names in strings and comments never count. `imports`: it imports the module, so it cannot load. Pure. */
+function uses(text, id) {
+  const from = new RegExp(`^\\s*import\\s+(.+?)\\s+from\\s+["'][^"']*/modules/${id}(?:/[^"']*)?["']`);
+  const listed = new RegExp(`(["'])${id}\\1`);
+  const names = new Set();
+  const lines = [];
+  let imports = false;
+  text.split("\n").forEach((line, i) => {
+    const m = from.exec(line);
+    if (m) {
+      imports = true;
+      // `a, { type B, c as d }` names a, B and d.
+      for (const n of m[1].replace(/\btype\s+/g, "").replace(/(?:[\w$]+|\*)\s+as\s+/g, "").match(/[A-Za-z_$][\w$]*/g) ?? []) names.add(n);
+      return lines.push({ n: i + 1, text: line.trim() });
+    }
+    const code = line.replace(/(["'`])(?:\\.|(?!\1).)*?\1/g, '""').replace(/\/\*.*?\*\/|\/\/.*/g, "");
+    const built = /^\s*(?:export\s+)?(?:const|let|var)\s+([\w$]+)\s*=\s*([\w$]+)\s*\(/.exec(code);
+    if (built && names.has(built[2])) names.add(built[1]);
+    if (listed.test(line) || [...names].some((n) => new RegExp(`(?<![\\w$])${n.replace(/\$/g, "\\$")}(?![\\w$])`).test(code)))
+      lines.push({ n: i + 1, text: line.trim() });
+  });
+  return { imports, lines };
+}
+
+/** Stop, naming the lines to change, when the config uses a module jstack removed (DASH-56). Before it loads only
+ *  an import counts, as the load would fail on it; `c`, the loaded config, adds its `modules` list. */
+function stale(c) {
+  if (!fs.existsSync(CONFIG)) return;
+  const text = fs.readFileSync(CONFIG, "utf8");
+  for (const [id, now] of Object.entries(GONE)) {
+    const u = uses(text, id);
+    if (!u.imports && !c?.modules?.includes(id)) continue;
+    const lines = u.lines.map((l) => `    line ${l.n}: ${l.text}`).join("\n");
+    fail(`${path.basename(CONFIG)} still uses the ${id} module, which jstack removed: ${now}.`, `delete ${id} from these lines of ${CONFIG}, then run this again:\n${lines}`, "removed-module");
   }
 }
 
@@ -93,6 +142,8 @@ function starter({ kitchen, chef, port = 3333, modules } = {}) {
   const can = [...(cards ? ["board"] : []), ...(first ? ["overview"] : []), ...wired.map((m) => m.id)];
   let shown = can;
   if (modules) {
+    const gone = modules.filter((id) => id in GONE);
+    if (gone.length) fail(`init cannot wire ${gone.join(", ")}: jstack removed it, and ${gone.map((id) => GONE[id]).join("; ")}`, `${DASH} init --modules ${modules.filter((id) => !(id in GONE)).join(",") || can.join(",")} --dry-run`, "removed-module");
     const bad = modules.filter((id) => !can.includes(id));
     if (bad.length) fail(`init cannot wire ${bad.join(", ")}: it wires ${can.join(", ")}${later.length ? `; ${later.join(", ")} need an adapter (see each README.md)` : ""}`, `${DASH} init --modules ${can.join(",")} --dry-run`, "unknown-module");
     shown = modules;
@@ -154,6 +205,7 @@ function init(args) {
 
 async function load() {
   if (!fs.existsSync(CONFIG)) fail(`no ${CONFIG}`, `${DASH} init`, "no-config");
+  stale();
   // Node strips the config's types itself, but not JSX, and the config reaches views. rolldown (installed
   // with vitest's vite) turns a .tsx into plain JS; a view's CSS loads as nothing. The app's imports leave off
   // ".ts" and ".tsx", which Node needs.
@@ -190,6 +242,7 @@ async function load() {
   } catch (e) {
     fail(`cannot load ${CONFIG}: ${e.message}`, `${DASH} install`, "bad-config");
   }
+  stale(c);
   return served(c);
 }
 
@@ -473,6 +526,7 @@ async function main([verb, ...args]) {
   if (verb === "init") return init(args);
   if (verb === "config") return config(args);
   if (verb === "install") {
+    stale();
     sh("npm", ["install", "--no-audit", "--no-fund"]);
     design();
     sh("npm", ["run", "build"]);
