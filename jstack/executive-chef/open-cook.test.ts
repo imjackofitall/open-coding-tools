@@ -10,18 +10,16 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parseList } from "./canvas.ts";
+import { groupId, nodeId, parseList } from "./canvas.ts";
 import { parsePs } from "./kitchen.ts";
 import {
   activeOrders,
   clash,
   cookStarted,
   footer,
-  groupId,
   keepWithOrder,
   liveCook,
   merges,
-  nodeId,
   owns,
   parseCwds,
   plan,
@@ -32,6 +30,7 @@ import {
   startCook,
   teamCook,
   type Want,
+  unsaid,
 } from "./open-cook.ts";
 
 const CONFIG = `# a kitchen
@@ -105,6 +104,8 @@ test("every cook's brief ends with the same footer, whatever the coordinator wro
     "- Commit in your station and do not push: the coordinator lands your work on main.",
     "- Write anything for the executive chef (verdicts, reports) under $COOK_ORCH, not in your station, which is removed when you finish.",
     '- You finish when your check passes: `bash -c "$COOK_CHECK"` runs checks/OC1.sh from your station\'s root.',
+    "- Your brief's Reader: line is who the work is for, and its Chef: line is what the chef asked, in his own words. Build for that reader and those words: where they leave a choice open, make the one you can undo and say so, never a guess at what he meant.",
+    "- Never stop to wait for a reply: send your note and keep working; your turn ends only when you are finished.",
   ])
     assert.ok(sent.includes(`\n${line}\n`), line);
 });
@@ -157,6 +158,30 @@ Owns: jstack/executive-chef/, \`jstack/cli/jstack.ts\` (wiring the verbs, and mo
 `;
   assert.deepEqual(owns(brief), ["jstack/executive-chef/", "jstack/cli/jstack.ts", ".omp/", "docs/jstack/executive-chef.md"]);
   assert.equal(owns("# A slice\nNo files named.\n"), null);
+});
+
+test("COOK-3 a brief without its Owns, Reader or Chef line is refused, naming each", () => {
+  const whole = 'Owns: jstack/a.ts.\nReader: the chef, reading the board on his phone\nChef: "make the board show what I need first" (1 Dec)\n';
+  assert.deepEqual(unsaid(whole), []);
+  assert.deepEqual(unsaid(whole.replace(/“|"/g, "“").replace("first“", "first”")), []);
+  // A Chef line that quotes nothing is the coordinator's words, not the chef's.
+  assert.deepEqual(unsaid(whole.replace(/Chef: .*/, "Chef: he wants the board fixed")), ['Chef: "<the chef\'s own words for what he asked>"']);
+  assert.deepEqual(unsaid(whole.replace(/Chef: .*/, 'Chef: ""')), ['Chef: "<the chef\'s own words for what he asked>"']);
+  assert.deepEqual(unsaid("# A slice\nFix the board.\n"), ["Owns: <the paths it changes>", "Reader: <who the work is for>", 'Chef: "<the chef\'s own words for what he asked>"']);
+  // open-cook refuses before it makes a station, naming what is missing.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "brief-"));
+  try {
+    assert.equal(spawnSync("git", ["init", "-q", root]).status, 0);
+    fs.writeFileSync(path.join(root, "kitchen.config"), CONFIG);
+    fs.writeFileSync(path.join(root, "b.md"), "# A slice\nOwns: a.ts.\n");
+    fs.writeFileSync(path.join(root, "c.sh"), "true\n");
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("open-cook.ts", import.meta.url)), "ZZ9", "--brief", "b.md", "--check", "c.sh", "--area", "Probe", "--title", "x", "--dry-run"], { cwd: root, encoding: "utf8" });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /b\.md lacks a line Reader: <who the work is for>, a line Chef: "<the chef's own words for what he asked>"\./);
+    assert.ok(!fs.existsSync(path.join(root, ".stations")));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("a brief that merges a station may take that station's files; its other stations' files still count", () => {

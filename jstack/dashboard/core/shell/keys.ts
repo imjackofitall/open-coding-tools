@@ -14,7 +14,7 @@ export function keyAction(e: KeyPress, ids: readonly string[]): KeyAction {
   return id ? { go: id } : null;
 }
 
-/** The module a hash names (`#ci`, or `#orders/DD01` for a module's own route), if it is enabled. */
+/** The module a hash names (`#ci`, or `#board/KIT-1` for a module's own route), if it is enabled. */
 export function fromHash(hash: string, ids: readonly string[]): string | null {
   const id = hash.replace(/^#/, "").split("/")[0] ?? "";
   return ids.includes(id) ? id : null;

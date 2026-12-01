@@ -33,24 +33,23 @@ export const WRITES = ["kitchen", "dashboard", ".claude/settings.json", ".gitign
 export const AREA = { name: "kitchen", dir: ".plans/kitchen", readme: ".plans/kitchen/README.md", prefix: "KIT", title: "The kitchen" };
 export const FIRST_CARD = "Write the first order";
 
-/** The sections of the checkout's own kitchen.config a new kitchen gets. */
-const TEAM_SECTIONS = ["paths.shared", "team"];
+// Requirement: PREP-1 A new kitchen's team comes from prep, never from the checkout's kitchen.config
+// Step 5 MUST write this sample when the kitchen has no kitchen.config, and MUST NOT read the checkout's own: a public
+// clone has none, because git ignores it (fault T3-1).
+// Relied on: PREP-1 a run with every default, as --yes takes them, writes the team, seeds the board and commits
+/** kitchen.config for a new kitchen: where the shared records go, and the commands that start the executive chef and a
+ *  cook. A kitchen that has its own kitchen.config keeps it; prep never reads the checkout's. */
+export const kitchenConfig = (name) => `# ${name}'s kitchen. Edit [team] to run your own agents; open-cook reads cook.
 
-/** kitchen.config for a new kitchen: the checkout's [paths.shared] and [team] as they are, under a line naming the
- *  kitchen. from: the checkout's kitchen.config. Null when it lacks either section. */
-export function kitchenConfig(name, from) {
-  const sections = new Map();
-  let cur = null;
-  for (const line of from.split("\n")) {
-    const head = /^\[([^\]]+)\]/.exec(line);
-    if (head) sections.set(head[1], (cur = TEAM_SECTIONS.includes(head[1]) ? [line] : null));
-    else cur?.push(line);
-  }
-  const kept = TEAM_SECTIONS.map((s) => sections.get(s));
-  if (kept.some((lines) => !lines)) return null;
-  const body = kept.map((lines) => lines.join("\n").trimEnd()).join("\n\n");
-  return `# ${name}'s kitchen: the shared paths and the team, as open-coding-tools' own kitchen.config sets them.\n\n${body}\n`;
-}
+[paths.shared]
+trail = "work/trail"
+faults = "work/faults.tsv"
+todos = "work/todos"
+
+[team]
+coordinator = "omp"
+cook = "omp --auto-approve --max-cost 10"
+`;
 
 /** The board's area README: the front matter card IDs take their prefix from. */
 export const areaReadme = () =>
@@ -66,7 +65,11 @@ export const SHARED = [
     .map((p) => `dashboard/${p}`),
 ].map((p) => `jstack/${p}`);
 
-export const MODULES = "overview,git,machine";
+// Requirement: PREP-2 The display prep sets up opens on the board
+// The modules prep offers SHALL put the board first, as the docs and the executive chef's skill promise (fault T3-3).
+// Relied on: PREP-2 a run with every default, as --yes takes them, writes the team, seeds the board and commits
+/** The display's modules: the board first, so it opens on the board as the docs say. */
+export const MODULES = "board,overview,git,machine";
 export const KEYCHAIN = "jstack dash owner";
 const DASH = "dashboard/bin/dash";
 

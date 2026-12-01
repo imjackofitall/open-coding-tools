@@ -13,7 +13,7 @@ import { fromHash, keyAction } from "./keys";
 import { merge, reading } from "./live";
 import { badgeLabel, Shell } from "./shell";
 
-const ids = ["overview", "orders", "ci", "cooks", "git", "invariants", "pool", "relay", "quality", "glossary", "spikes"];
+const ids = ["overview", "board", "ci", "cooks", "git", "invariants", "pool", "relay", "quality", "glossary", "spikes"];
 
 describe("keys", () => {
   it("opens modules 1 to 9 and the tenth on 0, and nothing past the list", () => {
@@ -36,22 +36,22 @@ describe("keys", () => {
 
   it("routes only to an enabled module", () => {
     expect(fromHash("#ci", ids)).toBe("ci");
-    expect(fromHash("#orders/DD01", ids)).toBe("orders");
+    expect(fromHash("#board/KIT-1", ids)).toBe("board");
     expect(fromHash("#states", ids)).toBeNull();
     expect(fromHash("", ids)).toBeNull();
   });
 });
 
 describe("stream frames", () => {
-  const full = { event: "message", data: { badges: { ci: 2, orders: 1 }, sections: { ci: { failed: ["a", "b"] } } } } as const;
+  const full = { event: "message", data: { badges: { ci: 2, board: 1 }, sections: { ci: { failed: ["a", "b"] } } } } as const;
 
   it("drops a patch that arrives before any full frame", () => {
     expect(merge(null, { event: "patch", data: { badges: { ci: 1 } } })).toBeNull();
   });
 
   it("changes only the keys a patch carries, and a null badge clears it", () => {
-    const seen = merge(merge(null, full), { event: "patch", data: { badges: { orders: null } } });
-    expect(seen).toEqual({ badges: { ci: 2, orders: null }, sections: { ci: { failed: ["a", "b"] } } });
+    const seen = merge(merge(null, full), { event: "patch", data: { badges: { board: null } } });
+    expect(seen).toEqual({ badges: { ci: 2, board: null }, sections: { ci: { failed: ["a", "b"] } } });
   });
 
   it("replaces everything on a full frame, so an old module's section never lingers", () => {
@@ -62,8 +62,8 @@ describe("stream frames", () => {
 
 describe("badges", () => {
   it("reads its meaning, with the chef from config, and draws nothing for zero", () => {
-    const html = renderToStaticMarkup(<Badge value={3} label={badgeLabel("Orders", 3, "Sam")} />);
-    expect(html).toContain('aria-label="Orders: 3 waiting on Sam"');
+    const html = renderToStaticMarkup(<Badge value={3} label={badgeLabel("Board", 3, "Sam")} />);
+    expect(html).toContain('aria-label="Board: 3 waiting on Sam"');
     expect(html).toContain(">3<");
     expect(renderToStaticMarkup(<Badge value={0} label="x" />)).toBe("");
     expect(renderToStaticMarkup(<Badge value={null} label="x" />)).toBe("");

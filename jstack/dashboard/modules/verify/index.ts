@@ -71,7 +71,7 @@ export default function verify({ chef, dir = ".plans" }: { chef: string; dir?: s
     summary: "Acceptance items waiting for the chef's verdict, newest claims first, each with the agent's evidence.",
     sources: { cards: { kind: "command" as const, name: "cards" }, history: { kind: "history" as const, keys: ["verify.waiting"], days: 30 } },
     tick: 5_000,
-    // derive and the writes run on the server only; the browser build leaves them out (see orders).
+    // derive and the writes run on the server only; the browser build leaves them out (as the board does).
     derive:
       typeof window === "undefined"
         ? (s): Verify => {
