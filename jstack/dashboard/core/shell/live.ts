@@ -16,6 +16,13 @@ export function merge(seen: Seen | null, m: StreamMessage): Seen | null {
   return { badges: { ...seen.badges, ...m.data.badges }, sections: { ...seen.sections, ...m.data.sections } };
 }
 
+/** Whether a section is still reading any of its sources: every module marks a part it has not read yet with
+ *  `pending: true`. The shell says so as the sheet's aria-busy, so a reader (or first-look) waits for the page. */
+export function reading(v: unknown): boolean {
+  if (!v || typeof v !== "object") return false;
+  return (v as Record<string, unknown>).pending === true || Object.values(v).some(reading);
+}
+
 /** Subscribes to the badges and one module's section. `at`: when the last frame landed. */
 export function useLive(module: string | undefined) {
   const [seen, setSeen] = useState<Seen | null>(null);

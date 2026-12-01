@@ -15,10 +15,19 @@
 //
 // Requirement: BOARD-3 Each slice shows its latest lane verdict and commit
 // The board SHALL show one plate per slice a lane judged: the first line of the lane's verdict.md when there is
-// one, else the newest lane row in the trail that names the slice first, with its PASS, ISSUES or BLOCKED and
-// the commit it names. ISSUES and BLOCKED come first.
+// one, else the newest lane row in the trail that names the slice (in its slice column, or first in its
+// decision), with its PASS, ISSUES or BLOCKED and the commit it names. A verdict.md that lane rows cite in their
+// evidence is the verdict of the slices those rows name. ISSUES and BLOCKED come first.
 // Scenario: WHEN a slice has a PASS row, a later ISSUES row and a verdict.md saying ISSUES c539697 THEN it shows ISSUES c539697.
+// Scenario: WHEN lane rows for GT1 and DF1 cite lanes/batch1/verdict.md saying PASS 20e70fb THEN GT1 and DF1 each show PASS 20e70fb.
 // Relied on: BOARD-3 one plate per slice: its verdict file, else its newest lane row, trouble first
+//
+// Requirement: BOARD-8 Cooks and plates are named in plain words, codes after
+// Each cook and each plate SHALL be named by its slice brief's title (line 1 of `<briefs>/<slice>.md`, with the
+// slice code taken off); a plate with no brief by its newest lane row's words. Only a cook or plate with neither
+// MAY be named by its code alone.
+// Scenario: WHEN KB1.md starts "# KB1: the kanban board" THEN cook KB1 reads "The kanban board".
+// Relied on: BOARD-8 names each cook and plate by its brief's title, else its lane row's words, else its code
 //
 // Requirement: BOARD-4 Today's numbers count today only, and say when they cannot
 // The board SHALL count the trail's decisions made today, the faults logged today that name a kitchen change,
@@ -38,6 +47,8 @@ export type LineOptions = {
   events: string;
   /** Where lane cooks write `<slice>/verdict.md`. */
   lanes: string;
+  /** Where slice briefs live, `<slice>.md`, line 1 the brief's title: the cooks' and plates' plain words. */
+  briefs: string;
   /** The command that prints measure.ts's JSON, run from the repo root; null when the kitchen has none. */
   measure: readonly string[] | null;
 };
@@ -47,11 +58,12 @@ export type Gap = { ok: false; pending: boolean; file: string; why: string };
 export type Part<T> = { ok: true; value: T } | Gap;
 
 export type CookState = "working" | "idle" | "stuck" | "done" | "ended" | "failed";
-/** `since`: the list's or event's last change, ms; `doing`: the task in progress. */
-export type Cook = { name: string; state: CookState; since: number | null; doing: string | null; done: number; total: number; note?: string };
+/** `since`: the list's or event's last change, ms; `doing`: the task in progress; `title`: its brief's, in words. */
+export type Cook = { name: string; title: string | null; state: CookState; since: number | null; doing: string | null; done: number; total: number; note?: string };
 export type Verdict = "PASS" | "ISSUES" | "BLOCKED";
-/** `at`: the trail row's time, null for a verdict file with no row. `from`: the file it came from. */
-export type Plate = { slice: string; verdict: Verdict; commit: string | null; at: string | null; from: string };
+/** `at`: the trail row's time, null for a verdict file with no row. `from`: the file it came from. `title`: what the
+ *  plate is, in words. */
+export type Plate = { slice: string; title: string | null; verdict: Verdict; commit: string | null; at: string | null; from: string };
 export type Measure = { label: string; before: string; after: string };
 export type Hypotheses = { measured: boolean; from: string; to: string; rows: Measure[] };
 
@@ -93,8 +105,8 @@ export function parseEvents(stdout: string): Event[] {
     .map((l) => JSON.parse(l) as Event);
 }
 
-/** Each to-do list as a cook. Pure. */
-export function cooksOf(lists: readonly TodoList[], events: readonly Event[], now: number): Cook[] {
+/** Each to-do list as a cook, named by its brief's title when `titles` has one. Pure. */
+export function cooksOf(lists: readonly TodoList[], events: readonly Event[], now: number, titles: ReadonlyMap<string, string> = new Map()): Cook[] {
   const ev = new Map(events.map((e) => [e.key, e]));
   const cooks = lists.map((l): Cook => {
     const e = ev.get(l.name);
@@ -102,7 +114,7 @@ export function cooksOf(lists: readonly TodoList[], events: readonly Event[], no
     const last = Number.isFinite(since) ? since : null;
     const live = l.tasks.filter((t) => t.status !== "abandoned");
     const done = live.filter((t) => t.status === "completed").length;
-    const base = { name: l.name, since: last, doing: l.tasks.find((t) => t.status === "in_progress")?.content ?? null, done, total: live.length };
+    const base = { name: l.name, title: titles.get(l.name) ?? null, since: last, doing: l.tasks.find((t) => t.status === "in_progress")?.content ?? null, done, total: live.length };
     if (l.problem) return { ...base, state: "failed", note: l.problem };
     if (e?.result === "pass" || (live.length > 0 && done === live.length)) return { ...base, state: "done" };
     const quiet = last === null ? Infinity : now - last;
@@ -111,6 +123,24 @@ export function cooksOf(lists: readonly TodoList[], events: readonly Event[], no
     return { ...base, state: e?.result !== "stuck" && quiet > ENDED ? "ended" : "stuck" };
   });
   return cooks.sort((a, b) => COOK_RANK[a.state] - COOK_RANK[b.state] || a.name.localeCompare(b.name));
+}
+
+/** Words with a capital first letter. */
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The briefs command's output, `<dir>/<slice>.md\0<line 1>` per line, as each slice's title in words: the heading
+ *  marks and a leading "<slice>:" or "Slice <slice>:" taken off. Pure. */
+export function parseBriefs(stdout: string): Map<string, string> {
+  const titles = new Map<string, string>();
+  for (const out of stdout.split("\n")) {
+    const at = out.indexOf("\0");
+    if (at < 0) continue;
+    const slice = out.slice(0, at).split("/").at(-1)!.replace(/\.md$/, "");
+    const head = out.slice(at + 1).replace(/^#+\s*/, "").trim();
+    const words = head.startsWith(`${slice}:`) ? head.slice(slice.length + 1) : head.replace(new RegExp(`^Slice ${slice.replace(/[^\w-]/g, "")}:`), "");
+    if (words.trim()) titles.set(slice, sentence(words.trim()));
+  }
+  return titles;
 }
 
 /** The lanes command's output, `<dir>/<slice>/verdict.md\0<line 1>` per line, as plates; a line that is not
@@ -124,25 +154,33 @@ export function parseVerdicts(stdout: string): { plates: Plate[]; problems: { fi
     const file = out.slice(0, at);
     const m = /^(PASS|ISSUES|BLOCKED)\b\s*([0-9a-f]{7,40})?/.exec(out.slice(at + 1).trim());
     if (!m) problems.push({ file, why: "line 1 is not PASS, ISSUES or BLOCKED and a commit" });
-    else plates.push({ slice: file.split("/").at(-2)!, verdict: m[1] as Verdict, commit: m[2] ?? null, at: null, from: file });
+    else plates.push({ slice: file.split("/").at(-2)!, title: null, verdict: m[1] as Verdict, commit: m[2] ?? null, at: null, from: file });
   }
   return { plates, problems };
 }
 
-/** One plate per slice: its verdict file, else its newest lane row. Trouble first, then newest. Pure. */
-export function platesOf(t: Extract<Trail, { ok: true }>, files: readonly Plate[]): Plate[] {
+/** One plate per slice: its verdict file, else its newest lane row. A verdict file that lane rows cite is the
+ *  verdict of the slices they name. Each named by its brief's title, else its newest row's words. Trouble first,
+ *  then newest. Pure. */
+export function platesOf(t: Extract<Trail, { ok: true }>, files: readonly Plate[], titles: ReadonlyMap<string, string> = new Map()): Plate[] {
   const by = new Map<string, Plate>();
-  for (const o of t.orders)
-    for (const r of o.rows) {
-      const slice = SLICE.exec(r.decision)?.[1];
-      if (r.phase !== "lane" || !slice || !Object.hasOwn(TROUBLE, r.result)) continue;
-      const had = by.get(slice);
-      if (had && time(had.at) >= time(r.ts)) continue;
-      const commit = COMMIT.exec(r.decision)?.[0] ?? COMMIT.exec(r.evidence)?.[0] ?? null;
-      by.set(slice, { slice, verdict: r.result as Verdict, commit, at: r.ts, from: `${o.file}:${r.line}` });
-    }
-  for (const f of files) by.set(f.slice, { ...f, at: by.get(f.slice)?.at ?? null });
-  return [...by.values()].sort((a, b) => TROUBLE[a.verdict] - TROUBLE[b.verdict] || time(b.at) - time(a.at) || a.slice.localeCompare(b.slice));
+  const lane = t.orders.flatMap((o) => o.rows.filter((r) => r.phase === "lane").map((r) => ({ o, r, slice: r.slice || SLICE.exec(r.decision)?.[1] })));
+  for (const { o, r, slice } of lane) {
+    if (!slice || !Object.hasOwn(TROUBLE, r.result)) continue;
+    const had = by.get(slice);
+    if (had && time(had.at) >= time(r.ts)) continue;
+    const commit = COMMIT.exec(r.decision)?.[0] ?? COMMIT.exec(r.evidence)?.[0] ?? null;
+    // An older row writes its slice first in the decision; its words are the rest.
+    const words = r.slice ? r.decision : r.decision.slice(slice.length).replace(/^[\s:]+/, "");
+    by.set(slice, { slice, title: words ? sentence(words) : null, verdict: r.result as Verdict, commit, at: r.ts, from: `${o.file}:${r.line}` });
+  }
+  for (const f of files) {
+    const cited = [...new Set(lane.filter((x) => x.slice && x.r.evidence.includes(f.from)).map((x) => x.slice!))];
+    for (const slice of cited.length ? cited : [f.slice]) by.set(slice, { ...f, slice, title: by.get(slice)?.title ?? null, at: by.get(slice)?.at ?? null });
+  }
+  return [...by.values()]
+    .map((p) => ({ ...p, title: titles.get(p.slice) ?? p.title }))
+    .sort((a, b) => TROUBLE[a.verdict] - TROUBLE[b.verdict] || time(b.at) - time(a.at) || a.slice.localeCompare(b.slice));
 }
 
 type Wave = { label: string; metrics: Record<string, Record<string, unknown>> };
@@ -191,11 +229,13 @@ export function line(o: LineOptions) {
   const todos = inside((o.shared.ok && o.shared.value.todos) || "work/todos", "to-do");
   const events = inside(o.events, "events");
   const lanes = inside(o.lanes, "lanes");
+  const briefs = inside(o.briefs, "briefs");
   const commands: Record<string, CommandSpec> = {
     ...t.commands,
     "agents-todos": findJson(todos),
     "board-events": { argv: ["node", "-e", EVENTS_JS, events], ttl: 5_000 },
     "board-lanes": { argv: ["find", lanes, "-mindepth", "2", "-maxdepth", "2", "-name", "verdict.md", "-exec", "grep", "-H", "--null", "-m", "1", "", "{}", "+"], ttl: 5_000 },
+    "board-briefs": { argv: ["find", briefs, "-maxdepth", "1", "-name", "*.md", "-exec", "grep", "-H", "--null", "-m", "1", "", "{}", "+"], ttl: 30_000 },
     ...(o.measure && { "board-measure": { argv: o.measure, ttl: 60_000 } }),
   };
   const sources: Record<string, SourceSpec> = {
@@ -204,6 +244,7 @@ export function line(o: LineOptions) {
     todos: { kind: "command", name: "agents-todos" },
     events: { kind: "command", name: "board-events" },
     lanes: { kind: "command", name: "board-lanes" },
+    briefs: { kind: "command", name: "board-briefs" },
     ...(o.measure && { measure: { kind: "command", name: "board-measure" } }),
   };
   const measureFile = o.measure ? o.measure.join(" ") : "dash.config.ts";
@@ -215,18 +256,20 @@ export function line(o: LineOptions) {
     const td = found(s.todos as Ran, todos);
     const ev = found(s.events as Ran, events);
     const ln = found(s.lanes as Ran, lanes);
+    const br = found(s.briefs as Ran, briefs);
+    const titles = parseBriefs(br.stdout);
     const verdicts = parseVerdicts(ln.stdout);
-    const missing = [...td.missing, ...ev.missing][0];
-    const unread = ln.missing[0] ?? verdicts.problems[0];
+    const missing = [...td.missing, ...ev.missing, ...br.missing][0];
+    const unread = ln.missing[0] ?? br.missing[0] ?? verdicts.problems[0];
     return {
-      cooks: td.pending || ev.pending ? gap(`${todos}/`, "Reading…", true) : missing ? gap(missing.file, missing.why) : { ok: true, value: cooksOf(parseTodos(td.stdout, todos), parseEvents(ev.stdout), at) },
+      cooks: td.pending || ev.pending || br.pending ? gap(`${todos}/`, "Reading…", true) : missing ? gap(missing.file, missing.why) : { ok: true, value: cooksOf(parseTodos(td.stdout, todos), parseEvents(ev.stdout), at, titles) },
       plates: !tr.ok
         ? gap(tr.file, tr.why, tr.pending)
-        : ln.pending
+        : ln.pending || br.pending
           ? gap(`${lanes}/`, "Reading…", true)
           : unread
             ? gap(unread.file, unread.why)
-            : { ok: true, value: platesOf(tr, verdicts.plates) },
+            : { ok: true, value: platesOf(tr, verdicts.plates, titles) },
       decisions: tr.ok ? { ok: true, value: tr.orders.reduce((n, x) => n + x.rows.filter((r) => time(r.ts) >= day.from).length, 0) } : gap(tr.file, tr.why, tr.pending),
       faults: fl.ok
         ? (() => {
@@ -244,8 +287,8 @@ export function line(o: LineOptions) {
 export function lineText(l: Line, at: number): string[][] {
   const gapRow = (what: string, g: Gap) => [[what, g.pending ? "reading" : "missing", g.file, g.why]];
   return [
-    ...(l.cooks.ok ? l.cooks.value.map((c) => ["cook", c.name, c.state, c.since === null ? "" : `${age(at - c.since)} ago`, c.doing ?? ""]) : gapRow("cooks", l.cooks)),
-    ...(l.plates.ok ? l.plates.value.map((p) => ["plate", p.slice, p.verdict, p.commit ?? "", p.from]) : gapRow("plates", l.plates)),
+    ...(l.cooks.ok ? l.cooks.value.map((c) => ["cook", c.name, c.title ?? "", c.state, c.since === null ? "" : `${age(at - c.since)} ago`, c.doing ?? ""]) : gapRow("cooks", l.cooks)),
+    ...(l.plates.ok ? l.plates.value.map((p) => ["plate", p.slice, p.title ?? "", p.verdict, p.commit ?? "", p.from]) : gapRow("plates", l.plates)),
     l.decisions.ok ? ["today", "decisions", String(l.decisions.value)] : ["today", "decisions", "missing", l.decisions.file],
     l.faults.ok ? ["today", "faults changed", `${l.faults.value.changed} of ${l.faults.value.logged}`] : ["today", "faults changed", "missing", l.faults.file],
     ...(l.hypotheses.ok

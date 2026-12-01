@@ -48,7 +48,7 @@ const delivery = dora(adapters.dora);
 const first = board({
   dir: ".plans",
   chef: own.chef,
-  line: { shared, events: ".scratch/orchestration/events", lanes: ".scratch/orchestration/lanes", measure: ["node", "jstack/executive-chef/measure.ts", "--json"] },
+  line: { shared, events: ".scratch/orchestration/events", lanes: ".scratch/orchestration/lanes", briefs: ".scratch/orchestration/slices", measure: ["node", "jstack/executive-chef/measure.ts", "--json"] },
 });
 const others = [first.module, decisions.module, faults(shared), git(own.repo), delivery.module, machine];
 

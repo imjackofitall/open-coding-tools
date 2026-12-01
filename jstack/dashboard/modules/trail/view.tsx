@@ -16,8 +16,19 @@ const local = (ts: string) => {
 
 export default function TrailView({ section: s }: ViewProps<Trail>) {
   if (!s.ok) return s.pending ? <Empty>{s.why}</Empty> : <Missing file={s.file} why={s.why} />;
+  const n = s.orders.reduce((k, o) => k + o.rows.length, 0);
   return (
     <>
+      {/* The page's headline first: how many decisions, and whether any of it waits on the chef. */}
+      {s.orders.length > 0 && (
+        <p className="lede">
+          <b>
+            {n} {n === 1 ? "decision" : "decisions"}
+          </b>{" "}
+          in {s.orders.length} {s.orders.length === 1 ? "order" : "orders"}, newest first.{" "}
+          {s.problems.length ? `${s.problems.length} ${s.problems.length === 1 ? "file or row" : "files or rows"} can't be read: fix them below.` : "A record of what the kitchen decided: nothing here waits on you."}
+        </p>
+      )}
       {s.problems.map((p) => <Missing key={p.file} file={p.file} why={p.why} />)}
       {!s.orders.length && !s.problems.length && <Empty>No decisions in {s.dir}/ yet.</Empty>}
       {s.orders.map((o) => (

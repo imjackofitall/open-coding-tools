@@ -26,8 +26,21 @@ const section: Board = {
   problems: [],
   at,
   line: {
-    cooks: { ok: true, value: [{ name: "PS-5", state: "stuck", since: at - 30 * 60_000, doing: "fix the table", done: 1, total: 2 }, { name: "DB1", state: "ended", since: at - 3 * 3_600_000, doing: "build", done: 1, total: 4 }] },
-    plates: { ok: true, value: [{ slice: "TR1", verdict: "ISSUES", commit: "c539697", at: null, from: "ln/TR1/verdict.md" }, { slice: "MS1", verdict: "PASS", commit: null, at: null, from: "t/o.tsv:4" }] },
+    cooks: {
+      ok: true,
+      value: [
+        { name: "PS-5", title: null, state: "stuck", since: at - 30 * 60_000, doing: "fix the table", done: 1, total: 2 },
+        { name: "KB2", title: "Fix what the independent check found", state: "working", since: at - 60_000, doing: "write the tests", done: 3, total: 9 },
+        { name: "DB1", title: "The first screen answers the chef", state: "ended", since: at - 3 * 3_600_000, doing: "build", done: 1, total: 4 },
+      ],
+    },
+    plates: {
+      ok: true,
+      value: [
+        { slice: "TR1", title: "The trail and faults modules", verdict: "ISSUES", commit: "c539697", at: null, from: "ln/TR1/verdict.md" },
+        { slice: "MS1", title: null, verdict: "PASS", commit: null, at: null, from: "t/o.tsv:4" },
+      ],
+    },
     decisions: { ok: true, value: 52 },
     faults: { ok: false, pending: false, file: "work/faults.tsv", why: "missing" },
     hypotheses: { ok: true, value: { measured: false, from: "wave 1", to: "", rows: [] } },
@@ -48,29 +61,30 @@ describe("board view", () => {
     expect(toggles).toEqual([["Needs me", "false"], ["Compact", "true"], ["Done", "false"], ["List", "false"]]);
   });
 
-  it("marks the card back for review in the strip and in its lane, with what is for the chef", () => {
-    const back = faces.filter((c) => c.includes('data-id="PS-5"'));
-    expect(back).toHaveLength(2);
-    for (const f of back) {
-      expect(f).toContain('class="board-card sk tint needs"');
-      expect(f).toContain("2 for you");
-      expect(f).toContain("Checks <b>1/2</b>");
-      // Its cook is named for it, so the live line is the cook's.
-      expect(f).toContain("<b>Live</b> PS-5 stuck: fix the table (1 of 2)");
-    }
+  it("marks the card back for review in the strip and in its lane, the strip saying what is for the chef", () => {
+    const [strip, lane] = faces.filter((c) => c.includes('data-id="PS-5"'));
+    for (const f of [strip!, lane!]) expect(f).toContain('class="board-card sk tint needs"');
+    expect(html).toContain('<p class="board-todo">Mark 1 card Done and sign off 1 check.</p>');
+    expect(strip).toContain("<b>For you</b> mark Done; 1 check to sign off");
+    expect(lane).toContain("2 for you");
+    expect(lane).toContain("Checks <b>1/2</b>");
+    // Its cook is named for it, so the live line is the cook's.
+    expect(lane).toContain("<b>Live</b> its cook is stuck: fix the table (1 of 2)");
     const idea = faces.find((c) => c.includes('data-id="PS-1"'))!;
     expect(idea).toContain('class="board-card sk"');
     expect(idea).toContain("No checks yet");
     expect(idea).toContain("Idea with &lt;b&gt;tags&lt;/b&gt;");
   });
 
-  it("puts the kitchen line beside the lanes in plain words", () => {
+  it("puts the kitchen line beside the lanes in plain words, codes after", () => {
     const side = html.slice(html.indexOf('class="board-side')).replaceAll("<!-- -->", "");
-    expect(side).toContain('<li class="stuck"><span class="board-cook"><b>PS-5</b> <span class="board-state">stuck</span>');
-    // Cooks that ended and plates that passed are one line each, so trouble and work in hand fit the screen.
-    expect(side).toContain('<p class="board-group-line"><b>Ended</b> (1): DB1</p>');
-    expect(side).toContain('<li><b>TR1 issues</b> at <span class="board-sha">c539697</span></li>');
-    expect(side).toContain("<li>MS1 no commit named</li>");
+    // A cook with a brief is named by it; one without, by its task in hand.
+    expect(side).toMatch(/<li class="working"><span class="board-cook"><b>Fix what the independent check found<\/b> <span class="board-state">working<\/span><\/span><span class="board-doing">write the tests \(3 of 9 done\) · last change \d\d:\d\d · KB2<\/span>/);
+    expect(side).toContain('<li class="stuck"><span class="board-cook"><b>fix the table</b> <span class="board-state">stuck</span>');
+    // Cooks that ended and plates that passed fold away, so trouble and work in hand fit the screen.
+    expect(side).toContain('<summary><b>Ended</b> (1)</summary><ul class="board-names"><li>The first screen answers the chef<span class="board-code"> · DB1</span></li>');
+    expect(side).toContain('<b>The trail and faults modules</b> <span class="board-state">found issues</span><span class="board-code">TR1 at c539697</span>');
+    expect(side).toContain("<summary><b>Passed</b> (1)</summary>");
     expect(side).toContain("<b>52</b> decisions today");
     expect(side).toContain("Hypotheses <b>not measured</b>: only one wave so far");
     expect(side).toMatch(/<strong>Missing<\/strong> missing<span>work\/faults.tsv<\/span>/);

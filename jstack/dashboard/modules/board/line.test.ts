@@ -10,7 +10,7 @@ import type { Ran } from "../../core/contract";
 import { parseTodos, type TodoList } from "../agents";
 import { read } from "../trail";
 import { board } from "./index";
-import { cooksOf, type Line, parseEvents, parseVerdicts, platesOf } from "./line";
+import { cooksOf, type Line, parseBriefs, parseEvents, parseVerdicts, platesOf } from "./line";
 
 const ran = (stdout: string, code = 0, stderr = ""): Extract<Ran, { done: true }> => ({ done: true, code, stdout, stderr, at: 1 });
 const run = (argv: readonly string[], cwd: string) => {
@@ -20,13 +20,13 @@ const run = (argv: readonly string[], cwd: string) => {
 const HEADER = "ts\tphase\tdecision\twhy\tevidence\tresult";
 const trailOut = (rows: string[]) => [`t/o.tsv\0${HEADER}`, ...rows.map((r) => `t/o.tsv\0${r}`), ""].join("\n");
 const shared = { ok: true as const, file: "kitchen.config", value: { trail: "t", faults: "f.tsv", todos: "td" } };
-const wired = (measure: string[] | null = ["node", "m.ts", "--json"]) => board({ dir: ".plans", chef: "Ben", line: { shared, events: "ev", lanes: "ln", measure } });
+const wired = (measure: string[] | null = ["node", "m.ts", "--json"]) => board({ dir: ".plans", chef: "Ben", line: { shared, events: "ev", lanes: "ln", briefs: "br", measure } });
 /** The line the board derives from these sources. */
 const lineOf = (s: Record<string, unknown>, measure?: string[] | null): Line => wired(measure).module.derive(all(s)).line!;
 
 /** Every source the board reads, each empty and read; a test overrides the ones it is about. */
 const all = (s: Record<string, unknown>) =>
-  ({ trail: ran(""), log: { ok: true, file: "f.tsv", value: "id\tdate\tsource\tcause\tstation\tfault\tchange\n" }, cards: ran(""), todos: ran(""), events: ran(""), lanes: ran(""), measure: ran("{}"), now: 0, ...s }) as never;
+  ({ trail: ran(""), log: { ok: true, file: "f.tsv", value: "id\tdate\tsource\tcause\tstation\tfault\tchange\n" }, cards: ran(""), todos: ran(""), events: ran(""), lanes: ran(""), briefs: ran(""), measure: ran("{}"), now: 0, ...s }) as never;
 
 test("BOARD-2 a cook is done by its pass event or its list, stuck when quiet over 10 minutes, ended after an hour", () => {
   const at = Date.parse("2026-11-03T12:00:00Z");
@@ -97,27 +97,66 @@ test("BOARD-3 one plate per slice: its verdict file, else its newest lane row, t
     "2026-11-01T14:00:00+00:00\tlane\tD2 docs truth\town check\tchecks/D2.sh on clean origin/main 5586b0c: exit 0\tPASS",
     "2026-11-01T15:00:00+00:00\tlane\tGoal 1 not met: the board step\ta fresh clone fails\tteam.test.js 0/4\tISSUES",
     "2026-11-01T16:00:00+00:00\topen\tPT1 cook opened\twave 1\tterm-1\twaiting",
+    // Newer rows name their slice in its own column; one verdict file judged both.
+    "2026-11-01T17:00:00+00:00\tlane\tIndependent check passed: git's gates\tsame batch\tln/batch1/verdict.md\tPASS\tGT1",
+    "2026-11-01T17:00:00+00:00\tlane\tIndependent check passed: the removal steps\tsame batch\tln/batch1/verdict.md\tPASS\tDF1",
   ])));
   if (!t.ok) throw new Error(t.why);
-  const files = parseVerdicts("ln/TR1/verdict.md\0ISSUES c539697\nln/MS1/verdict.md\0BLOCKED\n");
+  const files = parseVerdicts("ln/TR1/verdict.md\0ISSUES c539697\nln/MS1/verdict.md\0BLOCKED\nln/batch1/verdict.md\0PASS 20e70fb\n");
   expect(files.problems).toEqual([]);
   expect(platesOf(t, files.plates).map((p) => [p.slice, p.verdict, p.commit])).toEqual([
     ["TR1", "ISSUES", "c539697"],
     ["MS1", "BLOCKED", null],
+    ["DF1", "PASS", "20e70fb"],
+    ["GT1", "PASS", "20e70fb"],
     ["D2", "PASS", "5586b0c"],
     ["V4", "PASS", "bc3e530"],
   ]);
   expect(parseVerdicts("ln/X1/verdict.md\0looks fine to me\n").problems).toEqual([{ file: "ln/X1/verdict.md", why: "line 1 is not PASS, ISSUES or BLOCKED and a commit" }]);
 
   // The sample kitchen, through the board's own commands: S2's verdict file names 3f2a1c9; S3's row is BLOCKED.
-  const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
-  const { module: m, commands } = board({ dir: ".plans", chef: "Ben", line: { shared: readShared(root), events: "work/events", lanes: "work/lanes", measure: null } });
-  const plates = m.derive(all({ trail: run(commands.trail!.argv, root), lanes: run(commands["board-lanes"]!.argv, root) })).line!.plates;
+  const plates = sampleLine().plates;
   if (!plates.ok) throw new Error(plates.why);
   expect(plates.value.map((p) => [p.slice, p.verdict, p.commit, p.from])).toEqual([
     ["S3", "BLOCKED", null, "work/trail/second-order.tsv:3"],
     ["S2", "PASS", "3f2a1c9", "work/lanes/S2/verdict.md"],
     ["S1", "PASS", null, "work/trail/sample-order.tsv:3"],
+  ]);
+});
+
+/** The sample kitchen's line, read through the board's own commands. */
+function sampleLine(): Line {
+  const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
+  const { module: m, commands } = board({ dir: ".plans", chef: "Ben", line: { shared: readShared(root), events: "work/events", lanes: "work/lanes", briefs: "work/slices", measure: null } });
+  const go = (name: string) => run(commands[name]!.argv, root);
+  return m.derive(all({ trail: go("trail"), lanes: go("board-lanes"), briefs: go("board-briefs"), todos: go("agents-todos"), now: Date.parse("2026-11-03T12:00:00Z") })).line!;
+}
+
+test("BOARD-8 names each cook and plate by its brief's title, else its lane row's words, else its code", () => {
+  expect([...parseBriefs("s/KB1.md\0# KB1: the kanban board\ns/V4.md\0# Slice V4: TLA+ models\ns/GT1.md\0# Make git's gates judge\ns/X1.md\0\n")]).toEqual([
+    ["KB1", "The kanban board"],
+    ["V4", "TLA+ models"],
+    ["GT1", "Make git's gates judge"],
+  ]);
+  // No brief: the newest lane row's words, its slice code taken off; a row naming its slice in its column as written.
+  const t = read("t", ran(trailOut(["2026-11-01T10:00:00+00:00\tlane\tTR1 the modules: review\tw\te\tISSUES", "2026-11-01T11:00:00+00:00\tlane\tIndependent check passed: git's gates\tw\te\tPASS\tGT1"])));
+  if (!t.ok) throw new Error(t.why);
+  expect(platesOf(t, [], new Map([["GT1", "Make git's gates judge"]])).map((p) => [p.slice, p.title])).toEqual([
+    ["TR1", "The modules: review"],
+    ["GT1", "Make git's gates judge"],
+  ]);
+
+  // The sample kitchen's briefs, through the board's own command: line-1 has one, the coordinator none.
+  const l = sampleLine();
+  if (!l.cooks.ok || !l.plates.ok) throw new Error("the sample's line did not read");
+  expect(l.cooks.value.map((c) => [c.name, c.title])).toEqual([
+    ["coordinator", null],
+    ["line-1", "Show the parsed result on the page"],
+  ]);
+  expect(l.plates.value.map((p) => [p.slice, p.title])).toEqual([
+    ["S3", "The install step, tested on a hosted Mac"],
+    ["S2", "The page that shows what the reader found"],
+    ["S1", "The reader that parses the score files"],
   ]);
 });
 

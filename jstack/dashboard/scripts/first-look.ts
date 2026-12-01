@@ -7,10 +7,12 @@
 //   node jstack/dashboard/scripts/first-look.ts [url] [--runs 3] [--json] [--out <dir>] [--modules <dir>]
 //
 // Readers run as cold-read.ts runs them: `omp -p --config .omp/cook.yml --max-cost 0.5` in an empty folder with
-// no tools, so the screenshot is all they have. The truth is the page's h1, its module README's summary, its
-// tile and badge as the overview reads them, and its text. Whether to act is scored by code against the badge;
-// a text-only marker (the same omp, no image) marks the rest against the truth. Screenshots, truths and answers
-// are saved under --out.
+// no tools, so the screenshot is all they have. A page is shot once it has finished loading: the shell marks its
+// sheet aria-busy while any source is still being read. The truth is built from the records, never from the
+// page's own words: the page's h1, its module README's summary, its tile and badge as the overview reads them,
+// and its section, the data the display read from the kitchen's files. Whether to act is scored by code against
+// the badge; a text-only marker (the same omp, no image) marks the rest against the truth, and where the tile and
+// the records disagree, the records win. Screenshots, truths and answers are saved under --out.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,7 +35,8 @@ export type Truth = {
   headline: string | null;
   act: boolean;
   action: string | null;
-  text: string;
+  /** The module's section as JSON, long strings and lists cut: the records the page draws. */
+  records: string;
 };
 export type Answer = { page: string; telling: string; act: boolean; action: string | null };
 export type Mark = { ok: boolean; why: string };
@@ -49,7 +52,8 @@ each answer against the page's real data. A page passes at 3 of 3, the median of
   --json    print {url, pages: [{id, title, truth, runs, median, pass}], pass} instead of a table
   --out     where screenshots, truths and answers go (default .scratch/first-look/<host>-<port>)
   --modules the display's modules folder, for each page's README summary (default this checkout's)
-Exits 1 if any page fails, 2 on bad arguments.`;
+Exits 1 if any page fails; 2 if it could not run (bad arguments, no display, a page still loading after two
+minutes, or a reader or marker that gave no answer).`;
 
 export const PROMPT = `The attached image is a screenshot of one page of a web dashboard, exactly as you would see it the first
 time you opened it. Imagine it is yours: you are the person it serves.
@@ -72,10 +76,13 @@ dashboard is wrong.
 Q1 What is this page? Right if it names the page's subject as the truth's title and summary describe it, in
    any words. Wrong if it names another subject, or says it can't tell.
 Q2 What is it telling you? Right if it gives the truth's headline in substance (the same fact, and the same
-   number where the headline has one) and says nothing the page's data contradicts. Where the headline is null,
-   right if it gives the main point of the page's text.
+   number where the headline has one) and says nothing the records contradict. The records are the page's data
+   as the display read them from the kitchen's files: where the headline and the records disagree, the records
+   are right, and an answer that repeats what the records contradict is wrong. Where the headline is null, right
+   if it gives the main point of the records.
 Q3 Do you need to do anything, and what? Code has already checked the yes or no; mark only the action. Right
-   if it addresses what the truth's action says waits on the person. Where the truth's act is false, right.
+   if it addresses what the truth's action and the records say waits on the person. Where the truth's act is
+   false, right.
 
 Truth:
 ${JSON.stringify(t, null, 2)}
@@ -86,8 +93,22 @@ ${JSON.stringify(answers, null, 2)}
 Reply with one JSON object and nothing else, one entry per answer in the same order, each why under 15 words:
 {"marks":[{"q1":{"ok":true,"why":"..."},"q2":{"ok":false,"why":"..."},"q3":{"ok":true,"why":"..."}}]}`;
 
-/** The truth for one page. Pure. `overview` is the overview module's section, or null when the display has none. */
-export function truthOf(page: { id: string; title: string; text: string }, summary: string | null, badge: Badge, overview: Overview | null): Truth {
+/** The records as the marker reads them: strings over 200 characters and lists over 30 items cut, 12000 at most. */
+export function recordsOf(section: unknown): string {
+  const text = JSON.stringify(section ?? null, (_, v: unknown) =>
+    typeof v === "string" && v.length > 200 ? `${v.slice(0, 200)}…` : Array.isArray(v) && v.length > 30 ? [...v.slice(0, 30), `…and ${v.length - 30} more`] : v,
+  );
+  return text.length > 12_000 ? `${text.slice(0, 12_000)}…` : text;
+}
+
+/** The truth for one page. Pure. `section`: the page's module's section, undefined when the display has no
+ *  module for it; `overview`: the overview module's section, or null when the display has none. */
+export function truthOf(page: { id: string; title: string }, summary: string | null, badge: Badge, section: unknown, overview: Overview | null): Truth {
+  const records = recordsOf(section);
+  if (section === undefined) {
+    const headline = `The display lists ${page.id} in dash.config.ts, but has no module for it`;
+    return { id: page.id, title: page.title, summary, headline, act: true, action: `Write the ${page.id} module or take ${page.id} out of dash.config.ts`, records };
+  }
   const entries = [...(overview?.needs ?? []), ...(overview?.rest ?? [])];
   const kpi = overview?.kpis?.find((k) => k.id === page.id);
   const own = entries.find((e) => e.id === page.id)?.tile;
@@ -95,10 +116,10 @@ export function truthOf(page: { id: string; title: string; text: string }, summa
   const isOverview = page.id === "overview" && overview !== null;
   const headline = isOverview
     ? needs.length ? `Waiting on the chef: ${needs.join(", ")}` : "Nothing waits on the chef"
-    : own ? `${own.label}: ${own.value}` : kpi ? (kpi.hint ?? `${kpi.label}: ${kpi.value ?? "none"} ${kpi.unit ?? ""}`.trim()) : null;
+    : own ? `${own.label}: ${own.value}` : kpi ? `${kpi.hint ?? kpi.label} (${kpi.value ?? "none"}${kpi.unit ? ` ${kpi.unit}` : ""})` : null;
   const act = badge !== null && badge !== 0 && badge !== "";
   const action = !act ? null : isOverview ? `Deal with: ${needs.join(", ")}` : `${badge} on its badge: ${headline ?? page.title}`;
-  return { id: page.id, title: page.title, summary, headline, act, action, text: page.text.slice(0, 2500) };
+  return { id: page.id, title: page.title, summary, headline, act, action, records };
 }
 
 /** One run's score. Pure. Whether to act is all code; the marker's verdict counts only where the yes or no is right. */
@@ -148,10 +169,14 @@ async function frameOf(base: URL, module: string): Promise<Frame> {
   throw new Error(`${base}'s stream ended before its first frame`);
 }
 
-type Shot = { id: string; title: string; text: string; file: string; badge: Badge; overview: Overview | null };
+type Shot = { id: string; title: string; file: string; badge: Badge; section: unknown; overview: Overview | null };
 
-/** Every page in the sidebar, as a newcomer meets it: 1280 by 800, light, settled. Its badge and the overview's
- *  tiles are read from the stream straight after its screenshot, so the truth is the data the reader saw. */
+/** How long a page may take to read its sources before first-look gives up on it. */
+const SETTLE_MS = 120_000;
+
+/** Every page in the sidebar, as a newcomer meets it: 1280 by 800, light, and finished loading (its sheet no longer
+ *  aria-busy). Its section, its badge and the overview's tiles are read from the stream straight after its
+ *  screenshot, so the truth is the data the reader saw. */
 async function shoot(base: URL, out: string): Promise<Shot[]> {
   const browser = await chromium.launch();
   try {
@@ -164,14 +189,21 @@ async function shoot(base: URL, out: string): Promise<Shot[]> {
       await page.goto(new URL(`#${id}`, base).href);
       await page.locator("main h1").filter({ hasText: title }).waitFor({ timeout: 15_000 });
       await page.locator("header .live").filter({ hasText: "Live" }).waitFor({ timeout: 15_000 });
-      await page.waitForFunction(() => !/Loading |Reading the sources/.test(document.querySelector("main .sheet")?.textContent ?? ""), null, { timeout: 15_000 });
+      const settled = () => {
+        const sheet = document.querySelector("main .sheet");
+        return sheet?.getAttribute("aria-busy") === "false" && !sheet.querySelector('[aria-busy="true"]');
+      };
+      await page.waitForFunction(settled, null, { timeout: SETTLE_MS }).catch(() => {
+        throw new Error(`${title} (#${id}) was still loading after ${SETTLE_MS / 1000} s`);
+      });
       // A lazy View paints a frame after its chunk loads; wait for the page to sit still.
       await page.waitForTimeout(500);
       const file = path.join(out, `${id}.png`);
       await page.screenshot({ path: file });
-      const text = (await page.locator("main").innerText()).trim();
+      const own = await frameOf(base, id);
       const frame = await frameOf(base, "overview");
-      shots.push({ id, title, text, file, badge: frame.badges?.[id] ?? null, overview: (frame.sections?.overview as Overview | undefined) ?? null });
+      const section = own.sections && id in own.sections ? own.sections[id] : undefined;
+      shots.push({ id, title, file, badge: frame.badges?.[id] ?? null, section, overview: (frame.sections?.overview as Overview | undefined) ?? null });
     }
     return shots;
   } finally {
@@ -231,7 +263,7 @@ async function main() {
   const modules = path.resolve(values.modules ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../modules"));
   const pages: PageResult[] = [];
   for (const shot of shots) {
-    const truth = truthOf(shot, summaryOf(modules, shot.id), shot.badge, shot.overview);
+    const truth = truthOf(shot, summaryOf(modules, shot.id), shot.badge, shot.section, shot.overview);
     fs.writeFileSync(shot.file.replace(/\.png$/, ".truth.json"), `${JSON.stringify(truth, null, 2)}\n`);
     const scored = await judge(shot, truth, runs, repo);
     const m = median(scored.map((s) => s.total));
@@ -244,8 +276,9 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // Could not run is 2, never 1: a lane must tell a failing page from a check that never got to judge one.
   main().catch((e) => {
     console.error(`first-look: ${e instanceof Error ? e.message : String(e)}`);
-    process.exit(1);
+    process.exit(2);
   });
 }
