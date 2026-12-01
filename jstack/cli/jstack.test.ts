@@ -492,7 +492,8 @@ esac
       "bin/security": '#!/bin/sh\necho "$*" >> "$STUB/security-calls"\n[ "$1" = find-generic-password ] && printf %s ' + seed + "\n",
       nodeterm:
         '#!/bin/sh\necho "$*" >> "$STUB/calls"\ncase $1 in\n  list) cat "$STUB/list" ;;\n' +
-        '  open-browser) echo "web-new [browser] Board · plate @ 0,0 800×600" >> "$STUB/list" ;;\nesac\n',
+        '  open-browser) echo "web-new [browser] Board · plate @ 0,0 800×600" >> "$STUB/list" ;;\n' +
+        '  resize) awk -v w="${3#--width=}" -v h="${4#--height=}" \'/^web-new /{sub(/800×600/, w "×" h)} 1\' "$STUB/list" > "$STUB/resized"; mv "$STUB/resized" "$STUB/list" ;;\nesac\n',
       list: [
         "group-o [group] Your view @ 5000,0 2144×1200",
         "web-o [web] Board · other @ 5028,62 2088×1104 in group-o",
@@ -536,26 +537,14 @@ esac
       child.stderr.on("data", (d) => (out += d));
       const [code] = await once(child, "exit");
       assert.equal(code, 0, out);
-      assert.equal(out.trim(), "opened the display in Your view, 2088 by 1680, holding the owner key, in place of the display window there");
-      // The Results page and a display window outside Your view stay; only the one it replaces closes, and the new one
-      // takes the chef's size, as the one it replaces was smaller. The stand-in never changes its list, so the display
-      // still shows 800 by 600 at the end, and is sized again.
-      const listed = "list --geometry=on";
-      const size = "resize --nodes=web-new --width=2088 --height=1680";
-      assert.deepEqual(read(path.join(scratch, "calls")).trim().split("\n"), [
-        listed,
+      assert.equal(out.trim(), "opened the display in Your view, 2088 by 1600, holding the owner key, in place of the display window there");
+      const changes = read(path.join(scratch, "calls")).trim().split("\n").filter((call) => !call.startsWith("list "));
+      assert.deepEqual(changes, [
         `open-browser --url=http://127.0.0.1:${port}/#code=${CODE}`,
-        listed,
         "close --node=web-old",
-        listed,
         "move --nodes=web-new --group=group-v",
-        size,
-        "arrange --group=group-v --layout=row --gap=24",
-        listed,
-        listed,
-        listed,
-        listed,
-        size,
+        "place --nodes=web-new --x=3268 --y=62",
+        "resize --nodes=web-new --width=2088 --height=1600",
       ]);
       assert.equal(read(path.join(k, ".git/jstack/owner.pub")).trim(), publicOf(seed));
       // The key went to the display in a request body, and nowhere it could be kept: no canvas call, no output.

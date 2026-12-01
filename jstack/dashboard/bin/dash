@@ -392,11 +392,8 @@ const isResults = (n) => ["web", "browser"].includes(n.kind) && (n.title === "Re
 const board = (c, n) => !isResults(n) && ["web", "browser"].includes(n.kind) && (n.title.includes(new URL(where(c).url).host) || n.title.endsWith(` · ${c.kitchen}`));
 
 /** Opens the display in the chef's canvas holding the owner key (CANVAS-3 in canvas.ts): in his Your view frame after
- *  Results, beside the Executive chef frame, making either frame when the canvas has none; it closes a display window
- *  already in Your view (it may hold no key), the new one keeping its size when the chef made it bigger, opens Results
- *  when Your view has none, then tidies the cooks under both. Both frames are this kitchen's own (CANVAS-5): the
- *  Executive chef frame holding the terminal this runs in, and the Your view frame holding this kitchen's display. The
- *  display's size is put back once more at the end when anything left it smaller. */
+ *  Results, beside the Executive chef frame when made, then tidies the cooks. A board above the resize limit
+ *  cannot be replaced at its current size, so leave it in place. */
 async function openInCanvas(c, at) {
   const { canvas: cv, kitchen } = await chef();
   const run = (args) => canvas(...args);
@@ -410,6 +407,8 @@ async function openInCanvas(c, at) {
   const session = process.env.NODETERM_NODE_ID ?? null;
   const frame = cv.topOf(before, { session, display }).view;
   const old = frame ? before.filter((n) => n.parent === frame.id && display(n)) : [];
+  const oversized = old.find((n) => n.w > cv.RESIZE_LIMIT.width || n.h > cv.RESIZE_LIMIT.height);
+  if (oversized) fail(`the display is ${oversized.w} by ${oversized.h}, above nodeterm's resize limit; left in place`, `${DASH} open to open a separate tab`, "display-too-large");
   const made = opened(at, before);
   const had = frame && before.find((n) => n.parent === frame.id && isResults(n));
   const results = had ?? opened(new URL("results", where(c).url).href);
@@ -423,12 +422,10 @@ async function openInCanvas(c, at) {
     fail(e.message, `${DASH} open --canvas`, e.code ?? "canvas-call");
   }
   const now = cv.list(run).find((n) => n.id === made.id);
-  const width = Math.max(now?.w ?? 0, cv.DISPLAY.width);
-  const height = Math.max(now?.h ?? 0, cv.DISPLAY.height);
-  if (now && (now.w < width || now.h < height)) canvas("resize", `--nodes=${made.id}`, `--width=${width}`, `--height=${height}`);
+  if (!now) fail("the display window is no longer on the canvas", `${DASH} open --canvas`, "canvas-call");
   const replaced = old.length ? `, in place of ${old.length === 1 ? "the display window" : `${old.length} display windows`} there` : "";
   const framed = frames.length ? `; made the ${frames.join(" and ")} frame${frames.length > 1 ? "s" : ""}` : "";
-  console.log(`opened the display in ${VIEW}, ${width} by ${height}, holding the owner key${replaced}${had ? "" : "; opened Results"}${framed}`);
+  console.log(`opened the display in ${VIEW}, ${now.w} by ${now.h}, holding the owner key${replaced}${had ? "" : "; opened Results"}${framed}`);
 }
 
 /** Opens the page holding the owner key: in the default browser, or with --canvas in the chef's canvas. macOS asks
