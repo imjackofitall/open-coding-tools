@@ -22,8 +22,9 @@ export type BoardOptions = {
   line?: LineOptions | null;
 };
 
-/** The board's section: the deck, and the kitchen line when the kitchen names its records. `at`: the clock. */
-export type Board = Deck & { at: number; line: Line | null };
+/** The board's section: the deck, and the kitchen line when the kitchen names its records. `at`: the clock;
+ *  `chef`: the human the page acts as, named in its words ("Ben looks at it"). */
+export type Board = Deck & { at: number; line: Line | null; chef: string };
 
 /** Newest change first in every lane, so a card just moved is at the top of its new lane. */
 const newest = (a: { updated: string; id: string }, b: { updated: string; id: string }) => b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id);
@@ -46,7 +47,7 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
             const at = s.now as number;
             const deck = readDeck(s.cards as never, dir);
             const ln = kitchen ? kitchen.derive(s as Record<string, unknown>, at) : null;
-            return deck.ok ? { ...deck, cards: [...deck.cards].sort(newest), at, line: ln } : { ...deck, at, line: ln };
+            return deck.ok ? { ...deck, cards: [...deck.cards].sort(newest), at, line: ln, chef } : { ...deck, at, line: ln, chef };
           }
         : () => {
             throw new Error("board: a derive ran in the browser");

@@ -388,7 +388,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
           }}
         />
       )}
-      {card && <Sheet key={card.id} c={card} write={write} onClose={() => show(null)} onMove={move} onSaid={setSaid} />}
+      {card && <Sheet key={card.id} c={card} chef={s.ok ? s.chef : ""} write={write} onClose={() => show(null)} onMove={move} onSaid={setSaid} />}
     </>
   );
 }
@@ -909,10 +909,10 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
   );
 }
 
-type SheetProps = { c: Card; write: Write; onClose: () => void; onMove: (c: Card, to: Status | undefined) => Promise<void>; onSaid: (s: Said) => void };
+type SheetProps = { c: Card; chef: string; write: Write; onClose: () => void; onMove: (c: Card, to: Status | undefined) => Promise<void>; onSaid: (s: Said) => void };
 
 /** An open card. [ and ] move it here too, when the keyboard is not in a field. */
-function Sheet({ c, write, onClose, onMove, onSaid }: SheetProps) {
+function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
   const ref = useModal(true);
   const [mode, setMode] = useState<"read" | "edit" | "split">("read");
   const [why, setWhy] = useState("");
@@ -974,7 +974,7 @@ function Sheet({ c, write, onClose, onMove, onSaid }: SheetProps) {
               ) : (
                 <p className="board-none">No checks yet. A card needs one before it is Ready.</p>
               )}
-              <AddCheck act={act} />
+              <AddCheck act={act} chef={chef} />
             </section>
             <section>
               <h3>Size</h3>
@@ -1092,7 +1092,7 @@ function Check({ i }: { i: Item }) {
 
 type Act = (action: string, input: Record<string, unknown>) => Promise<Written>;
 
-function AddCheck({ act }: { act: Act }) {
+function AddCheck({ act, chef }: { act: Act; chef: string }) {
   const [f, setF] = useState({ text: "", how: "look" as Item["how"], command: "" });
   const add = async (e: FormEvent) => {
     e.preventDefault();
@@ -1108,10 +1108,11 @@ function AddCheck({ act }: { act: Act }) {
           <input value={f.text} autoComplete="off" placeholder="The board opens in under 100 ms" onChange={(e) => setF({ ...f, text: e.target.value })} />
         </span>
       </label>
-      <p className="board-how" role="radiogroup" aria-label="How it is checked">
+      <p className="board-how" role="radiogroup" aria-labelledby="board-how">
+        <span id="board-how">How is it checked?</span>
         {(["look", "command"] as const).map((h) => (
           <label key={h}>
-            <input type="radio" name="board-how" checked={f.how === h} onChange={() => setF({ ...f, how: h })} /> {h === "look" ? "You look" : "A command"}
+            <input type="radio" name="board-how" checked={f.how === h} onChange={() => setF({ ...f, how: h })} /> {h === "look" ? `${chef} looks at it` : "A command proves it"}
           </label>
         ))}
       </p>

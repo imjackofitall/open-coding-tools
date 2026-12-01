@@ -25,6 +25,7 @@ const section: Board = {
   cards: [review, base, done],
   problems: [],
   at,
+  chef: "Ben",
   line: {
     cooks: {
       ok: true,
