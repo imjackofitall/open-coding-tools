@@ -195,3 +195,18 @@ test("GATE-9 only what is staged decides the invariants check", () => {
   assert.match(r.stderr, /invariants check fails on what this commit stages[\s\S]*WIP-1/);
   assert.equal(head(), before);
 });
+
+test("GATE-10 the gate copies the commit into a folder Spotlight never indexes", () => {
+  // Its own temp folder, so what the gate leaves there is all that is there.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gate-tmp-"));
+  try {
+    fs.writeFileSync(path.join(k, "notes.md"), "clean\n");
+    git("add", "notes.md");
+    const r = spawnSync("git", ["-C", k, "commit", "-q", "-m", "notes"], { encoding: "utf8", env: { ...process.env, TMPDIR: tmp } });
+    assert.equal(r.status, 0, r.stderr);
+    // The copy is gone; only its unindexed parent stays.
+    assert.deepEqual(fs.readdirSync(tmp, { recursive: true }), ["jstack-gate.noindex"]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

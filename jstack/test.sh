@@ -11,11 +11,12 @@ cd "$(dirname "$0")/.."
 # Untracked fixtures, other cooks' half-done edits and other runs in this tree must not decide a result. So
 # --at makes a detached worktree of <ref>, links this checkout's node_modules in (no install), runs that
 # commit's own test.sh there, and removes the worktree however the run ends. A failing run's logs are kept.
+# The worktree goes under a folder ending .noindex, which Spotlight never indexes: a whole tree per run is churn.
 if [ "${1-}" = --at ]; then
   [ -n "${2-}" ] || { echo "usage: jstack/test.sh [--at <ref>]" >&2; exit 2; }
   sha=$(git rev-parse --verify --quiet "$2^{commit}") || { echo "--at: $2 is not a commit here" >&2; exit 2; }
-  wt=.scratch/at/$sha-$$
-  mkdir -p .scratch/at
+  wt=.scratch/at.noindex/$sha-$$
+  mkdir -p .scratch/at.noindex
   git worktree add --quiet --detach "$wt" "$sha" || exit 2
   trap 'git worktree remove --force "$wt"' EXIT
   trap 'exit 130' INT TERM HUP
