@@ -754,7 +754,9 @@ function dependencies(root: string, dir: string, subs: readonly string[]) {
 // slice's gitlink names, with the same refusals as main (not-on-main, not-current, would-overwrite), and only then
 // main. A refusal anywhere MUST leave every main and every file as they were, putting back a submodule already moved.
 // Scenario: WHEN the slice moves a submodule whose main has a commit the slice's does not THEN land refuses and neither main moves; once the cook merges it in, both fast-forward.
+// Scenario: WHEN the slice's gitlink names a commit only the submodule's remote has THEN land refuses with a fix line that, run where land ran, fetches it, and land then goes through.
 // Relied on: STATION-5 a station's submodules are worktrees of the main checkout's, and land moves them before main
+// Relied on: STATION-5 a gitlink only the submodule's remote has is refused with a fix line that works
 const LAND_LOCK = "jstack-land.lock";
 type Move = { repo: string; where: string; from: string; to: string };
 
@@ -805,8 +807,14 @@ function land(root: string, slice: string, at: (p: string) => string) {
       const p = raw[i + 1];
       const repo = path.join(root, p);
       const where = `${p}: `;
-      if (!fs.existsSync(path.join(repo, ".git")) || !rev(repo, subTo))
-        throw new StationError(REFUSED, "submodule-missing", `${branch} moves ${p} to ${subTo.slice(0, 12)}, which the main checkout's ${p} does not have`, `git -C ${at(repo)} fetch ${at(path.join(station, p))} ${subTo}`);
+      // The station's submodule shares the main checkout's object store, so only the submodule's remote can have the
+      // commit; an uninitialised submodule is cloned first.
+      if (!fs.existsSync(path.join(repo, ".git")))
+        throw new StationError(REFUSED, "submodule-missing", `${branch} moves ${p}, which the main checkout has not initialised`, `git -C ${at(root)} submodule update --init -- ${q(p)}`);
+      if (!rev(repo, subTo)) {
+        const remote = gitAt(repo, "config", "--get", `branch.${MAIN}.remote`).stdout.trim() || "origin";
+        throw new StationError(REFUSED, "submodule-missing", `${branch} moves ${p} to ${subTo.slice(0, 12)}, which the main checkout's ${p} does not have`, `git -C ${at(repo)} fetch ${q(remote)} ${subTo}`);
+      }
       if (!onMain(repo)) throw new StationError(REFUSED, "not-on-main", `${where}the main checkout's ${p} is not on ${MAIN}`, `git -C ${at(repo)} switch ${MAIN}`);
       const subFrom = rev(repo, `refs/heads/${MAIN}`);
       if (subFrom === subTo) continue;

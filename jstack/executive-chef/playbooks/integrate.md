@@ -39,7 +39,8 @@ already moved.
      up to three tries. It runs the suite again unless main's new commits touch only records (`work/`,
      `plans/`, `.plans/`) and none of the slice's own files. Main still moving after three tries: refused
      (`main-kept-moving`); land it again once main is still.
-   - pushes each submodule the slice moved, then main, and main only once every submodule is pushed.
+   - pushes each submodule whose main is ahead of its remote, whichever landing moved it, then main, and main
+     only once every such submodule is pushed: a gitlink its submodule's remote lacks breaks every fresh clone.
    - rebuilds and restarts the chef's display when the landing changes the display's code (the dashboard
      folder), with kitchen.config's `[display]` `rebuild` command, and says what it did. A failed rebuild is
      an issue (`rebuild-failed`, with the rebuild's last lines); the landing stands. Run the command yourself
