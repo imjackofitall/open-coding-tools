@@ -18,8 +18,29 @@ const block: CSSProperties = { display: "block", marginTop: ".3rem" };
 export default function AgentsView({ section: s }: ViewProps<Agents>) {
   const c = s.counts;
   const stuckAfter = s.stuckAfter < 3600 ? `${Math.round(s.stuckAfter / 60)} min` : `${Math.round(s.stuckAfter / 3600)} h`;
+  const needing = s.rows.filter((r) => r.state === "needs-you" || r.state === "stuck" || r.state === "failed");
   return (
     <>
+      {/* The headline first: which agents need the chef and why, or that none does. */}
+      {s.rows.length > 0 && (
+        <p className="lede">
+          {needing.length ? (
+            <>
+              <b>
+                {needing.length} {needing.length === 1 ? "agent needs" : "agents need"} you
+              </b>
+              : {needing.map((r) => `${r.name} ${WORD[r.state]}${r.note ? ` (${r.note.charAt(0).toLowerCase()}${r.note.slice(1)})` : ""}`).join("; ")}. Answer it, wake it, or end its session.
+            </>
+          ) : (
+            <>
+              <b>
+                {c.working} of {s.rows.length} working
+              </b>
+              . Nothing here waits on you.
+            </>
+          )}
+        </p>
+      )}
       {s.missing.map((m) => <Missing key={m.file} file={m.file} why={m.why} />)}
       {s.pending && !s.rows.length ? (
         <Empty>Reading agents…</Empty>

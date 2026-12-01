@@ -30,11 +30,13 @@ import {
   liveOf,
   matches,
   passed,
+  priorityOf,
   type Prefs,
   readPrefs,
   type SortKey,
   SORTS,
   sortCards,
+  todoOf,
   typedId,
   VERDICT_WORD,
   waitingOnYou,
@@ -52,11 +54,13 @@ type Move = (c: Card, to: Status | undefined) => Promise<void>;
 const NONE: Record<Status, string> = {
   idea: "Press n to add an idea.",
   ready: "Nothing ready for an agent.",
-  doing: "No agent is on anything.",
+  doing: "No card is being worked on.",
   review: "Nothing to check.",
   done: "Nothing done yet.",
 };
-const PREFS = "dash.board";
+// Versioned: the default sort became priority, and a choice saved before then said "Last changed" only because it
+// was the default.
+const PREFS = "dash.board.2";
 const FIND = "dash.board.find";
 /** The search filters once per burst of keys, as makersketch's does. */
 const SEARCH_MS = 150;
@@ -81,6 +85,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   // The card a jump went to: drawn whatever the filters say, then focused and flashed.
   const [jumped, setJumped] = useState<{ id: string; n: number } | null>(null);
   const lanes = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const later = useRef<ReturnType<typeof setTimeout>>(undefined);
   const ids = useRef<string[]>([]);
@@ -155,6 +160,33 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
     const t = setTimeout(() => el.classList.remove("flash"), 1600);
     return () => clearTimeout(t);
   }, [jumped]);
+
+  // A long lane, and the kitchen panel, scroll on their own and end at the window's foot, so nothing on the first
+  // screen is below the fold. Measured, because the heading, the bar and the strip above them vary in height.
+  useEffect(() => {
+    const fit = () => {
+      const box = wrap.current;
+      if (!box) return;
+      // What the page draws under the board: each enclosing sheet's padding and edge.
+      let below = 0;
+      for (let el = box.parentElement; el && el !== document.body; el = el.parentElement) {
+        const st = getComputedStyle(el);
+        below += parseFloat(st.paddingBottom) + parseFloat(st.borderBottomWidth);
+      }
+      const foot = innerHeight - below - scrollY;
+      const room = (el: Element | null | undefined, after = 0) => el && `${Math.max(320, Math.floor(foot - el.getBoundingClientRect().top - after))}px`;
+      const main = box.querySelector(".board-main")?.getBoundingClientRect();
+      const ln = lanes.current?.getBoundingClientRect();
+      const set = (name: string, v: string | null | undefined) => (v ? box.style.setProperty(name, v) : box.style.removeProperty(name));
+      set("--lanes-max", room(lanes.current, main && ln ? main.bottom - ln.bottom : 0));
+      set("--side-max", room(box.querySelector(".board-side")));
+    };
+    fit();
+    const seen = new ResizeObserver(fit);
+    seen.observe(document.body);
+    addEventListener("resize", fit);
+    return () => (seen.disconnect(), removeEventListener("resize", fit));
+  }, []);
 
   const show = (id: string | null) => {
     if (!id && open) setFocus(open);
@@ -234,10 +266,16 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
               value={find}
               onChange={(e) => search(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && (find ? search("", true) : e.currentTarget.blur())}
-              placeholder="Search cards, Done too"
+              placeholder="Search cards"
               autoComplete="off"
               spellCheck={false}
             />
+            {/* Inside the field, so a count never widens the bar onto a second row. */}
+            {words.length > 0 && (
+              <span className="board-count" role="status">
+                {shown.length === 1 ? "1 card" : `${shown.length} cards`}
+              </span>
+            )}
             {find ? (
               <button type="button" className="board-clear" aria-label="Clear search" onClick={() => (search("", true), field.current?.focus())}>
                 <X aria-hidden size={14} strokeWidth={2.4} />
@@ -246,7 +284,6 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
               <kbd aria-hidden>/</kbd>
             )}
           </label>
-          {words.length > 0 && <span role="status">{shown.length === 1 ? "1 card" : `${shown.length} cards`}</span>}
           {missed && <span className="board-said bad">No card {missed}</span>}
         </form>
         <div className="board-group" role="group" aria-label="Filter">
@@ -283,7 +320,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
       <p className={`board-said${said?.bad ? " bad" : ""}`} role="status">
         {said?.text}
       </p>
-      <div className={`board-wrap${line ? " with-line" : ""}`}>
+      <div className={`board-wrap${line ? " with-line" : ""}`} ref={wrap}>
         <div className="board-main" onKeyDown={keys}>
           {!s.ok ? (
             s.pending ? (
@@ -299,15 +336,22 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
                   <Hand aria-hidden size={20} strokeWidth={2} /> Waiting on you <span className="count">{strip.length}</span>
                 </h2>
                 {strip.length ? (
-                  <ul>{strip.map((c) => face(c, true, true))}</ul>
+                  <>
+                    <p className="board-todo">{todoOf(strip)}.</p>
+                    <ul>{strip.map((c) => face(c, true, true))}</ul>
+                  </>
                 ) : (
-                  <p className="board-none">Nothing waits on you{none}: no card to mark Ready or Done, no check to sign off, no suggestion to answer.</p>
+                  <p className="board-none">Nothing waits on you{none}: no card to mark Ready or Done, no check to sign off, no suggestion to answer, no proposal to approve.</p>
                 )}
               </section>
               {prefs.view === "list" ? (
                 <List cards={lanesShown.flatMap((st) => shown.filter((c) => c.status === st))} onOpen={show} />
               ) : (
-                <div className="board-lanes" ref={lanes} style={{ "--lanes": lanesShown.length } as CSSProperties}>
+                <div
+                  className="board-lanes"
+                  ref={lanes}
+                  style={{ "--cols": lanesShown.map((st) => (shown.some((c) => c.status === st) ? "minmax(0, 2fr)" : "minmax(0, 1fr)")).join(" ") } as CSSProperties}
+                >
                   {lanesShown.map((st) => {
                     const here = shown.filter((c) => c.status === st);
                     return (
@@ -372,15 +416,25 @@ function step(card: HTMLElement, key: string): HTMLElement | null | undefined {
   return at < 0 ? undefined : to[key]?.();
 }
 
-/** A menu button: its list of choices opens under it. Escape, a choice or a click elsewhere closes it. */
+/** A menu button: its list of choices opens under it. Escape, a choice, a click elsewhere or a scroll closes it.
+ *  The list is placed against the window, so a lane that scrolls on its own never clips it. */
 function Menu<T extends string>({ label, value, options, onChange, trigger, className = "" }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; trigger?: ReactNode; className?: string }) {
-  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<CSSProperties | null>(null);
+  const open = at !== null;
+  const setOpen = (on: boolean) => {
+    const r = box.current?.getBoundingClientRect();
+    // A card's menus open leftwards from its right edge, the bar's rightwards.
+    setAt(on && r ? (box.current?.closest(".board-controls") ? { top: r.bottom + 4, right: innerWidth - r.right } : { top: r.bottom + 4, left: r.left }) : null);
+  };
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setAt(null);
+    const moved = () => setAt(null);
     addEventListener("pointerdown", away);
-    return () => removeEventListener("pointerdown", away);
+    addEventListener("scroll", moved, true);
+    addEventListener("resize", moved);
+    return () => (removeEventListener("pointerdown", away), removeEventListener("scroll", moved, true), removeEventListener("resize", moved));
   }, [open]);
   const current = options.find((o) => o.value === value)?.label ?? label;
   return (
@@ -403,7 +457,7 @@ function Menu<T extends string>({ label, value, options, onChange, trigger, clas
         )}
       </button>
       {open && (
-        <span className="board-pop" role="menu" aria-label={label}>
+        <span className="board-pop" role="menu" aria-label={label} style={at ?? undefined}>
           {options.map((o) => (
             <button key={o.value} type="button" role="menuitemradio" aria-checked={o.value === value} onClick={() => (setOpen(false), onChange(o.value))}>
               {o.label}
@@ -477,11 +531,13 @@ function Progress({ c }: { c: Card }) {
 
 type FaceProps = { c: Card; tab: boolean; copy?: boolean; compact: boolean; live: Live; onOpen: (id: string) => void; onMove: Move; onCopy: (c: Card, what: "id" | "path") => void };
 
-/** A card on the board: its id, what is for you, More and its lane on the head; the title in two lines; the live
- *  line from the kitchen's records; its checks as segments; who is on it. Compact off adds its words and checks. */
+/** A card on the board: its id, its priority, what is for you, More and its lane on the head; the title in two
+ *  lines; the live line from the kitchen's records; its checks as segments; who is on it. Compact off adds its words
+ *  and checks. Its copy in Waiting on you is short: id, priority, title and, in words, what waits on the chef. */
 function Face({ c, tab, copy, compact, live, onOpen, onMove, onCopy }: FaceProps) {
   const asks = asksOf(c);
   const n = forYou(c);
+  const pri = priorityOf(c);
   return (
     <li
       className={`board-card sk${n ? " tint needs" : ""}${compact ? "" : " full"}`}
@@ -495,54 +551,71 @@ function Face({ c, tab, copy, compact, live, onOpen, onMove, onCopy }: FaceProps
     >
       <div className="board-head">
         <code className="board-id">{c.id}</code>
-        {n > 0 && (
+        {pri && (
+          <span className={`board-pri${pri.proposed ? " proposed" : ""}`} data-tip={pri.proposed ? `Proposed priority ${pri.p}: yours to set` : `Priority ${pri.p}`}>
+            {pri.p}
+            {pri.proposed && <small> proposed</small>}
+          </span>
+        )}
+        {n > 0 && !copy && (
           <button type="button" className="board-for-you" data-tip={asks.map((a) => a.what).join("; ")} onClick={() => onOpen(c.id)}>
             {n} for you
           </button>
         )}
-        <span className="board-controls">
-          <Menu
-            label={`${c.id} more`}
-            className="board-more"
-            value=""
-            options={[
-              { value: "id", label: "Copy id" },
-              { value: "path", label: "Copy path" },
-            ]}
-            onChange={(v) => v && onCopy(c, v as "id" | "path")}
-            trigger={<Ellipsis aria-hidden size={14} strokeWidth={2} />}
-          />
-          <LaneMove c={c} onMove={onMove} />
-        </span>
-      </div>
-      <p className="board-title">{c.title}</p>
-      {(live.text || live.last) && (
-        <p className="board-live">
-          <b>Live</b> {live.text}
-          {live.text && live.last && " · "}
-          {live.last && (
-            <>
-              {live.last.by} {live.last.text}, <Age since={Date.parse(live.last.at)} />
-            </>
-          )}
-        </p>
-      )}
-      {!compact && c.body.trim() && <p className="board-about">{c.body.trim().split(/\n\s*\n/)[0]}</p>}
-      {!compact && c.acceptance.length > 0 && (
-        <p className="board-about">
-          <b>Done when</b> {c.acceptance.map((i) => i.text).join("; ")}
-        </p>
-      )}
-      <Progress c={c} />
-      <p className="board-foot">
-        {c.agent && (
-          <span className="board-who">
-            <Bot aria-hidden size={14} strokeWidth={2.2} /> {c.agent}
+        {!copy && (
+          <span className="board-controls">
+            <Menu
+              label={`${c.id} more`}
+              className="board-more"
+              value=""
+              options={[
+                { value: "id", label: "Copy id" },
+                { value: "path", label: "Copy path" },
+              ]}
+              onChange={(v) => v && onCopy(c, v as "id" | "path")}
+              trigger={<Ellipsis aria-hidden size={14} strokeWidth={2} />}
+            />
+            <LaneMove c={c} onMove={onMove} />
           </span>
         )}
-        <span className="board-area">{c.area}</span>
-        {c.size && <span className="board-size">{c.size}</span>}
-      </p>
+      </div>
+      <p className="board-title">{c.title}</p>
+      {copy && (
+        <p className="board-wants">
+          <b>For you</b> {asks.map((a) => a.what).join("; ")}
+        </p>
+      )}
+      {copy ? null : (
+        <>
+          {(live.text || live.last) && (
+            <p className="board-live">
+              <b>Live</b> {live.text}
+              {live.text && live.last && " · "}
+              {live.last && (
+                <>
+                  {live.last.by} {live.last.text}, <Age since={Date.parse(live.last.at)} />
+                </>
+              )}
+            </p>
+          )}
+          {!compact && c.body.trim() && <p className="board-about">{c.body.trim().split(/\n\s*\n/)[0]}</p>}
+          {!compact && c.acceptance.length > 0 && (
+            <p className="board-about">
+              <b>Done when</b> {c.acceptance.map((i) => i.text).join("; ")}
+            </p>
+          )}
+          <Progress c={c} />
+          <p className="board-foot">
+            {c.agent && (
+              <span className="board-who">
+                <Bot aria-hidden size={14} strokeWidth={2.2} /> {c.agent}
+              </span>
+            )}
+            <span className="board-area">{c.area}</span>
+            {c.size && <span className="board-size">{c.size}</span>}
+          </p>
+        </>
+      )}
     </li>
   );
 }
@@ -653,16 +726,24 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
           const busy = v.filter((c) => c.state !== "done" && c.state !== "ended");
           return (
             <>
+              {/* What each cook is on, in words: its brief's title, else its task in hand. Its code comes after. */}
               <ul className="board-cooks">
-                {busy.map((c) => (
-                  <li key={c.name} className={c.state}>
-                    <span className="board-cook">
-                      <b>{c.name}</b> <span className="board-state">{COOK_WORD[c.state]}</span>
-                      {c.since !== null && <span className="board-time"> · last change {clockTime(c.since, at)}</span>}
-                    </span>
-                    <span className="board-doing">{c.note ?? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)`}</span>
-                  </li>
-                ))}
+                {busy.map((c) => {
+                  const what = c.title ?? c.doing ?? c.name;
+                  const task = c.note ?? (c.title ? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)` : `${c.done} of ${c.total} done`);
+                  return (
+                    <li key={c.name} className={c.state}>
+                      <span className="board-cook">
+                        <b>{what}</b> <span className="board-state">{COOK_WORD[c.state]}</span>
+                      </span>
+                      <span className="board-doing">
+                        {task}
+                        {c.since !== null && ` · last change ${clockTime(c.since, at)}`}
+                        {what !== c.name && ` · ${c.name}`}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
               {(
                 [
@@ -673,9 +754,19 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
                 const these = v.filter((c) => c.state === st);
                 return (
                   these.length > 0 && (
-                    <p key={st} className="board-group-line">
-                      <b>{name}</b> ({these.length}): {these.map((c) => c.name).join(", ")}
-                    </p>
+                    <details key={st} className="board-group-line">
+                      <summary>
+                        <b>{name}</b> ({these.length})
+                      </summary>
+                      <ul className="board-names">
+                        {these.map((c) => (
+                          <li key={c.name}>
+                            {c.title ?? c.name}
+                            {c.title && <span className="board-code"> · {c.name}</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
                   )
                 );
               })}
@@ -684,38 +775,41 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
         })}
       </section>
       <section aria-labelledby="board-plates">
-        <h3 id="board-plates">Lane verdicts</h3>
+        <h3 id="board-plates">Independent checks</h3>
         {show(l.plates, (v) => {
-          if (!v.length) return <p className="board-none">No lane has judged a plate yet.</p>;
+          if (!v.length) return <p className="board-none">No one has checked a plate yet.</p>;
           const trouble = v.filter((p) => p.verdict !== "PASS");
           const passed = v.filter((p) => p.verdict === "PASS");
+          // The slice and commit follow the words, small, for the reader who wants them.
+          const code = (p: (typeof v)[number]) => {
+            const said = [p.title && p.slice, p.commit && `at ${p.commit}`].filter(Boolean).join(" ");
+            return said && <span className="board-code">{said}</span>;
+          };
           return (
             <>
               {trouble.length > 0 && (
                 <ul className="board-trouble">
                   {trouble.map((p) => (
                     <li key={p.slice}>
-                      <b>
-                        {p.slice} {VERDICT_WORD[p.verdict]}
-                      </b>{" "}
-                      at {p.commit ? <span className="board-sha">{p.commit}</span> : "no commit named"}
+                      <b>{p.title ?? p.slice}</b> <span className="board-state">{VERDICT_WORD[p.verdict]}</span>
+                      {code(p)}
                     </li>
                   ))}
                 </ul>
               )}
               {passed.length > 0 && (
-                <>
-                  <p className="board-group-line">
-                    <b>Passed</b> ({passed.length}), each at its commit:
-                  </p>
-                  <ul className="board-passed">
+                <details className="board-group-line">
+                  <summary>
+                    <b>Passed</b> ({passed.length})
+                  </summary>
+                  <ul className="board-names">
                     {passed.map((p) => (
                       <li key={p.slice}>
-                        {p.slice} {p.commit ? <span className="board-sha">{p.commit}</span> : "no commit named"}
+                        {p.title ?? p.slice} {code(p)}
                       </li>
                     ))}
                   </ul>
-                </>
+                </details>
               )}
             </>
           );

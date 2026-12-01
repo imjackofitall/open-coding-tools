@@ -7,7 +7,7 @@ import { describe, expect, it, test } from "vitest";
 import type { Card } from "../../core/cards";
 import own, { modules as ownModules } from "../../dash.config";
 import sampleConfig, { modules as sampleModules } from "../../fixtures/kitchen/dash.config";
-import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, liveOf, readPrefs, typedId, waitingOnYou } from "./face";
+import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, liveOf, plainLog, priorityOf, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
 import { board } from "./index";
 
 const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
@@ -28,6 +28,7 @@ describe("board derive", () => {
     if (!s.ok) throw new Error(s.why);
     expect(s.problems).toEqual([]);
     expect(s.cards.map((c) => [c.id, c.status])).toEqual([
+      ["PS-7", "idea"],
       ["PS-5", "review"],
       ["PS-4", "doing"],
       ["PS-3", "ready"],
@@ -46,7 +47,7 @@ describe("board derive", () => {
   });
 });
 
-test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off and suggestions to answer, and nothing else", () => {
+test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, suggestions to answer and proposals, and nothing else", () => {
   const cards = [
     card({ id: "A-1", status: "ready", agent: null, acceptance: [claimed("a1")].map((i) => ({ ...i, claim: null })) }),
     card({ id: "A-2", status: "idea", agent: null, acceptance: [{ ...claimed("a1"), claim: null }] }),
@@ -54,44 +55,69 @@ test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off an
     card({ id: "A-4", status: "review", acceptance: [claimed("a1"), claimed("a2")] }),
     card({ id: "A-5", status: "done", agent: null }),
     card({ id: "A-6", status: "idea", agent: null }),
+    // An agent proposed it; once the chef gives it a priority it is theirs, and no longer waits.
+    card({ id: "A-7", status: "idea", agent: "executive chef" }),
+    card({ id: "A-8", status: "idea", agent: "executive chef", priority: "P1" }),
   ];
   expect(waitingOnYou(cards).map((c) => [c.id, asksOf(c).map((a) => a.what), forYou(c)])).toEqual([
     ["A-4", ["mark Done", "2 checks to sign off"], 3],
     ["A-3", ["2 suggestions to answer"], 2],
     ["A-2", ["mark Ready"], 1],
+    ["A-7", ["proposed, waiting for you to refine or approve"], 1],
   ]);
+  expect(todoOf(cards)).toBe("Mark 1 card Done, sign off 2 checks, answer 2 suggestions, mark 1 card Ready and refine or approve 1 proposed card");
+  expect(todoOf([cards[0]!])).toBeNull();
 
-  // The sample: PS-5 is back for review with a check to sign off, PS-4 has a claimed check, PS-2 a suggestion.
+  // The sample: PS-5 is back for review with a check to sign off, PS-4 has a claimed check, PS-2 a suggestion, and
+  // the executive chef proposed PS-7.
   if (!s.ok) throw new Error(s.why);
   expect(waitingOnYou(s.cards).map((c) => [c.id, forYou(c)])).toEqual([
     ["PS-5", 2],
     ["PS-4", 1],
     ["PS-2", 2],
+    ["PS-7", 1],
   ]);
-  expect(module.badge?.(s)).toBe(3);
-  expect(module.tile?.(s)).toMatchObject({ value: 3, tone: "warn", metric: { value: 1, unit: "ready" } });
+  expect(module.badge?.(s)).toBe(4);
+  // The Overview's tile says the count and what it is, never "waiting on you" over another number.
+  expect(module.tile?.(s)).toEqual({
+    label: "Mark 1 card Done, sign off 2 checks, answer 1 suggestion, mark 1 card Ready and refine or approve 1 proposed card",
+    value: 4,
+    tone: "warn",
+    metric: { value: 4, unit: "cards wait on you" },
+  });
+  expect(module.tile?.({ ...s, cards: [] })).toMatchObject({ label: "Nothing waits on you", value: 0, tone: "ok", metric: { value: 0 } });
   expect(module.text(s)[0]).toEqual(["waiting on you", "PS-5", "Preset names keep their accents", "mark Done; 1 check to sign off"]);
 });
 
-test("BOARD-5 the board opens as lanes with Compact on and Done and the list off, and keeps the chef's choices", () => {
+test("BOARD-5 the board opens as lanes by priority with Compact on and Done and the list off, and keeps the chef's choices", () => {
   expect([own.modules[0], sampleConfig.modules[0], ownModules[0]?.id, sampleModules[0]?.id]).toEqual(["board", "board", "board", "board"]);
-  expect(DEFAULT_PREFS).toEqual({ view: "board", sort: "changed", area: "", needs: false, compact: true, done: false });
+  expect(DEFAULT_PREFS).toEqual({ view: "board", sort: "priority", area: "", needs: false, compact: true, done: false });
   expect(readPrefs(null)).toEqual(DEFAULT_PREFS);
   expect(readPrefs("not json")).toEqual(DEFAULT_PREFS);
   expect(readPrefs(JSON.stringify({ view: "list", sort: "title", area: "studio", needs: true, compact: false, done: true }))).toEqual({ view: "list", sort: "title", area: "studio", needs: true, compact: false, done: true });
   // A saved value the board doesn't know falls back, never to the list.
-  expect(readPrefs(JSON.stringify({ view: "table", sort: "priority" }))).toEqual(DEFAULT_PREFS);
+  expect(readPrefs(JSON.stringify({ view: "table", sort: "urgency" }))).toEqual(DEFAULT_PREFS);
+  // P0 first; a priority proposed in the card's words counts until the chef sets one; none comes last.
+  const proposed = card({ id: "B-2", body: "Why it matters.\n\nProposed priority: P1. The chef sets it." });
+  const byPriority = [card({ id: "B-1" }), proposed, card({ id: "B-3", priority: "P2" }), card({ id: "B-4", priority: "P0" })];
+  expect(sortCards(byPriority, DEFAULT_PREFS.sort).map((c) => c.id)).toEqual(["B-4", "B-2", "B-3", "B-1"]);
+  expect([priorityOf(proposed), priorityOf({ ...proposed, priority: "P3" }), priorityOf(card({}))]).toEqual([{ p: "P1", proposed: true }, { p: "P3", proposed: false }, null]);
+  // Waiting on you follows the same order: of ten proposals, P0 first, then by id in number order (KT-2 before KT-10).
+  const proposals = ["KT-10", "KT-2", "KT-1"].map((id, n) => card({ id, status: "idea", agent: "executive chef", body: `Proposed priority: P${n ? 0 : 1}.` }));
+  expect(waitingOnYou(proposals).map((c) => c.id)).toEqual(["KT-1", "KT-2", "KT-10"]);
 });
 
 test("BOARD-6 the live line says the card's cook, lane verdict and last logged step, from records only", () => {
-  const c = card({ id: "PS-4", body: "typed by a human, never shown live", log: [{ at: "2026-11-30T10:00:00Z", by: "claude", text: "claimed a1 pass" }], acceptance: [claimed("a1")] });
-  const cook = { name: "PS-4", state: "working" as const, since: 1, doing: "Write the parser", done: 1, total: 3 };
-  const plate = { slice: "PS-4", verdict: "ISSUES" as const, commit: null, at: null, from: "work/lanes/PS-4/verdict.md" };
-  expect(liveOf(c, [cook], [plate])).toEqual({ text: "PS-4 working: Write the parser (1 of 3) · lane issues at no commit named", last: c.log[0] });
+  const c = card({ id: "PS-4", body: "typed by a human, never shown live", log: [{ at: "2026-11-30T10:00:00Z", by: "claude", text: "claimed a1: pass" }], acceptance: [claimed("a1")] });
+  const cook = { name: "PS-4", title: null, state: "working" as const, since: 1, doing: "Write the parser", done: 1, total: 3 };
+  const plate = { slice: "PS-4", title: null, verdict: "ISSUES" as const, commit: "c539697", at: null, from: "work/lanes/PS-4/verdict.md" };
+  // In words: no check or suggestion by its id, no commit.
+  const said = { ...c.log[0]!, text: "claimed a check passes" };
+  expect(liveOf(c, [cook], [plate])).toEqual({ text: "its cook is working: Write the parser (1 of 3) · independent check found issues", last: said });
   // No cook named for it: what its claims say.
-  expect(liveOf(c, [{ ...cook, name: "line-1" }], [])).toEqual({ text: "claude is on it. 1 to check.", last: c.log[0] });
+  expect(liveOf(c, [{ ...cook, name: "line-1" }], [])).toEqual({ text: "claude is on it. 1 to check.", last: said });
   expect(liveOf(card({ status: "idea", agent: null }), [], [])).toEqual({ text: null, last: null });
-
+  expect(["suggested s1", "verified a2: fail", "added a3", "accepted s1", "moved to review"].map(plainLog)).toEqual(["suggested a change", "failed a check", "added a check", "accepted a suggestion", "moved to review"]);
   expect(agentLine(card({}))).toBe("claude is on it.");
   expect(agentLine(card({ agent: null }))).toBe("No agent has it yet.");
   expect(agentLine(card({ status: "review", acceptance: [claimed("a1"), claimed("a2", "fail")] }))).toBe("claude says it's done. 2 to check, 1 failing.");

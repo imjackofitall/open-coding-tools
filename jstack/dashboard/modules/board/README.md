@@ -12,25 +12,34 @@ card reader, the rules and the writes are `core/cards`'.
 
 ## What it shows
 
-- **The top bar**, one row: search (`/` puts the keyboard in it, Esc clears it, Enter on a card's id jumps to
-  it), the Area filter and **Needs me**, Sort (last changed, for you, title, size, id), **Compact** (on at first),
-  **Done** (off at first) and **List**, then **New idea**. The browser keeps every choice; the search lasts the
-  tab.
+- **The top bar**, one row from 1280 px wide: search (`/` puts the keyboard in it, Esc clears it, Enter on a
+  card's id jumps to it; the count of cards found shows inside it), the Area filter and **Needs me**, Sort
+  (priority, last changed, for you, title, size, id), **Compact** (on at first), **Done** (off at first) and
+  **List**, then **New idea**. The browser keeps every choice; the search lasts the tab.
 - **Waiting on you**, a strip above the lanes, never a lane: each card in Review (to mark Done), with a claimed
-  check to sign off, with a suggestion to answer, or an idea with a check (to mark Ready). Each is also in its
-  own lane, tinted, with "n for you" on its head. With none, it says so in words (BOARD-1).
+  check to sign off, with a suggestion to answer, an idea with a check (to mark Ready), or an idea an agent
+  proposed that you have not given a priority (to refine or approve). One sentence says it all ("Mark 1 card
+  Done, sign off 2 checks and answer 1 suggestion"), and each card in the strip says what it wants of you. The
+  strip is one row that scrolls on its own. Each card is also in its own lane, tinted, with "n for you" on its
+  head. With none, it says so in words (BOARD-1).
 - **Five lanes**: Ideas, Ready, Doing, Review, and Done while its toggle is on (or a search or a jump finds a done
-  card). Ready and Done are the human's gates. In a lane the card changed last is on top, unless Sort says
-  otherwise.
-- **A card**: its id, "n for you", a More menu (Copy id, Copy path) and its lane, ‹ [Review ▾] ›, whose badge
-  lists the other lanes and whose arrows move it one along. Its title in two lines. A **Live** line made only
-  from records: the cook whose to-do list is named for the card, its lane verdict, else what its claims say,
-  then the last step its log verbs wrote (BOARD-6). Its checks as segments, passed, claimed or failed. Who is on
-  it. With Compact off, the first paragraph of its words and its checks.
+  card). Ready and Done are the human's gates. In a lane P0 is on top, then P1 to P3, then cards with no
+  priority, unless Sort says otherwise (BOARD-5). A long lane scrolls on its own, so it never pushes the rest of
+  the board below the fold.
+- **A card**: its id, its priority, "n for you", a More menu (Copy id, Copy path) and its lane, ‹ [Review ▾] ›,
+  whose badge lists the other lanes and whose arrows move it one along (a narrow lane drops the arrows). A
+  priority the executive chef proposed in the card's words ("Proposed priority: P1") shows dashed, marked
+  proposed, until you set one. Its title in two lines. A **Live** line made only from records, in words: its cook
+  (the to-do list named for the card), its independent check, else what its claims say, then the last step its
+  log verbs wrote, a check or suggestion never named by its id (BOARD-6). Its checks as segments, passed,
+  claimed or failed. Who is on it. With Compact off, the first paragraph of its words and its checks.
 - **In the kitchen**, a narrow panel beside the lanes, as makersketch puts Tests and builds: today's decisions,
   the faults turned into kitchen changes and whether the hypotheses were measured; each cook (working, stuck,
-  idle, done, ended, or a list it can't read) with its last change in local time and its task in progress; and
-  each slice's latest lane verdict and commit (BOARD-2, BOARD-3, BOARD-4).
+  idle, done, ended, or a list it can't read), named by what it is on, with its task in progress and its last
+  change in local time; and each slice's latest independent check. Cooks and plates are named in words by their
+  brief's title (line 1 of `<briefs>/<slice>.md`), else a plate by its lane row's words; the slice code and the
+  commit come after, small (BOARD-2, BOARD-3, BOARD-4, BOARD-8). Done and ended cooks and passed plates fold
+  away under one line each.
 - **The list**, only by the List switch: a row a card, lane by lane (BOARD-5).
 - **An open card.** Your words, as you wrote them. Done when: each check, how it is checked (a command, or you
   look), the agent's claim with its evidence, and your verdict. Suggestions to accept or reject. The log.
@@ -71,10 +80,11 @@ Read every 5 s, measure.ts every 60 s, each through an allowlisted command run f
 |---|---|
 | cards | `<dir>/<area>/cards/*.md`, the `cards` command (shared with verify) |
 | cooks | `[paths.shared] todos` (default `work/todos/`), the `agents-todos` command; `<events>/*.json`, each file's name, modified time and `result`, printed by `node -e` (`board-events`) |
-| lane verdicts | `[paths.shared] trail`, the `trail` command; `find <lanes> -mindepth 2 -maxdepth 2 -name verdict.md -exec grep -H --null -m 1 "" {} +` (`board-lanes`) |
+| lane verdicts | `[paths.shared] trail`, the `trail` command; `find <lanes> -mindepth 2 -maxdepth 2 -name verdict.md -exec grep -H --null -m 1 "" {} +` (`board-lanes`). A verdict file that lane rows cite in their evidence is the verdict of the slices those rows name |
+| names in words | `find <briefs> -maxdepth 1 -name "*.md" -exec grep -H --null -m 1 "" {} +` (`board-briefs`), every 30 s: each brief's first line |
 | today | the trail, `[paths.shared] faults`, and the `board-measure` command |
 
-No events or lanes folder is no events and no verdict files, not a failure.
+No events, lanes or briefs folder is no events, no verdict files and no titles, not a failure.
 
 ## Wiring
 
@@ -90,6 +100,7 @@ const first = board({
     shared: readShared(config.repo.root),
     events: ".scratch/orchestration/events",
     lanes: ".scratch/orchestration/lanes",
+    briefs: ".scratch/orchestration/slices",
     // Or null: the hypotheses then say the kitchen names no measure command.
     measure: ["node", "kitchen/executive-chef/measure.ts", "--json"],
   },

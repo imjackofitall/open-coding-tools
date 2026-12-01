@@ -14,7 +14,7 @@ import type { DashConfig, ModuleDef, Sources, Written } from "../contract";
 import { Age, Badge, Empty, Missing } from "../ui/ui";
 import Appearance from "./appearance";
 import { fromHash, inField, keyAction, keyFor } from "./keys";
-import { useLive, type Phase } from "./live";
+import { reading, useLive, type Phase } from "./live";
 import "./shell.css";
 
 // Loaded after the first paint, out of the initial JS: no tooltip is needed before a hover or focus.
@@ -174,8 +174,8 @@ export function Shell({ config, modules }: ShellProps) {
         <main id="main" tabIndex={-1}>
           {/* The shell draws each module's h1, so it is always the first heading read. Views start at h2. */}
           <h1>{id ? titleOf(modules, id) : config.kitchen}</h1>
-          {/* The module's sheet of paper, filling the rest of the page. */}
-          <div className="sheet sk" key={`sheet-${id}`}>
+          {/* The module's sheet of paper, filling the rest of the page. Busy while its sources are still being read. */}
+          <div className="sheet sk" key={`sheet-${id}`} aria-busy={!!mod && (section === undefined ? phase !== "live" : reading(section))}>
             {!id ? (
               <Missing file="dash.config.ts" why="lists no modules." />
             ) : !mod ? (
@@ -183,7 +183,13 @@ export function Shell({ config, modules }: ShellProps) {
             ) : section === undefined ? (
               <Empty>{phase === "live" ? `The server sent no section for ${id}.` : "Reading the sources…"}</Empty>
             ) : (
-              <Suspense fallback={<Empty>Loading {mod.title}…</Empty>}>
+              <Suspense
+                fallback={
+                  <div aria-busy>
+                    <Empty>Loading {mod.title}…</Empty>
+                  </div>
+                }
+              >
                 <mod.View section={section} write={write} />
               </Suspense>
             )}

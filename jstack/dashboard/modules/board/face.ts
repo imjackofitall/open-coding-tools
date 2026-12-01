@@ -3,11 +3,13 @@
 //
 // Requirement: BOARD-1 Waiting on you holds only the chef's decisions, each card also in its own lane
 // The board SHALL draw, above the lanes and never as a lane, each card that needs the chef: one in Review (to mark
-// Done), one with a claimed check to sign off, one with an open suggestion, and an idea with a check (to mark
-// Ready). Each such card SHALL also stay in its own lane, and say on its head how many things are for the chef.
+// Done), one with a claimed check to sign off, one with an open suggestion, an idea with a check (to mark Ready),
+// and an idea an agent proposed that the chef has not given a priority (to refine or approve). Each such card SHALL
+// also stay in its own lane, and say on its head how many things are for the chef, and in the strip what they are.
 // Nothing else is drawn there. Cards it cannot read MUST show as Missing, never as nothing needed.
 // Scenario: WHEN one card is in Review, one idea has a check and one Doing card has two open suggestions THEN the strip holds 3 cards.
-// Relied on: BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off and suggestions to answer, and nothing else
+// Scenario: WHEN an agent proposed an idea and the chef set no priority THEN it waits on the chef to refine or approve.
+// Relied on: BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, suggestions to answer and proposals, and nothing else
 //
 // Requirement: BOARD-6 A card's live line is generated from the kitchen's records, never typed
 // A card's live line SHALL be made only from records: the cook whose to-do list is named for the card, the lane
@@ -22,10 +24,11 @@
 //
 // Requirement: BOARD-5 The board is the display's first screen, and opens as the board
 // Every kitchen's config SHALL list the board first, so the display opens on it. The board SHALL open as its
-// lanes; the list MUST be reached only by the List switch in the top bar. The chef's choices (sort, filters,
+// lanes, each sorted by priority (P0 first; a priority proposed in the card's words counts until the chef sets
+// one); the list MUST be reached only by the List switch in the top bar. The chef's choices (sort, filters,
 // Compact, Done, List) SHALL be kept per browser, with Compact on and Done and List off until changed.
-// Relied on: BOARD-5 the board opens as lanes with Compact on and Done and the list off, and keeps the chef's choices
-import { type Card, type Entry, STATUSES, type Status, waiting } from "../../core/cards";
+// Relied on: BOARD-5 the board opens as lanes by priority with Compact on and Done and the list off, and keeps the chef's choices
+import { type Card, type Entry, type Priority, PRIORITIES, STATUSES, type Status, waiting } from "../../core/cards";
 import type { Cook, CookState, Plate, Verdict } from "./line";
 
 /** The lanes' names, in STATUSES order. */
@@ -45,6 +48,8 @@ export function asksOf(c: Card): Ask[] {
     check > 0 && { what: `${check} ${check === 1 ? "check" : "checks"} to sign off`, n: check, rank: 1 },
     open > 0 && { what: `${open} ${open === 1 ? "suggestion" : "suggestions"} to answer`, n: open, rank: 2 },
     c.status === "idea" && c.acceptance.length > 0 && { what: "mark Ready", n: 1, rank: 3 },
+    // An agent's proposal: an idea it made, which the chef has not yet given a priority.
+    c.status === "idea" && !!c.agent && !c.priority && { what: "proposed, waiting for you to refine or approve", n: 1, rank: 4 },
   ];
   return asks.filter((a): a is Ask => !!a);
 }
@@ -52,10 +57,35 @@ export function asksOf(c: Card): Ask[] {
 /** How many things on the card are for the chef: the "n for you" on its head. */
 export const forYou = (c: Card) => asksOf(c).reduce((n, a) => n + a.n, 0);
 
-/** The cards that need the chef, most pressing first, then by id. Pure. */
+/** The cards that need the chef, most pressing first, then by priority (P0 first), then by id in number order. Pure. */
 export function waitingOnYou(cards: readonly Card[]): Card[] {
   const rank = (c: Card) => asksOf(c)[0]?.rank ?? Infinity;
-  return cards.filter((c) => asksOf(c).length).sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+  return cards.filter((c) => asksOf(c).length).sort((a, b) => rank(a) - rank(b) || rankOf(a) - rankOf(b) || a.id.localeCompare(b.id, undefined, { numeric: true }));
+}
+
+/** Everything these cards ask of the chef, summed by kind, as one plain sentence; null when nothing does. Pure. */
+export function todoOf(cards: readonly Card[]): string | null {
+  const n = [0, 0, 0, 0, 0];
+  for (const c of cards) for (const a of asksOf(c)) n[a.rank]! += a.n;
+  const s = (k: number, one: string, many: string) => (k === 1 ? one : many.replace("#", String(k)));
+  const parts = [
+    n[0] && s(n[0], "mark 1 card Done", "mark # cards Done"),
+    n[1] && s(n[1], "sign off 1 check", "sign off # checks"),
+    n[2] && s(n[2], "answer 1 suggestion", "answer # suggestions"),
+    n[3] && s(n[3], "mark 1 card Ready", "mark # cards Ready"),
+    n[4] && s(n[4], "refine or approve 1 proposed card", "refine or approve # proposed cards"),
+  ].filter((p): p is string => !!p);
+  if (!parts.length) return null;
+  const said = parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+
+/** The card's priority: the chef's, else the one the executive chef proposed in its words ("Proposed priority:
+ *  P1"), marked as proposed; null when it has neither. Pure. */
+export function priorityOf(c: Card): { p: Priority; proposed: boolean } | null {
+  if (c.priority) return { p: c.priority, proposed: false };
+  const said = /\bProposed priority:\s*(P[0-3])\b/.exec(c.body)?.[1] as Priority | undefined;
+  return said ? { p: said, proposed: true } : null;
 }
 
 /** What the agents are doing with a card, in one plain line, from its own claims and verdicts, or null. */
@@ -72,26 +102,43 @@ export function agentLine(c: Card): string | null {
 
 /** A cook's state and a verdict, in plain words. */
 export const COOK_WORD: Record<CookState, string> = { working: "working", idle: "idle", stuck: "stuck", done: "done", ended: "ended", failed: "can't read its list" };
-export const VERDICT_WORD: Record<Verdict, string> = { PASS: "passed", ISSUES: "issues", BLOCKED: "blocked" };
+export const VERDICT_WORD: Record<Verdict, string> = { PASS: "passed", ISSUES: "found issues", BLOCKED: "blocked" };
 
 export type Live = { text: string | null; last: Entry | null };
 
-/** The card's live line: its cook (the to-do list named for it), its lane verdict, else what its claims say; and
- *  the last step its log verbs wrote. Pure. */
+/** A log line in words: the verbs write a check or suggestion by its id (a1, s2), which means nothing on a face. */
+export function plainLog(text: string): string {
+  return text
+    .replace(/^claimed a\d+:? (pass|fail)$/, (_, r: string) => `claimed a check ${r === "pass" ? "passes" : "fails"}`)
+    .replace(/^verified a\d+:? (pass|fail)$/, (_, r: string) => `${r === "pass" ? "passed" : "failed"} a check`)
+    .replace(/^(added|edited|removed) a\d+$/, "$1 a check")
+    .replace(/^suggested s\d+$/, "suggested a change")
+    .replace(/^(accepted|rejected) s\d+$/, "$1 a suggestion");
+}
+
+/** The card's live line: its cook (the to-do list named for it), its independent check, else what its claims say;
+ *  and the last step its log verbs wrote, in words. Pure. */
 export function liveOf(c: Card, cooks: readonly Cook[], plates: readonly Plate[]): Live {
   const id = c.id.toUpperCase();
   const cook = cooks.find((k) => k.name.toUpperCase() === id);
   const plate = plates.find((p) => p.slice.toUpperCase() === id);
+  const last = c.log.at(-1);
   const parts = [
-    cook ? `${cook.name} ${COOK_WORD[cook.state]}${cook.doing ? `: ${cook.doing}` : ""} (${cook.done} of ${cook.total})` : agentLine(c),
-    plate && `lane ${VERDICT_WORD[plate.verdict]} at ${plate.commit ?? "no commit named"}`,
+    cook ? `its cook is ${COOK_WORD[cook.state]}${cook.doing ? `: ${cook.doing}` : ""} (${cook.done} of ${cook.total})` : agentLine(c),
+    plate && `independent check ${VERDICT_WORD[plate.verdict]}`,
   ].filter((p): p is string => !!p);
-  return { text: parts.join(" · ") || null, last: c.log.at(-1) ?? null };
+  return { text: parts.join(" · ") || null, last: last ? { ...last, text: plainLog(last.text) } : null };
 }
 
 const SIZE_RANK = { L: 0, M: 1, S: 2 } as const;
+/** P0 first, then P1 to P3, then cards with no priority. */
+const rankOf = (c: Card) => {
+  const p = priorityOf(c);
+  return p ? PRIORITIES.indexOf(p.p) : PRIORITIES.length;
+};
 /** The Sort menu: each applies within each lane; ties fall to the newest change, then the id. */
 export const SORTS = {
+  priority: { name: "Priority", by: (a: Card, b: Card) => rankOf(a) - rankOf(b) },
   changed: { name: "Last changed", by: (a: Card, b: Card) => b.updated.localeCompare(a.updated) },
   forYou: { name: "For you", by: (a: Card, b: Card) => forYou(b) - forYou(a) },
   title: { name: "Title", by: (a: Card, b: Card) => a.title.localeCompare(b.title) },
@@ -131,7 +178,7 @@ export function typedId(keys: string, ids: readonly string[]): { id: string | nu
 
 /** How the chef last set the board, kept per browser. The board is always the default; the list only by choice. */
 export type Prefs = { view: "board" | "list"; sort: SortKey; area: string; needs: boolean; compact: boolean; done: boolean };
-export const DEFAULT_PREFS: Prefs = { view: "board", sort: "changed", area: "", needs: false, compact: true, done: false };
+export const DEFAULT_PREFS: Prefs = { view: "board", sort: "priority", area: "", needs: false, compact: true, done: false };
 
 /** The saved choices, each checked; anything unreadable falls back to the default. */
 export function readPrefs(raw: string | null): Prefs {

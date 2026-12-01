@@ -10,7 +10,7 @@ import { Badge } from "../ui/ui";
 import { designRoot, serveDesign } from "./design-route";
 import { FILTERS } from "./head";
 import { fromHash, keyAction } from "./keys";
-import { merge } from "./live";
+import { merge, reading } from "./live";
 import { badgeLabel, Shell } from "./shell";
 
 const ids = ["overview", "orders", "ci", "cooks", "git", "invariants", "pool", "relay", "quality", "glossary", "spikes"];
@@ -84,7 +84,7 @@ describe("shell", () => {
 
   it("shows a module the config lists but nobody wrote as Missing, naming its folder", () => {
     const missing = renderToStaticMarkup(<Shell config={{ kitchen: "testkitchen", chef: "Sam", modules: ["pool", "ci"] }} modules={{}} />);
-    expect(missing).toMatch(/<h1>Pool<\/h1><div class="sheet sk"><div class="missing[^"]*" role="status"><p><strong>Missing<\/strong>.*<span>modules\/pool\/<\/span>/);
+    expect(missing).toMatch(/<h1>Pool<\/h1><div class="sheet sk" aria-busy="false"><div class="missing[^"]*" role="status"><p><strong>Missing<\/strong>.*<span>modules\/pool\/<\/span>/);
   });
 
   it("says Connecting before any frame, never Live", () => {
@@ -115,5 +115,15 @@ describe("design files", () => {
   const layout = path.join(designRoot() ?? "", "eleventy", "layout.njk");
   it.skipIf(!existsSync(layout))("wobbles with the design's own filters, the markup its page layout writes", () => {
     expect(readFileSync(layout, "utf8")).toContain(`<svg class="filters" aria-hidden="true">\n  ${FILTERS}\n</svg>`);
+  });
+});
+
+describe("loading", () => {
+  // first-look waits on aria-busy: a page shot while a part still reads is scored as if it were the page.
+  it("calls a section busy while any part is still reading, and a to-do's pending status is not that", () => {
+    expect(reading({ keys: { ok: false, pending: true, why: "Reading git…" }, rows: [] })).toBe(true);
+    expect(reading({ line: { cooks: { ok: true, value: [{ name: "a" }] }, plates: [{ ok: false, pending: true }] } })).toBe(true);
+    expect(reading({ ok: false, pending: false, why: "missing" })).toBe(false);
+    expect(reading({ todos: [{ status: "pending" }], pending: false })).toBe(false);
   });
 });

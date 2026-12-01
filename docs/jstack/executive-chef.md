@@ -100,7 +100,7 @@ The guard is rule 7 of `worker.md`: check the lease before each edit. With it, w
 
 ## Asking you
 
-The executive chef asks you only what is yours to decide: one question at a time, with at least three researched options, its preference first with why but not pre-selected, and a last option, "Something else", for your own answer. It never nags, and never moves your view or your windows.
+The executive chef asks you only what is yours to decide: one question at a time, with at least three researched options, its preference first with why but not pre-selected, and always, in your words, "Something else, where the chef writes his own answer or sets his own question". It never nags, and never moves your view or your windows.
 
 Every other choice it makes itself: the one that can be undone, with a trail row saying what and why. When you settle something that holds for every kitchen, it writes it into jstack, its skill, its playbooks and these docs, so the next `jstack sync` carries it to every kitchen.
 

@@ -3,7 +3,8 @@
 // say so, and the e2e spec switches to it by key. `dora` and `agents` come after it so the spec's keys stay the
 // same, and `verify`, `trail` and `faults` after them. Its data is beside this file: `plans/` for orders,
 // `leases/` and `stations/` for cooks and agents, `.plans/<area>/cards/` for board and verify, `work/lanes/`
-// for the board's lane verdicts, and `kitchen.config`, whose [paths.shared] names `work/trail/`, `work/faults.tsv`
+// for the board's lane verdicts, `work/slices/` for the briefs that name its cooks and plates in words, and
+// `kitchen.config`, whose [paths.shared] names `work/trail/`, `work/faults.tsv`
 // and `work/todos/` for trail, faults, agents and the board's cooks. git and dora read the repo this folder is in.
 // open-coding-tools' own dash.config.ts shows this kitchen when NEXT_PUBLIC_DASH_SAMPLE is 1; a kitchen's own
 // dash.config.ts is shaped the same way.
@@ -56,19 +57,20 @@ const decisions = trail(shared);
 const workbench = board({
   dir: ".plans",
   chef: config.chef,
-  line: { shared, events: "work/events", lanes: "work/lanes", measure: ["node", "../../../executive-chef/measure.ts", "--json", "--order", "sample-order"] },
+  line: { shared, events: "work/events", lanes: "work/lanes", briefs: "work/slices", measure: ["node", "../../../executive-chef/measure.ts", "--json", "--order", "sample-order"] },
 });
-const firstScreen = sample(workbench.module, "These cards and records are made up, read from fixtures/kitchen/. Changes to a card write to its file. No cook is working here.");
+// A note says the data is made up, never that nothing here is happening: the page must still read as a kitchen's.
+const firstScreen = sample(workbench.module, "These cards and records are made up, read from fixtures/kitchen/, to show the board as a kitchen sees it. Changes to a card write to its file.");
 // Orders, cooks and agents read the made-up files beside this one, so every page says so. git and
 // dora read this repo and machine this computer: those are real.
 const others = [
   firstScreen,
   sample(orders(plans), "These orders are made up, read from fixtures/kitchen/plans/. They are not this repo's plans."),
-  sample(line.module, "This lease is made up, read from fixtures/kitchen/leases/. No cook is working here."),
+  sample(line.module, "This lease is made up, read from fixtures/kitchen/leases/, to show a stuck cook as a kitchen sees one."),
   git(config.repo),
   machine,
   delivery.module,
-  sample(health.module, "This lease is made up, read from fixtures/kitchen/leases/. No agent is working here."),
+  sample(health.module, "This lease is made up, read from fixtures/kitchen/leases/, to show a stuck agent as a kitchen sees one."),
   sample(checks.module, "These checks are made up, read from fixtures/kitchen/.plans/. Changes here write to those files."),
   sample(decisions.module, "These decisions are made up, read from fixtures/kitchen/work/trail/. They are not this repo's trail."),
   sample(faults(shared), "These faults are made up, read from fixtures/kitchen/work/faults.tsv. They are not this repo's fault log."),

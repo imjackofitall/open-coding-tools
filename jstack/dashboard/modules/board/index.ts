@@ -10,7 +10,7 @@ import type { CommandSpec, SourceSpec } from "../../core/contract";
 import { defineModule } from "../../core/contract";
 import { cardsCommand, type Deck, readDeck, STATUSES } from "../../core/cards";
 import { cardWrites } from "../../core/cards/writes";
-import { agentLine, asksOf, LANE_NAMES, passed, waitingOnYou } from "./face";
+import { agentLine, asksOf, LANE_NAMES, passed, todoOf, waitingOnYou } from "./face";
 import { type Line, type LineOptions, line, lineText } from "./line";
 
 export type BoardOptions = {
@@ -52,10 +52,11 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
             throw new Error("board: a derive ran in the browser");
           },
     badge: (s) => (s.ok ? waitingOnYou(s.cards).length || null : s.pending ? null : "missing"),
+    // The count waiting on the chef, and what they are, so the Overview says it in words.
     tile: (s) => {
       if (!s.ok) return { label: "Board", value: s.pending ? "…" : "missing", tone: s.pending ? "run" : "bad" };
       const n = waitingOnYou(s.cards).length;
-      return { label: "Board: waiting on you", value: n, tone: n ? "warn" : "ok", metric: { value: s.cards.filter((c) => c.status === "ready").length, unit: "ready" } };
+      return { label: todoOf(s.cards) ?? "Nothing waits on you", value: n, tone: n ? "warn" : "ok", metric: { value: n, unit: n === 1 ? "card waits on you" : "cards wait on you" } };
     },
     text: (s) => [
       ...(s.ok
