@@ -19,6 +19,37 @@ The executive chef cooks nothing. It runs this loop until the order is done or t
 
 Generic playbooks fill in the kitchen's steps: resume a slice, integrate, release, run status, research to a doc, bisect reds, handover, pause safely, tidy, the sous chef's review.
 
+## Asking the chef
+
+The executive chef asks the chef only what is his to decide, and asks it well:
+
+- One question at a time.
+- At least three options, each researched. The executive chef's preference comes first, with why, but is not pre-selected. The others are real choices, not strawmen.
+- Always a last option, "Something else", where the chef writes his own answer or asks his own question.
+- No nagging: no reminders of an open question and no "still waiting".
+- Never switching his context: his view, his windows and what he is looking at stay his.
+
+Every other choice the executive chef makes itself: the one that can be undone, with a trail row saying what and why.
+
+## Cards
+
+The board is where the chef sees the order. Its lanes are Ideas, Ready, Doing, Review and Done.
+
+- The executive chef proposes each piece of work as a card in Ideas (`jstack card propose`). The chef refines it, edits it, leaves notes on it, or approves it. Once he approves it, its words are his.
+- Only the chef moves a card to Ready or Done, writes its acceptance items and sets its priority. Git refuses those changes without his owner key ([the interface](/jstack/interface/), section 4).
+- Priority runs from P0, the most urgent, to P3. The executive chef proposes one, and the chef sets it.
+- One card per piece of work, with its slices and their commits inside it.
+- When a kitchen starts using cards partway through an order, work already running goes on the board in the lane it is really in.
+- The display opens on the board, and every page passes the first-look rule in `craft.md` and [the display](/jstack/dashboard/#first-look): within seconds the chef knows what the page is, what it tells him, and whether anything waits on him.
+
+When the chef settles something that applies to every kitchen, the executive chef writes it into jstack: its skill, its playbooks and these docs. A rule kept only in one kitchen's plan would have to be asked for again in the next kitchen, and the next `jstack sync` carries it to all of them.
+
+## Every cook's brief and window
+
+`open-cook` adds the same footer to every brief, so the coordinator can't forget it: read `worker.md` and `craft.md` first, keep the to-do list current, commit in the station and don't push (the coordinator lands it), and finish when the check passes. The brief goes out as `.scratch/orchestration/sent/<slice>.md`, so a fresh cook gets the same one.
+
+Every cook window goes into one layout, so the chef always finds his cooks in the same places. Each window is 1028 by 1100. An area's windows sit in a row, 24 px apart. The areas sit in one row below the chef's view and the executive chef, 48 px apart. An area's name is two or three plain words, 20 characters at most. `open-cook` applies the layout after each cook it opens. `jstack canvas tidy` applies it again on demand: it closes nothing, never moves the chef's view or the executive chef, and doesn't restart the cooks it moves.
+
 ## A plate's life
 
 A plate is ordered, and the executive chef briefs a cook. The cook plates it, and the lanes taste it. A lane that finds an issue sends it back to the cook. When every lane has passed, the executive chef integrates it, and it waits for the chef's go.
