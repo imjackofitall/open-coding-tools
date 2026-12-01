@@ -27,9 +27,6 @@ const readServer = () => {
   return now;
 };
 
-/** The time now in ms, updated each second while the calling component is mounted. */
-export const useNow = (): number => useSyncExternalStore(subscribe, read, readServer);
-
 /** Subscribe to a value of the clock, so a tick renders only when the value changes. */
 export function useClockValue<T extends boolean | number | string>(value: (time: number) => T): T {
   return useSyncExternalStore(subscribe, () => value(read()), () => value(readServer()));

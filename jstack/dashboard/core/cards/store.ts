@@ -4,15 +4,14 @@
 //   apply the change, and save it (temp file, then rename) only if the file still holds the bytes read.
 // A write may name `seen`, the `updated` its caller showed. If the card has moved on since, the write
 // re-reads it and tries once more, the rules checked again on the newer card; then it refuses.
-// In a kitchen that keeps its cards in git, every write is then its own commit, with its proof (proof.ts); when
-// git refuses it, the card goes back to what it was. `owner` is the owner key's seed, when the human's page sent it.
-import { spawnSync } from "node:child_process";
+// In a Git kitchen, every write is its own commit with its proof (proof.ts); when Git refuses it,
+// the card goes back to what it was. `owner` is the owner key's seed, when the human's page sent it.
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parse as parseYaml } from "yaml";
 import { type Card, type Confidence, ID, parseCard, serialiseCard } from "./card.ts";
-import { clean, commitCard } from "./proof.ts";
+import { cardRepo, clean, commitCard, git } from "./proof.ts";
 import { type Action, type Actor, apply, type Check, checkSet, estimateBy, estimated, oneLine, partsChanged, Refused, revert, undoOf } from "./rules.ts";
 
 export const DIR = ".plans";
@@ -144,12 +143,16 @@ export async function changeCards(
       const cards = read1.map((r) => r.card);
       if (seen !== undefined && cards[0]!.updated !== seen) return { stale: cards[0]!.updated };
       check?.(cards[0]!);
-      for (const f of held) clean(root, f.rel);
+      const repo = cardRepo(root, dir, true);
+      const inRepo = (rel: string) => path.relative(repo, path.join(root, rel));
+      const untracked = held.map((f) => inRepo(f.rel)).filter((rel) => !clean(repo, rel));
       const at = stamp(now());
       const actions = plan(cards);
       if (!actions.some((a) => a.length)) throw new Refused(`nothing to change on ${ids.join(", ")}`);
       const next = cards.map((c, n) => (actions[n] ?? []).reduce((x, a) => apply(x, a, who, at), c));
       const changed = held.map((f, n) => ({ ...f, was: read1[n]!.text, bytes: serialiseCard(next[n]!), card: next[n]!, said: next[n]!.log.slice(cards[n]!.log.length).map((l) => l.text).join("; ") })).filter((f) => f.said);
+      // Give an existing private card a before-image so its first edit can be undone.
+      if (repo !== root && untracked.length) await commitCard(repo, untracked, "cards: record existing cards", {}, root);
       const done: typeof changed = [];
       const undoSaves = () => Promise.all(done.map((f) => save(f.file, f.bytes, f.was)));
       for (const f of changed) {
@@ -161,7 +164,7 @@ export async function changeCards(
         const alike = new Map<string, string[]>();
         for (const f of changed) alike.set(f.said, [...(alike.get(f.said) ?? []), f.id]);
         const said = [...[...alike].map(([s, ids]) => `${ids.join(", ")} ${s}`), ...(made ? [`${made.id} ${made.log[0]!.text}`] : [])];
-        await commitCard(root, [...changed.map((f) => f.rel), ...(made ? [made.file] : [])], `card: ${said.join("; ")}`, signer(who, owner));
+        await commitCard(repo, [...changed.map((f) => inRepo(f.rel)), ...(made ? [inRepo(made.file)] : [])], `card: ${said.join("; ")}`, signer(who, owner), root);
       } catch (e) {
         await undoSaves();
         throw e;
@@ -203,17 +206,19 @@ export async function split(root: string, id: string, input: { title: string; bo
  *  Returns the cards. */
 export async function undo(root: string, sha: string, who: Actor, options: Options = {}): Promise<Card[]> {
   const dir = options.dir ?? DIR;
-  const git = (...a: string[]) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8" });
-  const commit = (rev: string) => (/^[0-9a-f]{7,40}$/.test(rev) ? git("rev-parse", "--verify", "-q", `${rev}^{commit}`).stdout.trim() : "");
-  const subject = (rev: string) => git("log", "-1", "--format=%s", rev).stdout.trim().replace(/^card: /, "");
+  const repo = cardRepo(root, dir);
+  const run = (...args: string[]) => git(repo, args);
+  const prefix = repo === root ? `${dir.replace(/\/+$/, "")}/` : "";
+  const commit = (rev: string) => (/^[0-9a-f]{7,64}$/.test(rev) ? run("rev-parse", "--verify", "-q", `${rev}^{commit}`).stdout.trim() : "");
+  const subject = (rev: string) => run("log", "-1", "--format=%s", rev).stdout.trim().replace(/^card: /, "");
   const short = (rev: string) => rev.slice(0, 7);
   const full = commit(sha);
   if (!full) throw new Refused(`${short(sha)} is not a commit here`, "no-commit");
-  const rels = git("show", "--format=", "--name-only", full).stdout.split("\n").filter((r) => r.startsWith(`${dir}/`) && /\/cards\/[^/]+\.md$/.test(r));
+  const rels = run("show", "--format=", "--name-only", full).stdout.split("\n").filter((r) => r.startsWith(prefix) && /^[^/]+\/cards\/[^/]+\.md$/.test(r.slice(prefix.length)));
   if (!rels.length) throw new Refused(`${short(full)} changed no card`, "no-card");
   const ids = rels.map((r) => path.basename(r, ".md"));
   const version = (rev: string, rel: string) => {
-    const r = git("show", `${rev}:${rel}`);
+    const r = run("show", `${rev}:${rel}`);
     const p = r.status === 0 ? parseCard(r.stdout, rel) : null;
     return p?.ok ? p.card : null;
   };
@@ -228,7 +233,7 @@ export async function undo(root: string, sha: string, who: Actor, options: Optio
   const said = `${turns % 2 ? "undid" : "put back"} ${short(about)} (${subject(about)})`;
   // The newest commit after `full` that changed one of `held` on the card at `rel`: the one to undo first.
   const blocker = (rel: string, held: string[]) =>
-    git("log", "--format=%H", `${full}..HEAD`, "--", rel)
+    run("log", "--format=%H", `${full}..HEAD`, "--", rel)
       .stdout.split("\n")
       .filter(Boolean)
       .find((c) => {
@@ -266,7 +271,9 @@ export async function undo(root: string, sha: string, who: Actor, options: Optio
 export async function create(root: string, input: NewCard, who: Actor, options: Options = {}): Promise<Card> {
   const made = await make(root, input, who, options);
   try {
-    await commitCard(root, made.file, `card: ${made.id} ${made.log[0]!.text}`, signer(who, options.owner));
+    const repo = cardRepo(root, options.dir ?? DIR, true);
+    const rel = path.relative(repo, path.join(root, made.file));
+    await commitCard(repo, rel, `card: ${made.id} ${made.log[0]!.text}`, signer(who, options.owner), root);
   } catch (e) {
     await fs.rm(path.join(root, made.file), { force: true });
     throw e;
