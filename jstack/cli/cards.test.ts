@@ -268,6 +268,49 @@ describe("verbs", () => {
     assert.deepEqual(code(edit("--check", "a1")), [2, "bad-text"]);
   });
 
+  /** PS-13 as an idea with suggested checks s1 to s5, in a kitchen under git: card edit commits each change. */
+  const editable = () => {
+    fs.writeFileSync(cardPath("PS-13"), text("PS-13").replace("status: ready", "status: idea"));
+    cli("suggest", "PS-13", ...five("name"), "--agent", "cook-1");
+    const git = (...args: string[]) => spawnSync("git", ["-C", k, ...args], { encoding: "utf8" }).stdout.trim();
+    for (const args of [["init", "-q"], ["config", "user.name", "t"], ["config", "user.email", "t@t"], ["config", "core.hooksPath", "no-hooks"], ["add", "-A"], ["commit", "-qm", "the kitchen"]]) git(...args);
+    const edit = (...args: string[]) => cli("edit", "PS-13", ...args, "--chef", "executive chef");
+    const metrics = () => [read("PS-13").acceptance[0]!.command, read("PS-13").suggestions[0]!.command];
+    return { git, edit, metrics, base: git("rev-parse", "HEAD") };
+  };
+
+  test("CARD-9 card edit with several --check flags changes every one named, in one commit", () => {
+    const { git, edit, metrics, base } = editable();
+    const r = edit("--check", "a1", "--how", "command", "--command", "npm test -- a", "--check", "s1", "--how", "test", "--command", "npm test -- b");
+    assert.equal(r.code, 0, JSON.stringify(r.env));
+    assert.deepEqual(
+      [metrics(), git("rev-list", "--count", `${base}..HEAD`), git("log", "-1", "--format=%s")],
+      [["npm test -- a", "npm test -- b"], "1", "card: PS-13 changed how a1 is checked from a look to `npm test -- a`; changed how s1 is checked from `npm test -- name-1` to `npm test -- b`"],
+    );
+  });
+
+  test("CARD-9 card edit changes none of its checks when one named cannot change", () => {
+    const { git, edit, metrics, base } = editable();
+    const was = metrics();
+    assert.deepEqual(code(edit("--check", "a1", "--command", "npm test -- a", "--check", "s9", "--command", "npm test -- b")), [3, "refused"]);
+    assert.deepEqual([metrics(), git("rev-parse", "HEAD")], [was, base]);
+  });
+
+  test("CARD-9 card edit's metric option with no --check before it, given twice, or a check named twice is a usage error", () => {
+    assert.deepEqual(
+      [
+        usage("edit", "PS-13", "--how", "look", "--check", "a1", "--chef", "c"),
+        usage("edit", "PS-13", "--check", "a1", "--command", "x", "--command", "y", "--chef", "c"),
+        usage("edit", "PS-13", "--check", "a1", "--command", "x", "--check", "a1", "--command", "y", "--chef", "c"),
+      ],
+      [
+        [2, "jstack: error: --how look has no --check before it"],
+        [2, "jstack: error: --check a1 has --command twice"],
+        [2, "jstack: error: --check a1 is named twice"],
+      ],
+    );
+  });
+
   test("suggest --words offers new words, --slice alone new slices; the newest replaces the agent's open ones, and accepting makes them the chef's", () => {
     fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
     cli("propose", "studio", "--title", "Sort", "--body", "The chef asked.", "--slice", "KB1 sort", "--priority", "P1", "--agent", "exec-chef");

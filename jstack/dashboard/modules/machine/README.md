@@ -9,7 +9,9 @@ The 1, 5 and 15 minute load averages, the core count and swap used of swap total
 `sysctl -n vm.loadavg vm.swapusage hw.ncpu` every 10 seconds. macOS only.
 
 It needs the chef when the 1 minute load is above the core count (badge "busy") or when sysctl's output
-does not parse (badge "failed", and the view names the command). It never shows a failed read as zero.
+does not parse (badge "failed", and the view names the command). It never shows a failed read as zero. The
+page's first line says which: busy, or nothing needs you, with swap's share used, since macOS adds swap as it
+needs it and a full swap alone is no fault.
 
 Sources: one allowlisted command, `machine`. No adapter: it reads the machine, not the kitchen.
 

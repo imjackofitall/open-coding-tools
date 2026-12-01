@@ -108,6 +108,9 @@ describe("board view", () => {
     expect(side).toContain('<li class="stuck"><b class="board-cook">fix the table</b><span class="board-doing"><span class="board-state">Stuck</span>:');
     // A role is named as itself, its task under it, so the task is never read as a slice cook's.
     expect(side).toContain('<li class="idle"><b class="board-cook">Coordinator</b><span class="board-doing"><span class="board-state">Idle</span>: Watch the line (1 of 3 done)</span>');
+    // Each cook's first line is what it is on: never a slice code, a card id or a commit.
+    const names = [...side.matchAll(/<b class="board-cook">(.*?)<\/b>/g)].map((m) => m[1]);
+    expect(names).toEqual(["fix the table", "Fix what the independent check found", "Coordinator"]);
     // Cooks that ended and plates that passed fold away, so trouble and work in hand fit the screen; so does
     // trouble on a slice no cook still works, while a working cook's trouble stays in view.
     expect(side).toContain('<summary><b>Ended</b> (1)</summary><ul class="board-names"><li>The first screen answers the chef<span class="board-code"> · DB1</span></li>');

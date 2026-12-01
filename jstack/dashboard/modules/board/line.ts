@@ -26,9 +26,11 @@
 //
 // Requirement: BOARD-8 Cooks and plates are named in plain words, codes after
 // Each cook and each plate SHALL be named by its slice brief's title (line 1 of `<briefs>/<slice>.md`, with the
-// slice code taken off); a plate with no brief by its newest lane row's words. Only a cook or plate with neither
-// MAY have no title, and the panel then says so in words, its code after: a first line never holds a code alone.
+// code that leads it taken off, the slice's or its card's); a plate with no brief by its newest lane row's words.
+// Only a cook or plate with neither MAY have no title, and the panel then says so in words. Its slice code and
+// commit come after, never on its first line.
 // Scenario: WHEN KB1.md starts "# KB1: the kanban board" THEN cook KB1 reads "The kanban board".
+// Scenario: WHEN KT1.md starts "# KT-1: The kitchen display" THEN cook KT1 reads "The kitchen display".
 // Relied on: BOARD-8 names each cook and plate by its brief's title, else its lane row's words, else its code
 //
 // Requirement: BOARD-4 Today's numbers count today only, and say when they cannot
@@ -134,16 +136,16 @@ export function cooksOf(lists: readonly TodoList[], events: readonly Event[], no
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The briefs command's output, `<dir>/<slice>.md\0<line 1>` per line, as each slice's title in words: the heading
- *  marks and a leading "<slice>:" or "Slice <slice>:" taken off. Pure. */
+ *  marks and a leading code taken off, "<code>:" or "Slice <code>:", where a code is one word with a digit in it.
+ *  So "KB1: ", and "KT-1: " in KT1.md or phone-push.md, as a card's slice brief starts with the card's id. Pure. */
 export function parseBriefs(stdout: string): Map<string, string> {
   const titles = new Map<string, string>();
   for (const out of stdout.split("\n")) {
     const at = out.indexOf("\0");
     if (at < 0) continue;
     const slice = out.slice(0, at).split("/").at(-1)!.replace(/\.md$/, "");
-    const head = out.slice(at + 1).replace(/^#+\s*/, "").trim();
-    const words = head.startsWith(`${slice}:`) ? head.slice(slice.length + 1) : head.replace(new RegExp(`^Slice ${slice.replace(/[^\w-]/g, "")}:`), "");
-    if (words.trim()) titles.set(slice, sentence(words.trim()));
+    const words = out.slice(at + 1).replace(/^#+\s*/, "").replace(/^(?:Slice\s+)?(?=[\w-]*\d)[A-Za-z][\w-]*:/, "").trim();
+    if (words) titles.set(slice, sentence(words));
   }
   return titles;
 }

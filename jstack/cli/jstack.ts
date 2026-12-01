@@ -320,6 +320,14 @@ export function gitHooks(kitchenDir: string, dryRun = false): Envelope {
 
 // --- card: the agent's side of the board ----------------------------------------------------------------
 
+// Requirement: FIX-1 A refusal's fix line is a command that would succeed
+// A card refusal's fix line SHALL be the next command to run, one that succeeds as things stand, and MUST NOT be the
+// refused command again: it is the step that clears the refusal (bring an archived card back, take a ready card, see
+// the uncommitted edits, undo the later change first), or, when no command clears it, the one that shows the card as
+// it is now. A file or folder that cannot be read gets the command that lists the nearest one there.
+// Scenario: WHEN card edit names an archived card, a check it does not have or a suggestion that is no check THEN each fix line exits 0, and once the card is brought back the edit goes through.
+// Scenario: WHEN an agent claims a ready card it has not taken, or the chef changes a card with uncommitted edits THEN the fix takes the card, or shows the edits.
+// Relied on: FIX-1 every refusal's fix line is a command that would succeed, never the refused one
 /** A card verb that cannot run (exit 2) or that the rules refuse (exit 3). `fix` is the next command. */
 class CardError extends Error {
   code: string;
@@ -406,14 +414,16 @@ export type CardArgs = {
   estimate?: string;
   confidence?: string;
   why?: string;
-  /** card edit's --check, --how and --command: a new metric for an acceptance item or an open suggested check. */
-  metric?: { check: string; how?: string; command?: string };
+  /** card edit's --check, --how, --command and --why: a new metric for each acceptance item or open suggested check. */
+  metrics?: Metric[];
   words?: string;
   /** The executive chef's name, for his verbs (CARD-5). */
   chef?: string;
   back?: boolean;
   keep?: string;
 };
+/** One --check of card edit, with the --how, --command and --why after it. */
+type Metric = { check: string; how?: string; command?: string; why?: string };
 
 /** A card's slices section: a heading, then one line each. */
 const slicesOf = (slice: string[]) => `## Slices\n\n${slice.map((s) => `- ${s.trim()}`).join("\n")}`;
@@ -449,13 +459,12 @@ function hereKitchen(cwd: string): string {
   return path.join(main, path.relative(tree, fs.realpathSync(cwd)));
 }
 
-/** The agent's side of a card. `a` holds the verb's arguments; `argv` the command line, to re-run it. */
-export async function card(verb: string, kitchen: string, a: CardArgs, argv: string[] = []): Promise<Envelope> {
+/** The agent's side of a card. `a` holds the verb's arguments. */
+export async function card(verb: string, kitchen: string, a: CardArgs): Promise<Envelope> {
   const root = kitchen === "." ? hereKitchen(process.cwd()) : path.resolve(kitchen);
   const name = `card ${verb}`;
   const sources: Source[] = [];
   const fix = (rest: string) => `${SELF} ${rest}${kitchen === "." ? "" : ` --kitchen ${q(kitchen)}`}`;
-  const rerun = `${SELF} ${argv.map(q).join(" ")}`;
   try {
     lib ??= await cardLibrary();
     if (verb === "list") {
@@ -515,15 +524,18 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
       // The chef and the docs say "accepted" and "rejected" as often as "accept" and "reject": either is the verdict.
       const verdict = ({ accept: "accepted", accepted: "accepted", reject: "rejected", rejected: "rejected" } as const)[a.text?.[1] ?? ""];
       if (verb === "decide" && !verdict) throw new CardError("bad-text", "say accept, accepted, reject or rejected", fix("card decide --help"));
-      // card edit --check: a new metric, in the same commit as any new title or words. A test is a command that proves it.
-      const how = a.metric && (a.metric.how ?? (a.metric.command !== undefined ? "command" : undefined));
-      if (a.metric && !how) throw new CardError("bad-text", `say how ${a.metric.check} is proved: --how command, test or look`, fix("card edit --help"));
-      const metric: Action[] = a.metric ? [{ do: "metric", check: a.metric.check, how: how === "look" ? "look" : "command", command: a.metric.command ?? null, why: a.why }] : [];
+      // card edit --check: a new metric for each check named, in the same commit as any new title or words. A test
+      // is a command that proves it.
+      const metrics: Action[] = (a.metrics ?? []).map((m) => {
+        const how = m.how ?? (m.command !== undefined ? "command" : undefined);
+        if (!how) throw new CardError("bad-text", `say how ${m.check} is proved: --how command, test or look`, fix("card edit --help"));
+        return { do: "metric", check: m.check, how: how === "look" ? "look" : "command", command: m.command ?? null, why: m.why };
+      });
       const actions: Action[] =
         verb === "move"
           ? [was.status === "idea" && to === "ready" ? { do: "approve" } : { do: "move", to: to as CardModule.Status }]
           : verb === "edit"
-            ? [...(a.title !== undefined ? [{ do: "edit" as const, field: "title" as const, was: was.title, to: a.title }] : []), ...(a.words !== undefined ? [{ do: "edit" as const, field: "body" as const, was: was.body, to: a.words }] : []), ...metric]
+            ? [...(a.title !== undefined ? [{ do: "edit" as const, field: "title" as const, was: was.title, to: a.title }] : []), ...(a.words !== undefined ? [{ do: "edit" as const, field: "body" as const, was: was.body, to: a.words }] : []), ...metrics]
             : verb === "archive"
               ? [{ do: "archive", archived: !a.back }]
               : verb === "priority"
@@ -549,7 +561,8 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
       return text.trim();
     };
     const working = (c: Card) => {
-      if (!["doing", "review"].includes(c.status) || !c.agent) throw new CardError("not-taken", `${c.id} is ${c.status}; take it first`, fix(`card take ${c.id} --agent ${a.agent || "<name>"}`));
+      if (!["doing", "review"].includes(c.status) || !c.agent)
+        throw new CardError("not-taken", `${c.id} is ${c.status}; take it first`, fix(c.status !== "ready" ? `card show ${c.id}` : `card take ${c.id} ${a.agent ? `--agent ${q(a.agent)}` : "--help"}`));
       if (c.agent !== who) throw new CardError("not-yours", `${c.id} is ${c.agent}'s card`, fix("card list --ready"));
     };
     const item = (c: Card) => {
@@ -604,7 +617,7 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
           if (c.status !== "doing") throw new CardError("not-doing", `${c.id} is ${c.status}, not doing`, fix(`card show ${c.id}`));
           const missing = c.acceptance.filter((i) => !i.claim).map((i) => i.id);
           if (missing.length)
-            throw new CardError("unclaimed", `${c.id} has no claim yet for ${missing.join(", ")}`, fix(`card claim ${c.id} ${missing[0]} --result pass --evidence <ref> --note <line>`));
+            throw new CardError("unclaimed", `${c.id} has no claim yet for ${missing.join(", ")}`, fix(`card claim ${c.id} ${missing[0]} --help`));
         },
         action: { do: "move", to: "review" },
       },
@@ -626,10 +639,23 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
       const c = code ?? "refused";
       const refused = REFUSALS.includes(c);
       const given = e instanceof CardError ? e.fix : "";
-      const f = given || (c === "bad-card" ? `git diff -- ${q(sources[0]?.source ?? ".plans")}` : refused ? rerun : `${SELF} card ${verb} --help`);
+      const file = sources[0]?.source;
+      // A refusal's fix clears it, or shows the card as it is now: never the refused command again (FIX-1).
+      const next =
+        c === "archived"
+          ? CHEF_VERBS.includes(verb) ? fix(`card archive ${q(a.id ?? "")} --back --chef ${q(a.chef?.trim() ?? "")}`) : fix("card list --ready")
+          : c === "card-dirty" || c === "bad-card"
+            ? `git${kitchen === "." ? "" : ` -C ${q(kitchen)}`} diff -- ${q(file ?? ".plans")}`
+            : file ? fix(`card show ${q(a.id ?? "")}`) : fix("card list");
+      const f = given || (refused || c === "bad-card" ? next : `${SELF} card ${verb} --help`);
       return envelope(name, refused ? REFUSED : COULD_NOT_RUN, null, [err(c, e.message, f)], sources);
     }
-    if (code && /^E[A-Z]+$/.test(code)) return envelope(name, COULD_NOT_RUN, null, [err("unreadable", e.message, rerun)], sources);
+    if (code && /^E[A-Z]+$/.test(code)) {
+      // The nearest file or folder that is there, listed by itself: ls never reads into it.
+      let there = path.resolve(root, (e as NodeJS.ErrnoException).path ?? ".");
+      while (!fs.existsSync(there)) there = path.dirname(there);
+      return envelope(name, COULD_NOT_RUN, null, [err("unreadable", e.message, `ls -ld ${q(there)}`)], sources);
+    }
     throw e;
   }
 }
@@ -882,6 +908,18 @@ function land(root: string, slice: string, at: (p: string) => string) {
 // A station whose work is all on main loses its worktree and its slice branch.
 // Scenario: WHEN a station has an unlanded commit THEN done refuses; once main has it, done removes the worktree and branch.
 // Relied on: STATION-2 done refuses unlanded or uncommitted work and removes a landed station
+//
+// Requirement: STATION-12 done never lands anything
+// station done MUST NOT move main. It MUST refuse a station with a commit whose patch main lacks, naming each such
+// commit and saying that integrate lands work and done only removes a station.
+// Scenario: WHEN done meets a station with a commit main lacks THEN it exits 3 naming the commit, and main is where it was.
+// Relied on: STATION-12 done refuses a station with commits main lacks, names them and leaves main where it was
+//
+// Requirement: STATION-13 done counts landed work by patch
+// station done SHALL count a commit as landed when main has a commit with the same patch, so a station cut from a
+// history main has since rewritten (new shas, same patches) is removed. Merge commits carry no patch of their own.
+// Scenario: WHEN main is rewritten with the station's patches under new shas THEN done removes the station.
+// Relied on: STATION-13 done removes a station whose patches main has under rewritten shas
 export function station(verb: string, a: StationArgs): Envelope {
   const name = `station ${verb}`;
   const cwd = path.resolve(a.cwd ?? ".");
@@ -967,18 +1005,20 @@ export function station(verb: string, a: StationArgs): Envelope {
 
     if (verb === "land") return envelope(name, DONE, keepWorktrees(root, () => land(root, slice, at)), [], sources);
 
-    // done
+    // done: it only removes. integrate lands; done never moves main (F43).
     const d = describe(root, s!);
     if (d.dirty) throw new StationError(REFUSED, "station-dirty", `${rel} has ${d.dirty} uncommitted changes`, `git -C ${at(s!.dir)} status --short`);
-    if (d.ahead !== 0)
-      throw new StationError(REFUSED, "unlanded", `${rel} has ${d.ahead ?? "unknown"} commits ${MAIN} does not; land them first`, `git -C ${at(root)} log --oneline ${MAIN}..${q(s!.branch ?? s!.head)}`);
+    const lacks = (dir: string, label: string, head: string) => {
+      const r = gitAt(dir, "log", "--format=%h %s", "--cherry-pick", "--right-only", "--no-merges", `${MAIN}...${head}`);
+      const ours = r.stdout.split("\n").filter(Boolean);
+      if (r.status === 0 && !ours.length) return;
+      const what = r.status === 0 ? `${ours.length} commits ${MAIN} lacks: ${ours.join("; ")}` : `commits git could not compare with ${MAIN}: ${r.stderr.trim()}`;
+      throw new StationError(REFUSED, "unlanded", `${label} has ${what}. integrate lands work on ${MAIN}; done only removes a station`, `${SELF} integrate ${q(slice)}`);
+    };
+    lacks(root, rel, s!.head);
     // Each submodule worktree goes first: git removes no worktree that holds a checked-out submodule.
     const subs = submodulesOf(s!.dir).map((p) => ({ p, repo: path.join(root, p), dir: path.join(s!.dir, p) }));
-    for (const x of subs) {
-      const ahead = gitAt(x.dir, "rev-list", "--count", `${MAIN}..HEAD`);
-      if (ahead.status !== 0 || Number(ahead.stdout) !== 0)
-        throw new StationError(REFUSED, "unlanded", `${rel}/${x.p} has ${ahead.status === 0 ? Number(ahead.stdout) : "unknown"} commits ${x.p}'s ${MAIN} does not; land them first`, `git -C ${at(x.dir)} log --oneline ${MAIN}..HEAD`);
-    }
+    for (const x of subs) lacks(x.dir, `${rel}/${x.p}`, "HEAD");
     for (const x of subs) {
       const branch = gitAt(x.dir, "branch", "--show-current").stdout.trim();
       const rm = keepWorktrees(root, () => gitAt(x.repo, "worktree", "remove", x.dir));
@@ -1195,10 +1235,10 @@ const VERBS: Record<string, Verb> = {
     opts: {
       title: { type: "string", meta: "LINE", help: "the new title" },
       words: { type: "string", meta: "TEXT", help: "the new words" },
-      check: { type: "string", meta: "ID", help: "the check or suggested check whose metric changes, like a2 or s3" },
-      how: { type: "string", choices: ["command", "test", "look"], help: "how the --check is proved: a command (a test is one), or the chef looks" },
-      command: { type: "string", meta: "COMMAND", help: "the command that proves the --check" },
-      why: { type: "string", meta: "LINE", help: "with --how look: why no command can prove it (one look check a card, kept last)" },
+      check: { type: "string", multiple: true, meta: "ID", help: "a check or suggested check whose metric changes, like a2 or s3; repeat for each, each with its own --how and --command or --why after it" },
+      how: { type: "string", multiple: true, choices: ["command", "test", "look"], help: "how the --check before it is proved: a command (a test is one), or the chef looks" },
+      command: { type: "string", multiple: true, meta: "COMMAND", help: "the command that proves the --check before it" },
+      why: { type: "string", multiple: true, meta: "LINE", help: "with --how look: why no command can prove the --check before it (one look check a card, kept last)" },
       chef: CHEF,
       kitchen: KITCHEN,
     },
@@ -1297,6 +1337,30 @@ function checksOf(tokens: { kind: string; name?: string; value?: string }[], usa
   return out.length ? (out as Check[]) : undefined;
 }
 
+// Requirement: CARD-9 card edit changes every check it names, in one commit
+// card edit SHALL take --check more than once, each with the --how, --command and --why after it, and MUST change the
+// metric of every check it names in one commit, or refuse and change none. A metric option with no --check before
+// it, one given twice for a check, or a check named twice MUST be a usage error before any card is read.
+// Scenario: WHEN card edit names a1 and s1, each with a new command THEN both change, in one commit that names both.
+// Scenario: WHEN one of the checks named cannot change THEN neither changes and nothing is committed.
+// Relied on: CARD-9 card edit with several --check flags changes every one named, in one commit
+function metricsOf(tokens: { kind: string; name?: string; value?: string }[], usage: string): Metric[] | undefined {
+  const out: Metric[] = [];
+  for (const t of tokens) {
+    if (t.kind !== "option") continue;
+    if (t.name === "check") {
+      if (out.some((m) => m.check === t.value)) usageError(usage, `--check ${t.value} is named twice`);
+      out.push({ check: t.value ?? "" });
+    } else if (t.name === "how" || t.name === "command" || t.name === "why") {
+      const last = out.at(-1);
+      if (!last) usageError(usage, `--${t.name} ${t.value} has no --check before it`);
+      if (last[t.name] !== undefined) usageError(usage, `--check ${last.check} has --${t.name} twice`);
+      last[t.name] = t.value ?? "";
+    }
+  }
+  return out.length ? out : undefined;
+}
+
 function parse(name: string, v: Verb, args: string[]): Record<string, any> {
   const options = Object.fromEntries(Object.entries(v.opts).map(([k, o]) => [k, { type: o.type, ...(o.multiple && { multiple: true }) }])) as Record<string, { type: "string" | "boolean"; multiple?: boolean; short?: string }>;
   options.json = { type: "boolean" };
@@ -1329,7 +1393,10 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
       if (o.choices && !o.choices.includes(x)) usageError(synopsis(name, v), `argument --${k}: invalid choice: '${x}' (choose from ${o.choices.join(", ")})`);
     r.values[k] ??= o.default;
   }
-  return { ...r.values, positionals: r.positionals, checks: v.opts.check?.multiple ? checksOf(r.tokens, synopsis(name, v)) : undefined };
+  if (!v.opts.check?.multiple) return { ...r.values, positionals: r.positionals };
+  // card edit's --check names a check to change; the others' --check is a new check's line.
+  const usage = synopsis(name, v);
+  return { ...r.values, positionals: r.positionals, ...(name === "card edit" ? { metrics: metricsOf(r.tokens, usage) } : { checks: checksOf(r.tokens, usage) }) };
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -1346,9 +1413,10 @@ export async function main(argv: string[]): Promise<number> {
   if (verb === "card") {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
-    const { agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why, words, chef, back, keep } = a;
-    const metric = sub === "edit" && a.check !== undefined ? { check: a.check as string, how: a.how as string | undefined, command: a.command as string | undefined } : undefined;
-    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why, words, chef, back, keep, metric }, argv);
+    const { agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, words, chef, back, keep } = a;
+    // card edit's --why belongs to each --check, in metrics.
+    const why = sub === "edit" ? undefined : a.why;
+    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, why, words, chef, back, keep });
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);

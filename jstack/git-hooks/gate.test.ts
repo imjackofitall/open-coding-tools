@@ -324,3 +324,26 @@ test("GATE-11 a push that deletes a private path or touches none goes through", 
   assert.equal(remoteMain(bare), head());
   assert.match(fs.readFileSync(path.join(k, ".git", "own-pre-push"), "utf8"), new RegExp(`^refs/heads/main ${head()} refs/heads/main [0-9a-f]{40}\\n$`));
 });
+
+test("GATE-12 a push holding a commit by an email [git] emails doesn't list is refused, naming the commit and email", () => {
+  const bare = remote();
+  fs.appendFileSync(path.join(k, "kitchen.config"), '\n[git]\nemails = ["test@example.com"]\n');
+  const before = remoteMain(bare);
+  fs.writeFileSync(path.join(k, "a.md"), "mine\n");
+  commitAll("mine");
+  // Committed by the kitchen's email, but written under the other one: the author counts too.
+  fs.writeFileSync(path.join(k, "b.md"), "theirs\n");
+  git("add", "-A");
+  git("commit", "-q", "--no-verify", "--author", "Other <me@work.example>", "-m", "theirs");
+  const theirs = short();
+  const r = git("push", "origin", "main");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, new RegExp(`${theirs} theirs, by me@work\\.example`));
+  assert.doesNotMatch(r.stderr, / mine,/);
+  assert.equal(remoteMain(bare), before);
+  // Rewritten under the kitchen's email, the same work pushes.
+  git("commit", "-q", "--amend", "--no-verify", "--reset-author", "--no-edit");
+  const ok = git("push", "origin", "main");
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(remoteMain(bare), head());
+});
