@@ -27,6 +27,7 @@
 // Relied on: CARD-5 the executive chef may make the chef's changes but no verdict, and a cook may not
 // Relied on: CARD-5 an executive chef's merge is one signed commit, and its undo puts both cards back
 // Relied on: CARD-5 a split is one signed commit, and its undo puts the card back and archives the new one
+// Relied on: CARD-5 an undone change or an undo never blocks undoing an earlier change, and a redone one does
 import type { Card, Confidence, Estimate, Item, Priority, Status } from "./card.ts";
 
 /** `chef`: an agent acting as the executive chef, for the human: every change he makes but a verdict. */

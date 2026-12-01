@@ -194,7 +194,8 @@ export async function split(root: string, id: string, input: { title: string; bo
 
 /** Undoes the card commit `sha`: each card it changed goes back to what it held before, in one write, its log
  *  keeping every line and saying what was undone. A card the commit made is archived, since a card is never
- *  deleted. Refused when a card changed since (undo the later change first). Returns the cards. */
+ *  deleted. Refused when a card holds anything other than what `sha` left it (undo the later change first): a later
+ *  change that was undone, or an undo itself, leaves it as `sha` did, so it never blocks. Returns the cards. */
 export async function undo(root: string, sha: string, who: Actor, options: Options = {}): Promise<Card[]> {
   const dir = options.dir ?? DIR;
   const git = (...a: string[]) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8" });
@@ -215,13 +216,16 @@ export async function undo(root: string, sha: string, who: Actor, options: Optio
     ids,
     (cards) =>
       cards.map((c, n) => {
-        if (JSON.stringify(version(full, rels[n]!)) !== JSON.stringify(c)) throw new Refused(`${c.id} changed since ${full.slice(0, 7)}; undo the later change first`, "card-changed");
+        if (held(version(full, rels[n]!)) !== held(c)) throw new Refused(`${c.id} changed since ${full.slice(0, 7)}; undo the later change first`, "card-changed");
         return [{ do: "restore", to: version(`${full}^`, rels[n]!), what }];
       }),
     who,
     options,
   );
 }
+
+/** What an undo would lose: the card without its log, which only grows, and `updated`, which says when. */
+const held = (c: Card | null) => c && JSON.stringify({ ...c, log: [], updated: "" });
 
 /** A new card in `area`, status idea, owned by whoever made it. An agent's card is a proposal: its `agent` is the
  *  agent, so git's gate lets it in without the owner key, and the human refines it, sets its priority and moves it

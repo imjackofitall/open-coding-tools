@@ -6,7 +6,7 @@ import type { ModuleDef } from "../contract.ts";
 import { handleWrite, OWNER_HEADER } from "../writes.ts";
 import { type Action, type Actor, parseCard, serialiseCard } from "./index.ts";
 import { newSeed, publicOf, writeOwnerPublic } from "./proof.ts";
-import { change, create, loadCard, merge, split } from "./store.ts";
+import { change, create, loadCard, merge, split, undo } from "./store.ts";
 import { cardWrites } from "./writes.ts";
 
 const root = fileURLToPath(new URL("../../../../.scratch/test/k1/", import.meta.url));
@@ -139,6 +139,27 @@ describe("card rules", () => {
     const last = git("rev-parse", "HEAD").stdout.trim();
     expect(await (await post("split", { id: "PS-1", title: "Show the board", body: "The board.\n" })).json()).toMatchObject({ ok: true, text: "PS-1, PS-3", value: [{ id: "PS-1" }, { id: "PS-3" }] });
     expect(git("log", "--format=%s", `${last}..HEAD`).stdout).toBe("card: PS-1 split into PS-3; PS-3 created\n");
+    expect(git("status", "--porcelain").stdout).toBe("");
+  });
+
+  it("CARD-5 an undone change or an undo never blocks undoing an earlier change, and a redone one does", async () => {
+    const { k, git } = gated("k1-undo");
+    const chef: Actor = { kind: "chef", name: "executive chef" };
+    const head = () => git("rev-parse", "HEAD").stdout.trim();
+    await create(k, { area: "studio", title: "Robots" }, chef);
+    await change(k, "PS-1", { do: "addItem", text: "It works", how: "look" }, chef);
+    await change(k, "PS-1", { do: "move", to: "ready" }, chef);
+    const moved = head();
+    await change(k, "PS-1", { do: "priority", priority: "P1" }, chef);
+    await undo(k, head(), chef);
+    const unprioritised = head();
+    // The priority's undo is the only change after the move, and it left the card as the move did.
+    expect(await undo(k, moved, chef)).toMatchObject([{ status: "idea", priority: null }]);
+    const unmoved = head();
+    // Undoing each undo redoes its change; a redone change is in force, so it blocks undoing the move again.
+    await undo(k, unmoved, chef);
+    expect(await undo(k, unprioritised, chef)).toMatchObject([{ status: "ready", priority: "P1" }]);
+    await expect(undo(k, moved, chef)).rejects.toThrow(`PS-1 changed since ${moved.slice(0, 7)}; undo the later change first`);
     expect(git("status", "--porcelain").stdout).toBe("");
   });
 

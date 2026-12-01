@@ -486,7 +486,9 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
       };
       if (verb === "move") choose("lane", lib.card.STATUSES);
       if (verb === "priority") choose("priority", [...lib.card.PRIORITIES, "none"]);
-      if (verb === "decide" && !["accept", "reject"].includes(a.text?.[1] ?? "")) throw new CardError("bad-text", "say accept or reject", fix("card decide --help"));
+      // The chef and the docs say "accepted" and "rejected" as often as "accept" and "reject": either is the verdict.
+      const verdict = ({ accept: "accepted", accepted: "accepted", reject: "rejected", rejected: "rejected" } as const)[a.text?.[1] ?? ""];
+      if (verb === "decide" && !verdict) throw new CardError("bad-text", "say accept or reject", fix("card decide --help"));
       const actions: Action[] =
         verb === "move"
           ? [was.status === "idea" && to === "ready" ? { do: "approve" } : { do: "move", to: to as CardModule.Status }]
@@ -498,7 +500,7 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
                 ? [{ do: "priority", priority: to === "none" ? null : (to as CardModule.Priority) }]
                 : verb === "size"
                   ? [{ do: "estimate", range: to }]
-                  : [{ do: "decide", suggestion: to, state: a.text?.[1] === "accept" ? "accepted" : "rejected" }];
+                  : [{ do: "decide", suggestion: to, state: verdict! }];
       const c = await lib.store.change(root, id, actions, who);
       return envelope(name, DONE, { ...summary(c, rel), did: c.log.slice(was.log.length).map((l) => l.text).join("; ") }, [], sources);
     }
