@@ -42,7 +42,7 @@
 /* A menu: its choices drop under the button. */
 .dash .board-menu { position: relative; display: inline-flex; }
 /* Placed against the window by the view (top, and left or right), so no scrolling lane clips it. */
-.dash .board-pop { position: fixed; z-index: 20; display: grid; min-width: 9rem; padding: .3rem; background: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
+.dash .board-pop { position: fixed; z-index: 20; display: grid; align-content: start; min-width: 9rem; padding: .3rem; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
 :root[data-scheme="sketchbook"] .dash .board-pop { background: var(--paper); border: 1.4px solid var(--ink); border-radius: 12px 10px 13px 11px; box-shadow: 3px 3px 0 color-mix(in srgb, var(--ink) 22%, transparent); }
 .dash .board-pop button { padding: .35rem .6rem; border: 0; border-radius: 6px; background: none; font: 500 .86rem var(--font); color: var(--primary); text-align: left; cursor: pointer; white-space: nowrap; }
 :root[data-scheme="sketchbook"] .dash .board-pop button { font: 14px var(--body); color: var(--ink); }

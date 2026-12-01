@@ -9,7 +9,7 @@
 // accept or reject, and the log. The rules (Ready needs a check, Done needs every check passed) are core/cards';
 // a refused write says why.
 import { ArrowUpDown, Bot, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Ellipsis, Hand, ListFilter, Search, X } from "lucide-react";
-import { createContext, type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ViewProps, Written } from "../../core/contract";
@@ -459,14 +459,17 @@ function Menu<T extends string>({
   const open = at !== null;
   const setOpen = (on: boolean) => {
     const r = box.current?.getBoundingClientRect();
-    // A card's menus open leftwards from its right edge, the bar's rightwards.
-    setAt(on && r ? (box.current?.closest(".board-controls") ? { top: r.bottom + 4, right: innerWidth - r.right } : { top: r.bottom + 4, left: r.left }) : null);
+    // A card's menus open leftwards from its right edge, the bar's rightwards. A long list ends at the window's foot
+    // and scrolls inside its own frame.
+    const room = r && { top: r.bottom + 4, maxHeight: innerHeight - r.bottom - 12 };
+    setAt(on && r ? (box.current?.closest(".board-controls") ? { ...room, right: innerWidth - r.right } : { ...room, left: r.left }) : null);
   };
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setAt(null);
-    const moved = () => setAt(null);
+    // The page scrolling moves the button from under the list; the list scrolling inside itself does not.
+    const moved = (e: Event) => !box.current?.contains(e.target as Node) && setAt(null);
     addEventListener("pointerdown", away);
     addEventListener("scroll", moved, true);
     addEventListener("resize", moved);
@@ -877,21 +880,35 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
   );
 }
 
-/** A modal dialog, open while mounted. Escape closes it. */
-/** `self`: focus the dialog, not its first field, so its keys work at once. */
+// Requirement: BOARD-9 An open card keeps its whole frame in view, and a click outside closes it
+// An open card SHALL keep its frame, its id and title and its actions in view however far it scrolls: only what
+// is between them scrolls, inside the frame. A click on the dimmed backdrop SHALL close it as Escape does, and hand
+// the keyboard back to the card that opened it. A form with words typed in it MUST NOT close on such a click.
+// Relied on: BOARD-9 the open card keeps its frame while it scrolls, and a click outside closes it
+
+/** A modal dialog, open while mounted. Escape closes it, and so does a click on the dimmed backdrop outside its
+ *  frame, as makersketch's open card does: spread `away` on the dialog. A press must start and end there, so a drag
+ *  that selects text inside and lets go outside closes nothing. Closing hands focus back to what opened it.
+ *  `self`: focus the dialog, not its first field, so its keys work at once. */
 function useModal(self = false) {
   const ref = useRef<HTMLDialogElement>(null);
+  const down = useRef(false);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
     // showModal focuses the first control it can, which in a read-only sheet is Close at the foot: open at the top.
     if (self && d) d.focus();
   }, [self]);
-  return ref;
+  const away = {
+    onPointerDown: (e: Press<HTMLDialogElement>) => void (down.current = e.target === e.currentTarget),
+    onClick: (e: Click<HTMLDialogElement>) => void (down.current && e.target === e.currentTarget && e.currentTarget.close()),
+  };
+  return { ref, away };
 }
 
 function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDone: (id?: string) => void }) {
-  const ref = useModal();
+  // A click outside drops nothing typed: the form closes on one only while it is empty.
+  const { ref, away } = useModal();
   const words = useRef<HTMLTextAreaElement>(null);
   const [f, setF] = useState({ title: "", body: "", area: areas[0] ?? "" });
   const [why, setWhy] = useState("");
@@ -906,7 +923,7 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
     onDone(r.text);
   };
   return (
-    <dialog ref={ref} className="board-sheet" aria-labelledby="board-new" onClose={() => onDone()}>
+    <dialog ref={ref} className="board-sheet" aria-labelledby="board-new" onClose={() => onDone()} {...(f.title || f.body ? {} : away)}>
       <form className="board-paper sk" onSubmit={make}>
         <header>
           <h2 id="board-new">New idea</h2>
@@ -973,7 +990,7 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
   const ro = useContext(ReadOnly);
   const by = proposer(c);
   const proposed = suggestedChecks(c);
-  const ref = useModal(true);
+  const { ref, away } = useModal(true);
   const [mode, setMode] = useState<"read" | "edit" | "split">("read");
   const [why, setWhy] = useState("");
   const act = async (action: string, input: Record<string, unknown>) => {
@@ -988,7 +1005,7 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
     if (e.key === "[" || e.key === "]") (e.preventDefault(), void onMove(c, e.key === "[" ? back : on));
   };
   return (
-    <dialog ref={ref} className="board-sheet" tabIndex={-1} aria-labelledby="board-card-title" onClose={onClose} onKeyDown={keys}>
+    <dialog ref={ref} className="board-sheet" tabIndex={-1} aria-labelledby="board-card-title" onClose={onClose} onKeyDown={keys} {...away}>
       <div className="board-paper sk">
         <header>
           <p className="board-head">
