@@ -23,7 +23,7 @@ This site is how I run them now, written down.
 
 None of this starts with me. It starts with [Lauren Tan's pstack](/pstack/), the skills she built to ship thousands of changes a month, and with her picture of engineering with agents as running a Michelin kitchen. As the kitchen grows, the chef cooks less and organises more.
 
-In that kitchen, you're the chef. You set the intent and the standard, you taste, and the result is yours. A coordinator agent, the executive chef, splits each order up and checks the plates, and never cooks. The cooks are agents, each at their own station with one slice of the work. Their knives are the skills and small CLIs they use, each with a fixed name. Tasting is how a plate gets judged: checks by agents that didn't cook it, the kitchen display, and you sampling finished work yourself. And the sous chef turns every repeated mistake into a rule, so it can't happen again.
+In that kitchen you're the chef. You set the intent and the standard, and whatever goes out is yours. You don't cook much, though. An order goes to the executive chef, a coordinator agent that never cooks either. It cuts the order into slices and hands each one to a cook, another agent, working at its own station, a separate copy of the repo. Cooks work with knives, the skills and small CLIs they run, and every knife has one fixed name. A finished slice is a plate, and nothing goes anywhere until it's been tasted: by agents that didn't cook it, on the kitchen display, and by you having a taste yourself. When a mistake keeps happening, the sous chef turns it into a rule, so it can't happen again.
 
 ## Then I made it smaller
 
@@ -51,9 +51,11 @@ And whatever the kitchens sharpen comes back:
 
 ## If you want to try it
 
-Don't copy it. You can run it as it is ([start on your repo](/jstack/#start-on-your-repo)), but if I were you I'd start from pstack and your own old sessions. What did you have to correct twice? Keep what matches your work and bin the rest.
+I wouldn't copy it. You can run it as it is ([start on your repo](/jstack/#start-on-your-repo)), but if I were you I'd start where I did, with pstack and your own old sessions. What did you have to correct twice? Keep what matches your work and bin the rest.
 
-Go carefully with my CI and sandbox rules most of all. They lean hardest on your money, your machines and your team, so read [where cooking happens](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md) first. And name your knives after your own commands. Having one name for each thing matters more than which name. Mine are in the [glossary](/glossary/).
+Be most wary of my CI and sandbox rules. Mine were set for my few Macs and my wallet, and they lean hardest on your money, your machines and your team. [Where cooking happens](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md) explains them, if you want to take any.
+
+And name your knives after your own commands, not mine. Having one name for each thing matters more than which name. Mine are in the [glossary](/glossary/).
 
 <div class="cards">
   <a class="card sk" href="/pstack/"><strong>pstack</strong><span>Lauren Tan's skills, playbooks and principles, and the mental models behind them.</span></a>

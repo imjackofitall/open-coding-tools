@@ -82,16 +82,17 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
     // The chef never sizes a card, but may change an agent's estimate: the range is then his.
     estimate: act({ range: z.string().max(40) }, (i) => ({ do: "estimate", range: i.range })),
     priority: act({ priority: z.enum(PRIORITIES).nullable() }, (i) => ({ do: "priority", priority: i.priority })),
-    addItem: act({ text: line, how, command }, (i) => ({ do: "addItem", text: i.text, how: i.how, command: i.command })),
-    editItem: act({ item, was: z.string(), text: line, how, command }, (i) => ({ do: "editItem", item: i.item, was: i.was, text: i.text, how: i.how, command: i.command })),
+    // A look check says why no command can prove it (CARD-7): `why`.
+    addItem: act({ text: line, how, command, why: note }, (i) => ({ do: "addItem", text: i.text, how: i.how, command: i.command, why: i.why })),
+    editItem: act({ item, was: z.string(), text: line, how, command, why: note }, (i) => ({ do: "editItem", item: i.item, was: i.was, text: i.text, how: i.how, command: i.command, why: i.why })),
     removeItem: act({ item }, (i) => ({ do: "removeItem", item: i.item })),
     move: act({ to: z.enum(STATUSES) }, (i) => ({ do: "move", to: i.to })),
     approve: act({}, () => ({ do: "approve" })),
     archive: act({ archived: z.boolean() }, (i) => ({ do: "archive", archived: i.archived })),
-    // An accepted check may be the chef's own words and metric: `text`, and a command or nothing (he looks).
+    // An accepted check may be the chef's own words and metric: `text`, and a command or nothing (he looks, saying why).
     decide: act(
-      { suggestion: z.string().regex(/^s\d+$/, "not a suggestion"), state: z.enum(["accepted", "rejected"]), text: line.optional(), how: how.optional(), command },
-      (i) => ({ do: "decide", suggestion: i.suggestion, state: i.state, text: i.text, how: i.how, command: i.command }),
+      { suggestion: z.string().regex(/^s\d+$/, "not a suggestion"), state: z.enum(["accepted", "rejected"]), text: line.optional(), how: how.optional(), command, why: note },
+      (i) => ({ do: "decide", suggestion: i.suggestion, state: i.state, text: i.text, how: i.how, command: i.command, why: i.why ?? undefined }),
     ),
     verify: act({ item, result, note }, (i) => ({ do: "verify", item: i.item, result: i.result, note: i.note })),
     log: act({ text: line }, (i) => ({ do: "log", text: i.text })),

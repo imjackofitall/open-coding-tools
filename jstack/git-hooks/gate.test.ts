@@ -104,8 +104,9 @@ test("GATE-8 an agent's proposed idea goes through, and the same card as ready o
   assert.equal(subject(), "card: PS-14 proposed");
 });
 
-/** An agent's set of suggested checks: five, the first named, each with its metric. */
-const five = (first: string) => [first, "check 2", "check 3", "check 4", "check 5"].flatMap((t) => ["--check", t, "--how", "look"]);
+/** An agent's set of suggested checks: five, the first named, each proved by a command (CARD-7: no look check here,
+ *  since PS-13 already has one). */
+const five = (first: string) => [first, "check 2", "check 3", "check 4", "check 5"].flatMap((t, n) => ["--check", t, "--command", `npm test -- check-${n + 1}`]);
 
 test("GATE-8 a proposal's suggested checks go in unsigned; accepting one needs the owner key, and Ready needs one accepted", async () => {
   const seed = newSeed();
@@ -137,7 +138,8 @@ test("GATE-8 an agent's checks suggested on an idea card go in unsigned; accepti
   await assert.rejects(change(k, "PS-13", { do: "decide", suggestion: "s1", state: "accepted" }, ben), (e: Error) => e instanceof Refused && /only the human does that/.test(e.message));
   assert.equal(head(), before);
   const c = await change(k, "PS-13", { do: "decide", suggestion: "s1", state: "accepted" }, ben, { owner: seed });
-  assert.deepEqual([subject(), c.acceptance.map((i) => i.text)], ["card: PS-13 accepted s1 as a2", ["A taken card shows its agent's name", "An idle card shows nobody"]]);
+  // The new check goes before PS-13's look check, which stays last (CARD-7).
+  assert.deepEqual([subject(), c.acceptance.map((i) => i.text)], ["card: PS-13 accepted s1 as a2", ["An idle card shows nobody", "A taken card shows its agent's name"]]);
 });
 
 test("CARD-1 a write lands as one commit of the card, with its proof", async () => {
@@ -177,6 +179,11 @@ test("CARD-5 an executive chef's merge is one signed commit, and its undo puts b
   writeOwnerPublic(k, publicOf(newSeed())!);
   const card = (...argv: string[]) => spawnSync(process.execPath, [JSTACK, "card", ...argv, "--kitchen", k, "--json"], { encoding: "utf8" });
   const both = () => [".plans/studio/cards/PS-12.md", CARD].map((rel) => fs.readFileSync(path.join(k, rel), "utf8"));
+  // CARD-7: one look check a card, so the merge waits until the executive chef gives PS-12's a command.
+  assert.match(card("merge", "PS-13", "PS-12", "--chef", "executive-chef").stdout, /at most one look check a card/);
+  const e = card("edit", "PS-12", "--check", "a2", "--how", "test", "--command", "npm test -- lanes", "--chef", "executive-chef");
+  assert.equal(e.status, 0, e.stdout + e.stderr);
+  assert.equal(subject(), "card: PS-12 changed how a2 is checked");
   const was = both();
   // A cook has no such verb: without --chef it is a usage error, and nothing changes.
   assert.equal(card("merge", "PS-13", "PS-12").status, 2);

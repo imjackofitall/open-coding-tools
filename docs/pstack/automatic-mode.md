@@ -19,7 +19,7 @@ I like how stubborn that is. Green on its own isn't enough: "Green CI alone neve
 
 The run ends when every PR it was given has merged. Its sibling, [autopilot-stack](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autopilot-stack.md), does the same and stops one step short. Each PR is left verified and green, and the operator merges.
 
-Mine is smaller. In jstack each slice gets one cook at a station on my own machine, and cloud agents come in only once I've approved the cost. The swarm becomes [tastings](/jstack/executive-chef/) by cooks that didn't cook the plate. And each kitchen takes [its own route to main](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md#how-a-plate-reaches-main): a local merge and a push, a local merge queue, or PRs with review.
+I don't have the budget for a cloud agent on every PR, so mine is smaller. A slice gets one cook at a station on my own machine, and a cloud agent only joins once I've said yes to what it costs. The swarm shrinks to [a tasting](/jstack/executive-chef/) by a cook that didn't cook the plate. And each kitchen gets to main [its own way](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md#how-a-plate-reaches-main): a local merge and a push, a local merge queue, or PRs with review.
 
 ## The one that won't stop
 
@@ -29,4 +29,4 @@ The third playbook, [autonomous-run](https://github.com/cursor/plugins/blob/main
 
 The rails stay up while you're away. Anything that can't be undone still [waits for a person](/pstack/#follow-one-task). In the two playbooks that run longest on their own, every round or finished piece of work leaves a row in a decision trail, so when you're back you can read what happened. And if the operator asks for it, the coordinator audits every hour. It judges each agent by what it actually changed, not by what its status says, and replaces a stuck one on the spot.
 
-In jstack that's the executive chef's line check, on every event and at least every 30 minutes. There's no model per role, either. The runtime picks.
+My executive chef does the same audit, and I call it the line check. It doesn't wait to be asked, though. It runs on every event, and never lets 30 minutes go by without one. I left out the model per role. The runtime picks.

@@ -11,7 +11,7 @@ This whole site talks about chefs, cooks and knives because of six pictures. The
 
 It starts in a kitchen. A Michelin kitchen turns out a factory's volume, and every plate still has craft in it. As it grows, the chef cooks less and organises more, and the chef's name stays on every plate.
 
-With agents, you're the chef. You set the intent and the standard, and the result is yours. The executive chef hands out the work, watches over it and never cooks. The cooks write, run and check the code, and their knives are skills and small tools. The codebase, its types and its lint rules are the kitchen's layout and prep. Tasting is sampling the work once it's merged.
+That's the kitchen from [the home page](/), and it was hers first. In her telling, the codebase, its types and its lint rules are the kitchen's layout and prep, and tasting means sampling the work once it's merged.
 
 So your job moves from cooking to setting up stations. There's a career path, same as in a real kitchen: home cook, family in the kitchen, head chef, restaurant group. You can't skip a stage.
 
@@ -41,10 +41,10 @@ The gardener doesn't fix the smells itself. It queues them, groups them by cause
 
 None of it works if the cooks can't see. "[The most critical skill to have in your toolbox is a high quality verification skill.](https://x.com/poteto/status/2094457600259842065)" Give an agent hands and eyes and it runs the app, uses it the way a person would, debugs it and takes traces. It keeps going without you in the middle.
 
-So you build that skill first, sharpen it every day, and give it a map of every feature and how to get to it.
+So in her guide, that skill comes first. It gets sharpened every day, and it gets a map of every feature and how to get to it.
 
 ## Measure a hundred times, cut once
 
 Which leaves the chef one job the cooks can't take. Once agents can check their own work, the hard question is what to build. That's the heading of [Part 2 of her guide](https://x.com/poteto/status/2097732320606507506), and her answer sounds odd at first: "I do plan, but I do so through code."
 
-Before any code, the agent says the problem back in its own words. Then you plan with code: two or three prototypes behind a switcher, each one driven and measured, and a written plan only once the design settles. Never take the first design.
+In her version, before any code, the agent says the problem back in its own words. Then she plans with code: two or three prototypes behind a switcher, each one driven and measured, and a written plan only once the design settles. She never takes the first design.

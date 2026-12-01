@@ -1,7 +1,7 @@
 ---
 title: Kitchens
 nav: Overview
-summary: My two kitchens, built from jstack. Same chef, same way of giving orders. They differ in what they cook, how finished work reaches main, and where their CI runs.
+summary: My two kitchens, built from jstack. Same chef, same way of giving orders, and the same complaint where both of them started.
 order: 0
 ---
 
@@ -9,31 +9,23 @@ order: 0
 
 I've said that to AI coding agents in both my repos, more than once. It's also where both kitchens started.
 
-On each repo I run a team of those agents, set up like a restaurant kitchen. I'm the chef. A coordinator agent, the executive chef, splits the work into slices and never cooks. The cooks are worker agents, each with one slice at its own station, which is a separate copy of the repo. A finished slice is a plate, and an agent that didn't cook it tastes it before it reaches main. The setup comes from [jstack](/jstack/), and each repo's version of it is a kitchen.
+Each of my repos runs a team of those agents, the kitchen from [the home page](/), on its own version of [jstack](/jstack/).
 
 ## Reading my own complaints back
 
-Neither kitchen started from a blank page. Before I designed either one, I went back through my old sessions to see what I kept telling the agents. I borrowed two of pstack's methods for it and ran miners in parallel over my Claude Code, omp and Codex history. A complaint only became a rule when two or more sessions had it.
+Neither kitchen started from a blank page. Before I designed either one, I went back through my old sessions to see what I kept telling the agents. I borrowed two of pstack's methods for it and set several agents loose on my Claude Code, omp and Codex history at once. A complaint only became a rule when two or more sessions had it.
 
-Reading back weeks of yourself telling a computer off is humbling. The same few lines kept turning up, and some of them turned up in both repos.
+Reading back weeks of yourself telling a computer off is humbling. The same few lines kept turning up, some of them in both repos. "Read the logs." "Don't make me do it." "Send a reviewer." "Use the harness", and also "don't use the harness". Yes, both.
 
-"Your memories mean nothing" was the loudest. So the rules live in config, hooks and scripts now, never in an agent's memory.
-
-"Read the logs" came from agents telling me where things stood without looking. Now no agent tells me what state a run, a queue or a push is in without a command it ran this turn.
-
-"Don't make me do it" was me, unblocking things by hand. Every one of those became a knife, a small tool the agents can run themselves.
-
-Then "use the harness". Also "don't use the harness". Yes, both. So the executive chef decides when there's a fast path, and a cook never bypasses one.
-
-And "send a reviewer", which is why a plate is always tasted by a cook that didn't cook it.
+"Your memories mean nothing" was the loudest. That one's why the rules live in config, hooks and scripts now, and never in an agent's memory. Every job I kept doing by hand became a knife, a small tool the agents can run themselves. And the cook that made a plate never gets to taste it.
 
 ## Two kitchens, one chef
 
-Both kitchens run on the same [orchestrator and agent harnesses](/jstack/orchestrator/), so I give orders to both the same way. What differs is what they cook, how a plate reaches main, and where their CI runs. The detailed designs live in their own repos.
+Both kitchens run on the same [orchestrator and agent harnesses](/jstack/orchestrator/), the programs that hand out the work and run the agents, so I give orders to both the same way. Past that, they're different kitchens. They cook different things, they get a plate to main differently, and their CI runs in different places. The full designs live in their own repos.
 
 {% drawing "drawings/kitchens/two.svg" %}
 
-[mstack](/kitchens/mstack/) is the busy one, for my iPad CAD app. Most of its kitchen was there before jstack was, and its dashboard grew into jstack's kitchen display. [psstack](/kitchens/psstack/) is the new one, for my audio plugin studio. It had three git hooks and three skills when I started, so it's built from jstack almost whole.
+[mstack](/kitchens/mstack/) is the busy one, for my iPad CAD app, and its dashboard grew into jstack's kitchen display. [psstack](/kitchens/psstack/) is the new one, for my audio plugin studio, built from jstack almost whole.
 
 ## Neither pays for CI
 

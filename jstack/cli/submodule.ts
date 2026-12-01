@@ -1,0 +1,173 @@
+// A kitchen whose code sits in a submodule, with submodule.recurse=true in its git config, as plugin-studio's is.
+// Stations must never break the main checkout under the other cooks, and three things did:
+//
+// - `git submodule update` in a station (a cook's, or any command that runs it) writes the station's path into
+//   core.worktree of the submodule's shared config, .git/modules/<sub>/config, so every `git -C <sub>` in the main
+//   checkout failed "cannot chdir". jstack's own git never recurses (-c submodule.recurse=false), but a cook's plain
+//   git did. So station new turns recursion off in the station's own worktree config, and each station step points
+//   core.worktree back at the main checkout's submodule before it starts and after it ends; station new and
+//   line-check refuse a broken one, naming the fix.
+// - A recursing checkout or pull in the main checkout leaves its submodule detached at the commit main's gitlink
+//   names, which is the submodule's main or, once the submodule's main has moved on, behind it. So land takes a
+//   submodule detached at its main or behind it, moves its main by ref, and moves the detached checkout to the
+//   landed commit: it never switches or reattaches the shared checkout.
+//
+// Requirement: STATION-6 a station never repoints the main checkout's submodule
+// jstack's station new, land and done and integrate's merges SHALL run git with -c submodule.recurse=false, and MUST
+// leave core.worktree in each submodule's shared config pointing at the main checkout's submodule, putting it back
+// before and after each step. station new MUST refuse, and line-check MUST report, a core.worktree that does not
+// point at the main checkout's submodule, with the command that repairs it.
+// Scenario: WHEN submodule.recurse=true, a station is made, the cook commits, main moves the gitlink and integrate merges main in and lands THEN the main checkout's submodule still works, on main.
+// Scenario: WHEN a station's `git submodule update` repoints core.worktree during a station step THEN it is put back; WHEN it is repointed outside one THEN station new refuses and line-check reports it, each fix line works, and the next land puts it back before it lands.
+// Relied on: STATION-6 a station merge with submodule.recurse=true leaves the main checkout's submodule working
+// Relied on: STATION-6 a repointed core.worktree is put back, refused by station new and reported by line-check
+//
+// Requirement: STATION-7 a submodule detached at or behind its main lands
+// station land SHALL take a main checkout's submodule whose HEAD is on its main, or detached at its main's commit or
+// an ancestor of it, and land it by moving its main to the slice's commit and its checkout there with it, by ref: a
+// detached checkout stays detached. A submodule anywhere else MUST still be refused as not on main, with a fix that
+// never switches it.
+// Scenario: WHEN the submodule's main has moved on and the checkout is detached behind it, at main's gitlink THEN land moves its main and HEAD to the slice's commit, still detached, and core.worktree is unchanged; WHEN it is detached off main THEN land refuses not-on-main and nothing moves.
+// Relied on: STATION-7 detached at or behind main lands, detached elsewhere is refused
+//
+// Requirement: STATION-9 a cook's plain git in a station never recurses
+// station new SHALL set submodule.recurse=false in the station's own worktree config, turning on
+// extensions.worktreeConfig when it is off, and MUST NOT change submodule.recurse in the shared config.
+// Scenario: WHEN submodule.recurse=true in the shared config THEN a new station's plain git sees false and leaves the station's submodule where it is, the main checkout still sees true, and a plain checkout of one side of a conflict works.
+// Relied on: STATION-9 a station's plain git never recurses
+//
+// Requirement: STATION-8 a station has the kitchen's private setup
+// station new SHALL link each git-ignored path of the main checkout's private setup into the station, as a symlink
+// to the main checkout's: .omp and kitchen.config, and each path kitchen.config's [paths.local] names. A link MUST
+// NOT make the station dirty, and MUST NOT replace a file the station already has.
+// Scenario: WHEN the main checkout has .omp/ and kitchen.config, both ignored THEN a new station has both as links to them, and its status is clean.
+// Relied on: STATION-8 station new links the kitchen's private setup
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { configTable } from "../executive-chef/measure.ts";
+import { q } from "./quote.ts";
+
+const MAIN = "main";
+/** Always linked when the main checkout has them ignored; kitchen.config's [paths.local] adds more. */
+const PRIVATE = [".omp", "kitchen.config"];
+
+/** git that never recurses into submodules, whatever submodule.recurse says. */
+export const gitNoRecurse = (cwd: string, ...args: string[]) =>
+  spawnSync("git", ["-C", cwd, "-c", "submodule.recurse=false", ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
+
+/** The submodules checked out in dir: each gitlink in its index with a .git in its folder. */
+export const submodulesOf = (dir: string) =>
+  gitNoRecurse(dir, "ls-files", "-z", "--stage")
+    .stdout.split("\0")
+    .filter((l) => l.startsWith("160000 "))
+    .map((l) => l.slice(l.indexOf("\t") + 1))
+    .filter((p) => fs.existsSync(path.join(dir, p, ".git")));
+
+/** A main checkout's submodule whose git dir sits elsewhere: its shared config, its core.worktree (null when unset),
+ *  and the value that points at the main checkout's submodule. */
+type Link = { path: string; config: string; worktree: string | null; want: string };
+
+/** Read from the files, never `git -C <sub>`: that is what a repointed core.worktree breaks. */
+function links(root: string): Link[] {
+  const out: Link[] = [];
+  for (const p of submodulesOf(root)) {
+    const dir = path.join(root, p);
+    const dotgit = path.join(dir, ".git");
+    if (!fs.statSync(dotgit).isFile()) continue;
+    const m = /^gitdir: (.+)$/m.exec(fs.readFileSync(dotgit, "utf8"));
+    if (!m) continue;
+    const gitdir = fs.realpathSync(path.resolve(dir, m[1].trim()));
+    const config = path.join(gitdir, "config");
+    const got = gitNoRecurse(root, "config", "-f", config, "--get", "core.worktree");
+    out.push({ path: p, config, worktree: got.status === 0 ? got.stdout.trim() : null, want: path.relative(gitdir, fs.realpathSync(dir)) });
+  }
+  return out;
+}
+
+const away = (l: Link) => l.worktree !== null && path.resolve(path.dirname(l.config), l.worktree) !== path.resolve(path.dirname(l.config), l.want);
+
+/** Each main checkout submodule whose core.worktree points away from it, with the command that points it back. */
+export function repointed(root: string): { code: string; message: string; fix: string }[] {
+  return links(root)
+    .filter(away)
+    .map((l) => ({
+      code: "submodule-repointed",
+      message: `${l.path}: core.worktree in ${l.config} is ${l.worktree}, not the main checkout's ${l.path}, so every git -C ${l.path} in the main checkout fails`,
+      fix: `git config -f ${q(l.config)} core.worktree ${q(l.want)}`,
+    }));
+}
+
+/** Points each core.worktree that points away from the main checkout's submodule back at it, saying so on stderr. */
+function putBack(root: string) {
+  for (const l of links(root).filter(away)) {
+    gitNoRecurse(root, "config", "-f", l.config, "core.worktree", l.want);
+    console.error(`jstack: ${l.path}'s core.worktree pointed at ${l.worktree}; put back to ${l.want}`);
+  }
+}
+
+/** Runs step with each core.worktree pointing at the main checkout's submodule, before it starts and after it ends,
+ *  even when it throws: a cook's `git submodule update` in a station repoints it outside any step, and a station step
+ *  must neither run on nor leave the main checkout's submodule pointing into a station. */
+export function keepWorktrees<T>(root: string, step: () => T): T {
+  putBack(root);
+  try {
+    return step();
+  } finally {
+    putBack(root);
+  }
+}
+
+const rev = (repo: string, ref: string) => gitNoRecurse(repo, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).stdout.trim();
+
+/** HEAD's commit when the checkout can land: on main, or detached at main or behind it, as a recursing checkout or
+ *  pull leaves a submodule once its main has moved on. Null anywhere else. */
+export function landable(repo: string): string | null {
+  const head = rev(repo, "HEAD");
+  const sym = gitNoRecurse(repo, "symbolic-ref", "-q", "HEAD");
+  if (sym.status === 0) return sym.stdout.trim() === `refs/heads/${MAIN}` ? head : null;
+  return head && gitNoRecurse(repo, "merge-base", "--is-ancestor", head, `refs/heads/${MAIN}`).status === 0 ? head : null;
+}
+
+/** Where main and HEAD point. On main they are the same commit. */
+export type At = { main: string; head: string };
+
+/** Moves main and a detached HEAD from `was` to `now` in one ref transaction, each only from where it was: either both
+ *  move or neither. An attached HEAD moves with main. */
+export function moveMain(repo: string, was: At, now: At, why: string) {
+  const lines = was.main === now.main ? [] : [`update refs/heads/${MAIN} ${now.main} ${was.main}`];
+  if (gitNoRecurse(repo, "symbolic-ref", "-q", "HEAD").status !== 0) lines.push(`update HEAD ${now.head} ${was.head}`);
+  return spawnSync("git", ["-C", repo, "update-ref", "--no-deref", "-m", why, "--stdin"], { input: `${lines.join("\n")}\n`, encoding: "utf8" });
+}
+
+/** Plain git in the station never recurses into submodules, whatever the shared config says: submodule.recurse=false
+ *  in the station's own worktree config, turning on worktree configs first when they are off. */
+export function noRecurseIn(root: string, station: string) {
+  if (gitNoRecurse(root, "config", "--type=bool", "--get", "extensions.worktreeConfig").stdout.trim() !== "true") {
+    const on = gitNoRecurse(root, "config", "extensions.worktreeConfig", "true");
+    if (on.status !== 0) return on;
+  }
+  return gitNoRecurse(station, "config", "--worktree", "submodule.recurse", "false");
+}
+
+/** Links each ignored private path of the main checkout into the station; returns those it linked. */
+export function linkPrivate(root: string, station: string): string[] {
+  const config = path.join(root, "kitchen.config");
+  const local = fs.existsSync(config) ? Object.values(configTable(fs.readFileSync(config, "utf8"), "paths.local")) : [];
+  const linked: string[] = [];
+  for (const p of [...new Set([...PRIVATE, ...local])]) {
+    const to = path.join(station, p);
+    if (!fs.existsSync(path.join(root, p)) || fs.lstatSync(to, { throwIfNoEntry: false })) continue;
+    if (gitNoRecurse(root, "check-ignore", "-q", "--", p).status !== 0) continue;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.symlinkSync(path.join(root, p), to);
+    // `.omp/` ignores a folder, not a link to one: the shared exclude ignores the link too.
+    if (gitNoRecurse(station, "check-ignore", "-q", "--", p).status !== 0) {
+      const exclude = gitNoRecurse(station, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").stdout.trim();
+      fs.mkdirSync(path.dirname(exclude), { recursive: true });
+      fs.appendFileSync(exclude, `\n/${p}\n`);
+    }
+    linked.push(p);
+  }
+  return linked;
+}
