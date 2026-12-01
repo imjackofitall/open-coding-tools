@@ -157,7 +157,10 @@ export async function changeCards(
         done.push(f);
       }
       try {
-        const said = [...changed.map((f) => `${f.id} ${f.said}`), ...(made ? [`${made.id} ${made.log[0]!.text}`] : [])];
+        // Cards that did the same, as each card an undo changes does, are named together: the subject says it once.
+        const alike = new Map<string, string[]>();
+        for (const f of changed) alike.set(f.said, [...(alike.get(f.said) ?? []), f.id]);
+        const said = [...[...alike].map(([s, ids]) => `${ids.join(", ")} ${s}`), ...(made ? [`${made.id} ${made.log[0]!.text}`] : [])];
         await commitCard(root, [...changed.map((f) => f.rel), ...(made ? [made.file] : [])], `card: ${said.join("; ")}`, signer(who, owner));
       } catch (e) {
         await undoSaves();
@@ -247,7 +250,7 @@ export async function undo(root: string, sha: string, who: Actor, options: Optio
         const what = `${c.id}'s ${held.map(named).join(" and ")}`;
         const by = blocker(rels[n]!, held);
         if (!by) throw new Refused(`${what} changed since ${short(full)}`, "card-changed");
-        throw new Refused(`${what} changed again after ${short(full)}, in ${short(by)} (${subject(by)}); undo ${short(by)} first`, "card-changed", short(by));
+        throw new Refused(`${what} changed again after ${short(full)}, in ${short(by)} (${subject(by)}); undo ${short(by)} first`, "card-changed", short(by), subject(by));
       }),
     who,
     options,

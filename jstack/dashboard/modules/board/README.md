@@ -81,11 +81,13 @@ this card and a new one in the same area; the new card starts in Ideas, and both
 with this card. Undoing a split from History puts this card's words back and archives the new card, since a card
 is never deleted.
 
-History lists what the executive chef changed on the board for you, newest first, in words: each card by its
-title and each suggestion or check by its text (the commit sits in the tooltip). Undo takes a change back and
-leaves the rest of the card as it is, so changes undo in any order unless a later one changed the same thing:
-then it says which, and that one goes first. An undo reads "Undid: …" with Put back beside it; a put back reads
-"Put back: …", and the change is in force again, with its Undo.
+History lists what the executive chef changed on the board for you, and each Undo you pressed, newest first, in
+words: each card by its title and each suggestion or check by its text (the commit sits in the tooltip). A row
+says what changed: a new title with the old one, a check's metric before and after, a split or a merge once.
+Undo takes a change back and leaves the rest of the card as it is, so changes undo in any order unless a later
+one changed the same thing: then it names that change as its row reads, and that one goes first. An undo reads
+"Undid: …" with Put back beside it, yours too, so a mis-click can be taken back; a put back reads "Put back: …",
+and the change is in force again, with its Undo. The "n new" on History counts only the executive chef's rows.
 
 The rules are `core/cards`', and a refused move says why: a card goes to Ready only with at least one check, and
 to Done only when you have passed every check. On an idea, one **Approve** accepts every check proposed for it
@@ -96,8 +98,9 @@ owner token, so the board does not offer it.
 
 Checks carry their metric: a command first, and you look only where no command can (CARD-7). A card has at most
 one check you look at, kept last, and it says why no command can prove it; your own check or an edited one with
-no command asks for that reason, and a second one is refused, naming the rule. Waiting on you says how many
-checks wait on your eyes.
+no command asks for that reason, and a second one is refused, naming the rule. Kept last means numbered last
+too: a look check that a newer check would follow takes the next number, so a1, a2, a3 read in order. Waiting on
+you says how many checks wait on your eyes.
 
 Each press is one write and one commit, however many steps it takes: an approval of five checks, an edit of the
 title and the words, a split's two cards (CARD-1). The board draws what a write returned at once, never waiting
