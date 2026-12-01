@@ -6,7 +6,7 @@ order: 1
 dog: trotting
 ---
 
-An order starts as a card you approved into Ready on [the board](/jstack/board/). From there the executive chef runs it, and cooks nothing itself. It works from its skill, `kitchen/executive-chef/SKILL.md`, and ten playbooks, one per situation it meets. Every cook works from `worker.md`, the kitchen rules.
+An order starts as a card you approved into Ready on [the board](/jstack/board/). From there the executive chef runs it, and cooks nothing itself. It works from its skill, `kitchen/executive-chef/SKILL.md`, and ten playbooks, one per situation it meets. It matches the situation to one playbook, copies its steps into its to-do list, and follows them to the playbook's stop. Every cook works from `worker.md`, the kitchen rules.
 
 ## The loop
 
@@ -38,7 +38,7 @@ The cook works only in its station and checks the lease before every edit. When 
 
 Every plate is tasted on a clean copy of its commit by agents that didn't cook it. Gates runs the kitchen's `check`. Invariants runs the requirement tests and the [Bend 2 laws](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/decisions/formal-tool.md) they link. Live drives the real app. Review reads the diff, briefed without the author's conclusions. Kitchens add their own, like a simulator or a DAW.
 
-Each says PASS, ISSUES or BLOCKED, with the commit and the command it ran. Inconclusive is BLOCKED, never PASS. ISSUES goes back to the cook, and the tastings run again on its next plate. The skill and the trail still say lane, the old name.
+Each says PASS, ISSUES or BLOCKED, with the commit and the command it ran. Inconclusive is BLOCKED, never PASS. ISSUES goes back to the cook, and the tastings run again on its next plate. The skill and the trail still call a tasting a lane, its old name.
 
 ## Landing
 
