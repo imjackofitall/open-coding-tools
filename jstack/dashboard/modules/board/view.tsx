@@ -31,6 +31,7 @@ import {
   liveOf,
   matches,
   passed,
+  latest,
   plainLog,
   priorityOf,
   type Prefs,
@@ -79,7 +80,7 @@ const DAY = 24 * 3_600_000;
 const at = (hash: string) => decodeURIComponent(/^#board\/(.+)$/.exec(hash)?.[1] ?? "") || null;
 const plain = (e: KeyboardEvent | globalThis.KeyboardEvent) => !(e.metaKey || e.ctrlKey || e.altKey);
 
-export default function BoardView({ section: s, write }: ViewProps<Board>) {
+export default function BoardView({ section: s, write: send }: ViewProps<Board>) {
   // The open card lives in the hash (#board/PS-12), so a link opens it and Back closes it.
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -100,7 +101,16 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   const field = useRef<HTMLInputElement>(null);
   const later = useRef<ReturnType<typeof setTimeout>>(undefined);
   const ids = useRef<string[]>([]);
-  const cards = s.ok ? s.cards : [];
+  // Each card as its last write's reply left it, until the stream shows it as new or newer: the chef sees what he
+  // did at once, never at the stream's next tick.
+  const [fresh, setFresh] = useState<ReadonlyMap<string, Card>>(new Map());
+  const write: Write = async (action, input) => {
+    const r = await send(action, input);
+    const made = r.ok ? (r.value as Card | undefined) : undefined;
+    if (made?.id) setFresh((m) => new Map(m).set(made.id, made));
+    return r;
+  };
+  const cards = s.ok ? latest(s.cards, fresh) : [];
   ids.current = cards.map((c) => c.id);
 
   const set = (p: Partial<Prefs>) =>
@@ -1419,9 +1429,9 @@ function EditWords({ c, act, onDone }: { c: Card; act: Act; onDone: () => void }
   const [body, setBody] = useState(c.body);
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    // `was`: a save never overwrites words changed since this form opened.
-    if (title.trim() !== c.title && !(await act("edit", { field: "title", was: c.title, to: title.trim() })).ok) return;
-    if (body !== c.body && !(await act("edit", { field: "body", was: c.body, to: body })).ok) return;
+    // `was`: a save never overwrites words changed since this form opened. Title and words go as one write.
+    const edits = { ...(title.trim() !== c.title && { title: { was: c.title, to: title.trim() } }), ...(body !== c.body && { body: { was: c.body, to: body } }) };
+    if (Object.keys(edits).length && !(await act("edit", edits)).ok) return;
     onDone();
   };
   return (
@@ -1456,13 +1466,11 @@ function Split({ c, write, act, onWhy, onDone }: { c: Card; write: Write; act: A
   const [f, setF] = useState({ stays: c.body, title: "", moves: "" });
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const made = await write("create", { area: c.area, title: f.title.trim(), body: f.moves });
+    // Two cards, so two writes, one each: the new card says where it came from as it is made.
+    const made = await write("create", { area: c.area, title: f.title.trim(), body: f.moves, from: c.id });
     if (!made.ok || !made.text) return onWhy(made.ok ? "no id came back" : made.why);
     const id = made.text;
-    const logged = await write("log", { id, text: `split from ${c.id}` });
-    if (!logged.ok) return onWhy(`${id} added, but ${logged.why}`);
-    if (f.stays !== c.body && !(await act("edit", { field: "body", was: c.body, to: f.stays })).ok) return;
-    if ((await act("log", { text: `split into ${id}` })).ok) onDone(id);
+    if ((await act("split", { into: id, ...(f.stays !== c.body && { body: { was: c.body, to: f.stays } }) })).ok) onDone(id);
   };
   return (
     <form className="board-edit" onSubmit={save}>

@@ -155,6 +155,24 @@ test("CARD-1 a write lands as one commit of the card, with its proof", async () 
   assert.equal(git("diff", "--cached", "--name-only").stdout.trim(), "notes.md");
 });
 
+test("CARD-1 a write of several steps lands as one commit: an approval of five checks, an edit of title and words", async () => {
+  const seed = newSeed();
+  writeOwnerPublic(k, publicOf(seed)!);
+  const r = spawnSync(process.execPath, [JSTACK, "card", "suggest", "PS-13", ...five("An idle card shows nobody"), "--agent", "exec-chef", "--kitchen", k, "--json"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  let before = head();
+  const c = await change(k, "PS-13", { do: "approve" }, ben, { owner: seed });
+  assert.equal(git("rev-list", "--count", `${before}..HEAD`).stdout.trim(), "1");
+  assert.equal(subject(), "card: PS-13 approved, accepting s1 as a2, s2 as a3, s3 as a4, s4 as a5, s5 as a6; moved to ready");
+  assert.match(git("log", "-1", "--format=%B").stdout, /^Card-Owner: /m);
+  assert.equal(c.status, "ready");
+  before = head();
+  await change(k, "PS-13", [{ do: "edit", field: "title", was: c.title, to: "A new title" }, { do: "edit", field: "body", was: c.body, to: "New words.\n" }], ben, { owner: seed });
+  assert.equal(git("rev-list", "--count", `${before}..HEAD`).stdout.trim(), "1");
+  assert.equal(subject(), "card: PS-13 edited the title; edited the words");
+  assert.equal(git("status", "--porcelain").stdout, "");
+});
+
 test("CARD-1 a refused commit puts the card back", async () => {
   // No owner key in this clone at all: the human-only move cannot be signed, so git refuses it.
   const before = [head(), text()];

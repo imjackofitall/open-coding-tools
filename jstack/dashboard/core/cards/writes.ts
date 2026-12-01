@@ -6,7 +6,7 @@
 // built inside cardWrites and the store loads inside each run, so the page's build has no use for zod or fs.
 import { z } from "zod";
 import type { Written, WriteSpec } from "../contract.ts";
-import { ID, PRIORITIES, STATUSES } from "./card.ts";
+import { type Card, ID, PRIORITIES, STATUSES } from "./card.ts";
 import { type Action, type Actor, Refused } from "./rules.ts";
 
 export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: string }): Record<string, WriteSpec> {
@@ -18,10 +18,13 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
   const command = line.nullable().optional();
   const result = z.enum(["pass", "fail"]);
   const note = line.nullable().optional();
+  const words = z.object({ was: z.string(), to: z.string().max(100_000) });
 
-  const done = async (run: () => Promise<{ id: string }>): Promise<Written> => {
+  // The reply carries the card as written, so the page shows it at once, not at the stream's next tick.
+  const done = async (run: () => Promise<Card>): Promise<Written> => {
     try {
-      return { ok: true, text: (await run()).id };
+      const card = await run();
+      return { ok: true, text: card.id, value: card };
     } catch (e) {
       if (e instanceof Refused) return { ok: false, why: e.message };
       throw e;
@@ -33,8 +36,8 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
   // The import must also sit in a `typeof window` branch: Turbopack follows an import in any function body,
   // called or not, and fails the page's build on node:fs; it drops a branch that cannot run in the browser.
   const store = () => (typeof window === "undefined" ? import("./store.ts") : Promise.reject(new Error("cards: a write ran in the browser")));
-  /** A write that applies one action to a card. */
-  const act = <S extends z.ZodRawShape>(shape: S, action: (input: z.infer<z.ZodObject<S & typeof card>>) => Action) =>
+  /** A write that applies one action to a card, or several in turn as one commit. */
+  const act = <S extends z.ZodRawShape>(shape: S, action: (input: z.infer<z.ZodObject<S & typeof card>>) => Action | Action[]) =>
     spec({
       input: z.object({ ...card, ...shape }),
       run: (input, { root, owner }) =>
@@ -47,14 +50,23 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
 
   return {
     create: spec({
-      input: z.object({ area: z.string().max(60), title: line, body: z.string().max(100_000).optional() }),
+      // `from`: the card this one was split from, said in its log as it is made.
+      input: z.object({ area: z.string().max(60), title: line, body: z.string().max(100_000).optional(), from: z.string().regex(ID, "not a card ID").optional() }),
       run: (input, { root, owner }) =>
         done(async () => {
           const { create } = await store();
           return create(root, input, who, { dir, owner });
         }),
     }),
-    edit: act({ field: z.enum(["title", "body"]), was: z.string(), to: z.string().max(100_000) }, (i) => ({ do: "edit", field: i.field, was: i.was, to: i.to })),
+    // The title, the words or both, as one commit; `was` is each as the page showed it.
+    edit: act({ title: words.optional(), body: words.optional() }, (i) =>
+      (["title", "body"] as const).flatMap((field) => (i[field] ? [{ do: "edit" as const, field, was: i[field].was, to: i[field].to }] : [])),
+    ),
+    // The words that stay, and the line saying where the rest went, as one commit.
+    split: act({ into: z.string().regex(ID, "not a card ID"), body: words.optional() }, (i) => [
+      ...(i.body ? [{ do: "edit" as const, field: "body" as const, was: i.body.was, to: i.body.to }] : []),
+      { do: "log" as const, text: `split into ${i.into}` },
+    ]),
     // The chef never sizes a card, but may change an agent's estimate: the range is then his.
     estimate: act({ range: z.string().max(40) }, (i) => ({ do: "estimate", range: i.range })),
     priority: act({ priority: z.enum(PRIORITIES).nullable() }, (i) => ({ do: "priority", priority: i.priority })),

@@ -83,6 +83,10 @@ to Ready on the board approves it the same way. Agents write the checks; "Add yo
 there for the rare one they missed. You pass or fail a check on the Verify page. Removing a check needs the
 owner token, so the board does not offer it.
 
+Each press is one write and one commit, however many steps it takes: an approval of five checks, an edit of the
+title and the words, a split's old card (CARD-1). The board draws what a write returned at once, never waiting
+for the next read of the cards (BOARD-10).
+
 The open card is in the address (`#board/PS-12`): a link opens it, and Back closes it.
 
 ## Sources

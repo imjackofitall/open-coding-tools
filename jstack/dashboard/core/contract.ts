@@ -55,8 +55,9 @@ export type Sourced<S extends SourceSpec> = S extends { kind: "json"; schema: in
 export type Sources = Record<string, SourceSpec>;
 export type Resolved<S extends Sources> = { [K in keyof S]: Sourced<S[K]> };
 
-/** A write's result. `breaches`: checks that failed after the write landed. */
-export type Written = { ok: true; breaches?: string[]; text?: string } | { ok: false; why: string };
+/** A write's result. `breaches`: checks that failed after the write landed. `value`: what the write made, as it
+ *  landed (a card write's card), so the page shows it at once instead of at the stream's next tick. */
+export type Written = { ok: true; breaches?: string[]; text?: string; value?: unknown } | { ok: false; why: string };
 
 /** One declared action. Nothing else writes. Every write needs the owner key (core/writes.ts); `owner` is its
  *  seed, for a write that signs what it changes (a card's commit). */
