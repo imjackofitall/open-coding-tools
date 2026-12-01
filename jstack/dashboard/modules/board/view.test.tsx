@@ -111,7 +111,6 @@ describe("board view", () => {
     // Each cook's first line is what it is on: never a slice code, a card id or a commit.
     const names = [...side.matchAll(/<b class="board-cook">(.*?)<\/b>/g)].map((m) => m[1]);
     expect(names).toEqual(["fix the table", "Fix what the independent check found", "Coordinator"]);
-    for (const name of names) expect(name).not.toMatch(/\b[A-Z]+-?\d+\b|\b[0-9a-f]{7,40}\b/);
     // Cooks that ended and plates that passed fold away, so trouble and work in hand fit the screen; so does
     // trouble on a slice no cook still works, while a working cook's trouble stays in view.
     expect(side).toContain('<summary><b>Ended</b> (1)</summary><ul class="board-names"><li>The first screen answers the chef<span class="board-code"> · DB1</span></li>');

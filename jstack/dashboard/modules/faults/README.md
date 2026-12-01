@@ -8,7 +8,8 @@ The sous chef's fault log, one row per fault, grouped by cause. It reads one fil
 
 ## What it shows
 
-- **One section per cause.** How many faults it caused, whether a kitchen change has removed it, and every
+- **One section per cause.** How many faults it caused, whether a kitchen change has removed it (naming the
+  faults no change has removed yet, when some have been), and every
   change its faults name, then the faults themselves by id: date, source, station, what went wrong and the
   change. Causes with a fault no change names come first, then the cause with the most faults (FAULTS-1). Each
   id is a plain cell, as readable as the rest of its row, and a fault no change names says "none yet" strong
