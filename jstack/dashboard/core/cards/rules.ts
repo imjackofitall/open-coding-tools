@@ -1,12 +1,13 @@
 // What may change a card, and who may change it. Pure: a card and an action in, the new card out, or
 // Refused with the reason in plain words. The store (store.ts) and jstack's CLI (cli/jstack.ts) apply these rules.
 //   Humans do the deciding: they edit the words and the acceptance items, set the priority, move cards, decide
-//   suggestions and give the verdicts. Only a human, or the executive chef for him, moves a card to ready or done;
-//   done needs every item verified pass. The chef never sizes a card: an agent estimates it, and he may change the estimate.
+//   suggestions and give the look checks' verdicts. Only a human, or the executive chef for him, moves a card to
+//   ready or done; done needs every item verified pass. The chef never sizes a card: an agent estimates it, and he may change the estimate.
 //   An agent may propose a card (a new idea, `agent` set to its name, no priority and no acceptance items, perhaps
 //   with checks it suggests and its estimate), take a ready card (to doing, `agent` set to its name), move its own
 //   card from doing to review, claim items on its own card, suggest changes, suggest checks on an idea card,
-//   estimate an idea card the chef has not sized himself, and add to the log. Nothing else. A suggested check is
+//   estimate an idea card the chef has not sized himself, pass a command check on a card it did not work once its
+//   command passed (`jstack card verify`, VERIFY-1), and add to the log. Nothing else. A suggested check is
 //   only words until a human accepts it: then it is an acceptance item, the human's.
 //
 // Requirement: CARD-4 One approval readies an idea with every check proposed for it
@@ -19,7 +20,7 @@
 // Requirement: CARD-5 The executive chef edits the board for the chef; cooks only take, claim and hand back
 // An agent acting as the executive chef SHALL make every change the chef makes on the board (merge, split, archive,
 // reword, priority, size, decide a suggestion, move between lanes, approve) except a verdict: only a human passes
-// or fails a check, and Done still needs every check passed. A cook (any other agent) MUST be refused these. Each
+// or fails a look check, and Done still needs every check passed. A cook (any other agent) MUST be refused these. Each
 // executive chef change SHALL carry the executive chef's proof and name, so the chef sees it in the board's History
 // and can undo it.
 // Scenario: WHEN the executive chef merges two cards THEN one commit holds both, signed as the executive chef.
@@ -80,7 +81,7 @@ export type Action =
    *  (…)`). `to` is null when the undone write made the card: a card is never deleted, so it is archived. */
   | { do: "restore"; to: Card | null; said: string };
 
-const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "suggestWords", "estimate", "log"];
+const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "suggestWords", "estimate", "verify", "log"];
 const HUMAN_ONLY_MOVES: Status[] = ["idea", "ready", "done"];
 
 const no = (why: string, code?: string): never => {
@@ -157,6 +158,11 @@ export const sizeOf = (e: Estimate) => `${e.range.replace("-", "–")}% of the w
 /** An estimate as the log keeps it, so the actual can be set beside it later. */
 export const estimated = (e: Estimate) => (e.confidence ? `estimated ${sizeOf(e)}, confidence ${e.confidence}: ${e.why}` : `set the size to ${sizeOf(e)}`);
 
+// Requirement: VERIFY-4 The executive chef moves a card whose checks all passed to Done
+// The executive chef SHALL move a card whose every check is verified pass to Done, signed as him, so the chef sees
+// it in the board's History and can undo it. A card with a check not verified pass MUST stay out of Done.
+// Scenario: WHEN a card's command checks all verified pass THEN the executive chef moves it to Done, and its undo puts it back.
+// Relied on: VERIFY-4 the executive chef moves a card whose checks all passed to Done, and its undo puts it back
 /** Can this actor move this card to `to`? null if so, else why not (a page greys out the lane with it). */
 export function canMove(card: Card, to: Status, who: Actor): string | null {
   if (card.status === to) return `${card.id} is already in ${to}`;
@@ -175,13 +181,25 @@ export function canMove(card: Card, to: Status, who: Actor): string | null {
   return null;
 }
 
-/** The items waiting for a human's verdict: claimed, not yet verified. */
-export const waiting = (card: Card) => card.acceptance.filter((i) => i.claim && !i.verified);
+// Requirement: VERIFY-3 Only a look check waits on the chef
+// A claimed check SHALL wait on the chef (in Waiting on you and its sign-off count) only when it is a look check. A
+// command check MUST NOT: its command, run by `jstack card verify` at a tasted commit, gives its verdict (VERIFY-1).
+// Scenario: WHEN a card has a claimed command check and a claimed look check THEN only the look check waits on the chef.
+// Relied on: VERIFY-3 only a claimed look check waits on the chef, never a claimed command check
+/** The look checks waiting for the chef's verdict: claimed, not yet verified. A command check never waits on him. */
+export const waiting = (card: Card) => card.acceptance.filter((i) => i.how === "look" && i.claim && !i.verified);
 
 /** The checks an agent suggested that wait on a human to accept or reject. */
 export const suggestedChecks = (card: Card) => card.suggestions.filter((s) => s.kind === "check" && s.state === "open");
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Whether `i` on card `c` holds a pass its command gave, as `card verify` writes it: a command check with no verdict
+ *  before (`o`), its claim untouched, passed by a name that did not work the card or claim the check. No owner key is
+ *  needed for it: the command proves it (VERIFY-1). A look check's verdict, a fail, or a verdict over the chef's
+ *  stays his, and needs his key. */
+const ran = (o: Item | undefined, i: Item, c: Card) =>
+  i.how === "command" && i.verified?.result === "pass" && !o?.verified && same(o?.claim ?? null, i.claim) && ![c.agent, i.claim?.by].includes(i.verified.by);
 
 /** One part of a card a change makes: a field, or an acceptance item or suggestion by its ID (a2, s3). */
 const part = (c: Card, name: string): unknown =>
@@ -251,8 +269,8 @@ export function humanOnly(was: Card | null, now: Card): string | null {
   for (const [n, i] of now.acceptance.entries()) {
     const o = was.acceptance[n]!;
     if (o.text !== i.text || o.how !== i.how || o.command !== i.command || o.why !== i.why) return `it changes the words of ${i.id}`;
-    // A new claim clears the verdict; nothing else an agent does touches it.
-    if (!same(o.verified, i.verified) && !(i.verified === null && !same(o.claim, i.claim))) return `it gives the verdict on ${i.id}`;
+    // A new claim clears the verdict; nothing else an agent does touches it but a pass its command gave.
+    if (!same(o.verified, i.verified) && !(i.verified === null && !same(o.claim, i.claim)) && !ran(o, i, now)) return `it gives the verdict on ${i.id}`;
   }
   // An agent's newer set of suggestions closes its open ones of the same kind as replaced; nothing else an agent
   // does changes a suggestion already made.
@@ -275,7 +293,7 @@ export function ownerOnly(was: Card | null, now: Card): string | null {
   for (const i of now.acceptance) {
     const o = was?.acceptance.find((x) => x.id === i.id);
     // A new claim clears the verdict; only a human gives one.
-    if (i.verified && !same(o?.verified ?? null, i.verified)) return `it gives the verdict on ${i.id}`;
+    if (i.verified && !same(o?.verified ?? null, i.verified) && !ran(o, i, now)) return `it gives the verdict on ${i.id}`;
   }
   return null;
 }
@@ -283,11 +301,7 @@ export function ownerOnly(was: Card | null, now: Card): string | null {
 /** The card after `action` by `who` at time `at`, with `updated` and the log line set. Throws Refused. */
 export function apply(card: Card, action: Action, who: Actor, at: string): Card {
   if (who.kind === "agent" && !AGENT_MAY.includes(action.do))
-    no(
-      action.do === "verify"
-        ? "agents never verify; a human gives the verdict"
-        : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : action.do === "archive" ? "archive a card" : action.do === "approve" ? "approve a card" : "change acceptance items or priority"}`,
-    );
+    no(`agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : action.do === "archive" ? "archive a card" : action.do === "approve" ? "approve a card" : "change acceptance items or priority"}`);
   if (who.kind === "human" && action.do === "claim") no("claims are an agent's; a human verifies");
   if (who.kind === "chef" && (action.do === "verify" || action.do === "claim")) no("the executive chef never claims or gives a verdict: a cook claims, a human verifies");
   // An archived card is put away: nothing changes it but bringing it back, or a line in its log.
@@ -485,6 +499,12 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     case "verify": {
       unlocked();
       const i = item(action.item);
+      // An agent passes only a command check its command passed, on a card it did not work; the CLI runs the command.
+      if (who.kind === "agent") {
+        if (i.how !== "command") no(`${i.id} is a look check: only the chef gives its verdict`);
+        if (action.result !== "pass" || i.verified) no(`an agent's verdict is only a pass its command gave, never over the chef's: ${i.id} stays as it is`);
+        if ([card.agent, i.claim?.by].includes(who.name)) no(`${who.name} worked ${card.id}; a taster or the executive chef runs its commands`, "self-verify");
+      }
       i.verified = { result: action.result, by: who.name, at, note: note(action.note) };
       said = `verified ${i.id}: ${action.result}`;
       break;

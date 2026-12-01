@@ -64,7 +64,9 @@ test("an agent's idea card with suggested checks commits unsigned; Ready, Done, 
     await change(k, "PS-14", a, cook);
     assert.equal(signed(), false);
   }
-  await chefs({ do: "verify", item: "a1", result: "pass" });
+  // A pass on a command check needs no key: its command proves it (VERIFY-1). Done still does.
+  await change(k, "PS-14", { do: "verify", item: "a1", result: "pass" }, ben);
+  assert.equal(signed(), false);
   assert.equal((await chefs({ do: "move", to: "done" })).status, "done");
   assert.equal(git("status", "--porcelain").stdout, "");
 });
