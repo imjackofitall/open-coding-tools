@@ -33,7 +33,7 @@ So [jstack](/jstack/) keeps her ideas and swaps the machinery. My own machines, 
 
 The rules came from my own sessions. I went back through about fifty Claude Code and omp sessions across two repos, looking for the corrections I'd given more than once. "Read the logs." "Don't make me do it." "Your memories mean nothing." Any correction that showed up in two sessions became a rule, written into config, hooks and scripts. Never agent memory. That last quote is why.
 
-Some of it I borrowed from people whose work I trust. From Birgitta Böckeler's [*Harness Engineering*](https://martinfowler.com/articles/harness-engineering.html): an agent is a model plus a harness, and the harness is the part you own. From Jake Van Clief and David McDermott's [*Interpretable Context Methodology*](https://arxiv.org/abs/2603.16021): plain folders and readable Markdown over hidden state. And for the rules every part of an app must keep, [Bend 2](https://bend2.dev/learn/types-as-specifications/) laws, which I [picked over TLA+ and Quint](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/decisions/formal-tool.md). The people I learnt the most from are in [Chefs I admire](/chefs/).
+I borrowed from other people whose work I trust, too. From Birgitta Böckeler's [*Harness Engineering*](https://martinfowler.com/articles/harness-engineering.html), the idea that an agent is a model plus a harness, and the harness is the part you own. From Jake Van Clief and David McDermott's [*Interpretable Context Methodology*](https://arxiv.org/abs/2603.16021), plain folders and readable Markdown over hidden state. And the rules every part of an app must keep are written as [Bend 2](https://bend2.dev/learn/types-as-specifications/) laws, which I [picked over TLA+ and Quint](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/decisions/formal-tool.md). The people I learnt the most from are in [Chefs I admire](/chefs/).
 
 ## How it all fits
 
@@ -51,11 +51,9 @@ And whatever the kitchens sharpen comes back:
 
 ## If you want to try it
 
-Use it as inspiration, not a kit. You can run it as it is ([start on your repo](/jstack/#start-on-your-repo)), but if I were you I'd start from pstack and your own past sessions. What did you correct twice? Keep what matches your work and drop the rest.
+Don't copy it. You can run it as it is ([start on your repo](/jstack/#start-on-your-repo)), but if I were you I'd start from pstack and your own old sessions. What did you have to correct twice? Keep what matches your work and bin the rest.
 
-Go carefully with my CI and sandbox rules. They depend most on your money, your machines and your team, so read [where cooking happens](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md) before you copy any.
-
-And name your knives after your own commands. The words matter less than having one name for each thing. Mine are in the [glossary](/glossary/).
+Go carefully with my CI and sandbox rules most of all. They lean hardest on your money, your machines and your team, so read [where cooking happens](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md) first. And name your knives after your own commands. Having one name for each thing matters more than which name. Mine are in the [glossary](/glossary/).
 
 <div class="cards">
   <a class="card sk" href="/pstack/"><strong>pstack</strong><span>Lauren Tan's skills, playbooks and principles, and the mental models behind them.</span></a>

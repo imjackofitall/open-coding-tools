@@ -5,48 +5,42 @@ summary: Lauren Tan's agent skills for Cursor, the kit everything here grew from
 order: 0
 ---
 
-I've watched all of [Lauren Tan](/chefs/lauren-tan/)'s published videos, and I'd tell you to do the same. You might see them as the goldmine I have. pstack is her set of agent skills for Cursor, and I downloaded it to study it. Everything on this site grew out of that.
+I've watched every video [Lauren Tan](/chefs/lauren-tan/) has published, and I'd tell you to do the same. You might find them the goldmine I did. pstack is her set of agent skills for Cursor, MIT licensed, in the `pstack/` folder of [`cursor/plugins`](https://github.com/cursor/plugins/tree/main/pstack). I downloaded it to pull it apart, and everything on this site grew out of that.
 
-She keeps it, MIT licensed, in the `pstack/` folder of [`cursor/plugins`](https://github.com/cursor/plugins/tree/main/pstack). It's 59 skills, 24 of them principles, and two agents. I read version 0.15.48. Lauren also leads [Chefs I admire](/chefs/), the people this site learnt from.
+Pulling it apart took a while. The version I read has 59 skills and two agents, and read cold they're a wall of Markdown. What worked was giving it a task and following that task around. So let's do that.
 
-That's a lot of files. The quickest way to get it is to give it a task and watch what happens, so let's follow one.
+## Follow one task
 
-## You type one command
-
-You type `/poteto-mode` with your task. The router, a skill that reads the task, matches it to one of 22 playbooks, anything from a bug fix to shipping. Before it does anything else, it copies that playbook's steps into its to-do list. Then it works down the list and calls other skills as the steps need them. If you want to see every playbook, they're all in its [`SKILL.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/SKILL.md).
+You type `/poteto-mode` and say what you want. A router reads it and picks a playbook, the way a signpost picks a road. There's one for fixing a bug, one for shipping, and plenty in between. The first thing it does, before it touches any code, is copy that playbook's steps into its to-do list. Then it works down the list, pulling in other skills when a step needs one.
 
 {% drawing "drawings/pstack/route.svg", "", 1 %}
 
 {% drawing "drawings/pstack/route.svg", "", 2 %}
 
-Some things it won't do on its own. Reversible work just goes ahead. Deploys, deleted data, force-pushes to shared branches and customer messages always pause.
+It doesn't just charge ahead, though. Anything it can undo, it gets on with. A deploy, deleted data, a force-push to a shared branch or a message to a customer waits for a person, every time.
 
-My executive chef in [jstack](/jstack/executive-chef/) works the same way, with ten playbooks of its own. It matches the situation to one, copies the steps into its to-do list, and follows them.
+My [executive chef](/jstack/executive-chef/) works the same way, with ten playbooks of its own.
 
-## Every agent gets the same first line
+## The page every agent reads first
 
-Most playbooks open other agents, and every kickoff starts with the same line: `Read <path>/worker.md before anything else.` There's a reason for that. The router's rules load only from a slash command, "so they reach another agent no other way."
+Most playbooks hand work to other agents, and this is the bit I took whole. The router's rules only load from a slash command, so a helper agent would never see them. Lauren's answer is one short page, [`worker.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/worker.md), and every agent she sends off is told to read it before anything else.
 
-So [`worker.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/worker.md) carries them, in nine rules. The kickoff sets the whole bar, and nothing past it. An agent holds only for a failing run or a bug a user would hit. And it never asks a person a question. It makes the choice it can undo, and says why.
-
-I took that one whole. My cooks start from their own `worker.md`, and its second rule is the same: never ask the chef.
+The brief sets the whole bar, so nothing gets built past it. And an agent never asks a person a question. It makes the choice it can undo, and says why. My cooks start from their own `worker.md`, and its second rule is the same: never ask the chef.
 
 {% drawing "drawings/pstack/evidence.svg" %}
 
-## Then they prove it on the real app
+## Show me
 
-The work isn't finished until it's been shown on the real app. [`create-verification-skill`](https://github.com/cursor/plugins/blob/main/pstack/skills/create-verification-skill/SKILL.md) writes a `verify-<app>` skill for your project, plus a Feature Map with one file per feature a user can see. Then it runs its own steps before handing over, because "A generated skill that was never executed is a draft, not a deliverable."
+Then it has to prove it. Work isn't done until it's been shown working on the real app, and a build log doesn't count. One skill even writes a verification skill for your project, with a map of every feature a user can see, and then runs it before handing over. Her reason is my favourite line in the kit: "A generated skill that was never executed is a draft, not a deliverable."
 
-In jstack, that's the Live tasting: an agent that didn't cook the plate drives the real app.
+In jstack that became the Live tasting. An agent that didn't cook the plate drives the real app and shows me.
 
-## The principles have names
+Her principles work the same way. Each one has a name, and the name is the useful part, because one line [steers an agent](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/10-recipes-and-pitfalls.md): "apply prove it works. show me the real output, not the build log." If you only read three, read Prove It Works, Build the Lever and Encode Lessons in Structure.
 
-The 24 principles each have a name, and the name is the useful bit, because a name [steers in one line](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/10-recipes-and-pitfalls.md): "apply prove it works. show me the real output, not the build log." If you only read three, start with Prove It Works, Build the Lever and Encode Lessons in Structure.
+## Where I tripped
 
-## Where people trip
+Her guide ends with [the common mistakes](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/10-recipes-and-pitfalls.md). Name skills in your prompt and you reorder steps the playbook already had in the right order, so say the goal instead. And a loop that can't check its own work "only makes unchecked work faster."
 
-Her guide ends with [prompts to copy and common mistakes](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/10-recipes-and-pitfalls.md). Naming skills in your prompt reorders steps the playbook already sequences, so state the goal instead. A loop that can't verify its own work "only makes unchecked work faster."
+One of them I learnt the hard way. Her guide says parallel agents in one worktree overwrite each other. In [psstack](/kitchens/psstack/) mine shared one anyway, and two renames deleted live working directories.
 
-And parallel agents in one worktree overwrite each other. I learnt that one the hard way, in [psstack](/kitchens/psstack/).
-
-Next is why any of this is a kitchen at all: [Lauren's mental models](/pstack/mental-models/). After that, what happens when nobody's watching: [Automatic mode](/pstack/automatic-mode/).
+Next is why any of this is a kitchen at all: [Lauren's mental models](/pstack/mental-models/). Then what happens once nobody's watching: [Automatic mode](/pstack/automatic-mode/).
