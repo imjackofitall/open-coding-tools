@@ -25,6 +25,7 @@ const section: Board = {
   cards: [review, base, done],
   problems: [],
   at,
+  chef: "Ben",
   line: {
     cooks: {
       ok: true,
@@ -32,6 +33,7 @@ const section: Board = {
         { name: "PS-5", title: null, state: "stuck", since: at - 30 * 60_000, doing: "fix the table", done: 1, total: 2 },
         { name: "KB2", title: "Fix what the independent check found", state: "working", since: at - 60_000, doing: "write the tests", done: 3, total: 9 },
         { name: "DB1", title: "The first screen answers the chef", state: "ended", since: at - 3 * 3_600_000, doing: "build", done: 1, total: 4 },
+        { name: "coordinator", title: null, state: "idle", since: null, doing: "Watch the line", done: 1, total: 3 },
       ],
     },
     plates: {
@@ -90,6 +92,8 @@ describe("board view", () => {
     // A cook with a brief is named by it; one without, by its task in hand.
     expect(side).toMatch(/<li class="working"><span class="board-cook"><b>Fix what the independent check found<\/b> <span class="board-state">working<\/span><\/span><span class="board-doing">write the tests \(3 of 9 done\) · last change \d\d:\d\d · KB2<\/span>/);
     expect(side).toContain('<li class="stuck"><span class="board-cook"><b>fix the table</b> <span class="board-state">stuck</span>');
+    // A role is named as itself, its task under it, so the task is never read as a slice cook's.
+    expect(side).toContain('<li class="idle"><span class="board-cook"><b>Coordinator</b> <span class="board-state">idle</span></span><span class="board-doing">Watch the line (1 of 3 done)</span>');
     // Cooks that ended and plates that passed fold away, so trouble and work in hand fit the screen.
     expect(side).toContain('<summary><b>Ended</b> (1)</summary><ul class="board-names"><li>The first screen answers the chef<span class="board-code"> · DB1</span></li>');
     expect(side).toContain('<b>The trail and faults modules</b> <span class="board-state">found issues</span><span class="board-code">TR1 at c539697</span>');

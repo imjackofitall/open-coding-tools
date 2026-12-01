@@ -5,7 +5,7 @@ import path from "node:path";
 import { expect, test } from "vitest";
 import { readShared, type SharedPaths } from "../../core/config";
 import type { Ran, Read } from "../../core/contract";
-import { read, trail } from "./index";
+import { blocked, read, trail } from "./index";
 
 const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
 const run = (argv: readonly string[]): Ran => {
@@ -28,8 +28,7 @@ test("TRAILS-1 shows every row grouped by order, newest first, and names a file 
   expect(s.orders[1]!.rows.map((r) => [r.line, r.result])).toEqual([[5, "PASS"], [4, "ISSUES"], [3, "PASS"], [2, "done"]]);
   // Escapes come undone, so a tab in a value is a tab again.
   expect(s.orders[0]!.rows[0]).toMatchObject({ result: "BLOCKED", evidence: "the hosted macOS run waits on the chef's approval\tnot approved yet" });
-  expect(mod.badge?.(s)).toBeNull();
-  expect(mod.tile?.(s)).toEqual({ label: "Decisions", value: 6, tone: "ok" });
+  expect(mod.tile?.(s)).toEqual({ label: "Decisions", value: 6, tone: "warn" });
   expect(mod.text(s)[0]).toEqual(["second-order", "2026-11-03T10:40:00+00:00", "lane", "BLOCKED", "S3 the install step: gates lane on clean main"]);
 
   const header = "ts\tphase\tdecision\twhy\tevidence\tresult";
@@ -56,6 +55,18 @@ test("TRAILS-1 shows every row grouped by order, newest first, and names a file 
   });
   expect(mod.badge?.(odd)).toBe(2);
   expect(mod.tile?.(odd)).toMatchObject({ value: 1, tone: "warn" });
+});
+
+test("TRAILS-4 an order blocked at its newest decision waits on the chef", () => {
+  const { module: mod, commands } = trail(readShared(root));
+  const s = mod.derive({ trail: run(commands.trail!.argv) });
+  if (!s.ok) throw new Error(s.why);
+  // second-order's newest row is BLOCKED, waiting on the chef's approval; sample-order's is PASS.
+  expect(blocked(s).map((o) => o.order)).toEqual(["second-order"]);
+  expect(mod.badge?.(s)).toBe(1);
+  // An older BLOCKED row, since passed, waits on no one.
+  const passed = { ...s, orders: s.orders.map((o) => ({ ...o, rows: o.rows.slice(1) })) };
+  expect(mod.badge?.(passed)).toBeNull();
 });
 
 test("TRAILS-2 a trail it cannot read shows as missing, naming the file", () => {
