@@ -35,7 +35,7 @@ This site is how I run coding agents. It starts from [Lauren Tan's pstack](/psta
 As inspiration, not a kit. Both are true of jstack: it's my kitchen, shaped by my work, and it's also built so you can try it. If you want to, [start on your repo](/jstack/#start-on-your-repo). Either way:
 
 1. Start from [pstack](/pstack/), and from your own past sessions: what did you correct twice?
-2. Read [what jstack is](/jstack/), then keep what matches your work and drop the rest. [The interface](/jstack/interface/) lists every part when you want the detail.
+2. Read [what jstack is](/jstack/), then keep what matches your work and drop the rest. [The interface reference](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/interface.md), on GitHub, lists every part when you build a kitchen.
 3. Look at [where cooking happens](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/where-to-cook.md) before you copy any CI or sandbox rule: those choices depend most on your money, your machines and your team.
 4. Name your kitchen's knives after your own commands. The words matter less than having one name for each thing. The [glossary](/glossary/) shows mine.
 
