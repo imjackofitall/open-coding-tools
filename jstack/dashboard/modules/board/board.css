@@ -31,6 +31,11 @@
 .dash .board-said:empty { min-height: 0; margin: 0 0 .5rem; }
 .dash .board-said.bad, .dash .board-why { color: var(--destructive); font-weight: 600; }
 :root[data-scheme="sketchbook"] .dash :is(.board-said.bad, .board-why) { color: #B0637A; }
+/* A page without the owner key says so once, plainly; its controls are greyed by their fieldset. */
+.dash .board-readonly { margin: 0 0 .7rem; padding: .45rem .75rem; border: 1px solid var(--edge); border-radius: 8px; font-size: .9rem; font-weight: 600; }
+:root[data-scheme="sketchbook"] .dash .board-readonly { border: 1.4px solid var(--ink); border-radius: 12px 9px 13px 10px; background: var(--paper); }
+.dash .board-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.dash footer .board-fieldset { display: contents; }
 /* Text on a pastel fill stays dark in dark mode, as the docs' own pastel parts do. */
 :root[data-scheme="sketchbook"] .dash .board-paper .btn:is(.primary, [aria-pressed="true"]) { color: var(--ink-on-pastel); }
 
@@ -118,8 +123,8 @@
 .dash .board-lane-move { display: inline-flex; align-items: center; }
 .dash .board-arrow { display: inline-flex; padding: 2px; border: 0; background: none; color: var(--secondary); cursor: pointer; }
 .dash .board-arrow:disabled { opacity: .3; cursor: default; }
-.dash :is(.board-size, .board-lane-name) { display: inline-flex; align-items: center; gap: .15rem; font: 700 .66rem/1.5 var(--mono); padding: 0 .4rem; border: 1px solid var(--edge); border-radius: 999px; color: var(--secondary); }
-:root[data-scheme="sketchbook"] .dash :is(.board-size, .board-lane-name) { border: 1.3px solid var(--ink); border-radius: 20px 16px 21px 17px; color: var(--ink); background: var(--paper); }
+.dash :is(.board-size, .board-lane-name, .board-archived) { display: inline-flex; align-items: center; gap: .15rem; font: 700 .66rem/1.5 var(--mono); padding: 0 .4rem; border: 1px solid var(--edge); border-radius: 999px; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash :is(.board-size, .board-lane-name, .board-archived) { border: 1.3px solid var(--ink); border-radius: 20px 16px 21px 17px; color: var(--ink); background: var(--paper); }
 .dash .board-size, .dash .board-paper .board-lane-name { margin-left: auto; }
 .dash .board-title { font: 600 .9rem/1.35 var(--font); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 :root[data-scheme="sketchbook"] .dash .board-title { font: 600 16px/1.3 var(--display); }
@@ -210,8 +215,7 @@
 .dash .board-log time { color: var(--secondary); margin-right: .3rem; }
 
 .dash :is(.board-add, .board-edit) { margin-top: 1rem; }
-.dash .board-how { display: flex; gap: 1.2rem; margin: -.4rem 0 .9rem; font-size: .9rem; }
-.dash .board-how label { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+.dash .board-paper h4 { margin: 1rem 0 .4rem; font-size: .95rem; }
 .dash .board-actions { display: flex; flex-wrap: wrap; gap: .7rem; margin: .9rem 0 0; }
 .dash footer.board-actions { margin-top: 1.4rem; padding-top: .9rem; border-top: 1px solid var(--hairline); }
 :root[data-scheme="sketchbook"] .dash footer.board-actions { border-top: 1.4px dashed var(--ink-faint); }

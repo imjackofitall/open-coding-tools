@@ -184,5 +184,12 @@ describe("card writes", () => {
     expect(git("show", "--format=", "--name-only", "HEAD").stdout).toBe(".plans/studio/cards/PS-1.md\n");
     expect(git("status", "--porcelain").stdout).toBe("");
     expect(git("log", "--format=%s").stdout.split("\n").slice(0, 3)).toEqual(["card: PS-1 moved to ready", "card: PS-1 added a1", "card: PS-1 created"]);
+    // Archiving is the chef's too: refused without the owner key, one signed commit with it.
+    expect((await post("archive", { id: "PS-1", archived: true }, "")).status).toBe(403);
+    expect(await (await post("archive", { id: "PS-1", archived: true })).json()).toEqual({ ok: true, text: "PS-1" });
+    expect(git("log", "-1", "--format=%s%n%b").stdout).toMatch(/^card: PS-1 archived\n[\s\S]*^Card-Owner: /m);
+    // Past the page, git's gate still refuses a change to the archive that carries no owner signature.
+    await expect(change(k, "PS-1", { do: "archive", archived: false }, ben)).rejects.toThrow(/brings the card back from the archive/);
+    expect((await loadCard(k, "PS-1")).archived).not.toBeNull();
   });
 });

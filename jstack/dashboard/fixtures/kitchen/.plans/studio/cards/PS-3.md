@@ -5,7 +5,12 @@ area: studio
 status: ready
 owner: Ben
 agent: null
-size: S
+estimate:
+  range: "0.1-0.2"
+  confidence: "4"
+  why: Like the Save slice measured last week
+  by: claude
+  at: "2026-11-27T14:00:00Z"
 created: "2026-11-27T14:00:00Z"
 updated: "2026-11-30T09:00:00Z"
 acceptance:

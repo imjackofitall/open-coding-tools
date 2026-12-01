@@ -6,8 +6,9 @@
 // Every page write acts as the chef, so a write SHALL run only when it carries the owner key's seed (header
 // x-dashboard-owner) whose public half is the repo's owner.pub (core/cards/proof.ts). Nothing else counts: not
 // Sec-Fetch-Site, which any local process can send, and not the server's environment, which holds no key. The
-// seed lives in the Keychain, readable only with the human's say-so; `dash open` reads it once and hands it to the
-// page, which keeps it for the tab's session. Anything else writes nothing and answers 403.
+// seed lives in the Keychain, readable only with the human's say-so; `dash open` reads it once and hands the page a
+// one-time code for it (DASH-55, core/owner-code.ts), which the page trades for it and keeps for the tab's session.
+// Anything else writes nothing and answers 403.
 // Scenario: WHEN a cook posts a write with Sec-Fetch-Site: same-origin and no key THEN it is refused and nothing changes.
 // Scenario: WHEN the page posts with the owner key THEN the write runs with the seed, to sign what it commits.
 // Relied on: DASH-27 refuses a write with no owner key, a wrong one, or only same-origin

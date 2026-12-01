@@ -7,7 +7,7 @@ import { describe, expect, it, test } from "vitest";
 import type { Card } from "../../core/cards";
 import own, { modules as ownModules } from "../../dash.config";
 import sampleConfig, { modules as sampleModules } from "../../fixtures/kitchen/dash.config";
-import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, liveOf, plainLog, priorityOf, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
+import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, liveOf, plainLog, priorityOf, proposer, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
 import { board } from "./index";
 
 const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
@@ -17,7 +17,7 @@ const stdout = execFileSync(cmd!, args, { cwd: root, encoding: "utf8" });
 const s = module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 }, now: 1 } as never);
 
 const card = (c: Partial<Card>): Card => ({
-  id: "PS-9", title: "t", area: "studio", status: "doing", owner: "Ben", agent: "claude", size: null, priority: null, created: "", updated: "",
+  id: "PS-9", title: "t", area: "studio", status: "doing", owner: "Ben", agent: "claude", estimate: null, priority: null, created: "", updated: "", archived: null,
   acceptance: [], suggestions: [], log: [], body: "", file: "", ...c,
 });
 const claimed = (id: string, result: "pass" | "fail" = "pass") => ({ id, text: "t", how: "look" as const, command: null, claim: { result, evidence: "e", by: "claude", at: "", note: null }, verified: null });
@@ -58,29 +58,36 @@ test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, s
     // An agent proposed it; once the chef gives it a priority it is theirs, and no longer waits.
     card({ id: "A-7", status: "idea", agent: "executive chef" }),
     card({ id: "A-8", status: "idea", agent: "executive chef", priority: "P1" }),
+    // Its agent's suggested checks wait to be accepted; the proposal itself asks nothing more on top.
+    card({ id: "A-9", status: "idea", agent: "executive chef", suggestions: [{ ...open("s1"), kind: "check" }, { ...open("s2"), kind: "check" }, { ...open("s3"), kind: "check", state: "replaced" }] }),
+    // Archived: put away, so it asks nothing, even back for review.
+    card({ id: "A-10", status: "review", acceptance: [claimed("a1")], archived: "2026-11-30T12:00:00Z" }),
   ];
   expect(waitingOnYou(cards).map((c) => [c.id, asksOf(c).map((a) => a.what), forYou(c)])).toEqual([
     ["A-4", ["mark Done", "2 checks to sign off"], 3],
+    ["A-9", ["2 checks to accept"], 2],
     ["A-3", ["2 suggestions to answer"], 2],
-    ["A-2", ["mark Ready"], 1],
-    ["A-7", ["proposed, waiting for you to refine or approve"], 1],
+    ["A-2", ["approve, to move it to Ready"], 1],
+    ["A-7", ["proposed by executive chef, to refine or approve"], 1],
   ]);
-  expect(todoOf(cards)).toBe("Mark 1 card Done, sign off 2 checks, answer 2 suggestions, mark 1 card Ready and refine or approve 1 proposed card");
+  expect(todoOf(cards)).toBe(
+    "Mark 1 card Done, sign off 2 checks, accept or reject 2 suggested checks, answer 2 suggestions, approve 1 card for Ready and refine or approve 1 proposed card",
+  );
   expect(todoOf([cards[0]!])).toBeNull();
 
-  // The sample: PS-5 is back for review with a check to sign off, PS-4 has a claimed check, PS-2 a suggestion, and
-  // the executive chef proposed PS-7.
+  // The sample: PS-5 is back for review with a check to sign off, PS-4 has a claimed check, the executive chef
+  // proposed PS-7 with five checks to accept, and PS-2 has a suggestion and a check, to approve.
   if (!s.ok) throw new Error(s.why);
   expect(waitingOnYou(s.cards).map((c) => [c.id, forYou(c)])).toEqual([
     ["PS-5", 2],
     ["PS-4", 1],
+    ["PS-7", 5],
     ["PS-2", 2],
-    ["PS-7", 1],
   ]);
   expect(module.badge?.(s)).toBe(4);
   // The Overview's tile says the count and what it is, never "waiting on you" over another number.
   expect(module.tile?.(s)).toEqual({
-    label: "Mark 1 card Done, sign off 2 checks, answer 1 suggestion, mark 1 card Ready and refine or approve 1 proposed card",
+    label: "Mark 1 card Done, sign off 2 checks, accept or reject 5 suggested checks, answer 1 suggestion and approve 1 card for Ready",
     value: 4,
     tone: "warn",
     metric: { value: 4, unit: "cards wait on you" },
@@ -91,10 +98,11 @@ test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, s
 
 test("BOARD-5 the board opens as lanes by priority with Compact on and Done and the list off, and keeps the chef's choices", () => {
   expect([own.modules[0], sampleConfig.modules[0], ownModules[0]?.id, sampleModules[0]?.id]).toEqual(["board", "board", "board", "board"]);
-  expect(DEFAULT_PREFS).toEqual({ view: "board", sort: "priority", area: "", needs: false, compact: true, done: false });
+  expect(DEFAULT_PREFS).toEqual({ view: "board", sort: "priority", area: "", needs: false, compact: true, done: false, archived: false });
   expect(readPrefs(null)).toEqual(DEFAULT_PREFS);
   expect(readPrefs("not json")).toEqual(DEFAULT_PREFS);
-  expect(readPrefs(JSON.stringify({ view: "list", sort: "title", area: "studio", needs: true, compact: false, done: true }))).toEqual({ view: "list", sort: "title", area: "studio", needs: true, compact: false, done: true });
+  const all = { view: "list", sort: "title", area: "studio", needs: true, compact: false, done: true, archived: true };
+  expect(readPrefs(JSON.stringify(all))).toEqual(all);
   // A saved value the board doesn't know falls back, never to the list.
   expect(readPrefs(JSON.stringify({ view: "table", sort: "urgency" }))).toEqual(DEFAULT_PREFS);
   // P0 first; a priority proposed in the card's words counts until the chef sets one; none comes last.
@@ -117,7 +125,8 @@ test("BOARD-6 the live line says the card's cook, lane verdict and last logged s
   // No cook named for it: what its claims say.
   expect(liveOf(c, [{ ...cook, name: "line-1" }], [])).toEqual({ text: "claude is on it. 1 to check.", last: said });
   expect(liveOf(card({ status: "idea", agent: null }), [], [])).toEqual({ text: null, last: null });
-  expect(["suggested s1", "verified a2: fail", "added a3", "accepted s1", "moved to review", "suggested check s3", "suggested checks s1, s2"].map(plainLog)).toEqual([
+  const lines = ["suggested s1", "verified a2: fail", "added a3", "accepted s1", "moved to review", "suggested check s3", "suggested checks s1, s2", "accepted s2 as a1", "accepted s3 as a2, edited", "suggested checks s6, s7, s8, s9, s10; replaced s1, s3"];
+  expect(lines.map(plainLog)).toEqual([
     "suggested a change",
     "failed a check",
     "added a check",
@@ -125,8 +134,17 @@ test("BOARD-6 the live line says the card's cook, lane verdict and last logged s
     "moved to review",
     "suggested a check",
     "suggested 2 checks",
+    "accepted a check",
+    "accepted a check, reworded",
+    "suggested 5 checks, in place of 2 still open",
   ]);
   expect(agentLine(card({}))).toBe("claude is on it.");
+  // An idea an agent proposed says so until it is the chef's: approved, or its words edited or accepted by him.
+  const proposed = card({ status: "idea", agent: "executive chef" });
+  expect([agentLine(proposed), proposer(proposed)]).toEqual(["Proposed by executive chef. Nobody is on it yet.", "executive chef"]);
+  expect(proposer({ ...proposed, log: [{ at: "", by: "Ben", text: "edited the words" }] })).toBeNull();
+  expect(proposer({ ...proposed, log: [{ at: "", by: "Ben", text: "accepted s3 as the words" }] })).toBeNull();
+  expect(proposer({ ...proposed, status: "ready", agent: null })).toBeNull();
   expect(agentLine(card({ agent: null }))).toBe("No agent has it yet.");
   expect(agentLine(card({ status: "review", acceptance: [claimed("a1"), claimed("a2", "fail")] }))).toBe("claude says it's done. 2 to check, 1 failing.");
   expect(agentLine(card({ status: "ready", agent: null }))).toBe("Ready for an agent to take.");

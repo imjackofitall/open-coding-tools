@@ -6,8 +6,8 @@
 //                                files each time; it writes nothing (the display's Board is the other view)
 //   orders.ts stale [--days N]   doing and review cards not updated in N days (default 3); exit 1 if any
 //   orders.ts new < card.md      a new card from front matter on stdin: title, area, owner (the human), and optional
-//                                size, status (idea; an old spec's shaping reads as idea), acceptance and body;
-//                                prints its id
+//                                status (idea; an old spec's shaping reads as idea), acceptance and body; an old
+//                                spec's size is read and dropped, since the agent estimates a card; prints its id
 //
 // Every verb takes --kitchen DIR (default: the nearest folder up from here with a .plans/) and --json.
 // It reads:
@@ -27,6 +27,7 @@ const PARKED = ["deferred", "parked", "done", "archived"];
 const LANES = [["review", "Review"], ["doing", "Doing"], ["ready", "Ready"], ["idea", "Ideas"]] as const;
 const PLAN_NAME = /^([A-Z]+[0-9]+) - (.+)\.md$/;
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+// `size` is an old spec's S, M or L, read and dropped: a card carries the agent's estimate now.
 const NEW_KEYS = ["title", "area", "owner", "size", "status", "acceptance", "body"];
 
 // The card library sits beside jstack's orders/ in jstack (../dashboard) and a level up in a kitchen
@@ -35,14 +36,14 @@ const NEW_KEYS = ["title", "area", "owner", "size", "status", "acceptance", "bod
 const LIB = [path.join(HERE, "../dashboard/core/cards"), path.join(HERE, "../../dashboard/core/cards")].find((d) => fs.existsSync(path.join(d, "index.ts")));
 
 type Card = {
-  id: string; title: string; area: string; status: string; owner: string; agent: string | null; size: string | null;
+  id: string; title: string; area: string; status: string; owner: string; agent: string | null; estimate: { range: string } | null;
   created: string; updated: string; body: string; file: string;
   acceptance: { id: string; text: string; how: string; command: string | null; claim: { by: string } | null; verified: { result: string; by: string } | null }[];
   suggestions: { id: string; state: string }[];
   log: { at: string; by: string; text: string }[];
 };
 type Lib = {
-  ID: RegExp; SIZES: readonly string[];
+  ID: RegExp;
   parseCard(text: string, file: string): { ok: true; card: Card } | { ok: false; file: string; why: string };
   canMove(card: Card, to: string, who: { kind: string; name: string }): string | null;
 };
@@ -232,7 +233,7 @@ function render(k: Kitchen): string {
     lines.push(`## ${heading}`, "");
     for (const [a, c] of rows) {
       const bits = [c.owner];
-      if (c.size) bits.push(c.size);
+      if (c.estimate) bits.push(`${c.estimate.range}%`);
       if (c.acceptance.length) bits.push(`${c.acceptance.filter((i) => i.verified?.result === "pass").length}/${c.acceptance.length} verified`);
       if (c.agent) bits.push(`agent ${c.agent}`);
       const open = c.suggestions.filter((x) => x.state === "open").length;
@@ -311,8 +312,6 @@ async function newCard(k: Kitchen, text: string) {
   const status = (spec.status as string | undefined) ?? "idea";
   if (status !== "idea" && status !== "shaping")
     throw new Failed(REFUSED, "human-only", `a new card starts as an idea, not ${status}; only a human moves it on, on the board`, "run it again with status: idea, or leave status out");
-  const size = (spec.size as string | null | undefined) ?? null;
-  if (size !== null && !lib.SIZES.includes(size)) throw bad(`size is ${size}; it is ${lib.SIZES.join(", ")}`);
   const items = (spec.acceptance ?? []) as { text?: unknown; how?: unknown; command?: unknown }[];
   if (!Array.isArray(items) || items.some((i) => typeof i?.text !== "string" || !i.text || ![undefined, "command", "look"].includes(i.how as string) || (i.how === "command" && !i.command)))
     throw bad("each acceptance item needs text, and how: command with its command, or how: look");
@@ -322,7 +321,6 @@ async function newCard(k: Kitchen, text: string) {
   let card: Card;
   try {
     card = await store.create(k.root, { area: spec.area as string, title: spec.title as string, body: body ? `${body}\n` : "" }, who);
-    if (size) card = await store.change(k.root, card.id, { do: "size", size }, who);
     for (const i of items)
       card = await store.change(k.root, card.id, { do: "addItem", text: i.text, how: i.how ?? (i.command ? "command" : "look"), command: i.command ?? null }, who);
   } catch (e) {

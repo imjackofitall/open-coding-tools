@@ -24,7 +24,7 @@ import { parseArgs } from "node:util";
 import type * as CardModule from "../dashboard/core/cards/card.ts";
 import type { Card } from "../dashboard/core/cards/card.ts";
 import type * as RulesModule from "../dashboard/core/cards/rules.ts";
-import type { Action } from "../dashboard/core/cards/rules.ts";
+import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import { NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { integrate } from "../executive-chef/integrate.ts";
@@ -326,7 +326,7 @@ class CardError extends Error {
     this.fix = fix;
   }
 }
-const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "card-locked", "card-changed", "card-dirty", "commit-refused", "refused"];
+const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "refused"];
 
 type Lib = { card: typeof CardModule; rules: typeof RulesModule; store: typeof StoreModule };
 let lib: Lib;
@@ -353,9 +353,10 @@ const summary = (c: Card, rel: string) => ({
   status: c.status,
   owner: c.owner,
   agent: c.agent,
-  size: c.size,
+  estimate: c.estimate,
   priority: c.priority,
   updated: c.updated,
+  archived: c.archived,
   path: rel,
   acceptance: { items: c.acceptance.length, claimed: c.acceptance.filter((i) => i.claim).length, verified: c.acceptance.filter((i) => i.verified?.result === "pass").length },
 });
@@ -394,17 +395,30 @@ export type CardArgs = {
   body?: string;
   priority?: string;
   slice?: string[];
-  check?: string[];
+  /** Each --check with its metric: the --command after it, or --how look. */
+  checks?: Check[];
+  estimate?: string;
+  confidence?: string;
+  why?: string;
+  words?: string;
 };
+
+/** A card's slices section: a heading, then one line each. */
+const slicesOf = (slice: string[]) => `## Slices\n\n${slice.map((s) => `- ${s.trim()}`).join("\n")}`;
+const SLICES = /^## Slices\n\n(?:- .*(?:\n|$))*/m;
 
 /** A proposed card's words: the agent's body, its slices, and the priority it proposes, which only the chef sets. */
 function proposal(a: CardArgs): string {
-  const parts = [
-    a.body?.trim(),
-    a.slice?.length ? `## Slices\n\n${a.slice.map((s) => `- ${s.trim()}`).join("\n")}` : "",
-    a.priority ? `Proposed priority: ${a.priority}. The chef sets it.` : "",
-  ].filter(Boolean);
+  const parts = [a.body?.trim(), a.slice?.length ? slicesOf(a.slice) : "", a.priority ? `Proposed priority: ${a.priority}. The chef sets it.` : ""].filter(Boolean);
   return parts.length ? `${parts.join("\n\n")}\n` : "";
+}
+
+/** The words an agent suggests for a card: --words (with any --slice) as a whole new body, or --slice alone as a
+ *  new slices section in the card's own words. */
+function suggestedWords(a: CardArgs, body: string): string {
+  if (a.words !== undefined) return proposal({ body: a.words, slice: a.slice });
+  const section = `${slicesOf(a.slice ?? [])}\n`;
+  return SLICES.test(body) ? body.replace(SLICES, section) : `${body.trimEnd()}${body.trim() ? "\n\n" : ""}${section}`;
 }
 
 /** The agent's side of a card. `a` holds the verb's arguments; `argv` the command line, to re-run it. */
@@ -426,7 +440,8 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
         .map((p) => err("bad-card", `${p.file}: ${p.why}`, `git diff -- ${q(p.file)}`));
       const rows = cards
         .sort((x, y) => byOrder(x.file, y.file))
-        .filter((c) => !a.ready || c.status === "ready")
+        // An archived card is put away: never one for an agent to take.
+        .filter((c) => !a.ready || (c.status === "ready" && !c.archived))
         .map((c) => summary(c, c.file));
       return envelope(name, errors.length ? ISSUES : DONE, { cards: rows }, errors, sources);
     }
@@ -434,7 +449,8 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
       // An agent's card is an idea with its agent set: the chef refines it, sets its priority and moves it on.
       const who = a.agent?.trim() ?? "";
       if (!who || /[\r\n]/.test(who)) throw new CardError("bad-text", "the agent's name must be one line of text", fix("card propose --help"));
-      const c = await lib.store.create(root, { area: a.id ?? "", title: a.title ?? "", body: proposal(a), checks: a.check }, { kind: "agent", name: who });
+      const estimate = a.estimate === undefined ? undefined : { range: a.estimate, confidence: a.confidence as CardModule.Confidence | undefined, why: a.why };
+      const c = await lib.store.create(root, { area: a.id ?? "", title: a.title ?? "", body: proposal(a), checks: a.checks, estimate }, { kind: "agent", name: who });
       sources.push({ source: c.file, readAt: now() });
       return envelope(name, DONE, { ...summary(c, c.file), did: c.log[0].text }, [], sources);
     }
@@ -487,22 +503,21 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
         },
         action: { do: "claim", item: a.item ?? "", result: a.result as "pass" | "fail", evidence: a.evidence ?? "", note: a.note?.trim() },
       },
-      // --check suggests acceptance items on an idea card, as propose --check does on a new one.
-      suggest: a.check?.length
-        ? {
-            check: (c) => {
-              by(c);
-              for (const t of a.check ?? []) line(t, "a suggested check");
+      // A suggestion is one of: checks for an idea card (as propose --check makes them), an estimate of its size,
+      // or a change in words.
+      suggest: a.checks?.length
+        ? { check: by, action: { do: "suggestChecks", checks: a.checks } }
+        : a.words !== undefined || a.slice?.length
+          ? { check: by, action: { do: "suggestWords", text: suggestedWords(a, seen.body) } }
+        : a.estimate !== undefined
+          ? { check: by, action: { do: "estimate", range: a.estimate, confidence: a.confidence as CardModule.Confidence | undefined, why: a.why } }
+          : {
+              check: (c) => {
+                by(c);
+                line(words, "a suggestion");
+              },
+              action: { do: "suggest", text: words },
             },
-            action: { do: "suggestChecks", checks: a.check.map((t) => t.trim()) },
-          }
-        : {
-            check: (c) => {
-              by(c);
-              line(words, "a suggestion");
-            },
-            action: { do: "suggest", text: words },
-          },
       review: {
         check: (c) => {
           working(c);
@@ -828,7 +843,7 @@ function printCard(env: Envelope) {
   if (env.verb === "card list") {
     for (const c of d.cards) {
       const n = c.acceptance;
-      console.log(`${c.id.padEnd(8)} ${c.status.padEnd(8)} ${n.verified}/${n.items} verified  ${c.title}${c.agent ? `  (${c.agent})` : ""}`);
+      console.log(`${c.id.padEnd(8)} ${c.status.padEnd(8)} ${n.verified}/${n.items} verified  ${c.title}${c.agent ? `  (${c.agent})` : ""}${c.archived ? "  [archived]" : ""}`);
     }
     if (!d.cards.length) console.log("no cards");
   } else if (env.verb === "card show") process.stdout.write(lib.card.serialiseCard(d as Card));
@@ -902,11 +917,23 @@ function printCommit(env: Envelope) {
 }
 
 type Opt = { type: "string" | "boolean"; required?: boolean; multiple?: boolean; choices?: string[]; default?: string; meta?: string; help: string };
-/** `or`: an option that stands in for the `rest` words: give one or the other. */
-type Verb = { help: string; opts: Record<string, Opt>; args?: string[]; optional?: string; rest?: string; or?: string };
+/** `or`: groups of options that stand in for the `rest` words: give the words, or options from one group. */
+type Verb = { help: string; opts: Record<string, Opt>; args?: string[]; optional?: string; rest?: string; or?: string[][] };
 
 const KITCHEN: Opt = { type: "string", default: ".", meta: "KITCHEN_DIR", help: "the kitchen's root (default: here)" };
 const AGENT: Opt = { type: "string", meta: "NAME", help: "your name; defaults to the card's agent" };
+/** An agent's estimate of a card's size, as makersketch sizes work (.plans/areas/estimation.md). */
+const ESTIMATE: Record<string, Opt> = {
+  estimate: { type: "string", meta: "RANGE", help: "your estimate of its size: a range in % of the chef's weekly limit, like 0.3-0.7; the chef never sizes" },
+  confidence: { type: "string", choices: ["1", "2", "3", "4", "5"], help: "how sure you are of the estimate: 5, the same kind of work measured lately; 1, a guess" },
+  why: { type: "string", meta: "LINE", help: "the estimate's reason: the work you compared it with, and the main risk" },
+};
+/** The checks an agent suggests, five a card, each with its metric. */
+const CHECK: Record<string, Opt> = {
+  check: { type: "string", multiple: true, meta: "LINE", help: "one check you suggest as an acceptance item, for the chef to accept or reject; give five, each with its metric" },
+  command: { type: "string", multiple: true, meta: "COMMAND", help: "the metric of the --check before it: the command that proves it" },
+  how: { type: "string", multiple: true, choices: ["look"], help: "the metric of the --check before it when no command can prove it: the chef looks" },
+};
 const DRY: Opt = { type: "boolean", help: "say what would change and write nothing" };
 const HOLDER: Opt = { type: "string", required: true, meta: "COOK", help: "the cook holding the lease" };
 const VERBS: Record<string, Verb> = {
@@ -937,7 +964,8 @@ const VERBS: Record<string, Verb> = {
       body: { type: "string", meta: "TEXT", help: "the card's words" },
       priority: { type: "string", choices: ["P0", "P1", "P2", "P3"], help: "the priority you propose, written into the words; the chef sets it" },
       slice: { type: "string", multiple: true, meta: "LINE", help: "one slice of the work; repeat for each" },
-      check: { type: "string", multiple: true, meta: "LINE", help: "one check you suggest as an acceptance item, for the chef to accept or reject; repeat for each" },
+      ...CHECK,
+      ...ESTIMATE,
       agent: { ...AGENT, required: true, help: "your name, as the card will show it" },
       kitchen: KITCHEN,
     },
@@ -956,15 +984,18 @@ const VERBS: Record<string, Verb> = {
     args: ["CARD_ID", "ACCEPTANCE_ID"],
   },
   "card suggest": {
-    help: "propose a change for a human to accept or reject, or with --check, checks for an idea card",
+    help: "propose a change for a human to accept or reject; or with --check, checks for an idea card; with --estimate, its size; with --words or --slice, new words",
     opts: {
-      check: { type: "string", multiple: true, meta: "LINE", help: "one check you suggest as an acceptance item on an idea card, for the chef to accept or reject; repeat for each" },
+      ...CHECK,
+      ...ESTIMATE,
+      words: { type: "string", meta: "TEXT", help: "new words for the card's body, which replace them when the chef accepts" },
+      slice: { type: "string", multiple: true, meta: "LINE", help: "one slice of the work, for the new words; alone, they replace the card's slices; repeat for each" },
       agent: AGENT,
       kitchen: KITCHEN,
     },
     args: ["CARD_ID"],
     rest: "TEXT",
-    or: "check",
+    or: [["check"], ["estimate"], ["words", "slice"]],
   },
   "card review": { help: "hand a doing card to a human: it moves to review", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"] },
   "card log": { help: "add one line to the card's log", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"], rest: "TEXT" },
@@ -1013,7 +1044,8 @@ const synopsis = (name: string, v: Verb) => {
     return o.required ? s : `[${s}]`;
   });
   const words = `${v.rest} [${v.rest} ...]`;
-  return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [v.or ? `{${words} | --${v.or} ...}` : words] : [])].join(" ")}`;
+  const or = (g: string[]) => g.map((o, n) => (n ? `[--${o} ...]` : `--${o} ...`)).join(" ");
+  return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [v.or ? `{${[words, ...v.or.map(or)].join(" | ")}}` : words] : [])].join(" ")}`;
 };
 const GROUPS = ["card", "station", "canvas", "commit"];
 /** Every verb, or only a group's. */
@@ -1027,13 +1059,32 @@ function usageError(usage: string, why: string): never {
   process.exit(2);
 }
 
+/** Each --check with the --command after it (the command that proves it), or --how look when no command can. A
+ *  check with no metric, or a metric with no check before it, is a usage error. */
+function checksOf(tokens: { kind: string; name?: string; value?: string }[], usage: string): Check[] | undefined {
+  const out: { text: string; how: Check["how"] | null; command: string | null }[] = [];
+  for (const t of tokens) {
+    if (t.kind !== "option") continue;
+    if (t.name === "check") out.push({ text: t.value ?? "", how: null, command: null });
+    else if (t.name === "command" || t.name === "how") {
+      const last = out.at(-1);
+      if (!last || last.how) usageError(usage, `--${t.name} ${t.value} has no --check of its own before it`);
+      last.how = t.name === "command" ? "command" : "look";
+      last.command = t.name === "command" ? (t.value ?? "") : null;
+    }
+  }
+  const bare = out.find((c) => !c.how);
+  if (bare) usageError(usage, `--check "${bare.text}" has no metric: give it --command <the command that proves it>, or --how look when no command can`);
+  return out.length ? (out as Check[]) : undefined;
+}
+
 function parse(name: string, v: Verb, args: string[]): Record<string, any> {
   const options = Object.fromEntries(Object.entries(v.opts).map(([k, o]) => [k, { type: o.type, ...(o.multiple && { multiple: true }) }])) as Record<string, { type: "string" | "boolean"; multiple?: boolean; short?: string }>;
   options.json = { type: "boolean" };
   options.help = { type: "boolean", short: "h" };
-  let r: { values: Record<string, any>; positionals: string[] };
+  let r: { values: Record<string, any>; positionals: string[]; tokens: { kind: string; name?: string; value?: string }[] };
   try {
-    r = parseArgs({ args, options, allowPositionals: true, strict: true });
+    r = parseArgs({ args, options, allowPositionals: true, strict: true, tokens: true });
   } catch (e) {
     usageError(synopsis(name, v), (e as Error).message);
   }
@@ -1046,18 +1097,20 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
     .filter(([k, o]) => o.required && r.values[k] === undefined)
     .map(([k]) => `--${k}`);
   const want = v.args ?? [];
-  // A verb's `or` option stands in for its rest words, and leaves no room for them.
-  const rest = v.or && r.values[v.or] !== undefined ? undefined : v.rest;
+  // A verb's `or` options stand in for its rest words: one of them, and no room for the words.
+  const given = v.or?.filter((g) => g.some((o) => r.values[o] !== undefined)) ?? [];
+  if (given.length > 1) usageError(synopsis(name, v), `give one of ${given.map((g) => `--${g[0]}`).join(" or ")}, not both`);
+  const rest = given.length ? undefined : v.rest;
   if (r.positionals.length < want.length + (rest ? 1 : 0)) missing.push(...[...want, ...(rest ? [rest] : [])].slice(r.positionals.length));
   if (missing.length) usageError(synopsis(name, v), `the following arguments are required: ${missing.join(", ")}`);
   if (!rest && r.positionals.length > want.length + (v.optional ? 1 : 0))
     usageError(synopsis(name, v), `unrecognized arguments: ${r.positionals.slice(want.length + (v.optional ? 1 : 0)).join(" ")}`);
   for (const [k, o] of Object.entries(v.opts)) {
-    if (o.choices && r.values[k] !== undefined && !o.choices.includes(r.values[k]))
-      usageError(synopsis(name, v), `argument --${k}: invalid choice: '${r.values[k]}' (choose from ${o.choices.join(", ")})`);
+    for (const x of [r.values[k] ?? []].flat())
+      if (o.choices && !o.choices.includes(x)) usageError(synopsis(name, v), `argument --${k}: invalid choice: '${x}' (choose from ${o.choices.join(", ")})`);
     r.values[k] ??= o.default;
   }
-  return { ...r.values, positionals: r.positionals };
+  return { ...r.values, positionals: r.positionals, checks: "check" in v.opts ? checksOf(r.tokens, synopsis(name, v)) : undefined };
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -1074,8 +1127,8 @@ export async function main(argv: string[]): Promise<number> {
   if (verb === "card") {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
-    const { agent, result, evidence, note, ready, title, body, priority, slice } = a;
-    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, check: a.check }, argv);
+    const { agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why, words } = a;
+    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, estimate, confidence, why, words }, argv);
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);

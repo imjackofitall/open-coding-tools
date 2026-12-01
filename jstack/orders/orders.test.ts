@@ -47,13 +47,13 @@ beforeEach(() => {
 });
 
 test("a kept kitchen passes, and list shows it without writing anything", () => {
-  card("studio", "PS-1", { status: "review", agent: "claude", size: "M", acceptance: [item("a1", { claim: claim("claude") })] });
+  card("studio", "PS-1", { status: "review", agent: "claude", estimate: { range: "0.3-0.7", confidence: "3", why: "like PS-9", by: "claude", at: T }, acceptance: [item("a1", { claim: claim("claude") })] });
   card("studio", "PS-2");
   put(".plans/studio/plans/PS002 - Routing.md", "---\nid: PS002\ntitle: Routing\nstatus: queued\n---\n");
   const env = run(["check"]);
   assert.deepEqual([env.exit, env.errors], [0, []]);
   const list = String(run(["list"]).data?.list);
-  assert.match(list, /^## Review\n\n- `PS-1` \[Card PS-1\]\(studio\/cards\/PS-1\.md\) · Ben · M · 0\/1 verified · agent claude\n/);
+  assert.match(list, /^## Review\n\n- `PS-1` \[Card PS-1\]\(studio\/cards\/PS-1\.md\) · Ben · 0\.3-0\.7% · 0\/1 verified · agent claude\n/);
   assert.match(list, /## Ideas\n\n- `PS-2`/);
   assert.match(list, /## Plans\n\n- `PS002` \[Routing\]\(<studio\/plans\/PS002 - Routing\.md>\) · queued\n/);
   assert.equal(read(".plans/README.md"), "# Plans\n\nBen's own words.\n");

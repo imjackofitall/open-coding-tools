@@ -87,6 +87,24 @@ Your kitchen's own `check` takes `--base REF` and gives one JSON result keyed by
 
 The verification skill is yours too. It wraps `snapshot` and `screenshot` with launch, drive, evidence and cleanup steps, and owns the Feature Map: `features/README.md` plus one file per feature, each saying what the feature is, how a user reaches it, how to drive it and what proves it works. Both follow pstack's `create-verification-skill`.
 
+### The card verbs
+
+Agents work the board through `node kitchen/cli/jstack.ts card`, which every kitchen gets from jstack. A card is one file, `.plans/<area>/cards/<ID>.md`. In the chef's words, the board's lanes are "Ideas → Ready → Doing → Review → Done. No Shaping lane: refining happens on the Idea card itself." The executive chef proposes a card into Ideas with `card propose`, with the checks it suggests (`--check`, one checkable line each); for an idea card proposed without them, `card suggest <id> --check` adds them. On the idea "the chef can refine, edit, adjust and leave notes, or approve it", and once approved its words are his. Only the chef writes the acceptance items, sets the priority and moves a card to Ready or Done. For priority, "each card carries P0 to P3; the board sorts by it", P0 first; the executive chef may propose one in the card's words. A suggested check is only a suggestion: when the chef accepts it, it becomes an acceptance item in its words, his to edit; a card goes Ready only with at least one acceptance item. A card holds one piece of work, with its slices inside it. The card verbs read and write through the display's card library, so they need its dependencies installed: `npm --prefix dashboard install` (`dashboard/bin/dash install` does it too). In a kitchen that keeps its cards in git, every card write, the agent's or the human's, is its own commit (`card: <ID> <what>`) with a proof git's commit gate checks (section 4), so a card's history is git's.
+
+| Verb | Does |
+|---|---|
+| `card list [--ready]` | every card, or only the ones a human marked Ready; an archived card is marked so, and never listed as ready. Only the chef archives a card, from its menu on the board (it needs the owner key); it keeps its file and ID, so no new card takes its number |
+| `card show <id>` | one card: the human's words, its acceptance items, claims, suggestions and log |
+| `card propose <area> --title <line> --agent <name> [--body <text>] [--priority P0-P3] [--slice <line>]… [--check <line> (--command <command> \| --how look)]… [--estimate <range> --confidence 1-5 --why <line>]` | proposes a card: a new idea in the area, the agent named on it, its slices and proposed priority in its words, five researched checks as suggested checks for the chef to accept or reject, each with its metric, and its size as the agent's estimate; the chef sets the priority |
+| `card take <id> --agent <name>` | takes a Ready card and moves it to Doing |
+| `card claim <id> <item> --result pass\|fail --evidence <ref> --note <line>` | says an acceptance item passes or fails, and points at the proof |
+| `card suggest <id> <text>` | proposes a change for a human to accept or reject |
+| `card suggest <id> --estimate <range> --confidence 1-5 --why <line>` | sizes an idea card, as makersketch does: a range in % of the chef's weekly limit (`0.3-0.7`), how sure the agent is (5: the same kind of work measured lately; 1: a guess) and why. The chef never sizes a card; he may change the range, and then no agent's estimate replaces it. Each estimate is logged on the card, so the actual can be set beside it |
+| `card suggest <id> --check <line> (--command <command> \| --how look) …` | on an idea card, suggests five checks, as `card propose --check` does. Each carries its metric, set by the agent: `--command`, the command that proves it, or `--how look` only when no command can (the chef looks). The chef approves a check, rejects it, or edits it and approves his words; he is never asked how it is checked. Accepting one makes it an acceptance item, and needs the owner key. A new set closes the agent's open checks as replaced, so the chef never has to reject them |
+| `card suggest <id> --words <text> [--slice <line>]…` or `card suggest <id> --slice <line>…` | suggests new words for the card: `--words` (with its slices) as a whole new body, or `--slice` alone as a new slices list in the card's own words. When the chef accepts, they replace his words and are his from then on; accepting needs the owner key. A newer suggestion closes the agent's open one as replaced |
+| `card review <id>` | hands a Doing card back to a human once every item has a claim |
+| `card log <id> <text>` | adds one line to the card's log |
+
 ### Committing
 
 Each repo commits its own way, and the way is written down in `kitchen.config` under `[commit]`, so the agent that commits needs no memory of it. One repo writes `feat(booking-ui): …`; this repo writes `feat(board): …` for code and `trail: …` for its records. Whoever finishes a piece of work runs `commit plan` and `commit apply`, so changes don't pile up uncommitted while everyone assumes someone else will commit them.
@@ -172,12 +190,14 @@ A card is one piece of work on [the board](/jstack/board/), and only you may mov
 
 A card's proof is a `Card-Write:` line in the commit message, an HMAC over the change keyed by `.git/jstack/card.key`, which only `jstack card` and the display write. A change only a human makes also needs a `Card-Owner:` line, signed with the owner key. Those changes are:
 
-- a new card, other than an agent's proposed idea (an idea with its agent set, no priority, no acceptance items, and no suggestions but its agent's open suggested checks);
+- a new card, other than an agent's proposed idea (an idea with its agent set, no priority, no acceptance items, no suggestions but its agent's open suggested checks, and no size but its agent's estimate);
 - a move to Ready, Done or Idea;
 - a verdict, the card's words or its priority;
-- a decided suggestion, accepting a suggested check among them.
+- a size the chef sets (an agent only estimates an idea the chef has not sized);
+- archiving a card or bringing it back;
+- a decided suggestion, accepting a suggested check or new words among them (an agent's newer set closing its own open ones as replaced is not one).
 
-The owner key's seed lives only in the login Keychain, made by `dash install` with an empty trust list, so macOS asks the human each time something reads it; its public half is `.git/jstack/owner.pub`. `dash open` reads the seed once and hands it to the page, and every page write carries it. A card is never deleted, and a card with edits nobody committed is refused before anything is written.
+The owner key's seed lives only in the login Keychain, made by `dash install` with an empty trust list, so macOS asks the human each time something reads it; its public half is `.git/jstack/owner.pub`. `dash open` reads the seed once, registers it with the running display, and opens the page (`dash open --canvas`: a window in the chef's canvas) at a one-time code for it, never the seed: the page trades the code once, within 60 seconds, and keeps the seed for its tab. Every page write carries it; a page opened without it is read only, and says so. A card is never deleted, and a card with edits nobody committed is refused before anything is written.
 
 What this stops: a cook editing a card file, a cook calling the card library as the human, and a cook posting to the display. What it doesn't: a process that turns the hooks off or commits with `--no-verify`, and one that reads `card.key` to forge a write an agent could make anyway. A card commit made that way has no valid proof line, so it shows, and the owner's signature can't be made without the human saying yes.
 

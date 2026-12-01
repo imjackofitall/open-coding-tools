@@ -5,7 +5,7 @@ area: line
 status: idea
 owner: Ben
 agent: null
-size: null
+estimate: null
 created: "2026-11-30T07:00:00Z"
 updated: "2026-11-30T07:00:00Z"
 acceptance: []
