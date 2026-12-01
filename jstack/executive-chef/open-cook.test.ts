@@ -1,12 +1,13 @@
 // What would break a cook opened in a station: a path that resolves in the station instead of the main checkout
 // (its to-dos and events lost, its check testing the wrong tree), a launch line the shell mangles, or the cook
-// landing in the wrong frame. Pure parts only: nothing here makes a station or opens a cook.
+// landing in the wrong frame, or a usage text over a real failure. Nothing here makes a station or opens a cook.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { footer, groupId, nodeId, plan, sentBrief, teamCook, type Want } from "./open-cook.ts";
 
 const CONFIG = `# a kitchen
@@ -89,4 +90,15 @@ test("reads the opened terminal and the made frame from nodeterm's replies", () 
   assert.equal(nodeId(opened), "term-mx34o9x3-648f2fea");
   assert.equal(nodeId("canvas control is unavailable"), null);
   assert.equal(groupId("grouped 1 node(s) into group-mx314k0g-2f76437f\n"), "group-mx314k0g-2f76437f");
+});
+
+test("the usage prints only for an argument the command line got wrong", () => {
+  const openCook = (...a: string[]) => spawnSync(process.execPath, [fileURLToPath(new URL("open-cook.ts", import.meta.url)), ...a], { encoding: "utf8" });
+  const bad = openCook("ZZ9", "--check", "c.sh", "--area", "Probe", "--title", "x", "--dry-run");
+  assert.deepEqual([bad.status, bad.stderr.includes("usage:")], [2, true]);
+  assert.match(bad.stderr, /missing --brief/);
+  // Good arguments, a failure after them: its own words, no usage.
+  const later = openCook("ZZ9", "--brief", "no/such/brief.md", "--check", "no/such/check.sh", "--area", "Probe", "--title", "x", "--dry-run");
+  assert.deepEqual([later.status, later.stderr.includes("usage:")], [1, false]);
+  assert.match(later.stderr, /no\/such\/brief\.md is not a file/);
 });

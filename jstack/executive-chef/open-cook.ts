@@ -133,7 +133,11 @@ function mainRoot(cwd: string): string {
 
 const shim = (args: string[]) => `sh ${q(SHIM)} ${args.map(q).join(" ")}`;
 
-function run(argv: string[]): number {
+type Args = { slice: string; brief: string; check: string; area: string; title: string; holder: string; cost?: number; dryRun: boolean };
+
+/** The command line, checked; null for --help. Whatever it throws is an argument error, the only kind that
+ *  prints the usage: a failure after the arguments are good, even after the cook opened, prints only itself. */
+function args(argv: string[]): Args | null {
   const { values: v, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -148,19 +152,17 @@ function run(argv: string[]): number {
       help: { type: "boolean", short: "h" },
     },
   });
-  if (v.help) {
-    console.log(HELP);
-    return 0;
-  }
+  if (v.help) return null;
   const [slice, ...extra] = positionals;
   const missing = [...(slice ? [] : ["<slice>"]), ...(["brief", "check", "area", "title"] as const).filter((k) => !v[k]).map((k) => `--${k}`)];
   if (missing.length || extra.length) throw new Error(missing.length ? `missing ${missing.join(", ")}` : `unexpected ${extra.join(" ")}`);
   const cost = v.cost === undefined ? undefined : Number(v.cost);
   if (cost !== undefined && !(cost > 0)) throw new Error(`--cost must be a number above 0, got ${v.cost}`);
   const { brief, check, title } = v as Record<"brief" | "check" | "title", string>;
-  const area = areaName(v.area as string);
-  const holder = v.holder ?? slice;
+  return { slice, brief, check, area: areaName(v.area as string), title, holder: v.holder ?? slice, cost, dryRun: !!v["dry-run"] };
+}
 
+function run({ slice, brief, check, area, title, holder, cost, dryRun }: Args): number {
   const root = mainRoot(process.cwd());
   const config = fs.readFileSync(path.join(root, "kitchen.config"), "utf8");
   const todos = sharedPaths(config).todos;
@@ -177,7 +179,7 @@ function run(argv: string[]): number {
     "--run-now", // last: an older shim takes the token after a flag as its value
   ];
 
-  if (v["dry-run"]) {
+  if (dryRun) {
     console.log(`dry run: nothing made, nothing opened
 1. station  node ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
             at ${p.station}
@@ -212,8 +214,12 @@ the cook, in ${p.station}:
     // At the end of the area row, so tidy keeps the row's order and puts the new area last.
     if (frame) nodeterm(nextSlot(parseList(nodeterm(["list", "--geometry=on"])), frame));
   }
-  nodeterm(["rename", `--node=${node}`, `--title=${title}`]);
-  tidy();
+  try {
+    nodeterm(["rename", `--node=${node}`, `--title=${title}`]);
+    tidy();
+  } catch (e) {
+    throw new Error(`${(e as Error).message}\nThe cook is open in ${node}, in frame ${frame ?? "(none made)"}; only naming it or tidying the canvas failed.`);
+  }
   console.log(`node     ${node} ${JSON.stringify(title)}, in frame ${frame ?? "(none made)"} ${JSON.stringify(area)}
 station  ${p.station}, held by ${holder}
 ${reply.trim()}`);
@@ -221,11 +227,22 @@ ${reply.trim()}`);
 }
 
 export function main(argv: string[]): number {
+  let a: Args | null;
   try {
-    return run(argv);
+    a = args(argv);
   } catch (e) {
     console.error(`open-cook: ${(e as Error).message}\n${USAGE}`);
     return 2;
+  }
+  if (!a) {
+    console.log(HELP);
+    return 0;
+  }
+  try {
+    return run(a);
+  } catch (e) {
+    console.error(`open-cook: ${(e as Error).message}`);
+    return 1;
   }
 }
 
