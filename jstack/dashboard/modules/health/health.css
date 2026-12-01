@@ -1,8 +1,21 @@
-/* The Health tab, drawn as the board is: section headings and counts as its lanes', each number a drawn card, and
-   what needs the chef as its Waiting on you. Blue and Clean get plain panels. */
-.dash .health { display: grid; gap: 1.4rem; }
+/* The Health tab, drawn as the board is: section headings and counts as its lanes', each number a drawn card, what
+   needs the chef as its Waiting on you, and the executive chef's to-dos in a panel beside them as its kitchen line.
+   Blue and Clean get plain panels. */
+.dash .health-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: 1.4rem; align-items: start; }
+@media (max-width: 1359px) { .dash .health-wrap { grid-template-columns: minmax(0, 1fr); } }
+.dash .health-side { min-width: 0; padding: .7rem .8rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); font-size: .9rem; line-height: 1.4; }
+:root[data-scheme="sketchbook"] .dash .health-side { padding: 14px 16px; background: none; border: 0; border-radius: 0; box-shadow: none; font-size: 15px; }
+.dash .health-side h2 { margin: 0 0 .6rem; font: 750 1.05rem/1.2 var(--font); }
+:root[data-scheme="sketchbook"] .dash .health-side h2 { margin: 0 0 .6rem; font: 700 19px/1.2 var(--display); letter-spacing: -.01em; }
+.dash .health-side ul { list-style: none; margin: 0 0 .6rem; padding: 0; display: grid; gap: .45rem; }
+.dash .health-side li b { margin-right: .3rem; font: 700 .7rem/1.5 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--secondary); }
+.dash .health-side li.in_progress b { color: var(--primary); }
+:root[data-scheme="sketchbook"] .dash .health-side li.in_progress b { color: var(--ink); background: color-mix(in srgb, var(--mint) 45%, transparent); padding: 0 .25rem; }
+.dash .health-phase { font-size: .8em; color: var(--secondary); white-space: nowrap; }
+:root[data-scheme="sketchbook"] .dash .health-phase { color: var(--ink-soft); }
+.dash .health { display: grid; gap: 1.4rem; min-width: 0; }
 .dash .health-verdict { margin: 0; font: 750 1.6rem/1.2 var(--font); }
-:root[data-scheme="sketchbook"] .dash .health-verdict { font: 800 30px/1.15 var(--display); letter-spacing: -.02em; }
+:root[data-scheme="sketchbook"] .dash .health-verdict { margin: 0; font: 800 30px/1.15 var(--display); letter-spacing: -.02em; }
 .dash .health-compare { margin: -.9rem 0 0; font-size: 1rem; color: var(--secondary); }
 :root[data-scheme="sketchbook"] .dash .health-compare { color: var(--ink-soft); }
 .dash .health section > h2 { display: flex; align-items: center; gap: .4rem; margin: 0 0 .8rem; font: 750 1.05rem/1.2 var(--font); }
@@ -17,7 +30,7 @@
 .dash .health-card { display: flex; flex-direction: column; gap: .3rem; min-width: 0; padding: .7rem .85rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
 :root[data-scheme="sketchbook"] .dash .health-card { --lift: 3px; padding: 12px 14px; background: none; border: 0; border-radius: 0; box-shadow: none; }
 .dash .health-card h3 { margin: 0; font: 600 .95rem/1.3 var(--font); }
-:root[data-scheme="sketchbook"] .dash .health-card h3 { font: 600 16px/1.3 var(--display); letter-spacing: 0; }
+:root[data-scheme="sketchbook"] .dash .health-card h3 { margin: 0; font: 600 16px/1.3 var(--display); letter-spacing: 0; }
 .dash .health-card p { margin: 0; overflow-wrap: anywhere; }
 .dash .health-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .7rem; }
 .dash .health-now b { font: 800 2rem/1.1 var(--font); }

@@ -20,10 +20,10 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
 - `bin/dash`: installs and runs the display in a kitchen: `init`, `install`, `start`, `stop`, `status`, `open`
   (`open --canvas` opens it in the chef's canvas, in his Your view frame, holding the owner key), `service install`
   and `service remove`. `dash --help` lists them.
-- `dash.config.ts`: here, open-coding-tools' own: health (the first screen, from measure.ts), board, agents,
-  verify, overview, trail, faults, git, dora and
-  machine, reading this repo from its root (the trail, fault log and to-do lists its `kitchen.config` names, the
-  coordinator's events and lanes under `.scratch/orchestration/`), with nothing marked as sample.
+- `dash.config.ts`: here, open-coding-tools' own: health (the first screen: measure.ts and the executive chef's
+  to-do list), board, verify, trail, faults and git, reading this repo from its root (the trail, fault log and
+  to-do lists its `kitchen.config` names, the coordinator's events and lanes under `.scratch/orchestration/`), with
+  nothing marked as sample.
   `NEXT_PUBLIC_DASH_SAMPLE=1`, set for the build and the start, shows the sample kitchen in `fixtures/kitchen/`
   instead. It wires every generic module; cooks and agents read made-up files beside it, so
   `fixtures/kitchen/sample.tsx` marks them "(sample)" with a line atop each page. It also lists `ci`, which has no

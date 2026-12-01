@@ -1,8 +1,8 @@
 // The Health tab as the chef glances at it on his 2088 x 1680 board, on a throwaway kitchen of its own: this repo's
 // display (no sample flag) run by `next dev` on a temporary root with a trail of two waves, a fault log and the
-// coordinator's to-do list, so it needs no build and holds with or without e2e/playwright.config.ts. A verdict line
-// first, every number measure.ts reports as a card, and what needs the chef, all on the first screen; and the Agents
-// page this display wires beside it shows the to-do list's open items.
+// executive chef's to-do list, so it needs no build and holds with or without e2e/playwright.config.ts. A verdict
+// line first, every number measure.ts reports as a card, what needs the chef and what the executive chef is doing,
+// all on the first screen.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -79,14 +79,9 @@ test("the health tab opens first with a verdict line, at least six numbers with 
   expect(await page.locator("[data-metric]").count()).toBeGreaterThanOrEqual(6);
   await expect(page.locator('[data-metric="chef_corrections"]')).toHaveAttribute("data-trend", "better");
   await expect(page.locator(".health-needs")).toBeInViewport({ ratio: 1 });
+  // The executive chef's open items only, in progress first, each with its phase; the done one is left out.
+  const doing = page.locator(".health-side");
+  await expect(doing).toBeInViewport({ ratio: 1 });
+  await expect(doing.locator("li")).toHaveText(["Doing Land the health tab Wave 2", "Next Brief the next wave Wave 2"]);
   await page.screenshot({ path: test.info().outputPath("health.png") });
-});
-
-test("the Agents page shows the coordinator's open to-dos from work/todos", async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.goto(`${url}#agents`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Agents", { timeout: 90_000 });
-  const list = page.locator("section", { has: page.locator("#todos-coordinator") });
-  await expect(list).toContainText("Land the health tab", { timeout: 60_000 });
-  await expect(list).toContainText("Brief the next wave");
 });
