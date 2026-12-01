@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import fs from "node:fs";
 import path from "node:path";
@@ -367,7 +368,6 @@ esac
       ].join("\n"),
     });
     fs.chmodSync(path.join(scratch, "bin/security"), 0o755);
-    dash(k, "init", "--kitchen", "plate", "--chef", "Ann Lee", "--port", "4187", "--modules", "machine,overview");
     // A stand-in display: it gives a one-time code for the owner key, and the address carries only that.
     const CODE = "c0de".repeat(8);
     let given = "";
@@ -380,8 +380,12 @@ esac
           res.end(req.method === "POST" ? JSON.stringify({ ok: true, code: CODE }) : "ok");
         });
       })
-      .listen(4187, "127.0.0.1");
+      .listen(0, "127.0.0.1");
     await once(server, "listening");
+    // A free port, not a fixed one: test runs in other stations listen at the same time.
+    // A TCP server listening on a host and port has an AddressInfo, never a pipe name.
+    const { port } = server.address() as AddressInfo;
+    dash(k, "init", "--kitchen", "plate", "--chef", "Ann Lee", "--port", String(port), "--modules", "machine,overview");
     try {
       const env: Record<string, string | undefined> = { ...process.env, PATH: `${path.join(scratch, "bin")}:${process.env.PATH}`, STUB: scratch, DASH_NODETERM: path.join(scratch, "nodeterm") };
       delete env.DASH_PORT;
@@ -396,7 +400,7 @@ esac
       // The Results page and a display window outside Your view stay; only the one it replaces closes.
       assert.deepEqual(read(path.join(scratch, "calls")).trim().split("\n"), [
         "list --geometry=on",
-        `open-browser --url=http://127.0.0.1:4187/#code=${CODE}`,
+        `open-browser --url=http://127.0.0.1:${port}/#code=${CODE}`,
         "list --geometry=on",
         "move --nodes=web-new --group=group-v",
         "resize --nodes=web-new --width=2088 --height=1104",

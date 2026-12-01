@@ -42,10 +42,17 @@ async function read(root: string, rel: string): Promise<{ text: string; card: Ca
   return { text, card: parsed.card };
 }
 
+// Requirement: CARD-2 Writers to one card queue, and only a stuck holder refuses them
+// A card write MUST wait while the card's lock changes hands, however many writers queue, and MUST be refused
+// (card-locked) only when one holder keeps the lock for WAIT. Each holder commits, so on a loaded machine a queue of
+// writers outlasts WAIT with no one stuck. A lock left behind past LEFT_BEHIND is cleared.
+// Scenario: WHEN eight writers log to one card at once THEN all eight succeed and all eight lines are in its log.
+// Relied on: CARD-2 concurrent writes lose nothing
 /** Runs `fn` holding the card's lock. */
 async function locked<T>(file: string, id: string, fn: () => Promise<T>): Promise<T> {
   const lock = `${file}.lock`;
-  const start = Date.now();
+  let start = Date.now();
+  let holder = "";
   for (;;) {
     try {
       await fs.writeFile(lock, `${process.pid} ${stamp(new Date())}\n`, { flag: "wx" });
@@ -54,6 +61,11 @@ async function locked<T>(file: string, id: string, fn: () => Promise<T>): Promis
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
     const held = await fs.stat(lock).catch(() => null);
+    const seen = held ? `${held.ino} ${held.mtimeMs}` : "";
+    if (seen !== holder) {
+      holder = seen;
+      start = Date.now();
+    }
     if (held && Date.now() - held.mtimeMs > LEFT_BEHIND) await fs.rm(lock, { force: true });
     else if (Date.now() - start > WAIT) throw new Refused(`${id} is being saved by someone else; try again`, "card-locked");
     else await sleep(5 + Math.random() * 20);

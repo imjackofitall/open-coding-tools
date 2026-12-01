@@ -562,6 +562,10 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
 // a detached head, so the slice's commits stay reachable once the worktree is gone, and the executive chef lands
 // the slice by name (executive-chef/playbooks/integrate.md).
 //
+// A submodule the main checkout has initialised gets its own worktree inside the station, on the submodule's own
+// slice/<slice> made from the commit the station's gitlink names. So the station's submodule commits go into the
+// main checkout's submodule object store, and landing one is a fast-forward there, never a fetch from a stray clone.
+//
 // The lease lives in the station's own git metadata (.git/worktrees/<slice>/jstack-lease.json): the station's
 // sandbox lets its cook read it, and it goes when the worktree does. The file names the holder and every cook that
 // ever held it; its mtime is the heartbeat. A beat only touches the mtime, so it can never write back a holder that
@@ -618,6 +622,15 @@ function stationHere(root: string, cwd: string): string {
 }
 
 const leaseFile = (dir: string) => gitAt(dir, "rev-parse", "--path-format=absolute", "--git-path", LEASE_FILE).stdout.trim();
+
+/** The submodules checked out in dir: each gitlink in its index with a .git in its folder. */
+const submodulesOf = (dir: string) =>
+  gitAt(dir, "ls-files", "-z", "--stage")
+    .stdout.split("\0")
+    .filter((l) => l.startsWith("160000 "))
+    .map((l) => l.slice(l.indexOf("\t") + 1))
+    .filter((p) => fs.existsSync(path.join(dir, p, ".git")));
+
 function readLease(file: string): Lease | null {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
@@ -657,12 +670,13 @@ function describe(root: string, s: Station) {
 // NOT be a symlink: Turbopack refuses a node_modules that links outside its root.
 // Scenario: WHEN a station is made and a file in its node_modules changes THEN the main checkout's copy stays as it was.
 // Relied on: STATION-3 new makes a worktree on its own branch with its own dependencies and a lease
-function dependencies(root: string, dir: string) {
+function dependencies(root: string, dir: string, subs: readonly string[]) {
   const cloned: string[] = [];
   const missing: string[] = [];
   const cp = process.platform === "darwin" ? ["-c", "-R"] : ["--reflink=auto", "-R"];
-  for (const pkg of gitAt(dir, "ls-files", "-z", "--", ":(glob)**/package.json").stdout.split("\0").filter(Boolean)) {
-    const rel = path.join(path.dirname(pkg), "node_modules");
+  // A submodule's package.json is in its own index, not the station's.
+  for (const [sub, pkg] of ["", ...subs].flatMap((sub) => gitAt(path.join(dir, sub), "ls-files", "-z", "--", ":(glob)**/package.json").stdout.split("\0").filter(Boolean).map((p) => [sub, p]))) {
+    const rel = path.join(sub, path.dirname(pkg), "node_modules");
     const to = path.join(dir, rel);
     if (!fs.lstatSync(path.join(root, rel), { throwIfNoEntry: false })?.isDirectory() || fs.existsSync(to)) continue;
     if (spawnSync("cp", [...cp, path.join(root, rel), to]).status === 0) cloned.push(rel);
@@ -683,14 +697,37 @@ function dependencies(root: string, dir: string) {
 // update-ref), which the guard allows.
 // Scenario: WHEN the main checkout has an uncommitted change in a path the slice changes THEN land refuses and main stays; once that change is gone, land moves main to the slice's head and keeps changes elsewhere.
 // Relied on: STATION-4 land fast-forwards main to the slice's head and never overwrites uncommitted work
+//
+// Requirement: STATION-5 a landed gitlink names a commit the main checkout's submodule has
+// station land SHALL first fast-forward the main of each submodule whose gitlink the slice moves to the commit the
+// slice's gitlink names, with the same refusals as main (not-on-main, not-current, would-overwrite), and only then
+// main. A refusal anywhere MUST leave every main and every file as they were, putting back a submodule already moved.
+// Scenario: WHEN the slice moves a submodule whose main has a commit the slice's does not THEN land refuses and neither main moves; once the cook merges it in, both fast-forward.
+// Relied on: STATION-5 a station's submodules are worktrees of the main checkout's, and land moves them before main
 const LAND_LOCK = "jstack-land.lock";
+type Move = { repo: string; where: string; from: string; to: string };
+
+/** The fast-forward merge's own two steps in one repo: the checkout, which writes nothing when a change or untracked
+ * file is in its way, then the ref, only from the head the tree moved from, so a commit made meanwhile is never lost. */
+function fastForward(m: Move, slice: string, at: (p: string) => string) {
+  gitAt(m.repo, "update-index", "-q", "--refresh");
+  const tree = gitAt(m.repo, "read-tree", "-m", "-u", m.from, m.to);
+  if (tree.status !== 0) throw new StationError(REFUSED, "would-overwrite", `${m.where}${tree.stderr.trim()}`, `git -C ${at(m.repo)} status --short`);
+  const ref = gitAt(m.repo, "update-ref", "-m", `jstack station land ${slice}`, `refs/heads/${MAIN}`, m.to, m.from);
+  if (ref.status !== 0) {
+    const back = gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.from);
+    const why = back.status === 0 ? "its files are back as they were" : `its files could not be put back: ${back.stderr.trim()}`;
+    throw new StationError(COULD_NOT_RUN, "main-moved", `${m.where}${MAIN} moved during the land, so nothing landed and ${why}`, `git -C ${at(m.repo)} status --short`);
+  }
+}
+
 function land(root: string, slice: string, at: (p: string) => string) {
   const branch = `slice/${slice}`;
-  const rev = (ref: string) => gitAt(root, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).stdout.trim();
-  const to = rev(`refs/heads/${branch}`);
+  const rev = (repo: string, ref: string) => gitAt(repo, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).stdout.trim();
+  const onMain = (repo: string) => gitAt(repo, "symbolic-ref", "-q", "HEAD").stdout.trim() === `refs/heads/${MAIN}`;
+  const to = rev(root, `refs/heads/${branch}`);
   if (!to) throw new StationError(COULD_NOT_RUN, "no-slice", `there is no branch ${branch}`, `git -C ${at(root)} branch --list 'slice/*'`);
-  if (gitAt(root, "symbolic-ref", "-q", "HEAD").stdout.trim() !== `refs/heads/${MAIN}`)
-    throw new StationError(REFUSED, "not-on-main", `the main checkout is not on ${MAIN}`, `git -C ${at(root)} status`);
+  if (!onMain(root)) throw new StationError(REFUSED, "not-on-main", `the main checkout is not on ${MAIN}`, `git -C ${at(root)} status`);
   const lock = gitAt(root, "rev-parse", "--path-format=absolute", "--git-path", LAND_LOCK).stdout.trim();
   try {
     fs.closeSync(fs.openSync(lock, "wx"));
@@ -699,22 +736,49 @@ function land(root: string, slice: string, at: (p: string) => string) {
     throw new StationError(COULD_NOT_RUN, "land-locked", `another land holds ${at(lock)}`, `rm ${at(lock)}  # once no land is running`);
   }
   try {
-    const from = rev(`refs/heads/${MAIN}`);
-    const data = { slice, branch, from, to, commits: 0 };
+    const from = rev(root, `refs/heads/${MAIN}`);
+    const submodules: { path: string; from: string; to: string; commits: number }[] = [];
+    const data = { slice, branch, from, to, commits: 0, submodules };
     if (gitAt(root, "merge-base", "--is-ancestor", to, from).status === 0) return data;
+    const station = path.join(root, STATIONS, slice);
     if (gitAt(root, "merge-base", "--is-ancestor", from, to).status !== 0)
-      throw new StationError(REFUSED, "not-current", `${MAIN} has commits ${branch} does not: the cook merges ${MAIN} in, then the lanes run again`, `git -C ${at(path.join(root, STATIONS, slice))} merge ${MAIN}`);
+      throw new StationError(REFUSED, "not-current", `${MAIN} has commits ${branch} does not: the cook merges ${MAIN} in, then the lanes run again`, `git -C ${at(station)} merge ${MAIN}`);
     data.commits = Number(gitAt(root, "rev-list", "--count", `${from}..${to}`).stdout);
-    // The fast-forward merge's own checkout: it writes nothing when a change or untracked file is in its way.
-    gitAt(root, "update-index", "-q", "--refresh");
-    const tree = gitAt(root, "read-tree", "-m", "-u", from, to);
-    if (tree.status !== 0) throw new StationError(REFUSED, "would-overwrite", tree.stderr.trim(), `git -C ${at(root)} status --short`);
-    // Only from the head the tree moved from, so a commit made meanwhile is never lost.
-    const ref = gitAt(root, "update-ref", "-m", `jstack station land ${slice}`, `refs/heads/${MAIN}`, to, from);
-    if (ref.status !== 0) {
-      const back = gitAt(root, "read-tree", "-m", "-u", to, from);
-      const why = back.status === 0 ? "its files are back as they were" : `its files could not be put back: ${back.stderr.trim()}`;
-      throw new StationError(COULD_NOT_RUN, "main-moved", `${MAIN} moved during the land, so nothing landed and ${why}`, `git -C ${at(root)} status --short`);
+
+    // Each gitlink the slice moves, from `:oldmode newmode oldsha newsha status`, then the path.
+    const moves: Move[] = [];
+    const raw = gitAt(root, "diff-tree", "-r", "-z", "--no-renames", from, to).stdout.split("\0");
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      const [, mode, , subTo] = raw[i].split(" ");
+      if (mode !== "160000") continue;
+      const p = raw[i + 1];
+      const repo = path.join(root, p);
+      const where = `${p}: `;
+      if (!fs.existsSync(path.join(repo, ".git")) || !rev(repo, subTo))
+        throw new StationError(REFUSED, "submodule-missing", `${branch} moves ${p} to ${subTo.slice(0, 12)}, which the main checkout's ${p} does not have`, `git -C ${at(repo)} fetch ${at(path.join(station, p))} ${subTo}`);
+      if (!onMain(repo)) throw new StationError(REFUSED, "not-on-main", `${where}the main checkout's ${p} is not on ${MAIN}`, `git -C ${at(repo)} switch ${MAIN}`);
+      const subFrom = rev(repo, `refs/heads/${MAIN}`);
+      if (subFrom === subTo) continue;
+      // Behind or diverged: a gitlink that does not descend from the submodule's main would undo its commits.
+      if (gitAt(repo, "merge-base", "--is-ancestor", subFrom, subTo).status !== 0)
+        throw new StationError(REFUSED, "not-current", `${where}${p}'s ${MAIN} has commits ${branch}'s ${p} does not: the cook merges it in, then the lanes run again`, `git -C ${at(path.join(station, p))} merge ${MAIN}`);
+      moves.push({ repo, where, from: subFrom, to: subTo });
+      submodules.push({ path: p, from: subFrom, to: subTo, commits: Number(gitAt(repo, "rev-list", "--count", `${subFrom}..${subTo}`).stdout) });
+    }
+
+    const landed: Move[] = [];
+    try {
+      for (const m of [...moves, { repo: root, where: "", from, to }]) {
+        fastForward(m, slice, at);
+        landed.push(m);
+      }
+    } catch (e) {
+      // Put back each landed move: the ref, then the files, each only from where the land left it.
+      const stuck = landed
+        .reverse()
+        .filter((m) => gitAt(m.repo, "update-ref", "-m", "jstack station land: put back", `refs/heads/${MAIN}`, m.from, m.to).status !== 0 || gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.from).status !== 0);
+      if (stuck.length && e instanceof StationError) e.message += `; ${stuck.map((m) => m.where.slice(0, -2)).join(", ")} could not be put back from ${branch}'s commit to ${MAIN}'s`;
+      throw e;
     }
     return data;
   } finally {
@@ -772,11 +836,20 @@ export function station(verb: string, a: StationArgs): Envelope {
         const has = gitAt(root, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).status === 0;
         const add = gitAt(root, "worktree", "add", "--quiet", ...(has ? [rel, branch] : ["-b", branch, rel, MAIN]));
         if (add.status !== 0) throw new StationError(COULD_NOT_RUN, "no-worktree", add.stderr.trim(), `git -C ${at(root)} worktree list`);
+        for (const p of submodulesOf(root)) {
+          const sub = path.join(root, p);
+          const gitlink = gitAt(root, "rev-parse", "--verify", "--quiet", `${branch}:${p}`).stdout.trim();
+          if (!gitlink) continue;
+          const subHas = gitAt(sub, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).status === 0;
+          const to = path.join(root, rel, p);
+          const subAdd = gitAt(sub, "worktree", "add", "--quiet", ...(subHas ? [to, branch] : ["-b", branch, to, gitlink]));
+          if (subAdd.status !== 0) throw new StationError(COULD_NOT_RUN, "no-worktree", `${p}: ${subAdd.stderr.trim()}`, `git -C ${at(sub)} worktree list`);
+        }
       }
       const dir = path.join(root, rel);
       const file = leaseFile(dir);
       writeLease(file, { slice, holder: holder!, since: now(), history: [...(readLease(file)?.history ?? []), holder!] });
-      const deps = dependencies(root, dir);
+      const deps = dependencies(root, dir, submodulesOf(dir));
       const data = { ...describe(root, stationsOf(root).find((x) => x.slice === slice)!), dependencies: deps };
       if (!deps.missing.length) return envelope(name, DONE, data, [], sources);
       const why = `${deps.missing.join(", ")} could not be cloned from the main checkout`;
@@ -810,6 +883,21 @@ export function station(verb: string, a: StationArgs): Envelope {
     if (d.dirty) throw new StationError(REFUSED, "station-dirty", `${rel} has ${d.dirty} uncommitted changes`, `git -C ${at(s!.dir)} status --short`);
     if (d.ahead !== 0)
       throw new StationError(REFUSED, "unlanded", `${rel} has ${d.ahead ?? "unknown"} commits ${MAIN} does not; land them first`, `git -C ${at(root)} log --oneline ${MAIN}..${q(s!.branch ?? s!.head)}`);
+    // Each submodule worktree goes first: git removes no worktree that holds a checked-out submodule.
+    const subs = submodulesOf(s!.dir).map((p) => ({ p, repo: path.join(root, p), dir: path.join(s!.dir, p) }));
+    for (const x of subs) {
+      const ahead = gitAt(x.dir, "rev-list", "--count", `${MAIN}..HEAD`);
+      if (ahead.status !== 0 || Number(ahead.stdout) !== 0)
+        throw new StationError(REFUSED, "unlanded", `${rel}/${x.p} has ${ahead.status === 0 ? Number(ahead.stdout) : "unknown"} commits ${x.p}'s ${MAIN} does not; land them first`, `git -C ${at(x.dir)} log --oneline ${MAIN}..HEAD`);
+    }
+    for (const x of subs) {
+      const branch = gitAt(x.dir, "branch", "--show-current").stdout.trim();
+      const rm = gitAt(x.repo, "worktree", "remove", x.dir);
+      if (rm.status !== 0) throw new StationError(COULD_NOT_RUN, "not-removed", `${x.p}: ${rm.stderr.trim()}`, `git -C ${at(x.repo)} worktree list`);
+      // An empty folder, as worktree add left it: an unpopulated submodule, not a deleted one.
+      fs.mkdirSync(x.dir);
+      if (branch.startsWith("slice/")) gitAt(x.repo, "branch", "-D", branch);
+    }
     const rm = gitAt(root, "worktree", "remove", s!.dir);
     if (rm.status !== 0) throw new StationError(COULD_NOT_RUN, "not-removed", rm.stderr.trim(), `git -C ${at(root)} worktree list`);
     // Every commit on it is on main, so nothing is lost.
@@ -896,8 +984,10 @@ function printStation(env: Envelope) {
     if (!d.stations.length) console.log("no stations");
   } else if (v === "new") console.log(`${d.path} on ${d.branch}, held by ${d.holder}; cloned ${d.dependencies.cloned.join(", ") || "no dependencies"}`);
   else if (v === "lease") console.log(`${d.holder} holds ${d.slice}; heartbeat now`);
-  else if (v === "land") console.log(d.commits ? `${d.branch}: ${d.commits} commit${d.commits === 1 ? "" : "s"} landed; ${MAIN} is now ${d.to.slice(0, 12)}, was ${d.from.slice(0, 12)}` : `${d.branch} is already on ${MAIN}`);
-  else if (v === "reclaim") console.log(d.was ? `${d.slice}: lease taken back from ${d.was}; the station is free` : `${d.slice} was already free`);
+  else if (v === "land") {
+    const subs = d.submodules.map((m: Data) => `, ${m.path} ${m.commits} commit${m.commits === 1 ? "" : "s"} to ${m.to.slice(0, 12)}`).join("");
+    console.log(d.commits ? `${d.branch}: ${d.commits} commit${d.commits === 1 ? "" : "s"} landed${subs}; ${MAIN} is now ${d.to.slice(0, 12)}, was ${d.from.slice(0, 12)}` : `${d.branch} is already on ${MAIN}`);
+  } else if (v === "reclaim") console.log(d.was ? `${d.slice}: lease taken back from ${d.was}; the station is free` : `${d.slice} was already free`);
   else console.log(`${d.path} and ${d.branch ?? "its detached head"} removed; their work is on ${MAIN}`);
 }
 
