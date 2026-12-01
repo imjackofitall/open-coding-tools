@@ -74,5 +74,7 @@ Pages need a content security policy that allows only their own origin; the layo
 
 Requirement: DESIGN-1 A Sketchbook code block keeps its frame when scrolled sideways
 A long command in a Sketchbook code block SHALL scroll sideways inside its drawn frame: the frame (`.sk::after`,
-inset 0 on the block) stays put and only the code scrolls, so the code never runs out over the bare page.
+inset 0 on the block) stays put and only the code scrolls, so the code never runs out over the bare page. A block
+whose code is wider than it says so with "Scroll sideways for the rest →" above it; a block that fits says nothing.
 Relied on: DESIGN-1 a long code block scrolled to its far right keeps its surface under the code
+Relied on: DESIGN-1 a long code block says it scrolls sideways and a short one does not

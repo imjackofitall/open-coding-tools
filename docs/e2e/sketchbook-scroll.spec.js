@@ -30,3 +30,18 @@ test("DESIGN-1 a long code block scrolled to its far right keeps its surface und
   expect(seen.surface[0], JSON.stringify(seen)).toBeLessThanOrEqual(seen.code[0]);
   expect(seen.surface[1], JSON.stringify(seen)).toBeGreaterThanOrEqual(seen.code[1]);
 });
+
+// The orchestrator page has one long command; the adopting page's blocks give the short ones.
+test("DESIGN-1 a long code block says it scrolls sideways and a short one does not", async ({ page }) => {
+  await page.setViewportSize({ width: 1365, height: 900 });
+  const blocks = [];
+  for (const path of ["/jstack/orchestrator/", "/jstack/adopting/"]) {
+    await page.goto(`${path}?scheme=sketchbook&mode=light`);
+    blocks.push(...await page.evaluate((path) => [...document.querySelectorAll("main pre.sk")].map((pre) => {
+      const code = pre.querySelector("code"), hint = pre.previousElementSibling;
+      return { path, long: code.scrollWidth > code.clientWidth + 1, hint: Boolean(hint?.matches(".scroll-hint") && !hint.hidden) };
+    }), path));
+  }
+  expect(blocks.some((b) => b.long) && blocks.some((b) => !b.long), JSON.stringify(blocks)).toBe(true);
+  expect(blocks.filter((b) => b.long !== b.hint), JSON.stringify(blocks)).toEqual([]);
+});

@@ -60,7 +60,7 @@ import { gitNoRecurse, keepWorktrees } from "../cli/submodule.ts";
 import { append } from "../trail/trail.ts";
 import { emptiedBy, type Node, NodetermError, nodeterm, ours, parseList, recorded as openCookRecords, tidy } from "./canvas.ts";
 import { cookOf, git, LANDINGS, LANES, type Landing, mainRoot, NODES, ORDERS, overlaps, passes, processes, tasted } from "./kitchen.ts";
-import { configTable, sharedPaths } from "./measure.ts";
+import { kitchenConfig } from "./measure.ts";
 
 /** `tell`: the agent the landing note is for; with it the note is the CLI's only standard output, and only once pushed. */
 export type IntegrateArgs = { slice: string; keepOpen: boolean; dryRun: boolean; noRebuild: boolean; trail?: string; cwd?: string; tell?: string };
@@ -177,8 +177,7 @@ const COULD_NOT_RUN = 2;
 const REFUSED = 3;
 
 /** The newest .tsv in kitchen.config's [paths.shared] trail folder: the order under way. */
-function currentTrail(root: string, config: string): string | null {
-  const dir = sharedPaths(config).trail;
+function currentTrail(root: string, dir: string | undefined): string | null {
   if (!dir || !fs.existsSync(path.join(root, dir))) return null;
   const tsv = fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith(".tsv"));
   const newest = tsv.map((f) => ({ f, t: fs.statSync(path.join(root, dir, f)).mtimeMs })).sort((a, b) => b.t - a.t || (a.f < b.f ? -1 : 1))[0];
@@ -220,10 +219,10 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   if (!s) return stop(COULD_NOT_RUN, "no-station", `there is no station ${a.slice}`, "jstack station list");
   const dir = path.join(root, s.path);
   const file = path.join(root, "kitchen.config");
-  const config = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-  const rebuild = configTable(config, "display").rebuild ?? null;
-  const command = configTable(config, "tests").command || null;
-  const trail = a.trail ?? currentTrail(root, config);
+  const config = kitchenConfig(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+  const rebuild = config.display.rebuild ?? null;
+  const command = config.tests.command || null;
+  const trail = a.trail ?? currentTrail(root, config.paths.shared.trail);
   const plan = steps(a.slice, a, command, trail ?? "<no trail: pass --trail>", rebuild);
   if (a.dryRun) return { exit: DONE, data: { slice: a.slice, dryRun: true, steps: plan, tell: a.tell ?? null }, errors: [], sources };
   if (!command) return stop(COULD_NOT_RUN, "no-tests", NO_TESTS, `add to ${file}: [tests] then command = "<the command that runs this kitchen's tests>"`);
@@ -370,7 +369,7 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
 
   // The order's records and the trail, by path: the chef's own uncommitted edits stay his. Records git ignores, or
   // that [paths] private names (as the pre-push gate reads it), stay local, never forced in; integrate says so.
-  const privates = (JSON.parse(configTable(config, "paths").private ?? "[]") as string[]).map((e) => e.replace(/^\.?\/+|\/+$/g, ""));
+  const privates = config.paths.private.map((e) => e.replace(/^\.?\/+|\/+$/g, ""));
   const isPrivate = (rel: string) => privates.some((p) => rel === p || rel.startsWith(`${p}/`));
   const ignored = [ORDERS, trail].filter((p) => git(root, "check-ignore", "-q", "--", p).status === 0);
   const kept = [ORDERS, trail].filter((p) => isPrivate(p) && !ignored.includes(p));
