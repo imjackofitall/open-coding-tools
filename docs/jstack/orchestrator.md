@@ -26,7 +26,7 @@ Mine is Claude Code, Codex and omp under nodeterm, all reading the same kitchen.
 
 ## What jstack asks of each
 
-Of the orchestrator: open a cook at its station, which jstack's `open-cook.ts` makes first so the lease is held from the start; wake an agent when its input is ready (nodeterm's `--after`); read back each cook's work; show each cook working, idle or needing you; open reviewers through other lenses (nodeterm's `verify`); and never push or release anything itself.
+Each need comes from how the kitchen works: no agent polls another, and you never carry messages between them. Of the orchestrator: open a cook at its station, which jstack's `open-cook.ts` makes first so the lease is held from the start; wake an agent when its input is ready (nodeterm's `--after`); read back each cook's work; show each cook working, idle or needing you; open reviewers through other lenses (nodeterm's `verify`); and never push or release anything itself.
 
 On the canvas the executive chef is always top left, at the size you gave it, the largest window. Your view sits to its right, and the cooks' areas go in a row below both, evenly spaced.
 
@@ -38,9 +38,9 @@ A kitchen names the commands that start its executive chef and cooks in `kitchen
 
 Your phone buzzes only when you're needed. Cooks never notify you. The executive chef does for a question, a sign-off, or an order done or blocked, and never to remind you of one you haven't answered.
 
-nodeterm pushes every time a session finishes a turn or waits on you, and its switches cover the whole machine, so ten omp sessions buzzed my phone ten times in a few minutes. jstack's omp bridge, `jstack/runtimes/omp/nodeterm-status.ts`, sorts pushes by who's asking. A cook (`COOK_SLICE` set) never reaches the phone. The executive chef, any other omp session in a folder with `kitchen.config`, reaches it with its questions, tools waiting for your approval, and an order it says is done or blocked. Any other omp session behaves as it always did.
+nodeterm pushes every time a session finishes a turn or waits on you, and its switches cover the whole machine, so ten omp sessions buzzed my phone ten times in a few minutes. jstack's omp bridge, `jstack/runtimes/omp/nodeterm-status.ts`, sorts pushes by who's asking. A cook (`COOK_SLICE` set) never reaches the phone. Any other omp session in a folder with `kitchen.config` counts as the executive chef, and reaches it with its questions, tools waiting for your approval, and an order it says is done or blocked. An omp session anywhere else behaves as it always did.
 
-The executive chef says an order is done or blocked with its `tell_chef` tool: the order's name, `done` or `blocked`, and one line for your lock screen. A turn that ends without it reaches no phone. Only the chef's own session has the tool; its subagents report back to it.
+The executive chef says an order is done or blocked with its `tell_chef` tool: the order's name, `done` or `blocked`, and one line for your lock screen. A turn that ends without it reaches no phone. Only the chef's own session has the tool; its subagents report back to it. nodeterm's own settings still apply on top: keep `mobilePushDone` on, or an order's "done" never arrives.
 
 An omp cook says it's done by handing in its plate at the pass, an event file in the folder `COOK_EVENTS` names, because nodeterm's `--after` can't wait on it.
 
