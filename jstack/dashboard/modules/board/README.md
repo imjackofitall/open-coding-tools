@@ -37,16 +37,20 @@ card reader, the rules and the writes are `core/cards`'.
   the faults turned into kitchen changes and whether the hypotheses were measured; each cook (working, stuck,
   idle, done, ended, or a list it can't read), named by what it is on, with its task in progress and its last
   change in local time; and each slice's latest independent check. Cooks and plates are named in words by their
-  brief's title (line 1 of `<briefs>/<slice>.md`), else a plate by its lane row's words; the slice code and the
-  commit come after, small (BOARD-2, BOARD-3, BOARD-4, BOARD-8). Done and ended cooks and passed plates fold
-  away under one line each.
+  brief's title (line 1 of `<briefs>/<slice>.md`), else a plate by its lane row's words, else "Work with no
+  brief"; a role such as the coordinator by its role, its task under it. The slice code and the commit come
+  after, small, never alone on a first line (BOARD-2, BOARD-3, BOARD-4, BOARD-8). Done and ended cooks and passed
+  plates fold away under one line each. Beside the lanes, the panel ends at the window's foot and scrolls on its
+  own.
 - **The list**, only by the List switch: a row a card, lane by lane (BOARD-5).
 - **An open card.** Your words, as you wrote them. Done when: each check, how it is checked (a command, or you
   look), the agent's claim with its evidence, and your verdict. Suggestions to accept or reject. The log.
 
 A cook is done when its pass event exists or every task on its list is done. Quiet for over 10 minutes it is
-stuck, and after an hour its session has ended: an ended cook never reads as stuck. A role named without a digit,
-such as `coordinator`, is idle instead. A list written by hand with `items` in place of `tasks` reads the same.
+stuck, and after an hour its session has ended: an ended cook never reads as stuck. A stuck event stops counting
+once the cook's list is written after it, as when a fresh cook takes the station over. A role named without a
+digit, such as `coordinator`, is idle instead. A list written by hand with `items` in place of `tasks` reads the
+same.
 A source the board cannot read shows as Missing in its part, naming the file, never as zero or nothing.
 
 ## What you do
