@@ -34,7 +34,7 @@ __pycache__/
 work/
 .plans/
 plans/
-.omp/
+.omp
 kitchen.config
 archive/
 HANDOVER-diagrams.md
