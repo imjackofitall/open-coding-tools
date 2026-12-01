@@ -23,7 +23,8 @@ already moved.
    cook in the slice's lease history (`station list --json`, `history`) does not count. Missing or not
    `PASS`: refuse, and send the slice back with what is owed.
 2. See what it will do: `jstack integrate <slice> --dry-run`. Add `--keep-open` for a cook still working that
-   committed part of its work: it lands what is committed and leaves the cook's window and station.
+   committed part of its work: it lands what is committed and leaves the cook's window and station. Add
+   `--no-rebuild` to leave the chef's display as it is.
 3. Land it: `jstack integrate <slice>`. In order, it:
    - merges main into `slice/<slice>` in the station if main has moved, and fast-forwards each station submodule
      to the gitlink the merge brings. It refuses a station with uncommitted changes, and a merge that conflicts:
@@ -34,10 +35,20 @@ already moved.
      checkout or submodule off main (`not-on-main`), a submodule whose main has commits the slice's does not,
      behind or diverged (`not-current`), and a change in its way (`would-overwrite`, naming the paths): the
      chef's uncommitted work is never overwritten, so tell the chef which paths.
-   - pushes each submodule the slice moved, then main, and main only once every submodule is pushed. It closes
-     the cook's canvas window once its cook has retired, runs `station done <slice>`, which removes the
-     submodules' worktrees and branches too, appends the trail row (`integrate`, the slice, `landed`, the
-     commits, the test result) to the newest trail (`--trail <file>` for another) and runs `canvas tidy`.
+   - when main moved while the suite ran (you committed a record meanwhile), merges main in again and lands,
+     up to three tries. It runs the suite again unless main's new commits touch only records (`work/`,
+     `plans/`, `.plans/`) and none of the slice's own files. Main still moving after three tries: refused
+     (`main-kept-moving`); land it again once main is still.
+   - pushes each submodule the slice moved, then main, and main only once every submodule is pushed.
+   - rebuilds and restarts the chef's display when the landing changes the display's code (the dashboard
+     folder), with kitchen.config's `[display]` `rebuild` command, and says what it did. A failed rebuild is
+     an issue (`rebuild-failed`, with the rebuild's last lines); the landing stands. Run the command yourself
+     once it is fixed, then look at the display.
+   - closes the cook's canvas window once its cook has retired, runs `station done <slice>`, which removes the
+     submodules' worktrees and branches too, and appends the trail row (`integrate`, the slice, `landed`, the
+     commits, the test result) to the newest trail (`--trail <file>` for another).
+   - commits the order's records, the uncommitted files under `work/orders/` and the trail, by path in one
+     `orders: ...` commit, and pushes it. Every other uncommitted file stays yours. Then it runs `canvas tidy`.
 
    A refusal stops before main moves. Once main has moved, a step that fails is an issue: integrate reports
    it, runs the rest and exits 1. A cook still running keeps its window and station (`cook-alive`); run

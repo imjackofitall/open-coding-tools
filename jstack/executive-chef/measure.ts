@@ -318,24 +318,29 @@ export function render(r: Report, source: string): string {
 
 // ---- Parsing: text in, records out. Pure.
 
-/** kitchen.config's [paths.shared]: `key = "path"` lines only. Anything else in that table fails, naming the line. */
-export function sharedPaths(text: string): Record<string, string> {
+/** One kitchen.config table of `key = "value"` lines only, such as [paths.shared] or [display]. Anything else in
+ *  that table fails, naming the line. */
+export function configTable(text: string, name: string): Record<string, string> {
   const out: Record<string, string> = {};
-  let shared = false;
+  const head = new RegExp(`^\\[\\s*${name.replace(/\./g, "\\.")}\\s*\\]\\s*(#.*)?$`);
+  let inside = false;
   for (const [i, raw] of text.split("\n").entries()) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
     if (line.startsWith("[")) {
-      shared = /^\[\s*paths\.shared\s*\]\s*(#.*)?$/.test(line);
+      inside = head.test(line);
       continue;
     }
-    if (!shared) continue;
+    if (!inside) continue;
     const m = /^([A-Za-z0-9_-]+)\s*=\s*"([^"\\]*)"\s*(#.*)?$/.exec(line);
-    if (!m) throw new Error(`kitchen.config line ${i + 1}: [paths.shared] holds only key = "path" lines`);
+    if (!m) throw new Error(`kitchen.config line ${i + 1}: [${name}] holds only key = "value" lines`);
     out[m[1]] = m[2];
   }
   return out;
 }
+
+/** kitchen.config's [paths.shared]: where the trail, the fault log and the to-dos live. */
+export const sharedPaths = (text: string) => configTable(text, "paths.shared");
 
 /** The fault log: a TSV whose header names at least id, source and cause. */
 export function parseFaults(text: string, file: string): Fault[] {
