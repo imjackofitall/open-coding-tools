@@ -38,14 +38,16 @@ export type Actor = { kind: "human" | "chef" | "agent"; name: string };
 
 /** A change the rules refuse, or a write that cannot land. The message is for the human; `code`, when set,
  *  names the refusal for a script (jstack's CLI puts it in its envelope); `first`, when set, is the commit to undo
- *  before this undo can land. */
+ *  before this undo can land, and `what` its subject, so a page can name it as its History does. */
 export class Refused extends Error {
   code?: string;
   first?: string;
-  constructor(message: string, code?: string, first?: string) {
+  what?: string;
+  constructor(message: string, code?: string, first?: string, what?: string) {
     super(message);
     this.code = code;
     this.first = first;
+    this.what = what;
   }
 }
 
@@ -102,12 +104,15 @@ export const CHECKS = 5;
 // Requirement: CARD-7 Checks carry their metric: automatic first, at most one look check a card, kept last
 // A check or suggested check the chef proves by looking MUST say why no command can prove it, shown on the card.
 // A write MUST NOT give a card more look checks, or more open suggested look checks, than one (or than it had,
-// for a card made before this rule), and its look check SHALL stay last. The CLI and the board's form refuse
-// otherwise, naming the rule.
+// for a card made before this rule), and its look check SHALL stay last, numbered last: a look check another check
+// would follow, or a check or suggested check made the look check, takes the next id, so ids read in order and no
+// check takes an id another check holds. The CLI and the board's form refuse otherwise, naming the rule.
 // Scenario: WHEN a card has a look check and the chef adds another THEN it is refused, naming the rule.
-// Scenario: WHEN a command check is added to a card with a look check THEN the look check stays last.
+// Scenario: WHEN a command check is added to a card with a look check THEN the look check stays last, numbered last.
+// Scenario: WHEN an idea with a look suggestion third of five is approved THEN its checks read a1 to a5, the look check a5.
 // Relied on: CARD-7 a look check needs its reason, a card takes one, and it stays last
 // Relied on: CARD-7 the executive chef changes a check's metric in one signed commit, and its undo puts it back
+// Relied on: CARD-7 the look check is numbered last: an added check, an approval and a metric change keep ids in order
 const RULE = "checks carry their metric: automatic first, at most one look check a card, kept last";
 
 /** A check's metric: the command that proves it, or `look` with the reason no command can (CARD-7). Throws Refused. */
@@ -212,9 +217,10 @@ export function revert(before: Card, after: Card, now: Card): { card: Card; held
 }
 
 /** What an undo's subject (`card: ` or not) says it did, `undid` or `put back`, and the change it names: always a
- *  change itself, never another undo, since an undo of an undo puts that change back. Null for any other subject. */
+ *  change itself, never another undo, since an undo of an undo puts that change back. Several cards one undo
+ *  changed are named together (`PS-1, PS-2 undid …`). Null for any other subject. */
 export function undoOf(subject: string): { verb: "undid" | "put back"; sha: string } | null {
-  const m = /^(?:card: )?\S+ (undid|put back) ([0-9a-f]{7,40}) \(/.exec(subject);
+  const m = /^(?:card: )?\S+(?:, \S+)* (undid|put back) ([0-9a-f]{7,40}) \(/.exec(subject);
   return m ? { verb: m[1] as "undid" | "put back", sha: m[2]! } : null;
 }
 
@@ -295,7 +301,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     case "edit": {
       if (card[action.field] !== action.was) no(`the ${action.field} of ${card.id} changed since you opened it; reload it and try again`);
       c[action.field] = action.field === "title" ? oneLine(action.to, "The title", 120) : action.to;
-      said = action.field === "title" ? "edited the title" : "edited the words";
+      said = action.field === "title" ? `edited the title from “${card.title}” to “${c.title}”` : "edited the words";
       break;
     }
     case "archive":
@@ -338,13 +344,21 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
         unlocked();
         const i = item(action.check);
         // A new metric needs a new claim and a new verdict, as new words do.
-        c.acceptance = c.acceptance.map((x) => (x.id === i.id ? { id: i.id, text: i.text, ...metric({ ...action, text: i.text }), claim: null, verified: null } : x));
+        const to: Item = { id: i.id, text: i.text, ...metric({ ...action, text: i.text }), claim: null, verified: null };
+        c.acceptance = c.acceptance.map((x) => (x.id === i.id ? to : x));
+        said = `changed how ${i.id} is checked from ${proof(i)} to ${proof(to)}`;
       } else {
         const s = c.suggestions.find((x) => x.id === action.check) ?? no(`${card.id} has no check or suggestion ${action.check}`);
         if (s.kind !== "check" || s.state !== "open") no(`${s.id} is not an open suggested check; only a check has a metric`);
-        c.suggestions = c.suggestions.map((x) => (x.id === s.id ? { id: s.id, by: s.by, at: s.at, kind: s.kind, text: s.text, ...metric({ ...action, text: s.text }), state: s.state } : x));
+        const to = { id: s.id, by: s.by, at: s.at, kind: s.kind, text: s.text, ...metric({ ...action, text: s.text }), state: s.state };
+        said = `changed how ${s.id} is checked from ${proof(s)} to ${proof(to)}`;
+        // CARD-7: a suggested check made the look check goes last, taking the next id, so ids stay in order.
+        if (to.how === "look" && s !== c.suggestions.at(-1)) {
+          const id = next(c.suggestions.map((x) => x.id), "s");
+          c.suggestions = [...c.suggestions.filter((x) => x !== s), { ...to, id }];
+          said += `; ${RENUMBERED} ${s.id} as ${id}`;
+        } else c.suggestions = c.suggestions.map((x) => (x === s ? to : x));
       }
-      said = `changed how ${action.check} is checked`;
       break;
     }
     case "removeItem":
@@ -431,8 +445,10 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     case "approve": {
       if (card.status !== "idea") no(`${card.id} is ${card.status}; only an idea is approved`);
       // Each open check becomes an acceptance item in its agent's words and metric, as accepting it alone does.
+      // A look check is taken last, so it gets the last id (CARD-7).
       const took = c.suggestions
         .filter((s) => s.kind === "check" && s.state === "open")
+        .sort((a, b) => Number(a.how === "look") - Number(b.how === "look"))
         .map((s) => {
           s.state = "accepted";
           const id = next(c.acceptance.map((i) => i.id), "a");
@@ -477,16 +493,50 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       said = oneLine(action.text, "The log line");
       break;
   }
-  // CARD-7: no write adds a look check past one a card (or past what an older card had), and the look check is last.
+  // CARD-7: no write adds a look check past one a card (or past what an older card had), and the look check is last,
+  // its ids in order. A claim or a verdict never renumbers: only a write that adds, removes or re-proves a check.
   if (action.do !== "restore") {
     const looks = (x: Card) => x.acceptance.filter((i) => i.how === "look").length;
     const asked = (x: Card) => x.suggestions.filter((s) => s.kind === "check" && s.state === "open" && s.how === "look").length;
     if (looks(c) > Math.max(1, looks(card))) no(`${card.id} would have ${looks(c)} look checks: give all but one the command that proves it (${RULE})`, "look-check");
     if (asked(c) > Math.max(1, asked(card))) no(`${card.id} would have ${asked(c)} suggested look checks open: give all but one the command that proves it (${RULE})`, "look-check");
-    if (!same(card.acceptance, c.acceptance)) c.acceptance = [...c.acceptance.filter((i) => i.how !== "look"), ...c.acceptance.filter((i) => i.how === "look")];
+    const shape = (x: Card) => x.acceptance.map((i) => `${i.id} ${i.how}`);
+    if (!same(shape(card), shape(c))) {
+      const { items, renamed } = lookLast(c.acceptance);
+      c.acceptance = items;
+      // The log says which check took a new id, so a line naming its old one still finds it (the board's History).
+      if (renamed.length) said += `; ${RENUMBERED} ${renamed.join(", ")}`;
+    }
   }
   return { ...c, updated: at, log: [...card.log, { at, by: who.name, text: said }] };
 }
+
+/** How a log line starts that says which checks took a new id: `renumbered a1 as a3, s3 as s6`. */
+export const RENUMBERED = "renumbered";
+
+/** CARD-7's order: the checks with the look check last and their ids ascending. A check left out of order (the look
+ *  check behind a newer one, or a check that just became the look check) takes the next id, never a lower one
+ *  another check holds, so an id a cook already has names its old check or none. `renamed`: "a1 as a3", each. */
+function lookLast(items: readonly Item[]): { items: Item[]; renamed: string[] } {
+  const num = (id: string) => Number(id.slice(1)) || 0;
+  let max = Math.max(0, ...items.map((i) => num(i.id)));
+  let top = 0;
+  const renamed: string[] = [];
+  const ordered = [...items.filter((i) => i.how !== "look"), ...items.filter((i) => i.how === "look")].map((i) => {
+    if (num(i.id) > top) {
+      top = num(i.id);
+      return i;
+    }
+    top = ++max;
+    renamed.push(`${i.id} as a${max}`);
+    return { ...i, id: `a${max}` };
+  });
+  return { items: ordered, renamed };
+}
+
+/** How a check is proved, for a log line: its command in backticks, a look, or nothing set (a check made before
+ *  checks carried a metric). */
+const proof = (k: { how?: Item["how"] | null; command?: string | null }) => (k.how === "command" ? `\`${k.command}\`` : k.how === "look" ? "a look" : "no metric");
 
 function command(a: { how: Item["how"]; command?: string | null }): string | null {
   if (a.how === "look") return null;

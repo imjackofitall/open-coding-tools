@@ -26,7 +26,8 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
       const cards = [await run()].flat();
       return { ok: true, text: cards.map((c) => c.id).join(", "), value: cards };
     } catch (e) {
-      if (e instanceof Refused) return { ok: false, why: e.message };
+      // A refused undo names the later change to undo first, so the page can say it as its History does.
+      if (e instanceof Refused) return { ok: false, why: e.message, ...(e.first ? { value: { first: e.first, what: e.what } } : {}) };
       throw e;
     }
   };

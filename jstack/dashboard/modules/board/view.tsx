@@ -48,7 +48,7 @@ import {
   wordsOf,
 } from "./face";
 import type { Board } from "./index";
-import { type Change, pressOf, said, stateOf } from "./history";
+import { type Change, newSince, pressOf, refusal, said, stateOf } from "./history";
 import type { Line, Part } from "./line";
 import "./board.css";
 
@@ -117,7 +117,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     return r;
   };
   const cards = s.ok ? latest(s.cards, fresh) : [];
-  const unseen = s.history.filter((h) => Date.parse(h.at) > historySeen).length;
+  const unseen = newSince(s.history, historySeen);
   ids.current = cards.map((c) => c.id);
 
   const set = (p: Partial<Prefs>) =>
@@ -1048,24 +1048,27 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
   );
 }
 
-/** What the executive chef changed on the board for the chef, newest first, in words, each with Undo (BOARD-11). */
+/** What the executive chef changed on the board for the chef, and the chef's own undos, newest first, in words, each
+ *  with Undo or Put back (BOARD-11). */
 function HistorySheet({ changes, cards, write, onClose }: { changes: Change[]; cards: readonly Card[]; write: Write; onClose: () => void }) {
   const ro = useContext(ReadOnly);
   const { ref, away } = useModal(true);
   const [why, setWhy] = useState("");
-  // Pressed here: said at once, before the next read of the history catches up.
-  const [pressed, setPressed] = useState<ReadonlySet<string>>(new Set());
+  // Pressed here: said at once, until the next read of the history brings the undo (a new newest row) and with it
+  // each row's state, so a change put back from here shows its Undo again.
+  const [pressed, setPressed] = useState<ReadonlyMap<string, string | undefined>>(new Map());
   const undo = async (sha: string) => {
+    const head = changes[0]?.sha;
     const r = await write("undo", { sha });
-    setWhy(r.ok ? "" : r.why);
-    if (r.ok) setPressed((u) => new Set([...u, sha]));
+    setWhy(r.ok ? "" : refusal(r.why, r.value, changes, cards));
+    if (r.ok) setPressed((u) => new Map([...u, [sha, head]]));
   };
   return (
     <dialog ref={ref} className="board-sheet" tabIndex={-1} aria-labelledby="board-history" onClose={onClose} {...away}>
       <div className="board-paper sk">
         <header>
           <h2 id="board-history">History</h2>
-          <p className="board-meta">What the executive chef changed on the board for you, newest first. Undo takes a change back and Put back makes it again; the rest of each card stays as it is.</p>
+          <p className="board-meta">What the executive chef changed on the board for you, and what you undid, newest first. Undo takes a change back and Put back makes it again; the rest of each card stays as it is.</p>
         </header>
         {why && (
           <p className="board-why" role="alert">
@@ -1076,12 +1079,12 @@ function HistorySheet({ changes, cards, write, onClose }: { changes: Change[]; c
           {changes.length ? (
             <ul className="board-checks">
               {changes.map((c) => {
-                const shown = pressed.has(c.sha) ? { ...c, live: false } : c;
+                const shown = pressed.has(c.sha) && pressed.get(c.sha) === changes[0]?.sha ? { ...c, live: false } : c;
                 return (
                   <li key={c.sha} className="board-check proposed">
                     <p title={`${c.sha.slice(0, 7)}: ${c.what}`}>{said(c, cards)}</p>
                     <p className="board-meta">
-                      {c.by} · <Age since={Date.parse(c.at)} />
+                      {c.by ?? "you"} · <Age since={Date.parse(c.at)} />
                     </p>
                     <p className="board-actions">
                       {shown.live ? (

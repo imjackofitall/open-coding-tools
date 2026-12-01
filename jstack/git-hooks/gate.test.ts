@@ -138,8 +138,8 @@ test("GATE-8 an agent's checks suggested on an idea card go in unsigned; accepti
   await assert.rejects(change(k, "PS-13", { do: "decide", suggestion: "s1", state: "accepted" }, ben), (e: Error) => e instanceof Refused && /only the human does that/.test(e.message));
   assert.equal(head(), before);
   const c = await change(k, "PS-13", { do: "decide", suggestion: "s1", state: "accepted" }, ben, { owner: seed });
-  // The new check goes before PS-13's look check, which stays last (CARD-7).
-  assert.deepEqual([subject(), c.acceptance.map((i) => i.text)], ["card: PS-13 accepted s1 as a2", ["An idle card shows nobody", "A taken card shows its agent's name"]]);
+  // The new check goes before PS-13's look check, which stays last and takes the next id (CARD-7).
+  assert.deepEqual([subject(), c.acceptance.map((i) => `${i.id} ${i.text}`)], ["card: PS-13 accepted s1 as a2; renumbered a1 as a3", ["a2 An idle card shows nobody", "a3 A taken card shows its agent's name"]]);
 });
 
 test("CARD-1 a write lands as one commit of the card, with its proof", async () => {
@@ -165,13 +165,13 @@ test("CARD-1 a write of several steps lands as one commit: an approval of five c
   let before = head();
   const c = await change(k, "PS-13", { do: "approve" }, ben, { owner: seed });
   assert.equal(git("rev-list", "--count", `${before}..HEAD`).stdout.trim(), "1");
-  assert.equal(subject(), "card: PS-13 approved, accepting s1 as a2, s2 as a3, s3 as a4, s4 as a5, s5 as a6; moved to ready");
+  assert.equal(subject(), "card: PS-13 approved, accepting s1 as a2, s2 as a3, s3 as a4, s4 as a5, s5 as a6; moved to ready; renumbered a1 as a7");
   assert.match(git("log", "-1", "--format=%B").stdout, /^Card-Owner: /m);
   assert.equal(c.status, "ready");
   before = head();
   await change(k, "PS-13", [{ do: "edit", field: "title", was: c.title, to: "A new title" }, { do: "edit", field: "body", was: c.body, to: "New words.\n" }], ben, { owner: seed });
   assert.equal(git("rev-list", "--count", `${before}..HEAD`).stdout.trim(), "1");
-  assert.equal(subject(), "card: PS-13 edited the title; edited the words");
+  assert.equal(subject(), `card: PS-13 edited the title from “${c.title}” to “A new title”; edited the words`);
   assert.equal(git("status", "--porcelain").stdout, "");
 });
 
@@ -183,7 +183,7 @@ test("CARD-5 an executive chef's merge is one signed commit, and its undo puts b
   assert.match(card("merge", "PS-13", "PS-12", "--chef", "executive-chef").stdout, /at most one look check a card/);
   const e = card("edit", "PS-12", "--check", "a2", "--how", "test", "--command", "npm test -- lanes", "--chef", "executive-chef");
   assert.equal(e.status, 0, e.stdout + e.stderr);
-  assert.equal(subject(), "card: PS-12 changed how a2 is checked");
+  assert.equal(subject(), "card: PS-12 changed how a2 is checked from a look to `npm test -- lanes`");
   const was = both();
   // A cook has no such verb: without --chef it is a usage error, and nothing changes.
   assert.equal(card("merge", "PS-13", "PS-12").status, 2);
@@ -192,7 +192,7 @@ test("CARD-5 an executive chef's merge is one signed commit, and its undo puts b
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(git("rev-list", "--count", `${before}..HEAD`).stdout.trim(), "1");
   assert.equal(git("show", "--format=", "--name-only", "HEAD").stdout.trim().split("\n").sort().join(" "), `.plans/studio/cards/PS-12.md ${CARD}`);
-  assert.equal(subject(), "card: PS-13 merged PS-12 into it; PS-12 archived; merged into PS-13");
+  assert.equal(subject(), "card: PS-13 merged PS-12 into it; renumbered a1 as a4; PS-12 archived; merged into PS-13");
   assert.match(git("log", "-1", "--format=%B").stdout, /^Card-By: executive-chef$/m);
   assert.match(text(), /## From PS-12: Board: open it fast/);
   // Undo, by the executive chef here (the board's History does it with the owner key): one commit, both back.
@@ -201,7 +201,7 @@ test("CARD-5 an executive chef's merge is one signed commit, and its undo puts b
   const u = card("undo", merged.slice(0, 7), "--chef", "executive-chef");
   assert.equal(u.status, 0, u.stdout + u.stderr);
   assert.equal(git("rev-list", "--count", `${before}..HEAD`).stdout.trim(), "1");
-  assert.match(subject(), new RegExp(`^card: PS-12 undid ${merged.slice(0, 7)} \\(PS-13 merged PS-12 into it`));
+  assert.match(subject(), new RegExp(`^card: PS-12, PS-13 undid ${merged.slice(0, 7)} \\(PS-13 merged PS-12 into it`));
   const [ps12, ps13] = both().map((t) => t.replace(/\nupdated: .*\n/, "\n").replace(/\nlog:[\s\S]*?\n---/, "\n---"));
   const [w12, w13] = was.map((t) => t.replace(/\nupdated: .*\n/, "\n").replace(/\nlog:[\s\S]*?\n---/, "\n---"));
   assert.deepEqual([ps12, ps13], [w12, w13]);
