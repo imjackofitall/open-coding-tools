@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseList } from "./canvas.ts";
-import { clash, footer, groupId, merges, nodeId, owns, plan, sentBrief, settle, teamCook, type Want } from "./open-cook.ts";
+import { activeOrders, clash, footer, groupId, keepWithOrder, merges, nodeId, owns, plan, sentBrief, settle, teamCook, type Want } from "./open-cook.ts";
 
 const CONFIG = `# a kitchen
 [paths.shared]
@@ -86,6 +86,26 @@ test("every cook's brief ends with the same footer, whatever the coordinator wro
     assert.ok(sent.includes(`\n${line}\n`), line);
 });
 
+test("the brief as sent and its check are kept in the order's records, in the main checkout", () => {
+  // The active order is the one <order>-order.md in plans/; other plans and the archive folder are not orders.
+  assert.deepEqual(activeOrders(["archive", "kitchen-and-team-order.md", "setup-tui-plan.md", "tui.md"]), ["kitchen-and-team"]);
+  assert.deepEqual(activeOrders(["b-order.md", "a-order.md"]), ["a", "b"]);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "orders-"));
+  try {
+    fs.mkdirSync(path.join(root, "checks"));
+    fs.writeFileSync(path.join(root, "checks", "OC1.sh"), "set -e\nbash jstack/test.sh\n");
+    const sent = sentBrief("Fix the board.", "checks/OC1.sh");
+    const kept = keepWithOrder(root, "kitchen-and-team", "OC1", sent, "checks/OC1.sh");
+    assert.deepEqual(kept, ["work/orders/kitchen-and-team/briefs/OC1.md", "work/orders/kitchen-and-team/checks/OC1.sh"]);
+    assert.deepEqual(
+      kept.map((f) => fs.readFileSync(path.join(root, f), "utf8")),
+      [sent, "set -e\nbash jstack/test.sh\n"],
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("reads the opened terminal and the made frame from nodeterm's replies", () => {
   const opened = "opened 1 terminal(s): term-mx34o9x3-648f2fea\ncontext-linked to you: term-mx34o9x3-648f2fea\n";
   assert.equal(nodeId(opened), "term-mx34o9x3-648f2fea");
@@ -98,6 +118,9 @@ test("the usage prints only for an argument the command line got wrong", () => {
   const bad = openCook("ZZ9", "--check", "c.sh", "--area", "Probe", "--title", "x", "--dry-run");
   assert.deepEqual([bad.status, bad.stderr.includes("usage:")], [2, true]);
   assert.match(bad.stderr, /missing --brief/);
+  const order = openCook("ZZ9", "--brief", "b.md", "--check", "c.sh", "--area", "Probe", "--title", "x", "--order", "../x", "--dry-run");
+  assert.deepEqual([order.status, order.stderr.includes("usage:")], [2, true]);
+  assert.match(order.stderr, /--order \.\.\/x is not an order name/);
   // Good arguments, a failure after them: its own words, no usage.
   const later = openCook("ZZ9", "--brief", "no/such/brief.md", "--check", "no/such/check.sh", "--area", "Probe", "--title", "x", "--dry-run");
   assert.deepEqual([later.status, later.stderr.includes("usage:")], [1, false]);
@@ -135,9 +158,10 @@ test("a brief that merges a station may take that station's files; its other sta
 const NEW = "term-mx50aaaa-00000001";
 const FRAME = "group-mx50bbbb-00000002";
 const CHEF = "group-mx39i0ew-004fcbf0";
-const TOP_ROW = `group-mx39eqsy-bd0830dc [group] Your view @ 0,0 3192×1200
-${CHEF} [group] Executive chef @ 3216,0 1104×1200
-term-mx2uk4ii-00f74332 [terminal] Executive chef @ 3264,62 1028×1100 in ${CHEF} — WORKING`;
+const TOP_ROW = `${CHEF} [group] Executive chef @ 0,0 1560×1848
+group-mx39eqsy-bd0830dc [group] Your view @ 1608,0 1680×1800
+term-mx2uk4ii-00f74332 [terminal] Executive chef @ 28,62 1488×1752 in ${CHEF} — WORKING
+web-mx334htl-3949f62f [web] Results @ 1636,62 1608×1704 in group-mx39eqsy-bd0830dc`;
 
 function standIn(canvas: string, refuse = "") {
   const calls: string[] = [];
@@ -163,13 +187,13 @@ function standIn(canvas: string, refuse = "") {
 test("a cook opened at the top level is framed, named and tidied, with no move for nodeterm to refuse", () => {
   const s = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 4400,0 800×600`);
   assert.deepEqual(settle(s.run, NEW, null, "Kitchen", "Board test"), { frame: FRAME, failed: [] });
-  assert.deepEqual(s.calls, ["list", "group", "list", "place", "rename", "list", "resize", "arrange", "list", "place"]);
+  assert.deepEqual(s.calls, ["list", "group", "list", "place", "rename", "list", "arrange", "resize", "arrange", "list", "place"]);
 });
 
 test("a cook opened inside the executive chef's frame is moved out before it is framed", () => {
   const s = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 3300,100 800×600 in ${CHEF}`);
   assert.deepEqual(settle(s.run, NEW, null, "Kitchen", "Board test"), { frame: FRAME, failed: [] });
-  assert.deepEqual(s.calls, ["list", "move", "group", "list", "place", "rename", "list", "resize", "arrange", "list", "place"]);
+  assert.deepEqual(s.calls, ["list", "move", "group", "list", "place", "rename", "list", "arrange", "resize", "arrange", "list", "place"]);
 });
 
 test("a canvas step that fails is reported, and the steps after it still run", () => {
@@ -177,10 +201,10 @@ test("a canvas step that fails is reported, and the steps after it still run", (
   const r = settle(framing.run, NEW, null, "Kitchen", "Board test");
   assert.equal(r.frame, null);
   assert.deepEqual([r.failed.length, /group/.test(r.failed[0])], [1, true]);
-  assert.deepEqual(framing.calls, ["list", "group", "rename", "list", "list"]);
+  assert.deepEqual(framing.calls, ["list", "group", "rename", "list", "arrange", "list"]);
   // An area that has its frame already: a refused name still leaves the canvas tidied.
   const naming = standIn(`${TOP_ROW}\n${FRAME} [group] Kitchen @ 0,1248 1104×1200\n${NEW} [terminal] cook @ 24,1310 800×600 in ${FRAME}`, "rename");
   const n = settle(naming.run, NEW, FRAME, "Kitchen", "Board test");
   assert.deepEqual([n.frame, n.failed.length], [FRAME, 1]);
-  assert.deepEqual(naming.calls, ["rename", "list", "resize", "arrange", "list"]);
+  assert.deepEqual(naming.calls, ["rename", "list", "arrange", "resize", "arrange", "list", "place"]);
 });
