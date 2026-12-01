@@ -120,24 +120,67 @@ test("STATION-6 a repointed core.worktree is put back, refused by station new an
   git(SUB, "status");
   assert.deepEqual(lineCheck(stationVerb, REPO).errors, []);
   assert.equal(station(REPO, "new", "B", "--holder", "cook-b").code, 0);
+
+  // Repointed again outside a step, as plugin-studio's first land met it: land puts it back before it lands.
+  update();
+  assert.notEqual(worktree(), home);
+  const land = station(REPO, "land", "A");
+  assert.equal(land.code, 0, JSON.stringify(land.env));
+  assert.equal(worktree(), home);
+  assert.equal(git(SUB, "rev-parse", "HEAD"), git(REPO, "rev-parse", "main:core/sub"));
 });
 
-test("STATION-7 detached at main lands, detached elsewhere is refused", () => {
-  const subHead = moveSub("x.txt");
+test("STATION-7 detached at or behind main lands, detached elsewhere is refused", () => {
+  // As plugin-studio's chef has it after a core landing: the submodule's main has moved on, and the checkout is
+  // detached behind it, at the commit the main checkout's gitlink names.
+  const home = worktree();
+  const gitlink = git(SUB, "rev-parse", "HEAD");
+  commit(SUB, "s3.txt", "s3\n");
+  git(SUB, "checkout", "-q", "--detach", gitlink);
+  assert.equal(station(REPO, "new", "A", "--holder", "cook-a").code, 0);
+  git(ASUB, "merge", "-q", "--ff-only", "main");
+  commit(ASUB, "x.txt", "x.txt\n");
+  git(A, "add", "core/sub");
+  git(A, "commit", "-qm", "sub x");
+  const subHead = git(ASUB, "rev-parse", "HEAD");
   const [parentBase, subBase] = [git(REPO, "rev-parse", "main"), git(SUB, "rev-parse", "main")];
-  git(SUB, "checkout", "-q", "--detach", "main~1");
+
+  // Detached off main: refused, with a fix that never switches, and nothing moves.
+  git(SUB, "checkout", "-q", "--detach", "main");
+  commit(SUB, "off.txt", "off\n");
+  const off = git(SUB, "rev-parse", "HEAD");
   const refused = station(REPO, "land", "A");
   assert.deepEqual([refused.code, refused.env.errors[0].code], [3, "not-on-main"]);
-  assert.deepEqual([git(REPO, "rev-parse", "main"), git(SUB, "rev-parse", "main"), git(SUB, "rev-parse", "HEAD")], [parentBase, subBase, git(SUB, "rev-parse", "main~1")]);
+  assert.doesNotMatch(refused.env.errors[0].fix, /switch/);
+  assert.deepEqual([git(REPO, "rev-parse", "main"), git(SUB, "rev-parse", "main"), git(SUB, "rev-parse", "HEAD")], [parentBase, subBase, off]);
 
-  // Detached at main, as a recursing checkout leaves it: main and the detached HEAD move together, by ref.
-  git(SUB, "checkout", "-q", "--detach", "main");
+  // Detached behind main: main and the checkout move to the slice's commit, by ref, still detached.
+  git(SUB, "checkout", "-q", "--detach", gitlink);
   const land = station(REPO, "land", "A");
   assert.equal(land.code, 0, JSON.stringify(land.env));
   assert.deepEqual([git(SUB, "rev-parse", "main"), git(SUB, "rev-parse", "HEAD"), git(REPO, "rev-parse", "main:core/sub")], [subHead, subHead, subHead]);
   assert.equal(run(SUB, "symbolic-ref", "-q", "HEAD").status, 1);
-  assert.equal(fs.readFileSync(path.join(SUB, "x.txt"), "utf8"), "x.txt\n");
+  assert.deepEqual(["s3.txt", "x.txt"].map((f) => fs.readFileSync(path.join(SUB, f), "utf8")), ["s3\n", "x.txt\n"]);
   assert.deepEqual([git(SUB, "status", "--porcelain"), git(REPO, "status", "--porcelain")], ["", ""]);
+  assert.equal(worktree(), home);
+});
+
+test("STATION-9 a station's plain git never recurses", () => {
+  const subHead = moveSub("x.txt");
+  // The station sees false, from its own worktree config; the main checkout and the shared config keep true.
+  assert.deepEqual([git(A, "config", "--get", "submodule.recurse"), git(REPO, "config", "--get", "submodule.recurse")], ["false", "true"]);
+  assert.equal(git(REPO, "config", "--local", "--get", "submodule.recurse"), "true");
+  // A plain checkout back past the gitlink's move leaves the station's submodule where the cook put it.
+  git(A, "checkout", "-q", "--detach", "HEAD~1");
+  assert.equal(git(ASUB, "rev-parse", "HEAD"), subHead);
+  git(A, "checkout", "-q", "slice/A");
+  // A plain checkout of one side of a conflict, as a cook resolves a merge.
+  commit(A, "c.txt", "station\n");
+  commit(REPO, "c.txt", "main\n");
+  assert.notEqual(run(A, "merge", "-q", "main").status, 0);
+  git(A, "checkout", "--theirs", "--", "c.txt");
+  assert.equal(fs.readFileSync(path.join(A, "c.txt"), "utf8"), "main\n");
+  git(A, "merge", "--abort");
 });
 
 test("STATION-8 station new links the kitchen's private setup", () => {

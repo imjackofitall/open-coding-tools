@@ -33,7 +33,7 @@ import { integrate } from "../executive-chef/integrate.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
 import { q } from "./quote.ts";
-import { atMain, gitNoRecurse as gitAt, keepWorktrees, linkPrivate, moveMain, repointed, submodulesOf } from "./submodule.ts";
+import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf } from "./submodule.ts";
 
 const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
 // The display's shared parts, copied to <kitchen>/dashboard/. The kitchen's own files there
@@ -748,17 +748,19 @@ function dependencies(root: string, dir: string, subs: readonly string[]) {
 // Relied on: STATION-5 a station's submodules are worktrees of the main checkout's, and land moves them before main
 // Relied on: STATION-5 a gitlink only the submodule's remote has is refused with a fix line that works
 const LAND_LOCK = "jstack-land.lock";
-type Move = { repo: string; where: string; from: string; to: string };
+/** One repo's land: main and HEAD from `was` (HEAD at main's commit, or behind it for a detached submodule) to `to`. */
+type Move = { repo: string; where: string; was: At; to: string };
 
-/** The fast-forward merge's own two steps in one repo: the checkout, which writes nothing when a change or untracked
- * file is in its way, then the ref, only from the head the tree moved from, so a commit made meanwhile is never lost. */
+/** The fast-forward merge's own two steps in one repo: the checkout, from HEAD's commit, which writes nothing when a
+ * change or untracked file is in its way, then the refs, only from where they were, so a commit made meanwhile is
+ * never lost. */
 function fastForward(m: Move, slice: string, at: (p: string) => string) {
   gitAt(m.repo, "update-index", "-q", "--refresh");
-  const tree = gitAt(m.repo, "read-tree", "-m", "-u", m.from, m.to);
+  const tree = gitAt(m.repo, "read-tree", "-m", "-u", m.was.head, m.to);
   if (tree.status !== 0) throw new StationError(REFUSED, "would-overwrite", `${m.where}${tree.stderr.trim()}`, `git -C ${at(m.repo)} status --short`);
-  const ref = moveMain(m.repo, m.from, m.to, `jstack station land ${slice}`);
+  const ref = moveMain(m.repo, m.was, { main: m.to, head: m.to }, `jstack station land ${slice}`);
   if (ref.status !== 0) {
-    const back = gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.from);
+    const back = gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.was.head);
     const why = back.status === 0 ? "its files are back as they were" : `its files could not be put back: ${back.stderr.trim()}`;
     throw new StationError(COULD_NOT_RUN, "main-moved", `${m.where}${MAIN} moved during the land, so nothing landed and ${why}`, `git -C ${at(m.repo)} status --short`);
   }
@@ -805,27 +807,31 @@ function land(root: string, slice: string, at: (p: string) => string) {
         const remote = gitAt(repo, "config", "--get", `branch.${MAIN}.remote`).stdout.trim() || "origin";
         throw new StationError(REFUSED, "submodule-missing", `${branch} moves ${p} to ${subTo.slice(0, 12)}, which the main checkout's ${p} does not have`, `git -C ${at(repo)} fetch ${q(remote)} ${subTo}`);
       }
-      if (!atMain(repo)) throw new StationError(REFUSED, "not-on-main", `${where}the main checkout's ${p} is not on ${MAIN}`, `git -C ${at(repo)} switch ${MAIN}`);
+      // On main, or detached at it or behind it, as a recursing pull leaves it: the checkout moves to the landed
+      // commit with main, so a submodule whose main already names it can still have a checkout to move.
+      const head = landable(repo);
+      if (!head)
+        throw new StationError(REFUSED, "not-on-main", `${where}the main checkout's ${p} is not on ${MAIN}, nor detached at it or behind it`, `git -C ${at(repo)} checkout --detach ${MAIN}`);
       const subFrom = rev(repo, `refs/heads/${MAIN}`);
-      if (subFrom === subTo) continue;
+      if (subFrom === subTo && head === subTo) continue;
       // Behind or diverged: a gitlink that does not descend from the submodule's main would undo its commits.
       if (gitAt(repo, "merge-base", "--is-ancestor", subFrom, subTo).status !== 0)
         throw new StationError(REFUSED, "not-current", `${where}${p}'s ${MAIN} has commits ${branch}'s ${p} does not: the cook merges it in, then the lanes run again`, `git -C ${at(path.join(station, p))} merge ${MAIN}`);
-      moves.push({ repo, where, from: subFrom, to: subTo });
-      submodules.push({ path: p, from: subFrom, to: subTo, commits: Number(gitAt(repo, "rev-list", "--count", `${subFrom}..${subTo}`).stdout) });
+      moves.push({ repo, where, was: { main: subFrom, head }, to: subTo });
+      if (subFrom !== subTo) submodules.push({ path: p, from: subFrom, to: subTo, commits: Number(gitAt(repo, "rev-list", "--count", `${subFrom}..${subTo}`).stdout) });
     }
 
     const landed: Move[] = [];
     try {
-      for (const m of [...moves, { repo: root, where: "", from, to }]) {
+      for (const m of [...moves, { repo: root, where: "", was: { main: from, head: from }, to }]) {
         fastForward(m, slice, at);
         landed.push(m);
       }
     } catch (e) {
-      // Put back each landed move: the ref, then the files, each only from where the land left it.
+      // Put back each landed move: the refs, then the files, each only from where the land left them.
       const stuck = landed
         .reverse()
-        .filter((m) => moveMain(m.repo, m.to, m.from, "jstack station land: put back").status !== 0 || gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.from).status !== 0);
+        .filter((m) => moveMain(m.repo, { main: m.to, head: m.to }, m.was, "jstack station land: put back").status !== 0 || gitAt(m.repo, "read-tree", "-m", "-u", m.to, m.was.head).status !== 0);
       if (stuck.length && e instanceof StationError) e.message += `; ${stuck.map((m) => m.where.slice(0, -2)).join(", ")} could not be put back from ${branch}'s commit to ${MAIN}'s`;
       throw e;
     }
@@ -898,6 +904,9 @@ export function station(verb: string, a: StationArgs): Envelope {
         }
       }
       const dir = path.join(root, rel);
+      const shallow = noRecurseIn(root, dir);
+      if (shallow.status !== 0)
+        throw new StationError(COULD_NOT_RUN, "no-worktree-config", `${rel}: submodule.recurse=false could not be set in its worktree config: ${shallow.stderr.trim()}`, `git -C ${at(root)} config extensions.worktreeConfig true && git -C ${at(dir)} config --worktree submodule.recurse false`);
       const file = leaseFile(dir);
       writeLease(file, { slice, holder: holder!, since: now(), history: [...(readLease(file)?.history ?? []), holder!] });
       const deps = dependencies(root, dir, submodulesOf(dir));
