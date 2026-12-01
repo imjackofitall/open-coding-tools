@@ -1,7 +1,8 @@
 // The Health tab as the chef glances at it on his 2088 x 1680 board, on a throwaway kitchen of its own: this repo's
-// display (no sample flag) run by `next dev` on a temporary root with a trail of two waves and a fault log, so it
-// needs no build and holds with or without e2e/playwright.config.ts. A verdict line first, every number
-// measure.ts reports as a card, and what needs the chef, all on the first screen.
+// display (no sample flag) run by `next dev` on a temporary root with a trail of two waves, a fault log and the
+// coordinator's to-do list, so it needs no build and holds with or without e2e/playwright.config.ts. A verdict line
+// first, every number measure.ts reports as a card, and what needs the chef, all on the first screen; and the Agents
+// page this display wires beside it shows the to-do list's open items.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -23,7 +24,13 @@ test.beforeAll(async () => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     fs.writeFileSync(path.join(root, rel), lines.join("\n") + "\n");
   };
-  put("kitchen.config", ["[paths.shared]", 'trail = "work/trail"', 'faults = "work/faults.tsv"']);
+  put("kitchen.config", ["[paths.shared]", 'trail = "work/trail"', 'faults = "work/faults.tsv"', 'todos = "work/todos"']);
+  put("work/todos/coordinator.json", [
+    JSON.stringify({
+      name: "coordinator",
+      phases: [{ name: "Wave 2", tasks: [{ content: "Land the health tab", status: "in_progress" }, { content: "Brief the next wave", status: "pending" }, { content: "Read the trail", status: "completed" }] }],
+    }),
+  ]);
   // Wave 1 four days ago with two chef corrections, wave 2 two days ago with one.
   put("work/trail/order.tsv", [
     "ts\tphase\tdecision\twhy\tevidence\tresult\tslice",
@@ -73,4 +80,13 @@ test("the health tab opens first with a verdict line, at least six numbers with 
   await expect(page.locator('[data-metric="chef_corrections"]')).toHaveAttribute("data-trend", "better");
   await expect(page.locator(".health-needs")).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: test.info().outputPath("health.png") });
+});
+
+test("the Agents page shows the coordinator's open to-dos from work/todos", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto(`${url}#agents`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Agents", { timeout: 90_000 });
+  const list = page.locator("section", { has: page.locator("#todos-coordinator") });
+  await expect(list).toContainText("Land the health tab", { timeout: 60_000 });
+  await expect(list).toContainText("Brief the next wave");
 });
