@@ -18,6 +18,7 @@ const card = (over: Partial<Card> = {}): Card => ({
   owner: "Ben",
   agent: null,
   size: null,
+  priority: null,
   created: "2026-11-30T12:00:00Z",
   updated: "2026-11-30T12:00:00Z",
   acceptance: [],
@@ -62,7 +63,8 @@ describe("card format", () => {
   it("refuses a card it cannot write back whole, and says which field", () => {
     const text = serialiseCard(card());
     expect(parseCard(text.replace("size: null", "size: XL"), "x/PS-1.md")).toMatchObject({ ok: false, why: "size: must be one of S, M, L" });
-    expect(parseCard(text.replace("size: null", "size: null\npriority: high"), "x/PS-1.md")).toMatchObject({ ok: false, why: "priority: is not a card field" });
+    expect(parseCard(text.replace("priority: null", "priority: P4"), "x/PS-1.md")).toMatchObject({ ok: false, why: "priority: must be one of P0, P1, P2, P3" });
+    expect(parseCard(text.replace("size: null", "size: null\ncolour: red"), "x/PS-1.md")).toMatchObject({ ok: false, why: "colour: is not a card field" });
     expect(parseCard(text.replace("status: idea", "status: started"), "x/PS-1.md")).toMatchObject({ ok: false });
     expect(parseCard(text, "x/PS-2.md")).toMatchObject({ ok: false, why: "id PS-1 does not match the file name" });
     expect(parseCard("no front matter", "x/PS-1.md")).toMatchObject({ ok: false });

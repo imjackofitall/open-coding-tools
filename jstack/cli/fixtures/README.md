@@ -9,7 +9,8 @@ is the one reader and writer; jstack's CLI (`cli/jstack.ts card`) writes through
 1. `---\n`, the front matter, `---\n`, a blank line `\n`, then the body exactly as the human wrote it.
    A reader drops that one blank line and keeps the rest of the body as is.
 2. Keys always in this order, every key written, even when null:
-   - card: `id title area status owner agent size created updated acceptance suggestions log`
+   - card: `id title area status owner agent size priority created updated acceptance suggestions log`
+     (a card written before `priority` existed reads as `priority: null`)
    - acceptance item: `id text how command claim verified`
    - claim: `result evidence by at note`; verified: `result by at note`
    - suggestion: `id by at text state`; log entry: `at by text`

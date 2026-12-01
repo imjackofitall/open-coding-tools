@@ -9,7 +9,7 @@ import BoardView from "./view";
 
 const at = Date.parse("2026-11-30T12:00:00Z");
 const base: Card = {
-  id: "PS-1", title: "Idea with <b>tags</b>", area: "studio", status: "idea", owner: "Ben", agent: null, size: null,
+  id: "PS-1", title: "Idea with <b>tags</b>", area: "studio", status: "idea", owner: "Ben", agent: null, size: null, priority: null,
   created: "2026-11-30T09:00:00Z", updated: "2026-11-30T09:00:00Z", acceptance: [], suggestions: [], log: [], body: "", file: ".plans/studio/cards/PS-1.md",
 };
 const review: Card = {
