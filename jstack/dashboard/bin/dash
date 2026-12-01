@@ -7,7 +7,8 @@
 //   dash install                    npm install, the design files, next build, and the owner key (dash key)
 //   dash key                        make the owner key if there is none
 //   dash start | stop | status
-//   dash open                       open the page holding the owner key (macOS asks you for it once)
+//   dash open [--canvas]            open the page holding the owner key (macOS asks you for it); --canvas opens it
+//                                   in the chef's canvas, in the Your view frame, in place of a display window there
 //   dash service install | remove   a per-user launchd agent, so the display starts at login
 // Plain Node and no dependencies, so it runs before `dash install`. The display binds 127.0.0.1 on the
 // config's port. Its pid file and log live in <repo root>/.scratch/dash/, which the kitchen ignores.
@@ -261,8 +262,55 @@ async function key(c) {
   console.log(`owner key: made and kept in the Keychain (${KEYCHAIN}, ${c.kitchen}); ${DASH} open hands it to the page`);
 }
 
-/** Opens the page with the owner key in the address. macOS asks the human before it hands the seed over. */
-async function open(c) {
+// The nodeterm canvas's CLI. DASH_NODETERM names a stand-in, for tests.
+const NODETERM = process.env.DASH_NODETERM ?? path.join(os.homedir(), "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
+/** Where `open --canvas` puts the display: the chef's own frame, at the size his view holds. */
+const VIEW = { frame: "Your view", width: 2088, height: 1104 };
+
+/** One canvas call. Its failure names the verb only: an open's address holds the owner key. */
+function canvas(...args) {
+  if (!fs.existsSync(NODETERM)) fail(`no nodeterm canvas CLI at ${NODETERM}`, `${DASH} open`, "no-canvas");
+  const r = spawnSync("sh", [NODETERM, ...args], { encoding: "utf8" });
+  if (r.status !== 0) fail(`the canvas refused ${args[0]}: ${(r.stderr || r.stdout).trim().split("\n")[0]}`, `${DASH} open`, "canvas-call");
+  return r.stdout;
+}
+
+/** The canvas's nodes, from `list --geometry on`: `<id> [<kind>] <title> @ x,y w×h[ in <frame>][ — <state>]`. */
+function nodes() {
+  const out = [];
+  for (const line of canvas("list", "--geometry=on").split("\n")) {
+    const m = /^(\S+) \[([^\]]+)\] (.*) @ (-?\d+),(-?\d+) (\d+)×(\d+)(?: in (\S+))?(?: — .*)?$/.exec(line);
+    if (m) out.push({ id: m[1], kind: m[2], title: m[3], x: +m[4], y: +m[5], parent: m[8] ?? null });
+  }
+  return out;
+}
+
+/** Opens the display in the chef's canvas holding the owner key: in his Your view frame, 2088 by 1104, where a
+ *  display window already there stood, and closes that one (it may hold no key). */
+function openInCanvas(c, at) {
+  const before = nodes();
+  const frame = before.find((n) => n.kind === "group" && !n.parent && n.title === VIEW.frame);
+  const host = new URL(at).host;
+  const display = (n) => ["web", "browser"].includes(n.kind) && (n.title.includes(host) || n.title.endsWith(` · ${c.kitchen}`));
+  const old = frame ? before.filter((n) => n.parent === frame.id && display(n)) : [];
+  canvas("open-browser", `--url=${at}`);
+  const made = nodes().find((n) => !before.some((b) => b.id === n.id));
+  if (!made) fail("the canvas opened no window for the display", `${DASH} open`, "canvas-call");
+  if (frame) canvas("move", `--nodes=${made.id}`, `--group=${frame.id}`);
+  canvas("resize", `--nodes=${made.id}`, `--width=${VIEW.width}`, `--height=${VIEW.height}`);
+  if (old.length) {
+    canvas("place", `--nodes=${made.id}`, `--x=${old[0].x}`, `--y=${old[0].y}`);
+    canvas("close", `--node=${old.map((n) => n.id).join(",")}`);
+  }
+  const there = frame ? `in ${VIEW.frame}` : `on the canvas (it has no ${VIEW.frame} frame)`;
+  const replaced = old.length ? `, in place of ${old.length === 1 ? "the display window" : `${old.length} display windows`} there` : "";
+  console.log(`opened the display ${there}, ${VIEW.width} by ${VIEW.height}, holding the owner key${replaced}`);
+}
+
+/** Opens the page with the owner key in the address: in the default browser, or with --canvas in the chef's
+ *  canvas. macOS asks the human before it hands the seed over. */
+async function open(c, args = []) {
+  const v = flags(args, { canvas: { type: "boolean" } }, `${DASH} open --canvas`);
   const { url } = where(c);
   if (!(await answers(url))) fail(`nothing answers on ${url}`, `${DASH} start`);
   const r = security("find-generic-password", "-s", KEYCHAIN, "-a", c.kitchen, "-w");
@@ -272,6 +320,7 @@ async function open(c) {
   if (!pub) fail(`no owner key from the Keychain (${r.stderr.trim() || "not a key"})`, `${DASH} key`);
   // The Keychain is the truth: this also puts back an owner.pub that is missing or was swapped.
   p.writeOwnerPublic(path.resolve(DIR, c.repo.root), pub);
+  if (v.canvas) return openInCanvas(c, `${url}#owner=${seed}`);
   spawnSync("open", [`${url}#owner=${seed}`]);
   console.log(`opened ${url} holding the owner key for that tab`);
 }
@@ -378,8 +427,15 @@ async function config(args) {
   console.log(`${data.kitchen}, chef ${data.chef}, port ${data.port}: ${data.modules.join(", ")}\nroot: ${data.root}\nservice: ${data.label}`);
 }
 
+/** The header above, as `dash --help` prints it. */
+function usage() {
+  const lines = fs.readFileSync(SELF, "utf8").split("\n").slice(1);
+  return lines.slice(0, lines.findIndex((l) => !l.startsWith("//"))).map((l) => l.slice(3)).join("\n");
+}
+
 async function main([verb, ...args]) {
   const sub = args[0];
+  if (verb === "--help" || verb === "-h" || verb === "help") return console.log(usage());
   if (verb === "init") return init(args);
   if (verb === "config") return config(args);
   if (verb === "install") {
@@ -389,10 +445,10 @@ async function main([verb, ...args]) {
     return key(await load());
   }
   const verbs = { start, stop, status, open, key, service: null };
-  if (!(verb in verbs)) fail(`unknown verb ${verb ?? "(none)"}; dash init | config | install | key | start | stop | status | open | service install | remove`, `${DASH} status`);
+  if (!(verb in verbs)) fail(`unknown verb ${verb ?? "(none)"}; dash init | config | install | key | start | stop | status | open [--canvas] | service install | remove`, `${DASH} --help`);
   const c = await load();
   if (verb === "service") return service(c, sub);
-  return verbs[verb](c);
+  return verbs[verb](c, args);
 }
 
 await main(process.argv.slice(2));
