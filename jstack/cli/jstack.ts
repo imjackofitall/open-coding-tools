@@ -391,6 +391,7 @@ export type CardArgs = {
   body?: string;
   priority?: string;
   slice?: string[];
+  check?: string[];
 };
 
 /** A proposed card's words: the agent's body, its slices, and the priority it proposes, which only the chef sets. */
@@ -430,7 +431,7 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
       // An agent's card is an idea with its agent set: the chef refines it, sets its priority and moves it on.
       const who = a.agent?.trim() ?? "";
       if (!who || /[\r\n]/.test(who)) throw new CardError("bad-text", "the agent's name must be one line of text", fix("card propose --help"));
-      const c = await lib.store.create(root, { area: a.id ?? "", title: a.title ?? "", body: proposal(a) }, { kind: "agent", name: who });
+      const c = await lib.store.create(root, { area: a.id ?? "", title: a.title ?? "", body: proposal(a), checks: a.check }, { kind: "agent", name: who });
       sources.push({ source: c.file, readAt: now() });
       return envelope(name, DONE, { ...summary(c, c.file), did: c.log[0].text }, [], sources);
     }
@@ -906,6 +907,7 @@ const VERBS: Record<string, Verb> = {
       body: { type: "string", meta: "TEXT", help: "the card's words" },
       priority: { type: "string", choices: ["P0", "P1", "P2", "P3"], help: "the priority you propose, written into the words; the chef sets it" },
       slice: { type: "string", multiple: true, meta: "LINE", help: "one slice of the work; repeat for each" },
+      check: { type: "string", multiple: true, meta: "LINE", help: "one check you suggest as an acceptance item, for the chef to accept or reject; repeat for each" },
       agent: { ...AGENT, required: true, help: "your name, as the card will show it" },
       kitchen: KITCHEN,
     },
@@ -1017,7 +1019,7 @@ export async function main(argv: string[]): Promise<number> {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
     const { agent, result, evidence, note, ready, title, body, priority, slice } = a;
-    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice }, argv);
+    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, check: a.check }, argv);
   } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
   else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);

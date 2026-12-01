@@ -1,0 +1,107 @@
+<svg class="art art-repo" viewBox="0 0 640 484" xmlns="http://www.w3.org/2000/svg">
+<!-- What lands in your repo (N8), on "Start on your repo": jstack's knife block, in the checkout
+     beside your repo, and an arrow into a folder, your repo after Prep, holding six things in two
+     rows: kitchen/, dashboard/, .plans/kitchen/, kitchen.config, the gates wired in, and the one
+     commit Prep makes. The list follows prep/src/steps.js (KITCHEN and WRITES). Six parts, the
+     most a summary picture holds (diagrams.md, rule 4). -->
+<title>What lands in your repo</title>
+<desc>Your repo after setup, drawn as a folder. jstack, a knife block in the open-coding-tools checkout beside it, goes in along an arrow: Prep copies it in, wires it and builds it. Inside the folder, six things. kitchen/: the kitchen rules, the executive chef's skill, the gates and the command line tool. dashboard/: the kitchen display. .plans/kitchen/: the board, with a first card. kitchen.config: the team and the paths it writes to. The gates, wired into Claude Code and into git. And one commit holding all of it.</desc>
+<style>
+  .art-repo .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- jstack, beside your repo: the knife block, small -->
+<g class="lift" transform="translate(96,70) scale(.55) translate(-355,-160)">
+  <g transform="translate(312,118) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-40" width="13" height="52" rx="5.5"/></g>
+  <g transform="translate(335,125) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-47" width="13" height="59" rx="5.5"/></g>
+  <g transform="translate(358,132) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-37" width="13" height="49" rx="5.5"/></g>
+  <g transform="translate(381,139) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-43" width="13" height="55" rx="5.5"/></g>
+  <g transform="translate(402,145) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-33" width="13" height="45" rx="5.5"/></g>
+  <path class="ln f-knife" d="M414,148 L428,141 L432,214 L418,224 Z"/>
+  <path class="ln f-knife" d="M298,112 L414,148 L418,224 L292,224 Z"/>
+</g>
+<g class="label"><rect class="tag" x="8" y="114" width="180" height="24"/><text class="lbl" x="98" y="131" text-anchor="middle">jstack, beside your repo</text></g>
+
+<!-- Prep copies it in -->
+<g class="wob">
+  <path class="edge" d="M160,62 C270,40 404,58 420,150"/>
+  <path class="head" d="M409,140 L420,152 L428,138"/>
+</g>
+<text class="hand" x="296" y="34" text-anchor="middle">Prep copies, wires, builds</text>
+
+<g class="wob">
+  <path class="ln f-shade" d="M20,154 L240,154 L258,174 L620,174 L620,474 L20,474 Z"/>
+  <path class="ln soft" d="M20,174 L240,174"/>
+</g>
+<text class="lbl" x="34" y="170">Your repo, after setup</text>
+
+<!-- 1. kitchen/: the knife block, small -->
+<g class="wob" transform="translate(120,238) scale(.42) translate(-362,-168)">
+  <g transform="translate(312,118) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-40" width="13" height="52" rx="5.5"/></g>
+  <g transform="translate(335,125) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-47" width="13" height="59" rx="5.5"/></g>
+  <g transform="translate(358,132) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-37" width="13" height="49" rx="5.5"/></g>
+  <g transform="translate(381,139) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-43" width="13" height="55" rx="5.5"/></g>
+  <g transform="translate(402,145) rotate(-17)"><rect class="ln f-ink" x="-6.5" y="-33" width="13" height="45" rx="5.5"/></g>
+  <path class="ln f-knife" d="M414,148 L428,141 L432,214 L418,224 Z"/>
+  <path class="ln f-knife" d="M298,112 L414,148 L418,224 L292,224 Z"/>
+</g>
+<g class="label"><rect class="tag" x="70" y="276" width="100" height="24"/><text class="lbl" x="120" y="293" text-anchor="middle">kitchen/</text></g>
+<text class="hand" x="120" y="320" text-anchor="middle">rules, skill, gates, CLI</text>
+
+<!-- 2. dashboard/: the display, a screen with lanes of cards -->
+<g class="wob">
+  <rect class="ln f-check" x="274" y="196" width="92" height="62" rx="6"/>
+  <rect class="ln f-shade" x="281" y="203" width="78" height="48" rx="3"/>
+  <path class="ln soft" d="M297,207 L297,247 M312,207 L312,247 M328,207 L328,247 M343,207 L343,247"/>
+  <rect class="ln f-paper fine" x="284" y="208" width="10" height="8" rx="1"/>
+  <rect class="ln f-paper fine" x="284" y="220" width="10" height="8" rx="1"/>
+  <rect class="ln f-paper fine" x="300" y="208" width="10" height="8" rx="1"/>
+  <rect class="ln f-paper fine" x="315" y="208" width="10" height="8" rx="1"/>
+  <rect class="ln f-chef fine" x="331" y="208" width="10" height="8" rx="1"/>
+  <rect class="ln f-paper fine" x="346" y="208" width="10" height="8" rx="1"/>
+  <path class="ln f-metal" d="M312,258 L308,268 L332,268 L328,258 Z"/>
+</g>
+<g class="label"><rect class="tag" x="260" y="276" width="120" height="24"/><text class="lbl" x="320" y="293" text-anchor="middle">dashboard/</text></g>
+<text class="hand" x="320" y="320" text-anchor="middle">the kitchen display</text>
+
+<!-- 3. .plans/kitchen/: the board's first card -->
+<g class="wob">
+  <rect class="ln f-paper" x="498" y="196" width="62" height="56" rx="3" transform="rotate(6 529 224)"/>
+  <rect class="ln f-paper" x="484" y="202" width="62" height="56" rx="3"/>
+  <rect class="ln f-chef" x="484" y="202" width="62" height="12" rx="3"/>
+  <path class="ln fine" d="M492,224 L536,224 M492,234 L530,234 M492,244 L520,244"/>
+</g>
+<g class="label"><rect class="tag" x="454" y="276" width="132" height="24"/><text class="lbl" x="520" y="293" text-anchor="middle">.plans/kitchen/</text></g>
+<text class="hand" x="520" y="320" text-anchor="middle">the board, a first card</text>
+
+<!-- 4. kitchen.config: a sheet with a folded corner -->
+<g class="wob">
+  <path class="ln f-paper" d="M98,340 L134,340 L146,352 L146,398 L98,398 Z"/>
+  <path class="ln" d="M134,340 L134,352 L146,352"/>
+  <path class="ln fine" d="M106,360 L136,360 M106,370 L130,370 M106,380 L138,380 M106,390 L126,390"/>
+</g>
+<g class="label"><rect class="tag" x="58" y="410" width="124" height="24"/><text class="lbl" x="120" y="427" text-anchor="middle">kitchen.config</text></g>
+<text class="hand" x="120" y="454" text-anchor="middle">the team, its paths</text>
+
+<!-- 5. the gates, wired in: a barrier across the way -->
+<g class="wob">
+  <rect class="ln f-metal" x="284" y="342" width="10" height="56" rx="2"/>
+  <rect class="ln f-metal" x="346" y="342" width="10" height="56" rx="2"/>
+  <rect class="ln f-knife" x="278" y="356" width="84" height="12" rx="2"/>
+  <path class="on-ln" d="M296,356 L290,368 M312,356 L306,368 M328,356 L322,368 M344,356 L338,368"/>
+  <path class="ln" d="M270,398 L370,398"/>
+</g>
+<g class="label"><rect class="tag" x="256" y="410" width="128" height="24"/><text class="lbl" x="320" y="427" text-anchor="middle">Gates, wired in</text></g>
+<text class="hand" x="320" y="454" text-anchor="middle">Claude Code and git</text>
+
+<!-- 6. one commit: a line of commits, the last one Prep's -->
+<g class="wob">
+  <path class="ln" d="M468,370 L548,370"/>
+  <circle class="ln f-paper" cx="476" cy="370" r="6"/>
+  <circle class="ln f-paper" cx="504" cy="370" r="6"/>
+  <circle class="ln f-paper" cx="548" cy="370" r="13"/>
+  <path class="ln" d="M541,370 L546,376 L556,364"/>
+</g>
+<g class="label"><rect class="tag" x="466" y="410" width="108" height="24"/><text class="lbl" x="520" y="427" text-anchor="middle">One commit</text></g>
+<text class="hand" x="520" y="454" text-anchor="middle">of all of it</text>
+</svg>

@@ -1,0 +1,136 @@
+<svg class="art art-card" viewBox="0 0 640 440" xmlns="http://www.w3.org/2000/svg">
+<!-- A card's life, on jstack's board page: the board's five lanes in a row, a card in each. You,
+     above, approve a card into Ready and pass it into Done. The agents, below, move it the other
+     ways: the executive chef proposes it into Ideas, an agent takes it into Doing, then claims its
+     items and hands it back into Review. A dotted arrow from the agent to you is a suggestion,
+     which only you accept or reject. The rules are core/cards/rules.ts (canMove, humanOnly). -->
+<title>A card's life</title>
+<desc>The board's five lanes in a row: Ideas, Ready, Doing, Review and Done, a card in each. Below, the executive chef proposes the card into Ideas. Above, you approve it and move it to Ready once it has acceptance items. Below, an agent takes it into Doing, then claims each item with evidence and hands it back into Review. Above, you pass every item and move it to Done. A dotted arrow from the agent to you is a suggestion: your yes or no. Every move is its own commit, which git checks.</desc>
+<style>
+  .art-card .fine { stroke-width: 1.2px; }
+  .art-card .tick { stroke-width: 2.6px; }
+</style>
+
+<!-- Every move is a commit -->
+<text class="hand" x="14" y="38">every move is its own</text>
+<text class="hand" x="14" y="62">commit, checked by git</text>
+
+<!-- You, the chef -->
+<g class="wob" transform="translate(320,62) scale(.7)">
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="352" y="34" width="48" height="24"/><text class="lbl" x="376" y="51" text-anchor="middle">You</text></g>
+
+<!-- you approve it into Ready -->
+<g class="wob">
+  <path class="edge" d="M296,100 C250,108 212,122 196,152"/>
+  <path class="head" d="M189,141 L196,153 L205,142"/>
+</g>
+<text class="hand" x="214" y="104" text-anchor="end">approve: Ready</text>
+<!-- you pass every item, into Done -->
+<g class="wob">
+  <path class="edge" d="M344,100 C430,108 556,118 574,152"/>
+  <path class="head" d="M565,143 L574,153 L582,141"/>
+</g>
+<text class="hand" x="610" y="96" text-anchor="end">pass every item: Done</text>
+
+<!-- The board: five lanes, a card in each -->
+<g class="wob">
+  <rect class="ln f-check" x="2" y="154" width="636" height="120" rx="10"/>
+  <rect class="ln f-shade" x="12" y="164" width="96" height="100" rx="6"/>
+  <rect class="ln f-shade" x="142" y="164" width="96" height="100" rx="6"/>
+  <rect class="ln f-shade" x="272" y="164" width="96" height="100" rx="6"/>
+  <rect class="ln f-shade" x="402" y="164" width="96" height="100" rx="6"/>
+  <rect class="ln f-shade" x="532" y="164" width="96" height="100" rx="6"/>
+  <rect class="ln f-paper" x="32" y="200" width="56" height="50" rx="3"/>
+  <rect class="ln f-paper" x="162" y="200" width="56" height="50" rx="3"/>
+  <rect class="ln f-paper" x="292" y="200" width="56" height="50" rx="3"/>
+  <rect class="ln f-paper" x="422" y="200" width="56" height="50" rx="3"/>
+  <rect class="ln f-paper" x="552" y="200" width="56" height="50" rx="3"/>
+  <!-- an idea: words only -->
+  <path class="ln fine" d="M39,212 L81,212 M39,222 L74,222 M39,232 L79,232"/>
+  <!-- ready: words and acceptance items -->
+  <path class="ln fine" d="M169,211 L211,211 M169,219 L203,219"/>
+  <rect class="ln fine" x="169" y="227" width="7" height="7"/><rect class="ln fine" x="169" y="238" width="7" height="7"/>
+  <path class="ln fine" d="M181,231 L207,231 M181,242 L203,242"/>
+  <!-- doing: an agent's name on it -->
+  <path class="ln fine" d="M299,211 L341,211 M299,219 L333,219"/>
+  <rect class="ln fine" x="299" y="227" width="7" height="7"/><rect class="ln fine" x="299" y="238" width="7" height="7"/>
+  <path class="ln fine" d="M311,231 L337,231 M311,242 L333,242"/>
+  <circle class="ln f-cook" cx="340" cy="244" r="4"/>
+  <!-- review: items claimed -->
+  <path class="ln fine" d="M429,211 L471,211 M429,219 L463,219"/>
+  <rect class="ln fine" x="429" y="227" width="7" height="7"/><rect class="ln fine" x="429" y="238" width="7" height="7"/>
+  <path class="ln" d="M430,230 L432,233 L436,227 M430,241 L432,244 L436,238"/>
+  <path class="ln fine" d="M441,231 L467,231 M441,242 L463,242"/>
+  <!-- done: every item passed -->
+  <path class="ln fine" d="M559,211 L601,211 M559,219 L593,219"/>
+  <path class="ln tick" d="M566,236 L576,245 L596,224"/>
+</g>
+<text class="lbl" x="60" y="188" text-anchor="middle">Ideas</text>
+<text class="lbl" x="190" y="188" text-anchor="middle">Ready</text>
+<text class="lbl" x="320" y="188" text-anchor="middle">Doing</text>
+<text class="lbl" x="450" y="188" text-anchor="middle">Review</text>
+<text class="lbl" x="580" y="188" text-anchor="middle">Done</text>
+
+<!-- The executive chef, with a clipboard -->
+<g class="wob" transform="translate(50,352) scale(.6)">
+  <path class="ln f-coord" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-16,-19 C-28,-22 -30,-44 -18,-47 C-17,-62 1,-64 5,-54 C14,-64 32,-55 24,-42 C32,-36 28,-20 16,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-30 -5,-38 -2,-43 M6,-20 C7,-30 6,-36 4,-40"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="2" y="398" width="128" height="24"/><text class="lbl" x="66" y="415" text-anchor="middle">Executive chef</text></g>
+<!-- proposes into Ideas -->
+<g class="wob">
+  <path class="edge" d="M74,326 C84,310 82,292 72,278"/>
+  <path class="head" d="M67,289 L72,277 L81,287"/>
+</g>
+<text class="hand" x="92" y="314">proposes</text>
+
+<!-- An agent -->
+<g class="wob" transform="translate(385,352) scale(.7)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="335" y="404" width="100" height="24"/><text class="lbl" x="385" y="421" text-anchor="middle">An agent</text></g>
+<!-- takes it into Doing -->
+<g class="wob">
+  <path class="edge" d="M364,326 C346,312 330,296 322,278"/>
+  <path class="head" d="M316,289 L322,277 L331,287"/>
+</g>
+<text class="hand" x="334" y="324" text-anchor="end">takes it</text>
+<!-- claims its items and hands it back, into Review -->
+<g class="wob">
+  <path class="edge" d="M406,326 C424,312 440,296 448,278"/>
+  <path class="head" d="M440,287 L448,277 L454,289"/>
+</g>
+<text class="hand" x="462" y="306">claims, hands back</text>
+
+<!-- a suggestion, for your yes or no -->
+<g class="wob">
+  <path class="edge back" d="M385,322 L385,140 C385,104 366,82 343,77"/>
+  <path class="head" d="M353,70 L342,77 L353,84"/>
+</g>
+<text class="hand" x="452" y="346">a suggestion:</text>
+<text class="hand" x="452" y="370">your yes or no</text>
+</svg>

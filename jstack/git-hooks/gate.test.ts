@@ -104,6 +104,24 @@ test("GATE-8 an agent's proposed idea goes through, and the same card as ready o
   assert.equal(subject(), "card: PS-14 proposed");
 });
 
+test("GATE-8 a proposal's suggested checks go in unsigned; accepting one needs the owner key, and Ready needs one accepted", async () => {
+  const seed = newSeed();
+  writeOwnerPublic(k, publicOf(seed)!);
+  const argv = ["card", "propose", "studio", "--title", "Sort the board", "--check", "The board sorts by priority", "--agent", "exec-chef", "--kitchen", k, "--json"];
+  const r = spawnSync(process.execPath, [JSTACK, ...argv], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(subject(), "card: PS-14 proposed");
+  assert.doesNotMatch(git("log", "-1", "--format=%B").stdout, /^Card-Owner:/m);
+  // A suggested check is not an acceptance item: the card cannot go Ready on it.
+  await assert.rejects(change(k, "PS-14", { do: "move", to: "ready" }, ben, { owner: seed }), /needs at least one acceptance item/);
+  const before = head();
+  await assert.rejects(change(k, "PS-14", { do: "decide", suggestion: "s1", state: "accepted" }, ben), (e: Error) => e instanceof Refused && /only the human does that/.test(e.message));
+  assert.equal(head(), before);
+  const c = await change(k, "PS-14", { do: "decide", suggestion: "s1", state: "accepted" }, ben, { owner: seed });
+  assert.deepEqual([subject(), c.acceptance.map((i) => i.text)], ["card: PS-14 accepted s1 as a1", ["The board sorts by priority"]]);
+  assert.equal((await change(k, "PS-14", { do: "move", to: "ready" }, ben, { owner: seed })).status, "ready");
+});
+
 test("CARD-1 a write lands as one commit of the card, with its proof", async () => {
   const seed = newSeed();
   writeOwnerPublic(k, publicOf(seed)!);

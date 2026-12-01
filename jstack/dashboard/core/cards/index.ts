@@ -3,4 +3,4 @@
 // store.ts, and the page's write actions in writes.ts.
 export { type Card, type Claim, type Entry, ID, type Item, type Parsed, parseCard, SIZES, type Size, STATUSES, type Status, type Suggestion, serialiseCard, type Verdict } from "./card.ts";
 export { cardsCommand, type Deck, readDeck } from "./deck.ts";
-export { type Action, type Actor, apply, canMove, Refused, waiting } from "./rules.ts";
+export { type Action, type Actor, apply, canMove, Refused, suggestedChecks, waiting } from "./rules.ts";

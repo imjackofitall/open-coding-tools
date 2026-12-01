@@ -1,0 +1,159 @@
+<svg class="art art-quiet" viewBox="0 0 640 470" data-viewbox-1="0 0 320 230" data-viewbox-2="0 0 640 230" xmlns="http://www.w3.org/2000/svg">
+<!-- A quiet cook's station, a series of four on "How work moves". It replaces the four scenes of
+     the station statecharts dropped with the TLC lane. Step 1: cook A holds the station's lease.
+     Step 2: A goes quiet and the executive chef takes the lease back. Step 3, drawn red, the broken
+     state: A has no guard, wakes and edits a station it no longer holds. Step 4: with the guard
+     (worker.md rule 7), A checks its lease, finds it gone and stops, while a fresh cook, B, holds
+     the lease and works. The red follows the statecharts' broken state (.pele .breaks). -->
+<!--only 1--><title>Cook A holds the lease</title>
+<desc>A station, drawn as a stove, with cook A behind it. A tag on the stove says the lease is A's. Only the cook holding the lease may edit the station.</desc><!--/only-->
+<!--only 2--><title>A goes quiet, and the lease is taken back</title>
+<desc>Cook A holds the station's lease. New in this step: A goes quiet, asleep at its stove, and the executive chef takes the lease back. The station's tag is gone from A.</desc><!--/only-->
+<!--only 3--><title>Without the guard, the rule breaks</title>
+<desc>Cook A held the lease, went quiet, and the executive chef took the lease back. New in this step, drawn red because it breaks the rule: A wakes and edits without checking its lease, on a station it no longer holds.</desc><!--/only-->
+<!--only 4--><title>With the guard, A stops</title>
+<desc>Cook A held the lease, went quiet, and the executive chef took the lease back. Without a guard, A wakes and edits a station it no longer holds, drawn red. New in this step, with the guard from worker.md rule 7: A checks its lease before its next edit, finds it gone and stops, while a fresh cook, B, holds the lease and works at the station.</desc><!--/only-->
+<style>
+  .art-quiet .fine { stroke-width: 1.2px; }
+  .art-quiet .breaks { fill: color-mix(in srgb, var(--destructive) 16%, var(--panel)); stroke: var(--destructive); stroke-width: 2.6px; }
+  .art-quiet text.breaks { fill: var(--destructive); stroke: none; }
+  :root[data-scheme="sketchbook"] .art-quiet .breaks { fill: var(--rose); stroke: var(--ink); }
+  :root[data-scheme="sketchbook"] .art-quiet text.breaks { fill: var(--ink-on-pastel); stroke: none; }
+</style>
+
+<!-- 1: cook A holds the lease -->
+<g transform="translate(5,5)">
+  <g class="wob"><rect class="ln soft" x="0" y="0" width="310" height="220" rx="10"/></g>
+  <text class="lbl" x="14" y="28">1 Cook A holds the lease</text>
+  <g class="wob" transform="translate(130,104) scale(.6)">
+    <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+    <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+    <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+    <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+    <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+    <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  </g>
+  <text class="lbl" x="98" y="96" text-anchor="middle">A</text>
+  <g class="wob">
+    <rect class="ln f-metal" x="60" y="140" width="140" height="8" rx="3"/>
+    <rect class="ln f-metal" x="66" y="148" width="128" height="38" rx="5"/>
+    <rect class="ln f-shade" x="80" y="156" width="100" height="22" rx="4"/>
+    <path class="ln" d="M200,152 L214,158"/>
+    <rect class="ln f-cook" x="214" y="146" width="80" height="24" rx="4"/>
+  </g>
+  <text class="lbl on" x="254" y="163" text-anchor="middle">lease: A</text>
+  <text class="hand" x="130" y="210" text-anchor="middle">the station</text>
+</g>
+
+<!--from 2-->
+<!-- 2: A goes quiet, and the executive chef takes the lease back -->
+<g class="wob"><path class="edge" d="M312,116 L328,116"/><path class="head" d="M321,110 L329,116 L321,122"/></g>
+<g transform="translate(325,5)">
+  <g class="wob"><rect class="ln soft" x="0" y="0" width="310" height="220" rx="10"/></g>
+  <text class="lbl" x="14" y="28">2 A goes quiet, lease taken back</text>
+  <g class="wob" transform="translate(100,104) scale(.6)">
+    <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+    <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+    <path class="ln" d="M-10,3 L-3,3 M3,3 L10,3"/>
+    <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+    <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  </g>
+  <text class="lbl" x="68" y="96" text-anchor="middle">A</text>
+  <text class="hand" x="124" y="84">z z</text>
+  <g class="wob">
+    <rect class="ln f-metal" x="30" y="140" width="140" height="8" rx="3"/>
+    <rect class="ln f-metal" x="36" y="148" width="128" height="38" rx="5"/>
+    <rect class="ln f-shade" x="50" y="156" width="100" height="22" rx="4"/>
+  </g>
+  <g class="wob" transform="translate(250,92) scale(.55)">
+    <path class="ln f-coord" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+    <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+    <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+    <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+    <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+    <path class="ln f-paper" d="M-16,-19 C-28,-22 -30,-44 -18,-47 C-17,-62 1,-64 5,-54 C14,-64 32,-55 24,-42 C32,-36 28,-20 16,-19 Z"/>
+    <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+  </g>
+  <g class="wob">
+    <path class="ln" d="M250,128 L250,146"/>
+    <rect class="ln f-paper" x="216" y="146" width="68" height="24" rx="4"/>
+  </g>
+  <text class="lbl" x="250" y="163" text-anchor="middle">lease</text>
+  <text class="hand" x="250" y="200" text-anchor="middle">taken back</text>
+</g>
+<!--/from-->
+
+<!--from 3-->
+<!-- 3, broken: no guard, so A wakes and edits a station it no longer holds -->
+<g transform="translate(5,245)">
+  <g class="wob"><rect class="breaks" x="0" y="0" width="310" height="220" rx="10"/></g>
+  <text class="lbl on" x="14" y="28">3 No guard: A edits anyway</text>
+  <g class="wob" transform="translate(100,104) scale(.6)">
+    <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+    <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+    <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+    <circle class="ln" cx="0" cy="11" r="2.6"/>
+    <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+    <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  </g>
+  <text class="lbl on" x="68" y="96" text-anchor="middle">A</text>
+  <g class="wob">
+    <rect class="ln f-metal" x="30" y="140" width="140" height="8" rx="3"/>
+    <rect class="ln f-metal" x="36" y="148" width="128" height="38" rx="5"/>
+    <rect class="breaks" x="50" y="156" width="100" height="22" rx="4"/>
+    <path class="ln" d="M126,118 L144,100 M136,124 L156,112 M120,112 L128,92"/>
+  </g>
+  <g class="wob" transform="translate(250,92) scale(.55)">
+    <path class="ln f-coord" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+    <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+    <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+    <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+    <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+    <path class="ln f-paper" d="M-16,-19 C-28,-22 -30,-44 -18,-47 C-17,-62 1,-64 5,-54 C14,-64 32,-55 24,-42 C32,-36 28,-20 16,-19 Z"/>
+    <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+  </g>
+  <g class="wob">
+    <path class="ln" d="M250,128 L250,146"/>
+    <rect class="ln f-paper" x="216" y="146" width="68" height="24" rx="4"/>
+  </g>
+  <text class="lbl" x="250" y="163" text-anchor="middle">lease</text>
+  <text class="lbl breaks" x="14" y="208">Broken: A edits, not holding it</text>
+</g>
+<!--/from-->
+
+<!--from 4-->
+<!-- 4: with the guard, A checks, finds the lease gone and stops; B holds it -->
+<g transform="translate(325,245)">
+  <g class="wob"><rect class="ln soft" x="0" y="0" width="310" height="220" rx="10"/></g>
+  <text class="lbl" x="14" y="28">4 Guard: A checks, and stops</text>
+  <g class="wob" transform="translate(46,112) scale(.55)">
+    <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+    <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+    <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+    <path class="ln" d="M-6,11 Q0,8 6,11"/>
+    <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+    <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  </g>
+  <text class="lbl" x="16" y="104" text-anchor="middle">A</text>
+  <text class="hand" x="14" y="178">lease gone:</text>
+  <text class="hand" x="14" y="202">stops</text>
+  <g class="wob" transform="translate(162,104) scale(.6)">
+    <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+    <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+    <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+    <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+    <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+    <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+  </g>
+  <text class="lbl" x="130" y="96" text-anchor="middle">B</text>
+  <g class="wob">
+    <rect class="ln f-metal" x="92" y="140" width="140" height="8" rx="3"/>
+    <rect class="ln f-metal" x="98" y="148" width="128" height="38" rx="5"/>
+    <rect class="ln f-shade" x="112" y="156" width="100" height="22" rx="4"/>
+    <path class="ln" d="M232,152 L238,158"/>
+    <rect class="ln f-cook" x="238" y="146" width="66" height="24" rx="4"/>
+  </g>
+  <text class="lbl on" x="271" y="163" text-anchor="middle">lease: B</text>
+</g>
+<!--/from-->
+</svg>
