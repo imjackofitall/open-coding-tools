@@ -1,10 +1,7 @@
 // The canvas's one layout for what open-cook made, so the chef finds every cook in the same place (card decision
-// 17): open-cook's area frames in one row from the left edge of the top frames (x 0 on the chef's canvas), 48 px
-// below the lower of the executive chef's frame and the chef's view, each 48 px after the last; inside each its cook
-// windows, 1028 by 1100, in a row 24 px apart. One frame to an area: tidy moves the windows of a second frame with
-// the same title into the first, and closes every frame of open-cook's left empty, in one call. Moving or arranging
-// a frame does not restart the cooks in it (checked on the chef's canvas, 1 December: same processes, their ages
-// ran on), so tidy may move them.
+// 17): its area frames in one row from the top frames' left edge, 48 px below them, each 48 px after the last; in
+// each, its cook windows, 1028 by 1100, in a row 24 px apart. Moving a frame does not restart its cooks (checked on
+// the chef's canvas, 1 December), so tidy may move them.
 //
 // Requirement: CANVAS-1 The canvas steps move only what open-cook made
 // open-cook and canvas tidy MUST NOT move, resize or arrange a node open-cook did not make: the executive chef's
@@ -70,19 +67,16 @@ export const WINDOW = { width: 1028, height: 1100 };
 export const GAP = { window: 24, area: 48 };
 /** The canvas cuts a frame's label at about 20 characters. */
 export const AREA_MAX = 20;
-/** The top row's frames, found by title: read for where the area row goes, never moved by tidy or open-cook. */
+/** The top row's frames, found by title; tidy never moves them (CANVAS-1). */
 const CHEF = "Executive chef";
 const VIEW = "Your view";
-/** The display window's size in the chef's view. */
 export const DISPLAY = { width: 2088, height: 1104 };
 /** The kinds of node a display opens in. */
 const PAGES = ["web", "browser"];
 
 /** One row of `nodeterm list --geometry on`: `<id> [<kind>] <title> @ x,y w×h[ in <frame>][ — <state>]`. */
 export type Node = { id: string; kind: string; title: string; x: number; y: number; w: number; h: number; parent: string | null };
-/** One nodeterm call: its verb and flags. */
 export type Call = string[];
-/** Something that makes nodeterm calls: the real one, or a stand-in. */
 export type Run = (c: Call) => string;
 
 export function parseList(text: string): Node[] {
@@ -94,7 +88,6 @@ export function parseList(text: string): Node[] {
   return out;
 }
 
-/** Refused unless the area's name fits the frame's label: plain words, no prefix, 20 characters at most. */
 export function areaName(area: string): string {
   const a = area.trim();
   if (!a || a.length > AREA_MAX) throw new Error(`the area "${area}" must be 1 to ${AREA_MAX} characters, two or three plain words: the canvas cuts a longer label`);
@@ -102,22 +95,20 @@ export function areaName(area: string): string {
   return a;
 }
 
-/** Who is asking, on a canvas other kitchens share: the terminal this session runs in, and which windows are this
- *  kitchen's display. */
+/** This kitchen on a shared canvas: its session's terminal, and which windows are its display. */
 export type Here = { session: string | null; display: (n: Node) => boolean };
 /** No session on the canvas and no display: a lone top frame is taken as this kitchen's. */
 export const NOWHERE: Here = { session: null, display: () => false };
 
-/** The kitchen at `cwd` in this session: the terminal nodeterm names in NODETERM_NODE_ID, and as its display a page
- *  titled with the main checkout's folder name, as the display titles itself (`Board · open-coding-tools`). */
+/** The kitchen at `cwd`: the terminal in NODETERM_NODE_ID, and as its display a page titled with the main checkout's
+ *  folder name, as the display titles itself (`Board · open-coding-tools`). */
 export function hereAt(cwd: string, session = process.env.NODETERM_NODE_ID ?? null): Here {
   const name = path.basename(mainRoot(cwd));
   return { session, display: (n) => PAGES.includes(n.kind) && (n.title === name || n.title.endsWith(` · ${name}`)) };
 }
 
-/** This kitchen's top row (CANVAS-5): its Executive chef frame, the chef's terminal when that frame is not made yet,
- *  its Your view frame, each null when the canvas has none of this kitchen's, and `under`, the frames the cooks go
- *  under: these two, or every top frame when nothing says which are this kitchen's. */
+/** This kitchen's top row (CANVAS-5), each null when the canvas has none: its frames, the chef's terminal while no
+ *  frame holds it, and `under`, what the cooks go under: these, or every top frame when none is known as its own. */
 export function topOf(nodes: Node[], here: Here): { chef: Node | null; term: Node | null; view: Node | null; under: Node[] } {
   const top = (title: string, group: boolean) => nodes.filter((n) => !n.parent && n.title === title && (n.kind === "group") === group);
   const chefs = top(CHEF, true);
@@ -136,10 +127,8 @@ export function topOf(nodes: Node[], here: Here): { chef: Node | null; term: Nod
   return { chef, term, view: own.length === 1 ? own[0] : null, under: [...mine, ...own] };
 }
 
-/** Where the area row is: 48 px under the lower of this kitchen's top frames, from the left edge of the leftmost (0
- *  with none). The chef's own window and any display window at the top level count too, so a canvas without the
- *  frames still gets its cooks under them, never on them. So does any top frame the row's `width` would run into,
- *  as a Your view whose display goes by another name, off to the side of a frame the chef widened. */
+/** The area row: 48 px under the lower of this kitchen's top frames, the chef's window and any top-level display,
+ *  from the leftmost (0 with none), and under any top frame a row `width` wide would run into (CANVAS-3). */
 function row(nodes: Node[], here: Here, width = 0) {
   const bare = nodes.filter((n) => !n.parent && n.kind !== "group" && (n.title === CHEF || PAGES.includes(n.kind)));
   const top = [...topOf(nodes, here).under, ...bare];
@@ -152,7 +141,7 @@ function row(nodes: Node[], here: Here, width = 0) {
 export const nodeId = (reply: string) => /\bterm-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
 export const groupId = (reply: string) => /\bgroup-[a-z0-9]+-[a-f0-9]+\b/.exec(reply)?.[0] ?? null;
 
-/** What open-cook made: the ids its records name, and each top-level frame holding only windows they name. */
+/** What open-cook made: its recorded ids, and each top-level frame holding only recorded windows. */
 export function ours(nodes: Node[], recorded: ReadonlySet<string>): Set<string> {
   const ids = new Set(recorded);
   for (const g of nodes.filter((n) => n.kind === "group" && !n.parent)) {
@@ -162,7 +151,7 @@ export function ours(nodes: Node[], recorded: ReadonlySet<string>): Set<string> 
   return ids;
 }
 
-/** open-cook's top-level frame titled `area`, the leftmost when there are two; null when it has none. */
+/** open-cook's top-level frame titled `area`, the leftmost of two, or null. */
 export function areaFrame(nodes: Node[], area: string, mine: ReadonlySet<string>): string | null {
   return nodes.filter((n) => n.kind === "group" && !n.parent && n.title === area && mine.has(n.id)).sort((a, b) => a.x - b.x || a.y - b.y)[0]?.id ?? null;
 }
@@ -174,8 +163,7 @@ export function emptiedBy(nodes: Node[], closing: readonly string[], mine: Reado
   return [...frames].filter((f) => mine.has(f) && !gone.has(f) && nodes.every((n) => n.parent !== f || gone.has(n.id)));
 }
 
-/** First pass: one frame to an area. The windows of each later frame of open-cook's with an area's title move into
- *  its first, then every frame of open-cook's left empty closes, all in one call (the chef confirms a close once). */
+/** First pass (CANVAS-2), closing every empty frame in one call, as the chef confirms a close once. */
 export function mergeCalls(nodes: Node[], mine: ReadonlySet<string>): Call[] {
   const calls: Call[] = [];
   const empty: string[] = [];
@@ -195,9 +183,8 @@ export function mergeCalls(nodes: Node[], mine: ReadonlySet<string>): Call[] {
   return calls;
 }
 
-/** open-cook's area frames that hold its windows and nothing else, left to right: the row keeps its order, and a
- *  frame that drifted keeps its place in it. An empty frame is skipped, as nodeterm refuses to arrange it ("this
- *  group is empty"); so is one holding a node open-cook did not make, as moving it would move that node too. */
+/** open-cook's area frames, left to right, but an empty one, which nodeterm refuses to arrange ("this group is
+ *  empty"), and one holding a node open-cook did not make, which moving it would move too. */
 export function areas(nodes: Node[], mine: ReadonlySet<string>): Node[] {
   return nodes
     .filter((g) => g.kind === "group" && !g.parent && mine.has(g.id))
@@ -216,7 +203,7 @@ export function nextSlot(nodes: Node[], frame: string, here: Here = NOWHERE): Ca
   return ["place", `--nodes=${frame}`, `--x=${at}`, `--y=${y}`];
 }
 
-/** First pass: each of open-cook's areas has its windows sized 1028 by 1100, then laid out in a row 24 px apart. */
+/** First pass: each area's windows sized and laid out in a row. */
 export function windowCalls(nodes: Node[], mine: ReadonlySet<string>): Call[] {
   const calls: Call[] = [];
   for (const a of areas(nodes, mine)) {
@@ -227,8 +214,7 @@ export function windowCalls(nodes: Node[], mine: ReadonlySet<string>): Call[] {
   return calls;
 }
 
-/** Second pass, once the frames have their new sizes: open-cook's area frames in the row, from its left edge, each
- *  48 px after the last. A frame already in its place is not moved. */
+/** Second pass, once the frames have their new sizes: the area frames in the row, but one already in place. */
 export function placeCalls(nodes: Node[], mine: ReadonlySet<string>, here: Here = NOWHERE): Call[] {
   const frames = areas(nodes, mine);
   const width = frames.reduce((w, a) => w + a.w + GAP.area, -GAP.area);
@@ -242,7 +228,7 @@ export function placeCalls(nodes: Node[], mine: ReadonlySet<string>, here: Here 
   return calls;
 }
 
-/** Each node outside `mine` that a call moved, resized, put in another frame or closed, with where it was and is. */
+/** Each node outside `mine` that moved, resized, changed frame or closed, with where it was and is. */
 export function movedOthers(before: Node[], after: Node[], mine: ReadonlySet<string>): string[] {
   const now = new Map(after.map((n) => [n.id, n]));
   const at = (n: Node) => `${n.x},${n.y} ${n.w}×${n.h}${n.parent ? ` in ${n.parent}` : ""}`;
@@ -256,8 +242,6 @@ export function movedOthers(before: Node[], after: Node[], mine: ReadonlySet<str
     });
 }
 
-/** `no-canvas`: no nodeterm here at all. `canvas-call`: nodeterm answered a call with a failure. `moved-other`: a
- *  call moved a node open-cook did not make. */
 export class NodetermError extends Error {
   code: "no-canvas" | "canvas-call" | "moved-other";
   constructor(code: "no-canvas" | "canvas-call" | "moved-other", message: string) {
@@ -266,7 +250,6 @@ export class NodetermError extends Error {
   }
 }
 
-/** One nodeterm call through the shim; throws a NodetermError with its words when it fails. */
 export function nodeterm(args: Call): string {
   if (!fs.existsSync(SHIM)) throw new NodetermError("no-canvas", `no nodeterm CLI at ${SHIM}: run this in a nodeterm agent node`);
   const r = spawnSync("sh", [SHIM, ...args], { encoding: "utf8" });
@@ -276,8 +259,7 @@ export function nodeterm(args: Call): string {
 
 export const list = (run: Run) => parseList(run(["list", "--geometry=on"]));
 
-/** `run` for calls that change the canvas: each runs between two lists, and throws naming every node outside `mine`
- *  that moved. `mine` is read after the call, so a node added to it as it is made counts. */
+/** `run` with CANVAS-1's guard. `mine` is read after the call, so a node added to it as it is made counts. */
 export function guard(run: Run, mine: ReadonlySet<string>): Run {
   return (c) => {
     const before = list(run);
@@ -292,13 +274,12 @@ export function guard(run: Run, mine: ReadonlySet<string>): Run {
   };
 }
 
-/** The nodes open-cook made, from its records in `dir`: each cook's window and the area frame it sits in. */
+/** The ids open-cook's records in `dir` name. */
 export function recorded(dir: string): Set<string> {
   const ids = new Set<string>();
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
     if (!f.endsWith(".json")) continue;
     const r = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
-    // `earlier`: what an earlier open-cook of the same slice made, kept when its record was written over.
     for (const id of [r.node, r.frame, ...(Array.isArray(r.earlier) ? r.earlier : [])]) if (typeof id === "string") ids.add(id);
   }
   return ids;
@@ -311,9 +292,8 @@ export function record(slice: string, node: string, title: string, frame: string
   return { slice, node, title, frame, ...(earlier.length && { earlier }) };
 }
 
-/** Snaps what open-cook made to the layout, `recordedIds` being what its records name (by default, its records in
- *  this kitchen), under `here`'s top frames. Returns the calls made; with `dryRun`, the calls the canvas as it is now
- *  would take, and nothing is moved. */
+/** Snaps what open-cook made to the layout and returns the calls made; with `dryRun`, moves nothing and returns the
+ *  calls it would make. */
 export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlySet<string> = recorded(path.join(mainRoot(process.cwd()), NODES)), here: Here = hereAt(process.cwd())): Call[] {
   const now = list(run);
   const mine = ours(now, recordedIds);
@@ -328,8 +308,7 @@ export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlyS
   return [...merge, ...first, ...second];
 }
 
-/** `run` whose every place puts back, straight after, the size of each window it moved: the node placed, or every
- *  window in a frame placed (CANVAS-4). Every other call passes straight through. */
+/** `run` that puts back the size of each window a place moved (CANVAS-4). */
 export function keep(run: Run): Run {
   return (c) => {
     if (c[0] !== "place") return run(c);
@@ -347,11 +326,8 @@ export function keep(run: Run): Run {
   };
 }
 
-/** Puts the display window `display` in the chef's view (CANVAS-3): in this kitchen's Your view frame (CANVAS-5), or
- *  `view` when the caller found it before closing what it held, made around the display when there is none, sized
- *  2088 by 1104, the frame arranged as a row and placed 48 px right of this kitchen's Executive chef frame at its top,
- *  that frame made around the chef's terminal when there is none. Returns the view's frame and the titles of the
- *  frames it made. */
+/** Puts `display` in this kitchen's Your view (CANVAS-3, CANVAS-5), or `view` when the caller found it before closing
+ *  what it held. Returns the view's frame and the titles of the frames it made. */
 export function showView(run: Run, display: string, here: Here = NOWHERE, view: string | null = null): { view: string; made: string[] } {
   const go = keep(run);
   const nodes = list(go);
