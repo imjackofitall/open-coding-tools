@@ -37,22 +37,6 @@ test("role: COOK_SLICE makes a cook, a kitchen makes the chef, anything else is 
 	assert.equal(role("", false), "plain");
 });
 
-test("PUSH-1 a cook's events never make a push", () => {
-	for (const main of [true, false]) for (const e of every) assert.equal(pushes(policy("cook", main, "s", e)), false, JSON.stringify(e));
-	// Its canvas still shows working, and the turn end clears it.
-	assert.deepEqual(policy("cook", true, "s", { kind: "turn" })?.payload, { hook_event_name: "UserPromptSubmit", session_id: "s" });
-	assert.deepEqual(policy("cook", true, "s", { kind: "turn-end", told: [] })?.payload, { hook_event_name: "SessionEnd", session_id: "s" });
-});
-
-test("PUSH-2 an ordinary turn end clears the state without a push", () => {
-	const end = policy("chef", true, "s", { kind: "turn-end", told: [] });
-	assert.deepEqual(end, { agent: "copilot", payload: { hook_event_name: "SessionEnd", session_id: "s" } });
-	assert.equal(pushes(end), false);
-	// Nor does starting, working or a subagent's turn end.
-	for (const e of [{ kind: "session" }, { kind: "turn" }, { kind: "tool", ask: false }] as Event[]) assert.equal(pushes(policy("chef", true, "s", e)), false);
-	assert.equal(policy("chef", false, "s", { kind: "turn-end", told: [{ order: "A", outcome: "done", note: "x" }] }), null);
-});
-
 test("PUSH-2 an ask, an approval and tell_chef each push with their message", () => {
 	const ask = policy("chef", false, "s", { kind: "tool", ask: true, question: "Ship it?" });
 	assert.equal(pushes(ask), true);
@@ -112,15 +96,18 @@ test("PUSH-2 an ask's push carries its form's visible text on one line", () => {
 
 // A stand-in for omp's extension API: the handlers and tools a factory registers.
 type Handler = (e: object, ctx: object) => unknown;
+type Tool = { name: string; approval: string; execute(id: string, params: object): Promise<unknown> };
+const mainCtx = { agent: { kind: "main" } };
+const subCtx = { agent: { kind: "sub" } };
 function fakeOmp() {
 	const handlers = new Map<string, Handler>();
-	const tools: { name: string; approval: string }[] = [];
+	const tools: Tool[] = [];
 	const pi = {
 		on: (event: string, h: Handler) => void handlers.set(event, h),
 		zod: { object: () => ({}), string: () => ({}), enum: () => ({}) },
-		registerTool: (t: { name: string; approval: string }) => void tools.push(t),
+		registerTool: (t: Tool) => void tools.push(t),
 	};
-	const fire = (event: string, ctx: object = { agent: { kind: "main" } }) => handlers.get(event)?.({}, ctx);
+	const fire = (event: string, ctx: object = mainCtx, e: object = {}) => handlers.get(event)?.(e, ctx);
 	return { pi, tools, fire };
 }
 
@@ -141,34 +128,131 @@ function bridgeEnv(vars: Record<string, string | undefined>): () => void {
 	};
 }
 
-test("PUSH-2 tell_chef is the main session's alone and needs no approval", () => {
+// nodeterm's hook endpoint in place of fetch: every post the bridge sends, as nodeterm reads it.
+function fakeNodeterm() {
+	const posts: Post[] = [];
+	const real = globalThis.fetch;
+	globalThis.fetch = (async (url: string, init: RequestInit) => {
+		const payload = new URLSearchParams(String(init.body)).get("payload") ?? "{}";
+		posts.push({ agent: String(url).split("/hook/")[1] as Post["agent"], payload: JSON.parse(payload) });
+		return new Response("ok");
+	}) as typeof fetch;
+	return { posts, undo: () => void (globalThis.fetch = real) };
+}
+
+// Runs `body` as a session in a fresh kitchen, the bridge's env set and nodeterm faked. COOK_SLICE in `vars` makes
+// it a cook; without it, the kitchen's executive chef.
+async function inKitchen(vars: Record<string, string>, body: (posts: Post[]) => unknown) {
 	const kitchen = fs.mkdtempSync(path.join(os.tmpdir(), "nodeterm-status-"));
 	fs.writeFileSync(path.join(kitchen, "kitchen.config"), "");
 	const cwd = process.cwd();
-	const undo = bridgeEnv({ NODETERM_NODE_ID: "n1" });
+	const undo = bridgeEnv({ NODETERM_NODE_ID: "n1", NODETERM_HOOK_PORT: "1", NODETERM_HOOK_TOKEN: "t", ...vars });
+	const nodeterm = fakeNodeterm();
 	process.chdir(kitchen);
 	try {
+		await body(nodeterm.posts);
+	} finally {
+		process.chdir(cwd);
+		nodeterm.undo();
+		undo();
+		fs.rmSync(kitchen, { recursive: true, force: true });
+	}
+}
+
+test("PUSH-2 tell_chef is the main session's alone and needs no approval", () =>
+	inKitchen({}, () => {
 		const sub = fakeOmp();
 		nodetermStatus(sub.pi);
-		sub.fire("session_start", { agent: { kind: "sub" } });
+		sub.fire("session_start", subCtx);
 		assert.deepEqual(sub.tools, []);
 		const main = fakeOmp();
 		nodetermStatus(main.pi);
 		main.fire("session_start");
 		main.fire("session_start");
 		assert.deepEqual(main.tools.map((t) => [t.name, t.approval]), [["tell_chef", "read"]]);
-	} finally {
-		process.chdir(cwd);
-		undo();
-		fs.rmSync(kitchen, { recursive: true, force: true });
-	}
-});
+	}));
+
+// Every event the bridge hooks, as one session's run fires them, a question and approval prompts among them.
+const run: [string, object][] = [
+	["session_start", {}],
+	["session_switch", {}],
+	["agent_start", {}],
+	["tool_execution_start", { toolName: "bash" }],
+	["tool_execution_end", { toolName: "bash" }],
+	["tool_execution_start", { toolName: "ask", args: { html: "<form><p>Ship it?</p></form>" } }],
+	["tool_execution_end", { toolName: "ask" }],
+	["tool_approval_requested", { toolName: "bash" }],
+	["tool_approval_resolved", {}],
+	["plan_review_requested", {}],
+	["plan_review_resolved", {}],
+	["agent_end", {}],
+	["session_shutdown", {}],
+];
+
+test("PUSH-1 a cook run sends no push", () =>
+	inKitchen({ COOK_SLICE: "KT4" }, async (posts) => {
+		const omp = fakeOmp();
+		nodetermStatus(omp.pi);
+		for (const ctx of [subCtx, mainCtx]) for (const [event, e] of run) await omp.fire(event, ctx, e);
+		// It posted (the canvas shows the cook working), and nodeterm pushes none of it. Nor can it tell_chef.
+		assert.ok(posts.length > 0, "the bridge posted nothing");
+		assert.deepEqual(posts.filter(pushes), []);
+		assert.deepEqual(omp.tools, []);
+	}));
+
+test("PUSH-2 only a question, an approval prompt, or tell_chef done or blocked pushes", () =>
+	inKitchen({}, async (posts) => {
+		const omp = fakeOmp();
+		nodetermStatus(omp.pi);
+		await omp.fire("session_start");
+		const [tellChef] = omp.tools;
+		const fire = (event: string, e: object = {}) => () => omp.fire(event, mainCtx, e);
+		const tell = (outcome: string, note: string) => () => tellChef.execute("t1", { order: "KT4", outcome, note });
+		// The pushes one turn sends, each as the line on the chef's lock screen.
+		const turn = async (ctx: object, ...steps: (() => unknown)[]) => {
+			const from = posts.length;
+			await omp.fire("agent_start", ctx);
+			for (const step of steps) await step();
+			await omp.fire("agent_end", ctx);
+			return posts.slice(from).filter(pushes).map((p) => p.payload.message ?? p.payload.last_assistant_message);
+		};
+		const bash = { toolName: "bash" };
+		const ask = { toolName: "ask", args: { html: "<form><p>Ship it?</p></form>" } };
+		assert.deepEqual(await turn(mainCtx, fire("tool_execution_start", bash), fire("tool_execution_end", bash)), []);
+		assert.deepEqual(await turn(subCtx), []);
+		assert.deepEqual(await turn(mainCtx, fire("tool_execution_start", ask), fire("tool_execution_end", ask)), ["Ship it?"]);
+		assert.deepEqual(await turn(mainCtx, fire("tool_approval_requested", bash), fire("tool_approval_resolved")), ["Approve bash?"]);
+		// A plan waiting on his sign-off is an approval prompt too.
+		assert.deepEqual(await turn(mainCtx, fire("plan_review_requested"), fire("plan_review_resolved")), ["A plan waits for your review"]);
+		assert.deepEqual(await turn(mainCtx, tell("done", "landed")), ["KT4 done: landed"]);
+		assert.deepEqual(await turn(mainCtx, tell("blocked", "needs your key")), ["KT4 blocked: needs your key"]);
+	}));
 
 // Whether `p` has settled once the callbacks already due have run. A post nodeterm never answers, with its timeout
 // not yet fired, keeps a handler that waits on it pending however loaded the machine is.
 const settled = (p: unknown) => Promise.race([Promise.resolve(p).then(() => true), tick(false)]);
 
-test("PUSH-4 a nodeterm that never answers holds no turn up past the hook timeout", { timeout: 10_000 }, async () => {
+const turnEvents = ["session_start", "agent_start", "tool_execution_start", "agent_end"];
+
+test("PUSH-4 an unreachable or hung nodeterm delays a turn under 500 ms", { timeout: 10_000 }, async () => {
+	assert.ok(HOOK_TIMEOUT_MS <= 500);
+	// Nothing listens on nodeterm's port: every post is refused at once, the shutdown clear's too, no timeout needed.
+	const gone = net.createServer().listen(0, "127.0.0.1");
+	await once(gone, "listening");
+	const closed = (gone.address() as net.AddressInfo).port;
+	gone.close();
+	await once(gone, "close");
+	const unreachable = bridgeEnv({ NODETERM_NODE_ID: "n1", NODETERM_HOOK_PORT: String(closed), NODETERM_HOOK_TOKEN: "t", COOK_SLICE: "NT2" });
+	try {
+		const omp = fakeOmp();
+		bridge(omp.pi, () => new AbortController().signal);
+		for (const event of turnEvents) assert.ok(await settled(omp.fire(event)), `${event} waited on a post nodeterm refused`);
+		const shutdown = Promise.resolve(omp.fire("session_shutdown")).then(() => "cleared");
+		assert.equal(await Promise.race([shutdown, sleep(HOOK_TIMEOUT_MS, "held", { ref: false })]), "cleared");
+	} finally {
+		unreachable();
+	}
+
 	// Accepts every connection and reads the request, then never answers: a beachballed nodeterm.
 	let posts = 0;
 	let arrived = () => {};
@@ -196,7 +280,7 @@ test("PUSH-4 a nodeterm that never answers holds no turn up past the hook timeou
 	try {
 		const omp = fakeOmp();
 		bridge(omp.pi, (ms) => (asked.push(ms), timeout.signal));
-		for (const event of ["session_start", "agent_start", "tool_execution_start", "agent_end"])
+		for (const event of turnEvents)
 			assert.ok(await settled(omp.fire(event)), `${event} waited on a post nodeterm never answers`);
 		await until(4);
 		// The shutdown clear waits on its post until the hook timeout, and no longer.
