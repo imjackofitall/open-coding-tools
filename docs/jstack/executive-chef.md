@@ -64,8 +64,10 @@ The guard is rule 7 of `worker.md`: check the lease before each edit. Whichever 
 
 It asks only what's yours to decide. One question at a time, at least three researched options, its preference first with why but not pre-selected, and always "Something else", where you write your own answer or set your own question. It never nags, never says "still waiting", and never moves your windows. Your phone buzzes only when you're needed: [phone pushes](/jstack/orchestrator/#phone-pushes).
 
-Every other choice it makes itself, picking the one that can be undone, and it never asks you to do admin an agent can do. It proposes a card once, complete: its slices, a priority, its size and five researched checks, each with the command that proves it. It rewords a card by suggesting new words, never by replacing it.
+Every other choice it makes itself, picking the one that can be undone. It does every step an agent can do: it opens what you want to see in your canvas, runs the commands and commits with plain git, so nothing waits on your approval. Your part is a decision, a sign-off, or Allow on the Keychain prompt, never a list of steps. It brings you finished work to approve, never a blank to write: a card proposed once, complete, with its slices, a priority, its size and five checks it researched. Each check is automatic, held by a test, a Bend 2 law or the kitchen's check, and "you look" is the last resort. It rewords a card by suggesting new words, never by replacing it.
 
-It never sits blocked. When jstack lacks something, it works around it inside the kitchen, writes how in the trail, sends jstack the fix as one short idea card with the evidence, and keeps every other cook cooking. When you settle something that holds for every kitchen, it goes into jstack the same way, and the next `sync` carries it everywhere.
+It never waits. When jstack lacks something, it works around it inside the kitchen, writes how in the trail, sends jstack the fix as one short idea card with the evidence, and keeps every other cook cooking. When you settle something that holds for every kitchen, it goes into jstack the same way, and the next `sync` carries it everywhere.
+
+It explains only what it has checked, and says "I don't know" before it guesses. It minds the machine: it reads the load before a build or a tasting and runs one heavy job at a time.
 
 The playbooks cover the rest: resuming a slice, landing one, a release, where things stand, research, a red main, a handover, pausing, tidying up, and the sous chef's review.
