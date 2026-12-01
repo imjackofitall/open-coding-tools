@@ -8,7 +8,7 @@ import type { Card } from "../../core/cards";
 import own, { modules as ownModules } from "../../dash.config";
 import sampleConfig, { modules as sampleModules } from "../../fixtures/kitchen/dash.config";
 import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, latest, liveOf, plainLog, priorityOf, proposer, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
-import { readHistory } from "./history";
+import { type Change, pressOf, readHistory, said, stateOf, words } from "./history";
 import { board } from "./index";
 
 const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
@@ -38,19 +38,72 @@ test("BOARD-10 a card a write returned is drawn until the stream's copy is as ne
   expect(latest([streamedCopy], fresh)[0]).toBe(streamedCopy);
 });
 
+const row = (sha: string, at: string, subject: string, body: string) => `${sha}\x1f${at}\x1f${subject}\x1f${body}\x1e\n`;
+const ran = (...rows: string[]) => ({ done: true, code: 0, stdout: rows.join(""), stderr: "", at: 1 }) as never;
+const BY = "Card-Write: 1 2 3 x\nCard-Chef: 1 2 3 x\nCard-By: executive-chef\n";
+
 test("BOARD-11 History lists the executive chef's changes newest first, an undone one marked", () => {
-  const row = (sha: string, at: string, subject: string, body: string) => `${sha}\x1f${at}\x1f${subject}\x1f${body}\x1e\n`;
-  const stdout = [
-    row("c".repeat(40), "2026-12-01T05:00:00+10:00", "card: PS-3 undid aaaaaaa (PS-4 archived)", "Card-Write: 1 2 3 x\nCard-Owner: 1 2 3 x\n"),
-    row("b".repeat(40), "2026-12-01T04:00:00+10:00", "card: PS-3 merged PS-5 into it; PS-5 archived; merged into PS-3", "Card-Write: 1 2 3 x\nCard-Chef: 1 2 3 x\nCard-By: executive-chef\n"),
-    row("a".repeat(40), "2026-12-01T03:00:00+10:00", "card: PS-4 archived", "Card-Write: 1 2 3 x\nCard-Chef: 1 2 3 x\nCard-By: executive-chef\n"),
-  ].join("");
-  expect(readHistory({ done: true, code: 0, stdout, stderr: "", at: 1 } as never).map((c) => [c.sha[0], c.by, c.what, c.undone])).toEqual([
-    ["b", "executive-chef", "PS-3 merged PS-5 into it; PS-5 archived; merged into PS-3", false],
-    ["a", "executive-chef", "PS-4 archived", true],
+  const history = readHistory(
+    ran(
+      row("c".repeat(40), "2026-12-01T05:00:00+10:00", "card: PS-3 undid aaaaaaa (PS-4 archived)", "Card-Write: 1 2 3 x\nCard-Owner: 1 2 3 x\n"),
+      row("b".repeat(40), "2026-12-01T04:00:00+10:00", "card: PS-3 merged PS-5 into it; PS-5 archived; merged into PS-3", BY),
+      row("a".repeat(40), "2026-12-01T03:00:00+10:00", "card: PS-4 archived", BY),
+    ),
+  );
+  expect(history.map((c) => [c.sha[0], c.by, c.what, c.live, c.live ? pressOf(c) : stateOf(c)])).toEqual([
+    ["b", "executive-chef", "PS-3 merged PS-5 into it; PS-5 archived; merged into PS-3", true, "Undo"],
+    ["a", "executive-chef", "PS-4 archived", false, "Undone"],
   ]);
   // Not a git repo, or still reading: nothing to list, never a made-up change.
   expect(readHistory({ done: true, code: 128, stdout: "", stderr: "fatal: not a git repository", at: 1 } as never)).toEqual([]);
+});
+
+test("BOARD-11 a change an undo put back is in force again, and each undo reads as one short row", () => {
+  const cards = [card({ id: "PS-3", title: "Board and cooks" }), card({ id: "PS-8", title: "Show the cooks" })];
+  const split = "PS-3 edited the words; split into PS-8; PS-8 created";
+  const undid = `PS-3 undid 4444444 (${split}); PS-8 undid 4444444 (${split})`;
+  // As the reviewer made them before undo named the change itself: an undo of an undo, nested.
+  const nested = `card: PS-3 undid 5555555 (${undid}); PS-8 undid 5555555 (${undid})`;
+  const rows = [row("6".repeat(40), "2026-12-01T05:00:00+10:00", nested, BY), row("5".repeat(40), "2026-12-01T04:00:00+10:00", `card: ${undid}`, BY), row("4".repeat(40), "2026-12-01T03:00:00+10:00", `card: ${split}`, BY)];
+  const shown = (h: Change[]) => h.map((c) => [said(c, cards), c.live ? pressOf(c) : stateOf(c)]);
+  const told = "“Board and cooks”: edited the words, split into “Show the cooks”; “Show the cooks”: created";
+  expect(shown(readHistory(ran(...rows)))).toEqual([
+    [`Put back: ${told}`, "Undo again"],
+    [`Undid: ${told}`, "Put back"],
+    [told, "Undo"],
+  ]);
+  // The chef's own undo of the put back, as undo writes it now: naming the split itself, never the undo.
+  const again = row("7".repeat(40), "2026-12-01T06:00:00+10:00", `card: PS-3 undid 4444444 (${split}); PS-8 undid 4444444 (${split})`, "Card-Write: 1 2 3 x\nCard-Owner: 1 2 3 x\n");
+  expect(shown(readHistory(ran(again, ...rows)))).toEqual([
+    [`Put back: ${told}`, "Undone"],
+    [`Undid: ${told}`, "Put back"],
+    [told, "Undone"],
+  ]);
+  const back = row("8".repeat(40), "2026-12-01T07:00:00+10:00", `card: PS-3 put back 4444444 (${split}); PS-8 put back 4444444 (${split})`, BY);
+  expect(shown(readHistory(ran(back, again, ...rows)))).toEqual([
+    [`Put back: ${told}`, "Undo again"],
+    [`Put back: ${told}`, "Undone"],
+    [`Undid: ${told}`, "Put back"],
+    [told, "Undo"],
+  ]);
+});
+
+test("BOARD-11 History says each change in words, with the card's title and the suggestion's text", () => {
+  const s = (id: string, text: string) => ({ ...open(id), kind: "check" as const, how: "look" as const, command: null, text });
+  const cards = [
+    card({ id: "PS-7", title: "Robots", suggestions: [s("s1", "Name the robots"), s("s2", "Count the robots"), s("s3", "Paint the robots")], acceptance: [{ ...claimed("a1"), text: "Count the robots" }] }),
+    card({ id: "PS-2", title: "Lanes" }),
+  ];
+  expect(
+    ["PS-7 rejected s3", "PS-7 accepted s2 as a1", "PS-7 removed a1", "PS-2 approved, accepting s1 as a1, s2 as a2; moved to ready", "PS-2 set the priority to P1", "PS-9 archived"].map((w) => words(w, cards)),
+  ).toEqual([
+    "“Robots”: rejected “Paint the robots”",
+    "“Robots”: accepted “Count the robots” as a check",
+    "“Robots”: removed “Count the robots”",
+    "“Lanes”: approved, accepting 2 checks, moved to Ready",
+    "“Lanes”: set the priority to P1",
+    "PS-9: archived",
+  ]);
 });
 
 describe("board derive", () => {

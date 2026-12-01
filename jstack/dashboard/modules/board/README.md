@@ -81,6 +81,12 @@ this card and a new one in the same area; the new card starts in Ideas, and both
 with this card. Undoing a split from History puts this card's words back and archives the new card, since a card
 is never deleted.
 
+History lists what the executive chef changed on the board for you, newest first, in words: each card by its
+title and each suggestion or check by its text (the commit sits in the tooltip). Undo takes a change back and
+leaves the rest of the card as it is, so changes undo in any order unless a later one changed the same thing:
+then it says which, and that one goes first. An undo reads "Undid: …" with Put back beside it; a put back reads
+"Put back: …", and the change is in force again, with its Undo.
+
 The rules are `core/cards`', and a refused move says why: a card goes to Ready only with at least one check, and
 to Done only when you have passed every check. On an idea, one **Approve** accepts every check proposed for it
 and moves it to Ready, in one write you sign ("Approve: accept the 5 checks and move to Ready"); moving an idea

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ModuleDef } from "../contract.ts";
 import { handleWrite, OWNER_HEADER } from "../writes.ts";
-import { type Action, type Actor, parseCard, serialiseCard } from "./index.ts";
+import { type Action, type Actor, parseCard, type Refused, serialiseCard } from "./index.ts";
 import { newSeed, publicOf, writeOwnerPublic } from "./proof.ts";
 import { change, create, loadCard, merge, split, undo } from "./store.ts";
 import { cardWrites } from "./writes.ts";
@@ -142,7 +142,7 @@ describe("card rules", () => {
     expect(git("status", "--porcelain").stdout).toBe("");
   });
 
-  it("CARD-5 an undone change or an undo never blocks undoing an earlier change, and a redone one does", async () => {
+  it("CARD-5 an undone change or an undo never blocks undoing an earlier change, and a put back one undoes again", async () => {
     const { k, git } = gated("k1-undo");
     const chef: Actor = { kind: "chef", name: "executive chef" };
     const head = () => git("rev-parse", "HEAD").stdout.trim();
@@ -153,15 +153,74 @@ describe("card rules", () => {
     await change(k, "PS-1", { do: "priority", priority: "P1" }, chef);
     await undo(k, head(), chef);
     const unprioritised = head();
-    // The priority's undo is the only change after the move, and it left the card as the move did.
     expect(await undo(k, moved, chef)).toMatchObject([{ status: "idea", priority: null }]);
     const unmoved = head();
-    // Undoing each undo redoes its change; a redone change is in force, so it blocks undoing the move again.
+    // Undoing each undo puts its change back; a change put back is in force, so it undoes again.
     await undo(k, unmoved, chef);
     expect(await undo(k, unprioritised, chef)).toMatchObject([{ status: "ready", priority: "P1" }]);
-    await expect(undo(k, moved, chef)).rejects.toThrow(`PS-1 changed since ${moved.slice(0, 7)}; undo the later change first`);
+    expect(await undo(k, moved, chef)).toMatchObject([{ status: "idea", priority: "P1" }]);
     expect(git("status", "--porcelain").stdout).toBe("");
-  });
+  }, 60_000);
+
+  it("CARD-5 an undo takes back only what its change made: later changes to other fields or suggestions stay", async () => {
+    const { k, git } = gated("k1-undo-any");
+    const chef: Actor = { kind: "chef", name: "executive chef" };
+    const head = () => git("rev-parse", "HEAD").stdout.trim();
+    await create(k, { area: "studio", title: "Robots" }, chef);
+    await change(k, "PS-1", { do: "addItem", text: "It works", how: "look" }, chef);
+    await change(k, "PS-1", { do: "move", to: "ready" }, chef);
+    const moved = head();
+    await change(k, "PS-1", { do: "priority", priority: "P1" }, chef);
+    // The move first, though the priority came after it: the priority stays.
+    expect(await undo(k, moved, chef)).toMatchObject([{ status: "idea", priority: "P1" }]);
+    for (const text of ["Name the robots", "Count the robots", "Paint the robots"]) await change(k, "PS-1", { do: "suggest", text }, cook);
+    await change(k, "PS-1", { do: "decide", suggestion: "s1", state: "rejected" }, chef);
+    const rejected = head();
+    await change(k, "PS-1", { do: "decide", suggestion: "s2", state: "accepted" }, chef);
+    await change(k, "PS-1", { do: "decide", suggestion: "s3", state: "rejected" }, chef);
+    const [card] = await undo(k, rejected, chef);
+    expect(card!.suggestions.map((s) => [s.id, s.state])).toEqual([["s1", "open"], ["s2", "accepted"], ["s3", "rejected"]]);
+    expect(git("status", "--porcelain").stdout).toBe("");
+  }, 60_000);
+
+  it("CARD-5 a change still blocking an undo is named by its commit and words", async () => {
+    const { k, git } = gated("k1-undo-blocked");
+    const chef: Actor = { kind: "chef", name: "executive chef" };
+    const head = () => git("rev-parse", "HEAD").stdout.trim();
+    await create(k, { area: "studio", title: "Robots" }, chef);
+    await change(k, "PS-1", { do: "priority", priority: "P1" }, chef);
+    const first = head();
+    await change(k, "PS-1", { do: "priority", priority: "P2" }, chef);
+    const second = head().slice(0, 7);
+    const refusal = await undo(k, first, chef).catch((e: Refused) => e);
+    expect(refusal).toMatchObject({
+      code: "card-changed",
+      first: second,
+      message: `PS-1's priority changed again after ${first.slice(0, 7)}, in ${second} (PS-1 set the priority to P2); undo ${second} first`,
+    });
+    // The named undo works, and then the first one does.
+    await undo(k, second, chef);
+    expect(await undo(k, first, chef)).toMatchObject([{ priority: null }]);
+  }, 60_000);
+
+  it("CARD-5 undoing an undo puts the change back, and every undo names the change itself, never an undo", async () => {
+    const { k, git, post } = gated("k1-undo-undo");
+    const chef: Actor = { kind: "chef", name: "executive chef" };
+    const head = () => git("rev-parse", "HEAD").stdout.trim();
+    expect(await (await post("create", { area: "studio", title: "Board and cooks", body: "The board.\n\nThe cooks.\n" })).json()).toMatchObject({ ok: true });
+    const [, made] = await split(k, "PS-1", { title: "Show the cooks", body: "The cooks.\n", keep: { was: "The board.\n\nThe cooks.\n", to: "The board.\n" } }, chef);
+    // A split card is owned by the owner of the card it came from, not by whoever split it.
+    expect(made!.owner).toBe("Ben");
+    const sha = head();
+    const told = `${sha.slice(0, 7)} (PS-1 edited the words; split into PS-2; PS-2 created)`;
+    await undo(k, sha, chef);
+    await undo(k, head(), chef);
+    expect([await loadCard(k, "PS-1"), await loadCard(k, "PS-2")]).toMatchObject([{ body: "The board.\n" }, { archived: null }]);
+    expect((await loadCard(k, "PS-1")).log.at(-1)?.text).toBe(`put back ${told}`);
+    await undo(k, head(), chef);
+    expect((await loadCard(k, "PS-2")).archived).not.toBeNull();
+    expect(git("log", "-1", "--format=%s").stdout).toBe(`card: PS-1 undid ${told}; PS-2 undid ${told}\n`);
+  }, 60_000);
 
   it("moves a card to done only when every item is verified pass", async () => {
     const id = await ready();

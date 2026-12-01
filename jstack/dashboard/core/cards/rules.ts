@@ -27,19 +27,25 @@
 // Relied on: CARD-5 the executive chef may make the chef's changes but no verdict, and a cook may not
 // Relied on: CARD-5 an executive chef's merge is one signed commit, and its undo puts both cards back
 // Relied on: CARD-5 a split is one signed commit, and its undo puts the card back and archives the new one
-// Relied on: CARD-5 an undone change or an undo never blocks undoing an earlier change, and a redone one does
+// Relied on: CARD-5 an undone change or an undo never blocks undoing an earlier change, and a put back one undoes again
+// Relied on: CARD-5 an undo takes back only what its change made: later changes to other fields or suggestions stay
+// Relied on: CARD-5 a change still blocking an undo is named by its commit and words
+// Relied on: CARD-5 undoing an undo puts the change back, and every undo names the change itself, never an undo
 import type { Card, Confidence, Estimate, Item, Priority, Status } from "./card.ts";
 
 /** `chef`: an agent acting as the executive chef, for the human: every change he makes but a verdict. */
 export type Actor = { kind: "human" | "chef" | "agent"; name: string };
 
 /** A change the rules refuse, or a write that cannot land. The message is for the human; `code`, when set,
- *  names the refusal for a script (jstack's CLI puts it in its envelope). */
+ *  names the refusal for a script (jstack's CLI puts it in its envelope); `first`, when set, is the commit to undo
+ *  before this undo can land. */
 export class Refused extends Error {
   code?: string;
-  constructor(message: string, code?: string) {
+  first?: string;
+  constructor(message: string, code?: string, first?: string) {
     super(message);
     this.code = code;
+    this.first = first;
   }
 }
 
@@ -66,9 +72,9 @@ export type Action =
   | { do: "archive"; archived: boolean }
   /** Takes in another card's words and checks, as a merge does; that card is archived in the same write. */
   | { do: "absorb"; from: Pick<Card, "id" | "title" | "body" | "acceptance"> }
-  /** Undo: the card as `to` held it, its log kept whole with a line saying `what` was undone. `to` is null when
-   *  the undone write made the card: a card is never deleted, so it is archived. */
-  | { do: "restore"; to: Card | null; what: string };
+  /** Undo: the card as `to` holds it, its log kept whole with the line `said` (`undid <sha> (…)` or `put back <sha>
+   *  (…)`). `to` is null when the undone write made the card: a card is never deleted, so it is archived. */
+  | { do: "restore"; to: Card | null; said: string };
 
 const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "suggestWords", "estimate", "log"];
 const HUMAN_ONLY_MOVES: Status[] = ["idea", "ready", "done"];
@@ -143,6 +149,46 @@ export const waiting = (card: Card) => card.acceptance.filter((i) => i.claim && 
 export const suggestedChecks = (card: Card) => card.suggestions.filter((s) => s.kind === "check" && s.state === "open");
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** One part of a card a change makes: a field, or an acceptance item or suggestion by its ID (a2, s3). */
+const part = (c: Card, name: string): unknown =>
+  /^a\d+$/.test(name) ? c.acceptance.find((i) => i.id === name) : /^s\d+$/.test(name) ? c.suggestions.find((s) => s.id === name) : c[name as keyof Card];
+
+/** The parts the change from `was` to `now` made: each field but the log and when, and each acceptance item and
+ *  suggestion by its ID, so a change to one suggestion is not a change to another. */
+export function partsChanged(was: Card, now: Card): string[] {
+  const fields = Object.keys({ ...was, ...now }).filter((k) => !["id", "file", "log", "updated", "acceptance", "suggestions"].includes(k));
+  const ids = (k: "acceptance" | "suggestions") => [...new Set([...was[k], ...now[k]].map((x) => x.id))];
+  return [...fields, ...ids("acceptance"), ...ids("suggestions")].filter((p) => !same(part(was, p), part(now, p)));
+}
+
+/** A list with the entry `id` as `was` held it: gone when `was` is undefined, at its old place `at` when `now` lost it. */
+function put<T extends { id: string }>(now: readonly T[], id: string, was: T | undefined, at: number): T[] {
+  if (!was) return now.filter((x) => x.id !== id);
+  if (now.some((x) => x.id === id)) return now.map((x) => (x.id === id ? was : x));
+  return [...now.slice(0, at), was, ...now.slice(at)];
+}
+
+/** `now` with the change from `before` to `after` taken back: each part it made as `before` held it, every other
+ *  part as `now` holds it, so a later change to another field, item or suggestion stays. `held`: the parts it made
+ *  that `now` no longer holds as it left them, so a later change still in force made them; the undo waits on it. */
+export function revert(before: Card, after: Card, now: Card): { card: Card; held: string[] } {
+  const made = partsChanged(before, after);
+  const card: Card = { ...now };
+  for (const p of made) {
+    if (/^a\d+$/.test(p)) card.acceptance = put(card.acceptance, p, before.acceptance.find((i) => i.id === p), before.acceptance.findIndex((i) => i.id === p));
+    else if (/^s\d+$/.test(p)) card.suggestions = put(card.suggestions, p, before.suggestions.find((s) => s.id === p), before.suggestions.findIndex((s) => s.id === p));
+    else (card as Record<string, unknown>)[p] = before[p as keyof Card];
+  }
+  return { card, held: made.filter((p) => !same(part(now, p), part(after, p))) };
+}
+
+/** What an undo's subject (`card: ` or not) says it did, `undid` or `put back`, and the change it names: always a
+ *  change itself, never another undo, since an undo of an undo puts that change back. Null for any other subject. */
+export function undoOf(subject: string): { verb: "undid" | "put back"; sha: string } | null {
+  const m = /^(?:card: )?\S+ (undid|put back) ([0-9a-f]{7,40}) \(/.exec(subject);
+  return m ? { verb: m[1] as "undid" | "put back", sha: m[2]! } : null;
+}
 
 /** Why the change from `was` to `now` is one only a human makes, or null when an agent's verbs could have made
  *  it: propose an idea, take a ready card, claim its items, hand it to review, suggest, log. Git's commit gate asks
@@ -371,7 +417,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
         const { id: _id, file: _file, log: _log, ...kept } = action.to;
         Object.assign(c, kept);
       } else c.archived = at;
-      said = `undid ${action.what}`;
+      said = action.said;
       break;
     }
     case "verify": {

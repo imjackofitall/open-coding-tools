@@ -47,7 +47,7 @@ import {
   wordsOf,
 } from "./face";
 import type { Board } from "./index";
-import type { Change } from "./history";
+import { type Change, pressOf, said, stateOf } from "./history";
 import type { Line, Part } from "./line";
 import "./board.css";
 
@@ -461,7 +461,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
         />
       )}
       {card && <Sheet key={card.id} c={card} chef={s.ok ? s.chef : ""} write={write} onClose={() => show(null)} onMove={move} onSaid={setSaid} />}
-      {history && <HistorySheet changes={s.history} write={write} onClose={() => setHistory(false)} />}
+      {history && <HistorySheet changes={s.history} cards={s.ok ? s.cards : []} write={write} onClose={() => setHistory(false)} />}
     </ReadOnly.Provider>
   );
 }
@@ -1041,52 +1041,53 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
   );
 }
 
-/** What the executive chef changed on the board for the chef, newest first, each with Undo (BOARD-11). */
-function HistorySheet({ changes, write, onClose }: { changes: Change[]; write: Write; onClose: () => void }) {
+/** What the executive chef changed on the board for the chef, newest first, in words, each with Undo (BOARD-11). */
+function HistorySheet({ changes, cards, write, onClose }: { changes: Change[]; cards: readonly Card[]; write: Write; onClose: () => void }) {
   const ro = useContext(ReadOnly);
   const { ref, away } = useModal(true);
   const [why, setWhy] = useState("");
-  // Undone here: said at once, before the next read of the history catches up.
-  const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
+  // Pressed here: said at once, before the next read of the history catches up.
+  const [pressed, setPressed] = useState<ReadonlySet<string>>(new Set());
   const undo = async (sha: string) => {
     const r = await write("undo", { sha });
     setWhy(r.ok ? "" : r.why);
-    if (r.ok) setUndone((u) => new Set([...u, sha]));
+    if (r.ok) setPressed((u) => new Set([...u, sha]));
   };
   return (
     <dialog ref={ref} className="board-sheet" tabIndex={-1} aria-labelledby="board-history" onClose={onClose} {...away}>
       <div className="board-paper sk">
         <header>
           <h2 id="board-history">History</h2>
-          <p className="board-meta">What the executive chef changed on the board for you, newest first. Undo puts the cards back as they were before it.</p>
+          <p className="board-meta">What the executive chef changed on the board for you, newest first. Undo takes a change back and Put back makes it again; the rest of each card stays as it is.</p>
         </header>
         {why && (
           <p className="board-why" role="alert">
-            Not undone: {why}
+            Not done: {why}
           </p>
         )}
         <div className="board-scroll">
           {changes.length ? (
             <ul className="board-checks">
-              {changes.map((c) => (
-                <li key={c.sha} className="board-check proposed">
-                  <p>
-                    {c.by} {c.what}
-                  </p>
-                  <p className="board-meta">
-                    <Age since={Date.parse(c.at)} /> · <code>{c.sha.slice(0, 7)}</code>
-                  </p>
-                  <p className="board-actions">
-                    {c.undone || undone.has(c.sha) ? (
-                      <span className="board-meta">Undone</span>
-                    ) : (
-                      <button type="button" className="btn small" disabled={ro} onClick={() => undo(c.sha)}>
-                        <span>Undo</span>
-                      </button>
-                    )}
-                  </p>
-                </li>
-              ))}
+              {changes.map((c) => {
+                const shown = pressed.has(c.sha) ? { ...c, live: false } : c;
+                return (
+                  <li key={c.sha} className="board-check proposed">
+                    <p title={`${c.sha.slice(0, 7)}: ${c.what}`}>{said(c, cards)}</p>
+                    <p className="board-meta">
+                      {c.by} · <Age since={Date.parse(c.at)} />
+                    </p>
+                    <p className="board-actions">
+                      {shown.live ? (
+                        <button type="button" className="btn small" disabled={ro} onClick={() => undo(c.sha)}>
+                          <span>{pressOf(c)}</span>
+                        </button>
+                      ) : (
+                        <span className="board-meta">{stateOf(shown)}</span>
+                      )}
+                    </p>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <p className="board-none">The executive chef has changed nothing on the board yet.</p>

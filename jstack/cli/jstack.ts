@@ -472,7 +472,13 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
         for (const c of cards) sources.push({ source: c.file, readAt: now() });
         return envelope(name, DONE, { cards: cards.map((c) => summary(c, c.file)), did: cards.map((c) => `${c.id} ${c.log[c.log.length - 1].text}`).join("; ") }, [], sources);
       };
-      if (verb === "undo") return many(await lib.store.undo(root, a.id ?? "", who));
+      // A refused undo names the later change to undo first (`first`): its fix is that undo, not this one again.
+      if (verb === "undo")
+        return many(
+          await lib.store.undo(root, a.id ?? "", who).catch((e) => {
+            throw e instanceof lib.rules.Refused && e.first ? new CardError(e.code ?? "refused", e.message, fix(`card undo ${e.first} --chef ${q(chef)}`)) : e;
+          }),
+        );
       const id = a.id as string;
       const rel = find(root, id, fix);
       sources.push({ source: rel, readAt: now() });
@@ -488,7 +494,7 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
       if (verb === "priority") choose("priority", [...lib.card.PRIORITIES, "none"]);
       // The chef and the docs say "accepted" and "rejected" as often as "accept" and "reject": either is the verdict.
       const verdict = ({ accept: "accepted", accepted: "accepted", reject: "rejected", rejected: "rejected" } as const)[a.text?.[1] ?? ""];
-      if (verb === "decide" && !verdict) throw new CardError("bad-text", "say accept or reject", fix("card decide --help"));
+      if (verb === "decide" && !verdict) throw new CardError("bad-text", "say accept, accepted, reject or rejected", fix("card decide --help"));
       const actions: Action[] =
         verb === "move"
           ? [was.status === "idea" && to === "ready" ? { do: "approve" } : { do: "move", to: to as CardModule.Status }]
