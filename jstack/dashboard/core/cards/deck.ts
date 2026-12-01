@@ -1,5 +1,5 @@
 // How a module reads every card: one allowlisted command prints them, and readDeck parses its output.
-// Pure apart from the command, like the orders module's plans adapter. find runs grep on the cards, never a
+// Pure apart from the command. find runs grep on the cards, never a
 // shell. grep -z reads each file as one record, so it prints the file's bytes as they are, with or without a
 // last newline; --null puts a NUL after each file name, and -z a NUL after each record, so a name with a colon
 // or space still splits cleanly. A file holding a NUL comes as several records, each under its name.

@@ -312,7 +312,7 @@ export class Run {
         name: await this.events.ask({ id: "name", n: 8, text: "Kitchen name (it also names the LaunchAgent and the Keychain account)", default: path.basename(repo) }),
         chef: await this.events.ask({ id: "chef", n: 8, text: "Chef", default: chef }),
         port: Number(await this.events.ask({ id: "port", n: 8, text: "Port on 127.0.0.1", default: await P.freePort(3333) })),
-        modules: await this.events.ask({ id: "modules", n: 8, text: "Modules (orders and cooks need an adapter first, see dashboard/modules/orders/README.md)", default: MODULES }),
+        modules: await this.events.ask({ id: "modules", n: 8, text: "Modules (the others, such as cooks, need an adapter first: see dashboard/modules/<id>/README.md)", default: MODULES }),
       };
     } else {
       this.card = { name: f.kitchen, chef: f.card?.chef, port: f.card?.port, modules: f.card?.modules };

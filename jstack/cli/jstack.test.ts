@@ -254,12 +254,37 @@ describe("bin/dash init and config, in a throwaway repo with the real display sy
       assert.ok(p.stdout.includes(want), want);
     assert.ok(!p.stdout.includes('"./modules/git"'));
     assert.ok(!fs.existsSync(config));
-    p = dash(k, "init", "--modules", "orders", "--dry-run");
+    p = dash(k, "init", "--modules", "cooks", "--dry-run");
     assert.equal(p.status, 2);
-    assert.match(p.stderr, /init cannot wire orders: .*orders.* need an adapter/);
+    assert.match(p.stderr, /init cannot wire cooks: .*cooks.* need an adapter/);
     const dry = dash(k, "init", ...FLAGS, "--dry-run").stdout;
     assert.equal(dash(k, "init", ...FLAGS).status, 0);
     assert.equal(read(config), dry);
+  });
+
+  test("DASH-56 a config that still uses orders is told the lines to change", () => {
+    let p = dash(k, "init", "--modules", "board,orders", "--dry-run");
+    assert.equal(p.status, 2);
+    assert.match(p.stderr, /init cannot wire orders: jstack removed it, and the board shows every card/);
+    assert.match(p.stderr, /fix: .*init --modules board --dry-run/);
+    fs.writeFileSync(config, [
+      'import { board } from "./modules/board";',
+      'import orders from "./modules/orders";',
+      'import plansAreas, { type AreasOptions } from "./modules/orders/plans-areas";',
+      "// orders used to sit second.",
+      'const config = { modules: ["board", "orders"], adapters: { orders: { dir: ".plans" } satisfies AreasOptions } };',
+      'const plans = plansAreas({ dir: ".plans" });',
+      'const first = board({ dir: ".plans", chef: "Ann" });',
+      "export const modules = [first.module, orders(plans)];",
+      "export const commands = { ...first.commands, ...plans.commands };",
+      "export default config;",
+    ].join("\n"));
+    p = dash(k, "config", "--json");
+    assert.equal(p.status, 2);
+    const [e] = JSON.parse(p.stdout).errors;
+    assert.equal(e.code, "removed-module");
+    assert.match(e.message, /dash\.config\.ts still uses the orders module, which jstack removed/);
+    assert.deepEqual([...e.fix.matchAll(/line (\d+):/g)].map((m: RegExpMatchArray) => Number(m[1])), [2, 3, 5, 6, 8, 9]);
   });
 
   test("config --json reads the loaded config", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {
