@@ -266,7 +266,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Definition: One check every plate passes before it lands, run by an agent that did not cook it: gates, invariants, live, review, and the kitchen's own. Answers PASS, ISSUES or BLOCKED. The chef also tastes a sample of landed plates. The skill and the trail still call a tasting a lane.
 - Source: kitchen
 - Kitchen: Tasting
-- Synonyms: verification lane, verifier, sampling
+- Synonyms: verification lane, verifier, sampling, expo
 
 ## Lane
 - Definition: One of the board's five columns a card sits in: Ideas, Ready, Doing, Review or Done.
@@ -353,7 +353,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: stop list, pause list, operator gates
 
 ## kitchen.config
-- Definition: A kitchen's paths, stations, verification lanes, gate map and budgets, read by every script.
+- Definition: A kitchen's paths, stations, tastings, gate map and budgets, read by every script.
 - Source: jstack
 - Kitchen: Setup sheet
 - Synonyms:

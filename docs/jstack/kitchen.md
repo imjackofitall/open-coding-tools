@@ -4,7 +4,7 @@ summary: Your repo keeps its own copy of jstack, not a link to it. A copy is nev
 order: 6
 ---
 
-A repo built from jstack is a kitchen, and several kitchens built from one jstack are a restaurant group. Each runs its own executive chef with its own board, stations and trail. Toward another kitchen, an executive chef only says what landed in jstack and why. What that means over there is that kitchen's chef's call.
+A repo built from jstack is a kitchen, and several kitchens built from one jstack are a restaurant group. Each runs its own executive chef with its own board, stations and trail. Towards another kitchen, an executive chef only says what landed in jstack and why. What that means over there is that kitchen's chef's call.
 
 ## Copied, with a lock
 
@@ -16,7 +16,7 @@ Into `kitchen/` go the kitchen rules, `craft.md`, the executive chef's skill and
 
 ## An edit in place is refused
 
-`check` refuses any copy that no longer matches its hash, and names the file. `sync` refuses too, rather than copy over your edit. Your edit stays put, and the fix line `check` prints copies it back into jstack.
+`check` refuses any copy that no longer matches its hash, and names the file. `sync` refuses too, rather than copy over your edit. Your edit stays put, and the fix line that `check` prints copies it back into jstack.
 
 {% drawing "drawings/jstack/group.svg", "", 2 %}
 
@@ -34,7 +34,7 @@ A change to a shared part lands in jstack with its tests, and passes against eve
 
 ## Where it runs
 
-On your own machines first. Every cook works in a sandbox the kitchen writes and no cook relaxes: its own station, the package registries and GitHub, and nothing else, not your home folder, your secrets or another station. Heavy builds go to Macs you already own, set up as self-hosted runners. The cloud only does what they can't, like a Windows check, at a cost you know before the run.
+On your own machines first. Every cook works in a sandbox the kitchen writes and no cook relaxes: its own station, the package registries and GitHub, and nothing else, not your home folder, your secrets or another station. Heavy builds go to Macs you already own, set up as self-hosted runners. A self-hosted runner never serves a public repo, because a fork's pull request could run code on your machine. The cloud only does what your Macs can't, like a Windows check, at a cost you know before the run.
 
 {% drawing "drawings/jstack/where-to-cook.svg" %}
 
