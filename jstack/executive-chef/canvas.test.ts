@@ -424,6 +424,41 @@ test("CANVAS-3 no frame tidy places overlaps Your view or the Executive chef fra
   assert.deepEqual(hits, []);
 });
 
+// plugin-studio's canvas on 2 December as `dash open --canvas` found it: no Your view, the chef's frame at 1656,0,
+// the cooks' frames at nodeterm's sizes left of and under it, and the new display where nodeterm opened it.
+const NEW_DISPLAY = "browser-mx58tc76-057f4eb1";
+const TASTING = "group-mx56ufcw-a64da486";
+const NO_VIEW = `${STUDIO_CHEF_FRAME} [group] Executive chef @ 1656,0 1224×744
+${SPEED} [group] Plugin speed @ 0,0 1632×1008
+${TASTING} [group] Tasting @ 0,1032 840×528
+${STUDIO_CHEF} [terminal] Executive chef @ 1700,62 1152×648 in ${STUDIO_CHEF_FRAME} — WORKING
+${SPEED_COOKS[0]} [terminal] Every plugin: sound @ 828,62 768×432 in ${SPEED} — WORKING
+${SPEED_COOKS[1]} [terminal] Every plugin: screen @ 28,62 768×432 in ${SPEED}
+${SPEED_COOKS[2]} [terminal] Every plugin: export @ 28,526 768×432 in ${SPEED}
+term-mx56vgdh-77b44411 [terminal] Taste TW-8080 @ 28,1094 768×432 in ${TASTING} — WORKING
+${NEW_DISPLAY} [browser] Board · plugin-studio @ 884,1094 768×432`;
+const NO_VIEW_HERE: Here = { session: STUDIO_CHEF, display: (n) => n.id === NEW_DISPLAY };
+
+test("CANVAS-3 with no Your view, dash open makes it at the Executive chef frame's right edge + 48, at its top", () => {
+  const s = nodetermOf(NO_VIEW);
+  const { view } = showView(s.run, NEW_DISPLAY, NO_VIEW_HERE);
+  assert.deepEqual([s.byId(view).x, s.byId(view).y], [1656 + 1224 + 48, 0]);
+});
+
+test("CANVAS-3 with no Your view, tidy after dash open puts the cooks 48 below the lower of the Executive chef and Your view", () => {
+  const s = nodetermOf(NO_VIEW);
+  showView(s.run, NEW_DISPLAY, NO_VIEW_HERE);
+  tidy(s.run, false, new Set([...SPEED_MINE, TASTING, "term-mx56vgdh-77b44411"]), NO_VIEW_HERE);
+  assert.deepEqual([s.byId(SPEED).x, s.byId(SPEED).y], [1656, 1200 + 48]);
+});
+
+test("CANVAS-3 a Your view nodeterm leaves off the Executive chef's side fails naming where it is", () => {
+  // nodeterm answered `placed in "plugin-studio"; that project is not on screen`, and the place never landed.
+  const s = nodetermOf(NO_VIEW);
+  const run = (c: string[]) => (c[0] === "place" ? "ok\n" : s.run(c));
+  assert.throws(() => showView(run, NEW_DISPLAY, NO_VIEW_HERE), /Your view is at 856,1032, not at 2928,0/);
+});
+
 // Another kitchen on the same canvas, listed first: its Executive chef, taller than ours, and its Your view beside it
 // holding its display.
 const THEIRS = ["group-other1-0000000a", "term-other2-0000000b", "group-other3-0000000c", "web-other4-0000000d"];

@@ -29,18 +29,23 @@
 // `dash open --canvas` SHALL put the display in the Your view frame, making that frame around it when the canvas
 // has none, and SHALL make the Executive chef frame around the chef's terminal (the top-level window titled
 // Executive chef) when there is none. It SHALL size the display 2088 by 1104, arrange Your view as a row 24 px
-// apart, place it 48 px right of the Executive chef frame at that frame's top, then tidy. Tidy SHALL put the area
+// apart, place it 48 px right of the Executive chef frame at that frame's top, then tidy. When nodeterm leaves Your
+// view elsewhere, as a project not on screen does, it MUST fail naming where Your view is. Tidy SHALL put the area
 // row under the lower of the top frames and, when they are missing, of the chef's window and any display window
 // at the top level, and under any Executive chef or Your view frame the row runs into, and MUST NOT move or resize
 // any of them.
 // Scenario: WHEN the canvas holds only the chef's terminal and an old board, bare THEN dash open makes both frames, the view beside the chef's, the display 2088 by 1104, and leaves the old board.
 // Scenario: WHEN tidy runs on a canvas with no top frames THEN the cook row sits under the chef's window and the board, and neither moves.
 // Scenario: WHEN Your view sits off to the side of an Executive chef frame the chef widened THEN tidy puts the cooks 48 below the lower of the two, on neither.
+// Scenario: WHEN nodeterm answers the place of Your view but leaves it where it was THEN dash open fails naming where it is.
 // Relied on: CANVAS-3 the display opens in a Your view made beside an Executive chef made around the chef's terminal
 // Relied on: CANVAS-3 with no top frames the cook row goes under the chef's window and the board, never on them
 // Relied on: CANVAS-3 Your view is made at the Executive chef frame's right edge + 48 when that frame is wider than the default
 // Relied on: CANVAS-3 tidy puts the cooks 48 below the lower of the Executive chef and Your view
 // Relied on: CANVAS-3 no frame tidy places overlaps Your view or the Executive chef frame
+// Relied on: CANVAS-3 with no Your view, dash open makes it at the Executive chef frame's right edge + 48, at its top
+// Relied on: CANVAS-3 with no Your view, tidy after dash open puts the cooks 48 below the lower of the Executive chef and Your view
+// Relied on: CANVAS-3 a Your view nodeterm leaves off the Executive chef's side fails naming where it is
 //
 // Requirement: CANVAS-4 A place keeps every window's size
 // nodeterm's `place` resets a window it moves to 768 by 432. Every place jstack makes SHALL re-apply, straight
@@ -350,8 +355,16 @@ export function showView(run: Run, display: string, here: Here = NOWHERE, view: 
   }
   go(["resize", `--nodes=${display}`, `--width=${DISPLAY.width}`, `--height=${DISPLAY.height}`]);
   go(["arrange", `--group=${view}`, "--layout=row", `--gap=${GAP.window}`]);
-  const now = list(go);
-  const [c, v] = [chef, view].map((id) => now.find((n) => n.id === id));
-  if (c && v && (v.x !== c.x + c.w + GAP.area || v.y !== c.y)) go(["place", `--nodes=${view}`, `--x=${c.x + c.w + GAP.area}`, `--y=${c.y}`]);
+  // Where Your view is and where it goes, 48 px right of the Executive chef frame at its top; null once it is there.
+  const off = () => {
+    const now = list(go);
+    const [c, v] = [chef, view].map((id) => now.find((n) => n.id === id));
+    return c && v && (v.x !== c.x + c.w + GAP.area || v.y !== c.y) ? { at: `${v.x},${v.y}`, x: c.x + c.w + GAP.area, y: c.y } : null;
+  };
+  const to = off();
+  if (to) go(["place", `--nodes=${view}`, `--x=${to.x}`, `--y=${to.y}`]);
+  // A project not on screen answers a place it never makes ("that project is not on screen").
+  const still = to && off();
+  if (still) throw new NodetermError("canvas-call", `nodeterm did not move Your view: Your view is at ${still.at}, not at ${still.x},${still.y} beside the Executive chef frame. Show this project on screen, then run this again.`);
   return { view, made };
 }

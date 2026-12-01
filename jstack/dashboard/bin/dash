@@ -6,7 +6,8 @@
 //   dash config [--json]            the loaded config's kitchen, chef, port, modules and repo root
 //   dash install                    npm install, the design files, next build, and the owner key (dash key)
 //   dash key                        make the owner key if there is none
-//   dash start | stop | status
+//   dash start | stop | status      start, in a nodeterm node, opens a board already on the canvas again, as open
+//                                   --canvas does, as a restart leaves it read only
 //   dash open [--canvas]            open the page holding the owner key (macOS asks you for it); --canvas opens it
 //                                   in the chef's canvas, in the Your view frame, in place of a display window there,
 //                                   beside the Executive chef frame (each made when missing), the cooks tidied below
@@ -384,6 +385,9 @@ async function chef() {
   return { canvas, kitchen };
 }
 
+/** Whether canvas node `n` is this kitchen's display: a page at its address, or titled for its kitchen. */
+const board = (c, n) => ["web", "browser"].includes(n.kind) && (n.title.includes(new URL(where(c).url).host) || n.title.endsWith(` · ${c.kitchen}`));
+
 /** Opens the display in the chef's canvas holding the owner key (CANVAS-3 in canvas.ts): in his Your view frame,
  *  2088 by 1104, beside the Executive chef frame, making either frame when the canvas has none; it closes a display
  *  window already in Your view (it may hold no key), then tidies the cooks under both. Both frames are this
@@ -393,8 +397,7 @@ async function openInCanvas(c, at) {
   const { canvas: cv, kitchen } = await chef();
   const run = (args) => canvas(...args);
   const before = cv.list(run);
-  const host = new URL(at).host;
-  const display = (n) => ["web", "browser"].includes(n.kind) && (n.title.includes(host) || n.title.endsWith(` · ${c.kitchen}`));
+  const display = (n) => board(c, n);
   const session = process.env.NODETERM_NODE_ID ?? null;
   const frame = cv.topOf(before, { session, display }).view;
   const old = frame ? before.filter((n) => n.parent === frame.id && display(n)) : [];
@@ -441,6 +444,14 @@ async function open(c, args = []) {
   console.log(`opened ${url} holding the owner key for that tab`);
 }
 
+// Requirement: DASH-59 A restart never leaves a read-only board on the canvas
+// A restarted display holds no owner key for a page it served before, so its board window on the canvas shows read
+// only. `dash start`, run in a nodeterm node, SHALL open the display again as `dash open --canvas` does once it
+// answers, when this kitchen's board window is on the canvas, and MUST NOT read the owner key when none is.
+// Scenario: WHEN dash start runs with the board in Your view THEN the board is opened again with a fresh code, in place of the old, 2088 by 1104.
+// Scenario: WHEN dash start runs with no board on the canvas THEN it opens none and never reads the Keychain.
+// Relied on: DASH-59 dash start re-keys the board window open on the canvas and sizes it 2088 by 1104
+// Relied on: DASH-59 dash start with no board window on the canvas opens none and never reads the owner key
 async function start(c) {
   const w = where(c);
   const running = pidOf(w);
@@ -459,7 +470,12 @@ async function start(c) {
   fs.writeFileSync(w.pid, String(child.pid));
   child.unref();
   for (let i = 0; i < 150; i++) {
-    if (await answers(w.url)) return console.log(`running, pid ${child.pid}: ${w.url}\nlog: ${w.log}`);
+    if (await answers(w.url)) {
+      console.log(`running, pid ${child.pid}: ${w.url}\nlog: ${w.log}`);
+      // Outside a nodeterm node (launchd at login) there is no canvas to ask, and nobody to answer the Keychain.
+      if (process.env.NODETERM_NODE_ID && (await chef()).canvas.list((args) => canvas(...args)).some((n) => board(c, n))) await open(c, ["--canvas"]);
+      return;
+    }
     if (!alive(child.pid)) break;
     await new Promise((r) => setTimeout(r, 100));
   }
