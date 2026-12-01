@@ -34,7 +34,7 @@ A change to a shared part lands in jstack with its tests, and passes against eve
 
 ## Where it runs
 
-On your own machines first. Every cook works in a sandbox the kitchen writes and no cook relaxes: its own station, the package registries and GitHub, and nothing else, not your home folder, your secrets or another station. Heavy builds go to Macs you already own, set up as self-hosted runners. A self-hosted runner never serves a public repo, because a fork's pull request could run code on your machine. The cloud only does what your Macs can't, like a Windows check, at a cost you know before the run.
+On your own machines first. Every cook works in a sandbox the kitchen writes and no cook relaxes: its own station, the package registries and GitHub, and nothing else, not your home folder, your secrets or another station. A station holds its own copy of each submodule your checkout has set up, sharing your submodule's history, so landing a slice moves your submodule first and then your repo. Heavy builds go to Macs you already own, set up as self-hosted runners. A self-hosted runner never serves a public repo, because a fork's pull request could run code on your machine. The cloud only does what your Macs can't, like a Windows check, at a cost you know before the run.
 
 {% drawing "drawings/jstack/where-to-cook.svg" %}
 

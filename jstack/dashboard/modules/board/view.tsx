@@ -8,7 +8,7 @@
 // words, what done means (each check with the agent's claim and the human's verdict), the agents' suggestions to
 // accept or reject, and the log. The rules (Ready needs a check, Done needs every check passed) are core/cards';
 // a refused write says why.
-import { ArrowUpDown, Bot, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Ellipsis, Hand, ListFilter, Search, X } from "lucide-react";
+import { Bot, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Ellipsis, Hand, Search, X } from "lucide-react";
 import { createContext, type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -31,6 +31,7 @@ import {
   liveOf,
   matches,
   passed,
+  latest,
   plainLog,
   priorityOf,
   type Prefs,
@@ -46,6 +47,7 @@ import {
   wordsOf,
 } from "./face";
 import type { Board } from "./index";
+import type { Change } from "./history";
 import type { Line, Part } from "./line";
 import "./board.css";
 
@@ -67,18 +69,27 @@ const NONE: Record<Status, string> = {
 // was the default.
 const PREFS = "dash.board.2";
 const FIND = "dash.board.find";
+/** When the chef last opened History, per browser: changes after it count as new in the top bar. */
+const HISTORY_SEEN = "dash.board.history-seen";
 /** The search filters once per burst of keys, as makersketch's does. */
 const SEARCH_MS = 150;
 /** How long a typed id waits for a longer one (PS-1, then PS-12). */
 const TYPED_MS = 800;
+/** How many cards Waiting on you lists before "Show all". */
+const ASKS_SHOWN = 6;
+/** A lane verdict older than this is history, not news. */
+const DAY = 24 * 3_600_000;
 
 const at = (hash: string) => decodeURIComponent(/^#board\/(.+)$/.exec(hash)?.[1] ?? "") || null;
 const plain = (e: KeyboardEvent | globalThis.KeyboardEvent) => !(e.metaKey || e.ctrlKey || e.altKey);
 
-export default function BoardView({ section: s, write }: ViewProps<Board>) {
+export default function BoardView({ section: s, write: send }: ViewProps<Board>) {
   // The open card lives in the hash (#board/PS-12), so a link opens it and Back closes it.
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [allAsks, setAllAsks] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [historySeen, setHistorySeen] = useState(0);
   const [said, setSaid] = useState<Said>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [over, setOver] = useState<Status | null>(null);
@@ -95,7 +106,17 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   const field = useRef<HTMLInputElement>(null);
   const later = useRef<ReturnType<typeof setTimeout>>(undefined);
   const ids = useRef<string[]>([]);
-  const cards = s.ok ? s.cards : [];
+  // Each card as its last write's reply left it, until the stream shows it as new or newer: the chef sees what he
+  // did at once, never at the stream's next tick.
+  const [fresh, setFresh] = useState<ReadonlyMap<string, Card>>(new Map());
+  const write: Write = async (action, input) => {
+    const r = await send(action, input);
+    const made = r.ok && Array.isArray(r.value) ? (r.value as Card[]) : [];
+    if (made.length) setFresh((m) => new Map([...m, ...made.map((c) => [c.id, c] as const)]));
+    return r;
+  };
+  const cards = s.ok ? latest(s.cards, fresh) : [];
+  const unseen = s.history.filter((h) => Date.parse(h.at) > historySeen).length;
   ids.current = cards.map((c) => c.id);
 
   const set = (p: Partial<Prefs>) =>
@@ -124,6 +145,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
       const f = sessionStorage.getItem(FIND) ?? "";
       setFind(f);
       setQuery(f);
+      setHistorySeen(Number(localStorage.getItem(HISTORY_SEEN)) || 0);
     } catch {}
     const read = () => setOpen(at(location.hash));
     let typed = "";
@@ -158,7 +180,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   // A jump lands once the card is drawn: in view, focused and flashed.
   useEffect(() => {
     if (!jumped) return;
-    const el = document.querySelector<HTMLElement>(`.board-main [data-card]:not([data-copy])[data-id="${CSS.escape(jumped.id)}"]`);
+    const el = document.querySelector<HTMLElement>(`.board-main [data-card][data-id="${CSS.escape(jumped.id)}"]`);
     if (!el) return;
     el.scrollIntoView({ block: "center", inline: "nearest" });
     el.focus({ preventScroll: true });
@@ -248,9 +270,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
   const lanesShown = STATUSES.filter((st) => st !== "done" || doneShown);
   const line = s.line;
   const live = (c: Card) => liveOf(c, line?.cooks.ok ? line.cooks.value : [], line?.plates.ok ? line.plates.value : []);
-  const face = (c: Card, tab: boolean, copy?: boolean) => (
-    <Face key={c.id} c={c} tab={tab} copy={copy} compact={prefs.compact} live={live(c)} onOpen={show} onMove={move} onMenu={menu} />
-  );
+  const face = (c: Card, tab: boolean) => <Face key={c.id} c={c} tab={tab} compact={prefs.compact} live={live(c)} onOpen={show} onMove={move} onMenu={menu} />;
   /** The card's More menu: copy its id or path, or (the chef's, with the owner key) archive it or bring it back. */
   const menu = async (c: Card, what: More) => {
     if (what === "id" || what === "path") return void (what === "id" ? copy(c.id, c.id) : copy(c.file, `${c.id}'s path`));
@@ -307,7 +327,6 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
           {missed && <span className="board-said bad">No card {missed}</span>}
         </form>
         <div className="board-group" role="group" aria-label="Filter">
-          <ListFilter aria-hidden size={16} />
           <Menu label="Area" value={prefs.area} options={[{ value: "", label: "Every area" }, ...areas.map((a) => ({ value: a, label: a }))]} onChange={(area) => set({ area })} />
           <Toggle on={prefs.needs} onChange={(needs) => set({ needs })}>
             Needs me
@@ -322,7 +341,6 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
           )}
         </div>
         <div className="board-group" role="group" aria-label="View">
-          <ArrowUpDown aria-hidden size={16} />
           <Menu<SortKey> label="Sort" value={prefs.sort} options={Object.entries(SORTS).map(([k, v]) => ({ value: k as SortKey, label: v.name }))} onChange={(sort) => set({ sort })} />
           <Toggle on={prefs.compact} onChange={(compact) => set({ compact })}>
             Compact
@@ -335,6 +353,22 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
           </Toggle>
         </div>
         <div className="board-group" role="group" aria-label="Make">
+          {/* What the executive chef changed for the chef, with Undo; the count is what came since he last looked. */}
+          <button
+            type="button"
+            className="board-tool"
+            aria-haspopup="dialog"
+            onClick={() => {
+              const now = Date.now();
+              setHistory(true);
+              setHistorySeen(now);
+              try {
+                localStorage.setItem(HISTORY_SEEN, String(now));
+              } catch {}
+            }}
+          >
+            History{unseen > 0 && <b className="board-new">{unseen} new</b>}
+          </button>
           <button type="button" className="board-tool primary" disabled={ro} onClick={() => setAdding(true)}>
             New idea
           </button>
@@ -366,7 +400,22 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
                 {strip.length ? (
                   <>
                     <p className="board-todo">{todoOf(strip)}.</p>
-                    <ul>{strip.map((c) => face(c, true, true))}</ul>
+                    {/* One line a card, in words: what it wants, then its title, its id last. The card itself is in
+                        its lane, so its face is not drawn twice. The first rows, then the rest on asking. */}
+                    <ul className="board-asks-list">
+                      {(allAsks ? strip : strip.slice(0, ASKS_SHOWN)).map((c) => (
+                        <li key={c.id}>
+                          <button type="button" className="board-ask" onClick={() => show(c.id)}>
+                            <b>{asksOf(c).map((a) => a.what).join("; ")}</b> {c.title} <code className="board-id">{c.id}</code>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {strip.length > ASKS_SHOWN && (
+                      <button type="button" className="board-link" onClick={() => setAllAsks(!allAsks)}>
+                        {allAsks ? "Show fewer" : `Show all ${strip.length}`}
+                      </button>
+                    )}
                   </>
                 ) : (
                   <p className="board-none">Nothing waits on you{none}: no card to approve or mark Done, no check to accept or sign off, no suggestion to answer.</p>
@@ -375,11 +424,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
               {prefs.view === "list" ? (
                 <List cards={lanesShown.flatMap((st) => shown.filter((c) => c.status === st))} onOpen={show} />
               ) : (
-                <div
-                  className="board-lanes"
-                  ref={lanes}
-                  style={{ "--cols": lanesShown.map((st) => (shown.some((c) => c.status === st) ? "minmax(0, 2fr)" : "minmax(0, 1fr)")).join(" ") } as CSSProperties}
-                >
+                <div className="board-lanes" ref={lanes} style={{ "--lanes": lanesShown.length } as CSSProperties}>
                   {lanesShown.map((st) => {
                     const here = shown.filter((c) => c.status === st);
                     return (
@@ -400,7 +445,6 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
                   })}
                 </div>
               )}
-              <p className="board-keys">/ searches. Type a card&rsquo;s id to jump to it. n adds an idea. Enter opens a card; [ and ] move it, or drag it.</p>
             </>
           )}
         </div>
@@ -417,6 +461,7 @@ export default function BoardView({ section: s, write }: ViewProps<Board>) {
         />
       )}
       {card && <Sheet key={card.id} c={card} chef={s.ok ? s.chef : ""} write={write} onClose={() => show(null)} onMove={move} onSaid={setSaid} />}
+      {history && <HistorySheet changes={s.history} write={write} onClose={() => setHistory(false)} />}
     </ReadOnly.Provider>
   );
 }
@@ -572,20 +617,19 @@ function Progress({ c }: { c: Card }) {
 
 /** What a card's More menu does. */
 type More = "id" | "path" | "archive" | "unarchive";
-type FaceProps = { c: Card; tab: boolean; copy?: boolean; compact: boolean; live: Live; onOpen: (id: string) => void; onMove: Move; onMenu: (c: Card, what: More) => void };
+type FaceProps = { c: Card; tab: boolean; compact: boolean; live: Live; onOpen: (id: string) => void; onMove: Move; onMenu: (c: Card, what: More) => void };
 
-/** A card on the board: its id, its priority, what is for you, More and its lane on the head; the title in two
- *  lines; the live line from the kitchen's records; its checks as segments; who is on it. Compact off adds its words
- *  and checks. Its copy in Waiting on you is short: id, priority, title and, in words, what waits on the chef. */
-function Face({ c, tab, copy, compact, live, onOpen, onMove, onMenu }: FaceProps) {
+/** A card on the board: its id, its priority and what is for you on the head, with More and its lane beside them
+ *  while the pointer or keyboard is on the card; the whole title; the live line while an agent works it; its checks
+ *  as segments; who is on it. Compact off adds its words and checks. */
+function Face({ c, tab, compact, live, onOpen, onMove, onMenu }: FaceProps) {
   const asks = asksOf(c);
   const n = forYou(c);
   const pri = priorityOf(c);
   return (
     <li
-      className={`board-card sk${n ? " tint needs" : ""}${compact ? "" : " full"}`}
+      className={`board-card sk${n ? " needs" : ""}${compact ? "" : " full"}`}
       data-card
-      data-copy={copy ? "" : undefined}
       data-id={c.id}
       tabIndex={tab ? 0 : -1}
       draggable={!useContext(ReadOnly)}
@@ -600,28 +644,26 @@ function Face({ c, tab, copy, compact, live, onOpen, onMove, onMenu }: FaceProps
             {pri.proposed && <small> proposed</small>}
           </span>
         )}
-        {n > 0 && !copy && (
+        {n > 0 && (
           <button type="button" className="board-for-you" data-tip={asks.map((a) => a.what).join("; ")} onClick={() => onOpen(c.id)}>
             {n} for you
           </button>
         )}
-        {!copy && (
-          <span className="board-controls">
-            <Menu<More | "">
-              label={`${c.id} more`}
-              className="board-more"
-              value=""
-              options={[
-                { value: "id", label: "Copy id" },
-                { value: "path", label: "Copy path" },
-                c.archived ? { value: "unarchive", label: "Bring back from the archive" } : { value: "archive", label: "Archive" },
-              ]}
-              onChange={(v) => v && onMenu(c, v)}
-              trigger={<Ellipsis aria-hidden size={14} strokeWidth={2} />}
-            />
-            <LaneMove c={c} onMove={onMove} />
-          </span>
-        )}
+        <span className="board-controls">
+          <Menu<More | "">
+            label={`${c.id} more`}
+            className="board-more"
+            value=""
+            options={[
+              { value: "id", label: "Copy id" },
+              { value: "path", label: "Copy path" },
+              c.archived ? { value: "unarchive", label: "Bring back from the archive" } : { value: "archive", label: "Archive" },
+            ]}
+            onChange={(v) => v && onMenu(c, v)}
+            trigger={<Ellipsis aria-hidden size={14} strokeWidth={2} />}
+          />
+          <LaneMove c={c} onMove={onMove} />
+        </span>
       </div>
       <p className="board-title">
         {c.archived && (
@@ -631,46 +673,38 @@ function Face({ c, tab, copy, compact, live, onOpen, onMove, onMenu }: FaceProps
         )}
         {c.title}
       </p>
-      {copy && (
-        <p className="board-wants">
-          <b>For you</b> {asks.map((a) => a.what).join("; ")}
+      {/* The live line only while an agent works the card: on an idea or a ready card the lane already says it all. */}
+      {(c.status === "doing" || c.status === "review") && (live.text || live.last) && (
+        <p className="board-live">
+          <b>Live</b> {live.text}
+          {live.text && live.last && " · "}
+          {live.last && (
+            <>
+              {live.last.by} {live.last.text}, <Age since={Date.parse(live.last.at)} />
+            </>
+          )}
         </p>
       )}
-      {copy ? null : (
-        <>
-          {(live.text || live.last) && (
-            <p className="board-live">
-              <b>Live</b> {live.text}
-              {live.text && live.last && " · "}
-              {live.last && (
-                <>
-                  {live.last.by} {live.last.text}, <Age since={Date.parse(live.last.at)} />
-                </>
-              )}
-            </p>
-          )}
-          {!compact && c.body.trim() && <p className="board-about">{c.body.trim().split(/\n\s*\n/)[0]}</p>}
-          {!compact && c.acceptance.length > 0 && (
-            <p className="board-about">
-              <b>Done when</b> {c.acceptance.map((i) => i.text).join("; ")}
-            </p>
-          )}
-          <Progress c={c} />
-          <p className="board-foot">
-            {c.agent && (
-              <span className="board-who">
-                <Bot aria-hidden size={14} strokeWidth={2.2} /> {c.agent}
-              </span>
-            )}
-            <span className="board-area">{c.area}</span>
-            {c.estimate && (
-              <span className="board-size" data-tip={`${c.estimate.confidence ? "Estimated" : "Sized"} ${sizeOf(c.estimate)}`}>
-                {c.estimate.range.replace("-", "–")}%
-              </span>
-            )}
-          </p>
-        </>
+      {!compact && c.body.trim() && <p className="board-about">{c.body.trim().split(/\n\s*\n/)[0]}</p>}
+      {!compact && c.acceptance.length > 0 && (
+        <p className="board-about">
+          <b>Done when</b> {c.acceptance.map((i) => i.text).join("; ")}
+        </p>
       )}
+      <Progress c={c} />
+      <p className="board-foot">
+        {c.agent && (
+          <span className="board-who">
+            <Bot aria-hidden size={14} strokeWidth={2.2} /> {c.agent}
+          </span>
+        )}
+        <span className="board-area">{c.area}</span>
+        {c.estimate && (
+          <span className="board-size" data-tip={`${c.estimate.confidence ? "Estimated" : "Sized"} ${sizeOf(c.estimate)}`}>
+            {c.estimate.range.replace("-", "–")}%
+          </span>
+        )}
+      </p>
     </li>
   );
 }
@@ -839,7 +873,12 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
         <h3 id="board-plates">Independent checks</h3>
         {show(l.plates, (v) => {
           if (!v.length) return <p className="board-none">No one has checked a plate yet.</p>;
-          const trouble = v.filter((p) => p.verdict !== "PASS");
+          // Trouble is news while a cook still works its slice; once none does, it was fixed or handed on, and it
+          // folds away with the passes. With no cooks to read, the last day's trouble stands in.
+          const working = l.cooks.ok ? new Set(l.cooks.value.filter((c) => c.state !== "done" && c.state !== "ended").map((c) => c.name.toUpperCase())) : null;
+          const live = (p: (typeof v)[number]) => (working ? working.has(p.slice.toUpperCase()) : !!p.at && at - Date.parse(p.at) < DAY);
+          const trouble = v.filter((p) => p.verdict !== "PASS" && live(p));
+          const older = v.filter((p) => p.verdict !== "PASS" && !live(p));
           const passed = v.filter((p) => p.verdict === "PASS");
           // The slice and commit follow the words, small, for the reader who wants them.
           const code = (p: (typeof v)[number]) => {
@@ -857,6 +896,20 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
                     </li>
                   ))}
                 </ul>
+              )}
+              {older.length > 0 && (
+                <details className="board-group-line">
+                  <summary>
+                    <b>Earlier trouble</b> ({older.length})
+                  </summary>
+                  <ul className="board-names">
+                    {older.map((p) => (
+                      <li key={p.slice}>
+                        {p.title ?? NO_BRIEF} <span className="board-state">{VERDICT_WORD[p.verdict]}</span> {code(p)}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
               {passed.length > 0 && (
                 <details className="board-group-line">
@@ -979,6 +1032,67 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
           </button>
         </footer>
       </form>
+    </dialog>
+  );
+}
+
+/** What the executive chef changed on the board for the chef, newest first, each with Undo (BOARD-11). */
+function HistorySheet({ changes, write, onClose }: { changes: Change[]; write: Write; onClose: () => void }) {
+  const ro = useContext(ReadOnly);
+  const { ref, away } = useModal(true);
+  const [why, setWhy] = useState("");
+  // Undone here: said at once, before the next read of the history catches up.
+  const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
+  const undo = async (sha: string) => {
+    const r = await write("undo", { sha });
+    setWhy(r.ok ? "" : r.why);
+    if (r.ok) setUndone((u) => new Set([...u, sha]));
+  };
+  return (
+    <dialog ref={ref} className="board-sheet" tabIndex={-1} aria-labelledby="board-history" onClose={onClose} {...away}>
+      <div className="board-paper sk">
+        <header>
+          <h2 id="board-history">History</h2>
+          <p className="board-meta">What the executive chef changed on the board for you, newest first. Undo puts the cards back as they were before it.</p>
+        </header>
+        {why && (
+          <p className="board-why" role="alert">
+            Not undone: {why}
+          </p>
+        )}
+        <div className="board-scroll">
+          {changes.length ? (
+            <ul className="board-checks">
+              {changes.map((c) => (
+                <li key={c.sha} className="board-check proposed">
+                  <p>
+                    {c.by} {c.what}
+                  </p>
+                  <p className="board-meta">
+                    <Age since={Date.parse(c.at)} /> · <code>{c.sha.slice(0, 7)}</code>
+                  </p>
+                  <p className="board-actions">
+                    {c.undone || undone.has(c.sha) ? (
+                      <span className="board-meta">Undone</span>
+                    ) : (
+                      <button type="button" className="btn small" disabled={ro} onClick={() => undo(c.sha)}>
+                        <span>Undo</span>
+                      </button>
+                    )}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="board-none">The executive chef has changed nothing on the board yet.</p>
+          )}
+        </div>
+        <footer className="board-actions">
+          <button type="button" className="btn small ghost board-close" onClick={() => ref.current?.close()}>
+            <span>Close</span>
+          </button>
+        </footer>
+      </div>
     </dialog>
   );
 }
@@ -1400,9 +1514,9 @@ function EditWords({ c, act, onDone }: { c: Card; act: Act; onDone: () => void }
   const [body, setBody] = useState(c.body);
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    // `was`: a save never overwrites words changed since this form opened.
-    if (title.trim() !== c.title && !(await act("edit", { field: "title", was: c.title, to: title.trim() })).ok) return;
-    if (body !== c.body && !(await act("edit", { field: "body", was: c.body, to: body })).ok) return;
+    // `was`: a save never overwrites words changed since this form opened. Title and words go as one write.
+    const edits = { ...(title.trim() !== c.title && { title: { was: c.title, to: title.trim() } }), ...(body !== c.body && { body: { was: c.body, to: body } }) };
+    if (Object.keys(edits).length && !(await act("edit", edits)).ok) return;
     onDone();
   };
   return (
@@ -1437,13 +1551,11 @@ function Split({ c, write, act, onWhy, onDone }: { c: Card; write: Write; act: A
   const [f, setF] = useState({ stays: c.body, title: "", moves: "" });
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const made = await write("create", { area: c.area, title: f.title.trim(), body: f.moves });
+    // Two cards, so two writes, one each: the new card says where it came from as it is made.
+    const made = await write("create", { area: c.area, title: f.title.trim(), body: f.moves, from: c.id });
     if (!made.ok || !made.text) return onWhy(made.ok ? "no id came back" : made.why);
     const id = made.text;
-    const logged = await write("log", { id, text: `split from ${c.id}` });
-    if (!logged.ok) return onWhy(`${id} added, but ${logged.why}`);
-    if (f.stays !== c.body && !(await act("edit", { field: "body", was: c.body, to: f.stays })).ok) return;
-    if ((await act("log", { text: `split into ${id}` })).ok) onDone(id);
+    if ((await act("split", { into: id, ...(f.stays !== c.body && { body: { was: c.body, to: f.stays } }) })).ok) onDone(id);
   };
   return (
     <form className="board-edit" onSubmit={save}>

@@ -69,3 +69,17 @@ test("a click outside closes the New idea form while it is empty, and keeps what
   await expect(form).toBeVisible();
   await expect(form.getByLabel("Title")).toHaveValue("Half a thought");
 });
+
+test("History opens from the top bar, says what the executive chef changed, and closes on a click outside", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#board");
+  const sheet = page.locator("dialog.board-sheet");
+  await page.getByRole("button", { name: /^History/ }).click();
+  await expect(sheet.getByRole("heading", { name: "History" })).toBeVisible();
+  // The sample kitchen is not its own git repo, so its executive chef has changed nothing: said in words.
+  await expect(sheet).toContainText("The executive chef has changed nothing on the board yet.");
+  await page.screenshot({ path: test.info().outputPath("history-1440.png") });
+  const box = (await sheet.locator(".board-paper").boundingBox())!;
+  await page.mouse.click(box.x / 2, box.y + box.height / 2);
+  await expect(sheet).toBeHidden();
+});

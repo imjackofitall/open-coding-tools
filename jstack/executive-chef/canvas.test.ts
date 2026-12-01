@@ -1,8 +1,8 @@
-// What would put a cook where the chef can't find it: a window the wrong size, a new area's frame left beside the
-// executive chef instead of at the end of the area row, a frame that grew overlapping the next, a bigger executive
-// chef window overlapping the row, the executive chef's or the chef's view's windows resized, or a label the canvas
-// cuts. Pure parts read from a real `list --geometry on`, and the CLI against a stand-in nodeterm that answers as
-// the real one does.
+// What would put a cook where the chef can't find it, or move what is not open-cook's: a window the wrong size, a
+// new area's frame left beside the executive chef or on top of another frame instead of at the end of the area row,
+// a frame that grew overlapping the next, the executive chef's frame, the chef's view, a note or another kitchen's
+// window moved, or a label the canvas cuts. Pure parts read from a real `list --geometry on`, and the CLI against a
+// stand-in nodeterm that answers as the real one does.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { areaName, areas, nextSlot, parseList, placeCalls, windowCalls } from "./canvas.ts";
+import { areaName, areas, NodetermError, nextSlot, parseList, placeCalls, tidy, windowCalls } from "./canvas.ts";
 
 // The chef's canvas on 1 December, after decision 17: the executive chef at the size the chef gave it, top left.
 const LIST = `group-mx39i0ew-004fcbf0 [group] Executive chef @ 0,0 1560×1848
@@ -25,6 +25,8 @@ const CHEF = "group-mx39i0ew-004fcbf0";
 const VIEW = "group-mx39eqsy-bd0830dc";
 const DISPLAY = "group-mx3yx428-b37d2b35";
 const DOCS = "group-mx40v08o-e2441b7b";
+// What open-cook made there, as its records name them: the two area frames and their cooks' windows.
+const MINE = new Set([DISPLAY, "term-mx43qluj-2039793a", DOCS, "term-mx441ifu-df40a7a4"]);
 const place = (id: string, x: number, y: number) => ["place", `--nodes=${id}`, `--x=${x}`, `--y=${y}`];
 
 test("reads each node's place, size, frame and title from nodeterm's list", () => {
@@ -43,54 +45,60 @@ test("reads each node's place, size, frame and title from nodeterm's list", () =
   assert.equal(nodes.find((n) => n.id === VIEW)?.parent, null);
 });
 
-test("a canvas already in the layout moves nothing; no window in the top row is resized, the chef's view not arranged", () => {
+test("a canvas already in the layout moves nothing, and neither top frame is arranged", () => {
   const nodes = parseList(LIST);
-  assert.deepEqual(areas(nodes).map((a) => a.title), ["The display", "Docs"]);
-  assert.deepEqual(placeCalls(nodes), []);
-  // The executive chef's frame is fitted around its window, never the window resized.
+  assert.deepEqual(areas(nodes, MINE).map((a) => a.title), ["The display", "Docs"]);
+  assert.deepEqual(placeCalls(nodes, MINE), []);
   assert.deepEqual(
-    windowCalls(nodes).map((c) => c.join(" ")),
-    [CHEF, DISPLAY, DOCS].map((g) => `arrange --group=${g} --layout=row --gap=24`),
+    windowCalls(nodes, MINE).map((c) => c.join(" ")),
+    [DISPLAY, DOCS].map((g) => `arrange --group=${g} --layout=row --gap=24`),
   );
 });
 
-test("a bigger executive chef goes top left, the chef's view to its right, and the row below the taller of the two", () => {
+test("the area row sits 48 px under the lower of the executive chef and the chef's view, which never move", () => {
   // The old layout: the chef's view top left, the executive chef beside it, the row at a fixed 1248 under both.
   const old = LIST.replace("Executive chef @ 0,0", "Executive chef @ 1728,0")
     .replace("Your view @ 1608,0", "Your view @ 0,0")
     .replace("Docs @ 1152,1896", "Docs @ 1152,1248")
     .replace("The display @ 0,1896", "The display @ 0,1248");
-  assert.deepEqual(placeCalls(parseList(old)), [place(CHEF, 0, 0), place(VIEW, 1608, 0), place(DISPLAY, 0, 1896), place(DOCS, 1152, 1896)]);
+  assert.deepEqual(placeCalls(parseList(old), MINE), [place(DISPLAY, 0, 1896), place(DOCS, 1152, 1896)]);
   // A taller view sets the row.
   const tall = LIST.replace("Your view @ 1608,0 1680×1800", "Your view @ 1608,0 1680×2400");
-  assert.deepEqual(placeCalls(parseList(tall)), [place(DISPLAY, 0, 2448), place(DOCS, 1152, 2448)]);
-  // An executive chef the chef made wider moves the view along, tops aligned.
+  assert.deepEqual(placeCalls(parseList(tall), MINE), [place(DISPLAY, 0, 2448), place(DOCS, 1152, 2448)]);
+  // An executive chef the chef made wider moves nothing: the view is the chef's, not open-cook's.
   const wide = LIST.replace("Executive chef @ 0,0 1560×1848", "Executive chef @ 0,0 2000×1848");
-  assert.deepEqual(placeCalls(parseList(wide)), [place(VIEW, 2048, 0)]);
+  assert.deepEqual(placeCalls(parseList(wide), MINE), []);
 });
 
 test("a new area goes at the end of the row, 48 px on, its window sized 1028 by 1100", () => {
   const made = `${LIST}
 group-new1-00000001 [group] Board cards @ 3300,40 900×700
 term-new1-00000002 [terminal] Building: propose @ 3320,80 800×600 in group-new1-00000001 — WORKING`;
+  const mine = new Set([...MINE, "group-new1-00000001", "term-new1-00000002"]);
   const nodes = parseList(made);
   assert.deepEqual(nextSlot(nodes, "group-new1-00000001"), place("group-new1-00000001", 3336, 1896));
-  assert.deepEqual(windowCalls(nodes).filter((c) => c[0] === "resize"), [["resize", "--nodes=term-new1-00000002", "--width=1028", "--height=1100"]]);
-  assert.ok(windowCalls(nodes).some((c) => c.join(" ") === "arrange --group=group-new1-00000001 --layout=row --gap=24"));
+  assert.deepEqual(windowCalls(nodes, mine).filter((c) => c[0] === "resize"), [["resize", "--nodes=term-new1-00000002", "--width=1028", "--height=1100"]]);
+  assert.ok(windowCalls(nodes, mine).some((c) => c.join(" ") === "arrange --group=group-new1-00000001 --layout=row --gap=24"));
   // Once placed there, the row is in order and nothing else moves.
   const placed = parseList(made.replace("Board cards @ 3300,40 900×700", "Board cards @ 3336,1896 900×700"));
-  assert.deepEqual(areas(placed).map((a) => a.title), ["The display", "Docs", "Board cards"]);
-  assert.deepEqual(placeCalls(placed), []);
+  assert.deepEqual(areas(placed, mine).map((a) => a.title), ["The display", "Docs", "Board cards"]);
+  assert.deepEqual(placeCalls(placed, mine), []);
+});
+
+test("a new area lands after a frame open-cook did not make, not on top of it", () => {
+  // Only the new frame is open-cook's: The display and Docs came before its records did.
+  const nodes = parseList(`${LIST}\ngroup-new1-00000001 [group] Board cards @ 3300,40 900×700`);
+  assert.deepEqual(nextSlot(nodes, "group-new1-00000001"), place("group-new1-00000001", 3336, 1896));
 });
 
 test("a frame that drifted out of the row goes back to its place in it, not to the end", () => {
   const nodes = parseList(LIST.replace("Docs @ 1152,1896", "Docs @ 1152,1872"));
-  assert.deepEqual(placeCalls(nodes), [place(DOCS, 1152, 1896)]);
+  assert.deepEqual(placeCalls(nodes, MINE), [place(DOCS, 1152, 1896)]);
 });
 
 test("a frame that grows pushes the frames after it along, keeping the 48 px gap", () => {
   const nodes = parseList(LIST.replace("The display @ 0,1896 1104×1200", "The display @ 0,1896 1500×1200"));
-  assert.deepEqual(placeCalls(nodes), [place(DOCS, 1548, 1896)]);
+  assert.deepEqual(placeCalls(nodes, MINE), [place(DOCS, 1548, 1896)]);
 });
 
 test("an area's name fits the frame's label: 20 characters at most, no prefix", () => {
@@ -100,8 +108,55 @@ test("an area's name fits the frame's label: 20 characters at most, no prefix", 
   assert.throws(() => areaName(""), /20 characters/);
 });
 
+// The chef's canvas shared with another kitchen: the chef's note at the top, another kitchen's executive chef, and
+// a note the chef dropped into Docs. The display has drifted, so tidy has something to move.
+const NOTE = "sticky-mx50cccc-00000003";
+const OTHER = "group-mx50dddd-00000004";
+const OTHER_TERM = "term-mx50eeee-00000005";
+const IN_DOCS = "sticky-mx50ffff-00000006";
+const SHARED = `${LIST.replace("The display @ 0,1896", "The display @ 0,1700")}
+${NOTE} [sticky] Tomorrow @ 3400,0 300×300
+${OTHER} [group] Executive chef @ 5000,0 1560×1848
+${OTHER_TERM} [terminal] Executive chef @ 5028,62 1488×1752 in ${OTHER} — WORKING
+${IN_DOCS} [sticky] Ask the chef @ 2400,1958 300×300 in ${DOCS}`;
+
+// An in-process stand-in nodeterm: answers `list` from the canvas it keeps, records every call, and lets a changing
+// call shove a node aside, as a side effect, when `push` says so.
+function canvasOf(text: string, push = (t: string, _c: string[]) => t) {
+  const calls: string[] = [];
+  const run = (c: string[]) => {
+    calls.push(c.join(" "));
+    if (c[0] === "list") return text;
+    text = push(text, c);
+    return "ok\n";
+  };
+  return { run, calls, changes: () => calls.filter((c) => !c.startsWith("list")) };
+}
+
+test("CANVAS-1 tidy leaves a sticky note and another kitchen's window where they are", () => {
+  const s = canvasOf(SHARED);
+  tidy(s.run, false, MINE);
+  // Docs holds the chef's note, so arranging or moving it would move the note: it is left as it is.
+  assert.deepEqual(s.changes(), [`arrange --group=${DISPLAY} --layout=row --gap=24`, place(DISPLAY, 0, 1896).join(" ")]);
+  for (const id of [NOTE, OTHER, OTHER_TERM, IN_DOCS, DOCS, CHEF, VIEW]) assert.ok(!s.changes().some((c) => c.includes(id)), id);
+  // Every change runs between two lists of the canvas.
+  assert.deepEqual(s.calls.slice(0, 4), ["list --geometry=on", "list --geometry=on", `arrange --group=${DISPLAY} --layout=row --gap=24`, "list --geometry=on"]);
+});
+
+test("CANVAS-1 a call that moves a node open-cook did not make fails naming it", () => {
+  // nodeterm shoves the chef's note down when The display is arranged.
+  const s = canvasOf(SHARED, (t, c) => (c[0] === "arrange" ? t.replace("Tomorrow @ 3400,0", "Tomorrow @ 3400,96") : t));
+  assert.throws(
+    () => tidy(s.run, false, MINE),
+    (e) => e instanceof NodetermError && e.code === "moved-other" && e.message.includes(`${NOTE} "Tomorrow" from 3400,0 300×300 to 3400,96 300×300`),
+  );
+  // Nothing is moved after it: The display stays where it drifted to.
+  assert.deepEqual(s.changes(), [`arrange --group=${DISPLAY} --layout=row --gap=24`]);
+});
+
 // A stand-in nodeterm that records every call and answers `list` from a canvas file. It refuses to arrange an empty
-// group, as nodeterm does, and refuses every place once `refuse-place` exists.
+// group, as nodeterm does, and refuses every place once `refuse-place` exists. Its home is a git checkout holding
+// open-cook's records, as a kitchen's main checkout does, and tidy runs there.
 const EMPTY = "group-empty-00000001";
 const STAND_IN = `echo "$*" >>"$HOME/calls"
 case "$1" in
@@ -111,6 +166,11 @@ case "$1" in
 esac
 exit 0
 `;
+const RECORDS = [
+  { slice: "CS1", node: "term-mx43qluj-2039793a", title: "Fixing: the card sheet", frame: DISPLAY },
+  { slice: "DC1", node: "term-mx441ifu-df40a7a4", title: "Refining: the jstack docs", frame: DOCS },
+  { slice: "TS1", node: "term-gone-00000009", title: "Tasting", frame: EMPTY },
+];
 function tidyWith(list: string, refusePlace = false) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "tidy-"));
   try {
@@ -119,21 +179,26 @@ function tidyWith(list: string, refusePlace = false) {
     fs.writeFileSync(shim, STAND_IN);
     fs.writeFileSync(path.join(home, "list"), `${list}\n`);
     if (refusePlace) fs.writeFileSync(path.join(home, "refuse-place"), "");
+    assert.equal(spawnSync("git", ["init", "-q", home]).status, 0);
+    const nodes = path.join(home, ".scratch/orchestration/nodes");
+    fs.mkdirSync(nodes, { recursive: true });
+    for (const r of RECORDS) fs.writeFileSync(path.join(nodes, `${r.slice}.json`), `${JSON.stringify(r)}\n`);
     const jstack = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
-    const r = spawnSync(process.execPath, [jstack, "canvas", "tidy", "--json"], { encoding: "utf8", env: { ...process.env, HOME: home } });
+    const r = spawnSync(process.execPath, [jstack, "canvas", "tidy", "--json"], { cwd: home, encoding: "utf8", env: { ...process.env, HOME: home } });
     return { code: r.status, env: JSON.parse(r.stdout), calls: fs.readFileSync(path.join(home, "calls"), "utf8").trim().split("\n") };
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
 }
 
-test("tidy on the canvas as it is now fits the executive chef's frame, arranges each area, and moves no frame", () => {
+test("tidy on the canvas as it is now arranges each of open-cook's areas, each between two lists, and moves no frame", () => {
   const r = tidyWith(LIST);
   assert.equal(r.code, 0, JSON.stringify(r.env));
+  const listed = "list --geometry=on";
   assert.deepEqual(r.calls, [
-    "list --geometry=on",
-    ...[CHEF, DISPLAY, DOCS].map((g) => `arrange --group=${g} --layout=row --gap=24`),
-    "list --geometry=on",
+    listed,
+    ...[DISPLAY, DOCS].flatMap((g) => [listed, `arrange --group=${g} --layout=row --gap=24`, listed]),
+    listed,
   ]);
 });
 
@@ -145,10 +210,10 @@ test("an empty area frame is skipped: never arranged, never placed, never closed
 });
 
 test("a refused canvas call is reported as nodeterm's refusal, not as a missing agent node", () => {
-  const r = tidyWith(LIST.replace("Executive chef @ 0,0", "Executive chef @ 1728,0"), true);
+  const r = tidyWith(LIST.replace("Docs @ 1152,1896", "Docs @ 1152,1872"), true);
   assert.equal(r.code, 2);
   const [e] = r.env.errors;
   assert.equal(e.code, "canvas-call");
-  assert.equal(e.message, `nodeterm place --nodes=${CHEF} --x=0 --y=0 failed: place: no such node`);
+  assert.equal(e.message, `nodeterm place --nodes=${DOCS} --x=1152 --y=1896 failed: place: no such node`);
   assert.doesNotMatch(e.fix, /agent node/);
 });

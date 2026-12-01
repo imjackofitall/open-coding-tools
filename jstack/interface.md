@@ -96,6 +96,7 @@ Agents work the board through `node kitchen/cli/jstack.ts card`, which every kit
 | `card suggest <id> --words <text> [--slice <line>]…` or `card suggest <id> --slice <line>…` | suggests new words for the card: `--words` (with its slices) as a whole new body, or `--slice` alone as a new slices list in the card's own words. When the chef accepts, they replace his words and are his from then on; accepting needs the owner key. A newer suggestion closes the agent's open one as replaced |
 | `card review <id>` | hands a Doing card back to a human once every item has a claim |
 | `card log <id> <text>` | adds one line to the card's log |
+| `card merge <into> <from> --chef <name>` | the executive chef's: one commit in which `<into>` takes `<from>`'s words and checks and `<from>` is archived. His verbs (card decision 18) also include `card split <id> --title <line> [--words <text>] [--keep <text>]`, `card edit <id> [--title <line>] [--words <text>]`, `card archive <id> [--back]`, `card priority <id> P0-P3\|none`, `card size <id> <range>`, `card decide <id> <suggestion> accept\|reject`, `card move <id> <lane>` (an idea to ready is approved, its proposed checks accepted) and `card undo <commit>`; each needs `--chef <name>`, is signed as him, and shows in the board's History, where the chef can undo it. He never gives a verdict |
 
 ### Committing
 
@@ -178,7 +179,7 @@ The tool-call gates are in `kitchen/hooks/`. Each exits 2 to block, with the rea
 
 A card is one piece of work on [the board](../docs/jstack/board.md), and only you may move it to Ready or Done. Git's `commit-msg` gate holds that line.
 
-A card's proof is a `Card-Write:` line in the commit message, an HMAC over the change keyed by `.git/jstack/card.key`, which only `jstack card` and the display write. A change only a human makes also needs a `Card-Owner:` line, signed with the owner key. Those changes are:
+A card's proof is a `Card-Write:` line in the commit message, an HMAC over the change keyed by `.git/jstack/card.key`, which only `jstack card` and the display write. A change only a human makes also needs a `Card-Owner:` line, signed with the owner key, or, for any of them but a verdict, the executive chef's `Card-Chef:` line (an HMAC keyed by `.git/jstack/chef.key`) and `Card-By: <name>`, which the board's History lists. Those changes are:
 
 - a new card, other than an agent's proposed idea (an idea with its agent set, no priority, no acceptance items, no suggestions but its agent's open suggested checks, and no size but its agent's estimate);
 - a move to Ready, Done or Idea;

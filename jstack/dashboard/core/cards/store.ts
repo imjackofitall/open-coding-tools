@@ -6,6 +6,7 @@
 // re-reads it and tries once more, the rules checked again on the newer card; then it refuses.
 // In a kitchen that keeps its cards in git, every write is then its own commit, with its proof (proof.ts); when
 // git refuses it, the card goes back to what it was. `owner` is the owner key's seed, when the human's page sent it.
+import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -42,10 +43,17 @@ async function read(root: string, rel: string): Promise<{ text: string; card: Ca
   return { text, card: parsed.card };
 }
 
+// Requirement: CARD-2 Writers to one card queue, and only a stuck holder refuses them
+// A card write MUST wait while the card's lock changes hands, however many writers queue, and MUST be refused
+// (card-locked) only when one holder keeps the lock for WAIT. Each holder commits, so on a loaded machine a queue of
+// writers outlasts WAIT with no one stuck. A lock left behind past LEFT_BEHIND is cleared.
+// Scenario: WHEN eight writers log to one card at once THEN all eight succeed and all eight lines are in its log.
+// Relied on: CARD-2 concurrent writes lose nothing
 /** Runs `fn` holding the card's lock. */
 async function locked<T>(file: string, id: string, fn: () => Promise<T>): Promise<T> {
   const lock = `${file}.lock`;
-  const start = Date.now();
+  let start = Date.now();
+  let holder = "";
   for (;;) {
     try {
       await fs.writeFile(lock, `${process.pid} ${stamp(new Date())}\n`, { flag: "wx" });
@@ -54,6 +62,11 @@ async function locked<T>(file: string, id: string, fn: () => Promise<T>): Promis
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
     const held = await fs.stat(lock).catch(() => null);
+    const seen = held ? `${held.ino} ${held.mtimeMs}` : "";
+    if (seen !== holder) {
+      holder = seen;
+      start = Date.now();
+    }
     if (held && Date.now() - held.mtimeMs > LEFT_BEHIND) await fs.rm(lock, { force: true });
     else if (Date.now() - start > WAIT) throw new Refused(`${id} is being saved by someone else; try again`, "card-locked");
     else await sleep(5 + Math.random() * 20);
@@ -95,31 +108,103 @@ export async function loadCards(root: string, dir = DIR): Promise<{ cards: Card[
   return { cards, problems };
 }
 
-/** Applies `action` by `who` to card `id` and saves it. Throws Refused with the reason. */
-export async function change(root: string, id: string, action: Action, who: Actor, { dir = DIR, seen, now = () => new Date(), check, owner }: Options = {}): Promise<Card> {
-  const rel = await locate(root, dir, id);
-  const file = path.join(/* turbopackIgnore: true */ root, rel);
+/** Who signs a write: the owner's seed the page sent, or the executive chef by name. */
+const signer = (who: Actor, owner?: string) => ({ owner, chef: who.kind === "chef" ? who.name : undefined });
+
+/** Runs `fn` holding every card's lock, taken in ID order so two writers never wait on each other. */
+function lockedAll<T>(files: readonly { file: string; id: string }[], fn: () => Promise<T>): Promise<T> {
+  const sorted = [...files].sort((a, b) => a.id.localeCompare(b.id));
+  const hold = (n: number): Promise<T> => (n === sorted.length ? fn() : locked(sorted[n]!.file, sorted[n]!.id, () => hold(n + 1)));
+  return hold(0);
+}
+
+/** Applies `action` by `who` to card `id` and saves it: several actions apply in turn and land as one write, one
+ *  commit with one proof, as one press of a button. Throws Refused with the reason. */
+export async function change(root: string, id: string, action: Action | readonly Action[], who: Actor, options: Options = {}): Promise<Card> {
+  const actions: readonly Action[] = Array.isArray(action) ? action : [action as Action];
+  return (await changeCards(root, [id], () => [actions], who, options))[0]!;
+}
+
+/** Changes several cards in one write and one commit (a merge): `plan` gets the cards as read, holding all their
+ *  locks, and gives each its actions. `seen` and `check` are the first card's. Throws Refused with the reason. */
+export async function changeCards(
+  root: string,
+  ids: readonly string[],
+  plan: (cards: Card[]) => readonly (readonly Action[])[],
+  who: Actor,
+  { dir = DIR, seen, now = () => new Date(), check, owner }: Options = {},
+): Promise<Card[]> {
+  if (new Set(ids).size !== ids.length) throw new Refused(`${ids.join(" and ")} name one card twice`);
+  const files = await Promise.all(ids.map(async (id) => ({ id, rel: await locate(root, dir, id) })));
+  const held = files.map((f) => ({ ...f, file: path.join(/* turbopackIgnore: true */ root, f.rel) }));
   for (let attempt = 0; ; attempt++) {
-    const out = await locked(file, id, async () => {
-      const { text, card } = await read(root, rel);
-      if (seen !== undefined && card.updated !== seen) return { stale: card.updated };
-      check?.(card);
-      clean(root, rel);
-      const next = apply(card, action, who, stamp(now()));
-      const bytes = serialiseCard(next);
-      if (!(await save(file, text, bytes))) return { stale: card.updated };
+    const out = await lockedAll(held, async () => {
+      const read1 = await Promise.all(held.map((f) => read(root, f.rel)));
+      const cards = read1.map((r) => r.card);
+      if (seen !== undefined && cards[0]!.updated !== seen) return { stale: cards[0]!.updated };
+      check?.(cards[0]!);
+      for (const f of held) clean(root, f.rel);
+      const at = stamp(now());
+      const actions = plan(cards);
+      if (!actions.some((a) => a.length)) throw new Refused(`nothing to change on ${ids.join(", ")}`);
+      const next = cards.map((c, n) => (actions[n] ?? []).reduce((x, a) => apply(x, a, who, at), c));
+      const changed = held.map((f, n) => ({ ...f, was: read1[n]!.text, bytes: serialiseCard(next[n]!), card: next[n]!, said: next[n]!.log.slice(cards[n]!.log.length).map((l) => l.text).join("; ") })).filter((f) => f.said);
+      const done: typeof changed = [];
+      const undoSaves = () => Promise.all(done.map((f) => save(f.file, f.bytes, f.was)));
+      for (const f of changed) {
+        if (!(await save(f.file, f.was, f.bytes))) return (await undoSaves(), { stale: cards[0]!.updated });
+        done.push(f);
+      }
       try {
-        await commitCard(root, rel, `card: ${id} ${next.log[next.log.length - 1]!.text}`, owner);
+        await commitCard(root, changed.map((f) => f.rel), `card: ${changed.map((f) => `${f.id} ${f.said}`).join("; ")}`, signer(who, owner));
       } catch (e) {
-        await save(file, bytes, text);
+        await undoSaves();
         throw e;
       }
-      return { card: next };
+      return { cards: next };
     });
-    if (out.card) return out.card;
-    if (attempt) throw new Refused(`${id} changed while saving; reload it and try again`, "card-changed");
+    if (out.cards) return out.cards;
+    if (attempt) throw new Refused(`${ids.join(", ")} changed while saving; reload and try again`, "card-changed");
     seen = out.stale;
   }
+}
+
+/** Merges card `from` into card `into`, one write: `into` takes its words and checks, and `from` is archived,
+ *  saying where it went. Returns both. */
+export const merge = (root: string, into: string, from: string, who: Actor, options: Options = {}) =>
+  changeCards(root, [into, from], ([a, b]) => [[{ do: "absorb", from: b! }], [{ do: "archive", archived: true }, { do: "log", text: `merged into ${a!.id}` }]], who, options);
+
+/** Undoes the card commit `sha`: each card it changed goes back to what it held before, in one write, its log
+ *  keeping every line and saying what was undone. Refused when a card changed since (undo the later change first),
+ *  or when the commit made the card: a card is never deleted, so archive it instead. Returns the cards. */
+export async function undo(root: string, sha: string, who: Actor, options: Options = {}): Promise<Card[]> {
+  const dir = options.dir ?? DIR;
+  const git = (...a: string[]) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8" });
+  const full = /^[0-9a-f]{7,40}$/.test(sha) ? git("rev-parse", "--verify", "-q", `${sha}^{commit}`).stdout.trim() : "";
+  if (!full) throw new Refused(`${sha} is not a commit here`, "no-commit");
+  const subject = git("log", "-1", "--format=%s", full).stdout.trim();
+  const rels = git("show", "--format=", "--name-only", full).stdout.split("\n").filter((r) => r.startsWith(`${dir}/`) && /\/cards\/[^/]+\.md$/.test(r));
+  if (!rels.length) throw new Refused(`${sha} changed no card`, "no-card");
+  const ids = rels.map((r) => path.basename(r, ".md"));
+  const version = (rev: string, rel: string) => {
+    const r = git("show", `${rev}:${rel}`);
+    const p = r.status === 0 ? parseCard(r.stdout, rel) : null;
+    return p?.ok ? p.card : null;
+  };
+  const what = `${full.slice(0, 7)} (${subject.replace(/^card: /, "")})`;
+  return changeCards(
+    root,
+    ids,
+    (cards) =>
+      cards.map((c, n) => {
+        const before = version(`${full}^`, rels[n]!);
+        if (!before) throw new Refused(`${sha} made ${c.id}; a card is never deleted, so archive it instead`, "made-card");
+        if (JSON.stringify(version(full, rels[n]!)) !== JSON.stringify(c)) throw new Refused(`${c.id} changed since ${full.slice(0, 7)}; undo the later change first`, "card-changed");
+        return [{ do: "restore", to: before, what }];
+      }),
+    who,
+    options,
+  );
 }
 
 /** A new card in `area`, status idea, owned by whoever made it. An agent's card is a proposal: its `agent` is the
@@ -129,7 +214,7 @@ export async function change(root: string, id: string, action: Action, who: Acto
  *  area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
 export async function create(
   root: string,
-  input: { area: string; title: string; body?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } },
+  input: { area: string; title: string; body?: string; from?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } },
   who: Actor,
   { dir = DIR, now = () => new Date(), owner }: Options = {},
 ): Promise<Card> {
@@ -156,7 +241,11 @@ export async function create(
     archived: null,
     acceptance: [],
     suggestions: (input.checks?.length ? checkSet(input.checks) : []).map((k, n) => ({ id: `s${n + 1}`, by: who.name, at, kind: "check", ...k, state: "open" })),
-    log: [{ at, by: who.name, text: who.kind === "agent" ? "proposed" : "created" }, ...(estimate ? [{ at, by: who.name, text: estimated(estimate) }] : [])],
+    log: [
+      { at, by: who.name, text: who.kind === "agent" ? "proposed" : "created" },
+      ...(input.from ? [{ at, by: who.name, text: `split from ${input.from}` }] : []),
+      ...(estimate ? [{ at, by: who.name, text: estimated(estimate) }] : []),
+    ],
     body: input.body ?? "",
   };
   // Written to a temp file, then linked to its name: a reader never sees half a card, and two makers
@@ -176,7 +265,7 @@ export async function create(
       await fs.rm(tmp, { force: true });
     }
     try {
-      await commitCard(root, rel, `card: ${id} ${card.log[0]!.text}`, owner);
+      await commitCard(root, rel, `card: ${id} ${card.log[0]!.text}`, signer(who, owner));
     } catch (e) {
       await fs.rm(path.join(root, rel), { force: true });
       throw e;

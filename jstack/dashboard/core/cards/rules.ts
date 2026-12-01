@@ -15,9 +15,21 @@
 // with no check, accepted or proposed, MUST stay an idea; an agent MUST NOT approve.
 // Scenario: WHEN an idea has five proposed checks, one rejected, and the chef approves it THEN it is Ready with four items.
 // Relied on: CARD-4 approves an idea in one step: every open proposed check becomes an item, and it goes ready
+//
+// Requirement: CARD-5 The executive chef edits the board for the chef; cooks only take, claim and hand back
+// An agent acting as the executive chef SHALL make every change the chef makes on the board (merge, split, archive,
+// reword, priority, size, decide a suggestion, move between lanes, approve) except a verdict: only a human passes
+// or fails a check, and Done still needs every check passed. A cook (any other agent) MUST be refused these. Each
+// executive chef change SHALL carry the executive chef's proof and name, so the chef sees it in the board's History
+// and can undo it.
+// Scenario: WHEN the executive chef merges two cards THEN one commit holds both, signed as the executive chef.
+// Scenario: WHEN a cook archives a card THEN it is refused.
+// Relied on: CARD-5 the executive chef may make the chef's changes but no verdict, and a cook may not
+// Relied on: CARD-5 an executive chef's merge is one signed commit, and its undo puts both cards back
 import type { Card, Confidence, Estimate, Item, Priority, Status } from "./card.ts";
 
-export type Actor = { kind: "human" | "agent"; name: string };
+/** `chef`: an agent acting as the executive chef, for the human: every change he makes but a verdict. */
+export type Actor = { kind: "human" | "chef" | "agent"; name: string };
 
 /** A change the rules refuse, or a write that cannot land. The message is for the human; `code`, when set,
  *  names the refusal for a script (jstack's CLI puts it in its envelope). */
@@ -49,7 +61,11 @@ export type Action =
   /** The chef's approval of an idea, in one step: every check its agents propose becomes his, and it goes Ready. */
   | { do: "approve" }
   /** The chef's: off the lanes and out of Waiting on you, its file and ID kept; or back again. */
-  | { do: "archive"; archived: boolean };
+  | { do: "archive"; archived: boolean }
+  /** Takes in another card's words and checks, as a merge does; that card is archived in the same write. */
+  | { do: "absorb"; from: Pick<Card, "id" | "title" | "body" | "acceptance"> }
+  /** Undo: the card as `to` held it, its log kept whole with a line saying `what` was undone. */
+  | { do: "restore"; to: Card; what: string };
 
 const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "suggestWords", "estimate", "log"];
 const HUMAN_ONLY_MOVES: Status[] = ["idea", "ready", "done"];
@@ -86,9 +102,10 @@ export function range(v: string): string {
   return lo === hi ? lo : `${lo}-${hi}`;
 }
 
-/** An estimate by `who`: an agent's carries its confidence and reason; the chef's is the range alone. Throws Refused. */
+/** An estimate by `who`: an agent's carries its confidence and reason; the chef's (or the executive chef's for him)
+ *  is the range alone. Throws Refused. */
 export function estimateBy(e: { range: string; confidence?: Confidence | null; why?: string | null }, who: Actor, at: string): Estimate {
-  if (who.kind === "human") return { range: range(e.range), confidence: null, why: null, by: who.name, at };
+  if (who.kind !== "agent") return { range: range(e.range), confidence: null, why: null, by: who.name, at };
   if (!e.confidence) no("An estimate needs its confidence, 1 to 5", "bad-text");
   return { range: range(e.range), confidence: e.confidence!, why: oneLine(e.why ?? "", "The estimate's reason"), by: who.name, at };
 }
@@ -169,6 +186,17 @@ export function humanOnly(was: Card | null, now: Card): string | null {
   return null;
 }
 
+/** Why the change from `was` to `now` is one only the human makes, not even the executive chef for him: a verdict.
+ *  Git's gate asks this of a human-only change signed as the executive chef. */
+export function ownerOnly(was: Card | null, now: Card): string | null {
+  for (const i of now.acceptance) {
+    const o = was?.acceptance.find((x) => x.id === i.id);
+    // A new claim clears the verdict; only a human gives one.
+    if (i.verified && !same(o?.verified ?? null, i.verified)) return `it gives the verdict on ${i.id}`;
+  }
+  return null;
+}
+
 /** The card after `action` by `who` at time `at`, with `updated` and the log line set. Throws Refused. */
 export function apply(card: Card, action: Action, who: Actor, at: string): Card {
   if (who.kind === "agent" && !AGENT_MAY.includes(action.do))
@@ -178,8 +206,9 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
         : `agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : action.do === "archive" ? "archive a card" : action.do === "approve" ? "approve a card" : "change acceptance items or priority"}`,
     );
   if (who.kind === "human" && action.do === "claim") no("claims are an agent's; a human verifies");
+  if (who.kind === "chef" && (action.do === "verify" || action.do === "claim")) no("the executive chef never claims or gives a verdict: a cook claims, a human verifies");
   // An archived card is put away: nothing changes it but bringing it back, or a line in its log.
-  if (card.archived && action.do !== "archive" && action.do !== "log") no(`${card.id} is archived; bring it back from the archive first`, "archived");
+  if (card.archived && !["archive", "log", "restore"].includes(action.do)) no(`${card.id} is archived; bring it back from the archive first`, "archived");
   const c: Card = { ...card, acceptance: card.acceptance.map((i) => ({ ...i })), suggestions: card.suggestions.map((s) => ({ ...s })) };
   const item = (id: string) => c.acceptance.find((i) => i.id === id) ?? no(`${card.id} has no acceptance item ${id}`);
   const unlocked = () => card.status === "done" && no(`${card.id} is done; move it back before changing its acceptance items`);
@@ -237,7 +266,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       c.status = action.to;
       if (who.kind === "agent" && action.to === "doing") c.agent = who.name;
       // Back to the start or the queue: no agent holds it any more.
-      if (who.kind === "human" && ["idea", "ready"].includes(action.to)) c.agent = null;
+      if (who.kind !== "agent" && ["idea", "ready"].includes(action.to)) c.agent = null;
       said = who.kind === "agent" && action.to === "doing" ? "took the card" : `moved to ${action.to}`;
       break;
     }
@@ -321,6 +350,21 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       c.status = "ready";
       c.agent = null;
       said = `approved${took.length ? `, accepting ${took.join(", ")}` : ""}; moved to ready`;
+      break;
+    }
+    case "absorb": {
+      // The other card's words follow these under its title, and its checks become new items here, unclaimed.
+      const f = action.from;
+      if (f.id === card.id) no(`${card.id} cannot be merged into itself`);
+      c.body = `${card.body.trimEnd()}${card.body.trim() ? "\n\n" : ""}## From ${f.id}: ${f.title}\n\n${f.body.trim() ? `${f.body.trim()}\n` : ""}`;
+      for (const i of f.acceptance) c.acceptance.push({ id: next(c.acceptance.map((x) => x.id), "a"), text: i.text, how: i.how, command: i.command, claim: null, verified: null });
+      said = `merged ${f.id} into it`;
+      break;
+    }
+    case "restore": {
+      const { id: _id, file: _file, log: _log, ...kept } = action.to;
+      Object.assign(c, kept);
+      said = `undid ${action.what}`;
       break;
     }
     case "verify": {

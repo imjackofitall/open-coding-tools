@@ -159,12 +159,15 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     (`unlanded`). How a plate reaches `main` is `executive-chef/playbooks/integrate.md`.
   Missing input exits 2: `not-a-repo`, `not-in-station`, `no-station`, `no-holder`, `bad-slice`, `bad-lease`,
   `no-worktree`, `not-removed`, `no-slice`.
-- `canvas tidy [--dry-run]` snaps the nodeterm canvas to the one layout (`executive-chef/canvas.ts`): each area
+- `canvas tidy [--dry-run]` snaps what open-cook made to the one layout (`executive-chef/canvas.ts`): each area
   frame's windows 1028 by 1100, in a row 24 px apart; the area frames in one row, 48 px apart, 48 px below the
-  frames titled `Your view` and `Executive chef`, which never move. It closes nothing. An empty area frame is not
-  arranged (nodeterm refuses an empty group) but still takes its place in the row. `data.calls` lists the
-  nodeterm calls made (with `--dry-run`, the ones it would make). With no nodeterm CLI here it exits 2 with
-  `no-canvas`; when nodeterm refuses a call it exits 2 with `canvas-call`, the call and nodeterm's words.
+  lower of the frames titled `Your view` and `Executive chef`. It moves only the cook windows and area frames in
+  open-cook's records (`.scratch/orchestration/nodes/`), never the chef's notes, the executive chef or another
+  kitchen's nodes, and closes nothing. An empty area frame is not arranged (nodeterm refuses an empty group). It
+  lists the canvas before and after each call, and exits 2 with `moved-other`, naming each node, when a call moved
+  anything else. `data.calls` lists the nodeterm calls made (with `--dry-run`, the ones it would make). With no
+  nodeterm CLI here it exits 2 with `no-canvas`; when nodeterm refuses a call it exits 2 with `canvas-call`, the
+  call and nodeterm's words.
 - `commit <verb>` commits each repo its own way, as `kitchen.config`'s `[commit]` says (`commit.ts`; the form,
   the rules and the reasons are in jstack's `jstack/interface.md`, "Committing"). It runs in the repo the current folder
   is in, and reads that checkout's `kitchen.config`.

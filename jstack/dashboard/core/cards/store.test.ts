@@ -18,7 +18,7 @@ const file = (id: string) => `${root}.plans/studio/cards/${id}.md`;
 const refused = async (p: Promise<unknown>, why: RegExp) => {
   await expect(p).rejects.toThrow(why);
 };
-const act = (id: string, a: Action, who: Actor = ben, seen?: string) => change(root, id, a, who, { seen });
+const act = (id: string, a: Action | Action[], who: Actor = ben, seen?: string) => change(root, id, a, who, { seen });
 /** A card in ready with one acceptance item, a1. */
 async function ready() {
   const { id } = await create(root, { area: "studio", title: "Open the board fast", body: "My words.\n" }, ben);
@@ -69,6 +69,24 @@ describe("card rules", () => {
     expect(card.suggestions.map((s) => s.state)).toEqual(["accepted", "rejected", "accepted", "accepted", "accepted"]);
     expect(card.log.at(-1)?.text).toBe("approved, accepting s1 as a1, s3 as a2, s4 as a3, s5 as a4; moved to ready");
     await refused(act(id, { do: "approve" }), /only an idea is approved/);
+  });
+
+  it("CARD-5 the executive chef may make the chef's changes but no verdict, and a cook may not", async () => {
+    const chef: Actor = { kind: "chef", name: "executive-chef" };
+    const { id } = await create(root, { area: "studio", title: "An idea", body: "Words.\n" }, chef);
+    // A cook may not make the chef's changes.
+    for (const a of [{ do: "archive", archived: true }, { do: "priority", priority: "P1" }, { do: "edit", field: "title", was: "An idea", to: "Mine" }, { do: "addItem", text: "It works", how: "look" }] as Action[])
+      await refused(act(id, a, cook), /agents may not/);
+    // The executive chef may: reword, set the priority and size, add a check, approve it to Ready, archive it.
+    await act(id, [{ do: "edit", field: "title", was: "An idea", to: "A better idea" }, { do: "priority", priority: "P1" }, { do: "estimate", range: "0.3-0.7" }, { do: "addItem", text: "It works", how: "look" }] as Action[], chef);
+    const card = await act(id, { do: "approve" }, chef);
+    expect(card).toMatchObject({ title: "A better idea", priority: "P1", status: "ready", estimate: { range: "0.3-0.7", confidence: null, by: "executive-chef" } });
+    // But never a verdict or a claim: a human verifies, a cook claims.
+    await act(id, { do: "move", to: "doing" }, cook);
+    await act(id, { do: "claim", item: "a1", result: "pass", evidence: "x.log" }, cook);
+    await refused(act(id, { do: "verify", item: "a1", result: "pass" }, chef), /never claims or gives a verdict/);
+    await refused(act(id, { do: "claim", item: "a1", result: "pass", evidence: "y.log" }, chef), /never claims or gives a verdict/);
+    expect((await act(id, { do: "archive", archived: true }, chef)).archived).not.toBeNull();
   });
 
   it("moves a card to done only when every item is verified pass", async () => {
@@ -195,7 +213,8 @@ describe("card writes", () => {
     const post = (action: string, input: unknown, key = seed) =>
       handleWrite(new Request("http://127.0.0.1:3333/api/write", { method: "POST", headers: { [OWNER_HEADER]: key }, body: JSON.stringify({ module: "board", action, input }) }), [mod], { repo: { root: k, remote: "origin" } });
     expect((await post("create", { area: "studio", title: "From the page" }, "")).status).toBe(403);
-    expect(await (await post("create", { area: "studio", title: "From the page" })).json()).toEqual({ ok: true, text: "PS-1" });
+    // The reply carries the card as written, so the page shows it at once.
+    expect(await (await post("create", { area: "studio", title: "From the page" })).json()).toMatchObject({ ok: true, text: "PS-1", value: [{ id: "PS-1", title: "From the page", status: "idea" }] });
     expect(await (await post("move", { id: "PS-1", to: "ready" })).json()).toEqual({ ok: false, why: "PS-1 needs at least one acceptance item before it is ready" });
     expect((await post("addItem", { id: "PS-1", text: "It opens", how: "look" })).status).toBe(200);
     const before = git("rev-parse", "HEAD").stdout.trim();
@@ -206,7 +225,7 @@ describe("card writes", () => {
     expect(git("log", "--format=%s").stdout.split("\n").slice(0, 3)).toEqual(["card: PS-1 moved to ready", "card: PS-1 added a1", "card: PS-1 created"]);
     // Archiving is the chef's too: refused without the owner key, one signed commit with it.
     expect((await post("archive", { id: "PS-1", archived: true }, "")).status).toBe(403);
-    expect(await (await post("archive", { id: "PS-1", archived: true })).json()).toEqual({ ok: true, text: "PS-1" });
+    expect(await (await post("archive", { id: "PS-1", archived: true })).json()).toMatchObject({ ok: true, text: "PS-1", value: [{ id: "PS-1" }] });
     expect(git("log", "-1", "--format=%s%n%b").stdout).toMatch(/^card: PS-1 archived\n[\s\S]*^Card-Owner: /m);
     // Past the page, git's gate still refuses a change to the archive that carries no owner signature.
     await expect(change(k, "PS-1", { do: "archive", archived: false }, ben)).rejects.toThrow(/brings the card back from the archive/);

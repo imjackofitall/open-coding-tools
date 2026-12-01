@@ -1,6 +1,8 @@
 // What would break a cook opened in a station: a path that resolves in the station instead of the main checkout
-// (its to-dos and events lost, its check testing the wrong tree), a launch line the shell mangles, or the cook
-// landing in the wrong frame, or a usage text over a real failure. Nothing here makes a station or opens a cook.
+// (its to-dos and events lost, its check testing the wrong tree), a launch line the shell mangles, the cook
+// landing in the wrong frame, a usage text over a real failure, a second cook in a station whose cook still runs,
+// a window with no cook in it, or a canvas step that moves what open-cook did not make. Nothing here makes a
+// station or opens a cook.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -9,7 +11,27 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseList } from "./canvas.ts";
-import { activeOrders, clash, footer, groupId, keepWithOrder, merges, nodeId, owns, plan, sentBrief, settle, teamCook, type Want } from "./open-cook.ts";
+import { parsePs } from "./kitchen.ts";
+import {
+  activeOrders,
+  clash,
+  cookStarted,
+  footer,
+  groupId,
+  keepWithOrder,
+  liveCook,
+  merges,
+  nodeId,
+  owns,
+  plan,
+  START,
+  type Shell,
+  sentBrief,
+  settle,
+  startCook,
+  teamCook,
+  type Want,
+} from "./open-cook.ts";
 
 const CONFIG = `# a kitchen
 [paths.shared]
@@ -154,21 +176,24 @@ test("a brief that merges a station may take that station's files; its other sta
 });
 
 // A stand-in nodeterm, never the real canvas: it answers `list` from a canvas it keeps, refuses a move that moves
-// nothing in nodeterm's own words, frames a grouped node, records every call, and refuses one verb when asked.
+// nothing in nodeterm's own words, frames a grouped node, records every call, refuses one verb when asked, and,
+// when asked, shoves the executive chef's window aside as a side effect of one verb.
 const NEW = "term-mx50aaaa-00000001";
 const FRAME = "group-mx50bbbb-00000002";
 const CHEF = "group-mx39i0ew-004fcbf0";
+const CHEF_TERM = "term-mx2uk4ii-00f74332";
 const TOP_ROW = `${CHEF} [group] Executive chef @ 0,0 1560×1848
 group-mx39eqsy-bd0830dc [group] Your view @ 1608,0 1680×1800
-term-mx2uk4ii-00f74332 [terminal] Executive chef @ 28,62 1488×1752 in ${CHEF} — WORKING
+${CHEF_TERM} [terminal] Executive chef @ 28,62 1488×1752 in ${CHEF} — WORKING
 web-mx334htl-3949f62f [web] Results @ 1636,62 1608×1704 in group-mx39eqsy-bd0830dc`;
 
-function standIn(canvas: string, refuse = "") {
+function standIn(canvas: string, refuse = "", shove = "") {
   const calls: string[] = [];
   const run = (c: string[]) => {
     calls.push(c[0]);
     const id = c[1]?.split("=")[1];
     if (c[0] === refuse) throw new Error(`nodeterm ${c.join(" ")} failed: ${refuse}: refused`);
+    if (c[0] === shove) canvas = canvas.replace(`${CHEF_TERM} [terminal] Executive chef @ 28,62`, `${CHEF_TERM} [terminal] Executive chef @ 28,900`);
     if (c[0] === "list") return canvas;
     if (c[0] === "move") {
       if (!parseList(canvas).find((n) => n.id === id)?.parent) throw new Error(`nodeterm ${c.join(" ")} failed: move: nothing moved (unknown ids, already there, or an invalid group cycle)`);
@@ -181,30 +206,102 @@ function standIn(canvas: string, refuse = "") {
     }
     return "ok\n";
   };
-  return { run, calls };
+  // Every change runs between two lists; the changes alone say what was done.
+  return { run, calls, changes: () => calls.filter((c) => c !== "list") };
 }
 
 test("a cook opened at the top level is framed, named and tidied, with no move for nodeterm to refuse", () => {
   const s = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 4400,0 800×600`);
-  assert.deepEqual(settle(s.run, NEW, null, "Kitchen", "Board test"), { frame: FRAME, failed: [] });
-  assert.deepEqual(s.calls, ["list", "group", "list", "place", "rename", "list", "arrange", "resize", "arrange", "list", "place"]);
+  const mine = new Set([NEW]);
+  assert.deepEqual(settle(s.run, NEW, null, "Kitchen", "Board test", mine), { frame: FRAME, failed: [] });
+  assert.deepEqual(s.changes(), ["group", "place", "rename", "resize", "arrange", "place"]);
+  // The frame it made is open-cook's, so tidy may move it.
+  assert.ok(mine.has(FRAME));
 });
 
 test("a cook opened inside the executive chef's frame is moved out before it is framed", () => {
   const s = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 3300,100 800×600 in ${CHEF}`);
-  assert.deepEqual(settle(s.run, NEW, null, "Kitchen", "Board test"), { frame: FRAME, failed: [] });
-  assert.deepEqual(s.calls, ["list", "move", "group", "list", "place", "rename", "list", "arrange", "resize", "arrange", "list", "place"]);
+  assert.deepEqual(settle(s.run, NEW, null, "Kitchen", "Board test", new Set([NEW])), { frame: FRAME, failed: [] });
+  assert.deepEqual(s.changes(), ["move", "group", "place", "rename", "resize", "arrange", "place"]);
 });
 
 test("a canvas step that fails is reported, and the steps after it still run", () => {
   const framing = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 4400,0 800×600`, "group");
-  const r = settle(framing.run, NEW, null, "Kitchen", "Board test");
+  const r = settle(framing.run, NEW, null, "Kitchen", "Board test", new Set([NEW]));
   assert.equal(r.frame, null);
   assert.deepEqual([r.failed.length, /group/.test(r.failed[0])], [1, true]);
-  assert.deepEqual(framing.calls, ["list", "group", "rename", "list", "arrange", "list"]);
+  assert.deepEqual(framing.changes(), ["group", "rename"]);
   // An area that has its frame already: a refused name still leaves the canvas tidied.
   const naming = standIn(`${TOP_ROW}\n${FRAME} [group] Kitchen @ 0,1248 1104×1200\n${NEW} [terminal] cook @ 24,1310 800×600 in ${FRAME}`, "rename");
-  const n = settle(naming.run, NEW, FRAME, "Kitchen", "Board test");
+  const n = settle(naming.run, NEW, FRAME, "Kitchen", "Board test", new Set([NEW, FRAME]));
   assert.deepEqual([n.frame, n.failed.length], [FRAME, 1]);
-  assert.deepEqual(naming.calls, ["rename", "list", "arrange", "resize", "arrange", "list", "place"]);
+  assert.deepEqual(naming.changes(), ["rename", "resize", "arrange", "place"]);
+});
+
+test("a canvas step that moves the executive chef's window fails naming it, and no step runs after it", () => {
+  const s = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 4400,0 800×600`, "", "group");
+  const r = settle(s.run, NEW, null, "Kitchen", "Board test", new Set([NEW]));
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], new RegExp(`^nodeterm group .* moved what open-cook did not make:\\n  ${CHEF_TERM} "Executive chef" from 28,62 1488×1752 in ${CHEF} to 28,900 `));
+  assert.deepEqual(s.changes(), ["group"]);
+});
+
+// ps -ww -axo pid=,lstart=,args= on a kitchen whose IR1 station was reclaimed while its cook kept running.
+const SENT_IR1 = "/k/.scratch/orchestration/sent/IR1.md";
+const PS = `  4242 Tue Dec  1 12:19:12 2026 node /opt/omp/bin/omp --auto-approve --max-cost 10 @${SENT_IR1}
+  4300 Tue Dec  1 12:20:00 2026 -zsh
+  4311 Tue Dec  1 12:21:00 2026 node /opt/omp/bin/omp --auto-approve @/k/.scratch/orchestration/sent/L-IR1.md`;
+
+test("COOK-1 a station whose cook is still running is refused, even after reclaim", () => {
+  // The lease is not asked: reclaim releases it while the cook's process runs on.
+  const refused = liveCook(parsePs(PS), "IR1");
+  assert.match(refused ?? "", /IR1's cook is still running \(pid 4242: .*sent\/IR1\.md\)/);
+  assert.match(refused ?? "", /close its window or kill 4242, then open the cook again/);
+  assert.equal(liveCook(parsePs(PS), "IR2"), null);
+});
+
+// A stand-in shell: a clock that moves only when open-cook sleeps, and ps that shows the cook from a given look on.
+function shell(showsOn: number | null) {
+  const calls: string[] = [];
+  let t = 0;
+  let looks = 0;
+  let opened = 0;
+  const sh: Shell = {
+    run: (c) => {
+      calls.push(c.join(" "));
+      return c[0] === "open-terminal" ? `opened 1 terminal(s): term-mx50aaaa-0000000${++opened}\n` : "ok\n";
+    },
+    ps: () => (++looks === showsOn ? parsePs(PS) : []),
+    sleep: (ms) => {
+      t += ms;
+    },
+    now: () => t,
+  };
+  return { sh, calls, looks: () => looks, waited: () => t };
+}
+const tries = (n: number) => ["open-terminal", `--request-id=r-${n}`];
+
+test("COOK-2 a cook that shows on the second look is taken", () => {
+  const s = shell(2);
+  const mine = new Set<string>();
+  assert.equal(startCook(s.sh, tries, SENT_IR1, mine).node, "term-mx50aaaa-00000001");
+  assert.deepEqual(s.calls, ["open-terminal --request-id=r-1"]);
+  assert.deepEqual([s.looks(), s.waited()], [2, START.every]);
+  assert.ok(mine.has("term-mx50aaaa-00000001"));
+});
+
+test("COOK-2 a cook that never starts has its window closed, one more try, then a loud failure", () => {
+  const s = shell(null);
+  assert.throws(() => startCook(s.sh, tries, SENT_IR1, new Set()), /no cook started on \/k\/\.scratch\/orchestration\/sent\/IR1\.md within 30 s, in either of two windows; both are closed/);
+  assert.deepEqual(s.calls, ["open-terminal --request-id=r-1", "close --node=term-mx50aaaa-00000001", "open-terminal --request-id=r-2", "close --node=term-mx50aaaa-00000002"]);
+  // 30 s for each window, never less.
+  assert.equal(s.waited(), 2 * START.wait);
+});
+
+test("the cook is found by its brief as sent, not by another kitchen's brief whose path ends the same", () => {
+  const s = shell(null);
+  s.sh.ps = () => parsePs(`  4242 Tue Dec  1 12:19:12 2026 node /opt/omp/bin/omp @/old${SENT_IR1}`);
+  assert.equal(cookStarted(s.sh, SENT_IR1), null);
+  s.sh.ps = () => parsePs(PS);
+  assert.equal(cookStarted(s.sh, SENT_IR1)?.pid, 4242);
 });

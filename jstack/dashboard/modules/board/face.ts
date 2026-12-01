@@ -30,6 +30,12 @@
 // one); the list MUST be reached only by the List switch in the top bar. The chef's choices (sort, filters,
 // Compact, Done, List) SHALL be kept per browser, with Compact on and Done and List off until changed.
 // Relied on: BOARD-5 the board opens as lanes by priority with Compact on and Done and the list off, and keeps the chef's choices
+//
+// Requirement: BOARD-10 A write's result shows at once, from its reply
+// A card write's reply SHALL carry the card as written, and the board SHALL draw that card at once, never waiting
+// for the stream's next tick. The stream's copy MUST take over once it is as new or newer.
+// Scenario: WHEN the chef approves an idea and the stream still holds it as an idea THEN the board draws it in Ready.
+// Relied on: BOARD-10 a card a write returned is drawn until the stream's copy is as new
 import { type Card, type Entry, type Priority, PRIORITIES, STATUSES, type Status, suggestedChecks, waiting } from "../../core/cards";
 import type { Cook, CookState, Plate, Verdict } from "./line";
 
@@ -38,6 +44,17 @@ export const LANE_NAMES: Record<Status, string> = { idea: "Ideas", ready: "Ready
 
 /** How many of its "done when" items the human has passed. */
 export const passed = (c: Card) => c.acceptance.filter((i) => i.verified?.result === "pass").length;
+
+/** The cards to draw: the stream's, each replaced by the copy a write's reply returned while that copy is newer,
+ *  and a card a write made that the stream has not shown yet. */
+export function latest(streamed: readonly Card[], fresh: ReadonlyMap<string, Card>): Card[] {
+  const seen = new Set(streamed.map((c) => c.id));
+  const mine = (c: Card) => {
+    const f = fresh.get(c.id);
+    return f && f.updated > c.updated ? f : c;
+  };
+  return [...streamed.map(mine), ...[...fresh.values()].filter((f) => !seen.has(f.id))];
+}
 
 export type Ask = { what: string; n: number; rank: number };
 
