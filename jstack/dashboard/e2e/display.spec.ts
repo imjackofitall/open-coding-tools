@@ -68,7 +68,8 @@ test("trail time on one line at the board’s size and on a phone", async ({ pag
   await page.setViewportSize({ width: 2088, height: 1680 });
   await page.goto("/#trail");
   const times = page.locator("main time");
-  await expect(times.first()).toBeVisible();
+  // The first sample can arrive after Trail's five-second refresh.
+  await expect(times.first()).toBeVisible({ timeout: 30_000 });
   await page.evaluate(() => document.fonts.ready);
 
   for (const width of [2088, 390]) {
