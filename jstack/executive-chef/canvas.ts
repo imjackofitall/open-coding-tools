@@ -34,11 +34,16 @@
 // Executive chef) when there is none. It SHALL size the display 2088 by 1104, arrange Your view as a row 24 px
 // apart, place it 48 px right of the Executive chef frame at that frame's top, then tidy. Tidy SHALL put the area
 // row under the lower of the top frames and, when they are missing, of the chef's window and any display window
-// at the top level, and MUST NOT move or resize any of them.
+// at the top level, and under any Executive chef or Your view frame the row runs into, and MUST NOT move or resize
+// any of them.
 // Scenario: WHEN the canvas holds only the chef's terminal and an old board, bare THEN dash open makes both frames, the view beside the chef's, the display 2088 by 1104, and leaves the old board.
 // Scenario: WHEN tidy runs on a canvas with no top frames THEN the cook row sits under the chef's window and the board, and neither moves.
+// Scenario: WHEN Your view sits off to the side of an Executive chef frame the chef widened THEN tidy puts the cooks 48 below the lower of the two, on neither.
 // Relied on: CANVAS-3 the display opens in a Your view made beside an Executive chef made around the chef's terminal
 // Relied on: CANVAS-3 with no top frames the cook row goes under the chef's window and the board, never on them
+// Relied on: CANVAS-3 Your view is made at the Executive chef frame's right edge + 48 when that frame is wider than the default
+// Relied on: CANVAS-3 tidy puts the cooks 48 below the lower of the Executive chef and Your view
+// Relied on: CANVAS-3 no frame tidy places overlaps Your view or the Executive chef frame
 //
 // Requirement: CANVAS-4 A place keeps every window's size
 // nodeterm's `place` resets a window it moves to 768 by 432. Every place jstack makes SHALL re-apply, straight
@@ -133,11 +138,14 @@ export function topOf(nodes: Node[], here: Here): { chef: Node | null; term: Nod
 
 /** Where the area row is: 48 px under the lower of this kitchen's top frames, from the left edge of the leftmost (0
  *  with none). The chef's own window and any display window at the top level count too, so a canvas without the
- *  frames still gets its cooks under them, never on them. */
-function row(nodes: Node[], here: Here) {
+ *  frames still gets its cooks under them, never on them. So does any top frame the row's `width` would run into,
+ *  as a Your view whose display goes by another name, off to the side of a frame the chef widened. */
+function row(nodes: Node[], here: Here, width = 0) {
   const bare = nodes.filter((n) => !n.parent && n.kind !== "group" && (n.title === CHEF || PAGES.includes(n.kind)));
   const top = [...topOf(nodes, here).under, ...bare];
-  return { x: top.length ? Math.min(...top.map((n) => n.x)) : 0, y: Math.max(0, ...top.map((n) => n.y + n.h + GAP.area)) };
+  const x = top.length ? Math.min(...top.map((n) => n.x)) : 0;
+  const across = nodes.filter((n) => !n.parent && n.kind === "group" && (n.title === CHEF || n.title === VIEW) && n.x < x + width && n.x + n.w > x);
+  return { x, y: Math.max(0, ...[...top, ...across].map((n) => n.y + n.h + GAP.area)) };
 }
 
 /** The first terminal or frame id in a nodeterm reply: `opened 1 terminal(s): term-…`, `grouped 1 node(s) into group-…`. */
@@ -223,7 +231,8 @@ export function windowCalls(nodes: Node[], mine: ReadonlySet<string>): Call[] {
  *  48 px after the last. A frame already in its place is not moved. */
 export function placeCalls(nodes: Node[], mine: ReadonlySet<string>, here: Here = NOWHERE): Call[] {
   const frames = areas(nodes, mine);
-  const { x: left, y } = row(nodes, here);
+  const width = frames.reduce((w, a) => w + a.w + GAP.area, -GAP.area);
+  const { x: left, y } = row(nodes, here, width);
   let x = left;
   const calls: Call[] = [];
   for (const a of frames) {
