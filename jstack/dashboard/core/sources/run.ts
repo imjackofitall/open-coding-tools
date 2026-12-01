@@ -38,10 +38,6 @@ export function register(commands: Record<string, CommandSpec>): void {
 /** A spec as text, for telling a rebuilt spec from a different one. */
 const same = (s: CommandSpec) => JSON.stringify([s.argv, s.ttl, s.arg && String(s.arg), s.expand && String(s.expand), s.after, s.input]);
 
-/** Every command line run so far, newest last, for the tests. */
-export const ranLog: string[][] = [];
-const LOG_CAP = 200; // A long-running server must not grow this forever.
-
 const results = new Map<string, Ran>();
 const running = new Set<string>();
 /** Every read latest() has served, to run again after a write. */
@@ -61,8 +57,6 @@ function checked(name: string, arg: string | undefined): CommandSpec {
 function exec(spec: CommandSpec, arg: string | undefined, done: (r: Ran & { done: true }) => void, input?: string) {
   const [file, ...rest] = spec.argv;
   const args = [...rest, ...(arg !== undefined ? (spec.expand?.(arg) ?? [arg]) : []), ...(spec.after ?? [])];
-  ranLog.push([file!, ...args]);
-  if (ranLog.length > LOG_CAP) ranLog.splice(0, ranLog.length - LOG_CAP);
   if (!root) {
     done({ done: true, code: 1, stdout: "", stderr: "run: no root set", at: Date.now() });
     return;

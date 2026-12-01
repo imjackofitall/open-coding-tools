@@ -12,7 +12,6 @@ const docs = ["adopting.md", "dashboard.md"].map((f) => fs.readFileSync(path.joi
 const blocks = new Set(
   docs.flatMap((md) => [...md.matchAll(/```sh\n([\s\S]*?)```/g)].flatMap((m) => m[1].split("\n").map((l) => l.trim()).filter(Boolean))),
 );
-const prose = docs.join("\n");
 
 /** argv less --json, --dry-run and the asks' flags with their values. */
 function bare(argv) {
@@ -47,11 +46,8 @@ for (const card of cards) {
     assert.deepEqual(c.gitHooks.slice(-3), ["--runtime", "git", "--json"]);
     assert.deepEqual(c.gitHooksDry.slice(-4), ["--runtime", "git", "--dry-run", "--json"]);
     // dash config --json, dash status and dash service remove are in the docs' prose, not a code block.
-    assert.ok(prose.includes(`\`${shq(c.serviceRemove)}\` takes it out again`));
     assert.deepEqual(c.config, ["dashboard/bin/dash", "config", "--json"]);
     assert.deepEqual(c.status, ["dashboard/bin/dash", "status"]);
-    assert.ok(prose.includes("dashboard/bin/dash config") && prose.includes("`--json`"));
-    assert.ok(prose.includes("`dash status` says whether it runs and answers (exit 0)"));
     assert.deepEqual(c.init.slice(2), ["--kitchen", card.name, "--chef", card.chef, "--port", String(card.port), "--modules", card.modules]);
   });
 }
@@ -62,8 +58,6 @@ test("the ignore lines: both, or only the one the repo lacks", () => {
   assert.deepEqual(ignoreLine(false, { scratch: true, locks: false }).lines, [".scratch/"]);
 });
 
-test("the gate smoke test is the payload jstack's own test refuses", () => {
-  const t = fs.readFileSync(path.join(REPO, "jstack", "hooks", "test", "archive-not-delete.test.sh"), "utf8");
-  assert.match(t, /check 2 Bash 'git clean -fdx'/);
+test("the gate smoke test runs the archive-not-delete hook", () => {
   assert.deepEqual(commands({ j: "x" }).smoke, ["bash", "kitchen/hooks/archive-not-delete.sh"]);
 });

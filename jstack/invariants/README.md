@@ -8,7 +8,6 @@ node kitchen/invariants/invariants.ts                 # the table
 node kitchen/invariants/invariants.ts --check         # failures only, exit 1 on any
 node kitchen/invariants/invariants.ts --json [ID]     # the CLI envelope (cli/CONTRACT.md)
 node kitchen/invariants/invariants.ts --commits A..B  # also refuse a fix commit that names no requirement
-node kitchen/invariants/invariants.ts --sources       # also list each source check's count per file
 node kitchen/invariants/invariants.ts --tighten       # lower the source baseline to today's counts
 node kitchen/invariants/invariants.ts --root DIR ...  # judge DIR, a copy of the repo (the git gate's copy of a commit)
 ```
