@@ -113,6 +113,35 @@ test("STATION-2 done refuses unlanded or uncommitted work and removes a landed s
   assert.equal(station(REPO, "lease", "A", "--holder", "cook-a").env.errors[0].code, "lease-gone");
 });
 
+test("STATION-12 done refuses a station with commits main lacks, names them and leaves main where it was", () => {
+  station(REPO, "new", "A", "--holder", "cook-a");
+  commit(A, "a.txt", "a\n");
+  commit(A, "b.txt", "b\n");
+  const main = git(REPO, "rev-parse", "main");
+  const r = station(REPO, "done", "A");
+  assert.deepEqual([r.code, r.env.errors[0].code], [3, "unlanded"]);
+  const { message, fix } = r.env.errors[0];
+  for (const c of ["slice/A~1", "slice/A"]) assert.ok(message.includes(git(REPO, "log", "-1", "--format=%h %s", c)), message);
+  assert.match(message, /integrate lands work on main; done only removes a station/);
+  assert.equal(fix, `node ${JSTACK} integrate A`);
+  assert.equal(git(REPO, "rev-parse", "main"), main);
+});
+
+test("STATION-13 done removes a station whose patches main has under rewritten shas", () => {
+  station(REPO, "new", "A", "--holder", "cook-a");
+  commit(A, "a.txt", "a\n");
+  // main is rewritten: a new root with the same tree, then the station's patch, so no sha of the station is on it.
+  git(REPO, "checkout", "-q", "--orphan", "rewritten");
+  git(REPO, "commit", "-qm", "base, rewritten");
+  git(REPO, "cherry-pick", "slice/A");
+  git(REPO, "branch", "-M", "rewritten", "main");
+  assert.equal(spawnSync("git", ["-C", REPO, "merge-base", "main", "slice/A"]).status, 1, "main shares no commit with the station");
+  const r = station(REPO, "done", "A");
+  assert.equal(r.code, 0, JSON.stringify(r.env));
+  assert.ok(!fs.existsSync(A));
+  assert.equal(git(REPO, "branch", "--list", "slice/*"), "");
+});
+
 test("STATION-4 land fast-forwards main to the slice's head and never overwrites uncommitted work", () => {
   station(REPO, "new", "A", "--holder", "cook-a");
   commit(A, "package.json", '{"name":"a"}\n');

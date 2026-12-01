@@ -882,6 +882,18 @@ function land(root: string, slice: string, at: (p: string) => string) {
 // A station whose work is all on main loses its worktree and its slice branch.
 // Scenario: WHEN a station has an unlanded commit THEN done refuses; once main has it, done removes the worktree and branch.
 // Relied on: STATION-2 done refuses unlanded or uncommitted work and removes a landed station
+//
+// Requirement: STATION-12 done never lands anything
+// station done MUST NOT move main. It MUST refuse a station with a commit whose patch main lacks, naming each such
+// commit and saying that integrate lands work and done only removes a station.
+// Scenario: WHEN done meets a station with a commit main lacks THEN it exits 3 naming the commit, and main is where it was.
+// Relied on: STATION-12 done refuses a station with commits main lacks, names them and leaves main where it was
+//
+// Requirement: STATION-13 done counts landed work by patch
+// station done SHALL count a commit as landed when main has a commit with the same patch, so a station cut from a
+// history main has since rewritten (new shas, same patches) is removed. Merge commits carry no patch of their own.
+// Scenario: WHEN main is rewritten with the station's patches under new shas THEN done removes the station.
+// Relied on: STATION-13 done removes a station whose patches main has under rewritten shas
 export function station(verb: string, a: StationArgs): Envelope {
   const name = `station ${verb}`;
   const cwd = path.resolve(a.cwd ?? ".");
@@ -967,18 +979,20 @@ export function station(verb: string, a: StationArgs): Envelope {
 
     if (verb === "land") return envelope(name, DONE, keepWorktrees(root, () => land(root, slice, at)), [], sources);
 
-    // done
+    // done: it only removes. integrate lands; done never moves main (F43).
     const d = describe(root, s!);
     if (d.dirty) throw new StationError(REFUSED, "station-dirty", `${rel} has ${d.dirty} uncommitted changes`, `git -C ${at(s!.dir)} status --short`);
-    if (d.ahead !== 0)
-      throw new StationError(REFUSED, "unlanded", `${rel} has ${d.ahead ?? "unknown"} commits ${MAIN} does not; land them first`, `git -C ${at(root)} log --oneline ${MAIN}..${q(s!.branch ?? s!.head)}`);
+    const lacks = (dir: string, label: string, head: string) => {
+      const r = gitAt(dir, "log", "--format=%h %s", "--cherry-pick", "--right-only", "--no-merges", `${MAIN}...${head}`);
+      const ours = r.stdout.split("\n").filter(Boolean);
+      if (r.status === 0 && !ours.length) return;
+      const what = r.status === 0 ? `${ours.length} commits ${MAIN} lacks: ${ours.join("; ")}` : `commits git could not compare with ${MAIN}: ${r.stderr.trim()}`;
+      throw new StationError(REFUSED, "unlanded", `${label} has ${what}. integrate lands work on ${MAIN}; done only removes a station`, `${SELF} integrate ${q(slice)}`);
+    };
+    lacks(root, rel, s!.head);
     // Each submodule worktree goes first: git removes no worktree that holds a checked-out submodule.
     const subs = submodulesOf(s!.dir).map((p) => ({ p, repo: path.join(root, p), dir: path.join(s!.dir, p) }));
-    for (const x of subs) {
-      const ahead = gitAt(x.dir, "rev-list", "--count", `${MAIN}..HEAD`);
-      if (ahead.status !== 0 || Number(ahead.stdout) !== 0)
-        throw new StationError(REFUSED, "unlanded", `${rel}/${x.p} has ${ahead.status === 0 ? Number(ahead.stdout) : "unknown"} commits ${x.p}'s ${MAIN} does not; land them first`, `git -C ${at(x.dir)} log --oneline ${MAIN}..HEAD`);
-    }
+    for (const x of subs) lacks(x.dir, `${rel}/${x.p}`, "HEAD");
     for (const x of subs) {
       const branch = gitAt(x.dir, "branch", "--show-current").stdout.trim();
       const rm = keepWorktrees(root, () => gitAt(x.repo, "worktree", "remove", x.dir));
