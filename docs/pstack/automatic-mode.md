@@ -15,12 +15,12 @@ Nobody being around doesn't loosen anything. Irreversible writes still [pause](/
 
 A watcher subagent wakes the run on an event, such as CI finishing, with a long heartbeat as the fallback. Each iteration makes the smallest change the evidence justifies, and reverts what didn't help. Fixes it finds on the way are the run's to make, in their own PR.
 
-"A plateau is not a stop", and the predicate is never relaxed. The run doesn't get to decide the goal was too hard.
 "A plateau is not a stop", and the predicate is never relaxed.
+
 ## autopilot-full and autopilot-stack
 
-One owner, a Cursor cloud agent, carries each PR from build to merge. Owners run in parallel off trunk, never stacked. The whole design hangs off one line: "A verdict covers one patch and green CI covers one head."
 One owner, a Cursor cloud agent, carries each PR from build to merge. Owners run in parallel off trunk, never stacked. As the playbook puts it: "A verdict covers one patch and green CI covers one head."
+
 A full swarm of verifiers checks the PR once, at the code-ready head. It checks again only for new behaviour, a redesign or a large new diff. A rebase or a minor fix gets one verifier. The swarm can block a PR only for a problem it can show: a failing run at the head, or a doc line the PR made wrong.
 
 "Green CI alone never authorizes a merge." Before merging, the owner rebases only when the code that would land was never tested. PRs the operator names as theirs, and PRs outside the queue, stop at merge-ready.
@@ -35,12 +35,12 @@ When CI goes red or the swarm finds a bug, the owner runs a fix round. That make
 
 Two rules hold the whole way through. A PR merges only with the swarm's pass and green CI on the head that lands. And an operator's PR never merges.
 
-## Who watches the watchers
+## The root layer
 
 On the operator's go, the coordinator audits every hour. It re-reads the playbook, probes every agent down to the leaf lanes, judges each by its side effects, not its status text, and replaces a stuck agent at once. Loosening a gate needs a verifier's proof and the coordinator's fresh countersign. On the operator's stop, every owner gets a zero-writes order.
 
 ## What jstack keeps, and what it changes
-## The root layer
+
 jstack keeps the shape and changes the machinery, as it does everywhere else.
 
 pstack gives each PR one owner, a cloud agent. jstack gives each slice one cook at a local station, and uses cloud agents only once the chef approves the cost. pstack's swarm never wrote the code. jstack's [tastings](/jstack/executive-chef/) are run by cooks that didn't cook the plate.
