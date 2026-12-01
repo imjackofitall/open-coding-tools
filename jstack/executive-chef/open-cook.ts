@@ -134,6 +134,7 @@ Every cook, every slice:
 - You finish when your check passes: \`bash -c "$COOK_CHECK"\` runs ${check} from your station's root.
 - Your brief's Reader: line is who the work is for, and its Chef: line is what the chef asked, in his own words. Build for that reader and those words: where they leave a choice open, make the one you can undo and say so, never a guess at what he meant.
 - Never stop to wait for a reply: send your note and keep working; your turn ends only when you are finished.
+- Never wait for the machine to go quiet or its load to drop: run your checks as soon as you're ready, alongside other cooks. How many cooks run at once is the executive chef's call, not yours.
 `;
 }
 
