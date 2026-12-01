@@ -879,7 +879,8 @@ function useModal(self = false) {
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
-    if (self) d?.focus();
+    // showModal focuses the first control it can, which in a read-only sheet is Close at the foot: open at the top.
+    if (self && d) (d.focus(), (d.scrollTop = 0));
   }, [self]);
   return ref;
 }
