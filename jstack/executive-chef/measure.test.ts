@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { type Records, type Row, measure, parseFaults, parseLog, sharedPaths } from "./measure.ts";
+import { type Records, type Row, measure, parseFaults, parseLog, render, sharedPaths } from "./measure.ts";
 
 const SCRIPT = fileURLToPath(new URL("measure.ts", import.meta.url));
 const SCRATCH = fileURLToPath(new URL("../../.scratch/test/ms1-measure/", import.meta.url));
@@ -22,27 +22,32 @@ const row = (hhmm: string, phase: string, decision: string, rest: Partial<Row> =
   ...rest,
 });
 
-// Wave 0 until 10:05, wave 1 until 10:30, then wave 2.
+// Wave 1 from the first row until 10:30, then wave 2. AA1's open row saying "wave 1" starts nothing.
 const records: Records = {
   rows: [
     row("10:00", "lane", "V4 proofs on clean main", { result: "ISSUES" }),
     row("10:01", "review", "a rule for the dirty checkout", { evidence: "F1" }),
+    row("10:02", "lane", "HH1 gates", { result: "PASS" }),
     row("10:05", "open", "AA1 cook opened", { why: "wave 1 of the order" }),
     row("10:06", "open", "BB1 cook opened", { why: "wave 1 of the order" }),
+    row("10:11", "research", "AA1's notes read"),
     row("10:12", "lane", "AA1 gates (abc1234)", { result: "PASS" }),
     row("10:15", "lane", "AA1 review", { result: "ISSUES" }),
     row("10:19", "lane", "BB1 early look", { result: "ISSUES" }),
     row("10:24", "lane", "BB1 done", { result: "PASS" }),
-    row("10:25", "lane", "Goal 1 not met", { result: "ISSUES" }),
+    row("10:24", "lane", "Goal 1 not met", { result: "ISSUES" }),
+    row("10:25", "lane", "Goal 2 not met", { result: "ISSUES" }),
     row("10:30", "open", "DD1 cook opened", { why: "wave 2 of the order" }),
     row("10:31", "integrate", "track fixtures (def5678)", { evidence: "F2; also 2222222" }),
-    row("10:33", "lane", "DD1 on clean main 9876543", { result: "PASS" }),
-    row("10:45", "open", "lane cook L-CC1"),
+    row("10:33", "lane", "DD1 (4444444) on clean main 9876543", { result: "PASS" }),
+    row("10:41", "open", "lane cook L-CC1"),
     row("10:50", "reclaim", "CC1's restart"),
   ],
   events: [
     { key: "AA1", result: "pass", at: at("10:10") },
     { key: "BB1", result: "pass", at: at("10:20") },
+    { key: "L-BB1", result: "pass", at: at("10:22") },
+    { key: "DD1", result: "pass", at: at("10:32") },
     { key: "CC1", result: "stuck", at: at("10:40") },
     { key: "EE1", result: "pass", at: at("11:00") },
   ],
@@ -53,54 +58,64 @@ const records: Records = {
   ],
   commits: [
     { sha: "abc1234aaaa", at: at("10:11"), subject: "AA1's plate", files: ["jstack/a.ts"] },
+    { sha: "3333333ffff", at: at("10:20"), subject: "config and a fault", files: ["kitchen.config", "work/faults.tsv"] },
     { sha: "def5678bbbb", at: at("10:31"), subject: "fixtures", files: ["jstack/b.ts", "plans/p.md"] },
     { sha: "9876543cccc", at: at("10:33"), subject: "lane base", files: ["prep/x.js"] },
     { sha: "1111111dddd", at: at("10:34"), subject: "plans only", files: ["plans/p.md", "work/t.tsv", ".scratch/s.md"] },
+    { sha: "4444444gggg", at: at("10:35"), subject: "both sides", files: ["jstack/d.ts", "work/trail/o.tsv"] },
     { sha: "2222222eeee", at: at("09:00"), subject: "before the trail", files: ["jstack/c.ts"] },
   ],
+  ledgers: ["work/trail", "work/faults.tsv"],
 };
 
 const report = measure(records);
 const wave = (n: number) => report.waves.find((w) => w.wave === n)!.metrics;
 
-test("waves start at the first open row naming them; rows before wave 1 are wave 0", () => {
+test("wave 1 runs from the trail's first row, so the plan's baseline is its row; later waves start at open rows naming them", () => {
   assert.deepEqual(
     report.waves.map((w) => [w.wave, w.label, w.from]),
     [
-      [0, "before wave 1", null],
-      [1, "wave 1", "2026-01-01T10:05:00+00:00"],
+      [1, "wave 1", "2026-01-01T10:00:00+00:00"],
       [2, "wave 2", "2026-01-01T10:30:00+00:00"],
     ],
   );
 });
 
-test("a passed plate escapes when a lane row after its event says ISSUES; earlier or unnamed rows don't count", () => {
-  assert.deepEqual(wave(1).lane_escapes, { escapes: 1, plates: 2, escaped: ["AA1"], no_event: [], unnamed: 1 });
-  assert.deepEqual(wave(0).lane_escapes, { escapes: 0, plates: 0, escaped: [], no_event: ["V4"], unnamed: 0 });
-  assert.deepEqual(report.metrics.lane_escapes, { escapes: 1, plates: 3, escaped: ["AA1"], no_event: ["V4"], unnamed: 1 });
-  assert.match(report.explain.lane_escapes.cannot_see.join("\n"), /V4: ISSUES or FAIL lane rows with no pass event/);
+test("plates are build slices with a lane; an unnamed ISSUES row ties to the one plate laned in its second", () => {
+  // BB1's ISSUES before its pass doesn't count, "Goal 1 not met" shares 10:24 with BB1's lane row, "Goal 2" ties to none.
+  // L-BB1 is a lane cook, EE1 has no lane yet, V4 and HH1 have lanes but no pass event.
+  assert.deepEqual(wave(1).lane_escapes, { escapes: 2, plates: 2, escaped: ["AA1", "BB1"], unlaned: [], no_event: ["V4", "HH1"], unnamed: 1 });
+  assert.deepEqual(wave(2).lane_escapes, { escapes: 0, plates: 1, escaped: [], unlaned: ["EE1"], no_event: [], unnamed: 0 });
+  assert.deepEqual(report.metrics.lane_escapes, { escapes: 2, plates: 3, escaped: ["AA1", "BB1"], unlaned: ["EE1"], no_event: ["V4", "HH1"], unnamed: 1 });
+  const seen = report.explain.lane_escapes.cannot_see.join("\n");
+  assert.match(seen, /BB1: an ISSUES or FAIL lane row that names no slice, tied by its second/);
+  assert.match(seen, /EE1: passed, but no lane row yet/);
 });
 
-test("wake minutes run to the first row naming the slice; L-CC1 does not name CC1", () => {
-  assert.deepEqual(wave(1).wake_minutes, { median: 3, max: 4, answered: 2, unanswered: [] });
-  assert.deepEqual(wave(2).wake_minutes, { median: 10, max: 10, answered: 1, unanswered: ["EE1"] });
-  assert.deepEqual(report.metrics.wake_minutes, { median: 4, max: 10, answered: 3, unanswered: ["EE1"] });
+test("wake minutes run to the slice's lane row or its lane cook's open row, not to any row naming it", () => {
+  // AA1 skips its 10:11 research row; L-BB1 waits for BB1's lane row; CC1's stuck event is answered by opening L-CC1.
+  assert.deepEqual(wave(1).wake_minutes, { median: 2, max: 4, answered: 3, unanswered: [] });
+  assert.deepEqual(wave(2).wake_minutes, { median: 1, max: 1, answered: 2, unanswered: ["EE1"] });
+  assert.deepEqual(report.metrics.wake_minutes, { median: 2, max: 4, answered: 5, unanswered: ["EE1"] });
 });
 
-test("only commits named by the coordinator's own rows count; lane bases and unnamed ones are unattributed", () => {
-  assert.deepEqual(report.metrics.coordinator_commits, { count: 1, shas: ["def5678"], cook: 1, unattributed: 1 });
-  assert.deepEqual(wave(1).coordinator_commits, { count: 0, shas: [], cook: 1, unattributed: 0 });
-  assert.equal(report.counts.commits, 3, "plans/work/.scratch-only and pre-trail commits are out of scope");
-  assert.match(report.explain.coordinator_commits.cannot_see.join("\n"), /1 of 3 such commits .* can't be told apart/);
+test("a commit is the coordinator's when it writes a ledger or only its rows name it; any unknown makes the count a range", () => {
+  // 9876543 is only a lane base; 4444444 writes the trail but a lane row names it, so it is claimed by both.
+  assert.deepEqual(report.metrics.coordinator_commits, { count: null, at_least: 2, at_most: 4, shas: ["3333333", "def5678"], cook: 1, unattributed: 2 });
+  assert.deepEqual(wave(1).coordinator_commits, { count: 1, at_least: 1, at_most: 1, shas: ["3333333"], cook: 1, unattributed: 0 });
+  assert.equal(report.counts.commits, 5, "plans/work/.scratch-only and pre-trail commits are out of scope");
+  assert.match(report.explain.coordinator_commits.cannot_see.join("\n"), /9876543, 4444444: .* unknown\. The coordinator made 2 to 4 of 5\./);
+  assert.match(render(report, "t.tsv"), /^overall .* 2 to 4 \(2 unknown\)/m);
 });
 
-test("faults count by cause and source overall; a wave holds those the trail first names in it", () => {
+test("faults count by cause and source; a wave holds those the trail first names in it, an unnamed one goes with the fault logged before it", () => {
   assert.deepEqual(report.metrics.dirty_checkout_faults, { count: 2, ids: ["F1", "F2"] });
   assert.deepEqual(report.metrics.chef_corrections, { count: 2, ids: ["F1", "F3"] });
   assert.deepEqual(report.metrics.faults_by_cause, { "verified-in-dirty-checkout": 2, "no-line-check": 1 });
   assert.deepEqual(report.metrics.faults_by_source, { chef: 2, lane: 1 });
-  assert.deepEqual([wave(0).dirty_checkout_faults.ids, wave(1).dirty_checkout_faults.ids, wave(2).dirty_checkout_faults.ids], [["F1"], [], ["F2"]]);
-  assert.match(report.explain.faults.cannot_see.join("\n"), /F3: named by no trail row/);
+  assert.deepEqual([wave(1).dirty_checkout_faults.ids, wave(2).dirty_checkout_faults.ids], [["F1"], ["F2"]]);
+  assert.deepEqual([wave(1).chef_corrections.ids, wave(2).chef_corrections.ids], [["F1"], ["F3"]]);
+  assert.match(report.explain.faults.cannot_see.join("\n"), /F3 \(with F2\): named by no trail row/);
 });
 
 test("parsers read kitchen.config's shared paths, the fault log and git log, and refuse what they can't", () => {
@@ -116,7 +131,7 @@ test("parsers read kitchen.config's shared paths, the fault log and git log, and
   ]);
 });
 
-test("the CLI measures a kitchen from its files, events and git", () => {
+test("the CLI measures a kitchen from its files, events (relative or absolute) and git", () => {
   fs.rmSync(SCRATCH, { recursive: true, force: true });
   fs.mkdirSync(path.join(SCRATCH, "jstack"), { recursive: true });
   const git = (...args: string[]) =>
@@ -141,20 +156,25 @@ test("the CLI measures a kitchen from its files, events and git", () => {
   ];
   fs.writeFileSync(path.join(SCRATCH, "work/trail/order.tsv"), tsv.map((r) => `${r.join("\t")}\n`).join(""));
   fs.writeFileSync(path.join(SCRATCH, "work/faults.tsv"), "id\tdate\tsource\tcause\nF1\t2026-01-01\tchef\tverified-in-dirty-checkout\n");
-  const events = path.join(SCRATCH, ".scratch/orchestration/events");
+  fs.writeFileSync(path.join(SCRATCH, "jstack/y.ts"), "2\n");
+  git("add", "jstack/y.ts", "work/faults.tsv");
+  git("commit", "-qm", "a fault and its fix");
+  const logged = git("rev-parse", "--short=7", "HEAD");
+  const events = path.join(SCRATCH, "elsewhere/events");
   fs.mkdirSync(events, { recursive: true });
   fs.writeFileSync(path.join(events, "AA1.json"), '{"key":"AA1","result":"pass"}');
   fs.utimesSync(path.join(events, "AA1.json"), new Date("2026-01-01T10:15:00Z"), new Date("2026-01-01T10:15:00Z"));
 
-  const out = JSON.parse(execFileSync(process.execPath, [SCRIPT, "--json"], { cwd: SCRATCH, encoding: "utf8" }));
+  const out = JSON.parse(execFileSync(process.execPath, [SCRIPT, "--json", "--events", events], { cwd: SCRATCH, encoding: "utf8" }));
   assert.equal(out.source, "work/trail/order.tsv");
-  assert.deepEqual(out.metrics.lane_escapes, { escapes: 1, plates: 1, escaped: ["AA1"], no_event: [], unnamed: 0 });
+  assert.deepEqual(out.metrics.lane_escapes, { escapes: 1, plates: 1, escaped: ["AA1"], unlaned: [], no_event: [], unnamed: 0 });
   assert.deepEqual(out.metrics.wake_minutes, { median: 15, max: 15, answered: 1, unanswered: [] });
-  assert.deepEqual(out.metrics.coordinator_commits, { count: 1, shas: [sha], cook: 0, unattributed: 0 });
+  // The second commit is named by no row; it writes the fault log, which only the coordinator writes.
+  assert.deepEqual(out.metrics.coordinator_commits, { count: 2, at_least: 2, at_most: 2, shas: [logged, sha], cook: 0, unattributed: 0 });
   assert.deepEqual([out.metrics.dirty_checkout_faults.count, out.metrics.chef_corrections.count], [1, 1]);
 
-  const text = execFileSync(process.execPath, [SCRIPT], { cwd: SCRATCH, encoding: "utf8" });
-  assert.match(text, /^overall .* 1 of 1 .* 15 \/ 15 \(1\)/m);
+  const text = execFileSync(process.execPath, [SCRIPT, "--events", "elsewhere/events"], { cwd: SCRATCH, encoding: "utf8" });
+  assert.match(text, /^wave 1 .* 1 of 1 .* 15 \/ 15 \(1\)/m);
   assert.match(text, /can't see: /);
 
   const lost = spawnSync(process.execPath, [SCRIPT], { cwd: path.join(SCRATCH, "jstack"), encoding: "utf8" });
