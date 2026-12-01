@@ -68,15 +68,15 @@ const toldLine = (t: Told) => oneLine(`${t.order} ${t.outcome}: ${t.note}`);
 // A session with COOK_SLICE MUST post nothing that nodeterm turns into a push: no "done", no question, no
 // approval. It MAY show working on the canvas, and its turn end clears that without a push.
 // Scenario: WHEN a cook asks, needs an approval or ends a turn THEN nothing it posts makes a push.
-// Relied on: PUSH-1 a cook's events never make a push
+// Relied on: PUSH-1 a cook run sends no push
 //
 // Requirement: PUSH-2 The executive chef pushes only when it needs the chef
-// An executive chef's ordinary turn end MUST NOT post "done". It MUST push when it asks the chef, when a tool
-// waits for his approval, and when it says with tell_chef that an order is done or blocked, with that message: an
+// An executive chef's ordinary turn end MUST NOT post "done". It MUST push when it asks the chef, when a tool or a
+// plan waits for his approval, and when it says with tell_chef that an order is done or blocked, with that message: an
 // ask's push carries its form's text. tell_chef MUST need no approval, and MUST exist only in the main session,
 // whose turn end carries it, so no order a subagent tells is dropped.
 // Scenario: WHEN the chef's session ends a turn without tell_chef THEN its state clears and nothing pushes.
-// Relied on: PUSH-2 an ordinary turn end clears the state without a push
+// Relied on: PUSH-2 only a question, an approval prompt, or tell_chef done or blocked pushes
 // Relied on: PUSH-2 an ask, an approval and tell_chef each push with their message
 // Relied on: PUSH-2 an ask's push carries its form's visible text on one line
 // Relied on: PUSH-2 tell_chef is the main session's alone and needs no approval
@@ -89,8 +89,9 @@ const toldLine = (t: Told) => oneLine(`${t.order} ${t.outcome}: ${t.note}`);
 // Requirement: PUSH-4 A stuck nodeterm never holds a session up
 // A hook post MUST NOT hold an omp session up past HOOK_TIMEOUT_MS: no turn event waits on its post, and the
 // shutdown clear, the one post awaited, gives up after HOOK_TIMEOUT_MS.
-// Scenario: WHEN nodeterm accepts a post and never answers THEN no turn waits on it and shutdown waits HOOK_TIMEOUT_MS at most.
-// Relied on: PUSH-4 a nodeterm that never answers holds no turn up past the hook timeout
+// Scenario: WHEN nothing listens on nodeterm's port, or it accepts a post and never answers THEN no turn waits on it
+// and shutdown waits HOOK_TIMEOUT_MS at most.
+// Relied on: PUSH-4 an unreachable or hung nodeterm delays a turn under 500 ms
 
 /** What to post for one omp event, or null for nothing. `main` is false in a subagent: only the main session's
  *  turns are the node's, but a child's question or approval still blocks it. */
