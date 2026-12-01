@@ -27,6 +27,12 @@
 // Scenario: WHEN a row names slice S1 THEN S1 shows as a label before its decision, and a row without one shows none.
 // Scenario: WHEN the reader is in Sydney THEN a row at 10:00 UTC on 1 Nov shows 21:00 AEDT.
 // Relied on: TRAILS-3 draws ISSUES and BLOCKED strong and keeps a value's tabs and line breaks
+//
+// Requirement: TRAILS-4 An order whose newest decision is BLOCKED waits on the chef
+// An order whose newest decision is BLOCKED SHALL count on the module's badge, beside the files and rows it cannot
+// read, and the page SHALL say first which orders are blocked; with none, it SHALL say nothing here waits.
+// Scenario: WHEN second-order's newest row is BLOCKED THEN the badge is 1 and the page names its decision.
+// Relied on: TRAILS-4 an order blocked at its newest decision waits on the chef
 import { ScrollText } from "lucide-react";
 import { lazy } from "react";
 import type { SharedPaths } from "../../core/config";
@@ -43,6 +49,9 @@ export type Problem = { file: string; why: string };
 export type Trail =
   | { ok: true; dir: string; orders: Order[]; problems: Problem[] }
   | { ok: false; pending: boolean; file: string; why: string };
+
+/** The orders whose newest decision is BLOCKED: each waits on a human to unblock it. Pure. */
+export const blocked = (s: Extract<Trail, { ok: true }>) => s.orders.filter((o) => o.rows[0]?.result === "BLOCKED");
 
 const HEADERS = [FIELDS.join("\t"), FIELDS.slice(0, -1).join("\t")];
 const UNESC: Record<string, string> = { "\\": "\\", t: "\t", n: "\n", r: "\r" };
@@ -125,10 +134,10 @@ export function trail(paths: Read<SharedPaths>) {
         : () => {
             throw new Error("trail: a derive ran in the browser");
           },
-    badge: (s) => (s.ok ? s.problems.length || null : s.pending ? null : "missing"),
+    badge: (s) => (s.ok ? s.problems.length + blocked(s).length || null : s.pending ? null : "missing"),
     tile: (s) =>
       s.ok
-        ? { label: "Decisions", value: s.orders.reduce((n, o) => n + o.rows.length, 0), tone: s.problems.length ? "warn" : "ok" }
+        ? { label: "Decisions", value: s.orders.reduce((n, o) => n + o.rows.length, 0), tone: s.problems.length || blocked(s).length ? "warn" : "ok" }
         : { label: "Decisions", value: s.pending ? "…" : "missing", tone: s.pending ? "run" : "bad" },
     text: (s) =>
       s.ok

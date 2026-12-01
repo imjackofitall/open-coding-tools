@@ -18,6 +18,10 @@ export default function DoraView({ section: s }: ViewProps<Dora>) {
   const restored = r?.ok && r.value.hours !== null ? duration(r.value.hours) : null;
   return (
     <>
+      {/* The page's headline first, and that a measure asks nothing of the chef. */}
+      <p className="lede">
+        <b>{v.deploys.length ? `${v.perWeek} deploys a week` : `No deploys in ${WEEKS} weeks`}</b>. How the kitchen ships, measured from git: nothing here waits on you.
+      </p>
       <div className="dora-keys">
         <Kpi label="Deployment frequency" value={v.perWeek} unit="a week" trend={v.weeks} good="up" hint={`Deploys are ${s.what}. Mean over ${WEEKS} weeks.`} />
         <Kpi label="Lead time" value={lead?.value ?? "none shipped"} unit={lead?.unit} good="down" hint="Median time from a commit to the deploy that shipped it." />
