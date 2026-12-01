@@ -53,8 +53,11 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    builds what already exists is waste. The failure this prevents: a coordinator wrote a 140-line watcher
    three times, then found the agent harness already had the hook it needed, in 19 lines.
 2. **Split it into slices**, one cook per slice, one station each, no two slices touching the same files.
-   For each: run `station new <slice> --holder <cook>`, then the orchestrator's open verb into that station
-   (`.stations/<slice>`). The brief's first line is `Read {kitchen: worker.md path} before anything else.`,
+   For each, write its brief and its check, then open its cook with one command, which makes the station
+   (`.stations/<slice>`), opens the cook in it inside the area's frame and names the window:
+   `node {kitchen: jstack path}/executive-chef/open-cook.ts <slice> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>`
+   (`--dry-run` first shows each step; `--help` says how the check runs from the station's root).
+   The brief's first line is `Read {kitchen: worker.md path} before anything else.`,
    then the cook's holder name (its lease check is `station lease --holder <cook>`), the slice's bar, its
    files and its lanes. Save each brief in the plan so a fresh cook can get the same one. Trail: `split`, then
    one `open` row per cook.
