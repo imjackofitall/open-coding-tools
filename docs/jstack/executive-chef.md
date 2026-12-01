@@ -6,7 +6,7 @@ order: 1
 dog: trotting
 ---
 
-An order starts as a card you approved into Ready on [the board](/jstack/board/). From there the executive chef runs it, and cooks nothing itself. It works from its skill, `kitchen/executive-chef/SKILL.md`, and ten playbooks, one per situation it meets. Every cook works from `worker.md`, the kitchen rules.
+An order starts as a card you approved into Ready on [the board](/jstack/board/). From there the executive chef runs it, and cooks nothing itself. Its job is shipped product, measured by plates landed on main per hour, not by cards, briefs or messages. It works from its skill, `kitchen/executive-chef/SKILL.md`, and ten playbooks, one per situation it meets. Every cook works from `worker.md`, the kitchen rules.
 
 ## The loop
 
@@ -16,9 +16,9 @@ First it says what done is: a command or an observation that's true when the ord
 
 Then it splits the order into slices that touch different files and opens one cook per slice. Every plate goes through its tastings, and what passes lands, one slice at a time.
 
-Every 30 to 60 minutes it does a line check, and judges each cook by what it did, not what it says: new commits, new output, the lease's heartbeat, a command still running. A stuck cook is replaced by a fresh one with the same brief. Every decision gets a trail row. A decision with no row didn't happen.
+It does a line check on every event (a plate handed in, a tasting's result, a landing, a word from you) and at least every 30 minutes, to keep every cook busy: none idle, none near its limit unseen, no two sharing files. It judges each cook by what it did, not what it says: new commits, new output, the lease's heartbeat, a command still running. A stuck cook is replaced by a fresh one with the same brief. Every decision gets a trail row. A decision with no row didn't happen.
 
-When the order's done, it runs that first check again and stops at your gate with a report: pictures first, then each slice and its tastings, then what's unverified, then what waits on your sign-off.
+When the order's done, it runs that first check again and stops at your gate with a report of outcomes, not activity: pictures first, then what landed and what you can see now, then what's unverified, then what waits on your sign-off.
 
 ## Opening a cook
 
@@ -64,6 +64,8 @@ The guard is rule 7 of `worker.md`: check the lease before each edit. Whichever 
 
 It asks only what's yours to decide. One question at a time, at least three researched options, its preference first with why but not pre-selected, and always "Something else", where you write your own answer or set your own question. It never nags, never says "still waiting", and never moves your windows. Your phone buzzes only when you're needed: [phone pushes](/jstack/orchestrator/#phone-pushes).
 
-Every other choice it makes itself, picking the one that can be undone. When you settle something that holds for every kitchen, it goes into jstack, and the next `sync` carries it everywhere.
+Every other choice it makes itself, picking the one that can be undone, and it never asks you to do admin an agent can do. It proposes a card once, complete: its slices, a priority, its size and five researched checks, each with the command that proves it. It rewords a card by suggesting new words, never by replacing it.
+
+It never sits blocked. When jstack lacks something, it works around it inside the kitchen, writes how in the trail, sends jstack the fix as one short idea card with the evidence, and keeps every other cook cooking. When you settle something that holds for every kitchen, it goes into jstack the same way, and the next `sync` carries it everywhere.
 
 The playbooks cover the rest: resuming a slice, landing one, a release, where things stand, research, a red main, a handover, pausing, tidying up, and the sous chef's review.
