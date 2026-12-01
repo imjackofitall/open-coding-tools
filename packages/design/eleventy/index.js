@@ -163,8 +163,10 @@ export default function design(config, options = {}) {
   config.addShortcode("glossary", (file, pose) => glossaryHtml(parseGlossary(fs.readFileSync(path.join(settings.base, file), "utf8")), inline, dog(pose)));
 
   config.addTransform("design-shape", (content, out) => (out && out.endsWith(".html") ? shape(content) : content));
-  // `--serve` rebuilds when the package itself changes, not only the site.
-  config.addWatchTarget(pkg);
+  // `--serve` rebuilds when the package itself changes, not only the site. Relative, not absolute: once any
+  // watch target starts with `../` (docs copies ../jstack/mascot), Eleventy 3 rebases every target onto `../`
+  // and turns an absolute path into `docs/Users/...`, which matches nothing.
+  config.addWatchTarget(path.relative(process.cwd(), pkg));
 
   config.on("eleventy.after", ({ results, directories, dir }) => {
     const out = path.resolve(directories?.output ?? dir?.output ?? "_site");

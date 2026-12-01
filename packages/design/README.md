@@ -76,3 +76,8 @@ Requirement: DESIGN-1 A Sketchbook code block keeps its frame when scrolled side
 A long command in a Sketchbook code block SHALL scroll sideways inside its drawn frame: the frame (`.sk::after`,
 inset 0 on the block) stays put and only the code scrolls, so the code never runs out over the bare page.
 Relied on: DESIGN-1 a long code block scrolled to its far right keeps its surface under the code
+
+Requirement: DESIGN-2 The served site picks up a design change without a restart
+Under `eleventy --serve`, a change to a file in this package SHALL rebuild the site and recopy its css, fonts and js
+into `_site/assets/design` within seconds, so a design fix shows on the next reload.
+Relied on: DESIGN-2 a design css change reaches the served site without a restart
