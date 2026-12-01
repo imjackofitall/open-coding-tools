@@ -78,7 +78,8 @@ Or drag a card to any lane, or use its ‹ [lane ▾] › control. A typed id ta
 digit in it never opens another module; an id starting with N is reached from the search. In an open card: edit
 your words, add a check, set the priority, change the agent's estimate of its size, or split the card in two. A split divides your words between
 this card and a new one in the same area; the new card starts in Ideas, and both logs say so. The checks stay
-with this card.
+with this card. Undoing a split from History puts this card's words back and archives the new card, since a card
+is never deleted.
 
 The rules are `core/cards`', and a refused move says why: a card goes to Ready only with at least one check, and
 to Done only when you have passed every check. On an idea, one **Approve** accepts every check proposed for it
@@ -88,7 +89,7 @@ there for the rare one they missed. You pass or fail a check on the Verify page.
 owner token, so the board does not offer it.
 
 Each press is one write and one commit, however many steps it takes: an approval of five checks, an edit of the
-title and the words, a split's old card (CARD-1). The board draws what a write returned at once, never waiting
+title and the words, a split's two cards (CARD-1). The board draws what a write returned at once, never waiting
 for the next read of the cards (BOARD-10).
 
 The open card is in the address (`#board/PS-12`): a link opens it, and Back closes it.

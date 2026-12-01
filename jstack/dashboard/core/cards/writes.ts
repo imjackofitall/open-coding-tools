@@ -50,8 +50,7 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
 
   return {
     create: spec({
-      // `from`: the card this one was split from, said in its log as it is made.
-      input: z.object({ area: z.string().max(60), title: line, body: z.string().max(100_000).optional(), from: z.string().regex(ID, "not a card ID").optional() }),
+      input: z.object({ area: z.string().max(60), title: line, body: z.string().max(100_000).optional() }),
       run: (input, { root, owner }) =>
         done(async () => {
           const { create } = await store();
@@ -71,11 +70,15 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
     edit: act({ title: words.optional(), body: words.optional() }, (i) =>
       (["title", "body"] as const).flatMap((field) => (i[field] ? [{ do: "edit" as const, field, was: i[field].was, to: i[field].to }] : [])),
     ),
-    // The words that stay, and the line saying where the rest went, as one commit.
-    split: act({ into: z.string().regex(ID, "not a card ID"), body: words.optional() }, (i) => [
-      ...(i.body ? [{ do: "edit" as const, field: "body" as const, was: i.body.was, to: i.body.to }] : []),
-      { do: "log" as const, text: `split into ${i.into}` },
-    ]),
+    // A split, as one commit: the new card takes `title` and `body`; `keep` is the words that stay, when they change.
+    split: spec({
+      input: z.object({ ...card, title: line, body: z.string().max(100_000).optional(), keep: words.optional() }),
+      run: (input, { root, owner }) =>
+        done(async () => {
+          const { split } = await store();
+          return split(root, input.id, input, who, { dir, seen: input.seen, owner });
+        }),
+    }),
     // The chef never sizes a card, but may change an agent's estimate: the range is then his.
     estimate: act({ range: z.string().max(40) }, (i) => ({ do: "estimate", range: i.range })),
     priority: act({ priority: z.enum(PRIORITIES).nullable() }, (i) => ({ do: "priority", priority: i.priority })),

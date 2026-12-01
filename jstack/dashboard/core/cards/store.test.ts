@@ -6,7 +6,7 @@ import type { ModuleDef } from "../contract.ts";
 import { handleWrite, OWNER_HEADER } from "../writes.ts";
 import { type Action, type Actor, parseCard, serialiseCard } from "./index.ts";
 import { newSeed, publicOf, writeOwnerPublic } from "./proof.ts";
-import { change, create, loadCard, merge } from "./store.ts";
+import { change, create, loadCard, merge, split } from "./store.ts";
 import { cardWrites } from "./writes.ts";
 
 const root = fileURLToPath(new URL("../../../../.scratch/test/k1/", import.meta.url));
@@ -33,6 +33,28 @@ beforeEach(() => {
   fs.writeFileSync(`${root}.plans/studio/README.md`, "---\ntitle: Studio\nprefix: PS\n---\n");
 });
 
+/** A kitchen of its own: a git repo with jstack's commit gate as its hooks path and an owner key, and the
+ *  display's write route into it. */
+function gated(name: string) {
+  const k = fileURLToPath(new URL(`../../../../.scratch/test/${name}/`, import.meta.url));
+  fs.rmSync(k, { recursive: true, force: true });
+  fs.mkdirSync(`${k}.plans/studio`, { recursive: true });
+  fs.writeFileSync(`${k}.plans/studio/README.md`, "---\ntitle: Studio\nprefix: PS\nstatus: active\n---\n");
+  const git = (...a: string[]) => spawnSync("git", ["-C", k, ...a], { encoding: "utf8" });
+  git("init", "-q");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  git("add", "-A");
+  git("commit", "-q", "-m", "the kitchen");
+  git("config", "core.hooksPath", fileURLToPath(new URL("../../../git-hooks", import.meta.url)));
+  const seed = newSeed();
+  writeOwnerPublic(k, publicOf(seed)!);
+  const mod = { id: "board", writes: cardWrites({ chef: "Ben" }) } as unknown as ModuleDef;
+  const post = (action: string, input: unknown, key = seed) =>
+    handleWrite(new Request("http://127.0.0.1:3333/api/write", { method: "POST", headers: { [OWNER_HEADER]: key }, body: JSON.stringify({ module: "board", action, input }) }), [mod], { repo: { root: k, remote: "origin" } });
+  return { k, git, post };
+}
+
 describe("card rules", () => {
   it("lets only a human move a card to ready or done", async () => {
     const { id } = await create(root, { area: "studio", title: "An idea" }, ben);
@@ -52,14 +74,15 @@ describe("card rules", () => {
   });
 
   it("CARD-4 approves an idea in one step: every open proposed check becomes an item, and it goes ready", async () => {
-    const { id } = await create(root, { area: "studio", title: "An idea" }, ben);
+    const { id } = await create(root, { area: "studio", title: "An idea" }, cook);
     await refused(act(id, { do: "approve" }), /at least one acceptance item/);
     const checks = [1, 2, 3, 4, 5].map((n) => (n < 5 ? { text: `Check ${n}`, how: "command" as const, command: `npm test -- c${n}` } : { text: "It reads well", how: "look" as const }));
     await act(id, { do: "suggestChecks", checks }, cook);
     await act(id, { do: "decide", suggestion: "s2", state: "rejected" });
     await refused(act(id, { do: "approve" }, cook), /may not approve/);
     const card = await act(id, { do: "approve" });
-    expect(card).toMatchObject({ status: "ready", agent: null });
+    // Once approved, the card is the chef's, whoever proposed it.
+    expect(card).toMatchObject({ status: "ready", agent: null, owner: "Ben" });
     expect(card.acceptance.map((i) => [i.id, i.text, i.how, i.command])).toEqual([
       ["a1", "Check 1", "command", "npm test -- c1"],
       ["a2", "Check 3", "command", "npm test -- c3"],
@@ -87,6 +110,36 @@ describe("card rules", () => {
     await refused(act(id, { do: "verify", item: "a1", result: "pass" }, chef), /never claims or gives a verdict/);
     await refused(act(id, { do: "claim", item: "a1", result: "pass", evidence: "y.log" }, chef), /never claims or gives a verdict/);
     expect((await act(id, { do: "archive", archived: true }, chef)).archived).not.toBeNull();
+  });
+
+  it("CARD-5 a split is one signed commit, and its undo puts the card back and archives the new one", async () => {
+    const { k, git, post } = gated("k1-split");
+    const chef: Actor = { kind: "chef", name: "executive chef" };
+    const words = "The board.\n\nThe cooks.\n";
+    await create(k, { area: "studio", title: "Board and cooks", body: words }, chef);
+    const before = git("rev-parse", "HEAD").stdout.trim();
+    const [kept, made] = await split(k, "PS-1", { title: "Show the cooks", body: "The cooks.\n", keep: { was: words, to: "The board.\n" } }, chef);
+    expect([kept!.body, made]).toMatchObject(["The board.\n", { id: "PS-2", status: "idea", body: "The cooks.\n" }]);
+    // One commit holds both cards, so History shows one row.
+    expect(git("rev-list", "--count", `${before}..HEAD`).stdout.trim()).toBe("1");
+    expect(git("show", "--format=", "--name-only", "HEAD").stdout).toBe(".plans/studio/cards/PS-1.md\n.plans/studio/cards/PS-2.md\n");
+    expect(git("log", "-1", "--format=%s").stdout).toBe("card: PS-1 edited the words; split into PS-2; PS-2 created\n");
+    expect(git("log", "-1", "--format=%b").stdout).toMatch(/^Card-By: executive chef$/m);
+    // The chef's Undo from History: one commit, PS-1's words back, PS-2 archived and saying it was undone.
+    const sha = git("rev-parse", "HEAD").stdout.trim();
+    expect(await (await post("undo", { sha })).json()).toMatchObject({ ok: true, text: "PS-1, PS-2" });
+    expect(git("rev-list", "--count", `${sha}..HEAD`).stdout.trim()).toBe("1");
+    expect(await loadCard(k, "PS-1")).toMatchObject({ body: words, archived: null });
+    const undone = await loadCard(k, "PS-2");
+    expect(undone.archived).not.toBeNull();
+    expect(undone.log.at(-1)?.text).toBe(`undid ${sha.slice(0, 7)} (PS-1 edited the words; split into PS-2; PS-2 created)`);
+    // From the page too, a split is one write and one commit; a refused one leaves no new card behind.
+    expect(await (await post("split", { id: "PS-1", title: "Show the board", keep: { was: "Old words", to: "" } })).json()).toMatchObject({ ok: false, why: /changed since you opened it/ });
+    expect(fs.readdirSync(`${k}.plans/studio/cards`)).toEqual(["PS-1.md", "PS-2.md"]);
+    const last = git("rev-parse", "HEAD").stdout.trim();
+    expect(await (await post("split", { id: "PS-1", title: "Show the board", body: "The board.\n" })).json()).toMatchObject({ ok: true, text: "PS-1, PS-3", value: [{ id: "PS-1" }, { id: "PS-3" }] });
+    expect(git("log", "--format=%s", `${last}..HEAD`).stdout).toBe("card: PS-1 split into PS-3; PS-3 created\n");
+    expect(git("status", "--porcelain").stdout).toBe("");
   });
 
   it("moves a card to done only when every item is verified pass", async () => {
@@ -235,23 +288,7 @@ describe("card writes", () => {
   });
 
   it("runs through the display's write route only with the owner key, each write one commit past git's gate", async () => {
-    // A kitchen of its own: a git repo with jstack's commit gate as its hooks path and an owner key.
-    const k = fileURLToPath(new URL("../../../../.scratch/test/k1-git/", import.meta.url));
-    fs.rmSync(k, { recursive: true, force: true });
-    fs.mkdirSync(`${k}.plans/studio`, { recursive: true });
-    fs.writeFileSync(`${k}.plans/studio/README.md`, "---\ntitle: Studio\nprefix: PS\nstatus: active\n---\n");
-    const git = (...a: string[]) => spawnSync("git", ["-C", k, ...a], { encoding: "utf8" });
-    git("init", "-q");
-    git("config", "user.name", "Test");
-    git("config", "user.email", "test@example.com");
-    git("add", "-A");
-    git("commit", "-q", "-m", "the kitchen");
-    git("config", "core.hooksPath", fileURLToPath(new URL("../../../git-hooks", import.meta.url)));
-    const seed = newSeed();
-    writeOwnerPublic(k, publicOf(seed)!);
-    const mod = { id: "board", writes: cardWrites({ chef: "Ben" }) } as unknown as ModuleDef;
-    const post = (action: string, input: unknown, key = seed) =>
-      handleWrite(new Request("http://127.0.0.1:3333/api/write", { method: "POST", headers: { [OWNER_HEADER]: key }, body: JSON.stringify({ module: "board", action, input }) }), [mod], { repo: { root: k, remote: "origin" } });
+    const { k, git, post } = gated("k1-git");
     expect((await post("create", { area: "studio", title: "From the page" }, "")).status).toBe(403);
     // The reply carries the card as written, so the page shows it at once.
     expect(await (await post("create", { area: "studio", title: "From the page" })).json()).toMatchObject({ ok: true, text: "PS-1", value: [{ id: "PS-1", title: "From the page", status: "idea" }] });

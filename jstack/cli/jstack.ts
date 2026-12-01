@@ -328,7 +328,7 @@ class CardError extends Error {
     this.fix = fix;
   }
 }
-const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "made-card", "refused"];
+const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "refused"];
 
 type Lib = { card: typeof CardModule; rules: typeof RulesModule; store: typeof StoreModule };
 let lib: Lib;
@@ -478,11 +478,8 @@ export async function card(verb: string, kitchen: string, a: CardArgs, argv: str
       sources.push({ source: rel, readAt: now() });
       if (verb === "merge") return many(await lib.store.merge(root, id, (find(root, a.item ?? "", fix), a.item as string), who));
       const was = await lib.store.loadCard(root, id);
-      if (verb === "split") {
-        const made = await lib.store.create(root, { area: was.area, title: a.title ?? "", body: a.words ?? "", from: id }, who);
-        const kept: Action[] = a.keep === undefined ? [] : [{ do: "edit", field: "body", was: was.body, to: a.keep }];
-        return many([await lib.store.change(root, id, [...kept, { do: "log", text: `split into ${made.id}` }], who), made]);
-      }
+      if (verb === "split")
+        return many(await lib.store.split(root, id, { title: a.title ?? "", body: a.words ?? "", keep: a.keep === undefined ? undefined : { was: was.body, to: a.keep } }, who));
       const to = a.item ?? "";
       const choose = (what: string, from: readonly string[]) => {
         if (!from.includes(to)) throw new CardError("bad-text", `${to} is not a ${what}: choose from ${from.join(", ")}`, fix(`card ${verb} --help`));

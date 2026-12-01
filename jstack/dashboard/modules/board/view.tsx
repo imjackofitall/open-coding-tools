@@ -1167,7 +1167,7 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
         {mode === "edit" ? (
           <EditWords c={c} act={act} onDone={() => setMode("read")} />
         ) : mode === "split" ? (
-          <Split c={c} write={write} act={act} onWhy={setWhy} onDone={(id) => (setMode("read"), id && onSaid({ text: `Split ${c.id}: added ${id}.` }))} />
+          <Split c={c} act={act} onDone={(id) => (setMode("read"), id && onSaid({ text: `Split ${c.id}: added ${id}.` }))} />
         ) : (
           <>
             {/* What the chef has to do comes first: the checks, the agent's proposals among them, then the words. */}
@@ -1383,11 +1383,11 @@ function Suggested({ s, chef, act }: { s: Suggestion; chef: string; act: Act }) 
             <span className="help">Leave it empty only when nothing automatic can hold it: then {chef} looks at it.</span>
           </label>
           <p className="board-actions">
-            <button type="button" className="btn small ghost" onClick={() => setF(null)}>
-              <span>Cancel</span>
-            </button>
             <button type="submit" className="btn small primary" disabled={!f.text.trim()}>
               <span>Approve</span>
+            </button>
+            <button type="button" className="btn small ghost board-close" onClick={() => setF(null)}>
+              <span>Cancel</span>
             </button>
           </p>
         </form>
@@ -1449,11 +1449,11 @@ function Size({ c, chef, act }: { c: Card; chef: string; act: Act }) {
             </span>
           </label>
           <p className="board-actions">
-            <button type="button" className="btn small ghost" onClick={() => setTo(null)}>
-              <span>Cancel</span>
-            </button>
             <button type="submit" className="btn small primary" disabled={!to.trim()}>
               <span>Save</span>
+            </button>
+            <button type="button" className="btn small ghost board-close" onClick={() => setTo(null)}>
+              <span>Cancel</span>
             </button>
           </p>
         </form>
@@ -1497,11 +1497,11 @@ function AddCheck({ act, chef }: { act: Act; chef: string }) {
         <span className="help">Leave it empty only when nothing automatic can hold it: then {chef} looks at it.</span>
       </label>
       <p className="board-actions">
-        <button type="button" className="btn small ghost" onClick={() => setF(null)}>
-          <span>Cancel</span>
-        </button>
         <button type="submit" className="btn small primary" disabled={!f.text.trim()}>
           <span>Add check</span>
+        </button>
+        <button type="button" className="btn small ghost board-close" onClick={() => setF(null)}>
+          <span>Cancel</span>
         </button>
       </p>
     </form>
@@ -1539,11 +1539,11 @@ function EditWords({ c, act, onDone }: { c: Card; act: Act; onDone: () => void }
         </span>
       </label>
       <p className="board-actions">
-        <button type="button" className="btn small ghost" onClick={onDone}>
-          <span>Cancel</span>
-        </button>
         <button type="submit" className="btn small primary" disabled={!title.trim()}>
           <span>Save</span>
+        </button>
+        <button type="button" className="btn small ghost board-close" onClick={onDone}>
+          <span>Cancel</span>
         </button>
       </p>
     </form>
@@ -1552,15 +1552,13 @@ function EditWords({ c, act, onDone }: { c: Card; act: Act; onDone: () => void }
 
 /** Split a card in two: its words divide between it and a new card in the same area. The new card starts in
  *  Ideas, as every new card does; both logs say so. */
-function Split({ c, write, act, onWhy, onDone }: { c: Card; write: Write; act: Act; onWhy: (why: string) => void; onDone: (id?: string) => void }) {
+function Split({ c, act, onDone }: { c: Card; act: Act; onDone: (id?: string) => void }) {
   const [f, setF] = useState({ stays: c.body, title: "", moves: "" });
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    // Two cards, so two writes, one each: the new card says where it came from as it is made.
-    const made = await write("create", { area: c.area, title: f.title.trim(), body: f.moves, from: c.id });
-    if (!made.ok || !made.text) return onWhy(made.ok ? "no id came back" : made.why);
-    const id = made.text;
-    if ((await act("split", { into: id, ...(f.stays !== c.body && { body: { was: c.body, to: f.stays } }) })).ok) onDone(id);
+    // One write, one commit: the new card says where it came from, this one where the rest went.
+    const r = await act("split", { title: f.title.trim(), body: f.moves, ...(f.stays !== c.body && { keep: { was: c.body, to: f.stays } }) });
+    if (r.ok) onDone((r.value as Card[])[1]!.id);
   };
   return (
     <form className="board-edit" onSubmit={save}>
@@ -1584,11 +1582,11 @@ function Split({ c, write, act, onWhy, onDone }: { c: Card; write: Write; act: A
         <span className="help">Its checks stay with {c.id}. Add the new card&rsquo;s own once it is made.</span>
       </label>
       <p className="board-actions">
-        <button type="button" className="btn small ghost" onClick={() => onDone()}>
-          <span>Cancel</span>
-        </button>
         <button type="submit" className="btn small primary" disabled={!f.title.trim()}>
           <span>Split</span>
+        </button>
+        <button type="button" className="btn small ghost board-close" onClick={() => onDone()}>
+          <span>Cancel</span>
         </button>
       </p>
     </form>

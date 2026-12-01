@@ -1,8 +1,8 @@
 // What may change a card, and who may change it. Pure: a card and an action in, the new card out, or
 // Refused with the reason in plain words. The store (store.ts) and jstack's CLI (cli/jstack.ts) apply these rules.
 //   Humans do the deciding: they edit the words and the acceptance items, set the priority, move cards, decide
-//   suggestions and give the verdicts. Only a human moves a card to ready or done; done needs every item
-//   verified pass. The chef never sizes a card: an agent estimates it, and he may change the estimate.
+//   suggestions and give the verdicts. Only a human, or the executive chef for him, moves a card to ready or done;
+//   done needs every item verified pass. The chef never sizes a card: an agent estimates it, and he may change the estimate.
 //   An agent may propose a card (a new idea, `agent` set to its name, no priority and no acceptance items, perhaps
 //   with checks it suggests and its estimate), take a ready card (to doing, `agent` set to its name), move its own
 //   card from doing to review, claim items on its own card, suggest changes, suggest checks on an idea card,
@@ -26,6 +26,7 @@
 // Scenario: WHEN a cook archives a card THEN it is refused.
 // Relied on: CARD-5 the executive chef may make the chef's changes but no verdict, and a cook may not
 // Relied on: CARD-5 an executive chef's merge is one signed commit, and its undo puts both cards back
+// Relied on: CARD-5 a split is one signed commit, and its undo puts the card back and archives the new one
 import type { Card, Confidence, Estimate, Item, Priority, Status } from "./card.ts";
 
 /** `chef`: an agent acting as the executive chef, for the human: every change he makes but a verdict. */
@@ -64,8 +65,9 @@ export type Action =
   | { do: "archive"; archived: boolean }
   /** Takes in another card's words and checks, as a merge does; that card is archived in the same write. */
   | { do: "absorb"; from: Pick<Card, "id" | "title" | "body" | "acceptance"> }
-  /** Undo: the card as `to` held it, its log kept whole with a line saying `what` was undone. */
-  | { do: "restore"; to: Card; what: string };
+  /** Undo: the card as `to` held it, its log kept whole with a line saying `what` was undone. `to` is null when
+   *  the undone write made the card: a card is never deleted, so it is archived. */
+  | { do: "restore"; to: Card | null; what: string };
 
 const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "suggestWords", "estimate", "log"];
 const HUMAN_ONLY_MOVES: Status[] = ["idea", "ready", "done"];
@@ -349,6 +351,8 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       if (why) no(why);
       c.status = "ready";
       c.agent = null;
+      // Once the chef approves it, the card is his, words and all, whoever proposed it.
+      if (who.kind === "human") c.owner = who.name;
       said = `approved${took.length ? `, accepting ${took.join(", ")}` : ""}; moved to ready`;
       break;
     }
@@ -362,8 +366,10 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       break;
     }
     case "restore": {
-      const { id: _id, file: _file, log: _log, ...kept } = action.to;
-      Object.assign(c, kept);
+      if (action.to) {
+        const { id: _id, file: _file, log: _log, ...kept } = action.to;
+        Object.assign(c, kept);
+      } else c.archived = at;
       said = `undid ${action.what}`;
       break;
     }
