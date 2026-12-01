@@ -5,7 +5,7 @@ summary: Six pictures behind pstack, as Barnaby Robson drew them from Lauren Tan
 order: 2
 ---
 
-The six-way split and the numbering are Barnaby Robson's, in [On pstack](https://barnabyrobson.org/on-pstack/); the pictures and the quoted words are Lauren's. The skills that put them to work are on the [Overview](/pstack/).
+The six-way split and the numbering are Barnaby Robson's, in [On pstack](https://barnabyrobson.org/on-pstack/); the pictures and the quoted words are [Lauren's](/chefs/lauren-tan/). Both are credited in [Chefs I admire](/chefs/). The skills that put them to work are on the [Overview](/pstack/).
 
 ## 1. The Michelin kitchen
 
