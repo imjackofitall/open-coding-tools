@@ -17,12 +17,14 @@
 // Scenario: WHEN a split was undone and that undo undone THEN the split is in force again, with Undo, and the put back reads as one row.
 // Scenario: WHEN the chef presses Undo on a change THEN an "Undid: …" row by him appears, with Put back.
 // Scenario: WHEN an Undo is refused because a later change holds what it made THEN it names that change as its row reads.
+// Scenario: WHEN the kitchen ignores .plans/ THEN History reads the private card commits and Undo works there.
 // Relied on: BOARD-11 History lists the executive chef's changes newest first, an undone one marked
 // Relied on: BOARD-11 a change an undo put back is in force again, and each undo reads as one short row
 // Relied on: BOARD-11 History says each change in words, with the card's title and the suggestion's text
 // Relied on: BOARD-11 the chef's own undo is listed as his, with Put back, and is not counted as new
 // Relied on: BOARD-11 a row says what changed once: a title's words, a check's metric, a split or merge
 // Relied on: BOARD-11 a refused Undo names the change to undo first as its row reads
+// Relied on: BOARD-11 private card changes appear in History and the chef can undo and put them back
 import type { CommandSpec, Ran } from "../../core/contract";
 import { type Card, RENUMBERED, type Status, undoOf } from "../../core/cards";
 import { LANE_NAMES } from "./face";
@@ -37,7 +39,8 @@ const US = "\x1f";
 
 /** The card commits of the last while that matter to History: the executive chef's, and every undo. */
 export function historyCommand(dir: string): CommandSpec {
-  return { argv: ["git", "log", "-n", "200", `--format=%H${US}%aI${US}%s${US}%b${RS}`, "--grep=^Card-By: ", "--grep=^card: .* undid ", "--grep=^card: .* put back ", "--", dir], ttl: 5_000 };
+  // Git finds the private plans repository if present, otherwise it reads this folder's history in the kitchen.
+  return { argv: ["git", "-C", dir, "log", "-n", "200", `--format=%H${US}%aI${US}%s${US}%b${RS}`, "--grep=^Card-By: ", "--grep=^card: .* undid ", "--grep=^card: .* put back ", "--", "."], ttl: 5_000 };
 }
 
 /** The text in an undo's first brackets: the change it names, as its subject was when the undo was made. */

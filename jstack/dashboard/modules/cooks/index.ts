@@ -6,6 +6,8 @@ import { Users } from "lucide-react";
 import { lazy } from "react";
 import type { CommandSpec, Ran } from "../../core/contract";
 import { defineModule } from "../../core/contract";
+import { findJson, jsonFiles } from "../agents";
+import { worktreeBlocks } from "../git";
 
 export type CooksAdapter = {
   /** The folder of station worktrees, relative to the repo root: one worktree per subfolder. */
@@ -63,18 +65,13 @@ function folder(dir: string, what: string): string {
 const str = (v: unknown) => typeof v === "string";
 const strOrNone = (v: unknown) => v === undefined || str(v);
 
-/** One lease file's text. A plain check, not zod: this file reaches the browser, and zod is 33 KB gzip there. */
-function leaseOf(text: string): Lease {
-  let l;
-  try {
-    l = JSON.parse(text);
-  } catch {
-    return { unreadable: "not JSON" };
-  }
+/** One lease file's JSON as jsonFiles reads it. A plain check, not zod: this file reaches the browser, and zod is 33 KB gzip there. */
+function leaseOf(l: Record<string, any> | null | undefined): Lease {
+  if (l === undefined) return { unreadable: "not JSON" };
   const busy = l?.busy;
-  const ok = ["free", "held", "done"].includes(l?.state) && strOrNone(l.holder) && strOrNone(l.harness) && strOrNone(l.heartbeat)
+  const ok = l && ["free", "held", "done"].includes(l.state) && strOrNone(l.holder) && strOrNone(l.harness) && strOrNone(l.heartbeat)
     && (busy == null || (str(busy.verb) && strOrNone(busy.since)));
-  if (!ok) return { unreadable: "not a lease (needs state free, held or done)" };
+  if (!l || !ok) return { unreadable: "not a lease (needs state free, held or done)" };
   return { state: l.state, holder: l.holder ?? "", harness: l.harness ?? "", heartbeat: time(l.heartbeat), busy: busy ? { verb: busy.verb, since: time(busy.since) } : null };
 }
 
@@ -82,18 +79,6 @@ const time = (iso: string | undefined) => {
   const t = iso === undefined ? NaN : Date.parse(iso);
   return Number.isFinite(t) ? t : null;
 };
-
-/** `git worktree list --porcelain`: blocks split by a blank line, the main checkout first. */
-export function parseWorktrees(stdout: string) {
-  return stdout
-    .split(/\n\s*\n/)
-    .map((block) => {
-      const lines = block.split("\n");
-      const get = (key: string) => lines.find((l) => l === key || l.startsWith(`${key} `))?.slice(key.length + 1);
-      return { path: get("worktree") ?? "", head: get("HEAD") ?? null, branch: get("branch")?.replace(/^refs\/heads\//, "") ?? null, locked: get("locked") !== undefined, prunable: get("prunable") !== undefined };
-    })
-    .filter((w) => w.path);
-}
 
 /** The sweep: for each folder, its path line, then `git status --porcelain=v2` lines, then
  *  `# commit.time <s>`, printed only when both git commands ran. */
@@ -107,15 +92,6 @@ export function parseSweep(stdout: string, dir: string) {
     else if (line.startsWith("? ")) cur.untracked++;
     else if (/^[12u] /.test(line)) cur.dirty++;
   }
-  return out;
-}
-
-/** `find <dir> -print -exec cat {} ;`: each file's path line, then its text. A JSON string holds no
- *  raw newline, so the path pattern cannot match inside a lease even when a file lacks its last newline. */
-export function parseLeases(stdout: string, dir: string): Map<string, Lease> {
-  const parts = stdout.split(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/([^/\\n]+)\\.json\\n`));
-  const out = new Map<string, Lease>();
-  for (let i = 1; i < parts.length; i += 2) out.set(parts[i]!, leaseOf(parts[i + 1]!));
   return out;
 }
 
@@ -142,11 +118,11 @@ export function derive(a: CooksAdapter, { worktrees, sweep, leases, now }: Input
   let leaseMap = new Map<string, Lease>();
   if (a.leases && leases?.done) {
     const file = `${folder(a.leases, "leases")}/*.json`;
-    if (leases.code === 0) leaseMap = parseLeases(leases.stdout, folder(a.leases, "leases"));
+    if (leases.code === 0) leaseMap = new Map(jsonFiles(leases.stdout, folder(a.leases, "leases")).map(({ id, json }) => [id, leaseOf(json)]));
     else leaseNote = { file, why: /no such file/i.test(leases.stderr) ? "No lease files: the folder does not exist yet. Rows show git's view only." : failure(leases) };
   }
 
-  const all = wtOut === undefined ? [] : parseWorktrees(wtOut);
+  const all = wtOut === undefined ? [] : worktreeBlocks(wtOut).filter((w) => w.path);
   const prefix = `${all[0]?.path ?? ""}/${dir}/`;
   const trees = new Map(all.filter((w) => w.path.startsWith(prefix) && !w.path.slice(prefix.length).includes("/")).map((w) => [w.path.slice(prefix.length), w]));
   const swept = sweepOut === undefined ? new Map<string, never>() : parseSweep(sweepOut, dir);
@@ -221,7 +197,7 @@ export function cooks(adapter: CooksAdapter) {
         "-exec", "git", "-C", "{}", "log", "-1", "--format=# commit.time %ct", ";"],
       ttl: 15_000,
     },
-    ...(leaseDir && { "cooks-leases": { argv: ["find", leaseDir, "-maxdepth", "1", "-name", "*.json", "-print", "-exec", "cat", "{}", ";"], ttl: 10_000 } }),
+    ...(leaseDir && { "cooks-leases": findJson(leaseDir) }),
   };
 
   const module = defineModule({

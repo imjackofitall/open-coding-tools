@@ -4,6 +4,7 @@
 # tests, kept out of .omp/extensions because omp loads every .ts there as an extension; a public clone has none),
 # tsc over the .ts files node runs as they are, and jstack's own invariants check. The display's own tests run with
 # vitest from jstack/dashboard, so they are not here.
+# The e2e folder's e2e/loop.test.ts runs the whole loop, card to Done, on a throwaway kitchen in about half a minute.
 # One line per suite. A failing suite's full output goes to .scratch/test/jstack/<suite>.log.
 # Exit 0 only when every suite passes. --at <ref> runs them on a clean copy of that commit instead of this tree.
 set -uo pipefail
