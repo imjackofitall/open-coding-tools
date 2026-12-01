@@ -78,3 +78,8 @@ inset 0 on the block) stays put and only the code scrolls, so the code never run
 whose code is wider than it says so with "Scroll sideways for the rest →" above it; a block that fits says nothing.
 Relied on: DESIGN-1 a long code block scrolled to its far right keeps its surface under the code
 Relied on: DESIGN-1 a long code block says it scrolls sideways and a short one does not
+
+Requirement: DESIGN-2 The served site picks up a design change without a restart
+Under `eleventy --serve`, a change to a file in this package SHALL rebuild the site and recopy its css, fonts and js
+into `_site/assets/design` within seconds, so a design fix shows on the next reload.
+Relied on: DESIGN-2 a design css change reaches the served site without a restart
