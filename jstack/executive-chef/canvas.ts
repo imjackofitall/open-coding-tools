@@ -1,0 +1,99 @@
+// The canvas's one layout, so the chef finds every cook in the same place: the chef's view and the executive chef
+// on the top row, left where they are; below them one row of area frames, each 48 px after the last; inside each
+// frame its cook windows, 1028 by 1100, in a row 24 px apart. Moving or arranging a frame does not restart the
+// cooks in it (checked on the chef's canvas, 1 December: same processes, their ages ran on), so tidy may move them.
+// It closes nothing and never touches a node outside an area frame.
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export const SHIM = path.join(os.homedir(), "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
+export const WINDOW = { width: 1028, height: 1100 };
+export const GAP = { window: 24, area: 48 };
+/** The canvas cuts a frame's label at about 20 characters. */
+export const AREA_MAX = 20;
+/** The top row's frames, found by title, never moved. */
+const TOP = ["Your view", "Executive chef"];
+
+/** One row of `nodeterm list --geometry on`: `<id> [<kind>] <title> @ x,y w×h[ in <frame>][ — <state>]`. */
+export type Node = { id: string; kind: string; title: string; x: number; y: number; w: number; h: number; parent: string | null };
+/** One nodeterm call: its verb and flags. */
+export type Call = string[];
+
+export function parseList(text: string): Node[] {
+  const out: Node[] = [];
+  for (const line of text.split("\n")) {
+    const m = /^(\S+) \[([^\]]+)\] (.*) @ (-?\d+),(-?\d+) (\d+)×(\d+)(?: in (\S+))?(?: — .*)?$/.exec(line);
+    if (m) out.push({ id: m[1], kind: m[2], title: m[3], x: +m[4], y: +m[5], w: +m[6], h: +m[7], parent: m[8] ?? null });
+  }
+  return out;
+}
+
+/** Refused unless the area's name fits the frame's label: plain words, no prefix, 20 characters at most. */
+export function areaName(area: string): string {
+  const a = area.trim();
+  if (!a || a.length > AREA_MAX) throw new Error(`the area "${area}" must be 1 to ${AREA_MAX} characters, two or three plain words: the canvas cuts a longer label`);
+  if (/^cooks\b/i.test(a) || a.includes("·")) throw new Error(`the area "${area}" takes no prefix: name what its cooks are doing, in two or three words`);
+  return a;
+}
+
+/** Where the area row starts: 48 px under the top row, at its left edge. */
+function row(nodes: Node[]) {
+  const t = nodes.filter((n) => n.kind === "group" && !n.parent && TOP.includes(n.title));
+  return t.length ? { x: Math.min(...t.map((n) => n.x)), y: Math.max(...t.map((n) => n.y + n.h)) + GAP.area } : { x: 0, y: 0 };
+}
+
+/** The area frames in row order: those already in the row by x, then any other (a new one) by y and x. */
+export function areas(nodes: Node[]): Node[] {
+  const { y } = row(nodes);
+  const frames = nodes.filter((n) => n.kind === "group" && !n.parent && !TOP.includes(n.title));
+  const key = (n: Node) => [n.y === y ? 0 : 1, n.y === y ? 0 : n.y, n.x];
+  return frames.sort((a, b) => {
+    const [p, q] = [key(a), key(b)];
+    return p[0] - q[0] || p[1] - q[1] || p[2] - q[2];
+  });
+}
+
+/** First pass: each area's windows to 1028 by 1100, then laid out in a row 24 px apart. */
+export function windowCalls(nodes: Node[]): Call[] {
+  const calls: Call[] = [];
+  for (const a of areas(nodes)) {
+    const wrong = nodes.filter((n) => n.parent === a.id && n.kind !== "group" && (n.w !== WINDOW.width || n.h !== WINDOW.height));
+    if (wrong.length) calls.push(["resize", `--nodes=${wrong.map((n) => n.id).join(",")}`, `--width=${WINDOW.width}`, `--height=${WINDOW.height}`]);
+    calls.push(["arrange", `--group=${a.id}`, "--layout=row", `--gap=${GAP.window}`]);
+  }
+  return calls;
+}
+
+/** Second pass, once the frames have their new widths: each area frame 48 px after the last, under the top row. */
+export function placeCalls(nodes: Node[]): Call[] {
+  const calls: Call[] = [];
+  let { x, y } = row(nodes);
+  for (const a of areas(nodes)) {
+    if (a.x !== x || a.y !== y) calls.push(["place", `--nodes=${a.id}`, `--x=${x}`, `--y=${y}`]);
+    x += a.w + GAP.area;
+  }
+  return calls;
+}
+
+/** One nodeterm call through the shim; throws with its words when it fails. */
+export function nodeterm(args: Call): string {
+  if (!fs.existsSync(SHIM)) throw new Error(`no nodeterm CLI at ${SHIM}: run this in a nodeterm agent node`);
+  const r = spawnSync("sh", [SHIM, ...args], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`nodeterm ${args[0]} failed: ${(r.stderr || r.stdout).trim()}`);
+  return r.stdout;
+}
+
+const list = (run: typeof nodeterm) => parseList(run(["list", "--geometry=on"]));
+
+/** Snaps the whole canvas to the layout. Returns the calls made; with `dryRun`, only the first pass's and the
+ *  places the frames would take at their present widths, and nothing is moved. */
+export function tidy(run: typeof nodeterm = nodeterm, dryRun = false): Call[] {
+  const first = windowCalls(list(run));
+  if (dryRun) return [...first, ...placeCalls(list(run))];
+  for (const c of first) run(c);
+  const second = placeCalls(list(run));
+  for (const c of second) run(c);
+  return [...first, ...second];
+}
