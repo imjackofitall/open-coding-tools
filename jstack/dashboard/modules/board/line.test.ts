@@ -52,13 +52,24 @@ test("BOARD-2 a cook is done by its pass event or its list, stuck when quiet ove
     list("DB0", 180),
     // Every task done, no pass event yet: done.
     list("TR3", 180, { tasks: finished }),
+    // KB2's cook was stuck, then a fresh cook took over and wrote its list since: working. KB3's stuck came after.
+    list("KB2", 1),
+    list("KB3", 30),
   ];
   // MS2 passed; PT1's list is old but its event file changed 2 minutes ago, and it has not passed.
-  const events = [{ key: "MS2", at: at - 25 * 60_000, result: "pass" }, { key: "PT1", at: at - 2 * 60_000, result: "running" }, { key: "AB1", at, result: "pass" }];
+  const events = [
+    { key: "MS2", at: at - 25 * 60_000, result: "pass" },
+    { key: "PT1", at: at - 2 * 60_000, result: "running" },
+    { key: "AB1", at, result: "pass" },
+    { key: "KB2", at: at - 20 * 60_000, result: "stuck" },
+    { key: "KB3", at: at - 5 * 60_000, result: "stuck" },
+  ];
   expect(cooksOf(lists, events, at).map((c) => [c.name, c.state, c.since === null ? null : (at - c.since) / 60_000, c.doing, `${c.done} of ${c.total}`])).toEqual([
+    ["KB3", "stuck", 5, "build it", "1 of 2"],
     ["TR2", "stuck", 30, "build it", "1 of 2"],
     ["XX1", "failed", null, null, "0 of 0"],
     ["DB1", "working", 1, "build it", "1 of 2"],
+    ["KB2", "working", 1, "build it", "1 of 2"],
     ["PT1", "working", 2, "build it", "1 of 2"],
     ["coordinator", "idle", 300, "build it", "1 of 2"],
     ["MS2", "done", 25, "build it", "1 of 2"],

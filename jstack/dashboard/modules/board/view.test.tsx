@@ -76,6 +76,15 @@ describe("board view", () => {
     expect(idea).toContain("Idea with &lt;b&gt;tags&lt;/b&gt;");
   });
 
+  it("says a card's suggested checks wait on the chef, never that it has no checks", () => {
+    const check = (id: string) => ({ id, by: "executive chef", at: "2026-11-30T10:00:00Z", kind: "check" as const, text: "t", state: "open" as const });
+    const proposed: Card = { ...base, id: "KT-1", agent: "executive chef", suggestions: [check("s1"), check("s2"), { ...check("s3"), state: "rejected" }] };
+    const page = renderToStaticMarkup(<BoardView section={{ ...section, cards: [proposed] }} write={async () => ({ ok: true })} />);
+    const lane = page.match(/<li class="board-card[^"]*"[^>]*>.*?<\/li>/g)!.at(-1)!;
+    expect(lane).toContain("2 checks suggested, waiting for you");
+    expect(lane).not.toContain("No checks yet");
+  });
+
   it("puts the kitchen line beside the lanes in plain words, codes after", () => {
     const side = html.slice(html.indexOf('class="board-side')).replaceAll("<!-- -->", "");
     // A cook with a brief is named by it; one without, by its task in hand.

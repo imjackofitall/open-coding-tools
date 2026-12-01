@@ -8,7 +8,8 @@
 // task is done, is done. One with no pass event and no list or event change for over 10 minutes is stuck, and
 // after an hour it has ended: a cook that ended MUST NOT read as stuck. A role named without a digit, such as the
 // coordinator, is idle instead of either. A list written by hand with `items` in place of `tasks` reads the same.
-// Any other cook is working.
+// A stuck event is stuck until the list is written after it (a fresh cook took the station over). Any other cook
+// is working.
 // Scenario: WHEN a cook's list changed 30 minutes ago and it has no pass event THEN it is stuck for 30 min.
 // Scenario: WHEN a cook's list changed 3 hours ago with a task still in progress THEN it has ended, not stuck.
 // Relied on: BOARD-2 a cook is done by its pass event or its list, stuck when quiet over 10 minutes, ended after an hour
@@ -25,7 +26,7 @@
 // Requirement: BOARD-8 Cooks and plates are named in plain words, codes after
 // Each cook and each plate SHALL be named by its slice brief's title (line 1 of `<briefs>/<slice>.md`, with the
 // slice code taken off); a plate with no brief by its newest lane row's words. Only a cook or plate with neither
-// MAY be named by its code alone.
+// MAY have no title, and the panel then says so in words, its code after: a first line never holds a code alone.
 // Scenario: WHEN KB1.md starts "# KB1: the kanban board" THEN cook KB1 reads "The kanban board".
 // Relied on: BOARD-8 names each cook and plate by its brief's title, else its lane row's words, else its code
 //
@@ -118,9 +119,11 @@ export function cooksOf(lists: readonly TodoList[], events: readonly Event[], no
     if (l.problem) return { ...base, state: "failed", note: l.problem };
     if (e?.result === "pass" || (live.length > 0 && done === live.length)) return { ...base, state: "done" };
     const quiet = last === null ? Infinity : now - last;
-    if (e?.result !== "stuck" && quiet <= QUIET) return { ...base, state: "working" };
+    // A stuck event is stale once the list is written after it: a fresh cook has taken the station over.
+    const stuck = e?.result === "stuck" && e.at >= (l.at ?? -Infinity);
+    if (!stuck && quiet <= QUIET) return { ...base, state: "working" };
     if (!/\d/.test(l.name)) return { ...base, state: "idle" };
-    return { ...base, state: e?.result !== "stuck" && quiet > ENDED ? "ended" : "stuck" };
+    return { ...base, state: !stuck && quiet > ENDED ? "ended" : "stuck" };
   });
   return cooks.sort((a, b) => COOK_RANK[a.state] - COOK_RANK[b.state] || a.name.localeCompare(b.name));
 }

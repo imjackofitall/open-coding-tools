@@ -662,6 +662,9 @@ function show<T>(p: Part<T>, body: (v: T) => ReactNode) {
   return p.pending ? <p className="board-none">{p.why}</p> : <Missing file={p.file} why={p.why} />;
 }
 
+/** A cook or plate with no brief and no words in its records: said so, its code after, never the code alone. */
+const NO_BRIEF = "Work with no brief";
+
 /** The kitchen line beside the lanes, as makersketch puts Tests and builds beside its Board: what changed today,
  *  each cook and each lane verdict, in plain words and the chef's own clock. Cooks that are done or ended, and
  *  plates that passed, are one line each, so trouble and work in hand fit the first screen. */
@@ -729,7 +732,7 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
               {/* What each cook is on, in words: its brief's title, else its task in hand. Its code comes after. */}
               <ul className="board-cooks">
                 {busy.map((c) => {
-                  const what = c.title ?? c.doing ?? c.name;
+                  const what = c.title ?? c.doing ?? NO_BRIEF;
                   const task = c.note ?? (c.title ? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)` : `${c.done} of ${c.total} done`);
                   return (
                     <li key={c.name} className={c.state}>
@@ -739,7 +742,7 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
                       <span className="board-doing">
                         {task}
                         {c.since !== null && ` · last change ${clockTime(c.since, at)}`}
-                        {what !== c.name && ` · ${c.name}`}
+                        {` · ${c.name}`}
                       </span>
                     </li>
                   );
@@ -761,8 +764,8 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
                       <ul className="board-names">
                         {these.map((c) => (
                           <li key={c.name}>
-                            {c.title ?? c.name}
-                            {c.title && <span className="board-code"> · {c.name}</span>}
+                            {c.title ?? NO_BRIEF}
+                            <span className="board-code"> · {c.name}</span>
                           </li>
                         ))}
                       </ul>
@@ -782,7 +785,7 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
           const passed = v.filter((p) => p.verdict === "PASS");
           // The slice and commit follow the words, small, for the reader who wants them.
           const code = (p: (typeof v)[number]) => {
-            const said = [p.title && p.slice, p.commit && `at ${p.commit}`].filter(Boolean).join(" ");
+            const said = [p.slice, p.commit && `at ${p.commit}`].filter(Boolean).join(" ");
             return said && <span className="board-code">{said}</span>;
           };
           return (
@@ -791,7 +794,7 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
                 <ul className="board-trouble">
                   {trouble.map((p) => (
                     <li key={p.slice}>
-                      <b>{p.title ?? p.slice}</b> <span className="board-state">{VERDICT_WORD[p.verdict]}</span>
+                      <b>{p.title ?? NO_BRIEF}</b> <span className="board-state">{VERDICT_WORD[p.verdict]}</span>
                       {code(p)}
                     </li>
                   ))}
@@ -805,7 +808,7 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
                   <ul className="board-names">
                     {passed.map((p) => (
                       <li key={p.slice}>
-                        {p.title ?? p.slice} {code(p)}
+                        {p.title ?? NO_BRIEF} {code(p)}
                       </li>
                     ))}
                   </ul>
