@@ -25,7 +25,7 @@ My [executive chef](/jstack/executive-chef/) works the same way, with ten playbo
 
 Most playbooks hand work to other agents, and this is the bit I took whole. The router's rules only load from a slash command, so a helper agent would never see them. Lauren's answer is one short page, [`worker.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/worker.md), and every agent she sends off is told to read it before anything else.
 
-The brief sets the whole bar, so nothing gets built past it. And an agent never asks a person a question. It makes the choice it can undo, and says why. My cooks start from their own `worker.md`, and its second rule is the same: never ask the chef.
+The brief sets the whole bar, so nothing gets built past it. And an agent never asks a person a question. It makes the choice it can undo, and says why. I liked that enough to copy it: my cooks start from their own `worker.md`, and its second rule is "never ask the chef".
 
 {% drawing "drawings/pstack/evidence.svg" %}
 
