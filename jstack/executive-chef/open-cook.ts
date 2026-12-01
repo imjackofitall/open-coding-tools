@@ -22,7 +22,7 @@ import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
 import { areaFrame, areaName, type Call, groupId, guard, keep, list, NodetermError, nextSlot, nodeId, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
 import { EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
-import { sharedPaths } from "./measure.ts";
+import { kitchenConfig } from "./measure.ts";
 import { check as readyGate, take } from "./ready-gate.ts";
 
 const STATIONS = ".stations";
@@ -95,21 +95,6 @@ link to the main checkout's, so a check can name its files from the station root
              never call nodeterm.
 
 Run it from the main checkout or any of its stations. In a nodeterm agent node the cook opens on the canvas.`;
-
-/** kitchen.config's [team] cook: the command that starts a cook. */
-export function teamCook(text: string): string {
-  let team = false;
-  for (const raw of text.split("\n")) {
-    const line = raw.trim();
-    if (line.startsWith("[")) {
-      team = /^\[\s*team\s*\]\s*(#.*)?$/.test(line);
-      continue;
-    }
-    const m = team && /^cook\s*=\s*"([^"\\]*)"\s*(#.*)?$/.exec(line);
-    if (m) return m[1];
-  }
-  throw new Error('kitchen.config: [team] has no cook = "<command>" line');
-}
 
 export type Want = { root: string; slice: string; brief: string; check: string; cook: string; todos: string; cost?: number };
 export type Plan = { station: string; env: [string, string][]; cmd: string; sent: string };
@@ -421,15 +406,16 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
     throw new Error(`${brief} lacks ${missing.map((l) => `a line ${l}`).join(", ")}. A brief names what it owns, so no two cooks change one file, who the work is for and the chef's own words, so the cook builds what he asked, not a guess`);
   const kc = path.join(root, "kitchen.config");
   if (!fs.existsSync(kc)) throw new Error(`no kitchen.config in ${root}: open-cook runs in a kitchen, whose kitchen.config names its [team] cook and [paths.shared] todos`);
-  const config = fs.readFileSync(kc, "utf8");
-  const todos = sharedPaths(config).todos;
+  const config = kitchenConfig(fs.readFileSync(kc, "utf8"));
+  const todos = config.paths.shared.todos;
   if (!todos) throw new Error('kitchen.config: [paths.shared] has no todos = "<folder>"');
   const owned = owns(text) ?? [];
   const merged = merges(text);
   const stations = station("list", { cwd: root }).data?.stations ?? [];
   const hit = clash(owned, [slice, ...merged], stations, (s: { slice: string; path: string; head: string }) => stationChanges(root, path.join(root, s.path), s.head));
   if (hit) throw new Error(`station ${hit.slice} has changed ${hit.files.join(", ")}, which ${brief} owns: land or finish ${hit.slice} first, or give this slice other files (a brief that merges it says so: Merges: slice/${hit.slice})`);
-  const cook = teamCook(config);
+  const cook = config.team.cook;
+  if (!cook) throw new Error('kitchen.config: [team] has no cook = "<command>" line');
   const p = plan({ root, slice, brief, check, cook, todos, cost });
   const alive = liveCook(cooks(cook), slice, cook, p.station, p.sent);
   if (alive) throw new Error(alive);

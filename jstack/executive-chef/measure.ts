@@ -61,6 +61,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { toml } from "../cli/commit.ts";
 import { isMain } from "../cli/entry.ts";
 import { readRows } from "../trail/trail.ts";
 
@@ -516,29 +517,48 @@ export function render(r: Report, source: string, broken: string[] = []): string
 
 // ---- Parsing: text in, records out. Pure.
 
-/** One kitchen.config table of `key = "value"` and `key = ["value", ...]` lines only, such as [paths.shared] or
- *  [display]; a list comes back as its text, which JSON.parse reads. Anything else in that table fails, naming the line. */
-export function configTable(text: string, name: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  const head = new RegExp(`^\\[\\s*${name.replace(/\./g, "\\.")}\\s*\\]\\s*(#.*)?$`);
-  let inside = false;
-  for (const [i, raw] of text.split("\n").entries()) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    if (line.startsWith("[")) {
-      inside = head.test(line);
-      continue;
-    }
-    if (!inside) continue;
-    const m = /^([A-Za-z0-9_-]+)\s*=\s*("([^"\\]*)"|\[(?:\s*"[^"\\]*"\s*(?:,\s*"[^"\\]*"\s*)*)?\])\s*(#.*)?$/.exec(line);
-    if (!m) throw new Error(`kitchen.config line ${i + 1}: [${name}] holds only key = "value" or key = ["value", ...] lines`);
-    out[m[1]] = m[3] ?? m[2];
-  }
-  return out;
-}
+type Strings = Record<string, string>;
+/** The kitchen.config settings jstack's tools read. */
+export type KitchenConfig = {
+  paths: { shared: Strings; local: Strings; private: string[] };
+  display: { rebuild?: string };
+  tests: { command?: string };
+  team: { cook?: string };
+};
 
-/** kitchen.config's [paths.shared]: where the trail, the fault log and the to-dos live. */
-export const sharedPaths = (text: string) => configTable(text, "paths.shared");
+// The one kitchen.config reader, dashboard/core/config.ts, loaded once so every reader of the settings stays synchronous.
+const parse = await toml();
+
+/** kitchen.config's whole text, read by the one TOML reader. Text it can't read, or a setting of the wrong kind, fails naming the file. */
+export function kitchenConfig(text: string): KitchenConfig {
+  let doc: Record<string, any>;
+  try {
+    doc = parse(text);
+  } catch (e) {
+    throw new Error(`kitchen.config ${(e as Error).message}`);
+  }
+  const fail = (why: string): never => {
+    throw new Error(`kitchen.config: ${why}`);
+  };
+  const str = (table: string, key: string): string | undefined => {
+    const v = doc[table]?.[key];
+    return v === undefined || typeof v === "string" ? v : fail(`[${table}] ${key} is not a string`);
+  };
+  const strings = (name: string): Strings => {
+    const t = doc.paths?.[name] ?? {};
+    if (typeof t !== "object" || Array.isArray(t)) fail(`[paths.${name}] is not a table`);
+    for (const [k, v] of Object.entries(t)) if (typeof v !== "string") fail(`[paths.${name}] ${k} is not a string`);
+    return { ...t };
+  };
+  const list = doc.paths?.private ?? [];
+  if (!Array.isArray(list) || list.some((p) => typeof p !== "string")) fail("[paths] private is not a list of paths");
+  return {
+    paths: { shared: strings("shared"), local: strings("local"), private: list },
+    display: { rebuild: str("display", "rebuild") },
+    tests: { command: str("tests", "command") },
+    team: { cook: str("team", "cook") },
+  };
+}
 
 /** The fault log: a TSV whose header names at least id, source and cause. A row whose columns are not the header's
  *  is no fault: `broken` names it by file and line. */
@@ -598,7 +618,7 @@ export type Loaded = { records: Records; source: string; from: Record<Kind, stri
 export function load(root: string, opts: { order?: string; events: string }): Loaded {
   const config = path.join(root, "kitchen.config");
   if (!fs.existsSync(config)) throw new Error(`no kitchen.config in ${root}: run from the kitchen's root`);
-  const shared = sharedPaths(fs.readFileSync(config, "utf8"));
+  const shared = kitchenConfig(fs.readFileSync(config, "utf8")).paths.shared;
   for (const k of ["trail", "faults"]) if (!shared[k]) throw new Error(`kitchen.config [paths.shared] names no ${k}`);
 
   const source = trailFile(path.join(root, shared.trail), opts.order);

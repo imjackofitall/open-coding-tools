@@ -50,7 +50,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { configTable } from "../executive-chef/measure.ts";
+import { kitchenConfig } from "../executive-chef/measure.ts";
 import { q } from "./quote.ts";
 
 const MAIN = "main";
@@ -171,7 +171,7 @@ export function noRecurseIn(root: string, station: string) {
 /** Links each ignored private path of the main checkout into the station; returns those it linked. */
 export function linkPrivate(root: string, station: string): string[] {
   const config = path.join(root, "kitchen.config");
-  const local = fs.existsSync(config) ? Object.values(configTable(fs.readFileSync(config, "utf8"), "paths.local")) : [];
+  const local = fs.existsSync(config) ? Object.values(kitchenConfig(fs.readFileSync(config, "utf8")).paths.local) : [];
   const linked: string[] = [];
   for (const p of [...new Set([...PRIVATE, ...local])]) {
     const to = path.join(station, p);
