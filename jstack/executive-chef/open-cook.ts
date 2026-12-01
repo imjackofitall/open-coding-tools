@@ -15,6 +15,7 @@ import { q } from "../cli/quote.ts";
 import { areaName, type Call, guard, list, NodetermError, nextSlot, nodeterm, recorded, type Run, SHIM, tidy } from "./canvas.ts";
 import { EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
 import { sharedPaths } from "./measure.ts";
+import { check as readyGate, take } from "./ready-gate.ts";
 
 const STATIONS = ".stations";
 // A slice's or an order's name: it becomes a folder, a branch and a file name.
@@ -25,7 +26,7 @@ const PARTS = path.basename(fileURLToPath(new URL("..", import.meta.url)));
 const LINE = 1024;
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 
-const USAGE = `usage: node jstack/executive-chef/open-cook.ts <slice> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" [--order <order>] [--holder <cook>] [--cost N] [--dry-run]`;
+const USAGE = `usage: node jstack/executive-chef/open-cook.ts <slice> (--card <ID> | --serves <ID>) --brief <file> --check <file> --area "<frame title>" --title "<plain words>" [--order <order>] [--holder <cook>] [--cost N] [--dry-run]`;
 export const HELP = `${USAGE}
 
 Opens one cook in its own station, wired to the kitchen:
@@ -34,7 +35,11 @@ Opens one cook in its own station, wired to the kitchen:
      A brief whose job is to merge a station says so with \`Merges: slice/<X>\`: X's files are its to take.
      Refuses too when the slice's cook is still running, even if station reclaim released its lease: a process
      running kitchen.config's [team] cook whose folder is the station or whose line names ${SENT}/<slice>.md.
+     Refuses unless --card names a card in Ready, saying its title and lane and what to do; a taster, or a fix a
+     taster found, names instead with --serves the card it serves, in Doing or Review (executive-chef/ready-gate.ts).
   1. station new <slice> --holder <cook>: a worktree at .stations/<slice> on slice/<slice>, leased to the cook.
+     Then takes the --card for the cook, Ready to Doing, by the board's own card write, so the chef's History
+     shows it; a --serves card moves nowhere.
   2. writes the brief with the standard footer to ${SENT}/<slice>.md: read worker.md and craft.md first, keep
      the to-do list current, commit in the station and never push, write anything for the executive chef under
      $COOK_ORCH, finish when the check passes. Copies that brief and the check into the order's records,
@@ -63,6 +68,8 @@ The check runs from the station's root: COOK_CHECK changes into the station firs
 itself is read from the main checkout, so the cook can't change the bar it is held to.
 
 --brief and --check are relative to the main checkout's root, wherever you run this.
+  --card     the Ready card the cook works: node jstack/cli/jstack.ts card list --ready.
+  --serves   the card a taster, or a fix a taster found, serves: in Doing or Review.
   --holder   the cook's lease name, as its brief gives it (default: the slice). A reclaimed station needs a new one.
   --order    the order whose records keep the brief and check (default: the one <order>-order.md in plans/; with
              none or several there, a warning, and nothing kept).
@@ -318,7 +325,7 @@ function cooks(cook: string): Seen[] {
   return procs.map((p) => ({ ...p, cwd: cwds.get(p.pid) }));
 }
 
-type Args = { slice: string; brief: string; check: string; area: string; title: string; order?: string; holder: string; cost?: number; dryRun: boolean };
+type Args = { slice: string; card?: string; serves?: string; brief: string; check: string; area: string; title: string; order?: string; holder: string; cost?: number; dryRun: boolean };
 
 /** The command line, checked; null for --help. Whatever it throws is an argument error, the only kind that
  *  prints the usage: a failure after the arguments are good, even after the cook opened, prints only itself. */
@@ -328,6 +335,8 @@ function args(argv: string[]): Args | null {
     allowPositionals: true,
     options: {
       brief: { type: "string" },
+      card: { type: "string" },
+      serves: { type: "string" },
       check: { type: "string" },
       area: { type: "string" },
       title: { type: "string" },
@@ -346,10 +355,10 @@ function args(argv: string[]): Args | null {
   if (cost !== undefined && !(cost > 0)) throw new Error(`--cost must be a number above 0, got ${v.cost}`);
   if (v.order !== undefined && !NAME.test(v.order)) throw new Error(`--order ${v.order} is not an order name: letters, digits, '.', '_' and '-'`);
   const { brief, check, title } = v as Record<"brief" | "check" | "title", string>;
-  return { slice, brief, check, area: areaName(v.area as string), title, order: v.order, holder: v.holder ?? slice, cost, dryRun: !!v["dry-run"] };
+  return { slice, card: v.card, serves: v.serves, brief, check, area: areaName(v.area as string), title, order: v.order, holder: v.holder ?? slice, cost, dryRun: !!v["dry-run"] };
 }
 
-function run({ slice, brief, check, area, title, order, holder, cost, dryRun }: Args): number {
+async function run({ slice, card, serves, brief, check, area, title, order, holder, cost, dryRun }: Args): Promise<number> {
   const root = mainRoot(process.cwd());
   const config = fs.readFileSync(path.join(root, "kitchen.config"), "utf8");
   const todos = sharedPaths(config).todos;
@@ -366,6 +375,8 @@ function run({ slice, brief, check, area, title, order, holder, cost, dryRun }: 
   const p = plan({ root, slice, brief, check, cook, todos, cost });
   const alive = liveCook(cooks(cook), slice, cook, p.station, p.sent);
   if (alive) throw new Error(alive);
+  const gate = await readyGate(root, { card, serves }, holder);
+  if (!gate.ok) throw new Error(gate.why);
   const plans = path.join(root, "plans");
   const orders = order ? [order] : activeOrders(fs.existsSync(plans) ? fs.readdirSync(plans) : []);
   const kept = orders.length === 1 ? orders[0] : null;
@@ -386,6 +397,7 @@ function run({ slice, brief, check, area, title, order, holder, cost, dryRun }: 
 0. owns     ${owned ? `${owned.join(", ")}: no other station has changed them${merged.length ? ` (but ${merged.join(", ")}, which it merges)` : ""}` : "(none named)"}
 1. station  node ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
             at ${p.station}
+   card     ${gate.says}
 2. brief    ${path.relative(root, p.sent)}: ${brief}, then the footer every cook gets:${footer(check).replace(/\n(?=.)/g, "\n            ")}
    order    ${kept ? `${ORDERS}/${kept}/briefs/${slice}.md and checks/${slice}${path.extname(check)}` : "(none: kept in no order's records)"}
 3. frame    the top-level frame titled ${JSON.stringify(area)} that open-cook made, or a new one made around the cook at the top level
@@ -401,6 +413,7 @@ the cook, in ${p.station}:
   const made = station("new", { slice, holder, cwd: root });
   for (const e of made.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
   if (!made.data) return made.exit;
+  const took = await take(root, { card, serves }, holder);
   fs.mkdirSync(path.dirname(p.sent), { recursive: true });
   const sent = sentBrief(text, check);
   fs.writeFileSync(p.sent, sent);
@@ -420,12 +433,13 @@ the cook, in ${p.station}:
   fs.writeFileSync(record, `${JSON.stringify({ slice, node, title, frame: done.frame })}\n`);
   console.log(`node     ${node} ${JSON.stringify(title)}, in frame ${done.frame ?? "(none made)"} ${JSON.stringify(area)}
 station  ${p.station}, held by ${holder}${records.length ? `\nrecords  ${records.join(", ")}` : ""}
+card     ${took}
 ${reply.trim()}`);
   if (done.failed.length) throw new Error(`${done.failed.join("\n")}\nThe cook is open in ${node}; only the canvas steps above failed, and every other step ran.`);
   return 0;
 }
 
-export function main(argv: string[]): number {
+export async function main(argv: string[]): Promise<number> {
   let a: Args | null;
   try {
     a = args(argv);
@@ -438,11 +452,11 @@ export function main(argv: string[]): number {
     return 0;
   }
   try {
-    return run(a);
+    return await run(a);
   } catch (e) {
     console.error(`open-cook: ${(e as Error).message}`);
     return 1;
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
