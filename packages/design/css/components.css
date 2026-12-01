@@ -30,7 +30,7 @@ blockquote { margin: 1.25rem 0; padding: .1rem 0 .1rem 1.1rem; border-left: 3px 
    Beside a line (a 404, an empty search) it sits to the left of the words, facing them. */
 .dog { display: block; width: 96px; height: auto; margin: 3rem 0 0; }
 main > .dog + .foot { margin-top: 1.75rem; }
-p:has(> .dog):not([hidden]) { display: flex; align-items: center; gap: 2rem; }
+p:has(> .dog):not([hidden]) { display: flex; align-items: center; gap: 2rem; margin: 2rem 0; }
 p:has(> .dog) > .dog { flex: none; margin: 0; }
 /* A trotting dog trots in place on hover: two frames, 400ms each, held still under reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
