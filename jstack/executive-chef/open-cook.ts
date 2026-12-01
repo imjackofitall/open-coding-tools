@@ -113,7 +113,6 @@ Every cook, every slice:
 
 - Read ${PARTS}/worker.md and ${PARTS}/craft.md first.
 - Use the ponytail skill at full on all your code: the smallest change that fully does the job.
-- Keep your to-do list current with the todo tool.
 - Commit in your station and do not push: the coordinator lands your work on main.
 - Write anything for the executive chef (verdicts, reports) under $COOK_ORCH, not in your station, which is removed when you finish.
 - You finish when your check passes: \`bash -c "$COOK_CHECK"\` runs ${check} from your station's root.

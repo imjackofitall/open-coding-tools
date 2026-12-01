@@ -63,6 +63,10 @@ coordinator = "omp"
 cook = "omp --auto-approve --max-cost 10"
 ```
 
+With OMP, `sync` installs `.omp/extensions/jstack-todos.ts`. The coordinator publishes to `coordinator.json`
+in the configured to-do directory. Each cook publishes to `<slice>.json` in that same directory, not in
+its station. To start a session with a playbook checklist, set `COOK_PLAYBOOK` to its Markdown file.
+
 Add two more tables yourself, because Prep can't know them:
 
 ```toml
