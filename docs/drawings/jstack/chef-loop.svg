@@ -1,0 +1,89 @@
+<svg class="art art-loop" viewBox="0 0 640 450" xmlns="http://www.w3.org/2000/svg">
+<!-- The executive chef's loop, on "How work moves": its seven steps (executive-chef/SKILL.md).
+     It says what done is once, then goes round split and open, taste, land, for each slice, with
+     a line check on the clock and a trail row for every decision, until it stops at your gate. -->
+<title>The executive chef's loop</title>
+<desc>The executive chef in the middle of a loop. Step 1, once: say what done is. Then round the loop for each slice: 2, split the order and open cooks; 3, the verification lanes taste each plate; 4, land what passed, and back to 2 for the next slice. On the side, 5: a line check on the clock, every 30 to 60 minutes. Underneath, 6: a trail row for every decision. When the order is done, 7: stop at your gate and report to you.</desc>
+<style>
+  .art-loop .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- 1, once: say what done is -->
+<g class="label"><rect class="tag ln f-paper" x="6" y="12" width="158" height="28"/><text class="lbl" x="85" y="31" text-anchor="middle">1 Say what done is</text></g>
+<g class="wob">
+  <path class="edge" d="M166,30 C198,32 226,44 244,58"/>
+  <path class="head" d="M232,56 L245,59 L240,47"/>
+</g>
+
+<!-- 2, 3 and 4, round the loop -->
+<g class="label"><rect class="tag ln f-paper" x="236" y="62" width="168" height="28"/><text class="lbl" x="320" y="81" text-anchor="middle">2 Split, open cooks</text></g>
+<g class="label"><rect class="tag ln f-check" x="14" y="300" width="178" height="28"/><text class="lbl on" x="103" y="319" text-anchor="middle">3 Lanes taste plates</text></g>
+<g class="label"><rect class="tag ln f-paper" x="430" y="300" width="164" height="28"/><text class="lbl" x="512" y="319" text-anchor="middle">4 Land what passed</text></g>
+<g class="wob">
+  <path class="edge" d="M234,84 C160,110 110,200 106,292"/>
+  <path class="head" d="M98,282 L106,293 L114,282"/>
+  <path class="edge" d="M196,324 C260,374 370,374 426,324"/>
+  <path class="head" d="M413,326 L427,323 L425,337"/>
+  <path class="edge" d="M512,296 C514,200 474,112 410,88"/>
+  <path class="head" d="M422,84 L409,88 L417,99"/>
+</g>
+<text class="hand" x="506" y="200">next slice</text>
+
+<!-- The executive chef, in the middle -->
+<g class="wob" transform="translate(320,196) scale(.7)">
+  <path class="ln f-coord" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-16,-19 C-28,-22 -30,-44 -18,-47 C-17,-62 1,-64 5,-54 C14,-64 32,-55 24,-42 C32,-36 28,-20 16,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-30 -5,-38 -2,-43 M6,-20 C7,-30 6,-36 4,-40"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+  <g transform="rotate(-8 6 52)">
+    <rect class="ln f-shade" x="-12" y="30" width="36" height="46" rx="4"/>
+    <rect class="ln f-paper" x="-8" y="36" width="28" height="36" rx="1.5"/>
+    <rect class="ln f-metal" x="-1" y="26" width="14" height="8" rx="2"/>
+    <path class="ln fine" d="M-4,45 L-1,48 L4,42 M8,45 L16,45 M-4,56 L-1,59 L4,53 M8,56 L16,56 M8,66 L16,66"/>
+  </g>
+</g>
+<g class="label"><rect class="tag" x="350" y="150" width="128" height="24"/><text class="lbl" x="414" y="167" text-anchor="middle">Executive chef</text></g>
+
+<!-- 5: the line check, on the clock -->
+<g class="wob">
+  <circle class="ln f-paper" cx="580" cy="56" r="22"/>
+  <path class="ln" d="M580,56 L580,42 M580,56 L590,62"/>
+  <path class="ln fine" d="M580,36 L580,39 M600,56 L597,56 M580,76 L580,73 M560,56 L563,56"/>
+</g>
+<text class="lbl" x="580" y="104" text-anchor="middle">5 Line check</text>
+<text class="hand" x="630" y="128" text-anchor="end">every 30 to 60 min</text>
+
+<!-- 6: a trail row for every decision -->
+<g class="wob">
+  <rect class="ln f-paper" x="296" y="262" width="48" height="30" rx="2"/>
+  <path class="ln fine" d="M302,270 L338,270 M302,278 L338,278 M302,286 L330,286 M314,264 L314,290"/>
+</g>
+<text class="lbl" x="320" y="312" text-anchor="middle">6 Trail</text>
+<text class="hand" x="320" y="336" text-anchor="middle">a row per decision</text>
+
+<!-- 7: stop at your gate -->
+<g class="wob">
+  <path class="edge" d="M506,332 C502,362 484,386 466,402"/>
+  <path class="head" d="M466,390 L465,403 L478,400"/>
+</g>
+<text class="hand" x="484" y="372" text-anchor="end">order done</text>
+<g class="label"><rect class="tag ln f-chef" x="330" y="406" width="176" height="28"/><text class="lbl on" x="418" y="425" text-anchor="middle">7 Stop at your gate</text></g>
+<g class="wob" transform="translate(572,398) scale(.55)">
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<text class="lbl" x="572" y="446" text-anchor="middle">You</text>
+</svg>
