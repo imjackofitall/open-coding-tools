@@ -321,7 +321,7 @@ export class Run {
     const area = !fs.existsSync(path.join(this.repo, AREA.readme));
     const cmds = {
       4: show(c.sync, c.check, !fs.existsSync(path.join(this.repo, "kitchen/invariants-baseline.json")) && c.seedBaseline),
-      5: show(c.team),
+      5: show(c.team, c.commitLearn),
       6: show(area && c.area, area && c.areaAdd, area && c.areaCommit, c.firstCard),
       7: show(c.hooks, { show: `echo '${smokePayload(this.repo)}' | bash kitchen/hooks/archive-not-delete.sh` }, c.gitHooks),
       8: show(!f.hasConfig && c.init, !f.ignored && ignoreLine(false, { scratch: !f.ignoredScratch, locks: !f.ignoredLocks })),
@@ -383,12 +383,13 @@ export class Run {
       await this.#done(`added ${d.added?.length ?? 0}, changed ${d.changed?.length ?? 0}, removed ${d.removed?.length ?? 0}`);
     }
 
-    // 5: the team.
+    // 5: the team, then how this repo commits: read off its history, and written only once the chef says yes.
     if (st.team.state === "done") await this.#skip(5, st.team.why);
     else {
       this.#step(5);
       this.#must(await this.#sh(c().team, { input: this.#teamConfig() }));
-      await this.#done("kitchen.config: [paths.shared] and [team]");
+      const added = await this.#convention(c());
+      await this.#done(`kitchen.config: [paths.shared] and [team]${added ? " and [commit]" : ""}`);
     }
 
     // 6: the board. Before the gates: git's card gate takes a new card only with the owner key, which step 9 makes.
@@ -522,6 +523,33 @@ export class Run {
     });
   }
 
+  /** Step 5's proposal: the [commit] `jstack commit learn` reads off the repo's history, written where the chef can
+   *  read it whole (.scratch/prep/commit.toml, as a question shows two lines) and added to kitchen.config only on a
+   *  yes. True when it was added. */
+  async #convention(c) {
+    const env = P.envelope((await this.#sh(c.commitLearn)).out);
+    if (!env?.ok) {
+      this.#note(`no [commit] to propose: ${env?.errors?.[0]?.message ?? "commit learn did not run"}`, "warn");
+      return false;
+    }
+    const file = path.join(prepDir(this.repo), "commit.toml");
+    fs.writeFileSync(file, env.data.toml);
+    const rel = posix(path.relative(this.repo, file));
+    const yes = await this.events.ask({
+      id: "convention",
+      n: 5,
+      text: `Add the [commit] in ${rel} to kitchen.config? Read from your last ${env.data.commits === 1 ? "commit" : `${env.data.commits} commits`}, it says how agents commit here`,
+      choices: yesNo,
+      default: false,
+    });
+    if (!yes) {
+      this.#note(`to add it later, check ${rel} and append it: cat ${rel} >> kitchen.config`);
+      return false;
+    }
+    this.#must(await this.#sh(c.commitAdd, { input: `\n${env.data.toml}` }));
+    return true;
+  }
+
   /**
    * Step 6: the area's README (and its own commit, when git keeps it), then the first card through the checkout's
    * card library, which commits it as `card: KIT-1 created`. The manifest keeps HEAD before and after, the files and
@@ -595,7 +623,7 @@ export class Run {
       return this.#done("not run: dry run");
     };
     const area = !has(AREA.readme);
-    await later(5, "team", [c.team]);
+    await later(5, "team", [c.team, c.commitLearn]);
     await later(6, "board", [...(area ? [c.area, c.areaAdd, c.areaCommit] : []), c.firstCard]);
     this.#step(7, { dry: true });
     if (has("kitchen/hooks")) {

@@ -1,0 +1,76 @@
+<svg class="art art-decides" viewBox="0 0 640 384" xmlns="http://www.w3.org/2000/svg">
+<!-- Who decides what, on jstack's overview: two order tickets side by side. The chef's, in blue,
+     holds everything that cannot be undone or that sets the intent; the agents', in purple under
+     the executive chef and a cook, holds everything that can be undone. The lines follow
+     worker.md (rules 2, 3 and 8), the executive chef's skill and the card verbs. -->
+<title>Who decides what</title>
+<desc>Two order tickets. Yours, under the chef: what to build and why, every card's words, moving a card to Ready and to Done, yes or no to a suggestion, push and release, and anything that costs money. The agents', under the executive chef and a cook: splitting an order into slices, choices that can be undone, claims with evidence, proposed cards and suggestions, and landing passed plates on local main.</desc>
+<style>
+  .art-decides .fine { stroke-width: 1.2px; }
+</style>
+
+<!-- The chef -->
+<g class="wob" transform="translate(165,62) scale(.8)">
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+
+<!-- The executive chef and a cook -->
+<g class="wob" transform="translate(440,62) scale(.8)">
+  <path class="ln f-coord" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-16,-19 C-28,-22 -30,-44 -18,-47 C-17,-62 1,-64 5,-54 C14,-64 32,-55 24,-42 C32,-36 28,-20 16,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-30 -5,-38 -2,-43 M6,-20 C7,-30 6,-36 4,-40"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="wob" transform="translate(516,70) scale(.7)">
+  <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <circle class="f-ink" cx="-6" cy="3" r="1.9"/><circle class="f-ink" cx="6" cy="3" r="1.9"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
+</g>
+
+<!-- Two order tickets, a coloured head on each -->
+<g class="lift">
+  <path class="ln f-paper" d="M20,120 L310,120 L310,360 L300,370 L290,360 L280,370 L270,360 L260,370 L250,360 L240,370 L230,360 L220,370 L210,360 L200,370 L190,360 L180,370 L170,360 L160,370 L150,360 L140,370 L130,360 L120,370 L110,360 L100,370 L90,360 L80,370 L70,360 L60,370 L50,360 L40,370 L30,360 L20,370 Z"/>
+  <rect class="ln f-chef" x="20" y="120" width="290" height="36"/>
+</g>
+<g class="lift">
+  <path class="ln f-paper" d="M330,120 L620,120 L620,360 L610,370 L600,360 L590,370 L580,360 L570,370 L560,360 L550,370 L540,360 L530,370 L520,360 L510,370 L500,360 L490,370 L480,360 L470,370 L460,360 L450,370 L440,360 L430,370 L420,360 L410,370 L400,360 L390,370 L380,360 L370,370 L360,360 L350,370 L340,360 L330,370 Z"/>
+  <rect class="ln f-coord" x="330" y="120" width="290" height="36"/>
+</g>
+<text class="big on" x="165" y="145" text-anchor="middle">Yours</text>
+<text class="big on" x="475" y="145" text-anchor="middle">The agents'</text>
+
+<g class="wob">
+  <circle class="ln f-chef" cx="40" cy="181" r="5"/><circle class="ln f-chef" cx="40" cy="211" r="5"/><circle class="ln f-chef" cx="40" cy="241" r="5"/>
+  <circle class="ln f-chef" cx="40" cy="271" r="5"/><circle class="ln f-chef" cx="40" cy="301" r="5"/><circle class="ln f-chef" cx="40" cy="331" r="5"/>
+  <circle class="ln f-coord" cx="350" cy="181" r="5"/><circle class="ln f-coord" cx="350" cy="211" r="5"/><circle class="ln f-coord" cx="350" cy="241" r="5"/>
+  <circle class="ln f-coord" cx="350" cy="271" r="5"/><circle class="ln f-coord" cx="350" cy="301" r="5"/>
+</g>
+<text class="lbl" x="54" y="186">What to build, and why</text>
+<text class="lbl" x="54" y="216">Every card's words</text>
+<text class="lbl" x="54" y="246">Ready, and Done</text>
+<text class="lbl" x="54" y="276">Yes or no to a suggestion</text>
+<text class="lbl" x="54" y="306">Push and release</text>
+<text class="lbl" x="54" y="336">Anything that costs money</text>
+<text class="lbl" x="364" y="186">Splitting an order into slices</text>
+<text class="lbl" x="364" y="216">Choices that can be undone</text>
+<text class="lbl" x="364" y="246">Claims, with evidence</text>
+<text class="lbl" x="364" y="276">Proposed cards, suggestions</text>
+<text class="lbl" x="364" y="306">Landing plates on local main</text>
+</svg>

@@ -31,8 +31,10 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
 ## In a kitchen
 
 `jstack sync` copies `core/`, `app/`, `bin/`, `modules/`, `package.json`, `tsconfig.json`, `next.config.ts`,
-`proxy.ts`, `vitest.config.ts` and `VERSION` into `<kitchen>/dashboard/`, with a hash each in `kitchen/jstack.lock`. It never
-writes the kitchen's own `dash.config.ts`, `adapters/` or `modules/<kitchen>/`. The steps, every command included:
+`proxy.ts`, `vitest.config.ts` and `VERSION` into `<kitchen>/dashboard/`, with a hash each in `kitchen/jstack.lock`. The
+display's own tests stay in jstack: they read its fixtures, which a kitchen does not get. In a kitchen, the
+invariants check counts their requirements as held upstream (REQ-7). Sync never writes the kitchen's own
+`dash.config.ts`, `adapters/` or `modules/<kitchen>/`. The steps, every command included:
 `docs/jstack/dashboard.md`, "Install the display in a kitchen".
 
 ## Commands

@@ -1,35 +1,7 @@
 ---
 title: Lauren Tan
-nav: Lauren Tan
-summary: Who wrote pstack, what she built before it, and where to find her work.
-order: 1
+section: false
+summary: This page has moved to [Lauren Tan](/chefs/lauren-tan/) in [Chefs I admire](/chefs/).
 ---
 
-Lauren Tan, known as poteto, wrote pstack. She is a software engineer at SpaceX Super Intelligence (her GitHub lists xAI) and a member of the React Compiler core team.
-
-## Her work
-
-- At Netflix she led engineering for the Studio Programming team, which built software for scheduling and programming original content, then moved into management in UI Engineering.
-- At Meta she led internal prototyping of React Server Components and added support for them to Relay's compiler and runtime.
-- On React Compiler she wrote the [beta announcement](https://react.dev/blog/2024/10/21/react-compiler-beta-release) in October 2024, and with Joe Savona and Mofei Zhang announced [React Compiler 1.0](https://react.dev/blog/2025/10/07/react-compiler-1) in October 2025.
-- She maintains [Hiring Without Whiteboards](https://github.com/poteto/hiring-without-whiteboards), a list of companies that don't have a broken hiring process.
-- She built [pstack](https://github.com/cursor/plugins/tree/main/pstack) in Cursor's plugins repo.
-
-## In her own words
-
-From the [pstack README](https://github.com/cursor/plugins/blob/main/pstack/README.md):
-
-> throughput without quality is not a goal i aspire to. if you want to go fast, go deep first.
-
-> pstack helps you write less, but higher quality code.
-
-## Links
-
-- [poteto on GitHub](https://github.com/poteto)
-- [@poteto on X](https://x.com/poteto)
-- [no.lol](https://www.no.lol/), her older blog (last post 2020): leadership, JavaScript, TypeScript, Elixir and Rust
-- [All Code Is Slop (Except Mine)](https://www.youtube.com/watch?v=O_zcc6Xl12g), her AI Engineer talk
-- [Poteto (creator of pstack) on shipping 1,000's of PR's a month at SpaceX](https://www.youtube.com/watch?v=MN9dGgmLyso), a live interview with Matt Pocock
-- [The pstack guide](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/README.md), ten pages from setup to recipes and pitfalls
-- [On pstack](https://barnabyrobson.org/on-pstack/), Barnaby Robson's essay
-- [Her AI Engineer speaker page](https://ai.engineer/speakers/lauren-tan), the source for her Meta and Netflix roles
+Lauren Tan's page now lives with the other chefs I learned from: [go to her page](/chefs/lauren-tan/).

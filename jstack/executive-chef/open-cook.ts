@@ -7,19 +7,23 @@
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { q, station } from "../cli/jstack.ts";
+import { station } from "../cli/jstack.ts";
+import { q } from "../cli/quote.ts";
+import { areaName, nextSlot, nodeterm, parseList, SHIM, tidy } from "./canvas.ts";
 import { sharedPaths } from "./measure.ts";
 
 const STATIONS = ".stations";
 // The pass extension's default (.omp/extensions/pass.ts), made absolute.
 const EVENTS = ".scratch/orchestration/events";
+// Each cook's brief as sent, the standard footer added: what the cook reads, and what a fresh cook is given again.
+const SENT = ".scratch/orchestration/sent";
+// jstack's own folder, or kitchen/ in a kitchen: where worker.md and craft.md sit beside executive-chef/.
+const PARTS = path.basename(fileURLToPath(new URL("..", import.meta.url)));
 // A launch line typed into a pane is cut at the terminal's line limit (1024 bytes on macOS), dropping the brief.
 const LINE = 1024;
-const SHIM = path.join(os.homedir(), "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 
 const USAGE = `usage: node jstack/executive-chef/open-cook.ts <slice> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" [--holder <cook>] [--cost N] [--dry-run]`;
@@ -27,10 +31,13 @@ export const HELP = `${USAGE}
 
 Opens one cook in its own station, wired to the kitchen:
   1. station new <slice> --holder <cook>: a worktree at .stations/<slice> on slice/<slice>, leased to the cook.
-  2. finds the canvas frame titled <area>, or makes one around the new cook. It never moves or arranges a
-     frame, since that restarts the cooks inside it.
-  3. opens a nodeterm terminal in that frame, in the station, running kitchen.config's [team] cook with the brief.
-  4. names the terminal <title>, then prints the node id and the station.
+  2. writes the brief with the standard footer to ${SENT}/<slice>.md: read worker.md and craft.md first, keep
+     the to-do list current, commit in the station and never push, finish when the check passes.
+  3. finds the top-level canvas frame titled <area>, or makes one around the new cook at the top level, never
+     inside the executive chef's frame. <area> is two or three plain words, 20 characters at most.
+  4. opens a nodeterm terminal in that frame, in the station, running kitchen.config's [team] cook with that brief.
+  5. names the terminal <title>, then snaps the canvas to its layout (jstack canvas tidy): windows 1028 by 1100,
+     24 px apart in their area, areas in one row under the chef's view and the executive chef, 48 px apart.
 
 The station is a separate copy, so the cook's environment points back at the main checkout:
   COOK_SLICE   <slice>
@@ -65,7 +72,24 @@ export function teamCook(text: string): string {
 }
 
 export type Want = { root: string; slice: string; brief: string; check: string; cook: string; todos: string; cost?: number };
-export type Plan = { station: string; env: [string, string][]; cmd: string };
+export type Plan = { station: string; env: [string, string][]; cmd: string; sent: string };
+
+/** The lines every cook's brief ends with, so the coordinator never has to remember them. */
+export function footer(check: string): string {
+  return `
+---
+
+Every cook, every slice:
+
+- Read ${PARTS}/worker.md and ${PARTS}/craft.md first.
+- Keep your to-do list current with the todo tool.
+- Commit in your station and do not push: the coordinator lands your work on main.
+- You finish when your check passes: \`bash -c "$COOK_CHECK"\` runs ${check} from your station's root.
+`;
+}
+
+/** The brief as the cook gets it: the coordinator's words, then the footer. */
+export const sentBrief = (brief: string, check: string) => `${brief.trimEnd()}\n${footer(check)}`;
 
 /** The station and the line that starts the cook in it. `root` is the main checkout; every other path is
  *  relative to it, and comes out absolute. */
@@ -81,19 +105,11 @@ export function plan(w: Want): Plan {
   ];
   const cap = /--max-cost\s+\S+/;
   const cook = w.cost === undefined ? w.cook : cap.test(w.cook) ? w.cook.replace(cap, `--max-cost ${w.cost}`) : `${w.cook} --max-cost ${w.cost}`;
-  const cmd = `exec env ${env.map(([k, v]) => `${k}=${q(v)}`).join(" ")} ${cook} ${q(`@${at(w.brief)}`)}`;
+  const sent = at(path.join(SENT, `${w.slice}.md`));
+  const cmd = `exec env ${env.map(([k, v]) => `${k}=${q(v)}`).join(" ")} ${cook} ${q(`@${sent}`)}`;
   const bytes = Buffer.byteLength(cmd);
   if (bytes > LINE) throw new Error(`the cook's launch line is ${bytes} bytes, over the terminal's ${LINE}: move the kitchen to a shorter path`);
-  return { station: dir, env, cmd };
-}
-
-/** The id of the frame titled `area` in nodeterm's list, whose rows read `<id> [group] <title>[ — <state>]`. */
-export function frameId(list: string, area: string): string | null {
-  for (const line of list.split("\n")) {
-    const m = /^(\S+) \[group\] (.*)$/.exec(line);
-    if (m && m[2].replace(/ — .*$/, "") === area) return m[1];
-  }
-  return null;
+  return { station: dir, env, cmd, sent };
 }
 
 /** The first terminal or frame id in a nodeterm reply: `opened 1 terminal(s): term-…`, `grouped 1 node(s) into group-…`. */
@@ -110,12 +126,6 @@ function mainRoot(cwd: string): string {
 }
 
 const shim = (args: string[]) => `sh ${q(SHIM)} ${args.map(q).join(" ")}`;
-function nodeterm(args: string[]): string {
-  if (!fs.existsSync(SHIM)) throw new Error(`no nodeterm CLI at ${SHIM}: run this in a nodeterm agent node`);
-  const r = spawnSync("sh", [SHIM, ...args], { encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`nodeterm ${args[0]} failed: ${(r.stderr || r.stdout).trim()}`);
-  return r.stdout;
-}
 
 function run(argv: string[]): number {
   const { values: v, positionals } = parseArgs({
@@ -141,7 +151,8 @@ function run(argv: string[]): number {
   if (missing.length || extra.length) throw new Error(missing.length ? `missing ${missing.join(", ")}` : `unexpected ${extra.join(" ")}`);
   const cost = v.cost === undefined ? undefined : Number(v.cost);
   if (cost !== undefined && !(cost > 0)) throw new Error(`--cost must be a number above 0, got ${v.cost}`);
-  const { brief, check, area, title } = v as Record<"brief" | "check" | "area" | "title", string>;
+  const { brief, check, title } = v as Record<"brief" | "check" | "title", string>;
+  const area = areaName(v.area as string);
   const holder = v.holder ?? slice;
 
   const root = mainRoot(process.cwd());
@@ -164,9 +175,11 @@ function run(argv: string[]): number {
     console.log(`dry run: nothing made, nothing opened
 1. station  node ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
             at ${p.station}
-2. frame    the frame titled ${JSON.stringify(area)} in nodeterm's list, or a new one made around the cook
-3. open     ${shim(open("<frame>"))}
-4. name     ${shim(["rename", "--node=<node>", `--title=${title}`])}
+2. brief    ${path.relative(root, p.sent)}: ${brief}, then the footer every cook gets:${footer(check).replace(/\n(?=.)/g, "\n            ")}
+3. frame    the top-level frame titled ${JSON.stringify(area)}, or a new one made around the cook at the top level
+4. open     ${shim(open("<frame>"))}
+5. name     ${shim(["rename", "--node=<node>", `--title=${title}`])}
+6. layout   jstack canvas tidy
 the cook, in ${p.station}:
   ${p.cmd}`);
     return 0;
@@ -175,7 +188,9 @@ the cook, in ${p.station}:
   const made = station("new", { slice, holder, cwd: root });
   for (const e of made.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
   if (!made.data) return made.exit;
-  let frame = frameId(nodeterm(["list"]), area);
+  fs.mkdirSync(path.dirname(p.sent), { recursive: true });
+  fs.writeFileSync(p.sent, sentBrief(fs.readFileSync(path.resolve(root, brief), "utf8"), check));
+  let frame = parseList(nodeterm(["list", "--geometry=on"])).find((n) => n.kind === "group" && !n.parent && n.title === area)?.id ?? null;
   let reply: string;
   try {
     reply = nodeterm(open(frame));
@@ -184,8 +199,15 @@ the cook, in ${p.station}:
   }
   const node = nodeId(reply);
   if (!node) throw new Error(`nodeterm opened no terminal: ${reply.trim()}`);
-  frame ??= groupId(nodeterm(["group", `--nodes=${node}`, `--label=${area}`]));
+  if (!frame) {
+    // A terminal opens beside its opener, which may be inside the executive chef's frame: take it out first.
+    nodeterm(["move", `--nodes=${node}`, "--group=top"]);
+    frame = groupId(nodeterm(["group", `--nodes=${node}`, `--label=${area}`]));
+    // At the end of the area row, so tidy keeps the row's order and puts the new area last.
+    if (frame) nodeterm(nextSlot(parseList(nodeterm(["list", "--geometry=on"])), frame));
+  }
   nodeterm(["rename", `--node=${node}`, `--title=${title}`]);
+  tidy();
   console.log(`node     ${node} ${JSON.stringify(title)}, in frame ${frame ?? "(none made)"} ${JSON.stringify(area)}
 station  ${p.station}, held by ${holder}
 ${reply.trim()}`);

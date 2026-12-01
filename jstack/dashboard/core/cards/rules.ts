@@ -3,9 +3,10 @@
 //   Humans do the deciding: they edit the words and the acceptance items, set the priority, move cards, decide
 //   suggestions and give the verdicts. Only a human moves a card to ready or done; done needs every item
 //   verified pass.
-//   An agent may propose a card (a new idea, `agent` set to its name, no priority and no acceptance items), take
-//   a ready card (to doing, `agent` set to its name), move its own card from doing to review, claim items on its
-//   own card, suggest, and add to the log. Nothing else.
+//   An agent may propose a card (a new idea, `agent` set to its name, no priority and no acceptance items, perhaps
+//   with checks it suggests), take a ready card (to doing, `agent` set to its name), move its own card from doing to
+//   review, claim items on its own card, suggest, and add to the log. Nothing else. A suggested check is only words
+//   until a human accepts it: then it is an acceptance item, the human's.
 import type { Card, Item, Priority, Size, Status } from "./card.ts";
 
 export type Actor = { kind: "human" | "agent"; name: string };
@@ -71,6 +72,9 @@ export function canMove(card: Card, to: Status, who: Actor): string | null {
 /** The items waiting for a human's verdict: claimed, not yet verified. */
 export const waiting = (card: Card) => card.acceptance.filter((i) => i.claim && !i.verified);
 
+/** The checks an agent suggested that wait on a human to accept or reject. */
+export const suggestedChecks = (card: Card) => card.suggestions.filter((s) => s.kind === "check" && s.state === "open");
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Why the change from `was` to `now` is one only a human makes, or null when an agent's verbs could have made
@@ -80,7 +84,9 @@ export function humanOnly(was: Card | null, now: Card): string | null {
   if (!was) {
     if (now.status !== "idea" || !now.agent) return `it makes a new card in ${now.status}${now.agent ? "" : " with no agent proposing it"}`;
     if (now.priority) return "it makes a new card with a priority";
-    if (now.acceptance.length || now.suggestions.length) return "it makes a new card with acceptance items or suggestions";
+    if (now.acceptance.length) return "it makes a new card with acceptance items";
+    // A proposal may carry the checks its agent suggests, still open: they are not acceptance items until a human accepts them.
+    if (now.suggestions.some((s) => s.kind !== "check" || s.state !== "open" || s.by !== now.agent)) return "it makes a new card with suggestions other than its agent's open checks";
     return null;
   }
   for (const k of ["id", "title", "area", "owner", "size", "priority", "created", "body"] as const) if (was[k] !== now[k]) return `it changes the ${k}`;
@@ -168,7 +174,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     }
     case "suggest": {
       const id = next(card.suggestions.map((s) => s.id), "s");
-      c.suggestions.push({ id, by: who.name, at, text: oneLine(action.text, "The suggestion"), state: "open" });
+      c.suggestions.push({ id, by: who.name, at, kind: "change", text: oneLine(action.text, "The suggestion"), state: "open" });
       said = `suggested ${id}`;
       break;
     }
@@ -177,6 +183,13 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       if (s.state !== "open") no(`${s.id} is already ${s.state}`);
       s.state = action.state;
       said = `${action.state === "accepted" ? "accepted" : "rejected"} ${s.id}`;
+      // An accepted check becomes the human's acceptance item, in the agent's words; the human edits it from there.
+      if (s.kind === "check" && action.state === "accepted") {
+        unlocked();
+        const id = next(card.acceptance.map((i) => i.id), "a");
+        c.acceptance.push({ id, text: s.text, how: "look", command: null, claim: null, verified: null });
+        said += ` as ${id}`;
+      }
       break;
     }
     case "verify": {
