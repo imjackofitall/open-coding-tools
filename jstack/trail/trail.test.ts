@@ -73,3 +73,12 @@ test("show refuses a file that is not a trail", () => {
     return true;
   });
 });
+
+test("TRAIL-1 show names a row with no time zone by its line and exits 1", () => {
+  fs.writeFileSync(file, "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n2026-12-02T06:54:00+00:00\tlane\tAV1\tw\te\tPASS\t\n2026-12-02T07:34\tgate\tGATE-12\tw\te\tPASS\t\n");
+  assert.throws(() => execFileSync(process.execPath, [SCRIPT, "show", file], { stdio: "pipe" }), (e: { status: number; stderr: Buffer }) => {
+    assert.equal(e.status, 1);
+    assert.match(e.stderr.toString(), /line 3 .*2026-12-02T07:34.* no time zone/);
+    return true;
+  });
+});
