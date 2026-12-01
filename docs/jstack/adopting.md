@@ -13,7 +13,7 @@ npm --prefix ../open-coding-tools install
 ../open-coding-tools/prep/prep
 ```
 
-That's Prep. It checks your machine and both repos, then asks a few things: the kitchen's name, who the chef is, whether to add the commit style it read off your history, the display's port and modules (the board first, so the display opens on it), and whether to start the display at login. Then it runs every step below, showing each command as it goes, and commits what it wrote once you say yes. `--yes` takes every default, so it commits too. `--plain` is for a screen reader, and `--dry-run` writes nothing.
+That's Prep. It checks your machine and both repos, then asks a few things: the kitchen's name, who the chef is, whether to add the commit style it read off your history, the display's port and modules (the board first, so the display opens on it), and whether to start the display at login. Then it runs every step below, showing each command as it goes. It copies jstack in with `sync` and `check`, wires the gates with `hooks --runtime claude-code` and `hooks --runtime git`, and sets up the display with `dash init`, `dash install` and `dash start`, which puts the owner key in your macOS Keychain. Once you say yes, it commits what it wrote. `--yes` takes every default, so it commits too. `--plain` is for a screen reader, and `--dry-run` writes nothing.
 
 `../open-coding-tools/prep/prep undo` takes the last run back, committed or not: its commits, the display it started and its LaunchAgent, the gates it wired into git, the keys it made and every file it wrote. It ends by saying what it took back. It won't take back commits once you've committed on top of them, so it never touches your work. `prep undo --dry-run` shows what it would do.
 

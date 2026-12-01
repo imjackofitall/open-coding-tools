@@ -553,9 +553,19 @@ function usage() {
   return lines.slice(0, lines.findIndex((l) => !l.startsWith("//"))).map((l) => l.slice(3)).join("\n");
 }
 
+// Requirement: DASH-58 Every verb answers --help and does nothing else
+// `dash <verb> --help` (or -h) SHALL print the usage and exit 0 before the verb runs, so asking how `install` or
+// `start` works never builds, starts the display or reads the Keychain. A verb dash doesn't have still fails.
+// Scenario: WHEN dash init --help runs THEN it prints the usage and writes no dash.config.ts.
+// Scenario: WHEN dash check --help runs THEN it fails naming the unknown verb.
+// Relied on: DASH-58 a verb given --help prints the usage and does nothing
+// Relied on: DASH-58 a verb dash doesn't have fails with --help too
 async function main([verb, ...args]) {
   const sub = args[0];
   if (verb === "--help" || verb === "-h" || verb === "help") return console.log(usage());
+  const verbs = { init: null, config: null, install: null, start, stop, status, open, key, service: null };
+  if (!(verb in verbs)) fail(`unknown verb ${verb ?? "(none)"}; dash init | config | install | key | start | stop | status | open [--canvas] | service install | remove`, `${DASH} --help`);
+  if (args.includes("--help") || args.includes("-h")) return console.log(usage());
   if (verb === "init") return init(args);
   if (verb === "config") return config(args);
   if (verb === "install") {
@@ -565,8 +575,6 @@ async function main([verb, ...args]) {
     sh("npm", ["run", "build"]);
     return key(await load());
   }
-  const verbs = { start, stop, status, open, key, service: null };
-  if (!(verb in verbs)) fail(`unknown verb ${verb ?? "(none)"}; dash init | config | install | key | start | stop | status | open [--canvas] | service install | remove`, `${DASH} --help`);
   const c = await load();
   if (verb === "service") return service(c, sub);
   return verbs[verb](c, args);
