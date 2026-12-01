@@ -1,33 +1,35 @@
 ---
 title: psstack
-summary: An example kitchen for an audio plugin studio. It starts nearly empty, so psstack is built from jstack almost whole. Its worst failures came from cooks sharing one station; its local Mac is the CI.
+summary: The kitchen for my audio plugin studio. It started nearly empty, so it's built from jstack almost whole. Its worst failures came from cooks sharing one station, and its CI is my own Mac.
 order: 2
 dog: trotting
 ---
 
 Once, the film checks passed while I heard a muddy mix and an inaudible filter. I ended that session.
 
-That's psstack, the kitchen for my audio plugin studio: plugins in C++, a Rust studio app, a test host, a film recorder and an iPad port. It starts nearly empty, with three git hooks and three skills, so it's built from jstack almost whole. In psstack, a sound change gets its own tasting, golden render parity and producer-ear thresholds, and a check and the output it judges never change together.
+That's psstack, the kitchen for my audio plugin studio: plugins in C++, a Rust studio app, a test host, a film recorder and an iPad port. It started nearly empty, with three git hooks and three skills, so it's built from jstack almost whole.
+
+So in psstack, a change to the sound gets a tasting of its own. Its renders have to match the golden renders, and it has to clear thresholds set by a producer's ear. And a check never changes together with the output it judges.
 
 ## Cooks in one checkout
 
 I mined 23 Claude Code sessions and 12 omp sessions, about 735 MB over two weeks. Codex had none.
 
-Lauren's guide says it plainly: parallel agents in one worktree overwrite each other. Mine did, at least 3 times. A branch switch leaked into two other sessions. A history rewrite ran under live work. Two renames deleted live working directories. That was the worst of it.
+Lauren's guide says it plainly: parallel agents in one worktree overwrite each other. Mine did, at least 3 times. A branch switch leaked into two other sessions. A history rewrite ran under live work. And two renames deleted live working directories. That was the worst of it.
 
-So each cook gets its own worktree, with a lease so no other cook works there. Edits had also failed on stale anchors when files changed underneath them, 377 times, about 20% of omp edits.
+So now each cook gets its own worktree, with a lease so no other cook works there. Sharing had cost more than that, too. When files changed underneath a cook, its edits failed on stale anchors, 377 times. That's about 20% of all omp edits.
 
 ## The version bump
 
-Every app commit bumps the version in three files, so parallel cooks would always conflict. The version hook was bypassed by hand 63 times.
+Every app commit bumps the version in three files, so cooks working in parallel would always conflict. The version hook was bypassed by hand 63 times.
 
-So cooks commit without a bump, the executive chef squashes each slice onto local main, and the hook bumps once. Nothing leaves the machine until I say "push".
+So cooks commit without a bump. The executive chef squashes each slice onto local main, and the hook bumps once. Nothing leaves the machine until I say "push".
 
 {% drawing "drawings/kitchens/psstack-push.svg" %}
 
-The studio's own MCP server had been driven by hand-written clients about 70 times. In psstack it's the cooks' hands and eyes: they walk the studio's windows in both themes. The rest of the kitchen, every tasting and gate, is in [the psstack spec](https://github.com/imjackofitall/open-coding-tools/blob/main/plans/psstack-spec.md).
+The studio has its own MCP server, and it had been driven by hand-written clients about 70 times. In psstack it's the cooks' hands and eyes: they walk through the studio's windows in both themes. The rest of the kitchen, every tasting and gate, is in [the psstack spec](https://github.com/imjackofitall/open-coding-tools/blob/main/plans/psstack-spec.md).
 
-## Why CI is the local Mac
+## Why CI is my own Mac
 
 ```mermaid
 xychart-beta horizontal
