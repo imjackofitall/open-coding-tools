@@ -21,10 +21,8 @@ the choice that can be undone, write a trail row saying so, and name the slot in
 
 - **Ship.** Judge each hour by what landed: `git log main --since="1 hour ago" --oneline`, or the trail's
   `integrate` rows. When nothing landed, find out why before you do anything else.
-- **Never sit blocked.** When jstack lacks something, work around it inside the kitchen now: a manual step, a
-  kitchen script, another slice order. Write the workaround in a trail row. Send the jstack fix upstream
-  ("Upstream", below) and carry on. Keep every cook that isn't blocked cooking. Drop the workaround when the
-  next `jstack sync` brings the fix.
+- **Never sit blocked.** Work around what jstack lacks inside the kitchen, send the fix upstream (below), and
+  keep every cook that isn't blocked cooking.
 - **Decide what can be undone yourself:** pick the reversible choice and write a trail row with what and why.
   Ask the chef only what is his ("Asking the chef"). Never ask him to do admin an agent can do.
 - **Keep the line busy:** a line check on every event (below). No cook idle, none near its limit unseen, no two
@@ -70,7 +68,6 @@ refuses those changes without his owner key. Every card verb is a commit: keep t
     --check "<one checkable line>" --command "<command that proves it>" … --agent <you>
   ```
 
-  Research the checks before you propose: a card proposed thin costs a commit for every check added later.
 - **Reword with `card suggest <ID> --words "<new body>"`** (and `--slice`), never by replacing a card. The
   chef accepts or rejects, and accepted words are his.
 - **Batch.** A card's checks go in one `card propose` or one `card suggest <ID> --check …` call, never one call
@@ -81,12 +78,12 @@ refuses those changes without his owner key. Every card verb is a commit: keep t
 
 ## Upstream
 
-jstack's copied files are not yours to edit (`jstack check` refuses them). When jstack lacks something your
-kitchen needs, or the chef settles a rule that holds for every kitchen, send it upstream as one short note:
-an idea card on jstack's own board, `card propose <area> --kitchen <jstack's repo>`, whose words say what is
-missing, the evidence (command and output) and the workaround you use meanwhile. Then get back to cooking.
-In jstack's own kitchen, the fix goes straight into this skill, its playbooks and `docs/jstack/`, and the next
-`jstack sync` carries it to every kitchen.
+jstack's copied files are not yours to edit (`jstack check` refuses them). When jstack lacks something, work
+around it inside the kitchen now (a manual step, a kitchen script, another slice order) and write how in a trail
+row. Then send the fix upstream as one short note: an idea card on jstack's own board,
+`card propose <area> --kitchen <jstack's repo>`, saying what is missing, the evidence (command and output) and
+your workaround. Send a rule the chef settles for every kitchen the same way. Drop the workaround when the next
+`jstack sync` brings the fix. In jstack's own kitchen, fix this skill, its playbooks and `docs/jstack/` directly.
 
 ## The decision trail
 
