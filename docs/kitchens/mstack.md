@@ -29,4 +29,4 @@ The executive chef here is a head-of-engineering agent with its own guide, and e
 
 jstack brought what was missing. Plates get tasted by cooks that didn't cook them, and the rules each part of the app must keep are laws now, written in Bend 2. The sous chef does a version of what I did by hand at the start: it goes through the agents' recorded failures and sorts them by cause.
 
-mstack gave something back, too. Its dashboard is where jstack's kitchen display came from. It streams each module on its own now, so a frame went from 868 KB to under 150 KB, and those modules are moving into jstack. The measured frame is on [the kitchen display](/jstack/dashboard/) page.
+mstack gave something back, too. Its dashboard is where jstack's [kitchen display](/jstack/dashboard/) came from. It streams each module on its own now, so a frame went from 868 KB to under 150 KB, and those modules are moving into jstack.
