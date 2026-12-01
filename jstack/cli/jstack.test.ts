@@ -558,11 +558,12 @@ esac
       child.stderr.on("data", (d) => (out += d));
       const [code] = await once(child, "exit");
       assert.equal(code, 0, out);
-      assert.equal(out.trim(), "opened the display in Your view, 2088 by 1104, holding the owner key, in place of the display window there");
-      // The Results page and a display window outside Your view stay; only the one it replaces closes.
-      // The stand-in never changes its list, so the display still shows 800 by 600 at the end, and is sized again.
+      assert.equal(out.trim(), "opened the display in Your view, 2088 by 1680, holding the owner key, in place of the display window there");
+      // The Results page and a display window outside Your view stay; only the one it replaces closes, and the new one
+      // takes the chef's size, as the one it replaces was smaller. The stand-in never changes its list, so the display
+      // still shows 800 by 600 at the end, and is sized again.
       const listed = "list --geometry=on";
-      const size = "resize --nodes=web-new --width=2088 --height=1104";
+      const size = "resize --nodes=web-new --width=2088 --height=1680";
       assert.deepEqual(read(path.join(scratch, "calls")).trim().split("\n"), [
         listed,
         `open-browser --url=http://127.0.0.1:${port}/#code=${CODE}`,

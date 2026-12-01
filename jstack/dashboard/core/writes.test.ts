@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { newSeed, publicOf, writeOwnerPublic } from "./cards/proof";
 import type { ModuleDef, WriteSpec } from "./contract";
-import { Conflict, handleWrite, OWNER_HEADER, replaceText } from "./writes";
+import { Conflict, handleWrite, OWNER_HEADER } from "./writes";
 
 // Its own git repo, so its owner.pub is this test's and never the checkout's.
 const root = fileURLToPath(new URL("../../../.scratch/test/d4/", import.meta.url));
@@ -14,7 +14,16 @@ const SEED = newSeed();
 
 const Edit = z.object({ was: z.string(), text: z.string() });
 let seen: { root: string; owner: string } | undefined;
-const edit: WriteSpec<typeof Edit> = { input: Edit, run: (i, ctx) => ((seen = ctx), replaceText(ctx.root, "plan.md", i.was, i.text)) };
+// A module's write as DASH-11 asks: it saves plan.md only while the file still holds `was`.
+const edit: WriteSpec<typeof Edit> = {
+  input: Edit,
+  run: (i, ctx) => {
+    seen = ctx;
+    if (fs.readFileSync(`${ctx.root}plan.md`, "utf8") !== i.was) return { ok: false, why: "plan.md changed since the page showed it" };
+    fs.writeFileSync(`${ctx.root}plan.md`, i.text);
+    return { ok: true };
+  },
+};
 let flaky: ReturnType<typeof vi.fn>;
 const mod = () => ({ id: "board", writes: { edit, flaky: { input: z.object({}), run: flaky } } }) as unknown as ModuleDef;
 
@@ -71,9 +80,5 @@ describe("writes", () => {
     const res = await post({ module: "board", action: "flaky", input: {} });
     expect(res.status).toBe(409);
     expect(flaky).toHaveBeenCalledTimes(3);
-  });
-
-  it("never writes outside the repo", () => {
-    expect(replaceText(root, "../escape.md", "", "x").ok).toBe(false);
   });
 });

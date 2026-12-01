@@ -1,4 +1,4 @@
-// Small charts in the Sketchbook look: a sparkline, labelled bars, a key number and one stacked bar.
+// Small charts in the Sketchbook look: labelled bars, a key number with its trend line and one stacked bar.
 // Hand-made SVG, no chart library. Geometry sits in SVG attributes, never in inline styles, and there
 // are no hooks, so each renders on the server and adds little to the client. Every wrapper is a span,
 // so a chart fits inside a tile's link or a paragraph. Each states its numbers in words for screen
@@ -123,19 +123,6 @@ function Delta({ t }: { t: Trend }) {
     <span className="chart-delta">
       <b className={t.tone || undefined}>{words}</b>
       {t.spanMs > 0 && ` ${span(t.spanMs)}`}
-    </span>
-  );
-}
-
-/** A series as a line, its latest number beside it and the change over the span. */
-export function Sparkline({ points, label, good }: { points: Point[]; label: string; good?: Good }) {
-  const t = trend(points, label, good);
-  if (!t) return <Quiet label={label} />;
-  return (
-    <span className="chart spark" role="img" aria-label={t.sentence}>
-      <Line t={t} />
-      <b className="chart-num">{fmt(t.last)}</b>
-      <Delta t={t} />
     </span>
   );
 }

@@ -94,6 +94,36 @@ test("CARD-8 card show and log from a station work the main checkout's cards", (
   assert.ok(!fs.existsSync(path.join(station, ".plans")));
 });
 
+for (const ignored of [false, true]) {
+  test(`KT-59 an executive chef move can be undone with ${ignored ? "ignored" : "tracked"} plans`, () => {
+    const git = (cwd: string, ...args: string[]) => {
+      const r = spawnSync("git", ["-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", ...args], { encoding: "utf8" });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    };
+    git(k, "init", "-q");
+    git(k, "config", "user.name", "Test");
+    git(k, "config", "user.email", "test@example.com");
+    fs.writeFileSync(path.join(k, ".gitignore"), ignored ? ".plans/\n" : "");
+    git(k, "add", ".");
+    git(k, "commit", "-qm", "base");
+    const base = git(k, "rev-parse", "HEAD");
+
+    const moved = cli("move", "PS-13", "idea", "--chef", "executive chef");
+    assert.equal(moved.code, 0, JSON.stringify(moved.env));
+    const plans = path.join(k, ".plans");
+    const commit = git(plans, "log", "-1", "--format=%H%n%s%n%b", "--", ".");
+    assert.match(commit, /\ncard: PS-13 moved to idea\n.*\n.*\nCard-By: executive chef$/);
+    assert.equal(git(k, "rev-parse", "HEAD"), ignored ? base : commit.split("\n")[0]);
+    if (ignored) assert.equal(git(plans, "remote"), "");
+
+    const undone = cli("undo", commit.split("\n")[0]!, "--chef", "executive chef");
+    assert.equal(undone.code, 0, JSON.stringify(undone.env));
+    const card = cli("show", "PS-13").env.data;
+    assert.deepEqual([card.status, card.archived], ["ready", null]);
+  });
+}
+
 describe("verbs", () => {
   test("list shows every card, and --ready only the ready ones", () => {
     let r = cli("list");

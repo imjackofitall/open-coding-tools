@@ -49,26 +49,26 @@ export type Submodule = { path: string; sha: string; state: "moved" | "recorded"
 export type Git = { remote: string; head: Part<Head>; worktrees: Part<Worktree[]>; commits: Part<Commit[]>; submodules: Part<Submodule[]> };
 
 class Odd extends Error {}
-const odd = (what: string): never => {
+/** Throws inside a parser: the command printed something else, and `part` says so. */
+export const odd = (what: string): never => {
   throw new Odd(what);
 };
 
-/** A command's result through `parse`, or why it is missing. */
-function part<T>(name: Name, r: Ran, parse: (stdout: string) => T): Part<T> {
-  const command = line(name);
-  if (!r.done) return { ok: false, pending: true, why: "Reading git…", command };
+/** A command's result through `parse`, or why it is missing. The dora module reads through it too. */
+export function part<T>(command: string, r: Ran, parse: (stdout: string) => T): Part<T> {
+  if (!r.done) return { ok: false, pending: true, why: "Reading…", command };
   const failed = (why: string): Failed => ({ ok: false, pending: false, why: `${why}: ${(r.stderr || r.stdout).trim().slice(0, 200)}`, command });
-  if (r.code !== 0) return failed(`git exited ${r.code}`);
+  if (r.code !== 0) return failed(`exited ${r.code}`);
   try {
     return { ok: true, value: parse(r.stdout) };
   } catch (e) {
-    if (e instanceof Odd) return failed(`git printed something else (${e.message})`);
+    if (e instanceof Odd || e instanceof SyntaxError) return failed(`printed something else (${e.message})`);
     throw e;
   }
 }
 
-const lines = (s: string) => s.split("\n").filter((l) => l !== "");
-const int = (s: string | undefined) => (s !== undefined && /^\d+$/.test(s) ? Number(s) : odd(`not a number: ${s}`));
+export const lines = (s: string) => s.split("\n").filter((l) => l !== "");
+export const int = (s: string | undefined) => (s !== undefined && /^\d+$/.test(s) ? Number(s) : odd(`not a number: ${s}`));
 
 export function parseStatus(stdout: string, remote: string): Head {
   const head: Record<string, string> = {};
@@ -92,6 +92,14 @@ export function parseStatus(stdout: string, remote: string): Head {
   };
 }
 
+/** `git worktree list --porcelain`, one record a block, the main checkout first. `path` "": the block
+ *  has no worktree line. `head` undefined: a bare repository, with no checkout. */
+export const worktreeBlocks = (stdout: string) =>
+  stdout.split("\n\n").map(lines).filter((b) => b.length).map((b) => {
+    const get = (key: string) => b.find((l) => l === key || l.startsWith(`${key} `))?.slice(key.length + 1);
+    return { path: get("worktree") ?? "", head: get("HEAD"), branch: get("branch")?.replace(/^refs\/heads\//, "") ?? null, locked: get("locked") !== undefined, prunable: get("prunable") !== undefined };
+  });
+
 /** `here`: `git rev-parse --show-toplevel`, or null when it was not read (then no worktree is marked). */
 export function parseWorktrees(stdout: string, tips: string, here: string | null = null): Worktree[] {
   const times = new Map<string, number>();
@@ -99,23 +107,12 @@ export function parseWorktrees(stdout: string, tips: string, here: string | null
     const [sha, ct] = l.split("\x1f");
     times.set(sha!, int(ct) * 1000);
   }
-  const blocks = stdout.split("\n\n").map(lines).filter((b) => b.length);
+  const blocks = worktreeBlocks(stdout);
   if (!blocks.length) odd("no worktree");
-  return blocks.flatMap((b): Worktree[] => {
-    const get = (key: string) => b.find((l) => l === key || l.startsWith(`${key} `))?.slice(key.length + 1);
-    const path = get("worktree") ?? odd("a block without a worktree line");
-    const head = get("HEAD");
-    if (head === undefined) return []; // a bare repository has no checkout
-    return [{
-      path,
-      name: path.slice(path.lastIndexOf("/") + 1),
-      here: path === here,
-      branch: get("branch")?.replace(/^refs\/heads\//, "") ?? null,
-      head,
-      committed: times.get(head) ?? null,
-      locked: get("locked") !== undefined,
-      prunable: get("prunable") !== undefined,
-    }];
+  return blocks.flatMap(({ path, head, ...w }): Worktree[] => {
+    if (!path) odd("a block without a worktree line");
+    if (head === undefined) return [];
+    return [{ path, name: path.slice(path.lastIndexOf("/") + 1), here: path === here, head, committed: times.get(head) ?? null, ...w }];
   });
 }
 
@@ -135,14 +132,14 @@ export const parseSubmodules = (stdout: string): Submodule[] =>
   });
 
 export function derive(remote: string, s: Record<"status" | "worktrees" | "tips" | "log" | "submodules" | "here", Ran>): Git {
-  const tips = part("git-tips", s.tips, (t) => t);
+  const tips = part(line("git-tips"), s.tips, (t) => t);
   const here = s.here.done && s.here.code === 0 ? s.here.stdout.trim() : null;
   return {
     remote,
-    head: part("git-status", s.status, (out) => parseStatus(out, remote)),
-    worktrees: tips.ok ? part("git-worktrees", s.worktrees, (out) => parseWorktrees(out, tips.value, here)) : tips,
-    commits: part("git-log", s.log, parseLog),
-    submodules: part("git-submodules", s.submodules, parseSubmodules),
+    head: part(line("git-status"), s.status, (out) => parseStatus(out, remote)),
+    worktrees: tips.ok ? part(line("git-worktrees"), s.worktrees, (out) => parseWorktrees(out, tips.value, here)) : tips,
+    commits: part(line("git-log"), s.log, parseLog),
+    submodules: part(line("git-submodules"), s.submodules, parseSubmodules),
   };
 }
 
@@ -172,8 +169,8 @@ function tile(s: Git): { value: string; tone: Tone } {
   return { value: words.join(", ") || "clean", tone: words.length || !h.value.onRemote ? "warn" : "ok" };
 }
 
-const iso = (ms: number | null) => (ms === null ? "unknown" : `${new Date(ms).toISOString().slice(0, 16)}Z`);
-const failedRow = (what: string, p: Failed) => [what, p.pending ? "reading" : "failed", `${p.command}: ${p.why}`];
+export const iso = (ms: number | null) => (ms === null ? "unknown" : `${new Date(ms).toISOString().slice(0, 16)}Z`);
+export const failedRow = (what: string, p: Failed) => [what, p.pending ? "reading" : "failed", `${p.command}: ${p.why}`];
 
 /** The module for one kitchen: its remote comes from `dash.config.ts` (`repo.remote`); its
  *  commands run from `repo.root` because the core runs every command there. */

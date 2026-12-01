@@ -150,7 +150,7 @@ export function table(rows: readonly Row[], waiting: readonly Untasted[] = []): 
 type Station = (verb: string, a: StationArgs) => Envelope;
 
 /** Each session omp kept for `dir` since `since`, its cost with its subagents' (`<session>/<agent>.jsonl`). */
-function sessions(dir: string, since: number): Session[] {
+export function sessions(dir: string, since: number): Session[] {
   const agent = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".omp", "agent");
   const bucket = path.join(agent, "sessions", sessionBucket(os.homedir(), dir));
   if (!fs.existsSync(bucket)) return [];
