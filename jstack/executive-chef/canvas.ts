@@ -1,8 +1,10 @@
-// The canvas's one layout, so the chef finds every cook in the same place: the chef's view and the executive chef
-// on the top row, left where they are; below them one row of area frames, each 48 px after the last; inside each
-// frame its cook windows, 1028 by 1100, in a row 24 px apart. Moving or arranging a frame does not restart the
-// cooks in it (checked on the chef's canvas, 1 December: same processes, their ages ran on), so tidy may move them.
-// It closes nothing and never touches a node outside an area frame.
+// The canvas's one layout, so the chef finds every cook in the same place (card decision 17): the executive chef's
+// frame at the top left, fitted around its window at the size the chef gave it; the chef's view 48 px to its right,
+// tops aligned, its windows as the chef left them; below the taller of the two, one row of area frames from the left
+// edge, each 48 px after the last; inside each its cook windows, 1028 by 1100, in a row 24 px apart. Moving or
+// arranging a frame does not restart the cooks in it (checked on the chef's canvas, 1 December: same processes,
+// their ages ran on), so tidy may move them. It never resizes the top frames' windows, skips an empty area frame and
+// closes nothing.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,8 +15,9 @@ export const WINDOW = { width: 1028, height: 1100 };
 export const GAP = { window: 24, area: 48 };
 /** The canvas cuts a frame's label at about 20 characters. */
 export const AREA_MAX = 20;
-/** The top row's frames, found by title, never moved. */
-const TOP = ["Your view", "Executive chef"];
+/** The top row's frames, found by title. */
+const CHEF = "Executive chef";
+const VIEW = "Your view";
 
 /** One row of `nodeterm list --geometry on`: `<id> [<kind>] <title> @ x,y w×h[ in <frame>][ — <state>]`. */
 export type Node = { id: string; kind: string; title: string; x: number; y: number; w: number; h: number; parent: string | null };
@@ -38,45 +41,53 @@ export function areaName(area: string): string {
   return a;
 }
 
-/** Where the area row starts: 48 px under the top row, at its left edge. */
-function row(nodes: Node[]) {
-  const t = nodes.filter((n) => n.kind === "group" && !n.parent && TOP.includes(n.title));
-  return t.length ? { x: Math.min(...t.map((n) => n.x)), y: Math.max(...t.map((n) => n.y + n.h)) + GAP.area } : { x: 0, y: 0 };
+/** The top frames, where the chef's view goes, and where the area row starts: 48 px under the taller top frame. */
+function top(nodes: Node[]) {
+  const [chef, view] = [CHEF, VIEW].map((title) => nodes.find((n) => n.kind === "group" && !n.parent && n.title === title));
+  return { chef, view, viewX: chef ? chef.w + GAP.area : 0, rowY: Math.max(...[chef, view].map((n) => (n ? n.h + GAP.area : 0))) };
 }
 
-/** The area frames, left to right: the row keeps its order, and a frame that drifted keeps its place in it. */
+/** The area frames that hold something, left to right: the row keeps its order, and a frame that drifted keeps its
+ *  place in it. An empty frame is skipped: nodeterm refuses to arrange it ("this group is empty"). */
 export function areas(nodes: Node[]): Node[] {
-  return nodes.filter((n) => n.kind === "group" && !n.parent && !TOP.includes(n.title)).sort((a, b) => a.x - b.x || a.y - b.y);
+  return nodes
+    .filter((n) => n.kind === "group" && !n.parent && n.title !== CHEF && n.title !== VIEW && nodes.some((c) => c.parent === n.id))
+    .sort((a, b) => a.x - b.x || a.y - b.y);
 }
 
 /** Where a new area's frame goes: 48 px after the rightmost other area, in the row. */
 export function nextSlot(nodes: Node[], frame: string): Call {
-  const start = row(nodes);
   const others = areas(nodes).filter((a) => a.id !== frame);
-  const x = others.length ? Math.max(...others.map((a) => a.x + a.w)) + GAP.area : start.x;
-  return ["place", `--nodes=${frame}`, `--x=${x}`, `--y=${start.y}`];
+  const x = others.length ? Math.max(...others.map((a) => a.x + a.w)) + GAP.area : 0;
+  return ["place", `--nodes=${frame}`, `--x=${x}`, `--y=${top(nodes).rowY}`];
 }
 
-/** First pass: each area's windows to 1028 by 1100, then laid out in a row 24 px apart. An empty frame has
- *  nothing to lay out (nodeterm refuses: "this group is empty"); the second pass still places it in the row. */
+/** First pass: the executive chef's frame fitted around its window, which keeps its size; each area's windows to
+ *  1028 by 1100, then laid out in a row 24 px apart. The chef's view is never arranged. */
 export function windowCalls(nodes: Node[]): Call[] {
+  const { chef } = top(nodes);
   const calls: Call[] = [];
-  for (const a of areas(nodes)) {
-    const inside = nodes.filter((n) => n.parent === a.id);
-    if (!inside.length) continue;
-    const wrong = inside.filter((n) => n.kind !== "group" && (n.w !== WINDOW.width || n.h !== WINDOW.height));
+  for (const a of chef ? [chef, ...areas(nodes)] : areas(nodes)) {
+    const wrong = a === chef ? [] : nodes.filter((n) => n.parent === a.id && n.kind !== "group" && (n.w !== WINDOW.width || n.h !== WINDOW.height));
     if (wrong.length) calls.push(["resize", `--nodes=${wrong.map((n) => n.id).join(",")}`, `--width=${WINDOW.width}`, `--height=${WINDOW.height}`]);
     calls.push(["arrange", `--group=${a.id}`, "--layout=row", `--gap=${GAP.window}`]);
   }
   return calls;
 }
 
-/** Second pass, once the frames have their new widths: each area frame 48 px after the last, under the top row. */
+/** Second pass, once the frames have their new sizes: the executive chef at 0,0, the chef's view to its right, and
+ *  each area frame 48 px after the last in the row below. A frame already in its place is not moved. */
 export function placeCalls(nodes: Node[]): Call[] {
+  const { chef, view, viewX, rowY } = top(nodes);
   const calls: Call[] = [];
-  let { x, y } = row(nodes);
+  const put = (n: Node, x: number, y: number) => {
+    if (n.x !== x || n.y !== y) calls.push(["place", `--nodes=${n.id}`, `--x=${x}`, `--y=${y}`]);
+  };
+  if (chef) put(chef, 0, 0);
+  if (view) put(view, viewX, 0);
+  let x = 0;
   for (const a of areas(nodes)) {
-    if (a.x !== x || a.y !== y) calls.push(["place", `--nodes=${a.id}`, `--x=${x}`, `--y=${y}`]);
+    put(a, x, rowY);
     x += a.w + GAP.area;
   }
   return calls;

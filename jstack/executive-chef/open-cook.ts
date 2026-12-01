@@ -16,13 +16,17 @@ import { EVENTS, mainRoot, NODES, ORCH, overlaps, SENT, stationChanges } from ".
 import { sharedPaths } from "./measure.ts";
 
 const STATIONS = ".stations";
+// Where each order keeps its records: the briefs as sent and the checks, beside its plan in plans/<order>-order.md.
+const ORDERS = "work/orders";
+// A slice's or an order's name: it becomes a folder, a branch and a file name.
+const NAME = /^[A-Za-z0-9][\w.-]*$/;
 // jstack's own folder, or kitchen/ in a kitchen: where worker.md and craft.md sit beside executive-chef/.
 const PARTS = path.basename(fileURLToPath(new URL("..", import.meta.url)));
 // A launch line typed into a pane is cut at the terminal's line limit (1024 bytes on macOS), dropping the brief.
 const LINE = 1024;
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 
-const USAGE = `usage: node jstack/executive-chef/open-cook.ts <slice> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" [--holder <cook>] [--cost N] [--dry-run]`;
+const USAGE = `usage: node jstack/executive-chef/open-cook.ts <slice> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" [--order <order>] [--holder <cook>] [--cost N] [--dry-run]`;
 export const HELP = `${USAGE}
 
 Opens one cook in its own station, wired to the kitchen:
@@ -32,13 +36,15 @@ Opens one cook in its own station, wired to the kitchen:
   1. station new <slice> --holder <cook>: a worktree at .stations/<slice> on slice/<slice>, leased to the cook.
   2. writes the brief with the standard footer to ${SENT}/<slice>.md: read worker.md and craft.md first, keep
      the to-do list current, commit in the station and never push, write anything for the executive chef under
-     $COOK_ORCH, finish when the check passes.
+     $COOK_ORCH, finish when the check passes. Copies that brief and the check into the order's records,
+     ${ORDERS}/<order>/briefs/<slice>.md and checks/<slice>.<ext>, for the executive chef to commit.
   3. finds the top-level canvas frame titled <area>, or makes one around the new cook at the top level, never
      inside the executive chef's frame. <area> is two or three plain words, 20 characters at most.
   4. opens a nodeterm terminal in that frame, in the station, running kitchen.config's [team] cook with that brief.
   5. names the terminal <title>, records its node in ${NODES}/<slice>.json (integrate closes it from there),
-     then snaps the canvas to its layout (jstack canvas tidy): windows 1028 by 1100, 24 px apart in their area,
-     areas in one row under the chef's view and the executive chef, 48 px apart.
+     then snaps the canvas to its layout (jstack canvas tidy): the executive chef top left at the size the chef
+     gave it, the chef's view to its right, the areas in one row below both, 48 px apart, their windows 1028 by
+     1100 and 24 px apart.
      Framing, naming and tidying each run whatever the one before did; any that failed are named at the end.
 
 The station is a separate copy, so the cook's environment points back at the main checkout:
@@ -54,6 +60,8 @@ itself is read from the main checkout, so the cook can't change the bar it is he
 
 --brief and --check are relative to the main checkout's root, wherever you run this.
   --holder   the cook's lease name, as its brief gives it (default: the slice). A reclaimed station needs a new one.
+  --order    the order whose records keep the brief and check (default: the one <order>-order.md in plans/; with
+             none or several there, a warning, and nothing kept).
   --cost     the cook's spending cap, in place of the cook command's --max-cost.
   --dry-run  print each step and the cook's command, after the ownership check; make nothing, open nothing and
              never call nodeterm.
@@ -125,7 +133,7 @@ export function clash<S extends { slice: string }>(owned: string[], mine: string
 /** The station and the line that starts the cook in it. `root` is the main checkout; every other path is
  *  relative to it, and comes out absolute. */
 export function plan(w: Want): Plan {
-  if (!/^[A-Za-z0-9][\w.-]*$/.test(w.slice)) throw new Error(`${w.slice} is not a slice name: letters, digits, '.', '_' and '-'`);
+  if (!NAME.test(w.slice)) throw new Error(`${w.slice} is not a slice name: letters, digits, '.', '_' and '-'`);
   const at = (p: string) => path.resolve(w.root, p);
   const dir = path.join(w.root, STATIONS, w.slice);
   const env: [string, string][] = [
@@ -142,6 +150,23 @@ export function plan(w: Want): Plan {
   const bytes = Buffer.byteLength(cmd);
   if (bytes > LINE) throw new Error(`the cook's launch line is ${bytes} bytes, over the terminal's ${LINE}: move the kitchen to a shorter path`);
   return { station: dir, env, cmd, sent };
+}
+
+/** The kitchen's active orders, from the names of the files in plans/: each `<order>-order.md`. */
+export const activeOrders = (names: string[]) => names.flatMap((n) => /^(.+)-order\.md$/.exec(n)?.[1] ?? []).sort();
+
+/** Copies the brief as sent and the check into the order's records in the main checkout `root`, where the
+ *  executive chef commits them. Writes only; returns the two files, relative to `root`. */
+export function keepWithOrder(root: string, order: string, slice: string, sent: string, check: string): string[] {
+  const files: [string, string | Buffer][] = [
+    [path.join(ORDERS, order, "briefs", `${slice}.md`), sent],
+    [path.join(ORDERS, order, "checks", `${slice}${path.extname(check)}`), fs.readFileSync(path.resolve(root, check))],
+  ];
+  for (const [rel, body] of files) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), body);
+  }
+  return files.map(([rel]) => rel);
 }
 
 /** The first terminal or frame id in a nodeterm reply: `opened 1 terminal(s): term-…`, `grouped 1 node(s) into group-…`. */
@@ -177,7 +202,7 @@ export function settle(run: (c: Call) => string, node: string, frame: string | n
 
 const shim = (args: string[]) => `sh ${q(SHIM)} ${args.map(q).join(" ")}`;
 
-type Args = { slice: string; brief: string; check: string; area: string; title: string; holder: string; cost?: number; dryRun: boolean };
+type Args = { slice: string; brief: string; check: string; area: string; title: string; order?: string; holder: string; cost?: number; dryRun: boolean };
 
 /** The command line, checked; null for --help. Whatever it throws is an argument error, the only kind that
  *  prints the usage: a failure after the arguments are good, even after the cook opened, prints only itself. */
@@ -191,6 +216,7 @@ function args(argv: string[]): Args | null {
       area: { type: "string" },
       title: { type: "string" },
       holder: { type: "string" },
+      order: { type: "string" },
       cost: { type: "string" },
       "dry-run": { type: "boolean" },
       help: { type: "boolean", short: "h" },
@@ -202,11 +228,12 @@ function args(argv: string[]): Args | null {
   if (missing.length || extra.length) throw new Error(missing.length ? `missing ${missing.join(", ")}` : `unexpected ${extra.join(" ")}`);
   const cost = v.cost === undefined ? undefined : Number(v.cost);
   if (cost !== undefined && !(cost > 0)) throw new Error(`--cost must be a number above 0, got ${v.cost}`);
+  if (v.order !== undefined && !NAME.test(v.order)) throw new Error(`--order ${v.order} is not an order name: letters, digits, '.', '_' and '-'`);
   const { brief, check, title } = v as Record<"brief" | "check" | "title", string>;
-  return { slice, brief, check, area: areaName(v.area as string), title, holder: v.holder ?? slice, cost, dryRun: !!v["dry-run"] };
+  return { slice, brief, check, area: areaName(v.area as string), title, order: v.order, holder: v.holder ?? slice, cost, dryRun: !!v["dry-run"] };
 }
 
-function run({ slice, brief, check, area, title, holder, cost, dryRun }: Args): number {
+function run({ slice, brief, check, area, title, order, holder, cost, dryRun }: Args): number {
   const root = mainRoot(process.cwd());
   const config = fs.readFileSync(path.join(root, "kitchen.config"), "utf8");
   const todos = sharedPaths(config).todos;
@@ -220,6 +247,10 @@ function run({ slice, brief, check, area, title, holder, cost, dryRun }: Args): 
   const hit = owned && clash(owned, [slice, ...merged], stations, (s: { slice: string; path: string; head: string }) => stationChanges(root, path.join(root, s.path), s.head));
   if (hit) throw new Error(`station ${hit.slice} has changed ${hit.files.join(", ")}, which ${brief} owns: land or finish ${hit.slice} first, or give this slice other files (a brief that merges it says so: Merges: slice/${hit.slice})`);
   const p = plan({ root, slice, brief, check, cook: teamCook(config), todos, cost });
+  const plans = path.join(root, "plans");
+  const orders = order ? [order] : activeOrders(fs.existsSync(plans) ? fs.readdirSync(plans) : []);
+  const kept = orders.length === 1 ? orders[0] : null;
+  if (!kept) console.error(`open-cook: warning: no --order, and plans/ has ${orders.length ? `several orders (${orders.join(", ")})` : "no <order>-order.md"}, so the brief and check are kept in no order's records`);
   const requestId = `cook-${slice}-${randomBytes(4).toString("hex")}`;
   const open = (frame: string | null) => [
     "open-terminal",
@@ -236,6 +267,7 @@ function run({ slice, brief, check, area, title, holder, cost, dryRun }: Args): 
 1. station  node ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
             at ${p.station}
 2. brief    ${path.relative(root, p.sent)}: ${brief}, then the footer every cook gets:${footer(check).replace(/\n(?=.)/g, "\n            ")}
+   order    ${kept ? `${ORDERS}/${kept}/briefs/${slice}.md and checks/${slice}${path.extname(check)}` : "(none: kept in no order's records)"}
 3. frame    the top-level frame titled ${JSON.stringify(area)}, or a new one made around the cook at the top level
 4. open     ${shim(open("<frame>"))}
 5. name     ${shim(["rename", "--node=<node>", `--title=${title}`])}, recorded in ${NODES}/${slice}.json
@@ -249,7 +281,9 @@ the cook, in ${p.station}:
   for (const e of made.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
   if (!made.data) return made.exit;
   fs.mkdirSync(path.dirname(p.sent), { recursive: true });
-  fs.writeFileSync(p.sent, sentBrief(text, check));
+  const sent = sentBrief(text, check);
+  fs.writeFileSync(p.sent, sent);
+  const records = kept ? keepWithOrder(root, kept, slice, sent, check) : [];
   const frame = parseList(nodeterm(["list", "--geometry=on"])).find((n) => n.kind === "group" && !n.parent && n.title === area)?.id ?? null;
   let reply: string;
   try {
@@ -264,7 +298,7 @@ the cook, in ${p.station}:
   fs.writeFileSync(record, `${JSON.stringify({ slice, node, title })}\n`);
   const done = settle(nodeterm, node, frame, area, title);
   console.log(`node     ${node} ${JSON.stringify(title)}, in frame ${done.frame ?? "(none made)"} ${JSON.stringify(area)}
-station  ${p.station}, held by ${holder}
+station  ${p.station}, held by ${holder}${records.length ? `\nrecords  ${records.join(", ")}` : ""}
 ${reply.trim()}`);
   if (done.failed.length) throw new Error(`${done.failed.join("\n")}\nThe cook is open in ${node}; only the canvas steps above failed, and every other step ran.`);
   return 0;
