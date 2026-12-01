@@ -254,7 +254,7 @@ test("VERIFY-5 a review card with only command checks asks the chef nothing", ()
 });
 
 test("BOARD-5 the board opens as lanes by priority with Compact on and Done and the list off, and keeps the chef's choices", () => {
-  expect([own.modules[0], sampleConfig.modules[0], ownModules[0]?.id, sampleModules[0]?.id]).toEqual(["board", "board", "board", "board"]);
+  expect([own.modules.indexOf("board"), sampleConfig.modules.indexOf("board"), ownModules.findIndex((m) => m.id === "board"), sampleModules.findIndex((m) => m.id === "board")]).toEqual([1, 0, 1, 0]);
   expect(DEFAULT_PREFS).toEqual({ view: "board", sort: "priority", area: "", needs: false, compact: true, done: false, archived: false });
   expect(readPrefs(null)).toEqual(DEFAULT_PREFS);
   expect(readPrefs("not json")).toEqual(DEFAULT_PREFS);

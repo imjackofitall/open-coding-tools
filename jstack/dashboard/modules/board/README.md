@@ -5,8 +5,8 @@ summary: The display's first screen. What waits on you, every card in its lane, 
 # board
 
 Agents guide, humans decide. The board is the display's first screen, on makersketch's Board, and where the human
-does the thinking: ideas, what done means, and sign-off. Every kitchen's `dash.config.ts` lists it first, so the
-display opens on it. Every card is one markdown file, `<dir>/<area>/cards/<ID>.md`, in the format `core/cards`
+does the thinking: ideas, what done means, and sign-off. Every kitchen's `dash.config.ts` lists it first, or second
+after Health, so the display opens on it or one key from it. Every card is one markdown file, `<dir>/<area>/cards/<ID>.md`, in the format `core/cards`
 sets out. This module lays the cards out, posts the human's changes and reads the kitchen line beside them; the
 card reader, the rules and the writes are `core/cards`'.
 

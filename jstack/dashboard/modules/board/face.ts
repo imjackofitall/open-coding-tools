@@ -25,7 +25,8 @@
 // Relied on: BOARD-7 a typed id finds its card, waits while a longer id could follow, and leaves other keys alone
 //
 // Requirement: BOARD-5 The board is the display's first screen, and opens as the board
-// Every kitchen's config SHALL list the board first, so the display opens on it. The board SHALL open as its
+// Every kitchen's config SHALL list the board first, or second after a Health tab (the chef's call for
+// open-coding-tools, KT-54), so the display opens on it or one key from it. The board SHALL open as its
 // lanes, each sorted by priority (P0 first; a priority proposed in the card's words counts until the chef sets
 // one); the list MUST be reached only by the List switch in the top bar. The chef's choices (sort, filters,
 // Compact, Done, List) SHALL be kept per browser, with Compact on and Done and List off until changed.
