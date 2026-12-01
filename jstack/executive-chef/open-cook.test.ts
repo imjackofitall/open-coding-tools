@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { footer, groupId, nodeId, plan, sentBrief, teamCook, type Want } from "./open-cook.ts";
+import { footer, groupId, nodeId, owns, plan, sentBrief, teamCook, type Want } from "./open-cook.ts";
 
 const CONFIG = `# a kitchen
 [paths.shared]
@@ -101,4 +101,13 @@ test("the usage prints only for an argument the command line got wrong", () => {
   const later = openCook("ZZ9", "--brief", "no/such/brief.md", "--check", "no/such/check.sh", "--area", "Probe", "--title", "x", "--dry-run");
   assert.deepEqual([later.status, later.stderr.includes("usage:")], [1, false]);
   assert.match(later.stderr, /no\/such\/brief\.md is not a file/);
+});
+
+test("a brief's Owns line gives the paths it owns, notes and the sentences after it left out", () => {
+  const brief = `# A slice
+Do the thing, carefully.
+Owns: jstack/executive-chef/, \`jstack/cli/jstack.ts\` (wiring the verbs, and more), .omp/ (the project config only), docs/jstack/executive-chef.md (only the lines naming the steps). Tests for the pure parts, never the canvas.
+`;
+  assert.deepEqual(owns(brief), ["jstack/executive-chef/", "jstack/cli/jstack.ts", ".omp/", "docs/jstack/executive-chef.md"]);
+  assert.equal(owns("# A slice\nNo files named.\n"), null);
 });
