@@ -15,15 +15,20 @@
 // Requirement: GATE-8 A card change is committed only with its proof
 // A commit that changes `.plans/<area>/cards/` MUST be refused unless each changed card carries a Card-Write proof
 // (core/cards/proof.ts) for exactly that change, which only `jstack card` and the display make. A change only a human
-// makes (a new card, a move to ready or done, a verdict, the words) MUST also carry the owner key's signature.
+// makes (a new card other than an agent's proposed idea, a move to ready or done, a verdict, the words, the priority)
+// MUST also carry the owner key's signature. An agent's proposal is a new card in idea, with its agent set, no
+// priority and no acceptance items.
 // A card is never deleted, and nothing but cards lives in a cards/ folder.
 // Scenario: WHEN an agent edits a card file by hand and commits it THEN the commit is refused.
 // Scenario: WHEN an agent signs a move to ready with the card key alone THEN the commit is refused.
 // Scenario: WHEN the human moves a card through the display THEN the commit goes through.
+// Scenario: WHEN an agent proposes an idea through jstack card THEN the commit goes through, and the same card in
+// ready or with a priority is refused.
 // Relied on: GATE-8 a card edited by hand is refused at commit
 // Relied on: GATE-8 a move to ready without the owner key is refused
 // Relied on: GATE-8 the human's move with the owner key goes through
 // Relied on: GATE-8 an agent's take through jstack card goes through
+// Relied on: GATE-8 an agent's proposed idea goes through, and the same card as ready or with a priority does not
 //
 // Requirement: GATE-9 A commit is judged on what it commits
 // The pre-commit checks MUST judge the commit's index (GIT_INDEX_FILE in a hook), never the working tree: one cook's

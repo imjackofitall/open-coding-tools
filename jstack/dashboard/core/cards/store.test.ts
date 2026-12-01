@@ -152,7 +152,8 @@ describe("card writes", () => {
   it("gives racing new cards their own IDs", async () => {
     const made = await Promise.all(Array.from({ length: 8 }, (_, n) => create(root, { area: "studio", title: `Idea ${n}` }, ben)));
     expect(made.map((c) => c.id).sort()).toEqual(["PS-1", "PS-2", "PS-3", "PS-4", "PS-5", "PS-6", "PS-7", "PS-8"]);
-    await refused(create(root, { area: "studio", title: "Mine" }, cook), /only a human makes a card/);
+    // An agent's new card is its proposal: an idea it is named on, with no priority.
+    expect(await create(root, { area: "studio", title: "Mine" }, cook)).toMatchObject({ id: "PS-9", status: "idea", agent: "cook-1", priority: null });
   });
 
   it("runs through the display's write route only with the owner key, each write one commit past git's gate", async () => {

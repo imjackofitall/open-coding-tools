@@ -17,7 +17,7 @@ const stdout = execFileSync(cmd!, args, { cwd: root, encoding: "utf8" });
 const s = module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 }, now: 1 } as never);
 
 const card = (c: Partial<Card>): Card => ({
-  id: "PS-9", title: "t", area: "studio", status: "doing", owner: "Ben", agent: "claude", size: null, created: "", updated: "",
+  id: "PS-9", title: "t", area: "studio", status: "doing", owner: "Ben", agent: "claude", size: null, priority: null, created: "", updated: "",
   acceptance: [], suggestions: [], log: [], body: "", file: "", ...c,
 });
 const claimed = (id: string, result: "pass" | "fail" = "pass") => ({ id, text: "t", how: "look" as const, command: null, claim: { result, evidence: "e", by: "claude", at: "", note: null }, verified: null });

@@ -9,7 +9,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type Card, parseCard, serialiseCard } from "../dashboard/core/cards/card.ts";
-import { Refused } from "../dashboard/core/cards/rules.ts";
+import { apply, humanOnly, Refused } from "../dashboard/core/cards/rules.ts";
 import { change, stamp } from "../dashboard/core/cards/store.ts";
 
 const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
@@ -152,6 +152,36 @@ describe("verbs", () => {
     assert.deepEqual(code(cli("suggest", "PS-13", "Split it")), [2, "no-agent"]);
     assert.equal(cli("suggest", "PS-13", "Split it", "--agent", "cook-4").code, 0);
     assert.equal(read("PS-13").status, "ready");
+  });
+
+  test("propose makes an agent's idea, its words and slices in the body and its priority left to the chef", () => {
+    fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
+    const r = cli("propose", "studio", "--title", "Sort the board by priority", "--body", "The chef asked.", "--slice", "KB1 sort", "--slice", "KB2 badge", "--priority", "P1", "--agent", "exec-chef");
+    assert.deepEqual([r.code, r.env.data.id, r.env.data.status, r.env.data.did], [0, "PS-14", "idea", "proposed"]);
+    const c = read("PS-14");
+    assert.deepEqual([c.owner, c.agent, c.priority, c.acceptance], ["exec-chef", "exec-chef", null, []]);
+    assert.equal(c.body, "The chef asked.\n\n## Slices\n\n- KB1 sort\n- KB2 badge\n\nProposed priority: P1. The chef sets it.\n");
+    assert.equal(humanOnly(null, c), null);
+    assert.deepEqual(code(cli("propose", "nowhere", "--title", "x", "--agent", "exec-chef")), [3, "refused"]);
+  });
+});
+
+describe("rules", () => {
+  const idea = (): Card => ({ ...read("PS-13"), status: "idea", agent: "exec-chef", acceptance: [], suggestions: [] });
+
+  test("a new card needs no owner key only as an agent's idea with no priority", () => {
+    assert.equal(humanOnly(null, idea()), null);
+    assert.match(humanOnly(null, { ...idea(), status: "ready" }) ?? "", /new card in ready/);
+    assert.match(humanOnly(null, { ...idea(), priority: "P1" }) ?? "", /with a priority/);
+    assert.match(humanOnly(null, { ...idea(), agent: null }) ?? "", /no agent proposing it/);
+    assert.match(humanOnly(null, { ...idea(), acceptance: read("PS-13").acceptance }) ?? "", /acceptance items/);
+  });
+
+  test("only a human sets the priority", () => {
+    const c = read("PS-13");
+    assert.equal(humanOnly(c, { ...c, priority: "P0" }), "it changes the priority");
+    assert.throws(() => apply(c, { do: "priority", priority: "P0" }, { kind: "agent", name: "cook-1" }, stamp(new Date())), /may not change acceptance items, size or priority/);
+    assert.equal(apply(c, { do: "priority", priority: "P0" }, { kind: "human", name: "Ben" }, stamp(new Date())).priority, "P0");
   });
 });
 

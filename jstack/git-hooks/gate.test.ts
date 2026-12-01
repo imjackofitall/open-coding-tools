@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { newSeed, publicOf, writeOwnerPublic } from "../dashboard/core/cards/proof.ts";
+import { commitCard, newSeed, publicOf, writeOwnerPublic } from "../dashboard/core/cards/proof.ts";
 import { Refused } from "../dashboard/core/cards/rules.ts";
 import { change } from "../dashboard/core/cards/store.ts";
 
@@ -82,6 +82,26 @@ test("GATE-8 an agent's take through jstack card goes through", async () => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(subject(), "card: PS-13 took the card");
   assert.equal(git("status", "--porcelain").stdout, "");
+});
+
+test("GATE-8 an agent's proposed idea goes through, and the same card as ready or with a priority does not", async () => {
+  writeOwnerPublic(k, publicOf(newSeed())!);
+  const r = spawnSync(process.execPath, [JSTACK, "card", "propose", "studio", "--title", "Sort the board by priority", "--body", "The chef asked.", "--agent", "exec-chef", "--kitchen", k, "--json"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(subject(), "card: PS-14 proposed");
+  assert.equal(git("status", "--porcelain").stdout, "");
+  // The same card, made by the card library's commit but with what only the chef decides, and no owner signature.
+  // The ready one carries PS-13's acceptance item, so the orders check passes it and only the owner key is missing.
+  const idea = fs.readFileSync(path.join(k, ".plans/studio/cards/PS-14.md"), "utf8").replaceAll("PS-14", "PS-15");
+  const items = /\nacceptance:\n[\s\S]*?(?=\nsuggestions:)/.exec(text())![0];
+  const rel = ".plans/studio/cards/PS-15.md";
+  for (const made of [idea.replace("status: idea", "status: ready").replace("\nacceptance: []", items), idea.replace("priority: null", "priority: P1")]) {
+    assert.notEqual(made, idea);
+    fs.writeFileSync(path.join(k, rel), made);
+    await assert.rejects(commitCard(k, rel, "card: PS-15 proposed"), (e: Error) => e instanceof Refused && /only the human does that/.test(e.message));
+    fs.rmSync(path.join(k, rel));
+  }
+  assert.equal(subject(), "card: PS-14 proposed");
 });
 
 test("CARD-1 a write lands as one commit of the card, with its proof", async () => {

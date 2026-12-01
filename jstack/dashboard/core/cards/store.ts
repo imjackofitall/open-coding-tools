@@ -122,10 +122,10 @@ export async function change(root: string, id: string, action: Action, who: Acto
   }
 }
 
-/** A new card in `area`, status idea, owned by the human who made it. Its ID takes the next free number
- *  after the area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
+/** A new card in `area`, status idea, owned by whoever made it. An agent's card is a proposal: its `agent` is the
+ *  agent, so git's gate lets it in without the owner key, and the human refines it, sets its priority and moves it
+ *  on. Its ID takes the next free number after the area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
 export async function create(root: string, input: { area: string; title: string; body?: string }, who: Actor, { dir = DIR, now = () => new Date(), owner }: Options = {}): Promise<Card> {
-  if (who.kind !== "human") throw new Refused("only a human makes a card; agents suggest");
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(input.area)) throw new Refused(`${input.area} is not an area`);
   const readme = await fs.readFile(path.join(root, dir, input.area, "README.md"), "utf8").catch(() => "");
   const front = /^---\n([\s\S]*?)\n---/.exec(readme)?.[1];
@@ -140,13 +140,14 @@ export async function create(root: string, input: { area: string; title: string;
     area: input.area,
     status: "idea",
     owner: who.name,
-    agent: null,
+    agent: who.kind === "agent" ? who.name : null,
     size: null,
+    priority: null,
     created: at,
     updated: at,
     acceptance: [],
     suggestions: [],
-    log: [{ at, by: who.name, text: "created" }],
+    log: [{ at, by: who.name, text: who.kind === "agent" ? "proposed" : "created" }],
     body: input.body ?? "",
   };
   // Written to a temp file, then linked to its name: a reader never sees half a card, and two makers
@@ -166,7 +167,7 @@ export async function create(root: string, input: { area: string; title: string;
       await fs.rm(tmp, { force: true });
     }
     try {
-      await commitCard(root, rel, `card: ${id} created`, owner);
+      await commitCard(root, rel, `card: ${id} ${card.log[0]!.text}`, owner);
     } catch (e) {
       await fs.rm(path.join(root, rel), { force: true });
       throw e;
