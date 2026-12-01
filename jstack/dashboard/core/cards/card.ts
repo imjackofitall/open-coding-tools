@@ -10,6 +10,9 @@ export const STATUSES = ["idea", "ready", "doing", "review", "done"] as const;
 export type Status = (typeof STATUSES)[number];
 export const SIZES = ["S", "M", "L"] as const;
 export type Size = (typeof SIZES)[number];
+/** P0 is the most urgent. The executive chef proposes one in a card's words; only the chef sets it. */
+export const PRIORITIES = ["P0", "P1", "P2", "P3"] as const;
+export type Priority = (typeof PRIORITIES)[number];
 
 export type Claim = { result: "pass" | "fail"; evidence: string; by: string; at: string; note: string | null };
 export type Verdict = { result: "pass" | "fail"; by: string; at: string; note: string | null };
@@ -25,6 +28,7 @@ export type Card = {
   owner: string;
   agent: string | null;
   size: Size | null;
+  priority: Priority | null;
   created: string;
   updated: string;
   acceptance: Item[];
@@ -40,7 +44,7 @@ export const ID = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/;
 // Checked by hand, not with zod: the page imports this file, and zod would add about 33 KB to it.
 class Bad extends Error {}
 type Obj = Record<string, unknown>;
-const KEYS = ["id", "title", "area", "status", "owner", "agent", "size", "created", "updated", "acceptance", "suggestions", "log"];
+const KEYS = ["id", "title", "area", "status", "owner", "agent", "size", "priority", "created", "updated", "acceptance", "suggestions", "log"];
 
 function obj(v: unknown, at: string, keys: string[]): Obj {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Bad(`${at}: must be a map`);
@@ -108,6 +112,8 @@ function front(v: unknown): Omit<Card, "body" | "file"> {
     owner: str(o, "owner", ""),
     agent: maybe(o, "agent", ""),
     size: o.size === null || o.size === undefined ? null : one(o, "size", "", SIZES),
+    // A card written before cards had a priority has none.
+    priority: o.priority === null || o.priority === undefined ? null : one(o, "priority", "", PRIORITIES),
     created: str(o, "created", ""),
     updated: str(o, "updated", ""),
     acceptance: rows(o, "acceptance", item),
@@ -159,7 +165,7 @@ const list = (key: string, items: string[]) => (items.length ? `${key}:\n${items
 
 /** A card in canonical form: the same card always gives the same bytes. */
 export function serialiseCard(c: Card): string {
-  const top = block((["id", "title", "area", "status", "owner", "agent", "size", "created", "updated"] as const).map((k) => [k, c[k]]), 0);
+  const top = block((["id", "title", "area", "status", "owner", "agent", "size", "priority", "created", "updated"] as const).map((k) => [k, c[k]]), 0);
   const items = c.acceptance.map(
     (i) =>
       block([["id", i.id], ["text", i.text], ["how", i.how], ["command", i.command]], 4) +
