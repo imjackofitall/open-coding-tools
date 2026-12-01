@@ -1,7 +1,7 @@
 ---
 title: The board
 nav: The board
-summary: Where you approve what gets built and sign it off. Each piece of work is one card in one of five lanes. Agents propose and report; only you approve a card into Ready and move it to Done.
+summary: Where you approve what gets built and sign it off. Each piece of work is one card in one of five lanes. Agents propose and report; you approve a card into Ready and move it to Done, and every move the executive chef makes shows in your History with Undo.
 order: 2
 ---
 
@@ -15,7 +15,7 @@ It's the first screen of [the kitchen display](/jstack/dashboard/), and the lane
 
 The executive chef proposes a card into Ideas: why and what, its slices, a priority, a size, and five checks it researched. Each check carries a metric the agent sets: the command that proves it, or "the chef looks" only when no command can. You're never asked how a check should be checked. As I told the agents: "You set the metric, I approve the metric." You approve, reject or edit each check in place, and you "can refine, edit, adjust and leave notes, or approve it". When the agent replaces its suggestions, the old ones close as replaced, so you're never left rejecting them.
 
-Approving moves the card to Ready. It needs at least one accepted check, and each accepted check becomes an acceptance item. From then on the words are yours. Priority runs P0 to P3, and the board sorts by it. The executive chef may suggest one; you set it.
+Approving moves the card to Ready. It needs at least one accepted check, and each accepted check becomes an acceptance item. From then on the words are yours. The executive chef can move a card to Ready too, once its checks are complete. That move shows in your History with Undo, so you stop the work by undoing it. Priority runs P0 to P3, and the board sorts by it. The executive chef may suggest one; you set it.
 
 An agent takes the card into Doing with its name on it. One card holds the whole piece of work, its slices and commits inside, never a card per slice. When it's done, the agent claims each acceptance item, pass or fail, with evidence, and hands the card back to you in Review. You pass or fail each claim, and move it to Done once every item has passed. The board refuses before that.
 
@@ -33,4 +33,4 @@ A card is one file, `.plans/<area>/cards/<ID>.md`, so you can read and edit it l
 
 ## The card verbs
 
-Agents use `jstack card` instead: `list`, `show`, `propose`, `take`, `claim`, `suggest`, `review` and `log`. The executive chef also has `merge`, `split`, `edit`, `archive`, `priority`, `size`, `decide`, `move` and `undo`, each with `--chef <name>`. A verb the rules refuse says why and changes nothing.
+Agents and the executive chef work the board with `jstack card` instead, and [the card verbs reference](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/interface.md#the-card-verbs), on GitHub, lists each one. A verb the rules refuse says why and changes nothing.

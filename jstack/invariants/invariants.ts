@@ -382,13 +382,16 @@ function loadJson<T>(file: string, fallback: T): T {
   return JSON.parse(fs.readFileSync(file, "utf8")) as T;
 }
 
-type Opts = { check: boolean; json: boolean; id: string; commits: string; sources: boolean; tighten: boolean; root: string };
+type Opts = { help: boolean; check: boolean; json: boolean; id: string; commits: string; sources: boolean; tighten: boolean; root: string };
+
+const USAGE = `usage: node ${SELF} [--check] [--json [ID]] [--commits A..B] [--sources] [--tighten] [--root DIR]\n`;
 
 function parse(argv: string[]): Opts | string {
-  const o: Opts = { check: false, json: false, id: "", commits: "", sources: false, tighten: false, root: "" };
+  const o: Opts = { help: false, check: false, json: false, id: "", commits: "", sources: false, tighten: false, root: "" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--check") o.check = true;
+    if (a === "--help" || a === "-h") o.help = true;
+    else if (a === "--check") o.check = true;
     else if (a === "--sources") o.sources = true;
     else if (a === "--tighten") o.tighten = true;
     else if (a === "--json") {
@@ -491,8 +494,12 @@ function run(o: Opts) {
 function main(): number {
   const o = OPTS;
   if (typeof o === "string") {
-    process.stderr.write(`${o}\nusage: node ${SELF} [--check] [--json [ID]] [--commits A..B] [--sources] [--tighten] [--root DIR]\n`);
+    process.stderr.write(`${o}\n${USAGE}`);
     return 2;
+  }
+  if (o.help) {
+    process.stdout.write(USAGE);
+    return 0;
   }
   const { env, loose } = run(o);
   if (o.json) {

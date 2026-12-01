@@ -153,6 +153,9 @@ test("REQ-5 json is the cli envelope and an ID picks one", () => {
   assert.deepEqual([none.exit, none.data, codes(none)], [2, null, ["no-such-requirement"]]);
   const quiet = cli(k, "--check");
   assert.deepEqual([quiet.status, quiet.stdout, quiet.stderr], [0, "", ""]);
+  const help = cli(k, "--help");
+  assert.deepEqual([help.status, help.stderr], [0, ""]);
+  assert.match(help.stdout, /^usage: node /);
 });
 
 test("REQ-6 a proved law must exist and its last result shows", () => {

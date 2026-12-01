@@ -203,7 +203,7 @@ the kitchen, or `none` when no kitchen word fits) and `Synonyms` (other names fo
 - Synonyms: ticket
 
 ## Board
-- Definition: Every card of a kitchen in five lanes, Ideas, Ready, Doing, Review and Done, kept under `.plans/` and shown as the kitchen display's first screen. Only the chef moves a card to Ready or Done; every change is its own commit.
+- Definition: Every card of a kitchen in five lanes, Ideas, Ready, Doing, Review and Done, kept under `.plans/` and shown as the kitchen display's first screen. The chef approves a card into Ready; the executive chef can move one there too once its checks are complete, and that move shows in the chef's History with Undo. Done means every check passed. Every change is its own commit.
 - Source: jstack
 - Kitchen: Board
 - Synonyms: kanban

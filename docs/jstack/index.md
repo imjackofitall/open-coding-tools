@@ -20,7 +20,7 @@ Service starts at the board. Each piece of work is a card, one Markdown file und
 
 {% drawing "drawings/jstack/kitchen-map.svg", "", 1 %}
 
-You tell the executive chef what you want. It comes back with a card in Ideas: the words, a priority, its guess at the size, and five checks it researched. You approve, reject or edit each check, then approve the card into Ready. Only you can, and from then on the words are yours.
+You tell the executive chef what you want. It comes back with a card in Ideas: the words, a priority, its guess at the size, and five checks it researched. You approve, reject or edit each check, then approve the card into Ready, and from then on the words are yours. The executive chef can move a card to Ready too, once its checks are complete. That move shows in your History with Undo, and undoing it stops the work.
 
 A Ready card is an order. The executive chef splits it into slices that can each land on their own, and opens one cook per slice with a brief. The brief's first line is always the same: read `worker.md`, the kitchen rules. Beside it sits `craft.md`, how good code looks here.
 
