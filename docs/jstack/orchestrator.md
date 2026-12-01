@@ -18,7 +18,7 @@ Two programs sit under jstack, and this page says what each does and what jstack
 |---|---|---|---|
 | Agent harness | turns a model into one working agent: the loop, its tools and permissions, the rules file, the skills and hooks it loads | Cursor; Claude Code through pstack's adapter | Claude Code, Codex, omp |
 | Orchestrator | opens agents, gives each a place to work, wakes one when another is done, and shows them all to the chef | Grok Bot | nodeterm |
-| Kitchen | one repo's rules, skills, gates and lanes, in files every agent reads | pstack's skills and playbooks | built from jstack |
+| Kitchen | one repo's rules, skills, gates and tastings, in files every agent reads | pstack's skills and playbooks | built from jstack |
 
 Birgitta Böckeler's "an agent is a model plus a harness" is about the first layer: a worker agent (a cook) is a model in an agent harness. The coordinator agent (the executive chef) is an agent too, so it also runs in an agent harness, and uses the orchestrator to open, wake and read its cooks.
 
@@ -45,9 +45,11 @@ Each need comes from how the kitchen works: one slice per cook at its own statio
 - **Read back each cook's work.** Each session nodeterm opens is linked back to the one that opened it, and read with linked context. A cook also hands in its plate at the pass: one event file, which the board reads.
 - **Show each cook's state.** nodeterm's canvas shows each session working, idle or needing you.
 - **Check with other agents.** nodeterm's `verify` opens reviewers who each look through one lens.
-- **Leave what can't be undone to the chef.** jstack asks no orchestrator to push or release. The executive chef lands verified slices on the local main; pushing, releasing and marking a card Done are yours.
+- **Leave what can't be undone to the chef.** jstack asks no orchestrator to push or release. The executive chef lands passed plates on main and pushes it itself; releases, deploys and marking a card Done are yours.
 
 ## Phone pushes
+
+The rule: the chef's phone buzzes only when he's needed. Cooks never notify him. The executive chef does only for a question, a sign-off, or an order done or blocked, and never to remind him of a question he hasn't answered.
 
 nodeterm pushes to the chef's phone each time a session finishes a turn ("done") or waits on him ("needs you"). Its switches for that cover the whole machine, not one window, so a kitchen of ten omp sessions buzzed his phone ten times in a few minutes. jstack's omp bridge, `jstack/runtimes/omp/nodeterm-status.ts`, sorts what reaches the phone by who the session is.
 

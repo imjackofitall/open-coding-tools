@@ -3,7 +3,7 @@
      binder every agent reads; under it the orchestrator, a purple frame; inside the frame three
      agent harnesses, each a box with one cook in it. Drawn before the two setups. -->
 <title>Three layers under every kitchen</title>
-<desc>Three layers. On top, the kitchen: jstack's files in your repo, an open binder of rules, skills, gates and lanes, which every agent reads. Under it, the orchestrator, such as nodeterm or Grok Bot: a purple frame that opens each agent, wakes it and shows it to you. Inside the orchestrator, three agent harnesses, Claude Code, Codex and omp, each running one cook. Swap a harness or the orchestrator, and the kitchen on top stays the same.</desc>
+<desc>Three layers. On top, the kitchen: jstack's files in your repo, an open binder of rules, skills, gates and tastings, which every agent reads. Under it, the orchestrator, such as nodeterm or Grok Bot: a purple frame that opens each agent, wakes it and shows it to you. Inside the orchestrator, three agent harnesses, Claude Code, Codex and omp, each running one cook. Swap a harness or the orchestrator, and the kitchen on top stays the same.</desc>
 <style>
   .art-layers .fine { stroke-width: 1.2px; }
 </style>
@@ -64,7 +64,7 @@
   <path class="ln" d="M314,392 C314,386 326,386 326,392 M314,404 C314,398 326,398 326,404 M314,416 C314,410 326,410 326,416"/>
 </g>
 <text class="hand" x="244" y="44" text-anchor="end">rules, skills,</text>
-<text class="hand" x="396" y="44">gates, lanes</text>
+<text class="hand" x="396" y="44">gates, tastings</text>
 <g class="label"><rect class="tag ln f-knife" x="176" y="72" width="288" height="28"/><text class="lbl on" x="320" y="91" text-anchor="middle">The kitchen: jstack's files</text></g>
 
 <!-- every agent reads them -->
