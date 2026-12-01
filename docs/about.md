@@ -46,7 +46,7 @@ There is an issue with that analogy though. One of my core principles is positiv
 
 **Quick tangent.** I don't like a no-blame culture. I like to implement a Just Culture.
 
-A just culture is a workplace safety and accountability approach that balances learning from mistakes with holding people responsible for unsafe choices. Rather than simply blaming individuals when errors happen, it examines how system design, workflows and choices contribute to an outcome.
+A just culture is a workplace safety and accountability approach that balances learning from mistakes with holding people responsible for unsafe choices. Rather than blaming individuals when errors happen, it examines how system design, workflows and choices contribute to an outcome.
 
 </aside>
 
@@ -60,7 +60,7 @@ Writing this in your release plan is not going to help:
 
 This is a simple example on purpose. We know: if you HAVE to do something, then make it mandatory. If a person ran with `--force`, why did they have access to do that? What guidance or broken process told them that's what they had to do?
 
-That's how I build [jstack](/jstack/): anything a cook has to do is a gate it can't skip, not a line in a guide.
+That's how I build [jstack](/jstack/): anything an agent has to do is a gate it can't skip, not a line in a guide.
 
 ## Wrapping it up
 
