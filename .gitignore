@@ -30,5 +30,13 @@ __pycache__/
 # Card locks, held for a moment while a card is written
 *.md.lock
 
-# Live to-do lists: written every few seconds by agents, read by the display
-work/todos/*.json
+# This kitchen's own records and agent setup: never part of the public stack
+work/
+.plans/
+plans/
+.omp/
+kitchen.config
+archive/
+HANDOVER-diagrams.md
+skills/
+.stations/
