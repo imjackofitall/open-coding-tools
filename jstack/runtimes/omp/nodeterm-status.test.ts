@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
-import { askText, type Event, policy, type Post, role } from "./nodeterm-status.ts";
+import nodetermStatus, { askText, type Event, HOOK_TIMEOUT_MS, policy, type Post, role } from "./nodeterm-status.ts";
 
 // What nodeterm does with a post (its normalizeOpencode / normalizeCopilot, then the inbox): the state it sets,
 // and whether that state change sends a phone push. Done and needs-you push; working and a cleared state don't.
@@ -91,9 +96,101 @@ test("PUSH-3 a plain session posts the opencode events as before", () => {
 	assert.deepEqual(policy("plain", true, "s", { kind: "turn" }), { agent: "opencode", payload: { event: "message.updated", sessionID: "s", role: "user" } });
 });
 
-test("askText reads the first question, on one line, or nothing", () => {
-	assert.equal(askText({ questions: [{ question: "Which\n  store?" }, { question: "b" }] }), "Which store?");
-	assert.equal(askText({ question: "Ship?" }), "Ship?");
-	assert.equal(askText({ html: "<form></form>" }), undefined);
+test("PUSH-2 an ask's push carries its form's visible text on one line", () => {
+	const html =
+		"<p>Outside</p><form><p>Sessions are lost\n on restart.</p><fieldset><legend>Session store</legend>" +
+		'<label><input type="radio" name="s" value="a"> SQLite &amp; files</label><script>x()</script></fieldset></form>';
+	assert.equal(askText({ html }), "Sessions are lost on restart. Session store SQLite & files");
+	const long = askText({ html: `<form><p>${"word ".repeat(60)}</p><input name="x"></form>` }) ?? "";
+	assert.ok(long.length <= 120 && long.endsWith("…"), long);
+	// A form with no text, or no form, falls back to the fixed line.
+	assert.equal(askText({ html: '<form><input name="x"></form>' }), undefined);
 	assert.equal(askText(undefined), undefined);
+	assert.equal(policy("chef", true, "s", { kind: "tool", ask: true })?.payload.message, "The executive chef has a question for you");
+});
+
+// A stand-in for omp's extension API: the handlers and tools a factory registers.
+type Handler = (e: object, ctx: object) => unknown;
+function fakeOmp() {
+	const handlers = new Map<string, Handler>();
+	const tools: { name: string; approval: string }[] = [];
+	const pi = {
+		on: (event: string, h: Handler) => void handlers.set(event, h),
+		zod: { object: () => ({}), string: () => ({}), enum: () => ({}) },
+		registerTool: (t: { name: string; approval: string }) => void tools.push(t),
+	};
+	const fire = (event: string, ctx: object = { agent: { kind: "main" } }) => handlers.get(event)?.({}, ctx);
+	return { pi, tools, fire };
+}
+
+// Sets the bridge's env for one test, every NODETERM_* the caller leaves out cleared, so a real nodeterm around the
+// test run is never posted to. Returns the undo.
+function bridgeEnv(vars: Record<string, string | undefined>): () => void {
+	const keys = ["NODETERM_NODE_ID", "NODETERM_HOOK_PORT", "NODETERM_HOOK_SOCK", "NODETERM_HOOK_TOKEN", "NODETERM_HOOK_VERSION", "NODETERM_NODE_TOKEN_DIR", "NODETERM_HOOK_ENDPOINT", "COOK_SLICE"];
+	const saved = keys.map((k) => [k, process.env[k]] as const);
+	for (const k of keys) {
+		if (vars[k] === undefined) delete process.env[k];
+		else process.env[k] = vars[k];
+	}
+	return () => {
+		for (const [k, v] of saved) {
+			if (v === undefined) delete process.env[k];
+			else process.env[k] = v;
+		}
+	};
+}
+
+test("PUSH-2 tell_chef is the main session's alone and needs no approval", () => {
+	const kitchen = fs.mkdtempSync(path.join(os.tmpdir(), "nodeterm-status-"));
+	fs.writeFileSync(path.join(kitchen, "kitchen.config"), "");
+	const cwd = process.cwd();
+	const undo = bridgeEnv({ NODETERM_NODE_ID: "n1" });
+	process.chdir(kitchen);
+	try {
+		const sub = fakeOmp();
+		nodetermStatus(sub.pi);
+		sub.fire("session_start", { agent: { kind: "sub" } });
+		assert.deepEqual(sub.tools, []);
+		const main = fakeOmp();
+		nodetermStatus(main.pi);
+		main.fire("session_start");
+		main.fire("session_start");
+		assert.deepEqual(main.tools.map((t) => [t.name, t.approval]), [["tell_chef", "read"]]);
+	} finally {
+		process.chdir(cwd);
+		undo();
+		fs.rmSync(kitchen, { recursive: true, force: true });
+	}
+});
+
+test("PUSH-4 a nodeterm that never answers holds no turn up past the hook timeout", { timeout: 10_000 }, async () => {
+	// Accepts every connection and reads the request, then never answers: a beachballed nodeterm.
+	let posts = 0;
+	const sockets = new Set<net.Socket>();
+	const server = net.createServer((s) => {
+		sockets.add(s);
+		s.on("data", (d) => void (posts += d.toString().split("POST /hook/copilot").length - 1));
+	});
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	const { port } = server.address() as net.AddressInfo;
+	const undo = bridgeEnv({ NODETERM_NODE_ID: "n1", NODETERM_HOOK_PORT: String(port), NODETERM_HOOK_TOKEN: "t", COOK_SLICE: "NT2" });
+	try {
+		const omp = fakeOmp();
+		nodetermStatus(omp.pi);
+		let start = performance.now();
+		for (const event of ["session_start", "agent_start", "tool_execution_start", "agent_end"]) await omp.fire(event);
+		const turn = performance.now() - start;
+		assert.ok(turn < 100, `a turn's events took ${turn} ms`);
+		start = performance.now();
+		await omp.fire("session_shutdown");
+		const shutdown = performance.now() - start;
+		assert.ok(shutdown < HOOK_TIMEOUT_MS + 250, `the shutdown clear took ${shutdown} ms`);
+		// They were sent: nodeterm got every one, it just never answered.
+		assert.equal(posts, 5);
+	} finally {
+		undo();
+		for (const s of sockets) s.destroy();
+		server.close();
+	}
 });

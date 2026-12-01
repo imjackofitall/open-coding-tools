@@ -39,12 +39,27 @@ export function role(cookSlice: string | undefined, inKitchen: boolean): Role {
 	return inKitchen ? "chef" : "plain";
 }
 
-/** The question an ask call puts to the chef, for the push. omp's ask takes `questions[]` or one `question`. */
+// nodeterm's own limit on a push title (INBOX_TITLE_MAX): one line on the lock screen.
+const LINE_MAX = 120;
+
+/** The question an ask call puts to the chef, for the push: the visible text of omp's ask form (its `html`, only
+ *  the first <form> when there is one), on one line of at most LINE_MAX characters. */
 export function askText(args: unknown): string | undefined {
-	const a = args as { question?: unknown; questions?: { question?: unknown }[] } | undefined;
-	const q = Array.isArray(a?.questions) ? a.questions[0]?.question : a?.question;
-	return typeof q === "string" && q.trim() ? oneLine(q) : undefined;
+	const html = (args as { html?: unknown } | undefined)?.html;
+	if (typeof html !== "string") return undefined;
+	const form = /<form[\s>][\s\S]*?<\/form>/i.exec(html)?.[0] ?? html;
+	const text = oneLine(decode(form.replace(/<(script|style|svg)\b[\s\S]*?<\/\1\s*>/gi, " ").replace(/<[^>]*>/g, " ")));
+	if (!text) return undefined;
+	return text.length > LINE_MAX ? `${text.slice(0, LINE_MAX - 1).trimEnd()}…` : text;
 }
+
+const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const decode = (s: string) =>
+	s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, name: string) => {
+		if (name[0] !== "#") return entities[name.toLowerCase()] ?? whole;
+		const code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+		return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+	});
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const toldLine = (t: Told) => oneLine(`${t.order} ${t.outcome}: ${t.note}`);
@@ -57,15 +72,25 @@ const toldLine = (t: Told) => oneLine(`${t.order} ${t.outcome}: ${t.note}`);
 //
 // Requirement: PUSH-2 The executive chef pushes only when it needs the chef
 // An executive chef's ordinary turn end MUST NOT post "done". It MUST push when it asks the chef, when a tool
-// waits for his approval, and when it says with tell_chef that an order is done or blocked, with that message.
+// waits for his approval, and when it says with tell_chef that an order is done or blocked, with that message: an
+// ask's push carries its form's text. tell_chef MUST need no approval, and MUST exist only in the main session,
+// whose turn end carries it, so no order a subagent tells is dropped.
 // Scenario: WHEN the chef's session ends a turn without tell_chef THEN its state clears and nothing pushes.
 // Relied on: PUSH-2 an ordinary turn end clears the state without a push
 // Relied on: PUSH-2 an ask, an approval and tell_chef each push with their message
+// Relied on: PUSH-2 an ask's push carries its form's visible text on one line
+// Relied on: PUSH-2 tell_chef is the main session's alone and needs no approval
 //
 // Requirement: PUSH-3 A plain omp session posts what it always did
 // A session outside a kitchen MUST post nodeterm's opencode events exactly as nodeterm's own omp bridge did.
 // Scenario: WHEN a plain session ends a turn THEN it posts session.idle and nodeterm pushes "done".
 // Relied on: PUSH-3 a plain session posts the opencode events as before
+//
+// Requirement: PUSH-4 A stuck nodeterm never holds a session up
+// A hook post MUST NOT hold an omp session up past HOOK_TIMEOUT_MS: no turn event waits on its post, and the
+// shutdown clear, the one post awaited, gives up after HOOK_TIMEOUT_MS.
+// Scenario: WHEN nodeterm accepts a post and never answers THEN no turn waits on it and shutdown waits HOOK_TIMEOUT_MS at most.
+// Relied on: PUSH-4 a nodeterm that never answers holds no turn up past the hook timeout
 
 /** What to post for one omp event, or null for nothing. `main` is false in a subagent: only the main session's
  *  turns are the node's, but a child's question or approval still blocks it. */
@@ -157,6 +182,9 @@ function parseEndpointEnv(text: string): Record<string, string> {
 
 type Poster = (p: Post) => Promise<void>;
 
+// How long one hook post may take. nodeterm answers on localhost in milliseconds; a stuck one must not hold omp up.
+export const HOOK_TIMEOUT_MS = 500;
+
 function makePoster(): Poster | null {
 	const nodeId = process.env.NODETERM_NODE_ID;
 	if (!nodeId) return null;
@@ -193,7 +221,8 @@ function makePoster(): Poster | null {
 		}
 	};
 
-	// A status post must never break the session, so a failed one is dropped: the next event corrects the state.
+	// A status post must never break or hold up the session: it gives up after HOOK_TIMEOUT_MS, and a failed one is
+	// dropped, since the next event corrects the state.
 	return async ({ agent, payload }) => {
 		try {
 			const { port, sock, token, version, tokenDir } = live();
@@ -207,10 +236,11 @@ function makePoster(): Poster | null {
 				"nodeId=" + encodeURIComponent(nodeId) +
 				"&version=" + encodeURIComponent(version ?? "") +
 				"&payload=" + encodeURIComponent(JSON.stringify(payload));
+			const signal = AbortSignal.timeout(HOOK_TIMEOUT_MS);
 			// Bun's fetch takes a unix socket; omp runs extensions in Bun.
 			await (sock
-				? fetch(`http://localhost/hook/${agent}`, { method: "POST", headers, body, unix: sock } as RequestInit)
-				: fetch(`http://127.0.0.1:${port}/hook/${agent}`, { method: "POST", headers, body }));
+				? fetch(`http://localhost/hook/${agent}`, { method: "POST", headers, body, signal, unix: sock } as RequestInit)
+				: fetch(`http://127.0.0.1:${port}/hook/${agent}`, { method: "POST", headers, body, signal }));
 		} catch {}
 	};
 }
@@ -235,6 +265,7 @@ type Omp = {
 		label: string;
 		description: string;
 		parameters: Schema;
+		approval: "read";
 		execute(id: string, params: Told): Promise<{ content: { type: "text"; text: string }[] }>;
 	}): void;
 };
@@ -258,11 +289,20 @@ export default function nodetermStatus(pi: Omp) {
 		const p = policy(who, main, id, e);
 		return p ? send(p) : Promise.resolve();
 	};
+	// Not awaited, as nodeterm's own bridge did: omp waits on a handler's promise, so an awaited post would hold the
+	// session up for as long as nodeterm takes.
 	const on = (event: string, make: (e: OmpEvent) => Event) =>
-		pi.on(event, async (e, ctx) => post(isMain(ctx), e.sessionId ?? sid(ctx), make(e)));
+		pi.on(event, (e, ctx) => {
+			void post(isMain(ctx), e.sessionId ?? sid(ctx), make(e));
+		});
 
+	// tell_chef is the main session's alone: a subagent's turn end is not the node's and reaches no phone, so there
+	// the tool would take an order and drop it. Session start is the first point that knows which session this is.
 	let told: Told[] = [];
-	if (who === "chef") {
+	let offered = false;
+	const offerTellChef = (ctx: Ctx) => {
+		if (who !== "chef" || offered || !isMain(ctx)) return;
+		offered = true;
 		const z = pi.zod;
 		pi.registerTool({
 			name: "tell_chef",
@@ -272,24 +312,30 @@ export default function nodetermStatus(pi: Omp) {
 				"call this once an order's state is final: done (landed and checked) or blocked (it needs him). " +
 				"order: the order's short name. note: one plain line he reads on his lock screen. The push goes when this turn ends.",
 			parameters: z.object({ order: z.string(), outcome: z.enum(["done", "blocked"]), note: z.string() }),
+			// It only queues a line for the turn end. Without a tier omp counts it as exec and asks the chef first.
+			approval: "read",
 			async execute(_id, params) {
 				told.push({ order: params.order, outcome: params.outcome, note: params.note });
 				return { content: [{ type: "text", text: `The chef's phone gets "${toldLine(params)}" when this turn ends.` }] };
 			},
 		});
-	}
+	};
 
-	on("session_start", () => ({ kind: "session" }));
+	pi.on("session_start", (e, ctx) => {
+		offerTellChef(ctx);
+		void post(isMain(ctx), e.sessionId ?? sid(ctx), { kind: "session" });
+	});
 	on("session_switch", () => ({ kind: "session" }));
 	on("agent_start", () => ({ kind: "turn" }));
-	pi.on("agent_end", async (_e, ctx) => {
+	pi.on("agent_end", (_e, ctx) => {
 		const main = isMain(ctx);
 		const e: Event = { kind: "turn-end", told: main ? told : [] };
 		if (main) told = [];
-		return post(main, sid(ctx), e);
+		void post(main, sid(ctx), e);
 	});
-	// Awaited, so a cook whose pass ends the session still clears its working state before omp exits.
-	on("session_shutdown", () => ({ kind: "shutdown" }));
+	// Awaited, so a cook whose pass ends the session still clears its working state before omp exits. The post's own
+	// HOOK_TIMEOUT_MS bounds the wait.
+	pi.on("session_shutdown", (e, ctx) => post(isMain(ctx), e.sessionId ?? sid(ctx), { kind: "shutdown" }));
 	on("tool_execution_start", (e) => ({ kind: "tool", ask: e.toolName === "ask", question: askText(e.args) }));
 	on("tool_execution_end", (e) => ({ kind: "tool-end", ask: e.toolName === "ask" }));
 	// Approval prompts fire only when omp actually gates the tool.
