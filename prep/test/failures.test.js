@@ -101,4 +101,17 @@ test("SIGINT stops the running command's group, marks the step stopped and write
   assert.equal(m.steps.at(-1).state, "stopped");
 });
 
+test("a checkout without its packages stops at step 2 with npm install, before anything is written", async () => {
+  const bare = checkout(tmp(), { stub: STUB, installed: false });
+  const dir = kitchen(bare.parent, "not-installed");
+  for (const args of [["--plain", "--yes", "--dry-run"], ["--plain", "--yes"]]) {
+    const r = await prep(bare.oct, args, { cwd: dir });
+    assert.equal(r.exit, 2, r.out + r.err);
+    assert.match(r.out, /Step 2: failed, exit 2\. the checkout's card library can't load/);
+    assert.ok(r.out.includes(`Fix: npm --prefix ${bare.oct} install`), r.out);
+  }
+  assert.deepEqual(fs.readdirSync(dir).sort(), [".git", "README.md"]);
+  fs.rmSync(bare.parent, { recursive: true, force: true });
+});
+
 test.after(() => fs.rmSync(parent, { recursive: true, force: true }));
