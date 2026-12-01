@@ -10,6 +10,7 @@ import type { Envelope } from "../cli/jstack.ts";
 import type { Node } from "./canvas.ts";
 import { configTable } from "./measure.ts";
 import { failures, integrate, NO_TESTS, staleBy, steps, testAt, trailRow, windowsOf } from "./integrate.ts";
+import { ORDERS } from "./kitchen.ts";
 
 const node = (id: string, kind: string, title: string): Node => ({ id, kind, title, x: 0, y: 0, w: 1028, h: 1100, parent: null });
 
@@ -108,5 +109,27 @@ test("INTEGRATE-6 the tests run on a clean copy of the head, not the root's work
     assert.equal(git("worktree", "list").split("\n").length, 1);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("INTEGRATE-3 records kitchen.config's [paths] private names are kept local, even when .gitignore misses them", () => {
+  // A kitchen owner who lists work/ private but forgets .gitignore: the pre-push gate would refuse a records commit.
+  const { root, head, git } = repo();
+  const origin = `${root}.git`;
+  try {
+    spawnSync("git", ["init", "-q", "--bare", origin]);
+    git("remote", "add", "origin", origin);
+    git("branch", "slice/A");
+    fs.writeFileSync(path.join(root, "kitchen.config"), '[tests]\ncommand = "true"\n\n[paths]\nprivate = ["work/"]\n');
+    fs.mkdirSync(path.join(root, ORDERS), { recursive: true });
+    fs.writeFileSync(path.join(root, ORDERS, "A.md"), "the brief\n");
+    const data = (verb: string) => (verb === "list" ? { stations: [{ slice: "A", path: ".", head, branch: "slice/A" }] } : { from: head, to: head, commits: 0 });
+    const station = (verb: string): Envelope => ({ verb, exit: 0, ok: true, data: data(verb) as never, errors: [], sources: [] });
+    const sh = { test: () => ({ status: 0, output: "" }), rebuild: () => ({ status: 0, output: "" }), tidy: () => {} };
+    const r = integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: false, trail: "work/trail/o.tsv", cwd: root }, station, () => {}, sh);
+    assert.deepEqual([r.exit, r.data!.records, r.data!.local, git("rev-parse", "main")], [0, [], [ORDERS, "work/trail/o.tsv"], head]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(origin, { recursive: true, force: true });
   }
 });

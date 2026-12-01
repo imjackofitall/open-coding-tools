@@ -424,8 +424,8 @@ export function render(r: Report, source: string): string {
 
 // ---- Parsing: text in, records out. Pure.
 
-/** One kitchen.config table of `key = "value"` lines only, such as [paths.shared] or [display]. Anything else in
- *  that table fails, naming the line. */
+/** One kitchen.config table of `key = "value"` and `key = ["value", ...]` lines only, such as [paths.shared] or
+ *  [display]; a list comes back as its text, which JSON.parse reads. Anything else in that table fails, naming the line. */
 export function configTable(text: string, name: string): Record<string, string> {
   const out: Record<string, string> = {};
   const head = new RegExp(`^\\[\\s*${name.replace(/\./g, "\\.")}\\s*\\]\\s*(#.*)?$`);
@@ -438,9 +438,9 @@ export function configTable(text: string, name: string): Record<string, string> 
       continue;
     }
     if (!inside) continue;
-    const m = /^([A-Za-z0-9_-]+)\s*=\s*"([^"\\]*)"\s*(#.*)?$/.exec(line);
-    if (!m) throw new Error(`kitchen.config line ${i + 1}: [${name}] holds only key = "value" lines`);
-    out[m[1]] = m[2];
+    const m = /^([A-Za-z0-9_-]+)\s*=\s*("([^"\\]*)"|\[(?:\s*"[^"\\]*"\s*(?:,\s*"[^"\\]*"\s*)*)?\])\s*(#.*)?$/.exec(line);
+    if (!m) throw new Error(`kitchen.config line ${i + 1}: [${name}] holds only key = "value" or key = ["value", ...] lines`);
+    out[m[1]] = m[3] ?? m[2];
   }
   return out;
 }
