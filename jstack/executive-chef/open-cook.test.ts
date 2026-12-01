@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { frameId, groupId, nodeId, plan, teamCook, type Want } from "./open-cook.ts";
+import { footer, groupId, nodeId, plan, sentBrief, teamCook, type Want } from "./open-cook.ts";
 
 const CONFIG = `# a kitchen
 [paths.shared]
@@ -33,7 +33,8 @@ test("the cook's launch line survives the shell, and its check runs from the sta
   const p = plan({ root, slice: "OC1", brief: "briefs/OC1.md", check: "checks/OC1.sh", cook, todos: "work/todos" });
   const r = spawnSync("bash", ["-c", p.cmd], { cwd: os.tmpdir(), encoding: "utf8" });
   assert.equal(r.stderr, "");
-  assert.equal(r.stdout, `${fs.realpathSync(station)}\n@${path.join(root, "briefs/OC1.md")}\n`);
+  assert.equal(r.stdout, `${fs.realpathSync(station)}\n@${path.join(root, ".scratch/orchestration/sent/OC1.md")}\n`);
+  assert.equal(p.sent, path.join(root, ".scratch/orchestration/sent/OC1.md"));
   assert.equal(p.station, station);
 });
 
@@ -46,7 +47,7 @@ test("every path the cook writes to is absolute and in the main checkout, not th
     COOK_EVENTS: "/k/.scratch/orchestration/events",
     COOK_TODOS: "/k/work/todos",
   });
-  assert.match(p.cmd, /COOK_TODOS=\/k\/work\/todos omp @\/k\/b\.md$/);
+  assert.match(p.cmd, /COOK_TODOS=\/k\/work\/todos omp @\/k\/\.scratch\/orchestration\/sent\/OC1\.md$/);
 });
 
 test("--cost replaces the cook command's cap, or adds one", () => {
@@ -68,16 +69,17 @@ test("the cook command is [team]'s cook, not another table's or cook_env", () =>
   assert.throws(() => teamCook('[other]\ncook = "no"\n[team]\ncoordinator = "omp"\n'), /no cook/);
 });
 
-test("the area's frame is the group with exactly that title", () => {
-  const list = [
-    "group-mx2vf98e-597be92b [group] Cooks · board extras",
-    "term-mx2v3525-740ef8b3 [terminal] Cooks · board — WORKING",
-    "group-mx314k0g-2f76437f [group] Cooks · board",
-    "term-mx2vf98d-87964657 [terminal] pstack overview — IDLE — REPORTED SUCCESS",
-  ].join("\n");
-  assert.equal(frameId(list, "Cooks · board"), "group-mx314k0g-2f76437f");
-  assert.equal(frameId(list, "pstack overview"), null);
-  assert.equal(frameId("", "Cooks · board"), null);
+test("every cook's brief ends with the same footer, whatever the coordinator wrote", () => {
+  const sent = sentBrief("Read jstack/worker.md first.\n\nFix the board.\n\n\n", "checks/OC1.sh");
+  assert.ok(sent.startsWith("Read jstack/worker.md first.\n\nFix the board.\n\n---\n"));
+  assert.ok(sent.endsWith(footer("checks/OC1.sh")));
+  for (const line of [
+    "- Read jstack/worker.md and jstack/craft.md first.",
+    "- Keep your to-do list current with the todo tool.",
+    "- Commit in your station and do not push: the coordinator lands your work on main.",
+    '- You finish when your check passes: `bash -c "$COOK_CHECK"` runs checks/OC1.sh from your station\'s root.',
+  ])
+    assert.ok(sent.includes(`\n${line}\n`), line);
 });
 
 test("reads the opened terminal and the made frame from nodeterm's replies", () => {
