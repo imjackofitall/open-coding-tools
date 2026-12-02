@@ -1,9 +1,14 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S bun run --no-install --no-env-file
 // A scripted run through the show, for looking at it without touching a repo: every event is made up, nothing
-// runs. node prep/src/show/demo.js [--paper=day|night] [--tier=b|c|d|e] [--motion=calm] [--intro=full|short|none]
+// runs. prep/src/show/demo.js [--paper=day|night] [--tier=b|c|d|e] [--motion=calm] [--intro=full|short|none]
 //   [--fail=7] [--yes] [--speed=2]
 import { Events } from "../events.js";
 import { attach } from "./index.js";
+
+if (process.versions.bun !== "1.4.5") {
+  console.error("The Prep demonstration needs Bun 1.4.5.");
+  process.exit(2);
+}
 
 const flags = Object.fromEntries(process.argv.slice(2).map((a) => {
   const [k, v = true] = a.replace(/^--/, "").split("=");
@@ -35,7 +40,7 @@ async function fail(n, cmd, exit, message, fix) {
 emit({ type: "begin", route: "kitchen", oct: "/Users/ben/src/open-coding-tools", dryRun: false, steps: STEPS.map((name, i) => ({ n: i + 1, name, title: name })) });
 await sleep(400);
 emit({ type: "step", n: 1, name: "checks", title: "checks" });
-const probes = [["git --version", "git version 2.47.1"], ["node --version", "v24.11.0"], ["npm --version", "11.6.2"],
+const probes = [["git --version", "git version 2.47.1"], ["bun --version", "1.4.5"],
   ["jq --version", "jq-1.7.1"], ["bash --version", "GNU bash, version 5.3.3(1)-release"],
   ["uname -s", "Darwin"], ["sw_vers -productVersion", "26.1"], ["id -u", "501"]];
 for (const [cmd] of probes) emit({ type: "command", n: 1, cmd, pid: pid++ });
@@ -60,8 +65,8 @@ emit({ type: "sheet", repo: "/Users/ben/src/makersketch", version: "sha256:1a2b3
   { n: 1, name: "checks", title: "checks", state: "done", cmds: ["all found"] },
   { n: 2, name: "checkout", title: "checkout", state: "done", cmds: ["4218198 on origin/main"] },
   { n: 3, name: "kitchen", title: "kitchen", state: "done", cmds: ["~/src/makersketch, clean where prep writes"] },
-  { n: 4, name: "sync", title: "sync", state: "todo", cmds: ["node ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to . --json"], writes: "212 files" },
-  { n: 5, name: "gates", title: "gates", state: "todo", cmds: ["node kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code --json"], writes: ".claude/settings.json" },
+  { n: 4, name: "sync", title: "sync", state: "todo", cmds: ["bun run --no-install --no-env-file ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to . --json"], writes: "212 files" },
+  { n: 5, name: "gates", title: "gates", state: "todo", cmds: ["bun run --no-install --no-env-file kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code --json"], writes: ".claude/settings.json" },
   { n: 6, name: "card", title: "card", state: "todo", cmds: ["dashboard/bin/dash init --kitchen makersketch --chef Ben --port 3333 --modules overview,git,machine"], writes: "2 files, 1 line" },
   { n: 7, name: "build", title: "build", state: "todo", cmds: ["dashboard/bin/dash install"], writes: "node_modules, .next", network: true },
   { n: 8, name: "key", title: "key", state: "todo", cmds: ["dashboard/bin/dash start"], writes: "a Keychain item" },
@@ -71,13 +76,13 @@ await events.ask({ id: "fire", text: "Fire the run sheet?", choices: [{ value: "
 
 const files = Array.from({ length: 212 }, (_, i) => `kitchen/${["hooks", "trail", "cli", "executive-chef"][i % 4]}/file-${i}.sh`);
 emit({ type: "step", n: 4, name: "sync", title: "sync" });
-await run(4, "node ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to . --json",
+await run(4, "bun run --no-install --no-env-file ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to . --json",
   [JSON.stringify({ verb: "sync", exit: 0, ok: true, data: { version: "sha256:1a2b3c4d5e6f", added: files, changed: [], removed: [], unchanged: 0 }, errors: [] })]);
-await run(4, "node kitchen/cli/jstack.ts check --kitchen . --json", ['{"verb": "check", "exit": 0, "ok": true, "data": {}, "errors": []}']);
+await run(4, "bun run --no-install --no-env-file kitchen/cli/jstack.ts check --kitchen . --json", ['{"verb": "check", "exit": 0, "ok": true, "data": {}, "errors": []}']);
 emit({ type: "done", n: 4, ms: 412, summary: "added 212, changed 0, removed 0" });
 await sleep(2500);
 emit({ type: "step", n: 5, name: "gates", title: "gates" });
-await run(5, "node kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code --json", ["--- .claude/settings.json", "+++ .claude/settings.json", '+    "PreToolUse": [', '+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "$CLAUDE_PROJECT_DIR/kitchen/hooks/archive-not-delete.sh" }] },']);
+await run(5, "bun run --no-install --no-env-file kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code --json", ["--- .claude/settings.json", "+++ .claude/settings.json", '+    "PreToolUse": [', '+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "$CLAUDE_PROJECT_DIR/kitchen/hooks/archive-not-delete.sh" }] },']);
 await run(5, "kitchen/hooks/archive-not-delete.sh < git-clean.json", ["refused: git clean deletes; archive it instead"], { exit: 2 });
 emit({ type: "done", n: 5, ms: 120, summary: "8 gates wired" });
 await sleep(1800);
@@ -89,15 +94,15 @@ await run(6, "dashboard/bin/dash init --kitchen makersketch --chef Ben --port 33
 emit({ type: "done", n: 6, ms: 90, summary: "dash.config.ts written" });
 await sleep(1500);
 emit({ type: "step", n: 7, name: "build", title: "build" });
-const build = ["$ npm install --no-audit --no-fund"];
+const build = ["$ bun install --no-env-file --frozen-lockfile --ignore-scripts --linker hoisted"];
 for (let i = 0; i < 40; i++) build.push(`added ${i * 7 + 3} packages in ${(i * 0.3).toFixed(1)}s`);
-build.push("copied ../open-coding-tools/packages/design to node_modules/@open-coding-tools/design", "$ npm run build", "", "> dashboard@0.1.0 build", "> next build", "",
+build.push("copied ../open-coding-tools/packages/design to node_modules/@open-coding-tools/design", "$ bun run --no-env-file build", "", "> dashboard@0.1.0 build", "> next build", "",
   "   ▲ Next.js 16.0.3", "   Creating an optimized production build ...", " ✓ Compiled successfully in 9.4s", "   Linting and checking validity of types ...",
   "   Collecting page data ...", "   Generating static pages (0/12) ...", " ✓ Generating static pages (12/12)", "   Finalizing page optimization ...", "",
   "Route (app)                                 Size  First Load JS", "┌ ○ /                                     4.2 kB         118 kB", "└ ○ /_not-found                            988 B         103 kB");
 if (failAt === 7) {
   await run(7, "dashboard/bin/dash install", build.slice(0, 50), { exit: 2, gap: 60 });
-  await fail(7, "dashboard/bin/dash install", 2, "npm run build failed", "cd dashboard && npm run build");
+  await fail(7, "dashboard/bin/dash install", 2, "bun run --no-env-file build failed", "cd dashboard && bun run --no-env-file build");
   emit({ type: "end", exit: 1, summary: "step 7 failed", run: null });
 } else {
   await run(7, "dashboard/bin/dash install", build, { gap: 90 });

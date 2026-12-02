@@ -47,7 +47,7 @@ Draw new shapes inside the `ink` group and give a lone line `filter="url(#pen)"`
 - `trotting-1` and `trotting-2` are a two-frame trot. Swap them every 200 ms or so while a cook works.
 
 The half-block art and both favicons come from the pixel maps in `make.ts`. Edit a map and run
-`node jstack/mascot/make.ts`.
+`./jstack/mascot/make.ts`.
 
 ## Rules
 

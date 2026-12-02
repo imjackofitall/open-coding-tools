@@ -1,11 +1,11 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S bun --no-install --no-env-file
 // Prove the kitchen's laws: run Bend's proof check on every Bend file that states a law, and keep what it found.
 //
-//   node formal.ts check [--json]   prove every law, write .scratch/formal/results.json, exit 1 when any fails
+//   bun --no-install --no-env-file formal.ts check [--json]   prove the laws, save results, exit 1 when any fails
 //
 // The results are {"<file>!<law>": "proved" | "failed"}, the file's path from the repo root. invariants.ts reads
 // them for each `Proved: <file>!<law>` line. The repo is the folder two up from this file (a kitchen's root, from
-// kitchen/formal/). README.md beside this file says how a law is written. Plain Node 24 or later: no dependencies.
+// kitchen/formal/). README.md beside this file says how a law is written. Bun 1.4.5 runs it without a build.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -110,7 +110,7 @@ function main(): number {
   const json = args.includes("--json");
   const rest = args.filter((a) => a !== "--json");
   if (rest.length !== 1 || rest[0] !== "check") {
-    process.stderr.write(`usage: node ${SELF} check [--json]\n`);
+    process.stderr.write(`usage: bun --no-install --no-env-file ${SELF} check [--json]\n`);
     return 2;
   }
   const env = check();

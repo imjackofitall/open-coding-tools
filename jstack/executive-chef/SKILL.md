@@ -82,7 +82,7 @@ check passed. Cooks only take, claim and hand back. Every card verb is a commit:
   size, and five checks you thought up and researched, each with its metric on the card's face:
 
   ```
-  node {kitchen: jstack path}/cli/jstack.ts card propose <area> --title "<plain words>" --body "<why and what>" \
+  bun --no-install --no-env-file {kitchen: jstack path}/cli/jstack.ts card propose <area> --title "<plain words>" --body "<why and what>" \
     --slice "<slice>" --priority P1 --estimate "<range, % of the chef's weekly limit>" --confidence <1-5> \
     --why "<the work it compares with, the main risk>" \
     --check "<one checkable line>" --command "<command that proves it>" … --agent <you>
@@ -116,7 +116,7 @@ One TSV per order at `{kitchen: trail path}/<order>.tsv`. One row per decision, 
 decision with no row did not happen.
 
 ```
-node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.tsv \
+bun --no-install --no-env-file {kitchen: jstack path}/cli/jstack.ts trail append {kitchen: trail path}/<order>.tsv \
   --phase <phase> --slice <slice> --decision "<what>" --why "<why>" --evidence "<command or file>" --result <result>
 ```
 
@@ -127,7 +127,7 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
 - Results: `PASS`, `ISSUES`, `BLOCKED`, `done`, `refused`, `waiting`, and `untasted` (integrate's, for a landing
   no taster has passed yet).
 - Evidence is the command you ran or the file it wrote, never your memory of it.
-- Read it back with `node {kitchen: jstack path}/trail/trail.ts show {kitchen: trail path}/<order>.tsv`.
+- Read it back with `bun --no-install --no-env-file {kitchen: jstack path}/cli/jstack.ts trail show {kitchen: trail path}/<order>.tsv`.
 
 ## The loop
 
@@ -137,7 +137,7 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    wrote a 140-line watcher three times, then found the harness already had the hook, in 19 lines.
 2. **Split it into slices**, one cook per slice, one station each, no two slices touching the same files. Write
    each brief and check, then open its cook:
-   `node {kitchen: jstack path}/executive-chef/open-cook.ts <slice> --card <ID> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>`
+   `bun --no-install --no-env-file {kitchen: jstack path}/executive-chef/open-cook.ts <slice> --card <ID> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>`
    (`--dry-run` shows each step; `--help` says how the check runs). The brief gives the cook's holder name, the
    bar, its files as one `Owns: <paths>` line, who the work is for as a `Reader:` line, the chef's own words for
    what he asked, quoted, as a `Chef:` line. open-cook refuses a brief missing any of those three
@@ -149,7 +149,7 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    `.scratch/orchestration/sent/<slice>.md`.
    Keep the brief in the plan too. Trail: `split`, then one `open` row per cook.
 3. **Integrate** one slice at a time: `playbooks/integrate.md`. Locally that is
-   `node {kitchen: jstack path}/cli/jstack.ts integrate <slice>`, which records the review result and the landing.
+   `bun --no-install --no-env-file {kitchen: jstack path}/cli/jstack.ts integrate <slice>`, which records the review result and the landing.
 4. **Line check on every event** (a plate handed in, a lane result, a landing, a word from the chef) and at
    least every 30 minutes (below).
 5. **One trail row per decision**, as above.
@@ -159,7 +159,7 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
 
 ## The line check
 
-Run `node {kitchen: jstack path}/cli/jstack.ts line-check` (`--json` for the data): one row per station with its
+Run `bun --no-install --no-env-file {kitchen: jstack path}/cli/jstack.ts line-check` (`--json` for the data): one row per station with its
 cook, commits ahead of main, uncommitted files, last commit's age, to-dos and spend: a live cook's own spend
 against its `--max-cost`, or every cook's total on a station with none live. It flags a cook alive over 30
 minutes with no commit, a cook at 80 per cent of its cap, and a station with no live cook and no finish event

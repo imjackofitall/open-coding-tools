@@ -1,0 +1,442 @@
+{
+  "sync-refused": {
+    "exit": 3,
+    "stdout": {
+      "verb": "sync",
+      "exit": 3,
+      "ok": false,
+      "data": null,
+      "errors": [
+        {
+          "code": "jstack-uncommitted",
+          "message": "$KITCHEN/source has uncommitted changes: source/hooks/archive-not-delete.sh, source/worker.md",
+          "fix": "git -C $KITCHEN/source status --short"
+        }
+      ],
+      "sources": [
+        {
+          "source": "$KITCHEN/source",
+          "readAt": "@time+00:00"
+        }
+      ]
+    },
+    "stderr": "",
+    "written": {}
+  },
+  "sync": {
+    "exit": 0,
+    "stdout": {
+      "verb": "sync",
+      "exit": 0,
+      "ok": true,
+      "data": {
+        "version": "sha256:bf28c3a02cc5",
+        "added": [
+          "hooks/archive-not-delete.sh",
+          "worker.md"
+        ],
+        "changed": [],
+        "removed": [],
+        "unchanged": 0,
+        "dryRun": false
+      },
+      "errors": [],
+      "sources": [
+        {
+          "source": "$KITCHEN/source",
+          "readAt": "@time+00:00"
+        }
+      ]
+    },
+    "stderr": "",
+    "written": {
+      "kitchen/hooks/archive-not-delete.sh": {
+        "mode": "755",
+        "content": "#!/bin/sh\nexit 0\n"
+      },
+      "kitchen/jstack.lock": {
+        "mode": "644",
+        "content": "{\n  \"files\": {\n    \"hooks/archive-not-delete.sh\": \"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\",\n    \"worker.md\": \"a0e7a8ac0655ee3b18f709e3a9329095ff4e446934a171fee3ae8a31921f1568\"\n  },\n  \"from\": \"source\",\n  \"version\": \"sha256:bf28c3a02cc5\"\n}\n"
+      },
+      "kitchen/worker.md": {
+        "mode": "644",
+        "content": "# Copied kitchen rules\n"
+      }
+    }
+  },
+  "check": {
+    "exit": 0,
+    "stdout": {
+      "verb": "check",
+      "exit": 0,
+      "ok": true,
+      "data": {
+        "version": "sha256:bf28c3a02cc5",
+        "files": 2,
+        "drifted": []
+      },
+      "errors": [],
+      "sources": [
+        {
+          "source": "$KITCHEN/kitchen/jstack.lock",
+          "readAt": "@time+00:00"
+        }
+      ]
+    },
+    "stderr": "",
+    "written": {}
+  },
+  "hooks": {
+    "exit": 0,
+    "stdout": {
+      "verb": "hooks",
+      "exit": 0,
+      "ok": true,
+      "data": {
+        "runtime": "claude-code",
+        "settings": "$KITCHEN/.claude/settings.json",
+        "added": [
+          {
+            "gate": "archive-not-delete",
+            "event": "PreToolUse",
+            "matcher": "Bash"
+          }
+        ],
+        "wired": [],
+        "dryRun": false
+      },
+      "errors": [],
+      "sources": [
+        {
+          "source": "$KITCHEN/kitchen/hooks",
+          "readAt": "@time+00:00"
+        }
+      ]
+    },
+    "stderr": "",
+    "written": {
+      ".claude/settings.json": {
+        "mode": "644",
+        "content": "{\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"$CLAUDE_PROJECT_DIR/kitchen/hooks/archive-not-delete.sh\"\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+      }
+    }
+  },
+  "orders-new": {
+    "exit": 0,
+    "stdout": {
+      "verb": "new",
+      "exit": 0,
+      "ok": true,
+      "data": {
+        "id": "PS-1",
+        "path": ".plans/studio/cards/PS-1.md"
+      },
+      "errors": [],
+      "sources": [
+        {
+          "source": "$KITCHEN/.plans",
+          "readAt": "@timeZ"
+        }
+      ]
+    },
+    "stderr": "",
+    "written": {
+      ".plans/studio/cards/PS-1.md": {
+        "mode": "644",
+        "content": "---\nid: PS-1\ntitle: Seed one card\narea: studio\nstatus: idea\nowner: Ben\nagent: null\nestimate: null\npriority: null\ncreated: \"@timeZ\"\nupdated: \"@timeZ\"\narchived: null\nacceptance: []\nsuggestions: []\nlog:\n  - at: \"@timeZ\"\n    by: Ben\n    text: created\n---\n\nA small fixture.\n"
+      }
+    }
+  },
+  "orders-list": {
+    "exit": 0,
+    "stdout": {
+      "verb": "list",
+      "exit": 0,
+      "ok": true,
+      "data": {
+        "list": "## Ideas\n\n- `PS-1` [Seed one card](studio/cards/PS-1.md) · Ben\n"
+      },
+      "errors": [],
+      "sources": [
+        {
+          "source": "$KITCHEN/.plans",
+          "readAt": "@timeZ"
+        }
+      ]
+    },
+    "stderr": "",
+    "written": {}
+  },
+  "orders-refused": {
+    "exit": 2,
+    "stdout": {
+      "verb": "new",
+      "exit": 2,
+      "ok": false,
+      "data": null,
+      "errors": [
+        {
+          "code": "bad-spec",
+          "message": "the card needs owner",
+          "fix": "give title, area and owner, one per line, like title: <text>"
+        }
+      ],
+      "sources": [
+        {
+          "source": "$KITCHEN/.plans",
+          "readAt": "@timeZ"
+        }
+      ]
+    },
+    "stderr": "",
+    "written": {}
+  },
+  "trail-append": {
+    "exit": 0,
+    "stdout": "",
+    "stderr": "",
+    "written": {
+      "work/trail/MBT001.tsv": {
+        "mode": "644",
+        "content": "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n@time+00:00\tBun\tReplay\\tthis\tOne\\nline\tfixture\tmatched\tBT-3-S2\n"
+      }
+    }
+  },
+  "trail-show": {
+    "exit": 0,
+    "stdout": [
+      {
+        "ts": "@time+00:00",
+        "phase": "Bun",
+        "decision": "Replay\tthis",
+        "why": "One\nline",
+        "evidence": "fixture",
+        "result": "matched",
+        "slice": "BT-3-S2"
+      }
+    ],
+    "stderr": "",
+    "written": {}
+  },
+  "trail-refused": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "trail: zoneless.tsv line 2 has time 2026-12-02T07:34 with no time zone; write it in UTC, as +00:00\n",
+    "written": {}
+  },
+  "formal-check": {
+    "exit": 0,
+    "stdout": {
+      "verb": "formal check",
+      "exit": 0,
+      "ok": true,
+      "data": {
+        "results": ".scratch/formal/results.json",
+        "files": [
+          {
+            "file": "law.bend",
+            "laws": [
+              "sum"
+            ],
+            "result": "proved"
+          }
+        ]
+      },
+      "errors": [],
+      "sources": [
+        {
+          "source": "$KITCHEN",
+          "readAt": "@time+00:00"
+        },
+        {
+          "source": "./bend",
+          "readAt": "@time+00:00"
+        }
+      ]
+    },
+    "stderr": "",
+    "written": {
+      ".scratch/formal/results.json": {
+        "mode": "644",
+        "content": "{\n \"law.bend!sum\": \"proved\"\n}\n"
+      }
+    }
+  },
+  "formal-refused": {
+    "exit": 2,
+    "stdout": {
+      "verb": "formal check",
+      "exit": 2,
+      "ok": false,
+      "data": null,
+      "errors": [
+        {
+          "code": "no-bend",
+          "message": "Bend is not installed, so no law can be proved. A human installs it once, then runs the check again.",
+          "fix": "curl -fsSL https://bend-lang.com/install.sh | sh"
+        }
+      ],
+      "sources": [
+        {
+          "source": "$KITCHEN",
+          "readAt": "@time+00:00"
+        }
+      ]
+    },
+    "stderr": "",
+    "written": {}
+  },
+  "invariants-check": {
+    "exit": 0,
+    "stdout": "",
+    "stderr": "",
+    "written": {}
+  },
+  "invariants-refused": {
+    "exit": 2,
+    "stdout": {
+      "verb": "invariants",
+      "exit": 2,
+      "ok": false,
+      "data": null,
+      "errors": [
+        {
+          "code": "no-such-requirement",
+          "message": "no requirement has the ID REQ-100",
+          "fix": "bun --no-install --no-env-file jstack/invariants/invariants.ts"
+        }
+      ],
+      "sources": [
+        {
+          "source": "$KITCHEN/source",
+          "readAt": "@time+00:00"
+        }
+      ]
+    },
+    "stderr": "",
+    "written": {}
+  },
+  "results-add": {
+    "exit": 0,
+    "stdout": {
+      "verb": "results add",
+      "exit": 0,
+      "ok": true,
+      "data": {
+        "at": "@time+00:00",
+        "title": "A result",
+        "text": "See `proof`.",
+        "image": "@image",
+        "log": "$KITCHEN/.scratch/results/results.jsonl"
+      },
+      "errors": [],
+      "sources": []
+    },
+    "stderr": "",
+    "written": {
+      ".scratch/results/@image": {
+        "mode": "644",
+        "content": "sha256:4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+      },
+      ".scratch/results/results.jsonl": {
+        "mode": "644",
+        "content": "{\"at\":\"@time+00:00\",\"title\":\"A result\",\"text\":\"See `proof`.\",\"image\":\"@image\"}\n"
+      }
+    }
+  },
+  "results-refused": {
+    "exit": 2,
+    "stdout": {
+      "verb": "results add",
+      "exit": 2,
+      "ok": false,
+      "data": null,
+      "errors": [
+        {
+          "code": "bad-result",
+          "message": "notes.txt is not a png, jpg, gif or webp file",
+          "fix": "bun --no-install --no-env-file $KITCHEN/jstack/cli/jstack.ts results add --title <line> --text <words> --image <shot.png>"
+        }
+      ],
+      "sources": []
+    },
+    "stderr": "",
+    "written": {}
+  },
+  "results-page": {
+    "exit": 0,
+    "stdout": {
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "cacheControl": "no-cache",
+      "body": "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"20\"><title>Results</title><style>\nbody{font:15px/1.55 -apple-system,system-ui,sans-serif;margin:0;padding:1.25rem 1.5rem;color:#e8e6df;background:#1b2130}\nh1{font-size:1.4rem;margin:0 0 1rem}article{border:1px solid #3a4152;border-radius:10px;padding:1rem 1.1rem;margin:0 0 1rem;background:#212838}\nh2{font-size:1.05rem;margin:0 0 .4rem}p{margin:.2rem 0 .7rem;color:#c9c6bd}img{max-width:100%;border-radius:6px;border:1px solid #3a4152}\ncode{font:13px ui-monospace,Menlo,monospace;background:#2c3447;padding:.05em .35em;border-radius:4px}</style><h1>Results, newest first</h1>\n<article><h2>A result</h2><p>See <code>proof</code>.</p><img src=\"/results/@image\" alt=\"A result\"></article>\n"
+    },
+    "stderr": "",
+    "written": {}
+  },
+  "results-image": {
+    "exit": 0,
+    "stdout": {
+      "status": 200,
+      "contentType": "image/png",
+      "cacheControl": "no-cache",
+      "body": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+    },
+    "stderr": "",
+    "written": {}
+  },
+  "results-not-found": {
+    "exit": 0,
+    "stdout": {
+      "status": 404,
+      "contentType": null,
+      "cacheControl": null,
+      "body": "Not found"
+    },
+    "stderr": "",
+    "written": {}
+  },
+  "mascot": {
+    "exit": 0,
+    "stdout": "",
+    "stderr": "",
+    "written": {
+      "jstack/mascot/svg/favicon-16.svg": {
+        "mode": "644",
+        "content": "sha256:eab4c4427345a5d5a31d90c748b53eaac4f1855938f659aaacfc2d670260fa1a"
+      },
+      "jstack/mascot/svg/favicon-32.svg": {
+        "mode": "644",
+        "content": "sha256:b0d7124c786ec1c68ddd2f0624764964cd6a82760fa2ce67c7612245a8542c86"
+      },
+      "jstack/mascot/term/asleep.ans": {
+        "mode": "644",
+        "content": "sha256:d2c5eac5e02911367962f0342de79aca0f96a14f208a71402d218b08ad629b02"
+      },
+      "jstack/mascot/term/ears-flat.ans": {
+        "mode": "644",
+        "content": "sha256:7a0c1da326644d75f5c2fa6f3a50347f1f1d45d09f3956694f60a4e5216b19f8"
+      },
+      "jstack/mascot/term/sitting.ans": {
+        "mode": "644",
+        "content": "sha256:9a6b3636a15674d06656d9f43d7fbbf112a7285dfee368d4f82edfab6693c1c7"
+      },
+      "jstack/mascot/term/sniffing.ans": {
+        "mode": "644",
+        "content": "sha256:f3049df0b6089c9e7bee67140bc90f84ecf6f51f03d4e36475b30ff32b3f9f50"
+      },
+      "jstack/mascot/term/tail-going.ans": {
+        "mode": "644",
+        "content": "sha256:4067f0dc27fc1ab651d2a1dfdf3a2726a6d90df2d8c986ccd499ce6ce4548690"
+      },
+      "jstack/mascot/term/trotting-1.ans": {
+        "mode": "644",
+        "content": "sha256:29e6f72a1fc073a704ee70402bc3576c3c84d1f407c401ab41b1d5d5c0968321"
+      },
+      "jstack/mascot/term/trotting-2.ans": {
+        "mode": "644",
+        "content": "sha256:ff96101f5e9c0a1fa3e1d046123440a553df1120c25bdc8b5ccb8262b9834546"
+      }
+    }
+  }
+}

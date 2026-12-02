@@ -1,0 +1,39 @@
+{
+  "files": {
+    "source/worker.md": "# Copied kitchen rules\n",
+    "source/hooks/archive-not-delete.sh": "#!/bin/sh\nexit 0\n",
+    ".plans/README.md": "# Plans\n",
+    ".plans/studio/README.md": "---\ntitle: Studio\nprefix: PS\nstatus: active\n---\n# Studio\n",
+    "zoneless.tsv": "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n2026-12-02T07:34\tBun\tNo clock zone\twhy\tproof\trefused\tBT-3-S2\n",
+    "law.bend": "law sum : Example\n",
+    "bend": "#!/bin/sh\n[ \"$#\" = 2 ] && [ \"$1\" = law.bend ] && [ \"$2\" = --verdict ] || exit 2\nprintf '%s\\n' 'ALL PROOFS CHECK'\n",
+    "notes.txt": "Not a picture.\n",
+    ".env": "BEND=./bend\nDASH_ROOT=/not-the-fixture\n",
+    "jstack/dashboard/dash.config.ts": "export default { repo: { root: process.cwd() }, modules: [] };\nexport const modules = [];\nexport const commands = {};\n"
+  },
+  "binary": { "shot.png": "89504e470d0a1a0a" },
+  "executables": ["bend", "source/hooks/archive-not-delete.sh"],
+  "directories": [".plans/studio/cards", "jstack/mascot/term", "jstack/mascot/svg"],
+  "steps": [
+    {"name": "sync-refused", "entry": "jstack/cli/jstack.ts", "args": ["sync", "--from", "source", "--to", ".", "--json"], "json": true},
+    {"name": "sync", "entry": "jstack/cli/jstack.ts", "args": ["sync", "--from", "source", "--to", ".", "--allow-uncommitted", "--json"], "json": true},
+    {"name": "check", "entry": "jstack/cli/jstack.ts", "args": ["check", "--kitchen", ".", "--json"], "json": true},
+    {"name": "hooks", "entry": "jstack/cli/jstack.ts", "args": ["hooks", "--kitchen", ".", "--runtime", "claude-code", "--json"], "json": true},
+    {"name": "orders-new", "entry": "jstack/orders/orders.ts", "args": ["new", "--kitchen", ".", "--json"], "stdin": "title: Seed one card\narea: studio\nowner: Ben\n---\nA small fixture.\n", "json": true},
+    {"name": "orders-list", "entry": "jstack/orders/orders.ts", "args": ["list", "--kitchen", ".", "--json"], "json": true},
+    {"name": "orders-refused", "entry": "jstack/orders/orders.ts", "args": ["new", "--kitchen", ".", "--json"], "stdin": "title: Missing the owner\narea: studio\n", "json": true},
+    {"name": "trail-append", "entry": "jstack/trail/trail.ts", "args": ["append", "work/trail/MBT001.tsv", "--phase", "Bun", "--decision", "Replay\tthis", "--why", "One\nline", "--evidence", "fixture", "--result", "matched", "--slice", "BT-3-S2"]},
+    {"name": "trail-show", "entry": "jstack/trail/trail.ts", "args": ["show", "work/trail/MBT001.tsv", "--json"], "json": true},
+    {"name": "trail-refused", "entry": "jstack/trail/trail.ts", "args": ["show", "zoneless.tsv", "--json"]},
+    {"name": "formal-check", "entry": "jstack/formal/formal.ts", "args": ["check", "--json"], "env": {"BEND": "./bend"}, "json": true},
+    {"name": "formal-refused", "entry": "jstack/formal/formal.ts", "args": ["check", "--json"], "json": true},
+    {"name": "invariants-check", "entry": "jstack/invariants/invariants.ts", "args": ["--check", "--root", "source"]},
+    {"name": "invariants-refused", "entry": "jstack/invariants/invariants.ts", "args": ["--json", "REQ-100", "--root", "source"], "json": true},
+    {"name": "results-add", "entry": "jstack/cli/jstack.ts", "args": ["results", "add", "--title", "A result", "--text", "See `proof`.", "--image", "shot.png", "--json"], "json": true},
+    {"name": "results-refused", "entry": "jstack/cli/jstack.ts", "args": ["results", "add", "--title", "Not added", "--text", "Bad image", "--image", "notes.txt", "--json"], "json": true},
+    {"name": "results-page", "entry": "results-request.ts", "args": ["/results"], "json": true},
+    {"name": "results-image", "entry": "results-request.ts", "args": ["/results/@image"], "json": true},
+    {"name": "results-not-found", "entry": "results-request.ts", "args": ["/results/missing.png"], "json": true},
+    {"name": "mascot", "entry": "jstack/mascot/make.ts", "args": []}
+  ]
+}

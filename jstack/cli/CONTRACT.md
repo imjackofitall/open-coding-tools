@@ -1,7 +1,21 @@
 # The verb contract
 
-Every kitchen CLI follows this. `jstack.ts` here is the first one; plain Node 24 or later runs it
-(`node jstack.ts <verb>`), with no build and no dependencies.
+Every kitchen CLI follows this. Install jstack's native commands from the source checkout:
+
+```sh
+GO=/path/to/go1.27.4/bin/go bash jstack/harness/go/install.sh
+GO=/path/to/go1.27.4/bin/go bash jstack/harness/go/install.sh /absolute/kitchen
+```
+
+Use the first command for the checkout alone, or the second to build once and install in both roots.
+In a cook station the pinned compiler is `${COOK_ORCH%/orchestration}/toolchains/go1.27.4/bin/go`.
+Both roots get `.scratch/jstack-bin/{jstack,go-core,invariants,git-gate,tool-hooks}`. These executables
+stay outside the sync lock. Install them before registering hooks. No hook or launch builds tools.
+Use Go 1.27.4 to install; the installed tools do not need Go, Node or npm. Use Bun 1.4.5 on `PATH`
+for the orders front matter and acceptance store adapters, board and visual commands, the station
+and commit commands, and the existing Core test suites. Canvas launch still runs Bun directly.
+Linked worktrees share the main checkout's install unless they have one of their own.
+An explicit absolute `JSTACK_NATIVE_DIR` shares an install with detached or disposable checkouts.
 
 ## Verbs
 
@@ -26,8 +40,20 @@ The names are fixed (jstack's `jstack/interface.md` §2). A kitchen may add its 
 
 Every verb takes `--json`. Without it, a short text summary; errors go to stderr.
 
-A kitchen's `check` also runs `node kitchen/cli/jstack.ts check --kitchen <kitchen dir>`, and its `sync` runs
-`node <jstack dir>/cli/jstack.ts sync --from <jstack dir> --to <kitchen dir>`.
+To sync and check, run these from the source checkout after installation:
+
+```sh
+source_root=$PWD
+kitchen=/absolute/kitchen
+"$source_root/.scratch/jstack-bin/jstack" sync --from "$source_root/jstack" --to "$kitchen"
+"$kitchen/.scratch/jstack-bin/jstack" check --kitchen "$kitchen"
+"$kitchen/.scratch/jstack-bin/invariants" --check --root "$kitchen"
+"$kitchen/.scratch/jstack-bin/jstack" hooks --kitchen "$kitchen" --runtime git
+"$kitchen/.scratch/jstack-bin/jstack" hooks --kitchen "$kitchen" --runtime claude-code
+```
+
+Use these executable paths directly for automated callers. The Bun `cli/jstack.ts` entry forwards
+named native verbs to the installed executables; it does not run a second implementation.
 
 ## The envelope
 
@@ -61,7 +87,7 @@ With `--json`, one object on stdout:
 
 Every error's `fix` is the exact next command to run, not advice. There is no flag that skips a refusal.
 
-## jstack.ts
+## jstack
 
 - `sync --from <jstack dir> --to <kitchen dir>` copies `worker.md`, `craft.md`, `hooks/`, `git-hooks/`, `trail/`,
   `executive-chef/`, `cli/`, `orders/`, `invariants/` and `formal/` into `<kitchen>/kitchen/`, and the display's `core/`, `app/`,
@@ -93,7 +119,7 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
 - `card <verb> [--kitchen <kitchen dir>]` is the agent's side of the board. A card is one file,
   `.plans/<area>/cards/<ID>.md`; `fixtures/README.md` gives its exact bytes and its lock. The verbs read and
   write cards through the display's card library, `dashboard/core/cards/` (beside `cli/` in jstack, beside
-  `kitchen/` in a kitchen), so they need the display's dependencies installed (`npm install`); without them a
+  `kitchen/` in a kitchen), so they need the display's dependencies installed (`bun install --frozen-lockfile`); without them a
   verb exits 2 with `no-card-library`. `--kitchen` defaults to the current folder; in a station, the same folder
   in the main checkout, where the git-ignored cards are (CARD-8).
   - `card list [--ready]`: `data.cards`, each with `id`, `title`, `area`, `status`, `owner`, `agent`, `size`,
@@ -181,10 +207,12 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   nodeterm CLI here it exits 2 with `no-canvas`; when nodeterm refuses a call it exits 2 with `canvas-call`, the
   call and nodeterm's words.
 - `results add --title LINE --text TEXT [--image FILE]` adds one result to the display's Results page (`/results`),
-  newest first (`results.ts`, RESULTS-1). It appends to the kitchen's private `.scratch/results/results.jsonl` in the
+  newest first (RESULTS-1). It appends to the kitchen's private `.scratch/results/results.jsonl` in the
   main checkout, from any station of it, and copies the screenshot beside it. `data` is the entry (`at`, `title`,
   `text`, `image`, the screenshot's name there or null) and `log`, the file. A screenshot that is missing or not a
   png, jpg, gif or webp, or an empty title or text, exits 2 with `bad-result` and adds nothing.
+  `results serve --kitchen ROOT --listen 127.0.0.1:PORT` serves the same log and screenshots on a
+  private loopback listener. The public Next route remains the HTTP boundary.
 - `commit <verb>` commits each repo its own way, as `kitchen.config`'s `[commit]` says (`commit.ts`; the form,
   the rules and the reasons are in jstack's `jstack/interface.md`, "Committing"). It runs in the repo the current folder
   is in, and reads that checkout's `kitchen.config`.
@@ -203,6 +231,10 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     the text, so `commit learn >> kitchen.config` adds it once checked.
   Missing input exits 2: `not-a-repo`, `no-kitchen-config`, `no-commit-config`, `bad-config`, `no-toml-reader`,
   `no-status`, `no-history`, `bad-plan` (a FILE that is not a plan).
+- `integrate <slice> --no-push` runs the landing checks, including independent review, but does not push main or its submodules.
+  The JSON result reports `pushed: false`. Without the flag, publishing is unchanged.
+- `bash jstack/test.sh [--at REF]` runs the installed `go-core test` gate. `--at` runs that commit's own
+  test script in a detached checkout. `integrate` uses the same installed Core binary.
 
 ## dash
 

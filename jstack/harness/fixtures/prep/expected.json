@@ -1,0 +1,46 @@
+{
+  "fresh": {
+    "exit": 0,
+    "stdout": [
+      "Step 4: done. added <files>, changed 0, removed 0",
+      "convention: no (the default, --yes)",
+      "Step 5: done. kitchen.config: [paths.shared] and [team]",
+      "Step 6: done. KIT-1 \"Write the first order\", an idea for Test Chef",
+      "Step 7: done. claude-code and git wired; the gate refused git clean",
+      "Step 8: done. plate, chef Test Chef, port <port>",
+      "Step 9: skipped, macOS only.",
+      "Step 10: skipped, macOS only.",
+      "Step 11: skipped, macOS only.",
+      "commit: yes (the default, --yes)",
+      "Step 12: done. committed <commit>",
+      "Done. plated: jstack <version> in <kitchen>",
+      "This run's record: <kitchen>/.scratch/prep/runs/<run>.json. prep undo puts it back."
+    ]
+  },
+  "rerun": {
+    "exit": 0,
+    "stdout": ["Done. already plated: nothing to do"]
+  },
+  "refused": {
+    "exit": 3,
+    "stdout": [
+      "Step 2: failed, exit 3. the checkout has uncommitted changes in jstack's shared parts, which sync would refuse: jstack/worker.md",
+      "Fix: git -C <checkout> status --short",
+      "Stopped, exit 3. step 2 failed: the checkout has uncommitted changes in jstack's shared parts, which sync would refuse: jstack/worker.md"
+    ]
+  },
+  "commits": ["Build the kitchen from jstack <version>", "card: KIT-1 created", "Open the kitchen's board"],
+  "hooksPath": "kitchen/git-hooks",
+  "files": {
+    ".gitignore": {"mode": "644", "text": ".scratch/\n*.md.lock\n"},
+    "kitchen.config": {"mode": "644", "text": "# plate's kitchen. Edit [team] to run your own agents; open-cook reads cook.\n\n[paths.shared]\ntrail = \"work/trail\"\nfaults = \"work/faults.tsv\"\ntodos = \"work/todos\"\n\n[team]\ncoordinator = \"omp\"\ncook = \"omp --auto-approve --max-cost 10\"\n"},
+    ".plans/kitchen/README.md": {"mode": "644", "text": "---\ntitle: The kitchen\nprefix: KIT\nstatus: active\n---\n\n# The kitchen\n\nCards about the kitchen itself.\n"},
+    ".plans/kitchen/cards/KIT-1.md": {"mode": "644", "contains": ["id: KIT-1\ntitle: Write the first order\narea: kitchen\nstatus: idea\nowner: Test Chef\nagent: null\n", "acceptance: []", "    text: created"]},
+    ".claude/settings.json": {"mode": "644", "contains": ["PreToolUse", "$CLAUDE_PROJECT_DIR/kitchen/hooks/archive-not-delete.sh"]},
+    "dashboard/.gitignore": {"mode": "644", "text": "node_modules/\n.next/\nnext-env.d.ts\n"},
+    "dashboard/dash.config.ts": {"mode": "644", "contains": ["kitchen: \"plate\",", "chef: \"Test Chef\",", "modules: [\"board\",\"overview\",\"git\",\"machine\"],"]},
+    "kitchen/invariants-baseline.json": {"mode": "644", "text": "{\n \"sources\": {\n  \"skipped-test\": {},\n  \"silenced-check\": {}\n }\n}\n"},
+    "kitchen/git-hooks/pre-commit": {"mode": "755"},
+    ".git/jstack/card.key": {"mode": "600"}
+  }
+}

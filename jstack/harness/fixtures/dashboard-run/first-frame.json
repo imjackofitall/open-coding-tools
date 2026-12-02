@@ -1,0 +1,57 @@
+{
+  "badges": {
+    "board": null,
+    "overview": 1,
+    "cooks": null,
+    "git": null,
+    "machine": null,
+    "dora": null,
+    "agents": null,
+    "verify": null,
+    "trail": null,
+    "faults": 1
+  },
+  "sections": {
+    "board": {
+      "ok": false,
+      "pending": true,
+      "file": ".plans/",
+      "why": "Reading .plans/…",
+      "line": {
+        "cooks": {
+          "ok": false,
+          "pending": true,
+          "file": "work/todos/",
+          "why": "Reading…"
+        },
+        "plates": {
+          "ok": false,
+          "pending": true,
+          "file": "work/trail/",
+          "why": "Reading work/trail/…"
+        },
+        "decisions": {
+          "ok": false,
+          "pending": true,
+          "file": "work/trail/",
+          "why": "Reading work/trail/…"
+        },
+        "faults": {
+          "ok": true,
+          "value": {
+            "changed": 0,
+            "logged": 0
+          }
+        },
+        "hypotheses": {
+          "ok": false,
+          "pending": true,
+          "file": "node ../../../executive-chef/measure.ts --json --order sample-order",
+          "why": "Measuring…"
+        }
+      },
+      "chef": "the chef",
+      "history": []
+    }
+  }
+}

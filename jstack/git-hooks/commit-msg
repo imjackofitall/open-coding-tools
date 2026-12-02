@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# jstack's commit-msg (gate.ts says what it checks), then the kitchen's own commit-msg, if it had one (_chain).
-here=$(cd "$(dirname "$0")" && pwd)
-node "$here/gate.ts" commit-msg "$1" || exit 1
-exec "$here/_chain" commit-msg "$@"
+# Check the commit message, then call the kitchen's own hook if it has one.
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+. "$here/_gate"
+"$_jstack_bin" commit-msg "${1-}" || exit 1
+. "$here/_chain" commit-msg "$@"

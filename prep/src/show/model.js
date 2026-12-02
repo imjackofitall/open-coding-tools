@@ -7,7 +7,7 @@ const TITLES = { checks: "checks", checkout: "checkout", kitchen: "kitchen", syn
   card: "card", build: "build", key: "key", login: "login", plate: "plate", install: "install", docs: "docs", tests: "tests" };
 const TAPE_KEEP = 2000;
 // Step 9's three parts light on dash's own markers (plan §7.8).
-const SEGMENTS = [/^\$ npm install\b/, /^copied .* to /, /^\$ npm run build\b/];
+const SEGMENTS = [/^\$ bun (?:install\b|run --no-env-file install:frozen\b)/, /^copied .* to /, /^\$ bun run --no-env-file build\b/];
 
 export function createModel() {
   return {

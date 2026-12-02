@@ -9,15 +9,16 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { serveResults } from "../dashboard/core/results.ts";
+import { nativeTool } from "./entry.ts";
 
-const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
+const JSTACK = nativeTool("jstack", fileURLToPath(import.meta.url));
 // A PNG's signature: enough for the bytes served to be told from any other file's.
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 function kitchen(run: (root: string, add: (...args: string[]) => number | null) => Promise<void>) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "results-")));
   assert.equal(spawnSync("git", ["init", "-q", root]).status, 0);
-  const add = (...args: string[]) => spawnSync(process.execPath, [JSTACK, "results", "add", ...args], { cwd: root, encoding: "utf8" }).status;
+  const add = (...args: string[]) => spawnSync(JSTACK, ["results", "add", ...args], { cwd: root, encoding: "utf8" }).status;
   return run(root, add).finally(() => fs.rmSync(root, { recursive: true, force: true }));
 }
 

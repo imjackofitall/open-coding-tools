@@ -34,7 +34,7 @@ A kitchen's commands are its knives: small tools an agent runs instead of improv
 
 ### What jstack ships
 
-`jstack.ts`, run as `node kitchen/cli/jstack.ts <verb>`. Its `--help` lists every verb, and each verb's `--help` its full form.
+`jstack.ts`, run as `bun --no-install --no-env-file kitchen/cli/jstack.ts <verb>`. Its `--help` lists every verb, and each verb's `--help` its full form.
 
 | Verb | Does |
 |---|---|
@@ -81,7 +81,7 @@ The verification skill is yours too. It wraps `snapshot` and `screenshot` with l
 
 ### The card verbs
 
-Agents work [the board](../docs/jstack/board.md) through `node kitchen/cli/jstack.ts card`, which every kitchen gets from jstack. The board page says what a card is, its lanes, and which moves only the chef makes. The verbs read and write through the display's card library, so they need its dependencies installed: `npm --prefix dashboard install` (`dashboard/bin/dash install` does it too). In a kitchen that keeps its cards in git, every card write, the agent's or the human's, is its own commit (`card: <ID> <what>`) with a proof git's commit gate checks ([a card's proof](#a-cards-proof)).
+Agents work [the board](../docs/jstack/board.md) through `bun --no-install --no-env-file kitchen/cli/jstack.ts card`, which every kitchen gets from jstack. The board page says what a card is, its lanes, and which moves only the chef makes. The verbs read and write through the display's card library, so install the display's dependencies with `dashboard/bin/dash install`. In a kitchen that keeps its cards in git, every card write, the agent's or the human's, is its own commit (`card: <ID> <what>`) with a proof git's commit gate checks ([a card's proof](#a-cards-proof)).
 
 | Verb | Does |
 |---|---|
@@ -163,13 +163,13 @@ The tool-call gates are in `kitchen/hooks/`. Each exits 2 to block, with the rea
 | Status claims: a reply that states run, queue, push or build state cites a command run this turn | `status-claim.sh` (a Stop hook) |
 | Orders still hold after an edit under `.plans/`: the cards and plan files keep their format and rules | `orders-check.sh` (after the edit) |
 | A fix commit names the requirement it restores, or adds one | `invariants-commit.sh` |
-| A cap on hook output: a reason over 4 KB is cut and kept whole in `.scratch/hooks/` | `_common.sh`, which every gate sources |
+| A cap on hook output: a reason over 4 KB is cut and kept whole in `.scratch/hooks/` | `tool-hooks`, the native binary built from `hooks/go/` that every gate runs |
 
-`relative-paths.sh` also ships: it asks for repo-relative paths in shell commands. `_common.sh` reads both Claude Code's and omp's tool names. `jstack hooks` wires the gates into Claude Code; another runtime needs its own wiring.
+`relative-paths.sh` also ships: it asks for repo-relative paths in shell commands. `tool-hooks` reads both Claude Code's and omp's tool names. `jstack hooks` wires the gates into Claude Code; another runtime needs its own wiring.
 
 ### Git's gates
 
-`node kitchen/cli/jstack.ts hooks --kitchen . --runtime git` points `core.hooksPath` at the git hooks in `kitchen/git-hooks/`. Git runs them for every commit, whoever makes it, agent or human. The hooks path the kitchen had before is kept in `git config jstack.hooks.chain`, and its hooks still run after jstack's.
+`bun --no-install --no-env-file kitchen/cli/jstack.ts hooks --kitchen . --runtime git` points `core.hooksPath` at the git hooks in `kitchen/git-hooks/`. Git runs them for every commit, whoever makes it, agent or human. The hooks path the kitchen had before is kept in `git config jstack.hooks.chain`, and its hooks still run after jstack's.
 
 | Hook | Refuses a commit when |
 |---|---|

@@ -96,7 +96,7 @@ test("search matches terms, synonyms and kitchen words, and the list on the righ
   await search.fill("dashboard");                       // a synonym
   await expect(page.locator(".term:not([hidden]) .term-name").first()).toContainText("Kitchen display");
   await search.fill("expo");                            // a kitchen word
-  await expect(page.locator(".term:not([hidden]) .term-name", { hasText: "Verification lane" })).toBeVisible();
+  await expect(page.locator(".term:not([hidden]) .term-name", { hasText: "Tasting" })).toBeVisible();
   await search.fill("zzzz-no-such-term");
   await expect(page.locator(".glossary-count")).toHaveText(`0 of ${total} terms`);
   await expect(page.locator(".toc .toc-term:not([hidden])")).toHaveCount(0);

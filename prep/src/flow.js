@@ -190,11 +190,17 @@ export class Run {
 
   async #checks() {
     this.#step(1);
+    const by = await this.#tools(P.TOOLS.filter((t) => !t.mac || this.mac));
+    if (!this.mac) this.#note(`${by.uname.out.trim()}: the display steps are macOS only`, "warn");
+    await this.#done("all found");
+  }
+
+  async #tools(tools) {
     // One after another, so each version sits under its own command; together they take well under a second.
     const got = [];
-    for (const t of P.TOOLS.filter((t) => !t.mac || this.mac)) got.push({ t, r: await this.#sh(t.argv, { cwd: this.cwd }) });
+    for (const t of tools) got.push({ t, r: await this.#sh(t.argv, { cwd: this.cwd }) });
     const by = Object.fromEntries(got.map(({ t, r }) => [t.tool, r]));
-    if (by.uid.out.trim() === "0") {
+    if (by.uid?.out.trim() === "0") {
       throw new Fail(3, { exit: 0, cmd: "id -u", message: "prep never runs as root. Run it as yourself." });
     }
     const missing = [];
@@ -209,8 +215,7 @@ export class Run {
       const { what, fix } = missing[0];
       throw new Fail(2, { exit: 127, cmd: what.split(" ")[0], message: what, fix });
     }
-    if (!this.mac) this.#note(`${by.uname.out.trim()}: the display steps are macOS only`, "warn");
-    await this.#done("all found");
+    return by;
   }
 
   #jstackDirty() {
@@ -225,8 +230,8 @@ export class Run {
 
   // Requirement: PREP-4 A kitchen run stops before it writes anything when the checkout's packages aren't installed
   // Step 6 makes the first card through the checkout's card library, so step 2 MUST refuse a checkout that can't load
-  // it, dry run or not, and name `npm --prefix <checkout> install` (fault T3-5).
-  // Relied on: PREP-4 a checkout without its packages stops at step 2 with npm install, before anything is written
+  // it, dry run or not, and name the checkout's frozen install (fault T3-5).
+  // Relied on: PREP-4 a checkout without its packages stops at step 2 before anything is written
   /** True when the checkout's card library loads: step 6 makes the first card through it, and it needs the
    *  checkout's packages. */
   #library() {
@@ -241,10 +246,10 @@ export class Run {
   #noLibrary() {
     return new Fail(2, {
       exit: 2,
-      cmd: `node ${path.join(this.oct, "jstack/orders/orders.ts")} new`,
+      cmd: shq(commands({ j: path.join(this.oct, "jstack") }).firstCard),
       code: "checkout-not-installed",
       message: "the checkout's card library can't load: its packages aren't installed, and step 6 needs them",
-      fix: `npm --prefix ${this.oct} install`,
+      fix: `${shq(["cd", this.oct])} && ${shq(workshop.install)}`,
     });
   }
 
@@ -695,9 +700,11 @@ export class Run {
   /** The workshop route (§7.12): the README's commands in the checkout. */
   async #workshop() {
     const { flags, oct } = this;
-    const docs = await this.events.ask({ id: "docs", n: 5, text: "Run the docs check too (cd docs && npm run check)?", choices: yesNo, default: false });
+    const docsBuild = `cd docs && ${shq(workshop.docsBuild)}`;
+    const docsCheck = `cd docs && ${shq(workshop.docs)}`;
+    const docs = await this.events.ask({ id: "docs", n: 5, text: `Run the docs check too (${docsCheck})?`, choices: yesNo, default: false });
     const tests = await this.events.ask({ id: "tests", n: 6, text: "Run jstack's tests too (jstack/test.sh)?", choices: yesNo, default: false });
-    const cmds = { 4: ["npm install"], 5: ["cd docs && npm run check"], 6: ["jstack/test.sh"] };
+    const cmds = { 4: [shq(workshop.install)], 5: [docsBuild, docsCheck], 6: [shq(workshop.tests)] };
     const state = { 4: "todo", 5: docs ? "todo" : "skip", 6: tests ? "todo" : "skip" };
     this.events.emit({
       type: "sheet",
@@ -716,7 +723,7 @@ export class Run {
         if (state[n] === "skip") await this.#skip(n, "you said no");
         else {
           this.#step(n, { dry: true });
-          this.#note(`would run ${cmds[n][0]}. This one can't be previewed.`);
+          this.#note(`would run ${cmds[n].join(", then ")}. This one can't be previewed.`);
           await this.#done("not run: dry run");
         }
       }
@@ -731,7 +738,8 @@ export class Run {
     if (!docs) await this.#skip(5, "you said no");
     else {
       this.#step(5);
-      this.#must(await this.#sh(workshop.docs, { cwd: path.join(oct, "docs"), show: "cd docs && npm run check" }));
+      this.#must(await this.#sh(workshop.docsBuild, { cwd: path.join(oct, "docs"), show: docsBuild }));
+      this.#must(await this.#sh(workshop.docs, { cwd: path.join(oct, "docs"), show: docsCheck }));
       await this.#done("the docs check passed");
     }
     if (!tests) await this.#skip(6, "you said no");

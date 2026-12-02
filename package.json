@@ -1,5 +1,9 @@
 {
   "name": "open-coding-tools",
   "private": true,
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "install:frozen": "bun jstack/harness/frozen-install.ts"
+  },
   "workspaces": ["packages/*", "docs", "jstack/dashboard"]
 }

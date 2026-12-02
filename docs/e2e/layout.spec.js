@@ -1,15 +1,15 @@
 import { expect, test } from "@playwright/test";
-import { desktop, pages, phone } from "./pages.js";
+import { desktop, moved, pages, phone } from "./pages.js";
 
 // Every page as a reader meets it, on a desktop and a phone: code reads as written and stays in its
 // column, nothing is drawn over words, the Markdown is rendered, and what does not fit says so.
 // Each test walks the whole site and lists every place that fails, so one run shows them all.
 
-async function walk(page, look, size, check) {
+async function walk(page, look, size, check, urls = pages) {
   const [scheme, mode] = look.split("-");
   await page.setViewportSize(size);
   const problems = [];
-  for (const url of pages) {
+  for (const url of urls) {
     await page.goto(`${url}?scheme=${scheme}&mode=${mode}`);
     await page.evaluate(() => document.fonts.ready);
     problems.push(...(await page.evaluate(check)).map((p) => `${url}: ${p}`));
@@ -126,19 +126,27 @@ for (const look of ["sketchbook-light", "classic-dark"]) {
   });
 }
 
+// The page's shell blocks hold whole commands and scroll; its TOML blocks fit.
 test("a code block that fits says nothing about scrolling", async ({ page }) => {
   await page.setViewportSize(desktop);
   await page.goto("/jstack/adopting/?scheme=sketchbook&mode=dark");
-  await expect(page.locator("main .scroll-hint:visible")).toHaveCount(0);
+  await page.evaluate(() => document.fonts.ready);
+  const blocks = await page.locator("main pre:has(> code.language-toml)").evaluateAll((pres) => pres.map((pre) => {
+    const code = pre.querySelector("code"), hint = pre.previousElementSibling;
+    return { fits: code.scrollWidth <= code.clientWidth + 1, hint: Boolean(hint?.matches(".scroll-hint") && hint.getClientRects().length) };
+  }));
+  expect(blocks.length > 0 && blocks.every((b) => b.fits), JSON.stringify(blocks)).toBe(true);
+  expect(blocks.filter((b) => b.hint), JSON.stringify(blocks)).toEqual([]);
 });
 
+// A moved page's note is not in the sidebar, so it has no entry to show.
 test("on a desktop the sidebar shows the page you are on", async ({ page }) => {
   const problems = await walk(page, "classic-light", desktop, () => {
     const side = document.querySelector(".side").getBoundingClientRect(), here = document.querySelector(".side [aria-current]");
     if (!here) return ["no sidebar entry for this page"];
     const r = here.getBoundingClientRect();
     return r.top >= side.top && r.bottom <= side.bottom ? [] : [`"${here.textContent}" is out of view in the sidebar`];
-  });
+  }, pages.filter((url) => !moved.includes(url)));
   expect(problems, problems.join("\n")).toEqual([]);
 });
 
@@ -156,7 +164,7 @@ test("on Sketchbook's dark paper the highlighted word in a title sits wholly on 
 });
 
 test("Sketchbook code shows the characters it was written with, not ligatures", async ({ page }) => {
-  await page.goto("/pstack/?scheme=sketchbook&mode=light");
-  const ligatures = await page.locator("main code", { hasText: "verify-<app>" }).first().evaluate((c) => getComputedStyle(c).fontVariantLigatures);
+  await page.goto("/jstack/board/?scheme=sketchbook&mode=light");
+  const ligatures = await page.locator("main code", { hasText: "card: <ID> <what>" }).first().evaluate((c) => getComputedStyle(c).fontVariantLigatures);
   expect(ligatures).toBe("none");
 });

@@ -189,7 +189,7 @@ function tidyWith(list: string, refusePlace = false, options: {
     fs.writeFileSync(path.join(home, "list"), `${list}\n`);
     if (refusePlace) fs.writeFileSync(path.join(home, "refuse-place"), "");
     if (options.refuseClose) fs.writeFileSync(path.join(home, "refuse-close"), "");
-    const env = { ...process.env, HOME: home };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home };
     if (options.live) {
       fs.writeFileSync(path.join(home, "ps"), `#!/bin/sh\nprintf '%s\\n' '123 Tue Dec  1 12:19:12 2026 omp @/k/sent/${options.live}.md'\n`, { mode: 0o755 });
       env.PATH = `${home}:${process.env.PATH ?? ""}`;
@@ -206,6 +206,7 @@ function tidyWith(list: string, refusePlace = false, options: {
     }
     const jstack = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
     const r = spawnSync(process.execPath, [jstack, "canvas", "tidy", "--json", ...(options.dryRun ? ["--dry-run"] : [])], { cwd: home, encoding: "utf8", env });
+    assert.ok(r.stdout, r.stderr);
     return {
       code: r.status,
       env: JSON.parse(r.stdout),

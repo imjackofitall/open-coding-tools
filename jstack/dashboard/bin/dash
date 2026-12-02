@@ -1,10 +1,10 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S bun --no-env-file
 // dash: set up and run the kitchen display from a kitchen's dashboard/ folder. macOS.
 //   dash init                       write a starter dash.config.ts from the repo this is in, if there is none
 //     [--kitchen <name>] [--chef <name>] [--port <n>] [--modules <id,id>] [--dry-run]
 //                                   these values in place of the guesses; --dry-run prints it and writes nothing
 //   dash config [--json]            the loaded config's kitchen, chef, port, modules and repo root
-//   dash install                    npm install, the design files, next build, and the owner key (dash key)
+//   dash install                    frozen Bun install, the design files, Next build, and the owner key (dash key)
 //   dash key                        make the owner key if there is none
 //   dash start | stop | status      start never asks for the owner key, as a rebuild runs it unattended: a board on
 //                                   the canvas keeps its size and place, and says Read only until dash open --canvas
@@ -13,16 +13,17 @@
 //                                   window there, beside the Executive chef frame (each made when missing), the
 //                                   chef's own sizes kept, the cooks tidied below
 //   dash service install | remove   a per-user launchd agent, so the display starts at login
-// Plain Node and no dependencies, so it runs before `dash install`. The display binds 127.0.0.1 on the
+// Pinned Bun and no dependencies, so it runs before `dash install`. The display binds 127.0.0.1 on the
 // config's port, or the port its service runs it on when the environment names none. Its pid file and log live in
 // <repo root>/.scratch/dash/, which the kitchen ignores.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { createRequire, registerHooks } from "node:module";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import manifest from "../package.json" with { type: "json" };
 
 const SELF = fileURLToPath(import.meta.url);
 const DIR = path.resolve(path.dirname(SELF), "..");
@@ -108,10 +109,10 @@ function git(...args) {
   return r.status === 0 ? r.stdout.trim() : "";
 }
 
-function sh(cmd, args) {
-  console.log(`$ ${cmd} ${args.join(" ")}`);
-  const r = spawnSync(cmd, args, { cwd: DIR, stdio: "inherit", env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" } });
-  if (r.status !== 0) fail(`${cmd} ${args.join(" ")} failed`, `cd ${DIR} && ${cmd} ${args.join(" ")}`);
+function bun(args, cwd = DIR) {
+  console.log(`$ bun ${args.join(" ")}`);
+  const r = spawnSync(process.execPath, args, { cwd, stdio: "inherit", env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" } });
+  if (r.status !== 0) fail(`bun ${args.join(" ")} failed`, `cd ${cwd} && bun ${args.join(" ")}`);
 }
 
 /** The starter config: the repo's name, the chef from git, and every generic module that needs no adapter:
@@ -208,36 +209,7 @@ function init(args) {
 async function load() {
   if (!fs.existsSync(CONFIG)) fail(`no ${CONFIG}`, `${DASH} init`, "no-config");
   stale();
-  // Node strips the config's types itself, but not JSX, and the config reaches views. rolldown (installed
-  // with vitest's vite) turns a .tsx into plain JS; a view's CSS loads as nothing. The app's imports leave off
-  // ".ts" and ".tsx", which Node needs.
-  let transformSync;
-  try {
-    ({ transformSync } = await import("rolldown/experimental"));
-  } catch (e) {
-    fail(`cannot load rolldown to read ${CONFIG}: ${e.message}`, `${DASH} install`, "bad-config");
-  }
-  registerHooks({
-    resolve(spec, ctx, next) {
-      try {
-        return next(spec, ctx);
-      } catch (e) {
-        if (!spec.startsWith(".")) throw e;
-        for (const tail of [".ts", ".tsx", "/index.ts", "/index.tsx"]) {
-          try { return next(spec + tail, ctx); } catch {}
-        }
-        throw e;
-      }
-    },
-    load(url, ctx, next) {
-      if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true };
-      if (!url.endsWith(".tsx")) return next(url, ctx);
-      const file = fileURLToPath(url);
-      const out = transformSync(file, fs.readFileSync(file, "utf8"));
-      if (out.errors.length) throw new Error(`${file}: ${out.errors[0].message}`);
-      return { format: "module", source: out.code, shortCircuit: true };
-    },
-  });
+  // Bun loads the config's TypeScript, JSX and extensionless imports before Next starts.
   let c;
   try {
     c = (await import(pathToFileURL(CONFIG).href)).default;
@@ -302,13 +274,25 @@ function design() {
   try {
     from = JSON.parse(fs.readFileSync(lockFile, "utf8")).from;
   } catch (e) {
-    fail(`cannot read ${lockFile}: ${e.message}`, `node <jstack dir>/cli/jstack.ts sync --from <jstack dir> --to ${path.dirname(DIR)}`);
+    fail(`cannot read ${lockFile}: ${e.message}`, `bun run --no-install --no-env-file <jstack dir>/cli/jstack.ts sync --from <jstack dir> --to ${path.dirname(DIR)}`);
   }
   const src = path.resolve(DIR, "..", from, "..", "packages", "design");
   if (!fs.existsSync(path.join(src, "package.json"))) fail(`no design package at ${src}`, `ls ${path.dirname(src)}`);
   const dest = path.join(DIR, "node_modules", "@open-coding-tools", "design");
   for (const part of ["package.json", "css", "fonts", "js"]) fs.cpSync(path.join(src, part), path.join(dest, part), { recursive: true });
   console.log(`copied ${src} to ${dest}`);
+}
+
+function installDependencies() {
+  const workspace = path.resolve(DIR, "../..");
+  if (fs.existsSync(path.join(workspace, "jstack/harness/frozen-install.ts"))) {
+    bun(["run", "--no-env-file", "install:frozen"], workspace);
+    return;
+  }
+  // Sync already copies bin/ to standalone kitchens. Bun reads the lock at the package root.
+  const lock = path.join(DIR, "bun.lock");
+  if (!fs.existsSync(lock)) fs.copyFileSync(path.join(DIR, "bin/bun.lock"), lock, fs.constants.COPYFILE_EXCL);
+  bun(["install", "--no-env-file", "--frozen-lockfile", "--ignore-scripts", "--linker", "hoisted"]);
 }
 
 const where = (c) => {
@@ -467,12 +451,13 @@ async function start(c) {
   const bin = createRequire(path.join(DIR, "package.json")).resolve("next/dist/bin/next");
   fs.mkdirSync(w.dir, { recursive: true });
   const log = fs.openSync(w.log, "a");
-  const child = spawn(process.execPath, [bin, "start", "-H", "127.0.0.1", "-p", String(c.port)], {
+  const child = spawn(process.execPath, ["--no-env-file", bin, "start", "-H", "127.0.0.1", "-p", String(c.port)], {
     cwd: DIR,
     detached: true,
     stdio: ["ignore", log, log],
     env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
   });
+  fs.closeSync(log);
   fs.writeFileSync(w.pid, String(child.pid));
   child.unref();
   for (let i = 0; i < 150; i++) {
@@ -534,7 +519,7 @@ function service(c, sub) {
   fs.mkdirSync(w.dir, { recursive: true });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   // `dash start` spawns the display detached and exits; AbandonProcessGroup keeps launchd from killing it.
-  const args = [process.execPath, SELF, "start"].map((a) => `<string>${esc(a)}</string>`).join("");
+  const args = [process.execPath, "--no-env-file", SELF, "start"].map((a) => `<string>${esc(a)}</string>`).join("");
   fs.writeFileSync(file, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -590,14 +575,18 @@ async function main([verb, ...args]) {
   if (verb === "config") return config(args);
   if (verb === "install") {
     stale();
-    sh("npm", ["install", "--no-audit", "--no-fund"]);
+    installDependencies();
     design();
-    sh("npm", ["run", "build"]);
-    return key(await load());
+    const c = await load();
+    bun(["run", "--no-env-file", "build"]);
+    return key(c);
   }
   const c = await load();
   if (verb === "service") return service(c, sub);
   return verbs[verb](c, args);
 }
+
+if (`bun@${process.versions.bun}` !== manifest.packageManager)
+  fail(`dash needs ${manifest.packageManager}; got ${process.versions.bun ?? "not Bun"}`, `put ${manifest.packageManager} on PATH`);
 
 await main(process.argv.slice(2));

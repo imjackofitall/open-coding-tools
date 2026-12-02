@@ -1,4 +1,4 @@
-// Tests for formal.ts. Run: node --test jstack/formal/
+// Tests for formal.ts. Run: bun test jstack/formal/
 // Each test builds a small kitchen under .scratch/test/formal/ with formal.ts copied into kitchen/formal/, as jstack
 // sync puts it, and runs the real CLI there with a stand-in for Bend, so the tests need no Bend installed.
 import assert from "node:assert/strict";
@@ -27,7 +27,7 @@ function kitchen(name: string, files: Record<string, string>): string {
 }
 
 function check(k: string, env: Record<string, string | undefined>): Envelope {
-  const p = spawnSync(process.execPath, [path.join(k, "kitchen/formal/formal.ts"), "check", "--json"], { encoding: "utf8", env: { ...process.env, ...env } });
+  const p = spawnSync(process.execPath, ["--no-install", "--no-env-file", path.join(k, "kitchen/formal/formal.ts"), "check", "--json"], { encoding: "utf8", env: { ...process.env, ...env } });
   const out = JSON.parse(p.stdout) as Envelope;
   assert.equal(out.exit, p.status, p.stderr);
   return out;

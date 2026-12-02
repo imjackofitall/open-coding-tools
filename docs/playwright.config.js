@@ -14,8 +14,8 @@ export default defineConfig({
     { name: "chromium", use: { browserName: "chromium" } },
   ],
   webServer: {
-    // Its own output folder: `npm run serve` may be rebuilding _site/ at the same time.
-    command: `npx eleventy --serve --port ${PORT} --output=_site-e2e`,
+    // Its own output folder: `bun run serve` may be rebuilding _site/ at the same time.
+    command: `bun ../node_modules/@11ty/eleventy/cmd.cjs --serve --port ${PORT} --output=_site-e2e`,
     url: `http://localhost:${PORT}/`,
     timeout: 60_000,
     reuseExistingServer: false,

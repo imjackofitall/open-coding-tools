@@ -1,0 +1,4 @@
+top=$(cd -- "$here/.." && pwd -P) || exit 1
+. "$top/hooks/_native" || exit 1
+jstack_native_path "$top" git-gate || exit 1
+export JSTACK_GATE_DIR=$top

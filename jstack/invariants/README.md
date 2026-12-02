@@ -4,15 +4,16 @@ Invariants, not bandaids. Every rule the kitchen relies on is written down as a 
 is held: by a test, by a proof, later, or not at all. A fix names the requirement it restores.
 
 ```sh
-node kitchen/invariants/invariants.ts                 # the table
-node kitchen/invariants/invariants.ts --check         # failures only, exit 1 on any
-node kitchen/invariants/invariants.ts --json [ID]     # the CLI envelope (cli/CONTRACT.md)
-node kitchen/invariants/invariants.ts --commits A..B  # also refuse a fix commit that names no requirement
-node kitchen/invariants/invariants.ts --tighten       # lower the source baseline to today's counts
-node kitchen/invariants/invariants.ts --root DIR ...  # judge DIR, a copy of the repo (the git gate's copy of a commit)
+./kitchen/invariants/invariants                 # the table
+./kitchen/invariants/invariants --check         # failures only, exit 1 on any
+./kitchen/invariants/invariants --json [ID]     # the CLI envelope (cli/CONTRACT.md)
+./kitchen/invariants/invariants --commits A..B  # also refuse a fix commit that names no requirement
+./kitchen/invariants/invariants --tighten       # lower the source baseline to today's counts
+./kitchen/invariants/invariants --root DIR ...  # judge DIR, a copy of the repo (the git gate's copy of a commit)
 ```
 
-Plain Node 24 or later. No dependencies, no build. Tests: `node --test kitchen/invariants/`.
+Install from the source checkout with `bash jstack/harness/go/install.sh [KITCHEN_ROOT]`.
+Tests: `bun test jstack/invariants/`.
 
 ## A requirement
 

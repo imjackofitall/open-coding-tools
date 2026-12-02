@@ -4,11 +4,11 @@ Laws, proved by Bend 2. A test checks the cases someone thought of. A law covers
 list of moves, every order. Write one where a rule must hold whatever happens, and a few tests can't say so.
 
 ```sh
-node kitchen/formal/formal.ts check          # prove every law, one line per file
-node kitchen/formal/formal.ts check --json   # the CLI envelope (cli/CONTRACT.md)
+./kitchen/formal/formal.ts check          # prove every law, one line per file
+./kitchen/formal/formal.ts check --json   # the CLI envelope (cli/CONTRACT.md)
 ```
 
-Plain Node 24 or later, and Bend 2. No Java, no build. Tests: `node --test kitchen/formal/` (they need no Bend).
+Bun 1.4.5 and Bend 2. No Java, no build. Tests: `bun test kitchen/formal/` (they need no Bend).
 
 ## Bend
 

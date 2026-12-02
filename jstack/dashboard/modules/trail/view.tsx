@@ -5,10 +5,12 @@ import { blocked, type Row, type Trail } from "./index";
 import "./trail.css";
 
 const zoned = new Intl.DateTimeFormat("en-AU", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" });
-/** "1 Nov 2026, 21:00 AEDT"; a ts that does not parse, as written. */
+/** "1 Nov 2026, 21:00 AEDT"; a ts that does not parse, as written. Joined here, not by format(): runtimes' ICU differ on ", " or " at ". */
 const local = (ts: string) => {
   const t = Date.parse(ts);
-  return Number.isNaN(t) ? ts : zoned.format(t);
+  if (Number.isNaN(t)) return ts;
+  const p = Object.fromEntries(zoned.formatToParts(t).map((part) => [part.type, part.value]));
+  return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${p.timeZoneName}`;
 };
 
 const areaName = (order: string) => order.replace(/[-_]+/g, " ").replace(/(^|\/)(.)/g, (_, slash: string, first: string) => (slash ? " / " : "") + first.toUpperCase());

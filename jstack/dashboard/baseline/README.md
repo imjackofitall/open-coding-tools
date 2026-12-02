@@ -7,11 +7,15 @@ What makersketch's dashboard costs today, measured against the budgets in `docs/
 ## Run it
 
 ```sh
-node jstack/dashboard/baseline/measure.mjs --dir ~/src/makersketch/dashboard \
+bun --no-env-file --no-install jstack/dashboard/baseline/measure.mjs --dir ~/src/makersketch/dashboard \
   --dist .next-e2e --out jstack/dashboard/baseline/baseline.json
 ```
 
-It starts the dashboard with `npm run dev` on a free port, reads the page and the stream, stops the server, and exits 1 if the measured repo's `git status --short` changed or a step failed. It takes about two minutes. Its options are listed at the top of the script.
+Requires Bun 1.4.5. It starts the source dashboard with `bun --bun run dev` on a free port, reads the page and stream, samples the server's CPU, and stops the server. It exits 1 if the measured repo's `git status --short` changed or a step failed. It takes about two minutes by default.
+
+Add `--capture observations.json` to save the inputs. Run `bun --no-env-file --no-install jstack/dashboard/baseline/measure.mjs --replay observations.json` to rebuild the report offline. `--timings` shows startup, collection and report generation when measuring live, or report generation alone when replaying. The Go comparison reports different gzip sizes, so production uses the same Bun reporter for live measurement and offline replay. Captures contain page HTML and stream contents; use a disposable sample when sharing them.
+
+`bun --no-env-file --no-install jstack/harness/fixtures/dashboard-bench/replay.ts` checks the recorded sample and refuses missing or malformed inputs. It also runs seeded reader and marker replies through the production scorers; these are not live first-look verdicts.
 
 ## Results, 30 November 2026
 

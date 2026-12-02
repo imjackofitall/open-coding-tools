@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 #
-# Tests for invariants-commit.sh, in a throwaway kitchen with the gate and
-# invariants.ts where jstack sync puts them. Each case runs with Claude Code's
+# Tests for invariants-commit.sh. Each case runs with Claude Code's
 # tool name (Bash) and omp's (bash).
 # Run: bash jstack/hooks/test/invariants-commit.test.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 k="$(cd "$here/../../.." && pwd)/.scratch/test/j8/invariants-commit"
-rm -rf "$k" && mkdir -p "$k/kitchen/hooks" "$k/kitchen/invariants" "$k/src"
-cp "$here/../invariants-commit.sh" "$here/../_common.sh" "$k/kitchen/hooks/"
-cp "$here/../../invariants/invariants.ts" "$here/../../invariants/package.json" "$k/kitchen/invariants/"
+rm -rf "$k" && mkdir -p "$k/src"
 printf '# Requirement: AB-1 The thing holds\n# Stated\n' >"$k/src/a.py"
 g() { git -C "$k" -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }
 g init -q && g add -A && g commit -qm base
@@ -21,7 +18,7 @@ check() {
   for name in Bash bash; do
     n=$((n + 1))
     err=$(jq -nc --arg t "$name" --arg cwd "$k" --arg c "$2" '{tool_name: $t, cwd: $cwd, tool_input: {command: $c}}' |
-      CLAUDE_PROJECT_DIR="$k" bash "$k/kitchen/hooks/invariants-commit.sh" 2>&1 >/dev/null)
+      CLAUDE_PROJECT_DIR="$k" bash "$here/../invariants-commit.sh" 2>&1 >/dev/null)
     got=$?
     # A crash also exits 2; only a refusal says Blocked.
     [ "$got" = 2 ] && [ "${err#Blocked:}" = "$err" ] && got="2 without a reason: $err"

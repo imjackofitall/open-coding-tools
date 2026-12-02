@@ -1,5 +1,5 @@
 // Tests for `jstack card verify` (VERIFY-1, VERIFY-2) and the executive chef's move to Done it opens (VERIFY-4).
-// Run: node --test jstack/cli/verify.test.ts
+// Run: bun test jstack/cli/verify.test.ts
 // Each test makes a git repo from fixtures/kitchen/ with git's card gate on and an owner key the test never holds,
 // so a write that needed the chef's key would be refused. PS-13 is in review: a cook claimed its checks, a taster
 // passed the commit, and one file the first check needs is on that commit but gone from the working tree.
@@ -27,7 +27,7 @@ const read = (): Card => {
 };
 const item = (id: string) => read().acceptance.find((i) => i.id === id)!;
 function card(...args: string[]) {
-  const p = spawnSync(process.execPath, [JSTACK, "card", ...args, "--kitchen", k, "--json"], { encoding: "utf8", timeout: 60_000 });
+  const p = spawnSync(process.execPath, ["--no-install", "--no-env-file", JSTACK, "card", ...args, "--kitchen", k, "--json"], { encoding: "utf8", timeout: 60_000 });
   const env = JSON.parse(p.stdout);
   assert.equal(env.exit, p.status, JSON.stringify(env));
   return env;

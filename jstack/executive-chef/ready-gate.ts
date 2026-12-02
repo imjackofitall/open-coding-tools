@@ -25,7 +25,7 @@ export type Named = { card?: string; serves?: string };
 export type Gate = { ok: false; why: string } | { ok: true; says: string };
 
 const lane = (status: string) => status[0].toUpperCase() + status.slice(1);
-const cli = (root: string) => `node ${path.relative(root, fileURLToPath(new URL("../cli/jstack.ts", import.meta.url)))}`;
+const cli = (root: string) => `bun ${path.relative(root, fileURLToPath(new URL("../cli/jstack.ts", import.meta.url)))}`;
 
 /** Reads the named card and says whether `holder` may start on it. Changes nothing. */
 export async function check(root: string, n: Named, holder: string): Promise<Gate> {

@@ -9,9 +9,14 @@ You need macOS, Node 24 or later, and a checkout of open-coding-tools beside you
 
 ```sh
 git clone https://github.com/imjackofitall/open-coding-tools ../open-coding-tools
-npm --prefix ../open-coding-tools install
+(cd ../open-coding-tools && bun run install:frozen)
+(cd ../open-coding-tools && bash jstack/harness/go/install.sh "$OLDPWD")
 ../open-coding-tools/prep/prep
 ```
+
+Use the pinned Bun and Go versions in the source checkout. The installer builds the native tools once
+and puts them in the source checkout and your kitchen under `.scratch/jstack-bin`. Run it again after
+upgrading the source. Prep uses those installed tools; it does not compile them or remove them on undo.
 
 That's Prep. It checks your machine and both repos, then asks a few things: the kitchen's name, who the chef is, whether to add the commit style it read off your history, the display's port and modules (the board first, so the display opens on it), and whether to start the display at login. Then it runs every step below, showing each command as it goes. It copies jstack in with `sync` and `check`, wires the gates with `hooks --runtime claude-code` and `hooks --runtime git`, and sets up the display with `dash init`, `dash install` and `dash start`, which puts the owner key in your macOS Keychain. Once you say yes, it commits what it wrote. `--yes` takes every default, so it commits too. `--plain` is for a screen reader, and `--dry-run` writes nothing.
 
@@ -27,16 +32,16 @@ The same steps, in Prep's order, after three that only look around:
 
 ```sh
 # 4. copy jstack in, and record today's counts for the source checks
-node ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to .
-node kitchen/cli/jstack.ts check --kitchen .
-node kitchen/invariants/invariants.ts --tighten
+bun run --no-install --no-env-file ../open-coding-tools/jstack/cli/jstack.ts sync --from ../open-coding-tools/jstack --to .
+bun run --no-install --no-env-file kitchen/cli/jstack.ts check --kitchen .
+kitchen/invariants/invariants --tighten
 # 5. name the team in kitchen.config (Prep's is below), then say how agents commit here
-node kitchen/cli/jstack.ts commit learn >> kitchen.config
+bun run --no-install --no-env-file kitchen/cli/jstack.ts commit learn >> kitchen.config
 # 6. the board's first area, .plans/kitchen/README.md (prefix: KIT), then its first card
-printf 'title: Write the first order\narea: kitchen\nowner: "Your Name"\n' | node ../open-coding-tools/jstack/orders/orders.ts new --kitchen .
+printf 'title: Write the first order\narea: kitchen\nowner: "Your Name"\n' | bun run --no-install --no-env-file ../open-coding-tools/jstack/orders/orders.ts new --kitchen .
 # 7. wire the gates
-node kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code
-node kitchen/cli/jstack.ts hooks --kitchen . --runtime git
+bun run --no-install --no-env-file kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code
+bun run --no-install --no-env-file kitchen/cli/jstack.ts hooks --kitchen . --runtime git
 # 8 to 11. describe, build and start the display (stop it first if it runs), and start it at login if you want
 dashboard/bin/dash init
 dashboard/bin/dash install

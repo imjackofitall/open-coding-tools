@@ -2,5 +2,6 @@
   "name": "prep",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test 'test/**/*.test.js'" }
+  "packageManager": "bun@1.4.5",
+  "scripts": { "test": "bun test" }
 }

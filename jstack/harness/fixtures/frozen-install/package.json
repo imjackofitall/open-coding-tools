@@ -1,0 +1,8 @@
+{
+  "name": "frozen-install-fixture",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "postinstall": "bun -e 'process.exit(99)'"
+  }
+}

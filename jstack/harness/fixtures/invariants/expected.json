@@ -1,0 +1,14 @@
+{
+  "passing": {
+    "exit": 0,
+    "stdout": "",
+    "stderr": "",
+    "written": {}
+  },
+  "refused": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "over-baseline: unsafe-value: src/a.ts has 2, baseline 1. Use the safe value. (Code moved, not added? Move its count in jstack/invariants-baseline.json.)\n  fix: \"${EDITOR:-vi}\" +3 src/a.ts\nover-baseline: unsafe-value: src/z.ts has 1, baseline 0. Use the safe value. (Code moved, not added? Move its count in jstack/invariants-baseline.json.)\n  fix: \"${EDITOR:-vi}\" +1 src/z.ts\n",
+    "written": {}
+  }
+}

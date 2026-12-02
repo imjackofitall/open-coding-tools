@@ -1,5 +1,5 @@
 // Tests for jstack commit: the pure parts (patterns, [commit], the message check, plan, learn) on data, and plan
-// and apply on a throwaway repo in .scratch/test/commit/, removed after. Run: node --test jstack/cli/
+// and apply on a throwaway repo in .scratch/test/commit/, removed after. Run: bun test jstack/cli/
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";

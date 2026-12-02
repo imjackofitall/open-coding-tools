@@ -2,8 +2,12 @@
 // could not run says so with exit 2, never the 1 of a failing page.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "vitest";
+import type * as Vitest from "vitest";
 import { score, truthOf } from "./first-look.ts";
+
+// This file is run both by the display's Vitest suite and directly by the station check.
+const runner = process.versions.bun && !process.env.VITEST ? "bun:test" : "vitest";
+const { expect, test }: typeof Vitest = await import(runner);
 
 const script = fileURLToPath(new URL("./first-look.ts", import.meta.url));
 
@@ -32,9 +36,12 @@ test("whether to act is scored by code; the marker counts only where the yes or 
 });
 
 test("exits 2 when it cannot run: bad arguments, or no display at the address", () => {
-  const run = (...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", timeout: 60_000 });
-  expect(run("--runs", "0").status).toBe(2);
+  const bun = process.versions.bun ? process.execPath : "bun";
+  const run = (...args: string[]) => spawnSync(bun, ["--no-env-file", "--no-install", script, ...args], { encoding: "utf8", timeout: 60_000 });
+  const bad = run("--runs", "0");
+  expect(bad.status).toBe(2);
+  expect(bad.stderr).toMatch(/^usage: /m);
   const none = run("http://127.0.0.1:9/", "--out", fileURLToPath(new URL("../.next/first-look-test", import.meta.url)));
   expect(none.status).toBe(2);
-  expect(none.stderr).toMatch(/^first-look: /m);
+  expect(none.stderr).toMatch(/^first-look: .*net::ERR_UNSAFE_PORT at http:\/\/127\.0\.0\.1:9\//m);
 }, 60_000);

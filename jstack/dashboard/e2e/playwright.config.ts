@@ -7,7 +7,7 @@ const port = Number(process.env.DASH_E2E_PORT ?? 3399);
 const sampleUrl = process.env.DASH_E2E_URL ?? `http://127.0.0.1:${port}/`;
 const healthUrl = `http://127.0.0.1:${port + 1}/`;
 const healthSpec = "**/health.spec.ts";
-const command = "npm run build && npm start";
+const command = "bun run --no-env-file build && bun run --no-env-file start";
 
 // In a detached test checkout, the linked workspace dependencies live outside that checkout.
 const buildRoot = path.dirname(fs.realpathSync(path.resolve(app, "../../node_modules")));
@@ -38,7 +38,7 @@ export default defineConfig({
         "export DASH_ROOT",
         `trap 'rm -rf "$DASH_ROOT"' EXIT`,
         "trap 'exit 143' TERM",
-        `node e2e/health-kitchen.ts && ${command}`,
+        `bun run --no-install --no-env-file e2e/health-kitchen.ts && ${command}`,
       ].join("\n"),
       gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
     },

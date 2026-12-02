@@ -4,7 +4,7 @@
 // written from the page's real data at that moment. A page's score is the median of its runs; it passes at 3 of
 // 3. The rule is in jstack/craft.md ("Screens"); the slice is .scratch/orchestration/slices/FL1.md.
 //
-//   node jstack/dashboard/scripts/first-look.ts [url] [--runs 3] [--json] [--out <dir>] [--modules <dir>]
+//   bun --no-env-file --no-install jstack/dashboard/scripts/first-look.ts [url] [--runs 3] [--json] [--out <dir>] [--modules <dir>]
 //
 // Readers run as cold-read.ts runs them: `omp -p --config .omp/cook.yml --max-cost 0.5` in an empty folder with
 // no tools, so the screenshot is all they have. A page is shot once it has finished loading: the shell marks its
@@ -20,6 +20,8 @@ import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
 import { isMain } from "../../cli/entry.ts";
 import { ask, lastObject, median } from "./cold-read.ts";
+import { requirePinnedBun } from "./runtime.mjs";
+import { dataOf, events } from "./sse.mjs";
 
 type Badge = number | string | null;
 type Tile = { label: string; value: number | string; tone?: string };
@@ -46,7 +48,7 @@ export type Mark = { ok: boolean; why: string };
 export type Marks = { q1: Mark; q2: Mark; q3: Mark };
 export type Scored = { total: number; questions: ({ q: 1 | 2 | 3 } & Mark)[] };
 
-const USAGE = `usage: node jstack/dashboard/scripts/first-look.ts [url] [--runs 3] [--json] [--out <dir>] [--modules <dir>]
+const USAGE = `usage: bun --no-env-file --no-install jstack/dashboard/scripts/first-look.ts [url] [--runs 3] [--json] [--out <dir>] [--modules <dir>]
 
 Screenshots every page of a running display (default http://127.0.0.1:3335/), asks fresh headless readers
 who see only the screenshot what the page is, what it tells them and whether they need to act, and scores
@@ -137,10 +139,29 @@ export function score(a: Answer | null, m: Marks | null, t: Truth): Scored {
   return { total: questions.filter((q) => q.ok).length, questions };
 }
 
-export const answerOf = (reply: string) => {
-  const v = lastObject<Answer>(reply, (o) => "page" in o && "act" in o);
-  return v && { page: String(v.page ?? ""), telling: String(v.telling ?? ""), act: v.act === true, action: v.action ? String(v.action) : null };
-};
+export const answerOf = (reply: string) => lastObject<Answer>(reply, (o) =>
+  "page" in o && typeof o.page === "string" && "telling" in o && typeof o.telling === "string" &&
+  "act" in o && typeof o.act === "boolean" && "action" in o && (o.action === null || typeof o.action === "string"),
+);
+
+const isMark = (o: unknown): o is Mark => o !== null && typeof o === "object" &&
+  "ok" in o && typeof o.ok === "boolean" && "why" in o && typeof o.why === "string";
+
+function marksOf(reply: string | null, count: number): Marks[] {
+  const got = reply === null ? null : lastObject<{ marks: Marks[] }>(reply, (o) => "marks" in o);
+  if (!Array.isArray(got?.marks) || got.marks.length !== count ||
+      !got.marks.every((m) => m && isMark(m.q1) && isMark(m.q2) && isMark(m.q3))) {
+    throw new Error(`the marker did not give ${count} valid marks`);
+  }
+  return got.marks;
+}
+
+export function scoreReplies(truth: Truth, answers: readonly (Answer | null)[], marker: string | null) {
+  const count = answers.filter((a) => a !== null).length;
+  const marks = count ? marksOf(marker, count) : [];
+  let next = 0;
+  return answers.map((answer) => ({ answer, ...score(answer, answer ? marks[next++]! : null, truth) }));
+}
 
 /** The summary line of a module's README front matter, under `dir/<id>/` or a kitchen's `dir/<kitchen>/<id>/`. */
 function summaryOf(dir: string, id: string): string | null {
@@ -157,18 +178,11 @@ type Frame = { badges?: Record<string, Badge>; sections?: Record<string, unknown
 /** The stream's first full frame for one module: every badge, and that module's section. */
 async function frameOf(base: URL, module: string): Promise<Frame> {
   const stop = new AbortController();
-  const res = await fetch(new URL(`api/stream?module=${encodeURIComponent(module)}`, base), { headers: { origin: base.origin }, signal: stop.signal });
-  if (!res.ok || !res.body) throw new Error(`${base} answered ${res.status} for its stream: is the display running there?`);
-  const text = new TextDecoder();
-  let buf = "";
   try {
-    for await (const chunk of res.body) {
-      buf += text.decode(chunk, { stream: true });
-      for (let end = buf.indexOf("\n\n"); end >= 0; end = buf.indexOf("\n\n")) {
-        const data = buf.slice(0, end).split("\n").find((l) => l.startsWith("data: "));
-        buf = buf.slice(end + 2);
-        if (data) return JSON.parse(data.slice(6)) as Frame;
-      }
+    const url = new URL(`api/stream?module=${encodeURIComponent(module)}`, base);
+    for await (const event of events(url, stop.signal, { origin: base.origin })) {
+      const data = dataOf(event);
+      if (data !== undefined) return JSON.parse(data) as Frame;
     }
   } finally {
     stop.abort();
@@ -226,15 +240,13 @@ async function judge(shot: Shot, truth: Truth, runs: number, repo: string): Prom
   const replies = await Promise.all(Array.from({ length: runs }, () => ask(PROMPT, repo, shot.file)));
   const answers = replies.map(answerOf);
   const read = answers.filter((a): a is Answer => a !== null);
-  let marks: Marks[] = [];
-  if (read.length) {
-    const reply = await ask(markPrompt(truth, read), repo);
-    const got = lastObject<{ marks: Marks[] }>(reply, (o) => "marks" in o);
-    if (!got || got.marks.length !== read.length) throw new Error(`the marker gave ${got?.marks.length ?? "no"} marks for ${read.length} answers on ${shot.id}: ${reply.trim().slice(-300)}`);
-    marks = got.marks;
+  const marker = read.length ? await ask(markPrompt(truth, read), repo) : null;
+  let result;
+  try {
+    result = scoreReplies(truth, answers, marker);
+  } catch (e) {
+    throw new Error(`${shot.id}: ${e instanceof Error ? e.message : String(e)}: ${marker?.trim().slice(-300) ?? ""}`);
   }
-  let next = 0;
-  const result = answers.map((a) => ({ answer: a, ...score(a, a ? marks[next++]! : null, truth) }));
   fs.writeFileSync(shot.file.replace(/\.png$/, ".read.json"), `${JSON.stringify(result.map((r, i) => (r.answer ? r : { ...r, unreadable: replies[i] })), null, 2)}\n`);
   return result;
 }
@@ -250,6 +262,7 @@ function table(url: string, pages: PageResult[]): string {
 }
 
 async function main() {
+  requirePinnedBun();
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { runs: { type: "string", default: "3" }, json: { type: "boolean" }, out: { type: "string" }, modules: { type: "string" }, help: { type: "boolean", short: "h" } } });
   if (values.help) return console.log(USAGE);
   const runs = Number(values.runs);

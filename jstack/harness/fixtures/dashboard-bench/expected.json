@@ -1,0 +1,171 @@
+{
+  "date": "2026-12-02T10:08:42.779Z",
+  "source": {
+    "dir": "/private/tmp/mbt001-dashboard-runtime.U2vSeI/jstack/dashboard",
+    "head": "af51822ed",
+    "dirLastCommit": "b323c0d",
+    "buildFolder": ".next",
+    "port": 59975
+  },
+  "machine": {
+    "cpu": "Apple M5",
+    "cores": 10,
+    "memoryGB": 24,
+    "os": "Darwin 27.2.0",
+    "bun": "1.4.5",
+    "loadAverage": [
+      6.2,
+      6.2,
+      6.5
+    ]
+  },
+  "method": {
+    "serverStart": "spawn `bun --bun run dev` to the port accepting a TCP connection; nextReadyMs is Next's own \"Ready in\" line",
+    "page": "GET / once (dev compiles it), then 1 warm reads; bytes are the HTML as sent, before compression",
+    "stream": "cold: the first frame of the first connection. warm: after 1 s with one viewer, 1 fresh connections; the time is request to the first frame",
+    "perTab": "firstFrameBytes is the full captured event; ownSectionsBytes is what the named sections would cost on their own",
+    "samplerCpu": "the server process's CPU (ps time) over 2 s with one viewer, less its idle CPU over 2 s with none, divided by stream events seen"
+  },
+  "error": null,
+  "serverStart": {
+    "listeningMs": 262.4,
+    "nextReadyMs": 154,
+    "mode": "next dev"
+  },
+  "page": {
+    "firstRequestMs": 866.1,
+    "medianMs": 28.2,
+    "runsMs": [
+      28.2
+    ],
+    "bytes": 21845,
+    "gzipBytes": 5372
+  },
+  "stream": {
+    "cold": {
+      "ms": 117.7,
+      "bytes": 751
+    },
+    "warm": {
+      "medianMs": 19,
+      "runsMs": [
+        19
+      ],
+      "medianBytes": 9609,
+      "gzipBytes": 2742
+    },
+    "framesDuringWarmUp": 1,
+    "sectionBytes": {
+      "board": 9461
+    },
+    "perTab": {
+      "overview": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 9609,
+        "sections": [
+          "*"
+        ]
+      },
+      "board": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 9461,
+        "sections": [
+          "board",
+          "invariants",
+          "buildServer",
+          "macs"
+        ]
+      },
+      "spikes": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 0,
+        "sections": [
+          "spikes"
+        ]
+      },
+      "tests": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 0,
+        "sections": [
+          "tests",
+          "heavy",
+          "buildServer",
+          "locks",
+          "simulators",
+          "macs"
+        ]
+      },
+      "ask": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 0,
+        "sections": [
+          "relay"
+        ]
+      },
+      "thinking": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 0,
+        "sections": [
+          "relay"
+        ]
+      },
+      "invariants": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 0,
+        "sections": [
+          "invariants"
+        ]
+      },
+      "engineering": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 0,
+        "sections": []
+      },
+      "agents": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 9461,
+        "sections": [
+          "agents",
+          "board",
+          "simulators",
+          "heavy"
+        ]
+      },
+      "quality": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 0,
+        "sections": [
+          "quality"
+        ]
+      },
+      "git": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 9461,
+        "sections": [
+          "git",
+          "upstream",
+          "board"
+        ]
+      },
+      "glossary": {
+        "firstFrameBytes": 9609,
+        "ownSectionsBytes": 0,
+        "sections": [
+          "glossaryFile"
+        ]
+      }
+    }
+  },
+  "samplerCpu": {
+    "msPerTick": 15,
+    "ticks": 2,
+    "windowS": 2,
+    "cpuWithViewerS": 0.04,
+    "idleCpuPerS": 0.005
+  },
+  "gitStatus": {
+    "before": "",
+    "after": "",
+    "unchanged": true
+  }
+}

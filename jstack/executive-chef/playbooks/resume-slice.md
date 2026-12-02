@@ -3,7 +3,7 @@
 A slice has a station but no live cook: the session ended, the cook was reclaimed, or you are picking
 up an order from a handover.
 
-1. Read the order's trail: `node {kitchen: jstack path}/trail/trail.ts show {kitchen: trail path}/<order>.tsv`.
+1. Read the order's trail: `bun --no-install --no-env-file {kitchen: jstack path}/cli/jstack.ts trail show {kitchen: trail path}/<order>.tsv`.
    Find the slice's last `open`, `lane`, `reclaim` and `integrate` rows.
 2. If the slice already has an `integrate` row with result `done`, it is landed: go to `tidy.md` for it.
 3. Read the station's state: `station list` (lease, heartbeat, holder) and

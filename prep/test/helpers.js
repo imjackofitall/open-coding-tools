@@ -37,8 +37,8 @@ function copyPrep(oct) {
 /**
  * A checkout beside its kitchens, as a fresh public clone has it: <parent>/open-coding-tools with jstack/ as this
  * repo's working tree has it (the files git tracks or would add, so node_modules and builds stay out) and prep's
- * files, committed. Its node_modules is a link to this repo's, which git ignores, as an installed checkout has it:
- * the card library loads from there. stub: a jstack.ts to use instead. installed: false leaves node_modules out.
+ * files, committed. Its ignored node_modules links to the installed packages (PREP_DEPS, or this repo's by default).
+ * stub: a jstack.ts to use instead. installed: false leaves node_modules out.
  */
 export function checkout(parent = tmp(), { stub, installed = true } = {}) {
   const oct = path.join(parent, "open-coding-tools");
@@ -55,10 +55,14 @@ export function checkout(parent = tmp(), { stub, installed = true } = {}) {
     }
   }
   if (installed) {
-    fs.symlinkSync(path.join(REPO, "node_modules"), path.join(oct, "node_modules"));
+    fs.symlinkSync(path.resolve(process.env.PREP_DEPS ?? path.join(REPO, "node_modules")), path.join(oct, "node_modules"));
     fs.appendFileSync(path.join(oct, ".git", "info", "exclude"), "/node_modules\n");
   }
   copyPrep(oct);
+  const bin = path.join(parent, "fixture-bin");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, "security"), "#!/bin/sh\nexit 44\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "launchctl"), "#!/bin/sh\nexit 127\n", { mode: 0o755 });
   commit(oct);
   return { parent, oct };
 }
@@ -75,12 +79,13 @@ export function kitchen(parent, name = "plate", { ignore } = {}) {
 
 /** Run a checkout's prep as a child. Resolves {exit, out, err}. onOut sees stdout as it comes, with the child. */
 export function prep(oct, args, { cwd, env = {}, onOut } = {}) {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [path.join(oct, "prep", "src", "prep.js"), ...args], {
+  return new Promise((resolve, reject) => {
+    const child = spawn(path.join(oct, "prep", "prep"), args, {
       cwd,
-      env: { ...process.env, ...env },
+      env: { ...process.env, ...env, PATH: `${path.join(path.dirname(oct), "fixture-bin")}:${env.PATH ?? process.env.PATH}` },
       stdio: ["ignore", "pipe", "pipe"],
     });
+    child.on("error", reject);
     let out = "", err = "";
     child.stdout.setEncoding("utf8").on("data", (d) => {
       out += d;

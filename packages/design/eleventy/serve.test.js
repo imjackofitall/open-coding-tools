@@ -1,4 +1,4 @@
-// Run: node --test packages/design/eleventy/serve.test.js. Builds a copy of the docs site with the same
+// Run: bun test ./packages/design/eleventy/serve.test.js. Builds a copy of the docs site with the same
 // node_modules link shape as the repo, so a real `eleventy --serve` can watch it while the test edits the copy.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -27,7 +27,7 @@ test("DESIGN-2 a design css change reaches the served site without a restart", {
   fs.cpSync(path.join(root, "docs"), path.join(tmp, "docs"), { recursive: true, filter: (f) => !skip.has(path.basename(f)) });
   fs.cpSync(path.join(root, "packages/design"), path.join(tmp, "packages/design"), { recursive: true });
   fs.cpSync(path.join(root, "jstack/mascot/svg"), path.join(tmp, "jstack/mascot/svg"), { recursive: true });
-  // Every dependency links to the repo's, but the design package is a workspace link to the copy, as npm makes it.
+  // Every dependency links to the repo's, but the design package is a workspace link to the copy, as a workspace install makes it.
   const nm = path.join(tmp, "node_modules");
   fs.mkdirSync(path.join(nm, "@open-coding-tools"), { recursive: true });
   for (const name of fs.readdirSync(path.join(root, "node_modules"))) {

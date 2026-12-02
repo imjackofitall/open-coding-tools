@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Opens one cook in its own station, wired to the kitchen: the station, the canvas frame, the cook's command and
 // its name, in one step instead of a launch line typed by hand. A station is a separate copy of the repo, so every
 // path the cook's tools write to points back at the main checkout. Run with --help for the whole story.
@@ -37,7 +37,7 @@ const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 /** Where a cook started with no canvas writes its output, in its station: .scratch/ is git-ignored in every kitchen. */
 export const LOG = ".scratch/cook.log";
 
-const USAGE = `usage: node jstack/executive-chef/open-cook.ts <slice> (--card <ID> | --serves <ID>) --brief <file> --check <file> --area "<frame title>" --title "<plain words>" [--order <order>] [--holder <cook>] [--cost N] [--dry-run]`;
+const USAGE = `usage: bun jstack/executive-chef/open-cook.ts <slice> (--card <ID> | --serves <ID>) --brief <file> --check <file> --area "<frame title>" --title "<plain words>" [--order <order>] [--holder <cook>] [--cost N] [--dry-run]`;
 export const HELP = `${USAGE}
 
 Opens one cook in its own station, wired to the kitchen:
@@ -86,7 +86,7 @@ itself is read from the main checkout, so the cook can't change the bar it is he
 link to the main checkout's, so a check can name its files from the station root too.
 
 --brief and --check are relative to the main checkout's root, wherever you run this.
-  --card     the Ready card the cook works: node jstack/cli/jstack.ts card list --ready.
+  --card     the Ready card the cook works: bun jstack/cli/jstack.ts card list --ready.
   --serves   the card a taster, or a fix a taster found, serves: in Doing or Review.
   --holder   the cook's lease name, as its brief gives it (default: the slice). A reclaimed station needs a new one.
   --order    the order whose records keep the brief and check (default: the one <ID>-<order>-order.md in ${MENUS}/; with
@@ -449,7 +449,7 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
             then up to ${START.wait / 1000} s for the cook's process`;
     console.log(`dry run: nothing made, nothing opened
 0. owns     ${owned.join(", ")}: no other station has changed them${merged.length ? ` (but ${merged.join(", ")}, which it merges)` : ""}
-1. station  node ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
+1. station  bun ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
             at ${p.station}
    card     ${gate.says}
 2. brief    ${path.relative(root, p.sent)}: ${brief}, then the footer every cook gets:${footer(check).replace(/\n(?=.)/g, "\n            ")}

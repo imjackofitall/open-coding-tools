@@ -213,7 +213,7 @@ Every page follows the same rules, whether it's on this site or on your canvas t
 
 | A page does this | Example |
 |---|---|
-| Says what's true today, and marks what's true only after a change | "Today the chef can run bash. After this, `jstack chef` starts it without bash." |
+| Says what's true today, and marks what's true only after a change | "Today the chef runs `jstack integrate`. After this, passing work will land automatically." |
 | Names what does each thing | "The launcher removes bash." Never "once sealed". |
 | Explains each technical word it uses | "Your Mac refuses the save, like a locked USB stick." |
 | Draws each part as what it is | A sequence with the cast's characters, not five identical boxes |

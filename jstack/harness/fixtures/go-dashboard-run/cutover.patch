@@ -1,0 +1,149 @@
+diff --git a/jstack/dashboard/bin/dash b/jstack/dashboard/bin/dash
+index 975f3be..d28b11e 100755
+--- a/jstack/dashboard/bin/dash
++++ b/jstack/dashboard/bin/dash
+@@ -16,9 +16,8 @@
+ // Pinned Bun and no dependencies, so it runs before `dash install`. The display binds 127.0.0.1 on the
+ // config's port, or the port its service runs it on when the environment names none. Its pid file and log live in
+ // <repo root>/.scratch/dash/, which the kitchen ignores.
+-import { spawn, spawnSync } from "node:child_process";
++import { spawnSync } from "node:child_process";
+ import fs from "node:fs";
+-import { createRequire } from "node:module";
+ import os from "node:os";
+ import path from "node:path";
+ import { fileURLToPath, pathToFileURL } from "node:url";
+@@ -297,23 +296,9 @@ function installDependencies() {
+ 
+ const where = (c) => {
+   const dir = path.resolve(DIR, c.repo.root, ".scratch", "dash");
+-  return { dir, pid: path.join(dir, "dash.pid"), log: path.join(dir, "dash.log"), url: `http://127.0.0.1:${c.port}/` };
++  return { dir, log: path.join(dir, "dash.log"), url: `http://127.0.0.1:${c.port}/` };
+ };
+ 
+-function alive(pid) {
+-  try {
+-    process.kill(pid, 0);
+-    return true;
+-  } catch {
+-    return false;
+-  }
+-}
+-
+-function pidOf(w) {
+-  const pid = Number(fs.existsSync(w.pid) && fs.readFileSync(w.pid, "utf8"));
+-  return pid > 0 && alive(pid) ? pid : 0;
+-}
+-
+ async function answers(url) {
+   try {
+     await fetch(url, { signal: AbortSignal.timeout(1000) });
+@@ -442,64 +427,24 @@ async function open(c, args = []) {
+ // says Read only and how to open it with one, `dash open --canvas`.
+ // Scenario: WHEN dash start runs with the board in Your view THEN it reads no Keychain item and makes no canvas call.
+ // Relied on: DASH-59 dash start leaves the board on the canvas as it is and never reads the owner key
+-async function start(c) {
+-  const w = where(c);
+-  const running = pidOf(w);
+-  if (running) return console.log(`running, pid ${running}: ${w.url}`);
+-  if (!fs.existsSync(path.join(DIR, ".next", "BUILD_ID"))) fail(`no build in ${path.join(DIR, ".next")}`, `${DASH} install`);
+-  if (await answers(w.url)) fail(`something else answers on ${w.url}`, `lsof -nP -iTCP:${c.port} -sTCP:LISTEN`);
+-  const bin = createRequire(path.join(DIR, "package.json")).resolve("next/dist/bin/next");
+-  fs.mkdirSync(w.dir, { recursive: true });
+-  const log = fs.openSync(w.log, "a");
+-  const child = spawn(process.execPath, ["--no-env-file", bin, "start", "-H", "127.0.0.1", "-p", String(c.port)], {
+-    cwd: DIR,
+-    detached: true,
+-    stdio: ["ignore", log, log],
+-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
+-  });
+-  fs.closeSync(log);
+-  fs.writeFileSync(w.pid, String(child.pid));
+-  child.unref();
+-  for (let i = 0; i < 150; i++) {
+-    if (await answers(w.url)) {
+-      console.log(`running, pid ${child.pid}: ${w.url}\nlog: ${w.log}`);
+-      return;
+-    }
+-    if (!alive(child.pid)) break;
+-    await new Promise((r) => setTimeout(r, 100));
+-  }
+-  fail(`the display did not answer on ${w.url}; see ${w.log}`, `tail -40 ${w.log}`);
+-}
+-
+-async function stop(c) {
+-  const w = where(c);
+-  const pid = pidOf(w);
+-  if (!pid) return console.log("not running");
+-  // detached made it a process group leader; Next's workers share its group.
+-  process.kill(-pid, "SIGTERM");
+-  for (let i = 0; i < 50 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
+-  // An open page's event stream never ends, so Next's graceful shutdown waits for ever. The listener
+-  // is closed by now and any write has finished, so killing the group loses nothing.
+-  if (alive(pid)) process.kill(-pid, "SIGKILL");
+-  for (let i = 0; i < 20 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
+-  if (alive(pid)) fail(`pid ${pid} is still running`, `kill -9 -${pid}`);
+-  fs.rmSync(w.pid, { force: true });
+-  console.log(`stopped pid ${pid}`);
+-}
+-
+ const label = (c) => `com.jstack.dash.${c.kitchen.toLowerCase().replace(/[^a-z0-9.-]+/g, "-")}`;
+ const plistPath = (c) => path.join(os.homedir(), "Library", "LaunchAgents", `${label(c)}.plist`);
+ const domain = () => `gui/${process.getuid()}`;
+ 
+-async function status(c) {
+-  const w = where(c);
+-  const pid = pidOf(w);
+-  const up = await answers(w.url);
+-  console.log(pid ? `running, pid ${pid}: ${w.url}${up ? "" : " (not answering)"}` : up ? `not ours, but something answers on ${w.url}` : "stopped");
+-  console.log(`log: ${w.log}`);
+-  const a = agent(c);
+-  console.log(`service: ${!a ? "none (dash service install)" : ours(a, c) === false ? `none here; ${a.file} runs the display of another clone, ${a.root}` : a.file}`);
+-  process.exitCode = pid && up ? 0 : 1;
++function launcher(verb, c) {
++  let service;
++  if (verb === "status") {
++    const a = agent(c);
++    service = !a ? "none (dash service install)" : ours(a, c) === false ? `none here; ${a.file} runs the display of another clone, ${a.root}` : a.file;
++  }
++  const binary = path.join(DIR, "bin/go/dash-launcher");
++  const r = spawnSync(binary, [verb], {
++    cwd: DIR,
++    input: JSON.stringify({ root: path.resolve(DIR, c.repo.root), port: c.port, bun: process.execPath, dash: DASH, service }),
++    stdio: ["pipe", "inherit", "inherit"],
++  });
++  if (r.status === null) fail(`cannot run ${binary}: ${r.error?.message ?? r.signal}`, "install the pinned dashboard launcher for this host");
++  process.exitCode = r.status;
+ }
+ 
+ const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+@@ -568,7 +513,7 @@ function usage() {
+ async function main([verb, ...args]) {
+   const sub = args[0];
+   if (verb === "--help" || verb === "-h" || verb === "help") return console.log(usage());
+-  const verbs = { init: null, config: null, install: null, start, stop, status, open, key, service: null };
++  const verbs = { init: null, config: null, install: null, start: null, stop: null, status: null, open, key, service: null };
+   if (!(verb in verbs)) fail(`unknown verb ${verb ?? "(none)"}; dash init | config | install | key | start | stop | status | open [--canvas] | service install | remove`, `${DASH} --help`);
+   if (args.includes("--help") || args.includes("-h")) return console.log(usage());
+   if (verb === "init") return init(args);
+@@ -583,6 +528,7 @@ async function main([verb, ...args]) {
+   }
+   const c = await load();
+   if (verb === "service") return service(c, sub);
++  if (verb === "start" || verb === "stop" || verb === "status") return launcher(verb, c);
+   return verbs[verb](c, args);
+ }
+ 
+diff --git a/jstack/dashboard/bin/dash.test.ts b/jstack/dashboard/bin/dash.test.ts
+index f61ca01..8808c73 100644
+--- a/jstack/dashboard/bin/dash.test.ts
++++ b/jstack/dashboard/bin/dash.test.ts
+@@ -46,6 +46,8 @@ require("node:http").createServer((req, res) => res.end("ok")).listen(port, "127
+   // A copy, as dash finds its config and build beside itself; what it imports stays jstack's own.
+   fs.mkdirSync(path.join(d, "bin"));
+   fs.copyFileSync(path.join(BIN, "dash"), path.join(d, "bin/dash"));
++  fs.mkdirSync(path.join(d, "bin/go"));
++  fs.copyFileSync(path.join(BIN, "go/dash-launcher"), path.join(d, "bin/go/dash-launcher"));
+   fs.chmodSync(executable(), 0o755);
+   fs.symlinkSync(path.join(DASHBOARD, "core"), path.join(d, "core"));
+   fs.symlinkSync(path.join(DASHBOARD, "../executive-chef"), path.join(t, "repo/executive-chef"));

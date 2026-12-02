@@ -1,0 +1,154 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export const cards = ["prep", "hooks", "core", "dashboard", "docs"] as const;
+export type Card = typeof cards[number];
+export const checks = ["inventory", "determinism", "bun-cutover", "go-build", "speed"] as const;
+export type Check = typeof checks[number];
+
+type Entry = readonly [path: string, signature: string, outcome: string];
+const entryPoints: Record<Card, readonly Entry[]> = {
+  prep: [
+    ["prep/prep", "prep.js", "parse Prep options and run a setup or undo"],
+    ["package.json", "bun jstack/harness/frozen-install.ts", "install the saved workspace graph"],
+    ["prep/src/steps.js", "jstack/harness/frozen-install.ts", "install the same graph in the workshop"],
+    ["prep/src/steps.js", "kitchen/invariants/invariants", "seed source limits for a new kitchen"],
+    ["prep/src/flow.js", "workshop.docsBuild", "install only the checker when Docs is selected"],
+  ],
+  hooks: [
+    ["jstack/git-hooks/pre-commit", "_gate", "check the staged tree"],
+    ["jstack/git-hooks/commit-msg", "_gate", "check commit text and card proof"],
+    ["jstack/git-hooks/pre-push", "_gate", "check the pushed objects"],
+    ["jstack/hooks/_native", "jstack-bin", "resolve the one installed hook path"],
+    ["jstack/hooks/orders-check.sh", "orders", "check the accepted order before a write"],
+  ],
+  core: [
+    ["jstack/cli/jstack.ts", "nativeTool", "dispatch native tools and retain the framework commands"],
+    ["jstack/test.sh", "go-core", "run the installed gate, including a clean --at checkout"],
+    ["jstack/invariants/invariants", "invariants", "check the kitchen or an explicit staged tree"],
+    ["jstack/cli/go/results.go", "results", "append a result through the native tool"],
+    ["jstack/harness/go/install.sh", "jstack-bin", "install the tested native binaries"],
+  ],
+  dashboard: [
+    ["jstack/dashboard/bin/dash", "bun", "start and stop the real Next display"],
+    ["jstack/dashboard/baseline/measure.mjs", "buildReport(input)", "run the same report for live collection and offline replay"],
+    ["jstack/dashboard/baseline/report.mjs", "gzipSync", "keep the established compression metric byte for byte"],
+    ["jstack/dashboard/app/results/[[...path]]/route.ts", "serveResults", "serve a result in process with no second HTTP hop"],
+    ["jstack/dashboard/modules/invariants/index.ts", "kitchen/invariants/invariants", "read the installed checker envelope"],
+  ],
+  docs: [
+    ["docs/package.json", "build:native", "build pinned native tools separately from normal checks"],
+    ["docs/package.json", "docs-site", "check generated pages with the installed native checker"],
+    ["docs/package.json", "quotes:live", "fetch once at the edge and render quotes with the native tool"],
+    ["docs/package.json", "check:jstack-pages", "check documented diagram commands on Bun"],
+    ["docs/scripts/build-native.sh", "harness/go/build.sh", "build only the selected docs helpers"],
+  ],
+};
+const removed: Record<Card, readonly string[]> = {
+  prep: ["package-lock.json"],
+  hooks: ["jstack/git-hooks/gate.ts", "jstack/hooks/_common.sh"],
+  core: ["jstack/invariants/invariants.ts"],
+  dashboard: ["jstack/dashboard/baseline/native-report.mjs"],
+  docs: ["docs/scripts/check.js", "docs/scripts/quotes.js"],
+};
+
+const fixture = (name: string, file = "replay.ts") => `jstack/harness/fixtures/${name}/${file}`;
+const installed = "jstack/harness/go/verify-install.sh";
+const goProbes: Record<Card, readonly string[]> = {
+  prep: [fixture("go-prep", "verify.sh")],
+  hooks: [installed],
+  core: [installed],
+  dashboard: [fixture("go-dashboard-run", "verify.sh"), fixture("go-dashboard-measure", "verify.sh")],
+  docs: [fixture("go-docs-site", "verify.sh"), fixture("go-docs-quotes", "verify.sh")],
+};
+const packages: Record<Card, readonly string[]> = {
+  prep: [fixture("go-prep", "candidate")],
+  hooks: ["jstack/git-hooks/go", "jstack/hooks/go"],
+  core: ["jstack/cli/go", "jstack/executive-chef/go", "jstack/invariants/go"],
+  dashboard: [fixture("go-dashboard-run", "candidate"), "jstack/dashboard/baseline/go"],
+  docs: ["docs/scripts/go-site", "docs/scripts/go-quotes"],
+};
+
+async function digest(file: string) {
+  const hash = createHash("sha256");
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function verifyBuilds(repo: string, card: Card) {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "jstack-go-rebuild-"));
+  const builder = path.join(repo, "jstack/harness/go/build.sh");
+  try {
+    for (const folder of packages[card]) {
+      const files = fs.readdirSync(path.join(repo, folder)).filter(file => file.endsWith(".go") && !file.endsWith("_test.go")).sort();
+      assert.ok(files.length, `no Go sources in ${folder}`);
+      const hashes: string[] = [];
+      for (const [i, name] of ["one", "two with spaces"].entries()) {
+        const root = path.join(work, name);
+        const source = path.join(root, folder);
+        const out = path.join(root, "tool");
+        fs.mkdirSync(source, { recursive: true });
+        for (const file of i ? files.toReversed() : files) fs.copyFileSync(path.join(repo, folder, file), path.join(source, file));
+        const env = i ? { ...process.env, HOME: root, TMPDIR: root, LC_ALL: "C", TZ: "Pacific/Auckland",
+          GOOS: "plan9", GOARCH: "386", GOFLAGS: "--wrong", GOTOOLCHAIN: "wrong", CGO_ENABLED: "1" } : process.env;
+        let args = [builder, source, out, ...files];
+        if (folder === "jstack/dashboard/baseline/go") {
+          const readers = "jstack/dashboard/scripts/go";
+          fs.cpSync(path.join(repo, readers), path.join(root, readers), { recursive: true });
+          const script = path.join(source, "build.sh");
+          fs.copyFileSync(path.join(repo, folder, "build.sh"), script);
+          args = [script, out];
+        }
+        const run = spawnSync("bash", args, { cwd: root, env, stdio: "inherit" });
+        if (run.error) throw run.error;
+        assert.equal(run.status, 0, `building ${folder} in ${root}`);
+        hashes.push(await digest(out));
+        fs.rmSync(root, { recursive: true });
+      }
+      assert.equal(hashes[0], hashes[1], `${folder} did not rebuild byte for byte`);
+      console.log(`${folder} SHA-256 ${hashes[0]}`);
+    }
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+const production: Record<Card, ReadonlyArray<readonly [string, ...string[]]>> = {
+  prep: [["bun", "test", "jstack/harness/frozen-install.test.ts"], ["bun", fixture("prep")]],
+  hooks: [["bash", installed]],
+  core: [["bash", installed]],
+  dashboard: [["bun", fixture("dashboard-run")], ["bash", fixture("go-dashboard-measure", "verify.sh")]],
+  docs: [["bash", fixture("go-docs-site", "verify.sh")], ["bash", fixture("go-docs-quotes", "verify.sh")]],
+};
+
+export async function verifyCard(repo: string, card: Card, check: Check) {
+  if (check === "go-build") return verifyBuilds(repo, card);
+  if (check === "inventory") {
+    for (const [file, signature, outcome] of entryPoints[card]) {
+      assert.ok(fs.readFileSync(path.join(repo, file), "utf8").includes(signature), `${file}: expected ${signature} (${outcome})`);
+      console.log(`${file}: ${outcome}`);
+    }
+    for (const file of removed[card]) {
+      assert.ok(!fs.existsSync(path.join(repo, file)), `obsolete live path remains: ${file}`);
+      console.log(`Removed: ${file}`);
+    }
+    console.log(`${entryPoints[card].length} live entry points, ${removed[card].length} retired paths`);
+    return;
+  }
+  const bun = fs.realpathSync(process.execPath);
+  function run(bin: string, args: readonly string[]) {
+    console.log(`> ${bin} ${args.join(" ")}`);
+    const result = spawnSync(bin === "bun" ? bun : bin, args, { cwd: repo, stdio: "inherit", env: { ...process.env, BUN: bun } });
+    if (result.error) throw result.error;
+    assert.equal(result.status, 0, `${bin} ${args.join(" ")} ${result.signal ?? `exited ${result.status}`}`);
+  }
+  const probes = goProbes[card].map(script => ["bash", script] as const);
+  const selected = check === "speed" ? probes : production[card];
+  for (const [bin, ...args] of selected) run(bin, args);
+  if (check === "determinism") for (const [bin, script] of probes) {
+    if (!selected.some(([entry, arg, ...extra]) => entry === bin && arg === script && extra.length === 0)) run(bin, [script]);
+  }
+}

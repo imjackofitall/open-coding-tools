@@ -3,14 +3,13 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { pickCut } from "./intro.js";
 import { detectTier } from "./palette.js";
 import { Show } from "./show.js";
 
 const ENTER = "\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2031h";
 const LEAVE = "\x1b[?2026l\x1b[?1004l\x1b[?2031l\x1b[0m\x1b[?25h\x1b[?1049l";
-const PREP_JS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../prep.js");
+const PREP = path.resolve(import.meta.dirname, "../../prep");
 
 export async function attach(events, flags = {}, io = {}) {
   const out = io.stdout ?? process.stdout, inp = io.stdin ?? process.stdin;
@@ -158,8 +157,8 @@ export async function attach(events, flags = {}, io = {}) {
       process.off("exit", onExit);
       process.off("SIGINT", sigint);
       process.off("SIGTERM", sigterm);
-      if (after === "undo" && fs.existsSync(PREP_JS)) {
-        spawnSync(process.execPath, [PREP_JS, "undo"], { stdio: "inherit", cwd: show.m.repo ?? process.cwd() });
+      if (after === "undo" && fs.existsSync(PREP)) {
+        spawnSync(PREP, ["undo"], { stdio: "inherit", cwd: show.m.repo ?? process.cwd() });
       }
     },
   };

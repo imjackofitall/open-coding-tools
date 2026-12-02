@@ -31,14 +31,18 @@ const COLUMN = 660;
 
 const slug = (s) => s.replace(/<[^>]+>/g, "").replace(/&[a-z#0-9]+;/gi, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-let diagrams = 0;
+// Requirement: DOCS-BUILD-1 Diagram references are stable and unique within each generated page.
+// Scenario: Two clean builds from the same inputs produce byte-identical site trees with no dangling SVG references.
+//
+// Direct callers compose standalone pages without a render context. Site and fence callers supply their own IDs.
+let standaloneDiagrams = 0;
+
 /** A Mermaid source as an SVG figure. A diagram Pele cannot draw fails the build.
  *  Its full width goes on the figure as --natural, so the page draws it at up to 80% of that size to
  *  fit the column. Only one too wide even then is laid out again to fit (top to bottom, labels
  *  wrapped at 100px, which can leave a word on its own line); what still does not fit, a big
  *  statechart or any diagram on a phone, scrolls sideways instead. */
-export function diagram(source, caption = "") {
-  const id = `d${++diagrams}`;
+export function diagram(source, caption = "", id = `d${++standaloneDiagrams}`) {
   let result;
   try {
     result = render(source.trim(), { ...RENDER, idPrefix: id });
@@ -78,8 +82,7 @@ function figure(id, natural, svg, caption) {
  *  step N alone (each step's <title> and <desc>). Markers do not nest. A step whose stage is
  *  smaller sets data-viewbox-N="x y w h" on the root. Ids in the file are made
  *  unique on the page, so one file can be drawn three times in a series. */
-export function drawing(source, caption = "", step = Infinity, file = "a drawing") {
-  const id = `d${++diagrams}`;
+export function drawing(source, caption = "", step = Infinity, file = "a drawing", id = `d${++standaloneDiagrams}`) {
   let svg = source.replace(/<!--(from|only) (\d+)-->([\s\S]*?)<!--\/\1-->/g, (_, kind, n, part) =>
     n > step || (kind === "only" && Number(n) !== step) ? "" : kind === "from" && Number(n) === step ? `<g class="new">${part}</g>` : part)
     // No comments, and no blank lines: in a Markdown page a blank line would end the HTML block.
@@ -88,7 +91,7 @@ export function drawing(source, caption = "", step = Infinity, file = "a drawing
   const crop = svg.match(new RegExp(`^<svg[^>]*\\sdata-viewbox-${step}="([^"]+)"`))?.[1];
   if (crop) svg = svg.replace(/\sviewBox="[^"]+"/, ` viewBox="${crop}"`);
   for (const [, name] of svg.matchAll(/\sid="([^"]+)"/g))
-    svg = svg.replaceAll(`id="${name}"`, `id="${id}-${name}"`).replaceAll(`#${name})`, `#${id}-${name})`).replaceAll(`href="#${name}"`, `href="#${id}-${name}"`);
+    svg = svg.replaceAll(`id="${name}"`, `id="${id}-ref-${name}"`).replaceAll(`#${name})`, `#${id}-ref-${name})`).replaceAll(`href="#${name}"`, `href="#${id}-ref-${name}"`);
   const width = Number(svg.match(/^<svg[^>]*\sviewBox="[\d.-]+ [\d.-]+ ([\d.]+)/)?.[1]);
   if (!width || !/<title>/.test(svg) || !/<desc>/.test(svg))
     throw new Error(`${file} needs to start with <svg viewBox="…">, and hold a <title> and a <desc>${step < Infinity ? ` for step ${step}` : ""}`);
@@ -105,9 +108,9 @@ export function drawing(source, caption = "", step = Infinity, file = "a drawing
  *  file at real window sizes, read from the document's folder (`env.base`). A new kind of graphic is
  *  added to this table, never drawn by hand in a page. */
 export const components = {
-  mermaid: (source) => diagram(source),
-  layers: (source) => drawing(layers(parseYaml(source)).svg, "", Infinity, "a layers block"),
-  sequence: (source) => drawing(sequence(parseYaml(source)).svg, "", Infinity, "a sequence block"),
+  mermaid: (source, _env, id) => diagram(source, "", id),
+  layers: (source, _env, id) => drawing(layers(parseYaml(source)).svg, "", Infinity, "a layers block", id),
+  sequence: (source, _env, id) => drawing(sequence(parseYaml(source)).svg, "", Infinity, "a sequence block", id),
   agent: (source) => {
     const agent = asAgent(parseYaml(source));
     if (!agent) throw new Error("an agent block needs a model, like `model: anthropic/claude-opus-5-5`");
@@ -155,7 +158,7 @@ function noLegends(state) {
 export function extend(md) {
   const fence = md.renderer.rules.fence;
   md.renderer.rules.fence = (tokens, i, opts, env, self) =>
-    components[tokens[i].info.trim()]?.(tokens[i].content, env) ?? fence(tokens, i, opts, env, self);
+    components[tokens[i].info.trim()]?.(tokens[i].content, env, `d-block-${i}`) ?? fence(tokens, i, opts, env, self);
   md.inline.ruler.before("emphasis", "swipe", swipe);
   md.core.ruler.push("no-legends", noLegends);
   return md;
@@ -221,8 +224,13 @@ export default function design(config, options = {}) {
   });
   // {% drawing "drawings/<page>/<name>.svg", "caption", step %}: a drawing made by hand; the
   // caption and the step (of a series, from 1) may be left out.
-  config.addShortcode("drawing", (file, caption, step) =>
-    drawing(fs.readFileSync(path.join(settings.base, file), "utf8"), caption || "", step || Infinity, file));
+  // Eleventy supplies a fresh template context for each render, including a watch rebuild.
+  const drawingCounts = new WeakMap();
+  config.addShortcode("drawing", function (file, caption, step) {
+    const i = drawingCounts.get(this.ctx) ?? 0;
+    drawingCounts.set(this.ctx, i + 1);
+    return drawing(fs.readFileSync(path.join(settings.base, file), "utf8"), caption || "", step || Infinity, file, `d-drawing-${i}`);
+  });
   // {% dog "pose", "class" %}: the site's mascot (`mascot.path` + pose + ".svg") as decoration: no
   // alt text, no tab stop, and left out of the Markdown twin. Nothing when the site has no mascot.
   const dog = (pose, extra) => (settings.mascot && pose
@@ -232,7 +240,7 @@ export default function design(config, options = {}) {
   // a dog is left out. One shown as an example ({% raw %}…) stays as it is.
   const twinOf = (md) => md.replace(/(\{% raw %\})?\{%\s*drawing\s+"([^"]+)"([^%]*)%\}/g, (all, raw, file, rest) => {
     if (raw) return all;
-    const svg = drawing(fs.readFileSync(path.join(settings.base, file), "utf8"), "", Number(rest.match(/(\d+)\s*$/)?.[1]) || Infinity, file);
+    const svg = drawing(fs.readFileSync(path.join(settings.base, file), "utf8"), "", Number(rest.match(/(\d+)\s*$/)?.[1]) || Infinity, file, "d-twin");
     return `*A drawing. ${svg.match(/<title[^>]*>([^<]*)/)[1]}: ${svg.match(/<desc[^>]*>([^<]*)/)[1]}*`;
   }).replace(/\{%\s*dog\s[^%]*%\}[ \t]*/g, "").replace(/\{% raw %\}|\{% endraw %\}/g, "");
   // {% glossary "glossary/terms.md", "pose" %}: the filterable glossary, from its Markdown source.
@@ -244,6 +252,8 @@ export default function design(config, options = {}) {
   // watch target starts with `../` (docs copies ../jstack/mascot), Eleventy 3 rebases every target onto `../`
   // and turns an absolute path into `docs/Users/...`, which matches nothing.
   config.addWatchTarget(path.relative(process.cwd(), pkg));
+  // Eleventy 3.1 reports rebased watch events without undoing the rebase, so they miss the template cache keys.
+  if (/^(serve|watch)$/.test(process.env.ELEVENTY_RUN_MODE)) config.setUseTemplateCache(false);
 
   config.on("eleventy.after", ({ results, directories, dir }) => {
     const out = path.resolve(directories?.output ?? dir?.output ?? "_site");

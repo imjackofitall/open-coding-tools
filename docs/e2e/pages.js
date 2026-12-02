@@ -5,5 +5,8 @@ export const pages = ["/", "/about/", "/chefs/", "/chefs/dietrich-gebert/", "/ch
   "/kitchens/", "/kitchens/mstack/", "/kitchens/psstack/", "/pstack/", "/pstack/automatic-mode/", "/pstack/lauren-tan/",
   "/pstack/mental-models/"];
 
+// A page that has moved keeps its old address as a note linking to the new one, out of the sidebar.
+export const moved = ["/pstack/lauren-tan/"];
+
 export const desktop = { width: 1440, height: 900 };
 export const phone = { width: 390, height: 844 };

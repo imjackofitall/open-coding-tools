@@ -1,4 +1,4 @@
-// The invariants module on invariants.ts's envelope: the fixture through a real command, then the cases
+// The Invariants envelope: the fixture through a real command, then the cases
 // that would hide what owes a test (output that is not the envelope, a check that could not run).
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -40,14 +40,14 @@ test("INV-1 counts every status, puts what owes a test first, and the tile count
 
 test("INV-3 a check that prints no envelope or no requirements shows as failed, naming the command", () => {
   const { module: mod } = invariants();
-  const cmd = "node kitchen/invariants/invariants.ts --json";
+  const cmd = "kitchen/invariants/invariants --json";
   const at = (r: Ran) => mod.derive({ check: r, history: {} });
 
   expect(at({ done: false })).toMatchObject({ ok: false, pending: true });
   expect(mod.badge?.(at({ done: false }))).toBeNull();
 
-  const crash = at(ran("", 1, "SyntaxError: invariants.ts line 9\n"));
-  expect(crash).toEqual({ ok: false, pending: false, file: cmd, why: "printed no JSON (exit 1): SyntaxError: invariants.ts line 9" });
+  const crash = at(ran("", 1, "cannot read the baseline\n"));
+  expect(crash).toEqual({ ok: false, pending: false, file: cmd, why: "printed no JSON (exit 1): cannot read the baseline" });
   expect(mod.badge?.(crash)).toBe("failed");
   expect(mod.tile?.(crash)).toMatchObject({ value: "failed", tone: "bad" });
 

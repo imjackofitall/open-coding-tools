@@ -1,4 +1,4 @@
-// Tests for the decision trail. Run from the repo root: node --test jstack/trail/
+// Tests for the decision trail. Run from the repo root: bun test jstack/trail/
 // They write only under .scratch/test/j5-trail/.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
@@ -14,8 +14,8 @@ const file = path.join(SCRATCH, "order.tsv");
 
 const args = (decision: string, kw: Record<string, string> = {}) =>
   ["append", file, "--decision", decision, ...Object.entries({ phase: "cook", why: "w", evidence: "e", result: "ok", ...kw }).flatMap(([k, v]) => [`--${k}`, v])];
-const append = (decision: string, kw?: Record<string, string>) => execFileSync(process.execPath, [SCRIPT, ...args(decision, kw)]);
-const rows = (): Record<string, string>[] => JSON.parse(execFileSync(process.execPath, [SCRIPT, "show", file, "--json"], { encoding: "utf8" }));
+const append = (decision: string, kw?: Record<string, string>) => execFileSync(SCRIPT, args(decision, kw));
+const rows = (): Record<string, string>[] => JSON.parse(execFileSync(SCRIPT, ["show", file, "--json"], { encoding: "utf8" }));
 
 beforeEach(() => {
   fs.rmSync(SCRATCH, { recursive: true, force: true });
@@ -43,7 +43,7 @@ test("tab, newline and backslash round-trip", () => {
 test("concurrent appends lose no row", async () => {
   const n = 40;
   const run = promisify(execFile);
-  await Promise.all(Array.from({ length: n }, (_, i) => run(process.execPath, [SCRIPT, ...args(`d${i}`)])));
+  await Promise.all(Array.from({ length: n }, (_, i) => run(SCRIPT, args(`d${i}`))));
   const got = rows();
   assert.deepEqual(got.map((r) => r.decision).sort(), Array.from({ length: n }, (_, i) => `d${i}`).sort());
   assert.ok(got.every((r) => Object.keys(r).length === 7));
@@ -67,7 +67,7 @@ test("a file with the older six-column header still reads, its older rows withou
 
 test("show refuses a file that is not a trail", () => {
   fs.writeFileSync(file, "not a trail\n");
-  assert.throws(() => execFileSync(process.execPath, [SCRIPT, "show", file], { stdio: "pipe" }), (e: { status: number; stderr: Buffer }) => {
+  assert.throws(() => execFileSync(SCRIPT, ["show", file], { stdio: "pipe" }), (e: { status: number; stderr: Buffer }) => {
     assert.equal(e.status, 1);
     assert.match(e.stderr.toString(), /has no trail header/);
     return true;
@@ -76,7 +76,7 @@ test("show refuses a file that is not a trail", () => {
 
 test("TRAIL-1 show names a row with no time zone by its line and exits 1", () => {
   fs.writeFileSync(file, "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n2026-12-02T06:54:00+00:00\tlane\tAV1\tw\te\tPASS\t\n2026-12-02T07:34\tgate\tGATE-12\tw\te\tPASS\t\n");
-  assert.throws(() => execFileSync(process.execPath, [SCRIPT, "show", file], { stdio: "pipe" }), (e: { status: number; stderr: Buffer }) => {
+  assert.throws(() => execFileSync(SCRIPT, ["show", file], { stdio: "pipe" }), (e: { status: number; stderr: Buffer }) => {
     assert.equal(e.status, 1);
     assert.match(e.stderr.toString(), /line 3 .*2026-12-02T07:34.* no time zone/);
     return true;
