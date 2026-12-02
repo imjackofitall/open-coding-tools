@@ -20,6 +20,7 @@ import { integrate } from "../executive-chef/integrate.ts";
 import { LANES, landings, launchCard, mainRoot, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
+import { docCheck, docRender, docShow } from "./doc.ts";
 import { isMain } from "./entry.ts";
 import { q } from "./quote.ts";
 import { addResult } from "./results.ts";
@@ -1097,6 +1098,8 @@ function printText(env: Envelope) {
     console.log(`${d.calls.length ? `${d.calls.length} canvas calls` : "the canvas is already in its layout"}${d.dryRun ? " (dry run, nothing moved)" : ""}`);
   }
   else if (env.verb === "results add" && env.data) console.log(`added "${d.title}" to the display's Results page (${d.log})`);
+  else if ((env.verb === "doc render" || env.verb === "doc show") && env.data) console.log(`${d.out}: ${Math.round(d.bytes / 1024)} KB${d.node ? `, shown as ${d.node}${d.frame ? ` in "${d.frame}"` : ""}` : ""}`);
+  else if (env.verb === "doc check" && env.data) console.log(`${d.checked} Markdown files checked; ${d.handDrawn.length ? `${d.handDrawn.length} draw by hand` : "none draw by hand"}`);
   else if (env.verb === "integrate" && env.data) printIntegrate(d);
   else if (env.verb === "line-check" && env.data) console.log(table(d.stations, d.untasted));
   else if (env.verb.startsWith("commit ")) printCommit(env);
@@ -1300,6 +1303,21 @@ const VERBS: Record<string, Verb> = {
     },
   },
   "commit plan": { help: "the uncommitted changes as logical commits in kitchen.config's [commit] form", opts: {} },
+  "doc render": {
+    help: "a Markdown file as one self-contained page in the docs' look, its diagrams drawn from the component library",
+    args: ["file"],
+    opts: { out: { type: "string", meta: "FILE", help: "where to write the page (default: beside it, as .html)" } },
+  },
+  "doc show": {
+    help: "render a Markdown file and show it on the canvas, replacing the window that showed it before",
+    args: ["file"],
+    opts: { frame: { type: "string", meta: "TITLE", help: "the frame to show it in (default: wherever nodeterm puts it)" } },
+  },
+  "doc check": {
+    help: "refuse Markdown that draws pictures by hand: diagrams come from the component library",
+    optional: "path",
+    opts: {},
+  },
   "commit apply": {
     help: "make the planned commits with explicit paths, through the repo's hooks; the first refusal stops the rest",
     opts: { plan: { type: "string", meta: "FILE", help: "an edited `commit plan --json` (- for stdin); default: the plan as it stands" } },
@@ -1331,7 +1349,7 @@ const synopsis = (name: string, v: Verb) => {
   const or = (g: string[]) => g.map((o, n) => (n ? `[--${o} ...]` : `--${o} ...`)).join(" ");
   return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [v.or ? `{${[words, ...v.or.map(or)].join(" | ")}}` : words] : [])].join(" ")}`;
 };
-const GROUPS = ["card", "station", "canvas", "results", "commit"];
+const GROUPS = ["card", "station", "canvas", "results", "commit", "doc"];
 const topUsage = (group?: string) => {
   const verbs = Object.entries(VERBS).filter(([k]) => !group || k.startsWith(`${group} `));
   const heads = [...new Set(verbs.map(([k]) => k.split(" ")[group ? 1 : 0]))];
@@ -1453,6 +1471,10 @@ export async function main(argv: string[]): Promise<number> {
   } else if (verb === "commit") {
     const r = await commit(sub, { plan: a.plan });
     env = envelope(name, r.exit, r.data, r.errors, r.sources);
+  } else if (verb === "doc") {
+    const file = a.positionals[0];
+    const r = sub === "render" ? await docRender(file, a.out) : sub === "show" ? await docShow(file, a.frame) : await docCheck(a.positionals);
+    env = envelope(name, r.exit, r.data, r.errors, []);
   }
   else if (verb === "hooks") env = a.runtime === "git" ? gitHooks(a.kitchen, a["dry-run"]) : hooks(a.kitchen, a["dry-run"]);
   else env = check(a.kitchen);

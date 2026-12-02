@@ -10,7 +10,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PeleError, render } from "pele";
+import { parse as parseYaml } from "yaml";
 import { parseGlossary } from "../js/glossary-parse.js";
+import { layers } from "../kit/layers.ts";
 
 const here = import.meta.dirname;
 // The real path: under --preserve-symlinks `here` runs through node_modules, which Eleventy's watcher ignores.
@@ -46,7 +48,15 @@ export function diagram(source, caption = "") {
     if (!(error instanceof PeleError)) throw error;
     throw new Error(`Diagram ${id} cannot be drawn: ${error.message}`);
   }
-  return figure(id, Math.ceil(result.width), result.svg, caption);
+  // Some of Pele's renderers (C4) drop accTitle and accDescr: put them back, so every diagram names itself.
+  let svg = result.svg;
+  if (!/<title[\s>]/.test(svg)) {
+    const said = (key) => source.match(new RegExp(`^\\s*${key}:\\s*(.+)$`, "m"))?.[1].trim();
+    const title = said("accTitle"), desc = said("accDescr");
+    if (title) svg = svg.replace(/^(<svg[^>]*>)/, `$1<title id="${id}-t">${escape(title)}</title>${desc ? `<desc id="${id}-d">${escape(desc)}</desc>` : ""}`)
+      .replace(/^<svg(?![^>]*aria-labelledby)/, `<svg aria-labelledby="${id}-t${desc ? ` ${id}-d` : ""}"`);
+  }
+  return figure(id, Math.ceil(result.width), svg, caption);
 }
 
 // The drawing scrolls inside its own box, so the figure's frame (Sketchbook's wobbly pen line and
@@ -83,10 +93,19 @@ export function drawing(source, caption = "", step = Infinity, file = "a drawing
   return figure(id, Math.ceil(width), svg, caption);
 }
 
+/** The component library: a fenced code block whose info string names one of these is drawn as a
+ *  figure instead of shown as code. `mermaid` covers the standard notations Pele draws (sequence,
+ *  C4 container, flowchart, state, swimlane and more); `layers` is drawn here from YAML. A new kind
+ *  of graphic is added to this table, never drawn by hand in a page. */
+export const components = {
+  mermaid: (source) => diagram(source),
+  layers: (source) => drawing(layers(parseYaml(source)).svg, "", Infinity, "a layers block"),
+};
+
 // Headings get ids, anchors and an "On this page" entry; tables, callouts and code blocks become
 // cards the Sketchbook scheme draws as sketched surfaces (`sk` means nothing in the other schemes).
 // Regexes over the Markdown's own HTML, not a parser: fine while pages stay plain.
-function shape(page) {
+export function shape(page) {
   const from = page.indexOf("<main>"), to = page.indexOf("</main>");
   if (from < 0 || to < 0) return page;
   let html = page.slice(from, to);
@@ -141,7 +160,7 @@ export default function design(config, options = {}) {
     markdown = md;
     const fence = md.renderer.rules.fence;
     md.renderer.rules.fence = (tokens, i, opts, env, self) =>
-      tokens[i].info.trim() === "mermaid" ? diagram(tokens[i].content) : fence(tokens, i, opts, env, self);
+      components[tokens[i].info.trim()]?.(tokens[i].content) ?? fence(tokens, i, opts, env, self);
   });
   // {% drawing "drawings/<page>/<name>.svg", "caption", step %}: a drawing made by hand; the
   // caption and the step (of a series, from 1) may be left out.

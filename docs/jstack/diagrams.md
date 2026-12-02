@@ -1,0 +1,115 @@
+---
+title: Drawing a page
+nav: Drawing a page
+summary: Every picture in these docs and in a kitchen's plans comes from one library. Write the data in a fenced block and the library draws it in the Sketchbook style, laid out for you. A new kind of picture is added to the library, never drawn by hand in a page.
+order: 8
+dog: sitting
+---
+
+Pages are Markdown. A picture is a fenced block whose name says what kind it is. The design package's component library draws it at build time, in whichever colour scheme the reader picks. `jstack doc show <file.md>` renders a plan or review the same way and puts it on your canvas. `jstack doc check` refuses a page that draws with raw `<svg>`, so every picture stays in the library.
+
+| Block | Draws | Use it for |
+|---|---|---|
+| `mermaid` with `sequenceDiagram` | A UML sequence diagram | Who asks whom, in order, and what comes back |
+| `mermaid` with `C4Container` | A container view (C4 model) | What a system holds, what sits outside it, and who calls what |
+| `mermaid` with `flowchart` | A flowchart | Steps and choices |
+| `layers` | Defence in depth (Swiss cheese model) | Which layer stops each way in |
+| `{% raw %}{% drawing "file.svg" %}{% endraw %}` | A drawing kept as its own file | Characters and scenes no data can describe |
+
+Pele draws the `mermaid` blocks, so any diagram it knows works: state, swimlane, timeline, kanban, architecture and more.
+
+## A sequence
+
+```text
+sequenceDiagram
+  accTitle: A sealed chef's tries
+  accDescr: The chef asks the sealed launcher to write a script and is told no such tool exists. It starts a card, and jstack builds the brief from the card. If the chef was started another way, it leaves a script in .scratch.
+  participant C as Chef
+  participant L as Sealed launcher
+  participant J as jstack
+  C->>L: write a script
+  L-->>C: no such tool
+  C->>J: start a card
+  J->>J: brief built from the card
+  alt chef started another way
+    C->>J: leaves a script in .scratch
+  end
+```
+
+```mermaid
+sequenceDiagram
+  accTitle: A sealed chef's tries
+  accDescr: The chef asks the sealed launcher to write a script and is told no such tool exists. It starts a card, and jstack builds the brief from the card. If the chef was started another way, it leaves a script in .scratch.
+  participant C as Chef
+  participant L as Sealed launcher
+  participant J as jstack
+  C->>L: write a script
+  L-->>C: no such tool
+  C->>J: start a card
+  J->>J: brief built from the card
+  alt chef started another way
+    C->>J: leaves a script in .scratch
+  end
+```
+
+## A container view
+
+```text
+C4Container
+  title What the sealed chef can reach
+  accTitle: What the sealed chef can reach
+  accDescr: Ben starts the executive chef, which runs in a sealed session and calls jstack.
+  Person(ben, "Ben", "decides what and why")
+  System_Boundary(session, "Sealed session") {
+    Container(chef, "Executive chef", "omp", "reads anything, acts through one tool")
+  }
+  System(jstack, "jstack", "cards, stations, landing")
+  Rel(ben, chef, "starts")
+  Rel(chef, jstack, "calls")
+```
+
+```mermaid
+C4Container
+  title What the sealed chef can reach
+  accTitle: What the sealed chef can reach
+  accDescr: Ben starts the executive chef, which runs in a sealed session and calls jstack.
+  Person(ben, "Ben", "decides what and why")
+  System_Boundary(session, "Sealed session") {
+    Container(chef, "Executive chef", "omp", "reads anything, acts through one tool")
+  }
+  System(jstack, "jstack", "cards, stations, landing")
+  Rel(ben, chef, "starts")
+  Rel(chef, jstack, "calls")
+```
+
+## Layers
+
+Each try names the layer that stops it, counting from 1. Set `caught: true` when the layer notices rather than blocks. The library places every label clear of every line.
+
+```text
+title: Two layers, each stopping a different way in
+layers: [Sealed launcher, Scratch audit]
+tries:
+  - { label: chef writes a script, stop: 1, note: no tool to do it }
+  - { label: chef asks an agent to write it, stop: 1, note: briefs come from the card }
+  - { label: chef started another way, stop: 2, caught: true, note: "caught: a fault, red on the health tab" }
+```
+
+```layers
+title: Two layers, each stopping a different way in
+layers: [Sealed launcher, Scratch audit]
+tries:
+  - { label: chef writes a script, stop: 1, note: no tool to do it }
+  - { label: chef asks an agent to write it, stop: 1, note: briefs come from the card }
+  - { label: chef started another way, stop: 2, caught: true, note: "caught: a fault, red on the health tab" }
+```
+
+## A drawing
+
+Pictures of people, places and things live as their own files in `docs/drawings/`, each with a `<title>` and a `<desc>`. A page shows one with the `drawing` shortcode. The executive chef's loop, from [How work moves](/jstack/executive-chef/):
+
+{% drawing "drawings/jstack/chef-loop.svg" %}
+
+## Adding a kind
+
+A new kind of picture goes into the library first: a function in `packages/design/kit/` that draws it from data, an entry in the `components` table in `packages/design/eleventy/index.js`, a test that its labels stay clear of its lines, and a section on this page. Then any page can use it.
