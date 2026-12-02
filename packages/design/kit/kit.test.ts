@@ -109,9 +109,9 @@ test("DOC-META-1 front matter becomes the title, one quiet line, and a details l
   assert.match(html, /<title>A plan<\/title>/);
   assert.match(html, /<h1[^>]*>.*A plan<\/h1>\s*<p class="lede">What it does\.<\/p>/s);
   const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(html)?.[1] ?? "";
-  assert.equal(text(summary), "Approved · MBT001 Not enforced yet · Revised 3 Dec, 9:05 am Details");
-  assert.match(summary, /<button[^>]+aria-label="Copy menu ID MBT001"><span translate="no">MBT001<\/span>/);
+  const line = /<span class="doc-meta-line">([\s\S]*?)<\/span><details>/.exec(html)?.[1] ?? "";
+  assert.equal(text(line), "Approved · MBT001 Not enforced yet · Revised 3 Dec, 9:05 am");
+  assert.match(line, /<button[^>]+aria-label="Copy menu ID MBT001"><span translate="no">MBT001<\/span>/);
   const fields = [...html.matchAll(/<dt>([^<]+)<\/dt><dd>(.*?)<\/dd>/g)].map(([, k, v]) => `${k}=${text(v)}`);
   assert.deepEqual(fields, ["Status=Draft Approved In progress Done", "Written=2 December 2026, 12:09 pm", "Revised=3 Dec, 9:05 am Second change. 2 Dec, 4:00 pm First change.", "Reviewed by=Someone else", "ticket=42"]);
   assert.match(html, /<li class="now" aria-current="step"><span><i aria-hidden="true"><\/i>Approved<\/span><\/li>/);
@@ -126,7 +126,7 @@ test("DOC-AGENT-1 an agent shows as its provider's mascot, its model in words an
   assert.deepEqual(["anthropic/claude-fable-5-2", "openai-codex/gpt-6.2-sol", "google/gemini-3-pro"].map(provider), ["anthropic", "openai", "other"]);
   assert.match(agentBadge({ model: "anthropic/claude-opus-5-5", effort: "xhigh" }), /aria-label="Claude"[\s\S]*>Opus 5\.5<[\s\S]*Extra high/);
   const html = renderPage("---\ntitle: T\nauthor: { by: Executive chef, model: anthropic/claude-opus-5-5, effort: high }\nreviewer: { by: Reviewer, model: openai-codex/gpt-5.6-sol, effort: xhigh }\n---\n", { base: root });
-  assert.match(/<summary>([\s\S]*?)<\/summary>/.exec(html)?.[1] ?? "", /aria-label="Claude"[\s\S]*>Opus 5\.5<[\s\S]*High/);
+  assert.match(/<span class="doc-meta-line">([\s\S]*?)<\/span><details>/.exec(html)?.[1] ?? "", /aria-label="Claude"[\s\S]*>Opus 5\.5<[\s\S]*High/);
   assert.match(html, /<dt>Written by<\/dt><dd><span class="agent-role">Executive chef<\/span><span class="agent"/);
   assert.match(html, /<dt>Reviewed by<\/dt><dd><span class="agent-role">Reviewer<\/span>[\s\S]*?aria-label="Codex"[\s\S]*?>5\.6 Sol<[\s\S]*?Extra high/);
 });
@@ -134,7 +134,7 @@ test("DOC-AGENT-1 an agent shows as its provider's mascot, its model in words an
 test("DOC-AGENT-2 any page can show an agent or a header from a fenced block", () => {
   const html = body(["```agent", "{ by: Reviewer, model: openai/o3, effort: medium }", "```", "", "```doc-meta", "status: Plan", "author: { model: anthropic/claude-opus-5-5 }", "```"].join("\n"), root);
   assert.match(html, /<span class="agent-role">Reviewer<\/span><span class="agent"[\s\S]*?aria-label="Codex"[\s\S]*?>o3<[\s\S]*?>Medium</);
-  assert.match(html, /<details class="doc-meta"><summary>[\s\S]*?Plan[\s\S]*?>Opus 5\.5</);
+  assert.match(html, /class="doc-meta-line">[\s\S]*?Plan[\s\S]*?>Opus 5\.5</);
   assert.doesNotMatch(html, /<pre/);
 });
 

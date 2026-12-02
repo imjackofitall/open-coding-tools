@@ -58,8 +58,7 @@ addEventListener("DOMContentLoaded", () => {
     const value = button.firstElementChild;
     const status = group.querySelector("[role=status]");
     let reset;
-    button.addEventListener("click", async (event) => {
-      event.preventDefault();
+    button.addEventListener("click", async () => {
       let state = "copied", message = "Copied";
       try {
         await navigator.clipboard.writeText(value.textContent);

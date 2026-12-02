@@ -316,8 +316,8 @@ main ol:not([class]) ol:not([class]) > li::before { content: counter(step) count
 /* A document's front matter, under its title. Small view: one quiet line (a status badge, a warning
    when it is not in force, its date, who it is for, and Details). Large view: Details opens a list of
    every field, label on the left, value on the right, a hairline between rows. */
-.doc-meta { margin: .9rem 0 2.2rem; padding-bottom: 1rem; border-bottom: 1px solid var(--hairline); }
-.doc-meta > summary { display: flex; align-items: flex-start; gap: .6rem; list-style: none; cursor: pointer; font-size: .93rem; color: var(--ink-soft, var(--secondary)); }
+.doc-meta { margin: .9rem 0 2.2rem; padding-bottom: 1rem; border-bottom: 1px solid var(--hairline); font-size: .93rem; color: var(--ink-soft, var(--secondary)); }
+.doc-meta summary { width: fit-content; margin: .35rem 0 0 auto; list-style: none; cursor: pointer; }
 .doc-meta .doc-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; min-width: 0; }
 .doc-meta .by { display: inline-flex; align-items: center; }
 .menu-id button { display: inline-flex; align-items: center; gap: .4rem; min-height: 28px; padding: 0 .4rem; border: 0; border-radius: 5px; background: transparent; box-shadow: none; color: var(--ink-soft, var(--secondary)); font: inherit; font-size: .85rem; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
@@ -327,20 +327,20 @@ main ol:not([class]) ol:not([class]) > li::before { content: counter(step) count
 .menu-id [data-state="copied"] svg { color: var(--success); }
 .menu-id [data-state="failed"] svg { color: var(--warning); }
 .menu-id [role="status"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.doc-meta > summary::-webkit-details-marker { display: none; }
+.doc-meta summary::-webkit-details-marker { display: none; }
 .doc-meta .badge { display: inline-flex; align-items: center; padding: .08rem .5rem; border-radius: 6px; font-size: .8rem; font-weight: 600; color: var(--ink, inherit); background: color-mix(in srgb, var(--success) 15%, var(--panel)); border: 1px solid color-mix(in srgb, var(--success) 45%, transparent); }
 .doc-meta .flag { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; color: var(--warning); }
 .doc-meta .flag::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
 .doc-meta .sep { opacity: .45; }
-.doc-meta .more { flex: none; margin-left: auto; padding-top: .15rem; display: inline-flex; align-items: center; gap: .45rem; font-size: .85rem; }
+.doc-meta .more { display: flex; align-items: center; gap: .45rem; font-size: .85rem; }
 .doc-meta .more::after { content: ""; width: .42rem; height: .42rem; margin-top: -.2rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform .15s ease, margin .15s ease; }
-.doc-meta[open] .more::after { margin-top: .2rem; transform: rotate(-135deg); }
-.doc-meta > summary:hover .more { color: var(--ink, inherit); }
+.doc-meta details[open] .more::after { margin-top: .2rem; transform: rotate(-135deg); }
+.doc-meta summary:hover { color: var(--ink, inherit); }
 .doc-meta .props { display: grid; grid-template-columns: 9.5rem 1fr; margin: 1rem 0 0; }
 .doc-meta .props dt, .doc-meta .props dd { margin: 0; padding: .6rem 0; border-top: 1px solid var(--hairline); }
 .doc-meta .props dt { font-size: .88rem; color: var(--ink-soft, var(--secondary)); }
 .doc-meta .props dd { font-size: .95rem; }
-@media (max-width: 560px) { .doc-meta .props { grid-template-columns: 1fr; } .doc-meta .props dd { border-top: 0; padding-top: 0; } .doc-meta .more { margin-left: 0; } }
+@media (max-width: 560px) { .doc-meta .props { grid-template-columns: 1fr; } .doc-meta .props dd { border-top: 0; padding-top: 0; } }
 :root[data-scheme="sketchbook"] .doc-meta { border-bottom: 1.5px dashed var(--ink-faint); }
 :root[data-scheme="sketchbook"] .doc-meta .badge { background: var(--mint); border: 1.5px solid var(--ink); color: var(--ink-on-pastel, var(--ink)); font-family: var(--font-round, inherit); }
 :root[data-scheme="sketchbook"] .doc-meta .flag { color: var(--ink); }

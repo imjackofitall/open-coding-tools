@@ -62,6 +62,9 @@ export function header(data: Record<string, unknown>): string {
   return out.join("\n");
 }
 
+// Requirement: DOCMETA-1 Copying a menu ID and opening Details are independent.
+// The copy button MUST sit outside the Details disclosure so both work independently with the keyboard.
+// Relied on: DOC-META-1 front matter becomes the title, one quiet line, and a details list: status as a lifecycle, times, and what changed each revision
 /** Two views of every field but the title and summary: one quiet line, and the list Details opens. */
 export function details(data: Record<string, unknown>): string {
   const keys = [...Object.keys(LABELS).filter((k) => k in data), ...Object.keys(data).filter((k) => !(k in LABELS) && !SKIP_IN_CARD[k])];
@@ -89,5 +92,5 @@ export function details(data: Record<string, unknown>): string {
       : escapeHtml(said(k, data[k]));
     return `<dt>${escapeHtml(LABELS[k] ?? k.replace(/[-_]/g, " "))}</dt><dd>${value}</dd>`;
   }).join("");
-  return `<details class="doc-meta"><summary>${small}<span class="more">Details</span></summary><dl class="props">${rows}</dl></details>`;
+  return `<div class="doc-meta">${small}<details><summary class="more">Details</summary><dl class="props">${rows}</dl></details></div>`;
 }
