@@ -12,7 +12,6 @@ dog: sitting
 |---|---|---|
 | Initiative | Goal | One of your goals. The board doesn't track goals. |
 | Epic | Menu | A big feature, split into cards. |
-| Epic's spec page | Spec sheet | The page you read and approve before a menu is built. |
 | Story | Card | One piece of work you sign off on its own. |
 | Sub-task | Slice | One cook's part of a card. |
 | Acceptance criteria | Checks | What proves a card is done. |
