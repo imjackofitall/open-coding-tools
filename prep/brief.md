@@ -4,7 +4,7 @@ The look and voice every Prep screen is reviewed against: paper and ink, pastels
 
 Prep is the setup of open-coding-tools. `prep/prep` copies jstack into a repo, wires the gates, builds the kitchen display and starts it, one real command at a time. It's drawn in the Sketchbook's pencil on dark paper, with Chipolata under the pass.
 
-This is the brief a TUI designer reviews Prep's screens against. The rules come from `plans/setup-tui-plan.md` (§5, §6, §11 to §16), `jstack/mascot/README.md` and the Sketchbook in `packages/design/`. The plan has the build detail. If this brief and the plan disagree, fix both in the same change.
+This is the brief a TUI designer reviews Prep's screens against. The rules come from `.plans/menus/MPT001-setup-tui-plan.md` (§5, §6, §11 to §16), `jstack/mascot/README.md` and the Sketchbook in `packages/design/`. The plan has the build detail. If this brief and the plan disagree, fix both in the same change.
 
 ## Frozen and open
 
@@ -49,7 +49,7 @@ node -e 'import("./prep/src/show/palette.js").then(({ palette, contrast }) => { 
 for h in $(sed -n '/^export const DAY/,/^export const NEON/p' prep/src/show/palette.js | rg -o '0x[0-9a-f]{6}' | sort -u | sed 's/0x//'); do rg -qi "#$h" packages/design/css || echo "not in Sketchbook: #$h"; done
 
 # The voice: prints nothing
-rg -n -i -w 'demoscene|cracktro|cracktros|warez|greets|greetz|presents|elite|leet|crew|scroller|hackers' prep/src plans/setup-tui-plan.md
+rg -n -i -w 'demoscene|cracktro|cracktros|warez|greets|greetz|presents|elite|leet|crew|scroller|hackers' prep/src .plans/menus/MPT001-setup-tui-plan.md
 ```
 
 ## The voice

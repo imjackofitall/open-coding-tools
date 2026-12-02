@@ -91,16 +91,28 @@ updates the relevant docs to explain how the finished work behaves.
 
 ## What's in the menu doc
 
-The executive chef can put the doc on your canvas with `jstack doc show <file.md>`. Use the Sketchbook
-layout: one highlighted word per heading, diagrams where they explain the design, and tables for paired
-facts or decisions. Keep these sections in order so you can find what you need without rereading the doc.
+Keep each menu's Markdown and rendered HTML together in `.plans/menus/`. Name both `ID-shortname`, for
+example `MBT001-faster-scripts.md` and `MBT001-faster-scripts.html`. The executive chef can show the menu
+on your canvas with `jstack doc show .plans/menus/MBT001-faster-scripts.md`.
 
-Give each plan a short, unique `key`, such as `M-01`. Keep it when the title or file name changes.
+Use the Sketchbook layout: one highlighted word per heading, diagrams where they explain the design,
+and tables for paired facts or decisions. Keep these sections in order so you can find what you need.
+
+Give each plan a short, unique menu ID, such as `MBT001`: `M` for menu, two letters for the topic, then
+three digits. Put it in the `key` field. Click it in the header to copy it. Keep it when the title or file name changes.
+Use a stable card ID such as `BT-3` and a stable slice ID such as `BT-3-S1` in the proposal.
+Keep both IDs when you reword or reorder the work.
 Whenever you name a model, include its effort. If the setting isn't known, say `unrecorded`.
+
+Write the **Description** first. When you tell the executive chef that you approve it, the agent
+records `approvals: { description: true }` in the front matter. That checks the Description circle
+and unlocks **Implementation**. In Markdown, start Implementation with `## ==Implementation==`.
+Explain how the agent proposes to do the work, then list the work items in order with a check for
+each. The agent adds `implementation: true` to `approvals` only when you explicitly approve that tab.
 
 | Section | What it says |
 |---|---|
-| Header | A title, one-line summary and quiet status line showing who it's for and who wrote it. Open Details for the plan key, lifecycle and revision history. |
+| Header | The title and one-line summary, then the status, menu ID and author. Open Details for the lifecycle and revision history. |
 | In one paragraph | What you want to change and why |
 | The problem | What goes wrong today, with real examples |
 | The design | How it will work, with the prototype, walkthrough or research that informed it |

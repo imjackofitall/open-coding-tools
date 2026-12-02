@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Measures the kitchen wave by wave, from its own records: the order's trail, the fault log, the cooks' pass and
 // stuck events, git, the cards' logs and omp's sessions. It scores the executive chef on the chef's five measures
-// (start to finish, autonomy, cost, rework, useless tests) and tests its hypotheses (plans/kitchen-and-team-order.md,
+// (start to finish, autonomy, cost, rework, useless tests) and tests its hypotheses (.plans/menus/MKT001-kitchen-and-team-order.md,
 // "The coordinator as an experiment"), so every number carries how it was counted and what it can't see.
 //
 //   node jstack/executive-chef/measure.ts [--order NAME] [--events DIR] [--json]
 //
 // Run from the kitchen's root, or a station's root, which measures the main checkout's: no station holds the
 // kitchen's private records. The trail and fault log come from kitchen.config [paths.shared] (`trail`, `faults`);
-// --order picks <trail>/<NAME>.tsv when the trail folder holds more than one. Events default to $COOK_ORCH/events,
+// --order picks <trail>/<NAME>.tsv; otherwise [display] measure_order fixes the comparison when the kitchen
+// tracks several orders. Events default to $COOK_ORCH/events,
 // the main checkout's, so a run from a station counts the kitchen's events, not the station's empty folder; with
 // no COOK_ORCH, to .scratch/orchestration/events. Plain Node 24, no dependencies: measure() is pure over parsed
 // records and the time it is given, and load() is the only part that reads files or runs git.
@@ -767,7 +768,7 @@ type Strings = Record<string, string>;
 /** The kitchen.config settings jstack's tools read. */
 export type KitchenConfig = {
   paths: { shared: Strings; local: Strings; private: string[] };
-  display: { rebuild?: string };
+  display: { rebuild?: string; measureOrder?: string };
   tests: { command?: string };
   team: { cook?: string };
 };
@@ -800,7 +801,7 @@ export function kitchenConfig(text: string): KitchenConfig {
   if (!Array.isArray(list) || list.some((p) => typeof p !== "string")) fail("[paths] private is not a list of paths");
   return {
     paths: { shared: strings("shared"), local: strings("local"), private: list },
-    display: { rebuild: str("display", "rebuild") },
+    display: { rebuild: str("display", "rebuild"), measureOrder: str("display", "measure_order") },
     tests: { command: str("tests", "command") },
     team: { cook: str("team", "cook") },
   };
@@ -866,10 +867,10 @@ export type Loaded = { records: Records; source: string; from: Record<Kind, stri
 export function load(root: string, opts: { order?: string; events: string }): Loaded {
   const config = path.join(root, "kitchen.config");
   if (!fs.existsSync(config)) throw new Error(`no kitchen.config in ${root}: run from the kitchen's root`);
-  const shared = kitchenConfig(fs.readFileSync(config, "utf8")).paths.shared;
+  const { paths: { shared }, display } = kitchenConfig(fs.readFileSync(config, "utf8"));
   for (const k of ["trail", "faults"]) if (!shared[k]) throw new Error(`kitchen.config [paths.shared] names no ${k}`);
 
-  const source = trailFile(path.join(root, shared.trail), opts.order);
+  const source = trailFile(path.join(root, shared.trail), opts.order ?? display.measureOrder);
   if (!fs.existsSync(source)) throw new Error(`no trail at ${source}`);
   const rows = readRows(source) as Row[];
   // Nothing writes the fault log before the first fault, so a kitchen without one has logged none.

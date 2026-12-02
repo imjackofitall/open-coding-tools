@@ -30,6 +30,8 @@ Each need comes from how the kitchen works: no agent polls another, and you neve
 
 On the canvas the executive chef sits top left, at the size you gave it, the largest window, and your view to its right: both are yours, and jstack never moves them or your notes. The cooks' areas go in a row below both, evenly spaced: jstack moves only the windows and frames it made.
 
+Run `jstack canvas tidy` from your terminal to close finished cooks in one batch and tidy the remaining windows. Nodeterm handles confirmation. This does not remove stations or close running cooks.
+
 Of the harness: the kitchen rules and skills from the repo (`AGENTS.md`, `worker.md`), so every cook follows the same ones; the kitchen's hooks, or an equivalent guard, before a tool runs; a model per cook, because a small slice doesn't need the largest model; and the station's sandbox.
 
 A kitchen names the commands that start its executive chef and cooks in `kitchen.config`'s `[team]`. jstack names neither layer, only what each must do.

@@ -281,6 +281,8 @@ test("BOARD-6 the live line says the card's cook, lane verdict and last logged s
   expect(liveOf(c, [cook], [plate])).toEqual({ text: "its cook is working: Write the parser (1 of 3) · independent check found issues", last: said });
   // No cook named for it: what its claims say.
   expect(liveOf(c, [{ ...cook, name: "line-1" }], [])).toEqual({ text: "claude is on it. 1 to check.", last: said });
+  expect(liveOf({ ...c, agent: "PS-4-S1" }, [], [{ ...plate, slice: "PS-4-S1", verdict: "BLOCKED" }]))
+    .toEqual({ text: "independent check blocked", last: said });
   expect(liveOf(card({ status: "idea", agent: null }), [], [])).toEqual({ text: null, last: null });
   const lines = ["suggested s1", "verified a2: fail", "added a3", "accepted s1", "moved to review", "suggested check s3", "suggested checks s1, s2", "accepted s2 as a1", "accepted s3 as a2, edited", "suggested checks s6, s7, s8, s9, s10; replaced s1, s3"];
   expect(lines.map(plainLog)).toEqual([

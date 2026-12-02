@@ -1,4 +1,4 @@
-// The kitchen's `kitchen.config` (plans/psstack-spec.md §4), as the display needs it: the [paths.shared] table,
+// The kitchen's `kitchen.config` (.plans/menus/MPS001-psstack-spec.md §4), as the display needs it: the [paths.shared] table,
 // the folders and files every station shares, relative to the repo root. Node has no TOML reader and one table
 // is not worth a dependency, so this is a small one, the subset jstack/hooks/no-paid-route.sh reads: tables,
 // dotted keys, strings, arrays and inline tables in full; any other value it checks the shape of and keeps as

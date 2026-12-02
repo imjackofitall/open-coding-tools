@@ -320,6 +320,13 @@ main ol:not([class]) ol:not([class]) > li::before { content: counter(step) count
 .doc-meta > summary { display: flex; align-items: flex-start; gap: .6rem; list-style: none; cursor: pointer; font-size: .93rem; color: var(--ink-soft, var(--secondary)); }
 .doc-meta .doc-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; min-width: 0; }
 .doc-meta .by { display: inline-flex; align-items: center; }
+.menu-id button { display: inline-flex; align-items: center; gap: .4rem; min-height: 28px; padding: 0 .4rem; border: 0; border-radius: 5px; background: transparent; box-shadow: none; color: var(--ink-soft, var(--secondary)); font: inherit; font-size: .85rem; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
+.menu-id button:hover { background: var(--panel); color: var(--ink, inherit); }
+.menu-id button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.menu-id button:not([data-state]) svg :not(.copy), .menu-id [data-state="copied"] svg :not(.copied), .menu-id [data-state="failed"] svg :not(.failed) { display: none; }
+.menu-id [data-state="copied"] svg { color: var(--success); }
+.menu-id [data-state="failed"] svg { color: var(--warning); }
+.menu-id [role="status"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .doc-meta > summary::-webkit-details-marker { display: none; }
 .doc-meta .badge { display: inline-flex; align-items: center; padding: .08rem .5rem; border-radius: 6px; font-size: .8rem; font-weight: 600; color: var(--ink, inherit); background: color-mix(in srgb, var(--success) 15%, var(--panel)); border: 1px solid color-mix(in srgb, var(--success) 45%, transparent); }
 .doc-meta .flag { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; color: var(--warning); }
@@ -339,18 +346,33 @@ main ol:not([class]) ol:not([class]) > li::before { content: counter(step) count
 :root[data-scheme="sketchbook"] .doc-meta .flag { color: var(--ink); }
 :root[data-scheme="sketchbook"] .doc-meta .flag::before { background: var(--apricot); box-shadow: 0 0 0 1.5px var(--ink); }
 :root[data-scheme="sketchbook"] .doc-meta .props dt, :root[data-scheme="sketchbook"] .doc-meta .props dd { border-top: 1px dashed var(--ink-faint); }
+
+/* A menu card shows its result; the slices and proof open on demand. */
+.plan-card { margin: 0 0 .65rem; border: 1px solid var(--hairline); border-radius: .75rem; background: var(--panel); }
+.plan-card > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .2rem .75rem; padding: .85rem 1rem; border-radius: inherit; cursor: pointer; list-style: none; }
+.plan-card > summary::-webkit-details-marker { display: none; }
+.plan-card > summary::after { content: ""; grid-area: 1 / 3; width: .45rem; height: .45rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
+.plan-card[open] > summary::after { transform: rotate(-135deg); }
+.plan-card > summary:hover { background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+.plan-card > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.plan-card-title { color: var(--primary); font-weight: 700; }
+.plan-card-count { color: var(--secondary); font-size: .82rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plan-card-result { grid-column: 1 / -1; color: var(--secondary); font-size: .9rem; }
+.plan-card > ul { margin: 0 1rem .9rem; padding: .75rem 0 0 1.25rem; border-top: 1px solid var(--hairline); }
+
 /* Status as a lifecycle: every stage in order, a line between them, the ones passed filled, the
    current one a pill. */
 .doc-meta .stages { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 0; margin: 0; padding: 0; list-style: none; font-size: .88rem; }
-.doc-meta .stages li { display: inline-flex; align-items: center; gap: .4rem; color: var(--ink-soft, var(--secondary)); }
+.doc-meta .stages li, .doc-meta .stages li > span { display: inline-flex; align-items: center; color: var(--ink-soft, var(--secondary)); }
+.doc-meta .stages li > span { gap: .4rem; }
 .doc-meta .stages li + li::before { content: ""; width: 1.6rem; margin: 0 .45rem; border-top: 1.5px solid var(--hairline); }
 .doc-meta .stages i { width: .6rem; height: .6rem; border-radius: 50%; border: 1.5px solid currentColor; }
-.doc-meta .stages .done { color: var(--ink, inherit); }
+.doc-meta .stages .done > span { color: var(--ink, inherit); }
 .doc-meta .stages .done i { background: currentColor; }
-.doc-meta .stages .now { padding: .12rem .6rem; border-radius: 6px; font-weight: 650; color: var(--ink, inherit); background: color-mix(in srgb, var(--success) 15%, var(--panel)); border: 1px solid color-mix(in srgb, var(--success) 45%, transparent); }
+.doc-meta .stages .now > span { padding: .12rem .6rem; border-radius: 6px; font-weight: 650; color: var(--ink, inherit); background: color-mix(in srgb, var(--success) 15%, var(--panel)); border: 1px solid color-mix(in srgb, var(--success) 45%, transparent); }
 .doc-meta .stages .now i { background: var(--success); border-color: var(--success); }
 :root[data-scheme="sketchbook"] .doc-meta .stages li + li::before { border-top: 1.5px dashed var(--ink-faint); }
-:root[data-scheme="sketchbook"] .doc-meta .stages .now { background: var(--mint); border: 1.5px solid var(--ink); color: var(--ink-on-pastel, var(--ink)); }
+:root[data-scheme="sketchbook"] .doc-meta .stages .now > span { background: var(--mint); border: 1.5px solid var(--ink); color: var(--ink-on-pastel, var(--ink)); }
 :root[data-scheme="sketchbook"] .doc-meta .stages .now i { background: var(--ink-on-pastel, var(--ink)); border-color: var(--ink-on-pastel, var(--ink)); }
 /* Revisions, newest first: when, then what changed. */
 .doc-meta .history { display: grid; gap: .55rem; margin: 0; padding: 0; list-style: none; }

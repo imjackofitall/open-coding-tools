@@ -21,7 +21,7 @@ const LABELS: Record<string, string> = {
   revision: "Why revised", reviewer: "Reviewed by", owner: "Owner", card: "Card",
 };
 // `enforced` only raises the quiet line's "Not enforced yet" flag; the lifecycle already says where a plan is.
-const SKIP_IN_CARD: Record<string, true> = { title: true, summary: true, swipe: true, enforced: true, lifecycle: true };
+const SKIP_IN_CARD: Record<string, true> = { title: true, summary: true, swipe: true, enforced: true, lifecycle: true, approvals: true, key: true, cards: true };
 // A plan's lifecycle, in order, like an epic's. A document can give its own as `lifecycle: [..]`.
 const STAGES = ["Draft", "Approved", "In progress", "Done"];
 // A date, or a date and a time (`2026-12-02 12:09`), as people say it: 2 December 2026, 12:09 pm, or
@@ -48,7 +48,7 @@ function lifecycle(data: Record<string, unknown>): string {
   const stages = Array.isArray(data.lifecycle) ? data.lifecycle.map(String) : STAGES;
   const at = stages.findIndex((s) => s.toLowerCase() === String(data.status).toLowerCase());
   if (at < 0) return `<span class="badge">${escapeHtml(String(data.status))}</span>`;
-  return `<ol class="stages">${stages.map((s, i) => `<li${i < at ? ' class="done"' : i === at ? ' class="now" aria-current="step"' : ""}><i></i>${escapeHtml(s)}</li>`).join("")}</ol>`;
+  return `<ol class="stages">${stages.map((s, i) => `<li${i < at ? ' class="done"' : i === at ? ' class="now" aria-current="step"' : ""}><span><i aria-hidden="true"></i>${escapeHtml(s)}</span></li>`).join("")}</ol>`;
 }
 
 /** The title and the summary, then the details. */
@@ -65,9 +65,14 @@ export function header(data: Record<string, unknown>): string {
 /** Two views of every field but the title and summary: one quiet line, and the list Details opens. */
 export function details(data: Record<string, unknown>): string {
   const keys = [...Object.keys(LABELS).filter((k) => k in data), ...Object.keys(data).filter((k) => !(k in LABELS) && !SKIP_IN_CARD[k])];
-  if (!keys.length) return "";
+  if (!keys.length && !data.key) return "";
   const line: string[] = [];
   if (data.status) line.push(`<span class="badge">${escapeHtml(String(data.status))}</span>`);
+  if (typeof data.key === "string" && data.key) {
+    const key = escapeHtml(data.key);
+    if (line.length) line.push('<span class="sep">·</span>');
+    line.push(`<span class="menu-id"><button type="button" title="Copy menu ID" aria-label="Copy menu ID ${key}"><span translate="no">${key}</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path class="copy" d="M5 11H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v2"/><rect class="copy" x="5" y="5" width="9" height="9" rx="1.5"/><path class="copied" d="m3 8 3 3 7-7"/><path class="failed" d="M8 3v6m0 3v.5"/></svg></button><span role="status"></span></span>`);
+  }
   if (notInForce(data.enforced)) line.push(`<span class="flag">Not enforced yet</span>`);
   const last = history(data.revised)[0];
   const when = last ? `Revised ${date(last.at, "short")}` : data.revised ? `Revised ${date(data.revised, "short")}` : data.updated ? `Updated ${date(data.updated, "short")}` : data.written ? `Written ${date(data.written, "short")}` : "";
@@ -75,6 +80,7 @@ export function details(data: Record<string, unknown>): string {
   const author = asAgent(data.author);
   if (author) quiet.push(`<span class="by">${agentBadge(author)}</span>`);
   const small = `<span class="doc-meta-line">${[...line, ...quiet.flatMap((t, i) => (i || line.length ? ['<span class="sep">·</span>', t] : [t]))].join("")}</span>`;
+  if (!keys.length) return `<div class="doc-meta">${small}</div>`;
   const rows = keys.map((k) => {
     const agent = asAgent(data[k]);
     const value = agent ? `${agent.by ? `<span class="agent-role">${escapeHtml(agent.by)}</span>` : ""}${agentBadge(agent)}`

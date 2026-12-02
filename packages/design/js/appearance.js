@@ -53,6 +53,32 @@ addEventListener("DOMContentLoaded", () => {
   const side = document.querySelector(".side");
   if (menu && side) menu.addEventListener("click", () => menu.setAttribute("aria-expanded", side.classList.toggle("open")));
 
+  for (const group of document.querySelectorAll(".menu-id")) {
+    const button = group.querySelector("button");
+    const value = button.firstElementChild;
+    const status = group.querySelector("[role=status]");
+    let reset;
+    button.addEventListener("click", async (event) => {
+      event.preventDefault();
+      let state = "copied", message = "Copied";
+      try {
+        await navigator.clipboard.writeText(value.textContent);
+      } catch {
+        state = "failed";
+        message = "Couldn’t copy";
+      }
+      button.dataset.state = state;
+      button.title = message;
+      status.textContent = message;
+      clearTimeout(reset);
+      reset = setTimeout(() => {
+        delete button.dataset.state;
+        button.title = "Copy menu ID";
+        status.textContent = "";
+      }, 2000);
+    });
+  }
+
   const links = [...document.querySelectorAll(".toc a")];
   const heads = links.map((a) => document.getElementById(a.hash.slice(1))).filter(Boolean);
   const toc = document.querySelector(".toc");

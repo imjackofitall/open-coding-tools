@@ -28,5 +28,3 @@ const subscribe = (on: () => void) => (addEventListener(TAKEN, on), () => remove
  *  held, so nothing flashes read only. */
 export const useOwner = () => useSyncExternalStore(subscribe, () => !!ownerKey(), () => true);
 
-/** What a page without the key says, and how to open it with one, in the chef's words: no paths. */
-export const READ_ONLY = "Read only. To make changes, open this page with dash open, or dash open --canvas in your canvas.";

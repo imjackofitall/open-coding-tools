@@ -115,9 +115,8 @@ test("PONYTAIL-1 every brief tells the cook to use the ponytail skill at full", 
 });
 
 test("the brief as sent and its check are kept in the order's records, in the main checkout", () => {
-  // The active order is the one <order>-order.md in plans/; other plans and the archive folder are not orders.
-  assert.deepEqual(activeOrders(["archive", "kitchen-and-team-order.md", "setup-tui-plan.md", "tui.md"]), ["kitchen-and-team"]);
-  assert.deepEqual(activeOrders(["b-order.md", "a-order.md"]), ["a", "b"]);
+  assert.deepEqual(activeOrders(["archive", "MKT001-kitchen-and-team-order.md", "MPT001-setup-tui-plan.md", "old-order.md"]), ["kitchen-and-team"]);
+  assert.deepEqual(activeOrders(["MBB001-b-order.md", "MAA001-a-order.md"]), ["a", "b"]);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "orders-"));
   try {
     fs.mkdirSync(path.join(root, "checks"));
@@ -381,6 +380,8 @@ test("COOK-4 with no nodeterm the cook runs in the background, its output logged
     fs.writeFileSync(path.join(root, ".gitignore"), ".scratch/\n.stations/\nkitchen.config\n");
     // The Ready card the cook works.
     fs.cpSync(fileURLToPath(new URL("../cli/fixtures/kitchen/.plans/", import.meta.url)), path.join(root, ".plans"), { recursive: true });
+    fs.mkdirSync(path.join(root, ".plans/menus"));
+    fs.writeFileSync(path.join(root, ".plans/menus/MKT001-kitchen-and-team-order.md"), "# Kitchen and team\n");
     git("add", "-A");
     git("commit", "-q", "--no-verify", "-m", "the kitchen");
     // The cook: says what it got, and stays long enough to be seen.
@@ -398,6 +399,7 @@ test("COOK-4 with no nodeterm the cook runs in the background, its output logged
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /in the background: no nodeterm here, so no canvas window/);
     assert.match(r.stdout, /^card +PS-13: took the card$/m);
+    assert.equal(fs.readFileSync(path.join(root, "work/orders/kitchen-and-team/checks/AL1.sh"), "utf8"), "true\n");
     const log = path.join(root, ".stations/AL1", LOG);
     assert.match(r.stdout, new RegExp(`^log +${log}$`, "m"));
     const said = `cook got @${path.join(root, ".scratch/orchestration/sent/AL1.md")}`;

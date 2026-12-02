@@ -31,6 +31,12 @@
 :root[data-scheme="sketchbook"] .dash .live.lost::before { display: none; }
 .dash .top .look { margin-left: .75rem; }
 
+/* One sticky notification, outside the flow so it does not move the Board. */
+.dash .read-only-toast { position: fixed; inset-block-start: 4.25rem; inset-inline-end: 1rem; z-index: 30; display: flex; align-items: center; gap: 1rem; max-width: calc(100% - 2rem); padding: .5rem .6rem .5rem .85rem; color: var(--primary); background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
+.dash .read-only-toast p { margin: 0; font-weight: 700; }
+.dash .read-only-toast .btn { min-inline-size: 32px; min-block-size: 32px; padding: .25rem; }
+:root[data-scheme="sketchbook"] .dash .read-only-toast { background: none; border: 0; box-shadow: none; }
+
 /* Modules: the docs' sidebar links (docs.css draws them and the current one), laid out as key,
    icon, name and badge. */
 .dash .tabs a { display: flex; align-items: center; gap: .6rem; }

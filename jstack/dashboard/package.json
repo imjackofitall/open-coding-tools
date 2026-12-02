@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "jstack's kitchen display: a local, abstract dashboard core and generic modules (plans/kitchen-display-plan.md).",
+  "description": "jstack's kitchen display: a local, abstract dashboard core and generic modules (.plans/menus/MKD001-kitchen-display-plan.md).",
   "scripts": {
     "dev": "NEXT_TELEMETRY_DISABLED=1 next dev -H 127.0.0.1 -p ${DASH_PORT:-3333}",
     "build": "NEXT_TELEMETRY_DISABLED=1 next build",

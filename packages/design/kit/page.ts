@@ -10,8 +10,16 @@ import { drawing, extend, shape } from "../eleventy/index.js";
 import { asAgent } from "./agents.ts";
 import { escapeHtml, frontMatter, header } from "./header.ts";
 
-// markdown-it ships no type declarations: this is the part used here.
-type Markdown = { render: (source: string) => string };
+// markdown-it ships no type declarations: these are the parts used here.
+type Token = { type: string; tag: string; level: number; content: string };
+type Environment = { base: string };
+type PlanApproval = { description: boolean; implementation: boolean };
+type Markdown = {
+  render: (source: string, env: Environment) => string;
+  parse: (source: string, env: Environment) => Token[];
+  options: object;
+  renderer: { render: (tokens: Token[], options: object, env: Environment) => string };
+};
 const MarkdownIt = createRequire(import.meta.url)("markdown-it") as new (options: { html: boolean; linkify: boolean }) => Markdown;
 
 const pkg = path.resolve(import.meta.dirname, "..");
@@ -24,6 +32,18 @@ const PAGE_CSS = [
   "header.top { justify-content: flex-end; }",
   // No side menu on a plan page, so a drawing wider than the docs column fits it instead of scrolling.
   "figure.diagram.wide .drawing { overflow: visible; } figure.diagram .drawing > svg { width: 100%; height: auto; } .scroll-hint { display: none; }",
+  ":root .doc-meta:has(+ .plan-tabs) { margin-bottom: .75rem; padding-bottom: 0; border-bottom: 0; }",
+  ".plan-tabs { display: flex; gap: clamp(.75rem, 3vw, 1.5rem); margin-bottom: 1.5rem; border-bottom: 1px solid var(--hairline); }",
+  ".plan-tabs > button { display: inline-flex; align-items: center; gap: .5rem; min-width: 0; padding: .65rem 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--secondary); font: inherit; text-align: left; cursor: pointer; }",
+  ".plan-tabs > button:not(:disabled):hover, .plan-tabs > button[aria-selected=true] { color: var(--primary); }",
+  ".plan-tabs > button:disabled { cursor: not-allowed; }",
+  ".plan-tabs > button[aria-selected=true] { border-bottom-color: var(--accent); font-weight: 650; }",
+  ".plan-tabs > button:focus-visible, main > [role=tabpanel]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }",
+  ".plan-stage { display: inline-grid; place-items: center; flex: none; width: 1.1em; height: 1.1em; border: 1.5px solid currentColor; border-radius: 50%; font-weight: 700; line-height: 1; }",
+  ".plan-stage.approved { color: var(--success); }",
+  "#plan-implementation > h2:first-child { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }",
+  "#plan-implementation > h3:nth-child(2) { margin-top: 0; }",
+  "#plan-implementation > details > summary { cursor: pointer; color: var(--secondary); }",
 ].join("\n");
 
 const layout = () => fs.readFileSync(path.join(pkg, "eleventy", "layout.njk"), "utf8");
@@ -41,10 +61,44 @@ export function css(files: string[]): string {
 
 /** The page's Markdown as HTML: component blocks drawn, drawings read from `base`. */
 export function body(markdown: string, base: string): string {
-  const md = extend(new MarkdownIt({ html: true, linkify: true }));
+  return renderMarkdown(markdown, base);
+}
+
+function renderMarkdown(markdown: string, base: string, plan?: PlanApproval): string {
+  const md: Markdown = extend(new MarkdownIt({ html: true, linkify: true }));
   const withDrawings = markdown.replace(/\{%\s*drawing\s+"([^"]+)"(?:\s*,\s*"([^"]*)")?(?:\s*,\s*(\d+))?\s*%\}/g, (_, file: string, caption = "", step?: string) =>
     drawing(fs.readFileSync(path.resolve(base, file), "utf8"), caption, step ? Number(step) : Infinity, file));
-  return md.render(withDrawings, { base });
+  const env = { base };
+  if (!plan) return md.render(withDrawings, env);
+
+  // Requirement: DOC-PLAN-1 Explicit Description approval unlocks Implementation
+  // A keyed plan SHALL open on Description, and Implementation content SHALL NOT appear in its preview until
+  // Description is approved. Writing a section or opening a tab is not an approval. Untabbed documents are unchanged.
+  // Relied on: DOC-PLAN-1 writing Implementation does not unlock it without Description approval
+  // Relied on: DOC-PLAN-1 approving Description unlocks Implementation without approving it
+  // Relied on: DOC-PLAN-1 an example in a code fence is not a written implementation
+  // Relied on: DOC-PLAN-1 green checks mean explicit approval and cannot skip stages
+  const tokens = md.parse(withDrawings, env);
+  const at = tokens.findIndex((t, i) => t.type === "heading_open" && t.tag === "h2" && t.level === 0
+    && /^(?:implementation|==implementation==)$/i.test(tokens[i + 1].content));
+  const description = at < 0 ? tokens : tokens.slice(0, at);
+  const proposal = at < 0 ? [] : tokens.slice(at);
+  const hasProposal = proposal.some((t) => t.type === "paragraph_open" || t.type === "table_open");
+  if ((plan.description || hasProposal) && !description.some((t) => t.type === "paragraph_open" || t.type === "table_open"))
+    throw new Error("Write the plan description before approving it or proposing implementation.");
+  if (plan.implementation && !plan.description) throw new Error("Approve Description before approving Implementation.");
+  if (plan.implementation && !hasProposal) throw new Error("Write Implementation before approving it.");
+  const [descriptionCircle, implementationCircle] = [plan.description, plan.implementation].map((approved) =>
+    `<span class="plan-stage${approved ? " approved" : ""}" aria-hidden="true">${approved ? "✓" : ""}</span>`);
+  return `<div class="plan-tabs" role="tablist" aria-label="Plan views" data-plan-tabs>
+<button type="button" role="tab" id="tab-description" aria-controls="plan-description" aria-selected="true" tabindex="0" aria-label="Description, ${plan.description ? "approved" : "not approved"}">${descriptionCircle}Description</button>
+<button type="button" role="tab" id="tab-implementation" aria-controls="plan-implementation" aria-selected="false" tabindex="-1" aria-label="Implementation, ${!plan.description ? "locked" : plan.implementation ? "approved" : "not approved"}"${plan.description ? "" : " disabled"}>${implementationCircle}Implementation</button>
+</div>
+<section id="plan-description" role="tabpanel" aria-labelledby="tab-description" tabindex="0">
+${md.renderer.render(description, md.options, env)}</section>
+<section id="plan-implementation" role="tabpanel" aria-labelledby="tab-implementation" tabindex="0" hidden>
+${plan.description ? hasProposal ? md.renderer.render(proposal, md.options, env) : "<p>Implementation has not been written yet.</p>" : ""}
+</section>`;
 }
 
 /** The whole page. `title` is the tab's title; the Markdown's own first heading is its heading. */
@@ -55,7 +109,13 @@ export function renderPage(markdown: string, opts: { base: string; title?: strin
   const { data, rest } = frontMatter(markdown);
   const title = opts.title ?? (data.title ? String(data.title) : undefined) ?? /^#\s+(.+)$/m.exec(rest)?.[1] ?? "Document";
   const js = (f: string) => fs.readFileSync(path.join(pkg, "js", f), "utf8");
-  const main = body(rest, opts.base);
+  const approval = data.approvals !== null && typeof data.approvals === "object" ? data.approvals : {};
+  const plan = typeof data.key === "string" && /^M[A-Z]{2}\d{3}$/.test(data.key) ? {
+    description: "description" in approval && approval.description === true,
+    implementation: "implementation" in approval && approval.implementation === true,
+  } : undefined;
+  const oldHeading = plan && !data.title ? /^\s*# +([^\r\n]+)(?:\r?\n|$)/.exec(rest) : null;
+  const main = renderMarkdown(oldHeading ? rest.slice(oldHeading[0].length) : rest, opts.base, plan);
   const page = `<!doctype html>
 <html lang="en" data-scheme="sketchbook" data-mode="light" data-store="${opts.store ?? "oct.docs"}">
 <head>
@@ -72,10 +132,11 @@ ${PAGE_CSS}</style>
 ${filters}
 <header class="top">${look}</header>
 <main>
-${header(data)}
+${header(oldHeading ? { ...data, title: oldHeading[1] } : data)}
 ${main}
 </main>
 <script>${js("appearance.js")}</script>${main.includes("data-prototype") ? `\n<script>${js("prototype.js")}</script>` : ""}
+${plan?.description ? `<script>${js("plan-tabs.js")}</script>` : ""}
 </body>
 </html>
 `;

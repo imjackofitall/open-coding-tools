@@ -399,6 +399,14 @@ function kitchen(faults: string | null = FAULTS) {
 // measure.ts on the kitchen in SCRATCH, plain or with --json.
 const runIn = (events: string, ...args: string[]) => execFileSync(process.execPath, [SCRIPT, ...args, "--events", events], { cwd: SCRATCH, encoding: "utf8" });
 
+test("a configured measurement stays on its order when another order starts, unless --order overrides it", () => {
+  const { events } = kitchen();
+  fs.copyFileSync(path.join(SCRATCH, "work/trail/order.tsv"), path.join(SCRATCH, "work/trail/next.tsv"));
+  fs.appendFileSync(path.join(SCRATCH, "kitchen.config"), '\n[display]\nmeasure_order = "order"\n');
+  assert.equal(JSON.parse(runIn(events, "--json")).source, "work/trail/order.tsv");
+  assert.equal(JSON.parse(runIn(events, "--json", "--order", "next")).source, "work/trail/next.tsv");
+});
+
 test("MEASURE-4 a fault row with too few columns is named by file and line, not counted", () => {
   const { events } = kitchen("id\tdate\tsource\tcause\nF1\t2026-01-01\tchef\tcheck-missed-it\nF2 no tabs\n");
   const json = JSON.parse(runIn(events, "--json"));

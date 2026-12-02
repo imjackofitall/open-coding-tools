@@ -7,14 +7,14 @@
 // open module took first (the board's `/` and a typed card id) is the module's.
 // The open module is in the hash (#ci), so a reload or a link keeps it.
 // Every write carries the owner key (owner.ts): `dash open` hands the page a one-time code for it, never the key.
-import { Puzzle } from "lucide-react";
+import { Puzzle, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DashConfig, ModuleDef, Sources, Written } from "../contract";
 import { Age, Badge, Empty, Missing } from "../ui/ui";
 import Appearance from "./appearance";
 import { fromHash, inField, keyAction, keyFor } from "./keys";
 import { reading, useLive, type Phase } from "./live";
-import { ownerKey, takeOwnerCode } from "./owner";
+import { ownerKey, takeOwnerCode, useOwner } from "./owner";
 import "./shell.css";
 
 // Loaded after the first paint, out of the initial JS: no tooltip is needed before a hover or focus.
@@ -54,6 +54,8 @@ export function Shell({ config, modules }: ShellProps) {
   const ids = config.modules;
   const [id, setId] = useState(ids[0]);
   const [query, setQuery] = useState("");
+  const [dismissed, setDismissed] = useState(false);
+  const readOnly = !useOwner();
   const search = useRef<HTMLInputElement>(null);
   const { seen, phase, at } = useLive(id);
 
@@ -127,6 +129,14 @@ export function Shell({ config, modules }: ShellProps) {
         <Status phase={phase} at={at} />
         <Appearance />
       </header>
+      {readOnly && !dismissed && (
+        <aside className="read-only-toast sk">
+          <p role="status">Read only</p>
+          <button className="btn small" type="button" aria-label="Dismiss notification" onClick={() => setDismissed(true)}>
+            <span><X size={16} aria-hidden /></span>
+          </button>
+        </aside>
+      )}
       <div className="wrap">
         <nav className="side tabs" aria-label="Modules">
           {/* The system's field: Sketchbook draws its edge. */}

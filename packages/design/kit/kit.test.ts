@@ -55,6 +55,40 @@ test("DOC-RENDER-1 a page is self-contained: fonts, styles and the appearance sw
   assert.match(html, /<title>Title<\/title>/);
 });
 
+const planDraft = "---\nkey: MBT001\ntitle: Menu\n";
+const planDescription = "\nThe reader's goal.\n";
+const planImplementation = "\n## ==Implementation==\n\nBuild a preview.\n\n### Work ==items==\n\n1. Verify the preview.\n";
+
+test("DOC-PLAN-1 writing Implementation does not unlock it without Description approval", () => {
+  const html = renderPage(planDraft + "---\n" + planDescription + planImplementation, { base: root });
+  assert.match(html, /<button[^>]+id="tab-description"[^>]+aria-selected="true"[^>]+aria-label="Description, not approved"[^>]*><span[^>]*><\/span>Description<\/button>/);
+  assert.match(html, /<button[^>]+id="tab-implementation"[^>]+aria-label="Implementation, locked"[^>]+disabled[^>]*><span[^>]*><\/span>Implementation<\/button>/);
+  assert.doesNotMatch(html, /Build a preview|Verify the preview/);
+});
+
+test("DOC-PLAN-1 approving Description unlocks Implementation without approving it", () => {
+  const html = renderPage(planDraft + "approvals: { description: true }\n---\n" + planDescription + planImplementation, { base: root });
+  assert.match(html, /aria-label="Description, approved"[^>]*><span[^>]*>✓<\/span>Description<\/button>/);
+  assert.match(html, /aria-label="Implementation, not approved"><span[^>]*><\/span>Implementation<\/button>/);
+  assert.match(html, /<section id="plan-implementation"[^>]* hidden>[\s\S]*?Build a preview\.[\s\S]*?Work <span class="swipe">items<\/span>[\s\S]*?Verify the preview\.[\s\S]*?<\/section>/);
+});
+
+test("DOC-PLAN-1 an example in a code fence is not a written implementation", () => {
+  const html = renderPage(planDraft + "approvals: { description: true }\n---\n" + planDescription + "\n```\n## Implementation\n```\n", { base: root });
+  assert.match(html, /<section id="plan-description"[^>]*>[\s\S]*?## Implementation[\s\S]*?<\/section>/);
+  assert.match(html, /<section id="plan-implementation"[^>]* hidden>\s*<p>Implementation has not been written yet\.<\/p>/);
+});
+
+test("DOC-PLAN-1 green checks mean explicit approval and cannot skip stages", () => {
+  const approved = planDraft + "approvals: { description: true, implementation: true }\n---\n";
+  const html = renderPage(approved + planDescription + planImplementation, { base: root });
+  assert.match(html, /aria-label="Implementation, approved"><span[^>]*>✓<\/span>Implementation<\/button>/);
+  assert.throws(() => renderPage(planDraft + "approvals: { implementation: true }\n---\n" + planDescription + planImplementation, { base: root }),
+    /Approve Description before approving Implementation/);
+  assert.throws(() => renderPage(approved + planDescription, { base: root }), /Write Implementation before approving it/);
+  assert.throws(() => renderPage(approved + "## The goal\n" + planImplementation, { base: root }), /Write the plan description before approving it/);
+});
+
 test("DOC-NO-RAW-SVG a page drawing with raw <svg> is refused, naming the file; code about svg is not", () => {
   const dir = tmp();
   const raw = path.join(dir, "raw.md"), quoted = path.join(dir, "quoted.md");
@@ -69,16 +103,18 @@ test("DOC-NO-RAW-SVG a page drawing with raw <svg> is refused, naming the file; 
 });
 
 test("DOC-META-1 front matter becomes the title, one quiet line, and a details list: status as a lifecycle, times, and what changed each revision", () => {
-  const md = "---\ntitle: A plan\nsummary: What it does.\nstatus: Approved\nenforced: false\nfor: Ben\nwritten: \"2026-12-02 12:09\"\nrevised:\n  - { at: \"2026-12-02 16:00\", what: First change. }\n  - { at: \"2026-12-03 09:05\", what: Second change. }\nreviewer: Someone else\nticket: 42\n---\n\n## Body\n";
+  const md = "---\nkey: MBT001\ntitle: A plan\nsummary: What it does.\nstatus: Approved\nenforced: false\nwritten: \"2026-12-02 12:09\"\nrevised:\n  - { at: \"2026-12-02 16:00\", what: First change. }\n  - { at: \"2026-12-03 09:05\", what: Second change. }\nreviewer: Someone else\nticket: 42\n---\n\n## Body\n";
   assert.equal(frontMatter(md).rest.trimStart().startsWith("## Body"), true);
   const html = renderPage(md, { base: root });
   assert.match(html, /<title>A plan<\/title>/);
   assert.match(html, /<h1[^>]*>.*A plan<\/h1>\s*<p class="lede">What it does\.<\/p>/s);
   const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-  assert.equal(text(/<summary>([\s\S]*?)<\/summary>/.exec(html)?.[1] ?? ""), "Approved Not enforced yet · Revised 3 Dec, 9:05 am · For Ben Details");
+  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(html)?.[1] ?? "";
+  assert.equal(text(summary), "Approved · MBT001 Not enforced yet · Revised 3 Dec, 9:05 am Details");
+  assert.match(summary, /<button[^>]+aria-label="Copy menu ID MBT001"><span translate="no">MBT001<\/span>/);
   const fields = [...html.matchAll(/<dt>([^<]+)<\/dt><dd>(.*?)<\/dd>/g)].map(([, k, v]) => `${k}=${text(v)}`);
-  assert.deepEqual(fields, ["Status=Draft Approved In progress Done", "For=Ben", "Written=2 December 2026, 12:09 pm", "Revised=3 Dec, 9:05 am Second change. 2 Dec, 4:00 pm First change.", "Reviewed by=Someone else", "ticket=42"]);
-  assert.match(html, /<li class="done"><i><\/i>Draft<\/li><li class="now" aria-current="step"><i><\/i>Approved<\/li><li><i><\/i>In progress<\/li>/);
+  assert.deepEqual(fields, ["Status=Draft Approved In progress Done", "Written=2 December 2026, 12:09 pm", "Revised=3 Dec, 9:05 am Second change. 2 Dec, 4:00 pm First change.", "Reviewed by=Someone else", "ticket=42"]);
+  assert.match(html, /<li class="now" aria-current="step"><span><i aria-hidden="true"><\/i>Approved<\/span><\/li>/);
   assert.match(body("```doc-meta\nstatus: Rejected\n```", root), /<dd><span class="badge">Rejected<\/span><\/dd>/, "a status outside the lifecycle is a plain badge");
   assert.doesNotMatch(html, /title: A plan/);
 });

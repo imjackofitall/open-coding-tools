@@ -1,7 +1,7 @@
 # @open-coding-tools/dashboard
 
 jstack's kitchen display: a local dashboard core and generic modules that a kitchen copies and configures.
-Design: `docs/jstack/dashboard.md`. Plan: `plans/kitchen-display-plan.md`.
+Design: `docs/jstack/dashboard.md`. Plan: `.plans/menus/MKD001-kitchen-display-plan.md`.
 
 It is being extracted from makersketch's dashboard. Every kitchen name, path, environment variable and the
 chef's name come from the kitchen's `dash.config.ts`, never from this code.

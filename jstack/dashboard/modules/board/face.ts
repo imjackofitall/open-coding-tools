@@ -171,11 +171,17 @@ export function plainLog(text: string): string {
  *  and the last step its log verbs wrote, in words. Pure. */
 export function liveOf(c: Card, cooks: readonly Cook[], plates: readonly Plate[]): Live {
   const id = c.id.toUpperCase();
-  const cook = cooks.find((k) => k.name.toUpperCase() === id);
-  const plate = plates.find((p) => p.slice.toUpperCase() === id);
+  const agent = c.agent?.toUpperCase();
+  const slice = agent?.startsWith(`${id}-S`) ? agent : undefined;
+  const matchesId = (name: string) => {
+    const key = name.toUpperCase();
+    return key === id || key === slice;
+  };
+  const cook = cooks.find((k) => matchesId(k.name));
+  const plate = plates.find((p) => matchesId(p.slice));
   const last = c.log.at(-1);
   const parts = [
-    cook ? `its cook is ${COOK_WORD[cook.state]}${cook.doing ? `: ${cook.doing}` : ""} (${cook.done} of ${cook.total})` : agentLine(c),
+    cook ? `its cook is ${COOK_WORD[cook.state]}${cook.doing ? `: ${cook.doing}` : ""} (${cook.done} of ${cook.total})` : plate ? null : agentLine(c),
     plate && `independent check ${VERDICT_WORD[plate.verdict]}`,
   ].filter((p): p is string => !!p);
   return { text: parts.join(" · ") || null, last: last ? { ...last, text: plainLog(last.text) } : null };

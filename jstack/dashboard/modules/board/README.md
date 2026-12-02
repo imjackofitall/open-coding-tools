@@ -10,13 +10,17 @@ after Health, so the display opens on it or one key from it. Every card is one m
 sets out. This module lays the cards out, posts the human's changes and reads the kitchen line beside them; the
 card reader, the rules and the writes are `core/cards`'.
 
+Menus are the documents in `<dir>/menus/`. They stay in Ideas until the Description is approved and an implementation
+is written, then in Review until you approve it. An approved menu is Ready until work starts, Doing while its cards
+are underway, and Done only when every card is Done. Approve the document, not the tile.
+
 ## What it shows
 
 - **The top bar**, one row from 1280 px wide: search (`/` puts the keyboard in it, Esc clears it, Enter on a
-  card's id jumps to it; the count of cards found shows inside it), the Area filter and **Needs me**, Sort
-  (priority, last changed, for you, title, size, id), **Compact** (on at first), **Done** (off at first) and
+  work item's ID jumps to it), the Menu and Area filters and **Needs me**, Sort (priority, last changed, for you,
+  title, size, id), **Compact** (on at first), **Done** (off at first) and
   **List**, then **New idea**. The browser keeps every choice; the search lasts the tab.
-- **Waiting on you**, above the lanes, never a lane: each card in Review (to mark Done), with a claimed
+- **Waiting on you**, above the lanes, never a lane: a menu awaiting implementation approval, each card in Review (to mark Done), a claimed
   check to sign off, with a suggestion to answer, an idea with a check (to mark Ready), or an idea an agent
   proposed that you have not given a priority (to refine or approve). One sentence says it all ("Mark 1 card
   Done, sign off 2 checks and answer 1 suggestion"), then one line a card: what it wants of you, its title, its id
@@ -38,18 +42,15 @@ card reader, the rules and the writes are `core/cards`'.
   its log verbs wrote, a check or suggestion never named by its id (BOARD-6). Its checks as segments, passed,
   claimed or failed; proposed checks are counted in "n for you" instead. Who is on it. With Compact off, the first
   paragraph of its words and its checks.
-- **In the kitchen**, a narrow panel beside the lanes, as makersketch puts Tests and builds: today's decisions,
-  the faults turned into kitchen changes and whether the hypotheses were measured; each cook, named by what it is
-  on, its state leading the line under the name (Working, Stuck, Idle, or Can't read its list) with its task in
-  progress and its last change in local time; and each slice's latest independent check. Cooks and plates are
-  named in words by their brief's title (line 1 of `<briefs>/<slice>.md`), else a plate by its lane row's words,
-  else "Work with no brief"; a role such as the coordinator by its role, its task under it. The slice code and
-  the commit come
-  after, small, never alone on a first line (BOARD-2, BOARD-3, BOARD-4, BOARD-8). Done and ended cooks and passed
-  plates fold away under one line each, and so does trouble on a slice no cook still works ("Earlier trouble"):
-  it was fixed or handed on. Beside the lanes from 1360 px wide, the panel ends at the window's foot and scrolls
-  on its own; narrower, it sits under the lanes.
-- **The list**, only by the List switch: a row a card, lane by lane (BOARD-5).
+- **Work in progress**, beside the lanes: active cooks and check issues first. Coordinator activity, earlier results
+  and today’s numbers are folded away. A cook on a menu slice links to that slice by its title and names its parent card.
+  Each cook shows its state and last change in local time. Checks show the latest verdict and commit for each
+  slice, with the name first, not the code. The panel scrolls beside the lanes from 1360 px wide and sits below
+  them on narrower screens.
+- **The list**, only by the List switch: expand a menu to see its cards, then expand a card to see its slices.
+  Cards without a menu still appear by lane.
+  Open a menu, card or slice to see its details beside the lanes. A card waiting on dependencies stays inside
+  its menu until it can move to Ready. Slices never have their own lane.
 - **An open card.** Its id and title stay at the top and its actions at the foot; only what is between scrolls,
   inside the card's frame. Done when comes first: each check, what holds it (a test or law that runs by itself,
   or you look when nothing automatic can), the agent's claim with its evidence, and your verdict. Under them, the
@@ -114,6 +115,7 @@ Read every 5 s, measure.ts every 60 s, each through an allowlisted command run f
 
 | Part | Source |
 |---|---|
+| menus | `<dir>/menus/<ID>-<name>.md`, the `board-menus` command; the menu's `cards` field names its stable Card and Slice IDs |
 | cards | `<dir>/<area>/cards/*.md`, the `cards` command (shared with verify) |
 | cooks | `[paths.shared] todos` (default `work/todos/`), the `agents-todos` command; `<events>/*.json`, each file's name, modified time and `result`, printed by `node -e` (`board-events`) |
 | lane verdicts | `[paths.shared] trail`, the `trail` command; `find <lanes> -mindepth 2 -maxdepth 2 -name verdict.md -exec grep -H --null -m 1 "" {} +` (`board-lanes`). A verdict file that lane rows cite in their evidence is the verdict of the slices those rows name |

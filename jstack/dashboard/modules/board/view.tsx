@@ -1,27 +1,24 @@
 "use client";
-// The board, the display's first screen, on makersketch's Board. One row of tools on top (search, filters,
-// Sort, Compact, Done, List, New idea), Waiting on you above the lanes, five lanes (Ideas, Ready, Doing, Review,
-// and Done behind its toggle), and the kitchen line in a narrow panel beside them: cooks, lane verdicts and today.
-// The list is a switch, never the default. Choices are kept per browser, the search per tab.
-// Keys: `/` searches, a card's id typed anywhere jumps to it, `n` adds an idea, Enter opens a card, `[` and `]`
+// The board's tools, Waiting on you, and its five lanes. Menu, Card and Slice relations open in the right rail;
+// otherwise the rail shows the kitchen line. Only the List switch changes lanes to a list.
+// Keys: `/` searches, an id typed anywhere jumps to it, `n` adds an idea, Enter opens an item, `[` and `]`
 // move it a lane, arrows move between cards; a card can be dragged to any lane. An open card shows the human's
 // words, what done means (each check with the agent's claim and the human's verdict), the agents' suggestions to
 // accept or reject, and the log. The rules (Ready needs a check, Done needs every check passed) are core/cards';
 // a refused write says why.
 import { Bot, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Ellipsis, Hand, Search, X } from "lucide-react";
-import { createContext, type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ViewProps, Written } from "../../core/contract";
 import { type Card, type Item, PRIORITIES, sizeOf, STATUSES, type Status, type Suggestion, suggestedChecks } from "../../core/cards";
 import { inField } from "../../core/shell/keys";
-import { READ_ONLY, useOwner } from "../../core/shell/owner";
+import { useOwner } from "../../core/shell/owner";
 import { Age, Missing } from "../../core/ui/ui";
 import {
   agentLine,
   asksOf,
   beside,
-  cardIdOf,
   clockTime,
   COOK_WORD,
   DEFAULT_PREFS,
@@ -50,6 +47,7 @@ import {
 import type { Board } from "./index";
 import { type Change, newSince, pressOf, refusal, said, stateOf } from "./history";
 import type { Line, Part } from "./line";
+import { exactWorkId, findWorkItems, indexWork, itemHref, itemMatches, MenuTile, WorkInspector, type WorkItem, WorkTree } from "./work-items-view";
 import "./board.css";
 
 type Write = ViewProps<Board>["write"];
@@ -70,6 +68,8 @@ const NONE: Record<Status, string> = {
 // was the default.
 const PREFS = "dash.board.2";
 const FIND = "dash.board.find";
+const MENU_SCOPE = "dash.board.menu";
+const NO_MENU = "-";
 /** When the chef last opened History, per browser: changes after it count as new in the top bar. */
 const HISTORY_SEEN = "dash.board.history-seen";
 /** The search filters once per burst of keys, as makersketch's does. */
@@ -81,12 +81,21 @@ const ASKS_SHOWN = 4;
 /** A lane verdict older than this is history, not news. */
 const DAY = 24 * 3_600_000;
 
-const at = (hash: string) => decodeURIComponent(/^#board\/(.+)$/.exec(hash)?.[1] ?? "") || null;
-const plain = (e: KeyboardEvent | globalThis.KeyboardEvent) => !(e.metaKey || e.ctrlKey || e.altKey);
+const at = (hash: string) => {
+  const id = /^#board\/([^/]+)$/.exec(hash)?.[1];
+  if (!id) return null;
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return null;
+  }
+};
+const plain = (e: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey">) => !(e.metaKey || e.ctrlKey || e.altKey);
 
 export default function BoardView({ section: s, write: send }: ViewProps<Board>) {
-  // The open card lives in the hash (#board/PS-12), so a link opens it and Back closes it.
+  // The selected work item lives in the hash, so a link opens it and Back closes it.
   const [open, setOpen] = useState<string | null>(null);
+  const [checks, setChecks] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [allAsks, setAllAsks] = useState(false);
   const [history, setHistory] = useState(false);
@@ -95,16 +104,19 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const [focus, setFocus] = useState<string | null>(null);
   const [over, setOver] = useState<Status | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
+  const [menuFilter, setMenuFilter] = useState("");
   const ro = !useOwner();
   // `find` is what the chef typed; `query` is what the board is filtered by, set once per burst of keys.
   const [find, setFind] = useState("");
   const [query, setQuery] = useState("");
-  const [missed, setMissed] = useState("");
+  const [resultsOpen, setResultsOpen] = useState(false);
   // The card a jump went to: drawn whatever the filters say, then focused and flashed.
   const [jumped, setJumped] = useState<{ id: string; n: number } | null>(null);
   const lanes = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const inspectorTitle = useRef<HTMLHeadingElement>(null);
+  const inspected = useRef<string | null>(null);
   const later = useRef<ReturnType<typeof setTimeout>>(undefined);
   const ids = useRef<string[]>([]);
   // Each card as its last write's reply left it, until the stream shows it as new or newer: the chef sees what he
@@ -116,9 +128,16 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     if (made.length) setFresh((m) => new Map([...m, ...made.map((c) => [c.id, c] as const)]));
     return r;
   };
-  const cards = s.ok ? latest(s.cards, fresh) : [];
+  const cards = useMemo(() => s.ok ? latest(s.cards, fresh) : [], [s, fresh]);
+  const work = useMemo(() => indexWork(s.menus ?? [], cards), [s.menus, cards]);
+  const selected = open ? work.byId.get(open) : undefined;
+  const selectedId = selected?.id;
+  const inspectedCard = selected?.kind === "Card" ? selected : selected?.kind === "Slice" ? selected.parent : undefined;
+  const scope = menuFilter === NO_MENU || work.byId.get(menuFilter)?.kind === "Menu" ? menuFilter : "";
   const unseen = newSince(s.history, historySeen);
-  ids.current = cards.map((c) => c.id);
+  const relatedIds = useRef(work.byId);
+  ids.current = work.ids;
+  relatedIds.current = work.byId;
 
   const set = (p: Partial<Prefs>) =>
     setPrefs((old) => {
@@ -128,9 +147,16 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
       } catch {}
       return next;
     });
+  const filterMenu = (id: string) => {
+    setJumped(null);
+    setMenuFilter(id);
+    try {
+      localStorage.setItem(MENU_SCOPE, id);
+    } catch {}
+  };
   const search = (text: string, now = false) => {
+    setJumped(null);
     setFind(text);
-    setMissed("");
     try {
       sessionStorage.setItem(FIND, text);
     } catch {}
@@ -138,23 +164,34 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     if (now) setQuery(text);
     else later.current = setTimeout(() => setQuery(text), SEARCH_MS);
   };
-  const jump = (id: string) => setJumped((j) => ({ id, n: (j?.n ?? 0) + 1 }));
+  const jump = (id: string) => {
+    if (relatedIds.current.has(id)) {
+      const href = itemHref(id);
+      if (location.hash === href) inspectorTitle.current?.focus();
+      else location.hash = href;
+    } else setJumped((j) => ({ id, n: (j?.n ?? 0) + 1 }));
+  };
 
   useEffect(() => {
     try {
       setPrefs(readPrefs(localStorage.getItem(PREFS)));
+      setMenuFilter(localStorage.getItem(MENU_SCOPE) ?? "");
       const f = sessionStorage.getItem(FIND) ?? "";
       setFind(f);
       setQuery(f);
       setHistorySeen(Number(localStorage.getItem(HISTORY_SEEN)) || 0);
     } catch {}
-    const read = () => setOpen(at(location.hash));
+    const read = () => {
+      setOpen(at(location.hash));
+      setChecks(null);
+    };
     let typed = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
     // In the capture phase, so the shell's keys (digits open modules, / searches them) see these as taken.
     const key = (e: globalThis.KeyboardEvent) => {
       if (!plain(e) || inField(e.target) || document.querySelector("dialog[open]")) return;
       if (e.key === "/") return (e.preventDefault(), field.current?.focus());
+      if (e.key === "Escape" && inspectorTitle.current && !document.querySelector(".board-pop")) return (e.preventDefault(), (location.hash = "board"));
       if (e.key.length !== 1) return;
       clearTimeout(timer);
       if (!typed && e.key === "n") return (e.preventDefault(), setAdding(true));
@@ -178,6 +215,15 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     if (focus && !open) lanes.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(focus)}"]`)?.focus();
   }, [s, focus, open]);
 
+  useEffect(() => {
+    if (selectedId) inspectorTitle.current?.focus();
+    else if (!open && inspected.current) {
+      const id = CSS.escape(inspected.current);
+      (wrap.current?.querySelector<HTMLElement>(`[data-id="${id}"], [data-work-link="${id}"]`) ?? field.current)?.focus();
+    }
+    inspected.current = selectedId ?? null;
+  }, [selectedId, open]);
+
   // A jump lands once the card is drawn: in view, focused and flashed.
   useEffect(() => {
     if (!jumped) return;
@@ -187,7 +233,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     el.focus({ preventScroll: true });
     el.classList.add("flash");
     const t = setTimeout(() => el.classList.remove("flash"), 1600);
-    return () => clearTimeout(t);
+    return () => (clearTimeout(t), el.classList.remove("flash"));
   }, [jumped]);
 
   // A long lane, and the kitchen panel, scroll on their own and end at the window's foot, so nothing on the first
@@ -215,15 +261,17 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     seen.observe(document.body);
     addEventListener("resize", fit);
     return () => (seen.disconnect(), removeEventListener("resize", fit));
-  }, []);
+  }, [!!selected]);
 
   const show = (id: string | null) => {
     if (!id && open) setFocus(open);
-    location.hash = id ? `board/${encodeURIComponent(id)}` : "board";
+    location.hash = id ? itemHref(id) : "board";
   };
   const move: Move = async (c, to) => {
     if (!to || to === c.status) return;
-    if (ro) return setSaid({ text: READ_ONLY, bad: true });
+    const item = work.byId.get(c.id);
+    if (item?.kind === "Card" && item.deferred) return;
+    if (ro) return;
     setFocus(c.id);
     // An idea moved to Ready is approved: its proposed checks become the chef's in the same step.
     if (c.status === "idea" && to === "ready") {
@@ -235,11 +283,12 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   };
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-card]");
-    const c = el && cards.find((x) => x.id === el.dataset.id);
-    // Only a card itself: Enter on a control inside it presses that control.
-    if (!el || el !== e.target || !c || !plain(e) || e.shiftKey) return;
-    if (e.key === "Enter") return (e.preventDefault(), show(c.id));
-    if (e.key === "[" || e.key === "]") return (e.preventDefault(), void move(c, beside(c, e.key === "[" ? -1 : 1)));
+    // Enter on a control inside a tile presses that control.
+    if (!el || el !== e.target || !plain(e) || e.shiftKey || !el.dataset.id) return;
+    const id = el.dataset.id;
+    if (e.key === "Enter") return (e.preventDefault(), show(id));
+    const c = work.cardsById.get(id);
+    if (c && (e.key === "[" || e.key === "]")) return (e.preventDefault(), void move(c, beside(c, e.key === "[" ? -1 : 1)));
     const next = step(el, e.key);
     if (next === undefined) return;
     e.preventDefault();
@@ -249,7 +298,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const drop = (to: Status, e: DragEvent) => {
     e.preventDefault();
     setOver(null);
-    const c = cards.find((x) => x.id === e.dataTransfer.getData("text/plain"));
+    const c = work.cardsById.get(e.dataTransfer.getData("text/plain"));
     if (c) void move(c, to);
   };
   const copy = (text: string, what: string) =>
@@ -260,64 +309,101 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
 
   const words = wordsOf(query);
   const areas = [...new Set(cards.map((c) => c.area))].sort();
-  const filtered = !!(prefs.area || prefs.needs);
-  // An archived card is drawn only when the archive is shown, a search finds it, or a jump goes to it.
-  const keep = (c: Card) =>
-    c.id === jumped?.id || ((!c.archived || prefs.archived || words.length > 0) && matches(c, words) && (!prefs.area || c.area === prefs.area) && (!prefs.needs || asksOf(c).length > 0));
-  const shown = sortCards(cards.filter(keep), prefs.sort);
+  const filtered = !!(scope || prefs.area || prefs.needs);
+  const laneCards = cards.filter((c) => {
+    const item = work.byId.get(c.id);
+    return item?.kind !== "Card" || !item.deferred;
+  });
+  const exactQuery = words.length > 0 ? exactWorkId(query, work.ids) : null;
+  const finds = (item: { id: string; title: string }) => !words.length || (exactQuery ? item.id === exactQuery : itemMatches(item, words));
+  const shown = sortCards(laneCards.filter((c) => {
+    if (c.id === jumped?.id) return true;
+    if ((c.archived && !prefs.archived && !words.length) || (prefs.area && c.area !== prefs.area) || (prefs.needs && !asksOf(c).length)) return false;
+    const item = work.byId.get(c.id);
+    const parent = item?.kind === "Card" ? item.menu : null;
+    if (scope && scope !== (parent?.id ?? NO_MENU)) return false;
+    if (!words.length) return true;
+    return (exactQuery ? c.id === exactQuery : matches(c, words)) ||
+      (item?.kind === "Card" && (item.slices.some(finds) || finds(item.menu)));
+  }), prefs.sort);
+  const menuItems = work.items.filter((m) =>
+    (!scope || m.id === scope) && (!prefs.area || m.cards.some((c) => c.live?.area === prefs.area)) &&
+    (finds(m) || m.cards.some((c) => finds(c) || c.slices.some(finds))),
+  );
+  const menuReviews = menuItems.filter((m) => m.lane === "review");
+  const shownMenus = prefs.needs ? menuReviews : menuItems;
   const strip = waitingOnYou(shown);
-  const eyes = s.ok ? eyesOf(s.cards) : 0;
-  // Done is drawn while its toggle is on, while a search finds a card in it, and for a jump to one of its cards.
-  const doneShown = prefs.done || shown.some((c) => c.status === "done" && (words.length > 0 || c.id === jumped?.id));
+  const asks = [
+    ...menuReviews.map((m) => ({ id: m.id, title: m.title, what: "Review implementation" })),
+    ...strip.map((c) => ({ id: c.id, title: c.title, what: asksOf(c).map((a) => a.what).join("; ") })),
+  ];
+  const todo = todoOf(strip);
+  const eyes = eyesOf(laneCards);
+  // Searches and jumps include Done, even while its toggle is off.
+  const doneShown = prefs.done || shown.some((c) => c.status === "done" && (words.length > 0 || c.id === jumped?.id)) ||
+    (words.length > 0 && shownMenus.some((m) => m.lane === "done")) ||
+    (selected?.kind === "Menu" ? selected.lane === "done" : inspectedCard?.live?.status === "done");
   const lanesShown = STATUSES.filter((st) => st !== "done" || doneShown);
+  const menuList = prefs.view === "list" && prefs.needs
+    ? menuItems.filter((m) => m.lane === "review" || shown.some((c) => m.cards.some((child) => child.id === c.id)))
+    : menuItems;
+  const ordinaryList = prefs.view === "list"
+    ? lanesShown.flatMap((st) => shown.filter((c) => c.status === st && !work.byId.has(c.id)))
+    : [];
   const line = s.line;
   const live = (c: Card) => liveOf(c, line?.cooks.ok ? line.cooks.value : [], line?.plates.ok ? line.plates.value : []);
-  const face = (c: Card, tab: boolean) => <Face key={c.id} c={c} tab={tab} compact={prefs.compact} live={live(c)} onOpen={show} onMove={move} onMenu={menu} />;
+  const face = (c: Card, tab: boolean) => {
+    const item = work.byId.get(c.id);
+    return <Face key={c.id} c={c} parent={item?.kind === "Card" ? item.menu.id : undefined} current={c.id === selectedId} tab={tab} compact={prefs.compact} live={live(c)} onOpen={show} onMove={move} onMenu={menu} />;
+  };
   /** The card's More menu: copy its id or path, or (the chef's, with the owner key) archive it or bring it back. */
   const menu = async (c: Card, what: More) => {
     if (what === "id" || what === "path") return void (what === "id" ? copy(c.id, c.id) : copy(c.file, `${c.id}'s path`));
-    if (ro) return setSaid({ text: READ_ONLY, bad: true });
+    if (ro) return;
     const r = await write("archive", { id: c.id, seen: c.updated, archived: what === "archive" });
     setSaid(r.ok ? { text: what === "archive" ? `Archived ${c.id}. Show it with Archived, or find it by search.` : `Brought ${c.id} back.` } : { text: `${c.id} not changed: ${r.why}`, bad: true });
   };
-  const card = open ? cards.find((c) => c.id === open) : undefined;
+  const card = selected
+    ? inspectedCard && checks === inspectedCard.id && !inspectedCard.deferred ? inspectedCard.live : undefined
+    : open ? work.cardsById.get(open) : undefined;
+  const results = resultsOpen && find.trim() ? findWorkItems(find, work) : null;
   const none = words.length ? " for this search" : filtered ? " with these filters" : "";
 
   return (
     <ReadOnly.Provider value={ro}>
       {s.ok && s.problems.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
+      {s.menuProblems?.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
       {/* One row in four groups: find a card, filter the cards, choose how they are shown, make one. */}
       <div className="board-bar" role="toolbar" aria-label="Find, filter and view the board">
         <form
           className="board-group"
           role="search"
+          onFocus={() => setResultsOpen(true)}
+          onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setResultsOpen(false)}
           onSubmit={(e) => {
             e.preventDefault();
-            search(find, true);
-            const id = cardIdOf(find, ids.current);
-            if (id) jump(id);
-            else if (/^[a-z]+-?\d+$/i.test(find.trim())) setMissed(find.trim().toUpperCase());
+            const [found, next] = findWorkItems(find, work);
+            if (found && !next) {
+              const id = found.id;
+              search(work.byId.has(id) ? "" : find, true);
+              setResultsOpen(false);
+              jump(id);
+            } else search(find, true);
           }}
         >
           <label className="board-find">
             <Search aria-hidden size={16} />
             <input
               ref={field}
-              aria-label="Search cards, Done included"
+              aria-label="Search work items by title or ID"
               aria-keyshortcuts="/"
               value={find}
-              onChange={(e) => search(e.target.value)}
+              onChange={(e) => (setResultsOpen(true), search(e.target.value))}
               onKeyDown={(e) => e.key === "Escape" && (find ? search("", true) : e.currentTarget.blur())}
-              placeholder="Search cards"
+              placeholder="Search work items"
               autoComplete="off"
               spellCheck={false}
             />
-            {/* Inside the field, so a count never widens the bar onto a second row. */}
-            {words.length > 0 && (
-              <span className="board-count" role="status">
-                {shown.length === 1 ? "1 card" : `${shown.length} cards`}
-              </span>
-            )}
             {find ? (
               <button type="button" className="board-clear" aria-label="Clear search" onClick={() => (search("", true), field.current?.focus())}>
                 <X aria-hidden size={14} strokeWidth={2.4} />
@@ -326,9 +412,32 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
               <kbd aria-hidden>/</kbd>
             )}
           </label>
-          {missed && <span className="board-said bad">No card {missed}</span>}
+          {results && (
+            <div className="board-results">
+              <p className="board-none" role="status">{results.length ? `${results.length} ${results.length === 1 ? "match" : "matches"}` : "No work items match."}</p>
+              {results.length > 0 && <ul className="board-work-rows" aria-label="Search results">{results.map((item) => (
+                <li key={item.id}>
+                  <a href={itemHref(item.id)} onClick={(e) => {
+                    if (!plain(e) || e.shiftKey) return;
+                    e.preventDefault();
+                    search("", true);
+                    setResultsOpen(false);
+                    if (work.byId.has(item.id)) jump(item.id);
+                    else show(item.id);
+                  }}>
+                    <b>{item.title}</b><span className="board-work-meta">{item.kind} <code>{item.id}</code></span>
+                  </a>
+                </li>
+              ))}</ul>}
+            </div>
+          )}
         </form>
         <div className="board-group" role="group" aria-label="Filter">
+          {work.items.length > 0 && <Menu label="Menu filter" value={scope} options={[
+            { value: "", label: "All menus" },
+            ...work.items.map((m) => ({ value: m.id, label: m.id })),
+            { value: NO_MENU, label: "No menu" },
+          ]} onChange={filterMenu} />}
           <Menu label="Area" value={prefs.area} options={[{ value: "", label: "Every area" }, ...areas.map((a) => ({ value: a, label: a }))]} onChange={(area) => set({ area })} />
           <Toggle on={prefs.needs} onChange={(needs) => set({ needs })}>
             Needs me
@@ -337,7 +446,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
             Archived
           </Toggle>
           {filtered && (
-            <button type="button" className="board-link" onClick={() => set({ area: "", needs: false })}>
+            <button type="button" className="board-link" onClick={() => (filterMenu(""), set({ area: "", needs: false }))}>
               Clear filters
             </button>
           )}
@@ -376,15 +485,10 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
           </button>
         </div>
       </div>
-      {ro && (
-        <div className="note sk callout" role="note">
-          <p>{READ_ONLY}</p>
-        </div>
-      )}
       <p className={`board-said${said?.bad ? " bad" : ""}`} role="status">
         {said?.text}
       </p>
-      <div className={`board-wrap${line ? " with-line" : ""}`} ref={wrap}>
+      <div className={`board-wrap${line || selected ? " with-line" : ""}`} ref={wrap}>
         <div className="board-main" onKeyDown={keys}>
           {!s.ok ? (
             s.pending ? (
@@ -394,46 +498,53 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
             )
           ) : (
             <>
-              {/* What needs the chef, each card also in its own lane below. Never a lane. */}
-              <section className={`board-strip${strip.length ? "" : " none"}`} aria-labelledby="board-waiting">
+              {/* What needs the chef: the work items are also in their own lanes. */}
+              <section className={`board-strip${asks.length ? "" : " none"}`} aria-labelledby="board-waiting">
                 <h2 id="board-waiting">
-                  <Hand aria-hidden size={20} strokeWidth={2} /> Waiting on you <span className="count">{strip.length}</span>
+                  <Hand aria-hidden size={20} strokeWidth={2} /> Waiting on you <span className="count">{asks.length}</span>
                 </h2>
                 {eyes > 0 && (
                   <p className="board-meta">
                     {eyes === 1 ? "1 check waits" : `${eyes} checks wait`} on your eyes: no command can prove {eyes === 1 ? "it" : "them"}.
                   </p>
                 )}
-                {strip.length ? (
+                {asks.length ? (
                   <>
-                    <p className="board-todo">{todoOf(strip)}.</p>
+                    {menuReviews.length > 0 && <p className="board-todo">Review {menuReviews.length === 1 ? "1 menu implementation" : `${menuReviews.length} menu implementations`}.</p>}
+                    {todo && <p className="board-todo">{todo}.</p>}
                     {/* One line a card, in words: what it wants, then its title, its id last. The card itself is in
                         its lane, so its face is not drawn twice. The first rows, then the rest on asking. */}
                     <ul className="board-asks-list">
-                      {(allAsks ? strip : strip.slice(0, ASKS_SHOWN)).map((c) => (
-                        <li key={c.id}>
-                          <button type="button" className="board-ask" onClick={() => show(c.id)}>
-                            <b>{asksOf(c).map((a) => a.what).join("; ")}</b> {c.title} <code className="board-id">{c.id}</code>
+                      {(allAsks ? asks : asks.slice(0, ASKS_SHOWN)).map((item) => (
+                        <li key={item.id}>
+                          <button type="button" className="board-ask" onClick={() => show(item.id)}>
+                            <b>{item.what}</b> {item.title} <code className="board-id">{item.id}</code>
                           </button>
                         </li>
                       ))}
                     </ul>
-                    {strip.length > ASKS_SHOWN && (
+                    {asks.length > ASKS_SHOWN && (
                       <button type="button" className="board-link" onClick={() => setAllAsks(!allAsks)}>
-                        {allAsks ? "Show fewer" : `Show all ${strip.length}`}
+                        {allAsks ? "Show fewer" : `Show all ${asks.length}`}
                       </button>
                     )}
                   </>
                 ) : (
-                  <p className="board-none">Nothing waits on you{none}: no card to approve or mark Done, no check to accept or sign off, no suggestion to answer.</p>
+                  <p className="board-none">Nothing waits on you{none}: no implementation to review, no card to approve or mark Done, no check to accept or sign off, no suggestion to answer.</p>
                 )}
               </section>
               {prefs.view === "list" ? (
-                <List cards={lanesShown.flatMap((st) => shown.filter((c) => c.status === st))} onOpen={show} />
+                <>
+                  {menuList.length > 0 && <WorkTree items={menuList} current={selectedId ?? null} searching={words.length > 0} />}
+                  {ordinaryList.length > 0 && <List cards={ordinaryList} onOpen={show} />}
+                  {!menuList.length && !ordinaryList.length && <p className="board-none">No work items{none}.</p>}
+                </>
               ) : (
                 <div className="board-lanes" ref={lanes} style={{ "--lanes": lanesShown.length } as CSSProperties}>
                   {lanesShown.map((st) => {
                     const here = shown.filter((c) => c.status === st);
+                    const menus = shownMenus.filter((m) => m.lane === st);
+                    const count = here.length + menus.length;
                     return (
                       <section
                         key={st}
@@ -444,9 +555,14 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
                         onDrop={(e) => drop(st, e)}
                       >
                         <h2 id={`board-${st}`}>
-                          {LANE_NAMES[st]} <span className="count">{here.length}</span>
+                          {LANE_NAMES[st]} <span className="count">{count}</span>
                         </h2>
-                        {here.length ? <ul data-lane={st}>{here.map((c, n) => face(c, n === 0))}</ul> : <p className="board-none">{none ? `Nothing here${none}.` : NONE[st]}</p>}
+                        {count ? (
+                          <ul data-lane={st}>
+                            {menus.map((m, n) => <MenuTile key={m.id} item={m} tab={n === 0} current={selectedId === m.id} />)}
+                            {here.map((c, n) => face(c, n === 0 && !menus.length))}
+                          </ul>
+                        ) : <p className="board-none">{none ? `Nothing here${none}.` : NONE[st]}</p>}
                       </section>
                     );
                   })}
@@ -455,7 +571,8 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
             </>
           )}
         </div>
-        {line && <Kitchen line={line} at={s.at} />}
+        {selected ? <WorkInspector item={selected} line={line} titleRef={inspectorTitle} onClose={() => show(null)} onChecks={setChecks} /> :
+          line && <Kitchen line={line} at={s.at} work={work.byId} />}
       </div>
       {adding && !ro && (
         <NewIdea
@@ -467,7 +584,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
           }}
         />
       )}
-      {card && <Sheet key={card.id} c={card} chef={s.ok ? s.chef : ""} write={write} onClose={() => show(null)} onMove={move} onSaid={setSaid} />}
+      {card && <Sheet key={card.id} c={card} chef={s.ok ? s.chef : ""} write={write} onClose={() => selected ? setChecks(null) : show(null)} onMove={move} onSaid={setSaid} />}
       {history && <HistorySheet changes={s.history} cards={s.ok ? s.cards : []} write={write} onClose={() => setHistory(false)} />}
     </ReadOnly.Provider>
   );
@@ -625,12 +742,12 @@ function Progress({ c }: { c: Card }) {
 
 /** What a card's More menu does. */
 type More = "id" | "path" | "archive" | "unarchive";
-type FaceProps = { c: Card; tab: boolean; compact: boolean; live: Live; onOpen: (id: string) => void; onMove: Move; onMenu: (c: Card, what: More) => void };
+type FaceProps = { c: Card; parent?: string; current: boolean; tab: boolean; compact: boolean; live: Live; onOpen: (id: string) => void; onMove: Move; onMenu: (c: Card, what: More) => void };
 
 /** A card on the board: its id, its priority and what is for you on the head, with More and its lane beside them
  *  while the pointer or keyboard is on the card; the whole title; the live line while an agent works it; its checks
  *  as segments; who is on it. Compact off adds its words and checks. */
-function Face({ c, tab, compact, live, onOpen, onMove, onMenu }: FaceProps) {
+function Face({ c, parent, current, tab, compact, live, onOpen, onMove, onMenu }: FaceProps) {
   const asks = asksOf(c);
   const n = forYou(c);
   const pri = priorityOf(c);
@@ -639,6 +756,7 @@ function Face({ c, tab, compact, live, onOpen, onMove, onMenu }: FaceProps) {
       className={`board-card sk${n ? " needs" : ""}${compact ? "" : " full"}`}
       data-card
       data-id={c.id}
+      aria-current={current ? "true" : undefined}
       tabIndex={tab ? 0 : -1}
       draggable={!useContext(ReadOnly)}
       onDragStart={(e) => (e.dataTransfer.setData("text/plain", c.id), (e.dataTransfer.effectAllowed = "move"))}
@@ -646,6 +764,7 @@ function Face({ c, tab, compact, live, onOpen, onMove, onMenu }: FaceProps) {
     >
       <div className="board-head">
         <code className="board-id">{c.id}</code>
+        <span className="board-lane-name">Card</span>
         {pri && (
           <span
             className={`board-pri${pri.proposed ? " proposed" : ""}`}
@@ -684,6 +803,7 @@ function Face({ c, tab, compact, live, onOpen, onMove, onMenu }: FaceProps) {
         )}
         {c.title}
       </p>
+      {parent && <p className="board-foot board-parent">Menu <a href={itemHref(parent)}>{parent}</a></p>}
       {/* The live line only while an agent works the card: on an idea or a ready card the lane already says it all. */}
       {(c.status === "doing" || c.status === "review") && (live.text || live.last) && (
         <p className="board-live">
@@ -766,116 +886,55 @@ function show<T>(p: Part<T>, body: (v: T) => ReactNode) {
 const NO_BRIEF = "Work with no brief";
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** The kitchen line beside the lanes, as makersketch puts Tests and builds beside its Board: what changed today,
- *  each cook and each lane verdict, in plain words and the chef's own clock. Cooks that are done or ended, and
- *  plates that passed, are one line each, so trouble and work in hand fit the first screen. */
-function Kitchen({ line: l, at }: { line: Line; at: number }) {
+/** The activity beside the lanes: current cook stations and checks first, historical numbers on demand. */
+function Kitchen({ line: l, at, work }: { line: Line; at: number; work: ReadonlyMap<string, WorkItem> }) {
   return (
     <aside className="board-side sk" aria-labelledby="board-kitchen">
-      <h2 id="board-kitchen">In the kitchen</h2>
-      <section aria-labelledby="board-today">
-        <h3 id="board-today">Today</h3>
-        {show(l.decisions, (n) => (
-          <p>
-            <b>{n}</b> decisions today
-          </p>
-        ))}
-        {show(l.faults, (f) => (
-          <p>
-            <b>
-              {f.changed} of {f.logged}
-            </b>{" "}
-            faults today turned into kitchen changes
-          </p>
-        ))}
-        {show(l.hypotheses, (h) => (
-          <p>
-            Hypotheses{" "}
-            {h.measured ? (
-              <>
-                <b>measured</b>, {h.from} to {h.to}
-              </>
-            ) : (
-              <>
-                <b>not measured</b>: only one wave so far
-              </>
-            )}
-          </p>
-        ))}
-        {l.hypotheses.ok && l.hypotheses.value.measured && (
-          <table className="board-rows">
-            <thead>
-              <tr>
-                <th scope="col">Hypothesis</th>
-                <th scope="col">Before</th>
-                <th scope="col">After</th>
-              </tr>
-            </thead>
-            <tbody>
-              {l.hypotheses.value.rows.map((r) => (
-                <tr key={r.label}>
-                  <td>{r.label}</td>
-                  <td>{r.before}</td>
-                  <td>{r.after}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+      <h2 id="board-kitchen">Work in progress</h2>
       <section aria-labelledby="board-cooks">
-        <h3 id="board-cooks">Cooks</h3>
+        <h3 id="board-cooks">Active cooks</h3>
         {show(l.cooks, (v) => {
           if (!v.length) return <p className="board-none">No cook has a to-do list.</p>;
           const busy = v.filter((c) => c.state !== "done" && c.state !== "ended");
+          const cooks = busy.filter((c) => /\d/.test(c.name));
+          const roles = busy.filter((c) => !/\d/.test(c.name));
+          const row = (c: (typeof busy)[number]) => {
+            const role = !/\d/.test(c.name);
+            const item = work.get(c.name);
+            const slice = item?.kind === "Slice" ? item : undefined;
+            const what = slice?.title ?? c.title ?? (role ? cap(c.name) : (c.doing ?? NO_BRIEF));
+            const task = c.note ?? (slice || c.title || role ? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)` : `${c.done} of ${c.total} done`);
+            return (
+              <li key={c.name} className={c.state}>
+                <b className="board-cook">{slice ? <a href={itemHref(slice.id)}>{what}</a> : what}</b>
+                {slice && <span className="board-work-meta">{slice.parent.title} · {slice.phase}</span>}
+                <span className="board-doing">
+                  <span className="board-state">{cap(COOK_WORD[c.state])}</span>: {task}
+                  {c.since !== null && ` · last change ${clockTime(c.since, at)}`}
+                  {!role && ` · ${c.name}`}
+                </span>
+              </li>
+            );
+          };
+          const past = v.length - busy.length;
           return (
             <>
-              {/* What each cook is on, in words: its brief's title, else its task in hand. Its code comes after. A
-                  role (named without a digit, as the coordinator) is named as itself, its task under it, so its
-                  task is never read as a slice cook's. */}
-              <ul className="board-cooks">
-                {busy.map((c) => {
-                  const role = !/\d/.test(c.name);
-                  const what = c.title ?? (role ? cap(c.name) : (c.doing ?? NO_BRIEF));
-                  const task = c.note ?? (c.title || role ? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)` : `${c.done} of ${c.total} done`);
-                  return (
-                    <li key={c.name} className={c.state}>
-                      <b className="board-cook">{what}</b>
-                      {/* Its state leads the line under its name, so "working" never reads as part of the name. */}
-                      <span className="board-doing">
-                        <span className="board-state">{cap(COOK_WORD[c.state])}</span>: {task}
-                        {c.since !== null && ` · last change ${clockTime(c.since, at)}`}
-                        {!role && ` · ${c.name}`}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-              {(
-                [
-                  ["done", "Done"],
-                  ["ended", "Ended"],
-                ] as const
-              ).map(([st, name]) => {
-                const these = v.filter((c) => c.state === st);
-                return (
-                  these.length > 0 && (
+              {cooks.length ? <ul className="board-cooks">{cooks.map(row)}</ul> : <p className="board-none">No active cook stations.</p>}
+              {(past > 0 || roles.length > 0) && <details className="board-group-line">
+                <summary>Other activity</summary>
+                {roles.length > 0 && <ul className="board-cooks">{roles.map(row)}</ul>}
+                {([["done", "Done"], ["ended", "Ended"]] as const).map(([st, name]) => {
+                  const these = v.filter((c) => c.state === st);
+                  return these.length > 0 && (
                     <details key={st} className="board-group-line">
-                      <summary>
-                        <b>{name}</b> ({these.length})
-                      </summary>
+                      <summary><b>{name}</b> ({these.length})</summary>
                       <ul className="board-names">
-                        {these.map((c) => (
-                          <li key={c.name}>
-                            {c.title ?? NO_BRIEF}
-                            <span className="board-code"> · {c.name}</span>
-                          </li>
-                        ))}
+                        {these.map((c) => <li key={c.name}>{c.title ?? NO_BRIEF}<span className="board-code"> · {c.name}</span></li>)}
                       </ul>
                     </details>
-                  )
-                );
-              })}
+                  );
+                })}
+              </details>}
             </>
           );
         })}
@@ -884,10 +943,13 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
         <h3 id="board-plates">Independent checks</h3>
         {show(l.plates, (v) => {
           if (!v.length) return <p className="board-none">No one has checked a plate yet.</p>;
-          // Trouble is news while a cook still works its slice; once none does, it was fixed or handed on, and it
-          // folds away with the passes. With no cooks to read, the last day's trouble stands in.
+          // An unresolved check stays current while its card is underway, even after the cook stops.
           const working = l.cooks.ok ? new Set(l.cooks.value.filter((c) => c.state !== "done" && c.state !== "ended").map((c) => c.name.toUpperCase())) : null;
-          const live = (p: (typeof v)[number]) => (working ? working.has(p.slice.toUpperCase()) : !!p.at && at - Date.parse(p.at) < DAY);
+          const live = (p: (typeof v)[number]) => {
+            const item = work.get(p.slice);
+            const status = item?.kind === "Slice" ? item.parent.live?.status : undefined;
+            return status === "doing" || status === "review" || (working ? working.has(p.slice.toUpperCase()) : !!p.at && at - Date.parse(p.at) < DAY);
+          };
           const trouble = v.filter((p) => p.verdict !== "PASS" && live(p));
           const older = v.filter((p) => p.verdict !== "PASS" && !live(p));
           const passed = v.filter((p) => p.verdict === "PASS");
@@ -907,6 +969,7 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
                   ))}
                 </ul>
               )}
+              {trouble.length === 0 && <p className="board-none">No check issues on active work.</p>}
               {older.length > 0 && (
                 <details className="board-group-line">
                   <summary>
@@ -941,6 +1004,18 @@ function Kitchen({ line: l, at }: { line: Line; at: number }) {
           );
         })}
       </section>
+      <details className="board-group-line">
+        <summary>Today’s numbers</summary>
+        {show(l.decisions, (n) => <p><b>{n}</b> decisions today</p>)}
+        {show(l.faults, (f) => <p><b>{f.changed} of {f.logged}</b> faults today turned into kitchen changes</p>)}
+        {show(l.hypotheses, (h) => <p>Hypotheses {h.measured ? <><b>measured</b>, {h.from} to {h.to}</> : <><b>not measured</b>: only one wave so far</>}</p>)}
+        {l.hypotheses.ok && l.hypotheses.value.measured && (
+          <table className="board-rows">
+            <thead><tr><th scope="col">Hypothesis</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+            <tbody>{l.hypotheses.value.rows.map((r) => <tr key={r.label}><td>{r.label}</td><td>{r.before}</td><td>{r.after}</td></tr>)}</tbody>
+          </table>
+        )}
+      </details>
     </aside>
   );
 }
@@ -1167,11 +1242,6 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
         {c.archived && (
           <p className="board-agent">
             Archived <Age since={Date.parse(c.archived)} />: off the lanes, and nothing changes it until you bring it back from its menu.
-          </p>
-        )}
-        {ro && (
-          <p className="board-readonly" role="note">
-            {READ_ONLY}
           </p>
         )}
         <fieldset className="board-fieldset" disabled={ro}>

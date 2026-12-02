@@ -15,7 +15,7 @@ import type { Card } from "../dashboard/core/cards/card.ts";
 import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
-import { NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
+import { finishedCookNodes, NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { integrate } from "../executive-chef/integrate.ts";
 import { LANES, landings, launchCard, mainRoot, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
@@ -1048,7 +1048,7 @@ export function station(verb: string, a: StationArgs): Envelope {
 export function canvasTidy(dryRun = false): Envelope {
   const sources = [{ source: "nodeterm list --geometry=on", readAt: now() }];
   try {
-    const calls = tidy(nodeterm, dryRun).map((c) => c.join(" "));
+    const calls = tidy(nodeterm, dryRun, undefined, undefined, finishedCookNodes(mainRoot(process.cwd()))).map((c) => c.join(" "));
     return envelope("canvas tidy", DONE, { calls, dryRun }, [], sources);
   } catch (e) {
     if (!(e instanceof NodetermError)) throw e;
@@ -1291,8 +1291,8 @@ const VERBS: Record<string, Verb> = {
   "station land": { help: "fast-forward main to slice/<slice>'s head in the main checkout, never over an uncommitted change", opts: {}, args: ["SLICE"] },
   "station done": { help: "remove a station whose work is all on main, and its branch", opts: {}, optional: "SLICE" },
   "canvas tidy": {
-    help: "snap every cook's window to the layout: 1028 by 1100, 24 px apart in its area; one frame to an area, empty ones closed in one call; areas in one row from x 0, 48 px apart",
-    opts: { "dry-run": { type: "boolean", help: "say what would move and move nothing" } },
+    help: "close finished cook windows in one batch, then arrange the remaining cook windows and their area frames",
+    opts: { "dry-run": { type: "boolean", help: "show what would close or move without changing the canvas" } },
   },
   "results add": {
     help: "add a result to the display's Results page, newest first: a title, a few words and a screenshot",

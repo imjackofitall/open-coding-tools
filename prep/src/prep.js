@@ -1,5 +1,5 @@
 // prep: set up open-coding-tools' jstack and the kitchen display in a repo, running the docs' own commands.
-// Plain Node, ESM, no dependencies, so it runs before any npm install. See plans/setup-tui-plan.md and prep/SEAMS.md.
+// Plain Node, ESM, no dependencies, so it runs before any npm install. See .plans/menus/MPT001-setup-tui-plan.md and prep/SEAMS.md.
 import fs from "node:fs";
 import path from "node:path";
 import { Events } from "./events.js";

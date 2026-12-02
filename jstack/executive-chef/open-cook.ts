@@ -26,6 +26,7 @@ import { kitchenConfig } from "./measure.ts";
 import { check as readyGate, take } from "./ready-gate.ts";
 
 const STATIONS = ".stations";
+const MENUS = ".plans/menus";
 // A slice's or an order's name: it becomes a folder, a branch and a file name.
 const NAME = /^[A-Za-z0-9][\w.-]*$/;
 // jstack's own folder, or kitchen/ in a kitchen: where worker.md and craft.md sit beside executive-chef/.
@@ -88,7 +89,7 @@ link to the main checkout's, so a check can name its files from the station root
   --card     the Ready card the cook works: node jstack/cli/jstack.ts card list --ready.
   --serves   the card a taster, or a fix a taster found, serves: in Doing or Review.
   --holder   the cook's lease name, as its brief gives it (default: the slice). A reclaimed station needs a new one.
-  --order    the order whose records keep the brief and check (default: the one <order>-order.md in plans/; with
+  --order    the order whose records keep the brief and check (default: the one <ID>-<order>-order.md in ${MENUS}/; with
              none or several there, a warning, and nothing kept).
   --cost     the cook's spending cap, in place of the cook command's --max-cost.
   --dry-run  print each step and the cook's command, after the ownership check; make nothing, open nothing and
@@ -190,8 +191,8 @@ export function plan(w: Want): Plan {
   return { station: dir, env, cmd, sent };
 }
 
-/** The kitchen's active orders, from the names of the files in plans/: each `<order>-order.md`. */
-export const activeOrders = (names: string[]) => names.flatMap((n) => /^(.+)-order\.md$/.exec(n)?.[1] ?? []).sort();
+/** The kitchen's active orders, from the names of its menus: each `<ID>-<order>-order.md`. */
+export const activeOrders = (names: string[]) => names.flatMap((n) => /^M[A-Z]{2}\d{3}-([a-z0-9]+(?:-[a-z0-9]+)*)-order\.md$/.exec(n)?.[1] ?? []).sort();
 
 /** Copies the brief as sent and the check into the order's records in the main checkout `root`, where the
  *  executive chef commits them. Writes only; returns the two files, relative to `root`. */
@@ -421,10 +422,10 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
   if (alive) throw new Error(alive);
   const gate = await readyGate(root, { card, serves }, holder);
   if (!gate.ok) throw new Error(gate.why);
-  const plans = path.join(root, "plans");
-  const orders = order ? [order] : activeOrders(fs.existsSync(plans) ? fs.readdirSync(plans) : []);
+  const menus = path.join(root, MENUS);
+  const orders = order ? [order] : activeOrders(fs.existsSync(menus) ? fs.readdirSync(menus) : []);
   const kept = orders.length === 1 ? orders[0] : null;
-  if (!kept) console.error(`open-cook: warning: no --order, and plans/ has ${orders.length ? `several orders (${orders.join(", ")})` : "no <order>-order.md"}, so the brief and check are kept in no order's records`);
+  if (!kept) console.error(`open-cook: warning: no --order, and ${MENUS}/ has ${orders.length ? `several orders (${orders.join(", ")})` : "no <ID>-<order>-order.md"}, so the brief and check are kept in no order's records`);
   const requestId = `cook-${slice}-${randomBytes(4).toString("hex")}`;
   // Each try its own request id: the same one again would hand back the window that started no cook.
   const open = (frame: string | null, n: number) => [

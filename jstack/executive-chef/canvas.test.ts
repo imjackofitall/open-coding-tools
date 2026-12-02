@@ -161,7 +161,11 @@ const EMPTY = "group-empty-00000001";
 const STAND_IN = `echo "$*" >>"$HOME/calls"
 case "$1" in
   list) cat "$HOME/list" ;;
-  arrange) [ "$2" = "--group=${EMPTY}" ] && { echo "arrange: this group is empty" >&2; exit 1; } ;;
+  arrange) grep -Eq " in \${2#--group=}( — |$)" "$HOME/list" || { echo "arrange: this group is empty" >&2; exit 1; } ;;
+  close)
+    [ ! -f "$HOME/refuse-close" ] || { echo "denied by user" >&2; exit 1; }
+    awk -v ids="\${2#--node=}" 'BEGIN { n = split(ids, id, ","); for (i = 1; i <= n; i++) drop[id[i]] = 1 } !($1 in drop)' "$HOME/list" >"$HOME/next" &&
+      mv "$HOME/next" "$HOME/list" ;;
   place) [ -f "$HOME/refuse-place" ] && { echo "place: no such node" >&2; exit 1; } ;;
 esac
 exit 0
@@ -171,7 +175,12 @@ const RECORDS = [
   { slice: "DC1", node: "term-mx441ifu-df40a7a4", title: "Refining: the jstack docs", frame: DOCS },
   { slice: "TS1", node: "term-gone-00000009", title: "Tasting", frame: EMPTY },
 ];
-function tidyWith(list: string, refusePlace = false) {
+function tidyWith(list: string, refusePlace = false, options: {
+  events?: Record<string, { result: string; node: string }>;
+  live?: string;
+  dryRun?: boolean;
+  refuseClose?: boolean;
+} = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "tidy-"));
   try {
     const shim = path.join(home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
@@ -179,13 +188,30 @@ function tidyWith(list: string, refusePlace = false) {
     fs.writeFileSync(shim, STAND_IN);
     fs.writeFileSync(path.join(home, "list"), `${list}\n`);
     if (refusePlace) fs.writeFileSync(path.join(home, "refuse-place"), "");
+    if (options.refuseClose) fs.writeFileSync(path.join(home, "refuse-close"), "");
+    const env = { ...process.env, HOME: home };
+    if (options.live) {
+      fs.writeFileSync(path.join(home, "ps"), `#!/bin/sh\nprintf '%s\\n' '123 Tue Dec  1 12:19:12 2026 omp @/k/sent/${options.live}.md'\n`, { mode: 0o755 });
+      env.PATH = `${home}:${process.env.PATH ?? ""}`;
+    }
     assert.equal(spawnSync("git", ["init", "-q", home]).status, 0);
     const nodes = path.join(home, ".scratch/orchestration/nodes");
     fs.mkdirSync(nodes, { recursive: true });
     for (const r of RECORDS) fs.writeFileSync(path.join(nodes, `${r.slice}.json`), `${JSON.stringify(r)}\n`);
+    if (options.events) {
+      const events = path.join(home, ".scratch/orchestration/events");
+      fs.mkdirSync(events, { recursive: true });
+      for (const [key, event] of Object.entries(options.events))
+        fs.writeFileSync(path.join(events, `${key}.json`), JSON.stringify({ key, ...event }));
+    }
     const jstack = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
-    const r = spawnSync(process.execPath, [jstack, "canvas", "tidy", "--json"], { cwd: home, encoding: "utf8", env: { ...process.env, HOME: home } });
-    return { code: r.status, env: JSON.parse(r.stdout), calls: fs.readFileSync(path.join(home, "calls"), "utf8").trim().split("\n") };
+    const r = spawnSync(process.execPath, [jstack, "canvas", "tidy", "--json", ...(options.dryRun ? ["--dry-run"] : [])], { cwd: home, encoding: "utf8", env });
+    return {
+      code: r.status,
+      env: JSON.parse(r.stdout),
+      calls: fs.readFileSync(path.join(home, "calls"), "utf8").trim().split("\n"),
+      canvas: fs.readFileSync(path.join(home, "list"), "utf8"),
+    };
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -206,6 +232,34 @@ test("an empty frame of open-cook's is closed, in one call, and never arranged o
   const r = tidyWith(`${LIST}\n${EMPTY} [group] Tasting @ 7000,1300 600×400`);
   assert.equal(r.code, 0, JSON.stringify(r.env));
   assert.deepEqual(r.calls.filter((c) => c.includes(EMPTY)), [`close --node=${EMPTY}`]);
+});
+
+test("CANVAS-7 tidy closes only the current finished cook and its empty frame", () => {
+  const [finished, restarted, running] = RECORDS;
+  const canvas = `${LIST}\n${EMPTY} [group] Tasting @ 7000,1300 1104×1200\n${running.node} [terminal] Tasting @ 7028,1362 1028×1100 in ${EMPTY}`;
+  const r = tidyWith(canvas, false, { live: running.slice, events: {
+    [finished.slice]: { result: "pass", node: finished.node },
+    [restarted.slice]: { result: "pass", node: "term-old-00000001" },
+    [running.slice]: { result: "pass", node: running.node },
+  } });
+  assert.equal(r.code, 0, JSON.stringify(r.env));
+  assert.deepEqual(r.calls.filter((c) => c.startsWith("close ")), [`close --node=${finished.node},${DISPLAY}`]);
+  assert.deepEqual(parseList(r.canvas).map((n) => n.id), parseList(canvas).map((n) => n.id).filter((id) => id !== finished.node && id !== DISPLAY));
+});
+
+test("CANVAS-7 dry-run and denial do not close finished windows", () => {
+  const [finished] = RECORDS;
+  const events = { [finished.slice]: { result: "pass", node: finished.node } };
+  const preview = tidyWith(LIST, false, { events, dryRun: true });
+  assert.equal(preview.code, 0, JSON.stringify(preview.env));
+  assert.ok(preview.env.data.calls.includes(`close --node=${finished.node},${DISPLAY}`));
+  assert.deepEqual(preview.calls, ["list --geometry=on"]);
+  assert.equal(preview.canvas, `${LIST}\n`);
+
+  const denied = tidyWith(LIST, false, { events, refuseClose: true });
+  assert.equal(denied.code, 2);
+  assert.match(denied.env.errors[0].message, /denied by user/);
+  assert.equal(denied.canvas, `${LIST}\n`);
 });
 
 // What nodeterm does with a call, on the canvas text: close drops nodes, move puts them in a frame, place moves one.

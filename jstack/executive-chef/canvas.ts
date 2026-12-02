@@ -73,11 +73,17 @@
 // Scenario: WHEN open-cook is given the area "TW-8080 speed" THEN it refuses it, asking for plain words.
 // Relied on: CANVAS-6 every cook window is equal, 1028 by 1100, after tidy, one reset to 768 by 432 included
 // Relied on: CANVAS-6 an area frame is named for its work, never a slice code
+//
+// Requirement: CANVAS-7 Explicit tidy takes finished cooks off the canvas
+// canvas tidy SHALL close a recorded terminal only when that exact run passed and its cook is gone.
+// Batched closes leave other kitchens, active cooks and any frame with unrelated nodes alone.
+// Relied on: CANVAS-7 tidy closes only the current finished cook and its empty frame
+// Relied on: CANVAS-7 dry-run and denial do not close finished windows
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { mainRoot, NODES } from "./kitchen.ts";
+import { cookOf, EVENTS, mainRoot, NODES, processes } from "./kitchen.ts";
 
 export const SHIM = path.join(os.homedir(), "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
 export const WINDOW = { width: 1028, height: 1100 };
@@ -316,9 +322,28 @@ export function record(slice: string, node: string, title: string, frame: string
   return { slice, node, title, frame, ...(earlier.length && { earlier }) };
 }
 
+/** A pass from an older terminal on the same slice cannot retire a newer run. */
+export function finishedCookNodes(root: string): Set<string> {
+  const dir = path.join(root, NODES);
+  const ready = new Set<string>();
+  if (!fs.existsSync(dir)) return ready;
+  let procs: ReturnType<typeof processes> | undefined;
+  for (const file of fs.readdirSync(dir)) {
+    if (!/^[A-Za-z0-9][\w.-]*\.json$/.test(file)) continue;
+    const slice = file.slice(0, -5);
+    const event = path.join(root, EVENTS, file);
+    if (!fs.existsSync(event)) continue;
+    const done = JSON.parse(fs.readFileSync(event, "utf8"));
+    if (done.key !== slice || done.result !== "pass" || typeof done.node !== "string") continue;
+    const current = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+    if (current.node === done.node && !cookOf(procs ??= processes(), slice)) ready.add(done.node);
+  }
+  return ready;
+}
+
 /** Snaps what open-cook made to the layout and returns the calls made; with `dryRun`, moves nothing and returns the
  *  calls it would make. */
-export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlySet<string> = recorded(path.join(mainRoot(process.cwd()), NODES)), here: Here = hereAt(process.cwd())): Call[] {
+export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlySet<string> = recorded(path.join(mainRoot(process.cwd()), NODES)), here: Here = hereAt(process.cwd()), finished: ReadonlySet<string> = new Set()): Call[] {
   const now = list(run);
   const mine = ours(now, recordedIds);
   const byId = new Map(now.map((n) => [n.id, n]));
@@ -327,12 +352,23 @@ export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlyS
     while (top.parent && byId.has(top.parent)) top = byId.get(top.parent)!;
     if (top.title === CHEF || top.title === VIEW) mine.delete(n.id);
   }
-  const merge = mergeCalls(now, mine);
+  const windows = now.filter((n) => n.kind === "terminal" && n.id !== here.session && mine.has(n.id) && finished.has(n.id)).map((n) => n.id);
+  const closing = new Set([...windows, ...emptiedBy(now, windows, mine)]);
+  const remaining = closing.size ? now.filter((n) => !closing.has(n.id)) : now;
+  const merge = mergeCalls(remaining, mine);
+  if (closing.size) {
+    const last = merge.at(-1);
+    if (last?.[0] === "close") last[1] += `,${[...closing].join(",")}`;
+    else merge.push(["close", `--node=${[...closing].join(",")}`]);
+  }
   const go = dryRun ? () => {} : guard(run, mine);
   for (const c of merge) go(c);
-  const first = windowCalls(!dryRun && merge.length ? list(run) : now, mine).filter((c) => c[0] === "arrange");
+  const afterClose = !dryRun && merge.length ? list(run) : remaining;
+  if (!dryRun && afterClose.some((n) => closing.has(n.id)))
+    throw new NodetermError("canvas-call", "Nodeterm left a finished window open after close");
+  const first = windowCalls(afterClose, mine).filter((c) => c[0] === "arrange");
   for (const c of first) go(c);
-  const arranged = dryRun ? now : list(run);
+  const arranged = dryRun ? afterClose : list(run);
   const second = placeCalls(arranged, mine, here);
   for (const c of second) go(c);
   const last = windowCalls(!dryRun && second.length ? list(run) : arranged, mine, false);
