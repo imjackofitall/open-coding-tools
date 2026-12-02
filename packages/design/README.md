@@ -89,3 +89,5 @@ On a desktop, a table SHALL keep every column inside its card: a table of five o
 text column at 8rem a column, scrolls sideways inside its card, never over the card's edge or "On this page".
 Tables of four columns or fewer keep their size.
 Relied on: DESIGN-3 on a desktop no table on /jstack/scripts/ reaches past its card
+On a phone, long code in the first column of a wide table wraps so readers see more of the next columns without scrolling.
+Relied on: DESIGN-3 on a phone each verdict and the start of its description are visible without sideways scrolling

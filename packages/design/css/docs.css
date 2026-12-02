@@ -243,6 +243,9 @@ thead:not(:has(th:not(:empty))) { display: none; }
   .look .look-now { display: none; }
   /* A wide table scrolls sideways inside its card instead of widening the page. */
   main table { display: block; overflow-x: auto; }
+  /* Keep long labels from pushing the next columns out of the initial view. */
+  main table:has(td:nth-child(5)) :is(th, td):first-child { max-width: 7rem; }
+  main table:has(td:nth-child(5)) td:first-child code { white-space: normal; overflow-wrap: anywhere; }
   /* Long names (a tool's arguments, an id) break rather than widen the page. */
   main :is(p, li) { overflow-wrap: anywhere; }
   .brand small { display: none; }
