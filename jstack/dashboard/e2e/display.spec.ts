@@ -64,6 +64,27 @@ test("loads, switches by key, says Reconnecting, stays local, reads in light, da
   expect(away, "requests to another origin").toEqual([]);
 });
 
+test("trail time on one line at the board’s size and on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 2088, height: 1680 });
+  await page.goto("/#trail");
+  const times = page.locator("main time");
+  // The first sample can arrive after Trail's five-second refresh.
+  await expect(times.first()).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const width of [2088, 390]) {
+    await page.setViewportSize({ width, height: 1680 });
+    const wrapped = await times.evaluateAll((cells) => cells.flatMap((time) => {
+      const range = document.createRange();
+      range.selectNodeContents(time);
+      const lines = new Set(Array.from(range.getClientRects(), (rect) => rect.top));
+      return lines.size === 1 ? [] : [time.textContent];
+    }));
+    expect(wrapped, `${width}px viewport`).toEqual([]);
+    expect(await fits(page), `${width}px viewport scrolls sideways`).toBe(true);
+  }
+});
+
 test("a request from another site is refused before any route runs", async ({ request }) => {
   const r = await request.get("/api/stream?module=machine", { headers: { origin: "http://evil.example" } });
   expect(r.status()).toBe(403);

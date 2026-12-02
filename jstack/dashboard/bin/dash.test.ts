@@ -2,9 +2,10 @@
 // and a stand-in nodeterm that answers `list` from a canvas file and records every call, as canvas.test.ts's does.
 // Run: node --test jstack/dashboard/bin/dash.test.ts
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -74,4 +75,20 @@ test("DASH-59 dash start leaves the board on the canvas as it is and never reads
   const r = dash("start");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual([calls(), fs.existsSync(path.join(t, "security-calls"))], [[], false]);
+});
+
+test("dash open leaves a board the chef dragged above the CLI height limit in place", async (test) => {
+  const server = http.createServer((_req, res) => res.end(JSON.stringify({ code: "proof" })));
+  test.after(() => server.close());
+  server.listen(Number(env.DASH_PORT), "127.0.0.1");
+  await once(server, "listening");
+  fs.writeFileSync(path.join(t, "nodeterm"), '#!/bin/sh\necho "$*" >> "$STUB/calls"\ncase $1 in list) cat "$STUB/list";; esac\n');
+  fs.writeFileSync(path.join(t, "list"), CANVAS);
+  const child = spawn(process.execPath, [path.join(t, "repo/dashboard/bin/dash"), "open", "--canvas"], { env });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+  const [code] = await once(child, "close");
+  assert.equal(code, 2, stderr);
+  assert.match(stderr, /2088 by 1680.*left in place/);
+  assert.deepEqual(calls(), ["list --geometry=on"]);
 });

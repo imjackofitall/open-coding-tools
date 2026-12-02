@@ -231,7 +231,7 @@ const EVENTS_JS = `const fs=require("node:fs"),d=process.argv[1];for(const f of 
 
 /** The line's commands, sources and derive. Register the commands in run's allowlist. */
 export function line(o: LineOptions) {
-  const t = trail(o.shared);
+  const t = trail(o.shared, null);
   const f = faults(o.shared);
   const todos = inside((o.shared.ok && o.shared.value.todos) || "work/todos", "to-do");
   const events = inside(o.events, "events");

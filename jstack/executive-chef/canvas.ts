@@ -28,22 +28,21 @@
 // Requirement: CANVAS-3 The chef's view sits beside the executive chef, at the chef's own sizes, the cooks below
 // `dash open --canvas` SHALL put Results, then the display, in the Your view frame, making that frame around them
 // when the canvas has none, and SHALL make the Executive chef frame around the chef's terminal (the top-level window
-// titled Executive chef) when there is none. It SHALL bring the chef's terminal to 1488 by 1752, Results to 1608 by
-// 1704 and the display to 2088 by 1680, or to the size of the display window it replaces when that is bigger: the
-// sizes the chef set by hand. It MUST NOT make any of them smaller, and tidy MUST NOT move or resize them. It SHALL
-// arrange Your view as a row 24 px apart, tops aligned, place it 48 px right of the Executive chef frame at that
-// frame's top, then tidy. When nodeterm leaves Your view elsewhere, as a project not on screen does, it MUST fail
-// naming where Your view is. Tidy SHALL put the area row under the lower of the top frames and, when they are
+// titled Executive chef) when there is none. New sizes are 1488 by 1600 for the chef's terminal, 1608 by 1600 for
+// Results and 2088 by 1600 for the display. An oversized display the CLI cannot reproduce MUST be left in place.
+// It SHALL lay out Results then the display in a row 24 px apart, place a new Your view 48 px right of the
+// Executive chef frame at its top, then tidy. If that place does not land, it MUST fail naming where Your view is.
+// Tidy SHALL put the area row under the lower of the top frames and, when they are
 // missing, of the chef's window and any display window at the top level, and under any Executive chef or Your view
 // frame the row runs into, and MUST NOT move or resize any of them.
-// Scenario: WHEN the canvas holds only the chef's terminal and an old board, bare THEN dash open makes both frames, the view beside the chef's, the display 2088 by 1680, and leaves the old board.
-// Scenario: WHEN dash open replaces a board the chef made 2400 by 1900 THEN the new one is 2400 by 1900, and tidy leaves it and his terminal where they are.
+// Scenario: WHEN the canvas holds only the chef's terminal and an old board, bare THEN dash open makes both frames, the view beside the chef's, the display 2088 by 1600, and leaves the old board.
+// Scenario: WHEN tidy finds a board the chef made 2088 by 1680 THEN it leaves the board, Results and both frames untouched.
 // Scenario: WHEN tidy runs on a canvas with no top frames THEN the cook row sits under the chef's window and the board, and neither moves.
 // Scenario: WHEN Your view sits off to the side of an Executive chef frame the chef widened THEN tidy puts the cooks 48 below the lower of the two, on neither.
 // Scenario: WHEN nodeterm answers the place of Your view but leaves it where it was THEN dash open fails naming where it is.
 // Relied on: CANVAS-3 the display opens in a Your view made beside an Executive chef made around the chef's terminal
-// Relied on: CANVAS-3 dash open and tidy give the chef's sizes: his terminal 1488 by 1752, Results 1608 by 1704, the board 2088 by 1680, tops aligned
-// Relied on: CANVAS-3 a re-key and tidy never shrink or move a window the chef sized himself
+// Relied on: CANVAS-3 dash open and tidy give the chef's sizes and row with real nodeterm limits
+// Relied on: CANVAS-3 tidy never moves Your view or the Executive chef frame even when their nodes are recorded
 // Relied on: CANVAS-3 with no top frames the cook row goes under the chef's window and the board, never on them
 // Relied on: CANVAS-3 Your view is made at the Executive chef frame's right edge + 48 when that frame is wider than the default
 // Relied on: CANVAS-3 tidy puts the cooks 48 below the lower of the Executive chef and Your view
@@ -88,10 +87,10 @@ export const AREA_MAX = 20;
 /** The top row's frames, found by title; tidy never moves them (CANVAS-1). */
 const CHEF = "Executive chef";
 const VIEW = "Your view";
-/** The chef's own sizes (CANVAS-3), set by hand on his canvas: his terminal, then Results and the board in Your view. */
-export const TERMINAL = { width: 1488, height: 1752 };
-export const RESULTS = { width: 1608, height: 1704 };
-export const DISPLAY = { width: 2088, height: 1680 };
+export const RESIZE_LIMIT = { width: 2400, height: 1600 };
+const TERMINAL = { width: 1488, height: RESIZE_LIMIT.height };
+const RESULTS = { width: 1608, height: RESIZE_LIMIT.height };
+const DISPLAY = { width: 2088, height: RESIZE_LIMIT.height };
 type Size = typeof DISPLAY;
 /** The kinds of node a display opens in. */
 const PAGES = ["web", "browser"];
@@ -226,27 +225,29 @@ export function nextSlot(nodes: Node[], frame: string, here: Here = NOWHERE): Ca
   return ["place", `--nodes=${frame}`, `--x=${at}`, `--y=${y}`];
 }
 
-/** First pass: each area's windows sized and laid out in a row. */
-export function windowCalls(nodes: Node[], mine: ReadonlySet<string>): Call[] {
+/** Each area's cook sizes and row. After placement, only a row with sizes to restore needs arranging again. */
+export function windowCalls(nodes: Node[], mine: ReadonlySet<string>, arrangeAll = true): Call[] {
   const calls: Call[] = [];
   for (const a of areas(nodes, mine)) {
     const wrong = nodes.filter((n) => n.parent === a.id && n.kind !== "group" && (n.w !== WINDOW.width || n.h !== WINDOW.height));
     if (wrong.length) calls.push(["resize", `--nodes=${wrong.map((n) => n.id).join(",")}`, `--width=${WINDOW.width}`, `--height=${WINDOW.height}`]);
-    calls.push(["arrange", `--group=${a.id}`, "--layout=row", `--gap=${GAP.window}`]);
+    if (arrangeAll || wrong.length) calls.push(["arrange", `--group=${a.id}`, "--layout=row", `--gap=${GAP.window}`]);
   }
   return calls;
 }
 
-/** Second pass, once the frames have their new sizes: the area frames in the row, but one already in place. */
+/** Places the arranged frames using their widths after the cook sizes are restored. */
 export function placeCalls(nodes: Node[], mine: ReadonlySet<string>, here: Here = NOWHERE): Call[] {
   const frames = areas(nodes, mine);
-  const width = frames.reduce((w, a) => w + a.w + GAP.area, -GAP.area);
+  const widths = frames.map((a) =>
+    nodes.reduce((w, n) => n.parent === a.id && n.kind !== "group" ? w + WINDOW.width - n.w : w, a.w));
+  const width = widths.reduce((sum, w) => sum + w + GAP.area, -GAP.area);
   const { x: left, y } = row(nodes, here, width);
   let x = left;
   const calls: Call[] = [];
-  for (const a of frames) {
+  for (const [i, a] of frames.entries()) {
     if (a.x !== x || a.y !== y) calls.push(["place", `--nodes=${a.id}`, `--x=${x}`, `--y=${y}`]);
-    x += a.w + GAP.area;
+    x += widths[i] + GAP.area;
   }
   return calls;
 }
@@ -320,15 +321,23 @@ export function record(slice: string, node: string, title: string, frame: string
 export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlySet<string> = recorded(path.join(mainRoot(process.cwd()), NODES)), here: Here = hereAt(process.cwd())): Call[] {
   const now = list(run);
   const mine = ours(now, recordedIds);
+  const byId = new Map(now.map((n) => [n.id, n]));
+  for (const n of now) {
+    let top = n;
+    while (top.parent && byId.has(top.parent)) top = byId.get(top.parent)!;
+    if (top.title === CHEF || top.title === VIEW) mine.delete(n.id);
+  }
   const merge = mergeCalls(now, mine);
-  if (dryRun) return [...merge, ...windowCalls(now, mine), ...placeCalls(now, mine, here)];
-  const go = guard(keep(run), mine);
+  const go = dryRun ? () => {} : guard(run, mine);
   for (const c of merge) go(c);
-  const first = windowCalls(merge.length ? list(run) : now, mine);
+  const first = windowCalls(!dryRun && merge.length ? list(run) : now, mine).filter((c) => c[0] === "arrange");
   for (const c of first) go(c);
-  const second = placeCalls(list(run), mine, here);
+  const arranged = dryRun ? now : list(run);
+  const second = placeCalls(arranged, mine, here);
   for (const c of second) go(c);
-  return [...merge, ...first, ...second];
+  const last = windowCalls(!dryRun && second.length ? list(run) : arranged, mine, false);
+  for (const c of last) go(c);
+  return [...merge, ...first, ...second, ...last];
 }
 
 /** `run` that puts back the size of each window a place moved (CANVAS-4). */
@@ -351,50 +360,62 @@ export function keep(run: Run): Run {
 
 /** The resize bringing window `n` up to `size`, never down (CANVAS-3): a window the chef made bigger keeps his size. */
 function grow(n: Node | undefined, size: Size): Call[] {
-  return n && (n.w < size.width || n.h < size.height) ? [["resize", `--nodes=${n.id}`, `--width=${Math.max(n.w, size.width)}`, `--height=${Math.max(n.h, size.height)}`]] : [];
+  if (!n || (n.w >= size.width && n.h >= size.height)) return [];
+  return [["resize", `--nodes=${n.id}`,
+    ...(n.w < size.width ? [`--width=${size.width}`] : []),
+    ...(n.h < size.height ? [`--height=${size.height}`] : []),
+  ]];
 }
 
 /** Puts Results (`results`, when given) then `display` in this kitchen's Your view (CANVAS-3, CANVAS-5), or `view`
  *  when the caller found it before closing what it held, each at the chef's size. `was`: the display window this one
  *  replaces, whose size it keeps when bigger. Returns the view's frame and the titles of the frames it made. */
 export function showView(run: Run, display: string, here: Here = NOWHERE, view: string | null = null, results: string | null = null, was: Pick<Node, "w" | "h"> | null = null): { view: string; made: string[] } {
-  const go = keep(run);
-  const nodes = list(go);
+  const nodes = list(run);
   const byId = (id: string | null) => nodes.find((n) => n.id === id);
   const top = topOf(nodes, here);
   const made: string[] = [];
   const wrap = (ids: string[], title: string) => {
-    const g = groupId(go(["group", `--nodes=${ids.join(",")}`, `--label=${title}`]));
+    const g = groupId(run(["group", `--nodes=${ids.join(",")}`, `--label=${title}`]));
     if (!g) throw new NodetermError("canvas-call", `nodeterm group --nodes=${ids.join(",")} --label=${title} made no frame`);
     made.push(title);
     return g;
   };
-  // The chef's terminal first, so a frame made around it is made at his size.
-  for (const c of grow(top.term ?? nodes.find((n) => n.parent === top.chef?.id && n.kind !== "group" && n.title === CHEF), TERMINAL)) go(c);
   const chef = top.chef?.id ?? (top.term ? wrap([top.term.id], CHEF) : null);
-  // Results joins before the display, so the row reads Results, then the board.
+  const term = top.term ?? nodes.find((n) => n.parent === top.chef?.id && n.kind !== "group" && n.title === CHEF);
+  for (const c of grow(term ?? undefined, TERMINAL)) run(c);
   const pages = results ? [results, display] : [display];
   view = (view && byId(view) ? view : null) ?? top.view?.id ?? null;
-  if (view) for (const id of pages.filter((p) => byId(p)?.parent !== view)) go(["move", `--nodes=${id}`, `--group=${view}`]);
+  const existingView = view;
+  const existingResults = results ? byId(results) : undefined;
+  const anchor = view && (existingResults?.parent === view ? existingResults
+    : !results ? nodes.find((n) => n.parent === view && n.id !== display) : undefined);
+  if (view) for (const id of pages.filter((p) => byId(p)?.parent !== view)) run(["move", `--nodes=${id}`, `--group=${view}`]);
   else {
     // A window opens beside its opener, which may be inside a frame: out of it first, as nodeterm groups only loose nodes.
     const framed = pages.filter((p) => byId(p)?.parent);
-    if (framed.length) go(["move", `--nodes=${framed.join(",")}`, "--group=top"]);
+    if (framed.length) run(["move", `--nodes=${framed.join(",")}`, "--group=top"]);
     view = wrap(pages, VIEW);
   }
-  const size = was ? { width: Math.max(was.w, DISPLAY.width), height: Math.max(was.h, DISPLAY.height) } : DISPLAY;
-  for (const c of [...grow(byId(results), RESULTS), ...grow(byId(display), size)]) go(c);
-  go(["arrange", `--group=${view}`, "--layout=row", `--gap=${GAP.window}`]);
   // Where Your view is and where it goes, 48 px right of the Executive chef frame at its top; null once it is there.
   const off = () => {
-    const now = list(go);
+    const now = list(run);
     const [c, v] = [chef, view].map((id) => now.find((n) => n.id === id));
     return c && v && (v.x !== c.x + c.w + GAP.area || v.y !== c.y) ? { at: `${v.x},${v.y}`, x: c.x + c.w + GAP.area, y: c.y } : null;
   };
-  const to = off();
-  if (to) go(["place", `--nodes=${view}`, `--x=${to.x}`, `--y=${to.y}`]);
+  const to = !existingView && off();
+  if (to) run(["place", `--nodes=${view}`, `--x=${to.x}`, `--y=${to.y}`]);
   // A project not on screen answers a place it never makes ("that project is not on screen").
   const still = to && off();
   if (still) throw new NodetermError("canvas-call", `nodeterm did not move Your view: Your view is at ${still.at}, not at ${still.x},${still.y} beside the Executive chef frame. Show this project on screen, then run this again.`);
+  if (anchor) {
+    const width = anchor.id === results ? Math.max(anchor.w, RESULTS.width) : anchor.w;
+    run(["place", `--nodes=${display}`, `--x=${anchor.x + width + GAP.window}`, `--y=${anchor.y}`]);
+  }
+  const placed = list(run);
+  const size = was ? { width: Math.max(was.w, DISPLAY.width), height: Math.max(was.h, DISPLAY.height) } : DISPLAY;
+  for (const c of grow(placed.find((n) => n.id === results), RESULTS)) run(c);
+  for (const c of grow(placed.find((n) => n.id === display), size)) run(c);
+  if (!anchor) run(["arrange", `--nodes=${pages.join(",")}`, "--layout=row", `--gap=${GAP.window}`]);
   return { view, made };
 }

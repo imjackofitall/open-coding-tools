@@ -16,7 +16,7 @@ const shared = (value: Record<string, string>) => ({ ok: true as const, file: "k
 
 test("TRAILS-1 shows every row grouped by order, newest first, and names a file or row it cannot read", () => {
   const { module: mod, commands } = trail(readShared(root));
-  const s = mod.derive({ trail: run(commands.trail!.argv) });
+  const s = mod.derive({ trail: run(commands.trail!.argv), cards: run(commands.cards!.argv) });
   if (!s.ok) throw new Error(s.why);
   expect(s.problems).toEqual([]);
   // second-order's newest row is a day after sample-order's.
@@ -59,7 +59,7 @@ test("TRAILS-1 shows every row grouped by order, newest first, and names a file 
 
 test("TRAILS-4 an order blocked at its newest decision waits on the chef", () => {
   const { module: mod, commands } = trail(readShared(root));
-  const s = mod.derive({ trail: run(commands.trail!.argv) });
+  const s = mod.derive({ trail: run(commands.trail!.argv), cards: run(commands.cards!.argv) });
   if (!s.ok) throw new Error(s.why);
   // second-order's newest row is BLOCKED, waiting on the chef's approval; sample-order's is PASS.
   expect(blocked(s).map((o) => o.order)).toEqual(["second-order"]);
@@ -79,7 +79,7 @@ test("TRAILS-2 a trail it cannot read shows as missing, naming the file", () => 
   }
 
   const { module: mod, commands } = trail(shared({ trail: "work/no-trail/" }));
-  const gone = mod.derive({ trail: run(commands.trail!.argv) });
+  const gone = mod.derive({ trail: run(commands.trail!.argv), cards: { done: false } });
   expect(gone).toMatchObject({ ok: false, pending: false, file: "work/no-trail/", why: expect.stringContaining("No such file or directory") });
   expect(mod.badge?.(gone)).toBe("missing");
   expect(mod.tile?.(gone)).toMatchObject({ value: "missing", tone: "bad" });

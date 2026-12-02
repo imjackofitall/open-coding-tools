@@ -48,7 +48,7 @@ git add -- kitchen dashboard .claude/settings.json .gitignore kitchen.config
 git commit -m "Build the kitchen from jstack"
 ```
 
-`sync` puts the shared parts in `kitchen/` and the display in `dashboard/`, with each file's hash in `kitchen/jstack.lock`. Because the lock records hashes, not a commit, `sync` refuses while your open-coding-tools checkout has uncommitted changes in jstack's shared parts: pull to a pushed commit first.
+`sync` puts the shared parts in `kitchen/`, the display in `dashboard/` and the omp house rules in `.omp/extensions/house-rules.ts`. It records each file's hash in `kitchen/jstack.lock` and refuses to overwrite local edits. Because the lock records hashes, not a commit, `sync` refuses while your open-coding-tools checkout has uncommitted changes in jstack's shared parts: pull to a pushed commit first.
 
 `kitchen.config` names the team. `[team]` says which agent command runs as the executive chef (`coordinator`) and which starts a cook (`cook`, which `open-cook` runs). `[paths.shared]` says where the trail, fault log and to-do lists go. A kitchen that has a `kitchen.config` keeps it. Otherwise Prep writes this one, which you can edit:
 
