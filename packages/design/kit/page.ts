@@ -66,28 +66,32 @@ const LABELS: Record<string, string> = {
   revision: "Why revised", reviewer: "Reviewed by", owner: "Owner", card: "Card",
 };
 const SKIP_IN_CARD: Record<string, true> = { title: true, summary: true };
-const date = (v: unknown) => {
+const date = (v: unknown, month: "long" | "short" = "long") => {
   const s = v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
   const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00`) : null;
-  return d ? d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" }) : s;
+  return d ? d.toLocaleDateString("en-AU", { day: "numeric", month, year: "numeric" }) : s;
 };
 const said = (key: string, v: unknown) => (["written", "updated", "revised"].includes(key) ? date(v) : v === true ? "Yes" : v === false ? "Not yet" : String(v));
+const notInForce = (v: unknown) => v === false || /^(no|not yet)$/i.test(String(v ?? ""));
 
-/** The title, the summary and the two views of the rest: pills, and the card they open. */
+/** The title, the summary and two views of the rest: one quiet line, and the list Details opens. */
 export function header(data: Record<string, unknown>): string {
   const out: string[] = [];
   if (data.title) out.push(`<h1>${escapeHtml(String(data.title))}</h1>`);
   if (data.summary) out.push(`<p class="lede">${escapeHtml(String(data.summary))}</p>`);
-  const pills: string[] = [];
-  if (data.status) pills.push(`<span class="pill is-status">${escapeHtml(String(data.status))}</span>`);
-  if (data.enforced === false || /^(no|not yet)$/i.test(String(data.enforced ?? ""))) pills.push(`<span class="pill is-warning">Not enforced yet</span>`);
-  const when = data.revised ? `Revised ${date(data.revised)}` : data.updated ? `Updated ${date(data.updated)}` : data.written ? `Written ${date(data.written)}` : "";
-  if (when) pills.push(`<span class="pill is-date">${escapeHtml(when)}</span>`);
-  if (data.for) pills.push(`<span class="pill is-who">For ${escapeHtml(String(data.for))}</span>`);
   const keys = [...Object.keys(LABELS).filter((k) => k in data), ...Object.keys(data).filter((k) => !(k in LABELS) && !SKIP_IN_CARD[k])];
   if (!keys.length) return out.join("\n");
-  const rows = keys.map((k) => `<dt>${escapeHtml(LABELS[k] ?? k.replace(/[-_]/g, " "))}</dt><dd>${escapeHtml(said(k, data[k]))}</dd>`).join("");
-  out.push(`<details class="doc-meta"><summary>${pills.join("")}<span class="more"></span></summary><div class="card sk"><dl>${rows}</dl></div></details>`);
+  const line: string[] = [];
+  if (data.status) line.push(`<span class="badge">${escapeHtml(String(data.status))}</span>`);
+  if (notInForce(data.enforced)) line.push(`<span class="flag">Not enforced yet</span>`);
+  const when = data.revised ? `Revised ${date(data.revised, "short")}` : data.updated ? `Updated ${date(data.updated, "short")}` : data.written ? `Written ${date(data.written, "short")}` : "";
+  const quiet = [when, data.for ? `For ${String(data.for)}` : ""].filter(Boolean).map((t) => `<span>${escapeHtml(t)}</span>`);
+  const small = [...line, ...quiet.flatMap((t, i) => (i || line.length ? ['<span class="sep">·</span>', t] : [t]))].join("");
+  const rows = keys.map((k) => {
+    const value = k === "status" ? `<span class="badge">${escapeHtml(String(data[k]))}</span>` : k === "enforced" && notInForce(data[k]) ? `<span class="flag">Not yet</span>` : escapeHtml(said(k, data[k]));
+    return `<dt>${escapeHtml(LABELS[k] ?? k.replace(/[-_]/g, " "))}</dt><dd>${value}</dd>`;
+  }).join("");
+  out.push(`<details class="doc-meta"><summary>${small}<span class="more">Details</span></summary><dl class="props">${rows}</dl></details>`);
   return out.join("\n");
 }
 

@@ -301,28 +301,27 @@ main ol ol > li::before { content: counter(step) counter(substep, lower-alpha); 
 :root[data-scheme="sketchbook"] .callout.idea { --edge: var(--lilac); }
 :root[data-scheme="sketchbook"] .callout.idea strong:first-child { color: var(--ink); }
 
-/* A document's front matter, under its title. Small view: one line of pills (status, whether it is
-   enforced or live, its date, who it is for). Large view: the pills open a card listing every field. */
-.doc-meta { margin: .5rem 0 1.75rem; }
-.doc-meta > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; list-style: none; cursor: pointer; }
+/* A document's front matter, under its title. Small view: one quiet line (a status badge, a warning
+   when it is not in force, its date, who it is for, and Details). Large view: Details opens a list of
+   every field, label on the left, value on the right, a hairline between rows. */
+.doc-meta { margin: .9rem 0 2.2rem; padding-bottom: 1rem; border-bottom: 1px solid var(--hairline); }
+.doc-meta > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; list-style: none; cursor: pointer; font-size: .93rem; color: var(--ink-soft, var(--secondary)); }
 .doc-meta > summary::-webkit-details-marker { display: none; }
-.doc-meta .pill { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .75rem; border: var(--card-border, 1px solid var(--line)); border-radius: 999px; background: var(--panel); font-size: .86rem; font-weight: 600; line-height: 1.35; white-space: nowrap; }
-.doc-meta .pill::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; opacity: .55; }
-.doc-meta .pill.is-status { color: var(--success); }
-.doc-meta .pill.is-warning { color: var(--warning); }
-.doc-meta .pill.is-date::before, .doc-meta .pill.is-who::before { display: none; }
-.doc-meta .more { margin-left: .25rem; font-size: .82rem; color: var(--ink-soft, inherit); text-decoration: underline; text-underline-offset: 3px; }
-.doc-meta .more::after { content: "Show details"; }
-.doc-meta[open] .more::after { content: "Hide details"; }
-.doc-meta .card { margin-top: .9rem; padding: 18px 22px; border: var(--card-border, 1px solid var(--line)); border-radius: var(--radius, 10px); background: var(--panel); box-shadow: var(--card-shadow, none); }
-.doc-meta dl { display: grid; grid-template-columns: max-content 1fr; gap: .55rem 1.6rem; margin: 0; }
-.doc-meta dt { padding-top: .2rem; font-family: var(--mono); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft, inherit); }
-.doc-meta dd { margin: 0; }
-@media (max-width: 560px) { .doc-meta dl { grid-template-columns: 1fr; gap: .15rem; } .doc-meta dd { margin-bottom: .6rem; } }
-:root[data-scheme="sketchbook"] .doc-meta .pill { border: 2px solid var(--ink); color: var(--ink); font-family: var(--font-round, inherit); }
-:root[data-scheme="sketchbook"] .doc-meta .pill::before { opacity: 1; background: var(--ink); width: .45rem; height: .45rem; }
-:root[data-scheme="sketchbook"] .doc-meta .pill.is-status { background: var(--mint); }
-:root[data-scheme="sketchbook"] .doc-meta .pill.is-warning { background: var(--lemon); }
-:root[data-scheme="sketchbook"] .doc-meta .pill.is-date { background: var(--paper); }
-:root[data-scheme="sketchbook"] .doc-meta .pill.is-who { background: var(--lilac); }
-:root[data-scheme="sketchbook"] .doc-meta .pill:is(.is-status, .is-warning, .is-who) { color: var(--ink-on-pastel, var(--ink)); }
+.doc-meta .badge { display: inline-flex; align-items: center; padding: .08rem .5rem; border-radius: 6px; font-size: .8rem; font-weight: 600; color: var(--ink, inherit); background: color-mix(in srgb, var(--success) 15%, var(--panel)); border: 1px solid color-mix(in srgb, var(--success) 45%, transparent); }
+.doc-meta .flag { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; color: var(--warning); }
+.doc-meta .flag::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
+.doc-meta .sep { opacity: .45; }
+.doc-meta .more { margin-left: auto; display: inline-flex; align-items: center; gap: .45rem; font-size: .85rem; }
+.doc-meta .more::after { content: ""; width: .42rem; height: .42rem; margin-top: -.2rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform .15s ease, margin .15s ease; }
+.doc-meta[open] .more::after { margin-top: .2rem; transform: rotate(-135deg); }
+.doc-meta > summary:hover .more { color: var(--ink, inherit); }
+.doc-meta .props { display: grid; grid-template-columns: 9.5rem 1fr; margin: 1rem 0 0; }
+.doc-meta .props dt, .doc-meta .props dd { margin: 0; padding: .6rem 0; border-top: 1px solid var(--hairline); }
+.doc-meta .props dt { font-size: .88rem; color: var(--ink-soft, var(--secondary)); }
+.doc-meta .props dd { font-size: .95rem; }
+@media (max-width: 560px) { .doc-meta .props { grid-template-columns: 1fr; } .doc-meta .props dd { border-top: 0; padding-top: 0; } .doc-meta .more { margin-left: 0; } }
+:root[data-scheme="sketchbook"] .doc-meta { border-bottom: 1.5px dashed var(--ink-faint); }
+:root[data-scheme="sketchbook"] .doc-meta .badge { background: var(--mint); border: 1.5px solid var(--ink); color: var(--ink-on-pastel, var(--ink)); font-family: var(--font-round, inherit); }
+:root[data-scheme="sketchbook"] .doc-meta .flag { color: var(--ink); }
+:root[data-scheme="sketchbook"] .doc-meta .flag::before { background: var(--apricot); box-shadow: 0 0 0 1.5px var(--ink); }
+:root[data-scheme="sketchbook"] .doc-meta .props dt, :root[data-scheme="sketchbook"] .doc-meta .props dd { border-top: 1px dashed var(--ink-faint); }

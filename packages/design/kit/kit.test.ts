@@ -66,15 +66,15 @@ test("DOC-NO-RAW-SVG a page drawing with raw <svg> is refused, naming the file; 
   assert.equal(cli(quoted).status, 0);
 });
 
-test("DOC-META-1 front matter becomes the title, a line of pills, and a card listing every field", () => {
+test("DOC-META-1 front matter becomes the title, one quiet line, and a details list of every field", () => {
   const md = "---\ntitle: A plan\nsummary: What it does.\nstatus: Plan\nenforced: false\nfor: Ben\nwritten: 2026-12-02\nrevised: 2026-12-03\nreviewer: Someone else\nticket: 42\n---\n\n## Body\n";
   assert.equal(frontMatter(md).rest.trimStart().startsWith("## Body"), true);
   const html = renderPage(md, { base: root });
   assert.match(html, /<title>A plan<\/title>/);
   assert.match(html, /<h1[^>]*>.*A plan<\/h1>\s*<p class="lede">What it does\.<\/p>/s);
-  const pills = [...html.matchAll(/<span class="pill ([^"]+)">([^<]+)<\/span>/g)].map(([, cls, text]) => `${cls}:${text}`);
-  assert.deepEqual(pills, ["is-status:Plan", "is-warning:Not enforced yet", "is-date:Revised 3 December 2026", "is-who:For Ben"]);
-  const fields = [...html.matchAll(/<dt>([^<]+)<\/dt><dd>([^<]+)<\/dd>/g)].map(([, k, v]) => `${k}=${v}`);
+  const small = /<summary>([\s\S]*?)<\/summary>/.exec(html)?.[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  assert.equal(small, "Plan Not enforced yet · Revised 3 Dec 2026 · For Ben Details");
+  const fields = [...html.matchAll(/<dt>([^<]+)<\/dt><dd>(.*?)<\/dd>/g)].map(([, k, v]) => `${k}=${v.replace(/<[^>]+>/g, "")}`);
   assert.deepEqual(fields, ["Status=Plan", "Enforced=Not yet", "For=Ben", "Written=2 December 2026", "Revised=3 December 2026", "Reviewed by=Someone else", "ticket=42"]);
   assert.doesNotMatch(html, /title: A plan/);
 });
