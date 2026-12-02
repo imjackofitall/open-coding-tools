@@ -144,6 +144,14 @@ revised: 2026-12-02
 reviewer: { by: Independent reviewer, model: openai-codex/gpt-5.6-sol, effort: xhigh }
 ```
 
+## A heading's swipe
+
+Sketchbook colours a heading with its highlighter: a lemon swipe behind the one word the heading turns on. Write `==word==` in a heading, and `swipe: <word>` in the front matter for the title. One word, two at most, never a phrase. `jstack doc check` refuses a heading without one in any document with an `author`.
+
+```text
+## How the layers ==stop== a script
+```
+
 ## A drawing
 
 Pictures of people, places and things live as their own files in `docs/drawings/`, each with a `<title>` and a `<desc>`. A page shows one with the `drawing` shortcode. The executive chef's loop, from [How work moves](/jstack/executive-chef/):

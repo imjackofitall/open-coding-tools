@@ -1,11 +1,12 @@
 // jstack doc: Markdown documents in the docs' look, drawn from the design package's component
 // library. render writes one self-contained page; show also puts it on the canvas, in a frame if
-// named, replacing the window it showed before; check refuses pictures drawn by hand in Markdown.
+// named, replacing the window it showed before; check refuses pictures drawn by hand in Markdown,
+// and headings with no highlighter swipe in documents with a header (an `author:` in front matter).
 import fs from "node:fs";
 import path from "node:path";
 import { type Node, list, nodeterm, WINDOW } from "../executive-chef/canvas.ts";
 
-type Kit = { renderPage: (md: string, o: { base: string; title?: string }) => string; handDrawn: (files: string[]) => string[] };
+type Kit = { renderPage: (md: string, o: { base: string; title?: string }) => string; handDrawn: (files: string[]) => string[]; unswiped: (files: string[]) => string[] };
 export type DocResult = { exit: number; data: Record<string, unknown> | null; errors: { code: string; message: string; fix: string }[] };
 
 const KIT = path.resolve(import.meta.dirname, "../../packages/design/kit/page.ts");
@@ -66,17 +67,17 @@ function markdownUnder(dir: string): string[] {
     SKIP[e.name] ? [] : e.isDirectory() ? markdownUnder(path.join(dir, e.name)) : e.name.endsWith(".md") ? [path.join(dir, e.name)] : []);
 }
 
-/** Every Markdown file under docs, .plans and .scratch/plans (or the paths given) that draws by hand. */
+/** Every Markdown file under docs, .plans and .scratch/plans (or the paths given) that draws by hand,
+ *  and every heading of a document with a header that has no swipe. */
 export async function docCheck(paths: string[], root = process.cwd()): Promise<DocResult> {
   const k = await kit();
   if (!k) return noKit();
   const files = (paths.length ? paths : MARKDOWN_HOMES.map((h) => path.join(root, h))).flatMap((p) =>
     fs.existsSync(p) && fs.statSync(p).isDirectory() ? markdownUnder(p) : fs.existsSync(p) ? [p] : []);
-  const drawn = k.handDrawn(files);
-  if (!drawn.length) return { exit: 0, data: { checked: files.length, handDrawn: [] }, errors: [] };
-  return {
-    exit: 1,
-    data: { checked: files.length, handDrawn: drawn },
-    errors: drawn.map((f) => ({ code: "hand-drawn", message: `${f} draws a picture by hand (<svg> in the Markdown)`, fix: "use a component block (```mermaid or ```layers), or {% drawing \"<file>.svg\" %} for a drawing kept as its own file" })),
-  };
+  const drawn = k.handDrawn(files), plain = k.unswiped(files);
+  const errors = [
+    ...drawn.map((f) => ({ code: "hand-drawn", message: `${f} draws a picture by hand (<svg> in the Markdown)`, fix: "use a component block (```mermaid or ```layers), or {% drawing \"<file>.svg\" %} for a drawing kept as its own file" })),
+    ...plain.map((h) => ({ code: "no-swipe", message: `${h} has no highlighter swipe`, fix: "mark the one word it turns on: ==word== in a heading, swipe: <word> for the title" })),
+  ];
+  return { exit: errors.length ? 1 : 0, data: { checked: files.length, handDrawn: drawn, unswiped: plain }, errors };
 }

@@ -111,6 +111,31 @@ export const components = {
   "doc-meta": (source) => details(parseYaml(source) ?? {}),
 };
 
+/** `==word==`: Sketchbook's highlighter swipe on the one word a heading turns on (lemon, the
+ *  spec's default). One word, or two at most; never a phrase. */
+function swipe(state, silent) {
+  const { src, pos } = state;
+  if (src.charCodeAt(pos) !== 0x3d || src.charCodeAt(pos + 1) !== 0x3d) return false;
+  const end = src.indexOf("==", pos + 2);
+  if (end <= pos + 2 || /^\s|\s$|\n/.test(src.slice(pos + 2, end))) return false;
+  if (!silent) {
+    state.push("swipe_open", "span", 1).attrs = [["class", "swipe"]];
+    state.push("text", "", 0).content = src.slice(pos + 2, end);
+    state.push("swipe_close", "span", -1);
+  }
+  state.pos = end + 2;
+  return true;
+}
+
+/** The library's Markdown, for the docs site and `jstack doc` alike: component blocks drawn, swipes. */
+export function extend(md) {
+  const fence = md.renderer.rules.fence;
+  md.renderer.rules.fence = (tokens, i, opts, env, self) =>
+    components[tokens[i].info.trim()]?.(tokens[i].content) ?? fence(tokens, i, opts, env, self);
+  md.inline.ruler.before("emphasis", "swipe", swipe);
+  return md;
+}
+
 // Headings get ids, anchors and an "On this page" entry; tables, callouts and code blocks become
 // cards the Sketchbook scheme draws as sketched surfaces (`sk` means nothing in the other schemes).
 // Regexes over the Markdown's own HTML, not a parser: fine while pages stay plain.
@@ -166,10 +191,7 @@ export default function design(config, options = {}) {
   const inline = (text) => (markdown ? markdown.renderInline(String(text)) : escape(text));
   config.addFilter("inlineMarkdown", inline);
   config.amendLibrary("md", (md) => {
-    markdown = md;
-    const fence = md.renderer.rules.fence;
-    md.renderer.rules.fence = (tokens, i, opts, env, self) =>
-      components[tokens[i].info.trim()]?.(tokens[i].content) ?? fence(tokens, i, opts, env, self);
+    markdown = extend(md);
   });
   // {% drawing "drawings/<page>/<name>.svg", "caption", step %}: a drawing made by hand; the
   // caption and the step (of a series, from 1) may be left out.

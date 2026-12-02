@@ -1099,7 +1099,7 @@ function printText(env: Envelope) {
   }
   else if (env.verb === "results add" && env.data) console.log(`added "${d.title}" to the display's Results page (${d.log})`);
   else if ((env.verb === "doc render" || env.verb === "doc show") && env.data) console.log(`${d.out}: ${Math.round(d.bytes / 1024)} KB${d.node ? `, shown as ${d.node}${d.frame ? ` in "${d.frame}"` : ""}` : ""}`);
-  else if (env.verb === "doc check" && env.data) console.log(`${d.checked} Markdown files checked; ${d.handDrawn.length ? `${d.handDrawn.length} draw by hand` : "none draw by hand"}`);
+  else if (env.verb === "doc check" && env.data) console.log(`${d.checked} Markdown files checked; ${d.handDrawn.length ? `${d.handDrawn.length} draw by hand` : "none draw by hand"}; ${d.unswiped.length ? `${d.unswiped.length} headings have no swipe` : "every heading has its swipe"}`);
   else if (env.verb === "integrate" && env.data) printIntegrate(d);
   else if (env.verb === "line-check" && env.data) console.log(table(d.stations, d.untasted));
   else if (env.verb.startsWith("commit ")) printCommit(env);

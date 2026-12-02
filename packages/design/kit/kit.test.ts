@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { crossings, layers } from "./layers.ts";
 import { frontMatter } from "./header.ts";
-import { body, handDrawn, renderPage } from "./page.ts";
+import { body, handDrawn, renderPage, unswiped } from "./page.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "kit-"));
@@ -97,4 +97,16 @@ test("DOC-AGENT-2 any page can show an agent or a header from a fenced block", (
   assert.match(html, /<span class="agent-role">Reviewer<\/span><span class="agent"[\s\S]*?aria-label="Codex"[\s\S]*?>o3<[\s\S]*?>Medium</);
   assert.match(html, /<details class="doc-meta"><summary>[\s\S]*?Plan[\s\S]*?>Opus 5\.5</);
   assert.doesNotMatch(html, /<pre/);
+});
+
+test("DOC-SWIPE-1 a heading's swiped word gets the highlighter, and a plan heading without one is refused", () => {
+  const html = renderPage("---\ntitle: Chefs can't write scripts\nswipe: scripts\n---\n## The ==problem==\n\na == b stays text\n", { base: root });
+  assert.match(html, /<h1>Chefs can&#39;t write <span class="swipe">scripts<\/span><\/h1>|<h1>Chefs can't write <span class="swipe">scripts<\/span><\/h1>/);
+  assert.match(html, /<h2 id="the-problem">[\s\S]*?The <span class="swipe">problem<\/span><\/h2>/);
+  assert.match(html, /a == b stays text/);
+  const dir = tmp();
+  const plan = path.join(dir, "plan.md"), note = path.join(dir, "note.md");
+  fs.writeFileSync(plan, "---\ntitle: A plan\nauthor: { model: anthropic/claude-opus-5-5 }\n---\n## The ==design==\n\n```text\n## not a heading\n```\n\n### Plain\n");
+  fs.writeFileSync(note, "---\ntitle: A card\nstatus: Ready\n---\n# No author, so no header and no rule\n");
+  assert.deepEqual(unswiped([plan, note]), [`${plan}:2 title: A plan`, `${plan}:11 ### Plain`]);
 });

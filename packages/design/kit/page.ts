@@ -6,13 +6,12 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { components, drawing, shape } from "../eleventy/index.js";
+import { drawing, extend, shape } from "../eleventy/index.js";
+import { asAgent } from "./agents.ts";
 import { escapeHtml, frontMatter, header } from "./header.ts";
 
-// markdown-it ships no type declarations: these are the parts used here.
-type Token = { info: string; content: string };
-type Fence = (tokens: Token[], i: number, opts: unknown, env: unknown, self: unknown) => string;
-type Markdown = { renderer: { rules: { fence: Fence } }; render: (source: string) => string };
+// markdown-it ships no type declarations: this is the part used here.
+type Markdown = { render: (source: string) => string };
 const MarkdownIt = createRequire(import.meta.url)("markdown-it") as new (options: { html: boolean; linkify: boolean }) => Markdown;
 
 const pkg = path.resolve(import.meta.dirname, "..");
@@ -40,10 +39,7 @@ export function css(): string {
 
 /** The page's Markdown as HTML: component blocks drawn, drawings read from `base`. */
 export function body(markdown: string, base: string): string {
-  const md = new MarkdownIt({ html: true, linkify: true });
-  const fence = md.renderer.rules.fence;
-  md.renderer.rules.fence = (tokens, i, opts, env, self) =>
-    components[tokens[i].info.trim()]?.(tokens[i].content) ?? fence(tokens, i, opts, env, self);
+  const md = extend(new MarkdownIt({ html: true, linkify: true }));
   const withDrawings = markdown.replace(/\{%\s*drawing\s+"([^"]+)"(?:\s*,\s*"([^"]*)")?(?:\s*,\s*(\d+))?\s*%\}/g, (_, file: string, caption = "", step?: string) =>
     drawing(fs.readFileSync(path.resolve(base, file), "utf8"), caption, step ? Number(step) : Infinity, file));
   return md.render(withDrawings);
@@ -86,5 +82,24 @@ export function handDrawn(files: string[]): string[] {
   return files.filter((f) => {
     const text = fs.readFileSync(f, "utf8").replace(/^(```|~~~)[\s\S]*?^\1/gm, "").replace(/`[^`\n]*`/g, "").replace(/\{% raw %\}[\s\S]*?\{% endraw %\}/g, "");
     return /<svg[\s>][\s\S]*?<\/svg>/i.test(text);
+  });
+}
+
+/** The headings of documents with a header (an `author:` agent in their front matter) that have no
+ *  swipe: `==word==` in a heading, `swipe:` naming a word of the title. Each is `file:line heading`. */
+export function unswiped(files: string[]): string[] {
+  return files.flatMap((f) => {
+    const text = fs.readFileSync(f, "utf8");
+    const { data, rest } = frontMatter(text);
+    if (!asAgent(data.author)) return [];
+    const titleLine = text.split("\n").findIndex((l) => l.startsWith("title:")) + 1;
+    const out = data.title && !(data.swipe && String(data.title).includes(String(data.swipe))) ? [`${f}:${titleLine} title: ${data.title}`] : [];
+    const skip = text.split("\n").length - rest.split("\n").length;
+    let fenced = false;
+    rest.split("\n").forEach((line, i) => {
+      if (/^(```|~~~)/.test(line)) fenced = !fenced;
+      else if (!fenced && /^#{1,3}\s/.test(line) && !/==\S[^=]*==/.test(line)) out.push(`${f}:${skip + i + 1} ${line}`);
+    });
+    return out;
   });
 }
