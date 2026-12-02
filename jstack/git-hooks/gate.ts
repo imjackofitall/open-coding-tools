@@ -84,15 +84,17 @@
 // Relied on: STATION-GATE-3 integration may fast-forward the remote but cannot rewind it
 //
 // Requirement: STATION-GATE-4 Runtime and dependency exceptions are declared
-// Changed Python and Java sources or entry points and added or changed npm dependencies MUST be refused unless
-// the kitchen declares their paths or names in [git] runtime_exceptions or dependency_exceptions respectively.
+// Changed Python and Java sources or entry points and, in station commits, added or changed npm dependencies
+// MUST be refused unless the kitchen declares their paths or names in [git] runtime_exceptions or dependency_exceptions.
 // Relied on: STATION-GATE-4 forbidden runtime files require a declared path exception
 // Relied on: STATION-GATE-4 new and changed dependencies require declared name exceptions
+// Relied on: a kitchen can commit dependencies and imported prose outside a station
 //
 // Requirement: STATION-GATE-5 Changed prose follows the kitchen's writing rules
-// Newly written prose MUST use Australian spellings and front matter, without em dashes. Leave literal
-// commands and quotations alone, and do not make an edit wait on wording that was already there.
+// Newly written prose in station commits MUST use Australian spellings and front matter, without em dashes.
+// Leave literal commands and quotations alone, and do not make an edit wait on wording that was already there.
 // Relied on: STATION-GATE-5 changed prose is checked, not existing prose or quoted commands
+// Relied on: a kitchen can commit dependencies and imported prose outside a station
 import { spawnSync } from "node:child_process";
 import { timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
@@ -211,7 +213,7 @@ function blob(sha: string): string {
   return read.stdout;
 }
 
-function materialProblems(rows: Row[], rules: Rules): string[] {
+function materialProblems(rows: Row[], rules: Rules, isStation: boolean): string[] {
   const out: string[] = [];
   for (const { rel, mode, old, next } of rows) {
     if (!mode.startsWith("100")) continue;
@@ -221,6 +223,7 @@ function materialProblems(rows: Row[], rules: Rules): string[] {
         /^#![ \t]*(?:\S*\/)?(?:env(?:[ \t]+-S)?[ \t]+(?:\S*\/)?)?(?:python(?:\d+(?:\.\d+)?)?|java)(?=\s|$)/.test(blob(next)));
     if (runtime && !underPath(rel, rules.runtimeExceptions))
       out.push(`STATION-GATE-4: ${rel} uses a forbidden runtime. Use Node and TypeScript or declare its path in kitchen.config [git] runtime_exceptions.`);
+    if (!isStation) continue;
     if (path.basename(rel) === "package.json") {
       try {
         const before = JSON.parse(blob(old) || "{}");
@@ -248,7 +251,7 @@ async function commitProblems(rows: Row[]): Promise<string[]> {
       const problems = stationProblems(main, cook, rows);
       if (problems.length) return problems;
     }
-    const problems = materialProblems(rows, await kitchenRules(main));
+    const problems = materialProblems(rows, await kitchenRules(main), Boolean(cook));
     return problems.length ? problems : preCommit(rows);
   } catch (e) {
     return [`Cannot check the staged commit: ${(e as Error).message}`];
