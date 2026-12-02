@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { areaFrame, areaName, areas, emptiedBy, type Here, keep, type Node, NodetermError, nextSlot, ours, parseList, placeCalls, record, recorded, showView, tidy, windowCalls } from "./canvas.ts";
+import { areaFrame, areaName, areas, emptiedBy, type Here, keep, type Node, NodetermError, NOWHERE, nextSlot, ours, parseList, placeCalls, record, recorded, showView, tidy, windowCalls } from "./canvas.ts";
 
 // The chef's canvas on 1 December, after decision 17: the executive chef at the size the chef gave it, top left.
 const LIST = `group-mx39i0ew-004fcbf0 [group] Executive chef @ 0,0 1560×1848
@@ -306,18 +306,22 @@ function nodetermOf(text: string) {
       return `grouped ${ids.length} node(s) into ${id}\n`;
     }
     if (c[0] === "move") for (const n of ids) byId(n).parent = val(c, "group") === "top" ? null : val(c, "group");
-    if (c[0] === "resize") for (const n of ids) Object.assign(byId(n), { w: +val(c, "width"), h: +val(c, "height") });
+    if (c[0] === "resize") for (const n of ids) Object.assign(byId(n), {
+      ...(val(c, "width") && { w: +val(c, "width") }),
+      ...(val(c, "height") && { h: Math.min(1600, +val(c, "height")) }),
+    });
     if (c[0] === "arrange") {
-      const g = byId(val(c, "group"));
+      const ordered = val(c, "nodes") ? ids.map(byId) : null;
+      const g = byId(ordered ? ordered[0].parent! : val(c, "group"));
       let x = g.x + 28;
-      for (const k of kids(g.id)) {
+      for (const k of ordered ?? kids(g.id)) {
         shift(k, x - k.x, g.y + 62 - k.y, false);
         x += k.w + +val(c, "gap");
       }
     }
     if (c[0] === "place") for (const n of ids) shift(byId(n), +val(c, "x") - byId(n).x, +val(c, "y") - byId(n).y, true);
     for (const n of ids) fit(nodes.find((m) => m.id === n)?.parent ?? null);
-    if (c[0] === "move" || c[0] === "arrange") fit(val(c, "group"));
+    if (c[0] === "move" || (c[0] === "arrange" && val(c, "group"))) fit(val(c, "group"));
     return "ok\n";
   };
   const at = (id: string) => {
@@ -359,22 +363,21 @@ test("CANVAS-3 the display opens in a Your view made beside an Executive chef ma
   assert.deepEqual(made, ["Executive chef", "Your view"]);
   const chef = s.byId(STUDIO_CHEF).parent!;
   assert.equal(s.byId(chef).title, "Executive chef");
-  assert.equal(s.at(STUDIO_CHEF), `0,0 1152×1008 in ${chef}`);
-  // Your view: 48 px right of the chef's frame, at its top, holding the display at 2088 by 1104.
+  assert.equal(s.at(STUDIO_CHEF), `0,0 1488×1600 in ${chef}`);
   const [c, v] = [s.byId(chef), s.byId(view)];
   assert.deepEqual([v.title, v.x, v.y], ["Your view", c.x + c.w + 48, c.y]);
-  assert.equal(s.at(display), `${v.x + 28},${v.y + 62} 2088×1104 in ${view}`);
+  assert.equal(s.at(display), `${v.x + 28},${v.y + 62} 2088×1600 in ${view}`);
   // The old board is neither open-cook's nor the new display: it stays as it was.
   assert.equal(s.at(STUDIO_BOARD), board);
   // Then tidy puts the cooks under both frames, from the left of the chef's.
   tidy(s.run, false, STUDIO_MINE);
   assert.deepEqual([s.byId(STUDIO_AREA).x, s.byId(STUDIO_AREA).y], [c.x, Math.max(c.y + c.h, v.y + v.h, 1056) + 48]);
-  assert.equal(s.at(display), `${v.x + 28},${v.y + 62} 2088×1104 in ${view}`);
+  assert.equal(s.at(display), `${v.x + 28},${v.y + 62} 2088×1600 in ${view}`);
 
   // On a canvas that has both frames, it makes none and puts the display in the chef's view.
   const t = nodetermOf(`${LIST}\n${display} [browser] Board · plate @ 0,0 800×600`);
   assert.deepEqual(showView(t.run, display), { view: VIEW, made: [] });
-  assert.match(t.at(display), new RegExp(`2088×1104 in ${VIEW}$`));
+  assert.match(t.at(display), new RegExp(`2088×1600 in ${VIEW}$`));
   assert.deepEqual([t.byId(VIEW).x, t.byId(VIEW).y], [1608, 0]);
 });
 
@@ -407,7 +410,8 @@ test("CANVAS-3 Your view is made at the Executive chef frame's right edge + 48 w
   const display = "browser-mx50new0-00000001";
   const s = nodetermOf(`${STUDIO_BEFORE}\n${display} [browser] Board · plugin-studio @ 0,0 768×432`);
   const { view } = showView(s.run, display, { session: STUDIO_CHEF, display: (n) => n.id === display });
-  assert.deepEqual([s.byId(view).x, s.byId(view).y], [0 + 1224 + 48, 568]);
+  const c = s.byId(STUDIO_CHEF_FRAME);
+  assert.deepEqual([s.byId(view).x, s.byId(view).y], [c.x + c.w + 48, 568]);
 });
 
 test("CANVAS-3 tidy puts the cooks 48 below the lower of the Executive chef and Your view", () => {
@@ -442,21 +446,23 @@ const NO_VIEW_HERE: Here = { session: STUDIO_CHEF, display: (n) => n.id === NEW_
 test("CANVAS-3 with no Your view, dash open makes it at the Executive chef frame's right edge + 48, at its top", () => {
   const s = nodetermOf(NO_VIEW);
   const { view } = showView(s.run, NEW_DISPLAY, NO_VIEW_HERE);
-  assert.deepEqual([s.byId(view).x, s.byId(view).y], [1656 + 1224 + 48, 0]);
+  const c = s.byId(STUDIO_CHEF_FRAME);
+  assert.deepEqual([s.byId(view).x, s.byId(view).y], [c.x + c.w + 48, 0]);
 });
 
 test("CANVAS-3 with no Your view, tidy after dash open puts the cooks 48 below the lower of the Executive chef and Your view", () => {
   const s = nodetermOf(NO_VIEW);
-  showView(s.run, NEW_DISPLAY, NO_VIEW_HERE);
+  const { view } = showView(s.run, NEW_DISPLAY, NO_VIEW_HERE);
   tidy(s.run, false, new Set([...SPEED_MINE, TASTING, "term-mx56vgdh-77b44411"]), NO_VIEW_HERE);
-  assert.deepEqual([s.byId(SPEED).x, s.byId(SPEED).y], [1656, 1200 + 48]);
+  const [c, v] = [s.byId(STUDIO_CHEF_FRAME), s.byId(view)];
+  assert.deepEqual([s.byId(SPEED).x, s.byId(SPEED).y], [c.x, Math.max(c.y + c.h, v.y + v.h) + 48]);
 });
 
 test("CANVAS-3 a Your view nodeterm leaves off the Executive chef's side fails naming where it is", () => {
   // nodeterm answered `placed in "plugin-studio"; that project is not on screen`, and the place never landed.
   const s = nodetermOf(NO_VIEW);
   const run = (c: string[]) => (c[0] === "place" ? "ok\n" : s.run(c));
-  assert.throws(() => showView(run, NEW_DISPLAY, NO_VIEW_HERE), /Your view is at 856,1032, not at 2928,0/);
+  assert.throws(() => showView(run, NEW_DISPLAY, NO_VIEW_HERE), /Your view is at 856,1032, not at 3264,0/);
 });
 
 // Another kitchen on the same canvas, listed first: its Executive chef, taller than ours, and its Your view beside it
@@ -474,7 +480,7 @@ test("CANVAS-5 another kitchen's top frames listed first are never taken for thi
   const s = nodetermOf(`${OTHER_TOP}\n${LIST}\n${display} [browser] Board · plate @ 0,0 800×600`);
   const theirs = THEIRS.map(s.at);
   assert.deepEqual(showView(s.run, display, here), { view: VIEW, made: [] });
-  assert.match(s.at(display), new RegExp(`2088×1104 in ${VIEW}$`));
+  assert.match(s.at(display), new RegExp(`2088×1600 in ${VIEW}$`));
   const [c, v] = [s.byId(CHEF), s.byId(VIEW)];
   assert.deepEqual([v.x, v.y], [c.x + c.w + 48, c.y]);
   // The cook row goes under our two frames, from our chef's left edge, not under the other kitchen's.
@@ -496,4 +502,78 @@ test("CANVAS-4 a window shrunk by a place is put back to its size", () => {
   // Without it, the place leaves the window at nodeterm's 768 by 432.
   s.run(place(STUDIO_BOARD, 1176, 0));
   assert.equal(s.at(STUDIO_BOARD), "1176,0 768×432");
+});
+
+test("CANVAS-3 dash open and tidy give the chef's sizes and row with real nodeterm limits", () => {
+  const [results, board] = ["web-mx60res0-00000001", "web-mx60brd0-00000002"];
+  // The page opens first; Results must still go on the left.
+  const s = nodetermOf(`${STUDIO}\n${board} [web] Board · plugin-studio @ 3600,250 768×432\n${results} [web] Results @ 2800,0 768×432`);
+  const { view } = showView(s.run, board, NOWHERE, null, results);
+  tidy(s.run, false, STUDIO_MINE);
+  const [t, r, b, v, cook] = [STUDIO_CHEF, results, board, view, STUDIO_COOK].map(s.byId);
+  assert.deepEqual(
+    [[t.w, t.h], [r.w, r.h], [b.w, b.h], [cook.w, cook.h], [r.x, r.y], [b.x, b.y]],
+    [[1488, 1600], [1608, 1600], [2088, 1600], [1028, 1100], [v.x + 28, v.y + 62], [v.x + 1660, v.y + 62]],
+  );
+});
+
+test("CANVAS-3 a re-key keeps the chef's wider board and leaves his terminal and Results where they are", () => {
+  const [term, results, fresh] = ["term-mx2uk4ii-00f74332", "web-mx334htl-3949f62f", "web-mx60new0-00000003"];
+  const s = nodetermOf(`${LIST}\n${fresh} [web] Board · plate @ 0,0 768×432`);
+  const here: Here = { session: term, display: (n) => n.id === fresh };
+  const his = [term, results].map(s.at);
+  showView(s.run, fresh, here, VIEW, results, { w: 2400, h: 1600 });
+  tidy(s.run, false, MINE, here);
+  assert.deepEqual([term, results, fresh].map(s.at), [...his, `3268,62 2400×1600 in ${VIEW}`]);
+});
+
+test("CANVAS-3 dash open restores undersized Results without moving it or its existing frame", () => {
+  const [results, fresh] = ["web-mx334htl-3949f62f", "web-mx60new0-00000003"];
+  const handPlaced = LIST
+    .replace("Your view @ 1608,0", "Your view @ 2000,120")
+    .replace("Results @ 1636,62 1608×1704", "Results @ 2028,182 768×432");
+  const s = nodetermOf(`${handPlaced}\n${fresh} [web] Board · plate @ 0,0 768×432`);
+  showView(s.run, fresh, NOWHERE, VIEW, results);
+  tidy(s.run, false, MINE);
+  assert.deepEqual([s.at(results), s.at(fresh)], [
+    `2028,182 1608×1600 in ${VIEW}`,
+    `3660,182 2088×1600 in ${VIEW}`,
+  ]);
+});
+
+test("CANVAS-3 tidy never moves Your view or the Executive chef frame even when their nodes are recorded", () => {
+  const board = "web-mx60brd0-00000002";
+  const s = nodetermOf(`${LIST}\n${board} [web] Board · plate @ 3268,62 2088×1680 in ${VIEW}`);
+  const protectedNodes = [CHEF, VIEW, board, "term-mx2uk4ii-00f74332", "web-mx334htl-3949f62f"];
+  const before = protectedNodes.map(s.at);
+  tidy(s.run, false, new Set([...MINE, ...protectedNodes]));
+  assert.deepEqual(protectedNodes.map(s.at), before);
+});
+
+test("CANVAS-6 moved cook frames stay 48 px apart after their windows grow", () => {
+  const s = nodetermOf(LIST
+    .replace("The display @ 0,1896", "The display @ 4000,1896")
+    .replace("Docs @ 1152,1896", "Docs @ 5200,1896")
+    .replace("28,1958 1028×1100", "4028,1958 768×432")
+    .replace("1180,1958 1028×1100", "5228,1958 1028×1100"));
+  tidy(s.run, false, MINE);
+  assert.deepEqual([s.at(DISPLAY), s.at(DOCS)], ["0,1896 1084×1196", "1132,1896 1084×1196"]);
+});
+
+test("CANVAS-6 every cook window is equal, 1028 by 1100, after tidy, one reset to 768 by 432 included", () => {
+  const cooks = ["term-mx43qluj-2039793a", "term-mx441ifu-df40a7a4"];
+  const s = nodetermOf(LIST.replace("@ 1180,1958 1028×1100", "@ 1180,1958 768×432"));
+  tidy(s.run, false, MINE);
+  assert.deepEqual(cooks.map((id) => `${s.byId(id).w}×${s.byId(id).h}`), ["1028×1100", "1028×1100"]);
+});
+
+test("CANVAS-6 an area frame is named for its work, never a slice code", () => {
+  const named = (a: string) => {
+    try {
+      return areaName(a);
+    } catch {
+      return null;
+    }
+  };
+  assert.deepEqual(["TW-8080 speed", "KT53 canvas", "Plugin speed"].map(named), [null, null, "Plugin speed"]);
 });

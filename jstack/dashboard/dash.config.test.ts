@@ -33,10 +33,11 @@ test("DASH-54 this repo's display reads this repo's trail and faults and never s
   expect(config.kitchen).toBe("open-coding-tools");
   expect(config.modules.filter((id) => !byId.has(id))).toEqual([]);
 
-  const argv = commands.trail!.argv;
-  const r = spawnSync(argv[0]!, argv.slice(1), { cwd: root, encoding: "utf8" });
-  const ran: Ran = { done: true, code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr, at: 1 };
-  const trail = byId.get("trail")!.derive({ trail: ran });
+  const run = (argv: readonly string[]): Ran => {
+    const r = spawnSync(argv[0]!, argv.slice(1), { cwd: root, encoding: "utf8" });
+    return { done: true, code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr, at: 1 };
+  };
+  const trail = byId.get("trail")!.derive({ trail: run(commands.trail!.argv), cards: run(commands.cards!.argv) });
   expect(trail).toMatchObject({ ok: true, dir: "records/decisions", problems: [] });
   expect(trail.orders).toMatchObject([{ order: "any-order-name", rows: [{ decision: "ships the page", result: "PASS", slice: "X1" }] }]);
   const log = byId.get("faults")!.sources.log as { path: string };

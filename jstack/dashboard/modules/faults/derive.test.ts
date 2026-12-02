@@ -45,6 +45,16 @@ test("FAULTS-1 groups faults by cause with each cause's count and change, open c
   expect(mod.tile?.(calm)).toMatchObject({ value: 0, tone: "ok" });
 });
 
+test("a quoted fault reads as written", () => {
+  const s = read(log(
+    'F1\td\tchef\tbuilt-before-research\tS1\t"a ""my job"" charter"\t',
+    'F2\td\tchef\tbuilt-before-research\tS1\ta "my job" charter\t',
+    'F3\td\tchef\tbuilt-before-research\tS1\t"""my job"""\t',
+  ));
+  if (!s.ok) throw new Error(s.why);
+  expect(s.causes.flatMap((c) => c.faults.map((f) => f.fault))).toEqual(['a "my job" charter', 'a "my job" charter', '"my job"']);
+});
+
 test("FAULTS-2 a fault log it cannot read shows as missing, naming the file", () => {
   const at = (paths: Read<SharedPaths>, source?: Read<string>) => faults(paths).derive(source ? { log: source } : {});
   expect(at({ ok: false, file: "kitchen.config", why: "missing" })).toEqual({ ok: false, file: "kitchen.config", why: "missing" });

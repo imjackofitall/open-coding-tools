@@ -2,6 +2,7 @@
 // output. The argv is fixed when the kitchen builds the module from its config; nothing from a
 // request reaches it.
 import type { CommandSpec } from "../../core/contract";
+import { int, lines, odd } from "../git";
 
 const GIT = ["git", "--no-optional-locks"] as const;
 /** How far back the commit graph reaches: twice the 12-week window, so a change made before the
@@ -29,12 +30,6 @@ export function gitCommands(mode: DeployMode, branch: string): Record<"dora-depl
   };
 }
 
-export class Odd extends Error {}
-const odd = (what: string): never => {
-  throw new Odd(what);
-};
-const lines = (s: string) => s.split("\n").filter((l) => l !== "");
-const int = (s: string | undefined) => (s !== undefined && /^\d+$/.test(s) ? Number(s) : odd(`not a number: ${s}`));
 const SHA = /^[0-9a-f]{40,64}$/;
 
 /** A tag or a merge. `at`: ms since the epoch. `sha`: the commit it ships. */

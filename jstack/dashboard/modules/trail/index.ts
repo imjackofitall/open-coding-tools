@@ -20,11 +20,11 @@
 // Relied on: TRAILS-2 a trail it cannot read shows as missing, naming the file
 //
 // Requirement: TRAILS-3 A decision reads as written
-// The page SHALL draw ISSUES and BLOCKED strong and every other result plain, SHALL show a row's slice as a plain
-// label beside its decision, SHALL show its time in the reader's local zone, naming the zone, and SHALL show a tab
+// The page SHALL draw ISSUES and BLOCKED strong, explain untasted, and show a row's slice or card code beside
+// its decision. It SHALL show the time on one line in the reader's local zone, naming the zone, and show a tab
 // or line break in a value as one, not as a space.
 // Scenario: WHEN a BLOCKED row's evidence holds a tab THEN BLOCKED is strong and the tab shows.
-// Scenario: WHEN a row names slice S1 THEN S1 shows as a label before its decision, and a row without one shows none.
+// Scenario: WHEN a row names slice S1 THEN S1 shows as a label beside its decision, and a row without one shows none.
 // Scenario: WHEN the reader is in Sydney THEN a row at 10:00 UTC on 1 Nov shows 21:00 AEDT.
 // Relied on: TRAILS-3 draws ISSUES and BLOCKED strong and keeps a value's tabs and line breaks
 //
@@ -35,6 +35,7 @@
 // Relied on: TRAILS-4 an order blocked at its newest decision waits on the chef
 import { ScrollText } from "lucide-react";
 import { lazy } from "react";
+import { cardsCommand, readDeck } from "../../core/cards";
 import type { SharedPaths } from "../../core/config";
 import type { CommandSpec, Ran, Read, SourceSpec } from "../../core/contract";
 import { defineModule } from "../../core/contract";
@@ -42,7 +43,8 @@ import { defineModule } from "../../core/contract";
 /** A trail file's columns, as jstack/trail/trail.ts writes them. `slice` came last, so a file or row from before it
  *  has the other six: such a row's slice is "". */
 export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result", "slice"] as const;
-export type Row = Record<(typeof FIELDS)[number], string> & { line: number };
+type CardLabel = { id: string; title: string };
+export type Row = Record<(typeof FIELDS)[number], string> & { line: number; card?: CardLabel };
 export type Order = { order: string; file: string; rows: Row[] };
 export type Problem = { file: string; why: string };
 
@@ -61,8 +63,17 @@ const time = (ts: string | undefined) => Date.parse(ts ?? "") || -Infinity;
 /** Newer first; at the same second, the later line. */
 const newest = (a: Row, b: Row) => time(b.ts) - time(a.ts) || b.line - a.line;
 
+function cardFor(cards: ReadonlyMap<string, CardLabel>, slice: string, decision: string) {
+  const named = cards.get(slice);
+  if (named) return named;
+  for (const [id] of decision.matchAll(/\b[A-Z][A-Z0-9]*-?[1-9]\d*\b/g)) {
+    const mentioned = cards.get(id);
+    if (mentioned) return mentioned;
+  }
+}
+
 /** The trail from the command's output, `<file>\0<line>` per line. Pure. */
-export function read(dir: string, r: Ran): Trail {
+export function read(dir: string, r: Ran, cards?: ReadonlyMap<string, CardLabel>): Trail {
   if (!r.done) return { ok: false, pending: true, file: `${dir}/`, why: `Reading ${dir}/…` };
   const err = r.stderr.trim().split("\n")[0] ?? "";
   // grep exits 1 when every file was empty: no lines is not a failure.
@@ -94,7 +105,8 @@ export function read(dir: string, r: Ran): Trail {
         continue;
       }
       const [ts, phase, decision, why, evidence, result, slice = ""] = cells.map((v) => v.replace(/\\(.?)/gs, (_, c: string) => UNESC[c] ?? `\\${c}`)) as [string, string, string, string, string, string, string?];
-      rows.push({ ts, phase, decision, why, evidence, result, slice, line: n + 1 });
+      const card = cards && cardFor(cards, slice, decision);
+      rows.push({ ts, phase, decision, why, evidence, result, slice, line: n + 1, ...(card && { card }) });
     }
     orders.push({ order: file.slice(dir.length + 1).replace(/\.tsv$/, ""), file, rows: rows.sort(newest) });
   }
@@ -114,12 +126,16 @@ function folder(paths: Read<SharedPaths>): { dir: string } | { why: string } {
   return { dir };
 }
 
-/** The module, reading the folder kitchen.config's [paths.shared] names as `trail`. */
-export function trail(paths: Read<SharedPaths>) {
+/** `plans` is the Board's cards folder. Pass null when only the recorded decisions are needed. */
+export function trail(paths: Read<SharedPaths>, plans: string | null = ".plans") {
   const at = folder(paths);
   const commands: Record<string, CommandSpec> =
     "dir" in at ? { trail: { argv: ["find", at.dir, "-type", "f", "-name", "*.tsv", "-exec", "grep", "-H", "--null", "", "{}", "+"], ttl: 5_000 } } : {};
   const sources: Record<string, SourceSpec> = "dir" in at ? { trail: { kind: "command", name: "trail" } } : {};
+  if ("dir" in at && plans !== null) {
+    commands.cards = cardsCommand(plans);
+    sources.cards = { kind: "command", name: "cards" };
+  }
   const module = defineModule({
     id: "trail",
     title: "Trail",
@@ -130,7 +146,19 @@ export function trail(paths: Read<SharedPaths>) {
     // derive runs on the server only, so the browser build leaves `read` out of the page's JS.
     derive:
       typeof window === "undefined"
-        ? (s): Trail => ("dir" in at ? read(at.dir, s.trail as Ran) : { ok: false, pending: false, file: paths.file, why: at.why })
+        ? (s): Trail => {
+            if (!("dir" in at)) return { ok: false, pending: false, file: paths.file, why: at.why };
+            const log = s.trail as Ran;
+            const deck = log.done && plans !== null && readDeck(s.cards as Ran, plans);
+            if (!deck || !deck.ok || !deck.cards.length) return read(at.dir, log);
+            const cards = new Map<string, CardLabel>();
+            for (const { id, title } of deck.cards) {
+              const card = { id, title };
+              cards.set(id, card);
+              cards.set(id.replace("-", ""), card);
+            }
+            return read(at.dir, log, cards);
+          }
         : () => {
             throw new Error("trail: a derive ran in the browser");
           },

@@ -1,67 +1,69 @@
 "use client";
-// One section per cause, causes not yet removed first: how many faults, the change that removed it, then its faults.
 import type { ViewProps } from "../../core/contract";
 import { Empty, Missing } from "../../core/ui/ui";
-import type { Faults } from "./index";
+import { CAUSES, type Faults } from "./index";
+import "./faults.css";
 
 export default function FaultsView({ section: s }: ViewProps<Faults>) {
   if (!s.ok) return <Missing file={s.file} why={s.why} />;
-  const open = s.causes.filter((c) => c.open);
+  const open = s.causes.filter((c) => c.open).length;
   return (
     <>
-      {/* The headline first: how many causes still strike, and that each waits on the chef for a kitchen change. */}
       {s.causes.length > 0 && (
         <p className="lede">
-          {open.length ? (
-            <>
-              <b>
-                {open.length} {open.length === 1 ? "cause" : "causes"} not removed
-              </b>
-              : {open.map((c) => c.cause).join(", ")}. Each waits on you to make the kitchen change that stops it striking again.
-            </>
+          {open ? (
+            <strong>{open} {open === 1 ? "cause still needs" : "causes still need"} a kitchen change.</strong>
           ) : (
-            <>
-              <b>Every cause removed</b>: {s.causes.length} {s.causes.length === 1 ? "cause" : "causes"}, each by a kitchen change. Nothing here waits on you.
-            </>
+            <><strong>{s.causes.length} {s.causes.length === 1 ? "cause fixed" : "causes fixed"}.</strong> Nothing here waits on you.</>
           )}
         </p>
       )}
       {s.problems.map((p) => <Missing key={p.file} file={p.file} why={p.why} />)}
-      {!s.causes.length && !s.problems.length && <Empty>No faults in {s.file}.</Empty>}
-      {s.causes.map((c) => (
-        <section key={c.cause} aria-label={c.cause}>
-          <h2>{c.cause}</h2>
-          <p>
-            {c.faults.length} {c.faults.length === 1 ? "fault" : "faults"}.{" "}
-            {c.open ? <strong>{c.open === c.faults.length ? "No change has removed it yet." : `${c.open} not removed yet: ${c.faults.filter((f) => !f.change).map((f) => f.id).join(", ")}.`}</strong> : `Removed by ${c.changes.join("; ")}.`}
-            {c.open > 0 && c.changes.length > 0 && ` Changed so far: ${c.changes.join("; ")}.`}
-          </p>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Id</th>
-                <th scope="col">Date</th>
-                <th scope="col">Source</th>
-                <th scope="col">Station</th>
-                <th scope="col">Fault</th>
-                <th scope="col">Change</th>
-              </tr>
-            </thead>
-            <tbody>
-              {c.faults.map((f) => (
-                <tr key={f.line}>
-                  <td>{f.id}</td>
-                  <td>{f.date}</td>
-                  <td>{f.source}</td>
-                  <td>{f.station}</td>
-                  <td>{f.fault}</td>
-                  <td>{f.change || <strong>none yet</strong>}</td>
+      {!s.causes.length && !s.problems.length && <Empty>No faults logged. Nothing here waits on you.</Empty>}
+      {s.causes.length > 0 && (
+        <table className="faults-table" aria-label="Faults by cause">
+          <thead>
+            <tr>
+              <th scope="col">Fault</th>
+              <th scope="col">Station</th>
+              <th scope="col">Source</th>
+              <th scope="col">Date</th>
+              <th scope="col">ID</th>
+            </tr>
+          </thead>
+          {s.causes.map((c) => {
+            const meaning = Object.hasOwn(CAUSES, c.cause) ? CAUSES[c.cause] : undefined;
+            return (
+              <tbody key={c.cause}>
+                <tr>
+                  <th scope="rowgroup" colSpan={5}>
+                    <div className="faults-title">
+                      <h2>{meaning ? meaning.charAt(0).toUpperCase() + meaning.slice(1) : c.cause}</h2>
+                      {meaning && <code translate="no">{c.cause}</code>}
+                    </div>
+                    <p>
+                      {c.faults.length} {c.faults.length === 1 ? "fault" : "faults"}.{" "}
+                      {c.open === c.faults.length ? <strong>No change yet.</strong> : c.open > 0 && (
+                        <strong>{c.open} not removed yet: {c.faults.filter((f) => !f.change).map((f) => f.id).join(", ")}.</strong>
+                      )}
+                      {c.changes.length > 0 && <> {c.open ? "Changed so far:" : "Fixed by:"} {c.changes.join("; ")}.</>}
+                    </p>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ))}
+                {c.faults.map((f) => (
+                  <tr key={f.line}>
+                    <td>{f.fault}{!f.change && <> · Change: <strong>none yet</strong></>}</td>
+                    <td>{f.station.replace(/,\s*/g, ", ")}</td>
+                    <td>{f.source}</td>
+                    <td>{f.date}</td>
+                    <td>{f.id}</td>
+                  </tr>
+                ))}
+              </tbody>
+            );
+          })}
+        </table>
+      )}
     </>
   );
 }

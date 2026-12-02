@@ -1,10 +1,11 @@
-// dash start against stand-ins: a copy of bin/dash in a throwaway kitchen, a stand-in display that gives a one-time
-// code for the owner key, a stand-in Keychain, and a stand-in nodeterm that answers `list` from a canvas file and
-// records every call, as canvas.test.ts's does. Run: node --test jstack/dashboard/bin/dash.test.ts
+// dash start against stand-ins: a copy of bin/dash in a throwaway kitchen, a stand-in display, a stand-in Keychain,
+// and a stand-in nodeterm that answers `list` from a canvas file and records every call, as canvas.test.ts's does.
+// Run: node --test jstack/dashboard/bin/dash.test.ts
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +16,6 @@ const BIN = path.dirname(fileURLToPath(import.meta.url));
 const DASHBOARD = path.dirname(BIN);
 const ROOT = path.resolve(DASHBOARD, "../..");
 const SEED = "ab".repeat(32);
-const CODE = "c0de".repeat(8);
 
 let t = "";
 let env = process.env;
@@ -28,11 +28,11 @@ beforeEach(async () => {
   const files: Record<string, string> = {
     "repo/dashboard/dash.config.ts": 'export default { kitchen: "plate", chef: "Ann", repo: { root: "..", remote: "origin" }, port: Number(process.env.DASH_PORT), modules: [] };\n',
     "repo/dashboard/.next/BUILD_ID": "test\n",
-    // The display: a code for the owner key in answer to its seed, and a page otherwise.
+    // The display: a page on its port.
     "repo/dashboard/node_modules/next/dist/bin/next": `const port = +process.argv[process.argv.indexOf("-p") + 1];
-require("node:http").createServer((req, res) => { req.resume(); req.on("end", () => res.end(req.method === "POST" ? JSON.stringify({ code: "${CODE}" }) : "ok")); }).listen(port, "127.0.0.1");\n`,
+require("node:http").createServer((req, res) => res.end("ok")).listen(port, "127.0.0.1");\n`,
     "bin/security": `#!/bin/sh\necho "$*" >> "$STUB/security-calls"\n[ "$1" = find-generic-password ] && printf %s ${SEED}\n`,
-    nodeterm: '#!/bin/sh\necho "$*" >> "$STUB/calls"\ncase $1 in\n  list) cat "$STUB/list" ;;\n  open-browser) echo "web-new [browser] Board · plate @ 0,0 768×432" >> "$STUB/list" ;;\nesac\n',
+    nodeterm: '#!/bin/sh\necho "$*" >> "$STUB/calls"\n',
   };
   for (const [f, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(t, f)), { recursive: true });
@@ -62,26 +62,33 @@ afterEach(() => {
   fs.rmSync(t, { recursive: true, force: true });
 });
 
-// The chef's canvas after a rebuild: his terminal in the Executive chef frame, and the board in Your view beside it,
-// shrunk by a place and holding no owner key since the display restarted.
-const CANVAS = `group-chef [group] Executive chef @ 0,0 1560×744
-term-chef [terminal] Executive chef @ 28,62 1488×648 in group-chef — WORKING
-group-view [group] Your view @ 1608,0 824×528
-web-old [web] Board · plate @ 1636,62 768×432 in group-view
+// The chef's canvas after a rebuild: his terminal in the Executive chef frame, and the board in Your view beside it at
+// the size he gave it, holding no owner key since the display restarted.
+const CANVAS = `group-chef [group] Executive chef @ 0,0 1560×1848
+term-chef [terminal] Executive chef @ 28,62 1488×1752 in group-chef — WORKING
+group-view [group] Your view @ 1608,0 2144×1776
+web-old [web] Board · plate @ 1636,62 2088×1680 in group-view
 `;
 
-test("DASH-59 dash start re-keys the board window open on the canvas and sizes it 2088 by 1104", () => {
+test("DASH-59 dash start leaves the board on the canvas as it is and never reads the owner key", () => {
   fs.writeFileSync(path.join(t, "list"), CANVAS);
   const r = dash("start");
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const url = `http://127.0.0.1:${env.DASH_PORT}/`;
-  const want = [`open-browser --url=${url}#code=${CODE}`, "close --node=web-old", "resize --nodes=web-new --width=2088 --height=1104"];
-  assert.deepEqual(want.filter((c) => !calls().includes(c)), [], calls().join("\n"));
+  assert.deepEqual([calls(), fs.existsSync(path.join(t, "security-calls"))], [[], false]);
 });
 
-test("DASH-59 dash start with no board window on the canvas opens none and never reads the owner key", () => {
-  fs.writeFileSync(path.join(t, "list"), CANVAS.split("\n").slice(0, 2).join("\n"));
-  const r = dash("start");
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual([calls().filter((c) => !c.startsWith("list")), fs.existsSync(path.join(t, "security-calls"))], [[], false]);
+test("dash open leaves a board the chef dragged above the CLI height limit in place", async (test) => {
+  const server = http.createServer((_req, res) => res.end(JSON.stringify({ code: "proof" })));
+  test.after(() => server.close());
+  server.listen(Number(env.DASH_PORT), "127.0.0.1");
+  await once(server, "listening");
+  fs.writeFileSync(path.join(t, "nodeterm"), '#!/bin/sh\necho "$*" >> "$STUB/calls"\ncase $1 in list) cat "$STUB/list";; esac\n');
+  fs.writeFileSync(path.join(t, "list"), CANVAS);
+  const child = spawn(process.execPath, [path.join(t, "repo/dashboard/bin/dash"), "open", "--canvas"], { env });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+  const [code] = await once(child, "close");
+  assert.equal(code, 2, stderr);
+  assert.match(stderr, /2088 by 1680.*left in place/);
+  assert.deepEqual(calls(), ["list --geometry=on"]);
 });

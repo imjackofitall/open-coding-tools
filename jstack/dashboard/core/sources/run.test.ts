@@ -3,7 +3,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, expect, test } from "vitest";
 import { changed } from "../changed";
-import { latest, now, peek, register, setRoot } from "./run";
+import { latest, now, register, setRoot } from "./run";
 
 const scratch = path.resolve(import.meta.dirname, "../../../../.scratch/test/d2");
 fs.mkdirSync(scratch, { recursive: true });
@@ -32,7 +32,6 @@ test("a command line, a shell script or an unregistered name is refused", () => 
   expect(() => register({ bad: { argv: ["bash", "-c", "rm -rf ~"], ttl: 1 } })).toThrow(/no shell scripts/);
   expect(() => register({ plain: { argv: ["git", "status"], ttl: 1 } })).toThrow(/already registered/);
   expect(() => latest("git status; rm -rf ~")).toThrow(/not an allowed command/);
-  expect(() => peek("rm")).toThrow(/not an allowed command/);
   return expect(now("rm")).rejects.toThrow(/not an allowed command/);
 });
 
@@ -63,7 +62,7 @@ test("a write runs only through now(), with its input on stdin", async () => {
 
 test("a read runs once per TTL from the root, and the cached result is served in between", async () => {
   expect(latest("cwd")).toEqual({ done: false });
-  await expect.poll(() => peek("cwd").done).toBe(true);
+  await expect.poll(() => latest("cwd").done).toBe(true);
   expect(latest("cwd")).toMatchObject({ code: 0, stdout: fs.realpathSync(root) });
   // Nothing signals a run that should not have started: give one time to land.
   await sleep(300);
