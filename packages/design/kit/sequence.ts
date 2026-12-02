@@ -18,7 +18,7 @@
 //         - { from: S, to: C, say: no such tool, reply: true }
 //   ```
 //
-// Looks: executive-chef, chef, cook, session, audit, screen. `layer` counts from 1.
+// Looks: executive-chef, chef, cook, session, audit, screen, board, mac. `layer` counts from 1.
 import { LOOKS, isLook } from "./cast.ts";
 import { type Box, type Line, wrap } from "./layers.ts";
 

@@ -157,7 +157,7 @@ A heading about something drawn in a colour takes that colour: `==mint:word==`, 
 
 ## A sequence with characters
 
-Where a plain `mermaid` sequence draws every participant as the same box, a `sequence` block draws each as a look from the cast: `executive-chef`, `chef` and `cook` for people, `session`, `audit` and `screen` for things. Steps sit in bands, each filled in the colour of the layer that handles it, and are numbered. An arrow's colour says what happened to it: `refused: true` draws it red, ending in a cross; `reply: true` draws it grey and dotted; a request that goes through stays ink. Every label sits beside the lifeline it leaves from, so no line runs under any text.
+Where a plain `mermaid` sequence draws every participant as the same box, a `sequence` block draws each as a look from the cast: `executive-chef`, `chef` and `cook` for people; `session`, `audit`, `screen`, `board` and `mac` for things. Steps sit in bands, each filled in the colour of the layer that handles it, and are numbered. An arrow's colour says what happened to it: `refused: true` draws it red, ending in a cross; `reply: true` draws it grey and dotted; a request that goes through stays ink. Every label sits beside the lifeline it leaves from, so no line runs under any text.
 
 ```text
 title: The chef writes a script

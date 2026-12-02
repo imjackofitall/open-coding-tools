@@ -59,6 +59,18 @@ ${FACE}
 <path class="ln" d="M-32,-2 L-18,-2 L-12,-14 L-4,12 L2,-2 L12,-2"/>
 <circle class="f-fault" cx="27" cy="-2" r="7"/>
 <path class="ln" d="M-10,28 L-14,46 M10,28 L14,46"/><path class="ln" d="M-26,48 L26,48"/>`,
+  /** The board: a sheet with three columns and cards in them. */
+  board: `<rect class="ln f-paper" x="-42" y="-34" width="84" height="66" rx="5"/>
+<path class="ln soft" d="M-14,-26 L-14,26 M14,-26 L14,26"/>
+<rect class="ln f-chef" x="-37" y="-24" width="19" height="11" rx="2"/><rect class="ln f-cook" x="-37" y="-8" width="19" height="11" rx="2"/>
+<rect class="ln f-coord" x="-9" y="-24" width="19" height="11" rx="2"/>
+<rect class="ln f-check" x="19" y="-24" width="19" height="11" rx="2"/><rect class="ln f-check" x="19" y="-8" width="19" height="11" rx="2"/><rect class="ln f-check" x="19" y="8" width="19" height="11" rx="2"/>
+<path class="ln" d="M-10,32 L-16,48 M10,32 L16,48"/>`,
+  /** Your Mac: a laptop showing a no-entry sign, because it refuses the save. */
+  mac: `<path class="ln f-paper" d="M-34,-32 L34,-32 Q38,-32 38,-28 L38,22 L-38,22 L-38,-28 Q-38,-32 -34,-32 Z"/>
+<path class="ln f-shade" d="M-42,22 L42,22 L44,31 Q44,34 41,34 L-41,34 Q-44,34 -44,31 Z"/>
+<circle class="f-fault" cx="0" cy="-5" r="15"/>
+<path class="on-ln" style="stroke:var(--art-paper);stroke-width:4px" d="M-8,-5 L8,-5"/>`,
 } as const;
 
 export type Look = keyof typeof LOOKS;
