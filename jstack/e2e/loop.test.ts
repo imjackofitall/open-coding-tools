@@ -1,0 +1,187 @@
+// The whole OCT loop, end to end, on a throwaway kitchen: a card proposed and moved to Ready, a cook opened on it,
+// its plate handed in, landed by integrate, passed by a taster, verified and moved to Done. Each part has its own
+// tests; this one catches the loop breaking between them. Run: node --test jstack/e2e/loop.test.ts
+//
+// The kitchen is a fresh clone of this repo at HEAD, pushing to a bare remote beside it. The cook is a stub script
+// named as kitchen.config's [team] cook, in place of omp: no model, no network, no cost. nodeterm is a stand-in
+// under a throwaway HOME, as canvas.test.ts keeps one, so no canvas is touched. The tools run are this checkout's.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { type TestContext, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const REPO = fileURLToPath(new URL("../..", import.meta.url));
+const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
+const OPEN_COOK = fileURLToPath(new URL("../executive-chef/open-cook.ts", import.meta.url));
+const SLICE = "LOOP1";
+const CHECK = "grep -qx cooked answer.txt";
+// A card needs five proposed checks; every one is a command, so card verify can prove them all.
+const CHECKS = [
+  ["answer.txt says cooked", CHECK],
+  ["answer.txt is tracked", "git ls-files --error-unmatch answer.txt"],
+  ["answer.txt is one line", 'test "$(wc -l <answer.txt)" -eq 1'],
+  ["the kitchen keeps its jstack", "test -f jstack/cli/jstack.ts"],
+  ["the answer came in a feat commit", "git log -1 --format=%s -- answer.txt | grep -q '^feat'"],
+];
+
+// A stand-in nodeterm: records each call, keeps the canvas as `list` lines, and opens a terminal by running its
+// command in the background, keeping its pid so the test can wait for the cook to finish.
+const NODETERM = `echo "$*" >>"$HOME/calls"
+canvas=$HOME/canvas
+touch "$canvas"
+for a; do case $a in --cwd=*) cwd=\${a#*=} ;; --cmd=*) cmd=\${a#*=} ;; --node=* | --nodes=*) node=\${a#*=} ;; --label=*) label=\${a#*=} ;; esac; done
+n=$(($(wc -l <"$canvas") + 1))
+case $1 in
+list) cat "$canvas" ;;
+open-terminal)
+  (cd "$cwd" && exec bash -c "$cmd") </dev/null >"$HOME/cook.log" 2>&1 &
+  echo $! >"$HOME/cook.pid"
+  echo "term-e2e-$n [terminal] cook @ 0,0 768×432" >>"$canvas"
+  echo "opened term-e2e-$n" ;;
+group)
+  sed "s/^$node .*/& in group-e2e-$n/" "$canvas" >"$canvas.new" && mv "$canvas.new" "$canvas"
+  echo "group-e2e-$n [group] $label @ 0,0 1028×1100" >>"$canvas"
+  echo "grouped group-e2e-$n" ;;
+close) for id in $(echo "$node" | tr , ' '); do grep -v "^$id " "$canvas" >"$canvas.new"; mv "$canvas.new" "$canvas"; done ;;
+esac
+exit 0
+`;
+
+// The stub cook, in its station: writes $E2E_ANSWER, commits it, runs its check, claims the card's checks only when
+// it passes, and hands in its plate as the pass extension (.omp/extensions/pass.ts) does: pass, or stuck.
+const COOK = `# open-cook looks for its cook in ps once a second: a real cook stays minutes, this one long enough to be seen.
+sleep 1.5
+echo "$E2E_ANSWER" >answer.txt
+git add answer.txt && git commit -qm "feat: answer $E2E_ANSWER"
+r=stuck
+if bash -c "$COOK_CHECK"; then
+  r=pass
+  for i in a1 a2 a3 a4 a5; do node "$E2E_JSTACK" card claim "$E2E_CARD" "$i" --result pass --evidence "$(git rev-parse --short HEAD)" --note "the stub's answer"; done
+fi
+mkdir -p "$COOK_EVENTS"
+printf '{"key":"%s","result":"%s"}\\n' "$COOK_SLICE" "$r" >"$COOK_EVENTS/$COOK_SLICE.json"
+`;
+
+/** A throwaway kitchen: a clone of this repo at HEAD, its origin a bare remote, and the stand-ins its cook needs. */
+function kitchen(t: TestContext) {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "oct-e2e-")));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const k = path.join(tmp, "kitchen");
+  const remote = path.join(tmp, "remote.git");
+  const home = path.join(tmp, "home");
+  const git = (cwd: string, ...args: string[]) => {
+    const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+    assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const head = git(REPO, "rev-parse", "HEAD");
+  git(tmp, "clone", "-q", "--bare", REPO, remote);
+  git(remote, "update-ref", "refs/heads/main", head);
+  git(remote, "symbolic-ref", "HEAD", "refs/heads/main");
+  git(tmp, "clone", "-q", remote, k);
+  for (const [key, v] of [["user.name", "Test"], ["user.email", "test@example.com"], ["maintenance.auto", "false"], ["gc.auto", "0"], ["core.hooksPath", "jstack/git-hooks"]]) git(k, "config", key, v);
+
+  const write = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(k, rel)), { recursive: true });
+    fs.writeFileSync(path.join(k, rel), text);
+  };
+  // .plans, work, .scratch and kitchen.config are git-ignored here, as in this kitchen: none of them is committed.
+  write(".plans/loop/README.md", "---\ntitle: Loop\nprefix: LP\nstatus: active\n---\n");
+  write("kitchen.config", `[paths.shared]\ntrail = "work/trail"\ntodos = "work/todos"\n\n[tests]\ncommand = "${CHECK}"\n\n[team]\ncook = "bash ${path.join(tmp, "cook.sh")}"\n`);
+  write("work/trail/loop.tsv", "");
+  write(".scratch/brief.md", 'Owns: answer.txt\nReader: the loop test\nChef: "answer cooked"\n');
+  write(`.scratch/orchestration/checks/${SLICE}.sh`, `${CHECK}\n`);
+  fs.writeFileSync(path.join(tmp, "cook.sh"), COOK);
+  const shim = path.join(home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
+  fs.mkdirSync(path.dirname(shim), { recursive: true });
+  fs.writeFileSync(shim, NODETERM);
+
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, E2E_JSTACK: JSTACK };
+  delete env.NODETERM_NODE_ID;
+  const run = (file: string, args: string[], extra: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, [file, ...args], { cwd: k, encoding: "utf8", env: { ...env, ...extra } });
+  /** A jstack verb's envelope, its exit checked against the process's. */
+  const jstack = (...args: string[]) => {
+    const r = run(JSTACK, [...args, "--json"]);
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.exit, r.status, r.stdout);
+    return out;
+  };
+  const lane = (id: string) => jstack("card", "list").data.cards.find((c: { id: string }) => c.id === id)?.status;
+  const canvas = () => fs.readFileSync(path.join(home, "canvas"), "utf8");
+  return { k, remote, home, git, run, jstack, lane, canvas };
+}
+
+/** Steps shared by both tests: a card proposed with five command checks, moved to Ready, and a cook opened on it
+ *  that answers `answer`; returns once the cook has finished, with its card and plate. */
+async function cookUp(t: TestContext, answer: string) {
+  const K = kitchen(t);
+  const proposed = K.jstack("card", "propose", "loop", "--title", "The kitchen answers cooked", ...CHECKS.flatMap(([c, cmd]) => ["--check", c, "--command", cmd]), "--agent", "executive-chef");
+  const card: string = proposed.data.id;
+  assert.equal(K.lane(card), "idea", JSON.stringify(proposed.errors));
+  assert.equal(K.jstack("card", "move", card, "ready", "--chef", "executive-chef").exit, 0);
+  assert.equal(K.lane(card), "ready");
+
+  const opened = K.run(OPEN_COOK, [SLICE, "--card", card, "--brief", ".scratch/brief.md", "--check", `.scratch/orchestration/checks/${SLICE}.sh`, "--area", "Loop", "--title", "Answering the loop"], { E2E_ANSWER: answer, E2E_CARD: card });
+  assert.equal(opened.status, 0, opened.stderr);
+  const pid = Number(fs.readFileSync(path.join(K.home, "cook.pid"), "utf8"));
+  t.after(() => alive(pid) && process.kill(pid));
+  assert.equal(K.lane(card), "doing");
+  assert.ok(fs.existsSync(path.join(K.k, ".stations", SLICE)), "open-cook made the station");
+  assert.match(K.canvas(), /^term-e2e-\d+ \[terminal\] .* in group-e2e-\d+$/m, "the cook's window is on the canvas, in its area's frame");
+
+  // The cook runs on after open-cook returns: wait for its process to end, a minute at most.
+  for (let n = 0; alive(pid); n++) {
+    assert.ok(n < 600, `the cook (pid ${pid}) still runs after a minute: ${fs.readFileSync(path.join(K.home, "cook.log"), "utf8")}`);
+    await sleep(100);
+  }
+  const plate = JSON.parse(fs.readFileSync(path.join(K.k, ".scratch/orchestration/events", `${SLICE}.json`), "utf8"));
+  assert.equal(K.git(K.k, "log", "-1", "--format=%s", `slice/${SLICE}`), `feat: answer ${answer}`);
+  return { ...K, card, plate, main: K.git(K.remote, "rev-parse", "main") };
+}
+
+function alive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
+test("OCT-E2E-1 a Ready card goes through cook, pass, land, taste and verify to Done", async (t) => {
+  const K = await cookUp(t, "cooked");
+  assert.equal(K.plate.result, "pass");
+
+  const landed = K.jstack("integrate", SLICE);
+  assert.equal(landed.exit, 0, JSON.stringify(landed.errors));
+  const sliceHead = landed.data.land.to;
+  assert.equal(K.git(K.remote, "rev-parse", "main"), sliceHead, "main is pushed to the remote at the cook's commit");
+  assert.ok(!fs.existsSync(path.join(K.k, ".stations", SLICE)), "the station is removed");
+  assert.doesNotMatch(K.canvas(), /\[terminal\]/, "the cook's window is closed");
+  assert.match(fs.readFileSync(path.join(K.k, "work/trail/loop.tsv"), "utf8"), new RegExp(`\\tintegrate\\tlanded\\t.*\\tuntasted\\t${SLICE}\\n$`));
+
+  // The taster's verdict, as a taster lane writes it.
+  fs.mkdirSync(path.join(K.k, ".scratch/orchestration/lanes/taste-1"), { recursive: true });
+  fs.writeFileSync(path.join(K.k, ".scratch/orchestration/lanes/taste-1/verdict.md"), `PASS ${sliceHead.slice(0, 12)}\n`);
+  const verified = K.jstack("card", "verify", K.card, "--agent", "taster-1");
+  assert.equal(verified.exit, 0, JSON.stringify(verified.errors));
+  const items = K.jstack("card", "show", K.card).data.acceptance;
+  assert.deepEqual(items.map((i: { claim: { result: string }; verified: { result: string; by: string } }) => [i.claim?.result, i.verified?.result, i.verified?.by]), Array(5).fill(["pass", "pass", "taster-1"]));
+
+  assert.equal(K.jstack("card", "move", K.card, "done", "--chef", "executive-chef").exit, 0);
+  assert.equal(K.lane(K.card), "done");
+});
+
+test("OCT-E2E-2 a cook whose change fails its check never lands, and its card stays in Doing", async (t) => {
+  const K = await cookUp(t, "burnt");
+  assert.equal(K.plate.result, "stuck");
+
+  const refused = K.jstack("integrate", SLICE);
+  assert.deepEqual([refused.exit, refused.errors[0]?.code], [3, "tests-failed"]);
+  assert.equal(K.git(K.remote, "rev-parse", "main"), K.main, "the remote's main has not moved");
+  assert.ok(fs.existsSync(path.join(K.k, ".stations", SLICE)), "the station stays for the cook to fix");
+  assert.equal(K.lane(K.card), "doing");
+});

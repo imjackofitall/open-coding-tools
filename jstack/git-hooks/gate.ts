@@ -68,6 +68,31 @@
 // seconds later.
 // Scenario: WHEN a commit runs the pre-commit checks THEN its copy is made under <tmpdir>/jstack-gate.noindex/ and removed after.
 // Relied on: GATE-10 the gate copies the commit into a folder Spotlight never indexes
+//
+// Requirement: STATION-GATE-1 Cooks commit only their station's owned paths
+// A cook MUST commit in .stations/<slice> on slice/<slice>, and every staged path MUST fall under the sent brief's Owns.
+// Relied on: STATION-GATE-1 a cook cannot commit on main
+// Relied on: STATION-GATE-1 a station cannot commit an undeclared path
+//
+// Requirement: STATION-GATE-2 Unstaged work does not decide station ownership
+// The gate MUST only check paths in the commit's index, including deletions.
+// Relied on: STATION-GATE-2 a cook may commit its staged paths while unrelated edits remain unstaged
+//
+// Requirement: STATION-GATE-3 Only integration pushes fast-forward updates
+// Cooks MUST NOT push. A push MUST NOT delete or replace an existing ref unless it fast-forwards a branch.
+// Relied on: STATION-GATE-3 a cook cannot push its station commit
+// Relied on: STATION-GATE-3 integration may fast-forward the remote but cannot rewind it
+//
+// Requirement: STATION-GATE-4 Runtime and dependency exceptions are declared
+// Changed Python and Java sources or entry points and added or changed npm dependencies MUST be refused unless
+// the kitchen declares their paths or names in [git] runtime_exceptions or dependency_exceptions respectively.
+// Relied on: STATION-GATE-4 forbidden runtime files require a declared path exception
+// Relied on: STATION-GATE-4 new and changed dependencies require declared name exceptions
+//
+// Requirement: STATION-GATE-5 Changed prose follows the kitchen's writing rules
+// Newly written prose MUST use Australian spellings and front matter, without em dashes. Leave literal
+// commands and quotations alone, and do not make an edit wait on wording that was already there.
+// Relied on: STATION-GATE-5 changed prose is checked, not existing prose or quoted commands
 import { spawnSync } from "node:child_process";
 import { timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
@@ -77,6 +102,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type * as CardModule from "../dashboard/core/cards/card.ts";
 import type * as ProofModule from "../dashboard/core/cards/proof.ts";
 import type * as RulesModule from "../dashboard/core/cards/rules.ts";
+import { SENT } from "../executive-chef/kitchen.ts";
+import { owns } from "../executive-chef/open-cook.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // kitchen/ in a kitchen, jstack/ in jstack's own repo: the invariants, orders and the display's core sit beside it.
@@ -90,7 +117,9 @@ const CARD_FILE = /^\.plans\/[^/]+\/cards\/[A-Z][A-Z0-9]*-[1-9][0-9]*\.md$/;
 const git = (...args: string[]) => spawnSync("git", args, { encoding: "utf8", maxBuffer: 64 << 20 });
 const ROOT = git("rev-parse", "--show-toplevel").stdout.trim();
 
-type Row = { old: string; next: string; status: string; rel: string };
+type Row = { old: string; next: string; mode: string; status: string; rel: string };
+const zero = /^0+$/;
+const mainCheckout = () => path.dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.trim());
 
 /** What the commit changes: each path with its blob in HEAD and in the index (all zeros when absent). */
 function staged(): Row[] {
@@ -98,10 +127,132 @@ function staged(): Row[] {
   const parts = git("diff-index", "--cached", "-z", "--no-renames", base).stdout.split("\0");
   const rows: Row[] = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
-    const [, , old, next, status] = parts[i]!.split(" ");
-    rows.push({ old: old!, next: next!, status: status!, rel: parts[i + 1]! });
+    const [, mode, old, next, status] = parts[i]!.split(" ");
+    rows.push({ old: old!, next: next!, mode: mode!, status: status!, rel: parts[i + 1]! });
   }
   return rows;
+}
+
+function cookSlice(main: string): string | undefined {
+  const { COOK_SLICE, COOK_ORCH } = process.env;
+  // A cook can still use a throwaway repository for tests. Its role travels within its own kitchen only.
+  if (COOK_SLICE && (!COOK_ORCH || path.resolve(COOK_ORCH) === path.join(main, ".scratch/orchestration"))) return COOK_SLICE;
+  if (path.dirname(ROOT) === path.join(main, ".stations")) return path.basename(ROOT);
+}
+
+function stationProblems(main: string, slice: string, rows: Row[]): string[] {
+  const ref = git("symbolic-ref", "-q", "HEAD").stdout.trim() || "detached HEAD";
+  if (!/^[A-Za-z0-9][\w.-]*$/.test(slice) || ROOT !== path.join(main, ".stations", slice) || ref !== `refs/heads/slice/${slice}`)
+    return [`STATION-GATE-1: A cook cannot commit at ${ref} in ${ROOT}. Commit in .stations/${slice} on slice/${slice}.`];
+  const brief = path.join(main, SENT, `${slice}.md`);
+  if (!fs.existsSync(brief)) return [`STATION-GATE-1: No sent brief at ${brief}. Ask the coordinator to open the cook with an Owns: list.`];
+  const owned = owns(fs.readFileSync(brief, "utf8"));
+  if (!owned?.length) return [`STATION-GATE-1: ${brief} has no owned paths. Ask the coordinator to fill in its Owns: list.`];
+  return rows.filter(({ rel }) => !underPath(rel, owned)).map(({ rel }) =>
+    `STATION-GATE-1: ${rel} is not in this brief's Owns: list. Unstage it or have the coordinator extend the brief.`);
+}
+
+const DEPENDENCIES = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
+const SPELLING: Record<string, string> = {
+  analyze: "analyse", behavior: "behaviour", canceled: "cancelled", catalog: "catalogue",
+  center: "centre", color: "colour", defense: "defence", favorite: "favourite", gray: "grey",
+  labeled: "labelled", modeling: "modelling", organization: "organisation", organize: "organise",
+  organized: "organised", recognize: "recognise", traveled: "travelled", traveling: "travelling",
+};
+const FORBIDDEN = new RegExp(`\\b(?:YAML|${Object.keys(SPELLING).join("|")})\\b|[\\u2014\\u2015]|(?<=\\s)(?:--?|–)(?=\\s)`, "gi");
+
+function* proseLines(text: string): Generator<[number, string]> {
+  let fence = "";
+  let frontMatter = false;
+  for (const [i, line] of text.split("\n").entries()) {
+    const trimmed = line.trim();
+    if (i === 0 && trimmed === "---") { frontMatter = true; continue; }
+    if (frontMatter) {
+      if (trimmed === "---") frontMatter = false;
+      continue;
+    }
+    const marker = /^(`{3,}|~{3,})(.*)$/.exec(trimmed);
+    if (fence) {
+      if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = "";
+      continue;
+    }
+    if (marker) { fence = marker[1]; continue; }
+    if (/^(?:\s*>| {4}|\t)/.test(line)) continue;
+    yield [i + 1, line.replace(/(`+).*?(?<!`)\1(?!`)|“[^”]*”|‘[^’]*’|"(?:\\.|[^"\\])*"|(?<![\w'])'[^']*'(?!\w)|https?:\/\/[^\s)>]+/g, " ").trim()];
+  }
+}
+
+function proseProblems(rel: string, before: string, after: string): string[] {
+  const old = new Map<string, number>();
+  for (const [, line] of proseLines(before)) {
+    if (line.search(FORBIDDEN) >= 0) old.set(line, (old.get(line) ?? 0) + 1);
+  }
+  const out: string[] = [];
+  for (const [number, line] of proseLines(after)) {
+    const count = old.get(line) ?? 0;
+    if (count) { old.set(line, count - 1); continue; }
+    for (const [word] of line.matchAll(FORBIDDEN)) {
+      const key = word.toLowerCase();
+      let instead = SPELLING[key];
+      if (instead && word[0] === word[0].toUpperCase()) instead = instead[0].toUpperCase() + instead.slice(1);
+      const fix = instead ? `replace ${word} with ${instead}.`
+        : key === "yaml" ? `replace ${word} with front matter when referring to document metadata, or quote the format's name.`
+        : "replace the em dash or its stand-in with punctuation.";
+      out.push(`STATION-GATE-5: ${rel}:${number}: ${fix}`);
+    }
+  }
+  return out;
+}
+
+function blob(sha: string): string {
+  if (zero.test(sha)) return "";
+  const read = git("cat-file", "blob", sha);
+  if (read.status !== 0) throw new Error(`git could not read blob ${sha}: ${read.stderr.trim()}`);
+  return read.stdout;
+}
+
+function materialProblems(rows: Row[], rules: Rules): string[] {
+  const out: string[] = [];
+  for (const { rel, mode, old, next } of rows) {
+    if (!mode.startsWith("100")) continue;
+    const ext = path.extname(rel).toLowerCase();
+    const runtime = /^\.(py[wi]?|java)$/.test(ext) ||
+      ((!ext || ext === ".sh" || mode === "100755") &&
+        /^#![ \t]*(?:\S*\/)?(?:env(?:[ \t]+-S)?[ \t]+(?:\S*\/)?)?(?:python(?:\d+(?:\.\d+)?)?|java)(?=\s|$)/.test(blob(next)));
+    if (runtime && !underPath(rel, rules.runtimeExceptions))
+      out.push(`STATION-GATE-4: ${rel} uses a forbidden runtime. Use Node and TypeScript or declare its path in kitchen.config [git] runtime_exceptions.`);
+    if (path.basename(rel) === "package.json") {
+      try {
+        const before = JSON.parse(blob(old) || "{}");
+        const after = JSON.parse(blob(next));
+        for (const kind of DEPENDENCIES) {
+          for (const [name, spec] of Object.entries(after[kind] ?? {})) {
+            if (spec !== before[kind]?.[name] && !rules.dependencyExceptions.includes(name))
+              out.push(`STATION-GATE-4: ${rel} changes ${kind}.${name}. Remove the change or declare ${name} in kitchen.config [git] dependency_exceptions.`);
+          }
+        }
+      } catch (e) {
+        out.push(`STATION-GATE-4: ${rel} dependencies could not be checked. Fix the manifest: ${(e as Error).message}`);
+      }
+    }
+    if (ext === ".md" || ext === ".mdx" || ext === ".txt") out.push(...proseProblems(rel, blob(old), blob(next)));
+  }
+  return out;
+}
+
+async function commitProblems(rows: Row[]): Promise<string[]> {
+  const main = mainCheckout();
+  const cook = cookSlice(main);
+  try {
+    if (cook) {
+      const problems = stationProblems(main, cook, rows);
+      if (problems.length) return problems;
+    }
+    const problems = materialProblems(rows, await kitchenRules(main));
+    return problems.length ? problems : preCommit(rows);
+  } catch (e) {
+    return [`Cannot check the staged commit: ${(e as Error).message}`];
+  }
 }
 
 function preCommit(rows: Row[]): string[] {
@@ -211,54 +362,68 @@ async function cards(message: string, rows: Row[]): Promise<string[]> {
   return out;
 }
 
-/** Whether `rel`, from the repo's root, is or sits under a [paths] private entry. */
-const isPrivate = (rel: string, entries: readonly string[]) =>
+/** Whether `rel` is a listed path or sits under one. */
+const underPath = (rel: string, entries: readonly string[]) =>
   entries.some((e) => {
     const p = e.replace(/^\.?\/+/, "").replace(/\/+$/, "");
     return rel === p || rel.startsWith(`${p}/`);
   });
 
-/** kitchen.config's [paths] private and [git] emails: the main checkout's, else this checkout's. A station or worktree
- *  may hold an older tracked copy, so the kitchen's own list must win. */
-async function pushRules(): Promise<{ privatePaths: string[]; emails: string[] }> {
-  const common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.trim();
-  const file = [path.join(path.dirname(common), "kitchen.config"), path.join(ROOT, "kitchen.config")].find((f) => fs.existsSync(f));
+type Rules = { privatePaths: string[]; emails: string[]; runtimeExceptions: string[]; dependencyExceptions: string[] };
+
+/** The main checkout's policy wins over older copies in other worktrees. */
+async function kitchenRules(main: string): Promise<Rules> {
+  const file = [path.join(main, "kitchen.config"), path.join(ROOT, "kitchen.config")].find((f) => fs.existsSync(f));
   const text = file ? fs.readFileSync(file, "utf8") : "";
-  if (!/^\s*\[\s*(paths|git)\s*\]/m.test(text)) return { privatePaths: [], emails: [] };
+  if (!/^\s*\[\s*(paths|git)\s*\]/m.test(text)) return { privatePaths: [], emails: [], runtimeExceptions: [], dependencyExceptions: [] };
   if (!CORE) throw new Error(`there is no dashboard/core/config.ts beside ${TOP} to read ${file} with. Run jstack sync.`);
   // Not a static import: the reader sits in a different place in jstack and in a kitchen.
   const doc = (await import(pathToFileURL(path.join(CORE, "config.ts")).href)).parse(text) as {
     paths?: { private?: unknown };
-    git?: { emails?: unknown };
+    git?: { emails?: unknown; runtime_exceptions?: unknown; dependency_exceptions?: unknown };
   };
-  const list = doc.paths?.private ?? [];
-  if (!Array.isArray(list) || list.some((p) => typeof p !== "string" || !p.replace(/[./]/g, "")))
-    throw new Error(`${file}: [paths] private must be a list of paths from the repo's root, like ["work/", "kitchen.config"]`);
-  const emails = doc.git?.emails ?? [];
-  if (!Array.isArray(emails) || emails.some((e) => typeof e !== "string" || !e.includes("@")))
-    throw new Error(`${file}: [git] emails must be a list of emails, like ["you@example.com"]`);
-  return { privatePaths: list, emails: emails.map((e: string) => e.toLowerCase()) };
+  const list = (value: unknown, key: string, valid: (s: string) => boolean, example: string): string[] => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.some((s) => typeof s !== "string" || !valid(s)))
+      throw new Error(`${file}: ${key} must be a list like ${example}`);
+    return value;
+  };
+  const repoPath = (s: string) => !!s.replace(/[./]/g, "");
+  return {
+    privatePaths: list(doc.paths?.private, "[paths] private", repoPath, '["work/", "kitchen.config"]'),
+    emails: list(doc.git?.emails, "[git] emails", (s) => s.includes("@"), '["you@example.com"]').map((e) => e.toLowerCase()),
+    runtimeExceptions: list(doc.git?.runtime_exceptions, "[git] runtime_exceptions", repoPath, '["tools/legacy.py"]'),
+    dependencyExceptions: list(doc.git?.dependency_exceptions, "[git] dependency_exceptions", (s) => !!s.trim(), '["package-name"]'),
+  };
 }
 
 /** GATE-11 and GATE-12: each commit the remote lacks, from git's `<local ref> <sha> <remote ref> <sha>` lines, that
  *  adds or changes a private path, or is by an email the kitchen doesn't list. */
 async function prePush(remote: string, lines: string): Promise<string[]> {
-  let rules: { privatePaths: string[]; emails: string[] };
+  const main = mainCheckout();
+  if (cookSlice(main)) return ["STATION-GATE-3: A cook cannot push. Leave the commit in its station for integration."];
+  const updates = lines.trim().split("\n").filter(Boolean).map((line) => line.split(/\s+/));
+  const blocked: string[] = [];
+  for (const [, local, ref, theirs] of updates) {
+    if (zero.test(theirs) || local === theirs) continue;
+    if (zero.test(local) || !ref.startsWith("refs/heads/") || git("merge-base", "--is-ancestor", theirs, local).status !== 0)
+      blocked.push(`STATION-GATE-3: ${ref} would not fast-forward. Fetch and integrate the remote changes before pushing; do not replace or delete the ref.`);
+  }
+  if (blocked.length) return blocked;
+  let rules: Rules;
   try {
-    rules = await pushRules();
+    rules = await kitchenRules(main);
   } catch (e) {
     return [`kitchen.config can't be read, so this push can't be checked for private paths or emails: ${(e as Error).message}`];
   }
   const { privatePaths: entries, emails } = rules;
   if (!entries.length && !emails.length) return [];
-  const zero = /^0+$/;
   const tips: string[] = [];
   const known: string[] = [];
-  for (const line of lines.split("\n")) {
-    const [, local, , theirs] = line.trim().split(/\s+/);
-    if (!local || zero.test(local)) continue;
+  for (const [, local, , theirs] of updates) {
+    if (zero.test(local)) continue;
     tips.push(local);
-    if (theirs && !zero.test(theirs) && git("cat-file", "-e", `${theirs}^{commit}`).status === 0) known.push(`^${theirs}`);
+    if (!zero.test(theirs)) known.push(`^${theirs}`);
   }
   if (!tips.length) return [];
   const range = [...tips, ...known, "--not", `--remotes=${remote}`];
@@ -270,7 +435,7 @@ async function prePush(remote: string, lines: string): Promise<string[]> {
     const hits: string[] = [];
     for (const chunk of log.stdout.split("\x01").filter(Boolean)) {
       const [commit, ...paths] = chunk.split("\0").map((s) => s.replace(/^\n/, ""));
-      for (const p of paths) if (p && isPrivate(p, entries)) hits.push(`${p}, added by ${commit}`);
+      for (const p of paths) if (p && underPath(p, entries)) hits.push(`${p}, added by ${commit}`);
     }
     if (hits.length) {
       const shown = hits.slice(0, 20);
@@ -298,7 +463,7 @@ Rewrite each under the kitchen's email before pushing (git commit --amend --rese
 
 const [verb, arg] = process.argv.slice(2);
 let problems: string[];
-if (verb === "pre-commit") problems = preCommit(staged());
+if (verb === "pre-commit") problems = await commitProblems(staged());
 else if (verb === "commit-msg" && arg) {
   // git hands the hook the message before it strips comment lines.
   const message = fs.readFileSync(arg, "utf8").split("\n").filter((l) => !l.startsWith("#")).join("\n");

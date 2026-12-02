@@ -371,3 +371,146 @@ test("GATE-12 a push holding a commit by an email [git] emails doesn't list is r
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(remoteMain(bare), head());
 });
+
+const cookGit = (dir: string, ...args: string[]) =>
+  spawnSync("git", ["-C", dir, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, COOK_SLICE: "G1", COOK_ORCH: path.join(k, ".scratch/orchestration") },
+  });
+
+function cookStation() {
+  const dir = path.join(k, ".stations", "G1");
+  const brief = path.join(k, ".scratch/orchestration/sent/G1.md");
+  fs.mkdirSync(path.dirname(brief), { recursive: true });
+  fs.writeFileSync(brief, "Owns: notes.md, allowed/ (the fixtures). Changes stay there.\n");
+  const made = git("worktree", "add", "-qb", "slice/G1", dir, "main");
+  assert.equal(made.status, 0, made.stderr);
+  return dir;
+}
+
+const cookTip = () => git("rev-parse", "refs/heads/slice/G1").stdout.trim();
+
+test("STATION-GATE-1 a cook cannot commit on main", () => {
+  cookStation();
+  const refs = [head(), cookTip()];
+  fs.writeFileSync(path.join(k, "notes.md"), "clean\n");
+  git("add", "notes.md");
+  const r = cookGit(k, "commit", "-qm", "notes");
+  assert.match(r.stderr, /STATION-GATE-1.*refs\/heads\/main.*slice\/G1/);
+  assert.deepEqual([head(), cookTip()], refs);
+});
+
+test("STATION-GATE-1 a station cannot commit an undeclared path", () => {
+  const dir = cookStation();
+  const refs = [head(), cookTip()];
+  fs.writeFileSync(path.join(dir, "notes.md"), "clean\n");
+  fs.writeFileSync(path.join(dir, "allowed-other.md"), "outside the owned folder\n");
+  git("-C", dir, "add", "notes.md", "allowed-other.md");
+  // The station still has a role when the launching shell's environment is absent.
+  const r = git("-C", dir, "commit", "-qm", "notes");
+  assert.match(r.stderr, /STATION-GATE-1.*allowed-other\.md.*Owns:/);
+  assert.deepEqual([head(), cookTip()], refs);
+});
+
+test("STATION-GATE-2 a cook may commit its staged paths while unrelated edits remain unstaged", () => {
+  fs.writeFileSync(path.join(k, "other.md"), "the version on main\n");
+  assert.equal(commitAll("seed other.md").status, 0);
+  const dir = cookStation();
+  const main = head();
+  fs.mkdirSync(path.join(dir, "allowed"));
+  fs.writeFileSync(path.join(dir, "allowed/check.md"), "clean\n");
+  fs.writeFileSync(path.join(dir, "other.md"), "unrelated work\n");
+  git("-C", dir, "add", "allowed/check.md");
+  const r = cookGit(dir, "commit", "-qm", "notes");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([
+    git("diff", "--name-only", main, cookTip()).stdout.trim(),
+    git("-C", dir, "diff", "--name-only").stdout.trim(),
+    head(),
+  ], ["allowed/check.md", "other.md", main]);
+});
+
+test("STATION-GATE-3 a cook cannot push its station commit", () => {
+  const bare = remote();
+  const before = remoteMain(bare);
+  const dir = cookStation();
+  fs.writeFileSync(path.join(dir, "notes.md"), "public\n");
+  git("-C", dir, "add", "notes.md");
+  assert.equal(git("-C", dir, "commit", "-q", "--no-verify", "-m", "notes").status, 0);
+  const r = cookGit(dir, "push", "origin", "HEAD:main");
+  assert.match(r.stderr, /STATION-GATE-3.*cook.*integration/);
+  assert.equal(remoteMain(bare), before);
+});
+
+test("STATION-GATE-3 integration may fast-forward the remote but cannot rewind it", () => {
+  const bare = remote();
+  const before = head();
+  fs.writeFileSync(path.join(k, "notes.md"), "public\n");
+  assert.equal(commitAll("notes").status, 0);
+  fs.writeFileSync(path.join(k, "notes.md"), "unrelated unstaged edit\n");
+  const ok = git("push", "origin", "main");
+  assert.equal(ok.status, 0, ok.stderr);
+  const landed = remoteMain(bare);
+  assert.equal(landed, head());
+  const force = git("push", "origin", `+${before}:refs/heads/main`);
+  assert.match(force.stderr, /STATION-GATE-3.*refs\/heads\/main.*fast-forward/);
+  assert.equal(remoteMain(bare), landed);
+});
+
+test("STATION-GATE-4 forbidden runtime files require a declared path exception", () => {
+  fs.writeFileSync(path.join(k, "script.py"), "print('ok')\n");
+  fs.writeFileSync(path.join(k, "launcher"), "#!/usr/bin/env -S java --source 21\n");
+  const before = head();
+  const rejected = commitByHand("add launchers");
+  assert.match(rejected.stderr, /STATION-GATE-4.*script\.py.*runtime_exceptions/);
+  assert.match(rejected.stderr, /STATION-GATE-4.*launcher.*runtime_exceptions/);
+  assert.equal(head(), before);
+
+  fs.writeFileSync(path.join(k, "kitchen.config"), '[git]\nruntime_exceptions = ["script.py", "launcher"]\n');
+  const allowed = git("commit", "-qm", "add declared launchers");
+  assert.equal(allowed.status, 0, allowed.stderr);
+  assert.deepEqual(git("diff", "--name-only", before, head()).stdout.trim().split("\n"), ["launcher", "script.py"]);
+});
+
+test("STATION-GATE-4 new and changed dependencies require declared name exceptions", () => {
+  const manifest = path.join(k, "package.json");
+  fs.writeFileSync(manifest, JSON.stringify({ dependencies: { existing: "1", changed: "1" } }));
+  assert.equal(commitAll("seed package.json").status, 0);
+  const before = head();
+  fs.writeFileSync(manifest, JSON.stringify({ dependencies: { existing: "1", changed: "2" }, devDependencies: { added: "1" } }));
+  const rejected = commitByHand("change dependencies");
+  assert.match(rejected.stderr, /STATION-GATE-4.*package\.json.*changed.*dependency_exceptions/);
+  assert.match(rejected.stderr, /STATION-GATE-4.*package\.json.*added.*dependency_exceptions/);
+  assert.doesNotMatch(rejected.stderr, /existing/);
+  assert.equal(head(), before);
+
+  fs.writeFileSync(path.join(k, "kitchen.config"), '[git]\ndependency_exceptions = ["changed", "added"]\n');
+  const allowed = git("commit", "-qm", "change declared dependencies");
+  assert.equal(allowed.status, 0, allowed.stderr);
+  assert.deepEqual(JSON.parse(git("show", "HEAD:package.json").stdout), {
+    dependencies: { existing: "1", changed: "2" }, devDependencies: { added: "1" },
+  });
+});
+
+test("STATION-GATE-5 changed prose is checked, not existing prose or quoted commands", () => {
+  const notes = path.join(k, "notes.md");
+  const existing = "Old behavior — keep this line.\n";
+  fs.writeFileSync(notes, existing);
+  assert.equal(commitAll("seed notes").status, 0);
+  const before = head();
+  const phrase = "Organize the YAML — then check the color.";
+  fs.appendFileSync(notes, phrase + "\n");
+  const rejected = commitByHand("add a note");
+  assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:2.*Organize.*Organise/);
+  assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:2.*YAML.*front matter/);
+  assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:2.*em dash/);
+  assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:2.*color.*colour/);
+  assert.doesNotMatch(rejected.stderr, /notes\.md:1:/);
+  assert.equal(head(), before);
+
+  const literal = `\n> ${phrase}\n\nRun \`echo "${phrase}"\`.\n\nThe tool printed “${phrase}”.\n\n~~~sh\necho "${phrase}"\n~~~\n`;
+  fs.writeFileSync(notes, existing + literal);
+  const allowed = commitByHand("quote the command");
+  assert.equal(allowed.status, 0, allowed.stderr);
+  assert.equal(git("show", "HEAD:notes.md").stdout, existing + literal);
+});
