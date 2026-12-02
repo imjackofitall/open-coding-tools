@@ -47,11 +47,27 @@ explains.
 A menu is an idea too big for one card. If you'd want one part to land before the next part starts, the parts are
 separate cards, and the idea is a menu.
 
-A menu always has a spec sheet. It stays in Ideas until you've read the spec sheet and understand every point. You
-move it to Ready yourself. The executive chef can't.
+A menu always has a doc. It's a page written and drawn the same way as this one, and `jstack doc show` puts it on
+your canvas. The menu stays in Ideas until you've read its doc and understand every point. You move it to Ready
+yourself. The executive chef can't.
 
 Then the executive chef splits it into cards with `jstack card split`. The menu is in Doing when its first card
-starts. It's in Done when its last card is done.
+starts. It's in Done when its last card is done. When it's done, the pages these docs already have are updated to
+say how the new work behaves.
+
+A menu's doc has these sections, in this order.
+
+| Section | What it says |
+|---|---|
+| Header | Its lane, who wrote it, when, and what changed in each revision |
+| In one paragraph | The whole menu, short enough to read first |
+| The problem | What goes wrong today, with real examples |
+| The design | How it works, with the route's prototype or diagrams |
+| What changes for you | What you'll see and do differently |
+| Changeover | The steps in order |
+| How we'll know it works | Tests that can fail |
+| What this doesn't cover | What it leaves alone |
+| What we're deliberately not building yet | Each thing left out, and why |
 
 ## Card
 
@@ -79,7 +95,7 @@ Every idea starts in the Ideas lane.
 
 ```sequence
 title: How a menu gets built
-desc: In Ideas, in mint, you say what you want. The executive chef writes it as an idea in your words and adds a spec sheet, and you read it until it's clear. In Ready, in sky, you move it to Ready and the executive chef splits it into cards. In Doing, in lilac, the executive chef briefs a cook for each slice and the cook hands its plate in. In Review and Done, in apricot, the executive chef moves each card to Review, you move it to Done, and the menu is done when its last card is.
+desc: In Ideas, in mint, you say what you want. The executive chef writes it as an idea in your words and adds its doc, and you read it until it's clear. In Ready, in sky, you move it to Ready and the executive chef splits it into cards. In Doing, in lilac, the executive chef briefs a cook for each slice and the cook hands its plate in. In Review and Done, in apricot, the executive chef moves each card to Review, you move it to Done, and the menu is done when its last card is.
 cast:
   - { id: Y, name: You, look: chef }
   - { id: E, name: Executive chef, look: executive-chef }
@@ -91,7 +107,7 @@ bands:
     steps:
       - { from: Y, to: E, say: what you want }
       - { from: E, to: B, say: idea in your words }
-      - { from: E, to: B, say: spec sheet }
+      - { from: E, to: B, say: its doc }
       - { from: B, to: Y, say: read until clear, reply: true }
   - title: "Ready"
     layer: 2
@@ -119,47 +135,6 @@ A menu's route sets what you see before you approve it. The executive chef picks
 |---|---|---|
 | Something you look at, such as a screen or a layout | Plating test | A working prototype you can click, at real window sizes |
 | How the system behaves, such as who can do what | Walkthrough | Diagrams of each step, drawn with the cast |
-| Something nobody has done before | Test kitchen | A research note, then the spec sheet |
+| Something nobody has done before | Test kitchen | A research note, then the doc |
 
 A menu can take two routes. A new screen with new rules behind it gets a plating test and a walkthrough.
-
-## Spec sheet
-
-Every spec sheet has the same sections in the same order. `jstack doc show` puts it on your canvas.
-
-| Section | What it says |
-|---|---|
-| Header | Its lane, who wrote it, when, and what changed in each revision |
-| In one paragraph | The whole menu, short enough to read first |
-| The problem | What goes wrong today, with real examples |
-| The design | How it works, with the route's prototype or diagrams |
-| What changes for you | What you'll see and do differently |
-| Changeover | The steps in order |
-| How we'll know it works | Tests that can fail |
-| What this doesn't cover | What it leaves alone |
-| What we're deliberately not building yet | Each thing left out, and why |
-
-<div class="tone-good">
-
-| A spec sheet does this | Example |
-|---|---|
-| Says what's true today, and marks what's true only after the change | "Today the chef can run bash. After this, `jstack chef` starts it without bash." |
-| Names what does each thing | "The launcher removes bash." Never "once sealed". |
-| Explains each technical word it uses | "Your Mac refuses the save, like a locked USB stick." |
-| Draws each part as what it is | A sequence with the cast's characters, not five identical boxes |
-| Uses colour only where it means something | A red arrow for a refused request |
-| Takes every picture from the component library | A `layers` or `sequence` block |
-| Puts paired facts in a table | Each thing left out, next to why |
-
-</div>
-
-<div class="tone-bad">
-
-| A spec sheet never has | Instead |
-|---|---|
-| A developer appendix | Put each fact in the section it belongs to |
-| Links to cards | Name what the work does |
-| Links to old reviews | Say what changed in the header's history |
-| Words like "plainly" or "simply" | Cut them |
-
-</div>

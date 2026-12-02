@@ -205,6 +205,36 @@ Pictures of people, places and things live as their own files in `docs/drawings/
 
 {% drawing "drawings/jstack/chef-loop.svg" %}
 
+## Writing a page
+
+Every page follows the same rules, whether it's on this site or on your canvas through `jstack doc`.
+
+<div class="tone-good">
+
+| A page does this | Example |
+|---|---|
+| Says what's true today, and marks what's true only after a change | "Today the chef can run bash. After this, `jstack chef` starts it without bash." |
+| Names what does each thing | "The launcher removes bash." Never "once sealed". |
+| Explains each technical word it uses | "Your Mac refuses the save, like a locked USB stick." |
+| Draws each part as what it is | A sequence with the cast's characters, not five identical boxes |
+| Uses colour only where it means something | A red arrow for a refused request |
+| Takes every picture from the component library | A `layers` or `sequence` block |
+| Puts paired facts in a table | Each thing left out, next to why |
+
+</div>
+
+<div class="tone-bad">
+
+| A page never has | Instead |
+|---|---|
+| A developer appendix | Put each fact in the section it belongs to |
+| Links to cards | Name what the work does |
+| Links to old reviews | Say what changed in the header's history |
+| A legend under a diagram | Label the diagram's parts |
+| Words like "plainly" or "simply" | Cut them |
+
+</div>
+
 ## Adding a kind
 
 A new kind of picture goes into the library first: a function in `packages/design/kit/` that draws it from data, an entry in the `components` table in `packages/design/eleventy/index.js`, a test that its labels stay clear of its lines, and a section on this page. Then any page can use it.
