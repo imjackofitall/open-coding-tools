@@ -122,6 +122,8 @@ figure.diagram figcaption { max-width: none; text-align: center; }
   --art-check: color-mix(in srgb, color-mix(in srgb, var(--success), var(--axisZ)) 34%, var(--panel));
   --art-knife: color-mix(in srgb, var(--destructive) 24%, var(--panel));
   --art-new: color-mix(in srgb, var(--accent) 12%, var(--panel)); --art-new-edge: var(--accent); --art-new-ink: var(--primary);
+  /* A layers drawing's slices, one fill each in order, so a heading can name its layer's colour. */
+  --art-layer1: var(--art-check); --art-layer2: var(--art-chef); --art-layer3: var(--art-coord); --art-layer4: var(--art-cook);
   --art-label: 600 14px var(--font); --art-big: 750 18px var(--font-round); --art-hand: italic 500 14px var(--font);
   overflow: visible;
 }
@@ -129,6 +131,7 @@ figure.diagram figcaption { max-width: none; text-align: center; }
   --art-ink: var(--ink); --art-soft: var(--ink-soft); --art-on: var(--ink-on-pastel);
   --art-paper: var(--paper); --art-shade: var(--paper-shade); --art-metal: var(--paper-shade);
   --art-chef: var(--sky); --art-coord: var(--lilac); --art-cook: var(--sand); --art-check: var(--mint); --art-knife: var(--rose);
+  --art-layer1: var(--mint); --art-layer2: var(--sky); --art-layer3: var(--lilac); --art-layer4: var(--apricot);
   --art-new: var(--lemon); --art-new-edge: transparent; --art-new-ink: var(--ink-on-pastel);
   --art-label: 700 15px var(--body); --art-big: 800 20px var(--display); --art-hand: 600 21px var(--hand);
 }
@@ -148,6 +151,7 @@ figure.diagram figcaption { max-width: none; text-align: center; }
 .art .f-ink { fill: var(--art-ink); } .art .f-on { fill: var(--art-on); }
 .art .f-chef { fill: var(--art-chef); } .art .f-coord { fill: var(--art-coord); } .art .f-cook { fill: var(--art-cook); }
 .art .f-check { fill: var(--art-check); } .art .f-knife { fill: var(--art-knife); }
+.art .f-layer1 { fill: var(--art-layer1); } .art .f-layer2 { fill: var(--art-layer2); } .art .f-layer3 { fill: var(--art-layer3); } .art .f-layer4 { fill: var(--art-layer4); }
 .art text { fill: var(--art-ink); }
 .art .lbl { font: var(--art-label); } .art .big { font: var(--art-big); letter-spacing: -.01em; }
 .art .hand { font: var(--art-hand); fill: var(--art-soft); }

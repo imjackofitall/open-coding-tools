@@ -148,8 +148,10 @@ reviewer: { by: Independent reviewer, model: openai-codex/gpt-5.6-sol, effort: x
 
 Sketchbook colours a heading with its highlighter: a lemon swipe behind the one word the heading turns on. Write `==word==` in a heading, and `swipe: <word>` in the front matter for the title. One word, two at most, never a phrase. `jstack doc check` refuses a heading without one in any document with an `author`.
 
+A heading about something drawn in a colour takes that colour: `==mint:word==`, from rose, apricot, lemon, mint, sky and lilac. A layers drawing fills its layers mint, sky, lilac and apricot in order, so "Layer 2" takes sky. Colour is never the only sign: the heading's words still say what it is.
+
 ```text
-## How the layers ==stop== a script
+### Layer 1: the sealed ==mint:launcher==
 ```
 
 ## A drawing

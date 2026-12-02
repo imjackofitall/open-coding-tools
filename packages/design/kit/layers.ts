@@ -88,7 +88,7 @@ export function layers(spec: Layers): Drawn {
 
   for (const [k, name] of spec.layers.entries()) {
     const l = lefts[k], r = l + SLICE;
-    parts.push(`<path class="ln ${k % 2 ? "f-paper" : "f-check"}" d="M${l},${TOP - 34} L${r},${TOP - 34 - SLANT} L${r},${bottom - SLANT} L${l},${bottom} Z"/>`);
+    parts.push(`<path class="ln f-layer${(k % 4) + 1}" d="M${l},${TOP - 34} L${r},${TOP - 34 - SLANT} L${r},${bottom - SLANT} L${l},${bottom} Z"/>`);
     const w = tagWidth(name), cx = l + SLICE / 2, ty = bottom + 16;
     marks.push(`<g class="label"><rect class="tag" x="${cx - w / 2}" y="${ty}" width="${w}" height="26"/><text class="lbl" x="${cx}" y="${ty + 18}" text-anchor="middle">${k + 1} ${esc(name)}</text></g>`);
     labels.push({ x: cx - w / 2, y: ty, w, h: 26, text: name });

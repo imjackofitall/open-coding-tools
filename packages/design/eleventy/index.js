@@ -111,16 +111,18 @@ export const components = {
   "doc-meta": (source) => details(parseYaml(source) ?? {}),
 };
 
-/** `==word==`: Sketchbook's highlighter swipe on the one word a heading turns on (lemon, the
- *  spec's default). One word, or two at most; never a phrase. */
+/** `==word==`: Sketchbook's highlighter swipe on the one word a heading turns on, lemon by default.
+ *  `==mint:word==` picks another pastel (rose, apricot, lemon, mint, sky, lilac) when the heading
+ *  names something drawn in that colour nearby. One word, or two at most; never a phrase. */
 function swipe(state, silent) {
   const { src, pos } = state;
   if (src.charCodeAt(pos) !== 0x3d || src.charCodeAt(pos + 1) !== 0x3d) return false;
   const end = src.indexOf("==", pos + 2);
   if (end <= pos + 2 || /^\s|\s$|\n/.test(src.slice(pos + 2, end))) return false;
   if (!silent) {
-    state.push("swipe_open", "span", 1).attrs = [["class", "swipe"]];
-    state.push("text", "", 0).content = src.slice(pos + 2, end);
+    const [, pastel, word] = /^(?:(rose|apricot|lemon|mint|sky|lilac):)?(.+)$/.exec(src.slice(pos + 2, end));
+    state.push("swipe_open", "span", 1).attrs = [["class", pastel ? `swipe swipe--${pastel}` : "swipe"]];
+    state.push("text", "", 0).content = word;
     state.push("swipe_close", "span", -1);
   }
   state.pos = end + 2;

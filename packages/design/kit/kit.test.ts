@@ -104,6 +104,8 @@ test("DOC-SWIPE-1 a heading's swiped word gets the highlighter, and a plan headi
   assert.match(html, /<h1>Chefs can&#39;t write <span class="swipe">scripts<\/span><\/h1>|<h1>Chefs can't write <span class="swipe">scripts<\/span><\/h1>/);
   assert.match(html, /<h2 id="the-problem">[\s\S]*?The <span class="swipe">problem<\/span><\/h2>/);
   assert.match(html, /a == b stays text/);
+  assert.match(body("### Layer 2: the ==sky:audit==", root), /<span class="swipe swipe--sky">audit<\/span>/);
+  assert.match(body("## Who ==teal:wins==", root), /<span class="swipe">teal:wins<\/span>/);
   const dir = tmp();
   const plan = path.join(dir, "plan.md"), note = path.join(dir, "note.md");
   fs.writeFileSync(plan, "---\ntitle: A plan\nauthor: { model: anthropic/claude-opus-5-5 }\n---\n## The ==design==\n\n```text\n## not a heading\n```\n\n### Plain\n");
