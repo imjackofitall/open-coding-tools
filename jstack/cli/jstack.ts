@@ -25,7 +25,7 @@ import { q } from "./quote.ts";
 import { addResult } from "./results.ts";
 import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf, toMain } from "./submodule.ts";
 
-const OMP_PARTS = ["runtimes/omp/house-rules.ts"];
+const OMP_PARTS = ["runtimes/omp/house-rules.ts", "runtimes/omp/todos.ts"];
 const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
 const DASH_PARTS = ["core", "app", "bin", "modules", "package.json", "tsconfig.json", "next.config.ts", "proxy.ts", "vitest.config.ts", "VERSION"].map(
   (p) => `dashboard/${p}`,
@@ -96,7 +96,9 @@ function files(src: string): Record<string, string> {
 
 // Older locks name kitchen/ files without the prefix.
 const dest = (rel: string) =>
-  rel.startsWith("runtimes/omp/") ? `.omp/extensions/${path.basename(rel)}` : rel.startsWith("dashboard/") ? rel : `kitchen/${rel}`;
+  rel === "runtimes/omp/todos.ts" ? ".omp/extensions/jstack-todos.ts" :
+  rel.startsWith("runtimes/omp/") ? `.omp/extensions/${path.basename(rel)}` :
+  rel.startsWith("dashboard/") ? rel : `kitchen/${rel}`;
 const readLock = (kitchen: string) => JSON.parse(fs.readFileSync(path.join(kitchen, "kitchen", LOCK), "utf8"));
 const syncCmd = (src: string, kitchen: string) => `${SELF} sync --from ${q(src)} --to ${q(kitchen)}`;
 const edited = (kitchen: string, rel: string, src: string) =>

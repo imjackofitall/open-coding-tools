@@ -101,7 +101,6 @@ test("every cook's brief ends with the same footer, whatever the coordinator wro
   assert.ok(sent.endsWith(footer("checks/OC1.sh")));
   for (const line of [
     "- Read jstack/worker.md and jstack/craft.md first.",
-    "- Keep your to-do list current with the todo tool.",
     "- Commit in your station and do not push: the coordinator lands your work on main.",
     "- Write anything for the executive chef (verdicts, reports) under $COOK_ORCH, not in your station, which is removed when you finish.",
     '- You finish when your check passes: `bash -c "$COOK_CHECK"` runs checks/OC1.sh from your station\'s root.',

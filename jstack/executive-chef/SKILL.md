@@ -184,7 +184,7 @@ Write one `line-check` row for a check that acts: how many stations, what you di
 
 ## Playbooks
 
-Match the situation to one playbook. Copy its numbered steps into your to-do list before the first step.
+Match the situation to one playbook.
 Each ends at its stop condition and names the trail row it writes.
 
 | Situation | Playbook |
