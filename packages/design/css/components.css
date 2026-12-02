@@ -305,13 +305,15 @@ main ol ol > li::before { content: counter(step) counter(substep, lower-alpha); 
    when it is not in force, its date, who it is for, and Details). Large view: Details opens a list of
    every field, label on the left, value on the right, a hairline between rows. */
 .doc-meta { margin: .9rem 0 2.2rem; padding-bottom: 1rem; border-bottom: 1px solid var(--hairline); }
-.doc-meta > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; list-style: none; cursor: pointer; font-size: .93rem; color: var(--ink-soft, var(--secondary)); }
+.doc-meta > summary { display: flex; align-items: flex-start; gap: .6rem; list-style: none; cursor: pointer; font-size: .93rem; color: var(--ink-soft, var(--secondary)); }
+.doc-meta .doc-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; min-width: 0; }
+.doc-meta .by { display: inline-flex; align-items: center; }
 .doc-meta > summary::-webkit-details-marker { display: none; }
 .doc-meta .badge { display: inline-flex; align-items: center; padding: .08rem .5rem; border-radius: 6px; font-size: .8rem; font-weight: 600; color: var(--ink, inherit); background: color-mix(in srgb, var(--success) 15%, var(--panel)); border: 1px solid color-mix(in srgb, var(--success) 45%, transparent); }
 .doc-meta .flag { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; color: var(--warning); }
 .doc-meta .flag::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
 .doc-meta .sep { opacity: .45; }
-.doc-meta .more { margin-left: auto; display: inline-flex; align-items: center; gap: .45rem; font-size: .85rem; }
+.doc-meta .more { flex: none; margin-left: auto; padding-top: .15rem; display: inline-flex; align-items: center; gap: .45rem; font-size: .85rem; }
 .doc-meta .more::after { content: ""; width: .42rem; height: .42rem; margin-top: -.2rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform .15s ease, margin .15s ease; }
 .doc-meta[open] .more::after { margin-top: .2rem; transform: rotate(-135deg); }
 .doc-meta > summary:hover .more { color: var(--ink, inherit); }
@@ -325,3 +327,17 @@ main ol ol > li::before { content: counter(step) counter(substep, lower-alpha); 
 :root[data-scheme="sketchbook"] .doc-meta .flag { color: var(--ink); }
 :root[data-scheme="sketchbook"] .doc-meta .flag::before { background: var(--apricot); box-shadow: 0 0 0 1.5px var(--ink); }
 :root[data-scheme="sketchbook"] .doc-meta .props dt, :root[data-scheme="sketchbook"] .doc-meta .props dd { border-top: 1px dashed var(--ink-faint); }
+
+/* An agent's badge: [mascot | model | effort], three joined segments. */
+.agent { display: inline-flex; align-items: stretch; vertical-align: middle; border: 1px solid var(--hairline); border-radius: 7px; overflow: hidden; font-size: .8rem; line-height: 1.5; color: var(--ink, inherit); background: var(--panel); white-space: nowrap; }
+.agent-seg { display: inline-flex; align-items: center; padding: .05rem .5rem; }
+.agent-seg + .agent-seg { border-left: 1px solid var(--hairline); }
+.agent-seg:first-child { padding: .05rem .4rem; background: color-mix(in srgb, var(--secondary) 10%, var(--panel)); }
+.agent-mascot { display: block; }
+.agent-model { font-weight: 600; }
+.agent-effort { color: var(--ink-soft, var(--secondary)); }
+.agent-role { margin-right: .55rem; }
+:root[data-scheme="sketchbook"] .agent { border: 1.5px solid var(--ink); }
+:root[data-scheme="sketchbook"] .agent-seg + .agent-seg { border-left: 1.5px solid var(--ink); }
+:root[data-scheme="sketchbook"] .agent-seg:first-child { background: var(--paper); }
+:root[data-scheme="sketchbook"] .agent-effort { background: var(--lilac); color: var(--ink-on-pastel, var(--ink)); }

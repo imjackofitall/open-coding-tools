@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { components, drawing, shape } from "../eleventy/index.js";
+import { agentBadge, asAgent } from "./agents.ts";
 
 // markdown-it ships no type declarations: these are the parts used here.
 type Token = { info: string; content: string };
@@ -62,7 +63,7 @@ export function frontMatter(markdown: string): { data: Record<string, unknown>; 
 // The fields a document's header knows, in the order the large view lists them. Any other field is
 // listed after these under its own name.
 const LABELS: Record<string, string> = {
-  status: "Status", enforced: "Enforced", for: "For", written: "Written", updated: "Updated", revised: "Revised",
+  status: "Status", enforced: "Enforced", for: "For", author: "Written by", written: "Written", updated: "Updated", revised: "Revised",
   revision: "Why revised", reviewer: "Reviewed by", owner: "Owner", card: "Card",
 };
 const SKIP_IN_CARD: Record<string, true> = { title: true, summary: true };
@@ -86,9 +87,15 @@ export function header(data: Record<string, unknown>): string {
   if (notInForce(data.enforced)) line.push(`<span class="flag">Not enforced yet</span>`);
   const when = data.revised ? `Revised ${date(data.revised, "short")}` : data.updated ? `Updated ${date(data.updated, "short")}` : data.written ? `Written ${date(data.written, "short")}` : "";
   const quiet = [when, data.for ? `For ${String(data.for)}` : ""].filter(Boolean).map((t) => `<span>${escapeHtml(t)}</span>`);
-  const small = [...line, ...quiet.flatMap((t, i) => (i || line.length ? ['<span class="sep">·</span>', t] : [t]))].join("");
+  const author = asAgent(data.author);
+  if (author) quiet.push(`<span class="by">${agentBadge(author)}</span>`);
+  const small = `<span class="doc-meta-line">${[...line, ...quiet.flatMap((t, i) => (i || line.length ? ['<span class="sep">·</span>', t] : [t]))].join("")}</span>`;
   const rows = keys.map((k) => {
-    const value = k === "status" ? `<span class="badge">${escapeHtml(String(data[k]))}</span>` : k === "enforced" && notInForce(data[k]) ? `<span class="flag">Not yet</span>` : escapeHtml(said(k, data[k]));
+    const agent = asAgent(data[k]);
+    const value = agent ? `${agent.by ? `<span class="agent-role">${escapeHtml(agent.by)}</span>` : ""}${agentBadge(agent)}`
+      : k === "status" ? `<span class="badge">${escapeHtml(String(data[k]))}</span>`
+      : k === "enforced" && notInForce(data[k]) ? `<span class="flag">Not yet</span>`
+      : escapeHtml(said(k, data[k]));
     return `<dt>${escapeHtml(LABELS[k] ?? k.replace(/[-_]/g, " "))}</dt><dd>${value}</dd>`;
   }).join("");
   out.push(`<details class="doc-meta"><summary>${small}<span class="more">Details</span></summary><dl class="props">${rows}</dl></details>`);

@@ -78,3 +78,15 @@ test("DOC-META-1 front matter becomes the title, one quiet line, and a details l
   assert.deepEqual(fields, ["Status=Plan", "Enforced=Not yet", "For=Ben", "Written=2 December 2026", "Revised=3 December 2026", "Reviewed by=Someone else", "ticket=42"]);
   assert.doesNotMatch(html, /title: A plan/);
 });
+
+test("DOC-AGENT-1 an agent shows as its provider's mascot, its model in words and its effort", async () => {
+  const { agentBadge, modelName, provider } = await import("./agents.ts");
+  assert.equal(modelName("anthropic/claude-opus-5-5"), "Claude Opus 5.5");
+  assert.equal(modelName("openai-codex/gpt-5.6-sol"), "GPT-5.6 Sol");
+  assert.deepEqual(["anthropic/claude-fable-5-2", "openai-codex/gpt-6.2-sol", "google/gemini-3-pro"].map(provider), ["anthropic", "openai", "other"]);
+  assert.match(agentBadge({ model: "anthropic/claude-opus-5-5", effort: "xhigh" }), /aria-label="Claude"[\s\S]*Claude Opus 5\.5[\s\S]*Extra high/);
+  const html = renderPage("---\ntitle: T\nauthor: { by: Executive chef, model: anthropic/claude-opus-5-5, effort: high }\nreviewer: { by: Reviewer, model: openai-codex/gpt-5.6-sol, effort: xhigh }\n---\n", { base: root });
+  assert.match(/<summary>([\s\S]*?)<\/summary>/.exec(html)?.[1] ?? "", /aria-label="Claude"[\s\S]*Claude Opus 5\.5[\s\S]*High/);
+  assert.match(html, /<dt>Written by<\/dt><dd><span class="agent-role">Executive chef<\/span><span class="agent"/);
+  assert.match(html, /<dt>Reviewed by<\/dt><dd><span class="agent-role">Reviewer<\/span>[\s\S]*?aria-label="Codex"[\s\S]*?GPT-5\.6 Sol[\s\S]*?Extra high/);
+});
