@@ -26,12 +26,13 @@ export function provider(model: string): "anthropic" | "openai" | "other" {
   return "other";
 }
 
-/** A model id in words: anthropic/claude-opus-5-5 is Opus 5.5, openai-codex/gpt-5.6-sol is GPT-5.6 Sol. */
+/** A model id in words, without the brand word the mascot already shows: anthropic/claude-opus-5-5 is
+ *  Opus 5.5, openai-codex/gpt-5.6-sol is 5.6 Sol. OpenAI's other families (o3, o4-mini) keep their names. */
 export function modelName(model: string): string {
-  // The mascot already says Claude, so the name starts at the model.
   const id = (model.split("/").pop() ?? model).replace(/^claude-/i, "");
   const gpt = /^gpt-([\d.]+)(?:-(.+))?$/i.exec(id);
-  if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2].split("-").map(cap).join(" ")}` : ""}`;
+  if (gpt) return `${gpt[1]}${gpt[2] ? ` ${gpt[2].split("-").map(cap).join(" ")}` : ""}`;
+  if (/^o\d/i.test(id)) return id.toLowerCase();
   const words = id.split("-");
   const out: string[] = [];
   for (let i = 0; i < words.length; i++) {
