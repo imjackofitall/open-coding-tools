@@ -68,6 +68,15 @@ const cardState = (card: CardItem) => card.live?.archived ? "Archived" : card.de
 const slicesCount = (n: number) => `${n} ${n === 1 ? "slice" : "slices"}`;
 const cardsCount = (n: number) => `${n} ${n === 1 ? "card" : "cards"}`;
 
+// Requirement: BOARD-12 Menu, Card and Slice each have a distinct Sketchbook top bar
+// Scenario: WHEN the List shows all three kinds THEN every kind has its own pastel bar.
+// Relied on: BOARD-12 each work item kind renders its own Sketchbook top bar
+const topBarColour = { Menu: "var(--apricot)", Card: "var(--board-card-top-bar)", Slice: "var(--lilac)" };
+
+function WorkTopBar({ kind }: { kind: WorkItem["kind"] }) {
+  return <span className="board-work-top-bar" aria-hidden="true" style={{ backgroundColor: topBarColour[kind] }} />;
+}
+
 function ItemLink({ item, current, children }: { item: { id: string; title: string }; current?: string | null; children?: ReactNode }) {
   return <a href={itemHref(item.id)} data-work-link={item.id} aria-current={item.id === current ? "true" : undefined}>{children ?? item.title}</a>;
 }
@@ -78,6 +87,7 @@ export function MenuTile({ item, tab, current }: { item: MenuItem; tab: boolean;
   return (
     <li>
       <a className="board-card board-menu-tile sk" href={itemHref(item.id)} draggable={false} data-card data-id={item.id} tabIndex={tab ? 0 : -1} aria-current={current ? "true" : undefined}>
+        <WorkTopBar kind={item.kind} />
         <span className="board-head"><code className="board-id">{item.id}</code><span className="board-lane-name">Menu</span></span>
         <span className="board-title">{item.title}</span>
         {item.described && item.implementation && <span className="board-about">Implementation {item.approved ? "approved" : "awaiting approval"}</span>}
@@ -95,6 +105,7 @@ function Branch({ item, kind, meta, status, current, initiallyOpen, children }: 
   return (
     <li>
       <div className="board-tree-row">
+        <WorkTopBar kind={kind} />
         {children ? (
           <button type="button" className="board-tree-toggle" aria-label={`Toggle children of ${item.id}`} aria-expanded={open} aria-controls={`board-children-${item.id}`} onClick={() => setChoice({ current, open: !open })}>›</button>
         ) : <span className="board-tree-indent" aria-hidden />}
@@ -123,8 +134,8 @@ export function WorkTree({ items, current, searching }: { items: MenuItem[]; cur
   );
 }
 
-function WorkRow({ item, meta }: { item: { id: string; title: string }; meta: string }) {
-  return <li><ItemLink item={item}><b>{item.title}</b><span className="board-work-meta"><code>{item.id}</code> · {meta}</span></ItemLink></li>;
+function WorkRow({ item, kind, meta }: { item: { id: string; title: string }; kind: WorkItem["kind"]; meta: string }) {
+  return <li><ItemLink item={item}><WorkTopBar kind={kind} /><b>{item.title}</b><span className="board-work-meta"><code>{item.id}</code> · {meta}</span></ItemLink></li>;
 }
 
 function sliceActivity(id: string, line: Line | null) {
@@ -149,6 +160,7 @@ export function WorkInspector({ item, line, titleRef, onClose, onChecks }: {
 
   return (
     <aside className="board-side board-inspector sk" aria-labelledby="board-inspector-title">
+      <WorkTopBar kind={item.kind} />
       <div className="board-inspector-top">
         <nav className="board-work-meta" aria-label="Parent work items">
           {card && <><ItemLink item={card.menu}>{card.menu.id}</ItemLink>{" / "}</>}
@@ -171,7 +183,7 @@ export function WorkInspector({ item, line, titleRef, onClose, onChecks }: {
           {item.cards.length > 0 && (
             <section className="board-work-section">
               <h3>{item.approved ? "Cards" : "Proposed cards"}</h3>
-              <ul className="board-work-rows">{item.cards.map((child) => <WorkRow key={child.id} item={child} meta={`${cardState(child)} · ${slicesCount(child.slices.length)}`} />)}</ul>
+              <ul className="board-work-rows">{item.cards.map((child) => <WorkRow key={child.id} item={child} kind={child.kind} meta={`${cardState(child)} · ${slicesCount(child.slices.length)}`} />)}</ul>
             </section>
           )}
         </>
@@ -185,7 +197,7 @@ export function WorkInspector({ item, line, titleRef, onClose, onChecks }: {
           {[...phases].map(([phase, entries]) => (
             <section key={phase} className="board-work-phase">
               <h4>{phase}</h4>
-              <ul className="board-work-rows">{entries.map((entry) => <WorkRow key={entry.id} item={entry} meta={sliceActivity(entry.id, line).status} />)}</ul>
+              <ul className="board-work-rows">{entries.map((entry) => <WorkRow key={entry.id} item={entry} kind="Slice" meta={sliceActivity(entry.id, line).status} />)}</ul>
             </section>
           ))}
         </section>

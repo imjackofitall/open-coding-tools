@@ -173,6 +173,17 @@
 .dash .board-card[aria-current="true"] .board-title,
 .dash .board-menu-tile:hover .board-title { text-decoration: underline; }
 
+/* The lane's live card and the work tree's card share the same pastel. */
+.dash .board-work-top-bar { display: none; }
+:root[data-scheme="sketchbook"] .dash { --board-card-top-bar: var(--mint); }
+:root[data-scheme="sketchbook"] .dash .board-card:not(.board-menu-tile) > .board-head::before {
+  content: ""; flex: 0 0 100%; background: var(--board-card-top-bar);
+}
+:root[data-scheme="sketchbook"] .dash .board-card:not(.board-menu-tile) > .board-head::before,
+:root[data-scheme="sketchbook"] .dash .board-work-top-bar { display: block; height: 5px; border-radius: 999px; }
+.dash .board-tree-row > .board-work-top-bar { flex: 0 0 100%; }
+.dash :is(.board-inspector, .board-work-rows a) > .board-work-top-bar { margin-bottom: .3rem; }
+
 /* The list, behind its switch: a plain table, a row a card. */
 .dash .board-list { width: 100%; }
 .dash .board-list tr[data-card] { cursor: pointer; }

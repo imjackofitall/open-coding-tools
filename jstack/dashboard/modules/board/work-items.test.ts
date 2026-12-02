@@ -2,12 +2,15 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { type Card, serialiseCard, type Status } from "../../core/cards";
 import type { CommandSpec } from "../../core/contract";
 import { board } from "./index";
 import { menuLane } from "./menu-lane";
 import { MENU_COMMAND, menuCommand, readMenus } from "./work-items";
+import { indexWork, WorkTree } from "./work-items-view";
 
 const plan = (id: string, extra = "", body = "") => `---\nkey: ${id}\ntitle: Example ${id}\nsummary: A plan to improve the kitchen.\n${extra}---\n\nWrite the proposed work.\n${body}`;
 const approval = "approvals: { description: true, implementation: true }\n";
@@ -41,6 +44,21 @@ const read = (root: string) => readMenus(sample(root), "planning/menus");
 test("a kitchen without menus keeps its normal Board", () => kitchen((root) => {
   expect(read(root)).toEqual({ menus: [], menuProblems: [] });
 }));
+
+test("BOARD-12 each work item kind renders its own Sketchbook top bar", () => {
+  const work = indexWork([{
+    id: "MP001", title: "Menu to try", summary: "", file: ".plans/menus/MP001-try.md",
+    described: false, implementation: false, approved: false,
+    cards: [{ id: "TK-1", title: "Card to try", slices: [{ id: "TK-1-S1", title: "Slice to try", phase: "Bun" }] }],
+  }], []);
+  const page = renderToStaticMarkup(createElement(WorkTree, { items: work.items, current: "TK-1-S1", searching: false }));
+  const bars = [...page.matchAll(/<div class="board-tree-row"><span class="board-work-top-bar" aria-hidden="true" style="background-color:(var\(--[\w-]+\))"><\/span>.*?<span class="board-work-meta">(Menu|Card|Slice) /g)];
+  expect(bars.map(([, colour, kind]) => [kind, colour])).toEqual([
+    ["Menu", "var(--apricot)"],
+    ["Card", "var(--board-card-top-bar)"],
+    ["Slice", "var(--lilac)"],
+  ]);
+});
 
 test("the Board reads a menu's proposal, approval and child plan from Markdown, not generated HTML or the status label", () => kitchen((root, put) => {
   put("MT001-fence.md", plan("MT001", "status: Approved\n", "\n```md\n## Implementation\nNot a section.\n```\n"));
