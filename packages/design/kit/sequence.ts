@@ -1,9 +1,9 @@
 // A sequence diagram (UML) with characters: each participant is a look from the cast (a person or a
 // thing, so no two read the same), its lifeline runs down the page, and the steps sit in bands, one
 // band per case, filled in the colour of the layer that handles it (as in a layers drawing). Steps
-// are numbered; a refused request ends in a red cross; an answer is dotted. Every label sits in the
-// gap beside the lifeline it leaves from, and lifelines break around band titles, so no line runs
-// under any text; the geometry is returned so a test can prove it.
+// are numbered; a refused request is red, ending in a cross; an answer is grey and dotted. Every
+// label sits in the gap beside the lifeline it leaves from, and lifelines break around band titles,
+// so no line runs under any text; the geometry is returned so a test can prove it.
 //
 //   ```sequence
 //   title: Each try, step by step
@@ -135,10 +135,13 @@ export function sequence(spec: Sequence): Drawn {
         const start = fx + dir * 12, end = s.refused ? tx2 - dir * 4 : tx2 - dir * 2;
         // The line stays out of the pen's filter (its wave breaks a long straight line into dashes);
         // the head or the cross wobbles with the looks.
-        straight.push(`<path class="edge${s.reply ? " back" : ""}" d="M${start},${ay} L${end},${ay}"/>`);
+        // Colour says what happened: a refused request is red to its cross, an answer grey and dotted,
+        // a request that goes through ink.
+        const state = s.refused ? " refused" : s.reply ? " back reply" : "";
+        straight.push(`<path class="edge${state}" d="M${start},${ay} L${end},${ay}"/>`);
         const cx = tx2 - dir * 16;
         pen.push(s.refused ? `<path class="no" d="M${cx - 7},${ay - 7} L${cx + 7},${ay + 7} M${cx + 7},${ay - 7} L${cx - 7},${ay + 7}"/>`
-          : `<path class="head" d="M${end - dir * 12},${ay - 7} L${end + dir},${ay} L${end - dir * 12},${ay + 7}"/>`);
+          : `<path class="head${s.reply ? " reply" : ""}" d="M${end - dir * 12},${ay - 7} L${end + dir},${ay} L${end - dir * 12},${ay + 7}"/>`);
         lines.push({ x1: start, y1: ay, x2: end, y2: ay });
         const mid = (fx + xs[f + dir]) / 2;
         said.forEach((l, k) => text.push(`<text class="say" x="${mid}" y="${ay - 8 - (said.length - 1 - k) * LINE_H}" text-anchor="middle">${esc(l)}</text>`));
@@ -175,7 +178,8 @@ export function sequence(spec: Sequence): Drawn {
 .art-seq .lbl { font-size: 17px; } .art-seq .title { font: 700 17px var(--body, var(--font)); fill: var(--art-ink); }
 .art-seq .say { font: 500 17px var(--body, var(--font)); fill: var(--art-ink); }
 .art-seq .step circle { fill: var(--art-ink); } .art-seq .step text { font: 700 13px var(--body, var(--font)); fill: var(--art-paper); }
-.art-seq .no { fill: none; stroke: var(--destructive); stroke-width: 3px; stroke-linecap: round; }</style>
+.art-seq .no { fill: none; stroke: var(--destructive); stroke-width: 3px; stroke-linecap: round; }
+.art-seq .edge.refused { stroke: var(--destructive); } .art-seq :is(.edge, .head).reply { stroke: var(--art-soft); }</style>
 ${fills.join("\n")}
 <path class="life" d="${life.join(" ")}"/>
 ${looks.join("\n")}

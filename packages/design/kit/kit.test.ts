@@ -127,7 +127,8 @@ test("SEQ-CAST-1 a sequence draws each participant as its own look, numbers its 
   assert.deepEqual(crossings(d), []);
   assert.match(d.svg, /f-coord[\s\S]*f-metal[\s\S]*f-layer2/, "the executive chef's jacket, the session's padlock, the audit's lens");
   assert.equal(d.svg.match(/class="no"/g)?.length, 1, "one refused step, one red cross");
-  assert.equal(d.svg.match(/class="edge back"/g)?.length, 1, "one answer, dotted");
+  assert.equal(d.svg.match(/class="edge refused"/g)?.length, 1, "the refused step's line is red");
+  assert.equal(d.svg.match(/class="edge back reply"/g)?.length, 1, "one answer, grey and dotted");
   assert.match(d.svg, /class="band f-layer1"[\s\S]*class="band f-layer2"/);
   assert.deepEqual([...d.svg.matchAll(/<g class="step">[\s\S]*?>(\d+)<\/text>/g)].map((m) => m[1]), ["1", "2", "3", "4"]);
   assert.deepEqual(sequenceProblems({ ...spec, cast: [{ id: "C", name: "Chef", look: "robot" }] }).slice(0, 1), ["Chef's look must be one of executive-chef, chef, cook, session, audit, screen"]);
