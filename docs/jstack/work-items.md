@@ -1,18 +1,12 @@
 ---
 title: Work items
-swipe: items
 nav: Work items
 summary: Every piece of work in a kitchen is one of three work item types, a menu, a card or a slice, each inside the one above it. This page says what each is, where ideas come from, and how a big feature goes from your first words to done.
 order: 2.5
 dog: sitting
 ---
 
-```doc-meta
-author: { by: Executive chef, model: anthropic/claude-opus-5-5, effort: high }
-written: "2026-12-02 14:05"
-```
-
-## In one ==paragraph==
+## In one paragraph
 
 Every piece of work starts as an idea in the Ideas lane, wherever it came from. An idea that fits one card goes the
 way cards always have. An idea too big for one card becomes a **menu**: it gets a **spec sheet**, a page you read
@@ -20,7 +14,7 @@ until you understand every point, and you approve it by moving it to Ready. Then
 cards, each card into slices, and cooks build the slices. The menu follows its cards across the board and is done
 when its last card is.
 
-## The three ==types==
+## The three types
 
 | Type | What it is | Who decides | Lives in |
 |---|---|---|---|
@@ -49,7 +43,7 @@ flowchart TD
 Your goals sit above every menu, but they aren't work items: nothing on the board tracks them. A menu says which goal
 it serves.
 
-## Where ideas ==come from==
+## Where ideas come from
 
 Every idea arrives in the Ideas lane, whoever had it. Nothing is built from an idea until it's in Ready.
 
@@ -65,7 +59,7 @@ A card moves to Ready when you approve it, or when the executive chef moves it o
 shows in your History with an Undo. **A menu moves to Ready only when you move it.** It's too big to approve on your
 behalf.
 
-## When an idea ==becomes== a menu
+## When an idea becomes a menu
 
 An idea becomes a menu when it holds more than one thing you'd sign off on its own. The test is yours, not a size:
 if you'd want to see one part land and say yes before the next part starts, they're separate cards, and the idea is
@@ -75,7 +69,7 @@ The plan that stops the executive chef writing scripts is a menu. It holds six c
 launcher, chef commands that only the chef tool can run, the read-only chef, the scripts cheatsheet in every agent's
 instructions, and deleting the old scratch scripts. Each lands and gets your yes on its own.
 
-## From your words to ==done==
+## From your words to done
 
 ```sequence
 title: A menu from your first words to done
@@ -114,7 +108,7 @@ bands:
 Each band is one stretch of the board's lanes. A grey dotted arrow is an answer. Nothing is built until you move the
 menu to Ready, and the menu is done only when its last card is.
 
-## Three ==routes== for a menu
+## Three routes for a menu
 
 The kind of change decides what you see before you approve it. The route is picked while the menu is still an idea.
 
@@ -126,7 +120,7 @@ The kind of change decides what you see before you approve it. The route is pick
 
 A menu can take more than one route. A new screen with new rules behind it gets a plating test and a walkthrough.
 
-## What a spec sheet ==holds==
+## What a spec sheet holds
 
 Every spec sheet has the same sections, in the same order, so you always know where to look.
 
@@ -168,7 +162,7 @@ Every spec sheet has the same sections, in the same order, so you always know wh
 
 </div>
 
-## In Jira's ==terms==
+## In Jira's terms
 
 If you've used Jira, this is the same idea with fewer levels.
 
@@ -180,7 +174,7 @@ If you've used Jira, this is the same idea with fewer levels.
 | Issue type scheme | The set of types a Jira project is allowed to use | The same three in every kitchen. No kitchen picks its own |
 | Taxonomy | The informal word for designing the whole set: types, hierarchy, labels | This page |
 
-## ==Names== to settle
+## Names to settle
 
 Menus, spec sheets and the three routes are new, and their names aren't settled yet. Each has a kitchen name first and
 alternates after it. Card, slice, plate, the pass and the lanes are already settled.
