@@ -155,6 +155,20 @@ A heading about something drawn in a colour takes that colour: `==mint:word==`, 
 ### Layer 1: the sealed ==mint:launcher==
 ```
 
+## A table's verdict
+
+A table of things that are fine gets a green header row, and a table of things that aren't gets a red one. Wrap the table in `<div class="tone-good">` or `<div class="tone-bad">`, with a blank line inside each end so the table stays Markdown. The header's own words still say which it is.
+
+```text
+<div class="tone-bad">
+
+| Not fine to propose | Do this instead |
+|---|---|
+| A one-off for a single card | Do it by hand and note it in the card's log |
+
+</div>
+```
+
 ## A sequence with characters
 
 Where a plain `mermaid` sequence draws every participant as the same box, a `sequence` block draws each as a look from the cast: `executive-chef`, `chef` and `cook` for people; `session`, `audit`, `screen`, `board` and `mac` for things. Steps sit in bands, each filled in the colour of the layer that handles it, and are numbered. An arrow's colour says what happened to it: `refused: true` draws it red, ending in a cross; `reply: true` draws it grey and dotted; a request that goes through stays ink. Every label sits beside the lifeline it leaves from, so no line runs under any text.

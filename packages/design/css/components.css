@@ -4,10 +4,11 @@
 
 /* Code blocks: a card; the inline key-cap pill is undone inside one. */
 pre {
-  margin: 1.25rem 0; padding: .9rem 1.1rem; overflow-x: auto; font: .86rem/1.55 var(--mono); font-variant-ligatures: none;
+  margin: 1.25rem 0; padding: .9rem 1.1rem; font: .86rem/1.55 var(--mono); font-variant-ligatures: none;
   background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow);
 }
-pre code { font: inherit; font-variant-ligatures: none; padding: 0; border: 0; box-shadow: none; background: none; white-space: pre; }
+/* The code scrolls, not the card, in every scheme, so one keyboard stop (the code's tabindex) reaches it. */
+pre code { display: block; overflow-x: auto; font: inherit; font-variant-ligatures: none; padding: 0; border: 0; box-shadow: none; background: none; white-space: pre; }
 
 blockquote { margin: 1.25rem 0; padding: .1rem 0 .1rem 1.1rem; border-left: 3px solid var(--accent); color: var(--secondary); }
 
@@ -153,6 +154,12 @@ figure.diagram figcaption { max-width: none; text-align: center; }
 .art .f-check { fill: var(--art-check); } .art .f-knife { fill: var(--art-knife); }
 .art .f-layer1 { fill: var(--art-layer1); } .art .f-layer2 { fill: var(--art-layer2); } .art .f-layer3 { fill: var(--art-layer3); } .art .f-layer4 { fill: var(--art-layer4); }
 .art .f-fault { fill: var(--destructive); }
+/* A table's verdict: wrap it in <div class="tone-good"> or <div class="tone-bad"> (blank lines inside, so the
+   table stays Markdown) to colour its header row green or red. The header's words still say which. */
+.tone-good th { background: color-mix(in srgb, var(--success) 18%, var(--panel)); }
+.tone-bad th { background: color-mix(in srgb, var(--destructive) 14%, var(--panel)); }
+:root[data-scheme="sketchbook"] .tone-good .sk.table th { background: var(--mint); }
+:root[data-scheme="sketchbook"] .tone-bad .sk.table th { background: var(--rose); }
 .art text { fill: var(--art-ink); }
 .art .lbl { font: var(--art-label); } .art .big { font: var(--art-big); letter-spacing: -.01em; }
 .art .hand { font: var(--art-hand); fill: var(--art-soft); }
@@ -346,3 +353,19 @@ main ol ol > li::before { content: counter(step) counter(substep, lower-alpha); 
 :root[data-scheme="sketchbook"] .agent-seg + .agent-seg { border-left: 1.5px solid var(--ink); }
 :root[data-scheme="sketchbook"] .agent-seg:first-child { background: var(--paper); }
 :root[data-scheme="sketchbook"] .agent-effort { background: var(--lilac); color: var(--ink-on-pastel, var(--ink)); }
+
+/* A prototype block (kit/prototype.ts, js/prototype.js): a working page at real window sizes, with its
+   code in tabs. Wider than the text column, since a prototype needs the room. */
+figure.prototype { margin: 1.5rem calc(50% - min(38rem, 50vw - 24px)) 1.75rem; border: var(--card-border); border-radius: var(--radius-s); background: var(--panel); box-shadow: var(--card-shadow); overflow: hidden; }
+.proto-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .4rem .6rem; border-bottom: 1px solid var(--hairline); }
+.proto-name { margin-right: auto; font: 600 .85rem var(--font); color: var(--secondary); }
+.proto-group { display: flex; flex-wrap: wrap; gap: .25rem; }
+.proto-bar button { font: .85rem var(--font); padding: .3rem .7rem; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--secondary); cursor: pointer; }
+.proto-bar button:hover { color: var(--primary); }
+.proto-bar button:is([aria-selected="true"], [aria-checked="true"]) { border-color: var(--hairline); background: var(--inset); color: var(--primary); font-weight: 600; }
+.proto-bar button:focus-visible, .proto-code:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.proto-note { margin: 0; max-width: none; padding: .45rem .9rem; border-bottom: 1px solid var(--hairline); font-size: .85rem; color: var(--secondary); }
+.proto-stage { padding: 16px; background: var(--inset); overflow: hidden; }
+.proto-device { position: relative; margin: 0 auto; }
+.proto-device iframe { position: absolute; top: 0; left: 0; border: 0; border-radius: 6px; outline: 1px solid var(--hairline); background: #fff; transform-origin: 0 0; }
+.proto-code { margin: 0; max-height: 70vh; overflow: auto; padding: 1rem 1.25rem; border: 0; border-radius: 0; font: .8rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); color: var(--primary); }
