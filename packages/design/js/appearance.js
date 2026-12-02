@@ -7,7 +7,7 @@ addEventListener("DOMContentLoaded", () => {
     try { value ? localStorage.setItem(`${store}.${key}`, value) : localStorage.removeItem(`${store}.${key}`); } catch {}
   };
   const sketchbookOnly = () => {
-    for (const link of document.querySelectorAll("link.sketchbook-only")) {
+    for (const link of document.querySelectorAll(".sketchbook-only")) {
       link.media = root.dataset.scheme === "sketchbook" ? "all" : "not all";
     }
   };

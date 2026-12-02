@@ -15,6 +15,7 @@ import { parseGlossary } from "../js/glossary-parse.js";
 import { agentBadge, asAgent } from "../kit/agents.ts";
 import { details, escapeHtml } from "../kit/header.ts";
 import { layers } from "../kit/layers.ts";
+import { prototype } from "../kit/prototype.ts";
 import { sequence } from "../kit/sequence.ts";
 
 const here = import.meta.dirname;
@@ -100,7 +101,8 @@ export function drawing(source, caption = "", step = Infinity, file = "a drawing
  *  figure instead of shown as code. `mermaid` covers the standard notations Pele draws (sequence,
  *  C4 container, flowchart, state, swimlane and more); `layers` and `sequence` (a sequence diagram
  *  whose participants are the cast's people and things) are drawn here from YAML; `agent` is an
- *  agent's badge and `doc-meta` a document's header, both from YAML. A new kind of graphic is
+ *  agent's badge and `doc-meta` a document's header, both from YAML; `prototype` is a working HTML
+ *  file at real window sizes, read from the document's folder (`env.base`). A new kind of graphic is
  *  added to this table, never drawn by hand in a page. */
 export const components = {
   mermaid: (source) => diagram(source),
@@ -112,6 +114,7 @@ export const components = {
     return `<p>${agent.by ? `<span class="agent-role">${escapeHtml(agent.by)}</span>` : ""}${agentBadge(agent)}</p>`;
   },
   "doc-meta": (source) => details(parseYaml(source) ?? {}),
+  prototype: (source, env) => prototype(parseYaml(source), env?.base ?? process.cwd()),
 };
 
 /** `==word==`: Sketchbook's highlighter swipe on the one word a heading turns on, lemon by default.
@@ -152,7 +155,7 @@ function noLegends(state) {
 export function extend(md) {
   const fence = md.renderer.rules.fence;
   md.renderer.rules.fence = (tokens, i, opts, env, self) =>
-    components[tokens[i].info.trim()]?.(tokens[i].content) ?? fence(tokens, i, opts, env, self);
+    components[tokens[i].info.trim()]?.(tokens[i].content, env) ?? fence(tokens, i, opts, env, self);
   md.inline.ruler.before("emphasis", "swipe", swipe);
   md.core.ruler.push("no-legends", noLegends);
   return md;
@@ -171,7 +174,7 @@ export function shape(page) {
     seen.set(base, n + 1);
     const id = base + (n ? `-${n}` : "");
     toc.push({ level, id, text: text.replace(/<[^>]+>/g, "") });
-    return `<h${level} id="${id}"><a class="anchor" href="#${id}" aria-hidden="true">#</a>${text}</h${level}>`;
+    return `<h${level} id="${id}"><a class="anchor" href="#${id}" aria-hidden="true" tabindex="-1">#</a>${text}</h${level}>`;
   });
   // Inline code. A path (`docs/drawings/`, `.git/worktrees/<station>`) may wrap after each slash
   // (browsers will not break there on their own), so it fits a table cell or a phone without breaking
@@ -187,7 +190,8 @@ export function shape(page) {
   html = html
     .replace(/<table>([\s\S]*?)<\/table>/g, '<div class="sk table"><table>$1</table></div>')
     .replace(/<aside class="callout/g, '<aside class="sk callout')
-    .replace(/<pre>/g, '<pre class="sk">');
+    .replace(/<pre>/g, '<pre class="sk">')
+    .replace(/<pre class="sk"><code/g, '<pre class="sk"><code tabindex="0"'); // the code may scroll sideways, so a keyboard can reach it
   // The glossary lists every term on the right instead of the page's headings.
   const terms = [...html.matchAll(/<article class="term" id="([^"]+)"[^>]*><h3 class="term-name">([^<]+?) <span/g)];
   if (terms.length) toc.splice(0, toc.length, ...terms.map(([, id, text]) => ({ level: "term", id, text })));

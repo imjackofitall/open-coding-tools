@@ -50,7 +50,7 @@ export default function (config) {
 ```
 
 A page joins the sidebar with `section` and `order` in its frontmatter; `nav` shortens its sidebar
-name, `parent` indents it, `eyebrow` adds a label over the title, `swipe` marks one word of the
+name, `parent` (the parent page's URL) indents it and shows it only on that page and its siblings, `eyebrow` adds a label over the title, `swipe` marks one word of the
 title with the Sketchbook highlighter, and `summary` is the lede.
 
 ## Files

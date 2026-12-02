@@ -1,6 +1,6 @@
 // Loaded in <head>, before the first paint: the reader's scheme and mode from ?scheme= / ?mode= or
 // storage (key prefix in <html data-store>), Sketchbook and the device's mode until they pick.
-// Sketchbook's stylesheets (link.sketchbook-only) are switched on only in that scheme.
+// Sketchbook's stylesheets (.sketchbook-only, a <link> or an inlined <style>) are switched on only in that scheme.
 (() => {
   const root = document.documentElement;
   const store = root.dataset.store || "design";
@@ -11,7 +11,7 @@
     const mode = q.get("mode") || localStorage.getItem(`${store}.mode`);
     if (["light", "dark"].includes(mode)) root.dataset.mode = mode;
   } catch {}
-  for (const link of document.querySelectorAll("link.sketchbook-only")) {
+  for (const link of document.querySelectorAll(".sketchbook-only")) {
     link.media = root.dataset.scheme === "sketchbook" ? "all" : "not all";
   }
 })();

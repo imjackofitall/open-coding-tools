@@ -67,7 +67,10 @@
     {%- if inSection.length %}
     <h2>{{ s.name }}</h2>
     {%- for p in inSection %}
+    {#- A sub-page shows only on its parent and its siblings, so a section stays short until you open it. #}
+    {%- if not p.data.parent or page.url == p.data.parent or parent == p.data.parent %}
     <a href="{{ p.url }}"{% if p.data.parent %} class="sub"{% endif %}{% if p.url == page.url %} aria-current="page"{% endif %}>{{ p.data.nav or p.data.title }}</a>
+    {%- endif %}
     {%- endfor %}
     {%- endif %}
     {%- endfor %}

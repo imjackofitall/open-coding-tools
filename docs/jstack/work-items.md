@@ -1,140 +1,124 @@
 ---
 title: Work items
 nav: Work items
-summary: jstack splits work the way Jira does, with kitchen names. An epic is a menu, a story is a card and a sub-task is a slice.
+summary: You shape and approve a menu with the executive chef. The agent splits it up, runs the work and shows you the results.
 order: 2.5
 dog: sitting
 ---
 
-## Jira and jstack
+A **menu** is where you work with the executive chef. You bring what you want to change. Together you refine
+what should happen, what to leave alone and how you'll know it worked. You approve the menu; the agent works
+out how to deliver it.
 
-| In Jira | In jstack | What it is |
-|---|---|---|
-| Initiative | Goal | One of your goals. The board doesn't track goals. |
-| Epic | Menu | A big feature, split into cards. |
-| Story | Card | One piece of work you sign off on its own. |
-| Sub-task | Slice | One cook's part of a card. |
-| Acceptance criteria | Checks | What proves a card is done. |
-| Workflow statuses | Lanes | Ideas, Ready, Doing, Review and Done. |
+## Shape the menu together
 
-Every kitchen uses these same types. A kitchen can't add its own.
+Start with a problem, an idea or a sketch. The agent can also bring you a suggestion from a cook, the sous
+chef or a bug report. Work it through in the menu doc: try an option, ask what it would change, and revise
+the doc as you decide.
 
-```mermaid
-flowchart TB
-  accTitle: A menu holds cards, and a card holds slices
-  accDescr: One of your goals, in blue, points to a menu. The menu holds two cards. The first card holds two slices and the second holds one. The slices are tan because a cook builds each one. Each slice makes a plate, in teal because a taster checks it.
-  G([Goal])
-  subgraph M[Menu]
-    subgraph C1[Card]
-      S1[Slice] --> P1[Plate]
-      S2[Slice] --> P2[Plate]
-    end
-    subgraph C2[Card]
-      S3[Slice] --> P3[Plate]
-    end
-  end
-  G --> M
-  class G chef
-  class S1,S2,S3 cook
-  class P1,P2,P3 check
-```
-
-A plate is a slice's finished work. A taster checks it before it lands, as [How work moves](/jstack/executive-chef/)
-explains.
-
-## Menu
-
-A menu is an idea too big for one card. If you'd want one part to land before the next part starts, the parts are
-separate cards, and the idea is a menu.
-
-A menu always has a doc. It's a page written and drawn the same way as this one, and `jstack doc show` puts it on
-your canvas. The menu stays in Ideas until you've read its doc and understand every point. You move it to Ready
-yourself. The executive chef can't.
-
-Then the executive chef splits it into cards with `jstack card split`. The menu is in Doing when its first card
-starts. It's in Done when its last card is done. When it's done, the pages these docs already have are updated to
-say how the new work behaves.
-
-A menu's doc has these sections, in this order.
-
-| Section | What it says |
-|---|---|
-| Header | Its lane, who wrote it, when, and what changed in each revision |
-| In one paragraph | The whole menu, short enough to read first |
-| The problem | What goes wrong today, with real examples |
-| The design | How it works, with the route's prototype or diagrams |
-| What changes for you | What you'll see and do differently |
-| Changeover | The steps in order |
-| How we'll know it works | Tests that can fail |
-| What this doesn't cover | What it leaves alone |
-| What we're deliberately not building yet | Each thing left out, and why |
-
-## Card
-
-A card is one file on the board. It holds its words, its checks and its slices. You approve a card into Ready and
-move it to Done. The executive chef can move a card to Ready once its checks are complete, and that move shows in your
-History with an Undo. [The board](/jstack/board/) covers cards in full.
-
-## Slice
-
-A slice is one cook's part of a card. The cook builds it at its own station. A slice is never a card of its own.
-
-## Where ideas come from
-
-Every idea starts in the Ideas lane.
-
-| Who has it | How it gets to Ideas |
-|---|---|
-| You | You say it. The executive chef writes the card in your words and marks it as yours. |
-| The executive chef | It writes the card with its slices, priority, size and checks. |
-| A cook | It runs `jstack card propose` from its station. The executive chef refines the card. |
-| The sous chef | It proposes a fix when the same fault keeps coming back. |
-| Someone outside | The executive chef turns a bug report, issue or chat message into a card and says where it came from. |
-
-## How a menu gets built
+The menu stays in Ideas while you're shaping it. When the outcome, scope and checks are clear to you, move
+it to Ready. Only you can give that go-ahead. You don't need to write the cards or approve them one at a time.
 
 ```sequence
-title: How a menu gets built
-desc: In Ideas, in mint, you say what you want. The executive chef writes it as an idea in your words and adds its doc, and you read it until it's clear. In Ready, in sky, you move it to Ready and the executive chef splits it into cards. In Doing, in lilac, the executive chef briefs a cook for each slice and the cook hands its plate in. In Review and Done, in apricot, the executive chef moves each card to Review, you move it to Done, and the menu is done when its last card is.
+title: From your menu to finished work
+desc: You bring an idea. The executive chef brings options, and you refine the menu together. You approve the menu. The executive chef splits it into cards, briefs the cooks, lands the work that passes its checks and shows you the results.
 cast:
   - { id: Y, name: You, look: chef }
   - { id: E, name: Executive chef, look: executive-chef }
-  - { id: B, name: Board, look: board }
-  - { id: K, name: Cook, look: cook }
+  - { id: K, name: Cooks, look: cook }
 bands:
-  - title: "Ideas"
+  - title: Shape it together
     layer: 1
     steps:
-      - { from: Y, to: E, say: what you want }
-      - { from: E, to: B, say: idea in your words }
-      - { from: E, to: B, say: its doc }
-      - { from: B, to: Y, say: read until clear, reply: true }
-  - title: "Ready"
+      - { from: Y, to: E, say: What I want }
+      - { from: E, to: Y, say: Draft and options, reply: true }
+      - { from: Y, to: E, say: Revise the menu }
+  - title: You give the go-ahead
     layer: 2
     steps:
-      - { from: Y, to: B, say: move to Ready }
-      - { from: E, to: B, say: split into cards }
-  - title: "Doing"
+      - { from: Y, to: E, say: Approve the menu }
+  - title: The agent runs the work
     layer: 3
     steps:
-      - { from: E, to: K, say: brief for a slice }
-      - { from: K, to: E, say: plate, reply: true }
-  - title: "Review and Done"
+      - { from: E, to: E, say: Split into cards }
+      - { from: E, to: K, say: Brief each slice }
+      - { from: K, to: E, say: Hand in the work, reply: true }
+      - { from: E, to: E, say: Land what passes }
+  - title: You see the result
     layer: 4
     steps:
-      - { from: E, to: B, say: card to Review }
-      - { from: Y, to: B, say: card to Done }
-      - { from: B, to: Y, say: last card done, reply: true }
+      - { from: E, to: Y, say: Results and checks, reply: true }
 ```
 
-## Three routes
+## See what you're approving
 
-A menu's route sets what you see before you approve it. The executive chef picks the route while the menu is in Ideas.
+The executive chef picks a route based on what you need to learn before you approve the menu.
 
-| The menu changes | Route | You see first |
+| What you need to judge | Route | What the agent brings |
 |---|---|---|
-| Something you look at, such as a screen or a layout | Plating test | A working prototype you can click, at real window sizes |
-| How the system behaves, such as who can do what | Walkthrough | Diagrams of each step, drawn with the cast |
-| Something nobody has done before | Test kitchen | A research note, then the doc |
+| Does this feel right to use? | Plating test | A working prototype you can click at real window sizes |
+| Do the rules work in the cases we care about? | Walkthrough | A step-by-step diagram with the people and systems involved |
+| Is this possible, and what's the risk? | Test kitchen | A research note that answers the open question, then the revised design |
 
-A menu can take two routes. A new screen with new rules behind it gets a plating test and a walkthrough.
+Use more than one route when it helps. A new screen with new rules can need both a prototype and a walkthrough.
+
+## How the agent splits the work
+
+After you approve the menu, the executive chef turns it into cards. A **card** is a piece of the menu with
+its own result and checks. A **slice** is one cook's part of a card, built at its own station. Slices that
+serve the same result stay on the same card.
+
+```mermaid
+flowchart TB
+  accTitle: How the agent splits a Results menu
+  accDescr: The menu Find past results splits into two cards, Search by title and Filter by date. Search by title has slices for matching titles and building the search box. Filter by date has a slice for adding the date picker.
+  M["Menu: Find past results"] --> S["Card: Search by title"]
+  M --> F["Card: Filter by date"]
+  S --> A["Slice: Match titles"]
+  S --> B["Slice: Build search box"]
+  F --> C["Slice: Add date picker"]
+  class M chef
+  class A,B,C cook
+```
+
+A cook hands in finished work as a **plate**. [Tasters check it](/jstack/executive-chef/#the-tastings) before
+the executive chef lands it. The menu moves to Doing when its first card starts and to Done when its last
+card is done. If the work turns up a choice that changes the menu, the agent brings that choice back to you,
+not a queue of cards to manage.
+
+The executive chef shows you [the results](/jstack/dashboard/#results) against the checks you agreed on and
+updates the relevant docs to explain how the finished work behaves.
+
+## What's in the menu doc
+
+The executive chef can put the doc on your canvas with `jstack doc show <file.md>`. Use the Sketchbook
+layout: one highlighted word per heading, diagrams where they explain the design, and tables for paired
+facts or decisions. Keep these sections in order so you can find what you need without rereading the doc.
+
+Give each plan a short, unique `key`, such as `M-01`. Keep it when the title or file name changes.
+Whenever you name a model, include its effort. If the setting isn't known, say `unrecorded`.
+
+| Section | What it says |
+|---|---|
+| Header | A title, one-line summary and quiet status line showing who it's for and who wrote it. Open Details for the plan key, lifecycle and revision history. |
+| In one paragraph | What you want to change and why |
+| The problem | What goes wrong today, with real examples |
+| The design | How it will work, with the prototype, walkthrough or research that informed it |
+| What changes for you | What you'll see and do differently |
+| Changeover | How you get from the old way to the new one |
+| How we'll know it works | Checks that can fail if the outcome isn't met |
+| What this doesn't cover | What stays as it is |
+| What we're deliberately not building yet | What's deferred and why |
+
+## If you know Jira
+
+| In Jira | In jstack | What it is |
+|---|---|---|
+| Initiative | Goal | A bigger aim. The board doesn't track goals. |
+| Epic | Menu | The work you shape and approve with the executive chef. |
+| Story | Card | A result the agent delivers and checks within a menu. |
+| Sub-task | Slice | One cook's part of a card. |
+| Acceptance criteria | Checks | What proves the work meets the outcome. |
+| Workflow statuses | Lanes | Ideas, Ready, Doing, Review and Done. |
+
+All kitchens use these same types. See [The board](/jstack/board/) for how cards and lanes are tracked.
