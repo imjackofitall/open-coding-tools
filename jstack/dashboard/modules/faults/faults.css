@@ -1,0 +1,26 @@
+:root .dash .sheet .faults-table thead th {
+  font-size: .8125rem;
+  letter-spacing: .06em;
+}
+
+.dash .faults-table thead th:first-child { width: 60%; }
+.dash .faults-table :is(td, th) { overflow-wrap: anywhere; }
+
+:root .dash .sheet .faults-table th[scope="rowgroup"] {
+  font: inherit;
+  color: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  padding-block: 1rem .55rem;
+}
+
+.dash .faults-table tbody + tbody th { border-top: 1px solid var(--hairline); }
+.dash .faults-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .8rem; }
+:root .dash .faults-title h2 { margin: 0; text-wrap: balance; }
+.dash .faults-title code {
+  padding: .1rem .35rem;
+  border-radius: 5px;
+  background: var(--inset);
+  font: 600 .8125rem var(--mono);
+}
+.dash .faults-table th p { margin: .35rem 0 0; }

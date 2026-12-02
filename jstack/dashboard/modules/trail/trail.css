@@ -1,4 +1,24 @@
-/* The Trail page. A value keeps the tabs and line breaks its escapes came undone into (README "What it shows"),
-   and a long path, hash or command breaks anywhere, so the table fits its sheet and the page never scrolls
-   sideways. */
-.dash .trail-table td { white-space: pre-wrap; tab-size: 4; overflow-wrap: anywhere; }
+.dash .sheet:has(.trail-order), :root[data-scheme] .dash .sheet:has(.trail-order) {
+  padding: 0; background: none; border: 0; box-shadow: none;
+}
+.dash .sheet:has(.trail-order)::before, .dash .sheet:has(.trail-order)::after { display: none; }
+.dash .trail-order { margin: 0 0 1.35rem; }
+:root:not([data-scheme="sketchbook"]) .dash .trail-order {
+  padding: 1rem 1.25rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow);
+}
+:root[data-scheme] .dash .trail-order h2 { margin: 0 0 .5rem; }
+:root[data-scheme] .dash .trail-lede { margin-bottom: 1rem; text-wrap: pretty; }
+.dash .trail-order .trail-table { margin-bottom: 0; }
+:root[data-scheme="sketchbook"] .dash .sheet .trail-table th { font-size: 12px; letter-spacing: .1em; }
+.dash .trail-table .trail-decision { width: 32%; min-width: 12rem; }
+.dash .trail-table .trail-phase { width: 1%; }
+.dash .trail-table .trail-why { width: 18%; }
+.dash .trail-table .trail-result { width: 12%; }
+.dash .trail-table td { vertical-align: top; white-space: pre-wrap; tab-size: 4; overflow-wrap: anywhere; }
+.dash .trail-table time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dash .trail-detail { font-size: .9em; }
+.dash .trail-id {
+  font: 600 .8rem var(--mono); padding: .1rem .35rem; border-radius: 5px; white-space: nowrap;
+  background: var(--inset); color: var(--primary);
+}
+:root[data-scheme="sketchbook"] .dash .trail-id { background: var(--paper-shade); color: var(--ink); }
