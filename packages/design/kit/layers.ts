@@ -130,15 +130,15 @@ ${marks.join("\n")}
   return { svg, width, height, labels, lines };
 }
 
-/** The boxes that a line crosses: every pair of a label and a line that overlap. */
+/** The boxes that a line crosses: every pair of a label and a line (across or down) that overlap. */
 export function crossings(d: Pick<Drawn, "labels" | "lines">): { label: string; line: Line }[] {
   const out: { label: string; line: Line }[] = [];
+  const over = (a1: number, a2: number, lo: number, hi: number) => Math.max(a1, a2) > lo && Math.min(a1, a2) < hi;
   for (const b of d.labels)
     for (const l of d.lines) {
-      const horizontal = l.y1 === l.y2;
-      const inY = horizontal ? l.y1 > b.y && l.y1 < b.y + b.h : false;
-      const inX = Math.max(l.x1, l.x2) > b.x && Math.min(l.x1, l.x2) < b.x + b.w;
-      if (inY && inX) out.push({ label: b.text, line: l });
+      const hit = l.y1 === l.y2 ? l.y1 > b.y && l.y1 < b.y + b.h && over(l.x1, l.x2, b.x, b.x + b.w)
+        : l.x1 === l.x2 ? l.x1 > b.x && l.x1 < b.x + b.w && over(l.y1, l.y2, b.y, b.y + b.h) : false;
+      if (hit) out.push({ label: b.text, line: l });
     }
   return out;
 }

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { crossings, layers } from "./layers.ts";
+import { problems as sequenceProblems, sequence } from "./sequence.ts";
 import { frontMatter } from "./header.ts";
 import { body, handDrawn, renderPage, unswiped } from "./page.ts";
 
@@ -111,4 +112,23 @@ test("DOC-SWIPE-1 a heading's swiped word gets the highlighter, and a plan headi
   fs.writeFileSync(plan, "---\ntitle: A plan\nauthor: { model: anthropic/claude-opus-5-5 }\n---\n## The ==design==\n\n```text\n## not a heading\n```\n\n### Plain\n");
   fs.writeFileSync(note, "---\ntitle: A card\nstatus: Ready\n---\n# No author, so no header and no rule\n");
   assert.deepEqual(unswiped([plan, note]), [`${plan}:2 title: A plan`, `${plan}:11 ### Plain`]);
+});
+
+test("SEQ-CAST-1 a sequence draws each participant as its own look, numbers its steps and keeps every label clear of every line", () => {
+  const spec = {
+    title: "Tries",
+    cast: [{ id: "C", name: "Executive chef", look: "executive-chef" }, { id: "S", name: "Sealed session", look: "session" }, { id: "U", name: "Scratch audit", look: "audit" }],
+    bands: [
+      { title: "Try 1: the chef writes a script", layer: 1, steps: [{ from: "C", to: "S", say: "write x.ts", refused: true }, { from: "S", to: "C", say: "no such tool", reply: true }] },
+      { title: "Try 2: a chef started another way", layer: 2, steps: [{ from: "C", to: "U", say: "leaves .scratch/x.sh" }, { from: "U", to: "U", say: "found on the next heartbeat" }] },
+    ],
+  };
+  const d = sequence(spec);
+  assert.deepEqual(crossings(d), []);
+  assert.match(d.svg, /f-coord[\s\S]*f-metal[\s\S]*f-layer2/, "the executive chef's jacket, the session's padlock, the audit's lens");
+  assert.equal(d.svg.match(/class="no"/g)?.length, 1, "one refused step, one red cross");
+  assert.equal(d.svg.match(/class="edge back"/g)?.length, 1, "one answer, dotted");
+  assert.match(d.svg, /class="band f-layer1"[\s\S]*class="band f-layer2"/);
+  assert.deepEqual([...d.svg.matchAll(/<g class="step">[\s\S]*?>(\d+)<\/text>/g)].map((m) => m[1]), ["1", "2", "3", "4"]);
+  assert.deepEqual(sequenceProblems({ ...spec, cast: [{ id: "C", name: "Chef", look: "robot" }] }).slice(0, 1), ["Chef's look must be one of executive-chef, chef, cook, session, audit, screen"]);
 });

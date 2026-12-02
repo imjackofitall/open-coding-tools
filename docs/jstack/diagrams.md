@@ -14,6 +14,7 @@ Pages are Markdown. A picture is a fenced block whose name says what kind it is.
 | `mermaid` with `C4Container` | A container view (C4 model) | What a system holds, what sits outside it, and who calls what |
 | `mermaid` with `flowchart` | A flowchart | Steps and choices |
 | `layers` | Defence in depth (Swiss cheese model) | Which layer stops each way in |
+| `sequence` | A UML sequence diagram whose participants are the cast's people and things | Who asks whom, when each party should be told apart at a glance |
 | `agent` | An agent's badge: its provider's mascot, its model, its effort | Who wrote or reviewed something |
 | `doc-meta` | A document's header: status, date, author, and every field under Details | The top of a plan or review |
 | `{% raw %}{% drawing "file.svg" %}{% endraw %}` | A drawing kept as its own file | Characters and scenes no data can describe |
@@ -152,6 +153,36 @@ A heading about something drawn in a colour takes that colour: `==mint:word==`, 
 
 ```text
 ### Layer 1: the sealed ==mint:launcher==
+```
+
+## A sequence with characters
+
+Where a plain `mermaid` sequence draws every participant as the same box, a `sequence` block draws each as a look from the cast: `executive-chef`, `chef` and `cook` for people, `session`, `audit` and `screen` for things. Steps sit in bands, each filled in the colour of the layer that handles it, and are numbered; `refused: true` ends a step in a red cross and `reply: true` dots it. Every label sits beside the lifeline it leaves from, so no line runs under any text.
+
+```text
+title: The chef writes a script
+cast:
+  - { id: C, name: Executive chef, look: executive-chef }
+  - { id: S, name: Sealed session, look: session }
+bands:
+  - title: "The sealed launcher stops it"
+    layer: 1
+    steps:
+      - { from: C, to: S, say: write x.ts, refused: true }
+      - { from: S, to: C, say: no such tool, reply: true }
+```
+
+```sequence
+title: The chef writes a script
+cast:
+  - { id: C, name: Executive chef, look: executive-chef }
+  - { id: S, name: Sealed session, look: session }
+bands:
+  - title: "The sealed launcher stops it"
+    layer: 1
+    steps:
+      - { from: C, to: S, say: write x.ts, refused: true }
+      - { from: S, to: C, say: no such tool, reply: true }
 ```
 
 ## A drawing

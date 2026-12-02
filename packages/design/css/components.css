@@ -152,6 +152,7 @@ figure.diagram figcaption { max-width: none; text-align: center; }
 .art .f-chef { fill: var(--art-chef); } .art .f-coord { fill: var(--art-coord); } .art .f-cook { fill: var(--art-cook); }
 .art .f-check { fill: var(--art-check); } .art .f-knife { fill: var(--art-knife); }
 .art .f-layer1 { fill: var(--art-layer1); } .art .f-layer2 { fill: var(--art-layer2); } .art .f-layer3 { fill: var(--art-layer3); } .art .f-layer4 { fill: var(--art-layer4); }
+.art .f-fault { fill: var(--destructive); }
 .art text { fill: var(--art-ink); }
 .art .lbl { font: var(--art-label); } .art .big { font: var(--art-big); letter-spacing: -.01em; }
 .art .hand { font: var(--art-hand); fill: var(--art-soft); }

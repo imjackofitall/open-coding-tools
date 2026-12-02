@@ -15,6 +15,7 @@ import { parseGlossary } from "../js/glossary-parse.js";
 import { agentBadge, asAgent } from "../kit/agents.ts";
 import { details, escapeHtml } from "../kit/header.ts";
 import { layers } from "../kit/layers.ts";
+import { sequence } from "../kit/sequence.ts";
 
 const here = import.meta.dirname;
 // The real path: under --preserve-symlinks `here` runs through node_modules, which Eleventy's watcher ignores.
@@ -97,12 +98,14 @@ export function drawing(source, caption = "", step = Infinity, file = "a drawing
 
 /** The component library: a fenced code block whose info string names one of these is drawn as a
  *  figure instead of shown as code. `mermaid` covers the standard notations Pele draws (sequence,
- *  C4 container, flowchart, state, swimlane and more); `layers` is drawn here from YAML; `agent` is
- *  an agent's badge and `doc-meta` a document's header, both from YAML. A new kind of graphic is
+ *  C4 container, flowchart, state, swimlane and more); `layers` and `sequence` (a sequence diagram
+ *  whose participants are the cast's people and things) are drawn here from YAML; `agent` is an
+ *  agent's badge and `doc-meta` a document's header, both from YAML. A new kind of graphic is
  *  added to this table, never drawn by hand in a page. */
 export const components = {
   mermaid: (source) => diagram(source),
   layers: (source) => drawing(layers(parseYaml(source)).svg, "", Infinity, "a layers block"),
+  sequence: (source) => drawing(sequence(parseYaml(source)).svg, "", Infinity, "a sequence block"),
   agent: (source) => {
     const agent = asAgent(parseYaml(source));
     if (!agent) throw new Error("an agent block needs a model, like `model: anthropic/claude-opus-5-5`");
