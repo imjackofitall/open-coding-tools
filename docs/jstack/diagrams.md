@@ -14,6 +14,8 @@ Pages are Markdown. A picture is a fenced block whose name says what kind it is.
 | `mermaid` with `C4Container` | A container view (C4 model) | What a system holds, what sits outside it, and who calls what |
 | `mermaid` with `flowchart` | A flowchart | Steps and choices |
 | `layers` | Defence in depth (Swiss cheese model) | Which layer stops each way in |
+| `agent` | An agent's badge: its provider's mascot, its model, its effort | Who wrote or reviewed something |
+| `doc-meta` | A document's header: status, date, author, and every field under Details | The top of a plan or review |
 | `{% raw %}{% drawing "file.svg" %}{% endraw %}` | A drawing kept as its own file | Characters and scenes no data can describe |
 
 Pele draws the `mermaid` blocks, so any diagram it knows works: state, swimlane, timeline, kanban, architecture and more.
@@ -102,6 +104,44 @@ tries:
   - { label: chef writes a script, stop: 1, note: no tool to do it }
   - { label: chef asks an agent to write it, stop: 1, note: briefs come from the card }
   - { label: chef started another way, stop: 2, caught: true, note: "caught: a fault, red on the health tab" }
+```
+
+## An agent
+
+The mascot says who makes the model: Claude's creature for Anthropic, Codex's robot for OpenAI, a plain face for anyone else. So the name leaves out the brand word: `claude-opus-5-5` reads Opus 5.5 and `gpt-5.6-sol` reads 5.6 Sol. Effort is `minimal`, `low`, `medium`, `high`, `xhigh` or `max`.
+
+```text
+{ by: Executive chef, model: anthropic/claude-opus-5-5, effort: high }
+```
+
+```agent
+{ by: Executive chef, model: anthropic/claude-opus-5-5, effort: high }
+```
+
+```agent
+{ by: Independent reviewer, model: openai-codex/gpt-5.6-sol, effort: xhigh }
+```
+
+## A document's header
+
+A plan or review keeps these fields in its front matter, and `jstack doc` puts the header at its top: one quiet line, and Details opening the full list. `author` and `reviewer` take an agent. Set `enforced: false` while a rule is only a plan.
+
+```text
+status: Plan
+enforced: false
+for: Ben
+author: { by: Executive chef, model: anthropic/claude-opus-5-5, effort: high }
+revised: 2026-12-02
+reviewer: { by: Independent reviewer, model: openai-codex/gpt-5.6-sol, effort: xhigh }
+```
+
+```doc-meta
+status: Plan
+enforced: false
+for: Ben
+author: { by: Executive chef, model: anthropic/claude-opus-5-5, effort: high }
+revised: 2026-12-02
+reviewer: { by: Independent reviewer, model: openai-codex/gpt-5.6-sol, effort: xhigh }
 ```
 
 ## A drawing

@@ -12,6 +12,8 @@ import path from "node:path";
 import { PeleError, render } from "pele";
 import { parse as parseYaml } from "yaml";
 import { parseGlossary } from "../js/glossary-parse.js";
+import { agentBadge, asAgent } from "../kit/agents.ts";
+import { details, escapeHtml } from "../kit/header.ts";
 import { layers } from "../kit/layers.ts";
 
 const here = import.meta.dirname;
@@ -95,11 +97,18 @@ export function drawing(source, caption = "", step = Infinity, file = "a drawing
 
 /** The component library: a fenced code block whose info string names one of these is drawn as a
  *  figure instead of shown as code. `mermaid` covers the standard notations Pele draws (sequence,
- *  C4 container, flowchart, state, swimlane and more); `layers` is drawn here from YAML. A new kind
- *  of graphic is added to this table, never drawn by hand in a page. */
+ *  C4 container, flowchart, state, swimlane and more); `layers` is drawn here from YAML; `agent` is
+ *  an agent's badge and `doc-meta` a document's header, both from YAML. A new kind of graphic is
+ *  added to this table, never drawn by hand in a page. */
 export const components = {
   mermaid: (source) => diagram(source),
   layers: (source) => drawing(layers(parseYaml(source)).svg, "", Infinity, "a layers block"),
+  agent: (source) => {
+    const agent = asAgent(parseYaml(source));
+    if (!agent) throw new Error("an agent block needs a model, like `model: anthropic/claude-opus-5-5`");
+    return `<p>${agent.by ? `<span class="agent-role">${escapeHtml(agent.by)}</span>` : ""}${agentBadge(agent)}</p>`;
+  },
+  "doc-meta": (source) => details(parseYaml(source) ?? {}),
 };
 
 // Headings get ids, anchors and an "On this page" entry; tables, callouts and code blocks become

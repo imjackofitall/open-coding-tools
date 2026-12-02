@@ -6,7 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { crossings, layers } from "./layers.ts";
-import { body, frontMatter, handDrawn, renderPage } from "./page.ts";
+import { frontMatter } from "./header.ts";
+import { body, handDrawn, renderPage } from "./page.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "kit-"));
@@ -89,4 +90,11 @@ test("DOC-AGENT-1 an agent shows as its provider's mascot, its model in words an
   assert.match(/<summary>([\s\S]*?)<\/summary>/.exec(html)?.[1] ?? "", /aria-label="Claude"[\s\S]*>Opus 5\.5<[\s\S]*High/);
   assert.match(html, /<dt>Written by<\/dt><dd><span class="agent-role">Executive chef<\/span><span class="agent"/);
   assert.match(html, /<dt>Reviewed by<\/dt><dd><span class="agent-role">Reviewer<\/span>[\s\S]*?aria-label="Codex"[\s\S]*?>5\.6 Sol<[\s\S]*?Extra high/);
+});
+
+test("DOC-AGENT-2 any page can show an agent or a header from a fenced block", () => {
+  const html = body(["```agent", "{ by: Reviewer, model: openai/o3, effort: medium }", "```", "", "```doc-meta", "status: Plan", "author: { model: anthropic/claude-opus-5-5 }", "```"].join("\n"), root);
+  assert.match(html, /<span class="agent-role">Reviewer<\/span><span class="agent"[\s\S]*?aria-label="Codex"[\s\S]*?>o3<[\s\S]*?>Medium</);
+  assert.match(html, /<details class="doc-meta"><summary>[\s\S]*?Plan[\s\S]*?>Opus 5\.5</);
+  assert.doesNotMatch(html, /<pre/);
 });
