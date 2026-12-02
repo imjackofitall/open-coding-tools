@@ -121,11 +121,11 @@
 
 /* Numbered steps: a drawn mint dot, ink line, wobbled like the system's controls; the number sits
    on top unwobbled. */
-:root[data-scheme="sketchbook"] main ol > li { isolation: isolate; }
-:root[data-scheme="sketchbook"] main ol > li::before {
+:root[data-scheme="sketchbook"] main ol:not([class]) > li { isolation: isolate; }
+:root[data-scheme="sketchbook"] main ol:not([class]) > li::before {
   background: none; border: 0; color: var(--ink-on-pastel); font: 800 15px/1 var(--display);
 }
-:root[data-scheme="sketchbook"] main ol > li::after {
+:root[data-scheme="sketchbook"] main ol:not([class]) > li::after {
   content: ""; position: absolute; left: 0; top: .05rem; width: 1.9rem; height: 1.9rem; z-index: -1;
   background: var(--mint); border: var(--line) solid var(--ink); border-radius: 50% 46% 52% 48%; filter: url(#w1);
 }

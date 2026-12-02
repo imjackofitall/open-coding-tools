@@ -17,22 +17,46 @@ export function frontMatter(markdown: string): { data: Record<string, unknown>; 
 // The fields a document's header knows, in the order the large view lists them. Any other field is
 // listed after these under its own name.
 const LABELS: Record<string, string> = {
-  status: "Status", enforced: "Enforced", for: "For", author: "Written by", written: "Written", updated: "Updated", revised: "Revised",
+  status: "Status", for: "For", author: "Written by", written: "Written", updated: "Updated", revised: "Revised",
   revision: "Why revised", reviewer: "Reviewed by", owner: "Owner", card: "Card",
 };
-const SKIP_IN_CARD: Record<string, true> = { title: true, summary: true };
+// `enforced` only raises the quiet line's "Not enforced yet" flag; the lifecycle already says where a plan is.
+const SKIP_IN_CARD: Record<string, true> = { title: true, summary: true, swipe: true, enforced: true, lifecycle: true };
+// A plan's lifecycle, in order, like an epic's. A document can give its own as `lifecycle: [..]`.
+const STAGES = ["Draft", "Approved", "In progress", "Done"];
+// A date, or a date and a time (`2026-12-02 12:09`), as people say it: 2 December 2026, 12:09 pm, or
+// in short, 2 Dec, 12:09 pm. A time is shown as written, in the author's own time zone.
 const date = (v: unknown, month: "long" | "short" = "long") => {
-  const s = v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
-  const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00`) : null;
-  return d ? d.toLocaleDateString("en-AU", { day: "numeric", month, year: "numeric" }) : s;
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?$/.exec(String(v));
+  if (!m) return String(v);
+  const d = new Date(`${m[1]}T${m[2] ?? "00:00"}:00`);
+  const day = d.toLocaleDateString("en-AU", month === "short" && m[2] ? { day: "numeric", month } : { day: "numeric", month, year: "numeric" });
+  return m[2] ? `${day}, ${d.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}` : day;
 };
+// `revised:` is one date, or the history: a list of `{ at, what }`, what changed each time. Newest first.
+type Revision = { at: string; what: string };
+const history = (v: unknown): Revision[] => (Array.isArray(v) ? v : [])
+  .filter((r): r is Record<string, unknown> => !!r && typeof r === "object" && "at" in r)
+  .map((r) => ({ at: String(r.at), what: String(r.what ?? "") }))
+  .sort((a, b) => b.at.localeCompare(a.at));
 const said = (key: string, v: unknown) => (["written", "updated", "revised"].includes(key) ? date(v) : v === true ? "Yes" : v === false ? "Not yet" : String(v));
 const notInForce = (v: unknown) => v === false || /^(no|not yet)$/i.test(String(v ?? ""));
+
+/** Every stage of the lifecycle in order: the ones passed ticked, the current one marked. A status that
+ *  isn't a stage shows as a plain badge. */
+function lifecycle(data: Record<string, unknown>): string {
+  const stages = Array.isArray(data.lifecycle) ? data.lifecycle.map(String) : STAGES;
+  const at = stages.findIndex((s) => s.toLowerCase() === String(data.status).toLowerCase());
+  if (at < 0) return `<span class="badge">${escapeHtml(String(data.status))}</span>`;
+  return `<ol class="stages">${stages.map((s, i) => `<li${i < at ? ' class="done"' : i === at ? ' class="now" aria-current="step"' : ""}><i></i>${escapeHtml(s)}</li>`).join("")}</ol>`;
+}
 
 /** The title and the summary, then the details. */
 export function header(data: Record<string, unknown>): string {
   const out: string[] = [];
-  if (data.title) out.push(`<h1>${escapeHtml(String(data.title))}</h1>`);
+  // `swipe:` names the word of the title that gets the highlighter, as on the docs site.
+  const title = escapeHtml(String(data.title ?? "")), word = data.swipe ? escapeHtml(String(data.swipe)) : "";
+  if (title) out.push(`<h1>${word ? title.replace(word, `<span class="swipe">${word}</span>`) : title}</h1>`);
   if (data.summary) out.push(`<p class="lede">${escapeHtml(String(data.summary))}</p>`);
   out.push(details(data));
   return out.join("\n");
@@ -45,7 +69,8 @@ export function details(data: Record<string, unknown>): string {
   const line: string[] = [];
   if (data.status) line.push(`<span class="badge">${escapeHtml(String(data.status))}</span>`);
   if (notInForce(data.enforced)) line.push(`<span class="flag">Not enforced yet</span>`);
-  const when = data.revised ? `Revised ${date(data.revised, "short")}` : data.updated ? `Updated ${date(data.updated, "short")}` : data.written ? `Written ${date(data.written, "short")}` : "";
+  const last = history(data.revised)[0];
+  const when = last ? `Revised ${date(last.at, "short")}` : data.revised ? `Revised ${date(data.revised, "short")}` : data.updated ? `Updated ${date(data.updated, "short")}` : data.written ? `Written ${date(data.written, "short")}` : "";
   const quiet = [when, data.for ? `For ${String(data.for)}` : ""].filter(Boolean).map((t) => `<span>${escapeHtml(t)}</span>`);
   const author = asAgent(data.author);
   if (author) quiet.push(`<span class="by">${agentBadge(author)}</span>`);
@@ -53,8 +78,8 @@ export function details(data: Record<string, unknown>): string {
   const rows = keys.map((k) => {
     const agent = asAgent(data[k]);
     const value = agent ? `${agent.by ? `<span class="agent-role">${escapeHtml(agent.by)}</span>` : ""}${agentBadge(agent)}`
-      : k === "status" ? `<span class="badge">${escapeHtml(String(data[k]))}</span>`
-      : k === "enforced" && notInForce(data[k]) ? `<span class="flag">Not yet</span>`
+      : k === "status" ? lifecycle(data)
+      : k === "revised" && history(data[k]).length ? `<ol class="history">${history(data[k]).map((r) => `<li><time>${escapeHtml(date(r.at, "short"))}</time><span>${escapeHtml(r.what)}</span></li>`).join("")}</ol>`
       : escapeHtml(said(k, data[k]));
     return `<dt>${escapeHtml(LABELS[k] ?? k.replace(/[-_]/g, " "))}</dt><dd>${value}</dd>`;
   }).join("");

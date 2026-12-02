@@ -300,10 +300,10 @@ figure.diagram figcaption { max-width: none; text-align: center; }
 
 /* Steps inside a step: its own circle, numbered with the parent's number and a letter (2a, 2b).
    The outer step counter is left alone, so the next outer step keeps counting. */
-main ol ol { counter-reset: substep; margin: .6rem 0 0; }
-main ol ol > li { counter-increment: substep; }
-main ol ol > li::before { content: counter(step) counter(substep, lower-alpha); font-size: .8rem; letter-spacing: -.02em; }
-:root[data-scheme="sketchbook"] main ol ol > li::before { font-size: 13px; }
+main ol:not([class]) ol:not([class]) { counter-reset: substep; margin: .6rem 0 0; }
+main ol:not([class]) ol:not([class]) > li { counter-increment: substep; }
+main ol:not([class]) ol:not([class]) > li::before { content: counter(step) counter(substep, lower-alpha); font-size: .8rem; letter-spacing: -.02em; }
+:root[data-scheme="sketchbook"] main ol:not([class]) ol:not([class]) > li::before { font-size: 13px; }
 
 /* An idea callout: a tangent or a thought worth keeping, beside the Tip and Heads up callouts.
    Its edge is the scheme's violet (lilac in Sketchbook), with a small bulb before its label. */
@@ -339,6 +339,24 @@ main ol ol > li::before { content: counter(step) counter(substep, lower-alpha); 
 :root[data-scheme="sketchbook"] .doc-meta .flag { color: var(--ink); }
 :root[data-scheme="sketchbook"] .doc-meta .flag::before { background: var(--apricot); box-shadow: 0 0 0 1.5px var(--ink); }
 :root[data-scheme="sketchbook"] .doc-meta .props dt, :root[data-scheme="sketchbook"] .doc-meta .props dd { border-top: 1px dashed var(--ink-faint); }
+/* Status as a lifecycle: every stage in order, a line between them, the ones passed filled, the
+   current one a pill. */
+.doc-meta .stages { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 0; margin: 0; padding: 0; list-style: none; font-size: .88rem; }
+.doc-meta .stages li { display: inline-flex; align-items: center; gap: .4rem; color: var(--ink-soft, var(--secondary)); }
+.doc-meta .stages li + li::before { content: ""; width: 1.6rem; margin: 0 .45rem; border-top: 1.5px solid var(--hairline); }
+.doc-meta .stages i { width: .6rem; height: .6rem; border-radius: 50%; border: 1.5px solid currentColor; }
+.doc-meta .stages .done { color: var(--ink, inherit); }
+.doc-meta .stages .done i { background: currentColor; }
+.doc-meta .stages .now { padding: .12rem .6rem; border-radius: 6px; font-weight: 650; color: var(--ink, inherit); background: color-mix(in srgb, var(--success) 15%, var(--panel)); border: 1px solid color-mix(in srgb, var(--success) 45%, transparent); }
+.doc-meta .stages .now i { background: var(--success); border-color: var(--success); }
+:root[data-scheme="sketchbook"] .doc-meta .stages li + li::before { border-top: 1.5px dashed var(--ink-faint); }
+:root[data-scheme="sketchbook"] .doc-meta .stages .now { background: var(--mint); border: 1.5px solid var(--ink); color: var(--ink-on-pastel, var(--ink)); }
+:root[data-scheme="sketchbook"] .doc-meta .stages .now i { background: var(--ink-on-pastel, var(--ink)); border-color: var(--ink-on-pastel, var(--ink)); }
+/* Revisions, newest first: when, then what changed. */
+.doc-meta .history { display: grid; gap: .55rem; margin: 0; padding: 0; list-style: none; }
+.doc-meta .history li { display: grid; grid-template-columns: 10.5rem 1fr; gap: .9rem; }
+.doc-meta .history time { font-size: .88rem; color: var(--ink-soft, var(--secondary)); white-space: nowrap; }
+@media (max-width: 560px) { .doc-meta .history li { grid-template-columns: 1fr; gap: 0; } }
 
 /* An agent's badge: [mascot | model | effort], three joined segments. */
 .agent { display: inline-flex; align-items: stretch; vertical-align: middle; border: 1px solid var(--hairline); border-radius: 7px; overflow: hidden; font-size: .8rem; line-height: 1.5; color: var(--ink, inherit); background: var(--panel); white-space: nowrap; }

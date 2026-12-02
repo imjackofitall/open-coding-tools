@@ -137,15 +137,16 @@ h1 .sf { width: .9em; height: .9em; margin-right: .25em; vertical-align: -.08em;
 .side .sf { color: var(--secondary); }
 code .sf { width: 1em; height: 1em; margin-right: .3em; vertical-align: -.15em; }
 
-/* Numbered steps: the app's mint action dot with an ink edge. */
-main ol { list-style: none; counter-reset: step; padding-left: 0; }
-main ol > li { counter-increment: step; position: relative; padding-left: 2.75rem; margin: 1.1rem 0; }
-main ol > li::before {
+/* Numbered steps: the app's mint action dot with an ink edge, on plain Markdown lists only. A list
+   with a class (a lifecycle, a history) draws itself. */
+main ol:not([class]) { list-style: none; counter-reset: step; padding-left: 0; }
+main ol:not([class]) > li { counter-increment: step; position: relative; padding-left: 2.75rem; margin: 1.1rem 0; }
+main ol:not([class]) > li::before {
   content: counter(step); position: absolute; left: 0; top: .05rem; width: 1.9rem; height: 1.9rem;
   display: grid; place-items: center; border-radius: 50%; font: 700 .95rem/1 var(--font-round);
   background: var(--action); color: var(--onAction); border: 1.5px solid var(--onAction);
 }
-:root[data-scheme="clean"] main ol > li::before, :root[data-scheme="classic"] main ol > li::before { border-color: transparent; }
+:root[data-scheme="clean"] main ol:not([class]) > li::before, :root[data-scheme="classic"] main ol:not([class]) > li::before { border-color: transparent; }
 
 /* Screenshots in framed cards, enlarged on tap. */
 figure, main > picture, main > p > picture { display: block; margin: 1.25rem 0 1.5rem; }
@@ -244,7 +245,7 @@ thead:not(:has(th:not(:empty))) { display: none; }
   .brand small { display: none; }
   h1 { font-size: 2.1rem; }
   main { padding-top: 1.25rem; }
-  main ol > li { padding-left: 2.4rem; }
+  main ol:not([class]) > li { padding-left: 2.4rem; }
   .facts dl { grid-template-columns: 1fr; }
   td:first-child { white-space: normal; }
   th, td { min-width: 6rem; }

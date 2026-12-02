@@ -68,16 +68,18 @@ test("DOC-NO-RAW-SVG a page drawing with raw <svg> is refused, naming the file; 
   assert.equal(cli(quoted).status, 0);
 });
 
-test("DOC-META-1 front matter becomes the title, one quiet line, and a details list of every field", () => {
-  const md = "---\ntitle: A plan\nsummary: What it does.\nstatus: Plan\nenforced: false\nfor: Ben\nwritten: 2026-12-02\nrevised: 2026-12-03\nreviewer: Someone else\nticket: 42\n---\n\n## Body\n";
+test("DOC-META-1 front matter becomes the title, one quiet line, and a details list: status as a lifecycle, times, and what changed each revision", () => {
+  const md = "---\ntitle: A plan\nsummary: What it does.\nstatus: Approved\nenforced: false\nfor: Ben\nwritten: \"2026-12-02 12:09\"\nrevised:\n  - { at: \"2026-12-02 16:00\", what: First change. }\n  - { at: \"2026-12-03 09:05\", what: Second change. }\nreviewer: Someone else\nticket: 42\n---\n\n## Body\n";
   assert.equal(frontMatter(md).rest.trimStart().startsWith("## Body"), true);
   const html = renderPage(md, { base: root });
   assert.match(html, /<title>A plan<\/title>/);
   assert.match(html, /<h1[^>]*>.*A plan<\/h1>\s*<p class="lede">What it does\.<\/p>/s);
-  const small = /<summary>([\s\S]*?)<\/summary>/.exec(html)?.[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-  assert.equal(small, "Plan Not enforced yet · Revised 3 Dec 2026 · For Ben Details");
-  const fields = [...html.matchAll(/<dt>([^<]+)<\/dt><dd>(.*?)<\/dd>/g)].map(([, k, v]) => `${k}=${v.replace(/<[^>]+>/g, "")}`);
-  assert.deepEqual(fields, ["Status=Plan", "Enforced=Not yet", "For=Ben", "Written=2 December 2026", "Revised=3 December 2026", "Reviewed by=Someone else", "ticket=42"]);
+  const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  assert.equal(text(/<summary>([\s\S]*?)<\/summary>/.exec(html)?.[1] ?? ""), "Approved Not enforced yet · Revised 3 Dec, 9:05 am · For Ben Details");
+  const fields = [...html.matchAll(/<dt>([^<]+)<\/dt><dd>(.*?)<\/dd>/g)].map(([, k, v]) => `${k}=${text(v)}`);
+  assert.deepEqual(fields, ["Status=Draft Approved In progress Done", "For=Ben", "Written=2 December 2026, 12:09 pm", "Revised=3 Dec, 9:05 am Second change. 2 Dec, 4:00 pm First change.", "Reviewed by=Someone else", "ticket=42"]);
+  assert.match(html, /<li class="done"><i><\/i>Draft<\/li><li class="now" aria-current="step"><i><\/i>Approved<\/li><li><i><\/i>In progress<\/li>/);
+  assert.match(body("```doc-meta\nstatus: Rejected\n```", root), /<dd><span class="badge">Rejected<\/span><\/dd>/, "a status outside the lifecycle is a plain badge");
   assert.doesNotMatch(html, /title: A plan/);
 });
 
