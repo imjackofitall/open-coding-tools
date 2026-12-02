@@ -148,16 +148,20 @@
 :root[data-scheme="sketchbook"] .callout.heads-up { --edge: var(--apricot); }
 :root[data-scheme="sketchbook"] .callout strong:first-child { color: var(--ink); }
 
-/* Tables: one sketched surface; mono column labels over an ink rule, dashed rows (the system's
-   token table, with body text in the cells). */
+/* Tables: one sketched surface; mono column labels on a sky band, rows striped with the paper's
+   shade and dashed between (the system's token table, with body text in the cells). The band is a
+   pastel fill, so its labels keep dark ink in both modes. */
 :root[data-scheme="sketchbook"] .sk.table { margin: 1.5rem 0 1.75rem; padding: 16px 20px; }
-:root[data-scheme="sketchbook"] .sk.table table { margin: 0; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; font-size: 15px; }
+:root[data-scheme="sketchbook"] .sk.table table { margin: 0; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; font-size: 15px; border-collapse: separate; border-spacing: 0; }
 @media (max-width: 760px) { :root[data-scheme="sketchbook"] main table, :root[data-scheme="sketchbook"] main .sk.table table { display: block; overflow-x: auto; } }
 :root[data-scheme="sketchbook"] .sk.table th {
-  background: none; font: 600 11px/1.3 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-soft);
-  padding: 0 14px 10px 0; border-bottom: 1.4px solid var(--ink);
+  background: var(--sky); font: 600 11px/1.3 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-on-pastel, var(--ink));
+  padding: 11px 14px 10px 12px; border-bottom: 1.4px solid var(--ink);
 }
-:root[data-scheme="sketchbook"] .sk.table td { padding: 10px 14px 10px 0; border-bottom: 1px dashed var(--ink-faint); }
+:root[data-scheme="sketchbook"] .sk.table th:first-child { border-radius: 7px 0 0 0; }
+:root[data-scheme="sketchbook"] .sk.table th:last-child { border-radius: 0 9px 0 0; }
+:root[data-scheme="sketchbook"] .sk.table td { padding: 10px 14px 10px 12px; border-bottom: 1px dashed var(--ink-faint); }
+:root[data-scheme="sketchbook"] .sk.table tbody tr:nth-child(even) td { background: var(--paper-shade); }
 :root[data-scheme="sketchbook"] .sk.table tr:last-child td { border-bottom: 0; }
 
 /* If it won't work / messages: one sketched card per list, dashed rules between questions. */
