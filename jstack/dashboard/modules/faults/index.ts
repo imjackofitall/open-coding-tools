@@ -98,7 +98,8 @@ export function read(log: Read<string>): Faults {
     }
     const faults = by.get(cause) ?? [];
     by.set(cause, faults);
-    faults.push({ id, date, source, cause, station, fault, change, line: n + 1 });
+    const wording = fault.match(/^"((?:[^"]|"")*)"$/)?.[1];
+    faults.push({ id, date, source, cause, station, fault: wording === undefined ? fault : wording.replaceAll('""', '"'), change, line: n + 1 });
   }
   const causes = [...by].map(([cause, faults]): Cause => {
     faults.sort((a, b) => ids.compare(a.id, b.id));

@@ -1,0 +1,99 @@
+<svg class="art art-cats" viewBox="0 30 640 300" xmlns="http://www.w3.org/2000/svg">
+<!-- Before, the first of two on the home page: you in the middle with a laser pointer in each hand,
+     agents as cats chasing the dots or running off. zen.svg is the after. -->
+<title>Herding cats with laser pointers</title>
+<desc>You stand in the middle, sweating, a laser pointer in each hand, shouting read the logs. The agents, drawn as cats, chase the red dots or run off: one off on a guess, one having renamed a live folder.</desc>
+<style>
+  .art-cats .beam { stroke-dasharray: 4 5; }
+</style>
+
+<text class="hand" x="320" y="60" text-anchor="middle">read the logs!</text>
+
+<!-- Two laser pointers, their beams and dots -->
+<g class="wob">
+  <path class="ln soft beam" d="M255,177 L124,286"/>
+  <path class="ln soft beam" d="M386,174 L526,266"/>
+</g>
+<g class="wob">
+  <g transform="translate(274,161) rotate(140)"><rect class="ln f-metal" x="-4" y="-3.5" width="26" height="7" rx="3"/><circle class="f-knife" cx="22" cy="0" r="2"/></g>
+  <g transform="translate(366,161) rotate(33)"><rect class="ln f-metal" x="-4" y="-3.5" width="26" height="7" rx="3"/><circle class="f-knife" cx="22" cy="0" r="2"/></g>
+</g>
+<g class="wob">
+  <circle class="ln f-knife" cx="120" cy="290" r="5"/>
+  <path class="ln soft" d="M109,290 L104,290 M131,290 L136,290 M120,279 L120,274"/>
+  <circle class="ln f-knife" cx="530" cy="268" r="5"/>
+  <path class="ln soft" d="M541,268 L546,268 M530,257 L530,252 M530,279 L530,284"/>
+</g>
+
+<!-- You, stressed -->
+<g class="wob" transform="translate(320,150) scale(.8)">
+  <path class="ln soft" d="M-34,-48 L-42,-56 M34,-48 L42,-56 M0,-70 L0,-80"/>
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <path class="ln" d="M-28,42 C-42,36 -52,26 -58,14 M28,42 C42,36 52,26 58,14"/>
+  <circle class="ln f-paper" cx="-58" cy="14" r="5"/><circle class="ln f-paper" cx="58" cy="14" r="5"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <circle class="ln f-paper" cx="-6" cy="2" r="3.6"/><circle class="ln f-paper" cx="6" cy="2" r="3.6"/>
+  <circle class="f-ink" cx="-6" cy="2.5" r="1.4"/><circle class="f-ink" cx="6" cy="2.5" r="1.4"/>
+  <path class="ln" d="M-11,-4 L-3,-7 M11,-4 L3,-7"/>
+  <path class="ln" d="M-6,11 Q-3,8 0,11 Q3,14 6,11"/>
+  <path class="ln f-paper" d="M23,-4 C20,1 20,5 23,5 C26,5 26,1 23,-4 Z"/>
+  <path class="ln f-paper" d="M-24,2 C-27,7 -27,11 -24,11 C-21,11 -21,7 -24,2 Z"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="label"><rect class="tag" x="296" y="208" width="48" height="24"/><text class="lbl" x="320" y="225" text-anchor="middle">You</text></g>
+
+<!-- The cats: two on the left dot, one on the right, two running off -->
+<g class="wob" transform="translate(172,286) scale(-1,1)">
+  <path class="ln" d="M-16,-2 C-28,-6 -32,-18 -26,-24"/>
+  <path class="ln" d="M-10,7 L-19,15 M-4,8 L-3,17 M7,8 L13,16 M11,6 L21,11"/>
+  <ellipse class="ln f-cook" cx="0" cy="0" rx="18" ry="9"/>
+  <path class="ln f-cook" d="M13,-13 L13,-23 L19,-16 Z M20,-16 L26,-22 L26,-11 Z"/>
+  <circle class="ln f-cook" cx="19" cy="-8" r="8"/>
+  <circle class="f-ink" cx="22" cy="-9" r="1.3"/>
+  <path class="ln soft" d="M27,-5 L34,-6 M27,-3 L34,-1"/>
+</g>
+<g class="wob" transform="translate(70,296)">
+  <path class="ln" d="M-16,-2 C-28,-6 -32,-18 -26,-24"/>
+  <path class="ln" d="M-10,7 L-19,15 M-4,8 L-3,17 M7,8 L13,16 M11,6 L21,11"/>
+  <ellipse class="ln f-cook" cx="0" cy="0" rx="18" ry="9"/>
+  <path class="ln f-cook" d="M13,-13 L13,-23 L19,-16 Z M20,-16 L26,-22 L26,-11 Z"/>
+  <circle class="ln f-cook" cx="19" cy="-8" r="8"/>
+  <circle class="f-ink" cx="22" cy="-9" r="1.3"/>
+  <path class="ln soft" d="M27,-5 L34,-6 M27,-3 L34,-1"/>
+</g>
+<g class="wob" transform="translate(478,270)">
+  <path class="ln" d="M-16,-2 C-28,-6 -32,-18 -26,-24"/>
+  <path class="ln" d="M-10,7 L-19,15 M-4,8 L-3,17 M7,8 L13,16 M11,6 L21,11"/>
+  <ellipse class="ln f-cook" cx="0" cy="0" rx="18" ry="9"/>
+  <path class="ln f-cook" d="M13,-13 L13,-23 L19,-16 Z M20,-16 L26,-22 L26,-11 Z"/>
+  <circle class="ln f-cook" cx="19" cy="-8" r="8"/>
+  <circle class="f-ink" cx="22" cy="-9" r="1.3"/>
+  <path class="ln soft" d="M27,-5 L34,-6 M27,-3 L34,-1"/>
+</g>
+<g class="wob" transform="translate(96,140) scale(-1,1)">
+  <path class="ln" d="M-16,-2 C-28,-6 -32,-18 -26,-24"/>
+  <path class="ln" d="M-10,7 L-19,15 M-4,8 L-3,17 M7,8 L13,16 M11,6 L21,11"/>
+  <ellipse class="ln f-cook" cx="0" cy="0" rx="18" ry="9"/>
+  <path class="ln f-cook" d="M13,-13 L13,-23 L19,-16 Z M20,-16 L26,-22 L26,-11 Z"/>
+  <circle class="ln f-cook" cx="19" cy="-8" r="8"/>
+  <circle class="f-ink" cx="22" cy="-9" r="1.3"/>
+  <path class="ln soft" d="M27,-5 L34,-6 M27,-3 L34,-1"/>
+  <path class="ln soft" d="M-38,-12 L-54,-12 M-40,-2 L-58,-2 M-38,8 L-52,8"/>
+</g>
+<text class="hand" x="96" y="100" text-anchor="middle">off on a guess</text>
+<g class="wob" transform="translate(548,140)">
+  <path class="ln" d="M-16,-2 C-28,-6 -32,-18 -26,-24"/>
+  <path class="ln" d="M-10,7 L-19,15 M-4,8 L-3,17 M7,8 L13,16 M11,6 L21,11"/>
+  <ellipse class="ln f-cook" cx="0" cy="0" rx="18" ry="9"/>
+  <path class="ln f-cook" d="M13,-13 L13,-23 L19,-16 Z M20,-16 L26,-22 L26,-11 Z"/>
+  <circle class="ln f-cook" cx="19" cy="-8" r="8"/>
+  <circle class="f-ink" cx="22" cy="-9" r="1.3"/>
+  <path class="ln soft" d="M27,-5 L34,-6 M27,-3 L34,-1"/>
+  <path class="ln soft" d="M-38,-12 L-54,-12 M-40,-2 L-58,-2 M-38,8 L-52,8"/>
+</g>
+<text class="hand" x="632" y="100" text-anchor="end">renamed a live folder</text>
+</svg>

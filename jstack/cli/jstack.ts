@@ -25,6 +25,7 @@ import { q } from "./quote.ts";
 import { addResult } from "./results.ts";
 import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf, toMain } from "./submodule.ts";
 
+const OMP_PARTS = ["runtimes/omp/house-rules.ts"];
 const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
 const DASH_PARTS = ["core", "app", "bin", "modules", "package.json", "tsconfig.json", "next.config.ts", "proxy.ts", "vitest.config.ts", "VERSION"].map(
   (p) => `dashboard/${p}`,
@@ -85,7 +86,7 @@ function files(src: string): Record<string, string> {
       else if (isFile(path.join(src, r))) out[r] = sha(path.join(src, r));
     }
   };
-  for (const part of [...PARTS, ...DASH_PARTS]) {
+  for (const part of [...PARTS, ...DASH_PARTS, ...OMP_PARTS]) {
     const st = fs.statSync(path.join(src, part), { throwIfNoEntry: false });
     if (st?.isFile()) out[part] = sha(path.join(src, part));
     else if (st?.isDirectory()) walk(part);
@@ -94,7 +95,8 @@ function files(src: string): Record<string, string> {
 }
 
 // Older locks name kitchen/ files without the prefix.
-const dest = (rel: string) => (rel.startsWith("dashboard/") ? rel : `kitchen/${rel}`);
+const dest = (rel: string) =>
+  rel.startsWith("runtimes/omp/") ? `.omp/extensions/${path.basename(rel)}` : rel.startsWith("dashboard/") ? rel : `kitchen/${rel}`;
 const readLock = (kitchen: string) => JSON.parse(fs.readFileSync(path.join(kitchen, "kitchen", LOCK), "utf8"));
 const syncCmd = (src: string, kitchen: string) => `${SELF} sync --from ${q(src)} --to ${q(kitchen)}`;
 const edited = (kitchen: string, rel: string, src: string) =>
@@ -155,7 +157,7 @@ export function sync(srcDir: string, kitchenDir: string, allowUncommitted = fals
   if (!Object.keys(next).length)
     return envelope("sync", COULD_NOT_RUN, null, [err("no-jstack", `${src} has none of ${PARTS.join(", ")}`, syncCmd("<jstack dir>", kitchen))], sources);
   // The lock holds hashes, not a commit: a copy of unfinished work would pass for jstack. Outside git, nothing to check.
-  const parts = [...PARTS, ...DASH_PARTS].filter((p) => fs.existsSync(path.join(src, p)));
+  const parts = [...PARTS, ...DASH_PARTS, ...OMP_PARTS].filter((p) => fs.existsSync(path.join(src, p)));
   const dirty = spawnSync("git", ["-C", src, "status", "--porcelain", "--untracked-files=all", "--", ...parts], { encoding: "utf8" });
   if (dirty.status === 0 && dirty.stdout.trim() && !allowUncommitted) {
     const changed = dirty.stdout.split("\n").filter(Boolean).map((l) => l.slice(3));

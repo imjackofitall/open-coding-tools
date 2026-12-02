@@ -195,6 +195,28 @@ describe("sync and check", () => {
     assert.equal(check().code, 0);
   });
 
+  test("sync installs house rules for omp and refuses to overwrite a kitchen edit", () => {
+    const source = "runtimes/omp/house-rules.ts";
+    const installed = path.join(k, ".omp/extensions/house-rules.ts");
+    const own = ".omp/extensions/todos.ts";
+    write(js, { [source]: "export default function houseRules() {}\n" });
+    write(k, { [own]: "// the kitchen's own extension\n" });
+    assert.equal(sync("--dry-run").code, 0);
+    assert.ok(!fs.existsSync(installed));
+    assert.equal(sync().code, 0);
+    assert.equal(read(installed), read(path.join(js, source)));
+    assert.equal(check().code, 0);
+
+    fs.writeFileSync(path.join(js, source), "export default function updatedRules() {}\n");
+    assert.deepEqual(sync().env.data.changed, [source]);
+    assert.equal(read(installed), read(path.join(js, source)));
+    fs.writeFileSync(installed, "// kitchen edit\n");
+    assert.deepEqual(check().env.data.drifted, [".omp/extensions/house-rules.ts"]);
+    assert.equal(sync().code, 3);
+    assert.equal(read(installed), "// kitchen edit\n");
+    assert.equal(read(path.join(k, own)), "// the kitchen's own extension\n");
+  });
+
   test("the display lands in dashboard/ and the kitchen's files are never touched", () => {
     write(js, {
       "dashboard/core/contract.ts": "core\n",
