@@ -300,3 +300,29 @@ main ol ol > li::before { content: counter(step) counter(substep, lower-alpha); 
 .callout.idea strong:first-child::before { content: "💡\FE0E "; }
 :root[data-scheme="sketchbook"] .callout.idea { --edge: var(--lilac); }
 :root[data-scheme="sketchbook"] .callout.idea strong:first-child { color: var(--ink); }
+
+/* A document's front matter, under its title. Small view: one line of pills (status, whether it is
+   enforced or live, its date, who it is for). Large view: the pills open a card listing every field. */
+.doc-meta { margin: .5rem 0 1.75rem; }
+.doc-meta > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; list-style: none; cursor: pointer; }
+.doc-meta > summary::-webkit-details-marker { display: none; }
+.doc-meta .pill { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .75rem; border: var(--card-border, 1px solid var(--line)); border-radius: 999px; background: var(--panel); font-size: .86rem; font-weight: 600; line-height: 1.35; white-space: nowrap; }
+.doc-meta .pill::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; opacity: .55; }
+.doc-meta .pill.is-status { color: var(--success); }
+.doc-meta .pill.is-warning { color: var(--warning); }
+.doc-meta .pill.is-date::before, .doc-meta .pill.is-who::before { display: none; }
+.doc-meta .more { margin-left: .25rem; font-size: .82rem; color: var(--ink-soft, inherit); text-decoration: underline; text-underline-offset: 3px; }
+.doc-meta .more::after { content: "Show details"; }
+.doc-meta[open] .more::after { content: "Hide details"; }
+.doc-meta .card { margin-top: .9rem; padding: 18px 22px; border: var(--card-border, 1px solid var(--line)); border-radius: var(--radius, 10px); background: var(--panel); box-shadow: var(--card-shadow, none); }
+.doc-meta dl { display: grid; grid-template-columns: max-content 1fr; gap: .55rem 1.6rem; margin: 0; }
+.doc-meta dt { padding-top: .2rem; font-family: var(--mono); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft, inherit); }
+.doc-meta dd { margin: 0; }
+@media (max-width: 560px) { .doc-meta dl { grid-template-columns: 1fr; gap: .15rem; } .doc-meta dd { margin-bottom: .6rem; } }
+:root[data-scheme="sketchbook"] .doc-meta .pill { border: 2px solid var(--ink); color: var(--ink); font-family: var(--font-round, inherit); }
+:root[data-scheme="sketchbook"] .doc-meta .pill::before { opacity: 1; background: var(--ink); width: .45rem; height: .45rem; }
+:root[data-scheme="sketchbook"] .doc-meta .pill.is-status { background: var(--mint); }
+:root[data-scheme="sketchbook"] .doc-meta .pill.is-warning { background: var(--lemon); }
+:root[data-scheme="sketchbook"] .doc-meta .pill.is-date { background: var(--paper); }
+:root[data-scheme="sketchbook"] .doc-meta .pill.is-who { background: var(--lilac); }
+:root[data-scheme="sketchbook"] .doc-meta .pill:is(.is-status, .is-warning, .is-who) { color: var(--ink-on-pastel, var(--ink)); }

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { crossings, layers } from "./layers.ts";
-import { body, handDrawn, renderPage } from "./page.ts";
+import { body, frontMatter, handDrawn, renderPage } from "./page.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "kit-"));
@@ -64,4 +64,17 @@ test("DOC-NO-RAW-SVG a page drawing with raw <svg> is refused, naming the file; 
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /raw\.md draws a picture by hand/);
   assert.equal(cli(quoted).status, 0);
+});
+
+test("DOC-META-1 front matter becomes the title, a line of pills, and a card listing every field", () => {
+  const md = "---\ntitle: A plan\nsummary: What it does.\nstatus: Plan\nenforced: false\nfor: Ben\nwritten: 2026-12-02\nrevised: 2026-12-03\nreviewer: Someone else\nticket: 42\n---\n\n## Body\n";
+  assert.equal(frontMatter(md).rest.trimStart().startsWith("## Body"), true);
+  const html = renderPage(md, { base: root });
+  assert.match(html, /<title>A plan<\/title>/);
+  assert.match(html, /<h1[^>]*>.*A plan<\/h1>\s*<p class="lede">What it does\.<\/p>/s);
+  const pills = [...html.matchAll(/<span class="pill ([^"]+)">([^<]+)<\/span>/g)].map(([, cls, text]) => `${cls}:${text}`);
+  assert.deepEqual(pills, ["is-status:Plan", "is-warning:Not enforced yet", "is-date:Revised 3 December 2026", "is-who:For Ben"]);
+  const fields = [...html.matchAll(/<dt>([^<]+)<\/dt><dd>([^<]+)<\/dd>/g)].map(([, k, v]) => `${k}=${v}`);
+  assert.deepEqual(fields, ["Status=Plan", "Enforced=Not yet", "For=Ben", "Written=2 December 2026", "Revised=3 December 2026", "Reviewed by=Someone else", "ticket=42"]);
+  assert.doesNotMatch(html, /title: A plan/);
 });
