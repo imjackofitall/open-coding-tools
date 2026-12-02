@@ -22,16 +22,27 @@ A slice's finished work is a **plate**, handed in at **the pass** and tasted bef
 [How work moves](/jstack/executive-chef/) explains. A plate isn't a work item: it's what a slice produces.
 
 ```mermaid
-flowchart TD
-  accTitle: How the work item types nest
-  accDescr: One of your goals sits above everything. A menu serves a goal and holds cards. Each card holds slices. Each slice produces a plate, which is tasted and then lands.
-  G[One of your goals] --> M[Menu, with its spec sheet]
-  M --> C1[Card]
-  M --> C2[Card]
-  C1 --> S1[Slice]
-  C1 --> S2[Slice]
-  S1 --> P[Plate: tasted, then lands]
+flowchart TB
+  accTitle: Each work item type inside the one above it
+  accDescr: One of your goals, in blue because it's yours, points to a menu: a big feature with its spec sheet. Inside the menu are two cards, each one something you sign off. Inside the first card are two slices and inside the second card one slice, each in tan because one cook builds it. Each slice gives a plate, in teal because it's tasted before it lands.
+  G([One of your goals])
+  subgraph M[Menu: a big feature, with its spec sheet]
+    subgraph C1[Card: you sign it off]
+      S1[Slice: one cook] --> P1[Plate: tasted]
+      S2[Slice: one cook] --> P2[Plate: tasted]
+    end
+    subgraph C2[Card: you sign it off]
+      S3[Slice: one cook] --> P3[Plate: tasted]
+    end
+  end
+  G --> M
+  class G chef
+  class S1,S2,S3 cook
+  class P1,P2,P3 check
 ```
+
+Each box sits inside the one above it. Blue is yours, tan is a cook's work and teal is checked work, as on every
+diagram in these docs.
 
 Your goals sit above every menu, but they aren't work items: nothing on the board tracks them. A menu's spec sheet
 says which goal it serves.
