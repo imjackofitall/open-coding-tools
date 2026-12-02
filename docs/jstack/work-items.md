@@ -40,8 +40,8 @@ flowchart TB
   class P1,P2,P3 check
 ```
 
-Blue is yours. Tan is a cook's work. Teal is checked work. A plate is a slice's finished work, and a taster checks it
-before it lands. [How work moves](/jstack/executive-chef/) covers plates.
+A plate is a slice's finished work. A taster checks it before it lands, as [How work moves](/jstack/executive-chef/)
+explains.
 
 ## Menu
 
