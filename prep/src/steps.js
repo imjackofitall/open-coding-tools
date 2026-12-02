@@ -8,7 +8,7 @@ export const KITCHEN = [
   { n: 1, name: "checks", title: "the checks", writes: "nothing" },
   { n: 2, name: "checkout", title: "the checkout", writes: "nothing" },
   { n: 3, name: "kitchen", title: "the kitchen", writes: "nothing" },
-  { n: 4, name: "sync", title: "copy jstack in", writes: "kitchen/ (with kitchen/invariants-baseline.json), dashboard/" },
+  { n: 4, name: "sync", title: "copy jstack in", writes: "kitchen/ (with kitchen/invariants-baseline.json), dashboard/, .omp/extensions/" },
   { n: 5, name: "team", title: "the team", writes: "kitchen.config, and its [commit] once you say yes" },
   { n: 6, name: "board", title: "the board", writes: ".plans/kitchen/ and its first card, each its own commit; .git/jstack/card.key" },
   { n: 7, name: "gates", title: "the gates", writes: ".claude/settings.json, git's core.hooksPath" },
@@ -26,8 +26,10 @@ export const WORKSHOP = [
   { n: 6, name: "tests", title: "jstack's tests", writes: ".scratch/test/" },
 ];
 
+export const OMP_EXTENSIONS = [".omp/extensions/house-rules.ts", ".omp/extensions/jstack-todos.ts"];
+
 /** The paths a kitchen run writes. Uncommitted changes here refuse the run: undo couldn't tell them from prep's. */
-export const WRITES = ["kitchen", "dashboard", ".claude/settings.json", ".gitignore", "kitchen.config"];
+export const WRITES = ["kitchen", "dashboard", ...OMP_EXTENSIONS, ".claude/settings.json", ".gitignore", "kitchen.config"];
 
 /** The board prep seeds: one area, whose README gives the card IDs their prefix, and a first idea for the chef. */
 export const AREA = { name: "kitchen", dir: ".plans/kitchen", readme: ".plans/kitchen/README.md", prefix: "KIT", title: "The kitchen" };

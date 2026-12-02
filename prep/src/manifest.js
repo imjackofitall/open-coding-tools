@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { capture, Log, Runner, shq } from "./run.js";
 import { porcelain, toplevel } from "./probes.js";
-import { commands, plist } from "./steps.js";
+import { commands, OMP_EXTENSIONS, plist } from "./steps.js";
 
 /** Ignored paths a run can create, by route. git never lists them, so the manifest notes whether each was there. */
 export const IGNORED = {
@@ -17,7 +17,7 @@ export const IGNORED = {
 /** Files a kitchen run writes that a repo may ignore (many ignore .claude/), so git can't say they changed. The
  *  manifest keeps each one's text from before the run, and undo writes it back. */
 export const WATCH = {
-  kitchen: [".claude/settings.json", ".gitignore", "dashboard/dash.config.ts", "dashboard/.gitignore", "kitchen.config"],
+  kitchen: [".claude/settings.json", ".gitignore", "dashboard/dash.config.ts", "dashboard/.gitignore", "kitchen.config", ...OMP_EXTENSIONS],
   workshop: [],
 };
 
