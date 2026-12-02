@@ -28,7 +28,7 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
   instead. It wires every generic module; cooks and agents read made-up files beside it, so
   `fixtures/kitchen/sample.tsx` marks them "(sample)" with a line atop each page. It also lists `ci`, which has no
   module yet, so the shell's Missing state is on show.
-- `e2e/`: one Playwright spec and its config.
+- `e2e/`: Playwright specs and their fixture configuration.
 
 ## In a kitchen
 
@@ -47,8 +47,9 @@ From this folder:
 - `npm run check-types`: `tsc --noEmit`, which also runs the contract's type tests.
 - `npm run dev`, `npm run build`, `npm start`: Next.js on `127.0.0.1`, port `DASH_PORT` (3333 by default), telemetry off.
 - `bin/dash start`, `stop`, `status`: the built display, the way a kitchen runs it.
-- `npx playwright test -c e2e/playwright.config.ts`: builds, starts on `DASH_E2E_PORT` (3399) and runs the spec in
-  Chromium. With `DASH_E2E_URL` set it runs against a display already up. Screenshots go to `.scratch/test/dashboard-e2e/`.
+- `npx playwright test`: builds and runs the display in Chromium with the sample kitchen on `DASH_E2E_PORT`
+  (3399) and a throwaway OCT kitchen on the next port. `DASH_E2E_URL` can point the sample specs at an
+  already running sample display. Screenshots go to `.scratch/test/dashboard-e2e/`.
 
 ## Numbers, 30 November 2026
 
