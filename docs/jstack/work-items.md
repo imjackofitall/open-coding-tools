@@ -111,8 +111,6 @@ bands:
       - { from: B, to: Y, say: last card done, reply: true }
 ```
 
-Each band is a lane. A grey dotted arrow is an answer.
-
 ## Three routes
 
 A menu's route sets what you see before you approve it. The executive chef picks the route while the menu is in Ideas.

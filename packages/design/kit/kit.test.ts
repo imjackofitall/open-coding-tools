@@ -135,3 +135,11 @@ test("SEQ-CAST-1 a sequence draws each participant as its own look, numbers its 
   assert.deepEqual([...d.svg.matchAll(/<g class="step">[\s\S]*?>(\d+)<\/text>/g)].map((m) => m[1]), ["1", "2", "3", "4"]);
   assert.deepEqual(sequenceProblems({ ...spec, cast: [{ id: "C", name: "Chef", look: "robot" }] }).slice(0, 1), ["Chef's look must be one of executive-chef, chef, cook, session, audit, screen, board, mac"]);
 });
+
+test("DOC-LEGEND-1 a paragraph after a diagram that explains its colours, arrows or bands is refused; other prose after it is not", () => {
+  const seq = ["```mermaid", "flowchart TB", "  A --> B", "```", ""];
+  for (const legend of ["Each band is a lane. A grey dotted arrow is an answer.", "Blue is yours. Tan is a cook's work.", "Solid arrows are requests."])
+    assert.throws(() => body([...seq, legend].join("\n"), root), /followed by a legend[\s\S]*diagram's own labels/, legend);
+  assert.doesNotThrow(() => body([...seq, "A plate is a slice's finished work. A taster checks it before it lands."].join("\n"), root));
+  assert.doesNotThrow(() => body("Blue is yours, in prose with no diagram before it.", root));
+});

@@ -6,7 +6,7 @@ order: 8
 dog: sitting
 ---
 
-Pages are Markdown. A picture is a fenced block whose name says what kind it is. The design package's component library draws it at build time, in whichever colour scheme the reader picks. `jstack doc show <file.md>` renders a plan or review the same way and puts it on your canvas. `jstack doc check` refuses a page that draws with raw `<svg>`, so every picture stays in the library.
+Pages are Markdown. A picture is a fenced block whose name says what kind it is. The design package's component library draws it at build time, in whichever colour scheme the reader picks. `jstack doc show <file.md>` renders a plan or review the same way and puts it on your canvas. `jstack doc check` refuses a page that draws with raw `<svg>`, so every picture stays in the library. The build refuses a legend under a diagram, such as "Each band is a lane", so each diagram's labels have to say what each part means.
 
 | Block | Draws | Use it for |
 |---|---|---|

@@ -132,12 +132,29 @@ function swipe(state, silent) {
   return true;
 }
 
-/** The library's Markdown, for the docs site and `jstack doc` alike: component blocks drawn, swipes. */
+// A legend: a paragraph straight after a diagram that explains its colours, arrows or bands ("Each band
+// is a lane", "Blue is yours", "A grey dotted arrow is an answer"). A diagram says what each part means
+// in its own labels, so the build refuses one and says what to do instead.
+const DIAGRAMS = new Set(["mermaid", "layers", "sequence"]);
+const LEGEND = /\beach (?:band|box|colour|color|arrow|line|lane|layer|column|row) (?:is|means|shows)\b|\b(?:red|blue|tan|teal|grey|gray|green|mint|sky|lilac|apricot|pink|purple|yellow|lemon|orange)\b[^.]{0,40}?\b(?:is|are|means|marks)\b|\b(?:dotted|dashed|solid) (?:arrow|line)s? (?:is|are|means)\b/i;
+function noLegends(state) {
+  const t = state.tokens;
+  for (let i = 0; i < t.length - 2; i++) {
+    const diagram = (t[i].type === "fence" && DIAGRAMS.has(t[i].info.trim())) || (t[i].type === "html_block" && /<figure class="diagram/.test(t[i].content));
+    if (!diagram || t[i + 1].type !== "paragraph_open") continue;
+    const said = t[i + 2].content.split(/(?<=\.)\s+/).find((s) => LEGEND.test(s));
+    if (said) throw new Error(`a diagram is followed by a legend: "${said}". Delete it, and put what each part means in the diagram's own labels.`);
+  }
+}
+
+/** The library's Markdown, for the docs site and `jstack doc` alike: component blocks drawn, swipes,
+ *  and no legend after a diagram. */
 export function extend(md) {
   const fence = md.renderer.rules.fence;
   md.renderer.rules.fence = (tokens, i, opts, env, self) =>
     components[tokens[i].info.trim()]?.(tokens[i].content) ?? fence(tokens, i, opts, env, self);
   md.inline.ruler.before("emphasis", "swipe", swipe);
+  md.core.ruler.push("no-legends", noLegends);
   return md;
 }
 
