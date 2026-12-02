@@ -1,0 +1,86 @@
+<svg class="art art-zen" viewBox="0 0 640 330" xmlns="http://www.w3.org/2000/svg">
+<!-- After, the second of two on the home page: you sit still while three kitchens cook on their
+     own and a plate arrives already tasted. cats.svg is the before. -->
+<title>Zen while your kitchens work</title>
+<desc>You sit cross-legged, eyes closed, with a cup of tea, and nothing needs you. Behind you three kitchens, mstack, psstack and the next one, cook on their own, and a plate arrives beside you already tasted.</desc>
+
+<!-- Three stoves, cooking -->
+<g class="wob" transform="translate(110,100) scale(.7)">
+  <path class="ln soft" d="M-26,-62 c-7,-6 6,-10 0,-17 c-6,-6 6,-10 0,-16 M-14,-58 c-6,-5 5,-9 0,-14"/>
+  <path class="ln f-metal" d="M-44,-16 L-41,-46 L-7,-46 L-4,-16 Z"/>
+  <path class="ln f-metal" d="M-47,-46 C-36,-58 -12,-58 -3,-46 Z"/>
+  <circle class="ln f-paper" cx="-25" cy="-55" r="3"/>
+  <path class="ln f-metal" d="M8,-20 C10,-12 38,-12 41,-20 Z M41,-19 L60,-27"/>
+  <rect class="ln f-cook" x="-62" y="-16" width="124" height="9" rx="3"/>
+  <rect class="ln f-cook" x="-56" y="-7" width="112" height="62" rx="5"/>
+  <rect class="ln f-shade" x="-38" y="10" width="76" height="32" rx="5"/>
+  <circle class="ln f-paper" cx="-46" cy="1" r="3.2"/><circle class="ln f-paper" cx="46" cy="1" r="3.2"/>
+  <rect class="ln f-cook" x="-50" y="55" width="12" height="6" rx="2"/><rect class="ln f-cook" x="38" y="55" width="12" height="6" rx="2"/>
+</g>
+<g class="label"><rect class="tag" x="70" y="148" width="80" height="24"/><text class="lbl" x="110" y="165" text-anchor="middle">mstack</text></g>
+<g class="wob" transform="translate(320,80) scale(.7)">
+  <path class="ln soft" d="M24,-34 c-7,-6 6,-10 0,-17 c-6,-6 6,-10 0,-16"/>
+  <path class="ln f-metal" d="M4,-16 L7,-38 L41,-38 L44,-16 Z"/>
+  <path class="ln" d="M4,-30 L-6,-33 M44,-30 L54,-33"/>
+  <path class="ln f-metal" d="M-46,-20 C-44,-12 -16,-12 -13,-20 Z M-46,-19 L-62,-26"/>
+  <rect class="ln f-cook" x="-62" y="-16" width="124" height="9" rx="3"/>
+  <rect class="ln f-cook" x="-56" y="-7" width="112" height="62" rx="5"/>
+  <rect class="ln f-shade" x="-38" y="10" width="76" height="32" rx="5"/>
+  <circle class="ln f-paper" cx="-46" cy="1" r="3.2"/><circle class="ln f-paper" cx="46" cy="1" r="3.2"/>
+  <rect class="ln f-cook" x="-50" y="55" width="12" height="6" rx="2"/><rect class="ln f-cook" x="38" y="55" width="12" height="6" rx="2"/>
+</g>
+<g class="label"><rect class="tag" x="275" y="128" width="90" height="24"/><text class="lbl" x="320" y="145" text-anchor="middle">psstack</text></g>
+<g class="wob" transform="translate(530,100) scale(.7)">
+  <path class="ln soft" d="M-26,-62 c-7,-6 6,-10 0,-17 c-6,-6 6,-10 0,-16 M-14,-58 c-6,-5 5,-9 0,-14"/>
+  <path class="ln f-metal" d="M-44,-16 L-41,-46 L-7,-46 L-4,-16 Z"/>
+  <path class="ln f-metal" d="M-47,-46 C-36,-58 -12,-58 -3,-46 Z"/>
+  <circle class="ln f-paper" cx="-25" cy="-55" r="3"/>
+  <path class="ln f-metal" d="M8,-20 C10,-12 38,-12 41,-20 Z M41,-19 L60,-27"/>
+  <rect class="ln f-cook" x="-62" y="-16" width="124" height="9" rx="3"/>
+  <rect class="ln f-cook" x="-56" y="-7" width="112" height="62" rx="5"/>
+  <rect class="ln f-shade" x="-38" y="10" width="76" height="32" rx="5"/>
+  <circle class="ln f-paper" cx="-46" cy="1" r="3.2"/><circle class="ln f-paper" cx="46" cy="1" r="3.2"/>
+  <rect class="ln f-cook" x="-50" y="55" width="12" height="6" rx="2"/><rect class="ln f-cook" x="38" y="55" width="12" height="6" rx="2"/>
+</g>
+<g class="label"><rect class="tag" x="470" y="148" width="120" height="24"/><text class="lbl" x="530" y="165" text-anchor="middle">the next one</text></g>
+
+<!-- You, cross-legged, eyes closed -->
+<g class="wob" transform="translate(320,220) scale(.8)">
+  <path class="ln soft" d="M-38,-34 C-46,-20 -46,0 -38,14 M38,-34 C46,-20 46,0 38,14"/>
+  <path class="ln f-chef" d="M-52,74 C-52,60 -24,58 0,66 C24,58 52,60 52,74 C52,84 -52,84 -52,74 Z"/>
+  <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
+  <path class="on-ln" d="M-10,31 L0,40 L10,31"/>
+  <circle class="f-on" cx="-7" cy="45" r="1.7"/><circle class="f-on" cx="7" cy="45" r="1.7"/><circle class="f-on" cx="-7" cy="55" r="1.7"/><circle class="f-on" cx="7" cy="55" r="1.7"/>
+  <path class="ln" d="M-27,42 C-36,48 -42,56 -42,64 M27,42 C36,48 42,56 42,64"/>
+  <circle class="ln f-paper" cx="-42" cy="66" r="5"/><circle class="ln f-paper" cx="42" cy="66" r="5"/>
+  <circle class="ln f-paper" cx="0" cy="4" r="17"/>
+  <ellipse class="f-knife" cx="-10" cy="10" rx="3.2" ry="2"/><ellipse class="f-knife" cx="10" cy="10" rx="3.2" ry="2"/>
+  <path class="ln" d="M-9,3 Q-6,6 -3,3 M3,3 Q6,6 9,3"/>
+  <path class="ln" d="M-5,10 Q0,14.5 5,10"/>
+  <path class="ln f-paper" d="M-15,-19 C-27,-20 -29,-38 -17,-40 C-15,-53 1,-55 5,-46 C13,-55 30,-47 23,-36 C31,-31 27,-19 15,-19 Z"/>
+  <path class="ln" d="M-6,-20 C-7,-28 -5,-33 -2,-36 M6,-20 C7,-27 6,-31 4,-34"/>
+  <path class="ln f-paper" d="M-15,-9 L-15,-20 L15,-20 L15,-9 Z"/>
+</g>
+<g class="wob">
+  <path class="ln f-paper" d="M262,179 L263.8,184.2 L269,186 L263.8,187.8 L262,193 L260.2,187.8 L255,186 L260.2,184.2 Z"/>
+  <path class="ln f-paper" d="M380,173 L381.8,178.2 L387,180 L381.8,181.8 L380,187 L378.2,181.8 L373,180 L378.2,178.2 Z"/>
+</g>
+<text class="hand" x="400" y="214">nothing needs you</text>
+<g class="label"><rect class="tag" x="296" y="294" width="48" height="24"/><text class="lbl" x="320" y="311" text-anchor="middle">You</text></g>
+
+<!-- A cup of tea -->
+<g class="wob">
+  <path class="ln soft" d="M213,258 c-4,-4 4,-7 0,-11 M222,258 c-4,-4 4,-7 0,-11"/>
+  <path class="ln" d="M229,270 C236,270 236,280 228,281"/>
+  <path class="ln f-paper" d="M206,264 L210,283 C211,287 225,287 226,283 L230,264 Z"/>
+  <path class="ln f-metal" d="M198,288 C204,292 232,292 238,288 Z"/>
+</g>
+
+<!-- A plate, already tasted -->
+<g class="lift">
+  <ellipse class="ln f-paper" cx="430" cy="280" rx="28" ry="5"/>
+  <path class="ln f-metal" d="M408,277 C408,250 452,250 452,277 Z"/>
+  <circle class="ln f-paper" cx="430" cy="251" r="3"/>
+</g>
+<g class="label"><rect class="tag ln f-check" x="398" y="294" width="64" height="24"/><text class="lbl on" x="430" y="311" text-anchor="middle">tasted</text></g>
+</svg>

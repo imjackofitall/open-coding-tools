@@ -9,9 +9,13 @@ order: 0
 
 I wanted a dozen AI coding agents working on one repo without babysitting each one. What I had were agents that guessed.
 
-In four sessions I had to tell an agent to read the logs, because it had told me where things stood from inference. In another repo the agents shared one checkout, and two renames deleted live working directories. And in the middle of it all was me, carrying results from one tool to the next by hand. I have a strong dislike of being that meat proxy.
+In four sessions I had to tell an agent to read the logs, because it had told me where things stood from inference. In another repo the agents shared one checkout, and two renames deleted live working directories. And in the middle of it all was me, carrying results from one tool to the next by hand. I have a strong dislike of being that meat proxy. It felt like herding cats with laser pointers:
 
-This site is how I run them now, written down.
+{% drawing "drawings/home/cats.svg" %}
+
+This site is how I run them now, written down. The goal is to get from there to here:
+
+{% drawing "drawings/home/zen.svg" %}
 
 <aside class="callout heads-up">
 
