@@ -1,8 +1,5 @@
 "use client";
-// The Health tab, on the board's Sketchbook: the verdict in one line, start to finish per task, then each number as
-// a card with its arrow from the wave before (down is better: every number is one the kitchen wants fewer of), the
-// hypotheses the same way, and last what needs the chef, as the board's Waiting on you. Beside them, as the board's
-// kitchen line, what the executive chef is doing: its open to-dos.
+// The verdict and asks lead. The executive chef’s to-dos sit beside the measures.
 import { ArrowDown, ArrowUp, Equal, Hand } from "lucide-react";
 import type { ViewProps } from "../../core/contract";
 import { Missing } from "../../core/ui/ui";
@@ -19,7 +16,6 @@ function Card({ m, prev, verdict }: { m: Metric; prev: string | null; verdict?: 
         {m.label} {verdict && <span className={`health-verdict-chip ${verdict === "refuted" ? "bad" : verdict === "holds" ? "ok" : ""}`}>{verdict}</span>}
       </h3>
       <p className="health-now">
-        {/* A hypothesis's headline may be a sentence ("no event answered yet"): drawn at the size of words, not a number. */}
         <b className={m.now.length > 12 ? "long" : undefined}>{m.now}</b>
         {Arrow && (
           <span className="health-trend">
@@ -32,6 +28,7 @@ function Card({ m, prev, verdict }: { m: Metric; prev: string | null; verdict?: 
           {prev}: {m.before}
         </p>
       )}
+      {m.noTrend && <p className="health-detail">{m.noTrend}</p>}
       {m.detail && <p className="health-detail">{m.detail}</p>}
     </li>
   );
@@ -73,21 +70,32 @@ function Measured({ s }: { s: Extract<Health, { ok: true }> }) {
   return (
     <div className="health">
       <h2 className="health-verdict">{s.verdict}</h2>
-      <p className="health-compare">{s.compare}</p>
+      {s.needs.length > 0 && (
+        <section className="health-needs" aria-labelledby="health-needs">
+          <h2 id="health-needs">
+            <Hand aria-hidden size={20} strokeWidth={2} /> What needs you
+          </h2>
+          <ul>
+            {s.needs.map((n) => <li key={n}>{n}</li>)}
+          </ul>
+        </section>
+      )}
       <section aria-labelledby="health-finish">
         <h2 id="health-finish">Start to finish per task</h2>
-        {s.finish ? (
-          <ul className="health-grid lead">
-            <Card m={s.finish} prev={s.prev} />
-          </ul>
+        {s.finish.length ? (
+          <>
+            {s.landings && <p className="health-context">{s.landings}</p>}
+            <ul className="health-grid lead">
+              {s.finish.map((m) => <Card key={m.key} m={m} prev={s.prev} />)}
+            </ul>
+          </>
         ) : (
-          <p className="health-none">measure.ts does not count start to finish yet: it shows here once it does.</p>
+          <p className="health-none">Start to finish hasn’t been measured.</p>
         )}
       </section>
       <section aria-labelledby="health-numbers">
-        <h2 id="health-numbers">
-          Each number, {s.prev ? `${s.prev} to ${s.wave}` : s.wave} <span className="count">{s.metrics.length}</span>
-        </h2>
+        <h2 id="health-numbers">Wave-over-wave measures</h2>
+        <p className="health-context">{s.compare}</p>
         <ul className="health-grid">
           {s.metrics.map((m) => (
             <Card key={m.key} m={m} prev={s.prev} />
@@ -106,20 +114,6 @@ function Measured({ s }: { s: Extract<Health, { ok: true }> }) {
           </ul>
         </section>
       )}
-      <section className="health-needs" aria-labelledby="health-needs">
-        <h2 id="health-needs">
-          <Hand aria-hidden size={20} strokeWidth={2} /> What needs you <span className="count">{s.needs.length}</span>
-        </h2>
-        {s.needs.length ? (
-          <ul>
-            {s.needs.map((n) => (
-              <li key={n}>{n}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className="health-none">Nothing needs you: no hypothesis refuted, no number worse, every record counted.</p>
-        )}
-      </section>
     </div>
   );
 }

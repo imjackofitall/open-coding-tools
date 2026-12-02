@@ -21,7 +21,7 @@ const hypothesis = (id: string, verdict: string, numbers: (number | null)[]) => 
   why: `why ${id}`,
   by_wave: numbers.map((number, i) => ({ wave: i + 1, number, text: String(number) })),
 });
-// Two waves, the newest two days old. `rework` and `start_to_finish` are numbers this module has never been told of.
+// Two waves, the newest two days old. Handoffs is a metric the display has never been told of.
 const envelope = (from2 = "2026-12-03T12:00:00Z") => ({
   waves: [
     {
@@ -29,11 +29,11 @@ const envelope = (from2 = "2026-12-03T12:00:00Z") => ({
       label: "wave 1",
       from: "2026-12-01T12:00:00Z",
       metrics: {
-        start_to_finish: { median_minutes: 90, relaunches: 2 },
+        efficiency: { landed: 1, hours: 12, spend: 4.5, redo: 1 },
         lane_escapes: { escapes: 5, plates: 13, escaped: ["A1"] },
         wake_minutes: { median: 0.6, max: 7.2 },
         chef_corrections: { count: 4, ids: [] },
-        rework: { count: 1 },
+        handoffs: { count: 1 },
         faults_by_cause: { slow: 2, guessed: 1 },
       },
     },
@@ -42,11 +42,11 @@ const envelope = (from2 = "2026-12-03T12:00:00Z") => ({
       label: "wave 2",
       from: from2,
       metrics: {
-        start_to_finish: { median_minutes: 60, relaunches: 0 },
+        efficiency: { landed: 2, hours: 5, spend: 6, redo: 0 },
         lane_escapes: { escapes: 5, plates: 9, escaped: [] },
         wake_minutes: { median: null, max: null },
         chef_corrections: { count: 2, ids: [] },
-        rework: { count: 3 },
+        handoffs: { count: 3 },
         faults_by_cause: { slow: 4 },
       },
     },
@@ -59,15 +59,24 @@ const trends = (html: string) => [...html.matchAll(/data-metric="([^"]+)" data-t
 
 test("HEALTH-1 every number measure reports is drawn with its direction wave over wave, start to finish first", () => {
   expect(trends(page(envelope()))).toEqual([
-    ["start_to_finish", "better"],
+    ["efficiency", "better"],
+    ["efficiency_spend", "worse"],
+    ["efficiency_redo", "better"],
     ["lane_escapes", "same"],
     ["wake_minutes", ""],
     ["chef_corrections", "better"],
-    ["rework", "worse"],
+    ["handoffs", "worse"],
     ["faults_by_cause", "worse"],
     ["H1", "same"],
     ["H6", "better"],
   ]);
+});
+
+test("the start-to-finish lead compares median spend and relaunches separately", () => {
+  const html = page(envelope());
+  expect(html).toContain("$6.00");
+  expect(html).toContain("wave 1: $4.50");
+  expect(html).toContain("Relaunches or reworks");
 });
 
 test("HEALTH-2 a wave under a day old is drawn without a direction, and the page says when it can compare", () => {
@@ -78,8 +87,8 @@ test("HEALTH-2 a wave under a day old is drawn without a direction, and the page
 test("HEALTH-3 the verdict leads and says what needs the chef: refuted hypotheses and numbers that got worse", () => {
   const s = module.derive({ measure: ran(envelope()), todos: noLists, now: at });
   expect(s.ok && [s.verdict, s.needs]).toEqual([
-    "open-coding-tools needs you: 3 things below.",
-    ["H1 refuted: why H1", "Rework got worse: 1 in wave 1, 3 in wave 2", "Faults by cause got worse: 3 in wave 1, 4 in wave 2"],
+    "open-coding-tools needs you: 4 things.",
+    ["Review checks that failed after the cook’s pass.", "Review median spend: $4.50 → $6.00.", "Review handoffs: 1 → 3.", "Review faults by cause: 3 → 4."],
   ]);
 });
 

@@ -58,6 +58,10 @@ export function Shell({ config, modules }: ShellProps) {
   const { seen, phase, at } = useLive(id);
 
   const go = useCallback((next: string) => {
+    if (location.hash.startsWith(`#${next}/`)) {
+      location.replace(`#${next}`);
+      return;
+    }
     history.replaceState(null, "", `#${next}`);
     setId(next);
   }, []);

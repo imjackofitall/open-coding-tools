@@ -57,7 +57,9 @@ function Item({ row, open, write, seen, failing, onFail, onPick }: { row: Row; o
       <p className="verify-head">
         <code>{row.card}</code> {row.title} <span className="verify-quiet">{row.area}, {row.status}</span>
       </p>
-      <p className="verify-text">{row.text}</p>
+      <button type="button" className="verify-text verify-pick" aria-label={`${row.card}: ${row.text}`} aria-expanded={open}>
+        {row.text}
+      </button>
       {row.how === "command" ? (
         row.command && (
           <p>
@@ -137,7 +139,7 @@ export default function VerifyView({ section: s, write }: ViewProps<Verify>) {
   useEffect(() => {
     const read = () => {
       const [id, c] = location.hash.slice(1).split("/");
-      if (id === "verify" && c) (setArea(""), setCard(c));
+      if (id === "verify") (setArea(""), setCard(c ?? ""), setPicked(""), setFailing(false));
     };
     read();
     addEventListener("hashchange", read);

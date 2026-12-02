@@ -1187,7 +1187,7 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
               {c.acceptance.length > 0 && (
                 <ul className="board-checks">
                   {c.acceptance.map((i) => (
-                    <Check key={i.id} i={i} chef={chef} />
+                    <Check key={i.id} i={i} chef={chef} card={c.id} />
                   ))}
                 </ul>
               )}
@@ -1339,7 +1339,7 @@ function Why({ value, onChange }: { value: string; onChange: (why: string) => vo
 }
 
 /** One check: what done means, how it is checked, the agent's claim and the human's verdict. */
-function Check({ i, chef }: { i: Item; chef: string }) {
+function Check({ i, chef, card }: { i: Item; chef: string; card: string }) {
   return (
     <li className={`board-check${i.verified ? ` ${i.verified.result}` : ""}`}>
       <p>{i.text}</p>
@@ -1365,7 +1365,7 @@ function Check({ i, chef }: { i: Item; chef: string }) {
           </>
         ) : i.claim ? (
           <>
-            Waiting on you: check it on <a href="#verify">Verify</a>.
+            Waiting on you: check it on <a href={`#verify/${card}`}>Verify</a>.
           </>
         ) : (
           "Not done yet."

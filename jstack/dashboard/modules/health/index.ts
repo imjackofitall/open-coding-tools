@@ -1,12 +1,10 @@
-// The generic `health` module: is the kitchen working, how fast and cheap its tasks go, and what is getting worse.
-// It reads measure.ts's JSON and draws every number in its waves, by name, so a number measure.ts starts reporting
-// shows here with no change to this module. One verdict line first, then start to finish per task, then each number
-// with its direction from the wave before, then the hypotheses, then what needs the chef. It changes nothing.
+// Health reads measure.ts's waves and the executive chef's open to-dos. It changes nothing.
 //
 // Requirement: HEALTH-1 Every number measure.ts reports is drawn with its direction wave over wave
 // The Health tab SHALL draw each metric in measure.ts's waves, a metric no code here names included, with its value
 // in the newest wave, its value in the wave before, and whether it got better, worse or stayed the same; fewer is
-// better. A metric named start to finish SHALL come first. Each hypothesis SHALL be drawn the same way.
+// better. Start to finish SHALL lead with median hours, spend and relaunches or reworks. Landings are context,
+// not a grade. Each hypothesis SHALL be drawn with its trend.
 // Scenario: WHEN measure.ts reports rework 1 in wave 1 and 3 in wave 2 THEN Rework is drawn as worse.
 // Relied on: HEALTH-1 every number measure reports is drawn with its direction wave over wave, start to finish first
 //
@@ -17,9 +15,9 @@
 // Relied on: HEALTH-2 a wave under a day old is drawn without a direction, and the page says when it can compare
 //
 // Requirement: HEALTH-3 The verdict says whether anything needs the chef
-// The tab SHALL open with one line saying whether the kitchen is working, and SHALL list what needs the chef: each
-// refuted hypothesis, each number that got worse and each record measure.ts could not count, or say nothing does.
-// Scenario: WHEN H1 is refuted and rework rose THEN the verdict says 2 things need the chef and names them.
+// The tab SHALL open with one line saying whether the kitchen is working, then list the specific asks before
+// the metrics: each refuted hypothesis, each metric that got worse and each record measure.ts could not count.
+// Scenario: WHEN H1 is refuted and rework rose THEN the verdict says 2 things need the chef and the actions follow it.
 // Relied on: HEALTH-3 the verdict leads and says what needs the chef: refuted hypotheses and numbers that got worse
 // Relied on: HEALTH-3 a kitchen with nothing refuted or worse says nothing needs the chef
 //
@@ -36,16 +34,16 @@ import { findJson, found, parseTodos, TODO_WORD, type TodoTask } from "../agents
 
 export type Trend = "better" | "worse" | "same" | null;
 /** One number on the tab: its value in the newest wave and in the one before (null with one wave). */
-export type Metric = { key: string; label: string; now: string; before: string | null; trend: Trend; detail: string };
+export type Metric = { key: string; label: string; now: string; before: string | null; trend: Trend; noTrend: string; detail: string };
 export type Measured =
   | {
       ok: true;
       verdict: string;
       /** How the newest wave compares with the one before, in words. */
       compare: string;
-      wave: string;
       prev: string | null;
-      finish: Metric | null;
+      finish: Metric[];
+      landings: string | null;
       metrics: Metric[];
       hypotheses: (Metric & { verdict: string })[];
       needs: string[];
@@ -59,30 +57,83 @@ type Wave = { label: string; from: string; metrics: Record<string, unknown> };
 type Hypothesis = { id: string; claim: string; verdict: string; why: string; by_wave: { number: number | null; text: string }[] };
 
 const DAY = 24 * 3_600_000;
-const words = (key: string) => key.replaceAll("_", " ");
+const words = (key: string) => key.replace(/[_-]/g, " ");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const dollars = (n: number) => `$${n.toFixed(2)}`;
 
-/** A metric's headline: a bare number, else its `count`, else the total of an `x_by_y` breakdown, else its first
- *  number. `field` names the one taken; `detail` holds its other numbers. */
-function valueOf(key: string, v: unknown): { n: number | null; text: string; field: string | null; detail: string } {
+type MetricCopy = {
+  label: string;
+  field: string;
+  format?: (n: number) => string;
+  detail?: (v: Record<string, unknown>) => string;
+  rangeReason?: string;
+};
+const COPY: Record<string, MetricCopy | undefined> = {
+  lane_escapes: {
+    label: "Independent checks",
+    field: "escapes",
+    format: (n) => `${plural(n, "check", "checks")} failed after the cook’s pass`,
+    detail: (v) => typeof v.plates === "number" ? `${plural(v.plates, "task was", "tasks were")} checked independently.` : "",
+  },
+  wake_minutes: {
+    label: "Median coordinator response time",
+    field: "median",
+    format: (n) => `${n} min`,
+    detail: (v) => typeof v.max === "number" && typeof v.answered === "number"
+      ? `Slowest: ${v.max} min across ${plural(v.answered, "response", "responses")}.` : "",
+  },
+  coordinator_commits: {
+    label: "Coordinator commits",
+    field: "count",
+    rangeReason: "No comparison: some commits can’t be attributed.",
+  },
+  dirty_checkout_faults: { label: "Shared checkout faults", field: "count" },
+  chef_attention_faults: { label: "Faults that needed your attention", field: "count" },
+  chef_corrections: { label: "Your corrections", field: "count" },
+  autonomy: { label: "Times you had to act per landed card", field: "per_landing" },
+  cost: {
+    label: "Average spend per landed card",
+    field: "per_landing",
+    format: dollars,
+    detail: (v) => typeof v.spend === "number" && typeof v.priced === "number" && v.priced > 0
+      ? `${dollars(v.spend)} across ${plural(v.priced, "card", "cards")} with recorded spend.` : "",
+  },
+  rework: { label: "Rework", field: "share", format: (n) => `${n}% of landed cards needed rework` },
+  useless_tests: { label: "Useless tests removed or rewritten", field: "count" },
+};
+const FINISH = [
+  ["efficiency", { label: "Ready to landed", field: "hours", format: (n) => `${n} h` }],
+  ["efficiency_spend", { label: "Median spend", field: "spend", format: dollars }],
+  ["efficiency_redo", { label: "Relaunches or reworks", field: "redo" }],
+] satisfies [string, MetricCopy][];
+const ACTION: Record<string, string | undefined> = {
+  H1: "Review checks that failed after the cook’s pass.",
+  H2: "Review approval prompts the kitchen sent you.",
+  H3: "Review what’s delaying the coordinator’s response.",
+  H4: "Review work the coordinator could delegate.",
+  H5: "Review faults from shared checkouts.",
+  H6: "Review why the kitchen still needs your corrections.",
+};
+
+type Value = { n: number | null; text: string; field: string | null; detail: string; range?: boolean };
+
+function valueOf(key: string, v: unknown, copy?: MetricCopy): Value {
   if (typeof v === "number") return { n: v, text: String(v), field: null, detail: "" };
-  if (!v || typeof v !== "object") return { n: null, text: "none yet", field: null, detail: "" };
+  if (!v || typeof v !== "object") return { n: null, text: "Not measured", field: null, detail: "" };
   const nums = Object.entries(v).filter((e): e is [string, number | null] => typeof e[1] === "number" || e[1] === null);
   if (key.includes("_by_")) {
     const n = nums.reduce((t, [, x]) => t + (x ?? 0), 0);
-    return { n, text: String(n), field: null, detail: nums.map(([k, x]) => `${k} ${x}`).join(", ") };
+    return { n, text: String(n), field: null, detail: nums.map(([k, x]) => `${words(k)}: ${x ?? "not measured"}`).join(", ") };
   }
-  const [field, n] = nums.find(([k]) => k === "count") ?? nums[0] ?? [null, null];
+  const [field, n] = copy ? nums.find(([k]) => k === copy.field) ?? [copy.field, null] : nums.find(([k]) => k === "count") ?? nums[0] ?? [null, null];
   const o = v as Record<string, unknown>;
-  // measure.ts gives a range when it can't count exactly (whose commits are whose).
   const range = n === null && typeof o.at_least === "number" && typeof o.at_most === "number";
-  const rest = nums.filter(([k]) => k !== field && !(range && (k === "at_least" || k === "at_most")));
-  return { n, text: n !== null ? String(n) : range ? `${o.at_least} to ${o.at_most}` : "none yet", field, detail: rest.map(([k, x]) => `${words(k)} ${x ?? "none"}`).join(", ") };
+  const detail = copy ? copy.detail?.(o) ?? "" : nums
+    .filter(([k]) => k !== field && !(range && (k === "at_least" || k === "at_most")))
+    .map(([k, x]) => `${words(k)}: ${x ?? "not measured"}`).join(", ");
+  const text = n !== null ? copy?.format?.(n) ?? String(n) : range ? `${o.at_least} to ${o.at_most}` : "Not measured";
+  return { n, text, field, detail, range };
 }
-
-/** Fewer is better: every count measure.ts reports is of time, spend, faults, escapes or the chef's attention. */
-const trendOf = (before: number | null | undefined, now: number | null, fresh: boolean): Trend =>
-  fresh || before == null || now === null ? null : now < before ? "better" : now > before ? "worse" : "same";
 
 /** The tab from measure.ts's latest run. Pure: `at` is the sampler's clock. */
 export function read(r: Ran, at: number, kitchen: string, file: string): Measured {
@@ -101,38 +152,65 @@ export function read(r: Ran, at: number, kitchen: string, file: string): Measure
   const young = Date.parse(last.from) + DAY - at;
   const fresh = !!prev && young > 0;
 
-  const all = [...new Set(waves.flatMap((w) => Object.keys(w.metrics)))].map((key): Metric => {
-    const now = valueOf(key, last.metrics[key]);
-    const before = prev && key in prev.metrics ? valueOf(key, prev.metrics[key]) : null;
+  function comparison(before: number | null, now: number | null, reason?: string): Pick<Metric, "trend" | "noTrend"> {
+    if (!prev) return { trend: null, noTrend: "Only one wave so far." };
+    if (reason) return { trend: null, noTrend: reason };
+    if (fresh) return { trend: null, noTrend: "Wave too new to compare." };
+    if (now === null || before === null) return { trend: null, noTrend: `No comparable value in ${now === null ? last.label : prev.label}.` };
+    return { trend: now < before ? "better" : now > before ? "worse" : "same", noTrend: "" };
+  }
+
+  function metric(key: string, source = key, copy = COPY[key]): Metric {
+    const now = valueOf(source, last.metrics[source], copy);
+    const before = prev && source in prev.metrics ? valueOf(source, prev.metrics[source], copy) : null;
     const name = words(key);
-    const label = name[0]!.toUpperCase() + name.slice(1) + (now.field && now.field !== "count" && !key.includes(now.field) ? `, ${words(now.field)}` : "");
-    return { key, label, now: now.text, before: before?.text ?? null, trend: trendOf(before?.n, now.n, fresh), detail: now.detail };
-  });
+    const field = now.field ?? before?.field;
+    const label = copy?.label ?? (name[0]!.toUpperCase() + name.slice(1) + (field && field !== "count" && !key.includes(field) ? `, ${words(field)}` : ""));
+    const reason = now.range || before?.range ? copy?.rangeReason ?? "No comparison: a wave only has an estimated range." : undefined;
+    return {
+      key, label, now: now.text, before: before?.text ?? null, detail: now.detail,
+      ...comparison(before && before.field === now.field ? before.n : null, now.n, reason),
+    };
+  }
+
+  const keys = new Set<string>();
+  for (const w of waves) for (const key of Object.keys(w.metrics)) keys.add(key);
+  const finish = keys.delete("efficiency") ? FINISH.map(([key, copy]) => metric(key, "efficiency", copy)) : [];
+  const efficiency = last.metrics.efficiency;
+  const landed = efficiency && typeof efficiency === "object" && "landed" in efficiency ? efficiency.landed : null;
+  const landings = typeof landed === "number" ? `${plural(landed, "card", "cards")} landed in ${last.label}. Values are medians per card.` : null;
+  const metrics = Array.from(keys, (key) => metric(key));
   const hypotheses = (json.hypotheses ?? []).map((h) => {
-    const [b, n] = [h.by_wave.at(-2), h.by_wave.at(-1)];
-    return { key: h.id, label: `${h.id} ${h.claim}`, verdict: h.verdict, now: n?.text ?? "", before: b?.text ?? null, trend: trendOf(b?.number, n?.number ?? null, fresh), detail: h.why };
+    const b = h.by_wave.at(-2)?.number ?? null;
+    const n = h.by_wave.at(-1)?.number ?? null;
+    const unit = h.id === "H3" ? " min" : "";
+    return {
+      key: h.id, label: h.id === "H6" ? "The kitchen needs fewer corrections from you" : h.claim, verdict: h.verdict,
+      now: n === null ? "Not measured" : `${n}${unit}`,
+      before: b === null ? null : `${b}${unit}`,
+      detail: h.why, ...comparison(b, n),
+    };
   });
-  // shortcut: start to finish is found by its name, as measure.ts has none yet; name it here once it does.
-  const finish = all.find((m) => /start.?to.?finish/i.test(m.key)) ?? null;
-  const metrics = all.filter((m) => m !== finish);
-  const both = [...all, ...hypotheses];
-  const needs = [
-    ...hypotheses.filter((h) => h.verdict === "refuted").map((h) => `${h.key} refuted: ${h.detail}`),
-    ...all.filter((m) => m.trend === "worse").map((m) => `${m.label} got worse: ${m.before} in ${prev!.label}, ${m.now} in ${last.label}`),
-    ...(json.broken ?? []).map((b) => `Not counted: ${b}`),
-  ];
-  const count = (t: Trend) => both.filter((m) => m.trend === t).length;
+  const needs = hypotheses.filter((h) => h.verdict === "refuted").map((h) => ACTION[h.key] ?? `Review: ${h.label}`);
+  const counts = { better: 0, worse: 0, same: 0 };
+  for (const group of [finish, metrics, hypotheses]) {
+    for (const m of group) {
+      if (m.trend) counts[m.trend]++;
+      if (m.trend === "worse" && group !== hypotheses) needs.push(`Review ${m.label.toLowerCase()}: ${m.before} → ${m.now}.`);
+    }
+  }
+  for (const b of json.broken ?? []) needs.push(`Check the record that wasn’t counted: ${b}`);
   return {
     ok: true,
-    verdict: needs.length ? `${kitchen} needs you: ${plural(needs.length, "thing", "things")} below.` : `${kitchen} is working: nothing needs you.`,
+    verdict: needs.length ? `${kitchen} needs you: ${plural(needs.length, "thing", "things")}.` : `${kitchen} is working: nothing needs you.`,
     compare: !prev
       ? `Only ${last.label} so far, so nothing to compare yet.`
       : fresh
         ? `${last.label} is under a day old, so no arrows for ${plural(Math.ceil(young / 3_600_000), "hour", "hours")}.`
-        : `${prev.label} to ${last.label}: ${count("better")} better, ${count("worse")} worse, ${count("same")} the same.`,
-    wave: last.label,
+        : `${prev.label} to ${last.label}: ${counts.better} better, ${counts.worse} worse, ${counts.same} the same.`,
     prev: prev?.label ?? null,
     finish,
+    landings,
     metrics,
     hypotheses,
     needs,
@@ -174,7 +252,8 @@ export function health({ kitchen, measure, todos }: { kitchen: string; measure: 
       ...(s.ok
         ? [
             ["verdict", s.verdict, s.compare],
-            ...[...(s.finish ? [s.finish] : []), ...s.metrics, ...s.hypotheses].map((m) => [m.label, m.now, m.before ?? "", m.trend ?? "", m.detail]),
+            ...(s.landings ? [["landings", s.landings]] : []),
+            ...[...s.finish, ...s.metrics, ...s.hypotheses].map((m) => [m.label, m.now, m.before ?? "", m.trend ?? m.noTrend, m.detail]),
             ...s.needs.map((n) => ["needs you", n]),
           ]
         : [[s.pending ? "reading" : "missing", s.file, s.why]]),

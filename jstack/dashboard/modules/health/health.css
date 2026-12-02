@@ -16,17 +16,16 @@
 .dash .health { display: grid; gap: 1.4rem; min-width: 0; }
 .dash .health-verdict { margin: 0; font: 750 1.6rem/1.2 var(--font); }
 :root[data-scheme="sketchbook"] .dash .health-verdict { margin: 0; font: 800 30px/1.15 var(--display); letter-spacing: -.02em; }
-.dash .health-compare { margin: -.9rem 0 0; font-size: 1rem; color: var(--secondary); }
-:root[data-scheme="sketchbook"] .dash .health-compare { color: var(--ink-soft); }
+.dash .health-context { margin: -.35rem 0 .65rem; font-size: .95rem; color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .health-context { color: var(--ink-soft); }
 .dash .health section > h2 { display: flex; align-items: center; gap: .4rem; margin: 0 0 .8rem; font: 750 1.05rem/1.2 var(--font); }
 :root[data-scheme="sketchbook"] .dash .health section > h2 { font: 700 19px/1.2 var(--display); letter-spacing: -.01em; }
 .dash .health h2 .count { margin-left: .35rem; padding: 0 .45rem; border-radius: 999px; font: 700 .75rem/1.4rem var(--font); background: var(--inset); color: var(--secondary); }
 :root[data-scheme="sketchbook"] .dash .health h2 .count { background: var(--paper-shade); color: var(--ink); font-family: var(--mono); }
 .dash .health-none { margin: 0; font-size: .95rem; color: var(--secondary); }
 
-/* The cards wrap into as many columns as the window allows: six across on the 2088 px board. */
-.dash .health-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1rem; }
-.dash .health-grid.lead { grid-template-columns: minmax(17rem, 34rem); }
+.dash .health-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 1rem; }
+.dash .health-grid.lead { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .dash .health-card { display: flex; flex-direction: column; gap: .3rem; min-width: 0; padding: .7rem .85rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
 :root[data-scheme="sketchbook"] .dash .health-card { --lift: 3px; padding: 12px 14px; background: none; border: 0; border-radius: 0; box-shadow: none; }
 .dash .health-card h3 { margin: 0; font: 600 .95rem/1.3 var(--font); }
@@ -53,6 +52,6 @@
 :root[data-scheme="sketchbook"] .dash .health-verdict-chip.bad { color: var(--ink-on-pastel); background: var(--rose); }
 
 /* What needs the chef: one line each, marked down the left as the board's Waiting on you. */
-.dash .health-needs ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr)); gap: .4rem .8rem; }
-.dash .health-needs li { padding: .4rem .6rem; border: 1px solid var(--edge); border-left: 4px solid var(--warning); border-radius: var(--radius-s); font: 500 .9rem/1.4 var(--font); }
+.dash .health-needs ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: .4rem .8rem; }
+.dash .health-needs li { padding: .4rem .6rem; border: 1px solid var(--edge); border-left: 4px solid var(--warning); border-radius: var(--radius-s); font: 500 .9rem/1.4 var(--font); overflow-wrap: anywhere; }
 :root[data-scheme="sketchbook"] .dash .health-needs li { border: 1.3px solid var(--ink); border-left: 5px solid var(--apricot); border-radius: 10px 12px 9px 11px; font: 15px/1.4 var(--body); color: var(--ink); }

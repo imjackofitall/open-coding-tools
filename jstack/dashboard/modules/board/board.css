@@ -198,6 +198,9 @@
 :root[data-scheme="sketchbook"] .dash .board-doing { color: var(--ink-soft); }
 .dash .board-doing { font-size: .92em; }
 .dash .board-side li { margin: 0; }
+:root .dash .sheet .board-side .board-rows { display: table; table-layout: fixed; width: 100%; font-size: inherit; }
+:root .dash .sheet .board-side .board-rows :is(th, td) { min-width: 0; padding: .25rem .3rem .25rem 0; overflow-wrap: anywhere; }
+.dash .board-rows th:first-child { width: 50%; }
 .dash .board-rows tr.trouble td { font-weight: 800; }
 
 /* The open card, and the new idea form, as makersketch's open card: the dialog never scrolls, so its drawn frame

@@ -19,6 +19,9 @@
 .dash .verify-head code { font: 700 .74rem var(--mono); padding: .1rem .35rem; border-radius: 5px; background: var(--inset); }
 .dash .verify-text { font: 650 1rem/1.4 var(--font); }
 :root[data-scheme="sketchbook"] .dash .verify-text { font: 600 17px/1.35 var(--display); }
+.dash .verify-pick { align-self: flex-start; padding: 0; border: 0; background: none; color: inherit; text-align: left; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
+.dash .verify-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+[data-scheme="sketchbook"] .dash .verify-pick:focus-visible { outline-color: var(--ink); }
 .dash .verify-claim.fail strong { color: var(--destructive); }
 
 .dash .verify-evidence { display: grid; gap: .4rem; }
