@@ -1,32 +1,25 @@
 ---
 title: Work items
 nav: Work items
-summary: Every piece of work in a kitchen is one of three work item types, a menu, a card or a slice, each inside the one above it. This page says what each is, where ideas come from, and how a big feature goes from your first words to done.
+summary: Every piece of work in a kitchen is one of three work item types, a menu, a card or a slice, each inside the one above it. What each is, where ideas come from, and how a big feature goes from your first words to done.
 order: 2.5
 dog: sitting
 ---
 
-## In one paragraph
-
-Every piece of work starts as an idea in the Ideas lane, wherever it came from. An idea that fits one card goes the
-way cards always have. An idea too big for one card becomes a **menu**: it gets a **spec sheet**, a page you read
-until you understand every point, and you approve it by moving it to Ready. Then the executive chef splits it into
-cards, each card into slices, and cooks build the slices. The menu follows its cards across the board and is done
-when its last card is.
+Every piece of work in a kitchen is a work item, and there are three types. A **card** is one piece of work you sign
+off on its own. A **slice** is one cook's part of a card. A **menu** is a big feature, too big for one card: it has a
+**spec sheet** you read before you approve it, and it splits into cards.
 
 ## The three types
 
 | Type | What it is | Who decides | Lives in |
 |---|---|---|---|
-| **Menu** | A big feature: more than one thing you'd sign off on its own. It always has a spec sheet. | You, alone, decide whether it's built | An idea card, with its spec sheet beside it |
+| **Menu** | A big feature: more than one thing you'd sign off on its own. It always has a spec sheet. | You, and only you, approve it | An idea card on the board, with its spec sheet beside it |
 | **Card** | One piece of work you sign off on its own, with its checks. | You approve it and sign it off | One file on the board, in its area |
 | **Slice** | One cook's part of a card, built at its own station. | The executive chef splits the card, a cook builds the slice, tasters check it | Inside its card, never a card of its own |
 
 A slice's finished work is a **plate**, handed in at **the pass** and tasted before it lands, as
 [How work moves](/jstack/executive-chef/) explains. A plate isn't a work item: it's what a slice produces.
-
-Menus are new, and jstack has no command for them yet. For now a menu is an idea card with its spec sheet rendered by
-`jstack doc` beside it, and the executive chef splits it into cards by hand.
 
 ```mermaid
 flowchart TD
@@ -40,8 +33,8 @@ flowchart TD
   S1 --> P[Plate: tasted, then lands]
 ```
 
-Your goals sit above every menu, but they aren't work items: nothing on the board tracks them. A menu says which goal
-it serves.
+Your goals sit above every menu, but they aren't work items: nothing on the board tracks them. A menu's spec sheet
+says which goal it serves.
 
 ## Where ideas come from
 
@@ -56,20 +49,16 @@ Every idea arrives in the Ideas lane, whoever had it. Nothing is built from an i
 | Outside the kitchen | Bug reports, issues and chat. The executive chef writes each up as an idea card and says where it came from. |
 
 A card moves to Ready when you approve it, or when the executive chef moves it once its checks are complete, which
-shows in your History with an Undo. **A menu moves to Ready only when you move it.** It's too big to approve on your
-behalf.
+shows in your History with an Undo. A menu moves to Ready only when you move it.
 
-## When an idea becomes a menu
+## When an idea is a menu
 
-An idea becomes a menu when it holds more than one thing you'd sign off on its own. The test is yours, not a size:
-if you'd want to see one part land and say yes before the next part starts, they're separate cards, and the idea is
-a menu.
+An idea is a menu when it holds more than one thing you'd sign off on its own. The test is yours, not a size: if
+you'd want to see one part land and say yes before the next part starts, they're separate cards, and the idea is a
+menu. A new screen on the kitchen display, the data behind it and a gate that checks the data are three cards, so
+together they're a menu.
 
-The plan that stops the executive chef writing scripts is a menu. It holds six cards: the chef tool, the sealed
-launcher, chef commands that only the chef tool can run, the read-only chef, the scripts cheatsheet in every agent's
-instructions, and deleting the old scratch scripts. Each lands and gets your yes on its own.
-
-## From your words to done
+## A menu from your words to done
 
 ```sequence
 title: A menu from your first words to done
@@ -83,7 +72,7 @@ bands:
   - title: "Ideas: written down, then read"
     layer: 1
     steps:
-      - { from: Y, to: E, say: "no scripts, ever" }
+      - { from: Y, to: E, say: what you want }
       - { from: E, to: B, say: idea in your words }
       - { from: E, to: B, say: spec sheet on it }
       - { from: B, to: Y, say: read until clear, reply: true }
@@ -105,8 +94,12 @@ bands:
       - { from: B, to: Y, say: "last card done, menu done", reply: true }
 ```
 
-Each band is one stretch of the board's lanes. A grey dotted arrow is an answer. Nothing is built until you move the
-menu to Ready, and the menu is done only when its last card is.
+Each band is one stretch of the board's lanes. A grey dotted arrow is an answer.
+
+The menu stays in Ideas while the executive chef fixes its spec sheet until you understand every point. Moving it to
+Ready is your approval of the spec sheet. The executive chef then splits it into cards with `jstack card split`, and
+each card goes Doing, Review and Done as any card does. The menu is in Doing once its first card starts, and Done
+when its last card is.
 
 ## Three routes for a menu
 
@@ -122,11 +115,12 @@ A menu can take more than one route. A new screen with new rules behind it gets 
 
 ## What a spec sheet holds
 
-Every spec sheet has the same sections, in the same order, so you always know where to look.
+Every spec sheet has the same sections, in the same order, so you always know where to look. `jstack doc show`
+renders it in the docs' look and puts it on your canvas.
 
 | Section | What it says |
 |---|---|
-| Header | Its stage in the lanes, who wrote it, when, and what changed each time it was revised |
+| Header | Its lane, who wrote it, when, and what changed each time it was revised |
 | In one paragraph | The whole thing, short enough to read first |
 | The problem | What goes wrong today, with real examples |
 | The design | How it works, with the route's prototype or diagrams |
@@ -140,7 +134,7 @@ Every spec sheet has the same sections, in the same order, so you always know wh
 
 | Every spec sheet | For example |
 |---|---|
-| Says only what's true now, or says plainly that it's true after the change | "Today the chef can run bash. After this, `jstack chef` starts it without bash." |
+| Says only what's true now, or says it's true only after the change | "Today the chef can run bash. After this, `jstack chef` starts it without bash." |
 | Names what does each thing | "The launcher takes bash away", never "once sealed" |
 | Uses plain words, and explains any it can't avoid | "Your Mac refuses the save, like a locked USB stick" |
 | Draws each part as what it is | The cast's characters in a sequence, not five identical boxes |
@@ -169,20 +163,7 @@ If you've used Jira, this is the same idea with fewer levels.
 | Jira's term | What it means | Here |
 |---|---|---|
 | Work item types (issue types) | The kinds of work item there are | Menu, card and slice |
-| Work item hierarchy (issue hierarchy) | The parent and child levels, such as Initiative, Epic, Story, Sub-task. Jira now calls its top levels "Plans" hierarchy levels | Goal, menu, card, slice. Goals aren't tracked as work items |
+| Work item hierarchy (issue hierarchy) | The parent and child levels, such as Initiative, Epic, Story, Sub-task. Jira now calls its top levels "Plans" hierarchy levels | Goal, menu, card, slice. A menu is an epic, a card a story, a slice a sub-task |
 | Work breakdown structure | The project management term for splitting work into a hierarchy of deliverables | Splitting a menu into cards, and a card into slices |
 | Issue type scheme | The set of types a Jira project is allowed to use | The same three in every kitchen. No kitchen picks its own |
 | Taxonomy | The informal word for designing the whole set: types, hierarchy, labels | This page |
-
-## Names to settle
-
-Menus, spec sheets and the three routes are new, and their names aren't settled yet. Each has a kitchen name first and
-alternates after it. Card, slice, plate, the pass and the lanes are already settled.
-
-| Proposed | Alternates | Why this one |
-|---|---|---|
-| Menu | Course, Big idea, Epic | A menu is a set of dishes that launch together |
-| Spec sheet | Plan, Menu plan | A kitchen's spec sheet is the exact build of a dish. "Recipe" is taken: it's the glossary's word for a pstack playbook. "Brief" is taken too: it's what a cook is opened with |
-| Plating test | Prototype first, Mock plate | Chefs plate a new dish to see it before it goes on the menu |
-| Walkthrough | Diagram first, Run-through | The kitchen walks through service before the doors open |
-| Test kitchen | Research first, R&D | Where a kitchen tries what it hasn't cooked before |
