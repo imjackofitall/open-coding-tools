@@ -44,9 +44,11 @@ dashboard/bin/dash stop
 dashboard/bin/dash start
 dashboard/bin/dash service install
 # 12. commit it
-git add -- kitchen dashboard .claude/settings.json .gitignore kitchen.config
+git add -- kitchen dashboard .omp/extensions/house-rules.ts .omp/extensions/jstack-todos.ts .claude/settings.json .gitignore kitchen.config
 git commit -m "Build the kitchen from jstack"
 ```
+
+Leave any paths your kitchen ignores out of `git add`, including the extension files if `.omp/` stays local.
 
 `sync` puts the shared parts in `kitchen/`, the display in `dashboard/` and the omp house rules in `.omp/extensions/house-rules.ts`. It records each file's hash in `kitchen/jstack.lock` and refuses to overwrite local edits. Because the lock records hashes, not a commit, `sync` refuses while your open-coding-tools checkout has uncommitted changes in jstack's shared parts: pull to a pushed commit first.
 

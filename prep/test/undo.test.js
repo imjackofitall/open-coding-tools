@@ -21,12 +21,14 @@ async function run(dir, answers) {
 }
 
 test("undo puts the tree and git status back, ignored files included", async () => {
-  // This kitchen ignores .claude/, as many do, so git can't see the settings.json the gates write.
-  const dir = kitchen(parent, "undo-all", { ignore: ".claude/\n" });
+  // Git cannot see the settings or extensions in this kitchen, but undo still has to take them out.
+  const dir = kitchen(parent, "undo-all", { ignore: ".claude/\n.omp/\n" });
   const before = { tree: tree(dir, SKIP), git: gitState(dir) };
   const { exit, seen } = await run(dir);
   assert.equal(exit, 0, JSON.stringify(seen.filter((e) => e.type === "failed")));
   assert.ok(fs.existsSync(path.join(dir, ".claude/settings.json")));
+  assert.ok(fs.existsSync(path.join(dir, ".omp/extensions/house-rules.ts")));
+  assert.ok(fs.existsSync(path.join(dir, ".omp/extensions/jstack-todos.ts")));
   assert.ok(seen.some((e) => e.type === "note" && /ignores \.claude\/settings\.json/.test(e.text)));
   assert.notEqual(gitState(dir), before.git);
 

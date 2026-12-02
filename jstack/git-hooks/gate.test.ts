@@ -472,45 +472,60 @@ test("STATION-GATE-4 forbidden runtime files require a declared path exception",
   assert.deepEqual(git("diff", "--name-only", before, head()).stdout.trim().split("\n"), ["launcher", "script.py"]);
 });
 
+test("a kitchen can commit dependencies and imported prose outside a station", () => {
+  fs.writeFileSync(path.join(k, "package.json"), JSON.stringify({ dependencies: { added: "1" } }));
+  fs.writeFileSync(path.join(k, "imported.md"), "The format's name is YAML.\n");
+  const built = commitByHand("Build the kitchen from jstack");
+  assert.equal(built.status, 0, built.stderr);
+});
+
 test("STATION-GATE-4 new and changed dependencies require declared name exceptions", () => {
-  const manifest = path.join(k, "package.json");
+  const rel = "allowed/package.json";
+  fs.mkdirSync(path.join(k, "allowed"), { recursive: true });
+  const manifest = path.join(k, rel);
   fs.writeFileSync(manifest, JSON.stringify({ dependencies: { existing: "1", changed: "1" } }));
   assert.equal(commitAll("seed package.json").status, 0);
-  const before = head();
-  fs.writeFileSync(manifest, JSON.stringify({ dependencies: { existing: "1", changed: "2" }, devDependencies: { added: "1" } }));
-  const rejected = commitByHand("change dependencies");
+  const dir = cookStation();
+  const before = cookTip();
+  fs.writeFileSync(path.join(dir, rel), JSON.stringify({ dependencies: { existing: "1", changed: "2" }, devDependencies: { added: "1" } }));
+  assert.equal(cookGit(dir, "add", "--", rel).status, 0);
+  const rejected = cookGit(dir, "commit", "-qm", "change dependencies");
   assert.match(rejected.stderr, /STATION-GATE-4.*package\.json.*changed.*dependency_exceptions/);
   assert.match(rejected.stderr, /STATION-GATE-4.*package\.json.*added.*dependency_exceptions/);
   assert.doesNotMatch(rejected.stderr, /existing/);
-  assert.equal(head(), before);
+  assert.equal(cookTip(), before);
 
   fs.writeFileSync(path.join(k, "kitchen.config"), '[git]\ndependency_exceptions = ["changed", "added"]\n');
-  const allowed = git("commit", "-qm", "change declared dependencies");
+  const allowed = cookGit(dir, "commit", "-qm", "change declared dependencies");
   assert.equal(allowed.status, 0, allowed.stderr);
-  assert.deepEqual(JSON.parse(git("show", "HEAD:package.json").stdout), {
+  assert.deepEqual(JSON.parse(cookGit(dir, "show", `HEAD:${rel}`).stdout), {
     dependencies: { existing: "1", changed: "2" }, devDependencies: { added: "1" },
   });
 });
 
 test("STATION-GATE-5 changed prose is checked, not existing prose or quoted commands", () => {
-  const notes = path.join(k, "notes.md");
+  const rel = "notes.md";
   const existing = "Old behavior — keep this line.\n";
-  fs.writeFileSync(notes, existing);
+  fs.writeFileSync(path.join(k, rel), existing);
   assert.equal(commitAll("seed notes").status, 0);
-  const before = head();
+  const dir = cookStation();
+  const notes = path.join(dir, rel);
+  const before = cookTip();
   const phrase = "Organize the YAML — then check the color.";
   fs.appendFileSync(notes, phrase + "\n");
-  const rejected = commitByHand("add a note");
+  assert.equal(cookGit(dir, "add", "--", rel).status, 0);
+  const rejected = cookGit(dir, "commit", "-qm", "add a note");
   assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:2.*Organize.*Organise/);
   assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:2.*YAML.*front matter/);
   assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:2.*em dash/);
   assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:2.*color.*colour/);
   assert.doesNotMatch(rejected.stderr, /notes\.md:1:/);
-  assert.equal(head(), before);
+  assert.equal(cookTip(), before);
 
   const literal = `\n> ${phrase}\n\nRun \`echo "${phrase}"\`.\n\nThe tool printed “${phrase}”.\n\n~~~sh\necho "${phrase}"\n~~~\n`;
   fs.writeFileSync(notes, existing + literal);
-  const allowed = commitByHand("quote the command");
+  assert.equal(cookGit(dir, "add", "--", rel).status, 0);
+  const allowed = cookGit(dir, "commit", "-qm", "quote the command");
   assert.equal(allowed.status, 0, allowed.stderr);
-  assert.equal(git("show", "HEAD:notes.md").stdout, existing + literal);
+  assert.equal(cookGit(dir, "show", `HEAD:${rel}`).stdout, existing + literal);
 });

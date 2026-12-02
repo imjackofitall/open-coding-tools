@@ -19,7 +19,7 @@ CLAUDE.md
 tools/
 
 # Node
-node_modules/
+node_modules
 
 # nodeterm canvas state
 .nodeterm/
