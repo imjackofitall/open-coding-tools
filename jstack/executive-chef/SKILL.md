@@ -140,7 +140,7 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    `node {kitchen: jstack path}/executive-chef/open-cook.ts <slice> --card <ID> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>`
    (`--dry-run` shows each step; `--help` says how the check runs). The brief gives the cook's holder name, the
    bar, its files as one `Owns: <paths>` line, who the work is for as a `Reader:` line, the chef's own words for
-   what he asked, quoted, as a `Chef:` line, and its lanes. open-cook refuses a brief missing any of those three
+   what he asked, quoted, as a `Chef:` line. open-cook refuses a brief missing any of those three
    lines. It refuses a card not in Ready, naming its title and lane, and on a start moves it to Doing for the
    cook, which the chef sees in his History. A taster, or a fix a taster found, names the card it serves with
    `--serves <ID>` instead. Move a card to Ready yourself only once its checks are complete
@@ -149,7 +149,7 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    `.scratch/orchestration/sent/<slice>.md`.
    Keep the brief in the plan too. Trail: `split`, then one `open` row per cook.
 3. **Integrate** one slice at a time: `playbooks/integrate.md`. Locally that is
-   `node {kitchen: jstack path}/cli/jstack.ts integrate <slice>`, which writes the `integrate` row.
+   `node {kitchen: jstack path}/cli/jstack.ts integrate <slice>`, which records the review result and the landing.
 4. **Line check on every event** (a plate handed in, a lane result, a landing, a word from the chef) and at
    least every 30 minutes (below).
 5. **One trail row per decision**, as above.
@@ -167,7 +167,7 @@ minutes with no commit, a cook at 80 per cent of its cap, and a station with no 
 Then act, the same turn:
 
 - **Idle:** a Ready card or unblocked slice with no cook gets one now (step 2).
-- **Untasted:** each landing line-check lists gets a taster who did not cook it, now (step 3): done means tasted.
+- **Untasted:** send an independent taster to any older landing that line-check lists.
 - **Near its limit:** a cook whose spend or context is close to its cap hands over to a fresh cook
   (`playbooks/resume-slice.md`) before it runs out.
 - **Sharing files:** two stations that changed the same file (`git -C <station> diff --name-only main...HEAD`)

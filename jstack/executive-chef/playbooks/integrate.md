@@ -18,13 +18,12 @@ submodule's main to the commit the slice's gitlink names, then main, so main's g
 main checkout's submodule has. A submodule gets every refusal main gets, and a refusal puts back any submodule
 already moved.
 
-1. Find the required lanes in kitchen.config's `[lanes] active`. A lane runs on every slice unless
-   `[lanes.when]` gives it path globs. The taster writes `.scratch/orchestration/lanes/<slice>.<lane>/verdict.md`:
-   `PASS <commit>` on the first line, `By: <taster>` and `Command: <check run>` below it. Use `ISSUES` for
-   a failed check and `BLOCKED` if it was inconclusive. For changes to the dashboard's modules, app or UI
-   core, top-level `app/` or `core/ui/`, `packages/design/` or `docs/`, an independent reviewer tests the
-   affected surface and functionality, including Verify if affected. The reviewer uses
-   `.scratch/orchestration/lanes/<slice>/review.md` and saves `before.png` and `after.png` beside it.
+1. The independent reviewer checks the station's candidate and writes
+   `.scratch/orchestration/lanes/<slice>/review.md`. Put `PASS <commit>`, `By: <reviewer name>` and
+   `Command: <check run>` on separate lines, in that order. Use `ISSUES` if the check found a problem or
+   `BLOCKED` if it could not finish. For changes to the dashboard's modules, app or UI core, top-level `app/`
+   or `core/ui/`, `packages/design/` or `docs/`, test the affected screens, including Verify if affected,
+   and save `before.png` and `after.png` beside `review.md`.
 2. See what it will do: `jstack integrate <slice> --dry-run`. Add `--keep-open` for a cook still working that
    committed part of its work: it lands what is committed and leaves the cook's window and station. Add
    `--no-rebuild` to leave the chef's display as it is. For another kitchen that takes jstack, add
@@ -35,9 +34,10 @@ already moved.
    - merges main into `slice/<slice>` in the station if main has moved, and fast-forwards each station submodule
      to the gitlink the merge brings. It refuses a station with uncommitted changes, and a merge that conflicts:
      it aborts the merge and names the files. Both go back to the cook.
-   - runs the launched card's accepted commands and kitchen.config's `[tests] command` on clean copies of
-     the station's head. A failing command, a `FAIL` line from the suite or a missing suite command stops
-     the landing. Missing, stale, self-authored, `ISSUES` and `BLOCKED` verdicts also stop it.
+   - checks the independent review before running commands. It writes the review result to the trail.
+     Missing, stale, self-authored, `ISSUES` and `BLOCKED` reviews stop the landing.
+   - runs the card's accepted commands and kitchen.config's `[tests] command` on clean copies of the reviewed
+     candidate. A failing command, a `FAIL` line from the suite or a missing suite command stops the landing.
      Use `integrate` for a station opened on a card. `station land` alone refuses it.
    - runs `station land <slice>`, only if the branch is still the commit tested. It refuses (exit 3) a main
      checkout or submodule off main (`not-on-main`), a submodule whose main has commits the slice's does not,
@@ -56,9 +56,9 @@ already moved.
    - closes the cook's canvas window once its cook has retired, with its area's frame in the same call when it
      was the last window there, runs `station done <slice>`, which removes the
      submodules' worktrees and branches too, and appends the trail row (`integrate`, the slice, `landed`, the
-     commits, the test result) to the newest trail (`--trail <file>` for another). Its result is `done` with
-     a taster's PASS, else `untasted`; every landing is also
-     recorded in `.scratch/orchestration/landings.jsonl`, which `line-check` reads.
+     commits, the test result) to the newest trail (`--trail <file>` for another). A landing without an
+     accepted review or a legacy taster's PASS is `untasted`. Every landing is recorded in
+     `.scratch/orchestration/landings.jsonl`, which `line-check` reads.
    - commits the order's records, the uncommitted files under `work/orders/` and the trail, by path in one
      `orders: ...` commit, and pushes it. Every other uncommitted file stays yours. Then it runs `canvas tidy`.
 

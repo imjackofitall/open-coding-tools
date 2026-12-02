@@ -137,8 +137,8 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   main checkout, on the branch `slice/<slice>` made from `main` (an existing `slice/<slice>` is checked out as it is).
   `station new` adds `/.stations/` to `.git/info/exclude` when git does not already ignore it. The lease is
   `jstack-lease.json` in the station's git folder (`.git/worktrees/<slice>/`): `slice`, `holder` (null when free),
-  `since` and `history`, every cook that has held it. Its mtime is the heartbeat. The verbs run from the main
-  checkout or any station; the slice defaults to the station you are in where the table says so.
+  `since`, `history` (every cook that held it) and `card` (if launched on a card). Its mtime is the heartbeat.
+  The verbs run from the main checkout or any station; the slice defaults to the station you are in where shown.
   - `station new <slice> --holder <cook>` makes the station and leases it to the cook, or leases a free station that
     already exists. It clones every `node_modules` the main checkout has beside a tracked `package.json`
     copy-on-write (`cp -c` on APFS, `cp --reflink=auto` elsewhere): a few seconds and no disk until a file changes,
@@ -146,7 +146,7 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     station, as `list` gives it, plus `dependencies` (`cloned` and `missing`); a folder it could not clone exits 1
     with `no-dependencies`. It refuses a held station (`station-held`) and a cook in its `history`
     (`reclaimed-holder`).
-  - `station list`: `data.stations`, each with `slice`, `path`, `branch`, `head`, `holder`, `history`, `heartbeat`,
+  - `station list`: `data.stations`, each with `slice`, `path`, `branch`, `head`, `holder`, `history`, `card`, `heartbeat`,
     `age` (seconds since the heartbeat), `ahead` (commits `main` does not have) and `dirty` (uncommitted files).
   - `station lease [<slice>] --holder <cook>` is the cook's check before each edit (`worker.md` rule 7). It beats the
     heartbeat and exits 0 while the cook holds the lease, and exits 3 with `lease-gone` once it does not.
@@ -157,7 +157,8 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     checkout, then `git update-ref` of `main` from the commit it read. It runs no merge hooks. It holds
     `.git/jstack-land.lock` while it runs (`land-locked` exits 2 when another land does). `data` is `slice`,
     `branch`, `from` and `to` (`main` before and after) and `commits` landed, 0 when `main` already has them. It
-    refuses, leaving `main` and every file as they were: `not-current` (`main` has commits the slice does not; the
+    refuses, leaving `main` and every file as they were: `integrate-required` (use `integrate` for card slices),
+    `moved` (the slice no longer points at the tested commit), `not-current` (`main` has commits the slice does not; the
     cook merges `main` in), `not-on-main`, and `would-overwrite` (an uncommitted change or untracked file in a path
     the slice changes; changes elsewhere stay). `main-moved` exits 2 when `main` moved during the land, which then
     puts its files back.

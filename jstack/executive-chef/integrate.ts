@@ -52,11 +52,11 @@
 //
 // Requirement: INTEGRATE-7 A slice lands only with independent evidence on its candidate
 // integrate SHALL run the launched card's accepted commands and the configured suite on the clean candidate.
-// Each required lane MUST record a PASS on that candidate, with an author outside the station's lease history
-// and the check they ran. A visible change MUST also have an independent review with before and after screenshots.
+// Each card slice MUST have a PASS review on that candidate, with an author outside the station's lease
+// history and the check they ran. A visible change MUST also have before and after screenshots.
 // Refused evidence never moves main. Only a record-only advance under INTEGRATE-1 can retain prior evidence.
 // Relied on: LAND-EVIDENCE-1 a red card command leaves main and the station in place
-// Relied on: LAND-EVIDENCE-2 missing, self-authored and inconclusive lanes hold main
+// Relied on: LAND-EVIDENCE-2 missing, self-authored and inconclusive reviews hold main before any checks run
 // Relied on: LAND-EVIDENCE-3 a PASS on another code commit does not cover the candidate
 // Relied on: LAND-EVIDENCE-4 the card command and suite pass on the clean candidate, and the lane lets it land
 // Relied on: LAND-EVIDENCE-5 a record-only advance retains evidence; a code advance needs fresh evidence
@@ -72,7 +72,7 @@ import { q } from "../cli/quote.ts";
 import { gitNoRecurse, keepWorktrees } from "../cli/submodule.ts";
 import { append } from "../trail/trail.ts";
 import { emptiedBy, type Node, NodetermError, nodeterm, ours, parseList, recorded as openCookRecords, tidy } from "./canvas.ts";
-import { cookOf, git, LANDINGS, LANES, type Landing, mainRoot, NODES, ORDERS, overlaps, passes, processes, SENT, tasted } from "./kitchen.ts";
+import { cookOf, git, LANDINGS, LANES, launchCard, type Landing, mainRoot, NODES, ORDERS, overlaps, passes, processes, tasted } from "./kitchen.ts";
 import { kitchenConfig } from "./measure.ts";
 
 /** `tell`: the agent the landing note is for; with it the note is the CLI's only standard output, and only once pushed. */
@@ -98,16 +98,16 @@ export function steps(slice: string, a: { keepOpen: boolean; noRebuild: boolean;
   const st = `.stations/${slice}`;
   return [
     `merge   main into slice/${slice} in ${st}, if main has moved: refused if ${st} has uncommitted changes, or if the merge conflicts (aborted, the files named)`,
-    test ? `test    accepted card commands and ${test}, from a clean copy of the station's head: refused on any failure` : `test    none: ${NO_TESTS}, so it refuses`,
-    `land    only the tested commit, with independent PASS verdicts for required lanes and a screenshot review for visible changes. If main moved, merge it in and require fresh evidence unless it brought only ${RECORDS.map((r) => `${r}/`).join(", ")} and none of the slice's files; ${TRIES} tries, then refused`,
+    test ? `check   independent review (plus screenshots for visible changes), then accepted card commands and ${test} from a clean copy of the station's head` : `test    none: ${NO_TESTS}, so it refuses`,
+    `land    only the tested commit. If main moved, merge it in and require fresh evidence unless it brought only ${RECORDS.map((r) => `${r}/`).join(", ")} and none of the slice's files; ${TRIES} tries, then refused`,
     "push    each submodule whose main is ahead of its remote, git -C <it> push <its remote> main, then git push <main's remote> main, only once each submodule pushed",
     a.noRebuild ? "rebuild skipped (--no-rebuild)" : rebuild ? `rebuild if the landing changes ${DISPLAY}/: ${rebuild}` : "rebuild none: kitchen.config has no [display] rebuild",
     a.keepOpen ? "close   skipped (--keep-open)" : "close   the cook's canvas window, if its cook has retired: by its recorded node, or the slice in its title; its area's frame too, in the same call, when it was the last window there",
     a.keepOpen ? "done    skipped (--keep-open)" : `done    jstack station done ${slice}, if its cook has retired`,
-    `trail   ${trail}: integrate, ${slice}, landed, the commits and the test result: done with a taster's PASS, untasted without one`,
+    `trail   ${trail}: the review result and the landing, with its commits and test result`,
     `records commit the uncommitted files in ${ORDERS}/ and ${trail}, by path, as one "orders: ..." commit, and push it; any of those git ignores or kitchen.config's [paths] private names is kept local, never forced in`,
     "tidy    jstack canvas tidy",
-    `taste   the landing is recorded in ${LANDINGS}: line-check lists it until a taster's PASS names its commit`,
+    `taste   the landing is recorded in ${LANDINGS}: line-check lists it until it has an accepted review or a taster's PASS`,
     a.tell ? `tell    ${a.tell}: what landed in jstack and why (the landed commits' subjects), as the only standard output, and only once main is pushed` : "tell    no one (--tell <agent> writes the note for other kitchens)",
   ];
 }
@@ -162,9 +162,7 @@ const run = (cmd: string, args: string[], cwd: string): Ran => {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 64 << 20 });
   return { status: r.status, output: `${r.stdout}${r.stderr}` };
 };
-/** `command` run by bash from the root of a detached worktree of `head` under .scratch/ (git-ignored, and a folder
- *  ending .noindex, which Spotlight never indexes), removed however the run ends. Below the root, node still finds
- *  the root's node_modules. */
+/** Run `command` by bash in a detached worktree of `head`, with the kitchen's installed dependencies linked in. */
 export function testAt(root: string, command: string, head: string): Ran {
   const parent = path.join(root, ".scratch", "at.noindex");
   fs.mkdirSync(parent, { recursive: true });
@@ -228,20 +226,26 @@ const canvasIssue = (e: unknown, what: string, say: (line: string) => void): Err
   return { code: e.code, message: `${what}: ${e.message}`, fix: "run it again from a nodeterm agent node, or do it on the canvas" };
 };
 
-function verdictProblem(root: string, file: string, head: string, evidenceHeads: ReadonlySet<string>, authors: ReadonlySet<string>): string | null {
+function readReview(root: string, file: string, covers: (commit: string) => boolean, cooks: readonly RegExp[]) {
   const abs = path.join(root, file);
-  if (!fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) return `${file} is missing`;
+  if (!fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) return null;
   const text = fs.readFileSync(abs, "utf8");
-  const first = /^(PASS|ISSUES|BLOCKED)[ \t]+([a-f0-9]{7,64})$/.exec(text.split(/\r?\n/, 1)[0].trim());
-  if (!first) return `${file} has no verdict with a commit on its first line`;
-  const at = git(root, "rev-parse", "--verify", "--quiet", `${first[2]}^{commit}`).stdout.trim();
-  if (!evidenceHeads.has(at)) return `${file} is stale: it names ${first[2]}, not ${head.slice(0, 12)}`;
-  if (first[1] !== "PASS") return `${file} says ${first[1]}`;
-  const author = /^By:[ \t]*(.*)$/m.exec(text)?.[1].trim();
-  if (!author) return `${file} names no author`;
-  if (authors.has(author)) return `${file} is by ${author}, who cooked the slice`;
-  if (!/^Command:[ \t]*\S/m.test(text)) return `${file} names no check`;
-  return null;
+  const [line, signed, checked] = text.split(/\r?\n/, 3);
+  const [first, verdict, at] = /^(PASS|ISSUES|BLOCKED)[ \t]+([a-f0-9]{7,64})$/.exec(line.trim()) ?? [];
+  const author = signed && /^By:[ \t]*(.+)$/.exec(signed)?.[1].trim();
+  const command = checked && /^Command:[ \t]*(.+)$/.exec(checked)?.[1].trim();
+  const invalid = !first ? "has no verdict with a commit on its first line"
+    : !covers(at) ? `is stale: it names ${at}`
+    : !author ? "names no author"
+    : cooks.some((cook) => cook.test(author)) ? `is by ${author}, who cooked the slice`
+    : !command ? "names no check"
+    : null;
+  return {
+    problem: invalid ?? (verdict === "PASS" ? null : `says ${verdict}`),
+    result: invalid ? "BLOCKED" : verdict,
+    evidence: [file, at, command].filter(Boolean).join("; "),
+    author,
+  };
 }
 
 const PNG = Buffer.from("89504e470d0a1a0a", "hex");
@@ -262,7 +266,8 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   const sources = [{ source: "git worktree list", readAt: now() }];
   const stop = (exit: number, code: string, message: string, fix: string, data: Record<string, any> | null = null): Result => ({ exit, data, errors: [{ code, message, fix }], sources });
   const root = mainRoot(path.resolve(a.cwd ?? "."));
-  const s = station("list", { cwd: root }).data?.stations.find((x: { slice: string }) => x.slice === a.slice);
+  const sliceStation = () => station("list", { cwd: root, slice: a.slice }).data?.stations.find((x: { slice: string }) => x.slice === a.slice);
+  const s = sliceStation();
   if (!s) return stop(COULD_NOT_RUN, "no-station", `there is no station ${a.slice}`, "jstack station list");
   const dir = path.join(root, s.path);
   const file = path.join(root, "kitchen.config");
@@ -275,25 +280,23 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   const noTests = () => stop(COULD_NOT_RUN, "no-tests", NO_TESTS, `add to ${file}: [tests] then command = "<the command that runs this kitchen's tests>"`);
   if (!command) return noTests();
   if (!trail) return stop(COULD_NOT_RUN, "no-trail", "kitchen.config's [paths.shared] trail folder has no .tsv", `jstack integrate ${a.slice} --trail <file>`);
-  if (!s.card && fs.existsSync(path.join(root, SENT, `${a.slice}.md`)))
-    return stop(REFUSED, "card-evidence", `the launch of ${a.slice} has no recorded card`, `relaunch ${a.slice} with open-cook --card <ID> or --serves <ID> to record its card`);
-
-  const authors = new Set<string>(s.history);
-  if (s.holder) authors.add(s.holder);
+  const card = s.card ?? launchCard(root, a.slice);
+  const reviewDir = `${LANES}/${a.slice}`;
+  const reviewFile = `${reviewDir}/review.md`;
+  const trailFile = path.join(root, trail);
+  let lastLane = "";
   let testedChecks = "";
 
   const ancestor = (x: string, y: string) => git(root, "merge-base", "--is-ancestor", x, y).status === 0;
   const names = (range: string) => git(root, "diff", "--name-only", "-z", "--no-renames", range).stdout.split("\0").filter(Boolean);
   let head: string = s.head;
-  const evidenceHeads = new Set([head]);
-  let evidenced = false;
+  let reviewed = false;
   let merged = false;
   let tests: { at: string; passed: number; failed: string[]; runs: number; command: string } | null = null;
   let land!: { from: string; to: string; commits: number };
   let tries = 0;
   for (;;) {
     tries++;
-    // 1. merge main in, if main has moved
     let stale: string[] = [];
     const mainHead = git(root, "rev-parse", "main").stdout.trim();
     const slicePaths = names(`${mainHead}...${head}`);
@@ -311,8 +314,6 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
       const before = head;
       head = git(dir, "rev-parse", "HEAD").stdout.trim();
       if (!stale.length) stale = staleBy(names(`${before}..${head}`), slicePaths);
-      if (stale.length) evidenceHeads.clear();
-      evidenceHeads.add(head);
       merged = true;
       // A gitlink the merge moved: the station's submodule fast-forwards its slice branch to it, so the station stays clean.
       const raw = git(dir, "diff-tree", "-r", "-z", "--no-renames", before, head).stdout.split("\0");
@@ -331,12 +332,50 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
       command = config.tests.command || null;
       if (!command) return noTests();
     }
+    const visible = overlaps(SURFACES, slicePaths).length > 0;
+    reviewed = Boolean(card || visible);
+    const checkReview = ({ history, holder }: { history: string[]; holder: string | null }) => {
+      const cooks = [...history, ...(holder ? [holder] : [])].map((name) =>
+        new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "iu"));
+      const review = readReview(root, reviewFile, (ref) => {
+        if (ref === head) return true;
+        const at = git(root, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).stdout.trim();
+        return at === head || Boolean(at && ancestor(at, head) && !staleBy(names(`${at}..${head}`), slicePaths).length);
+      }, cooks);
+      const missing = visible && review?.result === "PASS"
+        ? ["before.png", "after.png"].find((name) => !screenshot(path.join(root, reviewDir, name)))
+        : undefined;
+      const problem = !review ? `${reviewFile} is missing`
+        : review.problem ? `${reviewFile} ${review.problem}`
+        : missing ? `${reviewDir}/${missing} is missing or is not a PNG`
+        : null;
+      if (review) {
+        const row = ["lane", "Independent review", problem ?? `Reviewed by ${review.author}`, review.evidence, missing ? "BLOCKED" : review.result, a.slice];
+        const key = JSON.stringify(row);
+        if (key !== lastLane) append(trailFile, row);
+        lastLane = key;
+      }
+      if (!problem) return null;
+      const retry = `node ${q(JSTACK)} integrate ${q(a.slice)} --trail ${q(trail)}` +
+        (a.keepOpen ? " --keep-open" : "") + (a.noRebuild ? " --no-rebuild" : "") + (a.tell ? ` --tell ${q(a.tell)}` : "");
+      return stop(REFUSED, missing ? "surface-review" : "lane-evidence", `required review of ${head.slice(0, 12)}: ${problem}`,
+        `Have a reviewer who never held ${a.slice}'s lease check ${head}${visible ? " on the affected screen (including Verify if affected)" : ""}.\n` +
+        `From the kitchen root, run: mkdir -p ${q(reviewDir)} && "\${EDITOR:-vi}" ${q(reviewFile)}\n` +
+        `After the review passes, write these three lines, replacing the placeholders:\nPASS ${head}\nBy: <reviewer name>\nCommand: <check run>\n` +
+        (visible ? `Save before.png and after.png beside ${reviewFile}.\n` : "") +
+        `Then run: ${retry}`);
+    };
+    if (reviewed) {
+      const refusal = checkReview(s);
+      if (refusal) return refusal;
+    }
+
     let checks: Card["acceptance"] = [];
-    if (s.card) {
-      const shown = run(process.execPath, [JSTACK, "card", "show", s.card, "--kitchen", root, "--json"], root);
+    if (card) {
+      const shown = spawnSync(process.execPath, [JSTACK, "card", "show", card, "--kitchen", root, "--json"], { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 });
       if (shown.status !== 0)
-        return stop(REFUSED, "card-evidence", `cannot read the launch card ${s.card}: ${shown.output.trim()}`, `restore ${s.card} on the kitchen's board`);
-      const { data }: { data: Pick<Card, "acceptance"> } = JSON.parse(shown.output);
+        return stop(REFUSED, "card-evidence", `cannot read the launch card ${card}: ${(shown.stderr || shown.stdout || shown.error?.message || "").trim()}`, `restore ${card} on the kitchen's board`);
+      const { data }: { data: Pick<Card, "acceptance"> } = JSON.parse(shown.stdout);
       checks = data.acceptance.filter((c) => c.how === "command");
     }
     const checksKey = JSON.stringify(checks.map(({ id, command }) => [id, command]));
@@ -345,7 +384,7 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
     else {
       if (tests) say(`test    again: ${changed ? "the required commands changed" : `main's new commits touch ${stale.join(", ")}`}`);
       for (const check of checks) {
-        const label = `${s.card} ${check.id}`;
+        const label = `${card} ${check.id}`;
         if (!check.command?.trim()) return stop(REFUSED, "card-evidence", `${label} has no command`, `restore the accepted command for ${label} on the board`);
         say(`check   ${label}: ${check.command} at ${head.slice(0, 12)}`);
         const result = sh.test(root, check.command, head);
@@ -364,23 +403,9 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
         return stop(REFUSED, "tests-failed", `${command} at ${head.slice(0, 12)} failed: ${failed.join("; ") || `exit ${t.status}`}`, `cd ${s.path} && ${command}  # the station is at ${head.slice(0, 12)}`, { slice: a.slice, merged, tests, tries });
     }
 
-    evidenced = false;
-    for (const lane of config.lanes.active) {
-      const globs = Object.hasOwn(config.lanes.when, lane) ? config.lanes.when[lane] : undefined;
-      if (globs && !slicePaths.some((p) => globs.some((glob) => path.matchesGlob(p, glob)))) continue;
-      const verdict = `${LANES}/${a.slice}.${lane}/verdict.md`;
-      const problem = verdictProblem(root, verdict, head, evidenceHeads, authors);
-      if (problem) return stop(REFUSED, "lane-evidence", `required lane ${lane}: ${problem}`, `have an independent ${lane} taster check ${head}, then write PASS ${head}, By: <taster> and Command: <check run> in ${verdict}`);
-      evidenced = true;
-    }
-    if (overlaps(SURFACES, slicePaths).length) {
-      const dir = `${LANES}/${a.slice}`;
-      const verdict = `${dir}/review.md`;
-      let problem = verdictProblem(root, verdict, head, evidenceHeads, authors);
-      for (const name of ["before.png", "after.png"])
-        if (!problem && !screenshot(path.join(root, dir, name))) problem = `${dir}/${name} is missing or is not a PNG`;
-      if (problem) return stop(REFUSED, "surface-review", `required surface review: ${problem}`, `have an independent reviewer test the affected UI and functionality on ${head} (including Verify when affected), then write PASS ${head}, By: <reviewer> and Command: <check run> in ${verdict} with before.png and after.png beside it`);
-      evidenced = true;
+    if (reviewed) {
+      const refusal = checkReview(sliceStation() ?? s);
+      if (refusal) return refusal;
     }
     say(`land    ${a.slice}${tries > 1 ? ` (try ${tries} of ${TRIES})` : ""}`);
     const landed = station("land", { slice: a.slice, cwd: root, expectedHead: head });
@@ -398,11 +423,10 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
 
   // Main has moved: from here a failing step is an issue, and the rest still run.
   const issues: Err[] = [];
-  // Landed, so recorded, and untasted until a taster's PASS names the commit (TASTE-1).
-  const landing: Landing = { slice: a.slice, at: now(), from: land.from, to: land.to, head: s.head, ...(evidenced ? { evidenced: true } : {}) };
+  const landing: Landing = { slice: a.slice, at: now(), from: land.from, to: land.to, head: s.head, ...(reviewed ? { evidenced: true } : {}) };
   fs.mkdirSync(path.dirname(path.join(root, LANDINGS)), { recursive: true });
   fs.appendFileSync(path.join(root, LANDINGS), `${JSON.stringify(landing)}\n`);
-  const wasTasted = evidenced || tasted(landing, passes(root));
+  const wasTasted = tasted(landing, landing.evidenced ? [] : passes(root));
   if (!wasTasted) say(`taste   no taster's PASS names ${land.to.slice(0, 12)} yet: untasted until one does`);
   const remote = git(root, "config", "--get", "branch.main.remote").stdout.trim() || "origin";
   // Every submodule ahead of its remote first, not only those this landing moved: an earlier landing may have left
@@ -466,7 +490,7 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   }
 
   say(`trail   ${trail}`);
-  append(path.join(root, trail), trailRow(a.slice, land, tests!, issues, wasTasted));
+  append(trailFile, trailRow(a.slice, land, tests!, issues, wasTasted));
 
   // The order's records and the trail, by path: the chef's own uncommitted edits stay his. Records git ignores, or
   // that [paths] private names (as the pre-push gate reads it), stay local, never forced in; integrate says so.

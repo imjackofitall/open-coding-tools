@@ -7,10 +7,11 @@ import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { station as stationVerb, type Envelope } from "../cli/jstack.ts";
+import { readRows } from "../trail/trail.ts";
 import type { Node } from "./canvas.ts";
 import { kitchenConfig } from "./measure.ts";
 import { failures, integrate, NO_TESTS, staleBy, steps, testAt, trailRow, windowsOf } from "./integrate.ts";
-import { LANES, ORDERS } from "./kitchen.ts";
+import { LANES, ORDERS, SENT } from "./kitchen.ts";
 
 const node = (id: string, kind: string, title: string): Node => ({ id, kind, title, x: 0, y: 0, w: 1028, h: 1100, parent: null });
 
@@ -134,7 +135,8 @@ test("INTEGRATE-3 records kitchen.config's [paths] private names are kept local,
   }
 });
 
-function candidate(t: TestContext, { file = "a.txt", check = "grep -qx candidate a.txt && test ! -e private.txt && echo PASS card", lane = true } = {}) {
+function candidate(t: TestContext, options: { file?: string; check?: string | null; legacy?: "heading" | "--card" | "--serves" } = {}) {
+  const { file = "a.txt", check = "grep -qx candidate a.txt && test ! -e private.txt && echo PASS card", legacy } = options;
   const { root, git } = repo();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const save = (rel: string, body: string | Buffer) => {
@@ -150,7 +152,8 @@ function candidate(t: TestContext, { file = "a.txt", check = "grep -qx candidate
     }
   };
   const suite = `grep -qx candidate ${file} && test ! -e private.txt && echo PASS suite`;
-  commit(".", "kitchen.config", `[tests]\ncommand = ${JSON.stringify(suite)}\n${lane ? '\n[lanes]\nactive = ["review"]\n[lanes.when]\nreview = ["*.txt"]\n' : ""}`);
+  const config = `[tests]\ncommand = ${JSON.stringify(suite)}\n`;
+  commit(".", "kitchen.config", config);
   git("init", "-q", "--bare", "-b", "main", ".scratch/origin.git");
   git("remote", "add", "origin", path.join(root, ".scratch/origin.git"));
   const main = git("rev-parse", "main");
@@ -175,12 +178,15 @@ suggestions: []
 log: []
 ---
 `);
-  const made = stationVerb("new", { slice: "A", cwd: root, holder: "cook-a", card: "KT-9" });
+  const made = stationVerb("new", { slice: "A", cwd: root, holder: "cook-a", card: legacy ? undefined : "KT-9" });
   assert.equal(made.exit, 0, JSON.stringify(made.errors));
+  if (legacy)
+    save(`${SENT}/A.md`, legacy === "heading" ? "# KT-9: Land only checked changes\n" : `# Land only checked changes\n\nnode jstack/executive-chef/open-cook.ts A ${legacy} KT-9 --brief .scratch/brief.md\n`);
   commit(".stations/A", file, "candidate\n");
   save("private.txt", "not in the candidate\n");
   const head = git("rev-parse", "slice/A");
-  const verdict = (state: string, at = head, by = "taster", rel = `${LANES}/A.review/verdict.md`) =>
+  const review = `${LANES}/A/review.md`;
+  const verdict = (state: string, at = head, by = "taster", rel = review) =>
     save(rel, `${state} ${at}\nBy: ${by}\nCommand: inspect the candidate\n`);
   const said: string[] = [];
   const land = (advance?: () => void, beforeLand?: () => void) =>
@@ -199,7 +205,7 @@ log: []
       rebuild: () => ({ status: 0, output: "" }),
       tidy: () => {},
     });
-  return { root, git, head, main, verdict, land, save, said, commit, advance: (rel: string) => commit(".", rel, "new on main\n") };
+  return { root, git, head, main, review, verdict, land, save, said, commit, config, advance: (rel: string) => commit(".", rel, "new on main\n") };
 }
 
 test("LAND-EVIDENCE-1 a red card command leaves main and the station in place", (t) => {
@@ -213,13 +219,70 @@ test("LAND-EVIDENCE-1 a red card command leaves main and the station in place", 
   assert.match(r.errors[0].message, /KT-9 a1.*exit 7/);
 });
 
-test("LAND-EVIDENCE-2 missing, self-authored and inconclusive lanes hold main", (t) => {
+test("LAND-EVIDENCE-2 missing, self-authored and inconclusive reviews hold main before any checks run", (t) => {
   const c = candidate(t);
-  for (const [state, by, reason] of [["", "", "missing"], ["PASS", "", "author"], ["PASS", "cook-a", "cook-a"], ["BLOCKED", "taster", "BLOCKED"], ["ISSUES", "taster", "ISSUES"]]) {
-    if (state) c.verdict(state, c.head, by);
+  assert.equal(stationVerb("reclaim", { slice: "A", cwd: c.root }).exit, 0);
+  assert.equal(stationVerb("new", { slice: "A", cwd: c.root, holder: "Cook B" }).exit, 0);
+  c.verdict("PASS", c.head, "taster", `${LANES}/A.review/verdict.md`);
+  const refused = (reason: RegExp) => {
     const r = c.land();
-    assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main")], [3, "lane-evidence", c.main]);
-    assert.ok(r.errors[0].message.includes(reason), r.errors[0].message);
+    assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main"), c.said], [3, "lane-evidence", c.main, []]);
+    assert.match(r.errors[0].message, reason);
+    return r.errors[0].fix;
+  };
+  const fix = refused(/review\.md is missing/);
+  assert.ok(fix.includes(`PASS ${c.head}\nBy: <reviewer name>\nCommand: <check run>\n`));
+  c.save(c.review, `PASS ${c.head}, By: taster and Command: inspection\n`);
+  refused(/first line/);
+  c.save(c.review, `PASS ${c.head}\nCommand: inspection\n`);
+  refused(/no author/);
+  c.save(c.review, `PASS ${c.head}\nBy: taster\n`);
+  refused(/no check/);
+  c.verdict("PASS", c.head, "Cook-A.");
+  refused(/cooked the slice/);
+  c.verdict("PASS", c.head, "cook b");
+  refused(/cooked the slice/);
+  c.verdict("BLOCKED");
+  refused(/says BLOCKED/);
+  c.verdict("ISSUES");
+  refused(/says ISSUES/);
+  const rows = readRows(path.join(c.root, "work/trail/o.tsv"));
+  assert.deepEqual(rows.slice(-2).map(({ phase, result, slice }) => [phase, result, slice]), [["lane", "BLOCKED", "A"], ["lane", "ISSUES", "A"]]);
+  assert.match(rows.at(-1)!.evidence, new RegExp(`${c.head}.*inspect the candidate`));
+
+  c.verdict("PASS");
+  const retry = fix.split("\n").find((line) => line.startsWith("Then run: "))!.slice("Then run: ".length);
+  const landed = spawnSync("bash", ["-c", retry], { cwd: c.root, encoding: "utf8", env: { ...process.env, HOME: c.root, NODETERM_NODE_ID: "" } });
+  assert.equal(landed.status, 0, landed.stderr);
+  assert.equal(c.git("-C", ".stations/A", "rev-parse", "HEAD"), c.head);
+  assert.equal(c.git("show", "main:a.txt"), "candidate");
+});
+
+test("LAND-EVIDENCE-1 an unreadable card or a command check with no command refuses before testing", async (t) => {
+  for (const [name, message] of [["missing card", /KT-9/], ["missing command", /KT-9 a1 has no command/]] as const) {
+    await t.test(name, (t) => {
+      const c = candidate(t, { check: null });
+      c.verdict("PASS");
+      if (name === "missing card") fs.unlinkSync(path.join(c.root, ".plans/test/cards/KT-9.md"));
+      const r = c.land();
+      assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main"), c.said], [3, "card-evidence", c.main, []]);
+      assert.match(r.errors[0].message, message);
+    });
+  }
+});
+
+test("LAND-EVIDENCE-4 stations opened before leases carried a card still land with review and card checks", async (t) => {
+  for (const legacy of ["heading", "--card", "--serves"] as const) {
+    await t.test(legacy, (t) => {
+      const c = candidate(t, { legacy });
+      const raw = stationVerb("land", { slice: "A", cwd: c.root });
+      assert.deepEqual([raw.exit, raw.errors[0]?.code], [3, "integrate-required"]);
+      assert.equal(c.land().errors[0]?.code, "lane-evidence");
+      c.verdict("PASS");
+      const r = c.land();
+      assert.equal(r.exit, 0, JSON.stringify(r.errors));
+      assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite"]);
+    });
   }
 });
 
@@ -238,6 +301,14 @@ test("LAND-EVIDENCE-3 a station commit made at handoff cannot replace the tested
   assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main")], [3, "moved", c.main]);
 });
 
+test("LAND-EVIDENCE-2 an independent reviewer can withdraw a PASS while the suite runs", (t) => {
+  const c = candidate(t);
+  c.verdict("PASS");
+  const r = c.land(() => c.verdict("ISSUES"));
+  assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main")], [3, "lane-evidence", c.main]);
+  assert.match(r.errors[0].message, /says ISSUES/);
+});
+
 test("LAND-EVIDENCE-4 the card command and suite pass on the clean candidate, and the lane lets it land", (t) => {
   const c = candidate(t);
   c.verdict("PASS", c.head.slice(0, 12));
@@ -246,6 +317,8 @@ test("LAND-EVIDENCE-4 the card command and suite pass on the clean candidate, an
   assert.equal(r.data?.tasted, true);
   assert.equal(c.git("show", "main:a.txt"), "candidate");
   assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite"]);
+  const rows = readRows(path.join(c.root, "work/trail/o.tsv"));
+  assert.deepEqual(rows.map(({ phase, result, slice }) => [phase, result, slice]), [["lane", "PASS", "A"], ["integrate", "done", "A"]]);
 });
 
 test("LAND-EVIDENCE-5 a record-only advance retains evidence; a code advance needs fresh evidence", async (t) => {
@@ -257,6 +330,18 @@ test("LAND-EVIDENCE-5 a record-only advance retains evidence; a code advance nee
     assert.equal(c.git("show", "main:work/note.md"), "new on main");
     assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite"]);
   });
+  await t.test("records only, after restarting integrate", (t) => {
+    const c = candidate(t);
+    c.verdict("PASS");
+    c.advance("work/note.md");
+    c.save("kitchen.config", '[tests]\ncommand = "exit 7"\n');
+    assert.equal(c.land().errors[0]?.code, "tests-failed");
+    assert.notEqual(c.git("rev-parse", "slice/A"), c.head, "the first run merged the record");
+    c.save("kitchen.config", c.config);
+    const r = c.land();
+    assert.equal(r.exit, 0, JSON.stringify(r.errors));
+    assert.equal(c.git("show", "main:a.txt"), "candidate");
+  });
   await t.test("code", (t) => {
     const c = candidate(t);
     c.verdict("PASS");
@@ -266,7 +351,7 @@ test("LAND-EVIDENCE-5 a record-only advance retains evidence; a code advance nee
       updated = c.git("rev-parse", "main");
     });
     assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main")], [3, "lane-evidence", updated]);
-    assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite", "PASS card", "PASS suite"]);
+    assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite"]);
     c.verdict("PASS", c.git("rev-parse", "slice/A"));
     assert.equal(c.land().exit, 0);
     assert.equal(c.git("show", "main:a.txt"), "candidate");
@@ -275,20 +360,16 @@ test("LAND-EVIDENCE-5 a record-only advance retains evidence; a code advance nee
 
 test("LAND-EVIDENCE-6 visible changes need an independent review and both screenshots before they land", (t) => {
   const file = "jstack/dashboard/modules/verify/page.tsx";
-  const c = candidate(t, { file, check: `grep -qx candidate ${file}`, lane: false });
+  const c = candidate(t, { file, check: `grep -qx candidate ${file}` });
   const dir = `${LANES}/A`;
   const refused = (reason: RegExp) => {
     const r = c.land();
     assert.deepEqual([r.exit, r.errors[0]?.code, c.git("rev-parse", "main")], [3, "surface-review", c.main]);
     assert.match(r.errors[0].message, reason);
-    assert.match(r.errors[0].fix, /review\.md.*before\.png.*after\.png/);
+    assert.match(r.errors[0].fix, /before\.png and after\.png/);
   };
-  refused(/missing/);
-  c.verdict("PASS", c.head, "cook-a", `${dir}/review.md`);
-  refused(/cook-a/);
-  c.verdict("PASS", c.main, "taster", `${dir}/review.md`);
-  refused(/stale/);
-  c.verdict("PASS", c.head, "taster", `${dir}/review.md`);
+  c.verdict("PASS");
+  refused(/before\.png/);
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv1sAAAAASUVORK5CYII=", "base64");
   c.save(`${dir}/before.png`, png);
   refused(/after\.png/);

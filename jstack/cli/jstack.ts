@@ -17,7 +17,7 @@ import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import { NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { integrate } from "../executive-chef/integrate.ts";
-import { LANES, landings, mainRoot, passes } from "../executive-chef/kitchen.ts";
+import { LANES, landings, launchCard, mainRoot, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
 import { isMain } from "./entry.ts";
@@ -644,7 +644,7 @@ async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string)
   if (gitAt(root, "merge-base", "--is-ancestor", at, MAIN).status !== 0)
     throw new CardError("not-landed", `${short} is not on ${MAIN}: a check is verified at a landed commit`, verifyAt(gitAt(root, "rev-parse", "--short=12", MAIN).stdout.trim()));
   if (!landings(root).some((l) => l.to === at && l.evidenced) && !passes(root).some((p) => at.startsWith(p)))
-    throw new CardError("untasted", `no taster's PASS names ${short}: a taster who did not cook it writes \`PASS ${short}\` as the first line of ${LANES}/<lane>/verdict.md`, `cd ${q(root)} && ${SELF} line-check`);
+    throw new CardError("untasted", `no accepted review or taster's PASS covers ${short}: for an older landing, an independent taster writes \`PASS ${short}\` on the first line of ${LANES}/<lane>/verdict.md`, `cd ${q(root)} && ${SELF} line-check`);
   const one = a.item ? seen.acceptance.find((i) => i.id === a.item) : undefined;
   if (a.item && !one) throw new CardError("no-item", `${seen.id} has no acceptance item ${a.item}`, fix(`card show ${seen.id}`));
   if (one?.verified) throw new CardError("verified", `${one.id} is already verified ${one.verified.result} by ${one.verified.by}`, fix(`card show ${seen.id}`));
@@ -930,7 +930,7 @@ export function station(verb: string, a: StationArgs): Envelope {
     const root = repoRoot(cwd);
     sources.push({ source: `git -C ${root} worktree list`, readAt: now() });
     const all = stationsOf(root);
-    if (verb === "list") return envelope(name, DONE, { stations: all.map((s) => describe(root, s)) }, [], sources);
+    if (verb === "list") return envelope(name, DONE, { stations: all.filter((s) => !a.slice || s.slice === a.slice).map((s) => describe(root, s)) }, [], sources);
 
     const slice = a.slice ?? stationHere(root, cwd);
     const rel = `${STATIONS}/${slice}`;
@@ -1006,7 +1006,7 @@ export function station(verb: string, a: StationArgs): Envelope {
     }
 
     if (verb === "land") {
-      if (!a.expectedHead && s && readLease(leaseFile(s.dir))?.card)
+      if (!a.expectedHead && s && (readLease(leaseFile(s.dir))?.card ?? launchCard(root, slice)))
         throw new StationError(REFUSED, "integrate-required", `${slice} is working a card and needs independent landing evidence`, `${SELF} integrate ${q(slice)}`);
       return envelope(name, DONE, keepWorktrees(root, () => land(root, slice, at, a.expectedHead)), [], sources);
     }

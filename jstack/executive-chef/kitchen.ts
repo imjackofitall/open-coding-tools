@@ -18,7 +18,7 @@ export const SENT = `${ORCH}/sent`;
 export const NODES = `${ORCH}/nodes`;
 // Each order's records: the briefs and checks open-cook keeps, which integrate commits once a slice lands.
 export const ORDERS = "work/orders";
-// Where tasters write their verdicts, one `<lane>/verdict.md` each, its first line `PASS|ISSUES|BLOCKED <commit>`.
+// Reviews before landing live in `<slice>/review.md`; legacy tastings use `<lane>/verdict.md`.
 export const LANES = `${ORCH}/lanes`;
 // Every landing integrate made, one JSON line each: what line-check reads to list the landings no taster passed.
 export const LANDINGS = `${ORCH}/landings.jsonl`;
@@ -83,6 +83,23 @@ export function mainRoot(cwd: string): string {
   const r = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
   if (r.status !== 0) throw new Error(`${cwd} is not in a git checkout`);
   return fs.realpathSync(path.dirname(r.stdout.trim()));
+}
+
+/** Recover the card for a station launched before its lease carried one. */
+export function launchCard(root: string, slice: string): string | null {
+  const read = (rel: string) => {
+    const file = path.join(root, rel);
+    return fs.statSync(file, { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(file, "utf8") : "";
+  };
+  for (const file of [`${SENT}/${slice}.md`, `${ORCH}/slices/${slice}.md`]) {
+    const brief = read(file);
+    const heading = /^#{1,6}[ \t]+(.+)$/m.exec(brief)?.[1];
+    const id = /^[A-Z][A-Z0-9]*-[1-9][0-9]*(?=[:\s]|$)/.exec(heading ?? "")?.[0];
+    if (id) return id;
+    for (const [, launched, card] of brief.matchAll(/\bopen-cook\.ts[ \t]+([\w.-]+)[ \t]+[^\r\n]*?--(?:card|serves)[ \t]+([A-Z][A-Z0-9]*-[1-9][0-9]*)(?=\s|`|$)/g))
+      if (launched === slice) return card;
+  }
+  return /^source[ \t]+\S*\/card-commands\.sh[ \t]+([A-Z][A-Z0-9]*-[1-9][0-9]*)(?=\s|$)/m.exec(read(`${ORCH}/checks/${slice}.sh`))?.[1] ?? null;
 }
 
 /** Every process, read once. */
