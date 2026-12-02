@@ -1,5 +1,5 @@
 // The whole OCT loop, end to end, on a throwaway kitchen: a card proposed and moved to Ready, a cook opened on it,
-// its plate handed in, landed by integrate, passed by a taster, verified and moved to Done. Each part has its own
+// its plate handed in, reviewed, landed by integrate, verified and moved to Done. Each part has its own
 // tests; this one catches the loop breaking between them. Run: node --test jstack/e2e/loop.test.ts
 //
 // The kitchen is a fresh clone of this repo at HEAD, pushing to a bare remote beside it. The cook is a stub script
@@ -18,14 +18,15 @@ const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 const OPEN_COOK = fileURLToPath(new URL("../executive-chef/open-cook.ts", import.meta.url));
 const SLICE = "LOOP1";
-const CHECK = "grep -qx cooked answer.txt";
+const ANSWER = "answer.txt";
+const CHECK = `grep -qx cooked ${ANSWER}`;
 // A card needs five proposed checks; every one is a command, so card verify can prove them all.
 const CHECKS = [
   ["answer.txt says cooked", CHECK],
-  ["answer.txt is tracked", "git ls-files --error-unmatch answer.txt"],
-  ["answer.txt is one line", 'test "$(wc -l <answer.txt)" -eq 1'],
+  ["answer.txt is tracked", `git ls-files --error-unmatch ${ANSWER}`],
+  ["answer.txt is one line", `test "$(wc -l <${ANSWER})" -eq 1`],
   ["the kitchen keeps its jstack", "test -f jstack/cli/jstack.ts"],
-  ["the answer came in a feat commit", "git log -1 --format=%s -- answer.txt | grep -q '^feat'"],
+  ["the answer came in a feat commit", `git log -1 --format=%s -- ${ANSWER} | grep -q '^feat'`],
 ];
 
 // A stand-in nodeterm: records each call, keeps the canvas as `list` lines, and opens a terminal by running its
@@ -55,8 +56,8 @@ exit 0
 // it passes, and hands in its plate as the pass extension (.omp/extensions/pass.ts) does: pass, or stuck.
 const COOK = `# open-cook looks for its cook in ps once a second: a real cook stays minutes, this one long enough to be seen.
 sleep 1.5
-echo "$E2E_ANSWER" >answer.txt
-git add answer.txt && git commit -qm "feat: answer $E2E_ANSWER"
+echo "$E2E_ANSWER" >${ANSWER}
+git add ${ANSWER} && git commit -qm "feat: answer $E2E_ANSWER"
 r=stuck
 if bash -c "$COOK_CHECK"; then
   r=pass
@@ -92,8 +93,8 @@ function kitchen(t: TestContext) {
   // .plans, work, .scratch and kitchen.config are git-ignored here, as in this kitchen: none of them is committed.
   write(".plans/loop/README.md", "---\ntitle: Loop\nprefix: LP\nstatus: active\n---\n");
   write("kitchen.config", `[paths.shared]\ntrail = "work/trail"\ntodos = "work/todos"\n\n[tests]\ncommand = "${CHECK}"\n\n[team]\ncook = "bash ${path.join(tmp, "cook.sh")}"\n`);
-  write("work/trail/loop.tsv", "");
-  write(".scratch/brief.md", 'Owns: answer.txt\nReader: the loop test\nChef: "answer cooked"\n');
+  write("work/trail/loop.tsv", "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n");
+  write(".scratch/brief.md", `Owns: ${ANSWER}\nReader: the loop test\nChef: "answer cooked"\n`);
   write(`.scratch/orchestration/checks/${SLICE}.sh`, `${CHECK}\n`);
   fs.writeFileSync(path.join(tmp, "cook.sh"), COOK);
   const shim = path.join(home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
@@ -102,7 +103,7 @@ function kitchen(t: TestContext) {
 
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, E2E_JSTACK: JSTACK };
   delete env.NODETERM_NODE_ID;
-  const run = (file: string, args: string[], extra: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, [file, ...args], { cwd: k, encoding: "utf8", env: { ...env, ...extra } });
+  const run = (file: string, args: string[], extra: Record<string, string> = {}) => spawnSync(process.execPath, [file, ...args], { cwd: k, encoding: "utf8", env: { ...env, ...extra } });
   /** A jstack verb's envelope, its exit checked against the process's. */
   const jstack = (...args: string[]) => {
     const r = run(JSTACK, [...args, "--json"]);
@@ -112,10 +113,12 @@ function kitchen(t: TestContext) {
   };
   const lane = (id: string) => jstack("card", "list").data.cards.find((c: { id: string }) => c.id === id)?.status;
   const canvas = () => fs.readFileSync(path.join(home, "canvas"), "utf8");
-  return { k, remote, home, git, run, jstack, lane, canvas };
+  const review = (head: string) =>
+    write(`.scratch/orchestration/lanes/${SLICE}/review.md`, `PASS ${head}\nBy: reviewer-1\nCommand: git show ${head}:${ANSWER}\n`);
+  return { k, remote, home, git, run, jstack, lane, canvas, review };
 }
 
-/** Steps shared by both tests: a card proposed with five command checks, moved to Ready, and a cook opened on it
+/** Steps shared by the tests: a card proposed with five command checks, moved to Ready, and a cook opened on it
  *  that answers `answer`; returns once the cook has finished, with its card and plate. */
 async function cookUp(t: TestContext, answer: string) {
   const K = kitchen(t);
@@ -151,21 +154,23 @@ function alive(pid: number): boolean {
   }
 }
 
-test("OCT-E2E-1 a Ready card goes through cook, pass, land, taste and verify to Done", async (t) => {
+test("OCT-E2E-1 a Ready card goes through cook, pass, review, land and verify to Done", async (t) => {
   const K = await cookUp(t, "cooked");
   assert.equal(K.plate.result, "pass");
+
+  const station = path.join(K.k, ".stations", SLICE);
+  const candidate = K.git(station, "rev-parse", "HEAD");
+  assert.equal(K.git(station, "show", `${candidate}:${ANSWER}`), "cooked");
+  K.review(candidate);
 
   const landed = K.jstack("integrate", SLICE);
   assert.equal(landed.exit, 0, JSON.stringify(landed.errors));
   const sliceHead = landed.data.land.to;
   assert.equal(K.git(K.remote, "rev-parse", "main"), sliceHead, "main is pushed to the remote at the cook's commit");
-  assert.ok(!fs.existsSync(path.join(K.k, ".stations", SLICE)), "the station is removed");
+  assert.ok(!fs.existsSync(station), "the station is removed");
   assert.doesNotMatch(K.canvas(), /\[terminal\]/, "the cook's window is closed");
-  assert.match(fs.readFileSync(path.join(K.k, "work/trail/loop.tsv"), "utf8"), new RegExp(`\\tintegrate\\tlanded\\t.*\\tuntasted\\t${SLICE}\\n$`));
+  assert.match(fs.readFileSync(path.join(K.k, "work/trail/loop.tsv"), "utf8"), new RegExp(`\\tintegrate\\tlanded\\t.*\\tdone\\t${SLICE}\\n$`));
 
-  // The taster's verdict, as a taster lane writes it.
-  fs.mkdirSync(path.join(K.k, ".scratch/orchestration/lanes/taste-1"), { recursive: true });
-  fs.writeFileSync(path.join(K.k, ".scratch/orchestration/lanes/taste-1/verdict.md"), `PASS ${sliceHead.slice(0, 12)}\n`);
   const verified = K.jstack("card", "verify", K.card, "--agent", "taster-1");
   assert.equal(verified.exit, 0, JSON.stringify(verified.errors));
   const items = K.jstack("card", "show", K.card).data.acceptance;
@@ -178,10 +183,26 @@ test("OCT-E2E-1 a Ready card goes through cook, pass, land, taste and verify to 
 test("OCT-E2E-2 a cook whose change fails its check never lands, and its card stays in Doing", async (t) => {
   const K = await cookUp(t, "burnt");
   assert.equal(K.plate.result, "stuck");
+  K.review(K.git(K.k, "rev-parse", `slice/${SLICE}`));
 
   const refused = K.jstack("integrate", SLICE);
-  assert.deepEqual([refused.exit, refused.errors[0]?.code], [3, "tests-failed"]);
+  assert.deepEqual([refused.exit, refused.errors[0]?.code], [3, "card-command-failed"]);
   assert.equal(K.git(K.remote, "rev-parse", "main"), K.main, "the remote's main has not moved");
   assert.ok(fs.existsSync(path.join(K.k, ".stations", SLICE)), "the station stays for the cook to fix");
   assert.equal(K.lane(K.card), "doing");
+});
+
+test("OCT-E2E-3 a passing cook cannot land a code change without an independent review", async (t) => {
+  const K = await cookUp(t, "cooked");
+  assert.equal(K.plate.result, "pass");
+  const main = K.git(K.k, "rev-parse", "main");
+  const station = path.join(K.k, ".stations", SLICE);
+  const head = K.git(station, "rev-parse", "HEAD");
+
+  const refused = K.jstack("integrate", SLICE);
+  assert.deepEqual([refused.exit, refused.errors[0]?.code], [3, "lane-evidence"]);
+  assert.match(refused.errors[0].message, /review\.md is missing/);
+  assert.equal(K.git(K.k, "rev-parse", "main"), main, "local main has not moved");
+  assert.equal(K.git(K.remote, "rev-parse", "main"), K.main, "remote main has not moved");
+  assert.equal(K.git(station, "rev-parse", "HEAD"), head, "the station remains at the candidate");
 });

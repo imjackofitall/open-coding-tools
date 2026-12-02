@@ -17,7 +17,7 @@ import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import { NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { integrate } from "../executive-chef/integrate.ts";
-import { LANES, mainRoot, passes } from "../executive-chef/kitchen.ts";
+import { LANES, landings, launchCard, mainRoot, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
 import { isMain } from "./entry.ts";
@@ -25,7 +25,7 @@ import { q } from "./quote.ts";
 import { addResult } from "./results.ts";
 import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf, toMain } from "./submodule.ts";
 
-const OMP_PARTS = ["runtimes/omp/house-rules.ts"];
+const OMP_PARTS = ["runtimes/omp/house-rules.ts", "runtimes/omp/todos.ts"];
 const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
 const DASH_PARTS = ["core", "app", "bin", "modules", "package.json", "tsconfig.json", "next.config.ts", "proxy.ts", "vitest.config.ts", "VERSION"].map(
   (p) => `dashboard/${p}`,
@@ -96,7 +96,9 @@ function files(src: string): Record<string, string> {
 
 // Older locks name kitchen/ files without the prefix.
 const dest = (rel: string) =>
-  rel.startsWith("runtimes/omp/") ? `.omp/extensions/${path.basename(rel)}` : rel.startsWith("dashboard/") ? rel : `kitchen/${rel}`;
+  rel === "runtimes/omp/todos.ts" ? ".omp/extensions/jstack-todos.ts" :
+  rel.startsWith("runtimes/omp/") ? `.omp/extensions/${path.basename(rel)}` :
+  rel.startsWith("dashboard/") ? rel : `kitchen/${rel}`;
 const readLock = (kitchen: string) => JSON.parse(fs.readFileSync(path.join(kitchen, "kitchen", LOCK), "utf8"));
 const syncCmd = (src: string, kitchen: string) => `${SELF} sync --from ${q(src)} --to ${q(kitchen)}`;
 const edited = (kitchen: string, rel: string, src: string) =>
@@ -641,8 +643,8 @@ async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string)
   // FIX-1: off main, verify at main's commit; untasted, line-check lists what waits on a taster.
   if (gitAt(root, "merge-base", "--is-ancestor", at, MAIN).status !== 0)
     throw new CardError("not-landed", `${short} is not on ${MAIN}: a check is verified at a landed commit`, verifyAt(gitAt(root, "rev-parse", "--short=12", MAIN).stdout.trim()));
-  if (!passes(root).some((p) => at.startsWith(p)))
-    throw new CardError("untasted", `no taster's PASS names ${short}: a taster who did not cook it writes \`PASS ${short}\` as the first line of ${LANES}/<lane>/verdict.md`, `cd ${q(root)} && ${SELF} line-check`);
+  if (!landings(root).some((l) => l.to === at && l.evidenced) && !passes(root).some((p) => at.startsWith(p)))
+    throw new CardError("untasted", `no accepted review or taster's PASS covers ${short}: for an older landing, an independent taster writes \`PASS ${short}\` on the first line of ${LANES}/<lane>/verdict.md`, `cd ${q(root)} && ${SELF} line-check`);
   const one = a.item ? seen.acceptance.find((i) => i.id === a.item) : undefined;
   if (a.item && !one) throw new CardError("no-item", `${seen.id} has no acceptance item ${a.item}`, fix(`card show ${seen.id}`));
   if (one?.verified) throw new CardError("verified", `${one.id} is already verified ${one.verified.result} by ${one.verified.by}`, fix(`card show ${seen.id}`));
@@ -683,9 +685,9 @@ async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string)
 const STATIONS = ".stations";
 const MAIN = "main";
 const LEASE_FILE = "jstack-lease.json";
-type Lease = { slice: string; holder: string | null; since: string; history: string[] };
+type Lease = { slice: string; holder: string | null; since: string; history: string[]; card?: string };
 type Station = { slice: string; dir: string; head: string; branch: string | null };
-export type StationArgs = { slice?: string; holder?: string; cwd?: string };
+export type StationArgs = { slice?: string; holder?: string; cwd?: string; card?: string; expectedHead?: string };
 
 class StationError extends Error {
   exit: number;
@@ -752,6 +754,7 @@ function describe(root: string, s: Station) {
     head: s.head,
     holder: lease?.holder ?? null,
     history: lease?.history ?? [],
+    card: lease?.card ?? null,
     heartbeat: beat ? beat.toISOString().replace(/\.\d+Z$/, "+00:00") : null,
     age: beat ? Math.max(0, Math.round((Date.now() - beat.getTime()) / 1000)) : null,
     ahead: ahead.status === 0 ? Number(ahead.stdout) : null,
@@ -819,12 +822,14 @@ function fastForward(m: Move, slice: string, at: (p: string) => string) {
   }
 }
 
-function land(root: string, slice: string, at: (p: string) => string) {
+function land(root: string, slice: string, at: (p: string) => string, expectedHead?: string) {
   const branch = `slice/${slice}`;
   const rev = (repo: string, ref: string) => gitAt(repo, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).stdout.trim();
   const onMain = (repo: string) => gitAt(repo, "symbolic-ref", "-q", "HEAD").stdout.trim() === `refs/heads/${MAIN}`;
   const to = rev(root, `refs/heads/${branch}`);
   if (!to) throw new StationError(COULD_NOT_RUN, "no-slice", `there is no branch ${branch}`, `git -C ${at(root)} branch --list 'slice/*'`);
+  if (expectedHead && to !== expectedHead)
+    throw new StationError(REFUSED, "moved", `${branch} moved to ${to.slice(0, 12)} after ${expectedHead.slice(0, 12)} was tested`, `${SELF} integrate ${q(slice)}  # test the new head`);
   if (!onMain(root)) throw new StationError(REFUSED, "not-on-main", `the main checkout is not on ${MAIN}`, `git -C ${at(root)} status`);
   const lock = gitAt(root, "rev-parse", "--path-format=absolute", "--git-path", LAND_LOCK).stdout.trim();
   try {
@@ -925,7 +930,7 @@ export function station(verb: string, a: StationArgs): Envelope {
     const root = repoRoot(cwd);
     sources.push({ source: `git -C ${root} worktree list`, readAt: now() });
     const all = stationsOf(root);
-    if (verb === "list") return envelope(name, DONE, { stations: all.map((s) => describe(root, s)) }, [], sources);
+    if (verb === "list") return envelope(name, DONE, { stations: all.filter((s) => !a.slice || s.slice === a.slice).map((s) => describe(root, s)) }, [], sources);
 
     const slice = a.slice ?? stationHere(root, cwd);
     const rel = `${STATIONS}/${slice}`;
@@ -971,7 +976,8 @@ export function station(verb: string, a: StationArgs): Envelope {
       if (shallow.status !== 0)
         throw new StationError(COULD_NOT_RUN, "no-worktree-config", `${rel}: submodule.recurse=false could not be set in its worktree config: ${shallow.stderr.trim()}`, `git -C ${at(root)} config extensions.worktreeConfig true && git -C ${at(dir)} config --worktree submodule.recurse false`);
       const file = leaseFile(dir);
-      writeLease(file, { slice, holder: holder!, since: now(), history: [...(readLease(file)?.history ?? []), holder!] });
+      const previous = readLease(file);
+      writeLease(file, { slice, holder: holder!, since: now(), history: [...(previous?.history ?? []), holder!], card: a.card ?? previous?.card });
       const deps = dependencies(root, dir, submodulesOf(dir));
       const data = { ...describe(root, stationsOf(root).find((x) => x.slice === slice)!), dependencies: deps, linked: linkPrivate(root, dir) };
       if (!deps.missing.length) return envelope(name, DONE, data, [], sources);
@@ -999,7 +1005,11 @@ export function station(verb: string, a: StationArgs): Envelope {
       return envelope(name, DONE, { ...describe(root, s!), was: lease?.holder ?? null }, [], sources);
     }
 
-    if (verb === "land") return envelope(name, DONE, keepWorktrees(root, () => land(root, slice, at)), [], sources);
+    if (verb === "land") {
+      if (!a.expectedHead && s && (readLease(leaseFile(s.dir))?.card ?? launchCard(root, slice)))
+        throw new StationError(REFUSED, "integrate-required", `${slice} is working a card and needs independent landing evidence`, `${SELF} integrate ${q(slice)}`);
+      return envelope(name, DONE, keepWorktrees(root, () => land(root, slice, at, a.expectedHead)), [], sources);
+    }
 
     const d = describe(root, s!);
     if (d.dirty) throw new StationError(REFUSED, "station-dirty", `${rel} has ${d.dirty} uncommitted changes`, `git -C ${at(s!.dir)} status --short`);

@@ -140,7 +140,7 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    `node {kitchen: jstack path}/executive-chef/open-cook.ts <slice> --card <ID> --brief <file> --check <file> --area "<frame title>" --title "<plain words>" --holder <cook>`
    (`--dry-run` shows each step; `--help` says how the check runs). The brief gives the cook's holder name, the
    bar, its files as one `Owns: <paths>` line, who the work is for as a `Reader:` line, the chef's own words for
-   what he asked, quoted, as a `Chef:` line, and its lanes. open-cook refuses a brief missing any of those three
+   what he asked, quoted, as a `Chef:` line. open-cook refuses a brief missing any of those three
    lines. It refuses a card not in Ready, naming its title and lane, and on a start moves it to Doing for the
    cook, which the chef sees in his History. A taster, or a fix a taster found, names the card it serves with
    `--serves <ID>` instead. Move a card to Ready yourself only once its checks are complete
@@ -148,16 +148,12 @@ node {kitchen: jstack path}/trail/trail.ts append {kitchen: trail path}/<order>.
    station has changed; it adds the standard footer and saves the brief as sent in
    `.scratch/orchestration/sent/<slice>.md`.
    Keep the brief in the plan too. Trail: `split`, then one `open` row per cook.
-3. **Send every plate through every lane** it needs (`{kitchen: lanes}`), each run by a cook who did not cook it,
-   on a clean copy of that commit (jstack's own: `jstack/test.sh --at <commit>`). A lane reports `PASS`, `ISSUES`
-   or `BLOCKED` with the commit and the command; inconclusive is `BLOCKED`. `ISSUES` goes back to the slice's
-   cook. Trail: one `lane` row per result.
-4. **Integrate** one slice at a time: `playbooks/integrate.md`. Locally that is
-   `node {kitchen: jstack path}/cli/jstack.ts integrate <slice>`, which writes the `integrate` row.
-5. **Line check on every event** (a plate handed in, a lane result, a landing, a word from the chef) and at
+3. **Integrate** one slice at a time: `playbooks/integrate.md`. Locally that is
+   `node {kitchen: jstack path}/cli/jstack.ts integrate <slice>`, which records the review result and the landing.
+4. **Line check on every event** (a plate handed in, a lane result, a landing, a word from the chef) and at
    least every 30 minutes (below).
-6. **One trail row per decision**, as above.
-7. **Stop at the kitchen's gate** (`{kitchen: gate}`). Check the predicate from step 1 with a command, write a
+5. **One trail row per decision**, as above.
+6. **Stop at the kitchen's gate** (`{kitchen: gate}`). Check the predicate from step 1 with a command, write a
    `stop` row, and report: pictures first, then what landed and what he can see, then what is unverified, then
    what waits on his sign-off.
 
@@ -171,7 +167,7 @@ minutes with no commit, a cook at 80 per cent of its cap, and a station with no 
 Then act, the same turn:
 
 - **Idle:** a Ready card or unblocked slice with no cook gets one now (step 2).
-- **Untasted:** each landing line-check lists gets a taster who did not cook it, now (step 3): done means tasted.
+- **Untasted:** send an independent taster to any older landing that line-check lists.
 - **Near its limit:** a cook whose spend or context is close to its cap hands over to a fresh cook
   (`playbooks/resume-slice.md`) before it runs out.
 - **Sharing files:** two stations that changed the same file (`git -C <station> diff --name-only main...HEAD`)
@@ -188,7 +184,7 @@ Write one `line-check` row for a check that acts: how many stations, what you di
 
 ## Playbooks
 
-Match the situation to one playbook. Copy its numbered steps into your to-do list before the first step.
+Match the situation to one playbook.
 Each ends at its stop condition and names the trail row it writes.
 
 | Situation | Playbook |
