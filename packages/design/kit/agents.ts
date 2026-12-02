@@ -26,9 +26,10 @@ export function provider(model: string): "anthropic" | "openai" | "other" {
   return "other";
 }
 
-/** A model id in words: anthropic/claude-opus-5-5 is Claude Opus 5.5, openai-codex/gpt-5.6-sol is GPT-5.6 Sol. */
+/** A model id in words: anthropic/claude-opus-5-5 is Opus 5.5, openai-codex/gpt-5.6-sol is GPT-5.6 Sol. */
 export function modelName(model: string): string {
-  const id = model.split("/").pop() ?? model;
+  // The mascot already says Claude, so the name starts at the model.
+  const id = (model.split("/").pop() ?? model).replace(/^claude-/i, "");
   const gpt = /^gpt-([\d.]+)(?:-(.+))?$/i.exec(id);
   if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2].split("-").map(cap).join(" ")}` : ""}`;
   const words = id.split("-");
