@@ -126,19 +126,50 @@ for (const look of ["sketchbook-light", "classic-dark"]) {
   });
 }
 
+// DESIGN-3 in packages/design/README.md. The catalogue's five-column tables are the widest on the site.
+test("DESIGN-3 on a desktop no table on /jstack/scripts/ reaches past its card", async ({ page }) => {
+  await page.setViewportSize(desktop);
+  const problems = [];
+  for (const scheme of ["sketchbook", "classic"]) {
+    await page.goto(`/jstack/scripts/?scheme=${scheme}&mode=light`);
+    problems.push(...(await page.evaluate(() => {
+      const column = document.querySelector("main").getBoundingClientRect();
+      return [...document.querySelectorAll("main table")].flatMap((table) => {
+        // Sketchbook draws the card around the table; Classic draws the table as its own card.
+        const card = table.closest(".sk.table") ?? table, edge = card.getBoundingClientRect().right;
+        const name = `table "${table.querySelector("td")?.textContent.slice(0, 30)}"`;
+        if (edge > column.right + 1) return [`${name}: its card runs ${Math.round(edge - column.right)}px past the text column`];
+        // A cell past the card's edge is fine only inside a box between them that scrolls sideways.
+        const scrolls = (cell) => { for (let p = cell.parentElement; p !== card.parentElement; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX)) return true; return false; };
+        const over = [...table.querySelectorAll("th, td")].find((cell) => cell.getBoundingClientRect().right > edge + 1 && !scrolls(cell));
+        return over ? [`${name}: "${over.textContent.trim().slice(0, 30)}" runs past its card`] : [];
+      });
+    })).map((p) => `${scheme}: ${p}`));
+  }
+  expect(problems, problems.join("\n")).toEqual([]);
+});
+
+// The adopting page has short blocks and, since it gained them, long ones that rightly say they scroll.
 test("a code block that fits says nothing about scrolling", async ({ page }) => {
   await page.setViewportSize(desktop);
   await page.goto("/jstack/adopting/?scheme=sketchbook&mode=dark");
-  await expect(page.locator("main .scroll-hint:visible")).toHaveCount(0);
+  const blocks = await page.evaluate(() => [...document.querySelectorAll("main pre")].map((pre) => {
+    const code = pre.querySelector("code"), hint = pre.previousElementSibling;
+    return { fits: code.scrollWidth <= code.clientWidth + 1, hint: Boolean(hint?.matches(".scroll-hint") && hint.getClientRects().length) };
+  }));
+  expect(blocks.some((b) => b.fits), JSON.stringify(blocks)).toBe(true);
+  expect(blocks.filter((b) => b.fits && b.hint), JSON.stringify(blocks)).toEqual([]);
 });
 
+// A moved page's stub stays out of the sidebar by design (`section: false`).
+const offSidebar = ["/pstack/lauren-tan/"];
 test("on a desktop the sidebar shows the page you are on", async ({ page }) => {
-  const problems = await walk(page, "classic-light", desktop, () => {
+  const problems = (await walk(page, "classic-light", desktop, () => {
     const side = document.querySelector(".side").getBoundingClientRect(), here = document.querySelector(".side [aria-current]");
     if (!here) return ["no sidebar entry for this page"];
     const r = here.getBoundingClientRect();
     return r.top >= side.top && r.bottom <= side.bottom ? [] : [`"${here.textContent}" is out of view in the sidebar`];
-  });
+  })).filter((p) => !offSidebar.some((url) => p.startsWith(`${url}: `)));
   expect(problems, problems.join("\n")).toEqual([]);
 });
 
@@ -155,8 +186,9 @@ test("on Sketchbook's dark paper the highlighted word in a title sits wholly on 
   expect(marker.top <= word.top + 2 && marker.bottom >= word.bottom - 2, `word ${JSON.stringify(word)}, marker ${JSON.stringify(marker)}`).toBe(true);
 });
 
+// Any inline chip will do: the rule is on every one, and /pstack/ always has some.
 test("Sketchbook code shows the characters it was written with, not ligatures", async ({ page }) => {
   await page.goto("/pstack/?scheme=sketchbook&mode=light");
-  const ligatures = await page.locator("main code", { hasText: "verify-<app>" }).first().evaluate((c) => getComputedStyle(c).fontVariantLigatures);
+  const ligatures = await page.locator("main :not(pre) > code").first().evaluate((c) => getComputedStyle(c).fontVariantLigatures);
   expect(ligatures).toBe("none");
 });
