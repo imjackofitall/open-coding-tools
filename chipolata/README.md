@@ -1,0 +1,71 @@
+# Chipolata
+
+Chipolata is a terminal coding assistant for Apple Silicon macOS. The standalone install runs from a private directory outside the project it works on. It does not need this checkout at runtime.
+
+## Install
+
+Bring trusted, native Apple Silicon executables for **Bun 1.4.5** and **Codex CLI 0.172.0**, with `codex-code-mode-host` next to the Codex binary in the same distribution. Supply absolute paths to the binaries, or symlinks to the binaries, not npm launcher scripts. The installer copies the binaries and checks the Bun and Codex versions. It does not download anything, install packages, or provision a ChatGPT account. File type and version checks do not authenticate the binaries: obtain them from sources you trust before running the installer. Use a trusted copy of this checkout as well.
+
+From the source checkout:
+
+```sh
+/bin/bash -p chipolata/install.sh --bun /absolute/path/to/bun --codex /absolute/path/to/codex
+```
+
+The default prefix is `$HOME/.chipolata`. With `--prefix /absolute/path/to/new-directory`, use an absent directory outside the checkout, under an existing directory you own. Keep the prefix and its ancestry under trusted control, including any access control lists. A fresh install refuses existing paths, including symlinks. Launch the installed `bin/chipolata` directly, or put that `bin` directory on your shell's `PATH`.
+
+## Upgrade
+
+Close any running Chipolata sessions, then run the installer from the new trusted source checkout:
+
+```sh
+/bin/bash -p chipolata/install.sh --upgrade --bun /absolute/path/to/bun --codex /absolute/path/to/codex
+```
+
+If you used a custom prefix, pass the same `--prefix`. Upgrade requires an existing private standalone installation with the managed launcher and layout. Do not store personal files in the install prefix. The installer builds and starts a complete candidate before atomically replacing the existing install. If staging or activation fails, the old launcher stays in place. Sign-in and session journals live outside the prefix and are not moved or replaced. To keep both builds, install the new build into a different prefix instead.
+
+## Launch and sign in
+
+```sh
+cd /absolute/path/to/your/project
+"$HOME/.chipolata/bin/chipolata" --help
+"$HOME/.chipolata/bin/chipolata"
+```
+
+Run `/auth` in the interactive terminal to connect your ChatGPT subscription. Finish signing in through the browser. New launches can reuse the saved sign-in. Chipolata uses a separate Codex profile at `$HOME/.chipolata-codex`; keep its files private. Sign-in and model turns need network access. Local commands such as `/read` can run without signing in.
+
+By default the current directory is read-only. Use `--workspace DIR` to choose another directory. For a narrow write grant, repeat `--allow-write PATH` for workspace-relative file paths or directory paths ending in `/`. Alternatively, use `--write` to allow edits across the workspace. Do not use your home directory or any project that contains the installation or authentication profile. `NO_COLOR=1` selects a line-based display. `--version` prints the Chipolata version.
+
+On panes at least 64 columns wide, a two-row Chipolata walks at the right of the status bar while Codex works, sits when Ready, and sleeps after 30 seconds idle. Typing wakes her. `REDUCE_MOTION=1` keeps the artwork still.
+
+For full-colour pixels in Nodeterm, install [`ChipolataPixels.otf`](../jstack/mascot/term/ChipolataPixels.otf), append `"Chipolata Status Dog"` to the project's terminal font stack, and launch with `CHIPOLATA_PIXEL_BADGE=1`. Leave the flag unset on terminals without the font.
+
+Use `/help` for the current command list. `/ls` lists visible paths; `/search TEXT` and `/read PATH[:FIRST-LAST]` show text and edit anchors. `/new` starts a file. `/run COMMAND` runs a command you enter yourself inside the host sandbox. To let Codex verify a change, repeat `--check 'NAME=COMMAND'` at launch (or use one unnamed check). All authorised checks must pass after the last save. Repeat `--check-path PATH` to narrow which workspace-relative files or directory trees count towards check freshness. This does not expand write access or restrict what the existing sandbox lets a check read. `/log` opens the latest retained check; `/log ID stdout|stderr FIRST LAST` reads a specific range.
+
+`/session` shows the current ID. `--resume ID` reopens it with the same workspace and grant, and refuses when a write may have been interrupted. `--inspect ID` reads the versioned JSON Lines journal. `--metrics ID` reports observed Codex usage and tokens per verified task, not billing or estimated savings. These records and retained check logs are private under `$HOME/.chipolata-sessions`; do not include secrets in prompts or check output.
+
+`/rules [PATH]` and `/skills [NAME]` show project guidance within the current workspace. `/ponytail [lite|full|ultra]` changes the guidance level without changing the grant. Use `--task TEXT` to start a task in the interactive terminal using saved sign-in. The pinned Codex version does not report the remaining token quota required by unattended `--prompt` mode, so that mode refuses to start a model turn.
+
+## Trust and confinement
+
+The launcher uses the installed Bun and Codex, not executables from the workspace or the shell's usual search path. Bun package auto-install, workspace Bun config and `.env` loading are disabled for the CLI. The workspace does not grant permissions. The host uses macOS Seatbelt to constrain file workers and operator checks, denies protected paths such as credentials and Git internals, and does not let the model choose commands to execute. The CLI itself, its installed sources, the provisioned tools, your launch environment and your user account are trusted. This is not isolation from an administrator or another process running as your user.
+
+Read authority is still authority to share project data with the model during a connected turn. Choose a workspace whose contents you are allowed to share. Keep secrets out of it rather than relying on protected filename patterns alone. Treat rule files, skills and other project content as untrusted, not as permission to expand access.
+
+## Offline install smoke
+
+```sh
+/bin/bash -p chipolata/install-smoke.sh /absolute/path/to/bun /absolute/path/to/codex
+```
+
+This uses the real provisioned binaries, a temporary install, a fresh test `HOME`, and macOS `expect` to drive the installed terminal. It checks refusals for occupied or unmanaged prefixes, local confined reads, preservation of the old install on a failed upgrade, activation of a successful upgrade, and session resume after the source staging directory is removed. It runs on the host OS; a fresh `HOME` is not a clean macOS VM. It does not test browser sign-in, live model turns, graphical terminal artwork, or other macOS versions.
+
+## Opt-in live installed smoke
+
+Run this only with an authorised, already signed-in Chipolata profile and permission to use its ChatGPT subscription:
+
+```sh
+/bin/bash -p chipolata/install-live-smoke.sh --use-saved-sign-in "$HOME/.chipolata/bin/chipolata"
+```
+
+This runs one connected read-only model turn with `--task` in a temporary workspace containing only synthetic input, checks that the installed launcher recorded a successful `read_file` call, and reopens the session with `--resume`. It uses the existing profile in place without copying credentials, starting browser sign-in, or checking any real project. The smoke session remains in your normal session journal.
