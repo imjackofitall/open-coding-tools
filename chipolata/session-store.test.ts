@@ -183,6 +183,37 @@ test("recovers a failed turn with only its confirmed writes", mac, (t) => {
   assert.deepEqual(resumed.recovery?.writes, [{ name: "create_file", path: "one.ts" }]);
 });
 
+test("job recovery retains confirmed writes", mac, (t) => {
+  const options = fixture(t);
+  const session = openSession(options);
+  t.after(() => session.close());
+  const objective = "Add both files";
+  session.append({ type: "prompt", text: objective });
+  session.append({ type: "mutation-start", id: "write-1", name: "create_file", path: "one.ts" });
+  session.append({ type: "mutation-end", id: "write-1", status: "completed" });
+  session.append({ type: "tool", name: "run_check", check: "types", status: 1 });
+  session.append({ type: "outcome", status: "refused", code: "turn-tool-limit" });
+
+  const before = inspectSession(options.directory, session.id).events.length;
+  assert.throws(() => session.append({ type: "prompt", text: "Different objective", continuation: true }),
+    { code: "session-invalid", message: "Continuation does not match a turn-tool-limit refusal" });
+  assert.equal(inspectSession(options.directory, session.id).events.length, before);
+
+  session.append({ type: "prompt", text: objective, continuation: true });
+  session.append({ type: "mutation-start", id: "write-2", name: "create_file", path: "two.ts" });
+  session.append({ type: "mutation-end", id: "write-2", status: "completed" });
+  session.append({ type: "outcome", status: "refused", code: "turn-tool-limit" });
+  session.close();
+
+  const resumed = openSession({ ...options, id: session.id });
+  t.after(() => resumed.close());
+  assert.equal(resumed.recovery?.task, objective);
+  assert.deepEqual(resumed.recovery?.writes, [
+    { name: "create_file", path: "one.ts" },
+    { name: "create_file", path: "two.ts" },
+  ]);
+  assert.equal(resumed.recovery?.lastFailedCheck?.check, "types");
+});
 test("keeps unresolved named checks across turns until each passes", mac, (t) => {
   const options = fixture(t);
   const session = openSession(options);

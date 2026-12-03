@@ -416,10 +416,9 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       return;
     }
     start(async signal => {
-      let objective = text;
       for (let attempt = 1; ; attempt++) {
         try {
-          await session.turn(turn, objective, signal, turnSink);
+          await session.turn(turn, text, signal, turnSink, undefined, attempt > 1);
           break;
         } catch (error) {
           if (!job || signal.aborted || !(error instanceof Refusal) || error.code !== "turn-tool-limit") throw error;
@@ -427,7 +426,6 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
             throw new Refusal("job-turn-limit", "Job reached the three-turn limit", "Inspect the confirmed edits before deciding whether to continue.");
           }
           write(`Job: tool limit reached; continuing with turn ${attempt + 1}/3.\n`, "tool");
-          objective = `${text}\n\nInspect the current files for confirmed edits, then continue without replaying them.`;
         }
       }
       if (!screen) write("\n");

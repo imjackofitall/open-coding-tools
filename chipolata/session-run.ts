@@ -74,16 +74,19 @@ export function sessionRun(journal: Session, emit?: (event: SessionRecord) => vo
       record({ type: "mutation-end", id, status: "completed" });
       return result;
     },
-    async turn(ask: ReturnType<typeof codingSession>, prompt: string, signal: AbortSignal, sink: TurnSink, maxTokens?: number) {
+    async turn(ask: ReturnType<typeof codingSession>, prompt: string, signal: AbortSignal, sink: TurnSink, maxTokens?: number, continuation = false) {
       if (!prompt.trim() || Buffer.byteLength(prompt) > promptLimit)
         throw new Refusal("prompt-size", "A task must be non-empty and at most 12 KiB", "Submit one smaller task.");
-      record({ type: "prompt", text: prompt });
+      record({ type: "prompt", text: prompt, ...(continuation ? { continuation: true } : {}) });
+      const providerPrompt = continuation
+        ? `${prompt}\n\nInspect the current files for confirmed edits, then continue without replaying them.`
+        : prompt;
       const budget = new AbortController();
       const active = maxTokens === undefined ? signal : AbortSignal.any([signal, budget.signal]);
       let tail = "";
       const flush = () => { if (tail) { record({ type: "text", text: tail }); tail = ""; } };
       try {
-        const verification = await ask(prompt, active, {
+        const verification = await ask(providerPrompt, active, {
           text(delta) {
             for (let offset = 0; offset < delta.length; offset += 4000) {
               tail += delta.slice(offset, offset + 4000);

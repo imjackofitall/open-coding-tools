@@ -388,7 +388,10 @@ for await (const line of createInterface({input: process.stdin})) {
       if (params.input[0].text === "Finish a two-turn job") {
         const turnId = "job-first-turn";
         reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
-        for (let i = 0; i < 17; i++) {
+        notify("thread/tokenUsage/updated", {threadId,turnId,tokenUsage:{last:{totalTokens:80},total:{totalTokens:80},modelContextWindow:100}});
+        console.log(JSON.stringify({id:"job-save",method:"item/tool/call",params:{threadId,turnId,callId:"job-save",namespace:null,
+          tool:"create_file",arguments:{path:"partial.txt",text:"before rollover\\n"}}}));
+        for (let i = 0; i < 16; i++) {
           const callId = "job-list-" + i;
           console.log(JSON.stringify({id:callId,method:"item/tool/call",params:{threadId,turnId,callId,namespace:null,
             tool:"list_files",arguments:{path:"dir-" + i}}}));
@@ -422,6 +425,13 @@ for await (const line of createInterface({input: process.stdin})) {
         notify("turn/completed", {threadId,turn:{id:turnId,status:"completed",items:[],error:null}});
         break;
       }
+      if (jobContinuation) {
+        const seed = JSON.parse(params.input[1].text);
+        assert.equal(seed.kind, "untrusted-prior-conversation");
+        const { recovery } = JSON.parse(seed.history);
+        assert.equal(recovery.task, "Finish a two-turn job");
+        assert.deepEqual(recovery.confirmedWrites.map(write => write.path), ["partial.txt"]);
+      }
       if (jobContinuation || (++turns === 1 && params.input[0].text === "Create an HTML page")) {
         reply(id, {turn:{id:turnId, status:"inProgress", items:[], error:null}});
         const gate = ${JSON.stringify(gate ?? "")};
@@ -446,8 +456,16 @@ for await (const line of createInterface({input: process.stdin})) {
       reply(id, {});
       notify("turn/completed", {threadId,turn:{id:params.turnId,status:"interrupted",items:[],error:null}});
       break;
-    case "thread/unsubscribe": reply(id, {status:"unsubscribed"}); break;
+    case "thread/unsubscribe":
+      threadStarted = false;
+      reply(id, {status:"unsubscribed"});
+      break;
     case undefined: {
+      if (id === "job-save") {
+        assert.equal(result.success, true);
+        assert.equal(JSON.parse(result.contentItems[0].text).saved, "partial.txt");
+        break;
+      }
       if (typeof id === "string" && id.startsWith("job-list-")) {
         assert.equal(typeof result.success, "boolean");
         break;
@@ -657,7 +675,7 @@ test("supervised job", mac, async t => {
   const objective = "Finish a two-turn job";
   for (const supervised of [true, false]) {
     const workspace = fixture(t);
-    for (let i = 0; i < 17; i++) mkdirSync(join(workspace, "dir-" + i));
+    for (let i = 0; i < 16; i++) mkdirSync(join(workspace, "dir-" + i));
     const app = terminal(t, workspace, { write: true, home, bin });
     await app.see("▎ ");
     if (supervised) {
@@ -671,6 +689,7 @@ test("supervised job", mac, async t => {
     await app.see("● Ready");
     app.send("/quit\r");
     assert.deepEqual(await app.closed, [0, null]);
+    assert.equal(readFileSync(join(workspace, "partial.txt"), "utf8"), "before rollover\n");
     const page = join(workspace, "index.html");
     if (supervised) assert.equal(readFileSync(page, "utf8"), html);
     else {

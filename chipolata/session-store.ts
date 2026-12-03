@@ -9,7 +9,7 @@ type PonytailLevel = "lite" | "full" | "ultra";
 type Assignment = Readonly<{ slice: string; holder: string }>;
 
 export type SessionEvent =
-  | { type: "prompt"; text: string }
+  | { type: "prompt"; text: string; continuation?: true }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; path?: string; success?: boolean; status?: number; code?: string;
       check?: string; log?: LogReference; reason?: string; next?: string }
@@ -135,7 +135,7 @@ const fields = {
     grant: (value: unknown): value is string => text(value) && /^[0-9a-f]{64}$/.test(value),
     assignment: optional(isAssignment),
   },
-  prompt: { text },
+  prompt: { text, continuation: optional((value): value is true => value === true) },
   text: { text },
   tool: {
     name: tag, path: optional(text), success: optional((value): value is boolean => typeof value === "boolean"),
@@ -185,6 +185,7 @@ type State = {
   pendingMutation: Extract<SessionRecord, { type: "mutation-start" }> | null;
   turn?: { prompt: string; chunks: string[]; writes: RecoveryWrite[] };
   incomplete?: IncompleteTurn;
+  continuationObjective?: string;
   failedChecks: Map<string, { check: RecoveryCheck; writes: readonly RecoveryWrite[] }>;
   ponytail?: PonytailLevel;
   recent: SessionRecord[];
@@ -207,6 +208,8 @@ function checkTransition(state: State, event: Payload) {
       state.ready.assignment?.slice !== event.assignment?.slice || state.ready.assignment?.holder !== event.assignment?.holder))))
     throw invalid("Invalid ready event");
   if (state.terminated && event.type !== "ready") throw invalid("Journal has an event after termination without a new ready event");
+  if (event.type === "prompt" && event.continuation && state.continuationObjective !== event.text)
+    throw invalid("Continuation does not match a turn-tool-limit refusal");
   if (event.type === "termination" && event.status === "completed" && (state.turn || state.pendingMutation))
     throw invalid("A session cannot complete with an unfinished turn or mutation");
   const assignment = state.ready?.assignment;
@@ -228,10 +231,14 @@ function advance(state: State, event: SessionRecord) {
     case "ready":
       state.terminated = false;
       state.ready = event;
+      state.continuationObjective = undefined;
       if (state.turn) state.incomplete = { status: "interrupted", task: state.turn.prompt, writes: state.turn.writes };
       state.turn = undefined;
       break;
-    case "prompt": state.turn = { prompt: event.text, chunks: [], writes: [] }; break;
+    case "prompt":
+      state.continuationObjective = undefined;
+      state.turn = { prompt: event.text, chunks: [], writes: event.continuation ? [...state.incomplete!.writes] : [] };
+      break;
     case "text": state.turn?.chunks.push(event.text); break;
     case "tool": {
       if (event.name !== "run_check") break;
@@ -246,6 +253,7 @@ function advance(state: State, event: SessionRecord) {
       break;
     }
     case "outcome":
+      state.continuationObjective = event.status === "refused" && event.code === "turn-tool-limit" ? state.turn?.prompt : undefined;
       if (!state.turn) break;
       if (event.status === "completed") {
         state.incomplete = undefined;
