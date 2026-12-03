@@ -33,6 +33,7 @@ export interface FileViews {
   search(query: string, path?: string): { matches: Excerpt[]; truncated: boolean };
   readText(path: string): string;
   read(path: string, first?: number, last?: number): Excerpt;
+  readRanges(path: string, ranges: readonly { first: number; last: number }[]): Excerpt;
   expose(page: Excerpt): void;
   prepare(path: string, tag: number, first: number, last: number, options?: EditOptions): EditPlan;
   create(path: string): EditPlan;
@@ -72,12 +73,7 @@ export function fileViews(host: {
     return page;
   }
 
-  function excerpt(path: string, file: InspectedFile, first = 1, last = Infinity, budget = pageBytes): Excerpt {
-    const { view, lines } = file;
-    const end = Math.min(first + 39, last, lines.length);
-    if (lines.length && (!Number.isInteger(first) || first < 1 || first > end))
-      throw new Refusal("range-invalid", `${path}#${view.tag} has ${lines.length} lines`, "Choose a range inside the file.");
-    const visible: Excerpt["lines"] = [];
+  function excerptLines(lines: InspectedFile["lines"], first: number, end: number, budget: number, visible: Excerpt["lines"]): number {
     for (let line = first; line <= end; line++) {
       const text = lines[line - 1]!;
       if (text.length > maxLineBytes || Buffer.byteLength(text) > maxLineBytes) continue;
@@ -86,6 +82,16 @@ export function fileViews(host: {
       budget -= cost;
       visible.push({ line, anchor: anchor(text), text });
     }
+    return budget;
+  }
+
+  function excerpt(path: string, file: InspectedFile, first = 1, last = Infinity, budget = pageBytes): Excerpt {
+    const { view, lines } = file;
+    const end = Math.min(first + 39, last, lines.length);
+    if (lines.length && (!Number.isInteger(first) || first < 1 || first > end))
+      throw new Refusal("range-invalid", `${path}#${view.tag} has ${lines.length} lines`, "Choose a range inside the file.");
+    const visible: Excerpt["lines"] = [];
+    excerptLines(lines, first, end, budget, visible);
     return issue(path, view, lines.length, visible);
   }
 
@@ -99,6 +105,26 @@ export function fileViews(host: {
       for (const { line } of page.lines) view.shown.add(line);
   }
 
+  function readRanges(path: string, ranges: readonly { first: number; last: number }[]): Excerpt {
+    const { view, lines } = inspect(path);
+    const invalid = () => new Refusal("range-invalid", `${path}#${view.tag} has ${lines.length} lines`, "Choose 2–4 sorted, disjoint ranges inside the file, totaling at most 40 lines.");
+    if (ranges.length < 2 || ranges.length > 4) throw invalid();
+    let previous = 0;
+    let count = 0;
+    for (const { first, last } of ranges) {
+      if (!Number.isInteger(first) || !Number.isInteger(last) || first <= previous || last < first || last > lines.length)
+        throw invalid();
+      count += last - first + 1;
+      previous = last;
+    }
+    if (count > 40) throw invalid();
+
+    const visible: Excerpt["lines"] = [];
+    let budget = pageBytes;
+    for (const { first, last } of ranges)
+      budget = excerptLines(lines, first, last, budget, visible);
+    return issue(path, view, lines.length, visible);
+  }
   function read(path: string, first?: number, last?: number): Excerpt {
     const page = excerpt(path, inspect(path), first, last);
     if (page.total && !page.lines.length)
@@ -238,7 +264,7 @@ export function fileViews(host: {
   }
 
   return {
-    rulesFor: host.rulesFor, list: host.list, read, expose, prepare, create, apply, editRanges,
+    rulesFor: host.rulesFor, list: host.list, read, readRanges, expose, prepare, create, apply, editRanges,
     readText(path) {
       return host.read(path).text;
     },

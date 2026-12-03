@@ -35,6 +35,10 @@ function tool(name: string, description: string, properties: Record<string, unkn
   } };
 }
 const readTool = tool("read_file", "Read a workspace-relative file and its snapshot tag. Use inclusive line numbers, e.g. 1 to 40.", { path: string, first: integer, last: integer });
+const readRangesTool = tool("read_ranges", "Read multiple inclusive line ranges from one workspace-relative file at one snapshot tag.", {
+  path: string, ranges: { type: "array", items: { type: "object", properties: { first: integer, last: integer },
+    required: ["first", "last"], additionalProperties: false } },
+});
 const listTool = tool("list_files", "List immediate visible files and directories; use . for the workspace root.", { path: string });
 const searchTool = tool("search_files", "Find a case-sensitive literal in a file or directory. Use . to search the workspace, and return edit anchors for matching lines.", { path: string, query: string });
 const skillTools = [
@@ -88,7 +92,7 @@ export function codingSession(provider: Provider, files: FileViews, { write, che
   logs, history, ponytail, snapshot, toolSet = "compact", mutate = (_name, _path, save) => save() }: TurnOptions) {
   const single = checks.size === 1 && checks.has("default");
   const compact = toolSet === "compact";
-  const available = [readTool, listTool, ...(compact ? [searchTool] : []), ...skillTools,
+  const available = [readTool, listTool, ...(compact ? [readRangesTool, searchTool] : []), ...skillTools,
     ...(write ? compact ? writeTools : writeTools.filter(tool => tool.name !== "edit_ranges") : [])];
   if (checks.size) available.push(tool("run_check", single ? "Run the fixed check the user authorised." :
     `Run one check authorised by the user: ${[...checks.keys()].join(", ")}.`, single ? {} : { name: string }));
@@ -217,7 +221,7 @@ ${rules}`;
           let text: string;
           let exposed: Excerpt[] = [];
           try {
-            if (!compact && (name === "search_files" || name === "edit_ranges"))
+            if (!compact && (name === "search_files" || name === "read_ranges" || name === "edit_ranges"))
               throw new Refusal("tool-not-granted", "That tool is not available", "Use only the declared coding tools.");
             if (!write && (name === "edit_file" || name === "edit_ranges" || name === "create_file"))
               throw new Refusal("tool-not-granted", "File writes are not available with the current workspace grant", "Use only the declared coding tools.");
@@ -257,13 +261,20 @@ ${rules}`;
                 loadedSkills.add(skill);
                 break;
               }
-              case "read_file": {
-                const { path, first, last } = args(raw, { path: "string", first: "integer", last: "integer" });
+              case "read_file":
+              case "read_ranges": {
+                const input = name === "read_file"
+                  ? args(raw, { path: "string", first: "integer", last: "integer" })
+                  : args(raw, { path: "string", ranges: "array" });
+                const { path } = input;
                 report = { name, path };
-                if (first < 1 || last < first) throw new Refusal("range-invalid", "Read needs a positive inclusive line range", "Use first >= 1 and last >= first.");
+                if ("first" in input && (input.first < 1 || input.last < input.first))
+                  throw new Refusal("range-invalid", "Read needs a positive inclusive line range", "Use first >= 1 and last >= first.");
                 const rules = scopedRules(path);
                 if (rules) return rules;
-                const page = files.read(path, first, last);
+                const page = "ranges" in input
+                  ? files.readRanges(path, input.ranges.map(range => args(range, { first: "integer", last: "integer" })))
+                  : files.read(path, input.first, input.last);
                 text = JSON.stringify(page);
                 if (Buffer.byteLength(text) > payloadLimit)
                   throw new Refusal("excerpt-too-large", "The selected lines exceed the provider output limit", "Read a narrower range; an overlong line cannot be sent to Codex.");
@@ -333,7 +344,7 @@ ${rules}`;
                 active();
                 const preview = checkPreview(output, logs);
                 const stream = output.stderr ? "stderr" : "stdout";
-                const diagnostic = (preview.stderrHead || preview.stderrTail || preview.stdoutTail).trimStart().split("\n", 1)[0];
+                const diagnostic = (preview.stderrHead || preview.stderrTail || preview.stdoutHead || preview.stdoutTail).trimStart().split("\n", 1)[0];
                 report = { name, status: output.status, check: selected, log: preview.log,
                   checkResult: { elapsedMs, stream, firstError: output.status === 0 ? undefined : diagnostic?.slice(0, 300) } };
                 if (output.status === 0 && snapshot?.() !== before) {

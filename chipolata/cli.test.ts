@@ -20,6 +20,9 @@ declare const Bun: {
 const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const mac = { skip: process.platform !== "darwin" || process.arch !== "arm64", timeout: 8_000 };
 
+const mascotRows = (paper: string) => readFileSync(new URL("../jstack/mascot/term/status.ans", import.meta.url), "utf8")
+  .replaceAll("\x1b[39m", `\x1b[38;2;${paper}m`).replaceAll("\x1b[49m", `\x1b[48;2;${paper}m`).trimEnd().split("\n");
+
 function fixture(t: TestContext) {
   const workspace = mkdtempSync("/private/tmp/chipolata-terminal-");
   t.after(() => rmSync(workspace, { recursive: true, force: true }));
@@ -54,9 +57,9 @@ function terminal(t: TestContext, workspace: string, { write = false, columns = 
   const screen = () => stripVTControlCharacters(raw.replace(/\x1b[78]/g, "")).replaceAll("\r", "");
   const send = (input: string) => { child.terminal.write(input); };
   let resize: { offset: number; columns: number; rows: number } | undefined;
-  function narrow(next: number) {
-    resize = { offset: raw.length, columns: next, rows };
-    child.terminal.resize(next, rows);
+  function narrow(next: number, height = rows) {
+    resize = { offset: raw.length, columns: next, rows: height };
+    child.terminal.resize(next, height);
   }
   async function see(text: string | RegExp) {
     try {
@@ -224,7 +227,18 @@ test("a submitted prompt reflows without clipping when its terminal narrows", ma
   assert.deepEqual(await app.closed, [0, null]);
 });
 
-test("commands scroll below the title and Page Up brings older output back", mac, async (t) => {
+test("a pane that starts short redraws the full composer immediately when it grows", mac, async t => {
+  const app = terminal(t, fixture(t), { columns: 60, rows: 7 });
+  await app.see("Chipolata");
+  app.narrow(62, 19);
+  await app.seeFrame(`\x1b[16;1H`, app.raw().lastIndexOf("Chipolata"));
+  await app.see("─".repeat(62));
+  await app.see("∑ Tokens: 0");
+  app.send("/quit\r");
+  assert.deepEqual(await app.closed, [0, null]);
+});
+
+test("the wheel and Page Up browse output below a pinned title", mac, async (t) => {
   const app = terminal(t, fixture(t));
   await app.see("Chipolata");
   await app.see("▎ ");
@@ -236,6 +250,11 @@ test("commands scroll below the title and Page Up brings older output back", mac
   await app.see("early-line");
   await app.capture("scrollback");
   app.send("\x1b[6~");
+  await app.see("final-line");
+  // Real SGR wheel and click reports must never become composer text.
+  app.send("\x1b[<64;9;7M".repeat(10));
+  await app.see("early-line");
+  app.send("\x1b[<65;9;7M".repeat(10) + "\x1b[<0;9;7M\x1b[<0;9;7m");
   await app.see("final-line");
   app.send("/quit\r");
   assert.deepEqual(await app.closed, [0, null]);
@@ -427,7 +446,7 @@ for await (const line of createInterface({input: process.stdin})) {
       assert.equal(result.success,true);
       assert.equal(JSON.parse(result.contentItems[0].text).saved,"index.html");
       notify("item/agentMessage/delta", {threadId,turnId,itemId:"msg",delta:"## Page saved.\\n\\nCreated \`index.html\`.\\n\\n\`\`\`html\\n<html lang=\\"en\\">\\n\`\`\`"});
-      notify("thread/tokenUsage/updated", {threadId,turnId,tokenUsage:{last:{totalTokens:33},total:{totalTokens:55}}});
+      notify("thread/tokenUsage/updated", {threadId,turnId,tokenUsage:{last:{totalTokens:33},total:{totalTokens:55},modelContextWindow:1024}});
       notify("turn/completed", {threadId,turn:{id:turnId,status:"completed",items:[],error:null}});
       break;
     }
@@ -445,8 +464,7 @@ test("/auth opens ChatGPT and the terminal shows tool results and working messag
   const gate = join(fixture(t), "continue");
   const app = terminal(t, workspace, { write: true, bin: fakeCodex(t, true, gate), preload, columns: 75, rows: 26 });
   const { paper, mint, inkOnPastel } = sketchbookDark();
-  const art = readFileSync(new URL("../jstack/mascot/term/status.ans", import.meta.url), "utf8")
-    .replaceAll("\x1b[39m", `\x1b[38;2;${paper}m`).replaceAll("\x1b[49m", `\x1b[48;2;${paper}m`).trimEnd().split("\n");
+  const art = mascotRows(paper);
   const [sit, ...steps] = [0, 2, 4, 6, 8].map(i => `${art[i]}\x1b[B\x1b[12D${art[i + 1]}`) as [string, string, string, string, string];
   const sleep = `${art[10]}\x1b[B\x1b[12D${art[11]}`;
   assert.equal(new Set(steps).size, 4, "The walk has four distinct footfalls");
@@ -479,7 +497,7 @@ test("/auth opens ChatGPT and the terminal shows tool results and working messag
   assert.ok(app.raw().includes(`\x1b[38;2;${mint}m\x1b[1mindex.html\x1b[22m`), "the filename is highlighted independently");
   await app.see("+ <h1>Chipolata says hello</h1>");
   await app.see("Page saved.");
-  await app.see("Context: 33  ∑ Tokens: 55");
+  await app.see("Context: 33 (3%)  ∑ Tokens: 55");
   await app.see("● Ready");
   await app.capture("reply");
   assert.equal(readFileSync(join(workspace, "index.html"), "utf8"), html);
@@ -632,9 +650,12 @@ test("an initial interactive task runs without keystrokes and can resume under t
     encoding: "utf8", env, timeout: 3000,
   });
   assert.match(denied.stderr, /Refused \[session-authority]/);
-  const app = terminal(t, workspace, { write: true, home, resume: sessionId });
+  const app = terminal(t, workspace, { write: true, home, resume: sessionId, columns: 58 });
   await app.see("Created index.html.");
   await app.see("▎ ");
+  await app.see("● Ready");
+  const [sitting] = mascotRows(sketchbookDark().paper);
+  await app.seeFrame(`\x1b[27;46H${sitting}`, app.raw().lastIndexOf("● Ready"));
   await app.line("/ponytail ultra", "Ponytail · ultra");
   app.send("/quit\r");
   assert.deepEqual(await app.closed, [0, null]);

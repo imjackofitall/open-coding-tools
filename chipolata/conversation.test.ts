@@ -33,3 +33,20 @@ test("Python fences colour tokens without changing source or leaking past a mult
     assert.ok(rows.some(row => row.trimStart().startsWith("Plain reply.")));
   }
 });
+
+test("Shell fences colour tokens without changing source", () => {
+  const source = ['if test "$name" = "# literal"; then', "  echo ${name} '# also literal' # comment", "fi"];
+  for (const language of ["bash", "sh", "shell"]) {
+    const transcript = conversation(sketchbookDark());
+    transcript.append("reply", `\`\`\`${language}\n${source.join("\n")}\n\`\`\``);
+    const code = transcript.layout(100).filter(row => stripVTControlCharacters(row).startsWith(" │ "));
+    assert.deepEqual(code.map(row => stripVTControlCharacters(row).slice(3)), source);
+    const includesColour = (row: number, text: string, colour: string) =>
+      assert.ok(code[row]!.includes(`\x1b[38;2;${colour}m${text}`), `${language}: ${text}`);
+    includesColour(0, "if", synthwave84.keyword);
+    includesColour(0, '"# literal"', synthwave84.string);
+    includesColour(1, "'# also literal'", synthwave84.string);
+    includesColour(1, "${name}", synthwave84.pink);
+    includesColour(1, "# comment", synthwave84.comment);
+  }
+});

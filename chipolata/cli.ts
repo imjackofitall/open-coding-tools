@@ -41,7 +41,7 @@ const commands = [
   ["/help", "", "Show commands"],
   ["/quit", "", "Close the session"],
 ] as const;
-const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${args}`.trimEnd().padEnd(25)} ${about}`).join("\n")}\n\nFull-screen composer: Enter sends, Alt+Enter adds a line. Paste stays in the composer until you send. Tab completes commands. Page Up and Page Down browse output.`;
+const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${args}`.trimEnd().padEnd(25)} ${about}`).join("\n")}\n\nFull-screen composer: Enter sends, Alt+Enter adds a line. Paste stays in the composer until you send. Tab completes commands. Use the mouse wheel or Page Up and Page Down to browse output.`;
 const matches = (input: string) => /^\/[a-z]*$/.test(input) ? commands.filter(([name]) => name.startsWith(input)) : [];
 
 const title = "Chipolata";
@@ -144,8 +144,9 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   const path = printable(workspace === process.env.HOME ? "~" :
     process.env.HOME && workspace.startsWith(`${process.env.HOME}/`) ? `~${workspace.slice(process.env.HOME.length)}` : workspace);
   const savedSignIn = hasSavedSubscription();
-  const screen = colours && stdout.columns >= 24 && stdout.rows >= 10 ? terminalScreen(stdout, colours, {
+  const screen = colours ? terminalScreen(stdout, colours, {
     title, path, access, savedSignIn, mascot: readArt("sitting"),
+    hasWorked: resumed && journal.history.some(message => message.role === "assistant"),
     badge: readArt(process.env.CHIPOLATA_PIXEL_BADGE === "1" ? "status-pixels" : "status"),
   }) : undefined;
   const write = (text: string, kind: Message = "output") => { if (screen) screen.write(text, kind); else stdout.write(text); };
@@ -188,7 +189,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   });
   const composer = screen && terminalComposer(stdin, {
     change: refresh, submit: handleLine, cancel: interrupt, close: closeSession,
-    page: direction => screen.page(direction), blocked: () => Boolean(command),
+    scroll: (direction, rows) => screen.scroll(direction, rows), blocked: () => Boolean(command),
     complete: line => !draft && matches(line)[0] ? `${matches(line)[0]![0]} ` : undefined,
   });
 
@@ -449,7 +450,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       if (screen) refresh();
     }
     if (screen && !signingIn) {
-      screen.page(0);
+      screen.scroll(0);
       write(line + "\n", "prompt");
     }
     try {
@@ -598,7 +599,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   process.on("SIGINT", interrupt);
   process.once("SIGTERM", terminate);
   if (screen) {
-    stdout.write("\x1b[?2004h");
+    stdout.write("\x1b[?2004h\x1b[?1006h\x1b[?1000h");
     stdout.on("resize", refresh);
   }
   try {
@@ -614,7 +615,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     process.off("SIGTERM", terminate);
     if (screen) {
       composer?.close();
-      stdout.write("\x1b[?2004l");
+      stdout.write("\x1b[?1000l\x1b[?1006l\x1b[?2004l");
       stdout.off("resize", refresh);
       screen.close();
     }

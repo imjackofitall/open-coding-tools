@@ -10,7 +10,7 @@ type Actions = {
   submit(text: string): void;
   cancel(): void;
   close(): void;
-  page(direction: -1 | 1): void;
+  scroll(direction: -1 | 1, rows?: number): void;
   complete(line: string): string | undefined;
   blocked(): boolean;
 };
@@ -18,6 +18,7 @@ type Actions = {
 export function terminalComposer(input: TerminalInput, actions: Actions) {
   let text = "", cursor = 0, paste: string[] | undefined, pasteLength = 0;
   let pastedCR = false;
+  let mouse: string | undefined;
   let goal: number | undefined;
   const history: string[] = [];
   let recalled = 0, unsent = "";
@@ -48,7 +49,19 @@ export function terminalComposer(input: TerminalInput, actions: Actions) {
       return;
     }
     if (ctrl && name === "c") { actions.cancel(); return; }
-    if (name === "pageup" || name === "pagedown") { actions.page(name === "pageup" ? -1 : 1); return; }
+    // Readline emits the SGR mouse introducer separately from its coordinates.
+    if (sequence === "\x1b[<") { mouse = ""; return; }
+    if (mouse !== undefined) {
+      if (sequence && /^[0-9;]$/.test(sequence) && mouse.length < 24) { mouse += sequence; return; }
+      const report = /^(\d{1,3});\d+;\d+$/.exec(mouse);
+      mouse = undefined;
+      if (sequence === "M" || sequence === "m") {
+        const button = Number(report?.[1]) & ~28;
+        if (sequence === "M" && (button === 64 || button === 65)) actions.scroll(button === 64 ? -1 : 1, 3);
+        return;
+      }
+    }
+    if (name === "pageup" || name === "pagedown") { actions.scroll(name === "pageup" ? -1 : 1); return; }
     if (actions.blocked()) return;
     if (name !== "up" && name !== "down") goal = undefined;
     if (name === "return" || name === "enter") {

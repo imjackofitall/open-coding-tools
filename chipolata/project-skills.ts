@@ -28,7 +28,7 @@ function skillDirectories(files: FileViews) {
   return entries(files, root);
 }
 
-function readSkill(files: FileViews, directory: string, name: string): Skill | undefined {
+function readSkill(files: FileViews, directory: string, name: string): Skill | null | undefined {
   const path = `${directory}/SKILL.md`;
   if (!entries(files, directory).some(entry => entry.path === path && entry.kind === "file")) return;
   let text: string;
@@ -39,23 +39,22 @@ function readSkill(files: FileViews, directory: string, name: string): Skill | u
     throw error;
   }
   const opening = /^\uFEFF?---[ \t]*\r?\n/.exec(text);
-  if (!opening) return;
+  if (!opening) return null;
   const end = /^---[ \t]*(?:\r?\n|$)/gm;
   end.lastIndex = opening[0].length;
   const closing = end.exec(text);
-  if (!closing) return;
+  if (!closing) return null;
   const bodyStart = end.lastIndex;
   let value: unknown;
   try {
     value = Bun.YAML.parse(text.slice(opening[0].length, closing.index));
-  } catch (error) {
-    if (error instanceof SyntaxError) return;
-    throw error;
+  } catch {
+    return null;
   }
   if (!value || typeof value !== "object" || !("name" in value) || value.name !== name ||
-    !("description" in value) || typeof value.description !== "string") return;
+    !("description" in value) || typeof value.description !== "string") return null;
   const description = value.description.trim();
-  if (!description || description.length > 1024) return;
+  if (!description || description.length > 1024) return null;
   return { name, description, text, bodyStart };
 }
 
@@ -77,5 +76,9 @@ export function loadProjectSkill(files: FileViews, name: string): string | undef
   const directory = `${root}/${name}`;
   if (!skillDirectories(files).some(entry => entry.path === directory && entry.kind === "directory")) return;
   const skill = readSkill(files, directory, name);
+  if (skill === null) {
+    throw new Refusal("skill-invalid", "SKILL.md has invalid front matter.",
+      "Fix the SKILL.md front matter: make name match its directory and provide a non-empty description of at most 1024 characters.");
+  }
   return skill?.text.slice(skill.bodyStart);
 }

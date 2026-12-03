@@ -25,6 +25,28 @@ function result(reply: { text: string; success: boolean }, success = true) {
   return JSON.parse(reply.text);
 }
 
+test("disjoint ranges", mac, async t => {
+  const { source, files } = workspace(t);
+  const original = "// first\n// gap\n// last\n";
+  writeFileSync(source, original);
+  const provider: Provider = async ({ tools, onTool }) => {
+    assert.ok(tools.some(tool => tool.name === "read_ranges"));
+    const path = "sum.ts";
+    const { tag, lines } = result(await onTool("read_ranges", {
+      path, ranges: [{ first: 1, last: 1 }, { first: 3, last: 3 }],
+    }));
+    assert.deepEqual(lines.map(({ line, text }: { line: number; text: string }) => [line, text]), [
+      [1, "// first\n"], [3, "// last\n"],
+    ]);
+    const refusal = result(await onTool("edit_file", {
+      path, tag, first: 2, last: 2, insert: false, replacement: "// changed",
+    }), false);
+    assert.equal(refusal.code, "anchors-unseen");
+  };
+  await codingSession(provider, files, { write: true })("Read disjoint ranges and try editing the gap", new AbortController().signal, sink);
+  assert.equal(readFileSync(source, "utf8"), original);
+});
+
 test("a scripted Codex turn repairs a failing file through the same-snapshot refusal and verifies the fix", mac, async t => {
   const { root, source, host, files } = workspace(t);
   writeFileSync(join(root, "sum.test.ts"), 'import { test, expect } from "bun:test"; import { sum } from "./sum.ts"; test("sum adds", () => expect(sum(2, 3)).toBe(5));\n');

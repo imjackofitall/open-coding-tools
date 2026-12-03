@@ -122,12 +122,17 @@ export function sessionRun(journal: Session, emit?: (event: SessionRecord) => vo
 
 export function sessionMetrics(events: readonly SessionRecord[]) {
   let reportedTokens = 0, previous = 0, verifiedTasks = 0;
+  let latestContextTokens: number | null = null, peakContextTokens: number | null = null;
   for (const event of events) {
     if (event.type === "ready") previous = 0;
     else if (event.type === "usage") {
       reportedTokens += event.totalTokens >= previous ? event.totalTokens - previous : event.totalTokens;
       previous = event.totalTokens;
+      latestContextTokens = event.contextTokens;
+      if (latestContextTokens !== null && (peakContextTokens === null || latestContextTokens > peakContextTokens))
+        peakContextTokens = latestContextTokens;
     } else if (event.type === "outcome" && event.status === "completed" && event.verification === "passed") verifiedTasks++;
   }
-  return { reportedTokens, verifiedTasks, tokensPerVerifiedTask: verifiedTasks ? reportedTokens / verifiedTasks : null };
+  return { reportedTokens, verifiedTasks, tokensPerVerifiedTask: verifiedTasks ? reportedTokens / verifiedTasks : null,
+    latestContextTokens, peakContextTokens };
 }

@@ -5,6 +5,7 @@ import { test, type TestContext } from "node:test";
 import { fileViews } from "./files.ts";
 import { openHost } from "./host.ts";
 import { listProjectSkills, loadProjectSkill } from "./project-skills.ts";
+import { Refusal } from "./refusal.ts";
 
 const mac = { skip: process.platform !== "darwin" || process.arch !== "arm64" };
 
@@ -30,6 +31,27 @@ test("project skill discovery shows only portable metadata and omits bundled nam
   skill("malformed", "---\nname: malformed\ndescription: [not closed\n---\n");
   skill("mismatch", "---\nname: different\ndescription: Not a portable layout\n---\n");
   assert.deepEqual(listProjectSkills(open()), [{ name: "writing", description: "Edit prose for clarity." }]);
+});
+
+test("loading a visible malformed skill gives a sanitized refusal", mac, t => {
+  const { skill, open } = fixture(t);
+  skill("malformed", "---\nname: malformed\ndescription: [private metadata\n---\nPrivate advice\n");
+  skill("mismatch", "---\nname: different\ndescription: Private metadata\n---\nPrivate advice\n");
+  const files = open();
+  assert.deepEqual(listProjectSkills(files), []);
+  for (const name of ["malformed", "mismatch"]) {
+    assert.throws(() => loadProjectSkill(files, name), error => {
+      assert.ok(error instanceof Refusal);
+      assert.deepEqual(error.toJSON(), {
+        kind: "refusal",
+        code: "skill-invalid",
+        reason: "SKILL.md has invalid front matter.",
+        next: "Fix the SKILL.md front matter: make name match its directory and provide a non-empty description of at most 1024 characters.",
+        evidence: undefined,
+      });
+      return true;
+    });
+  }
 });
 
 test("loading an exact skill name returns the complete Markdown body without hook declarations", mac, t => {

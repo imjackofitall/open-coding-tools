@@ -22,7 +22,10 @@ export type Notice = {
 export function statusLines(activity: Activity | undefined, access: string, columns: number, icons = false, meter?: Meter) {
   const lines = [activity ? icons ? marked(activity) : activity : ""];
   const gap = icons ? "  " : " | ";
-  const context = meter ? meter.contextTokens?.toLocaleString("en-AU") ?? "pending" : "no model";
+  const contextTokens = meter?.contextTokens;
+  const window = meter?.modelContextWindow;
+  const occupancy = contextTokens != null && window ? ` (${Math.round(contextTokens / window * 100)}%)` : "";
+  const context = (contextTokens?.toLocaleString("en-AU") ?? (meter ? "pending" : "no model")) + occupancy;
   const tokens = meter?.totalTokens.toLocaleString("en-AU") ?? "0";
   for (const part of [icons ? `◇ ${access}` : access, `Context: ${context}`, `${icons ? "∑ " : ""}Tokens: ${tokens}`]) {
     const prev = lines.at(-1)!;
@@ -37,6 +40,7 @@ const at = (row: number, column = 1) => `\x1b[${row};${column}H`;
 const reset = "\x1b[0m", clearRow = "\x1b[2K";
 const bodyTop = 3;
 const sitting = 0, walkFirst = 1;
+const compact = (columns: number, rows: number) => columns < 16 || rows < 8;
 const clip = (text: string, width: number) => inputWindow(text, 0, Math.max(1, width)).text;
 const graphemes = new Intl.Segmenter();
 
@@ -61,8 +65,8 @@ function inputWindow(line: string, cursor: number, width: number) {
 }
 
 export function terminalScreen(out: { columns: number; rows: number; write(text: string): unknown }, colours: SketchbookTerminalPalette,
-  { title, path, access, savedSignIn, mascot, badge }: { title: string; path: string; access: string; savedSignIn: boolean;
-    mascot: string; badge: string }) {
+  { title, path, access, savedSignIn, mascot, badge, hasWorked }: { title: string; path: string; access: string; savedSignIn: boolean;
+    mascot: string; badge: string; hasWorked: boolean }) {
   const paint = (colour: string, bold = false) => `\x1b[${bold ? 1 : 0};38;2;${colour};48;2;${colours.paper}m`;
   const foreground = (colour: string, bold = false) => `\x1b[${bold ? 1 : 0};38;2;${colour}m`;
   const paper = paint(colours.ink);
@@ -83,7 +87,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   let historyEnd: number | undefined;
   let notice: Notice | undefined;
   let welcome = true;
-  let worked = false, pose = sitting, badgeAt = "";
+  let worked = hasWorked, pose = sitting, badgeAt = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const clearBody = () => `${at(bodyTop)}\x1b[${bottom - bodyTop + 1}M`;
 
@@ -95,8 +99,9 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
 
   function replay() {
     const lines = transcript.layout(width);
-    const end = Math.min(historyEnd ?? lines.length, lines.length);
     const rows = bottom - bodyTop + 1;
+    const end = Math.min(lines.length, Math.max(rows, historyEnd ?? lines.length));
+    historyEnd = end < lines.length ? end : undefined;
     // Keep the newest row next to the composer; empty space belongs above it.
     let frame = "";
     for (let row = 0; row < rows; row++) {
@@ -157,24 +162,29 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     const columns = out.columns || 80, rows = out.rows || 24;
     const end = Math.max(bodyTop + 1, rows - 3 - footerRows);
     if (columns === width && rows === height && end === bottom) return false;
-    const heading = `${paper}${clearRow}${paint(colours.strongInk, true)} ${title}`;
-    out.write(`${bottom ? "" : "\x1b[?1049h"}\x1b[r\x1b[2J${at(1)}${heading}${at(2)}${paper}${clearRow} ${clip(path, columns - 2)}${reset}\x1b[${bodyTop};${end}r${at(bodyTop)}`);
+    const heading = `${paper}${clearRow}${paint(colours.strongInk, true)} ${clip(title, columns - 1)}${reset}`;
+    const body = compact(columns, rows) ? "\x1b[?25l" :
+      `${at(2)}${paper}${clearRow} ${clip(path, columns - 2)}${reset}\x1b[${bodyTop};${end}r${at(bodyTop)}`;
+    out.write(`${bottom ? "" : "\x1b[?1049h"}\x1b[r\x1b[2J${at(1)}${heading}${body}`);
     width = columns;
     height = rows;
     bottom = end;
     last = "";
+    cursor = "";
     shown = undefined;
-    drawBody();
+    if (!compact(columns, rows)) drawBody();
     return true;
   }
 
   function footer(activity: Activity, meter?: Meter, reserve = 0, progress?: string) {
     const columns = out.columns - 2 - reserve;
     const lines = statusLines(activity, access, columns, true, meter);
-    if (!busy(activity)) return lines.length <= out.rows - 6 ? lines : [marked(activity)];
+    const available = out.rows - 7;
+    if (!busy(activity)) return lines.length <= available ? lines : [marked(activity)];
+    if (available < 2) return [marked(activity)];
     const note = progress ? `${progress} · ${cancelHint}` : cancelHint;
     const hint = Bun.stringWidth(note) <= columns ? note : clip(cancelHint, columns);
-    if (lines.length + 1 > out.rows - 6) return [marked(activity), hint];
+    if (lines.length + 1 > available) return [marked(activity), hint];
     lines.push(hint);
     return lines;
   }
@@ -185,23 +195,29 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       if (!text) return;
       if (welcome) {
         welcome = false;
-        out.write(clearBody());
+        if (!compact(width, height)) out.write(clearBody());
       }
       if (transcript.append(kind, text, file)) historyEnd = undefined;
-      if (!notice && historyEnd === undefined) replay();
+      if (!notice && historyEnd === undefined && !compact(width, height)) replay();
     },
-    page(direction: -1 | 0 | 1) {
-      if (notice) return;
+    scroll(direction: -1 | 0 | 1, step = bottom - bodyTop + 1) {
+      if (notice || compact(width, height)) return;
       if (direction === 0 && historyEnd === undefined) return;
       const count = transcript.layout(width).length;
       const page = bottom - bodyTop + 1;
-      const end = direction === 0 ? count : Math.min(count, Math.max(page, (historyEnd ?? count) + direction * page));
+      const end = direction === 0 ? count : Math.min(count, Math.max(page, (historyEnd ?? count) + direction * step));
       if (end === (historyEnd ?? count)) return;
       historyEnd = end === count ? undefined : end;
       replay();
     },
     draw(activity: Activity, line: string, index: number, suggestions: readonly (readonly [string, string, string])[], meter?: Meter,
       nextNotice?: Notice, progress?: string) {
+      if (compact(out.columns, out.rows)) {
+        resize(0);
+        clearTimeout(timer);
+        badgeAt = "";
+        return;
+      }
       const menu = suggestions.slice(0, Math.max(0, Math.min(3, out.rows - 10)));
       const key = menu.map(([name]) => name).join(" ");
       const previousScene = badgeAt ? shown : undefined;
@@ -211,7 +227,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       worked ||= activity === "Working";
       if (notice) welcome = false;
       const parts = line.split("\n");
-      const scene = worked && !notice && out.columns >= 64 && out.rows >= 10 &&
+      const scene = worked && !notice && out.columns >= badgeWidth + 36 && out.rows >= 10 &&
         (activity === "Working" || activity === "Ready") ? activity : undefined;
       const lines = footer(activity, meter, scene ? badgeWidth + 2 : 0, progress);
       if (scene && lines.length === 1) lines.push("");
@@ -221,7 +237,6 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       inputRows = count;
       const resized = repaint && resize(lines.length + menu.length + count - 1);
       if (bodyChanged && !resized) drawBody();
-      if (height < 6) { clearTimeout(timer); badgeAt = ""; return; }
       const prefix = busy(activity) ? "" : "▎ ";
       let activeRow = 0, local = index;
       while (activeRow < parts.length - 1 && local > parts[activeRow]!.length) local -= parts[activeRow++]!.length + 1;

@@ -38,7 +38,7 @@ By default the current directory is read-only. Use `--workspace DIR` to choose a
 
 On panes at least 64 columns wide, a two-row Chipolata walks at the right of the status bar while Codex works, sits when Ready, and sleeps after 30 seconds idle. Typing wakes her. `REDUCE_MOTION=1` keeps the artwork still.
 
-The footer is the only place that shows current activity and cancellation. It switches to **Needs you** when sign-in is waiting for your browser. The composer stays empty while work is running.
+The footer is the only place that shows current activity and cancellation. It switches to **Needs you** when sign-in is waiting for your browser. The composer stays empty while work is running. The footer shows the context token count and, when the model window is known, the percentage of that window used, rounded to a whole percent.
 
 For full-colour pixels in Nodeterm, install [`ChipolataPixels.otf`](../jstack/mascot/term/ChipolataPixels.otf), append `"Chipolata Mascot"` to the project's terminal font stack, then switch away from the project and back before launching with `CHIPOLATA_PIXEL_BADGE=1`. Leave the flag unset on terminals without the font.
 
@@ -46,7 +46,7 @@ Python, JavaScript, TypeScript and markup code fences use SynthWave ’84 colour
 
 Use `/help` for the current command list. `/ls` lists visible paths; `/search TEXT` and `/read PATH[:FIRST-LAST]` show text and edit anchors. `/new` starts a file. `/run COMMAND` runs a command you enter yourself inside the host sandbox. To let Codex verify a change, repeat `--check 'NAME=COMMAND'` at launch (or use one unnamed check). All authorised checks must pass after the last save. Repeat `--check-path PATH` to narrow which workspace-relative files or directory trees count towards check freshness. This does not expand write access or restrict what the existing sandbox lets a check read. `/log` opens the latest retained check; `/log ID stdout|stderr FIRST LAST` reads a specific range.
 
-`/session` shows the current ID. `--resume ID` reopens it with the same workspace and grant, and refuses when a write may have been interrupted. `--inspect ID` reads the versioned JSON Lines journal. `--metrics ID` reports observed Codex usage and tokens per verified task, not billing or estimated savings. These records and retained check logs are private under `$HOME/.chipolata-sessions`; do not include secrets in prompts or check output.
+`/session` shows the current ID. `--resume ID` reopens it with the same workspace and grant, and refuses when a write may have been interrupted. `--inspect ID` reads the versioned JSON Lines journal. `--metrics ID` reports observed Codex usage, latest and peak context token observations, and tokens per verified task, not billing or estimated savings. These records and retained check logs are private under `$HOME/.chipolata-sessions`; do not include secrets in prompts or check output.
 
 `/grant` shows the workspace, write scopes, authorised check names and what the checks cover. It does not show command text. `/rules [PATH]` shows which rule files apply, their scope and why they were loaded. `/skills [NAME]` lists or reads portable skills. `/ponytail [lite|full|ultra]` changes the guidance level without changing the grant. Use `--task TEXT` to start a task in the interactive terminal using saved sign-in. The pinned Codex version does not report the remaining token quota required by unattended `--prompt` mode, so that mode refuses to start a model turn.
 

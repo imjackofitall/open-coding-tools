@@ -48,6 +48,14 @@ function python(source: string) {
   });
 }
 
+function shell(source: string) {
+  // shortcut: lexical highlighting only; use a shell parser if heredocs or nested expansions need highlighting.
+  return source.replace(/\\[\s\S]|("(?:\\[\s\S]|[^"\\])*(?:"|$)|'[^']*(?:'|$))|((?<![^\s;|&()<>])#[^\n]*)|(\$(?:\{[^}\n]+\}|[a-zA-Z_]\w*|[\d@*#?$!_-]))|(?<![^\s;|&()<>])(?:if|then|elif|else|fi|for|in|do|done|while|until|case|esac|select|function|time|coproc|!)(?![^\s;|&()<>])/g,
+    (part, string, comment, variable) => part.startsWith("\\") ? part :
+      token(string ? part.replaceAll("\n", "\n" + fg(synth.string)) : part,
+        string ? synth.string : comment ? synth.comment : variable ? synth.pink : synth.keyword));
+}
+
 function syntax(line: string, language: string) {
   if (/^(?:html|xml|svg)$/i.test(language)) {
     return line.replace(/<[/!]?[a-z](?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, tag =>
@@ -79,9 +87,10 @@ export function conversation(colours: SketchbookTerminalPalette) {
       const lang = clean(meta?.language ?? "").trim().split(/\s+/, 1)[0] ?? "";
       const isPython = /^(?:python3?|py)$/i.test(lang);
       const source = clean(text).replace(/\n$/, "");
-      const lines = (isPython ? python(source) : source).split("\n");
+      const isShell = /^(?:bash|sh|shell)$/i.test(lang);
+      const lines = (isPython ? python(source) : isShell ? shell(source) : source).split("\n");
       return `${fg(synth.pink)}┌─${lang ? ` ${lang}` : ""}${reset}\n${lines.map(line =>
-        `${fg(synth.pink)}│${reset}${codePaper}${codeInk} ${isPython ? line : lang === "diff" ? diffLine(line) : syntax(line, lang)}${reset}`).join("\n")}\n\n`;
+        `${fg(synth.pink)}│${reset}${codePaper}${codeInk} ${isPython || isShell ? line : lang === "diff" ? diffLine(line) : syntax(line, lang)}${reset}`).join("\n")}\n\n`;
     },
     listItem: (text: string, meta: { ordered: boolean; index: number; start?: number; depth: number }) =>
       `${"  ".repeat(meta.depth)}${meta.ordered ? `${(meta.start ?? 1) + meta.index}.` : "•"} ${text.trimEnd()}\n`,

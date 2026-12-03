@@ -81,5 +81,6 @@ export function checkPreview(output: CheckOutput, logs?: CheckLogs) {
   return {
     status: output.status, stdoutTail: stdout.slice(-1600), stderrTail: stderr.slice(-1600), log,
     ...(output.status !== 0 && stderr.length > 1600 ? { stderrHead: stderr.slice(0, 400) } : {}),
+    ...(output.status !== 0 && !output.stderr && stdout.length > 1600 ? { stdoutHead: stdout.slice(0, 400) } : {}),
   };
 }

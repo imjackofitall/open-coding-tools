@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Refusal } from "./refusal.ts";
-import { sessionRun } from "./session-run.ts";
+import { sessionMetrics, sessionRun } from "./session-run.ts";
 import { inspectSession, openSession, type SessionOptions } from "./session-store.ts";
 
 const mac = { skip: process.platform !== "darwin" };
@@ -77,6 +77,29 @@ test("resumes the same session with completed conversation, not tool data", mac,
   assert.deepEqual(resumed.recent.find(event => event.type === "tool" && event.name === "run_check"), saved);
   const journal = readFileSync(join(options.directory, `${id}.jsonl`), "utf8");
   assert.doesNotMatch(journal, /not-journalled|workspace-write and a fixed check/);
+});
+
+test("observed context metrics", mac, t => {
+  const options = fixture(t);
+  const session = openSession(options);
+  t.after(() => session.close());
+  const metrics = () => sessionMetrics(inspectSession(options.directory, session.id).events);
+
+  assert.equal(metrics().latestContextTokens, null);
+  assert.equal(metrics().peakContextTokens, null);
+
+  session.append({ type: "prompt", text: "Review one.ts" });
+  session.append({ type: "usage", contextTokens: 80, totalTokens: 100 });
+  session.append({ type: "usage", contextTokens: 40, totalTokens: 150 });
+  assert.equal(metrics().latestContextTokens, 40);
+  assert.equal(metrics().peakContextTokens, 80);
+
+  session.append({ type: "usage", contextTokens: null, totalTokens: 150 });
+  session.append({ type: "outcome", status: "completed", verification: "passed" });
+  assert.deepEqual(metrics(), {
+    reportedTokens: 150, verifiedTasks: 1, tokensPerVerifiedTask: 150,
+    latestContextTokens: null, peakContextTokens: 80,
+  });
 });
 
 test("keeps legacy v1 plate records readable", mac, t => {
