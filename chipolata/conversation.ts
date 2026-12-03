@@ -1,0 +1,161 @@
+import { stripVTControlCharacters } from "node:util";
+import { synthwave84, type SketchbookTerminalPalette } from "../packages/design/kit/terminal.ts";
+
+type MarkdownCallbacks = Partial<Record<"text" | "heading" | "paragraph" | "strong" | "emphasis" | "codespan" | "list" | "blockquote" | "td" | "th" | "tr", (text: string) => string>> & {
+  code(text: string, meta?: { language?: string }): string;
+  listItem(text: string, meta: { ordered: boolean; index: number; start?: number; depth: number }): string;
+  link(text: string, meta: { href: string }): string;
+};
+declare const Bun: {
+  stringWidth(text: string): number;
+  wrapAnsi(text: string, columns: number, options: { hard: boolean; trim: boolean }): string;
+  markdown: { render(text: string, callbacks: MarkdownCallbacks, options: { noHtmlBlocks: boolean; noHtmlSpans: boolean }): string };
+};
+
+export type Message = "prompt" | "reply" | "tool" | "diff" | "rule" | "ponytail" | "lint" | "check" | "refusal" | "output";
+export type FileCall = { action: "Read" | "Searched" | "Listed" | "Loaded" | "Saved"; path: string; tail: string };
+type Block = { kind: Message; text: string; first: number; file?: FileCall };
+const titles = { prompt: "You", reply: "Chipolata", tool: "", diff: "", rule: "◆ Rule guard", ponytail: "◆ Ponytail · Full",
+  lint: "◆ TypeScript", check: "◆ Verification", refusal: "", output: "" };
+const clean = (text: string) => stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").replaceAll("\t", "    ");
+const fg = (colour: string) => `\x1b[38;2;${colour}m`;
+const reset = "\x1b[0m";
+const synth = synthwave84;
+const codeInk = fg(synth.text);
+const codePaper = `\x1b[48;2;${synth.paper}m`;
+const token = (text: string, colour: string) => `${fg(colour)}${text}${codeInk}`;
+
+function diffLine(line: string) {
+  const colour = /^\+(?!\+\+ )/.test(line) ? synth.add : /^-(?!-- )/.test(line) ? synth.remove : undefined;
+  return colour ? `${fg(colour)}${line}${reset}` : line;
+}
+
+function syntax(line: string, language: string) {
+  if (/^(?:html|xml|svg)$/i.test(language)) {
+    return line.replace(/<[/!]?[a-z](?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, tag =>
+      tag.replace(/(<[/!]?)([\w:-]+)|"[^"]*"|'[^']*'|[\w:-]+(?=\s*=)|\/?>/g,
+        (part, open?: string, name = "") => open ? token(open, synth.bracket) + token(name, synth.tag) :
+          token(part, /^["']/.test(part) ? synth.string : part.endsWith(">") ? synth.bracket : synth.keyword)));
+  }
+  if (/^(?:js|jsx|ts|tsx|javascript|typescript|json|css)$/i.test(language)) {
+    return line.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:const|let|function|return|import|export|from|await|async|if|else|type|interface|class|new)\b|\b(?:\d+(?:\.\d+)?|true|false|null)\b/g,
+      part => token(part, /^["'`]/.test(part) ? synth.string : /^(?:\d|true$|false$|null$)/.test(part) ? synth.pink : synth.keyword));
+  }
+  return line;
+}
+
+export function conversation(colours: SketchbookTerminalPalette) {
+  const blocks: Block[] = [];
+  const rows: string[] = [];
+  let rendered = 0, width = 0, size = 0, omitted = false;
+  const sky = fg(colours.sky), mint = fg(colours.mint), lilac = fg(colours.lilac), soft = fg(colours.ink);
+  const shadow = fg(colours.paperDeep);
+  const markdown = {
+    text: clean,
+    heading: (text: string) => `\x1b[1m${sky}${text}${reset}\n\n`,
+    paragraph: (text: string) => `${text}\n\n`,
+    strong: (text: string) => `\x1b[1m${text}\x1b[22m`,
+    emphasis: (text: string) => `\x1b[3m${text}\x1b[23m`,
+    codespan: (text: string) => `${fg(synth.pink)}${clean(text)}\x1b[39m`,
+    code: (text: string, meta?: { language?: string }) => {
+      const lang = clean(meta?.language ?? "").trim().split(/\s+/, 1)[0] ?? "";
+      const lines = clean(text).replace(/\n$/, "").split("\n");
+      return `${fg(synth.pink)}┌─${lang ? ` ${lang}` : ""}${reset}\n${lines.map(line =>
+        `${fg(synth.pink)}│${reset}${codePaper}${codeInk} ${lang === "diff" ? diffLine(line) : syntax(line, lang)}${reset}`).join("\n")}\n\n`;
+    },
+    listItem: (text: string, meta: { ordered: boolean; index: number; start?: number; depth: number }) =>
+      `${"  ".repeat(meta.depth)}${meta.ordered ? `${(meta.start ?? 1) + meta.index}.` : "•"} ${text.trimEnd()}\n`,
+    list: (text: string) => `${text}\n`,
+    blockquote: (text: string) => `${soft}${text.trimEnd().split("\n").map(line => `│ ${line}`).join("\n")}${reset}\n\n`,
+    td: (text: string) => `${text}  │  `,
+    th: (text: string) => `\x1b[1m${text}\x1b[22m  │  `,
+    tr: (text: string) => `${text}\n`,
+    link: (text: string, { href }: { href: string }) => text === href ? text : `${text} (${clean(href)})`,
+  };
+
+  function bubble(kind: "prompt" | "rule" | "ponytail" | "lint" | "check", text: string) {
+    const prompt = kind === "prompt";
+    const title = titles[kind];
+    const tint = prompt ? colours.sky : kind === "check" && /^[^\n]* passed\./.test(text) ? colours.mint : colours.lilac;
+    const fill = `${fg(colours.inkOnPastel)}\x1b[48;2;${tint}m`;
+    const lines = Bun.wrapAnsi(clean(text).replace(/\n+$/, ""), Math.max(3, Math.floor(width * 0.72) - 2),
+      { hard: true, trim: false }).split("\n");
+    const inner = lines.reduce((max, line) => Math.max(max, Bun.stringWidth(line)), Bun.stringWidth(title));
+    const left = " ".repeat(prompt ? width - inner - 5 : 1);
+    rows.push(`${left} ${fg(tint)}\x1b[1m${title}${reset}`);
+    for (const [i, line] of lines.entries()) {
+      const padding = " ".repeat(inner - Bun.stringWidth(line));
+      rows.push(`${left}${fill}${!prompt && i === 0 ? "\x1b[1m" : ""} ${line}${padding} ${reset}${shadow}▌${reset}`);
+    }
+    rows.push(`${left} ${shadow}${"▀".repeat(inner + 2)}${reset}`);
+  }
+
+  function fileCall({ action, path, tail }: FileCall) {
+    const tint = action === "Saved" ? colours.mint : action === "Read" ? colours.sky : colours.lilac;
+    const plainPath = clean(path);
+    const split = plainPath.lastIndexOf("/", plainPath.endsWith("/") ? plainPath.length - 2 : undefined) + 1;
+    const tag = `${fg(colours.inkOnPastel)}\x1b[1;48;2;${tint}m ${action} ${reset}`;
+    return `${tag}${soft}${plainPath.slice(0, split)}${fg(tint)}\x1b[1m${plainPath.slice(split)}\x1b[22m${soft}${clean(tail)}${reset}`;
+  }
+
+  function layout(columns: number) {
+    if (columns !== width) {
+      width = columns;
+      rendered = 0;
+      rows.length = 0;
+    }
+    if (!rendered && omitted) rows[0] = ` ${soft}[Earlier output omitted]${reset}`;
+    for (; rendered < blocks.length; rendered++) {
+      const block = blocks[rendered]!;
+      block.first = rows.length;
+      const { kind, text, file } = block;
+      if (!file && kind !== "diff" && blocks[rendered - 1]?.file) rows.push("");
+      const rule = kind === "rule" || kind === "ponytail" || kind === "lint" || kind === "check";
+      if ((kind === "prompt" && width >= 8) || (rule && width >= 20)) {
+        bubble(kind, text);
+      } else {
+        if (titles[kind]) rows.push(` ${kind === "reply" ? mint : rule ? lilac : sky}\x1b[1m${titles[kind]}${reset}`);
+        let body = file ? fileCall(file) :
+          kind === "reply" ? Bun.markdown.render(text, markdown, { noHtmlBlocks: true, noHtmlSpans: true }) : clean(text);
+        if (kind === "tool" && !file) body = `${soft}· ${body}${reset}`;
+        if (kind === "diff") body = body.split("\n").map(diffLine).join("\n");
+        if (kind === "refusal") body = `${lilac}${body}${reset}`;
+        for (const line of Bun.wrapAnsi(body.replace(/\n+$/, ""), Math.max(1, width - 3), { hard: true, trim: false }).split("\n")) {
+          rows.push(` ${line}${reset}`);
+        }
+      }
+      if (!file) rows.push("");
+    }
+    return rows;
+  }
+
+  return {
+    get empty() { return blocks.length === 0; },
+    append(kind: Message, text: string, file?: FileCall) {
+      if (!text) return false;
+      const last = blocks.at(-1);
+      if (last && last.kind === kind && (kind === "reply" || kind === "output")) {
+        last.text += text;
+        if (rendered === blocks.length) { rendered--; rows.length = last.first; }
+      } else {
+        blocks.push({ kind, text, first: 0, file });
+      }
+      size += text.length;
+      if (size <= 2_000_000) return false;
+      let drop = 0;
+      while (drop < blocks.length - 1 && size > 1_000_000) size -= blocks[drop++]!.text.length;
+      if (drop) blocks.splice(0, drop);
+      if (size > 1_000_000) {
+        blocks[0]!.text = blocks[0]!.text.slice(-1_000_000);
+        size = blocks[0]!.text.length;
+      }
+      rows.length = rendered = 0;
+      omitted = true;
+      return true;
+    },
+    layout,
+    plain() {
+      return blocks.map(({ kind, text }) => `${titles[kind] ? `${titles[kind]}\n` : ""}${text.replace(/\n+$/, "")}\n`).join("\n");
+    },
+  };
+}

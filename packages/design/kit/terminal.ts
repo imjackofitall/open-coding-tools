@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 export type SketchbookTerminalPalette = {
-  paper: string; ink: string; strongInk: string; rail: string;
+  paper: string; paperDeep: string; ink: string; inkOnPastel: string; strongInk: string; rail: string;
   mint: string; lilac: string; sky: string;
 };
 
@@ -19,7 +19,9 @@ export function sketchbookDark(): SketchbookTerminalPalette {
 
   return {
     paper: rgb(dark, "paper"),
+    paperDeep: rgb(dark, "paper-deep"),
     ink: rgb(dark, "ink-soft"),
+    inkOnPastel: rgb(docs, "ink-on-pastel"),
     strongInk: rgb(dark, "ink"),
     rail: rgb(dark, "ink-faint"),
     mint: rgb(palette, "mint"),
@@ -27,3 +29,10 @@ export function sketchbookDark(): SketchbookTerminalPalette {
     sky: rgb(palette, "sky"),
   };
 }
+
+// SynthWave ’84 token colours, without the editor's optional glow.
+export const synthwave84 = {
+  paper: "38;35;53", text: "255;255;255", pink: "255;126;219",
+  bracket: "54;249;246", tag: "114;241;184", keyword: "254;222;93", string: "255;139;57",
+  add: "9;247;160", remove: "254;68;80",
+} as const;

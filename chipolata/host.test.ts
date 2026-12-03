@@ -10,6 +10,11 @@ import type { Envelope } from "../jstack/cli/jstack.ts";
 import { EVENTS, SENT } from "../jstack/executive-chef/kitchen.ts";
 import { policy } from "../jstack/runtimes/omp/nodeterm-status.ts";
 import { openHost } from "./host.ts";
+import { sessionMetrics } from "./session-run.ts";
+import { runStation } from "./station-run.ts";
+import { openSubscription } from "./subscription.ts";
+import type { SessionRecord } from "./session-store.ts";
+import type { Provider } from "./turn.ts";
 
 const mac = { skip: process.platform !== "darwin" || process.arch !== "arm64" };
 const bun = realpathSync(process.execPath);
@@ -88,11 +93,15 @@ test("even a read-only command cannot read host secrets or write back to the pro
   const secret = join(root, "credential");
   writeFileSync(secret, "fixture token");
   writeFileSync(join(workspace, ".ENV.local"), "another token");
+  const profile = join(workspace, ".chipolata-codex");
+  mkdirSync(profile);
+  writeFileSync(join(profile, "auth.json"), "fixture subscription token");
   writeFileSync(join(workspace, "file.txt"), "original");
   symlinkSync(secret, join(workspace, "alias"));
   const host = openHost({ root: workspace, mode: "read-only" });
   assert.throws(() => host.write("file.txt", "no", null), /read-only/);
   assert.throws(() => host.read("alias"), /linked path/);
+  assert.throws(() => host.read(".chipolata-codex/auth.json"), /protected/iu);
   const previous = process.env.OPENAI_API_KEY;
   process.env.OPENAI_API_KEY = "synthetic-fixture-key";
   try {
@@ -106,7 +115,7 @@ test("even a read-only command cannot read host secrets or write back to the pro
   const normal = await host.run(["/bin/bash", "-c", 'printf ok >"$TMPDIR/check" && /bin/cat "$TMPDIR/check"']);
   assert.equal(normal.status, 0, normal.stderr);
   assert.equal(normal.stdout, "ok");
-  for (const path of [secret, "alias", ".ENV.local", `/System/Volumes/Data${secret}`]) {
+  for (const path of [secret, "alias", ".ENV.local", ".chipolata-codex/auth.json", `/System/Volumes/Data${secret}`]) {
     const result = await host.run(["/bin/cat", path]);
     assert.notEqual(result.status, 0, path);
     assert.equal(result.stdout, "", path);
@@ -270,7 +279,7 @@ test("only the exact checked station commit can reach the real jstack pass consu
   await assert.rejects(host.handIn(main), /not the current station head/);
   await assert.rejects(host.handIn("pass"), /full commit ID/);
   await assert.rejects(openHost(grant).handIn(redHead), /authorised check/);
-  assert.throws(() => openHost({ root: workspace, mode: "workspace-write" }).write(`${EVENTS}/${slice}.json`, '{"result":"pass"}', null), /Protected workspace path/);
+  assert.throws(() => openHost({ root: workspace, mode: "workspace-write" }).write(`${EVENTS}/${slice}.json`, '{"result":"pass"}', null), { code: "file-refused" });
   assert.equal(existsSync(passFile), false);
 
   const green = commit("feat(app): ready candidate");
@@ -281,6 +290,8 @@ test("only the exact checked station commit can reach the real jstack pass consu
   await assert.rejects(host.handIn(greenHead), /lease no longer belongs to/);
   assert.equal(existsSync(passFile), false);
   const next = openHost({ ...grant, holder: "cook-b", check });
+  await assert.rejects(next.handIn(greenHead, AbortSignal.abort()), { code: "hand-in-cancelled" });
+  assert.equal(existsSync(passFile), false);
   const pass = await next.handIn(greenHead);
   assert.deepEqual(JSON.parse(readFileSync(passFile, "utf8")), pass);
   assert.equal(pass.commit, greenHead);
@@ -288,4 +299,67 @@ test("only the exact checked station commit can reach the real jstack pass consu
   assert.equal(git(workspace, "rev-parse", "main"), main);
   await assert.rejects(next.handIn(greenHead), /EEXIST/);
   assert.deepEqual(JSON.parse(readFileSync(passFile, "utf8")), pass);
+});
+
+test("a coding session plates only after the real jstack commit and protected recheck", { ...mac, timeout: 55_000 }, async t => {
+  const { workspace, slice, station, cli, grant } = leased(t);
+  const directory = mkdtempSync("/private/tmp/chipolata-station-sessions-");
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const hooks = fileURLToPath(new URL("../jstack/git-hooks", import.meta.url));
+  git(workspace, "config", "core.hooksPath", hooks);
+  mkdirSync(join(workspace, SENT), { recursive: true });
+  writeFileSync(join(workspace, SENT, `${slice}.md`), "Owns: file.txt\n");
+  const base = git(workspace, "rev-parse", "main");
+  const check = ["/usr/bin/grep", "-qx", "ready", "file.txt"];
+  const active = new AbortController();
+  const scripted: Provider = async ({ onTool, onText }) => {
+    const page = JSON.parse((await onTool("read_file", { path: "file.txt", first: 1, last: 1 })).text);
+    const edit = await onTool("edit_file", { path: "file.txt", tag: page.tag, first: 1, last: 1, insert: false, replacement: "ready" });
+    assert.equal(edit.success, true, edit.text);
+    assert.equal(JSON.parse((await onTool("run_check", {})).text).status, 0);
+    onText("Verification: passed");
+  };
+  const live = process.env.CHIPOLATA_LIVE_STATION === "1" ? await openSubscription(station) : undefined;
+  try {
+    await live?.login(active.signal);
+    const events: SessionRecord[] = [];
+    const pass = await runStation({
+      grant: { ...grant, check }, provider: live?.turn ?? scripted, directory, signal: active.signal, maxTokens: 30_000,
+      prompt: "Set the single line in file.txt to ready, using the file edit tool. Run the authorised run_check afterwards. Do not edit any other file.",
+      sink: { text() {}, tool() {}, usage() {} }, emit: event => events.push(event),
+      commit() {
+        const result = cli(["commit", "apply", "--plan", "-"], station,
+          JSON.stringify({ commits: [{ message: "feat(app): mark station ready", paths: ["file.txt"] }] }),
+          { COOK_SLICE: slice, COOK_ORCH: join(workspace, ".scratch/orchestration") });
+        assert.equal(result.exit, 0, JSON.stringify(result.errors));
+        return git(station, "rev-parse", "HEAD");
+      },
+    });
+    assert.equal(readFileSync(join(station, "file.txt"), "utf8"), "ready\n");
+    assert.equal(git(workspace, "rev-parse", "main"), base);
+    assert.equal(policy("cook", true, "fixture", { kind: "shutdown", slice, pass })?.outcome?.status, "succeeded");
+    const event = events.at(-1);
+    assert.ok(event?.type === "plate" && event.status === "passed" && event.commit === pass.commit);
+    if (live) {
+      const metrics = sessionMetrics(events);
+      assert.ok(metrics.reportedTokens > 0 && metrics.verifiedTasks === 1, JSON.stringify(metrics));
+      process.stdout.write(`Live Codex plate accepted: ${pass.commit}; main unchanged. ${metrics.tokensPerVerifiedTask} reported tokens per verified task.\n`);
+    }
+  } finally { await live?.close(); }
+});
+
+test("a station change after its check prevents the cook from requesting a commit", mac, async t => {
+  const { workspace, slice, station, grant } = leased(t);
+  const directory = join(workspace, "sessions");
+  const check = ["/usr/bin/grep", "-qx", "main", "file.txt"];
+  await assert.rejects(runStation({
+    grant: { ...grant, check }, directory, signal: new AbortController().signal, maxTokens: 30_000,
+    prompt: "Run the assigned check.", sink: { text() {}, tool() {}, usage() {} },
+    async provider({ onTool }) {
+      assert.equal(JSON.parse((await onTool("run_check", {})).text).status, 0);
+      writeFileSync(join(station, "file.txt"), "changed by another editor\n");
+    },
+    commit() { assert.fail("The unverified working tree must not be committed"); },
+  }), /working tree did not pass its approved check/);
+  assert.equal(existsSync(join(workspace, EVENTS, `${slice}.json`)), false);
 });

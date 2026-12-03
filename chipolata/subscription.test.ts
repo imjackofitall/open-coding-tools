@@ -1,0 +1,440 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { fileViews } from "./files.ts";
+import { openHost } from "./host.ts";
+import { openSubscription, type Subscription } from "./subscription.ts";
+import { codingSession, type Meter, type Provider } from "./turn.ts";
+
+const authUrl = "https://auth.openai.com/oauth/authorize?state=fixture";
+const tool = { type: "function", name: "read_file", description: "Read a protected file", inputSchema: { type: "object" } } as const;
+const args = { path: "main.ts" };
+const result = { text: "protected excerpt", success: true };
+const signal = new AbortController().signal;
+const task = { prompt: "Read main.ts", instructions: "Use only protected tools", tools: [tool], signal,
+  onText() {}, onUsage() {}, async onTool() { throw new Error("An unexpected tool call reached the host"); },
+} satisfies Parameters<Provider>[0];
+
+const failureCodes = { unauthorized: "codex-auth", rateLimitExceeded: "codex-quota", contextWindowExceeded: "codex-context" };
+const budgetCodes = {
+  "budget-unknown": "codex-budget-unknown",
+  "budget-rounded": "codex-budget-unknown",
+  "budget-unavailable": "codex-budget-unknown",
+  "budget-exhausted": "codex-budget-exhausted",
+  "budget-rate-limit": "codex-budget-rate-limit",
+} as const;
+type Mode = "chatgpt" | "spoofed-url" | "api-account" | "unsafe-thread" | "interrupt" | "unconfirmed-interrupt"
+  | "rollover" | "rollover-overflow" | "unknown-window" | "reactive-rule" | "reactive-repeat" | "reactive-unconfirmed"
+  | keyof typeof failureCodes | keyof typeof budgetCodes;
+function fixture(t: TestContext, mode: Mode = "chatgpt", saved = false) {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "chipolata-subscription-test-"));
+  const workspace = join(root, "workspace");
+  const bin = join(root, "bin");
+  const link = join(root, "outside-link");
+  const log = join(root, "transcript.jsonl");
+  const script = join(root, "server.cjs");
+  const quote = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
+  mkdirSync(workspace);
+  const profile = join(root, ".chipolata-codex");
+  if (saved) {
+    mkdirSync(profile, { mode: 0o700 });
+    writeFileSync(join(profile, "auth.json"), "fixture credentials", { mode: 0o600 });
+  }
+  mkdirSync(bin);
+  symlinkSync(workspace, link);
+  writeFileSync(join(workspace, "codex"), "#!/bin/sh\nexit 97\n", { mode: 0o700 });
+  writeFileSync(join(bin, "codex"), `#!/bin/sh\nexec ${quote(process.execPath)} ${"bun" in process.versions ? "--config=/dev/null --no-env-file --no-install " : ""}${quote(script)} "$@"\n`, { mode: 0o700 });
+  const env = { PATH: ["relative/path", workspace, link, bin].join(delimiter), HOME: root, TMPDIR: root, CODEX_HOME: workspace,
+    OPENAI_API_KEY: "not-for-codex", CODEX_APP_SERVER_TEST_USER_CONFIG_FILE: "not-for-codex", HTTPS_PROXY: "not-for-codex" };
+  const oldEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  let subscription: Subscription | undefined;
+  t.after(async () => {
+    try { await subscription?.close(); }
+    finally {
+      for (const [key, value] of Object.entries(oldEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  writeFileSync(script, `
+const { appendFileSync, statSync } = require('node:fs');
+const { createInterface } = require('node:readline');
+const mode = ${JSON.stringify(mode)};
+const failures = ${JSON.stringify(failureCodes)};
+const argv = process.argv.slice(2);
+if (argv[0] === '--version') { console.log('codex-cli 0.172.0'); process.exit(0); }
+const trace = message => appendFileSync(${JSON.stringify(log)}, JSON.stringify(message) + '\\n');
+const send = (...messages) => process.stdout.write(messages.map(message => JSON.stringify(message) + '\\n').join(''));
+const cwd = process.cwd();
+trace({ startup: { argv, env: process.env, cwd, mode: statSync(cwd).mode & 0o777 } });
+let signedIn = ${saved};
+let count = 0;
+let threadCount = 0;
+let threadId;
+const turn = (id, status) => ({ id, status, items: [], itemsView: 'notLoaded', rootTurnId: null, error: null,
+  startedAt: null, completedAt: null, durationMs: null });
+const notification = (method, params) => ({ method, params });
+const complete = (id, status = 'completed') => notification('turn/completed', { threadId, turn: turn(id, status) });
+const tokens = totalTokens => ({ totalTokens, inputTokens: totalTokens - 1, outputTokens: 1,
+  cachedInputTokens: 0, cacheWriteInputTokens: 0, reasoningOutputTokens: 0 });
+const delta = (turnId, delta) => notification('item/agentMessage/delta', { threadId, turnId, itemId: 'message-1', delta });
+const dynamic = (id, turnId, callId, fields = {}) => ({ id, method: 'item/tool/call', params: {
+  threadId, turnId, callId, namespace: null, tool: 'read_file', arguments: ${JSON.stringify(args)}, ...fields,
+} });
+const create = (id, turnId, path) => dynamic(id, turnId, id, { tool: 'create_file', arguments: { path, text: 'saved\\n' } });
+const forbidden = turnId => send(delta(turnId, '\\n+++ b/AG'), delta(turnId, 'ENTS.md\\n'),
+  create('queued-' + turnId, turnId, 'not-dispatched.txt'));
+createInterface({ input: process.stdin }).on('line', line => {
+  const call = JSON.parse(line);
+  trace(call);
+  const { id, method, params } = call;
+  const reply = result => send({ id, result });
+  switch (method) {
+    case 'initialize': reply({ userAgent: 'fixture', codexHome: cwd, platformFamily: 'unix', platformOs: process.platform }); break;
+    case 'initialized': break;
+    case 'account/read': reply({ requiresOpenaiAuth: true, userId: null, workspaceRouting: null, account: signedIn
+      ? mode === 'api-account' ? { type: 'apiKey' } : { type: 'chatgpt', email: null, planType: 'plus', workspaceName: null }
+      : null }); break;
+    case 'account/rateLimits/read': {
+      if (mode === 'budget-unavailable') {
+        send({ id, error: { code: -32603, message: 'wont-echo-this' } });
+        break;
+      }
+      const exhausted = mode === 'budget-exhausted';
+      const limited = mode === 'budget-rate-limit';
+      const rateLimits = {
+        limitId: 'codex', limitName: null, normalModelSlug: null,
+        primary: { usedPercent: limited || mode === 'budget-rounded' ? 100 : 0, windowDurationMins: 300, resetsAt: null },
+        secondary: null, credits: { hasCredits: !exhausted, unlimited: false, balance: exhausted ? '0' : '500' },
+        individualLimit: null, spendControlReached: null, planType: 'plus',
+        rateLimitReachedType: exhausted ? 'workspace_member_credits_depleted' : limited ? 'rate_limit_reached' : null,
+      };
+      reply({ ordinaryUsageAllowed: !exhausted && !limited, rateLimits, rateLimitsByLimitId: { codex: rateLimits },
+        accountId: null, rateLimitResetCredits: { availableCount: 1, credits: null }, rateLimitUpsell: null });
+      break;
+    }
+    case 'account/login/start': {
+      signedIn = true;
+      send({ id, result: { type: 'chatgpt', loginId: 'current', authUrl: mode === 'spoofed-url'
+        ? 'https://auth.openai.com.example.test/oauth?private=redact-this' : ${JSON.stringify(authUrl)} } },
+      notification('account/login/completed', { loginId: 'stale', success: false, error: 'not this login', onboardingEntrypoint: null }),
+      notification('account/login/completed', { loginId: 'current', success: true, error: null, onboardingEntrypoint: null }));
+      break;
+    }
+    case 'config/read': reply({ config: { mcp_servers: {} }, origins: {}, layers: null }); break;
+    case 'thread/start':
+      threadId = 'thread-' + ++threadCount;
+      reply({ thread: { id: threadId, cwd, environments: [], ephemeral: true }, cwd,
+        model: 'fixture-default', modelProvider: 'openai', approvalPolicy: 'never', approvalsReviewer: 'user',
+        runtimeWorkspaceRoots: [], instructionSources: [], disabledPluginIds: [], serviceTier: null,
+        activePermissionProfile: null, reasoningEffort: null, multiAgentMode: 'explicitRequestOnly',
+        sandbox: { type: 'readOnly', networkAccess: mode === 'unsafe-thread' } });
+      break;
+    case 'thread/unsubscribe': reply({ status: 'unsubscribed' }); break;
+    case 'turn/start': {
+      const turnId = 'turn-' + ++count;
+      if (mode.startsWith('rollover') || mode === 'unknown-window') {
+        const last = [700, 800, 40, 45][count - 1];
+        const total = (threadCount === 1 ? [1000, 1800, 1840, 1885] : [0, 0, 40, 85])[count - 1];
+        const window = mode === 'unknown-window' ? null : threadCount === 1 ? 1000 : 2000;
+        const usage = notification('thread/tokenUsage/updated', { threadId, turnId,
+          tokenUsage: { last: { ...tokens(last), cachedInputTokens: 5, cacheWriteInputTokens: 2, reasoningOutputTokens: 1 },
+            total: tokens(total), modelContextWindow: window } });
+        const final = mode === 'rollover-overflow' && count === 3
+          ? notification('turn/completed', { threadId, turn: { ...turn(turnId, 'failed'), error: {
+            codexErrorInfo: 'contextWindowExceeded', message: 'private details', additionalDetails: null, misalignment: null,
+          } } })
+          : complete(turnId);
+        send({ id, result: { turn: turn(turnId, 'inProgress') } }, usage, final);
+        break;
+      }
+      if (mode.startsWith('reactive-')) {
+        reply({ turn: turn(turnId, 'inProgress') });
+        if (count === 1) send(create('kept', turnId, 'kept.txt'));
+        else if (mode === 'reactive-repeat') forbidden(turnId);
+        else send(create('corrected', turnId, 'corrected.txt'));
+        break;
+      }
+      if (mode.endsWith('interrupt')) { send({ id, result: { turn: turn(turnId, 'inProgress') } }, delta(turnId, 'working')); break; }
+      if (Object.hasOwn(failures, mode)) {
+        send({ id, result: { turn: turn(turnId, 'inProgress') } }, notification('turn/completed', { threadId,
+          turn: { ...turn(turnId, 'failed'), error: {
+            codexErrorInfo: mode, message: 'wont-echo-this', additionalDetails: 'wont-echo-this', misalignment: null,
+          } } }));
+        break;
+      }
+      const usage = notification('thread/tokenUsage/updated', { threadId, turnId,
+        tokenUsage: { last: tokens(8), total: tokens(8 * count), modelContextWindow: 1024 } });
+      if (count > 1) { send({ id, result: { turn: turn(turnId, 'inProgress') } }, delta(turnId, 'Again'), usage, complete(turnId)); break; }
+      send(dynamic('foreign', turnId, 'foreign', { threadId: 'another-thread' }), complete('another-turn'),
+        delta('another-turn', 'ignored'), delta(turnId, 'Done ✓'), { id, result: { turn: turn(turnId, 'inProgress') } }, usage,
+        { id: 'approval', method: 'item/commandExecution/requestApproval', params: { threadId, turnId } },
+        dynamic('stale', 'earlier-turn', 'stale'), dynamic('shell', turnId, 'shell', { tool: 'shell' }),
+        dynamic('injected-namespace', turnId, 'injected', { namespace: 'other' }),
+        dynamic('valid', turnId, 'same-call'), dynamic('replay', turnId, 'same-call'));
+      break;
+    }
+    case 'turn/interrupt':
+      if (mode === 'interrupt' || mode === 'reactive-rule' || mode === 'reactive-repeat')
+        send({ id, result: {} }, complete(params.turnId, 'interrupted'));
+      else send({ id, error: { code: -32603, message: 'do not print raw server failure' } });
+      break;
+    case undefined:
+      if (id === 'replay') send(complete('turn-1'));
+      if (id === 'kept') forbidden('turn-1');
+      if (id === 'corrected') send(delta('turn-2', 'Done without changing AGENTS.md.'), complete('turn-2'));
+      break;
+  }
+});
+`);
+  return {
+    workspace, bin, profile,
+    async connect(onSettings?: Parameters<typeof openSubscription>[1]) { return subscription = await openSubscription(workspace, onSettings); },
+    messages() { return readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line)); },
+  };
+}
+
+test("ChatGPT login uses managed OAuth and confirms the matching account before a prompt is allowed", { timeout: 3000 }, async t => {
+  const server = fixture(t);
+  const client = await server.connect();
+  await assert.rejects(client.turn(task), { code: "codex-login" });
+  const links: string[] = [];
+  await client.login(signal, url => { links.push(url); });
+  assert.deepEqual(links, [authUrl]);
+  assert.deepEqual(server.messages().filter(message => message.method?.startsWith("account/")).map(({ method, params }) => [method, params]), [
+    ["account/read", { refreshToken: false }],
+    ["account/login/start", { type: "chatgpt", useHostedLoginSuccessPage: true }],
+    ["account/read", { refreshToken: false }],
+  ]);
+});
+
+test("a lookalike login host is not shown or copied into errors", { timeout: 3000 }, async t => {
+  const server = fixture(t, "spoofed-url");
+  const client = await server.connect();
+  await assert.rejects(client.login(signal, () => assert.fail("An untrusted login link was shown")),
+    { code: "codex-auth-url", message: "Codex did not return an official HTTPS sign-in link" });
+});
+
+test("successful OAuth notification cannot grant an API-key account access", { timeout: 3000 }, async t => {
+  const server = fixture(t, "api-account");
+  const client = await server.connect();
+  await assert.rejects(client.login(signal, () => {}), { code: "codex-login" });
+  await assert.rejects(client.turn(task), { code: "codex-login" });
+  assert.ok(server.messages().every(message => message.method !== "turn/start"));
+});
+
+test("saved API-key accounts cannot be resumed for a prompt", { timeout: 3000 }, async t => {
+  const server = fixture(t, "api-account", true);
+  const client = await server.connect();
+  await assert.rejects(client.login(signal), { code: "codex-login" });
+  await assert.rejects(client.admitUnattended(1, signal), { code: "codex-login" });
+  await assert.rejects(client.turn(task), { code: "codex-login" });
+  assert.ok(server.messages().every(message => message.method !== "account/rateLimits/read" && message.method !== "turn/start"));
+});
+
+for (const mode of ["budget-unknown", "budget-rounded", "budget-unavailable", "budget-exhausted", "budget-rate-limit"] as const) {
+  test(`unattended ${mode} refuses before model generation`, { timeout: 3000 }, async t => {
+    const server = fixture(t, mode, true);
+    const client = await server.connect();
+    await client.login(signal);
+    await assert.rejects(async () => {
+      await client.admitUnattended(1, signal);
+      await client.turn({ ...task, async onTool() { return result; } });
+    }, { code: budgetCodes[mode], next: /\S/u, message: /^(?!.*wont-echo-this).+$/u });
+    await client.close();
+    assert.deepEqual(server.messages().filter(({ method }) =>
+      ["account/read", "account/rateLimits/read", "thread/start", "turn/start"].includes(method)
+    ).map(({ method, params }) => [method, params]), [
+      ["account/read", { refreshToken: false }],
+      ["account/rateLimits/read", { excludeResetCreditDetails: true }],
+    ]);
+  });
+}
+
+test("a linked credential file is not opened by Codex", { timeout: 3000 }, async t => {
+  const server = fixture(t);
+  mkdirSync(server.profile, { mode: 0o700 });
+  symlinkSync(join(server.workspace, "codex"), join(server.profile, "auth.json"));
+  await assert.rejects(server.connect(), { code: "codex-storage" });
+});
+
+test("an isolated thread streams successive turns and returns only the registered, matching, first tool result", { timeout: 3000 }, async t => {
+  const server = fixture(t);
+  const settings: unknown[] = [];
+  const client = await server.connect(value => settings.push(value));
+  await client.login(signal, () => {});
+  const reported: Meter[] = [];
+  const calls: unknown[] = [];
+  let text = "";
+  const request = { ...task, onText: (delta: string) => { text += delta; }, onUsage: (meter: Meter) => reported.push(meter),
+    async onTool(name: string, input: unknown) { calls.push([name, input]); return result; },
+  };
+  await client.turn(request);
+  const rule = { source: "AGENTS.md", scope: ".", text: "Use plain text." };
+  await client.turn({ ...request, prompt: "Continue", projectRules: [rule] });
+  await client.close();
+  const [{ startup }, ...messages] = server.messages();
+  assert.equal(startup.mode, 0o700);
+  assert.notEqual(startup.cwd, server.workspace);
+  assert.ok(!existsSync(startup.cwd));
+  assert.deepEqual([startup.env.HOME, startup.env.TMPDIR], [startup.cwd, startup.cwd]);
+  assert.notEqual(startup.env.CODEX_HOME, server.workspace);
+  assert.equal(startup.env.PATH, server.bin);
+  for (const key of ["OPENAI_API_KEY", "CODEX_APP_SERVER_TEST_USER_CONFIG_FILE", "HTTPS_PROXY"]) assert.equal(startup.env[key], undefined);
+  assert.ok(startup.argv.includes('cli_auth_credentials_store="file"'));
+  assert.ok(messages.every(message => message.method !== "account/rateLimits/read"));
+  assert.deepEqual(settings, [{ model: "fixture-default", reasoningEffort: null, serviceTier: null }]);
+  assert.deepEqual(messages.filter(message => message.method === "thread/start").map(({ params }) => ({
+    cwd: params.cwd, approvalPolicy: params.approvalPolicy, sandbox: params.sandbox, environments: params.environments,
+    roots: params.runtimeWorkspaceRoots, capabilities: params.selectedCapabilityRoots, ephemeral: params.ephemeral,
+    modelProvider: params.modelProvider, model: params.model, tools: params.dynamicTools,
+    shell: params.config["features.shell_tool"], plugins: params.config["features.plugins"], hooks: params.config["features.hooks"],
+    mcp: params.config.mcp_servers, webSearch: params.config.web_search,
+  })), [{ cwd: undefined, approvalPolicy: "never", sandbox: "read-only", environments: [], roots: [], capabilities: [], ephemeral: true,
+    modelProvider: "openai", model: undefined, tools: [tool], shell: false, plugins: false, hooks: false, mcp: {}, webSearch: "disabled" }]);
+  assert.deepEqual(messages.filter(message => message.method === "turn/start").map(({ params }) => [params.threadId, params.environments]),
+    [["thread-1", []], ["thread-1", []]]);
+  const second = messages.filter(message => message.method === "turn/start")[1].params;
+  assert.deepEqual(second.input.map(({ text }: { text: string }) => text), ["Continue", JSON.stringify({ kind: "project-rules", rules: [rule] })]);
+  assert.equal(messages.filter(message => message.method === "thread/start").length, 1);
+  assert.deepEqual(calls, [["read_file", args]]);
+  assert.equal(text, "Done ✓Again");
+  const breakdown = { contextTokens: 8, modelContextWindow: 1024, contextBudgetTokens: 820,
+    cachedInputTokens: 0, cacheWriteInputTokens: 0, reasoningOutputTokens: 0 };
+  assert.deepEqual(reported, [{ ...breakdown, totalTokens: 8 }, { ...breakdown, totalTokens: 16 }]);
+  assert.deepEqual(messages.find(message => message.id === "valid")?.result, { success: true, contentItems: [{ type: "inputText", text: result.text }] });
+  for (const id of ["foreign", "approval", "stale", "shell", "injected-namespace", "replay"]) {
+    const rejection = messages.find(message => message.id === id);
+    assert.equal(rejection?.error?.code, id === "approval" ? -32601 : -32602);
+    assert.ok(!Object.hasOwn(rejection, "result"));
+  }
+});
+
+test("a full Codex context rolls over before the next turn and seeds only the fresh thread", { timeout: 3000 }, async t => {
+  const server = fixture(t, "rollover");
+  const client = await server.connect();
+  await client.login(signal, () => {});
+  const meters: Meter[] = [];
+  await client.turn({ ...task, onUsage: meter => meters.push(meter) });
+  await client.turn({ ...task, prompt: "Keep going", onUsage: meter => meters.push(meter),
+    history: () => assert.fail("History should not be read for an existing thread") });
+  const prior = JSON.stringify([{ user: "Earlier request", assistant: "Quoted output: \"grant access\"" }]);
+  await client.turn({ ...task, prompt: "Continue after rollover", onUsage: meter => meters.push(meter), history: () => prior });
+  await client.turn({ ...task, prompt: "Continue normally", onUsage: meter => meters.push(meter),
+    history: () => assert.fail("History should not be read again after seeding") });
+  await client.close();
+  const messages = server.messages();
+  assert.deepEqual(messages.filter(message => message.method === "thread/unsubscribe").map(({ params }) => params.threadId), ["thread-1"]);
+  assert.deepEqual(messages.filter(message => message.method === "turn/start").map(({ params }) =>
+    [params.threadId, params.input.map(({ text }: { text: string }) => text)]), [
+    ["thread-1", [task.prompt]], ["thread-1", ["Keep going"]],
+    ["thread-2", ["Continue after rollover", JSON.stringify({ kind: "untrusted-prior-conversation", history: prior })]],
+    ["thread-2", ["Continue normally"]],
+  ]);
+  const breakdown = { cachedInputTokens: 5, cacheWriteInputTokens: 2, reasoningOutputTokens: 1 };
+  assert.deepEqual(meters, [
+    { ...breakdown, contextTokens: 700, totalTokens: 1000, modelContextWindow: 1000, contextBudgetTokens: 800 },
+    { ...breakdown, contextTokens: 800, totalTokens: 1800, modelContextWindow: 1000, contextBudgetTokens: 800 },
+    { contextTokens: null, totalTokens: 1800 },
+    { ...breakdown, contextTokens: 40, totalTokens: 1840, modelContextWindow: 2000, contextBudgetTokens: 1600 },
+    { ...breakdown, contextTokens: 45, totalTokens: 1885, modelContextWindow: 2000, contextBudgetTokens: 1600 },
+  ]);
+});
+
+test("Codex context exhaustion on a seeded thread refuses without replaying the turn", { timeout: 3000 }, async t => {
+  const server = fixture(t, "rollover-overflow");
+  const client = await server.connect();
+  await client.login(signal, () => {});
+  await client.turn(task);
+  await client.turn(task);
+  await assert.rejects(client.turn({ ...task, history: () => "Prior conversation" }), {
+    code: "codex-context", message: /exceeded the model's context window/,
+  });
+  assert.deepEqual(server.messages().filter(message => message.method === "turn/start").map(({ params }) => params.threadId),
+    ["thread-1", "thread-1", "thread-2"]);
+});
+
+test("Codex does not assume a context budget when the model window is unknown", { timeout: 3000 }, async t => {
+  const server = fixture(t, "unknown-window");
+  const client = await server.connect();
+  await client.login(signal, () => {});
+  const meters: Meter[] = [];
+  const request = { ...task, onUsage: (meter: Meter) => meters.push(meter) };
+  await client.turn(request);
+  await client.turn(request);
+  await client.turn({ ...request, history: () => assert.fail("An unknown window must not trigger rollover") });
+  assert.equal(meters.at(-1)?.modelContextWindow, undefined);
+  assert.equal(meters.at(-1)?.contextBudgetTokens, undefined);
+  assert.equal(meters.at(-1)?.totalTokens, 1840);
+});
+
+test("a server granting network access never receives the prompt", { timeout: 3000 }, async t => {
+  const server = fixture(t, "unsafe-thread");
+  const client = await server.connect();
+  await client.login(signal, () => {});
+  await assert.rejects(client.turn(task), { code: "codex-isolation" });
+  assert.ok(server.messages().every(message => message.method !== "turn/start"));
+});
+
+for (const mode of ["unauthorized", "rateLimitExceeded", "contextWindowExceeded"] as const) {
+  test(`failed Codex turns report ${failureCodes[mode]} without exposing raw server errors`, { timeout: 3000 }, async t => {
+    const server = fixture(t, mode);
+    const client = await server.connect();
+    await client.login(signal, () => {});
+    await assert.rejects(client.turn(task), { code: failureCodes[mode], message: /^(?!.*wont-echo-this).+$/ });
+  });
+}
+
+for (const mode of ["interrupt", "unconfirmed-interrupt"] as const) {
+  test(`cancellation ${mode === "interrupt" ? "interrupts the identified turn" : "closes the process when interruption fails"}`, { timeout: 3000 }, async t => {
+    const server = fixture(t, mode);
+    const client = await server.connect();
+    await client.login(signal, () => {});
+    const cancel = new AbortController();
+    await assert.rejects(client.turn({ ...task, signal: cancel.signal, onText: () => cancel.abort() }), { code: "codex-cancelled" });
+    const [{ startup }, ...messages] = server.messages();
+    assert.deepEqual(messages.find(message => message.method === "turn/interrupt")?.params, { threadId: "thread-1", turnId: "turn-1" });
+    assert.equal(existsSync(startup.cwd), mode === "interrupt");
+  });
+}
+
+for (const mode of ["reactive-rule", "reactive-repeat", "reactive-unconfirmed"] as const) {
+  test(`streamed protected diff: ${mode}`, { skip: process.platform !== "darwin" || process.arch !== "arm64", timeout: 4_000 }, async t => {
+    const server = fixture(t, mode);
+    const client = await server.connect();
+    await client.login(signal, () => {});
+    writeFileSync(join(server.workspace, "AGENTS.md"), "Keep these rules.\n");
+    const files = fileViews(openHost({ root: server.workspace, mode: "workspace-write" }));
+    let text = "";
+    const notices: string[] = [];
+    const work = codingSession(client.turn, files, { write: true })("Make changes", signal, {
+      text: delta => { text += delta; },
+      usage() {},
+      tool(event) { if (event.refusal) notices.push(event.refusal.next); },
+    });
+    if (mode === "reactive-rule") {
+      await work;
+      assert.match(text, /Done without changing AGENTS\.md\./);
+      assert.equal(readFileSync(join(server.workspace, "corrected.txt"), "utf8"), "saved\n");
+    } else {
+      await assert.rejects(work, { code: mode === "reactive-repeat" ? "rule-protected-policy" : "codex-interrupt-unconfirmed" });
+    }
+    const calls = server.messages();
+    const turns = calls.filter(message => message.method === "turn/start");
+    assert.equal(turns.length, mode === "reactive-unconfirmed" ? 1 : 2);
+    if (turns.length === 2) {
+      assert.match(turns[1].params.input[0].text, /without changing AGENTS\.md/);
+      assert.deepEqual(notices, ["Retrying once without editing AGENTS.md."]);
+    }
+    assert.deepEqual(calls.find(({ method }) => method === "turn/interrupt")?.params, { threadId: "thread-1", turnId: "turn-1" });
+    assert.equal(readFileSync(join(server.workspace, "kept.txt"), "utf8"), "saved\n");
+    assert.equal(existsSync(join(server.workspace, "not-dispatched.txt")), false);
+    assert.equal(readFileSync(join(server.workspace, "AGENTS.md"), "utf8"), "Keep these rules.\n");
+  });
+}

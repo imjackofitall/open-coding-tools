@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createHash, randomUUID } from "node:crypto";
-import { lstatSync, mkdtempSync, readdirSync, realpathSync, rmdirSync } from "node:fs";
+import { lstatSync, mkdtempSync, opendirSync, readdirSync, realpathSync, rmdirSync } from "node:fs";
 import { dirname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beatProtectedLease, stationName, tryStationLock } from "../jstack/cli/station-lock.ts";
@@ -9,8 +9,15 @@ import { handInCommit, handInPathPattern } from "./hand-in.ts";
 import { Refusal } from "./refusal.ts";
 
 export type Grant =
-  | { root: string; mode: "read-only" | "workspace-write" }
+  | { root: string; mode: "read-only" }
+  | { root: string; mode: "workspace-write"; paths?: readonly string[] }
   | { root: string; mode: "station-write"; slice: string; holder: string; check?: readonly string[] };
+
+export type ProjectRule = Readonly<{ source: string; scope: string; text: string }>;
+
+type SourceLine = { line: number; text: string };
+export type DirectoryListing = { entries: { path: string; kind: "file" | "directory" }[]; truncated: boolean };
+export type SourceSearch = { matches: { path: string; snapshot: string; total: number; lines: SourceLine[] }[]; truncated: boolean };
 
 type CommandOutput = "stdout" | "stderr";
 type CommandOptions = { signal?: AbortSignal; onOutput?: (stream: CommandOutput, chunk: Buffer) => void };
@@ -20,7 +27,7 @@ const flags = ["--no-install", "--no-env-file"];
 const sandbox = "/usr/bin/sandbox-exec";
 const maxBytes = 1024 * 1024;
 const system = ["/System/Library", "/System/Cryptexes/OS", "/usr/bin", "/usr/lib", "/usr/libexec", "/usr/share", "/bin", "/private/var/db/dyld"];
-const secret = "[^/]*[.]git|[.]((omp|claude|ssh|aws|gnupg|netrc|npmrc)|env([.][^/]*)?)|[^/]+[.](pem|p12|key)";
+const secret = "[^/]*[.]git|[.]((omp|claude|chipolata-codex|chipolata-sessions|ssh|aws|gnupg|netrc|npmrc)|env([.][^/]*)?)|[^/]+[.](pem|p12|key)";
 const hidden = new RegExp(`^(${secret})$`, "i");
 const privatePath = `/(${secret})(/|$)|${handInPathPattern}`;
 const hiddenPath = new RegExp(privatePath, "i");
@@ -40,6 +47,16 @@ function rejectHardLinks(dir: string, skip: string) {
     else if (entry.isFile() && lstatSync(file).nlink !== 1)
       throw new Refusal("workspace-hard-link", `Hard-linked file in workspace: ${file}`,
         "Use a private copy of the workspace with independent files.");
+  }
+}
+
+function hasExactName(directory: string, name: string) {
+  const dir = opendirSync(directory);
+  try {
+    for (let entry; (entry = dir.readSync());) if (entry.name === name) return true;
+    return false;
+  } finally {
+    dir.closeSync();
   }
 }
 
@@ -71,6 +88,7 @@ function admit(grant: Grant) {
   const bun = realpathSync(process.execPath);
   const root = realpathSync(grant.root);
   const writable = grant.mode === "workspace-write" || grant.mode === "station-write";
+  const declaredPaths = grant.mode === "workspace-write" ? grant.paths : undefined;
   if (!writable && grant.mode !== "read-only") throw new Error("Unknown workspace grant");
   const cook = grant.mode === "station-write" ? { slice: grant.slice, holder: grant.holder } : null;
   const check = grant.mode === "station-write" && grant.check ? [...grant.check] : undefined;
@@ -125,16 +143,27 @@ function admit(grant: Grant) {
     }
   }
 
-  function filePath(relative: string, write: boolean) {
-    if (!relative || isAbsolute(relative) || relative.includes("\0")) throw new Error("Use a workspace-relative path");
-    let file = workspace;
+  function pathParts(relative: string, write: boolean, exact = false) {
+    if (!relative || isAbsolute(relative) || relative.includes("\0") || (exact && /[\\\x00-\x1f\x7f]/.test(relative)))
+      throw new Error("Use a workspace-relative path");
     const parts = relative.split(sep);
+    if (parts.some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".stations" ||
+      hidden.test(part) || (write && policyFiles.test(part))) || hiddenPath.test(join(workspace, relative)))
+      throw new Error(`Protected or invalid workspace path: ${relative}`);
+    return parts;
+  }
+
+  function filePath(relative: string, write: boolean, declaredScope = false) {
+    const exact = write && declaredPaths !== undefined;
+    const parts = pathParts(relative, write, exact);
+    let file = workspace;
     for (const [i, part] of parts.entries()) {
-      if (!part || part === "." || part === ".." || part.toLowerCase() === ".stations" || hidden.test(part) || (write && policyFiles.test(part)))
-        throw new Error(`Protected or invalid workspace path: ${relative}`);
-      file = join(file, part);
-      if (hiddenPath.test(file)) throw new Error(`Protected workspace path: ${relative}`);
+      const parent = file;
+      file = join(parent, part);
       const stat = lstatSync(file, { throwIfNoEntry: false });
+      if (!stat && declaredScope) return join(workspace, relative);
+      // Filesystem lookups may fold case or Unicode. A scope grants the stored spelling only.
+      if (exact && stat && !hasExactName(parent, part)) throw new Error(`Aliased workspace path: ${relative}`);
       if (stat?.isSymbolicLink() || (i < parts.length - 1 && !stat?.isDirectory())) throw new Error(`Invalid or linked path: ${relative}`);
     }
     return file;
@@ -157,8 +186,16 @@ function admit(grant: Grant) {
   function fileTool(argv: string[], writes: string[] = [], input?: string) {
     const result = confined(sandboxProfile(bun, workspace, writes), [bun, ...flags, worker, ...argv], { input });
     if (result.status === 3) throw new Refusal("stale-snapshot", "Stale file snapshot", "Read the file again and plan the edit against its current snapshot.");
-    if (result.status !== 0) throw new Refusal("file-unavailable", result.stderr.toString().trim() || `Confined file operation exited ${result.status}`, "Check that the path is a regular file within the grant.");
+    if (result.status !== 0) throw new Refusal("file-unavailable", result.stderr.toString().trim() || `Confined file operation exited ${result.status}`,
+      argv[0] === "check-snapshot" ? "Use narrower declared check paths within the workspace." : "Check that the path is a regular file within the grant.");
     return result.stdout;
+  }
+
+  function discover(action: "list" | "search", path: string, query = "") {
+    return withAccess(() => {
+      if (path !== ".") filePath(path, false);
+      return JSON.parse(fileTool([action, workspace, path, privatePath], [], query).toString());
+    });
   }
 
   async function runAt(argv: readonly string[], cwd: string, { signal, onOutput }: CommandOptions = {}) {
@@ -233,12 +270,65 @@ function admit(grant: Grant) {
     }
   }
 
+  const writePaths = declaredPaths?.map(entry => {
+    const subtree = entry.endsWith(sep);
+    const path = subtree ? entry.slice(0, -1) : entry;
+    const stat = lstatSync(filePath(path, true, true), { throwIfNoEntry: false });
+    if (stat && !(subtree ? stat.isDirectory() : stat.isFile()))
+      throw new Error(`Write scope must name a file, or a directory with a trailing slash: ${entry}`);
+    return { path, subtree };
+  });
   withAccess(() => rejectHardLinks(workspace, join(workspace, ".stations")));
   return {
+    rulesFor(path: string | undefined, seen: ReadonlySet<string>): ProjectRule[] {
+      return withAccess(() => {
+        if (path !== undefined) filePath(path, false);
+        const scopes = path?.split(sep).slice(0, -1) ?? [];
+        const rules: ProjectRule[] = [];
+        let scope = ".";
+        for (let i = 0; i <= scopes.length; i++) {
+          if (i > 0) scope = join(scope, scopes[i - 1]!);
+          const source = join(scope, "AGENTS.md");
+          if (seen.has(source)) continue;
+          const file = join(workspace, source);
+          const stat = lstatSync(file, { throwIfNoEntry: false });
+          if (!stat) continue;
+          const next = "Ask the workspace owner to fix the rule file before retrying.";
+          if (!stat.isFile() || stat.nlink !== 1 || stat.size > 8192)
+            throw new Refusal("rule-source-invalid", `${source} must be a regular, unlinked file of at most 8 KiB`, next);
+          const bytes = fileTool(["read", filePath(source, false)]);
+          if (bytes.length > 8192) throw new Refusal("rule-source-invalid", `${source} exceeds 8 KiB`, next);
+          let text: string;
+          try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+          catch { throw new Refusal("rule-source-invalid", `${source} is not UTF-8 Markdown`, next); }
+          if (text.trim()) rules.push({ source, scope, text });
+        }
+        return rules;
+      });
+    },
+    list(path = "."): DirectoryListing {
+      return discover("list", path);
+    },
+    search(query: string, path = "."): SourceSearch {
+      if (!query || query.includes("\n") || query.includes("\r") || query.includes("\0") || Buffer.byteLength(query) > 2048)
+        throw new Refusal("invalid-query", "Search requires literal text on one line (up to 2 KiB)", "Supply a non-empty, case-sensitive search string.");
+      return discover("search", path, query);
+    },
     read(relative: string) {
       return withAccess(() => {
         const bytes = fileTool(["read", filePath(relative, false)]);
         return { text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes), snapshot: createHash("sha256").update(bytes).digest("hex") };
+      });
+    },
+    /** Compare source state before and after a trusted check; never use tool arguments as roots. */
+    checkSnapshot(paths: readonly string[] = ["."]): string {
+      return withAccess(() => {
+        if (!paths.length || paths.length > 128) throw new Error("Declare between 1 and 128 check paths");
+        for (const path of paths) {
+          if (Buffer.byteLength(path) > 4096) throw new Error("Check path exceeds 4 KiB");
+          if (path !== ".") pathParts(path, false, true);
+        }
+        return fileTool(["check-snapshot", workspace, privatePath], [], JSON.stringify(paths)).toString("ascii");
       });
     },
     write(relative: string, text: string, snapshot: string | null) {
@@ -246,6 +336,8 @@ function admit(grant: Grant) {
       if (Buffer.byteLength(text) > maxBytes) throw new Refusal("file-too-large", "Write exceeds 1 MiB", "Keep the file under the protected write limit.");
       if (snapshot !== null && !/^[a-f0-9]{64}$/.test(snapshot)) throw new Refusal("invalid-snapshot", "The write has no valid snapshot", "Read the file and use the returned snapshot before writing.");
       withAccess(() => {
+        if (writePaths && !writePaths.some(({ path, subtree }) => subtree ? relative.startsWith(path + sep) : relative === path))
+          throw new Refusal("write-out-of-scope", "This path is outside the workspace write scope", "Use an authorised file or ask for an updated grant.");
         const file = filePath(relative, true);
         const temp = join(dirname(file), `.chipolata-${randomUUID()}`);
         fileTool(["write", file, snapshot ?? "new", temp], [literal(file), literal(temp)], text);
@@ -254,9 +346,10 @@ function admit(grant: Grant) {
     run(argv: readonly string[], options?: CommandOptions) {
       return withCommandAccess(() => runAt(argv, workspace, options));
     },
-    async handIn(expectedCommit: string) {
+    async handIn(expectedCommit: string, signal?: AbortSignal) {
       if (!cook || !check?.length) throw new Refusal("check-required", "Hand-in requires an assigned station and an authorised check", "Ask jstack to assign the station and its required check.");
-      return withCommandAccess(() => handInCommit(root, cook.slice, cook.holder, expectedCommit, check, runAt), "hand-in");
+      return withCommandAccess(() => handInCommit(root, cook.slice, cook.holder, expectedCommit, check,
+        (argv, cwd) => runAt(argv, cwd, { signal }), signal), "hand-in");
     },
   };
 }

@@ -20,7 +20,12 @@ function git(cwd: string, args: string[], objects?: string) {
 }
 
 /** Called under a current jstack lease and the station operation lock. */
-export async function handInCommit(root: string, slice: string, holder: string, commit: string, check: readonly string[], run: (argv: readonly string[], cwd: string) => Promise<CheckResult>) {
+export async function handInCommit(root: string, slice: string, holder: string, commit: string, check: readonly string[],
+  run: (argv: readonly string[], cwd: string) => Promise<CheckResult>, signal?: AbortSignal) {
+  const active = () => {
+    if (signal?.aborted) throw new Refusal("hand-in-cancelled", "Station hand-in cancelled", "Review the station before retrying. No plate was published.");
+  };
+  active();
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit))
     throw new Refusal("invalid-commit", "Hand-in requires a full commit ID", "Use the full ID from the trusted jstack commit result.");
   const gitDir = join(root, ".git");
@@ -47,6 +52,7 @@ export async function handInCommit(root: string, slice: string, holder: string, 
   } finally {
     rmSync(checkout, { recursive: true, force: true });
   }
+  active();
   if (result.status !== 0)
     throw new Refusal("check-failed", `Hand-in check failed (${result.status}): ${(result.stderr || result.stdout).trim().slice(-1000)}`,
       "Fix the failure, commit through jstack, then hand in the new commit.");
