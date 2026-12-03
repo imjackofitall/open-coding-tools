@@ -147,6 +147,7 @@ bun --no-install --no-env-file {kitchen: jstack path}/cli/jstack.ts trail append
    (`card move <ID> ready --chef <you>`); he stops the work by undoing it. open-cook also refuses files another
    station has changed; it adds the standard footer and saves the brief as sent in
    `.scratch/orchestration/sent/<slice>.md`.
+   On Nodeterm, set `[team] cook_agent` to a custom agent that launches `bun {kitchen: jstack path}/executive-chef/open-cook.ts --start`, then change only `[team] cook` to switch cook CLIs.
    Keep the brief in the plan too. Trail: `split`, then one `open` row per cook.
 3. **Integrate** one slice at a time: `playbooks/integrate.md`. Locally that is
    `bun --no-install --no-env-file {kitchen: jstack path}/cli/jstack.ts integrate <slice>`, which records the review result and the landing.

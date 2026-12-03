@@ -124,8 +124,42 @@ const production: Record<Card, ReadonlyArray<readonly [string, ...string[]]>> = 
   docs: [["bash", fixture("go-docs-site", "verify.sh")], ["bash", fixture("go-docs-quotes", "verify.sh")]],
 };
 
+type SpeedStats = { samples: number[]; median: number; p90: number };
+
+function verifyCoreSpeed(repo: string) {
+  const dir = process.env.COOK_ORCH || path.join(repo, ".scratch/orchestration");
+  const { operations }: {
+    operations: { name: string; selected: string; why: string; orders: Record<string, Record<"Bun" | "Go", SpeedStats>> }[];
+  } = JSON.parse(fs.readFileSync(path.join(dir, "mbt001/orchestration-speed.json"), "utf8"));
+  assert.ok(Array.isArray(operations) && operations.length === 2, "expected integrate and test speed evidence");
+  for (const name of ["integrate", "test"]) {
+    const op = operations.find(op => op.name === name);
+    assert.ok(op && (op.selected === "Bun" || op.selected === "Go") && op.why?.trim(), `${name}: missing selection or reason`);
+    assert.equal(Object.keys(op.orders).length, 2, `${name}: expected both orders`);
+    for (const order of ["Bun first", "Go first"]) {
+      const pair: Record<"Bun" | "Go", SpeedStats> | undefined = op.orders[order];
+      assert.ok(pair, `${name}: missing ${order} evidence`);
+      const label = `${name}, ${order}`;
+      for (const runtime of ["Bun", "Go"] as const) {
+        const run: SpeedStats | undefined = pair[runtime];
+        assert.ok(run && Array.isArray(run.samples) && run.samples.length === 10 &&
+          run.samples.every(ms => Number.isFinite(ms) && ms > 0), `${label}: expected 10 ${runtime} timings`);
+        const sorted = run.samples.toSorted((a, b) => a - b);
+        assert.equal(run.median, (sorted[4] + sorted[5]) / 2, `${label}: ${runtime} median disagrees with samples`);
+        assert.equal(run.p90, sorted[8], `${label}: ${runtime} p90 disagrees with samples`);
+      }
+      if (op.selected === "Go") {
+        assert.ok(pair.Go.median <= 0.95 * pair.Bun.median, `${label}: Go median improved by less than 5%`);
+        assert.ok(pair.Go.p90 < 1.05 * pair.Bun.p90, `${label}: Go p90 regressed by at least 5%`);
+      }
+    }
+    console.log(`${name}: ${op.selected} (${op.why})`);
+  }
+}
+
 export async function verifyCard(repo: string, card: Card, check: Check) {
   if (check === "go-build") return verifyBuilds(repo, card);
+  if (card === "core" && check === "speed") return verifyCoreSpeed(repo);
   if (check === "inventory") {
     for (const [file, signature, outcome] of entryPoints[card]) {
       assert.ok(fs.readFileSync(path.join(repo, file), "utf8").includes(signature), `${file}: expected ${signature} (${outcome})`);

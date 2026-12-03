@@ -36,6 +36,8 @@ Of the harness: the kitchen rules and skills from the repo (`AGENTS.md`, `worker
 
 A kitchen names the commands that start its executive chef and cooks in `kitchen.config`'s `[team]`. jstack names neither layer, only what each must do.
 
+In Nodeterm **Settings → Agents**, add a custom agent based on OpenCode with launch command `bun jstack/executive-chef/open-cook.ts --start` (use `kitchen/` if that's where jstack is installed), set `[team] cook_agent` to its ID, then change only `[team] cook` to switch the CLI that receives `@<brief-file>`.
+
 ## Phone pushes
 
 Your phone buzzes only when you're needed. Cooks never notify you. The executive chef does for a question, a sign-off, or an order done or blocked, and never to remind you of one you haven't answered.
