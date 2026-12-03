@@ -104,7 +104,7 @@ function kitchen(t: TestContext) {
   write("kitchen.config", `[paths.shared]\ntrail = "work/trail"\ntodos = "work/todos"\n\n[tests]\ncommand = "${CHECK}"\n\n[team]\ncook = "bash ${path.join(tmp, "cook.sh")}"\ncook_agent = "${AGENT}"\n`);
   write("work/trail/loop.tsv", "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n");
   write(".scratch/brief.md", `Owns: ${ANSWER}\nReader: the loop test\nChef: "answer cooked"\n`);
-  write(`.scratch/orchestration/checks/${SLICE}.sh`, `${CHECK}\n`);
+  write(`.scratch/orchestration/checks/${SLICE}.ts`, `if (await Bun.file(${JSON.stringify(ANSWER)}).text() !== "cooked\\n") process.exit(1);\n`);
   fs.writeFileSync(path.join(tmp, "cook.sh"), COOK);
   const shim = path.join(home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
   fs.mkdirSync(path.dirname(shim), { recursive: true });
@@ -137,7 +137,7 @@ async function cookUp(t: TestContext, answer: string) {
   assert.equal(K.jstack("card", "move", card, "ready", "--chef", "executive-chef").exit, 0);
   assert.equal(K.lane(card), "ready");
 
-  const opened = K.run(OPEN_COOK, [SLICE, "--card", card, "--brief", ".scratch/brief.md", "--check", `.scratch/orchestration/checks/${SLICE}.sh`, "--area", "Loop", "--title", "Answering the loop"], { E2E_ANSWER: answer, E2E_CARD: card });
+  const opened = K.run(OPEN_COOK, [SLICE, "--card", card, "--brief", ".scratch/brief.md", "--check", `.scratch/orchestration/checks/${SLICE}.ts`, "--area", "Loop", "--title", "Answering the loop"], { E2E_ANSWER: answer, E2E_CARD: card });
   assert.equal(opened.status, 0, opened.stderr);
   const pid = Number(fs.readFileSync(path.join(K.home, "cook.pid"), "utf8"));
   t.after(() => alive(pid) && process.kill(pid));

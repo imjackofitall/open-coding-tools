@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -286,6 +287,93 @@ func integrationEmit(a integrationArgs, at string, exit int, data any, issues []
 	return exit
 }
 
+// A receipt replaces only its exact command. Missing or unreadable evidence leaves the clean-worktree check in place.
+type integrationReceipt struct {
+	Commit, Tree, Command, Inputs, Log, LogSha256, By, At string
+	Card, Item                                            json.RawMessage
+	Toolchain                                             struct{ Bun, Go string }
+	Exit                                                  *int
+}
+
+func receiptCook(s stationInfo, author string) bool {
+	for _, cook := range s.History {
+		if reviewCook(author, cook) {
+			return true
+		}
+	}
+	return reviewCook(author, s.Holder)
+}
+
+func receiptFingerprint(root, head string) (tree, inputs, bun, goVersion string) {
+	t := git(root, "rev-parse", "--verify", head+"^{tree}")
+	g := run(root, integrationDefault(os.Getenv("GO"), "go"), "version")
+	b := run(root, bunExecutable(), "--version")
+	if t.code != 0 || g.code != 0 || b.code != 0 {
+		return
+	}
+	tree, bun, goVersion = strings.TrimSpace(t.stdout), strings.TrimSpace(b.stdout), strings.TrimSpace(g.stdout)
+	lock := git(root, "show", head+":bun.lock").stdout
+	inputs = fmt.Sprintf("%x", sha256.Sum256([]byte(tree+"\x00"+lock+"\x00"+bun+"\x00"+goVersion)))
+	return
+}
+
+func integrationReceipts(root, head string, s stationInfo) []integrationReceipt {
+	file := filepath.Join(root, orch, "receipts", head+".jsonl")
+	if stat, err := os.Stat(file); err != nil || !stat.Mode().IsRegular() {
+		return nil
+	}
+	body, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	tree, inputs, bun, goVersion := receiptFingerprint(root, head)
+	if tree == "" || bun == "" || goVersion == "" {
+		return nil
+	}
+	var rows []integrationReceipt
+	for line := range strings.SplitSeq(string(body), "\n") {
+		var r integrationReceipt
+		if json.Unmarshal([]byte(line), &r) != nil || r.Exit == nil || *r.Exit != 0 ||
+			r.Commit != head || r.Tree != tree || r.Inputs != inputs || r.Toolchain.Bun != bun || r.Toolchain.Go != goVersion ||
+			strings.TrimSpace(r.By) == "" || strings.ContainsAny(r.By, "\r\n") || strings.TrimSpace(r.At) == "" || receiptCook(s, r.By) {
+			continue
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+func integrationReceiptLog(root string, rows []integrationReceipt, card, item, command string) (integrationReceipt, []byte) {
+	key := func(value string) string {
+		if value == "" {
+			return "null"
+		}
+		return strconv.Quote(value)
+	}
+	cardKey, itemKey := key(card), key(item)
+	for _, r := range rows {
+		if string(r.Card) != cardKey || string(r.Item) != itemKey || r.Command != command ||
+			!filepath.IsLocal(r.Log) || strings.ContainsAny(r.Log, "\r\n") {
+			continue
+		}
+		file, err := filepath.EvalSymlinks(filepath.Join(root, r.Log))
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(root, file)
+		if err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		if stat, err := os.Stat(file); err != nil || !stat.Mode().IsRegular() {
+			continue
+		}
+		if log, err := os.ReadFile(file); err == nil && fmt.Sprintf("%x", sha256.Sum256(log)) == r.LogSha256 {
+			return r, log
+		}
+	}
+	return integrationReceipt{}, nil
+}
+
 func integrate(args []string) int {
 	a, ok := integrationParse(args)
 	if !ok {
@@ -354,6 +442,7 @@ func integrate(args []string) int {
 	reviewed, merged := false, false
 	var tests *integrationTests
 	var land integrationLand
+	var receiptAuthors []string
 	tries := 0
 	data := func() integrationSoFar {
 		return integrationSoFar{a.slice, merged, tests, tries}
@@ -441,13 +530,23 @@ func integrate(args []string) int {
 				}
 				integrationSay("test    again: " + why)
 			}
+			rows := integrationReceipts(root, head, s)
+			receiptAuthors = nil
+			runCheck := func(card, item, command string) result {
+				if receipt, log := integrationReceiptLog(root, rows, card, item, command); log != nil {
+					receiptAuthors = append(receiptAuthors, receipt.By)
+					integrationSay("receipt " + receipt.Log)
+					return result{code: 0, stdout: string(log)}
+				}
+				return testAt(root, command, head)
+			}
 			for _, c := range checks {
 				label := cardID + " " + c.ID
 				if strings.TrimSpace(c.Command) == "" {
 					return stop(3, "card-evidence", label+" has no command", "restore the accepted command for "+label+" on the board", nil)
 				}
 				integrationSay(fmt.Sprintf("check   %s: %s at %s", label, c.Command, integrationShort(head)))
-				r := testAt(root, c.Command, head)
+				r := runCheck(cardID, c.ID, c.Command)
 				integrationSay(integrationTrimEnd(r.output()))
 				if r.code != 0 {
 					return stop(3, "card-command-failed", fmt.Sprintf("%s at %s failed (exit %d): %s", label, integrationShort(head), r.code, c.Text), "cd "+q(s.Path)+" && "+c.Command, nil)
@@ -455,7 +554,7 @@ func integrate(args []string) int {
 			}
 			testedChecks = string(key)
 			integrationSay(fmt.Sprintf("test    %s at %s", command, integrationShort(head)))
-			r := testAt(root, command, head)
+			r := runCheck("", "", command)
 			output := r.output()
 			failed := integrationLines(output, "FAIL ")
 			integrationSay(integrationTrimEnd(output))
@@ -468,14 +567,22 @@ func integrate(args []string) int {
 				return stop(3, "tests-failed", fmt.Sprintf("%s at %s failed: %s", command, integrationShort(head), integrationDefault(strings.Join(failed, "; "), fmt.Sprintf("exit %d", r.code))), fmt.Sprintf("cd %s && %s  # the station is at %s", s.Path, command, integrationShort(head)), data())
 			}
 		}
-		if reviewed {
+		if reviewed || len(receiptAuthors) != 0 {
 			latest, found := sliceStation()
 			if !found {
 				latest = s
 			}
-			if e := checkReview(latest); e != nil {
-				return integrationEmit(a, at, 3, nil, []issue{*e})
+			if reviewed {
+				if e := checkReview(latest); e != nil {
+					return integrationEmit(a, at, 3, nil, []issue{*e})
+				}
 			}
+			for _, by := range receiptAuthors {
+				if receiptCook(latest, by) {
+					return stop(3, "receipt-author", by+" held the lease after receipt checks began", "retry integrate to rerun that author's checks", data())
+				}
+			}
+			s.History, s.Holder = latest.History, latest.Holder
 		}
 		label := a.slice
 		if tries > 1 {
@@ -602,6 +709,15 @@ func integrationFinish(root string, a integrationArgs, s stationInfo, land integ
 	body, _ := json.Marshal(landing)
 	if err := integrationAppend(filepath.Join(root, landingsFile), string(body)); err != nil {
 		addIssue("landing-not-recorded", err.Error(), "record the landing in "+landingsFile)
+	}
+	// Verification can run after station done removes the lease.
+	cooks := append([]string{}, s.History...)
+	if s.Holder != "" {
+		cooks = append(cooks, s.Holder)
+	}
+	lease, _ := json.Marshal(cooks)
+	if err := integrationAppend(filepath.Join(root, orch, "landed-leases", land.To+".jsonl"), string(lease)); err != nil {
+		addIssue("lease-not-recorded", err.Error(), "keep the station's lease history for "+land.To)
 	}
 	tasted := reviewed || integrationTasted(root, land.To, s.Head)
 	if !tasted {

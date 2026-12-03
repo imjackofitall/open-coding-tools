@@ -2,6 +2,7 @@
 // Each test copies fixtures/kitchen/ (the cards the display's tests also read) into a temp dir.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
@@ -92,6 +93,83 @@ test("CARD-8 card show and log from a station work the main checkout's cards", (
   assert.equal(logged.status, 0, logged.stdout);
   assert.equal(read("PS-13").log.at(-1)?.text, "from the station");
   assert.ok(!fs.existsSync(path.join(station, ".plans")));
+});
+
+describe("card verify receipt", () => {
+  function tastedCard() {
+    const git = (...args: string[]) => {
+      const r = spawnSync("git", ["-C", k, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", ...args], { encoding: "utf8" });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    };
+    const save = (rel: string, body: string) => {
+      const file = path.join(k, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, body);
+    };
+    const id = "PS-13";
+    const original = read(id);
+    const command = "echo receipt-fallback; exit 7";
+    save(`${CARDS}/${id}.md`, serialiseCard({
+      ...original, status: "review", agent: "current-cook",
+      acceptance: [
+        { ...original.acceptance[0], how: "command", command },
+        { ...original.acceptance[0], id: "a2", how: "command", command: "grep -qx 'lock input' bun.lock" },
+      ],
+    }));
+    const lock = "lock input\n";
+    save("bun.lock", lock);
+    save(".gitignore", ".scratch/\n");
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.com");
+    git("add", "-A");
+    git("commit", "-qm", "landed card");
+    const commit = git("rev-parse", "HEAD");
+    const tree = git("rev-parse", "HEAD^{tree}");
+    save("bun.lock", "dirty checkout\n");
+    const orch = ".scratch/orchestration";
+    save(`${orch}/lanes/taste/verdict.md`, `PASS ${commit}\n`);
+    save(`${orch}/landed-leases/${commit}.jsonl`, '["earlier-cook","current-cook"]\n');
+    const log = `${orch}/receipts/a1.log`;
+    const body = "taster ran a1\n";
+    save(log, body);
+    const version = spawnSync(process.env.GO || "go", ["version"], { encoding: "utf8" });
+    assert.equal(version.status, 0, version.stderr);
+    const toolchain = { bun: process.versions.bun, go: version.stdout.trim() };
+    const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+    const receipt = {
+      commit, tree, card: id, item: "a1", command, toolchain, inputs: digest([tree, lock, toolchain.bun, toolchain.go].join("\0")),
+      exit: 0, log, logSha256: digest(body), by: "independent-taster", at: "2026-12-01T10:00:00Z",
+    };
+    return { commit, receipt, save, writeReceipt: (value: Partial<typeof receipt>) => save(`${orch}/receipts/${commit}.jsonl`, `truncated row\n${JSON.stringify({ ...receipt, ...value })}\n`) };
+  }
+
+  test("reuses a receipt, runs the other command on the clean commit and signs as the verifier", () => {
+    const { commit, receipt, writeReceipt } = tastedCard();
+    writeReceipt({});
+    const r = cli("verify", receipt.card, "--agent", "verifier");
+    const after = cli("show", receipt.card).env.data.acceptance;
+    assert.deepEqual([r.code, ...after.map(({ verified }: Card["acceptance"][number]) => [verified?.result, verified?.by, verified?.note])], [
+      0, ["pass", "verifier", `verified pass from receipt ${receipt.log}`],
+      ["pass", "verifier", `its command passed at ${commit.slice(0, 12)}, which a taster passed`],
+    ]);
+  });
+
+  for (const [name, change] of [
+    ["commit", { commit: "0".repeat(40) }], ["tree", { tree: "0".repeat(40) }], ["inputs", { inputs: "0".repeat(64) }],
+    ["Bun", { toolchain: { bun: "other", go: "" } }], ["Go", { toolchain: { bun: process.versions.bun, go: "other" } }],
+    ["earlier lease holder", { by: "Earlier-Cook." }], ["card", { card: "PS-12" }], ["item", { item: "a2" }],
+    ["command", { command: "true" }], ["failed taste", { exit: 1 }], ["tampered log", { logSha256: "0".repeat(64) }],
+  ] as const) {
+    test(`falls back to the command for a receipt with mismatched ${name}`, () => {
+      const { receipt, writeReceipt } = tastedCard();
+      writeReceipt(change);
+      const r = cli("verify", receipt.card, receipt.item, "--agent", "verifier");
+      assert.deepEqual([...code(r), read(receipt.card).acceptance[0].verified, r.env.errors[0]?.message.endsWith("receipt-fallback")],
+        [1, "command-failed", null, true]);
+    });
+  }
 });
 
 for (const ignored of [false, true]) {

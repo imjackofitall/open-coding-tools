@@ -2,6 +2,7 @@
 // Native verbs run the installed jstack binary. This entry also hosts the named Bun commands.
 // CONTRACT.md holds each verb's arguments, envelope and exit codes.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -13,7 +14,7 @@ import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import { finishedCookNodes, NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
-import { LANES, landings, launchCard, mainRoot, passes } from "../executive-chef/kitchen.ts";
+import { LANES, landings, launchCard, mainRoot, ORCH, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
 import { docCheck, docRender, docShow } from "./doc.ts";
@@ -372,9 +373,9 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
 }
 
 // Requirement: VERIFY-1 A command check verifies itself at a landed commit a taster passed
-// `card verify <ID> [aN] --agent <name> [--at <commit>]` SHALL run each command check with no verdict yet (or aN
-// alone) in a clean worktree of the commit, which MUST be on main and named by a taster's PASS (TASTE-1), and SHALL
-// write each one whose command passes verified pass, signed as the agent, with no owner key. A look check MUST stay
+// `card verify <ID> [aN] --agent <name> [--at <commit>]` SHALL use a matching independent receipt or run each
+// command check with no verdict yet (or aN alone) in a clean worktree of the commit, which MUST be on main and
+// named by a taster's PASS (TASTE-1), and SHALL write each pass, signed as the agent, with no owner key. A look check MUST stay
 // the chef's, and a name that worked the card or claimed the check MUST NOT verify it (rules.ts, apply).
 // Scenario: WHEN a check's command passes at a landed commit a taster passed THEN it is verified pass, by the agent.
 // Relied on: VERIFY-1 a command check whose command passes at a tasted landed commit is verified pass, signed as the agent
@@ -385,6 +386,65 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
 // command's output, and the verb SHALL exit 1 naming the check.
 // Scenario: WHEN a check's command fails THEN it stays unverified and its log line holds the output.
 // Relied on: VERIFY-2 a failing command leaves its check unverified, with its output as the reason
+function receiptLines(file: string): unknown[] {
+  try {
+    if (!fs.statSync(file).isFile()) return [];
+    return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => {
+      try { return JSON.parse(line); } catch { return null; }
+    });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code) return [];
+    throw e;
+  }
+}
+
+function verifyReceipts(root: string, at: string, card: Card, checks: Card["acceptance"]): Map<string, string> {
+  const rows = receiptLines(path.join(root, ORCH, "receipts", `${at}.jsonl`));
+  const matched = new Map<string, string>();
+  if (!rows.length) return matched;
+
+  // A retired station's historical holders are no longer in git worktree metadata.
+  const saved = receiptLines(path.join(root, ORCH, "landed-leases", `${at}.jsonl`));
+  if (saved.some((names) => !Array.isArray(names) || names.some((name) => typeof name !== "string"))) return matched;
+  const live: { head: string; slice: string; card: string | null; holder: string | null; history: string[] }[] =
+    station("list", { cwd: root }).data?.stations ?? [];
+  const leases = live.filter((s) => s.head === at && (s.card ?? launchCard(root, s.slice)) === card.id);
+  if (!saved.length && !leases.length) return matched;
+  const cooks = [...saved.flat(), ...leases.flatMap((s) => [...s.history, s.holder]), card.agent, ...checks.map((i) => i.claim?.by)]
+    .filter((name): name is string => typeof name === "string" && name !== "")
+    .map((name) => new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "iu"));
+  const tree = gitAt(root, "rev-parse", "--verify", `${at}^{tree}`).stdout.trim();
+  const bun = process.versions.bun;
+  const version = spawnSync(process.env.GO || "go", ["version"], { cwd: root, encoding: "utf8" });
+  const go = version.stdout?.trim();
+  if (!tree || !bun || version.status !== 0 || !go) return matched;
+  const lock = spawnSync("git", ["-C", root, "show", `${at}:bun.lock`], { maxBuffer: 64 << 20 }).stdout;
+  const inputs = createHash("sha256").update(`${tree}\0`).update(lock).update(`\0${bun}\0${go}`).digest("hex");
+  const base = fs.realpathSync(root);
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    const by = r.by;
+    if (r.commit !== at || r.tree !== tree || r.inputs !== inputs || r.exit !== 0 || r.card !== card.id ||
+        typeof by !== "string" || !by.trim() || /[\r\n]/.test(by) || cooks.some((cook) => cook.test(by)) ||
+        typeof r.at !== "string" || !r.at.trim() || typeof r.item !== "string" || matched.has(r.item) ||
+        !checks.some((i) => i.id === r.item && i.command === r.command)) continue;
+    const toolchain = r.toolchain;
+    if (!toolchain || typeof toolchain !== "object" || !("bun" in toolchain) || toolchain.bun !== bun ||
+        !("go" in toolchain) || toolchain.go !== go) continue;
+    if (typeof r.log !== "string" || !r.log || path.isAbsolute(r.log) || /[\r\n]/.test(r.log)) continue;
+    try {
+      const file = fs.realpathSync(path.resolve(base, r.log));
+      const rel = path.relative(base, file);
+      if (rel === ".." || rel.startsWith(`..${path.sep}`) || !fs.statSync(file).isFile()) continue;
+      if (createHash("sha256").update(fs.readFileSync(file)).digest("hex") === r.logSha256) matched.set(r.item, r.log);
+    } catch (e) {
+      if (!(e as NodeJS.ErrnoException).code) throw e;
+    }
+  }
+  return matched;
+}
+
 async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string) => string, sources: Source[]): Promise<Envelope> {
   const who = a.agent?.trim() ?? "";
   if (!who || /[\r\n]/.test(who)) throw new CardError("bad-text", "the agent's name must be one line of text", fix("card verify --help"));
@@ -408,23 +468,31 @@ async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string)
   for (const i of checks) lib.rules.apply(seen, { do: "verify", item: i.id, result: "pass" }, actor, now());
   if (!checks.length) return envelope("card verify", DONE, { ...summary(seen, seen.file), did: "nothing to verify: every command check has its verdict" }, [], sources);
 
-  // A clean worktree, so the tree's own edits decide nothing; dependencies linked in as test.sh --at does.
-  const wt = path.join(root, ".scratch", "at.noindex", `${at}-${process.pid}`);
-  if (gitAt(root, "worktree", "add", "--quiet", "--detach", wt, at).status !== 0) throw new CardError("unreadable", `git cannot check out ${short} in ${wt}`, again);
-  let ran: { id: string; ok: boolean; out: string }[];
+  const receipts = verifyReceipts(root, at, seen, checks);
+  let wt: string | undefined;
+  let ran: { id: string; ok: boolean; out: string; note?: string }[];
   try {
-    for (const nm of ["node_modules", "jstack/dashboard/node_modules", "dashboard/node_modules"])
-      if (fs.existsSync(path.join(root, nm)) && fs.existsSync(path.dirname(path.join(wt, nm))) && !fs.existsSync(path.join(wt, nm))) fs.symlinkSync(path.join(root, nm), path.join(wt, nm));
     ran = checks.map((i) => {
+      const log = receipts.get(i.id);
+      if (log) return { id: i.id, ok: true, out: "", note: `verified pass from receipt ${log}` };
+      if (!wt) {
+        // The tree's own edits decide nothing; dependencies linked in as test.sh --at does.
+        const dir = path.join(root, ".scratch", "at.noindex", `${at}-${process.pid}`);
+        if (gitAt(root, "worktree", "add", "--quiet", "--detach", dir, at).status !== 0)
+          throw new CardError("unreadable", `git cannot check out ${short} in ${dir}`, again);
+        wt = dir;
+        for (const nm of ["node_modules", "jstack/dashboard/node_modules", "dashboard/node_modules"])
+          if (fs.existsSync(path.join(root, nm)) && fs.existsSync(path.dirname(path.join(dir, nm))) && !fs.existsSync(path.join(dir, nm))) fs.symlinkSync(path.join(root, nm), path.join(dir, nm));
+      }
       const r = spawnSync("bash", ["-c", i.command as string], { cwd: wt, encoding: "utf8", maxBuffer: 64 << 20 });
       return { id: i.id, ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
     });
   } finally {
-    gitAt(root, "worktree", "remove", "--force", wt);
+    if (wt) gitAt(root, "worktree", "remove", "--force", wt);
   }
   const tail = (out: string) => out.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean).slice(-3).join(" / ").slice(-200) || "no output";
   const actions: Action[] = ran.map((r) =>
-    r.ok ? { do: "verify", item: r.id, result: "pass", note: `its command passed at ${short}, which a taster passed` } : { do: "log", text: `${r.id} stays unverified: its command failed at ${short}: ${tail(r.out)}` },
+    r.ok ? { do: "verify", item: r.id, result: "pass", note: r.note ?? `its command passed at ${short}, which a taster passed` } : { do: "log", text: `${r.id} stays unverified: its command failed at ${short}: ${tail(r.out)}` },
   );
   const c = await lib.store.change(root, seen.id, actions, actor);
   const failed = ran.filter((r) => !r.ok).map((r) => err("command-failed", `${r.id} stays unverified: its command failed at ${short}: ${tail(r.out)}`, again));
