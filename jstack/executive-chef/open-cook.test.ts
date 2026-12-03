@@ -55,7 +55,7 @@ test("the cook's launch line survives the shell, and its check runs from the sta
   fs.writeFileSync(path.join(root, "checks", "OC1.sh"), "test -f only-in-the-station && pwd -P\n");
   // The cook here runs its own check, as the pass extension does, then names the brief it was given.
   const cook = `bash -c 'cd / && bash -c "$COOK_CHECK" && echo "$0"'`;
-  const p = plan({ root, slice: "OC1", brief: "briefs/OC1.md", check: "checks/OC1.sh", cook, todos: "work/todos" });
+  const p = plan({ root, slice: "OC1", check: "checks/OC1.sh", cook, todos: "work/todos" });
   const r = spawnSync("bash", ["-c", p.cmd], { cwd: os.tmpdir(), encoding: "utf8" });
   assert.equal(r.stderr, "");
   assert.equal(r.stdout, `${fs.realpathSync(station)}\n@${path.join(root, ".scratch/orchestration/sent/OC1.md")}\n`);
@@ -65,7 +65,7 @@ test("the cook's launch line survives the shell, and its check runs from the sta
 
 test("every path the cook writes to is absolute and in the main checkout, not the station", () => {
   const root = "/k";
-  const p = plan({ root, slice: "OC1", brief: "b.md", check: "c.sh", cook: "omp", todos: "work/todos" });
+  const p = plan({ root, slice: "OC1", check: "c.sh", cook: "omp", todos: "work/todos" });
   assert.deepEqual(Object.fromEntries(p.env), {
     COOK_SLICE: "OC1",
     COOK_CHECK: "cd /k/.stations/OC1 && bash /k/c.sh",
@@ -77,16 +77,15 @@ test("every path the cook writes to is absolute and in the main checkout, not th
 });
 
 test("--cost replaces the cook command's cap, or adds one", () => {
-  const w: Want = { root: "/k", slice: "S", brief: "b", check: "c", cook: "omp --max-cost 10 --auto-approve", todos: "t", cost: 3 };
+  const w: Want = { root: "/k", slice: "S", check: "c", cook: "omp --max-cost 10 --auto-approve", todos: "t", cost: 3 };
   assert.match(plan(w).cmd, / omp --max-cost 3 --auto-approve @/);
   assert.match(plan({ ...w, cook: "omp" }).cmd, / omp --max-cost 3 @/);
   assert.match(plan({ ...w, cost: undefined }).cmd, / omp --max-cost 10 --auto-approve @/);
 });
 
-test("refuses a slice that is not a name, and a launch line the terminal would cut", () => {
-  const w: Want = { root: "/k", slice: "S", brief: "b", check: "c", cook: "omp", todos: "t" };
+test("refuses a slice that is not a name", () => {
+  const w: Want = { root: "/k", slice: "S", check: "c", cook: "omp", todos: "t" };
   for (const slice of ["../x", "a b", "-rf", ""]) assert.throws(() => plan({ ...w, slice }), /not a slice name/);
-  assert.throws(() => plan({ ...w, root: `/${"k".repeat(400)}` }), /over the terminal's 1024/);
 });
 
 test("the cook command is [team]'s cook, not another table's or cook_env", () => {
@@ -328,7 +327,7 @@ function shell(showsOn: number | null) {
   const sh: Shell = {
     run: (c) => {
       calls.push(c.join(" "));
-      return c[0] === "open-terminal" ? `opened 1 terminal(s): term-mx50aaaa-0000000${++opened}\n` : "ok\n";
+      return c[0] === "open-agent" ? `opened 1 agent(s): term-mx50aaaa-0000000${++opened}\n` : "ok\n";
     },
     ps: () => (++looks === showsOn ? parsePs(PS) : []),
     sleep: (ms) => {
@@ -338,13 +337,13 @@ function shell(showsOn: number | null) {
   };
   return { sh, calls, looks: () => looks, waited: () => t };
 }
-const tries = (n: number) => ["open-terminal", `--request-id=r-${n}`];
+const tries = (n: number) => ["open-agent", `--request-id=r-${n}`];
 
 test("COOK-2 a cook that shows on the second look is taken", () => {
   const s = shell(2);
   const mine = new Set<string>();
   assert.equal(startCook(s.sh, tries, SENT_IR1, mine).node, "term-mx50aaaa-00000001");
-  assert.deepEqual(s.calls, ["open-terminal --request-id=r-1"]);
+  assert.deepEqual(s.calls, ["open-agent --request-id=r-1"]);
   assert.deepEqual([s.looks(), s.waited()], [2, START.every]);
   assert.ok(mine.has("term-mx50aaaa-00000001"));
 });
@@ -352,7 +351,7 @@ test("COOK-2 a cook that shows on the second look is taken", () => {
 test("COOK-2 a cook that never starts has its window closed, one more try, then a loud failure", () => {
   const s = shell(null);
   assert.throws(() => startCook(s.sh, tries, SENT_IR1, new Set()), /no cook started on \/k\/\.scratch\/orchestration\/sent\/IR1\.md within 30 s, in either of two windows; both are closed/);
-  assert.deepEqual(s.calls, ["open-terminal --request-id=r-1", "close --node=term-mx50aaaa-00000001", "open-terminal --request-id=r-2", "close --node=term-mx50aaaa-00000002"]);
+  assert.deepEqual(s.calls, ["open-agent --request-id=r-1", "close --node=term-mx50aaaa-00000001", "open-agent --request-id=r-2", "close --node=term-mx50aaaa-00000002"]);
   // 30 s for each window, never less.
   assert.equal(s.waited(), 2 * START.wait);
 });
@@ -387,7 +386,7 @@ test("COOK-4 with no nodeterm the cook runs in the background, its output logged
     // The cook: says what it got, and stays long enough to be seen.
     const cook = path.join(tmp, "cook.sh");
     fs.writeFileSync(cook, '#!/bin/sh\necho "cook got $*"\nsleep 30\n', { mode: 0o755 });
-    fs.writeFileSync(path.join(root, "kitchen.config"), `[paths.shared]\ntodos = "work/todos"\n[team]\ncook = "${cook}"\n`);
+    fs.writeFileSync(path.join(root, "kitchen.config"), `[paths.shared]\ntodos = "work/todos"\n[team]\ncook_agent = "jstack-cook"\ncook = "${cook}"\n`);
     fs.writeFileSync(path.join(tmp, "b.md"), 'Owns: a.ts.\nReader: a kitchen with no canvas\nChef: "a kitchen that is actually working"\n');
     fs.writeFileSync(path.join(tmp, "c.sh"), "true\n");
     const r = spawnSync(process.execPath, [fileURLToPath(new URL("open-cook.ts", import.meta.url)), "AL1", "--card", "PS-13", "--brief", "../b.md", "--check", "../c.sh", "--area", "Probe", "--title", "x"], {

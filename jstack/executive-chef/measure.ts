@@ -770,7 +770,7 @@ export type KitchenConfig = {
   paths: { shared: Strings; local: Strings; private: string[] };
   display: { rebuild?: string; measureOrder?: string };
   tests: { command?: string };
-  team: { cook?: string };
+  team: { cook?: string; cookAgent?: string; cookEnv?: string[] };
 };
 
 // The one kitchen.config reader, dashboard/core/config.ts, loaded once so every reader of the settings stays synchronous.
@@ -799,11 +799,14 @@ export function kitchenConfig(text: string): KitchenConfig {
   };
   const list = doc.paths?.private ?? [];
   if (!Array.isArray(list) || list.some((p) => typeof p !== "string")) fail("[paths] private is not a list of paths");
+  const cookEnv = doc.team?.cook_env;
+  if (cookEnv !== undefined && (!Array.isArray(cookEnv) || cookEnv.some((v) => typeof v !== "string")))
+    fail("[team] cook_env is not a list of environment variable names");
   return {
     paths: { shared: strings("shared"), local: strings("local"), private: list },
     display: { rebuild: str("display", "rebuild"), measureOrder: str("display", "measure_order") },
     tests: { command: str("tests", "command") },
-    team: { cook: str("team", "cook") },
+    team: { cook: str("team", "cook"), cookAgent: str("team", "cook_agent"), cookEnv },
   };
 }
 
