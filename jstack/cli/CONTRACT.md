@@ -177,6 +177,7 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   - `station lease [<slice>] --holder <cook>` is the cook's check before each edit (`worker.md` rule 7). It beats the
     heartbeat and exits 0 while the cook holds the lease, and exits 3 with `lease-gone` once it does not.
   - `station reclaim <slice>` frees the lease and keeps its history; `data.was` is the cook it was taken from.
+  - `station new`, `reclaim`, `land` and `done` refuse with `station-busy` (exit 3) while a protected host operation owns the station lock. The lease is not changed. A crash leaves the lock in `.git/jstack-station-<slice>.lock`; do not remove it until the host and its file worker have stopped.
   - `station land <slice>` fast-forwards `main` to `slice/<slice>`'s head in the main checkout, which must be on
     `main`, so `main`'s new head is the commit the lanes passed. It starts no `git merge`, which omp's git guard
     refuses in a shared main checkout: it runs `git read-tree -m -u <main> <slice head>`, the fast-forward's own

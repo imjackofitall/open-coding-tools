@@ -20,6 +20,7 @@ import { commit } from "./commit.ts";
 import { docCheck, docRender, docShow } from "./doc.ts";
 import { isMain, nativeInstall, nativeTool } from "./entry.ts";
 import { q } from "./quote.ts";
+import { leaseName, stationName, tryStationLock } from "./station-lock.ts";
 import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf, toMain } from "./submodule.ts";
 
 const DONE = 0;
@@ -522,7 +523,6 @@ async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string)
 // lease's mtime, so it never writes back a holder reclaim took.
 const STATIONS = ".stations";
 const MAIN = "main";
-const LEASE_FILE = "jstack-lease.json";
 type Lease = { slice: string; holder: string | null; since: string; history: string[]; card?: string };
 type Station = { slice: string; dir: string; head: string; branch: string | null };
 export type StationArgs = { slice?: string; holder?: string; cwd?: string; card?: string; expectedHead?: string };
@@ -565,7 +565,7 @@ function stationHere(root: string, cwd: string): string {
   throw new StationError(COULD_NOT_RUN, "not-in-station", `${cwd} is not in a station, so name the slice`, `${SELF} station list`);
 }
 
-const leaseFile = (dir: string) => gitAt(dir, "rev-parse", "--path-format=absolute", "--git-path", LEASE_FILE).stdout.trim();
+const leaseFile = (dir: string) => gitAt(dir, "rev-parse", "--path-format=absolute", "--git-path", leaseName).stdout.trim();
 
 function readLease(file: string): Lease | null {
   try {
@@ -764,15 +764,21 @@ export function station(verb: string, a: StationArgs): Envelope {
   const cwd = path.resolve(a.cwd ?? ".");
   const sources: Source[] = [];
   const at = (dir: string) => q(path.relative(cwd, dir) || ".");
+  let release: (() => void) | null = null;
   try {
     const root = repoRoot(cwd);
     sources.push({ source: `git -C ${root} worktree list`, readAt: now() });
-    const all = stationsOf(root);
-    if (verb === "list") return envelope(name, DONE, { stations: all.filter((s) => !a.slice || s.slice === a.slice).map((s) => describe(root, s)) }, [], sources);
+    if (verb === "list") return envelope(name, DONE, { stations: stationsOf(root).filter((s) => !a.slice || s.slice === a.slice).map((s) => describe(root, s)) }, [], sources);
 
     const slice = a.slice ?? stationHere(root, cwd);
+    if (!stationName.test(slice))
+      throw new StationError(COULD_NOT_RUN, "bad-slice", `${slice} is not a slice name: letters, digits, '.', '_' and '-'`, `${SELF} station list`);
+    if (verb !== "lease") {
+      release = tryStationLock(root, slice);
+      if (!release) throw new StationError(REFUSED, "station-busy", `${slice} has an active protected operation`, `${SELF} station list`);
+    }
     const rel = `${STATIONS}/${slice}`;
-    const s = all.find((x) => x.slice === slice);
+    const s = stationsOf(root).find((x) => x.slice === slice);
     const holder = a.holder?.trim();
     if ((verb === "new" || verb === "lease") && !holder)
       throw new StationError(COULD_NOT_RUN, "no-holder", "--holder must name the cook", `${SELF} station ${verb} ${q(slice)} --holder <cook>`);
@@ -780,8 +786,6 @@ export function station(verb: string, a: StationArgs): Envelope {
       throw new StationError(COULD_NOT_RUN, "no-station", `there is no station ${slice}`, `${SELF} station list`);
 
     if (verb === "new") {
-      if (!/^[A-Za-z0-9][\w.-]*$/.test(slice))
-        throw new StationError(COULD_NOT_RUN, "bad-slice", `${slice} is not a slice name: letters, digits, '.', '_' and '-'`, `${SELF} station list`);
       const broken = repointed(root);
       if (broken.length) throw new StationError(COULD_NOT_RUN, "submodule-repointed", broken.map((b) => b.message).join("; "), broken.map((b) => b.fix).join(" && "));
       if (s) {
@@ -877,6 +881,8 @@ export function station(verb: string, a: StationArgs): Envelope {
   } catch (e) {
     if (!(e instanceof StationError)) throw e;
     return envelope(name, e.exit, null, [err(e.code, e.message, e.fix)], sources);
+  } finally {
+    release?.();
   }
 }
 

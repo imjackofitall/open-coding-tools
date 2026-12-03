@@ -74,7 +74,7 @@ func testGate(args []string) int {
 		log := filepath.Join(gateLogs, strings.ReplaceAll(name, "/", "_")+".log")
 		report(name, runLogged(log, "bash", script), log)
 	}
-	for _, dir := range append(mustGlob("jstack/*"), ".omp/tests") {
+	for _, dir := range append(mustGlob("jstack/*"), ".omp/tests", "chipolata") {
 		st, err := os.Stat(dir)
 		if os.IsNotExist(err) {
 			continue
@@ -103,6 +103,9 @@ func testGate(args []string) int {
 	}
 
 	files := gateFiles("jstack", ".ts", true)
+	if exists("chipolata") {
+		files = append(files, gateFiles("chipolata", ".ts", false)...)
+	}
 	log := filepath.Join(gateLogs, "tsc.log")
 	ts := run(root, bunExecutable(), "-e", "console.log(require.resolve(\"typescript/package.json\", { paths: [`${process.cwd()}/jstack/dashboard`] }))")
 	code := 2
