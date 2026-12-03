@@ -15,11 +15,15 @@
 //
 // Inert outside nodeterm: no NODETERM_NODE_ID in the env means no poster.
 
+import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 export type Role = "cook" | "chef" | "plain";
 export type Told = { order: string; outcome: "done" | "blocked"; note: string };
+type CookEvent = { key?: unknown; result?: unknown };
 export type Event =
 	| { kind: "session" } // started or switched
 	| { kind: "turn" } // a turn starts
@@ -30,7 +34,7 @@ export type Event =
 	| { kind: "plan" }
 	| { kind: "plan-end" }
 	| { kind: "turn-end"; told: readonly Told[] }
-	| { kind: "shutdown"; passed?: boolean };
+	| { kind: "shutdown"; slice?: string; pass?: CookEvent | null };
 export type Post = {
 	agent: "opencode" | "copilot";
 	payload: Record<string, unknown>;
@@ -99,8 +103,12 @@ const toldLine = (t: Told) => oneLine(`${t.order} ${t.outcome}: ${t.note}`);
 
 // Requirement: OUTCOME-1 Only the cook's pass event means success
 // The omp adapter reports the main cook's outcome to Nodeterm at shutdown, never at turn end.
+// Nodeterm's own report-outcome shim publishes the verdict.
 // Scenario: WHEN the cook shuts down without its own pass event THEN Nodeterm gets failure with a note.
-// Relied on: OUTCOME-1 a cook shutdown reports success only for its own pass event
+// Relied on: OUTCOME-1 a cook succeeds with its own pass event
+// Relied on: OUTCOME-1 a cook fails without a pass event
+// Relied on: OUTCOME-1 a cook fails with another slice's pass event
+// Relied on: OUTCOME-1 a cook fails with a non-pass event
 
 /** What to post for one omp event, or null for nothing. `main` is false in a subagent: only the main session's
  *  turns are the node's, but a child's question or approval still blocks it. */
@@ -141,7 +149,8 @@ export function policy(who: Role, main: boolean, sid: string | undefined, e: Eve
 			if (!main) return null;
 			const clear = copilot("SessionEnd");
 			if (who === "cook") {
-				clear.outcome = e.passed
+				const { slice, pass } = e;
+				clear.outcome = slice && pass?.result === "pass" && pass.key === slice
 					? { status: "succeeded" }
 					: { status: "failed", note: "The cook ended without a pass event." };
 			}
@@ -201,6 +210,7 @@ function parseEndpointEnv(text: string): Record<string, string> {
 type Poster = (p: Post) => Promise<void>;
 // The signal that ends one post after `ms`. Injected so a test fires it itself rather than racing the wall clock.
 type Timeout = (ms: number) => AbortSignal;
+type Run = (file: string, args: string[], options: { timeout: number; killSignal: "SIGKILL" }) => Promise<unknown>;
 
 // How long one hook post may take. nodeterm answers on localhost in milliseconds; a stuck one must not hold omp up.
 export const HOOK_TIMEOUT_MS = 500;
@@ -243,7 +253,7 @@ function makePoster(timeout: Timeout): Poster | null {
 
 	// A status post must never break or hold up the session: it gives up after HOOK_TIMEOUT_MS, and a failed one is
 	// dropped, since the next event corrects the state.
-	return async ({ agent, payload, outcome }) => {
+	return async ({ agent, payload }) => {
 		try {
 			const { port, sock, token, version, tokenDir } = live();
 			if (!token || (!sock && !port)) return;
@@ -259,21 +269,7 @@ function makePoster(timeout: Timeout): Poster | null {
 			const signal = timeout(HOOK_TIMEOUT_MS);
 			// Bun's fetch takes a unix socket; omp runs extensions in Bun.
 			const origin = sock ? "http://localhost" : `http://127.0.0.1:${port}`;
-			const send = (route: string, body: string | URLSearchParams) =>
-				fetch(`${origin}${route}`, { method: "POST", headers, body, signal, ...(sock ? { unix: sock } : {}) });
-			const status = send(`/hook/${agent}`, body);
-			if (!outcome) {
-				await status;
-				return;
-			}
-
-			const args = new URLSearchParams({ nodeId, "arg.outcome": outcome.status });
-			if (outcome.status === "failed") args.set("arg.note", outcome.note);
-			const [, report] = await Promise.allSettled([status, send("/control/report-outcome", args)]);
-			if (report.status === "rejected" || !report.value.ok) {
-				const reason = report.status === "rejected" ? String(report.reason) : `HTTP ${report.value.status}`;
-				console.error(`Could not report the cook's outcome to Nodeterm: ${reason}`);
-			}
+			await fetch(`${origin}/hook/${agent}`, { method: "POST", headers, body, signal, ...(sock ? { unix: sock } : {}) });
 		} catch {}
 	};
 }
@@ -286,13 +282,12 @@ function inKitchen(dir: string): boolean {
 	}
 }
 
-function hasPass(dir: string | undefined, slice: string): boolean {
-	if (!dir) return false;
+function readPass(dir: string | undefined, slice: string): CookEvent | null | undefined {
+	if (!dir) return;
 	try {
-		const event: { key?: unknown; result?: unknown } | null = JSON.parse(fs.readFileSync(path.join(dir, `${slice}.json`), "utf8"));
-		return event?.key === slice && event.result === "pass";
+		return JSON.parse(fs.readFileSync(path.join(dir, `${slice}.json`), "utf8"));
 	} catch {
-		return false;
+		return undefined;
 	}
 }
 
@@ -314,10 +309,10 @@ type Omp = {
 };
 
 export default function nodetermStatus(pi: Omp) {
-	bridge(pi, (ms) => AbortSignal.timeout(ms));
+	bridge(pi, (ms) => AbortSignal.timeout(ms), promisify(execFile));
 }
 
-export function bridge(pi: Omp, timeout: Timeout) {
+export function bridge(pi: Omp, timeout: Timeout, run: Run) {
 	const send = makePoster(timeout);
 	if (!send) return;
 	const { COOK_SLICE: slice, COOK_EVENTS: events } = process.env;
@@ -381,11 +376,21 @@ export function bridge(pi: Omp, timeout: Timeout) {
 		if (main) told = [];
 		void post(main, sid(ctx), e);
 	});
-	// The clear and outcome share one timeout, so Nodeterm cannot keep the cook from exiting.
-	pi.on("session_shutdown", (e, ctx) => {
+	// Clear and report in parallel so the hook and shim timeouts don't add up.
+	pi.on("session_shutdown", async (e, ctx) => {
 		const main = isMain(ctx);
-		const passed = main && !!slice && hasPass(events, slice);
-		return post(main, e.sessionId ?? sid(ctx), { kind: "shutdown", passed });
+		const pass = main && slice ? readPass(events, slice) : undefined;
+		const p = policy(who, main, e.sessionId ?? sid(ctx), { kind: "shutdown", slice, pass });
+		if (!p) return;
+		const clear = send(p);
+		if (!p.outcome) return clear;
+
+		const shim = path.join(os.homedir(), "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
+		const args = [shim, "report-outcome", "--outcome", p.outcome.status];
+		if (p.outcome.status === "failed") args.push("--note", p.outcome.note);
+		await Promise.all([clear, run("sh", args, { timeout: HOOK_TIMEOUT_MS, killSignal: "SIGKILL" }).catch((err) => {
+			console.error(`Could not report the cook's outcome to Nodeterm: ${err}`);
+		})]);
 	});
 	on("tool_execution_start", (e) => ({ kind: "tool", ask: e.toolName === "ask", question: askText(e.args) }));
 	on("tool_execution_end", (e) => ({ kind: "tool-end", ask: e.toolName === "ask" }));
