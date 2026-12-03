@@ -78,15 +78,15 @@ Opens one cook in its own station, wired to the kitchen:
 
 The station is a separate copy, so the cook's environment points back at the main checkout:
   COOK_SLICE   <slice>
-  COOK_CHECK   cd <station> && bash <main checkout>/<check>
+  COOK_CHECK   cd <station> && <runner> <main checkout>/<check>
   COOK_ORCH    <main checkout>/${ORCH}: verdicts and reports for the executive chef, kept when the station goes
   COOK_EVENTS  <main checkout>/${EVENTS}
   COOK_TODOS   <main checkout>/<kitchen.config [paths.shared] todos>
 
 The check runs from the station's root: COOK_CHECK changes into the station first, so a check's relative paths
-(git diff, jstack/test.sh, ...) test the cook's work, wherever the cook's session happens to be. The check file
-itself is read from the main checkout, so the cook can't change the bar it is held to. The station's ${ORCH} is a
-link to the main checkout's, so a check can name its files from the station root too.
+test the cook's work wherever the session happens to be. Use a .ts check (Bun 1.4.5) or a .go check (go test).
+The file itself is read from the main checkout, so the cook can't change the bar it is held to. The station's
+${ORCH} links to the main checkout's, so checks can read its files from the station root.
 
 The configured cook command gets @<brief-file> as its last argument.
 
@@ -175,6 +175,22 @@ export function clash<S extends { slice: string }>(owned: string[], mine: string
   return null;
 }
 
+// Requirement: KT4-5 open-cook runs checks by file type
+// A .ts check MUST run on pinned Bun, a .go check with go test, and all other types MUST be refused.
+// Relied on: KT4-5 check by type runs Bun and Go checks in the station
+function checkCommand(file: string): string {
+  switch (path.extname(file)) {
+    case ".ts":
+      if (process.versions.bun !== "1.4.5") throw new Error("run open-cook with Bun 1.4.5 to use a .ts check");
+      return `${q(process.execPath)} --no-install --no-env-file ${q(file)}`;
+    case ".go":
+      // Go runs a named file's test binary in the file's folder unless an exec wrapper changes it back.
+      return `COOK_CHECK_STATION="$PWD" go test -exec ${q(`sh -c 'cd "$COOK_CHECK_STATION" && exec "$@"' sh`)} ${q(file)}`;
+    default:
+      throw new Error(`${file}: unsupported check type; use a .ts or .go check`);
+  }
+}
+
 /** The station and the line that starts the cook in it. `root` is the main checkout; every other path is
  *  relative to it, and comes out absolute. */
 export function plan(w: Want): Plan {
@@ -183,7 +199,7 @@ export function plan(w: Want): Plan {
   const dir = path.join(w.root, STATIONS, w.slice);
   const env: [string, string][] = [
     ["COOK_SLICE", w.slice],
-    ["COOK_CHECK", `cd ${q(dir)} && bash ${q(at(w.check))}`],
+    ["COOK_CHECK", `cd ${q(dir)} && ${checkCommand(at(w.check))}`],
     ["COOK_ORCH", at(ORCH)],
     ["COOK_EVENTS", at(EVENTS)],
     ["COOK_TODOS", at(w.todos)],
@@ -362,7 +378,7 @@ function startAlone(p: Plan): Proc {
   fs.mkdirSync(path.dirname(log), { recursive: true });
   const out = fs.openSync(log, "a");
   try {
-    spawn("bash", ["-c", p.cmd], { cwd: p.station, detached: true, stdio: ["ignore", out, out] }).unref();
+    spawn("/bin/bash", ["-c", p.cmd], { cwd: p.station, detached: true, stdio: ["ignore", out, out] }).unref();
   } finally {
     fs.closeSync(out);
   }
@@ -392,7 +408,7 @@ function start(): number {
   const { check, cost }: Launch = JSON.parse(fs.readFileSync(launch, "utf8"));
   const p = plan({ root, slice, ...configAt(root), check, cost });
   fs.accessSync(p.sent, fs.constants.R_OK);
-  const r = spawnSync("bash", ["-c", p.cmd], { cwd: dir, stdio: "inherit" });
+  const r = spawnSync("/bin/bash", ["-c", p.cmd], { cwd: dir, stdio: "inherit" });
   if (r.error) throw r.error;
   return r.status ?? (r.signal ? 128 + constants.signals[r.signal] : 1);
 }
