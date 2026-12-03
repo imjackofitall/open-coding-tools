@@ -49,7 +49,7 @@ const frames = {
   scrollback: ["early-line", "wrapped-end", "▎"],
   "check-card": ["◆ Verification", "Check preview exited 2.", "First diagnostic", "/log to open", "Ready"],
   "resized-prompt": ["NIMBUS", "obsidian chimney", "Ready"],
-  "manual-sign-in": ["Browser didn’t open", "https://auth.openai.com/authorize", "Signing in"],
+  "manual-sign-in": ["Browser didn’t open", "https://auth.openai.com/authorize", "Needs you", "Ctrl+C to cancel"],
 };
 const js = asset("lib/xterm.js"), css = asset("css/xterm.css");
 const browser = await chromium.launch();
@@ -138,12 +138,22 @@ try {
     if (name === "working") {
       const lines = grid.split("\n");
       const task = lines.findIndex(line => line.includes("Create an HTML page"));
-      const composer = lines.findIndex(line => line.includes("Herding semicolons…"));
-      assert.ok(composer > task && composer - task <= 4, "A new task should sit above the composer, not at the top");
+      const rail = lines.findLastIndex(line => line.trimStart().startsWith("───"));
+      const status = lines.findIndex(line => line.includes("▸ Working"));
+      const progress = lines.findIndex(line => line.includes("Herding semicolons…"));
+      assert.ok(rail > task && rail - task <= 5, "A new task should sit above the composer, not at the top");
+      assert.ok(status > rail && progress > rail, "Activity and progress belong beneath the composer");
+      assert.equal(lines[rail - 1]?.trim(), "", "The busy composer stays empty");
       assert.ok(prompt && prompt.column > frame.columns / 2, "The prompt should be a right-aligned bubble with a shadow");
       assert.ok((luminance(prompt.fill) + 0.05) / (luminance(prompt.ink) + 0.05) >= 4.5, "Prompt text must meet AA contrast");
       assert.ok(luminance(prompt.shadow) < luminance(0x1e1e2e), "The offset must be darker than the terminal canvas");
       assert.doesNotMatch(grid, /(?:^|\n)\s*>/u);
+    }
+    if (name === "manual-sign-in") {
+      const lines = grid.split("\n");
+      const rail = lines.findLastIndex(line => line.trimStart().startsWith("───"));
+      assert.ok(lines.findIndex(line => line.includes("Needs you")) > rail, "The browser handoff state belongs in the footer");
+      assert.doesNotMatch(grid, /↗ Signing in/);
     }
     if (name === "reply") {
       assert.match(grid, /\n Chipolata\n/);

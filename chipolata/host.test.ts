@@ -13,7 +13,7 @@ import { openHost } from "./host.ts";
 import { sessionMetrics } from "./session-run.ts";
 import { runStation } from "./station-run.ts";
 import { openSubscription } from "./subscription.ts";
-import type { SessionRecord } from "./session-store.ts";
+import { inspectSession, type SessionRecord } from "./session-store.ts";
 import type { Provider } from "./turn.ts";
 
 const mac = { skip: process.platform !== "darwin" || process.arch !== "arm64" };
@@ -63,6 +63,47 @@ function leased(t: { after(fn: () => void): void }) {
   assert.equal(cli(["station", "new", slice, "--holder", "cook-a"]).exit, 0);
   const grant = { root: workspace, mode: "station-write", slice, holder: "cook-a" } as const;
   return { workspace, slice, station, cli, grant };
+}
+
+// The PRD-002 fixture reads the wire rather than importing the producer's event types.
+function consume(jsonl: string) {
+  if (!jsonl.endsWith("\n")) return { kind: "crashed" };
+  let id: string | undefined, previous = 0;
+  let assignment: { slice: string; holder: string } | undefined;
+  let commit: string | undefined;
+  let terminal: { status: string; code?: string } | undefined;
+  try {
+    for (const line of jsonl.slice(0, -1).split("\n")) {
+      const event = JSON.parse(line);
+      if (event.version !== 1 || !Number.isSafeInteger(event.seq) || event.seq < 1 || typeof event.sessionId !== "string" ||
+        (id === undefined ? event.type !== "ready" : event.sessionId !== id || event.seq !== previous + 1))
+        return { kind: "crashed" };
+      id = event.sessionId;
+      previous = event.seq;
+      if (event.type === "ready") {
+        assignment = event.assignment;
+        commit = terminal = undefined;
+      } else if (terminal) return { kind: "crashed" };
+      else if (event.type === "termination") terminal = event;
+      else if (event.type === "plate_ready" && assignment &&
+        event.assignment?.slice === assignment.slice && event.assignment?.holder === assignment.holder &&
+        typeof event.commit === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(event.commit)) commit = event.commit;
+    }
+  } catch { return { kind: "crashed" }; }
+  if (terminal?.status === "completed")
+    return commit ? { kind: "plate", assignment, commit } : { kind: "clean" };
+  if (terminal?.status === "blocked" || terminal?.status === "cancelled" || terminal?.status === "failed")
+    return { kind: terminal.status, code: terminal.code };
+  return { kind: "crashed" };
+}
+
+function replay(directory: string, events: readonly SessionRecord[]) {
+  const id = events[0]?.sessionId;
+  assert.ok(id);
+  const wire = readFileSync(join(directory, `${id}.jsonl`), "utf8");
+  assert.equal(wire, events.map(event => `${JSON.stringify(event)}\n`).join(""));
+  assert.deepEqual(inspectSession(directory, id).events, events);
+  return consume(wire);
 }
 
 test("confined edits preserve executable bits and refuse stale, oversized or out-of-scope changes", mac, (t) => {
@@ -301,6 +342,44 @@ test("only the exact checked station commit can reach the real jstack pass consu
   assert.deepEqual(JSON.parse(readFileSync(passFile, "utf8")), pass);
 });
 
+test("the JSONL consumer distinguishes a clean turn from a crash or torn tail", mac, t => {
+  const { workspace, root } = fixture(t);
+  const directory = join(root, "sessions");
+  const run = (end: "clean" | "crash", id?: string) => spawnSync(bun, [...flags, "--eval", `
+    import { writeSync } from "node:fs";
+    import { fileViews } from ${JSON.stringify(new URL("./files.ts", import.meta.url).href)};
+    import { openHost } from ${JSON.stringify(hostURL)};
+    import { sessionRun } from ${JSON.stringify(new URL("./session-run.ts", import.meta.url).href)};
+    import { openSession } from ${JSON.stringify(new URL("./session-store.ts", import.meta.url).href)};
+    import { codingSession } from ${JSON.stringify(new URL("./turn.ts", import.meta.url).href)};
+    const workspace = ${JSON.stringify(workspace)};
+    const journal = openSession({ workspace, directory: ${JSON.stringify(directory)}, grantIdentity: "fixture-read-only",
+      id: ${JSON.stringify(id)} });
+    const session = sessionRun(journal, event => writeSync(1, JSON.stringify(event) + "\\n"));
+    const ask = codingSession(async ({ onText }) => onText("Model turn completed."), fileViews(openHost({ root: workspace, mode: "read-only" })), { write: false });
+    const signal = new AbortController().signal;
+    await session.run(signal, async () => {
+      await session.turn(ask, "Read-only request", signal, { text() {}, tool() {}, usage() {} });
+      if (${JSON.stringify(end)} === "crash") process.kill(process.pid, "SIGKILL");
+    });
+    journal.close();
+  `], { encoding: "utf8", timeout: 5_000 });
+  const clean = run("clean");
+  assert.equal(clean.status, 0, clean.stderr || clean.error?.message);
+  assert.deepEqual(consume(clean.stdout), { kind: "clean" });
+  const { sessionId } = JSON.parse(clean.stdout.split("\n", 1)[0]!);
+  const crashed = run("crash", sessionId);
+  assert.equal(crashed.signal, "SIGKILL", crashed.stderr || crashed.error?.message);
+  const last = JSON.parse(crashed.stdout.trimEnd().split("\n").at(-1)!);
+  assert.equal(last.type, "outcome");
+  assert.equal(last.status, "completed");
+  assert.deepEqual(consume(crashed.stdout), { kind: "crashed" });
+  const saved = readFileSync(join(directory, `${sessionId}.jsonl`), "utf8");
+  assert.equal(saved, clean.stdout + crashed.stdout);
+  assert.deepEqual(consume(saved), { kind: "crashed" });
+  assert.deepEqual(consume(saved.slice(0, -2)), { kind: "crashed" });
+});
+
 test("a coding session plates only after the real jstack commit and protected recheck", { ...mac, timeout: 55_000 }, async t => {
   const { workspace, slice, station, cli, grant } = leased(t);
   const directory = mkdtempSync("/private/tmp/chipolata-station-sessions-");
@@ -337,9 +416,12 @@ test("a coding session plates only after the real jstack commit and protected re
     });
     assert.equal(readFileSync(join(station, "file.txt"), "utf8"), "ready\n");
     assert.equal(git(workspace, "rev-parse", "main"), base);
-    assert.equal(policy("cook", true, "fixture", { kind: "shutdown", slice, pass })?.outcome?.status, "succeeded");
-    const event = events.at(-1);
-    assert.ok(event?.type === "plate" && event.status === "passed" && event.commit === pass.commit);
+    assert.equal(readFileSync(join(workspace, "file.txt"), "utf8"), "main\n");
+    const durablePass = JSON.parse(readFileSync(join(workspace, EVENTS, `${slice}.json`), "utf8"));
+    assert.deepEqual(durablePass, pass);
+    assert.equal(policy("cook", true, "fixture", { kind: "shutdown", slice, pass: durablePass })?.outcome?.status, "succeeded");
+    assert.equal(pass.commit, git(station, "rev-parse", "HEAD"));
+    assert.deepEqual(replay(directory, events), { kind: "plate", assignment: { slice, holder: grant.holder }, commit: pass.commit });
     if (live) {
       const metrics = sessionMetrics(events);
       assert.ok(metrics.reportedTokens > 0 && metrics.verifiedTasks === 1, JSON.stringify(metrics));
@@ -351,15 +433,48 @@ test("a coding session plates only after the real jstack commit and protected re
 test("a station change after its check prevents the cook from requesting a commit", mac, async t => {
   const { workspace, slice, station, grant } = leased(t);
   const directory = join(workspace, "sessions");
+  const base = git(workspace, "rev-parse", "main");
+  const events: SessionRecord[] = [];
   const check = ["/usr/bin/grep", "-qx", "main", "file.txt"];
   await assert.rejects(runStation({
     grant: { ...grant, check }, directory, signal: new AbortController().signal, maxTokens: 30_000,
     prompt: "Run the assigned check.", sink: { text() {}, tool() {}, usage() {} },
+    emit(event) {
+      events.push(event);
+      if (event.type === "outcome" && event.verification === "passed")
+        writeFileSync(join(station, "file.txt"), "changed by another editor\n");
+    },
     async provider({ onTool }) {
       assert.equal(JSON.parse((await onTool("run_check", {})).text).status, 0);
-      writeFileSync(join(station, "file.txt"), "changed by another editor\n");
     },
     commit() { assert.fail("The unverified working tree must not be committed"); },
-  }), /working tree did not pass its approved check/);
+  }), /no longer matches its approved check/);
+  assert.deepEqual(replay(directory, events), { kind: "blocked", code: "station-unverified" });
+  assert.equal(events.some(event => event.type === "plate_ready"), false);
   assert.equal(existsSync(join(workspace, EVENTS, `${slice}.json`)), false);
+  assert.equal(git(station, "rev-parse", "HEAD"), base);
+  assert.equal(git(workspace, "rev-parse", "main"), base);
+});
+
+test("cancelling a green station cannot commit or emit a plate", mac, async t => {
+  const { workspace, slice, station, grant } = leased(t);
+  const directory = join(workspace, "sessions");
+  const base = git(workspace, "rev-parse", "main");
+  const check = ["/usr/bin/grep", "-qx", "main", "file.txt"];
+  const active = new AbortController();
+  const events: SessionRecord[] = [];
+  await assert.rejects(runStation({
+    grant: { ...grant, check }, directory, signal: active.signal, maxTokens: 30_000,
+    prompt: "Run the assigned check.", sink: { text() {}, tool() {}, usage() {} }, emit: event => events.push(event),
+    async provider({ onTool }) {
+      assert.equal(JSON.parse((await onTool("run_check", {})).text).status, 0);
+      active.abort();
+    },
+    commit() { assert.fail("A cancelled station must not be committed"); },
+  }), { name: "AbortError" });
+  assert.deepEqual(replay(directory, events), { kind: "cancelled", code: "session-cancelled" });
+  assert.equal(events.some(event => event.type === "plate_ready"), false);
+  assert.equal(existsSync(join(workspace, EVENTS, `${slice}.json`)), false);
+  assert.equal(git(station, "rev-parse", "HEAD"), base);
+  assert.equal(git(workspace, "rev-parse", "main"), base);
 });

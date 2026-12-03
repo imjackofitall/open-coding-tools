@@ -6,6 +6,7 @@ import { Refusal } from "./refusal.ts";
 
 type LogReference = Readonly<{ id: string; bytes: number }>;
 type PonytailLevel = "lite" | "full" | "ultra";
+type Assignment = Readonly<{ slice: string; holder: string }>;
 
 export type SessionEvent =
   | { type: "prompt"; text: string }
@@ -17,10 +18,15 @@ export type SessionEvent =
   | { type: "mutation-start"; id: string; name: string; path?: string }
   | { type: "mutation-end"; id: string; status: "completed" | "refused" | "failed" }
   | { type: "ponytail"; level: PonytailLevel }
-  | { type: "plate"; status: "passed" | "refused" | "failed"; commit?: string; code?: string };
+  | { type: "plate"; status: "passed" | "refused" | "failed"; commit?: string; code?: string } // Legacy v1 journals.
+  | { type: "plate_ready"; assignment: Assignment; commit: string }
+  | { type: "termination"; status: "completed" | "blocked" | "cancelled" | "failed"; code?: string };
 
-type Ready = { type: "ready"; workspace: string; grant: string };
+type Ready = { type: "ready"; workspace: string; grant: string; assignment?: Assignment };
 type Payload = Ready | SessionEvent;
+// Deliver saved records and replay by (sessionId, seq). For unattended runs, ready starts an attempt
+// and termination closes it. A completed attempt without plate_ready is only a clean exit.
+// Missing termination or a torn record at EOF is an interrupted attempt, not a successful hand-in.
 type Envelope = { version: 1; seq: number; sessionId: string };
 export type SessionRecord = Readonly<Envelope & Payload>;
 type ReadyRecord = Readonly<Envelope & Ready>;
@@ -43,7 +49,7 @@ export type Session = {
   close(): void;
 };
 
-export type SessionOptions = { directory: string; workspace: string; grantIdentity: string; id?: string };
+export type SessionOptions = { directory: string; workspace: string; grantIdentity: string; id?: string; assignment?: Assignment };
 export type SessionInspection = {
   readonly id: string;
   readonly workspace: string;
@@ -117,6 +123,9 @@ const integer = (value: unknown): value is number => typeof value === "number" &
 const tokens = (value: unknown): value is number => integer(value) && value >= 0;
 const optional = <T>(check: (value: unknown) => value is T) => (value: unknown): value is T | undefined => value === undefined || check(value);
 const oneOf = <T extends string>(...values: T[]) => (value: unknown): value is T => values.some(option => option === value);
+const isAssignment = (value: unknown): value is Assignment =>
+  object(value) && text(value.slice) && value.slice.length > 0 && text(value.holder) && value.holder.trim().length > 0;
+const isCommit = (value: unknown): value is string => text(value) && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
 type Schema<E> = { [K in keyof Omit<E, "type">]-?: (value: unknown) => value is E[K] };
 
 // Project typed fields only: never persist raw tool inputs/outputs, grant details or auth objects.
@@ -124,6 +133,7 @@ const fields = {
   ready: {
     workspace: (value: unknown): value is string => text(value) && isAbsolute(value) && resolve(value) === value,
     grant: (value: unknown): value is string => text(value) && /^[0-9a-f]{64}$/.test(value),
+    assignment: optional(isAssignment),
   },
   prompt: { text },
   text: { text },
@@ -140,7 +150,9 @@ const fields = {
   "mutation-start": { id: tag, name: tag, path: optional(text) },
   "mutation-end": { id: tag, status: oneOf("completed", "refused", "failed") },
   ponytail: { level: oneOf("lite", "full", "ultra") },
-  plate: { status: oneOf("passed", "refused", "failed"), commit: optional((value): value is string => text(value) && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value)), code: optional(tag) },
+  plate: { status: oneOf("passed", "refused", "failed"), commit: optional(isCommit), code: optional(tag) },
+  plate_ready: { assignment: isAssignment, commit: isCommit },
+  termination: { status: oneOf("completed", "blocked", "cancelled", "failed"), code: optional(tag) },
 } satisfies { [E in Payload as E["type"]]: Schema<E> };
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -159,6 +171,7 @@ function payload(value: unknown): Payload {
     if (!check(input)) throw invalid(`Invalid ${value.type} event field: ${key}`);
     if (input !== undefined) {
       if (key === "log" && object(input)) event.log = Object.freeze({ id: input.id, bytes: Number(input.bytes) + 0 });
+      else if (key === "assignment" && isAssignment(input)) event.assignment = Object.freeze({ slice: input.slice, holder: input.holder });
       else event[key] = input === 0 ? 0 : input;
     }
   }
@@ -168,6 +181,7 @@ function payload(value: unknown): Payload {
 type State = {
   seq: number;
   ready?: ReadyRecord;
+  terminated?: boolean;
   pendingMutation: Extract<SessionRecord, { type: "mutation-start" }> | null;
   turn?: { prompt: string; chunks: string[]; writes: RecoveryWrite[] };
   incomplete?: IncompleteTurn;
@@ -189,20 +203,30 @@ function recovery(state: State): SessionRecovery | undefined {
 function checkTransition(state: State, event: Payload) {
   if (!state.ready && event.type !== "ready") throw invalid("Journal does not start with a ready event");
   if (event.type === "ready" && (state.pendingMutation !== null ||
-    (state.ready && (state.ready.workspace !== event.workspace || state.ready.grant !== event.grant)))) throw invalid("Invalid ready event");
+    (state.ready && (state.ready.workspace !== event.workspace || state.ready.grant !== event.grant ||
+      state.ready.assignment?.slice !== event.assignment?.slice || state.ready.assignment?.holder !== event.assignment?.holder))))
+    throw invalid("Invalid ready event");
+  if (state.terminated && event.type !== "ready") throw invalid("Journal has an event after termination without a new ready event");
+  if (event.type === "termination" && event.status === "completed" && (state.turn || state.pendingMutation))
+    throw invalid("A session cannot complete with an unfinished turn or mutation");
+  const assignment = state.ready?.assignment;
+  if (event.type === "plate_ready" && (!assignment ||
+    event.assignment.slice !== assignment.slice || event.assignment.holder !== assignment.holder))
+    throw invalid("Plate does not match the station assignment");
   if (event.type === "mutation-start" && state.pendingMutation !== null) throw uncertain();
   if (event.type === "mutation-end" && state.pendingMutation?.id !== event.id) throw invalid("Mutation end does not match the outstanding mutation");
 }
 
 function advance(state: State, event: SessionRecord) {
   state.seq = event.seq;
-  if (event.type === "tool" || event.type === "outcome" || event.type === "plate" ||
+  if (event.type === "tool" || event.type === "outcome" || event.type === "plate" || event.type === "plate_ready" ||
       event.type === "mutation-start" || event.type === "mutation-end") {
     if (state.recent.length === 128) state.recent.shift();
     state.recent.push(event);
   }
   switch (event.type) {
     case "ready":
+      state.terminated = false;
       state.ready = event;
       if (state.turn) state.incomplete = { status: "interrupted", task: state.turn.prompt, writes: state.turn.writes };
       state.turn = undefined;
@@ -242,6 +266,7 @@ function advance(state: State, event: SessionRecord) {
       break;
     }
     case "ponytail": state.ponytail = event.level; break;
+    case "termination": state.terminated = true; break;
   }
 }
 
@@ -293,11 +318,11 @@ export function inspectSession(requested: string, id: string): SessionInspection
   } finally { closeSync(fd); }
 }
 
-export function openSession({ directory: requested, workspace: selected, grantIdentity, id: resume }: SessionOptions): Session {
+export function openSession({ directory: requested, workspace: selected, grantIdentity, id: resume, assignment }: SessionOptions): Session {
   requireDarwin();
   const workspace = realpathSync(selected);
   const stat = lstatSync(workspace);
-  if (!stat.isDirectory() || !grantIdentity) throw authority();
+  if (!stat.isDirectory() || !grantIdentity || !fields.ready.assignment(assignment)) throw authority();
   const grant = createHash("sha256").update(JSON.stringify([grantIdentity, stat.dev, stat.ino])).digest("hex");
   const { uid } = userInfo();
   const directory = privateDirectory(requested, uid, { path: workspace, stat }, resume === undefined);
@@ -351,7 +376,8 @@ export function openSession({ directory: requested, workspace: selected, grantId
       return record;
     }
 
-    const ready = persist({ type: "ready", workspace, grant });
+    const ready = persist({ type: "ready", workspace, grant,
+      ...(assignment && { assignment: Object.freeze({ slice: assignment.slice, holder: assignment.holder }) }) });
     if (resume === undefined) syncDirectory(directory);
     return {
       id,

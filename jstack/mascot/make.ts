@@ -318,7 +318,8 @@ function statusRow(matrix: readonly number[][]) {
   return line + "\x1b[0m";
 }
 
-const poses = [POSES.sitting!, ...Array.from({ length: 4 }, (_, phase) => walking(phase)), POSES.asleep!].map(keyline);
+const poses = [POSES.sitting!, ...Array.from({ length: 4 }, (_, phase) => walking(phase)), POSES.asleep!]
+  .map(pose => keyline(pose).map(row => [...row].reverse().join("")));
 const footer = poses.map(pixels => {
   const matrix = lines.map(y => columns.map(x => colourId.get(pixels[y]![x]!)!));
   return `${statusRow(matrix.slice(0, 16))}\n${statusRow(matrix.slice(16))}`;

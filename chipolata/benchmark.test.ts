@@ -6,7 +6,14 @@ import { fileURLToPath } from "node:url";
 const script = fileURLToPath(new URL("./benchmark.ts", import.meta.url));
 const mac = { skip: process.platform !== "darwin" || process.arch !== "arm64" || !("bun" in process.versions) };
 
-type OfflineRun = { verified: boolean; estimatedToolPayloadTokens: number; providerReportedTokens: number | null };
+type OfflineRun = {
+  verified: boolean;
+  elapsedMs: number;
+  toolPayloadBytes: number;
+  estimatedToolPayloadTokens: number;
+  providerReportedTokens: number | null;
+  providerLastUsage: unknown;
+};
 type OfflineReport = {
   mode: string;
   bounded: OfflineRun;
@@ -27,10 +34,16 @@ for (const [task, goal] of [["search", "find only exact enabled gates"], ["edit"
     assert.deepEqual({
       mode: report.mode,
       success: [report.bounded.verified, report.compact.verified],
+      validElapsed: [report.bounded, report.compact].every(({ elapsedMs }) => Number.isFinite(elapsedMs) && elapsedMs >= 0),
+      compactBytesAreSmaller: report.compact.toolPayloadBytes < report.bounded.toolPayloadBytes,
+      lastUsage: [report.bounded.providerLastUsage, report.compact.providerLastUsage],
       observed: [report.bounded.providerReportedTokens, report.compact.providerReportedTokens, report.providerReportedTokensSaved],
       compactEstimateIsSmaller: report.compact.estimatedToolPayloadTokens < report.bounded.estimatedToolPayloadTokens &&
         report.estimatedToolPayloadTokensSaved !== null && report.estimatedToolPayloadTokensSaved > 0,
-    }, { mode: "offline", success: [true, true], observed: [null, null, null], compactEstimateIsSmaller: true });
+    }, {
+      mode: "offline", success: [true, true], validElapsed: true, compactBytesAreSmaller: true,
+      lastUsage: [null, null], observed: [null, null, null], compactEstimateIsSmaller: true,
+    });
   });
 }
 

@@ -10,6 +10,21 @@ export function sessionRun(journal: Session, emit?: (event: SessionRecord) => vo
   const record = (event: SessionEvent) => { const saved = journal.append(event); emit?.(saved); };
   return {
     record,
+    async run<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+      emit?.(journal.ready);
+      let result: T;
+      try {
+        signal.throwIfAborted();
+        result = await work();
+      } catch (error) {
+        if (signal.aborted) record({ type: "termination", status: "cancelled", code: "session-cancelled" });
+        else if (error instanceof Refusal) record({ type: "termination", status: "blocked", code: error.code });
+        else record({ type: "termination", status: "failed" });
+        throw error;
+      }
+      record({ type: "termination", status: "completed" });
+      return result;
+    },
     history() {
       const pairs = [];
       const history = journal.history;
@@ -89,13 +104,14 @@ export function sessionRun(journal: Session, emit?: (event: SessionRecord) => vo
             sink.usage(next);
           },
         });
+        signal.throwIfAborted();
         flush();
         if (maxTokens !== undefined && budget.signal.aborted) throw budget.signal.reason;
         record({ type: "outcome", status: "completed", verification });
         return verification;
       } catch (error) {
         flush();
-        const failure = budget.signal.reason ?? error;
+        const failure = signal.aborted ? signal.reason : budget.signal.reason ?? error;
         record({ type: "outcome", status: signal.aborted ? "cancelled" : failure instanceof Refusal ? "refused" : "failed",
           code: failure instanceof Refusal ? failure.code : undefined });
         throw failure;

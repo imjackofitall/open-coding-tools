@@ -5,9 +5,11 @@ import type { Meter } from "./turn.ts";
 
 declare const Bun: { stringWidth(text: string): number };
 
-export type Activity = "Ready" | "Editing" | "Running" | "Signing in" | "Working";
-const marks = { Ready: "●", Editing: "✎", Running: "▸", "Signing in": "↗", Working: "▸" };
+export type Activity = "Ready" | "Editing" | "Running" | "Signing in" | "Needs you" | "Working";
+const marks = { Ready: "●", Editing: "✎", Running: "▸", "Signing in": "↗", "Needs you": "↗", Working: "▸" };
 const marked = (activity: Activity) => `${marks[activity]} ${activity}`;
+const busy = (activity: Activity) => activity !== "Ready" && activity !== "Editing";
+export const cancelHint = "Ctrl+C to cancel";
 
 export type Notice = {
   title: string;
@@ -17,15 +19,16 @@ export type Notice = {
   link?: { url: string; label?: string };
 };
 
-export function statusLines(activity: Activity, access: string, columns: number, icons = false, meter?: Meter) {
-  const lines = [icons ? marked(activity) : activity];
+export function statusLines(activity: Activity | undefined, access: string, columns: number, icons = false, meter?: Meter) {
+  const lines = [activity ? icons ? marked(activity) : activity : ""];
   const gap = icons ? "  " : " | ";
   const context = meter ? meter.contextTokens?.toLocaleString("en-AU") ?? "pending" : "no model";
   const tokens = meter?.totalTokens.toLocaleString("en-AU") ?? "0";
   for (const part of [icons ? `◇ ${access}` : access, `Context: ${context}`, `${icons ? "∑ " : ""}Tokens: ${tokens}`]) {
     const prev = lines.at(-1)!;
-    if (Bun.stringWidth(prev + gap + part) > columns) lines.push(part);
-    else lines[lines.length - 1] = prev + gap + part;
+    const joined = prev ? prev + gap + part : part;
+    if (Bun.stringWidth(joined) > columns && prev) lines.push(part);
+    else lines[lines.length - 1] = joined;
   }
   return lines;
 }
@@ -76,6 +79,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   let inputRows = 1;
   let shown: Activity | undefined;
   let shownMeter: Meter | undefined;
+  let shownProgress: string | undefined;
   let historyEnd: number | undefined;
   let notice: Notice | undefined;
   let welcome = true;
@@ -164,9 +168,15 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     return true;
   }
 
-  function footer(activity: Activity, meter?: Meter, reserve = 0) {
-    const lines = statusLines(activity, access, out.columns - 2 - reserve, true, meter);
-    return lines.length <= out.rows - 6 ? lines : [marked(activity)];
+  function footer(activity: Activity, meter?: Meter, reserve = 0, progress?: string) {
+    const columns = out.columns - 2 - reserve;
+    const lines = statusLines(activity, access, columns, true, meter);
+    if (!busy(activity)) return lines.length <= out.rows - 6 ? lines : [marked(activity)];
+    const note = progress ? `${progress} · ${cancelHint}` : cancelHint;
+    const hint = Bun.stringWidth(note) <= columns ? note : clip(cancelHint, columns);
+    if (lines.length + 1 > out.rows - 6) return [marked(activity), hint];
+    lines.push(hint);
+    return lines;
   }
 
   resize(footer("Ready").length);
@@ -190,8 +200,8 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       historyEnd = end === count ? undefined : end;
       replay();
     },
-    draw(activity: Activity, prompt: string, line: string, index: number, suggestions: readonly (readonly [string, string, string])[], meter?: Meter,
-      nextNotice?: Notice) {
+    draw(activity: Activity, line: string, index: number, suggestions: readonly (readonly [string, string, string])[], meter?: Meter,
+      nextNotice?: Notice, progress?: string) {
       const menu = suggestions.slice(0, Math.max(0, Math.min(3, out.rows - 10)));
       const key = menu.map(([name]) => name).join(" ");
       const previousScene = badgeAt ? shown : undefined;
@@ -203,16 +213,16 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       const parts = line.split("\n");
       const scene = worked && !notice && out.columns >= 64 && out.rows >= 10 &&
         (activity === "Working" || activity === "Ready") ? activity : undefined;
-      const lines = footer(activity, meter, scene ? badgeWidth + 2 : 0);
+      const lines = footer(activity, meter, scene ? badgeWidth + 2 : 0, progress);
       if (scene && lines.length === 1) lines.push("");
       const count = Math.max(1, Math.min(parts.length, 4, out.rows - 8 - lines.length - menu.length));
-      const repaint = shown !== activity || shownMeter !== meter || menuKey !== key || inputRows !== count ||
+      const repaint = shown !== activity || shownMeter !== meter || shownProgress !== progress || menuKey !== key || inputRows !== count ||
         width !== out.columns || height !== out.rows || Boolean(scene) !== Boolean(badgeAt);
       inputRows = count;
       const resized = repaint && resize(lines.length + menu.length + count - 1);
       if (bodyChanged && !resized) drawBody();
       if (height < 6) { clearTimeout(timer); badgeAt = ""; return; }
-      const prefix = width > prompt.length + 3 ? prompt : "▎ ";
+      const prefix = busy(activity) ? "" : "▎ ";
       let activeRow = 0, local = index;
       while (activeRow < parts.length - 1 && local > parts[activeRow]!.length) local -= parts[activeRow++]!.length + 1;
       const first = Math.max(0, activeRow - count + 1);
@@ -231,14 +241,13 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
           timer = setTimeout(nextPose, scene === "Working" ? 250 : 30_000).unref();
         }
       }
-      const busy = activity === "Running" || activity === "Signing in" || activity === "Working";
       cursor = next;
       const ink = paint(colours.strongInk);
       let frame = views.map((view, i) => `${at(composer + i)}${ink}${clearRow} ${paint(colours.sky, true)}${i + first === 0 ? prefix :
         `${" ".repeat(Math.max(0, prefix.length - 2))}│ `}${ink}${view.text}${reset}`).join("");
       if (repaint) {
         const rail = `${paint(colours.rail)}${"─".repeat(width)}${reset}`;
-        const tag = activity === "Ready" ? colours.mint : activity === "Editing" ? colours.lilac : colours.sky;
+        const tag = activity === "Ready" ? colours.mint : activity === "Editing" || activity === "Needs you" ? colours.lilac : colours.sky;
         const phase = marked(activity);
         const list = menu.map(([name, , about], i) => `${at(bottom + 1 + i)}${paper}${clearRow}${i === 0 ? paint(colours.sky, true) + " • " : "   "}${name.padEnd(10)}${paper}${clip(about, width - 14)}${reset}`).join("");
         const statusRow = composer + count + 1;
@@ -251,8 +260,9 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       last = input;
       shown = activity;
       shownMeter = meter;
+      shownProgress = progress;
       menuKey = key;
-      out.write(`${frame}${cursor}${busy ? "\x1b[?25l" : "\x1b[?25h"}`);
+      out.write(`${frame}${cursor}${busy(activity) ? "\x1b[?25l" : "\x1b[?25h"}`);
     },
     close() {
       clearTimeout(timer);

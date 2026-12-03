@@ -13,7 +13,7 @@ import { fileViews, type EditPlan, type FileChange } from "./files.ts";
 import { openHost } from "./host.ts";
 import { listProjectSkills, loadProjectSkill } from "./project-skills.ts";
 import { Refusal, type Excerpt } from "./refusal.ts";
-import { statusLines, terminalScreen, type Activity, type Notice } from "./screen.ts";
+import { cancelHint, statusLines, terminalScreen, type Activity, type Notice } from "./screen.ts";
 import { sessionMetrics, sessionRun, type Session } from "./session-run.ts";
 import { inspectSession, openSession, type SessionRecord } from "./session-store.ts";
 import { hasSavedSubscription, openSubscription, type Subscription } from "./subscription.ts";
@@ -33,6 +33,7 @@ const commands = [
   ["/auth", "", "Sign in to Codex with your ChatGPT subscription"],
   ["/log", "[ID STREAM FIRST LAST]", "Open the latest check log or a line range"],
   ["/rules", "[PATH]", "Show active project rules and their scopes"],
+  ["/grant", "", "Show workspace access and authorised check scopes"],
   ["/skills", "[NAME]", "List or read portable project skills"],
   ["/ponytail", "[lite|full|ultra]", "Show or change Ponytail level"],
   ["/session", "", "Show the ID for resuming this session"],
@@ -44,7 +45,6 @@ const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${
 const matches = (input: string) => /^\/[a-z]*$/.test(input) ? commands.filter(([name]) => name.startsWith(input)) : [];
 
 const title = "Chipolata";
-const cancel = "Ctrl+C to cancel";
 const trail = ["On the scent…", "Herding semicolons…", "Fetching a fix…", "Untangling the lead…", "Sniffing for loose ends…"];
 const draftKeys = "/save to write; /cancel to discard.";
 const readArt = (name: string) => readFileSync(new URL(`../jstack/mascot/term/${name}.ans`, import.meta.url), "utf8");
@@ -101,14 +101,15 @@ async function main() {
   if (checkPaths && !checks.size) throw new Refusal("check-path", "--check-path needs an authorised check", "Add --check COMMAND or remove --check-path.");
   const journal = openSession({ directory, workspace, grantIdentity: JSON.stringify([grant, [...commands].sort(), ...(checkPaths ? [checkPaths] : [])]), id: values.resume });
   try {
-    await useWorkspace({ workspace, host, writable: grant.mode === "workspace-write", scoped: paths !== undefined, journal, directory, checks,
+    await useWorkspace({ workspace, host, writable: grant.mode === "workspace-write", paths, checkPaths, journal, directory, checks,
       snapshot: checks.size ? () => host.checkSnapshot(checkPaths) : undefined, initial: values.task,
       request: headless ? { prompt: values.prompt!, bound } : undefined, resumed: values.resume !== undefined });
   } finally { journal.close(); }
 }
 
-async function useWorkspace({ workspace, host, writable, scoped, journal, directory, checks, request, resumed, snapshot, initial }: {
-  workspace: string; host: ReturnType<typeof openHost>; writable: boolean; scoped: boolean; journal: Session; directory: string;
+async function useWorkspace({ workspace, host, writable, paths, checkPaths, journal, directory, checks, request, resumed, snapshot, initial }: {
+  workspace: string; host: ReturnType<typeof openHost>; writable: boolean; paths?: readonly string[]; checkPaths?: readonly string[];
+  journal: Session; directory: string;
   checks: ReadonlyMap<string, Check>; request?: { prompt: string; bound: number }; resumed: boolean;
   snapshot?: () => string; initial?: string;
 }) {
@@ -127,10 +128,9 @@ async function useWorkspace({ workspace, host, writable, scoped, journal, direct
     const interrupt = () => controller.abort();
     process.once("SIGINT", interrupt);
     process.once("SIGTERM", interrupt);
-    emit?.(journal.ready);
     try {
       const active = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]);
-      await session.turn(turn, request.prompt, active, { text() {}, tool() {}, usage() {} }, request.bound);
+      await session.run(active, () => session.turn(turn, request.prompt, active, { text() {}, tool() {}, usage() {} }, request.bound));
     } finally {
       process.off("SIGINT", interrupt);
       process.off("SIGTERM", interrupt);
@@ -140,7 +140,7 @@ async function useWorkspace({ workspace, host, writable, scoped, journal, direct
   }
   const colours = !process.env.NO_COLOR && process.env.TERM !== "dumb" && /^(truecolor|24bit)$/i.test(process.env.COLORTERM ?? "")
     ? sketchbookDark() : undefined;
-  const access = scoped ? "Scoped writes" : writable ? "Write access" : "Read-only";
+  const access = paths ? "Scoped writes" : writable ? "Write access" : "Read-only";
   const path = printable(workspace === process.env.HOME ? "~" :
     process.env.HOME && workspace.startsWith(`${process.env.HOME}/`) ? `~${workspace.slice(process.env.HOME.length)}` : workspace);
   const savedSignIn = hasSavedSubscription();
@@ -195,12 +195,11 @@ async function useWorkspace({ workspace, host, writable, scoped, journal, direct
   function present(next: Notice) {
     const previous = notice;
     notice = next;
-    if (screen) {
-      refresh();
-    } else {
+    if (!screen) {
       if (previous?.title !== next.title) write(`${next.title}\n`);
       write(`${next.detail}\n${next.link ? `${next.link.url}\n` : ""}${next.note ? `${next.note}\n` : ""}`);
     }
+    refresh();
   }
 
   async function showAuthUrl(url: string, signal: AbortSignal) {
@@ -336,15 +335,12 @@ async function useWorkspace({ workspace, host, writable, scoped, journal, direct
 
   function refresh() {
     if (isClosed) return;
-    const activity = command?.activity ?? (draft ? "Editing" : "Ready");
+    const activity = command?.activity === "Signing in" && notice?.link ? "Needs you" :
+      command?.activity ?? (draft ? "Editing" : "Ready");
     if (screen) {
       const input = command ? "" : composer!.line.replaceAll("\t", " ");
-      let prompt = command ? cancel : "▎ ";
-      if (activity === "Working") {
-        const hint = `${trail[trailIndex]} · ${cancel}`;
-        if (stdout.columns > hint.length + 3) prompt = hint;
-      }
-      screen.draw(activity, prompt, input, command ? 0 : composer!.cursor, activity === "Ready" ? matches(input) : [], meter, notice);
+      screen.draw(activity, input, command ? 0 : composer!.cursor, activity === "Ready" ? matches(input) : [], meter, notice,
+        activity === "Working" ? trail[trailIndex] : undefined);
     } else {
       if (shownActivity !== activity) showStatus(activity);
       if (!command) rl?.prompt();
@@ -378,7 +374,7 @@ async function useWorkspace({ workspace, host, writable, scoped, journal, direct
     const controller = new AbortController();
     command = { controller, activity };
     refresh();
-    if (!screen) write(`${cancel}.\n`);
+    if (!screen) write(`${cancelHint}.\n`);
     pending = finish(work, controller.signal, activity === "Working" && screen !== undefined);
   }
 
@@ -481,15 +477,35 @@ async function useWorkspace({ workspace, host, writable, scoped, journal, direct
         case "": break;
         case "/quit": stopInput(); break;
         case "/help": write(`${help}\n`); break;
-        case "/status": showStatus("Ready"); break;
+        case "/status":
+          if (screen) write(`${statusLines(undefined, access, stdout.columns, false, meter).join("\n")}\n`);
+          else showStatus("Ready");
+          break;
         case "/session":
           write(`Session ${journal.id}\nResume with --resume ${journal.id} and the same launch grant.\n`, "tool");
           break;
+        case "/grant": {
+          if (arg) throw new Refusal("grant-syntax", "/grant takes no arguments", "Type /grant to inspect the current launch grant.");
+          write(`Workspace · ${printable(workspace)}\nWorkspace access · ${access}\n`, "tool");
+          if (paths) for (const path of paths)
+            write(`Write scope · ${printable(path)} (${path.endsWith("/") ? "subtree" : "file"})\n`, "tool");
+          if (checks.size) {
+            write(`Authorised checks · ${[...checks.keys()].join(", ")}\n`, "tool");
+            if (checkPaths) for (const path of checkPaths) write(`Check evidence scope · ${JSON.stringify(path)}\n`, "tool");
+            else write("Check evidence scope · workspace\n", "tool");
+          } else write("Authorised checks · none\n", "tool");
+          break;
+        }
         case "/rules": {
+          if (/[\\\x00-\x1f\x7f]/.test(arg))
+            throw new Refusal("rule-path", "Invalid rule target", "Use /rules with a workspace-relative file path, or omit it for root rules.");
           const rules = files.rulesFor(arg || undefined, new Set());
           write(`Ponytail · ${journal.ponytail ?? "full"} (bundled)\n`, "tool");
-          for (const rule of rules)
-            write(`${printable(rule.source)} · ${rule.scope === "." ? "workspace" : printable(rule.scope)} scope\n`, "tool");
+          for (const rule of rules) {
+            const root = rule.scope === ".";
+            write(`${printable(rule.source)} · ${root ? "workspace" : printable(rule.scope)} scope\n`, "tool");
+            write(`  Applies because ${root ? "it is the workspace root rule" : "the target is below this directory"}.\n`, "tool");
+          }
           if (!rules.length) write("No project rules for this scope.\n", "tool");
           break;
         }

@@ -34,5 +34,6 @@ export function sketchbookDark(): SketchbookTerminalPalette {
 export const synthwave84 = {
   paper: "38;35;53", text: "255;255;255", pink: "255;126;219",
   bracket: "54;249;246", tag: "114;241;184", keyword: "254;222;93", string: "255;139;57",
+  comment: "167;154;198",
   add: "9;247;160", remove: "254;68;80",
 } as const;

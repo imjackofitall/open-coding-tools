@@ -16,6 +16,14 @@ type FontEncoder = {
 const advance = 602, em = 1000, ascent = 800;
 const first = 0xf4000;
 
+function pixel(path: PixelPath, left: number, bottom: number, right: number, top: number) {
+  path.moveTo(left, bottom);
+  path.lineTo(left, top);
+  path.lineTo(right, top);
+  path.lineTo(right, bottom);
+  path.close();
+}
+
 export function statusFont(encoding: FontEncoder, frames: readonly string[][], colours: Record<string, string>, columns: number) {
   const { Font, Glyph, Path } = encoding;
   const keys = Object.keys(colours);
@@ -25,6 +33,7 @@ export function statusFont(encoding: FontEncoder, frames: readonly string[][], c
   const cell = (pixels: string[], row: number, col: number) => {
     const across = pixels[0]!.length, down = pixels.length;
     const paths = new Map<string, PixelPath>();
+    const outline = new Path();
     const offset = col * advance;
     for (let y = row * down / 2; y < (row + 1) * down / 2; y++) {
       const top = ascent - Math.round((2 * y / down - row) * em);
@@ -37,17 +46,15 @@ export function statusFont(encoding: FontEncoder, frames: readonly string[][], c
         const right = Math.min(advance, Math.round((x + 1) * columns * advance / across) - offset);
         let path = paths.get(colour);
         if (!path) paths.set(colour, path = new Path());
-        path.moveTo(left, bottom);
-        path.lineTo(left, top);
-        path.lineTo(right, top);
-        path.lineTo(right, bottom);
-        path.close();
+        pixel(path, left, bottom, right, top);
+        pixel(outline, left, bottom, right, top);
       }
     }
     if (!paths.size) return " ";
     const base = glyphs.length;
     const unicode = first + base;
-    glyphs.push(new Glyph({ name: `tile${base}`, unicode, advanceWidth: advance, path: new Path() }));
+    // Terminal atlases can measure the outline before rasterising the colour layers.
+    glyphs.push(new Glyph({ name: `tile${base}`, unicode, advanceWidth: advance, path: outline }));
     const items = [...paths].map(([colour, path]) => {
       const glyph = glyphs.length;
       glyphs.push(new Glyph({ name: `pixel${glyph}`, advanceWidth: advance, path }));
@@ -56,7 +63,7 @@ export function statusFont(encoding: FontEncoder, frames: readonly string[][], c
     layers.push({ base, items });
     return String.fromCodePoint(unicode);
   };
-  const rows = frames.flatMap(pixels => [0, 1].map(row => "\x1b[39m\x1b[49m" +
+  const rows = frames.flatMap(pixels => [0, 1].map(row => "\x1b[0m\x1b[49m" +
     Array.from({ length: columns }, (_, col) => {
       const start = Math.floor(col * pixels[0]!.length / columns);
       const end = Math.ceil((col + 1) * pixels[0]!.length / columns);
@@ -64,7 +71,7 @@ export function statusFont(encoding: FontEncoder, frames: readonly string[][], c
       if (!cache.has(key)) cache.set(key, cell(pixels, row, col));
       return cache.get(key)!;
     }).join("") + "\x1b[0m"));
-  const font = new Font({ familyName: "Chipolata Pixels", styleName: "Regular", unitsPerEm: em, ascender: ascent, descender: ascent - em, glyphs });
+  const font = new Font({ familyName: "Chipolata Mascot", styleName: "Regular", unitsPerEm: em, ascender: ascent, descender: ascent - em, glyphs });
   font.palettes.ensureCPAL(Object.values(colours));
   for (const { base, items } of layers) font.layers.add(base, items);
   return { font: new Uint8Array(font.toArrayBuffer()), rows: rows.join("\n") + "\n" };

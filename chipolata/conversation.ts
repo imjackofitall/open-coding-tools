@@ -30,6 +30,24 @@ function diffLine(line: string) {
   return colour ? `${fg(colour)}${line}${reset}` : line;
 }
 
+const pythonTokens = new RegExp([
+  String.raw`((?:\b(?:[bB][rR]|[rR][bBfF]|[fF][rR]|[bBfFrRuU]))?(?:"""(?:\\[\s\S]|"(?!"")|[^"\\])*(?:"""|$)|'''(?:\\[\s\S]|'(?!'')|[^'\\])*(?:'''|$)|"(?:\\[^\n]|[^"\\\n])*"|'(?:\\[^\n]|[^'\\\n])*'))`,
+  String.raw`(#[^\n]*)`,
+  String.raw`\b(def|class)([ \t]+)([\p{ID_Start}_][\p{ID_Continue}]*)`,
+  String.raw`(\b(?:True|False|None)\b|(?<![\w.])(?:0[xX][\da-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?[jJ]?)(?!\w))`,
+  String.raw`@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*`,
+  String.raw`\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\b`,
+].join("|"), "gu");
+
+function python(source: string) {
+  return source.replace(pythonTokens, (part, string, comment, declaration, gap, name, literal) => {
+    if (declaration) return token(declaration, synth.keyword) + gap + token(name, synth.tag);
+    // Each displayed code row resets the foreground, including rows inside a docstring.
+    if (string) return token(string.replaceAll("\n", `\n${fg(synth.string)}`), synth.string);
+    return token(part, comment ? synth.comment : literal ? synth.pink : part.startsWith("@") ? synth.bracket : synth.keyword);
+  });
+}
+
 function syntax(line: string, language: string) {
   if (/^(?:html|xml|svg)$/i.test(language)) {
     return line.replace(/<[/!]?[a-z](?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, tag =>
@@ -59,9 +77,11 @@ export function conversation(colours: SketchbookTerminalPalette) {
     codespan: (text: string) => `${fg(synth.pink)}${clean(text)}\x1b[39m`,
     code: (text: string, meta?: { language?: string }) => {
       const lang = clean(meta?.language ?? "").trim().split(/\s+/, 1)[0] ?? "";
-      const lines = clean(text).replace(/\n$/, "").split("\n");
+      const isPython = /^(?:python3?|py)$/i.test(lang);
+      const source = clean(text).replace(/\n$/, "");
+      const lines = (isPython ? python(source) : source).split("\n");
       return `${fg(synth.pink)}┌─${lang ? ` ${lang}` : ""}${reset}\n${lines.map(line =>
-        `${fg(synth.pink)}│${reset}${codePaper}${codeInk} ${lang === "diff" ? diffLine(line) : syntax(line, lang)}${reset}`).join("\n")}\n\n`;
+        `${fg(synth.pink)}│${reset}${codePaper}${codeInk} ${isPython ? line : lang === "diff" ? diffLine(line) : syntax(line, lang)}${reset}`).join("\n")}\n\n`;
     },
     listItem: (text: string, meta: { ordered: boolean; index: number; start?: number; depth: number }) =>
       `${"  ".repeat(meta.depth)}${meta.ordered ? `${(meta.start ?? 1) + meta.index}.` : "•"} ${text.trimEnd()}\n`,

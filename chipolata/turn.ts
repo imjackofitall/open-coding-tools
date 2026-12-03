@@ -94,7 +94,7 @@ export function codingSession(provider: Provider, files: FileViews, { write, che
     `Run one check authorised by the user: ${[...checks.keys()].join(", ")}.`, single ? {} : { name: string }));
   if (logs) available.push(tool("read_check_log", "Read an inclusive range of up to 80 lines from a retained check log.", { id: string, stream: string, first: integer, last: integer }));
   const grant = write
-    ? "Chipolata's workspace grant allows writes only through create_file, edit_file and edit_ranges. Use these tools; printing a snippet does not save it."
+    ? "Chipolata's workspace grant allows writes only through create_file, edit_file and edit_ranges. Codex's read-only sandbox limits its own filesystem access, not these separate Chipolata tools. For a requested edit, call the declared Chipolata tool and use its result to decide whether the write was allowed. Do not infer a denial from Codex's sandbox or claim that printing a snippet saved it."
     : "Chipolata's workspace grant is read-only. List, search and inspect files; do not claim to have saved a file.";
   const base = `You are Chipolata, a coding assistant for the user's local workspace.\n${grant}
 

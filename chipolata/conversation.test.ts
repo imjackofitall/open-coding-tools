@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { stripVTControlCharacters } from "node:util";
+import { sketchbookDark, synthwave84 } from "../packages/design/kit/terminal.ts";
+import { conversation } from "./conversation.ts";
+
+test("Python fences colour tokens without changing source or leaking past a multiline string", () => {
+  const source = [
+    '@cache',
+    'def total():',
+    '    """Keep the sum.',
+    '    # This stays inside the docstring.',
+    '    """',
+    '    return f"# {42}"  # inline comment',
+    '    flags = [True, None, 0x2a]',
+  ];
+  for (const language of ["python", "py", "python3"]) {
+    const transcript = conversation(sketchbookDark());
+    transcript.append("reply", `\`\`\`${language}\n${source.join("\n")}\n\`\`\`\n\nPlain reply.`);
+    const rows = transcript.layout(100);
+    const code = rows.filter(row => stripVTControlCharacters(row).startsWith(" │ "));
+    assert.deepEqual(code.map(row => stripVTControlCharacters(row).slice(3)), source);
+    const includesColour = (row: number, text: string, colour: string) =>
+      assert.ok(code[row]!.includes(`\x1b[38;2;${colour}m${text}`), `${language}: ${text}`);
+    includesColour(0, "@cache", synthwave84.bracket);
+    includesColour(1, "def", synthwave84.keyword);
+    includesColour(1, "total", synthwave84.tag);
+    includesColour(3, "    # This stays inside the docstring.", synthwave84.string);
+    includesColour(5, 'f"# {42}"', synthwave84.string);
+    includesColour(5, "# inline comment", synthwave84.comment);
+    includesColour(6, "True", synthwave84.pink);
+    includesColour(6, "0x2a", synthwave84.pink);
+    assert.ok(rows.some(row => row.trimStart().startsWith("Plain reply.")));
+  }
+});

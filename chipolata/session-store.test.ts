@@ -79,6 +79,15 @@ test("resumes the same session with completed conversation, not tool data", mac,
   assert.doesNotMatch(journal, /not-journalled|workspace-write and a fixed check/);
 });
 
+test("keeps legacy v1 plate records readable", mac, t => {
+  const options = fixture(t);
+  const journal = openSession(options);
+  journal.close();
+  const plate = { version: 1, seq: 2, sessionId: journal.id, type: "plate", status: "passed", commit: "a".repeat(40) };
+  appendFileSync(join(options.directory, `${journal.id}.jsonl`), `${JSON.stringify(plate)}\n`);
+  assert.deepEqual(inspectSession(options.directory, journal.id).events.at(-1), plate);
+});
+
 test("refuses a changed workspace or grant before adding a ready record", mac, (t) => {
   const options = fixture(t);
   const session = openSession(options);

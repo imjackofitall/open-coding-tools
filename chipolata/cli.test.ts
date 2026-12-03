@@ -26,16 +26,16 @@ function fixture(t: TestContext) {
   return workspace;
 }
 
-function terminal(t: TestContext, workspace: string, { write = false, columns = 100, rows = 28, noColour = false, bin, preload, home = fixture(t), resume, task, check }: {
+function terminal(t: TestContext, workspace: string, { write = false, columns = 100, rows = 28, noColour = false, bin, preload, home = fixture(t), resume, task, check, grant = [] }: {
   write?: boolean; columns?: number; rows?: number; noColour?: boolean; bin?: string; preload?: string; home?: string; resume?: string;
-  task?: string; check?: string;
+  task?: string; check?: string; grant?: readonly string[];
 } = {}) {
   const output = new EventEmitter();
   const utf8 = new TextDecoder();
   let raw = "", offset = 0;
   const cmd = [process.execPath, "--config=/dev/null", "--no-env-file", "--no-install",
     ...(preload ? ["--preload", preload] : []), cli, ...(write ? ["--write"] : []),
-    ...(resume ? ["--resume", resume] : []), ...(task ? ["--task", task] : []), ...(check ? ["--check", check] : [])];
+    ...(resume ? ["--resume", resume] : []), ...(task ? ["--task", task] : []), ...(check ? ["--check", check] : []), ...grant];
   const child = Bun.spawn(cmd, {
     cwd: workspace,
     env: { ...process.env, HOME: home, TERM: "xterm-256color", COLORTERM: "truecolor", NO_COLOR: noColour ? "1" : "", REDUCE_MOTION: "",
@@ -89,8 +89,8 @@ function terminal(t: TestContext, workspace: string, { write = false, columns = 
     if (!dir) return;
     const signal = AbortSignal.timeout(2_000);
     for (;;) {
-      const position = /\x1b\[(\d+);(\d+)H(?:\x1b\[\?25[hl])?$/.exec(raw.slice(-32));
-      if (position && Number(position[1]) >= rows - 5 && Number(position[2]) >= 4) break;
+      const position = /\x1b\[(\d+);(\d+)H(?:\x1b\[\?25([hl]))?$/.exec(raw.slice(-32));
+      if (position && Number(position[1]) >= rows - 5 && (Number(position[2]) >= 4 || position[3] === "l")) break;
       await once(output, "data", { signal });
     }
     writeFileSync(join(dir, `${name}.json`), JSON.stringify({ columns, rows, ansi: raw, resize }));
@@ -183,6 +183,7 @@ test("the read-only terminal streams a confined command, cancels it and can run 
   await app.see("● Ready  ◇ Read-only  Context: no model  ∑ Tokens: 0");
   await app.line("/edit work.txt#1 1", /Refused \[read-only\].*\n +Next: Relaunch with --write/);
   app.send("/run printf '%s%s\\n' 'stream-' 'marker'; /bin/sleep 10; printf '%s%s\\n' 'end-' 'marker'\r");
+  await app.see("Ctrl+C to cancel");
   await app.see("stream-marker");
   expectReadableStatus(app.raw(), "▸ Running  ◇ Read-only  Context: no model  ∑ Tokens: 0");
   app.send("\x03");
@@ -265,7 +266,8 @@ test("slash suggestions describe real commands and Tab completes without executi
   await app.see("▎ /status ");
   assert.doesNotMatch(app.screen(), /Ready \| Read-only \| Context: no model/);
   app.send("\r");
-  await app.see("Ready | Read-only | Context: no model | Tokens: 0");
+  await app.see("Read-only | Context: no model | Tokens: 0");
+  assert.doesNotMatch(app.screen(), /Ready \| Read-only \| Context: no model/);
   app.send("/quit\r");
   assert.deepEqual(await app.closed, [0, null]);
 });
@@ -462,6 +464,7 @@ test("/auth opens ChatGPT and the terminal shows tool results and working messag
   await app.see("Context: pending");
   await app.capture("signed-in");
   app.send("Create an HTML page\r");
+  await app.see("▸ Working");
   await app.see("On the scent… · Ctrl+C to cancel");
   await app.see("▸ Working");
   await app.see("∑ Tokens: 0");
@@ -588,7 +591,11 @@ test("/auth keeps a copyable link when the browser opener fails and Ctrl+C retur
     await app.see("Browser didn’t open");
     await app.see("Open this link to sign in.");
     await app.see(signInUrl);
-    if (!noColour) await app.capture("manual-sign-in");
+    if (!noColour) {
+      await app.see("↗ Needs you");
+      await app.see("Ctrl+C to cancel");
+      await app.capture("manual-sign-in");
+    } else await app.see("Needs you");
     assert.deepEqual(JSON.parse(readFileSync(opened, "utf8")), [signInUrl]);
     app.send("\x03");
     await app.see("Sign-in cancelled");
@@ -648,8 +655,15 @@ test("headless declines unproven quota before generation and never writes", mac,
   const stopped = spawnSync(cli, [...request, "--max-tokens", "20"], { encoding: "utf8", env, timeout: 4000 });
   assert.equal(stopped.status, 2, stopped.stderr);
   const events = stopped.stdout.trim().split("\n").map(line => JSON.parse(line));
-  assert.equal(events.at(-1).type, "outcome");
-  assert.equal(events.at(-1).code, "codex-budget-unknown");
+  assert.equal(events[0].type, "ready");
+  const outcome = events.at(-2);
+  assert.equal(outcome.type, "outcome");
+  assert.equal(outcome.status, "refused");
+  assert.equal(outcome.code, "codex-budget-unknown");
+  const termination = events.at(-1);
+  assert.equal(termination.type, "termination");
+  assert.equal(termination.status, "blocked");
+  assert.equal(termination.code, "codex-budget-unknown");
   assert.ok(!existsSync(join(workspace, "index.html")));
   assert.ok(!events.some(event => event.type === "tool" || event.type === "text"));
 });
@@ -671,6 +685,40 @@ test("pasted text stays editable across lines before deliberate submission", mac
   await app.see("Ready");
   app.send("/quit\r");
   assert.deepEqual(await app.closed, [0, null]);
+});
+
+test("/grant reports scoped writes and check evidence paths without exposing check commands", mac, async t => {
+  const workspace = fixture(t);
+  mkdirSync(join(workspace, "src"));
+  writeFileSync(join(workspace, "src", "hello.ts"), "export const hello = 1;\n");
+  const secret = "synthetic-check-secret";
+  const app = terminal(t, workspace, { noColour: true, grant: [
+    "--allow-write", "src/", "--allow-write", "notes.txt",
+    "--check", `printf ${secret}`, "--check", `types=printf ${secret}`,
+    "--check-path", "src",
+  ] });
+  await app.see("Ask: ");
+  await app.line("/grant", new RegExp([
+    `Workspace · ${RegExp.escape(workspace)}`, "Workspace access · Scoped writes",
+    "Write scope · notes\\.txt \\(file\\)", "Write scope · src/ \\(subtree\\)",
+    "Authorised checks · default, types", 'Check evidence scope · "src"',
+  ].join("\\n")));
+  assert.ok(!app.screen().includes(secret));
+});
+
+test("/rules explains path-scoped rules and refuses invalid targets without falling back to root", mac, async t => {
+  const workspace = fixture(t);
+  mkdirSync(join(workspace, "src"));
+  writeFileSync(join(workspace, "AGENTS.md"), "Use Markdown.\n");
+  writeFileSync(join(workspace, "src", "AGENTS.md"), "Use TypeScript.\n");
+  writeFileSync(join(workspace, "src", "hello.ts"), "export const hello = 1;\n");
+  const app = terminal(t, workspace, { noColour: true });
+  await app.see("Ask: ");
+  await app.line("/rules src/hello.ts", /Ponytail · full \(bundled\)\nAGENTS\.md · workspace scope\n  Applies because it is the workspace root rule\.\nsrc\/AGENTS\.md · src scope\n  Applies because the target is below this directory\./);
+  const before = app.screen().length;
+  for (const path of ["../src/hello.ts", "/src/hello.ts", "src//hello.ts", ".env"])
+    await app.line(`/rules ${path}`, "Refused [file-refused]");
+  assert.doesNotMatch(app.screen().slice(before), /Ponytail ·|AGENTS\.md · workspace scope/);
 });
 
 test("a named failed check shows its first error and opens its retained output", mac, async t => {

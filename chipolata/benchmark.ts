@@ -6,7 +6,7 @@ import { fileViews } from "./files.ts";
 import { openHost, type DirectoryListing } from "./host.ts";
 import { Refusal, type Excerpt } from "./refusal.ts";
 import { hasSavedSubscription, openSubscription, type Subscription } from "./subscription.ts";
-import { codingSession, type Provider } from "./turn.ts";
+import { codingSession, type Meter, type Provider } from "./turn.ts";
 
 type Task = "search" | "edit";
 type ToolSet = "bounded" | "compact";
@@ -98,11 +98,15 @@ function sameSettings(a: Settings, b: Settings) {
 async function run(task: Task, mode: Mode, toolSet: ToolSet) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "chipolata-benchmark-"));
   const edit = task === "edit";
-  const telemetry: { providerReportedTokens: number | null; settings: Settings | null; settingsChanged: boolean } = {
-    providerReportedTokens: null, settings: null, settingsChanged: false,
-  };
+  const telemetry: {
+    providerReportedTokens: number | null;
+    providerLastUsage: Omit<Meter, "totalTokens"> | null;
+    settings: Settings | null;
+    settingsChanged: boolean;
+  } = { providerReportedTokens: null, providerLastUsage: null, settings: null, settingsChanged: false };
   let subscription: Subscription | undefined;
   let toolCalls = 0, toolPayloadBytes = 0;
+  let started: number | undefined, elapsedMs: number | null = null;
   let verified = false;
   let error: { code: string; reason: string; next: string } | undefined;
   try {
@@ -149,19 +153,25 @@ async function run(task: Task, mode: Mode, toolSet: ToolSet) {
       check: edit ? async () => editsMatch() ? { status: 0, stdout: "Express retry limits updated; unrelated settings unchanged.\n", stderr: "" } :
         { status: 1, stdout: "", stderr: "Expected only express retry limits of 2 to change to 4.\n" } : undefined,
     });
+    started = performance.now();
     const verification = await turn(prompts[task], signal, {
       text() {}, tool() {},
-      usage(meter) { if (mode === "live" && meter.contextTokens !== null) telemetry.providerReportedTokens = meter.totalTokens; },
+      usage({ totalTokens, ...last }) {
+        if (mode !== "live" || last.contextTokens === null) return;
+        telemetry.providerReportedTokens = totalTokens;
+        telemetry.providerLastUsage = last;
+      },
     });
     verified = edit ? verification === "passed" && editsMatch() : text.trimEnd() === expectedSearch;
   } catch (failure) {
     if (mode === "offline" || !(failure instanceof Refusal)) throw failure;
     error = { code: failure.code, reason: failure.message, next: failure.next };
   } finally {
+    if (started !== undefined) elapsedMs = performance.now() - started;
     try { await subscription?.close(); }
     finally { rmSync(root, { recursive: true, force: true }); }
   }
-  return { toolSet, verified, toolCalls, toolPayloadBytes, estimatedToolPayloadTokens: Math.ceil(toolPayloadBytes / 4),
+  return { toolSet, verified, elapsedMs, toolCalls, toolPayloadBytes, estimatedToolPayloadTokens: Math.ceil(toolPayloadBytes / 4),
     ...telemetry, error };
 }
 
@@ -182,6 +192,8 @@ async function benchmark(task: Task, mode: Mode) {
     grant: task === "edit" ? "workspace-write" : "read-only", ponytail: "full",
     verification: task === "edit" ? "Passing authorised check after the last write and exact final fixture contents" : "Exact final location list",
     estimateMethod: "ceil((tool schema, call and result UTF-8 bytes) / 4); excludes other text, protocol framing and context replay",
+    elapsedMethod: "Coding turn and verification only; excludes fixture setup, sign-in and cleanup",
+    providerUsageMethod: "Reported total is cumulative for the run; last usage is the latest notification, not a cumulative breakdown. Input and output counts are not exposed by this adapter.",
     quotaAndCost: "Not available; provider-reported usage is not billing or remaining quota",
     bounded, compact,
     estimatedToolPayloadTokensSaved: verified && (mode === "offline" || comparable) ?
