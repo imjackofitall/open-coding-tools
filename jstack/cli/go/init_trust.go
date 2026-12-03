@@ -37,6 +37,7 @@ type initGrant struct {
 	Program      string `json:"program"`
 	CookAgent    string `json:"cookAgent"`
 	Model        string `json:"model"`
+	CookRuntime  string `json:"cookRuntime,omitempty"`
 }
 
 type initSignedGrant struct {
@@ -134,7 +135,7 @@ func initReadGrant(c initCheckout, dir string, owner uint32, program string) (in
 	if err != nil {
 		return g, err
 	}
-	if g.Root != c.Root || g.Common != c.Common || g.Device != c.Device || g.Inode != c.Inode || g.Owner != owner || !initImageID.MatchString(g.Image) || !initAgentID.MatchString(g.CookAgent) || !initModelID.MatchString(g.Model) {
+	if g.Root != c.Root || g.Common != c.Common || g.Device != c.Device || g.Inode != c.Inode || g.Owner != owner || !initImageID.MatchString(g.Image) || !initAgentID.MatchString(g.CookAgent) || !initModelID.MatchString(g.Model) || !initCookRuntime(g.CookRuntime) {
 		return g, errors.New("approval does not match this checkout and owner")
 	}
 	if g.Program != program {
@@ -156,8 +157,12 @@ func initReadGrant(c initCheckout, dir string, owner uint32, program string) (in
 	return g, nil
 }
 
-func initApprove(c initCheckout, dir, image, cookAgent, model string, owner uint32, program string, sign func(ed25519.PublicKey, []byte) ([]byte, error)) error {
-	if c.Worktree != c.Root || !initImageID.MatchString(image) || !initAgentID.MatchString(cookAgent) || !initModelID.MatchString(model) {
+func initCookRuntime(runtime string) bool {
+	return runtime == "" || runtime == "omp" || runtime == "chipolata"
+}
+
+func initApprove(c initCheckout, dir, image, cookAgent, model, cookRuntime string, owner uint32, program string, sign func(ed25519.PublicKey, []byte) ([]byte, error)) error {
+	if c.Worktree != c.Root || !initImageID.MatchString(image) || !initAgentID.MatchString(cookAgent) || !initModelID.MatchString(model) || !initCookRuntime(cookRuntime) {
 		return errors.New("approval requires the main checkout, a local sha256 image ID, a Nodeterm cook profile and an exact provider/model")
 	}
 	lock, err := initCheckoutLock(c, syscall.LOCK_EX)
@@ -186,7 +191,7 @@ func initApprove(c initCheckout, dir, image, cookAgent, model string, owner uint
 		return err
 	}
 	id := hex.EncodeToString(nonce[:])
-	g := initGrant{c.Root, c.Common, c.Device, c.Inode, owner, id, image, program, cookAgent, model}
+	g := initGrant{c.Root, c.Common, c.Device, c.Inode, owner, id, image, program, cookAgent, model, cookRuntime}
 	payload := initGrantPayload(g)
 	sig, err := sign(key, payload)
 	if err != nil {
@@ -356,11 +361,16 @@ func initOpenApprovedAdoption(dir string) (*adoptionJournal, error) {
 }
 
 func runInitCLI(args []string) int {
-	const usage = "usage: jstack init --status | --cook-profile | --image sha256:IMAGE_ID --cook-agent AGENT_ID --model PROVIDER/MODEL --owner ACCOUNT | --remove"
+	const usage = "usage: jstack init --status | --cook-profile | --image sha256:IMAGE_ID --cook-agent AGENT_ID --model PROVIDER/MODEL --owner ACCOUNT [--cook-runtime omp|chipolata] | --remove"
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println(usage)
 		fmt.Println("  --adoption-status checks approval for Prep and native adoption writes")
 		return 0
+	}
+	cookRuntime := ""
+	if len(args) == 10 && args[8] == "--cook-runtime" && args[9] != "" && initCookRuntime(args[9]) {
+		cookRuntime = args[9]
+		args = args[:8]
 	}
 	approve := len(args) == 8 && args[0] == "--image" && initImageID.MatchString(args[1]) && args[2] == "--cook-agent" && initAgentID.MatchString(args[3]) && args[4] == "--model" && initModelID.MatchString(args[5]) && args[6] == "--owner" && initKeychainAccount.MatchString(args[7])
 	profile := len(args) == 1 && args[0] == "--cook-profile"
@@ -425,8 +435,12 @@ func runInitCLI(args []string) int {
 			if err := host.local(host.OMP, false); err != nil {
 				return refuse(fmt.Errorf("install the local omp gateway: %w", err))
 			}
-			fmt.Fprintf(os.Stderr, "Approve local jstack for %s\nImage: %s\nCook profile: %s\nModel: %s\n", c.Root, args[1], args[3], args[5])
-			err = initApprove(c, dir, args[1], args[3], args[5], owner, digest, func(key ed25519.PublicKey, grant []byte) ([]byte, error) {
+			displayRuntime := cookRuntime
+			if displayRuntime == "" {
+				displayRuntime = "omp"
+			}
+			fmt.Fprintf(os.Stderr, "Approve local jstack for %s\nImage: %s\nCook profile: %s\nModel: %s\nCook runtime: %s\n", c.Root, args[1], args[3], args[5], displayRuntime)
+			err = initApprove(c, dir, args[1], args[3], args[5], cookRuntime, owner, digest, func(key ed25519.PublicKey, grant []byte) ([]byte, error) {
 				return host.ownerSign(args[7], key, grant)
 			})
 		} else {

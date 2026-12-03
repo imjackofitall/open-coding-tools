@@ -179,8 +179,10 @@ func initRunSession(args []string) error {
 	if err != nil {
 		return fmt.Errorf("checkout approval required: %w", err)
 	}
-	if err := host.local(host.OMP, false); err != nil {
-		return fmt.Errorf("install the local omp gateway: %w", err)
+	if args[0] != "cook" || grant.CookRuntime != "chipolata" {
+		if err := host.local(host.OMP, false); err != nil {
+			return fmt.Errorf("install the local omp gateway: %w", err)
+		}
 	}
 	return initSession(c, grant, host, args)
 }
@@ -214,6 +216,9 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 		if err != nil || filepath.Dir(admin) != filepath.Join(c.Common, "worktrees") {
 			return errors.New("station Git registration changed")
 		}
+		if grant.CookRuntime == "chipolata" && (c.Worktree != filepath.Join(c.Root, ".stations", slice) || filepath.Base(admin) != slice) {
+			return errors.New("Chipolata requires the registered kitchen station")
+		}
 		leaseFile = filepath.Join(".git", "worktrees", filepath.Base(admin), "jstack-lease.json")
 		lease, err = initCookLease(checkout, leaseFile, slice)
 		if err != nil {
@@ -229,6 +234,9 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 	head := strings.TrimSpace(string(rawHead))
 	if err != nil || !initCommitID.MatchString(head) {
 		return errors.New("launch requires a committed snapshot")
+	}
+	if role == "cook" && grant.CookRuntime == "chipolata" {
+		return errors.New("Chipolata cook is not supported by the approved VM contract: the guest receives a Git archive and can return only a patch; Chipolata station-write requires macOS Seatbelt, the registered worktree and lease, and a trusted check, commit and hand-in bridge. No host fallback was launched")
 	}
 	socket := filepath.Join(host.Home, ".docker", "run", "docker.sock")
 	socketInfo, err := os.Lstat(socket)

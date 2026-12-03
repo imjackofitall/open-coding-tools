@@ -74,6 +74,53 @@ func TestInitLaunchArchivesCommittedFilesAndSeparateBrief(t *testing.T) {
 	}
 }
 
+func TestChipolataCookRefusesUnsupportedVMWithoutStartingHostRunner(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := initCheckout{Root: root, Worktree: root}
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := initLaunchGit(t.Context(), main, args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	write := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "--template=", "--initial-branch=main")
+	git("-c", "user.name=Fixture", "-c", "user.email=test@example.test", "commit", "-qm", "baseline", "--allow-empty")
+	worktree := filepath.Join(root, ".stations", "Alpha")
+	git("worktree", "add", "-qb", "slice/Alpha", worktree)
+	c, err := initIdentity(worktree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := initGrant{CookRuntime: "chipolata"}
+	host := initHost{Home: t.TempDir()}
+	launch := func() error { return initSession(c, grant, host, []string{"cook"}) }
+	write(".git/worktrees/Alpha/jstack-lease.json", `{"slice":"Alpha","holder":"cook","since":"today"}`)
+	if err := launch(); err == nil || !strings.Contains(err.Error(), "card-bound station lease") {
+		t.Fatalf("invalid station lease was not refused: %v", err)
+	}
+	write(".git/worktrees/Alpha/jstack-lease.json", `{"slice":"Alpha","holder":"cook","since":"today","card":"WORK-1"}`)
+	if err := launch(); err == nil || !strings.Contains(err.Error(), "read launch brief") {
+		t.Fatalf("missing assignment was not refused: %v", err)
+	}
+	write(".scratch/orchestration/sent/Alpha.md", "Owns: src\n")
+	if err := launch(); err == nil || !strings.Contains(err.Error(), "not supported by the approved VM contract") {
+		t.Fatalf("Chipolata cook did not surface the unsupported VM contract: %v", err)
+	}
+}
+
 func TestInitLaunchRefusesAnEditedNodetermProfile(t *testing.T) {
 	h := initHost{Home: t.TempDir()}
 	h.Executable = filepath.Join(h.Home, initLocalHome, "bin", "jstack")
