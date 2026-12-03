@@ -30,7 +30,7 @@ if [[ $(uname -s) == Darwin ]]; then
   bash "$work/first/build.sh" "$work/first/prep-core"
   core=$work/first/prep-core
 fi
-bun=${BUN:-$(command -v bun || npm exec --offline --yes --package=bun@1.4.5 -- sh -c 'command -v bun')}
+bun=${BUN:-bun}
 if [[ $("$bun" --version) != 1.4.5 ]]; then
   echo 'set BUN to the Bun 1.4.5 executable' >&2
   exit 1
@@ -39,6 +39,14 @@ fi
 reference=$work/reference
 mkdir "$reference"
 git -C "$root" archive fd631861937ceb6830101909501a23f30d17a434 | tar -xf - -C "$reference"
+# The replay runs dash init, not its Node-only config loader. Defer that loader's import.
+"$bun" --no-install --no-env-file -e '
+  import fs from "node:fs";
+  const file = process.argv[1];
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8")
+    .replace("createRequire, registerHooks", "createRequire")
+    .replace("  registerHooks({", "  const { registerHooks } = await import(\"node:module\");\n  registerHooks({"));
+' "$reference/jstack/dashboard/bin/dash"
 ln -s "$root/node_modules" "$reference/node_modules"
 target=$reference/jstack/harness/fixtures/go-prep
 mkdir "$target"

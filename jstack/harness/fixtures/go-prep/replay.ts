@@ -57,16 +57,21 @@ function clean(r: Observation, n: number) { exits(r, n); assert.equal(r.err, '')
 function hash(bytes: Buffer | string) { return createHash('sha256').update(bytes).digest('hex'); }
 function logJSON(label: string, data: unknown) { console.log(`${label}: ${JSON.stringify(data)}`); }
 
-// Explicit OS tools with no Node/npm for the workshop, and no Bun for the native core.
+// Keep `node` off the workshop PATH and `bun` off the native core PATH.
 for (const cmd of ['sh', 'bash', 'git', 'dirname', 'id', 'jq', 'uname', ...(process.platform === 'darwin' ? ['sw_vers'] : [])]) {
   const found = call(['/bin/sh', '-c', 'command -v "$1"', 'sh', cmd], work);
   exits(found, 0);
   fs.symlinkSync(found.out.trim(), path.join(networkBin, cmd));
 }
 fs.symlinkSync(bun, path.join(networkBin, 'bun'));
-const node = call(['node', '-p', 'process.execPath'], work);
-exits(node, 0);
-fs.symlinkSync(node.out.trim(), path.join(bin, 'node'));
+// The archived commands spell the runtime "node" and check its compatibility version.
+fs.writeFileSync(path.join(bin, 'node'), `#!/bin/sh
+if [ "$#" = 1 ] && [ "$1" = --version ]; then
+  printf '%s\\n' '${process.version}'
+  exit 0
+fi
+exec '${bun.replaceAll("'", "'\\''")}' --no-install --no-env-file "$@"
+`, { mode: 0o755 });
 for (const cmd of ['awk', 'bash', 'cat', 'dirname', 'git', 'id', 'jq', 'mkdir', 'sed', 'sh', 'tr', 'uname', 'wc', ...(process.platform === 'darwin' ? ['sw_vers'] : [])]) {
   const found = call(['/bin/sh', '-c', 'command -v "$1"', 'sh', cmd], work);
   exits(found, 0);
