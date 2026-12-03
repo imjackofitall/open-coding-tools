@@ -173,7 +173,7 @@
 .dash .board-card[aria-current="true"] .board-title,
 .dash .board-menu-tile:hover .board-title { text-decoration: underline; }
 
-/* The lane's live card and the work tree's card share the same pastel. */
+/* A card keeps the same pastel in the lanes, the work tree and the ordinary list. */
 .dash .board-work-top-bar { display: none; }
 :root[data-scheme="sketchbook"] .dash { --board-card-top-bar: var(--mint); }
 :root[data-scheme="sketchbook"] .dash .board-card:not(.board-menu-tile) > .board-head::before {
@@ -188,6 +188,9 @@
 .dash .board-list { width: 100%; }
 .dash .board-list tr[data-card] { cursor: pointer; }
 .dash .board-list tr[data-card]:focus-visible { outline: 2.5px solid var(--accent); outline-offset: -2px; }
+:root[data-scheme="sketchbook"] .dash .sheet .board-list tr[data-card] > td {
+  border-top: 5px solid var(--board-card-top-bar); border-bottom: 0;
+}
 .dash :is(.board-tree, .board-tree ul, .board-work-rows) { list-style: none; padding: 0; }
 .dash .board-tree { margin: 0 0 .9rem; }
 .dash .board-tree ul { margin: 0 0 0 .75rem; padding-left: .45rem; border-left: 1px solid var(--hairline); }
