@@ -21,6 +21,9 @@ import (
 )
 
 const copyLockName = "jstack.lock"
+const copyKitchenLock = "kitchen/" + copyLockName
+const copyCheckoutLock = ".scratch/" + copyLockName
+const copySkillsDir = ".omp/skills"
 
 var copyParts = []string{"worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"}
 var copyExtraParts = []string{
@@ -42,11 +45,11 @@ type copyCommand struct {
 var copyKitchenOption = copyOption{"kitchen", "KITCHEN_DIR", "the kitchen's root", false}
 var copyDryOption = copyOption{"dry-run", "", "say what would change and write nothing", true}
 var copyCommands = map[string]copyCommand{
-	"sync": {"copy jstack's shared parts into <kitchen>/kitchen/ and <kitchen>/dashboard/", []copyOption{
+	"sync": {"copy jstack's shared parts and link its omp skills into the kitchen", []copyOption{
 		{"from", "JSTACK_DIR", "the jstack folder", false}, {"to", "KITCHEN_DIR", "the kitchen's root", false},
 		{"allow-uncommitted", "", "copy jstack's uncommitted changes too (jstack's own tests)", true}, copyDryOption,
 	}},
-	"check": {"refuse copied files edited in place", []copyOption{copyKitchenOption}},
+	"check": {"report drift in copied files and managed skill links", []copyOption{copyKitchenOption}},
 	"hooks": {"wire the copied gates into <kitchen>/.claude/settings.json, or git's into core.hooksPath", []copyOption{
 		copyKitchenOption, {"runtime", "{claude-code,git}", "the agent runtime, or git for every one of them", false}, copyDryOption,
 	}},
@@ -218,6 +221,14 @@ func copyAbs(path string) string {
 // in jstack.hooks.chain so those hooks still run after jstack's. A second run changes nothing.
 // Scenario: WHEN a kitchen with its own .githooks runs hooks --runtime git twice THEN core.hooksPath is kitchen/git-hooks and .githooks still runs.
 // Relied on: SYNC-6 wires git's hooks path once and keeps the kitchen's own hooks running
+//
+// Requirement: KT-5 A kitchen can use jstack's skills without losing its own
+// sync SHALL link shipped skills relatively, leave existing links and kitchen entries alone, and report collisions.
+// check MUST name managed links that are missing or stale.
+// Relied on: TestSkillsLink
+// Relied on: TestSkillsIdempotent
+// Relied on: TestSkillsKeep
+// Relied on: TestSkillsCheck
 
 func copySelf() string {
 	exe, _ := os.Executable()
@@ -340,9 +351,64 @@ func copyGit(dir string, args ...string) (string, error) {
 	return string(out), err
 }
 
+func copyDiscoverSkills(src string) ([]string, error) {
+	dir := filepath.Join(src, "skills")
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		if entry.IsDir() && copyIsFile(filepath.Join(dir, entry.Name(), "SKILL.md")) {
+			names = append(names, entry.Name())
+		}
+	}
+	return names, nil
+}
+
+// A station may share .omp with its checkout. Never write through that link.
+func copySkillBlocker(kitchen string) (string, error) {
+	for _, rel := range []string{".omp", copySkillsDir} {
+		info, err := os.Lstat(filepath.Join(kitchen, rel))
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return rel, nil
+		}
+	}
+	return "", nil
+}
+
+func copySkillTarget(src, kitchen string) (string, error) {
+	return filepath.Rel(filepath.Join(kitchen, copySkillsDir), filepath.Join(src, "skills"))
+}
+
+func copySkillState(path, want string) (present, correct bool, err error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return true, false, nil
+	}
+	got, err := os.Readlink(path)
+	return true, filepath.Clean(got) == want && copyIsFile(filepath.Join(path, "SKILL.md")), err
+}
+
 type copyLock struct {
 	Files   map[string]string `json:"files"`
 	From    string            `json:"from"`
+	Skills  []string          `json:"skills"`
 	Version any               `json:"version"`
 }
 
@@ -366,6 +432,11 @@ func copyReadLock(path string) (copyLock, []byte, error) {
 			return lock, nil, fmt.Errorf("unsafe path %q in %s", rel, copyLockName)
 		}
 		dests[dest] = true
+	}
+	for _, name := range lock.Skills {
+		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.ContainsRune(name, 0) {
+			return lock, nil, fmt.Errorf("unsafe skill %q in %s", name, copyLockName)
+		}
 	}
 	return lock, data, nil
 }
@@ -439,10 +510,16 @@ type copyCheckData struct {
 }
 
 func copyCheck(kitchen string) (envelope, error) {
-	path := filepath.Join(kitchen, "kitchen", copyLockName)
+	lockRel := copyKitchenLock
+	exists, err := copyDestination(kitchen, lockRel)
+	if err == nil && !exists {
+		if checkoutLock, _ := copyDestination(kitchen, copyCheckoutLock); checkoutLock {
+			lockRel = copyCheckoutLock
+		}
+	}
+	path := filepath.Join(kitchen, lockRel)
 	sources := []source{copySource(path)}
 	var lock copyLock
-	_, err := copyDestination(kitchen, "kitchen/"+copyLockName)
 	if err == nil {
 		lock, _, err = copyReadLock(path)
 	}
@@ -472,6 +549,42 @@ func copyCheck(kitchen string) (envelope, error) {
 		}
 		drifted = append(drifted, dest)
 	}
+	if len(lock.Skills) != 0 {
+		base, err := copySkillTarget(src, kitchen)
+		if err != nil {
+			return envelope{}, err
+		}
+		blocker, err := copySkillBlocker(kitchen)
+		if err != nil {
+			return envelope{}, err
+		}
+		for _, name := range lock.Skills {
+			rel := filepath.Join(copySkillsDir, name)
+			state := "stale"
+			fix := copySyncCommand(src, kitchen)
+			if blocker == "" {
+				present, correct, err := copySkillState(filepath.Join(kitchen, rel), filepath.Join(base, name))
+				if err != nil {
+					return envelope{}, err
+				}
+				if correct {
+					continue
+				}
+				if !present {
+					state = "missing"
+				}
+			}
+			if state == "stale" {
+				entry := rel
+				if blocker != "" {
+					entry = blocker
+				}
+				fix = "move " + shellQuote(entry) + " aside, then run " + fix
+			}
+			drifted = append(drifted, rel)
+			problems = append(problems, problem{Code: state + "-skill-link", Message: rel + " is " + state, Fix: fix})
+		}
+	}
 	exit := 0
 	if len(problems) > 0 {
 		exit = 3
@@ -486,6 +599,8 @@ type copySyncData struct {
 	Removed   []string `json:"removed"`
 	Unchanged int      `json:"unchanged"`
 	DryRun    bool     `json:"dryRun"`
+	Linked    []string `json:"linked,omitempty"`
+	Kept      []string `json:"kept,omitempty"`
 }
 
 func copySync(src, kitchen string, allowUncommitted, dry bool) (envelope, error) {
@@ -493,12 +608,25 @@ func copySync(src, kitchen string, allowUncommitted, dry bool) (envelope, error)
 	if st, err := os.Stat(kitchen); err != nil || !st.IsDir() {
 		return copyOneError("sync", 2, sources, "no-kitchen", kitchen+" is not a directory", "mkdir -p "+shellQuote(kitchen)), nil
 	}
-	next, parts, err := copyDiscover(src)
+	var next map[string]string
+	parts := []string{"skills"}
+	// The source checkout already contains the shared parts.
+	lockRel := copyCheckoutLock
+	if src != filepath.Join(kitchen, "jstack") {
+		lockRel = copyKitchenLock
+		files, copiedParts, err := copyDiscover(src)
+		if err != nil {
+			return envelope{}, err
+		}
+		next = files
+		parts = append(parts, copiedParts...)
+	}
+	skills, err := copyDiscoverSkills(src)
 	if err != nil {
 		return envelope{}, err
 	}
-	if len(next) == 0 {
-		return copyOneError("sync", 2, sources, "no-jstack", src+" has none of "+strings.Join(copyParts, ", "), copySyncCommand("<jstack dir>", kitchen)), nil
+	if len(next) == 0 && len(skills) == 0 {
+		return copyOneError("sync", 2, sources, "no-jstack", src+" has neither shared files nor skills", copySyncCommand("<jstack dir>", kitchen)), nil
 	}
 	if !allowUncommitted {
 		dirty, err := copyGit(src, append([]string{"status", "--porcelain", "--untracked-files=all", "--"}, parts...)...)
@@ -510,7 +638,6 @@ func copySync(src, kitchen string, allowUncommitted, dry bool) (envelope, error)
 			return copyOneError("sync", 3, sources, "jstack-uncommitted", src+" has uncommitted changes: "+strings.Join(lines, ", "), "git -C "+shellQuote(src)+" status --short"), nil
 		}
 	}
-	lockRel := "kitchen/" + copyLockName
 	lockPath := filepath.Join(kitchen, lockRel)
 	if _, err := copyDestination(kitchen, lockRel); err != nil {
 		return copyOneError("sync", 3, sources, "kitchen-file-in-the-way", err.Error(), "ls -ld "+shellQuote(filepath.Dir(lockPath))+" "+shellQuote(lockPath)), nil
@@ -575,6 +702,39 @@ func copySync(src, kitchen string, allowUncommitted, dry bool) (envelope, error)
 	if len(problems) != 0 {
 		return respond("sync", 3, nil, problems, sources), nil
 	}
+	var managed []string
+	var skillTarget string
+	if len(skills) != 0 {
+		skillTarget, err = copySkillTarget(src, kitchen)
+		if err != nil {
+			return envelope{}, err
+		}
+		blocker, err := copySkillBlocker(kitchen)
+		if err != nil {
+			return envelope{}, err
+		}
+		if blocker != "" {
+			deltas.Kept = append(deltas.Kept, blocker)
+		}
+		for _, name := range skills {
+			rel := filepath.Join(copySkillsDir, name)
+			present, correct := true, false
+			if blocker == "" {
+				present, correct, err = copySkillState(filepath.Join(kitchen, rel), filepath.Join(skillTarget, name))
+				if err != nil {
+					return envelope{}, err
+				}
+				if !present {
+					deltas.Linked = append(deltas.Linked, rel)
+				} else if !correct {
+					deltas.Kept = append(deltas.Kept, rel)
+				}
+			}
+			if !present || correct || slices.Contains(old.Skills, name) {
+				managed = append(managed, name)
+			}
+		}
+	}
 	if vfile := filepath.Join(src, "VERSION"); copyIsFile(vfile) {
 		data, err := os.ReadFile(vfile)
 		if err != nil {
@@ -620,6 +780,16 @@ func copySync(src, kitchen string, allowUncommitted, dry bool) (envelope, error)
 				return envelope{}, err
 			}
 		}
+		if len(deltas.Linked) != 0 {
+			if err := os.MkdirAll(filepath.Join(kitchen, copySkillsDir), 0777); err != nil {
+				return envelope{}, err
+			}
+			for _, rel := range deltas.Linked {
+				if err := os.Symlink(filepath.Join(skillTarget, filepath.Base(rel)), filepath.Join(kitchen, rel)); err != nil {
+					return envelope{}, err
+				}
+			}
+		}
 		from, err := filepath.Rel(kitchen, src)
 		if err != nil {
 			return envelope{}, err
@@ -629,7 +799,12 @@ func copySync(src, kitchen string, allowUncommitted, dry bool) (envelope, error)
 		for _, rel := range copyKeys(next) {
 			files = append(files, copyProperty{rel, next[rel]})
 		}
-		if err := copyWriteJSON(&lock, copyObject{{"files", files}, {"from", from}, {"version", deltas.Version}}); err != nil {
+		record := copyObject{{"files", files}, {"from", from}}
+		if len(managed) != 0 {
+			record = append(record, copyProperty{"skills", managed})
+		}
+		record = append(record, copyProperty{"version", deltas.Version})
+		if err := copyWriteJSON(&lock, record); err != nil {
 			return envelope{}, err
 		}
 		if !bytes.Equal(oldBytes, lock.Bytes()) {
@@ -705,6 +880,12 @@ func copyPrint(env envelope) {
 			for _, path := range paths {
 				fmt.Printf("%-8s %s\n", []string{"added", "changed", "removed"}[i], copyDest(path))
 			}
+		}
+		for _, path := range d.Linked {
+			fmt.Printf("linked   %s\n", path)
+		}
+		for _, path := range d.Kept {
+			fmt.Printf("kept     %s (already exists)\n", path)
 		}
 		fmt.Printf("jstack %s: %d added, %d changed, %d removed, %d unchanged%s\n", d.Version, len(d.Added), len(d.Changed), len(d.Removed), d.Unchanged, copyDryText(d.DryRun))
 	case copyCheckData:
