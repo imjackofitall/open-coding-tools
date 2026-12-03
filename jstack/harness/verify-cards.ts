@@ -126,11 +126,32 @@ const production: Record<Card, ReadonlyArray<readonly [string, ...string[]]>> = 
 
 type SpeedStats = { samples: number[]; median: number; p90: number };
 
-// What each operation's caller runs today, read from the callers: jstack.ts sends integrate to go-core, test.sh execs it.
-const dispatch: Record<string, [file: string, goes: RegExp]> = {
-  integrate: ["jstack/cli/jstack.ts", /verb === "integrate" \? "go-core"/],
-  test: ["jstack/test.sh", /exec "\$native\/go-core" test/],
-};
+// Requirement: CORESPEED-1 Core speed checks the runtime the caller runs
+// Core speed MUST observe dispatch through both production entrypoints before accepting their measured runtime selections.
+// Scenario: WHEN a measured selection differs from the caller's observed runtime THEN core speed rejects it.
+// Relied on: CORESPEED-1 core speed passes a selection that matches what the callers run
+// Relied on: CORESPEED-1 core speed rejects a selection that is not installed
+function probeCoreDispatch(repo: string) {
+  const commands = {
+    integrate: [process.execPath, "jstack/cli/jstack.ts", "integrate", "--help"],
+    test: ["bash", "jstack/test.sh"],
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jstack-core-dispatch-"));
+  const marker = path.join(dir, "invoked");
+  const env = { ...process.env, JSTACK_NATIVE_DIR: dir };
+  try {
+    fs.writeFileSync(path.join(dir, "go-core"), '#!/bin/sh\n: > "$JSTACK_NATIVE_DIR/invoked"\n', { mode: 0o700 });
+    return Object.entries(commands).map(([name, [bin, file, ...args]]) => {
+      fs.rmSync(marker, { force: true });
+      const r = spawnSync(bin, [file, ...args], { cwd: repo, env, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] });
+      if (r.error) throw r.error;
+      assert.equal(r.status, 0, `${file}: dispatch probe ${r.signal ?? `exited ${r.status}`}: ${r.stderr.trim()}`);
+      return { name, file, installed: fs.existsSync(marker) ? "Go" : "Bun" };
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+}
 
 function verifyCoreSpeed(repo: string) {
   const dir = process.env.COOK_ORCH || path.join(repo, ".scratch/orchestration");
@@ -138,11 +159,9 @@ function verifyCoreSpeed(repo: string) {
     operations: { name: string; selected: string; why: string; orders: Record<string, Record<"Bun" | "Go", SpeedStats>> }[];
   } = JSON.parse(fs.readFileSync(path.join(dir, "mbt001/orchestration-speed.json"), "utf8"));
   assert.ok(Array.isArray(operations) && operations.length === 2, "expected integrate and test speed evidence");
-  for (const name of ["integrate", "test"]) {
+  for (const { name, file, installed } of probeCoreDispatch(repo)) {
     const op = operations.find(op => op.name === name);
     assert.ok(op && (op.selected === "Bun" || op.selected === "Go") && op.why?.trim(), `${name}: missing selection or reason`);
-    const [file, goes] = dispatch[name];
-    const installed = goes.test(fs.readFileSync(path.join(repo, file), "utf8")) ? "Go" : "Bun";
     assert.equal(op.selected, installed, `${name}: selected ${op.selected}, but ${file} runs ${installed}`);
     assert.equal(Object.keys(op.orders).length, 2, `${name}: expected both orders`);
     for (const order of ["Bun first", "Go first"]) {

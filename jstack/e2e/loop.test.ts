@@ -18,7 +18,6 @@ const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 const OPEN_COOK = fileURLToPath(new URL("../executive-chef/open-cook.ts", import.meta.url));
 const HOOKS = fileURLToPath(new URL("../git-hooks", import.meta.url));
-const VERIFY = fileURLToPath(new URL("../harness/verify.ts", import.meta.url));
 const SLICE = "LOOP1";
 const ANSWER = "answer.txt";
 const AGENT = "e2e-cook";
@@ -218,36 +217,4 @@ test("OCT-E2E-3 a passing cook cannot land a code change without an independent 
   assert.equal(K.git(K.k, "rev-parse", "main"), main, "local main has not moved");
   assert.equal(K.git(K.remote, "rev-parse", "main"), K.main, "remote main has not moved");
   assert.equal(K.git(station, "rev-parse", "HEAD"), head, "the station remains at the candidate");
-});
-
-// core speed (verify.ts) reads the selection against what the callers run. A speed file in a throwaway COOK_ORCH: both orders, ten timings each, Go twice as fast as Bun.
-function speed(selected: Record<string, "Bun" | "Go">) {
-  const stats = (samples: number[]) => ({ samples, median: (samples[4] + samples[5]) / 2, p90: samples[8] });
-  const go = stats([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  const bun = stats([2, 4, 6, 8, 10, 12, 14, 16, 18, 20]);
-  const orders = { "Bun first": { Bun: bun, Go: go }, "Go first": { Bun: bun, Go: go } };
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "core-speed-"));
-  fs.mkdirSync(path.join(dir, "mbt001"));
-  const operations = Object.entries(selected).map(([name, s]) => ({ name, selected: s, why: "measured", orders }));
-  fs.writeFileSync(path.join(dir, "mbt001/orchestration-speed.json"), JSON.stringify({ operations }));
-  return dir;
-}
-const coreSpeed = (selected: Record<string, "Bun" | "Go">) => {
-  const dir = speed(selected);
-  try {
-    return spawnSync(process.execPath, [VERIFY, "core", "speed"], { encoding: "utf8", env: { ...process.env, COOK_ORCH: dir } });
-  } finally {
-    fs.rmSync(dir, { recursive: true });
-  }
-};
-
-test("core speed passes a selection that matches what the callers run", () => {
-  const r = coreSpeed({ integrate: "Go", test: "Go" });
-  assert.equal(r.status, 0, r.stderr);
-});
-
-test("core speed fails a selection that is not installed", () => {
-  const r = coreSpeed({ integrate: "Bun", test: "Go" });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /integrate: selected Bun, but jstack\/cli\/jstack.ts runs Go/);
 });
