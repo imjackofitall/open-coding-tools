@@ -126,6 +126,12 @@ const production: Record<Card, ReadonlyArray<readonly [string, ...string[]]>> = 
 
 type SpeedStats = { samples: number[]; median: number; p90: number };
 
+// What each operation's caller runs today, read from the callers: jstack.ts sends integrate to go-core, test.sh execs it.
+const dispatch: Record<string, [file: string, goes: RegExp]> = {
+  integrate: ["jstack/cli/jstack.ts", /verb === "integrate" \? "go-core"/],
+  test: ["jstack/test.sh", /exec "\$native\/go-core" test/],
+};
+
 function verifyCoreSpeed(repo: string) {
   const dir = process.env.COOK_ORCH || path.join(repo, ".scratch/orchestration");
   const { operations }: {
@@ -135,6 +141,9 @@ function verifyCoreSpeed(repo: string) {
   for (const name of ["integrate", "test"]) {
     const op = operations.find(op => op.name === name);
     assert.ok(op && (op.selected === "Bun" || op.selected === "Go") && op.why?.trim(), `${name}: missing selection or reason`);
+    const [file, goes] = dispatch[name];
+    const installed = goes.test(fs.readFileSync(path.join(repo, file), "utf8")) ? "Go" : "Bun";
+    assert.equal(op.selected, installed, `${name}: selected ${op.selected}, but ${file} runs ${installed}`);
     assert.equal(Object.keys(op.orders).length, 2, `${name}: expected both orders`);
     for (const order of ["Bun first", "Go first"]) {
       const pair: Record<"Bun" | "Go", SpeedStats> | undefined = op.orders[order];

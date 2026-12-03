@@ -18,8 +18,10 @@ const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 const OPEN_COOK = fileURLToPath(new URL("../executive-chef/open-cook.ts", import.meta.url));
 const HOOKS = fileURLToPath(new URL("../git-hooks", import.meta.url));
+const VERIFY = fileURLToPath(new URL("../harness/verify.ts", import.meta.url));
 const SLICE = "LOOP1";
 const ANSWER = "answer.txt";
+const AGENT = "e2e-cook";
 const CHECK = `grep -qx cooked ${ANSWER}`;
 // A card needs five proposed checks; every one is a command, so card verify can prove them all.
 const CHECKS = [
@@ -30,17 +32,20 @@ const CHECKS = [
   ["the answer came in a feat commit", `git log -1 --format=%s -- ${ANSWER} | grep -q '^feat'`],
 ];
 
-// A stand-in nodeterm: records each call, keeps the canvas as `list` lines, and opens a terminal by running its
-// command in the background, keeping its pid so the test can wait for the cook to finish.
-const NODETERM = `echo "$*" >>"$HOME/calls"
+// A stand-in nodeterm: records each call, keeps the canvas as `list` lines, and opens an agent as Nodeterm does: by running that agent's
+// launch command (open-cook --start, as set up in Nodeterm Settings) in --cwd, in the background, keeping its pid so
+// the test can wait for the cook to finish.
+const NODETERM = `LAUNCH='${process.execPath} ${OPEN_COOK} --start'
+echo "$*" >>"$HOME/calls"
 canvas=$HOME/canvas
 touch "$canvas"
-for a; do case $a in --cwd=*) cwd=\${a#*=} ;; --cmd=*) cmd=\${a#*=} ;; --node=* | --nodes=*) node=\${a#*=} ;; --label=*) label=\${a#*=} ;; esac; done
+for a; do case $a in --agent=*) agent=\${a#*=} ;; --cwd=*) cwd=\${a#*=} ;; --node=* | --nodes=*) node=\${a#*=} ;; --label=*) label=\${a#*=} ;; esac; done
 n=$(($(wc -l <"$canvas") + 1))
 case $1 in
 list) cat "$canvas" ;;
-open-terminal)
-  (cd "$cwd" && exec bash -c "$cmd") </dev/null >"$HOME/cook.log" 2>&1 &
+open-agent)
+  [ "$agent" = ${AGENT} ] || exit 1
+  (cd "$cwd" && exec bash -c "$LAUNCH") </dev/null >"$HOME/cook.log" 2>&1 &
   echo $! >"$HOME/cook.pid"
   echo "term-e2e-$n [terminal] cook @ 0,0 768×432" >>"$canvas"
   echo "opened term-e2e-$n" ;;
@@ -97,7 +102,7 @@ function kitchen(t: TestContext) {
   };
   // .plans, work, .scratch and kitchen.config are git-ignored here, as in this kitchen: none of them is committed.
   write(".plans/loop/README.md", "---\ntitle: Loop\nprefix: LP\nstatus: active\n---\n");
-  write("kitchen.config", `[paths.shared]\ntrail = "work/trail"\ntodos = "work/todos"\n\n[tests]\ncommand = "${CHECK}"\n\n[team]\ncook = "bash ${path.join(tmp, "cook.sh")}"\n`);
+  write("kitchen.config", `[paths.shared]\ntrail = "work/trail"\ntodos = "work/todos"\n\n[tests]\ncommand = "${CHECK}"\n\n[team]\ncook = "bash ${path.join(tmp, "cook.sh")}"\ncook_agent = "${AGENT}"\n`);
   write("work/trail/loop.tsv", "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n");
   write(".scratch/brief.md", `Owns: ${ANSWER}\nReader: the loop test\nChef: "answer cooked"\n`);
   write(`.scratch/orchestration/checks/${SLICE}.sh`, `${CHECK}\n`);
@@ -213,4 +218,36 @@ test("OCT-E2E-3 a passing cook cannot land a code change without an independent 
   assert.equal(K.git(K.k, "rev-parse", "main"), main, "local main has not moved");
   assert.equal(K.git(K.remote, "rev-parse", "main"), K.main, "remote main has not moved");
   assert.equal(K.git(station, "rev-parse", "HEAD"), head, "the station remains at the candidate");
+});
+
+// core speed (verify.ts) reads the selection against what the callers run. A speed file in a throwaway COOK_ORCH: both orders, ten timings each, Go twice as fast as Bun.
+function speed(selected: Record<string, "Bun" | "Go">) {
+  const stats = (samples: number[]) => ({ samples, median: (samples[4] + samples[5]) / 2, p90: samples[8] });
+  const go = stats([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  const bun = stats([2, 4, 6, 8, 10, 12, 14, 16, 18, 20]);
+  const orders = { "Bun first": { Bun: bun, Go: go }, "Go first": { Bun: bun, Go: go } };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "core-speed-"));
+  fs.mkdirSync(path.join(dir, "mbt001"));
+  const operations = Object.entries(selected).map(([name, s]) => ({ name, selected: s, why: "measured", orders }));
+  fs.writeFileSync(path.join(dir, "mbt001/orchestration-speed.json"), JSON.stringify({ operations }));
+  return dir;
+}
+const coreSpeed = (selected: Record<string, "Bun" | "Go">) => {
+  const dir = speed(selected);
+  try {
+    return spawnSync(process.execPath, [VERIFY, "core", "speed"], { encoding: "utf8", env: { ...process.env, COOK_ORCH: dir } });
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+};
+
+test("core speed passes a selection that matches what the callers run", () => {
+  const r = coreSpeed({ integrate: "Go", test: "Go" });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("core speed fails a selection that is not installed", () => {
+  const r = coreSpeed({ integrate: "Bun", test: "Go" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /integrate: selected Bun, but jstack\/cli\/jstack.ts runs Go/);
 });
