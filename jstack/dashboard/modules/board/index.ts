@@ -6,14 +6,16 @@
 // core/cards' (the seam): this module only lays them out. See README.md.
 import { SquareKanban } from "lucide-react";
 import { lazy } from "react";
+import { z } from "zod";
 import type { CommandSpec, Ran, SourceSpec } from "../../core/contract";
 import { defineModule } from "../../core/contract";
 import { cardsCommand, type Deck, readDeck, sizeOf, STATUSES } from "../../core/cards";
+import { VERIFICATION_DIR, verificationRun } from "../../core/cards/verification";
 import { cardWrites } from "../../core/cards/writes";
-import { agentLine, asksOf, LANE_NAMES, passed, todoOf, waitingOnYou } from "./face";
+import { agentLine, asksOf, LANE_NAMES, passed, todoOf, type VerificationRuns, waitingOnYou } from "./face";
 import { type Change, historyCommand, readHistory } from "./history";
 import { type Line, type LineOptions, line, lineText } from "./line";
-import { deferredMenuCardIds, menuLane } from "./menu-lane";
+import { deferredMenuCardIds, menuLane, menuNeedsApproval } from "./menu-lane";
 import { MENU_COMMAND, menuCommand, readMenus, type WorkMenu } from "./work-items";
 
 export type BoardOptions = {
@@ -27,7 +29,8 @@ export type BoardOptions = {
 
 /** The board's section: the deck, the executive chef's changes for History, and the kitchen line when the kitchen
  *  names its records. `at`: the clock; `chef`: the human the page acts as, named in its words ("Ben looks at it"). */
-export type Board = Deck & { at: number; line: Line | null; chef: string; history: Change[]; menus?: WorkMenu[]; menuProblems?: { file: string; why: string }[] };
+export type Board = Deck & VerificationSource & { at: number; line: Line | null; chef: string; history: Change[]; menus?: WorkMenu[]; menuProblems?: { file: string; why: string }[] };
+type VerificationSource = { verification?: VerificationRuns; verificationProblem?: { file: string; why: string } };
 
 /** Newest change first in every lane, so a card just moved is at the top of its new lane. */
 const newest = (a: { updated: string; id: string }, b: { updated: string; id: string }) => b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id);
@@ -36,7 +39,7 @@ function chefWork(s: Board & { ok: true }) {
   const deferred = deferredMenuCardIds(s.menus ?? []);
   return {
     cards: deferred.size ? s.cards.filter((c) => c.status !== "idea" || !deferred.has(c.id)) : s.cards,
-    menus: (s.menus ?? []).filter((m) => !m.approved && menuLane(m, s.cards) === "review"),
+    menus: (s.menus ?? []).filter(menuNeedsApproval),
   };
 }
 
@@ -44,7 +47,11 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
   const kitchen = lineOptions && line(lineOptions);
   const menuSource = menuCommand(dir);
   const commands: Record<string, CommandSpec> = { cards: cardsCommand(dir), "board-history": historyCommand(dir), [MENU_COMMAND]: menuSource, ...kitchen?.commands };
-  const sources: Record<string, SourceSpec> = { cards: { kind: "command", name: "cards" }, history: { kind: "command", name: "board-history" }, menus: { kind: "command", name: MENU_COMMAND }, ...kitchen?.sources, now: { kind: "clock" } };
+  const sources = {
+    cards: { kind: "command", name: "cards" }, history: { kind: "command", name: "board-history" },
+    menus: { kind: "command", name: MENU_COMMAND }, ...kitchen?.sources, now: { kind: "clock" },
+    verification: { kind: "json", path: `${VERIFICATION_DIR}/status.json`, schema: z.record(z.string(), verificationRun) },
+  } as const satisfies Record<string, SourceSpec>;
   const module = defineModule({
     id: "board",
     title: "Board",
@@ -61,7 +68,11 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
             const ln = kitchen ? kitchen.derive(s as Record<string, unknown>, at) : null;
             const history = readHistory(s.history as never);
             const work = readMenus(s.menus as Ran, menuSource.argv[4]);
-            return deck.ok ? { ...deck, ...work, cards: [...deck.cards].sort(newest), at, line: ln, chef, history } : { ...deck, ...work, at, line: ln, chef, history };
+            const read = s.verification;
+            const verification: VerificationSource = read.ok ? { verification: read.value }
+              : read.why !== "missing" ? { verificationProblem: read } : {};
+            const section = { ...work, ...verification, at, line: ln, chef, history };
+            return deck.ok ? { ...deck, ...section, cards: [...deck.cards].sort(newest) } : { ...deck, ...section };
           }
         : () => {
             throw new Error("board: a derive ran in the browser");
@@ -69,25 +80,26 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
     badge: (s) => {
       if (!s.ok) return s.pending ? null : "missing";
       const { cards, menus } = chefWork(s);
-      return waitingOnYou(cards).length + menus.length || null;
+      return waitingOnYou(cards, s.verification).length + menus.length || null;
     },
     // The count waiting on the chef, and what they are, so the Overview says it in words.
     tile: (s) => {
       if (!s.ok) return { label: "Board", value: s.pending ? "…" : "missing", tone: s.pending ? "run" : "bad" };
       const { cards, menus } = chefWork(s);
-      const n = waitingOnYou(cards).length + menus.length;
+      const n = waitingOnYou(cards, s.verification).length + menus.length;
       const ask = menus.length ? `Approve ${menus.length} ${menus.length === 1 ? "menu" : "menus"}` : null;
-      const label = [todoOf(cards), ask].filter(Boolean).join("; ") || "Nothing waits on you";
+      const label = [todoOf(cards, s.verification), ask].filter(Boolean).join("; ") || "Nothing waits on you";
       const noun = menus.length ? "work item" : "card";
       return { label, value: n, tone: n ? "warn" : "ok", metric: { value: n, unit: n === 1 ? `${noun} waits on you` : `${noun}s wait on you` } };
     },
     text: (s) => {
       const rows = (s.menuProblems ?? []).map((p) => ["missing", p.file, p.why]);
+      if (s.verificationProblem) rows.push(["missing", s.verificationProblem.file, s.verificationProblem.why]);
       if (s.ok) {
         const { cards, menus } = chefWork(s);
         rows.push(
           ...s.problems.map((p) => ["missing", p.file, p.why]),
-          ...waitingOnYou(cards).map((c) => ["waiting on you", c.id, c.title, asksOf(c).map((a) => a.what).join("; ")]),
+          ...waitingOnYou(cards, s.verification).map((c) => ["waiting on you", c.id, c.title, asksOf(c, s.verification).map((a) => a.what).join("; ")]),
           ...menus.map((m) => ["waiting on you", m.id, m.title, "approve menu"]),
         );
         for (const st of STATUSES) {
@@ -102,7 +114,7 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
             }
           }
           for (const c of cards) if (c.status === st && !c.archived) {
-            rows.push([LANE_NAMES[st], c.id, c.title, c.estimate ? sizeOf(c.estimate) : "", `${passed(c)} of ${c.acceptance.length} passed`, agentLine(c) ?? ""]);
+            rows.push([LANE_NAMES[st], c.id, c.title, c.estimate ? sizeOf(c.estimate) : "", `${passed(c, s.verification)} of ${c.acceptance.length} passed`, agentLine(c) ?? ""]);
           }
         }
         rows.push(...s.cards.filter((c) => c.archived).map((c) => ["archived", c.id, c.title]));

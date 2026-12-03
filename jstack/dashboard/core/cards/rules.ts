@@ -270,6 +270,12 @@ export function ownerOnly(was: Card | null, now: Card): string | null {
   return null;
 }
 
+/** The latest start of implementation, before any landing that can verify this round of work. */
+export function latestWork(card: Card): number {
+  const entry = card.log.findLast((line) => line.text === "took the card" || line.text === "moved to doing");
+  return entry ? Date.parse(entry.at) : -Infinity;
+}
+
 /** The card after `action` by `who` at `at`, its log line added. Throws Refused. */
 export function apply(card: Card, action: Action, who: Actor, at: string): Card {
   if (who.kind === "agent" && !AGENT_MAY.includes(action.do))
@@ -356,6 +362,9 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       const why = canMove(card, action.to, who);
       if (why) no(why);
       c.status = action.to;
+      if (action.to === "doing") {
+        for (const i of c.acceptance) i.verified = null;
+      }
       if (who.kind === "agent" && action.to === "doing") c.agent = who.name;
       if (who.kind !== "agent" && ["idea", "ready"].includes(action.to)) c.agent = null;
       said = who.kind === "agent" && action.to === "doing" ? "took the card" : `moved to ${action.to}`;

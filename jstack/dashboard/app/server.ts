@@ -2,6 +2,7 @@
 // enabled modules. The sampler reads each source through the core's files and run, and keeps module
 // numbers in the kitchen's `.scratch/dash/history/`.
 import path from "node:path";
+import { startVerification } from "../core/cards/verification-server";
 import type { SourceSpec, Subscription } from "../core/contract";
 import { createHistory } from "../core/history";
 import { createSampler } from "../core/sampler";
@@ -55,6 +56,7 @@ function idle() {
   };
   scope[idleKey] = setInterval(tick, Math.max(1_000, ...enabled.map((m) => m.tick)));
   scope[idleKey].unref();
+  if (enabled.some((module) => module.id === "board")) startVerification(root);
 }
 
 export const stream = { open: (sub: Subscription, signal?: AbortSignal) => (idle(), live.open(sub, signal)) };

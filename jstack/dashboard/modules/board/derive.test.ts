@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it, test } from "vitest";
-import type { Card } from "../../core/cards";
+import { type Card, waiting } from "../../core/cards";
 import own, { modules as ownModules } from "../../dash.config";
 import sampleConfig, { modules as sampleModules } from "../../fixtures/kitchen/dash.config";
 import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, latest, liveOf, plainLog, priorityOf, proposer, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
@@ -15,7 +15,8 @@ const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
 const { module, commands } = board({ dir: ".plans", chef: "Ben" });
 const [cmd, ...args] = commands.cards!.argv;
 const stdout = execFileSync(cmd!, args, { cwd: root, encoding: "utf8" });
-const s = module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 }, now: 1 } as never);
+const noRun = { ok: false, why: "missing", file: module.sources.verification.path } as const;
+const s = module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 }, menus: { done: false }, history: { done: false }, now: 1, verification: noRun });
 
 const card = (c: Partial<Card>): Card => ({
   id: "PS-9", title: "t", area: "studio", status: "doing", owner: "Ben", agent: "claude", estimate: null, priority: null, created: "", updated: "", archived: null,
@@ -186,7 +187,7 @@ describe("board derive", () => {
   });
 
   it("says a missing folder, never an empty board", () => {
-    const gone = module.derive({ cards: { done: true, code: 1, stdout: "", stderr: "find: .plans: No such file or directory\n", at: 1 }, now: 1 } as never);
+    const gone = module.derive({ cards: { done: true, code: 1, stdout: "", stderr: "find: .plans: No such file or directory\n", at: 1 }, menus: { done: false }, history: { done: false }, now: 1, verification: noRun });
     expect(gone).toMatchObject({ ok: false, pending: false, why: "find: .plans: No such file or directory" });
     expect(module.badge?.(gone)).toBe("missing");
   });
@@ -207,9 +208,11 @@ test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, s
     card({ id: "A-9", status: "idea", agent: "executive chef", suggestions: [{ ...open("s1"), kind: "check" }, { ...open("s2"), kind: "check" }, { ...open("s3"), kind: "check", state: "replaced" }] }),
     // Archived: put away, so it asks nothing, even back for review.
     card({ id: "A-10", status: "review", acceptance: [claimed("a1")], archived: "2026-11-30T12:00:00Z" }),
+    card({ id: "A-11", status: "review", acceptance: [{ ...claimed("a1"), verified: { result: "pass", by: "Ben", at: "", note: null } }] }),
   ];
   expect(waitingOnYou(cards).map((c) => [c.id, asksOf(c).map((a) => a.what), forYou(c)])).toEqual([
-    ["A-4", ["mark Done", "2 checks to sign off"], 3],
+    ["A-11", ["mark Done"], 1],
+    ["A-4", ["2 checks to sign off"], 2],
     ["A-9", ["2 checks to accept"], 2],
     ["A-3", ["2 suggestions to answer"], 2],
     ["A-2", ["approve it for Ready"], 1],
@@ -225,32 +228,52 @@ test("BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, s
   // command verifies it, so it waits on nobody here (VERIFY-3).
   if (!s.ok) throw new Error(s.why);
   expect(waitingOnYou(s.cards).map((c) => [c.id, forYou(c)])).toEqual([
-    ["PS-5", 2],
+    ["PS-5", 1],
     ["PS-7", 5],
     ["PS-2", 2],
   ]);
   expect(module.badge?.(s)).toBe(3);
   // The Overview's tile says the count and what it is, never "waiting on you" over another number.
   expect(module.tile?.(s)).toEqual({
-    label: "Mark 1 card Done, sign off 1 check, accept or reject 5 suggested checks, answer 1 suggestion and approve 1 card for Ready",
+    label: "Sign off 1 check, accept or reject 5 suggested checks, answer 1 suggestion and approve 1 card for Ready",
     value: 3,
     tone: "warn",
     metric: { value: 3, unit: "cards wait on you" },
   });
   expect(module.tile?.({ ...s, cards: [] })).toMatchObject({ label: "Nothing waits on you", value: 0, tone: "ok", metric: { value: 0 } });
-  expect(module.text(s)[0]).toEqual(["waiting on you", "PS-5", "Preset names keep their accents", "mark Done; 1 check to sign off"]);
+  expect(module.text(s)[0]).toEqual(["waiting on you", "PS-5", "Preset names keep their accents", "1 check to sign off"]);
 });
 
 test("VERIFY-3 only a claimed look check waits on the chef, never a claimed command check", () => {
   const command = { ...claimed("a1"), how: "command" as const, command: "npm test" };
-  const cards = [card({ id: "B-1", acceptance: [command] }), card({ id: "B-2", acceptance: [command, claimed("a2")] })];
-  expect(waitingOnYou(cards).map((c) => [c.id, asksOf(c).map((a) => a.what)])).toEqual([["B-2", ["1 check to sign off"]]]);
+  const look = claimed("a2");
+  expect(waiting(card({ acceptance: [command, look] })).map((i) => i.id)).toEqual(["a2"]);
 });
 
-test("VERIFY-5 a review card with only command checks asks the chef nothing", () => {
-  const command = { ...claimed("a1"), how: "command" as const, command: "npm test", claim: null };
-  const cards = [card({ id: "C-1", status: "review", acceptance: [command] }), card({ id: "C-2", status: "review", acceptance: [command, { ...claimed("a2"), claim: null }] })];
-  expect([waitingOnYou(cards).map((c) => [c.id, forYou(c)]), todoOf(cards)]).toEqual([[["C-2", 1]], "Mark 1 card Done"]);
+test("VERIFY-5 pending automatic checks never ask for a look or to mark Done", () => {
+  const command = { ...claimed("a1"), how: "command" as const, command: "npm test" };
+  const signed = { ...command, verified: { result: "pass" as const, by: "taster", at: "", note: null } };
+  const cards = [
+    card({ id: "C-1", status: "review", acceptance: [command, claimed("a2")] }),
+    card({ id: "C-2", status: "review", acceptance: [signed] }),
+    card({ id: "C-3", status: "review", acceptance: [signed, { ...claimed("a2"), claim: null }] }),
+    card({ id: "C-4", status: "review", acceptance: [signed, claimed("a2")] }),
+  ];
+  const run = { slice: "C4", commit: "b".repeat(40), card: "C-4", checks: { a1: { command: "npm test", state: "running" as const } } };
+  const runs = { "C-4": run };
+  expect(waitingOnYou(cards, runs).map(c => [c.id, asksOf(c, runs).map(a => a.what)])).toEqual([
+    ["C-2", ["mark Done"]],
+    ["C-3", ["1 check to sign off"]],
+  ]);
+  expect(todoOf(cards, runs)).toBe("Mark 1 card Done and sign off 1 check");
+});
+
+test("a matching automatic failure takes precedence over a signed pass, but a failure for a changed command does not", () => {
+  const command = { ...claimed("a1"), how: "command" as const, command: "npm test", verified: { result: "pass" as const, by: "taster", at: "", note: null } };
+  const review = card({ id: "C-1", status: "review", acceptance: [command] });
+  const run = { slice: "C1", commit: "b".repeat(40), card: review.id, checks: { a1: { command: command.command, state: "failed" as const } } };
+  expect(asksOf(review, { [review.id]: run })).toEqual([]);
+  expect(asksOf(review, { [review.id]: { ...run, checks: { a1: { ...run.checks.a1, command: "npm test -- old" } } } })).toMatchObject([{ what: "mark Done" }]);
 });
 
 test("BOARD-5 the board opens as lanes by priority with Compact on and Done and the list off, and keeps the chef's choices", () => {

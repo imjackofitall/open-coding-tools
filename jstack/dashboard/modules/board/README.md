@@ -10,9 +10,9 @@ after Health, so the display opens on it or one key from it. Every card is one m
 sets out. This module lays the cards out, posts the human's changes and reads the kitchen line beside them; the
 card reader, the rules and the writes are `core/cards`'.
 
-Menus are the documents in `<dir>/menus/`. They stay in Ideas until the Description is approved and an implementation
-is written, then in Review until you approve it. An approved menu is Ready until work starts, Doing while its cards
-are underway, and Done only when every card is Done. Approve the document, not the tile.
+Menus are the documents in `<dir>/menus/`. They stay in Ideas until the implementation plan is approved. An approved
+menu is Ready until work starts, Doing while its cards are underway, and Done only when every card is Done. Review
+is for cards whose development is complete and whose checks remain. Approve the document, not the tile.
 
 ## What it shows
 
@@ -20,11 +20,11 @@ are underway, and Done only when every card is Done. Approve the document, not t
   work item's ID jumps to it), the Menu and Area filters and **Needs me**, Sort (priority, last changed, for you,
   title, size, id), **Compact** (on at first), **Done** (off at first) and
   **List**, then **New idea**. The browser keeps every choice; the search lasts the tab.
-- **Waiting on you**, above the lanes, never a lane: a menu awaiting implementation approval, each card in Review (to mark Done), a claimed
-  check to sign off, with a suggestion to answer, an idea with a check (to mark Ready), or an idea an agent
-  proposed that you have not given a priority (to refine or approve). One sentence says it all ("Mark 1 card
-  Done, sign off 2 checks and answer 1 suggestion"), then one line a card: what it wants of you, its title, its id
-  last. The lines wrap into columns, none cut off; past four, "Show all" lists the rest, so the lanes start on the
+- **Waiting on you**, above the lanes, never a lane: a menu awaiting implementation approval, a Review card ready
+  to mark Done or needing your look after its command checks pass, a suggested check to accept, a suggestion to
+  answer, an idea with a check (to mark Ready), or an agent's proposed idea without a priority. One sentence says
+  it all ("Mark 1 card Done, sign off 2 checks and answer 1 suggestion"), then one line a card: what it wants of
+  you, its title, its id last. The lines wrap into columns, none cut off; past four, "Show all" lists the rest, so the lanes start on the
   first screen. The card itself is drawn only in its own lane, with "n for you" on its head. With none, it says
   so in words (BOARD-1).
 - **Five lanes**, each as wide as the next: Ideas, Ready, Doing, Review, and Done while its toggle is on (or a
@@ -32,10 +32,9 @@ are underway, and Done only when every card is Done. Approve the document, not t
   P3, then cards with no priority, unless Sort says otherwise (BOARD-5). A long lane scrolls on its own, so it
   never pushes the rest of the board below the fold. No page heading, no key hint and no sheet drawn round the
   board, as makersketch has none: the side list names the page, and the keys are below.
-- **A card**: its id, its priority and "n for you" on its head. While the pointer or the keyboard is on it, a tab
-  on its top edge holds a More menu (Copy id, Copy path) and its lane, ‹ [Review ▾] ›, whose badge lists the other
-  lanes and whose arrows move it one along (a narrow lane drops the arrows); a touch screen always shows them at
-  the head's end. A priority the executive chef proposed in the card's words ("Proposed priority: P1") shows
+- **A card**: its coloured strip identifies its kind. Its id, priority, More menu (Copy id, Copy path), lane
+  controls and "n for you" share a metadata row that wraps when space is tight. The lane menu lists the other
+  lanes and its arrows move it one along (a narrow lane drops the arrows). A priority the executive chef proposed in the card's words ("Proposed priority: P1") shows
   dashed, its tip saying proposed, until you set one. Its whole title. While an agent works it (Doing or Review),
   a **Live** line made only from records, in words: its cook (the to-do list named for the card), its independent
   check, else what its claims say, then the last step
@@ -52,10 +51,12 @@ are underway, and Done only when every card is Done. Approve the document, not t
   Open a menu, card or slice to see its details beside the lanes. A card waiting on dependencies stays inside
   its menu until it can move to Ready. Slices never have their own lane.
 - **An open card.** Its id and title stay at the top and its actions at the foot; only what is between scrolls,
-  inside the card's frame. Done when comes first: each check, what holds it (a test or law that runs by itself,
-  or you look when nothing automatic can), the agent's claim with its evidence, and your verdict. Under them, the
-  checks an agent proposes, each with Approve, Edit and Reject. Then your words, other suggestions to accept or
-  reject, and the log.
+  inside the card's frame. Verification sits below the description, with a finished count and a segment for
+  each check. Open a row for the exact command, its reported output, or the reason it needs your eyes, plus
+  any claim, evidence or signed verdict. Proposed checks still have Approve, Edit and Reject, and you can add
+  your own check here. Other suggestions and the log are below.
+  The tile counts the automatic checks as they pass, even before landing. **Awaiting landing** means no
+  one needs to sign off those checks; the display records their verdicts automatically when the candidate lands.
 
 A cook is done when its pass event exists or every task on its list is done. Quiet for over 10 minutes it is
 stuck, and after an hour its session has ended: an ended cook never reads as stuck. A stuck event stops counting
@@ -90,12 +91,15 @@ one changed the same thing: then it names that change as its row reads, and that
 "Undid: …" with Put back beside it, yours too, so a mis-click can be taken back; a put back reads "Put back: …",
 and the change is in force again, with its Undo. The "n new" on History counts only the executive chef's rows.
 
-The rules are `core/cards`', and a refused move says why: a card goes to Ready only with at least one check, and
-to Done only when you have passed every check. On an idea, one **Approve** accepts every check proposed for it
-and moves it to Ready, in one write you sign ("Approve: accept the 5 checks and move to Ready"); moving an idea
-to Ready on the board approves it the same way. Agents write the checks; "Add your own check" under them is
-there for the rare one they missed. You pass or fail a check on the Verify page. Removing a check needs the
-owner token, so the board does not offer it.
+The rules are `core/cards`', and a refused move says why. Ready needs at least one check. On an idea, **Approve**
+accepts every proposed check and moves it to Ready in one signed write; moving an idea to Ready on the board does
+the same. Removing a check needs the owner token, so the board does not offer it.
+
+When a Review card's automatic checks have not started, Verification says **Waiting for independent checks**.
+Published checks show **Queued**, **Running**, **Passed** or **Failed** only for the exact command on the card.
+You can **Pass** a look check or **Fail** it with a note once the automatic checks are signed as passed.
+**Ready for Done** means every check is signed as passed and no matching command is running or failed. You move
+the card to Done yourself. A report of a passing command does not replace a signed verdict.
 
 Checks carry their metric: a command first, and you look only where no command can (CARD-7). A card has at most
 one check you look at, kept last, and it says why no command can prove it; your own check or an edited one with
@@ -111,12 +115,13 @@ The open card is in the address (`#board/PS-12`): a link opens it, and Back clos
 
 ## Sources
 
-Read every 5 s, measure.ts every 60 s, each through an allowlisted command run from the repo root with no shell:
+Read every 5 s, measure.ts every 60 s. Commands are allowlisted and run from the repo root with no shell:
 
 | Part | Source |
 |---|---|
 | menus | `<dir>/menus/<ID>-<name>.md`, the `board-menus` command; the menu's `cards` field names its stable Card and Slice IDs |
 | cards | `<dir>/<area>/cards/*.md`, the `cards` command (shared with verify) |
+| verification | `.scratch/orchestration/verification/status.json`, read-only independent check progress; an absent record is pending |
 | cooks | `[paths.shared] todos` (default `work/todos/`), the `agents-todos` command; `<events>/*.json`, each file's name, modified time and `result`, printed by `bun -e` (`board-events`) |
 | lane verdicts | `[paths.shared] trail`, the `trail` command; `find <lanes> -mindepth 2 -maxdepth 2 -name verdict.md -exec grep -H --null -m 1 "" {} +` (`board-lanes`). A verdict file that lane rows cite in their evidence is the verdict of the slices those rows name |
 | names in words | `find <briefs> -maxdepth 1 -name "*.md" -exec grep -H --null -m 1 "" {} +` (`board-briefs`), every 30 s: each brief's first line |

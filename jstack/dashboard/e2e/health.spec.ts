@@ -43,12 +43,17 @@ test("counts are in plain words and the commit range explains why it has no tren
   await expect(page.getByText("No comparison: some commits can’t be attributed.", { exact: true })).toBeVisible();
 });
 
-test("Verify from a card opens that card, not a newer claim with the same check", async ({ page }) => {
+test("Board expands the selected card's look evidence without leaving the card", async ({ page }) => {
   await page.goto("/#board/X-1");
-  await page.getByRole("dialog").getByRole("link", { name: "Verify" }).click();
-  await expect(page.getByRole("combobox", { name: "Card", exact: true })).toHaveValue("X-1");
-  await page.getByRole("navigation", { name: "Modules" }).getByRole("link", { name: /^Verify/ }).click();
-  await expect(page.getByRole("combobox", { name: "Card", exact: true })).toHaveValue("");
+  const card = page.getByRole("dialog", { name: "Task 1" });
+  await expect(card.getByRole("heading", { name: "Verification" })).toBeVisible();
+  await expect(card.getByText("0 of 1 checks finished")).toBeVisible();
+  const evidence = card.getByText("work/faults.tsv", { exact: true });
+  await expect(evidence).toBeHidden();
+  await card.getByText("The same check", { exact: true }).click();
+  await expect(evidence).toBeVisible();
+  await expect(card.getByRole("button", { name: "On to Done" })).toBeDisabled();
+  await expect(page).toHaveURL(/#board\/X-1$/);
 });
 
 test("the sidebar leads with Health, Board and Verify without dropping existing tabs", async ({ page }) => {

@@ -411,22 +411,16 @@ func integrate(args []string) int {
 				return integrationEmit(a, at, 3, nil, []issue{*e})
 			}
 		}
-		type check struct{ ID, How, Command, Text string }
-		checks := []check{}
+		checks := []integrationCheck{}
 		checkKeys := [][2]any{}
 		if cardID != "" {
-			shown := run(root, bunExecutable(), integrationScript(root), "card", "show", cardID, "--kitchen", root, "--json")
-			if shown.code != 0 {
-				body := strings.TrimSpace(integrationDefault(shown.stderr, shown.stdout))
-				return stop(3, "card-evidence", fmt.Sprintf("cannot read the launch card %s: %s", cardID, body), "restore "+cardID+" on the kitchen's board", nil)
+			shown, err := readIntegrationCard(root, cardID)
+			if err != "" {
+				return stop(3, "card-evidence", fmt.Sprintf("cannot read the launch card %s: %s", cardID, err), "restore "+cardID+" on the kitchen's board", nil)
 			}
-			var shownCard struct{ Data struct{ Acceptance []check } }
-			decode(json.RawMessage(shown.stdout), &shownCard)
-			for _, c := range shownCard.Data.Acceptance {
-				if c.How == "command" {
-					checks = append(checks, c)
-					checkKeys = append(checkKeys, [2]any{c.ID, c.Command})
-				}
+			checks = shown.Acceptance
+			for _, c := range checks {
+				checkKeys = append(checkKeys, [2]any{c.ID, c.Command})
 			}
 		}
 		key, _ := json.Marshal(checkKeys)
@@ -441,17 +435,8 @@ func integrate(args []string) int {
 				}
 				integrationSay("test    again: " + why)
 			}
-			for _, c := range checks {
-				label := cardID + " " + c.ID
-				if strings.TrimSpace(c.Command) == "" {
-					return stop(3, "card-evidence", label+" has no command", "restore the accepted command for "+label+" on the board", nil)
-				}
-				integrationSay(fmt.Sprintf("check   %s: %s at %s", label, c.Command, integrationShort(head)))
-				r := testAt(root, c.Command, head)
-				integrationSay(integrationTrimEnd(r.output()))
-				if r.code != 0 {
-					return stop(3, "card-command-failed", fmt.Sprintf("%s at %s failed (exit %d): %s", label, integrationShort(head), r.code, c.Text), "cd "+q(s.Path)+" && "+c.Command, nil)
-				}
+			if e := runIntegrationChecks(root, a.slice, cardID, head, checks, true); e != nil {
+				return integrationEmit(a, at, 3, nil, []issue{*e})
 			}
 			testedChecks = string(key)
 			integrationSay(fmt.Sprintf("test    %s at %s", command, integrationShort(head)))
@@ -497,7 +482,7 @@ func integrate(args []string) int {
 		integrationSay(fmt.Sprintf("main    moved to %s while %s was tested: merging it in again", main, a.slice))
 	}
 	d := integrationDone{Slice: a.slice, Merged: merged, Tries: tries, Tests: tests}
-	issues := integrationFinish(root, a, s, land, tests, cfg, reviewed, trail, tell, &d)
+	issues := integrationFinish(root, a, s, cardID, land, tests, cfg, reviewed, trail, tell, &d)
 	exit := 0
 	if len(issues) != 0 {
 		exit = 1
@@ -586,19 +571,20 @@ func integrationCanvasIssue(err error, what string, issues *[]issue) {
 	*issues = append(*issues, issue{Code: code, Message: what + ": " + err.Error(), Fix: "run it again from a nodeterm agent node, or do it on the canvas"})
 }
 
-func integrationFinish(root string, a integrationArgs, s stationInfo, land integrationLand, tests *integrationTests, cfg kitchenConfig, reviewed bool, trail string, tell any, data *integrationDone) []issue {
+func integrationFinish(root string, a integrationArgs, s stationInfo, cardID string, land integrationLand, tests *integrationTests, cfg kitchenConfig, reviewed bool, trail string, tell any, data *integrationDone) []issue {
 	issues := []issue{}
 	addIssue := func(code, message, fix string) {
 		issues = append(issues, issue{Code: code, Message: message, Fix: fix})
 	}
 	landing := struct {
 		Slice     string `json:"slice"`
+		Card      string `json:"card,omitempty"`
 		At        string `json:"at"`
 		From      string `json:"from"`
 		To        string `json:"to"`
 		Head      string `json:"head"`
 		Evidenced bool   `json:"evidenced,omitempty"`
-	}{a.slice, integrationNow(), land.From, land.To, s.Head, reviewed}
+	}{a.slice, cardID, integrationNow(), land.From, land.To, s.Head, reviewed}
 	body, _ := json.Marshal(landing)
 	if err := integrationAppend(filepath.Join(root, landingsFile), string(body)); err != nil {
 		addIssue("landing-not-recorded", err.Error(), "record the landing in "+landingsFile)

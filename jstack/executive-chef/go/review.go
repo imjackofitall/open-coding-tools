@@ -142,7 +142,7 @@ func integrationReview(root string, a integrationArgs, s stationInfo, head, trai
 		}
 		row := []string{"lane", "Independent review", integrationDefault(problem, "Reviewed by "+author), evidence, result, a.slice}
 		key, _ := json.Marshal(row)
-		if string(key) != *lastLane {
+		if trail != "" && string(key) != *lastLane {
 			if err := integrationTrail(filepath.Join(root, trail), row); err != nil {
 				return &issue{Code: "trail-failed", Message: err.Error(), Fix: "write the review to " + trail}
 			}

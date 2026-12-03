@@ -15,7 +15,7 @@ const base: Card = {
   created: "2026-11-30T09:00:00Z", updated: "2026-11-30T09:00:00Z", archived: null, acceptance: [], suggestions: [], log: [], body: "", file: ".plans/studio/cards/PS-1.md",
 };
 const review: Card = {
-  ...base, id: "PS-5", title: "Accents", status: "review", agent: "codex", estimate: { range: "0.3-0.7", confidence: "3", why: "Like the last board slice", by: "codex", at: "2026-11-30T09:00:00Z" },
+  ...base, id: "PS-5", title: "Accents", status: "review", agent: "codex", priority: "P0", estimate: { range: "0.3-0.7", confidence: "3", why: "Like the last board slice", by: "codex", at: "2026-11-30T09:00:00Z" },
   acceptance: [
     { id: "a1", text: "t", how: "look", command: null, claim: { result: "pass", evidence: "e", by: "codex", at: "2026-11-30T10:00:00Z", note: null }, verified: { result: "pass", by: "Ben", at: "2026-11-30T11:00:00Z", note: null } },
     { id: "a2", text: "t", how: "look", command: null, claim: { result: "pass", evidence: "e", by: "codex", at: "2026-11-30T10:00:00Z", note: null }, verified: null },
@@ -93,13 +93,25 @@ describe("board view", () => {
     expect(page).toContain("Nothing waits on you");
   });
 
+  it("counts automatic passes on the tile before the reviewed candidate lands", () => {
+    const command = "bun test";
+    const card: Card = { ...review, acceptance: [{ ...review.acceptance[0]!, how: "command", command, verified: null }] };
+    const withRun = (tested: string) => laneOf(renderToStaticMarkup(<BoardView section={{ ...section, cards: [card], verification: {
+      [card.id]: { card: card.id, slice: "S1", commit: "f".repeat(40), landed: false, checks: { a1: { command: tested, state: "passed" } } },
+    } }} write={async () => ({ ok: true })} />), "review");
+    expect(withRun(command)).toContain("1 of 1 checks passed");
+    expect(withRun(command)).toContain("Awaiting landing");
+    expect(withRun(command)).not.toContain("Ready for Done");
+    expect(withRun("old test command")).toContain("0 of 1 checks passed");
+  });
+
   it("marks the card back for review in its lane, and says in the strip what it wants, without drawing it twice", () => {
     const [lane, twice] = faces.filter((c) => c.includes('data-id="PS-5"'));
     expect(twice).toBeUndefined();
     expect(lane).toContain('class="board-card sk needs"');
-    expect(html).toContain('<p class="board-todo">Mark 1 card Done and sign off 1 check.</p>');
-    expect(html.replaceAll("<!-- -->", "")).toContain('<b>mark Done; 1 check to sign off</b> Accents <code class="board-id">PS-5</code>');
-    expect(lane).toContain("2 for you");
+    expect(html).toContain('<p class="board-todo">Sign off 1 check.</p>');
+    expect(html.replaceAll("<!-- -->", "")).toContain('<b>1 check to sign off</b> Accents <code class="board-id">PS-5</code>');
+    expect(lane).toContain("1 for you");
     expect(lane).toContain("Checks <b>1/2</b>");
     // Its cook is named for it, so the live line is the cook's.
     expect(lane).toContain("<b>Live</b> its cook is stuck: fix the table (1 of 2)");
@@ -107,6 +119,24 @@ describe("board view", () => {
     expect(idea).toContain('class="board-card sk"');
     expect(idea).toContain("No checks yet");
     expect(idea).toContain("Idea with &lt;b&gt;tags&lt;/b&gt;");
+  });
+
+  it("puts Review tile lane controls beside the priority without repeating the work kind", () => {
+    const lane = laneOf(html, "review");
+    expect(lane).toMatch(/class="board-pri"[^>]*>P0<\/span><span class="board-controls">/);
+    expect(lane).not.toContain('class="board-lane-name">Card</span>');
+  });
+
+  it("shows an independent failure on the tile without asking the chef to move it to Done", () => {
+    const command = { ...review.acceptance[0]!, how: "command" as const, command: "bun test presets", text: "Preset tests pass" };
+    const card = { ...review, acceptance: [command] };
+    const page = renderToStaticMarkup(<BoardView section={{
+      ...section, cards: [card],
+      verification: { [card.id]: { card: card.id, slice: "PS5", commit: "c".repeat(40), checks: { a1: { command: command.command, state: "failed", detail: "Fixture mismatched" } } } },
+    }} write={async () => ({ ok: true })} />);
+    expect(laneOf(page, "review")).toContain("A check failed");
+    expect(page).toContain("Nothing waits on you");
+    expect(page).not.toContain("Ready for Done");
   });
 
   it("says a card's suggested checks wait on the chef, never that it has no checks", () => {
@@ -150,15 +180,17 @@ describe("board view", () => {
 });
 
 describe("board work items", () => {
-  it("puts description-only and locked menus in Ideas and asks for an unlocked implementation in Review", () => {
+  it("keeps unapproved menus in Ideas, asks for plan approval, and reserves Review for cards", () => {
     const idea: WorkMenu = { ...menu, id: "MP002", title: "Improve the flow", implementation: false, cards: [] };
     const locked: WorkMenu = { ...menu, id: "MP003", title: "Locked implementation", described: false, cards: [] };
-    const page = renderToStaticMarkup(<BoardView section={{ ...section, cards: [], menus: [menu, idea, locked] }} write={async () => ({ ok: true })} />);
+    const page = renderToStaticMarkup(<BoardView section={{ ...section, cards: [review], menus: [menu, idea, locked] }} write={async () => ({ ok: true })} />);
+    expect(laneOf(page, "idea")).toContain('href="#board/MP001"');
     expect(laneOf(page, "idea")).toContain('href="#board/MP002"');
     expect(laneOf(page, "idea")).toContain('href="#board/MP003"');
-    expect(laneOf(page, "review")).toContain('href="#board/MP001"');
+    expect(laneOf(page, "review")).not.toContain('data-id="MP001"');
+    expect(laneOf(page, "review")).toContain('data-id="PS-5"');
     const waiting = page.match(/id="board-waiting"([\s\S]*?)<\/section>/)?.[1] ?? "";
-    expect(waiting.replaceAll("<!-- -->", "")).toContain("<b>Review implementation</b> Repeatable workflows");
+    expect(waiting.replaceAll("<!-- -->", "")).toContain("<b>Approve implementation plan</b> Repeatable workflows");
     expect(waiting).not.toMatch(/MP002|MP003/);
   });
 
