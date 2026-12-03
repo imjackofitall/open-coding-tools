@@ -45,7 +45,7 @@ The footer is the only place that shows current activity and cancellation. It sw
 
 For full-colour pixels in Nodeterm, install [`ChipolataPixels.otf`](../jstack/mascot/term/ChipolataPixels.otf), append `"Chipolata Mascot"` to the project's terminal font stack, then switch away from the project and back before launching with `CHIPOLATA_PIXEL_BADGE=1`. Leave the flag unset on terminals without the font.
 
-Python, JavaScript, TypeScript and markup code fences use SynthWave ’84 colours without glow. Python docstrings and comments stay distinct, and diffs keep separate colours for additions and removals.
+Python, JavaScript, TypeScript, shell and markup code fences use SynthWave ’84 colours without glow, and wrapped lines retain their colour. Python docstrings and comments stay distinct, and diffs keep separate colours for additions and removals. Created and Edited each display in a single card with their added and removed lines.
 
 Use `/help` for the current command list. `/ls` lists visible paths; `/search TEXT` and `/read PATH[:FIRST-LAST]` show text and edit anchors. `/new` starts a file. `/run COMMAND` runs a command you enter yourself inside the host sandbox. To let Codex verify a change, repeat `--check 'NAME=COMMAND'` at launch (or use one unnamed check). All authorised checks must pass after the last save. Repeat `--check-path PATH` to narrow which workspace-relative files or directory trees count towards check freshness. This does not expand write access or restrict what the existing sandbox lets a check read. `/log` opens the latest retained check; `/log ID stdout|stderr FIRST LAST` reads a specific range.
 

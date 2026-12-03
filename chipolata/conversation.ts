@@ -104,6 +104,8 @@ export function conversation(colours: SketchbookTerminalPalette) {
   let rendered = 0, width = 0, size = 0, omitted = false;
   const sky = fg(colours.sky), mint = fg(colours.mint), lilac = fg(colours.lilac), soft = fg(colours.ink);
   const shadow = fg(colours.paperDeep);
+  const editPaper = `\x1b[48;2;${colours.paper}m`;
+  const editRail = ` ${editPaper}${fg(colours.rail)}▏${reset}${editPaper} `;
   const markdown = {
     text: clean,
     heading: (text: string) => `\x1b[1m${sky}${text}${reset}\n\n`,
@@ -177,8 +179,15 @@ export function conversation(colours: SketchbookTerminalPalette) {
         if (kind === "tool" && !file) body = `${soft}· ${body}${reset}`;
         if (kind === "diff") body = body.split("\n").map(diffLine).join("\n");
         if (kind === "refusal") body = `${lilac}${body}${reset}`;
-        for (const line of wrapPaint(body.replace(/\n+$/, ""), Math.max(1, width - 3))) {
-          rows.push(` ${line}${reset}`);
+        const editCard = kind === "update" || (kind === "diff" && blocks[rendered - 1]?.kind === "update");
+        const columns = Math.max(1, width - (editCard ? 6 : 3));
+        for (const line of wrapPaint(body.replace(/\n+$/, ""), columns)) {
+          if (!editCard) {
+            rows.push(` ${line}${reset}`);
+            continue;
+          }
+          const padding = " ".repeat(Math.max(0, columns - Bun.stringWidth(line)) + 1);
+          rows.push(`${editRail}${line.replaceAll(reset, reset + editPaper)}${padding}${reset}`);
         }
       }
       if (!file) rows.push("");

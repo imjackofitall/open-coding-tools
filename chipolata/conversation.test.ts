@@ -65,3 +65,18 @@ test("wrapped code and diff rows reopen their RGB colours without colouring the 
   assert.ok(code.every(row => row.includes(`\x1b[38;2;${synthwave84.string}m`)));
   assert.equal(rows.find(row => row.includes("Plain paragraph.")), " Plain paragraph.\x1b[0m");
 });
+
+test("edit result and diff share a muted card without raising the preceding tool call", () => {
+  const colours = sketchbookDark();
+  const transcript = conversation(colours);
+  const path = "src/version.ts";
+  transcript.append("tool", `Read ${path}.`, { action: "Read", path, tail: "." });
+  transcript.append("update", `Edited ${path}.`, { action: "Edited", path, tail: "." });
+  transcript.append("diff", "- old\n+ new\n");
+  const rows = transcript.layout(42);
+  const cards = rows.filter(row => stripVTControlCharacters(row).startsWith(" ▏ "));
+  assert.deepEqual(cards.map(row => stripVTControlCharacters(row).trimEnd()),
+    [" ▏  Edited src/version.ts.", " ▏ - old", " ▏ + new"]);
+  for (const [row, ink] of [[cards[1], synthwave84.remove], [cards[2], synthwave84.add]] as const)
+    assert.ok(row!.includes(`\x1b[48;2;${colours.paper}m \x1b[38;2;${ink}m`));
+});
