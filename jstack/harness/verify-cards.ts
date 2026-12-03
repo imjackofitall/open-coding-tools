@@ -77,7 +77,8 @@ const replayFailures = new Map<string, string>();
 function verifyInstalledReplay(repo: string) {
   const key = fs.realpathSync(repo);
   if (!replayFailures.has(key)) {
-    const work = fs.mkdtempSync(path.join(os.tmpdir(), "jstack-installed-replay-"));
+    // The archived launcher has a 1024-byte command limit; Darwin's default TMPDIR is too long here.
+    const work = fs.mkdtempSync("/tmp/jstack-replay-");
     const failures: string[] = [];
     const BUN = fs.realpathSync(process.execPath);
     try {
