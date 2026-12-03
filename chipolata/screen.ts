@@ -3,7 +3,10 @@ import type { SketchbookTerminalPalette } from "../packages/design/kit/terminal.
 import { conversation, type FileCall, type Message } from "./conversation.ts";
 import type { Meter } from "./turn.ts";
 
-declare const Bun: { stringWidth(text: string): number };
+declare const Bun: {
+  stringWidth(text: string): number;
+  wrapAnsi(text: string, columns: number, options: { hard: boolean; trim: boolean }): string;
+};
 
 export type Activity = "Ready" | "Editing" | "Running" | "Signing in" | "Needs you" | "Working";
 const marks = { Ready: "●", Editing: "✎", Running: "▸", "Signing in": "↗", "Needs you": "↗", Working: "▸" };
@@ -42,27 +45,32 @@ const reset = "\x1b[0m", clearRow = "\x1b[2K";
 const bodyTop = 3;
 const sitting = 0, walkFirst = 1;
 const compact = (columns: number, rows: number) => columns < 16 || rows < 8;
-const clip = (text: string, width: number) => inputWindow(text, 0, Math.max(1, width)).text;
 const graphemes = new Intl.Segmenter();
 
-function inputWindow(line: string, cursor: number, width: number) {
-  const limit = Math.max(1, width);
-  const start = Math.max(0, cursor - limit * 4);
-  const left = [...graphemes.segment(line.slice(start, cursor))];
-  let begin = left.length, column = 0;
-  while (begin > 0) {
-    const cells = Bun.stringWidth(left[begin - 1]!.segment);
-    if (column + cells >= limit) break;
-    column += cells;
-    begin--;
-  }
-  let tail = "", cells = column;
-  for (const { segment } of graphemes.segment(line.slice(cursor, cursor + limit * 4))) {
+function clip(text: string, width: number) {
+  let cells = 0;
+  for (const { segment, index } of graphemes.segment(text)) {
     cells += Bun.stringWidth(segment);
-    if (cells > limit) break;
-    tail += segment;
+    if (cells > Math.max(1, width)) return text.slice(0, index);
   }
-  return { column, text: line.slice(start + (left[begin]?.index ?? cursor - start), cursor) + tail };
+  return text;
+}
+
+function composerRows(text: string, cursor: number, width: number) {
+  const parts: string[] = [];
+  let offset = 0, activeRow = 0, column = 0;
+  for (const line of text.split("\n")) {
+    const rows = Bun.stringWidth(line) <= width ? [line] : Bun.wrapAnsi(line, width, { hard: true, trim: false }).split("\n");
+    if (cursor >= offset && cursor <= offset + line.length) {
+      let row = 0, local = cursor - offset;
+      while (row < rows.length - 1 && local >= rows[row]!.length) local -= rows[row++]!.length;
+      activeRow = parts.length + row;
+      column = Bun.stringWidth(rows[row]!.slice(0, local));
+    }
+    parts.push(...rows);
+    offset += line.length + 1;
+  }
+  return { parts, activeRow, column };
 }
 
 export function terminalScreen(out: { columns: number; rows: number; write(text: string): unknown }, colours: SketchbookTerminalPalette,
@@ -228,7 +236,8 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       notice = nextNotice;
       worked ||= activity === "Working";
       if (notice) welcome = false;
-      const parts = line.split("\n");
+      const prefix = busy(activity) ? "" : "▎ ";
+      const { parts, activeRow, column } = composerRows(line, index, out.columns - prefix.length - 2);
       const scene = worked && !notice && out.columns >= badgeWidth + 36 && out.rows >= 10 &&
         (activity === "Working" || activity === "Ready") ? activity : undefined;
       const lines = footer(activity, meter, scene ? badgeWidth + 2 : 0, progress);
@@ -239,15 +248,12 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       inputRows = count;
       const resized = repaint && resize(lines.length + menu.length + count - 1);
       if (bodyChanged && !resized) drawBody();
-      const prefix = busy(activity) ? "" : "▎ ";
-      let activeRow = 0, local = index;
-      while (activeRow < parts.length - 1 && local > parts[activeRow]!.length) local -= parts[activeRow++]!.length + 1;
+      // Soft breaks only affect painting, never the buffer or its editing offsets.
       const first = Math.max(0, activeRow - count + 1);
-      const views = parts.slice(first, first + count).map((part, i) =>
-        inputWindow(part, first + i === activeRow ? local : 0, width - prefix.length - 2));
-      const input = views.map(view => view.text).join("\n");
+      const views = parts.slice(first, first + count);
+      const input = views.join("\n");
       const composer = bottom + menu.length + 2;
-      const next = at(composer + activeRow - first, prefix.length + views[activeRow - first]!.column + 2);
+      const next = at(composer + activeRow - first, prefix.length + column + 2);
       const inputChanged = input !== last || cursor !== next;
       if (!repaint && !bodyChanged && !inputChanged) return;
       const previousPose = pose;
@@ -261,7 +267,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       cursor = next;
       const ink = paint(colours.strongInk);
       let frame = views.map((view, i) => `${at(composer + i)}${ink}${clearRow} ${paint(colours.sky, true)}${i + first === 0 ? prefix :
-        `${" ".repeat(Math.max(0, prefix.length - 2))}│ `}${ink}${view.text}${reset}`).join("");
+        `${" ".repeat(Math.max(0, prefix.length - 2))}│ `}${ink}${view}${reset}`).join("");
       if (repaint) {
         const rail = `${paint(colours.rail)}${"─".repeat(width)}${reset}`;
         const tag = activity === "Ready" ? colours.mint : activity === "Editing" || activity === "Needs you" ? colours.lilac : colours.sky;

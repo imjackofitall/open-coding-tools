@@ -215,6 +215,22 @@ test("the full-height composer keeps a long input editable between full-width ru
   assert.deepEqual(await app.closed, [0, null]);
 });
 
+test("long composer lines wrap at words without inserting newlines into the draft", mac, async t => {
+  const workspace = fixture(t);
+  const app = terminal(t, workspace, { columns: 38, write: true });
+  await app.see("▎ ");
+  await app.line("/new draft.txt", "Creating draft.txt");
+  const text = "alpha bravo charlie delta echo foxtrot golf hotel india juliett";
+  app.send(`\x1b[200~${text}\x1b[201~`);
+  await app.see("▎ alpha bravo charlie delta echo");
+  await app.see("│ foxtrot golf");
+  app.send("\x01start \x05 end\r/save\r");
+  await app.see("Created draft.txt");
+  assert.equal(readFileSync(join(workspace, "draft.txt"), "utf8"), `start ${text} end\n`);
+  app.send("/quit\r");
+  assert.deepEqual(await app.closed, [0, null]);
+});
+
 test("a submitted prompt reflows without clipping when its terminal narrows", mac, async t => {
   const app = terminal(t, fixture(t));
   await app.see("∑ Tokens: 0");

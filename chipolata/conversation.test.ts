@@ -50,3 +50,18 @@ test("Shell fences colour tokens without changing source", () => {
     includesColour(1, "# comment", synthwave84.comment);
   }
 });
+
+test("wrapped code and diff rows reopen their RGB colours without colouring the next paragraph", () => {
+  const transcript = conversation(sketchbookDark());
+  const word = "quartz-".repeat(14);
+  transcript.append("reply", `\`\`\`bash\necho "${word}"\n\`\`\`\n\nPlain paragraph.`);
+  transcript.append("diff", `+ ${word}\n`);
+  const rows = transcript.layout(31);
+  const marked = rows.filter(row => row.includes("quartz"));
+  const code = marked.filter(row => row.includes(`\x1b[48;2;${synthwave84.paper}m`));
+  const additions = marked.filter(row => row.includes(`\x1b[38;2;${synthwave84.add}m`));
+  assert.ok(code.length > 1 && additions.length > 1);
+  assert.equal(code.length + additions.length, marked.length);
+  assert.ok(code.every(row => row.includes(`\x1b[38;2;${synthwave84.string}m`)));
+  assert.equal(rows.find(row => row.includes("Plain paragraph.")), " Plain paragraph.\x1b[0m");
+});

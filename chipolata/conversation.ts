@@ -26,6 +26,33 @@ const codeInk = fg(synth.text);
 const codePaper = `\x1b[48;2;${synth.paper}m`;
 const token = (text: string, colour: string) => `${fg(colour)}${text}${codeInk}`;
 
+function wrapPaint(text: string, columns: number) {
+  const rows = Bun.wrapAnsi(text, columns, { hard: true, trim: false }).split("\n");
+  if (rows.length === 1 || !text.includes("\x1b[")) return rows;
+  // Each transcript row is painted independently. Bun wraps the text but does not reopen RGB colours.
+  let ink = "", paper = "";
+  for (let row = 0; row < rows.length; row++) {
+    const line = rows[row]!;
+    if (line) rows[row] = ink + paper + line;
+    for (const [, params] of line.matchAll(/\x1b\[([0-9;]*)m/g)) {
+      const codes = params!.split(";");
+      for (let i = 0; i < codes.length; i++) {
+        const code = codes[i];
+        if (code === "" || code === "0") ink = paper = "";
+        else if (code === "39") ink = "";
+        else if (code === "49") paper = "";
+        else if ((code === "38" || code === "48") && codes[i + 1] === "2" && i + 4 < codes.length) {
+          const colour = `\x1b[${codes.slice(i, i + 5).join(";")}m`;
+          if (code === "38") ink = colour;
+          else paper = colour;
+          i += 4;
+        }
+      }
+    }
+  }
+  return rows;
+}
+
 function diffLine(line: string) {
   const colour = /^\+(?!\+\+ )/.test(line) ? synth.add : /^-(?!-- )/.test(line) ? synth.remove : undefined;
   return colour ? `${fg(colour)}${line}${reset}` : line;
@@ -150,7 +177,7 @@ export function conversation(colours: SketchbookTerminalPalette) {
         if (kind === "tool" && !file) body = `${soft}· ${body}${reset}`;
         if (kind === "diff") body = body.split("\n").map(diffLine).join("\n");
         if (kind === "refusal") body = `${lilac}${body}${reset}`;
-        for (const line of Bun.wrapAnsi(body.replace(/\n+$/, ""), Math.max(1, width - 3), { hard: true, trim: false }).split("\n")) {
+        for (const line of wrapPaint(body.replace(/\n+$/, ""), Math.max(1, width - 3))) {
           rows.push(` ${line}${reset}`);
         }
       }
