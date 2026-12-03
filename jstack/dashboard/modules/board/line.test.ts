@@ -26,7 +26,7 @@ const lineOf = (s: Record<string, unknown>, measure?: string[] | null): Line => 
 
 /** Every source the board reads, each empty and read; a test overrides the ones it is about. */
 const all = (s: Record<string, unknown>) =>
-  ({ trail: ran(""), log: { ok: true, file: "f.tsv", value: "id\tdate\tsource\tcause\tstation\tfault\tchange\n" }, cards: ran(""), todos: ran(""), events: ran(""), lanes: ran(""), briefs: ran(""), measure: ran("{}"), now: 0, ...s }) as never;
+  ({ trail: ran(""), log: { ok: true, file: "f.tsv", value: "id\tdate\tsource\tcause\tstation\tfault\tchange\n" }, cards: ran(""), todos: ran(""), events: ran(""), lanes: ran(""), briefs: ran(""), measure: ran("{}"), verification: { ok: false, file: ".scratch/orchestration/verification/status.json", why: "missing" }, now: 0, ...s }) as never;
 
 test("BOARD-2 a cook is done by its pass event or its list, stuck when quiet over 10 minutes, ended after an hour", () => {
   const at = Date.parse("2026-11-03T12:00:00Z");

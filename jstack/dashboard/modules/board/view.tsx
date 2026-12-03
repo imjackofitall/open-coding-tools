@@ -3,8 +3,8 @@
 // otherwise the rail shows the kitchen line. Only the List switch changes lanes to a list.
 // Keys: `/` searches, an id typed anywhere jumps to it, `n` adds an idea, Enter opens an item, `[` and `]`
 // move it a lane, arrows move between cards; a card can be dragged to any lane. An open card shows the human's
-// words, what done means (each check with the agent's claim and the human's verdict), the agents' suggestions to
-// accept or reject, and the log. The rules (Ready needs a check, Done needs every check passed) are core/cards';
+// words, verification progress, the agents' suggestions to accept or reject, and the log. The rules (Ready needs
+// a check, Done needs every check passed) are core/cards';
 // a refused write says why.
 import { Bot, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Ellipsis, Hand, Search, X } from "lucide-react";
 import { createContext, type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -19,9 +19,12 @@ import {
   agentLine,
   asksOf,
   beside,
+  CHECK_WORD,
+  checkState,
   clockTime,
   COOK_WORD,
   DEFAULT_PREFS,
+  doneBlocked,
   eyesOf,
   forYou,
   LANE_NAMES,
@@ -34,6 +37,7 @@ import {
   priorityOf,
   type Prefs,
   proposer,
+  publishedCheck,
   readPrefs,
   type SortKey,
   SORTS,
@@ -41,12 +45,15 @@ import {
   todoOf,
   typedId,
   VERDICT_WORD,
+  verificationOf,
+  type VerificationRuns,
   waitingOnYou,
   wordsOf,
 } from "./face";
 import type { Board } from "./index";
 import { type Change, newSince, pressOf, refusal, said, stateOf } from "./history";
 import type { Line, Part } from "./line";
+import { menuNeedsApproval } from "./menu-lane";
 import { exactWorkId, findWorkItems, indexWork, itemHref, itemMatches, MenuTile, WorkInspector, type WorkItem, WorkTree } from "./work-items-view";
 import "./board.css";
 
@@ -128,6 +135,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     if (made.length) setFresh((m) => new Map([...m, ...made.map((c) => [c.id, c] as const)]));
     return r;
   };
+  const runs = s.verification;
   const cards = useMemo(() => s.ok ? latest(s.cards, fresh) : [], [s, fresh]);
   const work = useMemo(() => indexWork(s.menus ?? [], cards), [s.menus, cards]);
   const selected = open ? work.byId.get(open) : undefined;
@@ -278,6 +286,10 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
       const r = await write("approve", { id: c.id, seen: c.updated });
       return setSaid(r.ok ? { text: approved(c) } : { text: `${c.id} not approved: ${r.why}`, bad: true });
     }
+    if (to === "done") {
+      const reason = doneBlocked(c, runs);
+      if (reason) return setSaid({ text: `${c.id} not moved: ${reason}`, bad: true });
+    }
     const r = await write("move", { id: c.id, seen: c.updated, to });
     setSaid(r.ok ? { text: `Moved ${c.id} to ${LANE_NAMES[to]}.` } : { text: `${c.id} not moved: ${r.why}`, bad: true });
   };
@@ -318,7 +330,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const finds = (item: { id: string; title: string }) => !words.length || (exactQuery ? item.id === exactQuery : itemMatches(item, words));
   const shown = sortCards(laneCards.filter((c) => {
     if (c.id === jumped?.id) return true;
-    if ((c.archived && !prefs.archived && !words.length) || (prefs.area && c.area !== prefs.area) || (prefs.needs && !asksOf(c).length)) return false;
+    if ((c.archived && !prefs.archived && !words.length) || (prefs.area && c.area !== prefs.area) || (prefs.needs && !asksOf(c, runs).length)) return false;
     const item = work.byId.get(c.id);
     const parent = item?.kind === "Card" ? item.menu : null;
     if (scope && scope !== (parent?.id ?? NO_MENU)) return false;
@@ -330,22 +342,22 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     (!scope || m.id === scope) && (!prefs.area || m.cards.some((c) => c.live?.area === prefs.area)) &&
     (finds(m) || m.cards.some((c) => finds(c) || c.slices.some(finds))),
   );
-  const menuReviews = menuItems.filter((m) => m.lane === "review");
-  const shownMenus = prefs.needs ? menuReviews : menuItems;
-  const strip = waitingOnYou(shown);
+  const menuApprovals = menuItems.filter(menuNeedsApproval);
+  const shownMenus = prefs.needs ? menuApprovals : menuItems;
+  const strip = waitingOnYou(shown, runs);
   const asks = [
-    ...menuReviews.map((m) => ({ id: m.id, title: m.title, what: "Review implementation" })),
-    ...strip.map((c) => ({ id: c.id, title: c.title, what: asksOf(c).map((a) => a.what).join("; ") })),
+    ...menuApprovals.map((m) => ({ id: m.id, title: m.title, what: "Approve implementation plan" })),
+    ...strip.map((c) => ({ id: c.id, title: c.title, what: asksOf(c, runs).map((a) => a.what).join("; ") })),
   ];
-  const todo = todoOf(strip);
-  const eyes = eyesOf(laneCards);
+  const todo = todoOf(strip, runs);
+  const eyes = eyesOf(strip, runs);
   // Searches and jumps include Done, even while its toggle is off.
   const doneShown = prefs.done || shown.some((c) => c.status === "done" && (words.length > 0 || c.id === jumped?.id)) ||
     (words.length > 0 && shownMenus.some((m) => m.lane === "done")) ||
     (selected?.kind === "Menu" ? selected.lane === "done" : inspectedCard?.live?.status === "done");
   const lanesShown = STATUSES.filter((st) => st !== "done" || doneShown);
   const menuList = prefs.view === "list" && prefs.needs
-    ? menuItems.filter((m) => m.lane === "review" || shown.some((c) => m.cards.some((child) => child.id === c.id)))
+    ? menuItems.filter((m) => menuNeedsApproval(m) || shown.some((c) => m.cards.some((child) => child.id === c.id)))
     : menuItems;
   const ordinaryList = prefs.view === "list"
     ? lanesShown.flatMap((st) => shown.filter((c) => c.status === st && !work.byId.has(c.id)))
@@ -354,7 +366,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const live = (c: Card) => liveOf(c, line?.cooks.ok ? line.cooks.value : [], line?.plates.ok ? line.plates.value : []);
   const face = (c: Card, tab: boolean) => {
     const item = work.byId.get(c.id);
-    return <Face key={c.id} c={c} parent={item?.kind === "Card" ? item.menu.id : undefined} current={c.id === selectedId} tab={tab} compact={prefs.compact} live={live(c)} onOpen={show} onMove={move} onMenu={menu} />;
+    return <Face key={c.id} c={c} runs={runs} parent={item?.kind === "Card" ? item.menu.id : undefined} current={c.id === selectedId} tab={tab} compact={prefs.compact} live={live(c)} onOpen={show} onMove={move} onMenu={menu} />;
   };
   /** The card's More menu: copy its id or path, or (the chef's, with the owner key) archive it or bring it back. */
   const menu = async (c: Card, what: More) => {
@@ -373,6 +385,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     <ReadOnly.Provider value={ro}>
       {s.ok && s.problems.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
       {s.menuProblems?.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
+      {s.verificationProblem && <Missing file={s.verificationProblem.file} why={s.verificationProblem.why} />}
       {/* One row in four groups: find a card, filter the cards, choose how they are shown, make one. */}
       <div className="board-bar" role="toolbar" aria-label="Find, filter and view the board">
         <form
@@ -510,7 +523,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
                 )}
                 {asks.length ? (
                   <>
-                    {menuReviews.length > 0 && <p className="board-todo">Review {menuReviews.length === 1 ? "1 menu implementation" : `${menuReviews.length} menu implementations`}.</p>}
+                    {menuApprovals.length > 0 && <p className="board-todo">Approve {menuApprovals.length === 1 ? "1 implementation plan" : `${menuApprovals.length} implementation plans`}.</p>}
                     {todo && <p className="board-todo">{todo}.</p>}
                     {/* One line a card, in words: what it wants, then its title, its id last. The card itself is in
                         its lane, so its face is not drawn twice. The first rows, then the rest on asking. */}
@@ -530,13 +543,13 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
                     )}
                   </>
                 ) : (
-                  <p className="board-none">Nothing waits on you{none}: no implementation to review, no card to approve or mark Done, no check to accept or sign off, no suggestion to answer.</p>
+                  <p className="board-none">Nothing waits on you{none}: no plan to approve, no card to approve or mark Done, no check to accept or sign off, no suggestion to answer.</p>
                 )}
               </section>
               {prefs.view === "list" ? (
                 <>
                   {menuList.length > 0 && <WorkTree items={menuList} current={selectedId ?? null} searching={words.length > 0} />}
-                  {ordinaryList.length > 0 && <List cards={ordinaryList} onOpen={show} />}
+                  {ordinaryList.length > 0 && <List cards={ordinaryList} runs={runs} onOpen={show} />}
                   {!menuList.length && !ordinaryList.length && <p className="board-none">No work items{none}.</p>}
                 </>
               ) : (
@@ -584,7 +597,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
           }}
         />
       )}
-      {card && <Sheet key={card.id} c={card} chef={s.ok ? s.chef : ""} write={write} onClose={() => selected ? setChecks(null) : show(null)} onMove={move} onSaid={setSaid} />}
+      {card && <Sheet key={card.id} c={card} runs={runs} chef={s.chef} write={write} onClose={() => selected ? setChecks(null) : show(null)} onMove={move} onSaid={setSaid} />}
       {history && <HistorySheet changes={s.history} cards={s.ok ? s.cards : []} write={write} onClose={() => setHistory(false)} />}
     </ReadOnly.Provider>
   );
@@ -623,14 +636,12 @@ function Menu<T extends string>({
   trigger,
   className = "",
   disabled = false,
-}: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; trigger?: ReactNode; className?: string; disabled?: boolean }) {
+}: { label: string; value: T; options: { value: T; label: string; blocked?: string | null }[]; onChange: (v: T) => void; trigger?: ReactNode; className?: string; disabled?: boolean }) {
   const [at, setAt] = useState<CSSProperties | null>(null);
   const open = at !== null;
   const setOpen = (on: boolean) => {
     const r = box.current?.getBoundingClientRect();
-    // Every list opens rightwards from its button's left edge: a card's controls sit at its right end, so a list
-    // opened leftwards from them would spill out of the first lane over the side list. A long list ends at the
-    // window's foot and scrolls inside its own frame.
+    // The list opens from its button's left edge and scrolls inside its own frame if it reaches the window's foot.
     setAt(on && r ? { top: r.bottom + 4, maxHeight: innerHeight - r.bottom - 12, left: r.left } : null);
   };
   const box = useRef<HTMLSpanElement>(null);
@@ -667,7 +678,7 @@ function Menu<T extends string>({
       {open && (
         <span className="board-pop" role="menu" aria-label={label} style={at ?? undefined}>
           {options.map((o) => (
-            <button key={o.value} type="button" role="menuitemradio" aria-checked={o.value === value} onClick={() => (setOpen(false), onChange(o.value))}>
+            <button key={o.value} type="button" role="menuitemradio" aria-checked={o.value === value} disabled={!!o.blocked} title={o.blocked ?? undefined} onClick={() => (setOpen(false), onChange(o.value))}>
               {o.label}
             </button>
           ))}
@@ -688,13 +699,13 @@ function Toggle({ on, onChange, children }: { on: boolean; onChange: (on: boolea
 }
 
 /** The card's lane, ‹ [Lane ▾] ›: the badge lists every other lane, the arrows move it one along. */
-function LaneMove({ c, onMove }: { c: Card; onMove: Move }) {
+function LaneMove({ c, onMove, blocked }: { c: Card; onMove: Move; blocked: string | null }) {
   const ro = useContext(ReadOnly);
   const arrow = (by: -1 | 1) => {
     const to = beside(c, by);
     const Icon = by < 0 ? ChevronLeft : ChevronRight;
     return (
-      <button type="button" className="board-arrow" disabled={!to || ro} aria-label={to ? `Move ${c.id} to ${LANE_NAMES[to]}` : `${c.id} is in the ${by < 0 ? "first" : "last"} lane`} data-tip={to ? `Move to ${LANE_NAMES[to]}` : undefined} onClick={() => onMove(c, to)}>
+      <button type="button" className="board-arrow" disabled={!to || ro || (to === "done" && !!blocked)} aria-label={to ? `Move ${c.id} to ${LANE_NAMES[to]}` : `${c.id} is in the ${by < 0 ? "first" : "last"} lane`} data-tip={to === "done" && blocked ? blocked : to ? `Move to ${LANE_NAMES[to]}` : undefined} onClick={() => onMove(c, to)}>
         <Icon aria-hidden size={13} strokeWidth={2.4} />
       </button>
     );
@@ -706,12 +717,12 @@ function LaneMove({ c, onMove }: { c: Card; onMove: Move }) {
         label={`${c.id}'s lane`}
         className="board-lane-menu"
         value={c.status}
-        options={STATUSES.filter((st) => st !== c.status).map((st) => ({ value: st, label: LANE_NAMES[st] }))}
+        options={STATUSES.filter((st) => st !== c.status).map((st) => ({ value: st, label: LANE_NAMES[st], blocked: st === "done" ? blocked : null }))}
         onChange={(to) => onMove(c, to)}
         disabled={ro}
         trigger={
           <span className="board-lane-name">
-            {LANE_NAMES[c.status]} <ChevronDown aria-hidden size={11} strokeWidth={2.4} />
+            <span className="board-lane-label">{LANE_NAMES[c.status]}</span> <ChevronDown aria-hidden size={11} strokeWidth={2.4} />
           </span>
         }
       />
@@ -720,21 +731,20 @@ function LaneMove({ c, onMove }: { c: Card; onMove: Move }) {
   );
 }
 
-/** Each check as a segment: passed, failed, claimed and waiting on you, or not yet claimed. With none yet, checks
- *  proposed for it are already counted in its "n for you", so the face says nothing more. */
-function Progress({ c }: { c: Card }) {
+/** The same live check states shown in the card, without counting cook claims as passes. */
+function Progress({ c, runs, looks }: { c: Card; runs?: VerificationRuns; looks: number }) {
   if (!c.acceptance.length) return suggestedChecks(c).length ? null : <p className="board-progress">No checks yet</p>;
-  const state = (i: Item) => (i.verified ? i.verified.result : i.claim ? "claimed" : "open");
-  const word = { pass: "passed", fail: "failed", claimed: "claimed, to check", open: "not claimed" } as const;
+  const count = passed(c, runs);
   return (
     <p className="board-progress">
       <span>
-        Checks <b>{passed(c)}/{c.acceptance.length}</b>
+        Checks <b>{count}/{c.acceptance.length}</b>
       </span>
-      <span className="board-segs" role="img" aria-label={`${passed(c)} of ${c.acceptance.length} checks passed`}>
-        {c.acceptance.map((i) => (
-          <i key={i.id} className={state(i)} data-tip={`${i.text}: ${word[state(i)]}`} />
-        ))}
+      <span className="board-segs" role="img" aria-label={`${count} of ${c.acceptance.length} checks passed`}>
+        {c.acceptance.map((i) => {
+          const state = checkState(i, publishedCheck(c, i, runs)?.state, looks);
+          return <i key={i.id} data-state={state} data-tip={`${i.text}: ${CHECK_WORD[state]}`} />;
+        })}
       </span>
     </p>
   );
@@ -742,15 +752,14 @@ function Progress({ c }: { c: Card }) {
 
 /** What a card's More menu does. */
 type More = "id" | "path" | "archive" | "unarchive";
-type FaceProps = { c: Card; parent?: string; current: boolean; tab: boolean; compact: boolean; live: Live; onOpen: (id: string) => void; onMove: Move; onMenu: (c: Card, what: More) => void };
+type FaceProps = { c: Card; runs?: VerificationRuns; parent?: string; current: boolean; tab: boolean; compact: boolean; live: Live; onOpen: (id: string) => void; onMove: Move; onMenu: (c: Card, what: More) => void };
 
-/** A card on the board: its id, its priority and what is for you on the head, with More and its lane beside them
- *  while the pointer or keyboard is on the card; the whole title; the live line while an agent works it; its checks
- *  as segments; who is on it. Compact off adds its words and checks. */
-function Face({ c, parent, current, tab, compact, live, onOpen, onMove, onMenu }: FaceProps) {
-  const asks = asksOf(c);
-  const n = forYou(c);
+/** A card on the board with its metadata, live line and checks. Compact off adds its words. */
+function Face({ c, runs, parent, current, tab, compact, live, onOpen, onMove, onMenu }: FaceProps) {
+  const asks = asksOf(c, runs);
+  const n = asks.reduce((sum, a) => sum + a.n, 0);
   const pri = priorityOf(c);
+  const verification = c.status === "review" ? verificationOf(c, runs) : null;
   return (
     <li
       className={`board-card sk${n ? " needs" : ""}${compact ? "" : " full"}`}
@@ -764,7 +773,6 @@ function Face({ c, parent, current, tab, compact, live, onOpen, onMove, onMenu }
     >
       <div className="board-head">
         <code className="board-id">{c.id}</code>
-        <span className="board-lane-name">Card</span>
         {pri && (
           <span
             className={`board-pri${pri.proposed ? " proposed" : ""}`}
@@ -773,11 +781,6 @@ function Face({ c, parent, current, tab, compact, live, onOpen, onMove, onMenu }
           >
             {pri.p}
           </span>
-        )}
-        {n > 0 && (
-          <button type="button" className="board-for-you" data-tip={asks.map((a) => a.what).join("; ")} onClick={() => onOpen(c.id)}>
-            {n} for you
-          </button>
         )}
         <span className="board-controls">
           <Menu<More | "">
@@ -792,8 +795,13 @@ function Face({ c, parent, current, tab, compact, live, onOpen, onMove, onMenu }
             onChange={(v) => v && onMenu(c, v)}
             trigger={<Ellipsis aria-hidden size={14} strokeWidth={2} />}
           />
-          <LaneMove c={c} onMove={onMove} />
+          <LaneMove c={c} onMove={onMove} blocked={doneBlocked(c, runs)} />
         </span>
+        {n > 0 && (
+          <button type="button" className="board-for-you" data-tip={asks.map((a) => a.what).join("; ")} onClick={() => onOpen(c.id)}>
+            {n} for you
+          </button>
+        )}
       </div>
       <p className="board-title">
         {c.archived && (
@@ -822,7 +830,8 @@ function Face({ c, parent, current, tab, compact, live, onOpen, onMove, onMenu }
           <b>Done when</b> {c.acceptance.map((i) => i.text).join("; ")}
         </p>
       )}
-      <Progress c={c} />
+      <Progress c={c} runs={runs} looks={verification?.looks ?? 0} />
+      {verification?.tone && <p><span className="board-check-state" data-state={verification.tone}>{verification.outcome}</span></p>}
       <p className="board-foot">
         {c.agent && (
           <span className="board-who">
@@ -841,7 +850,7 @@ function Face({ c, parent, current, tab, compact, live, onOpen, onMove, onMenu }
 }
 
 /** The list: every shown card as a row, lane by lane. Reached only by the List switch. */
-function List({ cards, onOpen }: { cards: Card[]; onOpen: (id: string) => void }) {
+function List({ cards, runs, onOpen }: { cards: Card[]; runs?: VerificationRuns; onOpen: (id: string) => void }) {
   return (
     <table className="board-list">
       <thead>
@@ -863,8 +872,8 @@ function List({ cards, onOpen }: { cards: Card[]; onOpen: (id: string) => void }
             </td>
             <td>{c.title}</td>
             <td>{LANE_NAMES[c.status]}</td>
-            <td>{forYou(c) || ""}</td>
-            <td>{c.acceptance.length ? `${passed(c)} of ${c.acceptance.length}` : "none"}</td>
+            <td>{forYou(c, runs) || ""}</td>
+            <td>{c.acceptance.length ? `${passed(c, runs)} of ${c.acceptance.length}` : "none"}</td>
             <td>{c.agent ?? ""}</td>
             <td>
               <Age since={Date.parse(c.updated)} />
@@ -1188,10 +1197,10 @@ function HistorySheet({ changes, cards, write, onClose }: { changes: Change[]; c
   );
 }
 
-type SheetProps = { c: Card; chef: string; write: Write; onClose: () => void; onMove: (c: Card, to: Status | undefined) => Promise<void>; onSaid: (s: Said) => void };
+type SheetProps = { c: Card; runs?: VerificationRuns; chef: string; write: Write; onClose: () => void; onMove: Move; onSaid: (s: Said) => void };
 
 /** An open card. [ and ] move it here too, when the keyboard is not in a field. */
-function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
+function Sheet({ c, runs, chef, write, onClose, onMove, onSaid }: SheetProps) {
   const ro = useContext(ReadOnly);
   const by = proposer(c);
   const proposed = suggestedChecks(c);
@@ -1205,6 +1214,8 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
   };
   const back = beside(c, -1);
   const on = beside(c, 1);
+  const blocked = on === "done" ? doneBlocked(c, runs) : c.status === "idea" && !c.acceptance.length && !proposed.length
+    ? "No checks yet: a card needs one before it is Ready" : null;
   const keys = (e: KeyboardEvent) => {
     if (!plain(e) || (e.target as HTMLElement).closest("input, textarea, select")) return;
     if (e.key === "[" || e.key === "]") (e.preventDefault(), void onMove(c, e.key === "[" ? back : on));
@@ -1251,16 +1262,19 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
           <Split c={c} act={act} onDone={(id) => (setMode("read"), id && onSaid({ text: `Split ${c.id}: added ${id}.` }))} />
         ) : (
           <>
-            {/* What the chef has to do comes first: the checks, the agent's proposals among them, then the words. */}
             <section>
-              <h3>Done when</h3>
-              {c.acceptance.length > 0 && (
-                <ul className="board-checks">
-                  {c.acceptance.map((i) => (
-                    <Check key={i.id} i={i} chef={chef} card={c.id} />
-                  ))}
-                </ul>
+              <h3>{by ? `Proposed by ${by}` : "Your words"}</h3>
+              {c.body.trim() ? (
+                <div className="board-body">
+                  <Markdown remarkPlugins={[remarkGfm]}>{c.body}</Markdown>
+                </div>
+              ) : (
+                <p className="board-none">No words yet.</p>
               )}
+            </section>
+            <section>
+              <h3>Verification</h3>
+              <Verification c={c} runs={runs} chef={chef} act={act} />
               {proposed.length > 0 && (
                 <>
                   <h4>{proposed.length === 1 ? "A check" : `${proposed.length} checks`} proposed for you to approve</h4>
@@ -1273,16 +1287,6 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
               )}
               {!c.acceptance.length && !proposed.length && <p className="board-none">No checks yet. An agent proposes them for you to approve; a card needs one before it is Ready.</p>}
               <AddCheck act={act} chef={chef} />
-            </section>
-            <section>
-              <h3>{by ? `Proposed by ${by}` : "Your words"}</h3>
-              {c.body.trim() ? (
-                <div className="board-body">
-                  <Markdown remarkPlugins={[remarkGfm]}>{c.body}</Markdown>
-                </div>
-              ) : (
-                <p className="board-none">No words yet.</p>
-              )}
             </section>
             <section>
               <h3>Priority</h3>
@@ -1361,8 +1365,8 @@ function Sheet({ c, chef, write, onClose, onMove, onSaid }: SheetProps) {
               <button
                 type="button"
                 className="btn small primary"
-                disabled={!on || (c.status === "idea" && !c.acceptance.length && !proposed.length)}
-                data-tip={c.status === "idea" && !c.acceptance.length && !proposed.length ? "No checks yet: a card needs one before it is Ready" : undefined}
+                disabled={!on || !!blocked}
+                data-tip={blocked ?? undefined}
                 onClick={async () => (c.status === "idea" ? (await act("approve", {})).ok && onSaid({ text: approved(c) }) : onMove(c, on))}
               >
                 <span>{c.status === "idea" ? (proposed.length ? `Approve: accept the ${proposed.length === 1 ? "check" : `${proposed.length} checks`} and move to Ready` : "Approve: move to Ready") : on ? `On to ${LANE_NAMES[on]}` : "Last lane"}</span>
@@ -1408,40 +1412,80 @@ function Why({ value, onChange }: { value: string; onChange: (why: string) => vo
   );
 }
 
-/** One check: what done means, how it is checked, the agent's claim and the human's verdict. */
-function Check({ i, chef, card }: { i: Item; chef: string; card: string }) {
+function Verification({ c, runs, chef, act }: { c: Card; runs?: VerificationRuns; chef: string; act: Act }) {
+  const { looks, finished, outcome, tone } = verificationOf(c, runs);
+  if (!c.acceptance.length) return null;
+  const checks = c.acceptance.map((i) => {
+    const published = publishedCheck(c, i, runs);
+    return { i, state: checkState(i, published?.state, looks), detail: published?.detail };
+  });
   return (
-    <li className={`board-check${i.verified ? ` ${i.verified.result}` : ""}`}>
-      <p>{i.text}</p>
-      <Metric how={i.how} command={i.command} why={i.why} chef={chef} />
-      {i.claim && (
-        <p className="board-agent">
-          {i.claim.by} says it {i.claim.result === "pass" ? "passes" : "fails"}, <Age since={Date.parse(i.claim.at)} />
-          {i.claim.note && `: ${i.claim.note}`}. Evidence:{" "}
-          {/^https?:\/\//.test(i.claim.evidence) ? (
-            <a href={i.claim.evidence} target="_blank" rel="noreferrer">
-              {i.claim.evidence}
-            </a>
-          ) : (
-            <code>{i.claim.evidence}</code>
-          )}
-        </p>
-      )}
-      <p className="board-verdict">
-        {i.verified ? (
-          <>
-            {i.verified.result === "pass" ? "Passed" : "Failed"} by {i.verified.by}, <Age since={Date.parse(i.verified.at)} />
-            {i.verified.note && `: ${i.verified.note}`}.
-          </>
-        ) : i.claim ? (
-          <>
-            Waiting on you: check it on <a href={`#verify/${card}`}>Verify</a>.
-          </>
-        ) : (
-          "Not done yet."
-        )}
-      </p>
-    </li>
+    <>
+      <div className="board-verification" role="status" data-state={tone}>
+        <div><strong>{outcome}</strong><span className="board-meta">{finished} of {checks.length} checks finished</span></div>
+        <div className="board-verification-meter" aria-hidden="true">
+          {checks.map(({ i, state }) => <span key={i.id} data-state={state} />)}
+        </div>
+      </div>
+      <ul className="board-checks board-verification-checks">
+        {checks.map(({ i, state, detail }) => (
+          <li key={i.id} className="board-check">
+            <details>
+              <summary>
+                <strong>{i.text}</strong>
+                <span className="board-check-state" data-state={state}>{CHECK_WORD[state]}</span>
+              </summary>
+              <div className="board-verification-detail">
+                <Metric how={i.how} command={i.command} why={i.why} chef={chef} />
+                {detail && <pre>{detail}</pre>}
+                {i.claim && (
+                  <p className="board-agent">
+                    {i.claim.by} says it {i.claim.result === "pass" ? "passes" : "fails"}, <Age since={Date.parse(i.claim.at)} />
+                    {i.claim.note && `: ${i.claim.note}`}. Evidence: <code>{i.claim.evidence}</code>
+                  </p>
+                )}
+                {i.verified && (
+                  <p className="board-meta">
+                    {i.verified.result === "pass" ? "Passed" : "Failed"} by {i.verified.by}, <Age since={Date.parse(i.verified.at)} />
+                    {i.verified.note && `: ${i.verified.note}`}.
+                  </p>
+                )}
+              </div>
+            </details>
+            {looks > 0 && i.how === "look" && i.verified?.result !== "pass" && <LookVerdict item={i.id} act={act} />}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function LookVerdict({ item, act }: { item: string; act: Act }) {
+  const [failing, setFailing] = useState(false);
+  const [note, setNote] = useState("");
+  if (!failing) return (
+    <div className="board-actions">
+      <button type="button" className="btn small primary" onClick={() => act("verify", { item, result: "pass", note: null })}><span>Pass</span></button>
+      <button type="button" className="btn small" onClick={() => setFailing(true)}><span>Fail</span></button>
+    </div>
+  );
+  return (
+    <form className="board-look-verdict" onSubmit={async (e) => {
+      e.preventDefault();
+      if (note.trim() && (await act("verify", { item, result: "fail", note: note.trim() })).ok) {
+        setFailing(false);
+        setNote("");
+      }
+    }}>
+      <label className="field">
+        <span className="lbl">Failure note</span>
+        <span className="wrap"><input required value={note} onChange={(e) => setNote(e.target.value)} /></span>
+      </label>
+      <div className="board-actions">
+        <button type="submit" className="btn small primary" disabled={!note.trim()}><span>Record failure</span></button>
+        <button type="button" className="btn small ghost" onClick={() => setFailing(false)}><span>Cancel</span></button>
+      </div>
+    </form>
   );
 }
 

@@ -1,9 +1,12 @@
 import type { Card, Status } from "../../core/cards";
 import type { WorkMenu } from "./work-items";
 
-export function menuLane(menu: WorkMenu, cards: readonly Card[]): Status {
-  if (!menu.described || !menu.implementation) return "idea";
-  if (!menu.approved) return "review";
+export function menuNeedsApproval(menu: WorkMenu): boolean {
+  return menu.described && menu.implementation && !menu.approved;
+}
+
+export function menuLane(menu: WorkMenu, cards: readonly Card[]): Exclude<Status, "review"> {
+  if (!menu.approved) return "idea";
   let started = false;
   let done = 0;
   for (const item of menu.cards) {

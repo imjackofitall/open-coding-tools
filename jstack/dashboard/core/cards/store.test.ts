@@ -71,6 +71,16 @@ describe("card rules", () => {
     expect((await loadCard(root, id)).status).toBe("review");
   });
 
+  it("requires new verification after a card goes back to Doing", async () => {
+    const id = await ready();
+    await act(id, { do: "move", to: "doing" }, cook);
+    await act(id, { do: "move", to: "review" }, cook);
+    await act(id, { do: "verify", item: "a1", result: "pass" }, other);
+    await act(id, { do: "move", to: "doing" });
+    await act(id, { do: "move", to: "review" }, cook);
+    await refused(act(id, { do: "move", to: "done" }), /needs every item verified pass/);
+  });
+
   it("moves a card to ready only with an acceptance item", async () => {
     const { id } = await create(root, { area: "studio", title: "An idea" }, ben);
     await refused(act(id, { do: "move", to: "ready" }), /at least one acceptance item/);

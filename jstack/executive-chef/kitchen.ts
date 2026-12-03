@@ -31,7 +31,7 @@ export const LANDINGS = `${ORCH}/landings.jsonl`;
 // Relied on: TASTE-1 a landing no taster passed is untasted until a PASS names its commit
 // Relied on: TASTE-1 integrate records a landing untasted, and tasted when a PASS names it
 /** One landing: the slice, when, main before and after, and the cook's own head it carried (before main was merged in). */
-export type Landing = { slice: string; at: string; from: string; to: string; head: string; evidenced?: true };
+export type Landing = { slice: string; card?: string; at: string; from: string; to: string; head: string; evidenced?: true };
 
 /** The commits tasters passed, from each verdict file's first line (`PASS 7cdc86e`). */
 export function passed(firstLines: readonly string[]): string[] {

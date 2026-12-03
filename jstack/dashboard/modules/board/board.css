@@ -64,6 +64,7 @@
 :root[data-scheme="sketchbook"] .dash .board-pop button { font: 14px var(--body); color: var(--ink); }
 .dash .board-pop button:is(:hover, :focus-visible) { background: var(--inset); outline: none; }
 :root[data-scheme="sketchbook"] .dash .board-pop button:is(:hover, :focus-visible) { background: var(--paper-shade); }
+.dash .board-pop button:disabled { opacity: .5; cursor: not-allowed; background: none; }
 .dash .board-pop button[aria-checked="true"] { font-weight: 700; }
 
 /* The lanes and the kitchen line side by side; the line drops under them on a narrow sheet. */
@@ -94,9 +95,13 @@
 .dash .board-lanes { display: grid; grid-template-columns: repeat(var(--lanes, 4), minmax(0, 1fr)); gap: .8rem; align-items: start; }
 @container (max-width: 520px) { .dash .board-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 360px) { .dash .board-lanes { grid-template-columns: minmax(0, 1fr); } }
-/* Each lane is its own container: a narrow one (five lanes with Done on) drops the arrows, the lane menu still moves. */
+/* Keep lane movement beside priority. Narrow lanes use the menu instead of step arrows. */
 .dash .board-lane { display: flex; flex-direction: column; min-width: 0; min-height: 6rem; max-height: var(--lanes-max, none); padding: .35rem; margin: -.35rem; border-radius: var(--radius-s); container-type: inline-size; }
-@container (max-width: 11rem) { .dash .board-lane .board-arrow { display: none; } }
+@container (max-width: 14rem) { .dash .board-lane .board-arrow { display: none; } }
+@container (max-width: 12rem) {
+  .dash .board-lane-menu .board-lane-name { padding-inline: .22rem; }
+  .dash .board-lane-label { display: none; }
+}
 /* Where a dragged card will land. */
 .dash .board-lane.over { outline: 2px dashed var(--accent); outline-offset: -2px; }
 :root[data-scheme="sketchbook"] .dash .board-lane.over { outline: 2.5px dashed var(--ink); background: color-mix(in srgb, var(--sky) 22%, transparent); border-radius: 12px 16px 11px 15px; }
@@ -104,8 +109,7 @@
 :root[data-scheme="sketchbook"] .dash .board-lane h2 { margin: 0 0 .2rem; font: 700 19px/1.2 var(--display); letter-spacing: -.01em; }
 .dash :is(.board-lane, .board-strip) h2 .count { margin-left: .35rem; padding: 0 .45rem; border-radius: 999px; font: 700 .75rem/1.4rem var(--font); background: var(--inset); color: var(--secondary); }
 :root[data-scheme="sketchbook"] .dash :is(.board-lane, .board-strip) h2 .count { background: var(--paper-shade); color: var(--ink); font-family: var(--mono); }
-/* A long lane scrolls on its own and ends at the window's foot (--lanes-max, set by the view), so it never pushes
-   the rest of the board below the fold. Its top padding holds a card's controls, which sit on the card's top edge. */
+/* A long lane scrolls on its own and ends at the window's foot (--lanes-max, set by the view). */
 .dash .board-lane ul { list-style: none; min-height: 0; margin: 0 -.4rem; padding: .7rem .4rem .5rem; display: grid; align-content: start; gap: .9rem; overflow-y: auto; }
 .dash .board-none { margin: 0; font-size: .86rem; color: var(--secondary); }
 
@@ -132,14 +136,8 @@
 :root[data-scheme="sketchbook"] .dash .board-id::before, :root[data-scheme="sketchbook"] .dash .board-id::after { content: none; }
 .dash .board-for-you { padding: 0 .45rem; border: 1px solid var(--warning); border-radius: 999px; background: color-mix(in srgb, var(--warning) 18%, transparent); font: 700 .7rem/1.5 var(--mono); color: var(--primary); cursor: pointer; white-space: nowrap; }
 :root[data-scheme="sketchbook"] .dash .board-for-you { border: 1.3px solid var(--ink); border-radius: 20px 16px 21px 17px; background: var(--apricot); color: var(--ink-on-pastel); }
-/* More and the lane control show while the pointer or the keyboard is on the card, as a tab on its top edge, so
-   they cover none of the id, the priority or what is for you. A touch screen, with no hover, always shows them,
-   at the head's end. */
-.dash .board-controls { position: absolute; top: calc(-1.1rem - 1px); right: .4rem; display: inline-flex; align-items: center; gap: .15rem; padding: 0 .2rem; border: 1px solid var(--edge); border-radius: 999px; background: var(--panel); opacity: 0; pointer-events: none; }
-:root[data-scheme="sketchbook"] .dash .board-controls { top: -20px; border: 1.3px solid var(--ink); border-radius: 12px 14px 11px 13px; background: var(--paper); }
-.dash .board-card:is(:hover, :focus-within, :has([aria-expanded="true"])) .board-controls { opacity: 1; pointer-events: auto; }
-@media (hover: none) { .dash .board-controls, :root[data-scheme="sketchbook"] .dash .board-controls { position: static; margin-left: auto; border: 0; opacity: 1; pointer-events: auto; } }
-.dash .board-controls .board-tool, :root[data-scheme="sketchbook"] .dash .board-controls .board-tool { padding: 0 .3rem; border: 0; background: none; box-shadow: none; color: var(--secondary); }
+.dash .board-controls { display: inline-flex; align-items: center; gap: .15rem; }
+.dash .board-controls .board-tool, :root[data-scheme="sketchbook"] .dash .board-controls .board-tool { padding: 0 .13rem; border: 0; background: none; box-shadow: none; color: var(--secondary); }
 .dash .board-lane-move { display: inline-flex; align-items: center; }
 .dash .board-arrow { display: inline-flex; padding: 2px; border: 0; background: none; color: var(--secondary); cursor: pointer; }
 .dash .board-arrow:disabled { opacity: .3; cursor: default; }
@@ -157,12 +155,14 @@
 .dash .board-segs { display: inline-flex; gap: 3px; }
 .dash .board-segs i { width: 1.1rem; height: .45rem; border: 1px solid var(--edge); border-radius: 3px; }
 :root[data-scheme="sketchbook"] .dash .board-segs i { border: 1.3px solid var(--ink); }
-.dash .board-segs i.pass { background: var(--success); }
-:root[data-scheme="sketchbook"] .dash .board-segs i.pass { background: var(--mint); }
-.dash .board-segs i.claimed { background: color-mix(in srgb, var(--warning) 55%, transparent); }
-:root[data-scheme="sketchbook"] .dash .board-segs i.claimed { background: var(--apricot); }
-.dash .board-segs i.fail { background: var(--destructive); }
-:root[data-scheme="sketchbook"] .dash .board-segs i.fail { background: var(--rose); }
+.dash .board-segs [data-state="passed"] { background: var(--success); }
+:root[data-scheme="sketchbook"] .dash .board-segs [data-state="passed"] { background: var(--mint); }
+.dash .board-segs [data-state="look"] { background: color-mix(in srgb, var(--warning) 55%, transparent); }
+:root[data-scheme="sketchbook"] .dash .board-segs [data-state="look"] { background: var(--apricot); }
+.dash .board-segs [data-state="running"] { background: var(--accent); }
+:root[data-scheme="sketchbook"] .dash .board-segs [data-state="running"] { background: var(--sky); }
+.dash .board-segs [data-state="failed"] { background: var(--destructive); }
+:root[data-scheme="sketchbook"] .dash .board-segs [data-state="failed"] { background: var(--rose); }
 .dash .board-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; font-size: .74rem; color: var(--secondary); }
 :root[data-scheme="sketchbook"] .dash .board-foot { color: var(--ink-soft); }
 .dash .board-who { display: inline-flex; align-items: center; gap: .25rem; font-weight: 700; color: var(--primary); }
@@ -290,11 +290,30 @@
 :root[data-scheme="sketchbook"] .dash :is(.board-check, .board-asks li) { border-bottom: 1px dashed var(--ink-faint); }
 .dash .board-check p, .dash .board-asks p { margin: .15rem 0 0; }
 .dash .board-check > p:first-child { font-weight: 600; }
-.dash .board-verdict { font-size: .84rem; }
-.dash .board-check.pass .board-verdict { color: var(--success); font-weight: 600; }
-.dash .board-check.fail .board-verdict { color: var(--destructive); font-weight: 600; }
-:root[data-scheme="sketchbook"] .dash .board-check.pass .board-verdict { color: var(--ink); background: color-mix(in srgb, var(--mint) 45%, transparent); padding: 0 .3rem; justify-self: start; display: inline-block; }
-:root[data-scheme="sketchbook"] .dash .board-check.fail .board-verdict { color: var(--ink); background: color-mix(in srgb, var(--rose) 45%, transparent); padding: 0 .3rem; display: inline-block; }
+.dash .board-verification { padding: .6rem .8rem; margin-bottom: .35rem; background: var(--inset); border: 1px solid var(--hairline); border-radius: var(--radius-s); }
+.dash .board-verification > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .8rem; }
+.dash .board-verification-meter { display: flex; gap: .3rem; margin-top: .45rem; }
+.dash .board-verification-meter > span { flex: 1; min-width: 0; height: .3rem; border-radius: 999px; background: var(--edge); }
+.dash .board-verification-checks { gap: 0; }
+.dash .board-verification-checks > li { padding: 0; }
+.dash .board-verification-checks summary { display: flex; align-items: center; gap: .5rem; min-height: 2.65rem; cursor: pointer; list-style: none; }
+.dash .board-verification-checks summary::-webkit-details-marker { display: none; }
+.dash .board-verification-checks summary::after { content: "›"; color: var(--secondary); }
+.dash .board-verification-checks details[open] summary::after { transform: rotate(90deg); }
+.dash .board-verification-checks summary > strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dash .board-check-state { display: inline-block; padding: .1rem .45rem; border: 1px solid currentColor; border-radius: 999px; color: var(--secondary); font: 600 .72rem/1.35 var(--mono); }
+.dash [data-state="passed"] { --verification-tone: var(--success); }
+.dash [data-state="running"] { --verification-tone: var(--action); }
+.dash [data-state="failed"] { --verification-tone: var(--destructive); }
+:root[data-scheme="sketchbook"] .dash [data-state="passed"] { --verification-tone: var(--mint); }
+:root[data-scheme="sketchbook"] .dash [data-state="running"] { --verification-tone: var(--sky); }
+:root[data-scheme="sketchbook"] .dash [data-state="failed"] { --verification-tone: var(--rose); }
+.dash :is(.board-verification, .board-check-state)[data-state] { background: color-mix(in srgb, var(--verification-tone, var(--inset)) 28%, var(--panel)); }
+.dash .board-verification-meter > span[data-state] { background: var(--verification-tone, var(--edge)); }
+.dash .board-verification-detail { padding: .45rem .65rem; margin-bottom: .5rem; background: var(--inset); border-radius: var(--radius-s); overflow-wrap: anywhere; }
+.dash .board-verification-detail pre { max-height: 12rem; overflow: auto; white-space: pre-wrap; font: .76rem/1.4 var(--mono); }
+.dash .board-verification-checks .board-actions { margin: .35rem 0 .6rem; }
+.dash .board-look-verdict { margin-top: .45rem; }
 .dash .board-asks li:not(.open) { color: var(--secondary); }
 .dash .board-log { gap: .25rem; font-size: .84rem; }
 .dash .board-log time { color: var(--secondary); margin-right: .3rem; }

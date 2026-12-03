@@ -2,8 +2,8 @@
 // safe for the page: no fs, no clock. index.ts reads the records; view.tsx draws what this file says.
 //
 // Requirement: BOARD-1 Waiting on you holds only the chef's decisions, each card also in its own lane
-// The board SHALL draw, above the lanes and never as a lane, each card that needs the chef: one in Review with a look
-// check (to mark Done, VERIFY-5), one with a claimed check to sign off, one with suggested checks to accept, one with an open suggestion,
+// The board SHALL draw, above the lanes and never as a lane, each card that needs the chef: one in Review ready for
+// Done or with a look check ready for a verdict (VERIFY-5), one with suggested checks to accept, one with an open suggestion,
 // an idea with a check (to approve, which moves it to Ready), and an idea an agent proposed that the chef has not
 // given a priority (to refine or approve). Each such card SHALL also stay in its own lane, and say on its head how
 // many things are for the chef, and in the strip what they are. Nothing else is drawn there: an archived card asks
@@ -38,20 +38,77 @@
 // Scenario: WHEN the chef approves an idea and the stream still holds it as an idea THEN the board draws it in Ready.
 // Relied on: BOARD-10 a card a write returned is drawn until the stream's copy is as new
 //
-// Requirement: VERIFY-5 A review card asks the chef to mark it Done only when it has a look check
-// A card in Review SHALL ask the chef to mark it Done only when one of its checks is a look check. A card whose
-// checks are all commands MUST NOT ask him: `jstack card verify` passes them and the executive chef moves it to Done
-// (VERIFY-4). Its head and the to-do sentence SHALL count the same asks.
-// Scenario: WHEN a review card has only command checks THEN it is not in Waiting on you.
-// Relied on: VERIFY-5 a review card with only command checks asks the chef nothing
-import { type Card, type Entry, type Priority, PRIORITIES, STATUSES, type Status, suggestedChecks, waiting } from "../../core/cards";
+// Requirement: VERIFY-5 Review asks for a look after automatic checks pass, then for Done after all checks pass
+// A card in Review SHALL ask for its look verdict only after command checks are signed as passed and no matching
+// command is running or failed. It SHALL ask to move to Done only once every check is signed as passed.
+// Relied on: VERIFY-5 pending automatic checks never ask for a look or to mark Done
+import { canMove, type Card, type Entry, type Item, type Priority, PRIORITIES, STATUSES, type Status, suggestedChecks, waiting } from "../../core/cards";
+import type { VerificationRun } from "../../core/cards/verification";
 import type { Cook, CookState, Plate, Verdict } from "./line";
 
 /** The lanes' names, in STATUSES order. */
 export const LANE_NAMES: Record<Status, string> = { idea: "Ideas", ready: "Ready", doing: "Doing", review: "Review", done: "Done" };
 
-/** How many of its "done when" items the human has passed. */
-export const passed = (c: Card) => c.acceptance.filter((i) => i.verified?.result === "pass").length;
+/** Real passes on the current run, or the verdict on a check without a newer result. */
+export const passed = (c: Card, runs?: VerificationRuns) =>
+  c.acceptance.filter((i) => checkState(i, publishedCheck(c, i, runs)?.state, 0) === "passed").length;
+
+export type VerificationRuns = Record<string, VerificationRun>;
+
+export function publishedCheck(c: Card, i: Item, runs?: VerificationRuns) {
+  const run = runs?.[c.id];
+  if (run?.card !== c.id || i.how !== "command") return;
+  const check = run.checks[i.id];
+  if (check?.command === i.command) return check;
+}
+
+function automaticBlocked(c: Card, runs?: VerificationRuns) {
+  return c.acceptance.some((i) => {
+    const state = publishedCheck(c, i, runs)?.state;
+    return state === "running" || state === "failed";
+  });
+}
+
+export function doneBlocked(c: Card, runs?: VerificationRuns) {
+  if (automaticBlocked(c, runs)) return "Independent checks are running or failed.";
+  return canMove(c, "done", { kind: "human", name: c.owner });
+}
+
+function looksDue(c: Card, runs?: VerificationRuns) {
+  if (c.status !== "review" || c.archived || automaticBlocked(c, runs) ||
+    c.acceptance.some((i) => i.how === "command" && i.verified?.result !== "pass")) return 0;
+  return c.acceptance.filter((i) => i.how === "look" && i.verified?.result !== "pass").length;
+}
+
+export const CHECK_WORD = { queued: "Queued", running: "Running", passed: "Passed", failed: "Failed", waiting: "Waiting", look: "Needs a look" } as const;
+
+export function checkState(i: Item, state: VerificationRun["checks"][string]["state"] | undefined, looks: number): keyof typeof CHECK_WORD {
+  if (state === "running" || state === "failed") return state;
+  if (i.verified) return i.verified.result === "pass" ? "passed" : "failed";
+  return state ?? (i.how === "look" && looks ? "look" : "waiting");
+}
+
+export function verificationOf(c: Card, runs?: VerificationRuns) {
+  const looks = looksDue(c, runs);
+  let failed = false, running = false, pending = false, unsigned = false, finished = 0;
+  for (const i of c.acceptance) {
+    const state = checkState(i, publishedCheck(c, i, runs)?.state, looks);
+    if (state === "passed" || state === "failed") finished++;
+    if (state === "passed" && !i.verified && i.how === "command") unsigned = true;
+    if (state === "failed") failed = true;
+    if (state === "running") running = true;
+    if (state === "queued" || (i.how === "command" && state === "waiting")) pending = true;
+  }
+  const ready = c.status === "review" && !c.archived && !failed && !running && !doneBlocked(c, runs);
+  const awaitingLanding = c.status === "review" && unsigned && !pending && runs?.[c.id]?.landed === false;
+  const outcome = failed ? "A check failed" : running ? "Verifying automatically…"
+    : ready ? "Ready for Done" : looks ? "Your look is needed"
+    : c.status !== "review" ? null
+    : pending ? "Waiting for independent checks"
+    : awaitingLanding ? "Awaiting landing"
+    : c.acceptance.length ? "Recording results automatically…" : null;
+  return { looks, finished, outcome, tone: failed ? "failed" : running ? "running" : ready ? "passed" : awaitingLanding ? "queued" : undefined };
+}
 
 /** The cards to draw: the stream's, each replaced by the copy a write's reply returned while that copy is newer,
  *  and a card a write made that the stream has not shown yet. */
@@ -67,15 +124,14 @@ export function latest(streamed: readonly Card[], fresh: ReadonlyMap<string, Car
 export type Ask = { what: string; n: number; rank: number };
 
 /** What a card asks of the chef, most pressing first. Pure. */
-export function asksOf(c: Card): Ask[] {
+export function asksOf(c: Card, runs?: VerificationRuns): Ask[] {
   // An archived card is put away: it asks the chef nothing.
   if (c.archived) return [];
-  const check = waiting(c).length;
+  const check = looksDue(c, runs);
   const checks = suggestedChecks(c).length;
   const open = c.suggestions.filter((s) => s.state === "open" && s.kind !== "check").length;
   const asks: (Ask | false)[] = [
-    // A card with only command checks is the executive chef's to move to Done (VERIFY-4, VERIFY-5).
-    c.status === "review" && c.acceptance.some((i) => i.how === "look") && { what: "mark Done", n: 1, rank: 0 },
+    c.status === "review" && !doneBlocked(c, runs) && { what: "mark Done", n: 1, rank: 0 },
     check > 0 && { what: `${check} ${check === 1 ? "check" : "checks"} to sign off`, n: check, rank: 1 },
     checks > 0 && { what: `${checks} ${checks === 1 ? "check" : "checks"} to accept`, n: checks, rank: 2 },
     open > 0 && { what: `${open} ${open === 1 ? "suggestion" : "suggestions"} to answer`, n: open, rank: 3 },
@@ -88,21 +144,21 @@ export function asksOf(c: Card): Ask[] {
 }
 
 /** How many things on the card are for the chef: the "n for you" on its head. */
-export const forYou = (c: Card) => asksOf(c).reduce((n, a) => n + a.n, 0);
+export const forYou = (c: Card, runs?: VerificationRuns) => asksOf(c, runs).reduce((n, a) => n + a.n, 0);
 
-/** How many checks wait on the chef's eyes: look checks on cards still in play, not yet passed (CARD-7). Pure. */
-export const eyesOf = (cards: readonly Card[]) => cards.filter((c) => !c.archived && c.status !== "done").flatMap((c) => c.acceptance).filter((i) => i.how === "look" && i.verified?.result !== "pass").length;
+/** Look checks now ready for the chef's verdict. */
+export const eyesOf = (cards: readonly Card[], runs?: VerificationRuns) => cards.reduce((n, c) => n + looksDue(c, runs), 0);
 
 /** The cards that need the chef, most pressing first, then by priority (P0 first), then by id in number order. Pure. */
-export function waitingOnYou(cards: readonly Card[]): Card[] {
-  const rank = (c: Card) => asksOf(c)[0]?.rank ?? Infinity;
-  return cards.filter((c) => asksOf(c).length).sort((a, b) => rank(a) - rank(b) || rankOf(a) - rankOf(b) || a.id.localeCompare(b.id, undefined, { numeric: true }));
+export function waitingOnYou(cards: readonly Card[], runs?: VerificationRuns): Card[] {
+  const rank = (c: Card) => asksOf(c, runs)[0]?.rank ?? Infinity;
+  return cards.filter((c) => asksOf(c, runs).length).sort((a, b) => rank(a) - rank(b) || rankOf(a) - rankOf(b) || a.id.localeCompare(b.id, undefined, { numeric: true }));
 }
 
 /** Everything these cards ask of the chef, summed by kind, as one plain sentence; null when nothing does. Pure. */
-export function todoOf(cards: readonly Card[]): string | null {
+export function todoOf(cards: readonly Card[], runs?: VerificationRuns): string | null {
   const n = [0, 0, 0, 0, 0, 0];
-  for (const c of cards) for (const a of asksOf(c)) n[a.rank]! += a.n;
+  for (const c of cards) for (const a of asksOf(c, runs)) n[a.rank]! += a.n;
   const s = (k: number, one: string, many: string) => (k === 1 ? one : many.replace("#", String(k)));
   const parts = [
     n[0] && s(n[0], "mark 1 card Done", "mark # cards Done"),

@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import type { Card, Status } from "../../core/cards";
 import { cardIdOf, COOK_WORD, LANE_NAMES, matches, VERDICT_WORD, wordsOf } from "./face";
 import type { Line } from "./line";
-import { menuLane } from "./menu-lane";
+import { menuLane, menuNeedsApproval } from "./menu-lane";
 import type { WorkCard, WorkMenu, WorkSlice } from "./work-items";
 
 type MenuItem = Omit<WorkMenu, "cards"> & { kind: "Menu"; lane: Status; cards: CardItem[] };
@@ -63,7 +63,7 @@ export function findWorkItems(text: string, work: IndexedWork) {
   return found;
 }
 
-const menuState = (menu: MenuItem) => menu.approved ? "Approved" : menu.lane === "review" ? "Awaiting approval" : "Idea";
+const menuState = (menu: MenuItem) => menu.approved ? "Approved" : menuNeedsApproval(menu) ? "Awaiting approval" : "Idea";
 const cardState = (card: CardItem) => card.live?.archived ? "Archived" : card.deferred ? "Blocked" : card.live ? LANE_NAMES[card.live.status] : card.menu.approved ? "Upcoming" : "Proposed";
 const slicesCount = (n: number) => `${n} ${n === 1 ? "slice" : "slices"}`;
 const cardsCount = (n: number) => `${n} ${n === 1 ? "card" : "cards"}`;

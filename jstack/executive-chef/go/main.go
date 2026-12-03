@@ -26,11 +26,11 @@ func main() { os.Exit(dispatch(os.Args[1:])) }
 
 func dispatch(args []string) (code int) {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println("usage: go-core {integrate|test} [arguments]")
+		fmt.Println("usage: go-core {integrate|test|verify-review} [arguments]")
 		return 0
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: go-core {integrate|test} [arguments]")
+		fmt.Fprintln(os.Stderr, "usage: go-core {integrate|test|verify-review} [arguments]")
 		return 2
 	}
 	defer func() {
@@ -48,6 +48,8 @@ func dispatch(args []string) (code int) {
 		return integrate(args[1:])
 	case "test":
 		return testGate(args[1:])
+	case "verify-review":
+		return verifyReview(args[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "go-core: unknown command %s\n", args[0])
 		return 2

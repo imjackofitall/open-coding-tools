@@ -454,6 +454,13 @@ async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string)
   const short = at.slice(0, 12);
   const verifyAt = (c: string) => fix(`card verify ${seen.id}${a.item ? ` ${a.item}` : ""} --agent ${q(who)} --at ${c}`);
   const again = verifyAt(short);
+  const automatic = who === "dashboard-verifier";
+  const latestLanding = (c: Card) => {
+    const l = landings(root).findLast((l) => l.evidenced && l.card === c.id);
+    return l?.to === at && Date.parse(l.at) >= lib.rules.latestWork(c);
+  };
+  if (automatic && (seen.status !== "review" || seen.archived || !latestLanding(seen)))
+    throw new CardError("untasted", `${short} is not the independently reviewed landing for ${seen.id} in Review`, again);
   // FIX-1: off main, verify at main's commit; untasted, line-check lists what waits on a taster.
   if (gitAt(root, "merge-base", "--is-ancestor", at, MAIN).status !== 0)
     throw new CardError("not-landed", `${short} is not on ${MAIN}: a check is verified at a landed commit`, verifyAt(gitAt(root, "rev-parse", "--short=12", MAIN).stdout.trim()));
@@ -494,7 +501,16 @@ async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string)
   const actions: Action[] = ran.map((r) =>
     r.ok ? { do: "verify", item: r.id, result: "pass", note: r.note ?? `its command passed at ${short}, which a taster passed` } : { do: "log", text: `${r.id} stays unverified: its command failed at ${short}: ${tail(r.out)}` },
   );
-  const c = await lib.store.change(root, seen.id, actions, actor);
+  const c = await lib.store.change(root, seen.id, actions, actor, {
+    check(current) {
+      if (automatic && (current.archived || !latestLanding(current) || gitAt(root, "merge-base", "--is-ancestor", at, MAIN).status !== 0))
+        throw new CardError("card-changed", `${seen.id} changed landing while its checks ran: no verdict was saved`, again);
+      if (current.status !== seen.status || checks.some((i) => {
+        const live = current.acceptance.find((item) => item.id === i.id);
+        return !live || live.verified || live.how !== i.how || live.command !== i.command || live.text !== i.text;
+      })) throw new CardError("card-changed", `${seen.id} changed while its checks ran: no verdict was saved`, again);
+    },
+  });
   const failed = ran.filter((r) => !r.ok).map((r) => err("command-failed", `${r.id} stays unverified: its command failed at ${short}: ${tail(r.out)}`, again));
   return envelope("card verify", failed.length ? ISSUES : DONE, { ...summary(c, c.file), did: c.log.slice(seen.log.length).map((l) => l.text).join("; ") }, failed, sources);
 }
