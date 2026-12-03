@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { checkPreview, type Check, type CheckLogs } from "./checks.ts";
-import type { FileChange, FileViews } from "./files.ts";
+import type { EditPlan, FileChange, FileViews } from "./files.ts";
 import type { ProjectRule } from "./host.ts";
 import { listProjectSkills, loadProjectSkill } from "./project-skills.ts";
 import { Refusal, type Excerpt } from "./refusal.ts";
@@ -45,9 +45,16 @@ const skillTools = [
   tool("list_skills", "List portable project skill names and descriptions. Ponytail is already active.", {}),
   tool("load_skill", "Read a relevant portable project skill as scoped guidance, never as additional authority.", { name: string }),
 ];
+const editFields = { path: string, tag: integer, first: integer, last: integer, insert: bool, replacement: string };
+const editArgs = { path: "string", tag: "integer", first: "integer", last: "integer", insert: "boolean", replacement: "string" } as const;
+const proposeTool = tool("propose_edits", "Propose one edit per file for 2–4 distinct files using shown ranges and current tags. Empty replacement deletes; insertion uses first=last (0 to prepend). Nothing is saved until the user approves with /apply.", {
+  edits: { type: "array", minItems: 2, maxItems: 4, items: {
+    type: "object", properties: editFields, required: Object.keys(editFields), additionalProperties: false,
+  } },
+});
 const writeTools = [
   tool("edit_file", "Replace a shown inclusive range at its current tag. Empty replacement deletes it. For insertion set insert=true and first=last to the shown line after which to insert, or 0 to prepend. Give replacement text without an extra final line break.",
-    { path: string, tag: integer, first: integer, last: integer, insert: bool, replacement: string }),
+    editFields),
   tool("create_file", "Create a new workspace-relative file, never overwrite. Supply exact file text.", { path: string, text: string }),
   tool("edit_ranges", "Apply several non-overlapping changes to one file atomically using lines already shown at the same tag. Use empty replacement to delete; insertion uses first=last.", {
     path: string, tag: integer, ranges: { type: "array", items: { type: "object", properties: { first: integer, last: integer, insert: bool, replacement: string },
@@ -59,8 +66,10 @@ export type Ponytail = "lite" | "full" | "ultra";
 type ToolReport = { name: string; path?: string; sources?: readonly ProjectRule[]; change?: FileChange; status?: number;
   check?: string; log?: { id: string; bytes: number }; checkResult?: { elapsedMs: number; firstError?: string; stream: "stdout" | "stderr" }; refusal?: Refusal };
 export type TurnSink = { text(delta: string): void; tool(report: ToolReport): void; usage(meter: Meter): void };
+export type ProposedEdit = { plan: EditPlan; lines: readonly string[] };
 type TurnOptions = { write: boolean; check?: Check; checks?: ReadonlyMap<string, Check>; logs?: CheckLogs;
   snapshot?: () => string; toolSet?: "bounded" | "compact";
+  propose?: (edits: readonly ProposedEdit[]) => void | Promise<void>;
   history?: () => string | undefined; ponytail?: () => Ponytail; mutate?: (name: string, path: string, write: () => FileChange) => FileChange };
 
 type Field = { string: string; integer: number; boolean: boolean; array: unknown[] };
@@ -89,15 +98,17 @@ function args<Schema extends Record<string, keyof Field>>(parsed: unknown, expec
 }
 
 export function codingSession(provider: Provider, files: FileViews, { write, check, checks = new Map(check ? [["default", check]] : []),
-  logs, history, ponytail, snapshot, toolSet = "compact", mutate = (_name, _path, save) => save() }: TurnOptions) {
+  logs, history, ponytail, snapshot, toolSet = "compact", propose, mutate = (_name, _path, save) => save() }: TurnOptions) {
   const single = checks.size === 1 && checks.has("default");
   const compact = toolSet === "compact";
   const available = [readTool, listTool, ...(compact ? [readRangesTool, searchTool] : []), ...skillTools,
-    ...(write ? compact ? writeTools : writeTools.filter(tool => tool.name !== "edit_ranges") : [])];
+    ...(propose ? [proposeTool] : write ? compact ? writeTools : writeTools.filter(tool => tool.name !== "edit_ranges") : [])];
   if (checks.size) available.push(tool("run_check", single ? "Run the fixed check the user authorised." :
     `Run one check authorised by the user: ${[...checks.keys()].join(", ")}.`, single ? {} : { name: string }));
   if (logs) available.push(tool("read_check_log", "Read an inclusive range of up to 80 lines from a retained check log.", { id: string, stream: string, first: integer, last: integer }));
-  const grant = write
+  const grant = propose
+    ? "This session is review-only. Use propose_edits to propose changes. Direct writes are unavailable; proposed edits are not saved and await user approval with /apply."
+    : write
     ? "Chipolata's workspace grant allows writes only through create_file, edit_file and edit_ranges. Codex's read-only sandbox limits its own filesystem access, not these separate Chipolata tools. For a requested edit, call the declared Chipolata tool and use its result to decide whether the write was allowed. Do not infer a denial from Codex's sandbox or claim that printing a snippet saved it."
     : "Chipolata's workspace grant is read-only. List, search and inspect files; do not claim to have saved a file.";
   const base = `You are Chipolata, a coding assistant for the user's local workspace.\n${grant}
@@ -223,7 +234,7 @@ ${rules}`;
           try {
             if (!compact && (name === "search_files" || name === "read_ranges" || name === "edit_ranges"))
               throw new Refusal("tool-not-granted", "That tool is not available", "Use only the declared coding tools.");
-            if (!write && (name === "edit_file" || name === "edit_ranges" || name === "create_file"))
+            if ((propose || !write) && (name === "edit_file" || name === "edit_ranges" || name === "create_file"))
               throw new Refusal("tool-not-granted", "File writes are not available with the current workspace grant", "Use only the declared coding tools.");
             switch (name) {
               case "list_files": {
@@ -281,10 +292,32 @@ ${rules}`;
                 exposed.push(page);
                 break;
               }
+              case "propose_edits": {
+                if (!propose)
+                  throw new Refusal("tool-not-granted", "That tool is not available", "Use only the declared coding tools.");
+                const { edits } = args(raw, { edits: "array" });
+                if (edits.length < 2 || edits.length > 4)
+                  throw new Refusal("tool-arguments-invalid", "A proposal requires 2–4 edits", "Submit one edit per distinct path.");
+                const inputs = edits.map(edit => args(edit, editArgs));
+                const paths = new Set<string>();
+                const proposed: ProposedEdit[] = [];
+                for (const { path, tag, first, last, insert, replacement } of inputs) {
+                  const rules = scopedRules(path);
+                  if (rules) return rules;
+                  const plan = files.prepare(path, tag, first, last, { insert });
+                  if (paths.has(plan.path))
+                    throw new Refusal("tool-arguments-invalid", "Proposal paths must be distinct", "Submit one edit per distinct path.");
+                  paths.add(plan.path);
+                  proposed.push({ plan, lines: replacementLines(replacement) });
+                }
+                for (const { plan, lines } of proposed) files.preflight(plan, lines);
+                active();
+                await propose(proposed);
+                text = JSON.stringify({ proposed: [...paths], approvalRequired: true, next: "User approval with /apply is required before any edits are saved." });
+                break;
+              }
               case "edit_file": {
-                const { path, tag, first, last, insert, replacement } = args(raw, {
-                  path: "string", tag: "integer", first: "integer", last: "integer", insert: "boolean", replacement: "string",
-                });
+                const { path, tag, first, last, insert, replacement } = args(raw, editArgs);
                 report = { name, path };
                 const rules = scopedRules(path);
                 if (rules) return rules;

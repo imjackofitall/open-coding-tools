@@ -9,7 +9,8 @@ export type Activity = "Ready" | "Editing" | "Running" | "Signing in" | "Needs y
 const marks = { Ready: "●", Editing: "✎", Running: "▸", "Signing in": "↗", "Needs you": "↗", Working: "▸" };
 const marked = (activity: Activity) => `${marks[activity]} ${activity}`;
 const busy = (activity: Activity) => activity !== "Ready" && activity !== "Editing";
-export const cancelHint = "Ctrl+C to cancel";
+export const cancelKey = process.platform === "darwin" ? "⌃C" : "Ctrl+C";
+export const cancelHint = `${cancelKey} to cancel`;
 
 export type Notice = {
   title: string;
@@ -183,7 +184,8 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     if (!busy(activity)) return lines.length <= available ? lines : [marked(activity)];
     if (available < 2) return [marked(activity)];
     const note = progress ? `${progress} · ${cancelHint}` : cancelHint;
-    const hint = Bun.stringWidth(note) <= columns ? note : clip(cancelHint, columns);
+    const hint = Bun.stringWidth(note) > columns ? clip(cancelHint, columns) :
+      progress ? paint(colours.lilac, true) + progress + paper + ` · ${cancelHint}` : note;
     if (lines.length + 1 > available) return [marked(activity), hint];
     lines.push(hint);
     return lines;

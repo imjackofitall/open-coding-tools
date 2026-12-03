@@ -77,7 +77,7 @@ expect {
 see "Ask: "
 send -- "This is a synthetic smoke test. Read target.txt, replace its only line with exactly 'deliberately broken' using edit_file, then call run_check for the authorised fixture check once. It must fail. Leave the failed edit in place for the next task, do not modify any other file, and report the observed failure.\r"
 set timeout 120
-seeTurn "Saved target.txt."
+seeTurn "Edited target.txt."
 seeTurn "Check fixture exited 17."
 seeTurn "fixture: target does not match"
 see "Ask: "
@@ -85,7 +85,7 @@ if {[catch {exec /usr/bin/cmp -s target.txt $env(SCRATCH)/broken.expected}]} {
   fail "First edit was not left in place"
 }
 send -- "Repair the synthetic fixture: read target.txt, replace its only line with exactly 'corrected' using edit_file, then call run_check for the authorised fixture check once after the save. Make no further writes. After the check passes, reply with exactly one line: Verification: passed\r"
-seeTurn "Saved target.txt."
+seeTurn "Edited target.txt."
 seeTurn "Check fixture passed."
 seeTurn "Verification: passed"
 see "Ask: "

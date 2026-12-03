@@ -38,6 +38,8 @@ export interface FileViews {
   prepare(path: string, tag: number, first: number, last: number, options?: EditOptions): EditPlan;
   create(path: string): EditPlan;
   createExact(path: string, text: string): FileChange;
+  preview(plan: EditPlan, lines: readonly string[]): FileChange;
+  preflight(plan: EditPlan, lines: readonly string[]): void;
   apply(plan: EditPlan, lines: readonly string[]): FileChange;
   editRanges(path: string, tag: number, ranges: readonly RangeChange[]): FileChange & { excerpts: Excerpt[] };
 }
@@ -47,6 +49,7 @@ export function fileViews(host: {
   list: FileViews["list"];
   search(query: string, path?: string): SourceSearch;
   read(path: string): { text: string; snapshot: string };
+  preflightWrite(path: string, text: string, snapshot: string): void;
   write(path: string, text: string, snapshot: string | null): void;
 }): FileViews {
   const views = new Map<string, View>();
@@ -188,12 +191,26 @@ export function fileViews(host: {
     }
   }
 
-  function apply({ path, snapshot, first, before, removed, after, eol, finalNewline }: EditPlan, lines: readonly string[]): FileChange {
-    const insert = lines.length ? `${lines.join(eol)}${after || finalNewline ? eol : ""}` : "";
-    const separator = before && insert && !before.endsWith("\n") ? eol : "";
-    const text = before + separator + insert + after;
+  function compose({ before, removed, after, eol, finalNewline }: EditPlan, lines: readonly string[]) {
+    const added = lines.length ? `${lines.join(eol)}${after || finalNewline ? eol : ""}` : "";
+    const separator = before && added && !before.endsWith("\n") ? eol : "";
+    return { text: before + separator + added + after, removed, added };
+  }
+
+  function preview(plan: EditPlan, lines: readonly string[]): FileChange {
+    const { removed, added } = compose(plan, lines);
+    return { removed, added };
+  }
+
+  function preflight(plan: EditPlan, lines: readonly string[]): void {
+    if (plan.snapshot !== null) host.preflightWrite(plan.path, compose(plan, lines).text, plan.snapshot);
+  }
+
+  function apply(plan: EditPlan, lines: readonly string[]): FileChange {
+    const { path, snapshot, first } = plan;
+    const { text, removed, added } = compose(plan, lines);
     save(path, text, snapshot, first);
-    return { removed, added: insert, diagnostics: lintTypeScript(path, text) };
+    return { removed, added, diagnostics: lintTypeScript(path, text) };
   }
 
   function editRanges(path: string, expected: number, ranges: readonly RangeChange[]) {
@@ -264,7 +281,7 @@ export function fileViews(host: {
   }
 
   return {
-    rulesFor: host.rulesFor, list: host.list, read, readRanges, expose, prepare, create, apply, editRanges,
+    rulesFor: host.rulesFor, list: host.list, read, readRanges, expose, prepare, create, preview, preflight, apply, editRanges,
     readText(path) {
       return host.read(path).text;
     },

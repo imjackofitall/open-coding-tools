@@ -12,10 +12,11 @@ declare const Bun: {
   markdown: { render(text: string, callbacks: MarkdownCallbacks, options: { noHtmlBlocks: boolean; noHtmlSpans: boolean }): string };
 };
 
-export type Message = "prompt" | "reply" | "tool" | "diff" | "rule" | "ponytail" | "lint" | "check" | "refusal" | "output";
-export type FileCall = { action: "Read" | "Searched" | "Listed" | "Loaded" | "Saved"; path: string; tail: string };
+export type Message = "prompt" | "reply" | "tool" | "update" | "diff" | "rule" | "ponytail" | "lint" | "check" | "refusal" | "output";
+export type FileUpdateAction = "Created" | "Edited";
+export type FileCall = { action: "Read" | "Searched" | "Listed" | "Loaded" | FileUpdateAction; path: string; tail: string };
 type Block = { kind: Message; text: string; first: number; file?: FileCall };
-const titles = { prompt: "You", reply: "Chipolata", tool: "", diff: "", rule: "◆ Rule guard", ponytail: "◆ Ponytail · Full",
+const titles = { prompt: "You", reply: "Chipolata", tool: "", update: "", diff: "", rule: "◆ Rule guard", ponytail: "◆ Ponytail · Full",
   lint: "◆ TypeScript", check: "◆ Verification", refusal: "", output: "" };
 const clean = (text: string) => stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").replaceAll("\t", "    ");
 const fg = (colour: string) => `\x1b[38;2;${colour}m`;
@@ -119,8 +120,8 @@ export function conversation(colours: SketchbookTerminalPalette) {
     rows.push(`${left} ${shadow}${"▀".repeat(inner + 2)}${reset}`);
   }
 
-  function fileCall({ action, path, tail }: FileCall) {
-    const tint = action === "Saved" ? colours.mint : action === "Read" ? colours.sky : colours.lilac;
+  function fileLabel({ action, path, tail }: FileCall, kind: Message) {
+    const tint = kind === "update" ? colours.mint : action === "Read" ? colours.sky : colours.lilac;
     const plainPath = clean(path);
     const split = plainPath.lastIndexOf("/", plainPath.endsWith("/") ? plainPath.length - 2 : undefined) + 1;
     const tag = `${fg(colours.inkOnPastel)}\x1b[1;48;2;${tint}m ${action} ${reset}`;
@@ -144,7 +145,7 @@ export function conversation(colours: SketchbookTerminalPalette) {
         bubble(kind, text);
       } else {
         if (titles[kind]) rows.push(` ${kind === "reply" ? mint : rule ? lilac : sky}\x1b[1m${titles[kind]}${reset}`);
-        let body = file ? fileCall(file) :
+        let body = file ? fileLabel(file, kind) :
           kind === "reply" ? Bun.markdown.render(text, markdown, { noHtmlBlocks: true, noHtmlSpans: true }) : clean(text);
         if (kind === "tool" && !file) body = `${soft}· ${body}${reset}`;
         if (kind === "diff") body = body.split("\n").map(diffLine).join("\n");

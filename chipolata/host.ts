@@ -169,6 +169,17 @@ function admit(grant: Grant) {
     return file;
   }
 
+  function validateWrite(text: string, snapshot: string | null) {
+    if (!writable) throw new Refusal("read-only", "This workspace grant is read-only", "Keep inspecting or request a workspace-write grant.");
+    if (Buffer.byteLength(text) > maxBytes) throw new Refusal("file-too-large", "Write exceeds 1 MiB", "Keep the file under the protected write limit.");
+    if (snapshot !== null && !/^[a-f0-9]{64}$/.test(snapshot)) throw new Refusal("invalid-snapshot", "The write has no valid snapshot", "Read the file and use the returned snapshot before writing.");
+  }
+
+  function writeTarget(relative: string) {
+    if (writePaths && !writePaths.some(({ path, subtree }) => subtree ? relative.startsWith(path + sep) : relative === path))
+      throw new Refusal("write-out-of-scope", "This path is outside the workspace write scope", "Use an authorised file or ask for an updated grant.");
+    return filePath(relative, true);
+  }
   function sandboxEnv(scratch?: string) {
     return { NODE_ENV: "development", PATH: `${dirname(bun)}:/usr/bin:/bin`, HOME: scratch ?? "/private/var/empty", TMPDIR: scratch ?? "/private/var/empty" } satisfies NodeJS.ProcessEnv;
   }
@@ -331,14 +342,18 @@ function admit(grant: Grant) {
         return fileTool(["check-snapshot", workspace, privatePath], [], JSON.stringify(paths)).toString("ascii");
       });
     },
-    write(relative: string, text: string, snapshot: string | null) {
-      if (!writable) throw new Refusal("read-only", "This workspace grant is read-only", "Keep inspecting or request a workspace-write grant.");
-      if (Buffer.byteLength(text) > maxBytes) throw new Refusal("file-too-large", "Write exceeds 1 MiB", "Keep the file under the protected write limit.");
-      if (snapshot !== null && !/^[a-f0-9]{64}$/.test(snapshot)) throw new Refusal("invalid-snapshot", "The write has no valid snapshot", "Read the file and use the returned snapshot before writing.");
+    preflightWrite(relative: string, text: string, snapshot: string): void {
       withAccess(() => {
-        if (writePaths && !writePaths.some(({ path, subtree }) => subtree ? relative.startsWith(path + sep) : relative === path))
-          throw new Refusal("write-out-of-scope", "This path is outside the workspace write scope", "Use an authorised file or ask for an updated grant.");
-        const file = filePath(relative, true);
+        validateWrite(text, snapshot);
+        const bytes = fileTool(["read", writeTarget(relative)]);
+        if (createHash("sha256").update(bytes).digest("hex") !== snapshot)
+          throw new Refusal("stale-snapshot", "Stale file snapshot", "Read the file again and plan the edit against its current snapshot.");
+      });
+    },
+    write(relative: string, text: string, snapshot: string | null) {
+      validateWrite(text, snapshot);
+      withAccess(() => {
+        const file = writeTarget(relative);
         const temp = join(dirname(file), `.chipolata-${randomUUID()}`);
         fileTool(["write", file, snapshot ?? "new", temp], [literal(file), literal(temp)], text);
       });

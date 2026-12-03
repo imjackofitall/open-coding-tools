@@ -147,7 +147,7 @@ test("the terminal exposes missing anchors for a same-tag retry and refuses chan
   await app.see(editingStatus);
   expectReadableStatus(app.raw(), editingStatus);
   app.send("new second\r//save\r/save\r");
-  await app.see("Saved work.txt");
+  await app.see("Edited work.txt");
   await app.see("▎ ");
   assert.equal(readFileSync(path, "utf8"), "keep\r\nnew second\r\n/save");
 
@@ -170,7 +170,7 @@ test("the terminal exposes missing anchors for a same-tag retry and refuses chan
   assert.throws(() => readFileSync(join(workspace, "notes.txt")), { code: "ENOENT" });
   await app.line("/new notes.txt", "Creating notes.txt");
   app.send("created\r/save\r");
-  await app.see("Saved notes.txt");
+  await app.see("Created notes.txt");
   await app.see("▎ ");
   assert.equal(readFileSync(join(workspace, "notes.txt"), "utf8"), "created\n");
   app.send("/quit\r");
@@ -186,7 +186,7 @@ test("the read-only terminal streams a confined command, cancels it and can run 
   await app.see("● Ready  ◇ Read-only  Context: no model  ∑ Tokens: 0");
   await app.line("/edit work.txt#1 1", /Refused \[read-only\].*\n +Next: Relaunch with --write/);
   app.send("/run printf '%s%s\\n' 'stream-' 'marker'; /bin/sleep 10; printf '%s%s\\n' 'end-' 'marker'\r");
-  await app.see("Ctrl+C to cancel");
+  await app.see("⌃C to cancel");
   await app.see("stream-marker");
   expectReadableStatus(app.raw(), "▸ Running  ◇ Read-only  Context: no model  ∑ Tokens: 0");
   app.send("\x03");
@@ -209,7 +209,7 @@ test("the full-height composer keeps a long input editable between full-width ru
   await app.line("/new input.txt", "Creating input.txt");
   const long = "unbroken-text-".repeat(10) + "界";
   app.send(`${long}\x01start-\x05-end\r/save\r`);
-  await app.see("Saved input.txt");
+  await app.see("Created input.txt");
   assert.equal(readFileSync(join(workspace, "input.txt"), "utf8"), `start-${long}-end\n`);
   app.send("/quit\r");
   assert.deepEqual(await app.closed, [0, null]);
@@ -314,7 +314,7 @@ function fakeBrowser(t: TestContext, exit: number) {
 import { writeFileSync } from "node:fs";
 const spawn = Bun.spawn;
 const interval = globalThis.setInterval;
-globalThis.setInterval = (run, ms, ...args) => interval(run, ms === 4_000 ? 100 : ms, ...args);
+globalThis.setInterval = (run, ms, ...args) => interval(run, ms === 400 ? 15 : ms, ...args);
 const timeout = globalThis.setTimeout;
 globalThis.setTimeout = (run, ms, ...args) => timeout(run, ms === 30_000 ? 150 : ms === 250 ? 20 : ms, ...args);
 Bun.spawn = (...args) => {
@@ -347,6 +347,10 @@ const threadId = "test-thread", turnId = "test-turn";
 const auth = join(process.env.CODEX_HOME, "auth.json");
 let signedIn = existsSync(auth), threadStarted = false, turns = 0;
 const emitText = (turnId, delta) => notify("item/agentMessage/delta", {threadId,turnId,itemId:"guard-message",delta});
+const reviewPaths = ["a.ts", "b.ts"], reviewTags = new Map();
+const reviewTool = (id, tool, args) => console.log(JSON.stringify({
+  id, method:"item/tool/call", params:{threadId,turnId,callId:id,namespace:null,tool,arguments:args}
+}));
 for await (const line of createInterface({input: process.stdin})) {
   const {id, method, params, result} = JSON.parse(line);
   switch (method) {
@@ -383,6 +387,11 @@ for await (const line of createInterface({input: process.stdin})) {
       break;
     case "turn/start":
       assert.equal(params.threadId, threadId);
+      if (params.input[0].text === "Stage a two-file edit") {
+        reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
+        for (const path of reviewPaths) reviewTool("review-" + path, "read_file", {path,first:1,last:1});
+        break;
+      }
       const jobContinuation = params.input[0].text.includes("Finish a two-turn job") &&
         params.input[0].text.includes("Inspect the current files");
       if (params.input[0].text === "Finish a two-turn job") {
@@ -461,6 +470,25 @@ for await (const line of createInterface({input: process.stdin})) {
       reply(id, {status:"unsubscribed"});
       break;
     case undefined: {
+      if (reviewPaths.some(path => id === "review-" + path)) {
+        assert.equal(result.success, true);
+        const {path, tag} = JSON.parse(result.contentItems[0].text);
+        assert.equal(id, "review-" + path);
+        assert.ok(Number.isInteger(tag));
+        reviewTags.set(path, tag);
+        if (reviewTags.size === reviewPaths.length) {
+          reviewTool("review-propose", "propose_edits", {edits:reviewPaths.map(path => ({
+            path,tag:reviewTags.get(path),first:1,last:1,insert:false,replacement:"export const value = 2;"
+          }))});
+        }
+        break;
+      }
+      if (id === "review-propose") {
+        assert.equal(result.success, true);
+        assert.deepEqual(JSON.parse(result.contentItems[0].text).proposed, reviewPaths);
+        notify("turn/completed", {threadId,turn:{id:turnId,status:"completed",items:[],error:null}});
+        break;
+      }
       if (id === "job-save") {
         assert.equal(result.success, true);
         assert.equal(JSON.parse(result.contentItems[0].text).saved, "partial.txt");
@@ -497,7 +525,7 @@ test("/auth opens ChatGPT and the terminal shows tool results and working messag
   const { preload, opened } = fakeBrowser(t, 0);
   const gate = join(fixture(t), "continue");
   const app = terminal(t, workspace, { write: true, bin: fakeCodex(t, true, gate), preload, columns: 75, rows: 26 });
-  const { paper, mint, inkOnPastel } = sketchbookDark();
+  const { paper, mint, lilac, inkOnPastel } = sketchbookDark();
   const art = mascotRows(paper);
   const [sit, ...steps] = [0, 2, 4, 6, 8].map(i => `${art[i]}\x1b[B\x1b[12D${art[i + 1]}`) as [string, string, string, string, string];
   const sleep = `${art[10]}\x1b[B\x1b[12D${art[11]}`;
@@ -517,17 +545,18 @@ test("/auth opens ChatGPT and the terminal shows tool results and working messag
   await app.capture("signed-in");
   app.send("Create an HTML page\r");
   await app.see("▸ Working");
-  await app.see("On the scent… · Ctrl+C to cancel");
+  for (const dots of [".", "..", "..."]) await app.see(`On the scent${dots} · ⌃C to cancel`);
+  assert.ok(app.raw().includes(`\x1b[1;38;2;${lilac};48;2;${paper}mOn the scent.`));
   await app.see("▸ Working");
   await app.see("∑ Tokens: 0");
   expectReadableStatus(app.raw(), "▸ Working  ◇ Write access  Context: pending  ∑ Tokens: 0");
-  await app.see("Herding semicolons… · Ctrl+C to cancel");
+  await app.see(/Herding semicolons\.{1,3} · ⌃C to cancel/);
   await app.capture("working");
   const workAt = app.raw().lastIndexOf("▸ Working");
   for (const step of steps) await app.seeFrame(step, workAt);
   writeFileSync(gate, "");
-  await app.see("Saved index.html.");
-  assert.ok(app.raw().includes(`\x1b[38;2;${inkOnPastel}m\x1b[1;48;2;${mint}m Saved \x1b[0m`), "the save action uses the readable mint label");
+  await app.see("Created index.html.");
+  assert.ok(app.raw().includes(`\x1b[38;2;${inkOnPastel}m\x1b[1;48;2;${mint}m Created \x1b[0m`), "the create action uses the readable mint label");
   assert.ok(app.raw().includes(`\x1b[38;2;${mint}m\x1b[1mindex.html\x1b[22m`), "the filename is highlighted independently");
   await app.see("+ <h1>Chipolata says hello</h1>");
   await app.see("Page saved.");
@@ -549,7 +578,7 @@ test("/auth opens ChatGPT and the terminal shows tool results and working messag
   const [, tag] = await app.line("/read index.html:4-4", /index\.html#(\d+) · lines 4-4 of 5/);
   await app.line(`/edit index.html#${tag} 4`, `Editing index.html#${tag}`);
   app.send("<h1>Hello from Chipolata</h1>\r/save\r");
-  await app.see("Saved index.html.");
+  await app.see("Edited index.html.");
   await app.see("- <h1>Chipolata says hello</h1>");
   await app.see("+ <h1>Hello from Chipolata</h1>");
   await app.see("▎ ");
@@ -565,7 +594,7 @@ test("saving TypeScript shows a diagnostic without discarding the draft", mac, a
   await app.see("▎ ");
   await app.line("/new count.ts", "Creating count.ts");
   app.send("export const count: = 1;\r/save\r");
-  await app.see("Saved count.ts.");
+  await app.see("Created count.ts.");
   await app.see("TypeScript");
   await app.see("count.ts:1:21 · syntax");
   await app.see("▎ ");
@@ -645,7 +674,7 @@ test("/auth keeps a copyable link when the browser opener fails and Ctrl+C retur
     await app.see(signInUrl);
     if (!noColour) {
       await app.see("↗ Needs you");
-      await app.see("Ctrl+C to cancel");
+      await app.see("⌃C to cancel");
       await app.capture("manual-sign-in");
     } else await app.see("Needs you");
     assert.deepEqual(JSON.parse(readFileSync(opened, "utf8")), [signInUrl]);
@@ -669,6 +698,41 @@ function headlessProfile(t: TestContext) {
   return { home, env: { ...process.env, HOME: home, PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH ?? ""}` } };
 }
 
+test("reviewed multi-file edits", mac, async t => {
+  const { home, env } = headlessProfile(t);
+  const bin = env.PATH.split(":")[0]!;
+  const original = "export const value = 1;\n";
+  const updated = "export const value = 2;\n";
+  const external = "export const value = 3;\n";
+  for (const stale of [false, true]) {
+    const workspace = fixture(t);
+    const a = join(workspace, "a.ts"), b = join(workspace, "b.ts");
+    writeFileSync(a, original);
+    writeFileSync(b, original);
+    const app = terminal(t, workspace, { home, bin, grant: ["--review", "--allow-write", "a.ts", "--allow-write", "b.ts"] });
+    await app.see("● Ready");
+    app.send("Stage a two-file edit\r");
+    await app.see("Proposed a.ts.");
+    await app.see("Proposed b.ts.");
+    await app.see("● Ready");
+    assert.equal(readFileSync(a, "utf8"), original);
+    assert.equal(readFileSync(b, "utf8"), original);
+
+    if (stale) writeFileSync(b, external);
+    app.send("/apply\r");
+    if (stale) {
+      await app.see("Refused [stale-snapshot]");
+    } else {
+      await app.see("Edited a.ts.");
+      await app.see("Edited b.ts.");
+    }
+    await app.see("● Ready");
+    assert.equal(readFileSync(a, "utf8"), stale ? original : updated);
+    assert.equal(readFileSync(b, "utf8"), stale ? external : updated);
+    app.send("/quit\r");
+    assert.deepEqual(await app.closed, [0, null]);
+  }
+});
 test("supervised job", mac, async t => {
   const { home, env } = headlessProfile(t);
   const bin = env.PATH.split(":")[0]!;
@@ -681,7 +745,7 @@ test("supervised job", mac, async t => {
     if (supervised) {
       app.send(`/job ${objective}\r`);
       await app.see(/turn 2\/3/i);
-      await app.see("Saved index.html.");
+      await app.see("Created index.html.");
     } else {
       app.send(`${objective}\r`);
       await app.see("Refused [turn-tool-limit]");
@@ -704,7 +768,7 @@ test("an initial interactive task runs without keystrokes and can resume under t
   const { home, env } = headlessProfile(t);
   const bin = env.PATH.split(":")[0]!;
   const first = terminal(t, workspace, { write: true, home, bin, task: "Create an HTML page" });
-  await first.see("Saved index.html.");
+  await first.see("Created index.html.");
   await first.see(/Ready[^\n]*Tokens: 55/);
   const [, sessionId] = await first.line("/session", /Session ([a-f0-9-]{36})/);
   first.send("/quit\r");

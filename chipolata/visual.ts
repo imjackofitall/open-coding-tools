@@ -42,14 +42,14 @@ const frames = {
   rules: ["Loaded AGENTS.md for this workspace.", "Chipolata is here.", "Ready"],
   "rule-guard": ["◆ Rule guard", "AGENTS.md · Edit blocked", "↻ Retrying once", "No files changed.", "Ready"],
   ponytail: ["◆ Ponytail · Full", "No passing check", "↻ Retrying once", "Verification: not run.", "Ready"],
-  "typescript-lint": ["Saved count.ts.", "◆ TypeScript", "count.ts:1:21 · syntax", "Ready"],
-  working: ["You", "Create an HTML page", "Herding semicolons…", "Working", "Ctrl+C to cancel"],
-  reply: ["Create an HTML page", "Saved index.html.", "Chipolata", "Page saved.", '<html lang="en">', "Context: 33"],
+  "typescript-lint": ["Created count.ts.", "◆ TypeScript", "count.ts:1:21 · syntax", "Ready"],
+  working: ["You", "Create an HTML page", "Herding semicolons", "Working", "⌃C to cancel"],
+  reply: ["Create an HTML page", "Created index.html.", "Chipolata", "Page saved.", '<html lang="en">', "Context: 33"],
   diff: ["- <h1>Chipolata says hello</h1>", "+ <h1>Hello from Chipolata</h1>"],
   scrollback: ["early-line", "wrapped-end", "▎"],
   "check-card": ["◆ Verification", "Check preview exited 2.", "First diagnostic", "/log to open", "Ready"],
   "resized-prompt": ["NIMBUS", "obsidian chimney", "Ready"],
-  "manual-sign-in": ["Browser didn’t open", "https://auth.openai.com/authorize", "Needs you", "Ctrl+C to cancel"],
+  "manual-sign-in": ["Browser didn’t open", "https://auth.openai.com/authorize", "Needs you", "⌃C to cancel"],
 };
 const js = asset("lib/xterm.js"), css = asset("css/xterm.css");
 const browser = await chromium.launch();
@@ -140,7 +140,7 @@ try {
       const task = lines.findIndex(line => line.includes("Create an HTML page"));
       const rail = lines.findLastIndex(line => line.trimStart().startsWith("───"));
       const status = lines.findIndex(line => line.includes("▸ Working"));
-      const progress = lines.findIndex(line => line.includes("Herding semicolons…"));
+      const progress = lines.findIndex(line => line.includes("Herding semicolons"));
       assert.ok(rail > task && rail - task <= 5, "A new task should sit above the composer, not at the top");
       assert.ok(status > rail && progress > rail, "Activity and progress belong beneath the composer");
       assert.equal(lines[rail - 1]?.trim(), "", "The busy composer stays empty");

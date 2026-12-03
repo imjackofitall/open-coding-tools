@@ -8,16 +8,16 @@ import { parseArgs, stripVTControlCharacters } from "node:util";
 import { sketchbookDark } from "../packages/design/kit/terminal.ts";
 import { checkCommands, checkLogs, type Check } from "./checks.ts";
 import { terminalComposer } from "./composer.ts";
-import type { FileCall, Message } from "./conversation.ts";
+import type { FileCall, FileUpdateAction, Message } from "./conversation.ts";
 import { fileViews, type EditPlan, type FileChange } from "./files.ts";
 import { openHost } from "./host.ts";
 import { listProjectSkills, loadProjectSkill } from "./project-skills.ts";
 import { Refusal, type Excerpt } from "./refusal.ts";
-import { cancelHint, statusLines, terminalScreen, type Activity, type Notice } from "./screen.ts";
+import { cancelHint, cancelKey, statusLines, terminalScreen, type Activity, type Notice } from "./screen.ts";
 import { sessionMetrics, sessionRun, type Session } from "./session-run.ts";
 import { inspectSession, openSession, type SessionRecord } from "./session-store.ts";
 import { hasSavedSubscription, openSubscription, type Subscription } from "./subscription.ts";
-import { codingSession, type Meter, type TurnSink } from "./turn.ts";
+import { codingSession, type Meter, type ProposedEdit, type TurnSink } from "./turn.ts";
 
 declare const Bun: {
   spawn(options: { cmd: string[]; stdout: "ignore"; stderr: "ignore"; signal: AbortSignal }): { exited: Promise<number> };
@@ -29,7 +29,9 @@ const commands = [
   ["/search", "TEXT", "Find literal text with edit anchors"],
   ["/edit", "PATH#TAG FIRST-LAST", "Replace shown lines; +LINE inserts after it"],
   ["/new", "PATH", "Create a file from a multiline draft"],
-  ["/run", "COMMAND", "Run a confined command; Ctrl+C cancels it"],
+  ["/apply", "", "Apply the pending proposal"],
+  ["/discard", "", "Discard the pending proposal"],
+  ["/run", "COMMAND", `Run a confined command; ${cancelKey} cancels it`],
   ["/job", "TASK", "Run a supervised task for up to three turns"],
   ["/auth", "", "Sign in to Codex with your ChatGPT subscription"],
   ["/log", "[ID STREAM FIRST LAST]", "Open the latest check log or a line range"],
@@ -46,7 +48,7 @@ const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${
 const matches = (input: string) => /^\/[a-z]*$/.test(input) ? commands.filter(([name]) => name.startsWith(input)) : [];
 
 const title = "Chipolata";
-const trail = ["On the scent…", "Herding semicolons…", "Fetching a fix…", "Untangling the lead…", "Sniffing for loose ends…"];
+const trail = ["On the scent", "Herding semicolons", "Fetching a fix", "Untangling the lead", "Sniffing for loose ends"];
 const draftKeys = "/save to write; /cancel to discard.";
 const readArt = (name: string) => readFileSync(new URL(`../jstack/mascot/term/${name}.ans`, import.meta.url), "utf8");
 
@@ -61,12 +63,13 @@ const shellArgs = (shell: string) => ["/bin/bash", "--noprofile", "--norc", "-c"
 async function main() {
   const { values } = parseArgs({ options: {
     workspace: { type: "string" }, write: { type: "boolean" }, "allow-write": { type: "string", multiple: true },
+    review: { type: "boolean" },
     check: { type: "string", multiple: true }, "check-path": { type: "string", multiple: true },
     help: { type: "boolean", short: "h" }, version: { type: "boolean" }, prompt: { type: "string" }, task: { type: "string" },
     "max-tokens": { type: "string" }, inspect: { type: "string" }, metrics: { type: "string" }, resume: { type: "string" },
   } });
   if (values.help) {
-    process.stdout.write(`Usage: chipolata [--workspace DIR] [--write | --allow-write PATH ...] [--check [NAME=]COMMAND] [--check-path PATH ...] [--resume ID]\n       chipolata --task TEXT [same grant options, interactive]\n       chipolata --prompt TEXT --max-tokens N [same grant options, unattended]\n       chipolata --inspect ID | --metrics ID | --version\n\nRead-only by default. Use /auth once to connect your ChatGPT subscription. Unattended output is JSONL and requires verifiable quota. Set NO_COLOR=1 for line-based mode.\n\n${help}\n`);
+    process.stdout.write(`Usage: chipolata [--workspace DIR] [--write | --allow-write PATH ...] [--review] [--check [NAME=]COMMAND] [--check-path PATH ...] [--resume ID]\n       chipolata --task TEXT [same grant options, interactive]\n       chipolata --prompt TEXT --max-tokens N [same grant options, unattended]\n       chipolata --inspect ID | --metrics ID | --version\n\nRead-only by default. --review requires --allow-write PATH and an interactive terminal. Use /auth once to connect your ChatGPT subscription. Unattended output is JSONL and requires verifiable quota. Set NO_COLOR=1 for line-based mode.\n\n${help}\n`);
     return;
   }
   if (values.version) { process.stdout.write("chipolata 0.1.0\n"); return; }
@@ -74,7 +77,7 @@ async function main() {
   const inspect = values.inspect ?? values.metrics;
   if (inspect !== undefined) {
     if ((values.inspect !== undefined && values.metrics !== undefined) || values.prompt !== undefined || values.task !== undefined || values.resume !== undefined ||
-        values.write || values["allow-write"] || values.check || values["check-path"] || values.workspace || values["max-tokens"])
+        values.write || values["allow-write"] || values.review || values.check || values["check-path"] || values.workspace || values["max-tokens"])
       throw new Refusal("inspect-options", "Session inspection cannot be combined with a launch grant", "Use chipolata --inspect ID or --metrics ID.");
     const { events } = inspectSession(directory, inspect);
     if (values.metrics !== undefined) process.stdout.write(`${JSON.stringify(sessionMetrics(events))}\n`);
@@ -82,6 +85,8 @@ async function main() {
     return;
   }
   const headless = values.prompt !== undefined;
+  if (values.review && (headless || !values["allow-write"]?.length || values.write))
+    throw new Refusal("review-options", "--review requires an interactive session with scoped writes", "Use --review with --allow-write PATH in a terminal.");
   if (values.task !== undefined && (headless || !values.task.trim()))
     throw new Refusal("interactive-task", "Supply one non-empty interactive or unattended task", "Use --task TEXT in a terminal or --prompt TEXT unattended, not both.");
   const bound = Number(values["max-tokens"]);
@@ -100,19 +105,21 @@ async function main() {
   const host = openHost(grant);
   const checks = new Map<string, Check>([...commands].map(([name, command]) => [name, signal => host.run(shellArgs(command), { signal })]));
   if (checkPaths && !checks.size) throw new Refusal("check-path", "--check-path needs an authorised check", "Add --check COMMAND or remove --check-path.");
-  const journal = openSession({ directory, workspace, grantIdentity: JSON.stringify([grant, [...commands].sort(), ...(checkPaths ? [checkPaths] : [])]), id: values.resume });
+  const journal = openSession({ directory, workspace,
+    grantIdentity: JSON.stringify([grant, [...commands].sort(), ...(checkPaths ? [checkPaths] : []), ...(values.review ? [{ review: true }] : [])]),
+    id: values.resume });
   try {
     await useWorkspace({ workspace, host, writable: grant.mode === "workspace-write", paths, checkPaths, journal, directory, checks,
-      snapshot: checks.size ? () => host.checkSnapshot(checkPaths) : undefined, initial: values.task,
+      snapshot: checks.size ? () => host.checkSnapshot(checkPaths) : undefined, initial: values.task, review: values.review,
       request: headless ? { prompt: values.prompt!, bound } : undefined, resumed: values.resume !== undefined });
   } finally { journal.close(); }
 }
 
-async function useWorkspace({ workspace, host, writable, paths, checkPaths, journal, directory, checks, request, resumed, snapshot, initial }: {
+async function useWorkspace({ workspace, host, writable, paths, checkPaths, journal, directory, checks, request, resumed, snapshot, initial, review }: {
   workspace: string; host: ReturnType<typeof openHost>; writable: boolean; paths?: readonly string[]; checkPaths?: readonly string[];
   journal: Session; directory: string;
   checks: ReadonlyMap<string, Check>; request?: { prompt: string; bound: number }; resumed: boolean;
-  snapshot?: () => string; initial?: string;
+  snapshot?: () => string; initial?: string; review?: boolean;
 }) {
   const { stdin, stdout } = process;
   const files = fileViews(host);
@@ -151,11 +158,11 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     badge: readArt(process.env.CHIPOLATA_PIXEL_BADGE === "1" ? "status-pixels" : "status"),
   }) : undefined;
   const write = (text: string, kind: Message = "output") => { if (screen) screen.write(text, kind); else stdout.write(text); };
-  const fileCall = (action: FileCall["action"], target: string, suffix = ".") => {
+  const fileLabel = (action: FileCall["action"], target: string, suffix = ".") => {
     const path = printable(target).replaceAll("\n", "\\n");
     const tail = printable(suffix);
     const text = `${action} ${path}${tail}\n`;
-    if (screen) screen.write(text, "tool", { action, path, tail });
+    if (screen) screen.write(text, action === "Created" || action === "Edited" ? "update" : "tool", { action, path, tail });
     else stdout.write(text);
   };
   if (!screen) write(`${title}\n${path}\nPonytail · ${journal.ponytail ?? "full"}  |  /help for commands\n\n`);
@@ -175,10 +182,12 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   const { promise: closed, resolve: closedNow } = Promise.withResolvers<void>();
   let isClosed = false;
   let draft: Draft | undefined;
+  let proposal: readonly ProposedEdit[] | undefined;
   let command: { controller: AbortController; activity: "Running" | "Signing in" | "Working" } | undefined;
   let pending: Promise<void> | undefined;
   let shownActivity: Activity | undefined;
-  let trailIndex = 0;
+  const animateTrail = process.env.REDUCE_MOTION !== "1";
+  let trailIndex = 0, trailTick = 0;
   let notice: Notice | undefined;
 
   const rl = screen ? undefined : createInterface({
@@ -236,6 +245,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     meter = { contextTokens: null, totalTokens: 0 };
     return ask = codingSession(connection.turn, files, {
       write: writable, checks, logs, snapshot, history: session.history, mutate: session.mutate, ponytail: () => journal.ponytail ?? "full",
+      propose: review ? showProposal : undefined,
     });
   }
 
@@ -274,18 +284,24 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     write(`${statusLines(activity, access, stdout.columns || 80, false, meter).join("\n")}\n`);
   }
 
-  function showSaved(path: string, { removed, added, diagnostics }: FileChange) {
-    fileCall("Saved", path);
+  function diffRows({ removed, added }: FileChange, limit = 12) {
     const rows: string[] = [];
     if (removed !== added) {
       for (const [mark, text] of [["-", removed], ["+", added]] as const) {
         let count = 0;
         for (const [line] of text.matchAll(/[^\n]*\n|[^\n]+/g)) {
-          if (count++ === 12) { rows.push(`… more ${mark === "+" ? "added" : "removed"} lines`); break; }
+          if (count++ === limit) { rows.push(`… more ${mark === "+" ? "added" : "removed"} lines`); break; }
           rows.push(`${mark} ${printable(line.replace(/\r?\n$/, ""))}`);
         }
       }
     }
+    return rows;
+  }
+
+  function showUpdate(action: FileUpdateAction, path: string, change: FileChange) {
+    fileLabel(action, path);
+    const { diagnostics } = change;
+    const rows = diffRows(change);
     if (rows.length) write(rows.join("\n") + "\n", "diff");
     if (diagnostics?.length) {
       const issues = diagnostics.slice(0, 3).map(({ line, column, rule, message }) =>
@@ -293,6 +309,18 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       if (diagnostics.length > 3) issues.push("More diagnostics in the tool result.");
       write(`${screen ? "" : "TypeScript\n"}${issues.join("\n\n")}\n`, "lint");
     }
+  }
+
+  function showProposal(edits: readonly ProposedEdit[]) {
+    if (proposal)
+      throw new Refusal("proposal-pending", "A proposal is already pending", "Use /apply or /discard before proposing another batch.");
+    const previews = edits.map(({ plan, lines }) => ({ path: plan.path, rows: diffRows(files.preview(plan, lines), Infinity) }));
+    proposal = edits;
+    for (const { path, rows } of previews) {
+      write(`Proposed ${printable(path).replaceAll("\n", "\\n")}.\n`, "tool");
+      if (rows.length) write(rows.join("\n") + "\n", "diff");
+    }
+    write("Use /apply to save the proposal or /discard to drop it.\n", "tool");
   }
 
   function display(page: Excerpt) {
@@ -342,7 +370,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     if (screen) {
       const input = command ? "" : composer!.line.replaceAll("\t", " ");
       screen.draw(activity, input, command ? 0 : composer!.cursor, activity === "Ready" ? matches(input) : [], meter, notice,
-        activity === "Working" ? trail[trailIndex] : undefined);
+        activity === "Working" ? trail[trailIndex] + (animateTrail ? ".".repeat(1 + trailTick % 3) : "...") : undefined);
     } else {
       if (shownActivity !== activity) showStatus(activity);
       if (!command) rl?.prompt();
@@ -381,20 +409,20 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   }
 
   async function finish(work: (signal: AbortSignal) => Promise<void>, signal: AbortSignal, showTrail: boolean) {
-    const tick = showTrail ? setInterval(() => {
-      trailIndex = (trailIndex + 1) % trail.length;
+    const tick = showTrail && animateTrail ? setInterval(() => {
+      trailTick = (trailTick + 1) % 12;
+      if (!trailTick) trailIndex = (trailIndex + 1) % trail.length;
       refresh();
-    }, 4_000) : undefined;
+    }, 400) : undefined;
     try {
       await work(signal);
     } catch (e) {
       if (!screen) write("\n");
       report(Refusal.from(e, "operation-failed", "Review the failure before retrying."));
     } finally {
-      if (tick) {
-        clearInterval(tick);
-        trailIndex = (trailIndex + 1) % trail.length;
-      }
+      clearInterval(tick);
+      if (showTrail) trailIndex = (trailIndex + 1) % trail.length;
+      trailTick = 0;
       command = undefined;
       refresh();
     }
@@ -440,15 +468,15 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       if (result.refusal) report(result.refusal, result.name === "rules");
       else if (result.sources) {
         for (const { source } of result.sources)
-          fileCall("Loaded", source, result.path ? ` for ${result.path}.` : " for this workspace.");
+          fileLabel("Loaded", source, result.path ? ` for ${result.path}.` : " for this workspace.");
       } else if (result.status !== undefined) {
         const name = result.check && result.check !== "default" ? `Check ${result.check}` : "Check";
         const { elapsedMs, firstError, stream } = result.checkResult ?? { elapsedMs: 0, stream: "stdout" as const };
         if (result.log) recentLog = { id: result.log.id, stream };
         write(`${name} ${result.status === 0 ? "passed" : `exited ${result.status}`}. · ${elapsedMs} ms\n${
           firstError ? `${printable(firstError)}\n` : ""}${result.log ? `/log to open · ${result.log.bytes} bytes\n` : ""}`, "check");
-      } else if (result.path && result.change) showSaved(result.path, result.change);
-      else if (result.path) fileCall(result.name === "search_files" ? "Searched" : result.name === "list_files" ? "Listed" : "Read", result.path);
+      } else if (result.path && result.change) showUpdate(result.name === "create_file" ? "Created" : "Edited", result.path, result.change);
+      else if (result.path) fileLabel(result.name === "search_files" ? "Searched" : result.name === "list_files" ? "Listed" : "Read", result.path);
     },
   };
 
@@ -473,7 +501,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
         } else if (line === "/save") {
           const { plan, lines } = draft;
           draft = undefined;
-          showSaved(plan.path, session.mutate("save", plan.path, () => files.apply(plan, lines)));
+          showUpdate(plan.snapshot === null ? "Created" : "Edited", plan.path, session.mutate("save", plan.path, () => files.apply(plan, lines)));
         } else {
           const text = line === "//save" || line === "//cancel" ? line.slice(1) : line;
           const bytes = Buffer.byteLength(text) + 1;
@@ -490,6 +518,23 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
         case "": break;
         case "/quit": stopInput(); break;
         case "/help": write(`${help}\n`); break;
+        case "/apply": case "/discard": {
+          if (arg) throw new Refusal("review-command-syntax", `${verb} takes no arguments`, `Use ${verb} on its own.`);
+          const edits = proposal;
+          if (!edits) { write("No pending proposal.\n", "tool"); break; }
+          proposal = undefined;
+          if (verb === "/discard") { write("Proposal discarded.\n", "tool"); break; }
+          start(async signal => {
+            for (const { plan, lines } of edits) files.preflight(plan, lines);
+            for (const [index, { plan, lines }] of edits.entries()) {
+              if (index) await new Promise<void>(resolve => setImmediate(resolve));
+              if (signal.aborted)
+                throw new Refusal("apply-cancelled", "Proposal application cancelled", "Files already saved were not rolled back.");
+              showUpdate("Edited", plan.path, session.mutate("save", plan.path, () => files.apply(plan, lines)));
+            }
+          });
+          break;
+        }
         case "/job":
           if (!arg) throw new Refusal("job-syntax", "/job needs a task", "Use /job TASK.");
           submitTask(arg, true);
