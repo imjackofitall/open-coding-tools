@@ -41,12 +41,13 @@ Draw new shapes inside the `ink` group and give a lone line `filter="url(#pen)"`
 
 ## In the terminal
 
-`term/` has every pose for the kitchen TUI, 32 columns by 9 lines:
+`term/` has every full-size pose for the kitchen TUI, 32 columns by 9 lines:
 
 - `*.ans`: truecolor half-blocks (`▀▄`). `cat` one to see it. Needs a terminal with 24-bit colour; where colour is off, show no dog.
 - `trotting-1` and `trotting-2` are a two-frame trot. Swap them every 200 ms or so while a cook works.
+- `status.ans`: two-row sprites for Chipolata's status bar, in sitting, four walking frames, then sleeping order.
 
-The half-block art and both favicons come from the pixel maps in `make.ts`. Edit a map and run
+The terminal art and both favicons come from the pixel maps in `make.ts`. Edit a map and run
 `./jstack/mascot/make.ts`.
 
 ## Rules
