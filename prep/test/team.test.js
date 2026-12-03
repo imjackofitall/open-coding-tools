@@ -76,6 +76,7 @@ test("a run with every default, as --yes takes them, writes the team, seeds the 
   assert.deepEqual(subjects.slice(1), ["card: KIT-1 created", "Open the kitchen's board"]);
   assert.match(subjects[0], /^Build the kitchen from jstack /);
   assert.match(git(dir, "log", "-1", "--format=%B", "HEAD~1"), /^Card-Write: 0+ [0-9a-f]+ [0-9a-f]{64} \.plans\/kitchen\/cards\/KIT-1\.md$/m);
+  assert.match(git(dir, "ls-tree", "HEAD", "--", ".omp/skills/fast-checks"), /^120000 blob \w+\t/);
   assert.equal(git(dir, "status", "--porcelain"), "");
 });
 

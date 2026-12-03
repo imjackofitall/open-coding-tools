@@ -10,7 +10,7 @@ export const KITCHEN = [
   { n: 1, name: "checks", title: "the checks", writes: "nothing" },
   { n: 2, name: "checkout", title: "the checkout", writes: "nothing" },
   { n: 3, name: "kitchen", title: "the kitchen", writes: "nothing" },
-  { n: 4, name: "sync", title: "copy jstack in", writes: "kitchen/ (with kitchen/invariants-baseline.json), dashboard/, .omp/extensions/" },
+  { n: 4, name: "sync", title: "copy jstack in", writes: "kitchen/ (with kitchen/invariants-baseline.json), dashboard/, .omp/extensions/, managed .omp/skills/ links" },
   { n: 5, name: "team", title: "the team", writes: "kitchen.config, and its [commit] once you say yes" },
   { n: 6, name: "board", title: "the board", writes: ".plans/kitchen/ and its first card, each its own commit; .git/jstack/card.key" },
   { n: 7, name: "gates", title: "the gates", writes: ".claude/settings.json, git's core.hooksPath" },
@@ -29,6 +29,7 @@ export const WORKSHOP = [
 ];
 
 export const OMP_EXTENSIONS = [".omp/extensions/house-rules.ts", ".omp/extensions/jstack-todos.ts"];
+export const OMP_SKILLS = ".omp/skills";
 
 /** The paths a kitchen run writes. Uncommitted changes here refuse the run: undo couldn't tell them from prep's. */
 export const WRITES = ["kitchen", "dashboard", ...OMP_EXTENSIONS, ".claude/settings.json", ".gitignore", "kitchen.config"];
@@ -134,9 +135,9 @@ export function commands({ j, card = {}, version = "", plate = WRITES }) {
     serviceRemove: [DASH, "service", "remove"],
     keychain: ["security", "find-generic-password", "-s", KEYCHAIN, "-a", String(card.name)],
     keychainDelete: ["security", "delete-generic-password", "-s", KEYCHAIN, "-a", String(card.name)],
-    plateStatus: ["git", "status", "--short", "--", ...plate],
-    add: ["git", "add", "--", ...plate],
-    commit: ["git", "commit", "-m", `Build the kitchen from jstack ${version}`],
+    plateStatus: ["git", "--literal-pathspecs", "status", "--short", "--", ...plate],
+    add: ["git", "--literal-pathspecs", "add", "--", ...plate],
+    commit: ["git", "--literal-pathspecs", "commit", "--only", "-m", `Build the kitchen from jstack ${version}`, "--", ...plate],
   };
 }
 

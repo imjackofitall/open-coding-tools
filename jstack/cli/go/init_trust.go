@@ -18,6 +18,7 @@ import (
 )
 
 const initMarker = "jstack-installation"
+const initRemovalMarker = "jstack-removal-pending"
 
 var initImageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 var initInstallationID = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -106,7 +107,11 @@ func initBoundGit(c initCheckout) (*os.Root, error) {
 }
 
 func initReadMarker(git *os.Root) (string, error) {
-	f, err := git.OpenFile(initMarker, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	return initReadMarkerAt(git, initMarker)
+}
+
+func initReadMarkerAt(git *os.Root, name string) (string, error) {
+	f, err := git.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", err
 	}
@@ -155,6 +160,11 @@ func initApprove(c initCheckout, dir, image, cookAgent, model string, owner uint
 	if c.Worktree != c.Root || !initImageID.MatchString(image) || !initAgentID.MatchString(cookAgent) || !initModelID.MatchString(model) {
 		return errors.New("approval requires the main checkout, a local sha256 image ID, a Nodeterm cook profile and an exact provider/model")
 	}
+	lock, err := initCheckoutLock(c, syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	repo, err := initBoundGit(c)
 	if err != nil {
 		return err
@@ -162,6 +172,9 @@ func initApprove(c initCheckout, dir, image, cookAgent, model string, owner uint
 	defer repo.Close()
 	if _, err := repo.Lstat(initMarker); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("remove the previous approval first")
+	}
+	if _, err := repo.Lstat(initRemovalMarker); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("finish the previous jstack init --remove before approving again")
 	}
 	key, err := initReadOwnerKey(repo)
 	if err != nil {
@@ -213,6 +226,11 @@ func initApprove(c initCheckout, dir, image, cookAgent, model string, owner uint
 }
 
 func initRevoke(c initCheckout, dir string) error {
+	lock, err := initCheckoutLock(c, syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	path := initRecord(c, dir)
 	signed, err := initReadSignedGrant(c, dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -222,7 +240,7 @@ func initRevoke(c initCheckout, dir string) error {
 		return err
 	}
 	g := signed.Grant
-	if g.Root != c.Root {
+	if g.Root != c.Root || g.Common != c.Common || g.Device != c.Device || g.Inode != c.Inode {
 		return errors.New("the checkout grant record is invalid")
 	}
 	repo, err := initBoundGit(c)
@@ -230,13 +248,30 @@ func initRevoke(c initCheckout, dir string) error {
 		return err
 	}
 	defer repo.Close()
-	if err := os.Remove(path); err != nil {
-		return err
-	}
 	if id, err := initReadMarker(repo); err == nil && id == g.Installation {
-		return repo.Remove(initMarker)
+		if err := repo.Rename(initMarker, initRemovalMarker); err != nil {
+			return err
+		}
 	}
-	return nil
+	if id, err := initReadMarkerAt(repo, initRemovalMarker); err == nil && id == g.Installation {
+		j, err := initOpenAdoption(c, id)
+		if err != nil {
+			return err
+		}
+		defer j.close()
+		if err := initCheckPrepUndone(j.checkout, id); err != nil {
+			return err
+		}
+		if err := j.restore(); err != nil {
+			return err
+		}
+		if err := repo.Remove(initRemovalMarker); err != nil {
+			return err
+		}
+	} else if _, err := repo.Lstat(initAdoptionFile); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("cannot restore adoption changes without the matching installation marker")
+	}
+	return os.Remove(path)
 }
 
 func initProgramID(exe string) (string, error) {
@@ -252,32 +287,85 @@ func initProgramID(exe string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// Installers can check an existing approval, but cannot create one or select their own authority.
-func initRequireCheckout(dir string) error {
+func initAdoptionCheckout(dir string) (initCheckout, error) {
+	c, err := initIdentity(dir)
+	if err != nil {
+		return c, err
+	}
+	actual, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return c, err
+	}
+	if actual != c.Root {
+		return c, errors.New("adopt jstack at the approved main checkout root, not in a subdirectory or station")
+	}
+	return c, nil
+}
+
+// Admission and the writes share one lock with removal. A checkout-local
+// native CLI can consume but never create a grant for the installed launcher.
+func initOpenApprovedAdoption(dir string) (*adoptionJournal, error) {
 	host, err := initHostPaths()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := host.local(host.Executable, false); err != nil {
-		return fmt.Errorf("install your local jstack launcher at %s: %w", host.Executable, err)
+		return nil, fmt.Errorf("install your local jstack launcher at %s: %w", host.Executable, err)
 	}
-	cmd := exec.Command(host.Executable, "init", "--status")
-	cmd.Dir, cmd.Env = dir, []string{}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("checkout approval required for %s: %w (%s)", dir, err, strings.TrimSpace(string(out)))
+	if err := host.local(host.Grants, true); err != nil {
+		return nil, err
 	}
-	return nil
+	c, err := initAdoptionCheckout(dir)
+	if err != nil {
+		return nil, err
+	}
+	owner, err := initOwner(c.Root)
+	if err != nil || owner != host.Owner {
+		return nil, errors.New("adopt jstack as the checkout owner")
+	}
+	// An older installed launcher can validate its old grant but cannot undo
+	// this journal. Require the adoption-aware authority before any write.
+	probe := exec.Command(host.Executable, "init", "--adoption-status")
+	probe.Dir, probe.Env = c.Root, []string{}
+	if out, err := probe.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("adoption approval required (use the current local launcher): %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	lock, err := initCheckoutLock(c, syscall.LOCK_EX)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if lock != nil {
+			lock.Close()
+		}
+	}()
+	program, err := initProgramID(host.Executable)
+	if err != nil {
+		return nil, err
+	}
+	grant, err := initReadGrant(c, host.Grants, owner, program)
+	if err != nil {
+		return nil, fmt.Errorf("checkout approval required for %s: %w", c.Root, err)
+	}
+	j, err := initOpenAdoption(c, grant.Installation)
+	if err != nil {
+		return nil, err
+	}
+	j.lock, lock = lock, nil
+	return j, nil
 }
 
 func runInitCLI(args []string) int {
 	const usage = "usage: jstack init --status | --cook-profile | --image sha256:IMAGE_ID --cook-agent AGENT_ID --model PROVIDER/MODEL --owner ACCOUNT | --remove"
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println(usage)
+		fmt.Println("  --adoption-status checks approval for Prep and native adoption writes")
 		return 0
 	}
 	approve := len(args) == 8 && args[0] == "--image" && initImageID.MatchString(args[1]) && args[2] == "--cook-agent" && initAgentID.MatchString(args[3]) && args[4] == "--model" && initModelID.MatchString(args[5]) && args[6] == "--owner" && initKeychainAccount.MatchString(args[7])
 	profile := len(args) == 1 && args[0] == "--cook-profile"
-	readOnly := len(args) == 1 && (args[0] == "--status" || profile)
+	adoption := len(args) == 1 && args[0] == "--adoption-status"
+	readOnly := len(args) == 1 && (args[0] == "--status" || adoption || profile)
 	remove := len(args) == 1 && args[0] == "--remove"
 	if !(approve || readOnly || remove) {
 		fmt.Fprintln(os.Stderr, usage)
@@ -309,6 +397,21 @@ func runInitCLI(args []string) int {
 	}
 	if !readOnly && c.Worktree != c.Root {
 		return refuse(errors.New("change approval from the main checkout, not a station"))
+	}
+	if adoption {
+		at, err := filepath.EvalSymlinks(cwd)
+		if err != nil || at != c.Root {
+			return refuse(errors.New("adopt jstack at the approved main checkout root, not in a subdirectory or station"))
+		}
+	}
+	if readOnly {
+		// Prep publishes its receipt before rechecking status. That recheck
+		// cannot pass between removal scanning receipts and revoking the grant.
+		lock, err := initCheckoutLock(c, syscall.LOCK_SH)
+		if err != nil {
+			return refuse(err)
+		}
+		defer lock.Close()
 	}
 	switch {
 	case remove:

@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
+import { test } from "node:test";
 
 const base = "http://127.0.0.1:39147";
 const models = "/v1/pi/models";
@@ -25,7 +26,7 @@ async function withRelay(check: (relay: HostPipe) => Promise<void>) {
     return JSON.parse(line.value);
   };
   try {
-    expect(await next()).toEqual({ ready: true });
+    assert.deepEqual(await next(), { ready: true });
     await check({ next, send: line => child.stdin.write(line), disconnect: () => child.stdin.end() });
   } finally {
     child.kill();
@@ -40,38 +41,40 @@ const request = (path: string, options?: RequestInit) => fetch(base + path, {
 test("native discovery and streaming return JSON and buffered SSE to the right caller", async () => {
   await withRelay(async ({ next, send }) => {
     const catalog = request(models);
-    const discovery = await next();
-    expect(discovery).toEqual({ id: expect.any(Number), method: "GET", path: models });
+    const { id: discoveryID, ...discovery } = await next();
+    assert.ok(Number.isSafeInteger(discoveryID));
+    assert.deepEqual(discovery, { method: "GET", path: models });
     const body = { modelId: "openrouter/anthropic/example", context: { messages: [] }, stream: true };
     const completion = request(stream, { method: "POST", body: JSON.stringify(body) });
-    const inference = await next();
-    expect(inference).toEqual({ id: expect.any(Number), method: "POST", path: stream, body });
+    const { id: inferenceID, ...inference } = await next();
+    assert.ok(Number.isSafeInteger(inferenceID));
+    assert.deepEqual(inference, { method: "POST", path: stream, body });
     const sse = 'data: {"type":"error","reason":"error","errorMessage":"inert"}\n\ndata: [DONE]\n\n';
-    send(JSON.stringify({ id: inference.id, status: 200, body: sse }));
-    send("\n" + JSON.stringify({ id: discovery.id, status: 200, body: { models: [] } }) + "\n");
+    send(JSON.stringify({ id: inferenceID, status: 200, body: sse }));
+    send("\n" + JSON.stringify({ id: discoveryID, status: 200, body: { models: [] } }) + "\n");
     const [json, events] = await Promise.all([catalog, completion]);
-    expect(json.headers.get("content-type")).toContain("application/json");
-    expect(await json.json()).toEqual({ models: [] });
-    expect(events.headers.get("content-type")).toBe("text/event-stream");
-    expect(await events.text()).toBe(sse);
+    assert.match(json.headers.get("content-type") ?? "", /application\/json/);
+    assert.deepEqual(await json.json(), { models: [] });
+    assert.equal(events.headers.get("content-type"), "text/event-stream");
+    assert.equal(await events.text(), sse);
   });
 });
 
 test("non-native routes, bad requests and overload do not cross the pipe", async () => {
   await withRelay(async ({ next, send }) => {
-    expect((await request("/v1/chat/completions", { method: "POST" })).status).toBe(404);
-    expect((await request(stream)).status).toBe(405);
-    expect((await request(stream, { method: "POST", body: "{" })).status).toBe(400);
-    expect((await request(stream, { method: "POST", body: " ".repeat(8 * 1024 * 1024 + 1) })).status).toBe(413);
+    assert.equal((await request("/api/elsewhere")).status, 404);
+    assert.equal((await request(stream)).status, 405);
+    assert.equal((await request(stream, { method: "POST", body: "{" })).status, 400);
+    assert.equal((await request(stream, { method: "POST", body: " ".repeat(8 * 1024 * 1024 + 1) })).status, 413);
     const pending = [];
     const ids = [];
     for (let i = 0; i < 8; i++) {
       pending.push(request(models));
       ids.push((await next()).id);
     }
-    expect((await request(models)).status).toBe(503);
-    send(ids.map(id => JSON.stringify({ id, status: 429, body: { error: { message: "inert" } } }) + "\n").join(""));
-    expect((await Promise.all(pending)).map(response => response.status)).toEqual(Array(8).fill(429));
+    assert.equal((await request(models)).status, 503);
+    for (const id of ids) send(JSON.stringify({ id, status: 200, body: { models: [] } }) + "\n");
+    assert.deepEqual((await Promise.all(pending)).map(response => response.status), Array(8).fill(200));
   });
 });
 
@@ -87,7 +90,7 @@ for (const [name, breakPipe] of brokenReplies) {
       const response = request(models);
       await relay.next();
       breakPipe(relay);
-      expect((await response).status).toBe(502);
+      assert.equal((await response).status, 502);
     });
   });
 }

@@ -2,9 +2,9 @@
 // its plate handed in, reviewed, landed by integrate, verified and moved to Done. Each part has its own
 // tests; this one catches the loop breaking between them. Run: bun test jstack/e2e/loop.test.ts
 //
-// The kitchen is a fresh clone of this repo at HEAD, pushing to a bare remote beside it. The cook is a stub script
-// named as kitchen.config's [team] cook, in place of omp: no model, no network, no cost. nodeterm is a stand-in
-// under a throwaway HOME, as canvas.test.ts keeps one, so no canvas is touched. The tools run are this checkout's.
+// The kitchen is a fresh clone of this repo at HEAD, pushing to a bare remote beside it. Stand-ins for the
+// installed launcher and Nodeterm live under a throwaway HOME: no model, no network, no real canvas.
+// The checkout's own tools still open the cook and manage the station and card.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -13,6 +13,7 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { q } from "../cli/quote.ts";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
@@ -20,7 +21,9 @@ const OPEN_COOK = fileURLToPath(new URL("../executive-chef/open-cook.ts", import
 const HOOKS = fileURLToPath(new URL("../git-hooks", import.meta.url));
 const SLICE = "LOOP1";
 const ANSWER = "answer.txt";
-const AGENT = "e2e-cook";
+const AREA = "Loop";
+const TITLE = "Answering the loop";
+const SLICE_CHECK = `.scratch/orchestration/checks/${SLICE}.ts`;
 const CHECK = `grep -qx cooked ${ANSWER}`;
 // A card needs five proposed checks; every one is a command, so card verify can prove them all.
 const CHECKS = [
@@ -31,20 +34,26 @@ const CHECKS = [
   ["the answer came in a feat commit", `git log -1 --format=%s -- ${ANSWER} | grep -q '^feat'`],
 ];
 
-// A stand-in nodeterm: records each call, keeps the canvas as `list` lines, and opens an agent as Nodeterm does: by running that agent's
-// launch command (open-cook --start, as set up in Nodeterm Settings) in --cwd, in the background, keeping its pid so
-// the test can wait for the cook to finish.
-const NODETERM = `LAUNCH='${process.execPath} ${OPEN_COOK} --start'
+// A stand-in Nodeterm: opens the requested command in its cwd, and keeps the canvas as `list` lines.
+const nodeterm = (launcher: string) => `
+set -eu
+expected=${q(`${q(launcher)} launch cook`)}
 echo "$*" >>"$HOME/calls"
 canvas=$HOME/canvas
 touch "$canvas"
-for a; do case $a in --agent=*) agent=\${a#*=} ;; --cwd=*) cwd=\${a#*=} ;; --node=* | --nodes=*) node=\${a#*=} ;; --label=*) label=\${a#*=} ;; esac; done
+for a; do
+  case $a in
+    --cmd=*) cmd=\${a#*=} ;; --cwd=*) cwd=\${a#*=} ;;
+    --node=* | --nodes=*) node=\${a#*=} ;;
+    --label=*) label=\${a#*=} ;; --title=*) title=\${a#*=} ;;
+  esac
+done
 n=$(($(wc -l <"$canvas") + 1))
 case $1 in
 list) cat "$canvas" ;;
-open-agent)
-  [ "$agent" = ${AGENT} ] || exit 1
-  (cd "$cwd" && exec bash -c "$LAUNCH") </dev/null >"$HOME/cook.log" 2>&1 &
+open-terminal)
+  [ "$cmd" = "$expected" ] || { echo "unexpected cook command: $cmd" >&2; exit 1; }
+  (cd "$cwd" && exec /bin/bash -c "$cmd") </dev/null >"$HOME/cook.log" 2>&1 &
   echo $! >"$HOME/cook.pid"
   echo "term-e2e-$n [terminal] cook @ 0,0 768×432" >>"$canvas"
   echo "opened term-e2e-$n" ;;
@@ -52,14 +61,47 @@ group)
   sed "s/^$node .*/& in group-e2e-$n/" "$canvas" >"$canvas.new" && mv "$canvas.new" "$canvas"
   echo "group-e2e-$n [group] $label @ 0,0 1028×1100" >>"$canvas"
   echo "grouped group-e2e-$n" ;;
-close) for id in $(echo "$node" | tr , ' '); do grep -v "^$id " "$canvas" >"$canvas.new"; mv "$canvas.new" "$canvas"; done ;;
+rename)
+  awk -v id="$node" -v title="$title" '$1 == id { sub(/\\[terminal\\] .* @ /, "[terminal] " title " @ ") } { print }' "$canvas" >"$canvas.new"
+  mv "$canvas.new" "$canvas" ;;
+close) for id in $(echo "$node" | tr , ' '); do sed "/^$id /d" "$canvas" >"$canvas.new"; mv "$canvas.new" "$canvas"; done ;;
 esac
 exit 0
 `;
 
+// The exact launcher calls are the only way to reach the stub. Status has no inherited environment.
+const broker = (kitchen: string, home: string) => `#!/bin/bash
+set -eu
+case "$#:\${1-}:\${2-}" in
+  2:init:--status)
+    [ "$PWD" = ${q(kitchen)} ] || { echo "status must check the kitchen" >&2; exit 1; }
+    : > ${q(path.join(home, "approved"))} ;;
+  2:launch:cook)
+    [ -f ${q(path.join(home, "approved"))} ]
+    [ "$PWD" = ${q(path.join(kitchen, ".stations", SLICE))} ]
+    [ "$(git symbolic-ref HEAD)" = refs/heads/slice/${SLICE} ]
+    "$E2E_BUN" --no-env-file -e '
+      const [file, slice, card] = process.argv.slice(1);
+      const lease = await Bun.file(file).json();
+      if (lease.slice !== slice || !lease.holder || !lease.since || lease.card !== card)
+        throw Error("expected a current, card-bound station lease");
+    ' "$(git rev-parse --git-path jstack-lease.json)" ${SLICE} "$E2E_CARD"
+    export COOK_SLICE=${SLICE}
+    export COOK_EVENTS=${q(path.join(kitchen, ".scratch/orchestration/events"))}
+    export COOK_CHECK=${q(`${q(process.execPath)} --no-install --no-env-file ${q(path.join(kitchen, SLICE_CHECK))}`)}
+    # Match the installed binary's argv in ps while Bash finds the fake task on PATH.
+    PATH=${q(home)}:$PATH exec -a "$0" /bin/bash launch cook ;;
+  *) echo "unexpected launcher invocation: $*" >&2; exit 1 ;;
+esac
+`;
+
 // The stub cook, in its station: writes $E2E_ANSWER, commits it, runs its check, claims the card's checks only when
 // it passes, and hands in its plate as the pass extension (.omp/extensions/pass.ts) does: pass, or stuck.
-const COOK = `# open-cook looks for its cook in ps once a second: a real cook stays minutes, this one long enough to be seen.
+const COOK = `set -eu
+mkdir -p .scratch
+trap 'rm -f .scratch/jstack-session.pid' EXIT
+echo $$ >.scratch/jstack-session.pid
+# open-cook looks for the managed launcher in ps once a second.
 sleep 1.5
 echo "$E2E_ANSWER" >${ANSWER}
 git add ${ANSWER} && git commit -qm "feat: answer $E2E_ANSWER"
@@ -101,14 +143,17 @@ function kitchen(t: TestContext) {
   };
   // .plans, work, .scratch and kitchen.config are git-ignored here, as in this kitchen: none of them is committed.
   write(".plans/loop/README.md", "---\ntitle: Loop\nprefix: LP\nstatus: active\n---\n");
-  write("kitchen.config", `[paths.shared]\ntrail = "work/trail"\ntodos = "work/todos"\n\n[tests]\ncommand = "${CHECK}"\n\n[team]\ncook = "bash ${path.join(tmp, "cook.sh")}"\ncook_agent = "${AGENT}"\n`);
+  write("kitchen.config", `[paths.shared]\ntrail = "work/trail"\ntodos = "work/todos"\n\n[tests]\ncommand = "${CHECK}"\n\n[team]\ncook = "omp"\n`);
   write("work/trail/loop.tsv", "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n");
   write(".scratch/brief.md", `Owns: ${ANSWER}\nReader: the loop test\nChef: "answer cooked"\n`);
-  write(`.scratch/orchestration/checks/${SLICE}.ts`, `if (await Bun.file(${JSON.stringify(ANSWER)}).text() !== "cooked\\n") process.exit(1);\n`);
-  fs.writeFileSync(path.join(tmp, "cook.sh"), COOK);
+  write(SLICE_CHECK, `if (await Bun.file(${JSON.stringify(ANSWER)}).text() !== "cooked\\n") process.exit(1);\n`);
+  const launcher = path.join(home, "Library/Application Support/jstack/bin/jstack");
+  fs.mkdirSync(path.dirname(launcher), { recursive: true });
+  fs.writeFileSync(launcher, broker(k, home), { mode: 0o700 });
+  fs.writeFileSync(path.join(home, "launch"), COOK);
   const shim = path.join(home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
   fs.mkdirSync(path.dirname(shim), { recursive: true });
-  fs.writeFileSync(shim, NODETERM);
+  fs.writeFileSync(shim, nodeterm(launcher));
 
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, E2E_BUN: process.execPath, E2E_JSTACK: JSTACK };
   delete env.NODETERM_NODE_ID;
@@ -137,17 +182,24 @@ async function cookUp(t: TestContext, answer: string) {
   assert.equal(K.jstack("card", "move", card, "ready", "--chef", "executive-chef").exit, 0);
   assert.equal(K.lane(card), "ready");
 
-  const opened = K.run(OPEN_COOK, [SLICE, "--card", card, "--brief", ".scratch/brief.md", "--check", `.scratch/orchestration/checks/${SLICE}.ts`, "--area", "Loop", "--title", "Answering the loop"], { E2E_ANSWER: answer, E2E_CARD: card });
-  assert.equal(opened.status, 0, opened.stderr);
-  const pid = Number(fs.readFileSync(path.join(K.home, "cook.pid"), "utf8"));
-  t.after(() => alive(pid) && process.kill(pid));
+  const opened = K.run(OPEN_COOK, [SLICE, "--card", card, "--brief", ".scratch/brief.md", "--check", SLICE_CHECK, "--area", AREA, "--title", TITLE], { E2E_ANSWER: answer, E2E_CARD: card });
+  const log = path.join(K.home, "cook.log");
+  const pidFile = path.join(K.home, "cook.pid");
+  if (fs.existsSync(pidFile)) {
+    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    t.after(() => alive(pid) && process.kill(pid));
+  }
+  assert.equal(opened.status, 0, `${opened.stderr}${fs.existsSync(log) ? fs.readFileSync(log, "utf8") : ""}`);
+  const pid = Number(fs.readFileSync(pidFile, "utf8"));
   assert.equal(K.lane(card), "doing");
   assert.ok(fs.existsSync(path.join(K.k, ".stations", SLICE)), "open-cook made the station");
-  assert.match(K.canvas(), /^term-e2e-\d+ \[terminal\] .* in group-e2e-\d+$/m, "the cook's window is on the canvas, in its area's frame");
+  const canvas = K.canvas();
+  assert.match(canvas, new RegExp(`^term-e2e-\\d+ \\[terminal\\] ${TITLE} @ .* in group-e2e-\\d+$`, "m"), "the named cook's window is in its area's frame");
+  assert.match(canvas, new RegExp(`^group-e2e-\\d+ \\[group\\] ${AREA} @ `, "m"), "the area frame is named");
 
   // The cook runs on after open-cook returns: wait for its process to end, a minute at most.
   for (let n = 0; alive(pid); n++) {
-    assert.ok(n < 600, `the cook (pid ${pid}) still runs after a minute: ${fs.readFileSync(path.join(K.home, "cook.log"), "utf8")}`);
+    assert.ok(n < 600, `the cook (pid ${pid}) still runs after a minute: ${fs.readFileSync(log, "utf8")}`);
     await sleep(100);
   }
   const plate = JSON.parse(fs.readFileSync(path.join(K.k, ".scratch/orchestration/events", `${SLICE}.json`), "utf8"));

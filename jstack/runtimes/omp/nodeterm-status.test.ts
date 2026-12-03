@@ -288,6 +288,37 @@ const run: [string, object][] = [
 	["session_shutdown", {}],
 ];
 
+test("revoking a chef's approval while attached refuses tell_chef and sends no further status", () =>
+	inKitchen({}, async (posts) => {
+		let approved = true;
+		const omp = fakeOmp();
+		bridge(omp.pi, (ms) => AbortSignal.timeout(ms), ignoreOutcome, () => approved);
+		await omp.fire("session_start");
+		assert.deepEqual(posts.map((p) => p.agent), ["copilot"]);
+		const [tellChef] = omp.tools;
+		await tellChef.execute("t1", { order: "KT4", outcome: "done", note: "queued before revocation" });
+
+		approved = false;
+		await assert.rejects(tellChef.execute("t2", { order: "KT4", outcome: "blocked", note: "must not push" }), /no longer approved/);
+		for (const ctx of [subCtx, mainCtx]) for (const [event, e] of run) await omp.fire(event, ctx, e);
+		assert.deepEqual(posts.slice(1), []);
+	}));
+
+test("revoking a cook's approval while attached sends no shutdown status or outcome", () =>
+	inKitchen({ COOK_SLICE: "KT4" }, async (posts) => {
+		let approved = true;
+		const reports: string[][] = [];
+		const omp = fakeOmp();
+		bridge(omp.pi, (ms) => AbortSignal.timeout(ms), async (_file, args) => reports.push(args), () => approved);
+		await omp.fire("session_start");
+		assert.deepEqual(posts.map((p) => p.agent), ["copilot"]);
+
+		approved = false;
+		await omp.fire("session_shutdown");
+		assert.deepEqual(posts.slice(1), []);
+		assert.deepEqual(reports, []);
+	}));
+
 test("PUSH-1 a cook run sends no push", () =>
 	inKitchen({ COOK_SLICE: "KT4" }, async (posts) => {
 		const omp = fakeOmp();

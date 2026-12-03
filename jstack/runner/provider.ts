@@ -1,4 +1,14 @@
 // Start at /opt/jstack/provider.ts with a dedicated docker exec -i pipe (no TTY).
+declare const Bun: {
+  serve(options: {
+    hostname: string;
+    port: number;
+    idleTimeout: number;
+    maxRequestBodySize: number;
+    fetch(request: Request): Promise<Response>;
+  }): { stop(): Promise<void> };
+};
+
 const maxBodyBytes = 8 * 1024 * 1024;
 const maxFrameBytes = 16 * 1024 * 1024;
 const maxPending = 8;

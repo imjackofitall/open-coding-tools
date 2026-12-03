@@ -203,10 +203,13 @@ export function states(f, mac) {
   s.card = f.hasConfig && f.ignored ? { state: "done" } : { state: "todo" };
   if (!mac) {
     for (const k of ["build", "key", "login"]) s[k] = { state: "skip", why: "macOS only" };
+  } else if (f.running) {
+    s.build = { state: "skip", why: "the display is running; stop it yourself before rebuilding" };
+    s.key = { state: "done", why: "left the running display alone" };
   } else {
     // dash install makes the owner key too, so a build without the key still has work.
     s.build = f.built && synced && f.keychain ? { state: "done" } : f.built ? { state: "update", why: f.keychain ? undefined : "no owner key yet" } : { state: "todo" };
-    s.key = f.running && s.build.state === "done" ? { state: "done" } : f.running ? { state: "update" } : { state: "todo" };
+    s.key = { state: "todo" };
   }
   return s;
 }

@@ -4,10 +4,10 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { checkoutApproval } from "./approval.js";
+import { gitRoutingOverride, installationNonce } from "./approval.js";
 import { capture, Log, Runner, shq } from "./run.js";
 import { porcelain, toplevel } from "./probes.js";
-import { commands, OMP_EXTENSIONS, plist } from "./steps.js";
+import { AREA, commands, OMP_EXTENSIONS, OMP_SKILLS, plist } from "./steps.js";
 
 /** Ignored paths a run can create, by route. git never lists them, so the manifest notes whether each was there. */
 export const IGNORED = {
@@ -31,13 +31,38 @@ const readText = (file) => {
 };
 
 export const prepDir = (repo) => path.join(repo, ".scratch", "prep");
-export const stamp = (d = new Date()) => d.toISOString().slice(0, 19).replace(/:/g, "-");
+export const stamp = (d = new Date()) => d.toISOString().slice(0, -1).replace(/[:.]/g, "-");
 
 export function sha(file) {
   try {
-    return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+    const st = fs.lstatSync(file);
+    if (st.isSymbolicLink()) return `link:${crypto.createHash("sha256").update(fs.readlinkSync(file, { encoding: "buffer" })).digest("hex")}`;
+    return st.isFile() ? crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") : null;
   } catch {
     return null;
+  }
+}
+
+function skillLinkSha(repo, rel) {
+  for (const dir of [".omp", OMP_SKILLS]) {
+    if (!fs.lstatSync(path.join(repo, dir), { throwIfNoEntry: false })?.isDirectory()) return null;
+  }
+  return sha(path.join(repo, rel));
+}
+
+// Revoke can scan receipts while Prep is writing them; never expose partial JSON.
+function saveRun(file, data, create = false) {
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
+  let moved = false;
+  try {
+    if (create) fs.linkSync(temp, file);
+    else {
+      fs.renameSync(temp, file);
+      moved = true;
+    }
+  } finally {
+    if (!moved) fs.unlinkSync(temp);
   }
 }
 
@@ -63,9 +88,17 @@ export function writeState(repo, patch) {
   fs.writeFileSync(file, JSON.stringify({ ...readState(repo), ...patch }, null, 2) + "\n");
 }
 
+export async function localConfig(repo, key) {
+  const r = await capture(["git", "-C", repo, "config", "--local", "--no-includes", "--null", "--get-all", key]);
+  if (r.code === 1 && !r.err) return null;
+  if (r.code !== 0) throw new Error(r.err.trim() || `cannot read local Git config ${key}`);
+  return r.out.slice(0, -1);
+}
+
 export class Manifest {
   #base;
   #watch = {};
+  #newLinks = 0;
 
   constructor(repo, id, fields) {
     this.repo = repo;
@@ -83,8 +116,13 @@ export class Manifest {
     this.data.head = head.code === 0 ? head.out.trim() : null;
     this.data.status = Object.fromEntries(this.#base);
     this.data.existed = Object.fromEntries(ignored.map((p) => [p, fs.existsSync(path.join(this.repo, p))]));
+    const parents = new Set();
+    for (const p of [...watch, ...ignored, `${OMP_SKILLS}/skill`, `${AREA.dir}/cards/card`, "kitchen/worker.md"]) {
+      for (let dir = path.dirname(p); dir !== "."; dir = path.dirname(dir)) parents.add(dir);
+    }
+    this.data.absentParents = [...parents].filter((dir) => !fs.lstatSync(path.join(this.repo, dir), { throwIfNoEntry: false }));
     Object.assign(this.data, before);
-    this.save();
+    saveRun(this.file, this.data, true);
   }
 
   /** Carry on a run that stopped short: its record of what was there before, and its files so far. Watched files it
@@ -97,17 +135,40 @@ export class Manifest {
     return m;
   }
 
+  /** Sync is the only authority on which skill links it created, including ignored ones. */
+  recordLinks(linked) {
+    for (const p of linked) {
+      if (path.posix.dirname(p) !== OMP_SKILLS) continue;
+      const hash = skillLinkSha(this.repo, p);
+      if (!hash?.startsWith("link:")) continue;
+      this.data.files[p] = { kind: "created", step: 4, sha: hash, managedLink: true };
+      this.#newLinks++;
+    }
+  }
+
+  unchangedLink(p) {
+    const f = this.data.files[p];
+    return f.managedLink && skillLinkSha(this.repo, p) === f.sha;
+  }
+
+  async plateLinks() {
+    const links = Object.keys(this.data.files).filter((p) => this.unchangedLink(p)).map((p) => `:(literal)${p}`);
+    return links.length ? [...(await porcelain(this.repo, links)).keys()] : [];
+  }
+
   /** After a step: what it wrote, from git's view of the tree, and each touched file's hash now. */
   async step(record) {
     const now = await porcelain(this.repo);
     const files = this.data.files;
-    const touched = [];
+    let touched = this.#newLinks;
+    this.#newLinks = 0;
     for (const [p, xy] of now) {
       if (files[p] || this.#base.get(p) === xy) continue;
+      if (this.data.route === "kitchen" && p.startsWith(`${OMP_SKILLS}/`)) continue;
       // A path already dirty before the run can't be told apart from the run's edit: leave it out.
       if (this.#base.has(p)) continue;
       files[p] = { kind: xy === "??" ? "created" : xy.includes("D") ? "deleted" : "changed", step: record.n };
-      touched.push(p);
+      touched++;
     }
     // Watched files git didn't list: ignored ones. Their text from before is all undo has to go back to.
     for (const [p, before] of Object.entries(this.#watch)) {
@@ -115,10 +176,12 @@ export class Manifest {
       const text = readText(path.join(this.repo, p));
       if (text === before) continue;
       files[p] = before === null ? { kind: "created", step: record.n } : { kind: "changed", step: record.n, before };
-      touched.push(p);
+      touched++;
     }
-    for (const p of Object.keys(files)) files[p].sha = sha(path.join(this.repo, p));
-    this.data.steps.push({ ...record, files: touched.length });
+    for (const [p, f] of Object.entries(files)) {
+      if (!f.managedLink) f.sha = sha(path.join(this.repo, p));
+    }
+    this.data.steps.push({ ...record, files: touched });
     this.save();
   }
 
@@ -128,7 +191,7 @@ export class Manifest {
   }
 
   save() {
-    fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2) + "\n");
+    saveRun(this.file, this.data);
   }
 }
 
@@ -148,9 +211,12 @@ export function openRun(repo) {
   return m.route === "kitchen" && !m.undoneAt && !m.commit ? m : null;
 }
 
-function prune(repo, rel) {
-  for (let d = path.dirname(path.join(repo, rel)); d.startsWith(repo + path.sep); d = path.dirname(d)) {
+function prune(repo, rel, absentParents) {
+  for (let dir = path.dirname(rel); dir !== "."; dir = path.dirname(dir)) {
+    if (!absentParents.some((p) => dir === p || dir.startsWith(`${p}/`))) return;
+    const d = path.join(repo, dir);
     try {
+      if (fs.realpathSync(d) !== d) return;
       fs.rmdirSync(d);
     } catch {
       return;
@@ -185,6 +251,7 @@ export async function undo(flags, events, which) {
   const file = path.join(prepDir(repo), "runs", name);
   const m = JSON.parse(fs.readFileSync(file, "utf8"));
   if (m.undoneAt) return fail(3, `run ${m.id} was undone at ${m.undoneAt}`, `ls ${path.dirname(file)}`);
+  if (m.repo !== repo) return fail(3, "this Prep receipt belongs to a different checkout");
   const git = async (...a) => (await capture(["git", "-C", repo, ...a])).out.trim() || null;
   const head = await git("rev-parse", "-q", "--verify", "HEAD");
   const b = m.board;
@@ -226,10 +293,13 @@ export async function undo(flags, events, which) {
     hooksPath: [], board: [], keys: [],
     remove: [], restore: [], rewrite: [], kept: [], extra: [],
   };
-  // core.hooksPath, only when the run set it and nobody has moved it since.
-  if (m.hooksPathSet && (await capture(["git", "-C", repo, "config", "--get", "core.hooksPath"])).out.trim() === m.hooksPathSet) {
-    act.hooksPath.push(m.hooksPathBefore ? ["git", "config", "core.hooksPath", m.hooksPathBefore] : ["git", "config", "--unset", "core.hooksPath"]);
-    if (m.chainSet) act.hooksPath.push(["git", "config", "--unset", "jstack.hooks.chain"]);
+  for (const [key, { before, after }] of Object.entries(m.gitHooks ?? {})) {
+    const current = await localConfig(repo, key);
+    if (current === before) continue;
+    if (current !== after) act.kept.push(key);
+    else act.hooksPath.push({
+      key, after, argv: ["git", "config", "--local", ...(before === null ? ["--fixed-value", "--unset", key, after] : [key, before])],
+    });
   }
   // The board (step 6): its files go only while each is as the run wrote it. Its commits come off with a plated run's;
   // otherwise only while HEAD is where the run left it. Else someone has built on it, and it stays.
@@ -251,7 +321,7 @@ export async function undo(flags, events, which) {
   const pub = common && path.join(common, "jstack", "owner.pub");
   if (m.ownerPubExisted === false && pub && fs.existsSync(pub)) act.keys.push([pub, "the owner key's public half"]);
   for (const [p, f] of Object.entries(m.files ?? {})) {
-    const now = sha(path.join(repo, p));
+    const now = f.managedLink ? skillLinkSha(repo, p) : sha(path.join(repo, p));
     if (f.kind === "created" && now === null) continue; // already gone
     if (now !== f.sha) act.kept.push(p);
     else if (f.kind === "created") act.remove.push(p);
@@ -267,7 +337,7 @@ export async function undo(flags, events, which) {
   if (act.service) say(`run ${shq(c.serviceRemove)}: it removes ${plist(m.kitchen)}, which the run made`);
   if (act.stop) say(`run ${shq(c.stop)}`);
   if (act.keychain) say(`run ${shq(c.keychainDelete)}: the run made that Keychain item`);
-  for (const argv of act.hooksPath) say(`run ${shq(argv)}: the run set git's core.hooksPath`);
+  for (const { key, argv } of act.hooksPath) say(`run ${shq(argv)}: the run set git's ${key}`);
   for (const argv of act.board) say(`run ${shq(argv)}: the run committed the board`);
   for (const [p, what] of act.keys) say(`delete ${p}, ${what} the run made`);
   if (act.restore.length) say(`restore ${act.restore.length} changed files from ${m.head?.slice(0, 7)}`);
@@ -276,12 +346,20 @@ export async function undo(flags, events, which) {
   for (const p of act.extra) say(`delete ${p}${fs.statSync(path.join(repo, p)).isDirectory() ? "/" : ""}, which the run made`);
   for (const p of act.kept) say(`keep ${p}: edited since the run`, "warn");
   if (flags.dryRun) return end(0, "dry run: nothing undone");
-  if (m.route === "kitchen") {
-    const refused = await checkoutApproval(repo);
-    if (refused) return fail(refused.exit, refused.message, refused.fix);
-  }
+  const override = gitRoutingOverride();
+  if (override) return fail(3, `unset ${override} before running prep undo`);
   const go = await events.ask({ id: "undo", n: 1, text: `Undo run ${m.id}?`, choices: [{ value: true, label: "yes" }, { value: false, label: "no" }], default: true });
   if (!go) return end(0, "left as it is");
+  if (m.route === "kitchen" && m.approval) {
+    // A pending removal has revoked the grant but still identifies the installation to back out.
+    let current;
+    try {
+      current = await installationNonce(repo, true);
+    } catch (e) {
+      return fail(3, e.message);
+    }
+    if (current !== m.approval) return fail(3, "checkout approval does not match this Prep run");
+  }
 
   const log = new Log();
   log.open(path.join(prepDir(repo), "logs", m.id));
@@ -309,7 +387,10 @@ export async function undo(flags, events, which) {
   if (act.service && (await sh(c.serviceRemove))) took.push("the LaunchAgent");
   if (act.stop && (await sh(c.stop))) took.push("the display it started");
   if (act.keychain && (await sh(c.keychainDelete))) took.push("the Keychain item");
-  if (act.hooksPath.length && (await each(act.hooksPath))) took.push("git's core.hooksPath");
+  for (const { key, after, argv } of act.hooksPath) {
+    if (await localConfig(repo, key) !== after) act.kept.push(key);
+    else if (await sh(argv)) took.push(`git's ${key}`);
+  }
   if (act.board.length && (await each(act.board))) took.push("the board's commits");
   for (const [p, what] of act.keys) {
     fs.rmSync(p, { force: true });
@@ -319,27 +400,34 @@ export async function undo(flags, events, which) {
     events.emit({ type: "line", n: 1, stream: "out", text: `deleted ${p}` });
     took.push(what);
   }
-  const wrote = act.restore.length + act.rewrite.length + act.remove.length + act.extra.length;
+  let wrote = act.restore.length + act.rewrite.length + act.extra.length;
   if (act.restore.length) await sh(["git", "restore", `--source=${m.head}`, "--", ...act.restore]);
   for (const [p, text] of act.rewrite) {
     fs.writeFileSync(path.join(repo, p), text);
     events.emit({ type: "line", n: 1, stream: "out", text: `put back ${p}` });
   }
   for (const p of act.remove) {
+    const f = m.files?.[p];
+    if (f?.managedLink && skillLinkSha(repo, p) !== f.sha) {
+      act.kept.push(p);
+      continue;
+    }
     fs.rmSync(path.join(repo, p), { force: true });
+    wrote++;
+    prune(repo, p, m.absentParents ?? []);
     events.emit({ type: "line", n: 1, stream: "out", text: `deleted ${p}` });
   }
   for (const p of act.extra) {
     fs.rmSync(path.join(repo, p), { recursive: true, force: true });
+    prune(repo, p, m.absentParents ?? []);
     events.emit({ type: "line", n: 1, stream: "out", text: `deleted ${p}` });
   }
-  for (const p of [...act.remove, ...act.extra]) prune(repo, p);
   if (wrote) took.push(`the ${wrote} ${act.extra.length ? "files and folders" : "files"} it wrote`);
-  m.undoneAt = new Date().toISOString();
-  fs.writeFileSync(file, JSON.stringify(m, null, 2) + "\n");
   const what = took.length ? `took back ${and(took)}` : "nothing was left to take back";
   const kept = act.kept.length ? `; kept ${and(act.kept)}, edited since the run` : "";
   if (failures.length) return fail(1, `run ${m.id}: ${what}${kept}, but ${failures[0]} failed`, failures[0], log.where("undo.log"));
+  m.undoneAt = new Date().toISOString();
+  saveRun(file, m);
   events.emit({ type: "done", n: 1, ms: 0, summary: `${what}${kept}` });
   // The next command: prep again, from where the chef stands, should he want the kitchen set up after all.
   const cwd = fs.realpathSync(process.cwd());

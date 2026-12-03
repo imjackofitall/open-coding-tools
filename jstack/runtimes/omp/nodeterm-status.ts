@@ -350,23 +350,28 @@ export function bridge(pi: Omp, timeout: Timeout, run: Run, approved = ownerAppr
 			return undefined;
 		}
 	};
-	const post = (main: boolean, id: string | undefined, e: Event) => {
+	const allowedPost = (main: boolean, id: string | undefined, e: Event) => {
 		const p = policy(who, main, id, e);
-		return p ? send(p) : Promise.resolve();
+		// A revoked kitchen must stay silent, not fall back to plain events that can push.
+		return p && (who === "plain" || approved(cwd)) ? p : null;
+	};
+	const post = (main: boolean, id: string | undefined, e: Event) => {
+		const p = allowedPost(main, id, e);
+		if (p) void send(p);
 	};
 	// Not awaited, as nodeterm's own bridge did: omp waits on a handler's promise, so an awaited post would hold the
 	// session up for as long as nodeterm takes.
 	const on = (event: string, make: (e: OmpEvent) => Event) =>
 		pi.on(event, (e, ctx) => {
-			void post(isMain(ctx), e.sessionId ?? sid(ctx), make(e));
+			post(isMain(ctx), e.sessionId ?? sid(ctx), make(e));
 		});
 
 	// tell_chef is the main session's alone: a subagent's turn end is not the node's and reaches no phone, so there
 	// the tool would take an order and drop it. Session start is the first point that knows which session this is.
 	let told: Told[] = [];
 	let offered = false;
-	const offerTellChef = (ctx: Ctx) => {
-		if (who !== "chef" || offered || !isMain(ctx)) return;
+	const offerTellChef = () => {
+		if (who !== "chef" || offered) return;
 		offered = true;
 		const z = pi.zod;
 		pi.registerTool({
@@ -380,6 +385,7 @@ export function bridge(pi: Omp, timeout: Timeout, run: Run, approved = ownerAppr
 			// It only queues a line for the turn end. Without a tier omp counts it as exec and asks the chef first.
 			approval: "read",
 			async execute(_id, params) {
+				if (!approved(cwd)) throw new Error("Cannot tell the chef: this checkout is no longer approved for jstack.");
 				told.push({ order: params.order, outcome: params.outcome, note: params.note });
 				return { content: [{ type: "text", text: `The chef's phone gets "${toldLine(params)}" when this turn ends.` }] };
 			},
@@ -387,8 +393,10 @@ export function bridge(pi: Omp, timeout: Timeout, run: Run, approved = ownerAppr
 	};
 
 	pi.on("session_start", (e, ctx) => {
-		offerTellChef(ctx);
-		void post(isMain(ctx), e.sessionId ?? sid(ctx), { kind: "session" });
+		const p = allowedPost(isMain(ctx), e.sessionId ?? sid(ctx), { kind: "session" });
+		if (!p) return;
+		offerTellChef();
+		void send(p);
 	});
 	on("session_switch", () => ({ kind: "session" }));
 	on("agent_start", () => ({ kind: "turn" }));
@@ -396,13 +404,13 @@ export function bridge(pi: Omp, timeout: Timeout, run: Run, approved = ownerAppr
 		const main = isMain(ctx);
 		const e: Event = { kind: "turn-end", told: main ? told : [] };
 		if (main) told = [];
-		void post(main, sid(ctx), e);
+		post(main, sid(ctx), e);
 	});
 	// Clear and report in parallel so the hook and shim timeouts don't add up.
 	pi.on("session_shutdown", async (e, ctx) => {
 		const main = isMain(ctx);
 		const pass = main && slice ? readPass(events, slice) : undefined;
-		const p = policy(who, main, e.sessionId ?? sid(ctx), { kind: "shutdown", slice, pass });
+		const p = allowedPost(main, e.sessionId ?? sid(ctx), { kind: "shutdown", slice, pass });
 		if (!p) return;
 		const clear = send(p);
 		if (!p.outcome) return clear;

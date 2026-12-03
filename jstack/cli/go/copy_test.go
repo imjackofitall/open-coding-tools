@@ -40,7 +40,7 @@ func writeSkillFixture(t *testing.T, path, contents string) {
 
 func syncSkillFixture(t *testing.T, src, kitchen string, dry bool) copySyncData {
 	t.Helper()
-	env, err := copySync(src, kitchen, true, dry)
+	env, err := copySync(src, kitchen, true, dry, nil)
 	if err != nil || env.Exit != 0 {
 		t.Fatalf("sync: exit %d, errors %v, error %v", env.Exit, env.Errors, err)
 	}

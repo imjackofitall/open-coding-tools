@@ -30,10 +30,8 @@ case ${1:-} in
     bun --no-env-file test jstack/runner jstack/executive-chef/open-cook.test.ts jstack/executive-chef/canvas.test.ts
     ;;
   wiring)
-    go_check '^Test(InitGrant|CopyCLIRequiresApprovalOnlyForWrites)'
-    bun --no-env-file test prep/test/failures.test.js prep/test/fixes.test.js
-    bun --no-env-file test --timeout 15000 --test-name-pattern 'the team step proposes|undo puts core.hooksPath back' \
-      prep/test/team.test.js prep/test/undo.test.js
+    go_check '^Test(InitGrant|InitRemovalRestoresAdoption|CopyCLIRequiresApprovalOnlyForWrites)'
+    bun --no-env-file test --timeout 15000 prep/test/{adoption,failures,fixes,team,undo}.test.js
     ;;
   *) printf 'usage: bash init-check.sh {adapters|trust|launch|wiring}\n' >&2; exit 2 ;;
 esac

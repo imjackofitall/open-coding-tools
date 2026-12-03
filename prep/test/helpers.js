@@ -105,12 +105,20 @@ export function checkout(parent = tmp(), { stub, installed = true, approved = fa
   fs.writeFileSync(path.join(bin, "security"), "#!/bin/sh\nexit 44\n", { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "launchctl"), "#!/bin/sh\nexit 127\n", { mode: 0o755 });
   if (approved) {
-    fs.writeFileSync(path.join(oct, "prep", "src", "approval.js"), `import fs from "node:fs";
+    const approval = path.join(oct, "prep", "src", "approval.js");
+    fs.renameSync(approval, path.join(path.dirname(approval), "approval-production.js"));
+    fs.writeFileSync(approval, `import fs from "node:fs";
 import path from "node:path";
+import { installationNonce } from "./approval-production.js";
+export { gitRoutingOverride, installationNonce } from "./approval-production.js";
 const parent = path.resolve(import.meta.dirname, "../../..");
-export async function checkoutApproval(repo) {
-  if (path.dirname(fs.realpathSync(repo)) === parent && path.basename(repo) !== "open-coding-tools") return null;
-  return { exit: 3, code: "checkout-approval-required", message: "not a fixture kitchen" };
+export async function checkoutApproval(repo, expected) {
+  if (path.dirname(fs.realpathSync(repo)) !== parent || path.basename(repo) === "open-coding-tools") {
+    return { exit: 3, code: "checkout-approval-required", message: "not a fixture kitchen" };
+  }
+  const approval = await installationNonce(repo);
+  return expected === undefined || expected === approval ? { approval }
+    : { exit: 3, code: "checkout-approval-required", message: "fixture checkout approval changed" };
 }
 `);
     if (!stub) {

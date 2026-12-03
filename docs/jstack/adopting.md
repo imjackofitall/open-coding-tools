@@ -11,18 +11,21 @@ You need macOS, Node 24 or later, and a checkout of open-coding-tools beside you
 git clone https://github.com/imjackofitall/open-coding-tools ../open-coding-tools
 (cd ../open-coding-tools && bun run install:frozen)
 (cd ../open-coding-tools && bash jstack/harness/go/install.sh "$OLDPWD")
+# Install and approve the current local launcher for this checkout before running Prep.
 ../open-coding-tools/prep/prep
 ```
 
 Use the pinned Bun and Go versions in the source checkout. The installer builds the native tools once
 and puts them in the source checkout and your kitchen under `.scratch/jstack-bin`. Run it again after
 upgrading the source. Prep uses those installed tools; it does not compile them or remove them on undo.
+Prep and the manual `sync` and `hooks` writes require [local launcher approval](/jstack/orchestrator/). Run them from the approved main checkout root, not a station.
 
 That's Prep. It checks your machine and both repos, then asks a few things: the kitchen's name, who the chef is, whether to add the commit style it read off your history, the display's port and modules (the board first, so the display opens on it), and whether to start the display at login. Then it runs every step below, showing each command as it goes. It copies jstack in with `sync` and `check`, wires the gates with `hooks --runtime claude-code` and `hooks --runtime git`, and sets up the display with `dash init`, `dash install` and `dash start`, which puts the owner key in your macOS Keychain. Once you say yes, it commits what it wrote. `--yes` takes every default, so it commits too. `--plain` is for a screen reader, and `--dry-run` writes nothing.
+Prep leaves a running display and any existing login service in place. Stop the display yourself before asking Prep to rebuild it.
 
 `../open-coding-tools/prep/prep undo` takes the last run back, committed or not: its commits, the display it started and its LaunchAgent, the gates it wired into git, the keys it made and every file it wrote. It ends by saying what it took back. It won't take back commits once you've committed on top of them, so it never touches your work. `prep undo --dry-run` shows what it would do.
 
-It won't start while a file it would write has changes of yours that aren't committed, so your work never mixes with its own. Run it again and it only does what's left, after a failed step too: what the last run wrote, still as that run left it, is Prep's own, so it carries that run on, and `prep undo` takes both back. Without macOS it still copies jstack in and wires the gates, and skips the display.
+Prep won't start while a file it would write has changes of yours that aren't committed. Run it again and it only does what's left, after a failed step too: what the last run wrote, still as that run left it, is Prep's own, so it carries that run on, and `prep undo` takes both back.
 
 {% drawing "drawings/jstack/your-repo.svg" %}
 

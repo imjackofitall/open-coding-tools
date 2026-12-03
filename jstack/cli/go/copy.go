@@ -138,10 +138,10 @@ func parseCLI(verb string, command copyCommand, args []string) (map[string]strin
 }
 
 func runCopyCLI(args []string) int {
-	return runCopyCLIWithApproval(args, initRequireCheckout)
+	return runCopyCLIWithApproval(args, initOpenApprovedAdoption)
 }
 
-func runCopyCLIWithApproval(args []string, requireCheckout func(string) error) int {
+func runCopyCLIWithApproval(args []string, requireCheckout func(string) (*adoptionJournal, error)) int {
 	verb := args[0]
 	values, code := parseCLI(verb, copyCommands[verb], args[1:])
 	if values == nil {
@@ -160,24 +160,31 @@ func runCopyCLIWithApproval(args []string, requireCheckout func(string) error) i
 	}
 	var env envelope
 	var err error
+	var journal *adoptionJournal
 	if verb != "check" && !dry {
-		if denied := requireCheckout(kitchen); denied != nil {
+		if j, denied := requireCheckout(kitchen); denied != nil {
 			env = copyOneError(verb, 3, nil, "checkout-approval-required", denied.Error(), "run the local jstack init --help; approve "+shellQuote(kitchen)+" before writing")
+		} else {
+			journal = j
+			defer journal.close()
+			if journal != nil {
+				kitchen = journal.checkout.Name()
+			}
 		}
 	}
 	if env.Exit == 0 {
 		switch verb {
 		case "sync":
 			_, allow := values["allow-uncommitted"]
-			env, err = copySync(copyAbs(values["from"]), kitchen, allow, dry)
+			env, err = copySync(copyAbs(values["from"]), kitchen, allow, dry, journal)
 		case "check":
 			env, err = copyCheck(kitchen)
 		case "hooks":
 			switch runtime {
 			case "git":
-				env, err = copyGitHooks(kitchen, dry)
+				env, err = copyGitHooks(kitchen, dry, journal)
 			case "claude-code":
-				env, err = copyClaudeHooks(kitchen, dry)
+				env, err = copyClaudeHooks(kitchen, dry, journal)
 			}
 		}
 	}
@@ -622,7 +629,7 @@ type copySyncData struct {
 	Kept      []string `json:"kept,omitempty"`
 }
 
-func copySync(src, kitchen string, allowUncommitted, dry bool) (envelope, error) {
+func copySync(src, kitchen string, allowUncommitted, dry bool, journal *adoptionJournal) (envelope, error) {
 	sources := []source{copySource(src)}
 	if st, err := os.Stat(kitchen); err != nil || !st.IsDir() {
 		return copyOneError("sync", 2, sources, "no-kitchen", kitchen+" is not a directory", "mkdir -p "+shellQuote(kitchen)), nil
@@ -779,6 +786,51 @@ func copySync(src, kitchen string, allowUncommitted, dry bool) (envelope, error)
 		deltas.Version = "sha256:" + hex.EncodeToString(hash[:6])
 	}
 	if !dry {
+		from, err := filepath.Rel(kitchen, src)
+		if err != nil {
+			return envelope{}, err
+		}
+		var lock bytes.Buffer
+		files := make(copyObject, 0, len(next))
+		for _, rel := range copyKeys(next) {
+			files = append(files, copyProperty{rel, next[rel]})
+		}
+		record := copyObject{{"files", files}, {"from", from}}
+		if len(managed) != 0 {
+			record = append(record, copyProperty{"skills", managed})
+		}
+		record = append(record, copyProperty{"version", deltas.Version})
+		if err := copyWriteJSON(&lock, record); err != nil {
+			return envelope{}, err
+		}
+		lockChanged := !bytes.Equal(oldBytes, lock.Bytes())
+		var lockMode fs.FileMode
+		if journal != nil {
+			plan := make(map[string]adoptionStamp, len(update)+len(deltas.Removed)+len(deltas.Linked)+1)
+			for _, rel := range update {
+				st, err := os.Stat(filepath.Join(src, rel))
+				if err != nil {
+					return envelope{}, err
+				}
+				plan[copyDest(rel)] = adoptionStamp{Kind: "file", Mode: st.Mode().Perm(), Value: next[rel]}
+			}
+			for _, rel := range deltas.Removed {
+				plan[copyDest(rel)] = adoptionStamp{}
+			}
+			for _, rel := range deltas.Linked {
+				plan[rel] = adoptionStamp{Kind: "link", Value: filepath.Join(skillTarget, filepath.Base(rel))}
+			}
+			if lockChanged {
+				lockMode, err = journal.mode(lockRel)
+				if err != nil {
+					return envelope{}, err
+				}
+				plan[lockRel] = adoptionFile(lockMode, lock.Bytes())
+			}
+			if err := journal.record(plan, nil); err != nil {
+				return envelope{}, err
+			}
+		}
 		for _, rel := range update {
 			from := filepath.Join(src, rel)
 			in, err := os.Open(from)
@@ -809,25 +861,8 @@ func copySync(src, kitchen string, allowUncommitted, dry bool) (envelope, error)
 				}
 			}
 		}
-		from, err := filepath.Rel(kitchen, src)
-		if err != nil {
-			return envelope{}, err
-		}
-		var lock bytes.Buffer
-		files := make(copyObject, 0, len(next))
-		for _, rel := range copyKeys(next) {
-			files = append(files, copyProperty{rel, next[rel]})
-		}
-		record := copyObject{{"files", files}, {"from", from}}
-		if len(managed) != 0 {
-			record = append(record, copyProperty{"skills", managed})
-		}
-		record = append(record, copyProperty{"version", deltas.Version})
-		if err := copyWriteJSON(&lock, record); err != nil {
-			return envelope{}, err
-		}
-		if !bytes.Equal(oldBytes, lock.Bytes()) {
-			if err := copyReplace(lockPath, 0, false, &lock); err != nil {
+		if lockChanged {
+			if err := copyReplace(lockPath, lockMode, journal != nil, &lock); err != nil {
 				return envelope{}, err
 			}
 		}

@@ -40,7 +40,9 @@ Install `jstack` and the pinned `omp` in `~/Library/Application Support/jstack/b
 
 In the main checkout, use `jstack init --image sha256:… --cook-agent <id> --model <provider/model> --owner <dashboard-keychain-account>`. The grant is signed with the existing dashboard owner key. Allow the Keychain request once, never choose Always Allow. The approval protects the runner from unapproved checkouts and confined agents, not from arbitrary software running as your Mac account.
 
-Use `jstack launch chef <brief-path>` from the approved main checkout. `open-cook` passes the installed launcher directly to Nodeterm, so a cached agent profile cannot select a different command. It uses the same launcher headlessly. Review the patch under `.scratch/` before applying it. `jstack init --remove` cancels sessions and removes approval. Use `prep undo` first to undo a Prep run; revoking approval does not roll back commits or delete work.
+Use `jstack launch chef <brief-path>` from the approved main checkout. `open-cook` passes the installed launcher directly to Nodeterm, so a cached agent profile cannot select a different command. It uses the same launcher headlessly. Review the patch under `.scratch/` before applying it.
+
+`jstack init --remove` revokes approval, cancels sessions and takes back unchanged files and hooks written by native adoption. It does not overwrite your later edits. If it reports a Prep run, use the `prep undo` command it prints, then retry removal. Prep owns its commits and display settings; `init --remove` never rewrites history.
 
 ## Phone pushes
 

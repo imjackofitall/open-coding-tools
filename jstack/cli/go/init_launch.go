@@ -348,6 +348,12 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 		}
 		return err
 	}
+	// Publish on the same side of revocation as the final approval check.
+	lockApproval, err := initCheckoutLock(c, syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer lockApproval.Close()
 	if !stillCurrent() {
 		return errors.New("approval or lease changed; no handoff was kept")
 	}

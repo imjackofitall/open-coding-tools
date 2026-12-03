@@ -1,8 +1,9 @@
-import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { test } from "node:test";
 import { runSession } from "./session.ts";
 
 const model = "openrouter/anthropic/example";
@@ -39,30 +40,30 @@ test("the separate patch reapplies working-tree edits against the archive even a
     /bin/rm discard.txt
     printf '\\000\\377\\001' > new.bin
   `, (paths, apply) => {
-    expect(runSession(["cook", model], paths)).toBe(0);
+    assert.equal(runSession(["cook", model], paths), 0);
     execFileSync("/usr/bin/git", ["apply", paths.patch], {
       cwd: apply,
       env: { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
     });
-    expect({
+    assert.deepEqual({
       edited: readFileSync(join(apply, "keep.txt"), "utf8"),
       deleted: !existsSync(join(apply, "discard.txt")),
       added: [...readFileSync(join(apply, "new.bin"))],
-    }).toEqual({ edited: "replacement\n", deleted: true, added: [0, 255, 1] });
+    }, { edited: "replacement\n", deleted: true, added: [0, 255, 1] });
   });
 });
 
 test("a failing agent has no retrievable patch, even with stale output", () => {
   fixture("printf changed > keep.txt; exit 37", paths => {
     writeFileSync(paths.patch, "stale patch");
-    expect({ status: runSession(["chef", model], paths), patch: existsSync(paths.patch) }).toEqual({ status: 37, patch: false });
+    assert.deepEqual({ status: runSession(["chef", model], paths), patch: existsSync(paths.patch) }, { status: 37, patch: false });
   });
 });
 
 test("a successful read-only session publishes an empty patch", () => {
   fixture("exit 0", paths => {
-    expect(runSession(["chef", model], paths)).toBe(0);
-    expect(readFileSync(paths.patch).length).toBe(0);
+    assert.equal(runSession(["chef", model], paths), 0);
+    assert.equal(readFileSync(paths.patch).length, 0);
   });
 });
 
@@ -83,16 +84,16 @@ test("the selected model runs offline with a private relay config instead of amb
       return [key, previous] as const;
     });
     try {
-      expect(runSession(["chef", model], paths)).toBe(0);
+      assert.equal(runSession(["chef", model], paths), 0);
     } finally {
       for (const [key, value] of original) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
       }
     }
-    expect(readFileSync(join(paths.checkout, "relay.yml"), "utf8")).toBe(
+    assert.equal(readFileSync(join(paths.checkout, "relay.yml"), "utf8"),
       'providers:\n  "openrouter":\n    transport: pi-native\n    baseUrl: http://127.0.0.1:39147\n    apiKey: jstack-local-relay\n',
     );
-    expect(existsSync(readFileSync(join(paths.checkout, "agent-dir"), "utf8"))).toBe(false);
+    assert.equal(existsSync(readFileSync(join(paths.checkout, "agent-dir"), "utf8")), false);
   });
 });

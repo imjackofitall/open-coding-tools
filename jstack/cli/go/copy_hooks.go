@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ type copyClaudeData struct {
 	DryRun   bool            `json:"dryRun"`
 }
 
-func copyClaudeHooks(kitchen string, dry bool) (envelope, error) {
+func copyClaudeHooks(kitchen string, dry bool, journal *adoptionJournal) (envelope, error) {
 	gatesDir := filepath.Join(kitchen, "kitchen", "hooks")
 	file := filepath.Join(kitchen, ".claude", "settings.json")
 	sources := []source{copySource(gatesDir)}
@@ -70,7 +71,18 @@ func copyClaudeHooks(kitchen string, dry bool) (envelope, error) {
 		if err := copyWriteJSON(&output, settings); err != nil {
 			return envelope{}, err
 		}
-		if err := copyReplace(file, 0, false, &output); err != nil {
+		var mode fs.FileMode
+		if journal != nil {
+			const rel = ".claude/settings.json"
+			mode, err = journal.mode(rel)
+			if err != nil {
+				return envelope{}, err
+			}
+			if err := journal.record(map[string]adoptionStamp{rel: adoptionFile(mode, output.Bytes())}, nil); err != nil {
+				return envelope{}, err
+			}
+		}
+		if err := copyReplace(file, mode, journal != nil, &output); err != nil {
 			return envelope{}, err
 		}
 	}
@@ -317,7 +329,7 @@ func copyNullable(s string) *string {
 	return &s
 }
 
-func copyGitHooks(kitchen string, dry bool) (envelope, error) {
+func copyGitHooks(kitchen string, dry bool, journal *adoptionJournal) (envelope, error) {
 	sources := []source{copySource(kitchen)}
 	dir := ""
 	for _, candidate := range []string{"kitchen/git-hooks", "jstack/git-hooks"} {
@@ -344,6 +356,15 @@ func copyGitHooks(kitchen string, dry bool) (envelope, error) {
 		chain = copyTrim(chain)
 	}
 	if changed && !dry {
+		if journal != nil {
+			config := map[string]adoptionStamp{"core.hooksPath": {Kind: "config", Value: dir}}
+			if was != "" {
+				config["jstack.hooks.chain"] = adoptionStamp{Kind: "config", Value: was}
+			}
+			if err := journal.record(nil, config); err != nil {
+				return envelope{}, err
+			}
+		}
 		if was != "" {
 			if _, err := copyGit(kitchen, "config", "jstack.hooks.chain", was); err != nil {
 				return envelope{}, err
