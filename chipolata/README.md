@@ -88,3 +88,16 @@ CHIPOLATA_LIVE_STATION=1 bun --config=/dev/null --no-env-file --no-install test 
 ```
 
 No production card was taken because there were no Ready cards. This supervised smoke does not establish unattended release readiness.
+
+## Paired live benchmarks
+
+At source revision `c7592fdbe3`, the benchmark ran official Codex (`gpt-6.2-sol`) through a saved ChatGPT profile. Each task had one bounded and one compact run with the same observed model and settings. The benchmark independently verified all four runs.
+
+| Task | Bounded tokens | Compact tokens | Bounded seconds | Compact seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Search | 23,237 | 18,029 | 6.52 | 5.42 |
+| Edit | 61,548 | 45,756 | 18.42 | 11.91 |
+
+Compact used about 22.4% fewer provider-reported tokens for search and 25.7% fewer for edit. With only one pair per task, these results support no billing, quota, or general performance claim.
+
+To reproduce, run `bun --config=/dev/null --no-env-file --no-install chipolata/benchmark.ts --live search` (replace `search` with `edit` for the edit task). Give one explicit `yes` per task.
