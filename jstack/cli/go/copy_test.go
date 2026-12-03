@@ -163,3 +163,52 @@ func TestSkillsCheck(t *testing.T) {
 	syncSkillFixture(t, src, kitchen, false)
 	assertDrift([]string{stale}, []string{"stale-skill-link"})
 }
+
+func TestCopyCLIRequiresApprovalOnlyForWrites(t *testing.T) {
+	src, kitchen := skillsFixture(t, false, "fast-checks")
+	if _, err := copyGit(kitchen, "init", "-q"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copyGit(kitchen, "config", "core.hooksPath", ".githooks"); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(kitchen, ".git/config")
+	before, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(kitchen, ".claude/settings.json")
+	const own = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"own.sh"}]}]}}`
+	writeSkillFixture(t, settings, own)
+	writeSkillFixture(t, filepath.Join(kitchen, "kitchen/git-hooks/pre-commit"), "#!/bin/sh\n")
+	writeSkillFixture(t, filepath.Join(kitchen, "kitchen/hooks/archive-not-delete.sh"), "#!/bin/sh\n")
+
+	for _, args := range [][]string{
+		{"sync", "--from", src, "--to", kitchen, "--allow-uncommitted"},
+		{"hooks", "--kitchen", kitchen, "--runtime", "git"},
+		{"hooks", "--kitchen", kitchen, "--runtime", "claude-code"},
+	} {
+		t.Run(strings.Join(append([]string{args[0]}, args[len(args)-1]), " "), func(t *testing.T) {
+			if code := runCopyCLI(append(args, "--dry-run")); code != 0 {
+				t.Fatalf("preview exited %d", code)
+			}
+			if code := runCopyCLI(args); code != 3 {
+				t.Fatalf("unapproved write exited %d", code)
+			}
+		})
+	}
+	for _, rel := range []string{copyKitchenLock, "kitchen/worker.md", ".omp"} {
+		if _, err := os.Lstat(filepath.Join(kitchen, rel)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s was not left absent: %v", rel, err)
+		}
+	}
+	if got, err := os.ReadFile(settings); err != nil || string(got) != own {
+		t.Fatalf("settings changed: %q, %v", got, err)
+	}
+	if got, err := os.ReadFile(config); err != nil || string(got) != string(before) {
+		t.Fatalf("Git config changed: %q, %v", got, err)
+	}
+	if code := runCopyCLI([]string{"check", "--kitchen", kitchen}); code != 2 {
+		t.Fatalf("check should report the missing lock, got exit %d", code)
+	}
+}

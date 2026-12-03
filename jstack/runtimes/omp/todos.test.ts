@@ -1,25 +1,28 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { after, test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { sync } from "../../cli/jstack.ts";
+import { copyFixture, tmp } from "../../../prep/test/helpers.js";
 
 const omp = spawnSync("omp", ["--version"], { encoding: "utf8" });
 const needsOmp = { skip: (omp.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT" && "omp is not installed" };
 const phases = [{ name: "Ship", tasks: [{ content: "Read the checks", status: "in_progress" }] }];
+let parent: string | undefined;
+let copier: string | undefined;
+after(() => { if (parent) rmSync(parent, { recursive: true, force: true }); });
 
 function kitchen(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), "kitchen-todos-"));
+  const root = mkdtempSync(join(parent ??= tmp("kitchen-todos-"), "case-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cwd = join(root, "checkout");
   const dir = join(cwd, "state", "lists");
   mkdirSync(cwd);
   writeFileSync(join(cwd, "kitchen.config"), '[paths.shared]\ntodos = "state/lists"\n');
-  const result = sync(fileURLToPath(new URL("../../", import.meta.url)), cwd, true);
-  assert.equal(result.exit, 0, JSON.stringify(result.errors));
+  const result = spawnSync(copier ??= copyFixture(parent!), ["sync", "--from", fileURLToPath(new URL("../../", import.meta.url)),
+    "--to", cwd, "--allow-uncommitted", "--json"], { encoding: "utf8", timeout: 15_000 });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
   return { cwd, dir, agentDir: join(root, "agent") };
 }
 

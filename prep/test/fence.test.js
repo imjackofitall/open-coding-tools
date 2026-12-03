@@ -7,13 +7,13 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { Run } from "../src/flow.js";
 import { checkout, gitState, kitchen, REPO, scripted, tmp, tree } from "./helpers.js";
 
 const on = Boolean(process.env.PREP_FENCE) && process.platform === "darwin";
 
 test("a full run writes only the kitchen, the LaunchAgent and the npm cache", { skip: !on && "on demand, macOS: PREP_FENCE=1", timeout: 900_000 }, async () => {
-  const { parent, oct } = checkout();
+  const { parent, oct } = checkout(undefined, { approved: true });
+  const { Run } = await import(path.join(oct, "prep/src/flow.js"));
   // dash install copies the design files from the checkout the lock names.
   const tar = execFileSync("git", ["-C", REPO, "archive", "HEAD", "packages/design"], { maxBuffer: 1 << 28 });
   execFileSync("tar", ["-x", "-C", oct], { input: tar });

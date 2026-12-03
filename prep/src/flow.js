@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { checkoutApproval } from "./approval.js";
 import { IGNORED, Manifest, openRun, prepDir, sha, stamp, WATCH, writeState } from "./manifest.js";
 import * as P from "./probes.js";
 import { capture, Log, Runner, shq } from "./run.js";
@@ -263,7 +264,7 @@ export class Run {
       return this.#done("not a git checkout");
     }
     const sha = head.out.trim();
-    const dirty = await this.#sh(g("status", "--porcelain", "--untracked-files=all", "--", ...SHARED));
+    const dirty = await this.#sh(g("--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", ...SHARED));
     const remote = await this.#sh(g("branch", "-r", "--contains", "HEAD"));
     this.dirtyJstack = dirty.out.split("\n").filter(Boolean).map((l) => l.slice(3));
     const on = remote.out.split("\n").map((l) => l.trim()).filter((l) => l && !l.includes("->"))[0];
@@ -354,6 +355,10 @@ export class Run {
         message: `uncommitted changes where prep writes: ${theirs.join(", ")}. Undo couldn't tell your edit from its own, so commit or stash them first`,
         fix: `git status --short -- ${theirs.join(" ")}`,
       });
+    }
+    if (this.work && !flags.dryRun) {
+      const refused = await checkoutApproval(repo);
+      if (refused) throw new Fail(refused.exit, refused);
     }
     this.resume = this.work && f.dirty.some(ours) ? open : null;
     if (this.resume) this.#note(`carrying on run ${open.id}: its files are as it left them, and prep undo takes both back`);

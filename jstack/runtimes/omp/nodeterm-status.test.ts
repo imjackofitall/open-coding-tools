@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
-import net from "node:net";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -148,6 +150,8 @@ function fakeOmp() {
 }
 
 const ignoreOutcome = async () => {};
+const approvedBridge = (pi: Parameters<typeof bridge>[0], timeout = (ms: number) => AbortSignal.timeout(ms)) =>
+	bridge(pi, timeout, ignoreOutcome, () => true);
 
 // Sets the bridge's env for one test, every NODETERM_* the caller leaves out cleared, so a real nodeterm around the
 // test run is never posted to. Returns the undo.
@@ -179,36 +183,92 @@ function fakeNodeterm() {
 	return { posts, undo: () => void (globalThis.fetch = real) };
 }
 
+async function withKitchen(body: () => unknown) {
+	const kitchen = fs.mkdtempSync(path.join(os.tmpdir(), "nodeterm-status-"));
+	execFileSync("git", ["init", "-q", "--template=", kitchen], { stdio: "ignore" });
+	fs.writeFileSync(path.join(kitchen, "kitchen.config"), "");
+	const cwd = process.cwd();
+	process.chdir(kitchen);
+	try {
+		await body();
+	} finally {
+		process.chdir(cwd);
+		fs.rmSync(kitchen, { recursive: true, force: true });
+	}
+}
+
 // Runs `body` as a session in a fresh kitchen, the bridge's env set and nodeterm faked. COOK_SLICE in `vars` makes
 // it a cook; without it, the kitchen's executive chef.
 async function inKitchen(vars: Record<string, string | undefined>, body: (posts: Post[]) => unknown) {
-	const kitchen = fs.mkdtempSync(path.join(os.tmpdir(), "nodeterm-status-"));
-	fs.writeFileSync(path.join(kitchen, "kitchen.config"), "");
-	const cwd = process.cwd();
 	const undo = bridgeEnv({ NODETERM_NODE_ID: "n1", NODETERM_HOOK_PORT: "1", NODETERM_HOOK_TOKEN: "t", ...vars });
 	const nodeterm = fakeNodeterm();
-	process.chdir(kitchen);
 	try {
-		await body(nodeterm.posts);
+		await withKitchen(() => body(nodeterm.posts));
 	} finally {
-		process.chdir(cwd);
 		nodeterm.undo();
 		undo();
-		fs.rmSync(kitchen, { recursive: true, force: true });
 	}
 }
 
 test("PUSH-2 tell_chef is the main session's alone and needs no approval", () =>
 	inKitchen({}, () => {
 		const sub = fakeOmp();
-		nodetermStatus(sub.pi);
+		approvedBridge(sub.pi);
 		sub.fire("session_start", subCtx);
 		assert.deepEqual(sub.tools, []);
 		const main = fakeOmp();
-		nodetermStatus(main.pi);
+		approvedBridge(main.pi);
 		main.fire("session_start");
 		main.fire("session_start");
 		assert.deepEqual(main.tools.map((t) => [t.name, t.approval]), [["tell_chef", "read"]]);
+	}));
+
+test("PUSH-5 a nested Git checkout stays plain despite a parent kitchen and inherited cook settings", () =>
+	inKitchen({}, async (posts) => {
+		const nested = path.join(process.cwd(), "nested");
+		execFileSync("git", ["init", "-q", "--template=", nested], { stdio: "ignore" });
+		process.chdir(nested);
+		for (const slice of [undefined, "KT4"]) {
+			const undo = bridgeEnv({ NODETERM_NODE_ID: "n1", NODETERM_HOOK_PORT: "1", NODETERM_HOOK_TOKEN: "t", COOK_SLICE: slice });
+			try {
+				const omp = fakeOmp();
+				approvedBridge(omp.pi);
+				await omp.fire("session_start");
+				await omp.fire("session_shutdown");
+				assert.deepEqual(omp.tools, []);
+			} finally {
+				undo();
+			}
+		}
+		assert.ok(posts.length > 0, "ordinary Nodeterm status was lost");
+		assert.deepEqual([...new Set(posts.map((p) => p.agent))], ["opencode"]);
+	}));
+
+test("a linked kitchen station keeps cook status even though its config lives in main", () =>
+	inKitchen({ COOK_SLICE: "KT4" }, async (posts) => {
+		execFileSync("git", [
+			"-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+			"-c", "user.name=Cook", "-c", "user.email=cook@example.test",
+			"commit", "--allow-empty", "-qm", "fixture",
+		], { stdio: "ignore" });
+		const station = path.join(process.cwd(), ".stations", "KT4");
+		execFileSync("git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "-b", "slice/KT4", station], { stdio: "ignore" });
+		process.chdir(station);
+		const omp = fakeOmp();
+		approvedBridge(omp.pi);
+		await omp.fire("session_start");
+		assert.deepEqual(posts.map((p) => p.agent), ["copilot"]);
+	}));
+
+test("an unapproved checkout with kitchen.config still sends ordinary Nodeterm status", () =>
+	inKitchen({ COOK_SLICE: "KT4" }, async (posts) => {
+		const omp = fakeOmp();
+		nodetermStatus(omp.pi);
+		await omp.fire("session_start");
+		await omp.fire("session_shutdown");
+		assert.deepEqual(omp.tools, []);
+		assert.ok(posts.length > 0, "ordinary Nodeterm status was lost");
+		assert.deepEqual([...new Set(posts.map((p) => p.agent))], ["opencode"]);
 	}));
 
 // Every event the bridge hooks, as one session's run fires them, a question and approval prompts among them.
@@ -231,7 +291,7 @@ const run: [string, object][] = [
 test("PUSH-1 a cook run sends no push", () =>
 	inKitchen({ COOK_SLICE: "KT4" }, async (posts) => {
 		const omp = fakeOmp();
-		bridge(omp.pi, (ms) => AbortSignal.timeout(ms), ignoreOutcome);
+		approvedBridge(omp.pi);
 		for (const ctx of [subCtx, mainCtx]) for (const [event, e] of run) await omp.fire(event, ctx, e);
 		// It posted (the canvas shows the cook working), and nodeterm pushes none of it. Nor can it tell_chef.
 		assert.ok(posts.length > 0, "the bridge posted nothing");
@@ -250,7 +310,7 @@ test("a cook outside Nodeterm sends no status", () =>
 test("PUSH-2 only a question, an approval prompt, or tell_chef done or blocked pushes", () =>
 	inKitchen({}, async (posts) => {
 		const omp = fakeOmp();
-		nodetermStatus(omp.pi);
+		approvedBridge(omp.pi);
 		await omp.fire("session_start");
 		const [tellChef] = omp.tools;
 		const fire = (event: string, e: object = {}) => () => omp.fire(event, mainCtx, e);
@@ -281,18 +341,18 @@ const settled = (p: unknown) => Promise.race([Promise.resolve(p).then(() => true
 
 const turnEvents = ["session_start", "agent_start", "tool_execution_start", "agent_end"];
 
-test("PUSH-4 an unreachable or hung nodeterm delays a turn under 500 ms", { timeout: 10_000 }, async () => {
+test("PUSH-4 an unreachable or hung nodeterm delays a turn under 500 ms", { timeout: 10_000 }, () => withKitchen(async () => {
 	assert.ok(HOOK_TIMEOUT_MS <= 500);
 	// Nothing listens on nodeterm's port: every post is refused at once, the shutdown clear's too, no timeout needed.
-	const gone = net.createServer().listen(0, "127.0.0.1");
+	const gone = http.createServer().listen(0, "127.0.0.1");
 	await once(gone, "listening");
-	const closed = (gone.address() as net.AddressInfo).port;
+	const closed = (gone.address() as AddressInfo).port;
 	gone.close();
 	await once(gone, "close");
 	const unreachable = bridgeEnv({ NODETERM_NODE_ID: "n1", NODETERM_HOOK_PORT: String(closed), NODETERM_HOOK_TOKEN: "t", COOK_SLICE: "NT2" });
 	try {
 		const omp = fakeOmp();
-		bridge(omp.pi, () => new AbortController().signal, ignoreOutcome);
+		approvedBridge(omp.pi, () => new AbortController().signal);
 		for (const event of turnEvents) assert.ok(await settled(omp.fire(event)), `${event} waited on a post nodeterm refused`);
 		const shutdown = Promise.resolve(omp.fire("session_shutdown")).then(() => "cleared");
 		assert.equal(await Promise.race([shutdown, sleep(HOOK_TIMEOUT_MS, "held", { ref: false })]), "cleared");
@@ -300,48 +360,42 @@ test("PUSH-4 an unreachable or hung nodeterm delays a turn under 500 ms", { time
 		unreachable();
 	}
 
-	// Accepts every connection and reads the request, then never answers: a beachballed nodeterm.
-	let posts = 0;
-	let arrived = () => {};
-	const sockets = new Set<net.Socket>();
-	const server = net.createServer((s) => {
-		sockets.add(s);
-		s.on("data", (d) => {
-			posts += d.toString().match(/POST \/hook\/copilot /g)?.length ?? 0;
-			arrived();
-		});
-	});
-	const until = (n: number) => {
-		const { promise, resolve } = Promise.withResolvers<void>();
-		arrived = () => void (posts >= n && resolve());
-		arrived();
-		return promise;
-	};
-	server.listen(0, "127.0.0.1");
+	// Observe whole HTTP requests, not the arbitrary chunks delivered by the socket.
+	const posts: string[] = [];
+	const turnsArrived = Promise.withResolvers<void>();
+	const clearArrived = Promise.withResolvers<void>();
+	const server = http.createServer((req) => {
+		req.resume();
+		posts.push(`${req.method} ${req.url}`);
+		if (posts.length === turnEvents.length) turnsArrived.resolve();
+		if (posts.length === turnEvents.length + 1) clearArrived.resolve();
+	}).listen(0, "127.0.0.1");
 	await once(server, "listening");
-	const { port } = server.address() as net.AddressInfo;
+	const { port } = server.address() as AddressInfo;
 	const undo = bridgeEnv({ NODETERM_NODE_ID: "n1", NODETERM_HOOK_PORT: String(port), NODETERM_HOOK_TOKEN: "t", COOK_SLICE: "NT2" });
 	// The hook timeout fires when the test says, not when a wall clock under load happens to reach it.
 	const timeout = new AbortController();
 	const asked: number[] = [];
 	try {
 		const omp = fakeOmp();
-		bridge(omp.pi, (ms) => (asked.push(ms), timeout.signal), ignoreOutcome);
+		approvedBridge(omp.pi, (ms) => (asked.push(ms), timeout.signal));
 		for (const event of turnEvents)
 			assert.ok(await settled(omp.fire(event)), `${event} waited on a post nodeterm never answers`);
-		await until(4);
+		assert.deepEqual(asked, Array(turnEvents.length).fill(HOOK_TIMEOUT_MS));
+		await turnsArrived.promise;
 		// Shutdown waits for the status clear, bounded by the hook timeout.
 		const shutdown = Promise.resolve(omp.fire("session_shutdown"));
-		await until(5);
+		assert.deepEqual(asked, Array(turnEvents.length + 1).fill(HOOK_TIMEOUT_MS));
+		await clearArrived.promise;
 		assert.equal(await settled(shutdown), false, "the shutdown clear did not wait for its post");
-		assert.deepEqual(asked, Array(5).fill(HOOK_TIMEOUT_MS));
 		timeout.abort();
 		assert.equal(await Promise.race([shutdown.then(() => "cleared"), sleep(5_000, "held", { ref: false })]), "cleared");
 		// They were sent: nodeterm got every one, it just never answered.
-		assert.equal(posts, 5);
+		assert.deepEqual(posts, Array(turnEvents.length + 1).fill("POST /hook/copilot"));
 	} finally {
+		timeout.abort();
 		undo();
-		for (const s of sockets) s.destroy();
 		server.close();
+		server.closeAllConnections();
 	}
-});
+}));

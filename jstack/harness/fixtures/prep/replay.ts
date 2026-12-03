@@ -113,7 +113,7 @@ try {
     LC_ALL: "C", TZ: "UTC", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
   });
   process.umask(0o022);
-  const { oct } = checkout(parent);
+  const { oct } = checkout(parent, { approved: true });
   launcher(oct, bin);
   process.env.PATH = `${path.join(parent, "fixture-bin")}:${bin}:/usr/bin:/bin:/usr/sbin:/sbin`;
   const runtimes = call("/bin/sh", ["-c", "! command -v node && ! command -v npm"], parent);

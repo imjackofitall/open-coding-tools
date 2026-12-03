@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { Run } from "../src/flow.js";
 import { checkout, commit, kitchen, scripted, tmp } from "./helpers.js";
 
 // A jstack.ts whose dry run is fine and whose real sync refuses with the fix the kitchen's name picks.
@@ -27,7 +26,8 @@ say({ verb: "sync", exit: 3, ok: false, data: null, sources: [], errors: [error]
 process.exit(3);
 `;
 
-const { parent, oct } = checkout(tmp(), { stub: STUB });
+const { parent, oct } = checkout(tmp(), { stub: STUB, approved: true });
+const { Run } = await import(path.join(oct, "prep/src/flow.js"));
 
 /** A kitchen holding its own kitchen/worker.md, run in process with the given answers. */
 async function run(name, answers) {

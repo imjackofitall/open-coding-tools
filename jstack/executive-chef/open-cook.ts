@@ -14,15 +14,14 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
-import { constants } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { isMain } from "../cli/entry.ts";
+import { isMain, managedJstack, ownerJstack } from "../cli/entry.ts";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
 import { areaFrame, areaName, type Call, groupId, guard, keep, list, NodetermError, nextSlot, nodeId, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
-import { EVENTS, git, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
+import { EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
 import { kitchenConfig } from "./measure.ts";
 import { check as readyGate, take } from "./ready-gate.ts";
 
@@ -32,8 +31,7 @@ const MENUS = ".plans/menus";
 const NAME = /^[A-Za-z0-9][\w.-]*$/;
 // jstack's own folder, or kitchen/ in a kitchen: where worker.md and craft.md sit beside executive-chef/.
 const PARTS = path.basename(fileURLToPath(new URL("..", import.meta.url)));
-const LAUNCH = ".scratch/cook.json";
-const START_COMMAND = `bun ${PARTS}/executive-chef/open-cook.ts --start`;
+const START_COMMAND = `${q(managedJstack)} launch cook`;
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 /** Where a cook started with no canvas writes its output, in its station: .scratch/ is git-ignored in every kitchen. */
 export const LOG = ".scratch/cook.log";
@@ -61,14 +59,11 @@ Opens one cook in its own station, wired to the kitchen:
   3. finds the top-level canvas frame titled <area> that open-cook made (one its records name, or one holding only
      windows they name), or makes one around the new cook at the top level, never inside the executive chef's
      frame. <area> is two or three plain words, 20 characters at most.
-  4. opens kitchen.config's [team] cook_agent in that frame, with no Nodeterm prompt. Set up that custom
-     agent once with launch command \`${START_COMMAND}\`. The launcher reads the station's saved check and brief
-     and starts [team] cook. open-cook waits up to 30 s for the cook's process. With none, it closes the
-     window and tries once more; if neither starts a cook, it closes both and gives the command to retry.
-     With no nodeterm here, it starts the cook as a background process in the station instead, its output in
-     <station>/${LOG}, waits the same 30 s for its process, and skips the canvas steps 3 and 5. The cook then
-     runs with no terminal, so [team] cook must work without one (omp does: it answers and exits).
-  5. names the agent node <title>, records it and its area frame in ${NODES}/<slice>.json (integrate closes the
+  4. opens a Nodeterm terminal with the same fixed launch command as the headless path:
+     \`${START_COMMAND}\`. The approved launcher reads the stored brief and runs the local
+     VM. open-cook waits up to 30 s for the runner. If none starts it closes and retries once.
+     With no Nodeterm here it runs in the background and logs to <station>/${LOG}.
+  5. names the terminal <title>, records it and its area frame in ${NODES}/<slice>.json (integrate closes the
      window from there, with its frame when it was the last one), then snaps what open-cook made to its layout
      (jstack canvas tidy): one frame to an area, frames left empty closed in one call, the areas in one row from
      the left edge below the executive chef and the chef's view, 48 px apart, their windows 1028 by 1100 and 24 px apart.
@@ -76,19 +71,9 @@ Opens one cook in its own station, wired to the kitchen:
      moved anything else fails, naming it, and no call follows it.
      Framing, naming and tidying each run whatever the one before did; any that failed are named at the end.
 
-The station is a separate copy, so the cook's environment points back at the main checkout:
-  COOK_SLICE   <slice>
-  COOK_CHECK   cd <station> && <runner> <main checkout>/<check>
-  COOK_ORCH    <main checkout>/${ORCH}: verdicts and reports for the executive chef, kept when the station goes
-  COOK_EVENTS  <main checkout>/${EVENTS}
-  COOK_TODOS   <main checkout>/<kitchen.config [paths.shared] todos>
-
-The check runs from the station's root: COOK_CHECK changes into the station first, so a check's relative paths
-test the cook's work wherever the session happens to be. Use a .ts check (Bun 1.4.5) or a .go check (go test).
-The file itself is read from the main checkout, so the cook can't change the bar it is held to. The station's
-${ORCH} links to the main checkout's, so checks can read its files from the station root.
-
-The configured cook command gets @<brief-file> as its last argument.
+Open-cook saves the brief and the independent check for the station. The VM gets the brief and a committed source
+snapshot, not the main checkout, to-do paths, credentials or shell command. Its changes are handed back as a patch
+for review. The approved image supplies the agent and model configuration.
 
 --brief and --check are relative to the main checkout's root, wherever you run this.
   --card     the Ready card the cook works: bun jstack/cli/jstack.ts card list --ready.
@@ -96,7 +81,7 @@ The configured cook command gets @<brief-file> as its last argument.
   --holder   the cook's lease name, as its brief gives it (default: the slice). A reclaimed station needs a new one.
   --order    the order whose records keep the brief and check (default: the one <ID>-<order>-order.md in ${MENUS}/; with
              none or several there, a warning, and nothing kept).
-  --cost     the cook's spending cap, in place of the cook command's --max-cost.
+  Set the spending cap in the owner-approved runner image.
   --dry-run  print each step and the cook's command, after the ownership check; make nothing, open nothing and
              never call nodeterm.
 
@@ -288,14 +273,14 @@ export function parseCwds(text: string): Map<number, string> {
 export const START = { wait: 30_000, every: 1_000 };
 
 /** What open-cook runs against, passed in so the tests need no canvas, processes or clock. */
-export type Shell = { run: Run; ps: () => Proc[]; sleep: (ms: number) => void; now: () => number };
+export type Shell = { run: Run; ps: () => Proc[]; sleep: (ms: number) => void; now: () => number; seen?: () => Proc | undefined };
 
 /** The process started on `sent`, its `@<sent>` argument as plan() writes it, within START.wait, looking every
  *  START.every; null when none shows. */
 export function cookStarted(sh: Omit<Shell, "run">, sent: string): Proc | null {
   const end = sh.now() + START.wait;
   for (;;) {
-    const cook = sh.ps().find((p) => onBrief(p.args, sent));
+    const cook = sh.seen ? sh.seen() : sh.ps().find((p) => onBrief(p.args, sent));
     if (cook || sh.now() >= end) return cook ?? null;
     sh.sleep(START.every);
   }
@@ -314,7 +299,7 @@ export function startCook(sh: Shell, open: (n: number) => Call, sent: string, mi
       throw new Error(`${(e as Error).message}\nIf the reply was lost, retry with the same request id:\n  ${shim(call)}`);
     }
     const node = nodeId(reply);
-    if (!node) throw new Error(`nodeterm opened no agent node: ${reply.trim()}`);
+    if (!node) throw new Error(`nodeterm opened no cook terminal: ${reply.trim()}`);
     mine.add(node);
     if (cookStarted(sh, sent)) return { node, reply };
     sh.run(["close", `--node=${node}`]);
@@ -372,17 +357,26 @@ function cooks(cook: string, sent: string): Seen[] {
   return procs.map((p) => ({ ...p, cwd: cwds.get(p.pid) }));
 }
 
+function managedCook(dir: string) {
+  try {
+    const pid = Number(fs.readFileSync(path.join(dir, ".scratch/jstack-session.pid"), "utf8").trim());
+    return processes().find((p) => p.pid === pid && p.args.startsWith(`${managedJstack} launch cook`));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+}
+
 /** COOK-4: the cook as a background process in its station, its output in LOG there, once its process shows. */
-function startAlone(p: Plan): Proc {
+export function startAlone(p: Pick<Plan, "station" | "sent">, broker: string, seen = () => managedCook(p.station)): Proc {
   const log = path.join(p.station, LOG);
   fs.mkdirSync(path.dirname(log), { recursive: true });
   const out = fs.openSync(log, "a");
   try {
-    spawn("/bin/bash", ["-c", p.cmd], { cwd: p.station, detached: true, stdio: ["ignore", out, out] }).unref();
+    spawn(broker, ["launch", "cook"], { cwd: p.station, detached: true, env: {}, stdio: ["ignore", out, out] }).unref();
   } finally {
     fs.closeSync(out);
   }
-  const cook = cookStarted({ ps: processes, sleep, now: Date.now }, p.sent);
+  const cook = cookStarted({ ps: processes, sleep, now: Date.now, seen }, p.sent);
   if (!cook) throw new Error(`no cook started on ${p.sent} within ${START.wait / 1000} s; what it wrote is in ${log}`);
   return cook;
 }
@@ -390,27 +384,10 @@ function startAlone(p: Plan): Proc {
 function configAt(root: string) {
   const kc = path.join(root, "kitchen.config");
   if (!fs.existsSync(kc)) throw new Error(`no kitchen.config in ${root}: open-cook runs in a kitchen, whose kitchen.config names its [team] cook and [paths.shared] todos`);
-  const { paths: { shared: { todos } }, team: { cook, cookAgent, cookEnv } } = kitchenConfig(fs.readFileSync(kc, "utf8"));
+  const { paths: { shared: { todos } }, team: { cook, cookEnv } } = kitchenConfig(fs.readFileSync(kc, "utf8"));
   if (!todos) throw new Error('kitchen.config: [paths.shared] has no todos = "<folder>"');
   if (!cook) throw new Error('kitchen.config: [team] has no cook = "<command>" line');
-  return { cook, cookAgent, cookEnv, todos };
-}
-
-function start(): number {
-  const cwd = process.cwd();
-  const root = mainRoot(cwd);
-  const dir = git(cwd, "rev-parse", "--show-toplevel").stdout.trim();
-  const slice = /^slice\/(.+)$/.exec(git(dir, "branch", "--show-current").stdout.trim())?.[1];
-  if (!slice || !NAME.test(slice) || dir !== path.join(root, STATIONS, slice))
-    throw new Error("--start must run in .stations/<slice> on branch slice/<slice>");
-  const launch = path.join(dir, LAUNCH);
-  if (!fs.existsSync(launch)) throw new Error(`no ${LAUNCH} in ${dir}: open this station's cook with open-cook first`);
-  const { check, cost }: Launch = JSON.parse(fs.readFileSync(launch, "utf8"));
-  const p = plan({ root, slice, ...configAt(root), check, cost });
-  fs.accessSync(p.sent, fs.constants.R_OK);
-  const r = spawnSync("/bin/bash", ["-c", p.cmd], { cwd: dir, stdio: "inherit" });
-  if (r.error) throw r.error;
-  return r.status ?? (r.signal ? 128 + constants.signals[r.signal] : 1);
+  return { cook, cookEnv, todos };
 }
 
 type Args = { slice: string; card?: string; serves?: string; brief: string; check: string; area: string; title: string; order?: string; holder: string; cost?: number; dryRun: boolean };
@@ -448,12 +425,21 @@ function args(argv: string[]): Args | null {
 
 async function run({ slice, card, serves, brief, check, area, title, order, holder, cost, dryRun }: Args): Promise<number> {
   const root = mainRoot(process.cwd());
-  // The brief and check first: they are the command line's, and a clone with no kitchen of its own still says what is wrong with them.
-  for (const f of [brief, check]) if (!fs.statSync(path.resolve(root, f), { throwIfNoEntry: false })?.isFile()) throw new Error(`${f} is not a file in ${root}`);
+  if (cost !== undefined) throw new Error("set the spending limit in the owner-approved runner image, not the launch command");
+  for (const f of [brief, check]) {
+    const file = path.resolve(root, f);
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error(`${f} is not a file in ${root}`);
+    if (!fs.realpathSync(file).startsWith(`${root}${path.sep}`)) throw new Error(`${f} must resolve inside ${root}`);
+  }
   const text = fs.readFileSync(path.resolve(root, brief), "utf8");
   const missing = unsaid(text);
   if (missing.length)
     throw new Error(`${brief} lacks ${missing.map((l) => `a line ${l}`).join(", ")}. A brief names what it owns, so no two cooks change one file, who the work is for and the chef's own words, so the cook builds what he asked, not a guess`);
+  const broker = ownerJstack();
+  const onCanvas = fs.existsSync(SHIM);
+  const approval = spawnSync(broker, ["init", "--status"], { cwd: root, env: {}, encoding: "utf8" });
+  if (approval.status !== 0)
+    throw new Error(approval.stderr.trim() || "the owner must approve this checkout with jstack init");
   const config = configAt(root);
   const owned = owns(text) ?? [];
   const merged = merges(text);
@@ -461,15 +447,11 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
   const hit = clash(owned, [slice, ...merged], stations, (s: { slice: string; path: string; head: string }) => stationChanges(root, path.join(root, s.path), s.head));
   if (hit) throw new Error(`station ${hit.slice} has changed ${hit.files.join(", ")}, which ${brief} owns: land or finish ${hit.slice} first, or give this slice other files (a brief that merges it says so: Merges: slice/${hit.slice})`);
   const p = plan({ root, slice, check, ...config, cost });
-  const alive = liveCook(cooks(config.cook, p.sent), slice, config.cook, p.station, p.sent);
+  const active = managedCook(p.station);
+  const alive = active ? `${slice}'s managed cook is already running (pid ${active.pid})` : liveCook(cooks(config.cook, p.sent), slice, config.cook, p.station, p.sent);
   if (alive) throw new Error(alive);
   const gate = await readyGate(root, { card, serves }, holder);
   if (!gate.ok) throw new Error(gate.why);
-  const onCanvas = fs.existsSync(SHIM);
-  if (!config.cookAgent) {
-    console.error(`open-cook: kitchen.config: [team] cook_agent is missing. In Nodeterm Settings → Agents, add one custom agent with launch command \`${START_COMMAND}\`, then set [team] cook_agent to its id.`);
-    return 3;
-  }
   const menus = path.join(root, MENUS);
   const orders = order ? [order] : activeOrders(fs.existsSync(menus) ? fs.readdirSync(menus) : []);
   const kept = orders.length === 1 ? orders[0] : null;
@@ -477,8 +459,9 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
   const requestId = `cook-${slice}-${randomBytes(4).toString("hex")}`;
   // Each try its own request id: the same one again would hand back the window that started no cook.
   const open = (frame: string | null, n: number) => [
-    "open-agent",
-    `--agent=${config.cookAgent}`,
+    "open-terminal",
+    // Nodeterm can retain an old profile command after settings.json changes.
+    `--cmd=${START_COMMAND}`,
     `--cwd=${p.station}`,
     ...(frame ? [`--group=${frame}`] : []),
     `--request-id=${requestId}-${n}`,
@@ -503,7 +486,7 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
    order    ${kept ? `${ORDERS}/${kept}/briefs/${slice}.md and checks/${slice}${path.extname(check)}` : "(none: kept in no order's records)"}
 ${steps}
 the cook, in ${p.station}:
-  ${p.cmd}`);
+  ${START_COMMAND}`);
     return 0;
   }
 
@@ -512,20 +495,15 @@ the cook, in ${p.station}:
   if (!made.data) return made.exit;
   const took = await take(root, { card, serves }, holder);
   fs.mkdirSync(path.dirname(p.sent), { recursive: true });
-  // A check runs from the station root and may name the orchestration files from there, as it would in the main checkout.
-  const orch = path.join(p.station, ORCH);
-  fs.mkdirSync(path.dirname(orch), { recursive: true });
-  if (!fs.existsSync(orch)) fs.symlinkSync(path.join(root, ORCH), orch);
   const sent = sentBrief(text, check);
   fs.writeFileSync(p.sent, sent);
-  fs.writeFileSync(path.join(p.station, LAUNCH), `${JSON.stringify({ check: path.resolve(root, check), cost })}\n`);
   const records = kept ? keepWithOrder(root, kept, slice, sent, check) : [];
   if (!onCanvas) {
     let cook: Proc;
     try {
-      cook = startAlone(p);
+      cook = startAlone(p, broker);
     } catch (e) {
-      throw new Error(`${(e as Error).message}\nThe station is made and held by ${holder}. The cook's line, from ${p.station}:\n  ${p.cmd}`);
+      throw new Error(`${(e as Error).message}\nThe station is made and held by ${holder}. The cook's line, from ${p.station}:\n  ${START_COMMAND}`);
     }
     console.log(`cook     pid ${cook.pid}, in the background: no nodeterm here, so no canvas window
 log      ${path.join(p.station, LOG)}
@@ -538,7 +516,7 @@ card     ${took}`);
   const frame = areaFrame(canvas, area, mine);
   let opened: { node: string; reply: string };
   try {
-    opened = startCook({ run: guard(nodeterm, mine), ps: processes, sleep, now: Date.now }, (n) => open(frame, n), p.sent, mine);
+    opened = startCook({ run: guard(nodeterm, mine), ps: processes, sleep, now: Date.now, seen: () => managedCook(p.station) }, (n) => open(frame, n), p.sent, mine);
   } catch (e) {
     throw new Error(`${(e as Error).message}\nThe station is made and held by ${holder}. To retry in its own session:\n  cd ${q(p.station)} && ${START_COMMAND}`);
   }
@@ -558,12 +536,8 @@ ${reply.trim()}`);
 
 export async function main(argv: string[]): Promise<number> {
   if (argv.length === 1 && argv[0] === "--start") {
-    try {
-      return start();
-    } catch (e) {
-      console.error(`open-cook: ${(e as Error).message}`);
-      return 1;
-    }
+    console.error(`open-cook: replace the old Nodeterm profile's launcher with \`${START_COMMAND}\``);
+    return 3;
   }
   let a: Args | null;
   try {

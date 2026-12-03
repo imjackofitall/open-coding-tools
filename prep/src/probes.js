@@ -115,7 +115,7 @@ export async function plateable(repo) {
 }
 
 export async function porcelain(repo, paths = []) {
-  const r = await capture(["git", "-C", repo, "status", "--porcelain", "-z", "--untracked-files=all", "--", ...paths]);
+  const r = await capture(["git", "--no-optional-locks", "-C", repo, "status", "--porcelain", "-z", "--untracked-files=all", "--", ...paths]);
   return parsePorcelain(r.out);
 }
 

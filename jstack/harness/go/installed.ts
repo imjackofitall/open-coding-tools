@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { copyFixture } from "../../../prep/test/helpers.js";
 
 const [source, kitchen, empty] = process.argv.slice(2);
 const bin = path.join(kitchen, ".scratch/jstack-bin");
@@ -12,8 +13,8 @@ const run = (file: string, args: string[], code = 0, input?: string, cwd = kitch
   assert.equal(p.status, code, `${file} ${args.join(" ")}\n${p.error ?? ""}\n${p.stdout}\n${p.stderr}`);
   return p;
 };
-const json = (args: string[], code = 0, input?: string) => {
-  const p = run(jstack, [...args, "--json"], code, input);
+const json = (args: string[], code = 0, input?: string, bin = jstack) => {
+  const p = run(bin, [...args, "--json"], code, input);
   const value = JSON.parse(p.stdout);
   assert.equal(value.exit, code);
   assert.equal(value.ok, code === 0);
@@ -26,11 +27,14 @@ const check = ["check", "--kitchen", kitchen];
 const hook = (runtime: string) => ["hooks", "--kitchen", kitchen, "--runtime", runtime];
 const lockPath = "kitchen/jstack.lock";
 const worker = "kitchen/worker.md";
+const copy = copyFixture(path.dirname(kitchen));
+const apply = (args: string[], code = 0) => json(args, code, undefined, copy);
 
 const dry = json([...sync, "--dry-run"]);
 assert.ok(dry.data.added.includes("worker.md"));
 assert.ok(!fs.existsSync(path.join(kitchen, "kitchen")));
-assert.deepEqual(json(sync).data.added, dry.data.added);
+assert.equal(json(sync, 3).errors[0].code, "checkout-approval-required");
+assert.deepEqual(apply(sync).data.added, dry.data.added);
 const lock = read(kitchen, lockPath);
 const prior = read(kitchen, worker);
 assert.deepEqual(prior, read(source, "jstack/worker.md"));
@@ -41,7 +45,7 @@ assert.deepEqual(json(check).data.drifted, []);
 const altered = Buffer.concat([prior, Buffer.from("\nlocal edit\n")]);
 fs.writeFileSync(path.join(kitchen, worker), altered);
 assert.deepEqual(json(check, 3).data.drifted, [worker]);
-assert.equal(json(sync, 3).errors[0].code, "edited-in-place");
+assert.equal(apply(sync, 3).errors[0].code, "edited-in-place");
 assert.deepEqual(read(kitchen, worker), altered);
 assert.deepEqual(read(kitchen, lockPath), lock);
 fs.writeFileSync(path.join(kitchen, worker), prior);
@@ -61,13 +65,14 @@ console.log("dispatch: native Orders, the YAML adapter, named Bun board and nati
 execFileSync("git", ["config", "core.hooksPath", ".githooks"], { cwd: kitchen });
 assert.equal(json([...hook("git"), "--dry-run"]).data.chain, ".githooks");
 assert.equal(execFileSync("git", ["config", "--get", "core.hooksPath"], { cwd: kitchen, encoding: "utf8" }).trim(), ".githooks");
-assert.equal(json(hook("git")).data.hooksPath, "kitchen/git-hooks");
-assert.equal(json(hook("git")).data.changed, false);
+assert.equal(json(hook("git"), 3).errors[0].code, "checkout-approval-required");
+assert.equal(apply(hook("git")).data.hooksPath, "kitchen/git-hooks");
+assert.equal(apply(hook("git")).data.changed, false);
 assert.equal(json([...hook("claude-code"), "--dry-run"]).data.added.length, 11);
 assert.ok(!fs.existsSync(path.join(kitchen, ".claude/settings.json")));
-assert.equal(json(hook("claude-code")).data.added.length, 11);
+assert.equal(apply(hook("claude-code")).data.added.length, 11);
 const settings = read(kitchen, ".claude/settings.json");
-assert.equal(json(hook("claude-code")).data.wired.length, 11);
+assert.equal(apply(hook("claude-code")).data.wired.length, 11);
 assert.deepEqual(read(kitchen, ".claude/settings.json"), settings);
 console.log("registration: Git chain retained; Claude settings merged once");
 

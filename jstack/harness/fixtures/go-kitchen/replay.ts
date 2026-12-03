@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { copyFixture } from '../../../../prep/test/helpers.js';
 import { q } from '../../../cli/quote.ts';
 
 const core = new URL('../core-commands/', import.meta.url);
@@ -37,6 +38,7 @@ const frameworkSpecs = {
   }),
 };
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'go-kitchen-replay-'));
+let copier: string | undefined;
 const timings: Record<string, { bun: number[]; go: number[] }> = Object.fromEntries(
   [...input.steps.map(s => s.name), ...Object.keys(frameworkSpecs)].map(name => [name, { bun: [], go: [] }]),
 );
@@ -94,6 +96,8 @@ async function replay(reverse: boolean, bin: string, kitchen?: string, scanner?:
     }
     let before = snapshot();
     function run(name: string, entry: string, args: string[], stdin?: string, settings?: Record<string, string>, json?: boolean) {
+      if (entry === kitchen && (args[0] === 'sync' || args[0] === 'hooks') && !args.includes('--dry-run'))
+        entry = copier ??= copyFixture(work);
       const start = performance.now();
       const result = spawnSync(entry, args, { cwd, env: { ...env, ...settings }, input: stdin, encoding: 'utf8', timeout: 10_000 });
       const elapsed = performance.now() - start;

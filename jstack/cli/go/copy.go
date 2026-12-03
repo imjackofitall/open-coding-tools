@@ -138,31 +138,47 @@ func parseCLI(verb string, command copyCommand, args []string) (map[string]strin
 }
 
 func runCopyCLI(args []string) int {
+	return runCopyCLIWithApproval(args, initRequireCheckout)
+}
+
+func runCopyCLIWithApproval(args []string, requireCheckout func(string) error) int {
 	verb := args[0]
 	values, code := parseCLI(verb, copyCommands[verb], args[1:])
 	if values == nil {
 		return code
 	}
 	_, dry := values["dry-run"]
+	target := values["kitchen"]
+	if verb == "sync" {
+		target = values["to"]
+	}
+	kitchen := copyAbs(target)
+	runtime := values["runtime"]
+	if verb == "hooks" && runtime != "git" && runtime != "claude-code" {
+		fmt.Fprintf(os.Stderr, "usage: jstack hooks --kitchen KITCHEN_DIR --runtime {claude-code,git} [--dry-run] [--json]\njstack: error: argument --runtime: invalid choice: '%s' (choose from claude-code, git)\n", runtime)
+		return 2
+	}
 	var env envelope
 	var err error
-	switch verb {
-	case "sync":
-		_, allow := values["allow-uncommitted"]
-		env, err = copySync(copyAbs(values["from"]), copyAbs(values["to"]), allow, dry)
-	case "check":
-		env, err = copyCheck(copyAbs(values["kitchen"]))
-	case "hooks":
-		kitchen := copyAbs(values["kitchen"])
-		switch runtime := values["runtime"]; runtime {
-		case "git":
-			env, err = copyGitHooks(kitchen, dry)
-		case "claude-code":
-			env, err = copyClaudeHooks(kitchen, dry)
-		default:
-			// Validate before resolving the kitchen or touching either hook store.
-			fmt.Fprintf(os.Stderr, "usage: jstack hooks --kitchen KITCHEN_DIR --runtime {claude-code,git} [--dry-run] [--json]\njstack: error: argument --runtime: invalid choice: '%s' (choose from claude-code, git)\n", runtime)
-			return 2
+	if verb != "check" && !dry {
+		if denied := requireCheckout(kitchen); denied != nil {
+			env = copyOneError(verb, 3, nil, "checkout-approval-required", denied.Error(), "run the local jstack init --help; approve "+shellQuote(kitchen)+" before writing")
+		}
+	}
+	if env.Exit == 0 {
+		switch verb {
+		case "sync":
+			_, allow := values["allow-uncommitted"]
+			env, err = copySync(copyAbs(values["from"]), kitchen, allow, dry)
+		case "check":
+			env, err = copyCheck(kitchen)
+		case "hooks":
+			switch runtime {
+			case "git":
+				env, err = copyGitHooks(kitchen, dry)
+			case "claude-code":
+				env, err = copyClaudeHooks(kitchen, dry)
+			}
 		}
 	}
 	if err != nil {
@@ -347,7 +363,10 @@ func copyDiscover(src string) (map[string]string, []string, error) {
 }
 
 func copyGit(dir string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	cmd := exec.Command("git", append([]string{"--no-optional-locks", "-C", dir}, args...)...)
+	// Git's config must belong to dir, not to a checkout or config file selected by the caller's environment.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "GIT_") })
+	out, err := cmd.Output()
 	return string(out), err
 }
 

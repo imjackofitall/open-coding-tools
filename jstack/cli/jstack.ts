@@ -1116,7 +1116,7 @@ const synopsis = (name: string, v: Verb) => {
   const or = (g: string[]) => g.map((o, n) => (n ? `[--${o} ...]` : `--${o} ...`)).join(" ");
   return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [v.or ? `{${[words, ...v.or.map(or)].join(" | ")}}` : words] : [])].join(" ")}`;
 };
-const NATIVE = ["sync", "check", "hooks", "orders", "trail", "formal", "results", "mascot", "integrate"];
+const NATIVE = ["init", "launch", "sync", "check", "hooks", "orders", "trail", "formal", "results", "mascot", "integrate"];
 const GROUPS = ["card", "station", "canvas", "commit", "doc"];
 const topUsage = (group?: string) => {
   const verbs = Object.entries(VERBS).filter(([k]) => !group || k.startsWith(`${group} `));
@@ -1210,6 +1210,10 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
 
 export async function main(argv: string[]): Promise<number> {
   const [verb, sub] = argv;
+  if (verb === "init" || verb === "launch") {
+    console.error(`jstack ${verb}: use the installed user-owned jstack under ~/Library/Application Support/jstack/bin, not this checkout's script`);
+    return REFUSED;
+  }
   if (NATIVE.includes(verb)) {
     const cmd = nativeTool(verb === "integrate" ? "go-core" : "jstack", HERE);
     const p = spawnSync(cmd, argv, { stdio: "inherit" });

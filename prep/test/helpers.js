@@ -34,13 +34,54 @@ function copyPrep(oct) {
   fs.copyFileSync(path.join(REPO, "prep", "prep"), path.join(oct, "prep", "prep"));
 }
 
+// Keep the real copy CLI (including its argument parsing and output), but give the
+// fixture executable an approval check that cannot reach the login user's grants.
+export function copyFixture(parent) {
+  const bin = path.join(parent, "fixture-bin");
+  fs.mkdirSync(bin, { recursive: true });
+  const cwd = fs.mkdtempSync(path.join(bin, "build-"));
+  const exe = path.join(bin, "jstack");
+  const native = path.join(REPO, "jstack", "cli", "go");
+  const source = "copy_fixture_test.go";
+  const files = fs.readdirSync(native).filter((f) => f.endsWith(".go") && !f.endsWith("_test.go"));
+  try {
+    for (const f of files) fs.symlinkSync(path.join(native, f), path.join(cwd, f));
+    fs.copyFileSync(path.join(import.meta.dirname, source), path.join(cwd, source));
+    execFileSync(process.env.GO ?? "go", ["test", "-c", "-o", exe, ...files, source], {
+      cwd,
+      env: { ...process.env, GO111MODULE: "off", CGO_ENABLED: "0", GOTOOLCHAIN: "local", GOENV: "off", GOFLAGS: "" },
+      stdio: "inherit",
+    });
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+  return exe;
+}
+
+function useFixtureCopy(oct) {
+  const cli = path.join(oct, "jstack", "cli");
+  // The kitchen's synced CLI must find the same fixture as the source CLI,
+  // even when a gate has set JSTACK_NATIVE_DIR for the other native tools.
+  fs.renameSync(path.join(cli, "entry.ts"), path.join(cli, "entry-production.ts"));
+  fs.writeFileSync(path.join(cli, "entry.ts"), `import path from "node:path";
+import { nativeTool as productionTool } from "./entry-production.ts";
+export * from "./entry-production.ts";
+export function nativeTool(name: string, entry: string): string {
+  return name === "jstack"
+    ? path.resolve(path.dirname(entry), "../../../fixture-bin/jstack")
+    : productionTool(name, entry);
+}
+`);
+}
+
 /**
  * A checkout beside its kitchens, as a fresh public clone has it: <parent>/open-coding-tools with jstack/ as this
  * repo's working tree has it (the files git tracks or would add, so node_modules and builds stay out) and prep's
  * files, committed. Its ignored node_modules links to the installed packages (PREP_DEPS, or this repo's by default).
  * stub: a jstack.ts to use instead. installed: false leaves node_modules out.
+ * approved: use fixture-only approval for sibling kitchens, never the login user's grant.
  */
-export function checkout(parent = tmp(), { stub, installed = true } = {}) {
+export function checkout(parent = tmp(), { stub, installed = true, approved = false } = {}) {
   const oct = path.join(parent, "open-coding-tools");
   init(oct);
   if (stub) {
@@ -63,6 +104,20 @@ export function checkout(parent = tmp(), { stub, installed = true } = {}) {
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, "security"), "#!/bin/sh\nexit 44\n", { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "launchctl"), "#!/bin/sh\nexit 127\n", { mode: 0o755 });
+  if (approved) {
+    fs.writeFileSync(path.join(oct, "prep", "src", "approval.js"), `import fs from "node:fs";
+import path from "node:path";
+const parent = path.resolve(import.meta.dirname, "../../..");
+export async function checkoutApproval(repo) {
+  if (path.dirname(fs.realpathSync(repo)) === parent && path.basename(repo) !== "open-coding-tools") return null;
+  return { exit: 3, code: "checkout-approval-required", message: "not a fixture kitchen" };
+}
+`);
+    if (!stub) {
+      copyFixture(parent);
+      useFixtureCopy(oct);
+    }
+  }
   commit(oct);
   return { parent, oct };
 }

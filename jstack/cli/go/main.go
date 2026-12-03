@@ -72,7 +72,7 @@ func main() {
 }
 
 func dispatch(args []string) int {
-	const usage = "usage: jstack {sync,check,hooks,orders,trail,formal,results,mascot,integrate,card,station,canvas,commit,doc,line-check} ..."
+	const usage = "usage: jstack {init,launch,sync,check,hooks,orders,trail,formal,results,mascot,integrate,card,station,canvas,commit,doc,line-check} ..."
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -81,6 +81,10 @@ func dispatch(args []string) int {
 	case "--help", "-h":
 		fmt.Println(usage)
 		return 0
+	case "init":
+		return runInitCLI(args[1:])
+	case "launch":
+		return initLaunch(args[1:])
 	case "sync", "check", "hooks":
 		return runCopyCLI(args)
 	case "orders":

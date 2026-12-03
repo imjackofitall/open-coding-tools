@@ -1,5 +1,5 @@
 // Tests for jstack sync, check and hooks, and bin/dash init and config. Run: bun test jstack/cli/
-// Uses a small fixture jstack in .scratch/test/j7/; "the real display" syncs the real one into a throwaway repo there.
+// Uses a disposable fixture tree; the display tests sync the real source into a temporary kitchen.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -8,8 +8,9 @@ import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import fs from "node:fs";
 import path from "node:path";
-import { beforeEach, describe, test } from "node:test";
+import { after, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { copyFixture } from "../../prep/test/helpers.js";
 import { publicOf } from "../dashboard/core/cards/proof.ts";
 import { nativeTool } from "./entry.ts";
 import { q } from "./quote.ts";
@@ -18,12 +19,18 @@ const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
 const NATIVE = nativeTool("jstack", JSTACK);
 const J = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const ROOT = path.dirname(J);
-const TMP = path.join(ROOT, ".scratch", "test", "j7");
+const TEST_DIR = path.join(ROOT, ".scratch", "test");
+fs.mkdirSync(TEST_DIR, { recursive: true });
+const FIXTURE = fs.mkdtempSync(path.join(TEST_DIR, "j7-"));
+const TMP = path.join(FIXTURE, "cases");
+let copier: string | undefined;
+after(() => fs.rmSync(FIXTURE, { recursive: true, force: true }));
 
 function run(...args: string[]) {
   const p = args[0] === "card"
     ? spawnSync(process.execPath, ["--no-install", "--no-env-file", JSTACK, ...args, "--json"], { encoding: "utf8", timeout: 30_000 })
-    : spawnSync(NATIVE, [...args, "--json"], { encoding: "utf8", timeout: 30_000 });
+    : spawnSync(args[0] === "sync" || args[0] === "hooks" ? (copier ??= copyFixture(FIXTURE)) : NATIVE,
+        [...args, "--json"], { encoding: "utf8", timeout: 30_000 });
   assert.ok(p.stdout, p.error?.message ?? p.stderr);
   const env = JSON.parse(p.stdout);
   assert.equal(env.exit, p.status, JSON.stringify(env));

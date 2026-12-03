@@ -34,15 +34,19 @@ Run `jstack canvas tidy` from your terminal to close finished cooks in one batch
 
 Of the harness: the kitchen rules and skills from the repo (`AGENTS.md`, `worker.md`), so every cook follows the same ones; the kitchen's hooks, or an equivalent guard, before a tool runs; a model per cook, because a small slice doesn't need the largest model; and the station's sandbox.
 
-A kitchen names the commands that start its executive chef and cooks in `kitchen.config`'s `[team]`. jstack names neither layer, only what each must do.
+Managed sessions run on this Mac in Docker Desktop, in a pinned image with no external network, host mounts or credentials. The Mac's omp gateway sends inference requests to the approved provider and model through a private pipe. It does not give the guest an API key or offer a general-purpose proxy.
 
-In Nodeterm **Settings → Agents**, add a custom agent based on OpenCode with launch command `bun jstack/executive-chef/open-cook.ts --start` (use `kitchen/` if that's where jstack is installed), set `[team] cook_agent` to its ID, then change only `[team] cook` to switch the CLI that receives `@<brief-file>`.
+Install `jstack` and the pinned `omp` in `~/Library/Application Support/jstack/bin/` and create its sibling `grants/` directory as your login user. Do not use `sudo`. Set your Nodeterm cook profile to the absolute path to the installed `jstack` in single quotes, followed by ` launch cook`.
+
+In the main checkout, use `jstack init --image sha256:… --cook-agent <id> --model <provider/model> --owner <dashboard-keychain-account>`. The grant is signed with the existing dashboard owner key. Allow the Keychain request once, never choose Always Allow. The approval protects the runner from unapproved checkouts and confined agents, not from arbitrary software running as your Mac account.
+
+Use `jstack launch chef <brief-path>` from the approved main checkout. `open-cook` passes the installed launcher directly to Nodeterm, so a cached agent profile cannot select a different command. It uses the same launcher headlessly. Review the patch under `.scratch/` before applying it. `jstack init --remove` cancels sessions and removes approval. Use `prep undo` first to undo a Prep run; revoking approval does not roll back commits or delete work.
 
 ## Phone pushes
 
 Your phone buzzes only when you're needed. Cooks never notify you. The executive chef does for a question, a sign-off, or an order done or blocked, and never to remind you of one you haven't answered.
 
-nodeterm pushes every time a session finishes a turn or waits on you, and its switches cover the whole machine, so ten omp sessions buzzed my phone ten times in a few minutes. jstack's omp bridge, `jstack/runtimes/omp/nodeterm-status.ts`, sorts pushes by who's asking. A cook (`COOK_SLICE` set) never reaches the phone. Any other omp session in a folder with `kitchen.config` counts as the executive chef, and reaches it with its questions, tools waiting for your approval, and an order it says is done or blocked. An omp session anywhere else behaves as it always did.
+Nodeterm's switches cover the whole machine. The omp bridge, `jstack/runtimes/omp/nodeterm-status.ts`, enables kitchen notifications only in an owner-approved Mac checkout or its linked stations. Cooks do not send kitchen notifications. Without approval a session keeps ordinary Nodeterm status and never gets `tell_chef`.
 
 The executive chef says an order is done or blocked with its `tell_chef` tool: the order's name, `done` or `blocked`, and one line for your lock screen. A turn that ends without it reaches no phone. Only the chef's own session has the tool; its subagents report back to it. nodeterm's own settings still apply on top: keep `mobilePushDone` on, or an order's "done" never arrives.
 

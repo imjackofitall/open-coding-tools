@@ -29,6 +29,7 @@ import {
   type Shell,
   sentBrief,
   settle,
+  startAlone,
   startCook,
   type Want,
   unsaid,
@@ -350,7 +351,7 @@ function shell(showsOn: number | null) {
   const sh: Shell = {
     run: (c) => {
       calls.push(c.join(" "));
-      return c[0] === "open-agent" ? `opened 1 agent(s): term-mx50aaaa-0000000${++opened}\n` : "ok\n";
+      return c[0] === "open-terminal" ? `opened 1 terminal(s): term-mx50aaaa-0000000${++opened}\n` : "ok\n";
     },
     ps: () => (++looks === showsOn ? parsePs(PS) : []),
     sleep: (ms) => {
@@ -360,13 +361,13 @@ function shell(showsOn: number | null) {
   };
   return { sh, calls, looks: () => looks, waited: () => t };
 }
-const tries = (n: number) => ["open-agent", `--request-id=r-${n}`];
+const tries = (n: number) => ["open-terminal", `--request-id=r-${n}`];
 
 test("COOK-2 a cook that shows on the second look is taken", () => {
   const s = shell(2);
   const mine = new Set<string>();
   assert.equal(startCook(s.sh, tries, SENT_IR1, mine).node, "term-mx50aaaa-00000001");
-  assert.deepEqual(s.calls, ["open-agent --request-id=r-1"]);
+  assert.deepEqual(s.calls, ["open-terminal --request-id=r-1"]);
   assert.deepEqual([s.looks(), s.waited()], [2, START.every]);
   assert.ok(mine.has("term-mx50aaaa-00000001"));
 });
@@ -374,7 +375,7 @@ test("COOK-2 a cook that shows on the second look is taken", () => {
 test("COOK-2 a cook that never starts has its window closed, one more try, then a loud failure", () => {
   const s = shell(null);
   assert.throws(() => startCook(s.sh, tries, SENT_IR1, new Set()), /no cook started on \/k\/\.scratch\/orchestration\/sent\/IR1\.md within 30 s, in either of two windows; both are closed/);
-  assert.deepEqual(s.calls, ["open-agent --request-id=r-1", "close --node=term-mx50aaaa-00000001", "open-agent --request-id=r-2", "close --node=term-mx50aaaa-00000002"]);
+  assert.deepEqual(s.calls, ["open-terminal --request-id=r-1", "close --node=term-mx50aaaa-00000001", "open-terminal --request-id=r-2", "close --node=term-mx50aaaa-00000002"]);
   // 30 s for each window, never less.
   assert.equal(s.waited(), 2 * START.wait);
 });
@@ -388,52 +389,24 @@ test("the cook is found by its brief as sent, not by another kitchen's brief who
 });
 
 test("COOK-4 with no nodeterm the cook runs in the background, its output logged in the station", () => {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "alone-")));
-  const root = path.join(tmp, "k");
-  // HOME has no nodeterm under it, so there is no canvas.
-  const home = path.join(tmp, "home");
+  const station = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "alone-")));
+  const broker = path.join(station, "fixture-broker");
+  const started = path.join(station, ".scratch", "started");
   let pid = 0;
   try {
-    fs.mkdirSync(root);
-    fs.mkdirSync(home);
-    const git = (...a: string[]) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8" });
-    git("init", "-q", "-b", "main");
-    for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"], ["maintenance.auto", "false"]]) git("config", k, v);
-    fs.writeFileSync(path.join(root, ".gitignore"), ".scratch/\n.stations/\nkitchen.config\n");
-    // The Ready card the cook works.
-    fs.cpSync(fileURLToPath(new URL("../cli/fixtures/kitchen/.plans/", import.meta.url)), path.join(root, ".plans"), { recursive: true });
-    fs.mkdirSync(path.join(root, ".plans/menus"));
-    fs.writeFileSync(path.join(root, ".plans/menus/MKT001-kitchen-and-team-order.md"), "# Kitchen and team\n");
-    git("add", "-A");
-    git("commit", "-q", "--no-verify", "-m", "the kitchen");
-    // The cook: says what it got, and stays long enough to be seen.
-    const cook = path.join(tmp, "cook.sh");
-    fs.writeFileSync(cook, '#!/bin/sh\necho "cook got $*"\nsleep 30\n', { mode: 0o755 });
-    fs.writeFileSync(path.join(root, "kitchen.config"), `[paths.shared]\ntodos = "work/todos"\n[team]\ncook_agent = "jstack-cook"\ncook = "${cook}"\n`);
-    fs.writeFileSync(path.join(tmp, "b.md"), 'Owns: a.ts.\nReader: a kitchen with no canvas\nChef: "a kitchen that is actually working"\n');
-    fs.writeFileSync(path.join(tmp, "c.ts"), "export {};\n");
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("open-cook.ts", import.meta.url)), "AL1", "--card", "PS-13", "--brief", "../b.md", "--check", "../c.ts", "--area", "Probe", "--title", "x"], {
-      cwd: root,
-      encoding: "utf8",
-      env: { ...process.env, HOME: home },
+    fs.writeFileSync(broker, [
+      "#!/bin/sh", 'test "$#" -eq 2 && test "$1 $2" = "launch cook" || exit 2',
+      'printf "running in %s\\n" "$PWD"', 'echo "$$" > .scratch/started', "exec /bin/sleep 15",
+    ].join("\n"), { mode: 0o755 });
+    const cook = startAlone({ station, sent: "brief.md" }, broker, () => {
+      if (!fs.existsSync(started)) return;
+      pid = Number(fs.readFileSync(started, "utf8").trim());
+      if (pid) return { pid, args: "fixture-broker launch cook", start: 0 };
     });
-    pid = Number(/^cook +pid (\d+)/m.exec(r.stdout)?.[1] ?? 0);
-    assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /in the background: no nodeterm here, so no canvas window/);
-    assert.match(r.stdout, /^card +PS-13: took the card$/m);
-    assert.equal(fs.readFileSync(path.join(root, "work/orders/kitchen-and-team/checks/AL1.ts"), "utf8"), "export {};\n");
-    const log = path.join(root, ".stations/AL1", LOG);
-    assert.match(r.stdout, new RegExp(`^log +${log}$`, "m"));
-    const said = `cook got @${path.join(root, ".scratch/orchestration/sent/AL1.md")}`;
-    for (let i = 0; i < 50 && !fs.readFileSync(log, "utf8").includes(said); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-    assert.equal(fs.readFileSync(log, "utf8"), `${said}\n`);
-    // A check run from the station root finds the main checkout's orchestration files by their usual path.
-    assert.equal(fs.realpathSync(path.join(root, ".stations/AL1/.scratch/orchestration/sent/AL1.md")), path.join(root, ".scratch/orchestration/sent/AL1.md"));
-    // The log is git-ignored, so the station stays clean for the cook's own commits.
-    assert.equal(spawnSync("git", ["-C", path.join(root, ".stations/AL1"), "status", "--porcelain"], { encoding: "utf8" }).stdout, "");
+    assert.equal(cook.pid, pid);
+    assert.equal(fs.readFileSync(path.join(station, LOG), "utf8"), `running in ${station}\n`);
   } finally {
-    // open-cook started it as the leader of its own process group: this takes its sleep too.
     if (pid) process.kill(-pid);
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(station, { recursive: true, force: true });
   }
 });

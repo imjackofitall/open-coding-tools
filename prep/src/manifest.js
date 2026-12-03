@@ -4,6 +4,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { checkoutApproval } from "./approval.js";
 import { capture, Log, Runner, shq } from "./run.js";
 import { porcelain, toplevel } from "./probes.js";
 import { commands, OMP_EXTENSIONS, plist } from "./steps.js";
@@ -275,6 +276,10 @@ export async function undo(flags, events, which) {
   for (const p of act.extra) say(`delete ${p}${fs.statSync(path.join(repo, p)).isDirectory() ? "/" : ""}, which the run made`);
   for (const p of act.kept) say(`keep ${p}: edited since the run`, "warn");
   if (flags.dryRun) return end(0, "dry run: nothing undone");
+  if (m.route === "kitchen") {
+    const refused = await checkoutApproval(repo);
+    if (refused) return fail(refused.exit, refused.message, refused.fix);
+  }
   const go = await events.ask({ id: "undo", n: 1, text: `Undo run ${m.id}?`, choices: [{ value: true, label: "yes" }, { value: false, label: "no" }], default: true });
   if (!go) return end(0, "left as it is");
 

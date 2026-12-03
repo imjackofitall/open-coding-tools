@@ -1,0 +1,130 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"syscall"
+	"time"
+)
+
+const initLocalHome = "Library/Application Support/jstack"
+const initKeychainService = "jstack dash owner"
+
+var initKeychainAccount = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_. -]{0,127}$`)
+
+type initHost struct {
+	Home, Executable, OMP, Grants string
+	Owner                         uint32
+}
+
+func initHostPaths() (initHost, error) {
+	var h initHost
+	if runtime.GOOS != "darwin" || os.Getuid() == 0 || os.Geteuid() != os.Getuid() {
+		return h, errors.New("use jstack as your normal login user on the Mac, never with sudo")
+	}
+	account, err := user.Current()
+	if err != nil {
+		return h, err
+	}
+	base := filepath.Join(account.HomeDir, initLocalHome)
+	return initHost{account.HomeDir, filepath.Join(base, "bin", "jstack"), filepath.Join(base, "bin", "omp"), filepath.Join(base, "grants"), uint32(os.Getuid())}, nil
+}
+
+// This rejects checkout-relative paths, symlinks and files writable by another
+// user. It does not pretend to isolate other host processes with the same UID.
+func (h initHost) local(path string, directory bool) error {
+	for p := path; ; p = filepath.Dir(p) {
+		st, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		uid := st.Sys().(*syscall.Stat_t).Uid
+		if (p == path && uid != h.Owner) || (uid != 0 && uid != h.Owner) || st.Mode().Perm()&0022 != 0 ||
+			((p != path || directory) && !st.IsDir()) || (p == path && !directory && !st.Mode().IsRegular()) {
+			return fmt.Errorf("%s must be owned by you and not writable by other users", path)
+		}
+		if p == "/" {
+			return nil
+		}
+	}
+}
+
+func initInstalled() (initHost, error) {
+	h, err := initHostPaths()
+	if err != nil {
+		return h, err
+	}
+	exe, err := os.Executable()
+	if err != nil || exe != h.Executable || h.local(h.Executable, false) != nil {
+		return h, fmt.Errorf("use your installed launcher at %s, not a copy in a checkout or guest", h.Executable)
+	}
+	return h, nil
+}
+
+func (h initHost) cookProfile(id string) error {
+	// Nodeterm invokes profiles by ID. A profile edited since init is not
+	// authority to run a different command on the host.
+	settings := filepath.Join(h.Home, "Library", "Application Support", "node-terminal", "settings.json")
+	b, err := os.ReadFile(settings)
+	if err != nil {
+		return fmt.Errorf("read Nodeterm cook profile: %w", err)
+	}
+	var file struct {
+		CustomAgents []struct {
+			ID        string `json:"id"`
+			LaunchCmd string `json:"launchCmd"`
+		} `json:"customAgents"`
+	}
+	if err := json.Unmarshal(b, &file); err != nil {
+		return fmt.Errorf("read Nodeterm cook profiles: %w", err)
+	}
+	command := shellQuote(h.Executable) + " launch cook"
+	found := false
+	for _, profile := range file.CustomAgents {
+		if profile.ID != id {
+			continue
+		}
+		if found || profile.LaunchCmd != command {
+			return fmt.Errorf("set the single Nodeterm profile %q to launch exactly: %s", id, command)
+		}
+		found = true
+	}
+	if !found {
+		return fmt.Errorf("set Nodeterm profile %q to launch exactly: %s", id, command)
+	}
+	return nil
+}
+
+func (h initHost) ownerSign(account string, public ed25519.PublicKey, grant []byte) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/bin/security", "find-generic-password", "-s", initKeychainService, "-a", account, "-w")
+	cmd.Dir = h.Home
+	cmd.Env = []string{"HOME=" + h.Home, "PATH=/usr/bin:/bin", "LC_ALL=C"}
+	secret, err := cmd.Output()
+	defer clear(secret)
+	if err != nil || len(secret) != 2*ed25519.SeedSize+1 || secret[len(secret)-1] != '\n' {
+		return nil, errors.New("owner key unavailable: approve the macOS Keychain prompt with Allow, not Always Allow")
+	}
+	var seed [ed25519.SeedSize]byte
+	defer clear(seed[:])
+	if _, err := hex.Decode(seed[:], secret[:len(secret)-1]); err != nil {
+		return nil, errors.New("the Keychain item is not a jstack owner key")
+	}
+	key := ed25519.NewKeyFromSeed(seed[:])
+	defer clear(key)
+	if !key.Public().(ed25519.PublicKey).Equal(public) {
+		return nil, errors.New("the Keychain item does not match this checkout's owner key")
+	}
+	return ed25519.Sign(key, grant), nil
+}

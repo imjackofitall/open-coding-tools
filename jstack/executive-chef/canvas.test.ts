@@ -4,7 +4,7 @@
 // window moved, or a label the canvas cuts. Pure parts read from a real `list --geometry on`, and the CLI against a
 // stand-in nodeterm that answers as the real one does.
 import assert from "node:assert/strict";
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -158,17 +158,9 @@ test("CANVAS-1 a call that moves a node open-cook did not make fails naming it",
 // group, as nodeterm does, and refuses every place once `refuse-place` exists. Its home is a git checkout holding
 // open-cook's records, as a kitchen's main checkout does, and tidy runs there.
 const EMPTY = "group-empty-00000001";
-const OPENED = "term-fakelaunch-00000001";
 const STAND_IN = `echo "$*" >>"$HOME/calls"
 case "$1" in
   list) cat "$HOME/list" ;;
-  open-agent)
-    [ "$#" = 6 ] && [ "$2" = "--agent=jstack-cook" ] && [ "$4" = "--group=${DOCS}" ] && [ "$6" = "--run-now" ] || exit 2
-    (cd "\${3#--cwd=}" && "$TEST_RUNTIME" "$TEST_OPEN_COOK" --start) <"$HOME/input" >"$HOME/agent-out" 2>"$HOME/agent-err"
-    printf '%s\\n' "$?" >"$HOME/agent-status"
-    printf '123 Tue Dec  1 12:19:12 2026 cook @%s/.scratch/orchestration/sent/Launch.md\\n' "$PWD" >"$HOME/ps-rows"
-    echo "${OPENED} [terminal] Cook @ 2232,1958 1028×1100 in ${DOCS}" >>"$HOME/list"
-    echo "opened 1 agent session(s): ${OPENED}" ;;
   open-terminal) echo "cook should open as an agent" >&2; exit 2 ;;
   rename)
     awk -v id="\${2#--node=}" -v title="\${3#--title=}" '$1 == id { sub(/] .* @ /, "] " title " @ ") } { print }' "$HOME/list" >"$HOME/next" &&
@@ -230,123 +222,32 @@ function tidyWith(list: string, refusePlace = false, options: {
   }
 }
 
-function withCook(cook: string, use: (home: string, root: string, open: () => SpawnSyncReturns<string>) => void, agent = 'cook_agent = "jstack-cook"') {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cook canvas's-")));
+test("KT-3 an unapproved checkout is refused before a cook touches Git or Nodeterm", () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "unapproved-cook-")));
   try {
-    const root = path.join(home, "kitchen");
-    const write = (p: string, text: string, mode?: number) => {
-      const file = path.join(home, p);
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, text, { mode });
-    };
-    const git = (...a: string[]) => {
-      const r = spawnSync("git", ["-C", root, ...a], { encoding: "utf8" });
-      assert.equal(r.status, 0, r.stderr);
-    };
-    write("kitchen/.gitignore", ".scratch/\n.stations/\n");
-    fs.cpSync(fileURLToPath(new URL("../cli/fixtures/kitchen/.plans/", import.meta.url)), path.join(root, ".plans"), { recursive: true });
-    git("init", "-q", "-b", "main");
-    git("config", "user.name", "test");
-    git("config", "user.email", "test@example.invalid");
-    git("add", "-A");
-    git("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "kitchen");
-    write("kitchen/kitchen.config", `[paths.shared]\ntodos = "work/todos"\n[team]\n${agent}\ncook = "${cook}"\ncook_env = ["COOK_SLICE", "COOK_CHECK", "COOK_ORCH", "COOK_EVENTS", "COOK_TODOS"]\n`);
-    write("kitchen/brief.md", 'Owns: board.ts\nReader: the chef\nChef: "Read $this exactly"\n\nKeep the `ticks` and "quotes".\n');
-    write("kitchen/a check.ts", "console.log(process.cwd());\n");
-    write("kitchen/.scratch/orchestration/nodes/DC1.json", JSON.stringify(RECORDS[1]));
-    write("Library/Application Support/node-terminal/canvas-control/nodeterm.sh", STAND_IN);
-    write("list", `${LIST}\n`);
-    write("input", "from stdin\n");
-    write("ps", '#!/bin/sh\nif [ -f "$HOME/ps-rows" ]; then cat "$HOME/ps-rows"; fi\n', 0o755);
-    for (const name of ["omp", "claude"]) write(name, '#!/bin/sh\nexec "$TEST_RUNTIME" "$HOME/agent.ts" "${0##*/}" "$@"\n', 0o755);
-    write("agent.ts", `import fs from "node:fs";
-import { execFileSync } from "node:child_process";
-const [agent, ...args] = process.argv.slice(2);
-const brief = fs.readFileSync(args.at(-1)!.slice(1), "utf8");
-const { COOK_CHECK, COOK_SLICE, COOK_ORCH, COOK_EVENTS, COOK_TODOS } = process.env;
-const env = { COOK_SLICE, COOK_ORCH, COOK_EVENTS, COOK_TODOS };
-const checked = execFileSync("bash", ["-c", COOK_CHECK!], { cwd: "/", encoding: "utf8" }).trimEnd();
-console.log(JSON.stringify({ agent, args, brief, env, checked, input: fs.readFileSync(0, "utf8") }));
-console.error("from stderr");
-process.exit(17);
-`);
-    const launcher = fileURLToPath(new URL("open-cook.ts", import.meta.url));
-    use(home, root, () => spawnSync(process.execPath, [
-      launcher, "Launch", "--card", "PS-13", "--brief", "brief.md", "--check", "a check.ts",
-      "--area", "Docs", "--title", "Cook docs", "--order", "test",
-    ], {
-      cwd: root, encoding: "utf8", timeout: 10_000,
-      env: {
-        ...process.env, HOME: home, PATH: `${home}:${process.env.PATH}`, NODETERM_NODE_ID: "",
-        COOK_SLICE: "parent", COOK_CHECK: "false", COOK_ORCH: "parent", COOK_EVENTS: "parent", COOK_TODOS: "parent",
-        TEST_RUNTIME: process.execPath, TEST_OPEN_COOK: launcher,
-      },
-    }));
+    const git = spawnSync("/usr/bin/git", ["init", "-q", "--template=", root], { encoding: "utf8" });
+    assert.equal(git.status, 0, git.stderr);
+    fs.writeFileSync(path.join(root, "kitchen.config"), '[team]\ncook = "not-an-approved-command"\n');
+    fs.writeFileSync(path.join(root, "brief.md"), "Owns: board.ts\nReader: the chef\nChef: \"Review the board\"\n");
+    fs.writeFileSync(path.join(root, "check.ts"), "");
+    const open = fileURLToPath(new URL("open-cook.ts", import.meta.url));
+    const result = spawnSync(process.execPath, [
+      open, "Launch", "--card", "PS-13", "--brief", "brief.md", "--check", "check.ts", "--area", "Docs", "--title", "Review docs",
+    ], { cwd: root, encoding: "utf8", env: { ...process.env, HOME: root } });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /user-owned jstack|approve this checkout|checkout approval/);
+    assert.equal(fs.existsSync(path.join(root, ".stations")), false);
+    assert.equal(fs.existsSync(path.join(root, ".scratch")), false);
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
   }
-}
-
-for (const [agent, flags] of [["omp", "--auto-approve"], ["claude", "--"]]) {
-  test(`KT-2 agent agnostic: ${agent} gets the saved brief and environment`, () => {
-    withCook(`${agent} ${flags}`, (home, root, open) => {
-      const r = open();
-      assert.equal(r.status, 0, r.stderr || r.error?.message);
-      assert.match(r.stdout, /^card +PS-13: took the card$/m);
-      const orch = path.join(root, ".scratch/orchestration");
-      const station = path.join(root, ".stations/Launch");
-      const sent = path.join(orch, "sent/Launch.md");
-      const brief = fs.readFileSync(sent, "utf8");
-      assert.equal(fs.readFileSync(path.join(root, "work/orders/test/briefs/Launch.md"), "utf8"), brief);
-      const receipt = JSON.parse(fs.readFileSync(path.join(home, "agent-out"), "utf8"));
-      assert.deepEqual(receipt, {
-        agent,
-        args: [flags, `@${sent}`],
-        brief,
-        env: {
-          COOK_SLICE: "Launch", COOK_ORCH: orch,
-          COOK_EVENTS: path.join(orch, "events"), COOK_TODOS: path.join(root, "work/todos"),
-        },
-        checked: station,
-        input: "from stdin\n",
-      });
-      assert.equal(fs.readFileSync(path.join(home, "agent-err"), "utf8"), "from stderr\n");
-      assert.equal(fs.readFileSync(path.join(home, "agent-status"), "utf8"), "17\n");
-      assert.ok(!fs.existsSync(path.join(station, ".scratch/cook.sh")));
-      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(orch, "nodes/Launch.json"), "utf8")), {
-        slice: "Launch", node: OPENED, title: "Cook docs", frame: DOCS,
-      });
-      const canvas = parseList(fs.readFileSync(path.join(home, "list"), "utf8"));
-      assert.deepEqual(canvas.filter((n) => n.id !== OPENED), parseList(LIST));
-      assert.deepEqual(canvas.find((n) => n.id === OPENED), {
-        id: OPENED, kind: "terminal", title: "Cook docs", x: 2232, y: 1958, w: 1028, h: 1100, parent: DOCS,
-      });
-    });
-  });
-}
-
-test("KT-2 missing cook_agent explains the one-time setup and makes nothing", () => {
-  withCook("omp", (home, root, open) => {
-    const r = open();
-    assert.equal(r.status, 3, r.stderr);
-    assert.match(r.stderr, /cook_agent is missing.*Settings.*bun jstack\/executive-chef\/open-cook\.ts --start/);
-    assert.ok(!fs.existsSync(path.join(root, ".stations")));
-    assert.ok(!fs.existsSync(path.join(home, "calls")));
-  }, "");
 });
 
-test("KT-2 --start refuses a detached station even with a saved launch", () => {
-  withCook("omp", (home, root, open) => {
-    const launched = open();
-    assert.equal(launched.status, 0, launched.stderr || launched.error?.message);
-    const cwd = path.join(root, ".stations/Launch");
-    assert.equal(spawnSync("git", ["switch", "--detach"], { cwd }).status, 0);
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("open-cook.ts", import.meta.url)), "--start"], {
-      cwd, encoding: "utf8", env: { ...process.env, HOME: home },
-    });
-    assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, /must run in \.stations\/<slice> on branch slice\/<slice>/);
-  });
+test("KT-3 the old repo-relative --start profile refuses rather than starting a shell", () => {
+  const open = fileURLToPath(new URL("open-cook.ts", import.meta.url));
+  const r = spawnSync(process.execPath, [open, "--start"], { encoding: "utf8" });
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stderr, /Application Support\/jstack\/bin\/jstack' launch cook/);
 });
 
 test("tidy on the canvas as it is now arranges each of open-cook's areas, each between two lists, and moves no frame", () => {

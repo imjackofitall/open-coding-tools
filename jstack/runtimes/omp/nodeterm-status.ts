@@ -3,8 +3,8 @@
 //
 // nodeterm turns hook events into a node's canvas state, and every move into "done" or "needs you" into a phone
 // push. Its switches for that are machine-wide, so the sorting happens here, by who the session is:
-//   cook     a session with COOK_SLICE: shows working on the canvas, never pushes.
-//   chef     the executive chef, any other session in a kitchen (a folder with kitchen.config): pushes only when
+//   cook     a kitchen session with COOK_SLICE: shows working on the canvas, never pushes.
+//   chef     any other session in a kitchen's own checkout or station: pushes only when
 //            it asks, needs an approval, or says with tell_chef that an order is done or blocked.
 //   plain    anything else: exactly as nodeterm's own omp bridge did.
 // policy() is the pure core and is tested; the default export is the shell that reads omp's events and posts.
@@ -15,11 +15,12 @@
 //
 // Inert outside nodeterm: no NODETERM_NODE_ID in the env means no poster.
 
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { ownerJstack } from "../../cli/entry.ts";
 
 export type Role = "cook" | "chef" | "plain";
 export type Told = { order: string; outcome: "done" | "blocked"; note: string };
@@ -274,12 +275,22 @@ function makePoster(timeout: Timeout): Poster | null {
 	};
 }
 
-/** Whether `dir` or a folder above it holds kitchen.config. */
+// Requirement: PUSH-5 Kitchen status stops at the Git checkout boundary
+// The bridge SHALL use kitchen status only in the kitchen's checkout or its linked stations. An independent Git
+// root nested under a kitchen stays plain, even if the session inherited a cook's environment.
+// Scenario: WHEN omp starts in a nested independent repository with an outer kitchen THEN it offers no chef tool and posts ordinary status.
+// Relied on: PUSH-5 a nested Git checkout stays plain despite a parent kitchen and inherited cook settings
 function inKitchen(dir: string): boolean {
-	for (let d = path.resolve(dir); ; d = path.dirname(d)) {
-		if (fs.existsSync(path.join(d, "kitchen.config"))) return true;
-		if (path.dirname(d) === d) return false;
-	}
+	const env = { ...process.env };
+	for (const name of Object.keys(env)) if (name.startsWith("GIT_")) delete env[name];
+	const git = process.platform === "darwin" ? "/usr/bin/git" : "git";
+	const r = spawnSync(git, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd: dir, env, encoding: "utf8" });
+	if (r.status !== 0) return false;
+	const [root, common] = r.stdout.trimEnd().split("\n");
+	if (!root || !common || path.basename(common) !== ".git") return false;
+	const main = path.dirname(common);
+	return (root === main || path.dirname(root) === path.join(main, ".stations"))
+		&& fs.existsSync(path.join(main, "kitchen.config"));
 }
 
 function readPass(dir: string | undefined, slice: string): CookEvent | null | undefined {
@@ -312,11 +323,22 @@ export default function nodetermStatus(pi: Omp) {
 	bridge(pi, (ms) => AbortSignal.timeout(ms), promisify(execFile));
 }
 
-export function bridge(pi: Omp, timeout: Timeout, run: Run) {
+function ownerApproved(cwd: string): boolean {
+	try {
+		return spawnSync(ownerJstack(), ["init", "--status"], { cwd, env: {}, stdio: "ignore", timeout: 1000 }).status === 0;
+	} catch {
+		return false;
+	}
+}
+
+export function bridge(pi: Omp, timeout: Timeout, run: Run, approved = ownerApproved) {
 	const send = makePoster(timeout);
 	if (!send) return;
-	const { COOK_SLICE: slice, COOK_EVENTS: events } = process.env;
-	const who = role(slice, inKitchen(process.cwd()));
+	const cwd = process.cwd();
+	const kitchen = inKitchen(cwd) && approved(cwd);
+	const { COOK_SLICE, COOK_EVENTS: events } = process.env;
+	const slice = kitchen ? COOK_SLICE : undefined;
+	const who = role(slice, kitchen);
 
 	// Factories are rebound into every subagent / advisor / /tan session. Only the main session's turn boundaries
 	// are the node's; a child's approval still blocks the node.

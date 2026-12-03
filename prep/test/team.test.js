@@ -8,11 +8,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { Run } from "../src/flow.js";
-import { undo } from "../src/manifest.js";
 import { checkout, commit, git, gitState, kitchen, scripted, tree } from "./helpers.js";
 
-const { parent, oct } = checkout();
+const { parent, oct } = checkout(undefined, { approved: true });
+const { Run } = await import(path.join(oct, "prep/src/flow.js"));
+const { undo } = await import(path.join(oct, "prep/src/manifest.js"));
 const SKIP = [".git", ".scratch/prep"];
 
 const bin = path.join(parent, "stub-bin");

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { checkout, kitchen, prep, tmp } from "./helpers.js";
+import { checkout, gitState, kitchen, prep, tmp, tree } from "./helpers.js";
 
 // A jstack.ts whose dry run is fine and whose real sync does what STUB says.
 const STUB = String.raw`import { spawn } from "node:child_process";
@@ -41,7 +41,7 @@ if (how === "long") {
 }
 `;
 
-const { parent, oct } = checkout(tmp(), { stub: STUB });
+const { parent, oct } = checkout(tmp(), { stub: STUB, approved: true });
 
 const cases = [
   { how: "refused", exit: 3, code: "edited-in-place", fix: "cp kitchen/worker.md ../open-coding-tools/jstack/worker.md" },
@@ -112,6 +112,22 @@ test("PREP-4 a checkout without its packages stops at step 2 before anything is 
   }
   assert.deepEqual(fs.readdirSync(dir).sort(), [".git", "README.md"]);
   fs.rmSync(bare.parent, { recursive: true, force: true });
+});
+
+test("an unapproved kitchen write stops before creating a run or changing the checkout", async (t) => {
+  const unapproved = checkout(tmp(), { stub: STUB });
+  t.after(() => fs.rmSync(unapproved.parent, { recursive: true, force: true }));
+  const { parent, oct } = unapproved;
+  const dir = kitchen(parent, "unapproved");
+  const bin = path.join(parent, "fixture-bin");
+  fs.writeFileSync(path.join(bin, "jstack"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const before = { files: tree(dir), git: gitState(dir), source: tree(oct, [".git", "node_modules"]) };
+  const r = await prep(oct, ["--json", "--yes", "--repo", dir], { cwd: oct, env: { JSTACK_NATIVE_DIR: bin } });
+  assert.equal(r.exit, 3, r.out + r.err);
+  const result = JSON.parse(r.out);
+  assert.equal(result.errors[0]?.code, "checkout-approval-required", r.out);
+  assert.deepEqual({ files: tree(dir), git: gitState(dir), source: tree(oct, [".git", "node_modules"]) }, before);
+  assert.equal(fs.existsSync(path.join(dir, ".scratch")), false);
 });
 
 test.after(() => fs.rmSync(parent, { recursive: true, force: true }));
