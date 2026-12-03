@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import type { ViewProps } from "../../core/contract";
 import { Age, Empty, Missing } from "../../core/ui/ui";
-import { against, type Git, type Part } from "./index";
+import { against, type Git, type Part, type Worktree } from "./index";
 
 const STATE = { moved: "moved off the recorded commit", conflict: "in conflict", uninitialised: "not checked out", recorded: "at the recorded commit" } as const;
 const ORDER = { conflict: 0, moved: 1, uninitialised: 2, recorded: 3 } as const;
@@ -13,6 +13,67 @@ const ORDER = { conflict: 0, moved: 1, uninitialised: 2, recorded: 3 } as const;
 function Shown<T>({ part, children }: { part: Part<T>; children: (value: T) => ReactNode }) {
   if (part.ok) return <>{children(part.value)}</>;
   return part.pending ? <Empty>{part.why}</Empty> : <Missing file={part.command} why={part.why} />;
+}
+
+function WorktreeTable({ rows }: { rows: readonly Worktree[] }) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Folder</th>
+          <th scope="col">Branch</th>
+          <th scope="col" aria-sort="descending">Last commit</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((w) => (
+          <tr key={w.path}>
+            <td>
+              <span data-tip={w.path}>{w.name}</span>
+              {w.here && <strong> (this checkout)</strong>}
+              {w.locked && " (locked)"}
+              {w.prunable && " (prunable: its folder is gone)"}
+            </td>
+            <td>{w.branch ?? `detached at ${w.head.slice(0, 7)}`}</td>
+            <td>{w.committed === null ? "not read" : <Age since={w.committed} />}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const newestFirst = (a: Worktree, b: Worktree) => (b.committed ?? -1) - (a.committed ?? -1);
+
+function Worktrees({ rows }: { rows: readonly Worktree[] }) {
+  if (!rows.length) return <Empty>No worktrees.</Empty>;
+  const archive = `${rows[0]!.path}/.stations/archive/`;
+  const active: Worktree[] = [];
+  const archived: Worktree[] = [];
+  const detached: Worktree[] = [];
+  for (const w of rows) {
+    if (w.here) active.push(w);
+    else if (w.path.startsWith(archive)) archived.push(w);
+    else if (w.branch === null) detached.push(w);
+    else active.push(w);
+  }
+  return (
+    <>
+      {active.length > 0 ? <WorktreeTable rows={active.sort(newestFirst)} /> : <Empty>No branch checkouts.</Empty>}
+      {archived.length > 0 && (
+        <details>
+          <summary>Archived worktrees ({archived.length})</summary>
+          <WorktreeTable rows={archived.sort(newestFirst)} />
+        </details>
+      )}
+      {detached.length > 0 && (
+        <details>
+          <summary>Detached worktrees ({detached.length})</summary>
+          <WorktreeTable rows={detached.sort(newestFirst)} />
+        </details>
+      )}
+    </>
+  );
 }
 
 export default function GitView({ section: s }: ViewProps<Git>) {
@@ -69,31 +130,7 @@ export default function GitView({ section: s }: ViewProps<Git>) {
 
       <h2>Worktrees</h2>
       <Shown part={s.worktrees}>
-        {(wts) => (
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Folder</th>
-                <th scope="col">Branch</th>
-                <th scope="col">Last commit</th>
-              </tr>
-            </thead>
-            <tbody>
-              {wts.map((w) => (
-                <tr key={w.path}>
-                  <td>
-                    <span data-tip={w.path}>{w.name}</span>
-                    {w.here && <strong> (this checkout)</strong>}
-                    {w.locked && " (locked)"}
-                    {w.prunable && " (prunable: its folder is gone)"}
-                  </td>
-                  <td>{w.branch ?? `detached at ${w.head.slice(0, 7)}`}</td>
-                  <td>{w.committed === null ? "not read" : <Age since={w.committed} />}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        {(wts) => <Worktrees rows={wts} />}
       </Shown>
 
       <h2>Last commits</h2>

@@ -16,8 +16,8 @@ The kitchen's repository as git reports it, what needs the chef first:
 4. **Submodules**: each one's path and whether its checkout is at the commit the kitchen records,
    moved off it, not checked out, or in conflict. Moved and conflicted ones sort first.
 5. **Worktrees**: each one's folder name (its full path on hover), branch or detached commit, and the
-   age of its last commit. The checkout the display reads is marked "this checkout". Locked and
-   prunable worktrees are marked.
+   age of its last commit, newest first. The checkout the display reads is marked "this checkout".
+   Locked and prunable worktrees are marked. Archived stations and detached checkouts are collapsed separately.
 6. **Last commits**: the last 10 on the branch, with author and age.
 
 Badge: the uncommitted count; with a clean tree, `unpushed` when the branch is ahead; `failed` when
