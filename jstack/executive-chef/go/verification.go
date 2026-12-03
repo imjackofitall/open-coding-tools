@@ -96,7 +96,9 @@ func verifyReview(args []string) int {
 	if shown.Status != "review" || shown.Archived != "" {
 		return 0
 	}
-	if e := runIntegrationChecks(root, candidate.Slice, card, candidate.Head, shown.Acceptance, false); e != nil {
+	if e := runIntegrationChecks(root, candidate.Slice, card, candidate.Head, shown.Acceptance, false, func(check integrationCheck) result {
+		return testAt(root, check.Command, candidate.Head)
+	}); e != nil {
 		integrationSay(e.Message)
 		return 3
 	}
@@ -125,7 +127,7 @@ func (r verificationRun) publish(root string) error {
 	return os.Rename(f.Name(), filepath.Join(dir, r.Card+".json"))
 }
 
-func runIntegrationChecks(root, slice, card, head string, checks []integrationCheck, retry bool) *issue {
+func runIntegrationChecks(root, slice, card, head string, checks []integrationCheck, retry bool, runCheck func(integrationCheck) result) *issue {
 	if len(checks) == 0 {
 		return nil
 	}
@@ -187,7 +189,7 @@ func runIntegrationChecks(root, slice, card, head string, checks []integrationCh
 		run.Checks[c.ID] = verificationCheck{Command: c.Command, State: "running"}
 		publish()
 		integrationSay(fmt.Sprintf("check   %s: %s at %s", label, c.Command, integrationShort(head)))
-		r := testAt(root, c.Command, head)
+		r := runCheck(c)
 		output := integrationTrimEnd(r.output())
 		integrationSay(output)
 		state := "passed"

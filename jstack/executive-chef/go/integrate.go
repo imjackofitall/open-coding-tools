@@ -534,17 +534,10 @@ func integrate(args []string) int {
 				}
 				return testAt(root, command, head)
 			}
-			for _, c := range checks {
-				label := cardID + " " + c.ID
-				if strings.TrimSpace(c.Command) == "" {
-					return stop(3, "card-evidence", label+" has no command", "restore the accepted command for "+label+" on the board", nil)
-				}
-				integrationSay(fmt.Sprintf("check   %s: %s at %s", label, c.Command, integrationShort(head)))
-				r := runCheck(cardID, c.ID, c.Command)
-				integrationSay(integrationTrimEnd(r.output()))
-				if r.code != 0 {
-					return stop(3, "card-command-failed", fmt.Sprintf("%s at %s failed (exit %d): %s", label, integrationShort(head), r.code, c.Text), "cd "+q(s.Path)+" && "+c.Command, nil)
-				}
+			if e := runIntegrationChecks(root, s.Slice, cardID, head, checks, true, func(check integrationCheck) result {
+				return runCheck(cardID, check.ID, check.Command)
+			}); e != nil {
+				return stop(3, e.Code, e.Message, e.Fix, nil)
 			}
 			testedChecks = string(key)
 			integrationSay(fmt.Sprintf("test    %s at %s", command, integrationShort(head)))
