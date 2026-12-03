@@ -46,7 +46,7 @@ nodeterm pushes every time a session finishes a turn or waits on you, and its sw
 
 The executive chef says an order is done or blocked with its `tell_chef` tool: the order's name, `done` or `blocked`, and one line for your lock screen. A turn that ends without it reaches no phone. Only the chef's own session has the tool; its subagents report back to it. nodeterm's own settings still apply on top: keep `mobilePushDone` on, or an order's "done" never arrives.
 
-An omp cook says it's done by handing in its plate at the pass, an event file in the folder `COOK_EVENTS` names, because nodeterm's `--after` can't wait on it.
+An omp cook says it's done by handing in its plate at the pass, an event file in the folder `COOK_EVENTS` names, because nodeterm's `--after` can't wait on it. When the cook's session ends, the omp adapter turns that pass event into a Nodeterm outcome: success if it passed, failure with a note otherwise.
 
 Install it once per machine, from jstack's main checkout, not a station. It backs up the file there and points omp at jstack's copy:
 

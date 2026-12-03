@@ -37,6 +37,18 @@ test("role: COOK_SLICE makes a cook, a kitchen makes the chef, anything else is 
 	assert.equal(role("", false), "plain");
 });
 
+test("cook shutdown clears status and reports the pass verdict without a phone push", () => {
+	const clear = { agent: "copilot", payload: { hook_event_name: "SessionEnd", session_id: "s" } };
+	assert.deepEqual(policy("cook", true, "s", { kind: "shutdown", passed: true }), {
+		...clear, outcome: { status: "succeeded" },
+	});
+	assert.deepEqual(policy("cook", true, "s", { kind: "shutdown", passed: false }), {
+		...clear, outcome: { status: "failed", note: "The cook ended without a pass event." },
+	});
+	assert.equal(policy("cook", false, "s", { kind: "shutdown", passed: true }), null);
+	assert.deepEqual(policy("chef", true, "s", { kind: "shutdown" }), clear);
+});
+
 test("PUSH-2 an ask, an approval and tell_chef each push with their message", () => {
 	const ask = policy("chef", false, "s", { kind: "tool", ask: true, question: "Ship it?" });
 	assert.equal(pushes(ask), true);
@@ -114,7 +126,7 @@ function fakeOmp() {
 // Sets the bridge's env for one test, every NODETERM_* the caller leaves out cleared, so a real nodeterm around the
 // test run is never posted to. Returns the undo.
 function bridgeEnv(vars: Record<string, string | undefined>): () => void {
-	const keys = ["NODETERM_NODE_ID", "NODETERM_HOOK_PORT", "NODETERM_HOOK_SOCK", "NODETERM_HOOK_TOKEN", "NODETERM_HOOK_VERSION", "NODETERM_NODE_TOKEN_DIR", "NODETERM_HOOK_ENDPOINT", "COOK_SLICE"];
+	const keys = ["NODETERM_NODE_ID", "NODETERM_HOOK_PORT", "NODETERM_HOOK_SOCK", "NODETERM_HOOK_TOKEN", "NODETERM_HOOK_VERSION", "NODETERM_NODE_TOKEN_DIR", "NODETERM_HOOK_ENDPOINT", "COOK_SLICE", "COOK_EVENTS"];
 	const saved = keys.map((k) => [k, process.env[k]] as const);
 	for (const k of keys) {
 		if (vars[k] === undefined) delete process.env[k];
@@ -131,18 +143,21 @@ function bridgeEnv(vars: Record<string, string | undefined>): () => void {
 // nodeterm's hook endpoint in place of fetch: every post the bridge sends, as nodeterm reads it.
 function fakeNodeterm() {
 	const posts: Post[] = [];
+	const outcomes: Record<string, string>[] = [];
 	const real = globalThis.fetch;
 	globalThis.fetch = (async (url: string, init: RequestInit) => {
-		const payload = new URLSearchParams(String(init.body)).get("payload") ?? "{}";
-		posts.push({ agent: String(url).split("/hook/")[1] as Post["agent"], payload: JSON.parse(payload) });
+		const form = new URLSearchParams(String(init.body));
+		const route = new URL(url).pathname;
+		if (route === "/control/report-outcome") outcomes.push(Object.fromEntries(form));
+		else posts.push({ agent: route.split("/hook/")[1] as Post["agent"], payload: JSON.parse(form.get("payload") ?? "{}") });
 		return new Response("ok");
 	}) as typeof fetch;
-	return { posts, undo: () => void (globalThis.fetch = real) };
+	return { posts, outcomes, undo: () => void (globalThis.fetch = real) };
 }
 
 // Runs `body` as a session in a fresh kitchen, the bridge's env set and nodeterm faked. COOK_SLICE in `vars` makes
 // it a cook; without it, the kitchen's executive chef.
-async function inKitchen(vars: Record<string, string>, body: (posts: Post[]) => unknown) {
+async function inKitchen(vars: Record<string, string | undefined>, body: (posts: Post[], outcomes: Record<string, string>[]) => unknown) {
 	const kitchen = fs.mkdtempSync(path.join(os.tmpdir(), "nodeterm-status-"));
 	fs.writeFileSync(path.join(kitchen, "kitchen.config"), "");
 	const cwd = process.cwd();
@@ -150,7 +165,7 @@ async function inKitchen(vars: Record<string, string>, body: (posts: Post[]) => 
 	const nodeterm = fakeNodeterm();
 	process.chdir(kitchen);
 	try {
-		await body(nodeterm.posts);
+		await body(nodeterm.posts, nodeterm.outcomes);
 	} finally {
 		process.chdir(cwd);
 		nodeterm.undo();
@@ -198,6 +213,42 @@ test("PUSH-1 a cook run sends no push", () =>
 		assert.ok(posts.length > 0, "the bridge posted nothing");
 		assert.deepEqual(posts.filter(pushes), []);
 		assert.deepEqual(omp.tools, []);
+	}));
+
+test("OUTCOME-1 a cook shutdown reports success only for its own pass event", () =>
+	inKitchen({ COOK_SLICE: "KT4", COOK_EVENTS: "events" }, async (_posts, outcomes) => {
+		fs.mkdirSync("events");
+		fs.writeFileSync("events/Other.json", '{"key":"Other","result":"pass"}');
+		const cases = [
+			[undefined, "failed"],
+			['{"key":"KT4","result":"stuck"}', "failed"],
+			['{"key":"Other","result":"pass"}', "failed"],
+			['{"key":"KT4","result":"pass"}', "succeeded"],
+		] as const;
+		for (const [event, expected] of cases) {
+			if (event) fs.writeFileSync("events/KT4.json", event);
+			const omp = fakeOmp();
+			nodetermStatus(omp.pi);
+			await omp.fire("agent_end");
+			await omp.fire("session_shutdown", subCtx);
+			assert.deepEqual(outcomes, []);
+			await omp.fire("session_shutdown");
+			assert.deepEqual(outcomes.splice(0), [{
+				nodeId: "n1",
+				"arg.outcome": expected,
+				...(expected === "failed" ? { "arg.note": "The cook ended without a pass event." } : {}),
+			}]);
+		}
+	}));
+
+test("a cook outside Nodeterm sends no outcome", () =>
+	inKitchen({ NODETERM_NODE_ID: undefined, COOK_SLICE: "KT4", COOK_EVENTS: "events" }, async (posts, outcomes) => {
+		fs.mkdirSync("events");
+		fs.writeFileSync("events/KT4.json", '{"key":"KT4","result":"pass"}');
+		const omp = fakeOmp();
+		nodetermStatus(omp.pi);
+		await omp.fire("session_shutdown");
+		assert.deepEqual([posts, outcomes], [[], []]);
 	}));
 
 test("PUSH-2 only a question, an approval prompt, or tell_chef done or blocked pushes", () =>
@@ -260,7 +311,7 @@ test("PUSH-4 an unreachable or hung nodeterm delays a turn under 500 ms", { time
 	const server = net.createServer((s) => {
 		sockets.add(s);
 		s.on("data", (d) => {
-			posts += d.toString().split("POST /hook/copilot").length - 1;
+			posts += d.toString().match(/POST \/(?:hook\/copilot|control\/report-outcome) /g)?.length ?? 0;
 			arrived();
 		});
 	});
@@ -283,15 +334,15 @@ test("PUSH-4 an unreachable or hung nodeterm delays a turn under 500 ms", { time
 		for (const event of turnEvents)
 			assert.ok(await settled(omp.fire(event)), `${event} waited on a post nodeterm never answers`);
 		await until(4);
-		// The shutdown clear waits on its post until the hook timeout, and no longer.
+		// Shutdown waits on both the clear and the outcome, under the same timeout.
 		const shutdown = Promise.resolve(omp.fire("session_shutdown"));
-		await until(5);
+		await until(6);
 		assert.equal(await settled(shutdown), false, "the shutdown clear did not wait for its post");
 		assert.deepEqual(asked, Array(5).fill(HOOK_TIMEOUT_MS));
 		timeout.abort();
 		assert.equal(await Promise.race([shutdown.then(() => "cleared"), sleep(5_000, "held", { ref: false })]), "cleared");
 		// They were sent: nodeterm got every one, it just never answered.
-		assert.equal(posts, 5);
+		assert.equal(posts, 6);
 	} finally {
 		undo();
 		for (const s of sockets) s.destroy();

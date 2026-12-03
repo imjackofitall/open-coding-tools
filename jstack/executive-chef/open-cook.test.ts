@@ -98,6 +98,7 @@ test("every cook's brief ends with the same footer, whatever the coordinator wro
   const sent = sentBrief("Read jstack/worker.md first.\n\nFix the board.\n\n\n", "checks/OC1.sh");
   assert.ok(sent.startsWith("Read jstack/worker.md first.\n\nFix the board.\n\n---\n"));
   assert.ok(sent.endsWith(footer("checks/OC1.sh")));
+  assert.doesNotMatch(sent, /nodeterm|report-outcome/i);
   for (const line of [
     "- Read jstack/worker.md and jstack/craft.md first.",
     "- Commit in your station and do not push: the coordinator lands your work on main.",
