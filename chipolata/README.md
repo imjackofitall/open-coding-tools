@@ -76,3 +76,15 @@ Run this only with an authorised, already signed-in Chipolata profile and permis
 ```
 
 This runs two connected turns in a temporary synthetic workspace. It grants writes to one file, makes an edit that fails the authorised check, repairs it, checks the final saved bytes and confirms that a neighbouring file was untouched. It closes and reopens the session and checks the recorded edit, check and verification events. It uses the existing profile in place without copying credentials, starting browser sign-in or reading any real project. The smoke session remains in your normal session journal.
+
+## Supervised station smoke
+
+At source revision `fcafd78f4b`, live Codex through a saved ChatGPT profile ran against an isolated jstack fixture: 1 pass, with exact station commit `c894c13ca308057ab85e8f57181553ac755a3b0f` accepted and fixture `main` unchanged. The run reported 25,399 tokens per verified task; the test took 8.75 seconds.
+
+Reproduce only with pinned Bun and Codex already provisioned, a saved ChatGPT profile, and explicit operator authorisation:
+
+```sh
+CHIPOLATA_LIVE_STATION=1 bun --config=/dev/null --no-env-file --no-install test chipolata/host.test.ts --test-name-pattern "a coding session plates only after the real jstack commit"
+```
+
+No production card was taken because there were no Ready cards. This supervised smoke does not establish unattended release readiness.
