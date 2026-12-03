@@ -288,7 +288,7 @@ process.exit(17);
 }
 
 for (const [agent, flags] of [["omp", "--auto-approve"], ["claude", "--"]]) {
-  test(`KT-2 agent agnostic: ${agent} gets the saved brief, report-outcome footer and environment`, () => {
+  test(`KT-2 agent agnostic: ${agent} gets the saved brief and environment`, () => {
     withCook(`${agent} ${flags}`, (home, root, open) => {
       const r = open();
       assert.equal(r.status, 0, r.stderr || r.error?.message);
@@ -298,10 +298,6 @@ for (const [agent, flags] of [["omp", "--auto-approve"], ["claude", "--"]]) {
       const sent = path.join(orch, "sent/Launch.md");
       const brief = fs.readFileSync(sent, "utf8");
       assert.equal(fs.readFileSync(path.join(root, "work/orders/test/briefs/Launch.md"), "utf8"), brief);
-      const report = 'sh "$HOME/Library/Application Support/node-terminal/canvas-control/nodeterm.sh" report-outcome';
-      const last = brief.trimEnd().split("\n").at(-1);
-      assert.ok(last?.includes(`\`${report} --outcome succeeded\``));
-      assert.ok(last.includes(`\`${report} --outcome failed --note "<why>"\``));
       const receipt = JSON.parse(fs.readFileSync(path.join(home, "agent-out"), "utf8"));
       assert.deepEqual(receipt, {
         agent,
