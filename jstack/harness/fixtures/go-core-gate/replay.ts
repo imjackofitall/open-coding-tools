@@ -7,6 +7,7 @@ import path from "node:path";
 const source = process.env.JSTACK_ROOT ?? path.resolve(path.dirname(fs.realpathSync(process.argv[1])), "../../../..");
 const candidate = process.env.GO_CORE!;
 const native = process.env.JSTACK_NATIVE_DIR!;
+const measuring = process.argv[2] === "--speed";
 const production = process.argv[2] === "--production";
 const bun = process.execPath;
 const cli = path.join(source, "jstack/cli/jstack.ts");
@@ -41,15 +42,16 @@ function fixture(name: string, runtime: Runtime): Fixture {
   const root = path.join(work, name, runtime);
   const home = path.join(root, ".scratch/home");
   const bin = path.join(home, "bin");
-  const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GIT_|NODETERM_)/.test(key))),
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const key in env) if (/^(GIT_|NODETERM_)/.test(key)) delete env[key];
+  Object.assign(env, {
     HOME: home,
     PATH: `${bin}:${process.env.PATH}`,
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
     GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
-  };
+  });
   fs.mkdirSync(bin, { recursive: true });
   const put = (file: string, text: string, mode?: number) => save(path.join(root, file), text, mode);
   const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
@@ -457,6 +459,73 @@ const cases = [
   ["local-only landing, independent review, and red accepted command", integration],
 ] as const;
 
+const orders = [["Bun", "Go"], ["Go", "Bun"]] as const;
+function stats(samples: number[]) {
+  const sorted = samples.toSorted((a, b) => a - b);
+  const mid = sorted.length / 2;
+  return { samples, median: (sorted[mid - 1] + sorted[mid]) / 2, p90: sorted[Math.ceil(sorted.length * 0.9) - 1] };
+}
+
+function speed() {
+  const dir = process.env.COOK_ORCH || path.join(source, ".scratch/orchestration");
+  const evidence = path.join(dir, "mbt001");
+  const landing: { samples: { order: ["Bun", "Go"] | ["Go", "Bun"]; warmup: boolean; ms: Record<"Bun" | "Go", number> }[] } =
+    JSON.parse(fs.readFileSync(path.join(evidence, "finish-speed-landing-parity.json"), "utf8"));
+  const fixtures = { Bun: fixture("gate-speed", "Bun"), Go: fixture("gate-speed", "Go") };
+  for (const f of Object.values(fixtures)) {
+    f.begin();
+    seedNativeGate(f, 4);
+  }
+  // The parent of the cutover uses Node. 45b5c7a preserves its Bun port.
+  const baseline = fixtures.Bun.git("-C", source, "show", "45b5c7a27b4d65dca75dedc819dd7d7c4f275186:jstack/test.sh");
+  // Keep the native invariants checker fixed; only the gate driver is under test.
+  fixtures.Bun.put("jstack/test.sh", baseline.replace(
+    "bun jstack/invariants/invariants.ts --check", '"$JSTACK_NATIVE_DIR/invariants" --check',
+  ) + "\n");
+  const run = (runtime: "Bun" | "Go") => {
+    const f = fixtures[runtime];
+    const result = runtime === "Bun" ? f.run("bash", ["jstack/test.sh"], { native })
+      : f.run(path.join(native, "go-core"), ["test"], { native });
+    assert.deepEqual([result.status, result.stderr], [0, ""], result.stdout);
+    assert.match(result.stdout, /^PASS probe\/\*\.test\.ts:/m);
+    assert.match(result.stdout, /^PASS tsc --erasableSyntaxOnly:/m);
+    assert.match(result.stdout, /^PASS invariants --check:/m);
+    assert.deepEqual(fs.readdirSync(path.join(f.root, ".scratch/test/jstack")), []);
+    return result;
+  };
+  const expected = run("Bun").stdout;
+  assert.equal(run("Go").stdout, expected);
+  console.log(`Core gate green parity (exit 0, empty stderr):\n${expected.trimEnd()}`);
+  const measured: typeof landing.samples = [];
+  for (let i = 0; i < 23; i++) {
+    const order = orders[i % 2];
+    const ms = { Bun: 0, Go: 0 };
+    for (const runtime of order) {
+      const result = run(runtime);
+      assert.equal(result.stdout, expected, `${runtime}, pair ${i + 1}`);
+      ms[runtime] = result.ms;
+    }
+    if (i >= 3) measured.push({ order: [...order], warmup: false, ms });
+  }
+  const summarize = (name: string, pairs: typeof measured) => {
+    const misses: string[] = [];
+    const byOrder = Object.fromEntries(orders.map(([first]) => {
+      const order = `${first} first`;
+      const pair = pairs.filter(p => !p.warmup && p.order[0] === first);
+      assert.equal(pair.length, 10, `${name}, ${order}`);
+      const Bun = stats(pair.map(p => p.ms.Bun)), Go = stats(pair.map(p => p.ms.Go));
+      if (Go.median > 0.95 * Bun.median) misses.push(`${order}: Go median improved by less than 5%`);
+      if (Go.p90 >= 1.05 * Bun.p90) misses.push(`${order}: Go p90 regressed by at least 5%`);
+      console.log(`${name}, ${order} (median / p90 ms): Bun ${Bun.median.toFixed(2)} / ${Bun.p90.toFixed(2)}, Go ${Go.median.toFixed(2)} / ${Go.p90.toFixed(2)}`);
+      return [order, { Bun, Go }];
+    }));
+    return { name, selected: misses.length ? "Bun" : "Go", why: misses.join("; ") || "Go meets the median and p90 bar in both orders", orders: byOrder };
+  };
+  const operations = [summarize("integrate", landing.samples), summarize("test", measured)];
+  fs.writeFileSync(path.join(evidence, "orchestration-speed.json"), JSON.stringify({ operations }, null, 2) + "\n");
+  for (const op of operations) console.log(`${op.name}: ${op.selected} (${op.why})`);
+}
+
 function launchTimings(driver: "open-cook" | "integrate") {
   const ref = fixture(`${driver}-help`, "Bun");
   const go = fixture(`${driver}-help`, "Go");
@@ -484,6 +553,8 @@ try {
     console.log("installed gate: green, runtime and type failures, historical and native refs, argument failures, and no native open-cook");
     integration("Installed");
     console.log("installed integrate: independent review, red suite blocks landing, local landing leaves both remotes untouched");
+  } else if (measuring) {
+    speed();
   } else {
     for (const [i, [name, scenario]] of cases.entries()) {
       const order: Runtime[] = i % 2 ? ["Go", "Bun"] : ["Bun", "Go"];
