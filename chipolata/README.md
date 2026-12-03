@@ -36,6 +36,7 @@ Run `/auth` in the interactive terminal to connect your ChatGPT subscription. Fi
 
 By default the current directory is read-only. Use `--workspace DIR` to choose another directory. For a narrow write grant, repeat `--allow-write PATH` for workspace-relative file paths or directory paths ending in `/`. Alternatively, use `--write` to allow edits across the workspace. Do not use your home directory or any project that contains the installation or authentication profile. `NO_COLOR=1` selects a line-based display. `--version` prints the Chipolata version.
 
+Use `/job <objective>` to let Chipolata continue the same objective after a recoverable stop, up to three turns total.
 On panes at least 64 columns wide, a two-row Chipolata walks at the right of the status bar while Codex works, sits when Ready, and sleeps after 30 seconds idle. Typing wakes her. `REDUCE_MOTION=1` keeps the artwork still.
 
 The footer is the only place that shows current activity and cancellation. It switches to **Needs you** when sign-in is waiting for your browser. The composer stays empty while work is running. The footer shows the context token count and, when the model window is known, the percentage of that window used, rounded to a whole percent.

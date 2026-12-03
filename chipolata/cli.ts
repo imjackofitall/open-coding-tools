@@ -30,6 +30,7 @@ const commands = [
   ["/edit", "PATH#TAG FIRST-LAST", "Replace shown lines; +LINE inserts after it"],
   ["/new", "PATH", "Create a file from a multiline draft"],
   ["/run", "COMMAND", "Run a confined command; Ctrl+C cancels it"],
+  ["/job", "TASK", "Run a supervised task for up to three turns"],
   ["/auth", "", "Sign in to Codex with your ChatGPT subscription"],
   ["/log", "[ID STREAM FIRST LAST]", "Open the latest check log or a line range"],
   ["/rules", "[PATH]", "Show active project rules and their scopes"],
@@ -409,13 +410,26 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     else closeSession();
   }
 
-  function submitTask(text: string) {
+  function submitTask(text: string, job = false) {
     if (!ask && !hasSavedSubscription()) {
       report(new Refusal("model-unavailable", "No model connected", "Type /auth to connect Codex, or /help for offline commands."));
       return;
     }
     start(async signal => {
-      await session.turn(turn, text, signal, turnSink);
+      let objective = text;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await session.turn(turn, objective, signal, turnSink);
+          break;
+        } catch (error) {
+          if (!job || signal.aborted || !(error instanceof Refusal) || error.code !== "turn-tool-limit") throw error;
+          if (attempt === 3) {
+            throw new Refusal("job-turn-limit", "Job reached the three-turn limit", "Inspect the confirmed edits before deciding whether to continue.");
+          }
+          write(`Job: tool limit reached; continuing with turn ${attempt + 1}/3.\n`, "tool");
+          objective = `${text}\n\nInspect the current files for confirmed edits, then continue without replaying them.`;
+        }
+      }
       if (!screen) write("\n");
     }, "Working");
   }
@@ -478,6 +492,10 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
         case "": break;
         case "/quit": stopInput(); break;
         case "/help": write(`${help}\n`); break;
+        case "/job":
+          if (!arg) throw new Refusal("job-syntax", "/job needs a task", "Use /job TASK.");
+          submitTask(arg, true);
+          break;
         case "/status":
           if (screen) write(`${statusLines(undefined, access, stdout.columns, false, meter).join("\n")}\n`);
           else showStatus("Ready");

@@ -383,6 +383,18 @@ for await (const line of createInterface({input: process.stdin})) {
       break;
     case "turn/start":
       assert.equal(params.threadId, threadId);
+      const jobContinuation = params.input[0].text.includes("Finish a two-turn job") &&
+        params.input[0].text.includes("Inspect the current files");
+      if (params.input[0].text === "Finish a two-turn job") {
+        const turnId = "job-first-turn";
+        reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
+        for (let i = 0; i < 17; i++) {
+          const callId = "job-list-" + i;
+          console.log(JSON.stringify({id:callId,method:"item/tool/call",params:{threadId,turnId,callId,namespace:null,
+            tool:"list_files",arguments:{path:"dir-" + i}}}));
+        }
+        break;
+      }
       if (params.input[0].text === "Run the preview") {
         reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
         console.log(JSON.stringify({id:"check",method:"item/tool/call",params:{threadId,turnId,callId:"check-1",namespace:null,
@@ -403,14 +415,14 @@ for await (const line of createInterface({input: process.stdin})) {
         emitText(turnId, "ENTS.md\\n");
         break;
       }
-      if (params.input[0].text.startsWith("Continue the original task")) {
+      if (!jobContinuation && params.input[0].text.startsWith("Continue the original task")) {
         const turnId = "corrected-edit";
         reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
         emitText(turnId, params.input[0].text.includes("Verification: not run") ? "Verification: not run." : "No files changed.");
         notify("turn/completed", {threadId,turn:{id:turnId,status:"completed",items:[],error:null}});
         break;
       }
-      if (++turns === 1 && params.input[0].text === "Create an HTML page") {
+      if (jobContinuation || (++turns === 1 && params.input[0].text === "Create an HTML page")) {
         reply(id, {turn:{id:turnId, status:"inProgress", items:[], error:null}});
         const gate = ${JSON.stringify(gate ?? "")};
         if (gate) await new Promise(resolve => {
@@ -430,12 +442,16 @@ for await (const line of createInterface({input: process.stdin})) {
       }
       break;
     case "turn/interrupt":
-      assert.ok(["proposed-edit", "unverified-check", "test-turn"].includes(params.turnId));
+      assert.ok(["proposed-edit", "unverified-check", "test-turn", "job-first-turn"].includes(params.turnId));
       reply(id, {});
       notify("turn/completed", {threadId,turn:{id:params.turnId,status:"interrupted",items:[],error:null}});
       break;
     case "thread/unsubscribe": reply(id, {status:"unsubscribed"}); break;
     case undefined: {
+      if (typeof id === "string" && id.startsWith("job-list-")) {
+        assert.equal(typeof result.success, "boolean");
+        break;
+      }
       if (id === "check") {
         assert.equal(JSON.parse(result.contentItems[0].text).status, 2);
         emitText(turnId, "The preview reported an error.");
@@ -634,6 +650,35 @@ function headlessProfile(t: TestContext) {
   writeFileSync(join(profile, "auth.json"), "fixture credentials", { mode: 0o600 });
   return { home, env: { ...process.env, HOME: home, PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH ?? ""}` } };
 }
+
+test("supervised job", mac, async t => {
+  const { home, env } = headlessProfile(t);
+  const bin = env.PATH.split(":")[0]!;
+  const objective = "Finish a two-turn job";
+  for (const supervised of [true, false]) {
+    const workspace = fixture(t);
+    for (let i = 0; i < 17; i++) mkdirSync(join(workspace, "dir-" + i));
+    const app = terminal(t, workspace, { write: true, home, bin });
+    await app.see("▎ ");
+    if (supervised) {
+      app.send(`/job ${objective}\r`);
+      await app.see(/turn 2\/3/i);
+      await app.see("Saved index.html.");
+    } else {
+      app.send(`${objective}\r`);
+      await app.see("Refused [turn-tool-limit]");
+    }
+    await app.see("● Ready");
+    app.send("/quit\r");
+    assert.deepEqual(await app.closed, [0, null]);
+    const page = join(workspace, "index.html");
+    if (supervised) assert.equal(readFileSync(page, "utf8"), html);
+    else {
+      assert.doesNotMatch(app.raw(), /turn 2\/3/i);
+      assert.equal(existsSync(page), false);
+    }
+  }
+});
 
 test("an initial interactive task runs without keystrokes and can resume under the same grant", mac, async t => {
   const workspace = fixture(t);
