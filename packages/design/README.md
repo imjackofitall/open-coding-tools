@@ -83,3 +83,11 @@ Requirement: DESIGN-2 The served site picks up a design change without a restart
 Under `eleventy --serve`, a change to a file in this package SHALL rebuild the site and recopy its css, fonts and js
 into `_site/assets/design` within seconds, so a design fix shows on the next reload.
 Relied on: DESIGN-2 a design css change reaches the served site without a restart
+
+Requirement: DESIGN-3 A wide table stays inside its card
+On a desktop, a table SHALL keep every column inside its card: a table of five or more columns, too wide for the
+text column at 8rem a column, scrolls sideways inside its card, never over the card's edge or "On this page".
+Tables of four columns or fewer keep their size.
+Relied on: DESIGN-3 on a desktop no table on /jstack/scripts/ reaches past its card
+On a phone, long code in the first column of a wide table wraps so readers see more of the next columns without scrolling.
+Relied on: DESIGN-3 on a phone each verdict and the start of its description are visible without sideways scrolling
