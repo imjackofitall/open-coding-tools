@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { sharedReplayEvidence, verifyCard } from "./verify-cards.ts";
 
 const verifier = fileURLToPath(new URL("verify.ts", import.meta.url));
 for (const args of [["not-a-card", "inventory"], ["core", "not-a-check"], ["core", "inventory", "extra"]]) {
@@ -15,6 +16,45 @@ for (const args of [["not-a-card", "inventory"], ["core", "not-a-check"], ["core
     assert.equal(r.stdout, "");
   });
 }
+
+test("KT4-1 shared replay runs twice from clean paths and both cards cite it", async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "shared-replay-"));
+  try {
+    fs.mkdirSync(path.join(repo, "jstack/harness/go"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "jstack/harness/go/verify-install.sh"), `
+set -eu
+test -z "$(ls -A "$TMPDIR")"
+touch "$TMPDIR/used"
+printf '%s\\t%s\\n' "$TMPDIR" "$TZ" >> runs
+`);
+    const cells = [
+      ["hooks", "determinism"], ["hooks", "bun-cutover"], ["hooks", "speed"],
+      ["core", "determinism"], ["core", "bun-cutover"],
+    ] as const;
+    for (const [card, check] of cells) {
+      assert.equal(sharedReplayEvidence(`bun jstack/harness/verify.ts ${card} ${check}`), "installed-replay");
+      await verifyCard(repo, card, check);
+    }
+    const rows = fs.readFileSync(path.join(repo, "runs"), "utf8").trimEnd().split("\n").map(row => row.split("\t"));
+    assert.deepEqual(rows.map(([dir, tz]) => [path.basename(dir), tz]), [["first", "UTC"], ["second-run", "Pacific/Auckland"]]);
+    assert.equal(sharedReplayEvidence("bun jstack/harness/verify.ts core speed"), undefined);
+    assert.equal(sharedReplayEvidence("bun jstack/harness/verify.ts hooks go-build"), undefined);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("shared replay reports a failed second run to both cards", async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "red-shared-replay-"));
+  try {
+    fs.mkdirSync(path.join(repo, "jstack/harness/go"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "jstack/harness/go/verify-install.sh"), 'test "$TZ" = UTC || exit 17\n');
+    await assert.rejects(verifyCard(repo, "core", "bun-cutover"), /installed-replay: second-run: exited 17/);
+    await assert.rejects(verifyCard(repo, "hooks", "determinism"), /installed-replay: second-run: exited 17/);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
 
 function coreSpeed(selected: Record<"integrate" | "test", "Bun" | "Go">) {
   const Go = { samples: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], median: 5.5, p90: 9 };

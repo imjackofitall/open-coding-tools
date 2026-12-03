@@ -252,7 +252,7 @@ function withCook(cook: string, use: (home: string, root: string, open: () => Sp
     git("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "kitchen");
     write("kitchen/kitchen.config", `[paths.shared]\ntodos = "work/todos"\n[team]\n${agent}\ncook = "${cook}"\ncook_env = ["COOK_SLICE", "COOK_CHECK", "COOK_ORCH", "COOK_EVENTS", "COOK_TODOS"]\n`);
     write("kitchen/brief.md", 'Owns: board.ts\nReader: the chef\nChef: "Read $this exactly"\n\nKeep the `ticks` and "quotes".\n');
-    write("kitchen/a check.sh", "pwd -P\n");
+    write("kitchen/a check.ts", "console.log(process.cwd());\n");
     write("kitchen/.scratch/orchestration/nodes/DC1.json", JSON.stringify(RECORDS[1]));
     write("Library/Application Support/node-terminal/canvas-control/nodeterm.sh", STAND_IN);
     write("list", `${LIST}\n`);
@@ -272,7 +272,7 @@ process.exit(17);
 `);
     const launcher = fileURLToPath(new URL("open-cook.ts", import.meta.url));
     use(home, root, () => spawnSync(process.execPath, [
-      launcher, "Launch", "--card", "PS-13", "--brief", "brief.md", "--check", "a check.sh",
+      launcher, "Launch", "--card", "PS-13", "--brief", "brief.md", "--check", "a check.ts",
       "--area", "Docs", "--title", "Cook docs", "--order", "test",
     ], {
       cwd: root, encoding: "utf8", timeout: 10_000,

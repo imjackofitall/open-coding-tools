@@ -57,11 +57,53 @@ const removed: Record<Card, readonly string[]> = {
 };
 
 const fixture = (name: string, file = "replay.ts") => `jstack/harness/fixtures/${name}/${file}`;
-const installed = "jstack/harness/go/verify-install.sh";
+const replay = { name: "installed-replay", script: "jstack/harness/go/verify-install.sh" };
+const replayChecks: Partial<Record<Card, readonly Check[]>> = {
+  hooks: ["determinism", "bun-cutover", "speed"],
+  core: ["determinism", "bun-cutover"],
+};
+
+/** A taste can run any one of these commands and use its log for all of them. */
+export function sharedReplayEvidence(command: string): string | undefined {
+  for (const [card, operations] of Object.entries(replayChecks)) {
+    if (operations.some(check => command === `bun jstack/harness/verify.ts ${card} ${check}`)) return replay.name;
+  }
+}
+
+// Requirement: KT4-1 Hooks and Core share two independent installed replays per taste
+// A taste MUST use the same evidence for equivalent checks, from two clean paths with different settings.
+// Relied on: KT4-1 shared replay runs twice from clean paths and both cards cite it
+const replayFailures = new Map<string, string>();
+function verifyInstalledReplay(repo: string) {
+  const key = fs.realpathSync(repo);
+  if (!replayFailures.has(key)) {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), "jstack-installed-replay-"));
+    const failures: string[] = [];
+    const BUN = fs.realpathSync(process.execPath);
+    try {
+      for (const [name, TZ] of [["first", "UTC"], ["second-run", "Pacific/Auckland"]]) {
+        const TMPDIR = path.join(work, name);
+        fs.mkdirSync(TMPDIR);
+        console.log(`> ${replay.name}: bash ${replay.script} (${name}, TZ=${TZ})`);
+        const result = spawnSync("bash", [replay.script], {
+          cwd: repo, stdio: "inherit", env: { ...process.env, BUN, TMPDIR, TZ },
+        });
+        if (result.status !== 0) failures.push(`${name}: ${result.error?.message ?? result.signal ?? `exited ${result.status}`}`);
+      }
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+    }
+    replayFailures.set(key, failures.join("; "));
+  }
+  const failure = replayFailures.get(key);
+  if (failure) throw new Error(`${replay.name}: ${failure}`);
+  console.log(`Evidence: ${replay.name}`);
+}
+
 const goProbes: Record<Card, readonly string[]> = {
   prep: [fixture("go-prep", "verify.sh")],
-  hooks: [installed],
-  core: [installed],
+  hooks: [],
+  core: [],
   dashboard: [fixture("go-dashboard-run", "verify.sh"), fixture("go-dashboard-measure", "verify.sh")],
   docs: [fixture("go-docs-site", "verify.sh"), fixture("go-docs-quotes", "verify.sh")],
 };
@@ -118,8 +160,8 @@ async function verifyBuilds(repo: string, card: Card) {
 }
 const production: Record<Card, ReadonlyArray<readonly [string, ...string[]]>> = {
   prep: [["bun", "test", "jstack/harness/frozen-install.test.ts"], ["bun", fixture("prep")]],
-  hooks: [["bash", installed]],
-  core: [["bash", installed]],
+  hooks: [],
+  core: [],
   dashboard: [["bun", fixture("dashboard-run")], ["bash", fixture("go-dashboard-measure", "verify.sh")]],
   docs: [["bash", fixture("go-docs-site", "verify.sh")], ["bash", fixture("go-docs-quotes", "verify.sh")]],
 };
@@ -188,6 +230,7 @@ function verifyCoreSpeed(repo: string) {
 export async function verifyCard(repo: string, card: Card, check: Check) {
   if (check === "go-build") return verifyBuilds(repo, card);
   if (card === "core" && check === "speed") return verifyCoreSpeed(repo);
+  if (replayChecks[card]?.includes(check)) return verifyInstalledReplay(repo);
   if (check === "inventory") {
     for (const [file, signature, outcome] of entryPoints[card]) {
       assert.ok(fs.readFileSync(path.join(repo, file), "utf8").includes(signature), `${file}: expected ${signature} (${outcome})`);
