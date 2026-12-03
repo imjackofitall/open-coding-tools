@@ -50,8 +50,8 @@ function fixture(commands: string[], suite: string, privateRecords = false) {
     git("commit", "-qm", "fixture");
     return git("rev-parse", "HEAD");
   };
-  const taste = (sha: string) => spawnSync(process.execPath, ["--no-env-file", runner, sha.slice(0, 12), "--by", "Ben"],
-    { cwd: root, encoding: "utf8", timeout: 15_000 });
+  const taste = (sha: string, env = process.env) => spawnSync(process.execPath, ["--no-env-file", runner, sha.slice(0, 12), "--by", "Ben"],
+    { cwd: root, env, encoding: "utf8", timeout: 15_000 });
   const receipts = (sha: string) => fs.readFileSync(path.join(root, orch, "receipts", `${sha}.jsonl`), "utf8").trim().split("\n").map(line => JSON.parse(line));
   return { root, write, git, commit, taste, receipts, close: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
@@ -85,6 +85,7 @@ servers.forEach(server => server.stop());
     assert.deepEqual(r.stdout.split("\n").filter(line => line.startsWith("RUN ")).map(line => line.split(": ", 1)[0]),
       ["RUN PS-1/a2", "RUN kitchen tests", "RUN PS-1/a1"]);
     if (os.availableParallelism() > 1) assert.ok(r.stdout.indexOf("RUN kitchen tests") < r.stdout.indexOf("FAIL (7) PS-1/a2"));
+    assert.ok(r.stdout.search(/FAIL \(7\) PS-1\/a2|PASS kitchen tests/) < r.stdout.indexOf("RUN PS-1/a1"));
     const rows = f.receipts(sha);
     const expected = [["PS-1", "a1", passing, 0, "card-passed"], ["PS-1", "a2", failing, 7, "both streams"], [null, null, gate, 0, "suite-passed"]] as const;
     assert.equal(rows.length, expected.length);
@@ -104,6 +105,37 @@ servers.forEach(server => server.stop());
         log: row.log, logSha256: hash(runLog), by: "Ben", at: new Date(row.at).toISOString() });
     }
     assert.equal(ports.size, 9);
+  } finally {
+    f.close();
+  }
+});
+
+// Requirement: KT-4 Every pooled job starts from the installed candidate and owns its writable state.
+test("taste jobs are isolated from each other's checkout, home and temp files", () => {
+  const probe = 'test "$(cat .scratch/install-order)" = frozen-native && mkdir .scratch/job "$HOME/job" "$TMPDIR/job"';
+  const f = fixture([probe], probe);
+  try {
+    const HOME = path.join(f.root, "home");
+    const TMPDIR = path.join(f.root, "tmp");
+    fs.mkdirSync(HOME);
+    fs.mkdirSync(TMPDIR);
+    const r = f.taste(f.commit(), { ...process.env, HOME, TMPDIR });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+  } finally {
+    f.close();
+  }
+});
+
+test("isolated checks report direct and nested process exhaustion", () => {
+  const failing = "echo 'git: cannot fork: Resource temporarily unavailable' >&2; exit 128";
+  const gate = `mkdir -p .scratch/test/jstack; (${failing}) >.scratch/test/jstack/cli.log 2>&1; echo 'FAIL cli suite'; exit 1`;
+  const f = fixture([failing], gate);
+  try {
+    const r = f.taste(f.commit());
+    assert.deepEqual(r.stdout.split("\n").filter(line => line.startsWith("FAIL (")).map(line => line.split(": /", 1)[0]).sort(), [
+      "FAIL (1) [process spawn failed: EAGAIN] kitchen tests",
+      "FAIL (128) [process spawn failed: EAGAIN] PS-1/a1",
+    ]);
   } finally {
     f.close();
   }

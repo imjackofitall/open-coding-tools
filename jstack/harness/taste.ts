@@ -15,6 +15,9 @@ import { kitchenConfig } from "../executive-chef/measure.ts";
 
 type Check = { card: string | null; item: string | null; command: string };
 
+const processExhausted = /\bEAGAIN\b|resource temporarily unavailable/i;
+const exhaustionNote = " [process spawn failed: EAGAIN]";
+
 function output(bin: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv): string {
   const r = spawnSync(bin, args, { cwd, env, encoding: "utf8" });
   if (r.error) throw r.error;
@@ -117,7 +120,13 @@ async function taste(ref: string, by: string, menu?: string): Promise<number> {
     const tree = output("git", ["rev-parse", "HEAD^{tree}"], repo);
     const lock = fs.readFileSync(path.join(repo, "bun.lock"));
     const go = process.env.GO || "go";
+    // Keep installed tool inputs available after replacing HOME for each job.
+    const home = os.homedir();
+    const browserCache = process.platform === "darwin" ? path.join(home, "Library", "Caches")
+      : process.env.XDG_CACHE_HOME || path.join(home, ".cache");
     const env: NodeJS.ProcessEnv = { ...process.env, BUN: process.execPath, GO: go, COOK_ORCH: orch,
+      BUN_INSTALL_CACHE_DIR: process.env.BUN_INSTALL_CACHE_DIR ?? path.join(home, ".bun/install/cache"),
+      PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(browserCache, "ms-playwright"),
       PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ""}` };
     delete env.JSTACK_NATIVE_DIR;
     delete env.JSTACK_INVARIANTS;
@@ -130,7 +139,10 @@ async function taste(ref: string, by: string, menu?: string): Promise<number> {
     ]) {
       const log = path.join(logs, `${name}.log`);
       const exit = await logged(bin, args, repo, env, log);
-      if (exit !== 0) throw new Error(`${name} exited ${exit}: ${log}`);
+      if (exit !== 0) {
+        const reason = processExhausted.test(fs.readFileSync(log, "utf8")) ? exhaustionNote : "";
+        throw new Error(`${name} exited ${exit}${reason}: ${log}`);
+      }
     }
     const plan = await checks(repo, root, menu);
     const verify = path.join(repo, "jstack/harness/verify-cards.ts");
@@ -155,7 +167,10 @@ async function taste(ref: string, by: string, menu?: string): Promise<number> {
         if (key) groups.set(key, group);
       }
     }
-    const jobs = queue.map(group => ({ group, ms: Math.max(...group.map(c => durations.get(c.command) ?? 0)) }))
+    const jobs = queue.map(group => ({
+      group, ms: Math.max(...group.map(c => durations.get(c.command) ?? 0)),
+      slots: /^bun jstack\/harness\/verify\.ts \S+ inventory$/.test(group[0].command) ? 1 : 2,
+    }))
       .sort((a, b) => b.ms - a.ms);
     const used = new Set<number>();
     const ports: Record<string, string>[] = [];
@@ -167,30 +182,65 @@ async function taste(ref: string, by: string, menu?: string): Promise<number> {
     let next = 0;
     let failed = 0;
     const label = ({ card, item }: Check) => card ? `${card}/${item}` : "kitchen tests";
-    const run = async () => {
-      while (next < jobs.length) {
-        const i = next++;
-        const { group } = jobs[i];
-        const { command } = group[0];
-        const log = path.join(logs, `${i + 1}.log`);
-        console.log(`RUN ${group.map(label).join(", ")}: ${command}`);
-        const started = performance.now();
-        const exit = await logged("bash", ["-c", command], repo, { ...env, ...ports[i] }, log);
-        const ms = Math.round(performance.now() - started);
-        const at = new Date().toISOString();
-        const hash = createHash("sha256");
+    const run = async (i: number) => {
+      const { group } = jobs[i];
+      const { card, command } = group[0];
+      const log = path.join(logs, `${i + 1}.log`);
+      const checkout = path.join(work, `job-${i}`);
+      const HOME = path.join(work, `home-${i}`);
+      const TMPDIR = path.join(work, `tmp-${i}`);
+      fs.mkdirSync(HOME);
+      fs.mkdirSync(TMPDIR);
+      console.log(`RUN ${group.map(label).join(", ")}: ${command}`);
+      const started = performance.now();
+      const exit = await logged("sh", ["-c", 'cp "$1" "$2" "$3" && cd "$3" && exec bash -c "$4"',
+        "taste", process.platform === "darwin" ? "-cRp" : "-Rp", repo, checkout, command], work, { ...env, ...ports[i], HOME, TMPDIR }, log);
+      const ms = Math.round(performance.now() - started);
+      const at = new Date().toISOString();
+      const hash = createHash("sha256");
+      let reason = "";
+      if (exit === 0) {
         for await (const chunk of fs.createReadStream(log)) hash.update(chunk);
-        const logSha256 = hash.digest("hex");
-        for (const check of group) {
-          fs.appendFileSync(path.join(receipts, `${commit}.jsonl`), JSON.stringify({ commit, tree, ...check, toolchain,
-            inputs, exit, log: path.relative(root, log), logSha256, by, at }) + "\n");
-          if (exit === 0) fs.appendFileSync(history, JSON.stringify([check.command, ms]) + "\n");
-          console.log(`${exit === 0 ? "PASS" : `FAIL (${exit})`} ${label(check)}: ${log}`);
-          if (exit !== 0) failed++;
+      } else {
+        const bytes = fs.readFileSync(log);
+        hash.update(bytes);
+        // The kitchen gate summarises failures; the fork error can be in its retained log.
+        const details = path.join(checkout, ".scratch/test/jstack");
+        if (processExhausted.test(bytes.toString()) || (card === null && fs.existsSync(details) &&
+          fs.readdirSync(details).some(file => file.endsWith(".log") &&
+            processExhausted.test(fs.readFileSync(path.join(details, file), "utf8"))))) reason = exhaustionNote;
+      }
+      const logSha256 = hash.digest("hex");
+      for (const check of group) {
+        fs.appendFileSync(path.join(receipts, `${commit}.jsonl`), JSON.stringify({ commit, tree, ...check, toolchain,
+          inputs, exit, log: path.relative(root, log), logSha256, by, at }) + "\n");
+        if (exit === 0) fs.appendFileSync(history, JSON.stringify([check.command, ms]) + "\n");
+        console.log(`${exit === 0 ? "PASS" : `FAIL (${exit})${reason}`} ${label(check)}: ${log}`);
+        if (exit !== 0) failed++;
+      }
+    };
+    // Two build or replay jobs can already occupy the host with their own workers.
+    const budget = 4;
+    let available = budget;
+    let released = Promise.withResolvers<void>();
+    const worker = async () => {
+      while (next < jobs.length) {
+        const { slots } = jobs[next];
+        if (available < slots) {
+          await released.promise;
+          continue;
+        }
+        available -= slots;
+        try {
+          await run(next++);
+        } finally {
+          available += slots;
+          released.resolve();
+          released = Promise.withResolvers<void>();
         }
       }
     };
-    const workers = await Promise.allSettled(Array.from({ length: Math.min(os.availableParallelism(), jobs.length) }, run));
+    const workers = await Promise.allSettled(Array.from({ length: Math.min(budget, os.availableParallelism(), jobs.length) }, worker));
     for (const worker of workers) if (worker.status === "rejected") throw worker.reason;
     console.log(`${plan.length - failed}/${plan.length} checks passed at ${commit}. Logs: ${logs}`);
     return failed ? 1 : 0;
