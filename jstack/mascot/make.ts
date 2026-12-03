@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { statusFont } from "./status-font.ts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const W = 30; // a pose's pixel map; the keyline adds one pixel round it, so 32 columns by 9 lines
@@ -317,9 +318,14 @@ function statusRow(matrix: readonly number[][]) {
   return line + "\x1b[0m";
 }
 
-const footer = [POSES.sitting!, ...Array.from({ length: 4 }, (_, phase) => walking(phase)), POSES.asleep!].map(pose => {
-  const pixels = keyline(pose);
+const poses = [POSES.sitting!, ...Array.from({ length: 4 }, (_, phase) => walking(phase)), POSES.asleep!].map(keyline);
+const footer = poses.map(pixels => {
   const matrix = lines.map(y => columns.map(x => colourId.get(pixels[y]![x]!)!));
   return `${statusRow(matrix.slice(0, 16))}\n${statusRow(matrix.slice(16))}`;
 });
 fs.writeFileSync(`${HERE}term/status.ans`, `${footer.join("\n")}\n`);
+if (process.argv[2]) {
+  const { font, rows } = statusFont(await import(process.argv[2]), poses, COLOURS, badgeWidth);
+  fs.writeFileSync(`${HERE}term/ChipolataPixels.otf`, font);
+  fs.writeFileSync(`${HERE}term/status-pixels.ans`, rows);
+}

@@ -46,9 +46,11 @@ Draw new shapes inside the `ink` group and give a lone line `filter="url(#pen)"`
 - `*.ans`: truecolor half-blocks (`▀▄`). `cat` one to see it. Needs a terminal with 24-bit colour; where colour is off, show no dog.
 - `trotting-1` and `trotting-2` are a two-frame trot. Swap them every 200 ms or so while a cook works.
 - `status.ans`: two-row sprites for Chipolata's status bar, in sitting, four walking frames, then sleeping order.
+- `ChipolataPixels.otf` and `status-pixels.ans`: the same frames with every source pixel retained. The font gives each terminal cell its own colour tile.
 
 The terminal art and both favicons come from the pixel maps in `make.ts`. Edit a map and run
 `./jstack/mascot/make.ts`.
+To regenerate the colour font, pass the absolute path to `package/dist/opentype.mjs` from `npm pack opentype.js@2.0.0` as the first argument to `make.ts`. The encoder is only needed to build the font, not to run Chipolata.
 
 ## Rules
 
