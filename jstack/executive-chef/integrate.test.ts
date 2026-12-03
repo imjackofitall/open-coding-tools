@@ -135,8 +135,8 @@ test("INTEGRATE-3 records kitchen.config's [paths] private names are kept local,
   }
 });
 
-function candidate(t: TestContext, options: { file?: string; check?: string | null; legacy?: "heading" | "--card" | "--serves" } = {}) {
-  const { file = "a.txt", check = "grep -qx candidate a.txt && test ! -e private.txt && echo PASS card", legacy } = options;
+function candidate(t: TestContext, options: { file?: string; check?: string | null; legacy?: "heading" | "--card" | "--serves"; noPush?: boolean } = {}) {
+  const { file = "a.txt", check = "grep -qx candidate a.txt && test ! -e private.txt && echo PASS card", legacy, noPush } = options;
   const { root, git } = repo();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const save = (rel: string, body: string | Buffer) => {
@@ -156,6 +156,16 @@ function candidate(t: TestContext, options: { file?: string; check?: string | nu
   commit(".", "kitchen.config", config);
   git("init", "-q", "--bare", "-b", "main", ".scratch/origin.git");
   git("remote", "add", "origin", path.join(root, ".scratch/origin.git"));
+  if (noPush) {
+    const base = git("rev-parse", "main");
+    git("clone", "-q", "--bare", ".", ".scratch/sub-origin.git");
+    git("clone", "-q", ".scratch/sub-origin.git", ".scratch/sub");
+    git("update-index", "--add", "--cacheinfo", `160000,${base},.scratch/sub`);
+    git("commit", "-qm", "track submodule");
+    git("-C", ".scratch/sub", "checkout", "-q", "--detach");
+    const ahead = git("-C", ".scratch/sub", "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", `${base}^{tree}`, "-p", base, "-m", "unpushed submodule main");
+    git("-C", ".scratch/sub", "update-ref", "refs/heads/main", ahead);
+  }
   const main = git("rev-parse", "main");
   save(".plans/test/cards/KT-9.md", `---
 id: KT-9
@@ -190,7 +200,7 @@ log: []
     save(rel, `${state} ${at}\nBy: ${by}\nCommand: inspect the candidate\n`);
   const said: string[] = [];
   const land = (advance?: () => void, beforeLand?: () => void) =>
-    integrate({ slice: "A", cwd: root, keepOpen: true, dryRun: false, noRebuild: true, trail: "work/trail/o.tsv" }, stationVerb, (s) => {
+    integrate({ slice: "A", cwd: root, keepOpen: true, dryRun: false, noRebuild: true, noPush, trail: "work/trail/o.tsv" }, stationVerb, (s) => {
       said.push(s);
       if (s.startsWith("land ")) beforeLand?.();
     }, {
@@ -319,6 +329,24 @@ test("LAND-EVIDENCE-4 the card command and suite pass on the clean candidate, an
   assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite"]);
   const rows = readRows(path.join(c.root, "work/trail/o.tsv"));
   assert.deepEqual(rows.map(({ phase, result, slice }) => [phase, result, slice]), [["lane", "PASS", "A"], ["integrate", "done", "A"]]);
+});
+
+test("INTEGRATE-4 a local-only landing requires review and checks but leaves root and submodule remotes unchanged", (t) => {
+  const c = candidate(t, { noPush: true });
+  const refs = (remote: string) => c.git("--git-dir", `.scratch/${remote}.git`, "for-each-ref");
+  const before = [refs("origin"), refs("sub-origin")];
+  assert.match(before[1], /refs\/heads\/main/);
+  assert.equal(c.git("-C", ".scratch/sub", "rev-list", "--count", "origin/main..main"), "1");
+  assert.match(c.git("ls-tree", "main", ".scratch/sub"), /^160000 commit /);
+  assert.equal(c.land().errors[0]?.code, "lane-evidence");
+  c.verdict("PASS");
+  const r = c.land();
+  assert.equal(r.exit, 0, JSON.stringify(r.errors));
+  assert.deepEqual([r.data?.land.to, r.data?.pushed, r.data?.note], [c.head, false, null]);
+  assert.equal(c.git("show", "main:a.txt"), "candidate");
+  assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite"]);
+  assert.match(c.said.join("\n"), /skipped \(--no-push\): landing stays local/);
+  assert.deepEqual([refs("origin"), refs("sub-origin")], before);
 });
 
 test("LAND-EVIDENCE-5 a record-only advance retains evidence; a code advance needs fresh evidence", async (t) => {

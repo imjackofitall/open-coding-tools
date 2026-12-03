@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# jstack's pre-push (gate.ts says what it checks), then the kitchen's own pre-push, if it had one (_chain). Both
-# read git's ref lines on stdin, so they are read once and handed to each.
-here=$(cd "$(dirname "$0")" && pwd)
-refs=$(cat)
-printf '%s\n' "$refs" | node "$here/gate.ts" pre-push "$1" || exit 1
-[ -n "$refs" ] && refs="$refs"$'\n'
-printf '%s' "$refs" | exec "$here/_chain" pre-push "$@"
+# Check what will be pushed, then call the kitchen's own hook if it has one.
+# Both read Git's newline-terminated ref lines on stdin. Git refs never contain NUL.
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+. "$here/_gate"
+if IFS= read -r -d '' refs; then
+  printf '%s\n' 'Push refused by jstack: Git gave an invalid ref update containing NUL.' >&2
+  exit 1
+fi
+printf '%s' "$refs" | "$_jstack_bin" pre-push "${1-}" || exit 1
+printf '%s' "$refs" | . "$here/_chain" pre-push "$@"

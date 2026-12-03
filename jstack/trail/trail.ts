@@ -1,5 +1,5 @@
-#!/usr/bin/env node
-// The decision trail: one TSV per order, one row per decision. Plain Node 24 or later runs it: no build, no deps.
+#!/usr/bin/env -S bun --no-install --no-env-file
+// The decision trail: one TSV per order, one row per decision. Bun 1.4.5, no build, no deps.
 //
 // Why it exists: the executive chef's step 6 asks for a row per decision, so a later reader (the chef, the sous
 // chef, the dashboard) can see what was decided, why, on what evidence, and how it went. Several cooks append to

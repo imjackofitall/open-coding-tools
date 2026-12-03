@@ -1,0 +1,28 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "frozen-install-fixture",
+    },
+    "packages/app": {
+      "name": "frozen-app",
+      "version": "1.0.0",
+      "dependencies": {
+        "frozen-local": "file:../../vendor/local",
+        "frozen-shared": "workspace:*",
+      },
+    },
+    "packages/shared": {
+      "name": "frozen-shared",
+      "version": "1.0.0",
+    },
+  },
+  "packages": {
+    "frozen-app": ["frozen-app@workspace:packages/app"],
+
+    "frozen-shared": ["frozen-shared@workspace:packages/shared"],
+
+    "frozen-app/frozen-local": ["frozen-local@file:vendor/local", {}],
+  }
+}

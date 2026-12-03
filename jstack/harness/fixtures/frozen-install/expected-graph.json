@@ -1,0 +1,10 @@
+{
+  "workspaces": {
+    "frozen-app": "packages/app",
+    "frozen-shared": "packages/shared"
+  },
+  "appDependencies": {
+    "frozen-local": "frozen-local@1.0.0",
+    "frozen-shared": "frozen-shared@1.0.0"
+  }
+}

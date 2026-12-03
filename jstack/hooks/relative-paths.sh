@@ -16,21 +16,5 @@
 # This is the complement of keep-paths-in-repo.sh, not a duplicate: that one
 # stops paths that escape the tree, this one stops paths that are absolute while
 # pointing back inside it.
-set -uo pipefail
-. "$(dirname "$0")/_common.sh"
-
-[ "$tool" = "Bash" ] || exit 0
-cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
-[ -n "$cmd" ] || exit 0
-
-# $CLAUDE_PROJECT_DIR is how a hook command legitimately names the root, and an
-# export of it is how this hook gets tested.
-stripped=${cmd//\$CLAUDE_PROJECT_DIR/}
-stripped=${stripped//CLAUDE_PROJECT_DIR=/}
-
-hit=$(grep -oE "$root/[^[:space:]\"'\`;|&)]*" <<<"$stripped" | head -1)
-[ -n "$hit" ] || exit 0
-
-deny "Blocked: use the repo-relative path, not the absolute one.
-Use: ${hit#"$root"/}
-Run from the repo root and name the path from there. An absolute path is also one the permission analyser cannot check against the read block, so it costs an approval prompt."
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+. "$here/go/invoke.sh" "$0" "$@"

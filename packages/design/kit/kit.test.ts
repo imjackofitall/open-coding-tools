@@ -1,4 +1,4 @@
-// Run: node --test packages/design/kit/kit.test.ts
+// Run: bun test ./packages/design/kit/kit.test.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -95,7 +95,7 @@ test("DOC-NO-RAW-SVG a page drawing with raw <svg> is refused, naming the file; 
   fs.writeFileSync(raw, "# Raw\n\n<svg viewBox=\"0 0 10 10\"><title>t</title></svg>\n");
   fs.writeFileSync(quoted, "# Quoted\n\nA drawing file starts with `<svg viewBox>`.\n\n```html\n<svg viewBox=\"0 0 1 1\"></svg>\n```\n");
   assert.deepEqual(handDrawn([raw, quoted]), [raw]);
-  const cli = (f: string) => spawnSync("node", [path.join(root, "jstack/cli/jstack.ts"), "doc", "check", f], { encoding: "utf8" });
+  const cli = (f: string) => spawnSync(process.execPath, ["--no-install", "--no-env-file", path.join(root, "jstack/cli/jstack.ts"), "doc", "check", f], { encoding: "utf8", timeout: 30_000 });
   const refused = cli(raw);
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /raw\.md draws a picture by hand/);

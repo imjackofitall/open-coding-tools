@@ -42,7 +42,7 @@ const own = defineConfig({
 // Read once, as the config loads: the root kitchen.config's shared paths name where trail and faults read.
 const shared = readShared(own.repo.root);
 const decisions = trail(shared);
-const measure = ["node", "jstack/executive-chef/measure.ts", "--json"];
+const measure = ["bun", "run", "--no-install", "--no-env-file", "jstack/executive-chef/measure.ts", "--json"];
 const oct = health({ kitchen: own.kitchen, measure, todos: (shared.ok && shared.value.todos) || "work/todos" });
 const cards = board({
   dir: ".plans",

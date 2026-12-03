@@ -1,0 +1,38 @@
+[
+  {
+    "file": "jstack/test.sh",
+    "observed": "bun jstack/invariants/invariants.ts --check",
+    "bun": "bun --no-install --no-env-file jstack/invariants/invariants.ts --check",
+    "purpose": "Check the repository after the test runs. Observed in BT-3-S3; BT-3-S2 leaves the runner alone."
+  },
+  {
+    "file": "jstack/git-hooks/gate.ts",
+    "observed": "spawnSync(process.execPath, args, …) via run(\"invariants check\", [path.join(TOP, \"invariants/invariants.ts\"), \"--check\", \"--root\", copy])",
+    "bun": "Execute invariants/invariants.ts via its Bun shebang with --check --root <copy>.",
+    "purpose": "Check the staged copy, not the working tree."
+  },
+  {
+    "file": "jstack/git-hooks/gate.ts",
+    "observed": "spawnSync(process.execPath, [inv, \"--json\"], …)",
+    "bun": "Execute inv via its Bun shebang with --json.",
+    "purpose": "Read known IDs for fix commits, including the envelope on exit 1."
+  },
+  {
+    "file": "jstack/hooks/invariants-commit.sh",
+    "observed": "node \"$inv\" --json",
+    "bun": "\"$inv\" --json",
+    "purpose": "Read known IDs before a fix commit."
+  },
+  {
+    "file": "jstack/dashboard/modules/invariants/index.ts",
+    "observed": "[\"node\", \"kitchen/invariants/invariants.ts\", \"--json\"]",
+    "bun": "[\"bun\", \"--no-install\", \"--no-env-file\", \"kitchen/invariants/invariants.ts\", \"--json\"]",
+    "purpose": "Read the envelope for the dashboard."
+  },
+  {
+    "file": "prep/src/steps.js",
+    "observed": "[\"node\", \"kitchen/invariants/invariants.ts\", \"--tighten\"]",
+    "bun": "[\"bun\", \"--no-install\", \"--no-env-file\", \"kitchen/invariants/invariants.ts\", \"--tighten\"]",
+    "purpose": "Seed a new kitchen's source baseline."
+  }
+]

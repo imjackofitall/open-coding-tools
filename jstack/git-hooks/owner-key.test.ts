@@ -1,5 +1,5 @@
 // An agent's proposal goes in without the owner key; what the chef decides does not. Run:
-// node --test jstack/git-hooks/owner-key.test.ts
+// bun test jstack/git-hooks/owner-key.test.ts
 // A git repo from cli/fixtures/kitchen/ with core.hooksPath at this folder, as `jstack hooks --runtime git` sets it.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

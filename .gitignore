@@ -39,4 +39,5 @@ kitchen.config
 archive/
 HANDOVER-diagrams.md
 skills/
+!/jstack/skills/
 .stations/

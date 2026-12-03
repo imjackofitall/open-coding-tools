@@ -162,7 +162,8 @@ describe("card rules", () => {
     expect(undone.log.at(-1)?.text).toBe(`undid ${sha.slice(0, 7)} (PS-1 edited the words; split into PS-2; PS-2 created)`);
     // From the page too, a split is one write and one commit; a refused one leaves no new card behind.
     expect(await (await post("split", { id: "PS-1", title: "Show the board", keep: { was: "Old words", to: "" } })).json()).toMatchObject({ ok: false, why: /changed since you opened it/ });
-    expect(fs.readdirSync(`${k}.plans/studio/cards`)).toEqual(["PS-1.md", "PS-2.md"]);
+    // Sorted: readdir's order is the runtime's and the file system's (Bun and APFS give PS-2 first), not the store's.
+    expect(fs.readdirSync(`${k}.plans/studio/cards`).sort()).toEqual(["PS-1.md", "PS-2.md"]);
     const last = git("rev-parse", "HEAD").stdout.trim();
     expect(await (await post("split", { id: "PS-1", title: "Show the board", body: "The board.\n" })).json()).toMatchObject({ ok: true, text: "PS-1, PS-3", value: [{ id: "PS-1" }, { id: "PS-3" }] });
     expect(git("log", "--format=%s", `${last}..HEAD`).stdout).toBe("card: PS-1 split into PS-3; PS-3 created\n");

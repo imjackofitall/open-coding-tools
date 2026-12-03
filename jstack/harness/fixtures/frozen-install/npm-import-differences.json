@@ -1,0 +1,3 @@
+{
+  "node_modules/nunjucks:peerDependencies:chokidar": [null, "chokidar@4.0.3"]
+}

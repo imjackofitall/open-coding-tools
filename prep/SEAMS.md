@@ -5,7 +5,9 @@ a command. Everything the screens show arrives as an event.
 
 ## The command
 
-`prep/prep` is the shim: a POSIX `sh` script that checks for Node 24 or later and `exec`s `node prep/src/prep.js "$@"`.
+`prep/prep` is a POSIX `sh` launcher. It requires Bun 1.4.5 on `PATH`, then runs `prep/src/prep.js`
+without package auto-install or `.env` loading. The workshop runs the checkout's frozen Bun install.
+Kitchen setup still calls `dashboard/bin/dash` and Git's installed gates, which use Node; the dashboard build uses npm.
 It sits inside `prep/` because the repo root can't hold both a file and a folder called `prep`. Run it as
 `../open-coding-tools/prep/prep` from a kitchen.
 

@@ -1,6 +1,6 @@
 // dash start against stand-ins: a copy of bin/dash in a throwaway kitchen, a stand-in display, a stand-in Keychain,
 // and a stand-in nodeterm that answers `list` from a canvas file and records every call, as canvas.test.ts's does.
-// Run: node --test jstack/dashboard/bin/dash.test.ts
+// Run: bun test jstack/dashboard/bin/dash.test.ts
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -14,39 +14,41 @@ import { fileURLToPath } from "node:url";
 
 const BIN = path.dirname(fileURLToPath(import.meta.url));
 const DASHBOARD = path.dirname(BIN);
-const ROOT = path.resolve(DASHBOARD, "../..");
+const executable = () => path.join(t, "repo/dashboard/bin/dash");
 const SEED = "ab".repeat(32);
 
 let t = "";
 let env = process.env;
 const calls = () => (fs.existsSync(path.join(t, "calls")) ? fs.readFileSync(path.join(t, "calls"), "utf8").trim().split("\n") : []);
-const dash = (...args: string[]) => spawnSync(process.execPath, [path.join(t, "repo/dashboard/bin/dash"), ...args], { encoding: "utf8", timeout: 60_000, env });
+const dash = (...args: string[]) => spawnSync(executable(), args, { encoding: "utf8", timeout: 60_000, env });
 
 beforeEach(async () => {
   t = fs.mkdtempSync(path.join(os.tmpdir(), "dash-test-"));
   const d = path.join(t, "repo/dashboard");
   const files: Record<string, string> = {
+    "repo/dashboard/package.json": fs.readFileSync(path.join(DASHBOARD, "package.json"), "utf8"),
     "repo/dashboard/dash.config.ts": 'export default { kitchen: "plate", chef: "Ann", repo: { root: "..", remote: "origin" }, port: Number(process.env.DASH_PORT), modules: [] };\n',
     "repo/dashboard/.next/BUILD_ID": "test\n",
     // The display: a page on its port.
     "repo/dashboard/node_modules/next/dist/bin/next": `const port = +process.argv[process.argv.indexOf("-p") + 1];
 require("node:http").createServer((req, res) => res.end("ok")).listen(port, "127.0.0.1");\n`,
     "bin/security": `#!/bin/sh\necho "$*" >> "$STUB/security-calls"\n[ "$1" = find-generic-password ] && printf %s ${SEED}\n`,
+    "bin/launchctl": '#!/bin/sh\necho "$*" >> "$STUB/launchctl-calls"\n',
+    "bin/open": '#!/bin/sh\necho "$*" >> "$STUB/open-calls"\nexit 99\n',
     nodeterm: '#!/bin/sh\necho "$*" >> "$STUB/calls"\n',
   };
   for (const [f, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(t, f)), { recursive: true });
     fs.writeFileSync(path.join(t, f), text);
   }
-  fs.chmodSync(path.join(t, "bin/security"), 0o755);
+  for (const name of ["security", "launchctl", "open"]) fs.chmodSync(path.join(t, "bin", name), 0o755);
+  if (process.versions.bun) fs.symlinkSync(process.execPath, path.join(t, "bin/bun"));
   // A copy, as dash finds its config and build beside itself; what it imports stays jstack's own.
   fs.mkdirSync(path.join(d, "bin"));
   fs.copyFileSync(path.join(BIN, "dash"), path.join(d, "bin/dash"));
+  fs.chmodSync(executable(), 0o755);
   fs.symlinkSync(path.join(DASHBOARD, "core"), path.join(d, "core"));
   fs.symlinkSync(path.join(DASHBOARD, "../executive-chef"), path.join(t, "repo/executive-chef"));
-  const rolldown = [DASHBOARD, ROOT].map((r) => path.join(r, "node_modules/rolldown")).find((p) => fs.existsSync(p));
-  if (!rolldown) throw new Error("no rolldown: run npm install at the repo root");
-  fs.symlinkSync(rolldown, path.join(d, "node_modules/rolldown"));
   assert.equal(spawnSync("git", ["init", "-q", path.join(t, "repo")]).status, 0);
   // A free port, as other stations' tests listen at the same time.
   const s = net.createServer().listen(0, "127.0.0.1");
@@ -84,11 +86,28 @@ test("dash open leaves a board the chef dragged above the CLI height limit in pl
   await once(server, "listening");
   fs.writeFileSync(path.join(t, "nodeterm"), '#!/bin/sh\necho "$*" >> "$STUB/calls"\ncase $1 in list) cat "$STUB/list";; esac\n');
   fs.writeFileSync(path.join(t, "list"), CANVAS);
-  const child = spawn(process.execPath, [path.join(t, "repo/dashboard/bin/dash"), "open", "--canvas"], { env });
+  const child = spawn(executable(), ["open", "--canvas"], { env });
   let stderr = "";
   child.stderr.on("data", (chunk) => (stderr += chunk));
   const [code] = await once(child, "close");
   assert.equal(code, 2, stderr);
   assert.match(stderr, /2088 by 1680.*left in place/);
   assert.deepEqual(calls(), ["list --geometry=on"]);
+});
+
+test("a launch agent starts the built loopback display and removing the agent leaves it running", { skip: process.platform !== "darwin" }, () => {
+  const install = dash("service", "install");
+  assert.equal(install.status, 0, install.stdout + install.stderr);
+  const file = path.join(env.HOME!, "Library/LaunchAgents/com.jstack.dash.plate.plist");
+  const args = spawnSync("plutil", ["-extract", "ProgramArguments", "json", "-o", "-", file], { encoding: "utf8" });
+  assert.equal(args.status, 0, args.stdout + args.stderr);
+  const [command, ...argv] = JSON.parse(args.stdout) as string[];
+  const start = spawnSync(command!, argv, { cwd: path.dirname(path.dirname(executable())), env, encoding: "utf8", timeout: 60_000 });
+  assert.equal(start.status, 0, start.stdout + start.stderr);
+  const remove = dash("service", "remove");
+  assert.equal(remove.status, 0, remove.stdout + remove.stderr);
+  assert(!fs.existsSync(file));
+  assert.match(fs.readFileSync(path.join(t, "launchctl-calls"), "utf8"), /bootout gui\/\d+\/com\.jstack\.dash\.plate\nbootstrap gui\/\d+ .*\.plist\nbootout gui\/\d+\/com\.jstack\.dash\.plate\n/);
+  assert.equal(dash("status").status, 0);
+  assert(!fs.existsSync(path.join(t, "security-calls")));
 });

@@ -1,0 +1,7 @@
+{
+  "name": "frozen-app",
+  "version": "1.0.0",
+  "dependencies": {
+    "frozen-shared": "workspace:*"
+  }
+}

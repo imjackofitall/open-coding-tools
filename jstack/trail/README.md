@@ -15,12 +15,12 @@ ts	phase	decision	why	evidence	result	slice
 ## Use
 
 ```sh
-node jstack/trail/trail.ts append work/trail/<order>.tsv \
+./jstack/trail/trail.ts append work/trail/<order>.tsv \
   --phase lane --slice S3 --decision "send the page back to its cook" \
   --why "lane 2 red" --evidence "receipts/slice-3.json" --result "cook re-fired"
 
-node jstack/trail/trail.ts show work/trail/<order>.tsv          # the TSV as stored
-node jstack/trail/trail.ts show work/trail/<order>.tsv --json   # rows, values unescaped
+./jstack/trail/trail.ts show work/trail/<order>.tsv          # the TSV as stored
+./jstack/trail/trail.ts show work/trail/<order>.tsv --json   # rows, values unescaped
 ```
 
 - A missing file (and its folder) is created with the header. The header is written to a temp file and linked into place, so when several cooks start one file at once, exactly one header lands and no row comes before it.
@@ -28,12 +28,12 @@ node jstack/trail/trail.ts show work/trail/<order>.tsv --json   # rows, values u
 - A value may hold tabs and newlines. They are stored escaped (`\t`, `\n`, `\r`, and `\\` for a backslash) so each row stays one line; `show --json` gives the original text back.
 - `show` refuses a file whose first line is neither header.
 
-Plain Node 24 or later: no build, no dependencies.
+Bun 1.4.5: no build, no dependencies.
 
 ## Tests
 
 ```sh
-node --test jstack/trail/
+bun test jstack/trail/
 ```
 
 They write only under `.scratch/test/j5-trail/`.

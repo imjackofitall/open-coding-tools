@@ -1,24 +1,14 @@
-// Tests for measure.ts. Run from the repo root: node --test jstack/executive-chef/
+// Tests for measure.ts. Run from the repo root: bun test jstack/executive-chef/measure.test.ts
 // The end-to-end test writes only under .scratch/test/ms1-measure/.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { registerHooks } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { kitchenConfig, type Records, type Row, measure, parseFaults, parseLog, render } from "./measure.ts";
 
-// The faults module is written for the display's bundler: its own imports leave off ".ts", and it draws with react
-// and lucide-react, which a copy of jstack without node_modules lacks. Its CAUSES needs none of them.
-registerHooks({
-  resolve: (spec, ctx, next) =>
-    spec === "react" || spec === "lucide-react"
-      ? { url: `data:text/javascript,${encodeURIComponent("export const lazy = () => null, Bug = null;")}`, shortCircuit: true }
-      : next(spec.startsWith(".") && !path.extname(spec) ? `${spec}.ts` : spec, ctx),
-});
-// Imported after the hook, which a static import would run before; and by URL, so tsc leaves the display's module
-// to the display's own build.
+// Import by URL so tsc leaves the display's bundled module to the display's own build.
 const { CAUSES }: { CAUSES: Record<string, string> } = await import(new URL("../dashboard/modules/faults/index.ts", import.meta.url).href);
 
 const SCRIPT = fileURLToPath(new URL("measure.ts", import.meta.url));
@@ -399,14 +389,6 @@ function kitchen(faults: string | null = FAULTS) {
 // measure.ts on the kitchen in SCRATCH, plain or with --json.
 const runIn = (events: string, ...args: string[]) => execFileSync(process.execPath, [SCRIPT, ...args, "--events", events], { cwd: SCRATCH, encoding: "utf8" });
 
-test("a configured measurement stays on its order when another order starts, unless --order overrides it", () => {
-  const { events } = kitchen();
-  fs.copyFileSync(path.join(SCRATCH, "work/trail/order.tsv"), path.join(SCRATCH, "work/trail/next.tsv"));
-  fs.appendFileSync(path.join(SCRATCH, "kitchen.config"), '\n[display]\nmeasure_order = "order"\n');
-  assert.equal(JSON.parse(runIn(events, "--json")).source, "work/trail/order.tsv");
-  assert.equal(JSON.parse(runIn(events, "--json", "--order", "next")).source, "work/trail/next.tsv");
-});
-
 test("MEASURE-4 a fault row with too few columns is named by file and line, not counted", () => {
   const { events } = kitchen("id\tdate\tsource\tcause\nF1\t2026-01-01\tchef\tcheck-missed-it\nF2 no tabs\n");
   const json = JSON.parse(runIn(events, "--json"));
@@ -414,6 +396,14 @@ test("MEASURE-4 a fault row with too few columns is named by file and line, not 
     [json.counts.faults, json.broken, runIn(events).includes("\nNot counted: work/faults.tsv:3 has 1 column, not 4.\n")],
     [1, ["work/faults.tsv:3 has 1 column, not 4"], true],
   );
+});
+
+test("a configured measurement stays on its order when another order starts, unless --order overrides it", () => {
+  const { events } = kitchen();
+  fs.copyFileSync(path.join(SCRATCH, "work/trail/order.tsv"), path.join(SCRATCH, "work/trail/next.tsv"));
+  fs.appendFileSync(path.join(SCRATCH, "kitchen.config"), '\n[display]\nmeasure_order = "order"\n');
+  assert.equal(JSON.parse(runIn(events, "--json")).source, "work/trail/order.tsv");
+  assert.equal(JSON.parse(runIn(events, "--json", "--order", "next")).source, "work/trail/next.tsv");
 });
 
 test("MEASURE-5 a kitchen with no fault log reports H2, H5 and H6 as 0 and says no faults are logged", () => {

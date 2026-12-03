@@ -1,0 +1,14 @@
+{
+  "passing": {
+    "jstack/invariants-baseline.json": "{\"checks\":{\"unsafe-value\":{\"pattern\":\"unsafeValue\",\"files\":[\"src/*.ts\"],\"why\":\"Use the safe value.\"}},\"sources\":{\"unsafe-value\":{\"src/a.ts\":1}}}\n",
+    "src/a.ts": "// Requirement: PILOT-1 The fixture names its test\n// Relied on: PILOT-1 the fixture links a test\nexport const unsafeValue = 1;\n",
+    "src/z.ts": "export const safeValue = 2;\n",
+    "src/a.test.ts": "import { test } from 'node:test';\ntest('PILOT-1 the fixture links a test', () => {});\n"
+  },
+  "refused": {
+    "jstack/invariants-baseline.json": "{\"checks\":{\"unsafe-value\":{\"pattern\":\"unsafeValue\",\"files\":[\"src/*.ts\"],\"why\":\"Use the safe value.\"}},\"sources\":{\"unsafe-value\":{\"src/a.ts\":1}}}\n",
+    "src/a.ts": "// Requirement: PILOT-1 The fixture names its test\n// Relied on: PILOT-1 the fixture links a test\nexport const unsafeValue = 1;\nexport const another = unsafeValue;\n",
+    "src/z.ts": "export const unsafeValue = 2;\n",
+    "src/a.test.ts": "import { test } from 'node:test';\ntest('PILOT-1 the fixture links a test', () => {});\n"
+  }
+}

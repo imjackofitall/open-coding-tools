@@ -42,7 +42,7 @@ try {
 export function menuCommand(dir: string) {
   const d = dir.replace(/\/+$/, "");
   if (!d || d.startsWith("/") || d.startsWith("-") || d.split("/").includes("..")) throw new Error(`menus: dir "${dir}" must be a path inside the repo`);
-  return { argv: ["node", "--input-type=commonjs", "-e", readFiles, `${d}/menus`] as const, ttl: 5_000 } satisfies CommandSpec;
+  return { argv: ["bun", "--no-env-file", "-e", readFiles, `${d}/menus`] as const, ttl: 5_000 } satisfies CommandSpec;
 }
 
 /** The document route reads the same configured folder as the Board, including in sample mode. */

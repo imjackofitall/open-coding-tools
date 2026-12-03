@@ -3,9 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "rm -rf _site && eleventy",
-    "serve": "eleventy --serve",
-    "check": "rm -rf _site && eleventy && node scripts/check.js",
+    "build:native": "bash scripts/build-native.sh",
+    "build": "rm -rf _site && bun ../node_modules/@11ty/eleventy/cmd.cjs",
+    "serve": "bun ../node_modules/@11ty/eleventy/cmd.cjs --serve",
+    "check": "test -x ../.scratch/native/docs-site || { echo 'Run bun run build:native first.' >&2; exit 2; }; ../.scratch/native/docs-site check",
+    "check:jstack-pages": "bun run --no-install --no-env-file scripts/jstack-pages.js",
+    "quotes:live": "bun run --no-install --no-env-file scripts/go-quotes/live.js ../.scratch/native/quotes",
     "test:e2e": "playwright test"
   },
   "devDependencies": {

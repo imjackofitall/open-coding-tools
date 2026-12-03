@@ -117,7 +117,7 @@ Read every 5 s, measure.ts every 60 s, each through an allowlisted command run f
 |---|---|
 | menus | `<dir>/menus/<ID>-<name>.md`, the `board-menus` command; the menu's `cards` field names its stable Card and Slice IDs |
 | cards | `<dir>/<area>/cards/*.md`, the `cards` command (shared with verify) |
-| cooks | `[paths.shared] todos` (default `work/todos/`), the `agents-todos` command; `<events>/*.json`, each file's name, modified time and `result`, printed by `node -e` (`board-events`) |
+| cooks | `[paths.shared] todos` (default `work/todos/`), the `agents-todos` command; `<events>/*.json`, each file's name, modified time and `result`, printed by `bun -e` (`board-events`) |
 | lane verdicts | `[paths.shared] trail`, the `trail` command; `find <lanes> -mindepth 2 -maxdepth 2 -name verdict.md -exec grep -H --null -m 1 "" {} +` (`board-lanes`). A verdict file that lane rows cite in their evidence is the verdict of the slices those rows name |
 | names in words | `find <briefs> -maxdepth 1 -name "*.md" -exec grep -H --null -m 1 "" {} +` (`board-briefs`), every 30 s: each brief's first line |
 | today | the trail, `[paths.shared] faults`, and the `board-measure` command |

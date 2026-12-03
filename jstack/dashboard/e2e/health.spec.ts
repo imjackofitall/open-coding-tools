@@ -72,11 +72,14 @@ test("Health actions fit the paper on a phone", async ({ page }) => {
 test("Board shows the full Before and After comparison without sideways scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 2088, height: 1600 });
   await page.goto("/#board");
-  const table = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "After", exact: true }) });
+  // The numbers are folded under Work in progress since the approved Board change (89a8f5e); open them first.
+  const side = page.getByRole("complementary", { name: "Work in progress" });
+  await side.getByText("Today’s numbers", { exact: true }).click();
+  const table = side.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "After", exact: true }) });
   await expect(table).toBeVisible();
-  const side = await page.getByRole("complementary", { name: "In the kitchen" }).boundingBox();
+  const frame = (await side.boundingBox())!;
   const box = (await table.boundingBox())!;
-  expect(box.x + box.width).toBeLessThanOrEqual(side!.x + side!.width);
+  expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
 });
 
 test("Tab reaches a collapsed Verify check and Enter opens its evidence", async ({ page }) => {

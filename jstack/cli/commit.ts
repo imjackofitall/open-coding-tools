@@ -338,7 +338,7 @@ export function toToml(c: CommitConfig, from: string): string {
 // --- the shell ------------------------------------------------------------------------------------------
 
 const HERE = fileURLToPath(import.meta.url);
-const SELF = `node ${q(path.join(path.dirname(HERE), "jstack.ts"))}`;
+const SELF = `bun --no-install --no-env-file ${q(path.join(path.dirname(HERE), "jstack.ts"))}`;
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, "+00:00");
 const git = (top: string, ...args: string[]) => spawnSync("git", ["-C", top, "--literal-pathspecs", ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
 

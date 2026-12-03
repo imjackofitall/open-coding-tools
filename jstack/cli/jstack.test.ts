@@ -1,4 +1,4 @@
-// Tests for jstack sync, check and hooks, and bin/dash init and config. Run: node --test jstack/cli/
+// Tests for jstack sync, check and hooks, and bin/dash init and config. Run: bun test jstack/cli/
 // Uses a small fixture jstack in .scratch/test/j7/; "the real display" syncs the real one into a throwaway repo there.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -11,15 +11,20 @@ import path from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { publicOf } from "../dashboard/core/cards/proof.ts";
+import { nativeTool } from "./entry.ts";
 import { q } from "./quote.ts";
 
 const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
+const NATIVE = nativeTool("jstack", JSTACK);
 const J = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const ROOT = path.dirname(J);
 const TMP = path.join(ROOT, ".scratch", "test", "j7");
 
 function run(...args: string[]) {
-  const p = spawnSync(process.execPath, [JSTACK, ...args, "--json"], { encoding: "utf8", timeout: 30_000 });
+  const p = args[0] === "card"
+    ? spawnSync(process.execPath, ["--no-install", "--no-env-file", JSTACK, ...args, "--json"], { encoding: "utf8", timeout: 30_000 })
+    : spawnSync(NATIVE, [...args, "--json"], { encoding: "utf8", timeout: 30_000 });
+  assert.ok(p.stdout, p.error?.message ?? p.stderr);
   const env = JSON.parse(p.stdout);
   assert.equal(env.exit, p.status, JSON.stringify(env));
   return { code: p.status, env };
@@ -39,13 +44,13 @@ test("CLI-1 jstack's scripts run through a symlinked path", () => {
   fs.mkdirSync(path.dirname(link), { recursive: true });
   fs.symlinkSync(J, link);
   try {
-    const node = (script: string, ...args: string[]) => spawnSync(process.execPath, [path.join(link, script), ...args], { encoding: "utf8", timeout: 30_000 });
-    const help = node("cli/jstack.ts", "--help");
+    const run = (script: string, ...args: string[]) => spawnSync(process.execPath, ["--no-install", "--no-env-file", path.join(link, script), ...args], { encoding: "utf8", timeout: 30_000 });
+    const help = run("cli/jstack.ts", "--help");
     assert.deepEqual([help.status, help.stdout.startsWith("usage: jstack")], [0, true], help.stderr);
     // Each refuses a bad call out loud, where a skipped main exits 0 saying nothing.
-    const trail = node("trail/trail.ts");
+    const trail = run("trail/trail.ts");
     assert.deepEqual([trail.status, /trail\.ts: error: say append or show/.test(trail.stderr)], [2, true], trail.stderr);
-    const measure = node("executive-chef/measure.ts", "--no-such-flag");
+    const measure = run("executive-chef/measure.ts", "--no-such-flag");
     assert.deepEqual([measure.status, measure.stderr.startsWith("usage: measure.ts")], [2, true], measure.stderr);
   } finally {
     fs.rmSync(link, { force: true });
@@ -67,6 +72,11 @@ test("FIX-1 every refusal's fix line is a command that would succeed, never the 
   for (const [key, v] of [["user.name", "t"], ["user.email", "t@t"], ["core.hooksPath", "no-hooks"]]) git("config", key, v);
   git("add", "-A");
   git("commit", "-qm", "the kitchen");
+  // The test runner can be invoked by absolute path, while a fix is run by name in a shell.
+  const bin = path.join(k, ".git", "bin");
+  fs.mkdirSync(bin);
+  fs.symlinkSync(process.execPath, path.join(bin, "bun"));
+  const env = { ...process.env, PATH: [bin, process.env.PATH].join(path.delimiter) };
   const card = (...args: string[]) => run("card", ...args, "--kitchen", k);
   const chef = ["--chef", "exec-chef"];
   /** The refusal's fix line is not the refused command, and exits 0 where the refused one ran. */
@@ -75,7 +85,7 @@ test("FIX-1 every refusal's fix line is a command that would succeed, never the 
     assert.deepEqual([r.code, r.env.errors[0]?.code], [3, code], JSON.stringify(r.env));
     const fix: string = r.env.errors[0].fix;
     assert.ok(!fix.includes(args.map(q).join(" ")), fix);
-    const ran = spawnSync("bash", ["-c", fix], { encoding: "utf8" });
+    const ran = spawnSync("bash", ["-c", fix], { env, encoding: "utf8" });
     assert.equal(ran.status, 0, `${fix}\n${ran.stderr}`);
     return fix;
   };
@@ -316,9 +326,13 @@ describe("hooks", () => {
     fs.rmSync(k, { recursive: true, force: true });
     fs.mkdirSync(k, { recursive: true });
     fs.cpSync(path.join(J, "git-hooks"), path.join(k, "kitchen/git-hooks"), { recursive: true });
+    fs.mkdirSync(path.join(k, "kitchen/hooks"));
+    fs.copyFileSync(path.join(J, "hooks/_native"), path.join(k, "kitchen/hooks/_native"));
     write(k, { ".githooks/post-commit": "#!/bin/sh\necho ran > .scratch-post-commit\n", "README.md": "hi\n" });
     fs.chmodSync(path.join(k, ".githooks/post-commit"), 0o755);
-    const git = (...a: string[]) => spawnSync("git", ["-C", k, ...a], { encoding: "utf8" });
+    const git = (...a: string[]) => spawnSync("git", ["-C", k, ...a], {
+      encoding: "utf8", env: { ...process.env, JSTACK_NATIVE_DIR: path.dirname(NATIVE) },
+    });
     git("init", "-q");
     git("config", "core.hooksPath", ".githooks");
     const hooks = (...a: string[]) => run("hooks", "--kitchen", k, "--runtime", "git", ...a);
@@ -331,7 +345,8 @@ describe("hooks", () => {
     assert.deepEqual([git("config", "core.hooksPath").stdout.trim(), git("config", "jstack.hooks.chain").stdout.trim()], ["kitchen/git-hooks", ".githooks"]);
     // The kitchen's own post-commit runs through jstack's.
     git("add", "README.md");
-    git("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--no-verify", "-m", "readme");
+    const commit = git("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "readme");
+    assert.equal(commit.status, 0, commit.stderr);
     assert.equal(read(path.join(k, ".scratch-post-commit")), "ran\n");
   });
 });
@@ -618,7 +633,7 @@ esac
 
 const TSC = path.join(ROOT, "node_modules/.bin/tsc");
 
-test("the real jstack synced into a throwaway repo, checked, then dash init, stop and a type check", { skip: !fs.existsSync(TSC) && "needs npm install at the repo root for tsc" }, async () => {
+test("the real jstack synced into a throwaway repo, checked, then dash init, stop and a type check", { timeout: 30_000, skip: !fs.existsSync(TSC) && "needs bun run install:frozen at the repo root for tsc" }, async () => {
   const k = path.join(TMP, "real");
   fs.rmSync(k, { recursive: true, force: true });
   fs.mkdirSync(k, { recursive: true });
@@ -657,9 +672,9 @@ test("the real jstack synced into a throwaway repo, checked, then dash init, sto
   // the repo root. The display's tests stay in jstack: they read fixtures a kitchen does not get.
   assert.deepEqual(fs.globSync("dashboard/**/*.test.{ts,tsx}", { cwd: k }), []);
   fs.writeFileSync(path.join(k, "dashboard/tsconfig.check.json"), JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { types: ["node"] } }));
-  const tsc = spawnSync(TSC, ["--noEmit", "-p", path.join(k, "dashboard/tsconfig.check.json")], { encoding: "utf8", timeout: 120_000 });
+  const tsc = spawnSync(process.execPath, ["--no-install", "--no-env-file", TSC, "--noEmit", "-p", path.join(k, "dashboard/tsconfig.check.json")], { encoding: "utf8", timeout: 120_000 });
   assert.equal(tsc.status, 0, tsc.stdout + tsc.stderr);
   // The kitchen's own invariants check passes: the copied blocks rely on tests that stayed in jstack.
-  const inv = spawnSync(process.execPath, [path.join(k, "kitchen/invariants/invariants.ts"), "--check"], { encoding: "utf8", timeout: 120_000 });
+  const inv = spawnSync(nativeTool("invariants", JSTACK), ["--check", "--root", k], { encoding: "utf8", timeout: 120_000 });
   assert.equal(inv.status, 0, inv.stdout + inv.stderr);
 });

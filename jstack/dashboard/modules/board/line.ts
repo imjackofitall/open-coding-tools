@@ -218,7 +218,7 @@ export function hypothesesOf(r: Ran, file: string): Part<Hypotheses> {
   return { ok: true, value: { measured: true, from: first.label, to: last.label, rows: MEASURES.map((x) => ({ label: x.label, before: x.of(first.metrics), after: x.of(last.metrics) })) } };
 }
 
-/** Refuses a folder that find or node could take as an option, or that leaves the repo. */
+/** Refuses a folder that a command could take as an option, or that leaves the repo. */
 function inside(dir: string, what: string): string {
   const d = dir.replace(/\/+$/, "");
   if (!/^[\w.][\w./-]*$/.test(d) || d.split("/").includes("..")) throw new Error(`board: the ${what} folder must be inside the repo, got ${dir}`);
@@ -226,7 +226,7 @@ function inside(dir: string, what: string): string {
 }
 
 // Prints each event file's name, modified time and result as a JSON line. find cannot print a modified time the
-// same way on macOS and Linux, and node is the display's own runtime.
+// same way on macOS and Linux.
 const EVENTS_JS = `const fs=require("node:fs"),d=process.argv[1];for(const f of fs.readdirSync(d).sort())if(f.endsWith(".json")){const p=d+"/"+f;let r=null;try{r=JSON.parse(fs.readFileSync(p,"utf8")).result??null}catch{}console.log(JSON.stringify({key:f.slice(0,-5),at:fs.statSync(p).mtimeMs,result:r}))}`;
 
 /** The line's commands, sources and derive. Register the commands in run's allowlist. */
@@ -240,7 +240,7 @@ export function line(o: LineOptions) {
   const commands: Record<string, CommandSpec> = {
     ...t.commands,
     "agents-todos": findJson(todos),
-    "board-events": { argv: ["node", "-e", EVENTS_JS, events], ttl: 5_000 },
+    "board-events": { argv: ["bun", "--no-env-file", "-e", EVENTS_JS, events], ttl: 5_000 },
     "board-lanes": { argv: ["find", lanes, "-mindepth", "2", "-maxdepth", "2", "-name", "verdict.md", "-exec", "grep", "-H", "--null", "-m", "1", "", "{}", "+"], ttl: 5_000 },
     "board-briefs": { argv: ["find", briefs, "-maxdepth", "1", "-name", "*.md", "-exec", "grep", "-H", "--null", "-m", "1", "", "{}", "+"], ttl: 30_000 },
     ...(o.measure && { "board-measure": { argv: o.measure, ttl: 60_000 } }),

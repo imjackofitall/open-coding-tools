@@ -1,17 +1,17 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S bun run --no-install --no-env-file
 // Measures the kitchen wave by wave, from its own records: the order's trail, the fault log, the cooks' pass and
 // stuck events, git, the cards' logs and omp's sessions. It scores the executive chef on the chef's five measures
 // (start to finish, autonomy, cost, rework, useless tests) and tests its hypotheses (.plans/menus/MKT001-kitchen-and-team-order.md,
 // "The coordinator as an experiment"), so every number carries how it was counted and what it can't see.
 //
-//   node jstack/executive-chef/measure.ts [--order NAME] [--events DIR] [--json]
+//   bun run --no-install --no-env-file jstack/executive-chef/measure.ts [--order NAME] [--events DIR] [--json]
 //
 // Run from the kitchen's root, or a station's root, which measures the main checkout's: no station holds the
 // kitchen's private records. The trail and fault log come from kitchen.config [paths.shared] (`trail`, `faults`);
 // --order picks <trail>/<NAME>.tsv; otherwise [display] measure_order fixes the comparison when the kitchen
 // tracks several orders. Events default to $COOK_ORCH/events,
 // the main checkout's, so a run from a station counts the kitchen's events, not the station's empty folder; with
-// no COOK_ORCH, to .scratch/orchestration/events. Plain Node 24, no dependencies: measure() is pure over parsed
+// no COOK_ORCH, to .scratch/orchestration/events. No dependencies: measure() is pure over parsed
 // records and the time it is given, and load() is the only part that reads files or runs git.
 //
 // Requirement: MEASURE-1 The report names all six hypotheses, each with its number and the records it read
@@ -757,7 +757,7 @@ export function render(r: Report, source: string, broken: string[] = []): string
     ...broken.map((b) => `Not counted: ${b}.`),
     ...(r.counts.faults || broken.length ? [] : ["No faults are logged yet, so H2, H5 and H6 read 0."]),
     `Read ${r.counts.rows} trail rows, ${r.counts.events} events, ${r.counts.faults} faults, ${r.counts.commits} commits outside plans/, work/ and .scratch/, ${r.counts.cards} cards and ${r.counts.sessions} omp sessions.`,
-    "How each number is counted, what it can't see and every ID: node jstack/executive-chef/measure.ts --json",
+    "How each number is counted, what it can't see and every ID: bun run --no-install --no-env-file jstack/executive-chef/measure.ts --json",
   ];
   return `${out.join("\n")}\n`;
 }
@@ -770,7 +770,7 @@ export type KitchenConfig = {
   paths: { shared: Strings; local: Strings; private: string[] };
   display: { rebuild?: string; measureOrder?: string };
   tests: { command?: string };
-  team: { cook?: string };
+  team: { cook?: string; cookAgent?: string; cookEnv?: string[] };
 };
 
 // The one kitchen.config reader, dashboard/core/config.ts, loaded once so every reader of the settings stays synchronous.
@@ -799,11 +799,14 @@ export function kitchenConfig(text: string): KitchenConfig {
   };
   const list = doc.paths?.private ?? [];
   if (!Array.isArray(list) || list.some((p) => typeof p !== "string")) fail("[paths] private is not a list of paths");
+  const cookEnv = doc.team?.cook_env;
+  if (cookEnv !== undefined && (!Array.isArray(cookEnv) || cookEnv.some((v) => typeof v !== "string")))
+    fail("[team] cook_env is not a list of environment variable names");
   return {
     paths: { shared: strings("shared"), local: strings("local"), private: list },
     display: { rebuild: str("display", "rebuild"), measureOrder: str("display", "measure_order") },
     tests: { command: str("tests", "command") },
-    team: { cook: str("team", "cook") },
+    team: { cook: str("team", "cook"), cookAgent: str("team", "cook_agent"), cookEnv },
   };
 }
 

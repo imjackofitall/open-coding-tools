@@ -1,4 +1,4 @@
-// Tests for the git gates (gate.ts) and the card commits they check (core/cards/proof.ts). Run: node --test jstack/git-hooks/
+// Tests for the Git gates and the card commits they check (core/cards/proof.ts). Run: bun test jstack/git-hooks/
 // Each test makes a git repo from cli/fixtures/kitchen/ with core.hooksPath at this folder, as `jstack hooks
 // --runtime git` sets it, and commits the way an agent or the display does.
 import assert from "node:assert/strict";

@@ -32,17 +32,18 @@ open-coding-tools/
   packages/
     design/                @open-coding-tools/design: CSS, self-hosted fonts, scripts, Eleventy plugin
   jstack/
-    hooks/                 PreToolUse guard hooks; _common.sh is the shared setup each one sources
+    hooks/                 PreToolUse guard hooks; each one runs the native tool-hooks built from hooks/go/
   archive/                 deprecated skills, each kept as its SKILL.md only
 ```
 
 ## Reading the Docs
 
 ```sh
-npm install        # at the repo root: an npm workspace of packages/* and docs
+bun run install:frozen  # at the repo root: the frozen Bun install of packages/* and docs
 cd docs
-npm run serve      # http://localhost:8080
-npm run check      # statecharts match their models, the site builds, links resolve, nothing loads from the internet
+bun run serve           # http://localhost:8080
+bun run build:native    # builds the site checker that check runs
+bun run check           # statecharts match their models, the site builds, links resolve, nothing loads from the internet
 ```
 
 Every page's Markdown is published beside it for agents, and `/llms.txt` lists every page with its summary. The site

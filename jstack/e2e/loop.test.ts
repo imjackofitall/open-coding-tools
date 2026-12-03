@@ -1,6 +1,6 @@
 // The whole OCT loop, end to end, on a throwaway kitchen: a card proposed and moved to Ready, a cook opened on it,
 // its plate handed in, reviewed, landed by integrate, verified and moved to Done. Each part has its own
-// tests; this one catches the loop breaking between them. Run: node --test jstack/e2e/loop.test.ts
+// tests; this one catches the loop breaking between them. Run: bun test jstack/e2e/loop.test.ts
 //
 // The kitchen is a fresh clone of this repo at HEAD, pushing to a bare remote beside it. The cook is a stub script
 // named as kitchen.config's [team] cook, in place of omp: no model, no network, no cost. nodeterm is a stand-in
@@ -17,8 +17,10 @@ import { fileURLToPath } from "node:url";
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 const OPEN_COOK = fileURLToPath(new URL("../executive-chef/open-cook.ts", import.meta.url));
+const HOOKS = fileURLToPath(new URL("../git-hooks", import.meta.url));
 const SLICE = "LOOP1";
 const ANSWER = "answer.txt";
+const AGENT = "e2e-cook";
 const CHECK = `grep -qx cooked ${ANSWER}`;
 // A card needs five proposed checks; every one is a command, so card verify can prove them all.
 const CHECKS = [
@@ -29,17 +31,20 @@ const CHECKS = [
   ["the answer came in a feat commit", `git log -1 --format=%s -- ${ANSWER} | grep -q '^feat'`],
 ];
 
-// A stand-in nodeterm: records each call, keeps the canvas as `list` lines, and opens a terminal by running its
-// command in the background, keeping its pid so the test can wait for the cook to finish.
-const NODETERM = `echo "$*" >>"$HOME/calls"
+// A stand-in nodeterm: records each call, keeps the canvas as `list` lines, and opens an agent as Nodeterm does: by running that agent's
+// launch command (open-cook --start, as set up in Nodeterm Settings) in --cwd, in the background, keeping its pid so
+// the test can wait for the cook to finish.
+const NODETERM = `LAUNCH='${process.execPath} ${OPEN_COOK} --start'
+echo "$*" >>"$HOME/calls"
 canvas=$HOME/canvas
 touch "$canvas"
-for a; do case $a in --cwd=*) cwd=\${a#*=} ;; --cmd=*) cmd=\${a#*=} ;; --node=* | --nodes=*) node=\${a#*=} ;; --label=*) label=\${a#*=} ;; esac; done
+for a; do case $a in --agent=*) agent=\${a#*=} ;; --cwd=*) cwd=\${a#*=} ;; --node=* | --nodes=*) node=\${a#*=} ;; --label=*) label=\${a#*=} ;; esac; done
 n=$(($(wc -l <"$canvas") + 1))
 case $1 in
 list) cat "$canvas" ;;
-open-terminal)
-  (cd "$cwd" && exec bash -c "$cmd") </dev/null >"$HOME/cook.log" 2>&1 &
+open-agent)
+  [ "$agent" = ${AGENT} ] || exit 1
+  (cd "$cwd" && exec bash -c "$LAUNCH") </dev/null >"$HOME/cook.log" 2>&1 &
   echo $! >"$HOME/cook.pid"
   echo "term-e2e-$n [terminal] cook @ 0,0 768×432" >>"$canvas"
   echo "opened term-e2e-$n" ;;
@@ -61,7 +66,9 @@ git add ${ANSWER} && git commit -qm "feat: answer $E2E_ANSWER"
 r=stuck
 if bash -c "$COOK_CHECK"; then
   r=pass
-  for i in a1 a2 a3 a4 a5; do node "$E2E_JSTACK" card claim "$E2E_CARD" "$i" --result pass --evidence "$(git rev-parse --short HEAD)" --note "the stub's answer"; done
+  for i in a1 a2 a3 a4 a5; do
+    "$E2E_BUN" --no-install --no-env-file "$E2E_JSTACK" card claim "$E2E_CARD" "$i" --result pass --evidence "$(git rev-parse --short HEAD)" --note "the stub's answer" || exit 1
+  done
 fi
 mkdir -p "$COOK_EVENTS"
 printf '{"key":"%s","result":"%s"}\\n' "$COOK_SLICE" "$r" >"$COOK_EVENTS/$COOK_SLICE.json"
@@ -84,7 +91,9 @@ function kitchen(t: TestContext) {
   git(remote, "update-ref", "refs/heads/main", head);
   git(remote, "symbolic-ref", "HEAD", "refs/heads/main");
   git(tmp, "clone", "-q", remote, k);
-  for (const [key, v] of [["user.name", "Test"], ["user.email", "test@example.com"], ["maintenance.auto", "false"], ["gc.auto", "0"], ["core.hooksPath", "jstack/git-hooks"]]) git(k, "config", key, v);
+  // The kitchen's commits pass this checkout's gate, as its tools are this checkout's: a hooks path inside the
+  // clone would run HEAD's hooks, and look for the gate's binary in a kitchen that has none built.
+  for (const [key, v] of [["user.name", "Test"], ["user.email", "test@example.com"], ["maintenance.auto", "false"], ["gc.auto", "0"], ["core.hooksPath", HOOKS]]) git(k, "config", key, v);
 
   const write = (rel: string, text: string) => {
     fs.mkdirSync(path.dirname(path.join(k, rel)), { recursive: true });
@@ -92,7 +101,7 @@ function kitchen(t: TestContext) {
   };
   // .plans, work, .scratch and kitchen.config are git-ignored here, as in this kitchen: none of them is committed.
   write(".plans/loop/README.md", "---\ntitle: Loop\nprefix: LP\nstatus: active\n---\n");
-  write("kitchen.config", `[paths.shared]\ntrail = "work/trail"\ntodos = "work/todos"\n\n[tests]\ncommand = "${CHECK}"\n\n[team]\ncook = "bash ${path.join(tmp, "cook.sh")}"\n`);
+  write("kitchen.config", `[paths.shared]\ntrail = "work/trail"\ntodos = "work/todos"\n\n[tests]\ncommand = "${CHECK}"\n\n[team]\ncook = "bash ${path.join(tmp, "cook.sh")}"\ncook_agent = "${AGENT}"\n`);
   write("work/trail/loop.tsv", "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n");
   write(".scratch/brief.md", `Owns: ${ANSWER}\nReader: the loop test\nChef: "answer cooked"\n`);
   write(`.scratch/orchestration/checks/${SLICE}.sh`, `${CHECK}\n`);
@@ -101,7 +110,7 @@ function kitchen(t: TestContext) {
   fs.mkdirSync(path.dirname(shim), { recursive: true });
   fs.writeFileSync(shim, NODETERM);
 
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, E2E_JSTACK: JSTACK };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, E2E_BUN: process.execPath, E2E_JSTACK: JSTACK };
   delete env.NODETERM_NODE_ID;
   const run = (file: string, args: string[], extra: Record<string, string> = {}) => spawnSync(process.execPath, [file, ...args], { cwd: k, encoding: "utf8", env: { ...env, ...extra } });
   /** A jstack verb's envelope, its exit checked against the process's. */
@@ -154,7 +163,10 @@ function alive(pid: number): boolean {
   }
 }
 
-test("OCT-E2E-1 a Ready card goes through cook, pass, review, land and verify to Done", async (t) => {
+// Each test runs a whole loop in seconds, and its cook may take up to a minute, past the runner's default timeout.
+const LOOP = { timeout: 120_000 };
+
+test("OCT-E2E-1 a Ready card goes through cook, pass, review, land and verify to Done", LOOP, async (t) => {
   const K = await cookUp(t, "cooked");
   assert.equal(K.plate.result, "pass");
 
@@ -180,7 +192,7 @@ test("OCT-E2E-1 a Ready card goes through cook, pass, review, land and verify to
   assert.equal(K.lane(K.card), "done");
 });
 
-test("OCT-E2E-2 a cook whose change fails its check never lands, and its card stays in Doing", async (t) => {
+test("OCT-E2E-2 a cook whose change fails its check never lands, and its card stays in Doing", LOOP, async (t) => {
   const K = await cookUp(t, "burnt");
   assert.equal(K.plate.result, "stuck");
   K.review(K.git(K.k, "rev-parse", `slice/${SLICE}`));
@@ -192,7 +204,7 @@ test("OCT-E2E-2 a cook whose change fails its check never lands, and its card st
   assert.equal(K.lane(K.card), "doing");
 });
 
-test("OCT-E2E-3 a passing cook cannot land a code change without an independent review", async (t) => {
+test("OCT-E2E-3 a passing cook cannot land a code change without an independent review", LOOP, async (t) => {
   const K = await cookUp(t, "cooked");
   assert.equal(K.plate.result, "pass");
   const main = K.git(K.k, "rev-parse", "main");

@@ -43,11 +43,11 @@ invariants check counts their requirements as held upstream (REQ-7). Sync never 
 
 From this folder:
 
-- `npm test`: vitest.
-- `npm run check-types`: `tsc --noEmit`, which also runs the contract's type tests.
-- `npm run dev`, `npm run build`, `npm start`: Next.js on `127.0.0.1`, port `DASH_PORT` (3333 by default), telemetry off.
+- `bun run test`: Vitest.
+- `bun run check-types`: `tsc --noEmit`, which also runs the contract's type tests.
+- `bun run dev`, `bun run build`, `bun run start`: Next.js on `127.0.0.1`, port `DASH_PORT` (3333 by default), telemetry off.
 - `bin/dash start`, `stop`, `status`: the built display, the way a kitchen runs it.
-- `npx playwright test`: builds and runs the display in Chromium with the sample kitchen on `DASH_E2E_PORT`
+- `bun --bun playwright test`: builds and runs the display in Chromium with the sample kitchen on `DASH_E2E_PORT`
   (3399) and a throwaway OCT kitchen on the next port. `DASH_E2E_URL` can point the sample specs at an
   already running sample display. Screenshots go to `.scratch/test/dashboard-e2e/`.
 

@@ -1,5 +1,10 @@
 // prep: set up open-coding-tools' jstack and the kitchen display in a repo, running the docs' own commands.
-// Plain Node, ESM, no dependencies, so it runs before any npm install. See .plans/menus/MPT001-setup-tui-plan.md and prep/SEAMS.md.
+// Bun, ESM, no dependencies, so it runs before the frozen install. See .plans/menus/MPT001-setup-tui-plan.md and prep/SEAMS.md.
+
+// Requirement: PREP-7 Prep dry runs do not write anything
+// --dry-run MUST leave the kitchen, checkout and HOME unchanged, including runtime caches.
+// Relied on: PREP-7 a dry run writes nothing, not even .scratch/prep/
+
 import fs from "node:fs";
 import path from "node:path";
 import { Events } from "./events.js";

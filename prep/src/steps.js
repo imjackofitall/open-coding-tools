@@ -1,8 +1,10 @@
-// The step table: each step's name, what it writes, and the docs' commands it runs (docs/jstack/adopting.md and
-// docs/jstack/dashboard.md), plus only --json and the flags jstack added for prep (--dry-run, hooks, dash init's).
+// The step table: what each step writes and the commands it runs. Prep runs the jstack scripts under Bun;
+// dashboard/bin/dash remains an external command.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
+const BUN = ["bun", "run", "--no-install", "--no-env-file"];
 
 export const KITCHEN = [
   { n: 1, name: "checks", title: "the checks", writes: "nothing" },
@@ -21,7 +23,7 @@ export const KITCHEN = [
 
 export const WORKSHOP = [
   ...KITCHEN.slice(0, 3),
-  { n: 4, name: "install", title: "npm install", writes: "node_modules/", network: true },
+  { n: 4, name: "install", title: "frozen Bun install", writes: "node_modules/", network: true },
   { n: 5, name: "docs", title: "the docs check", writes: "docs/_site/" },
   { n: 6, name: "tests", title: "jstack's tests", writes: ".scratch/test/" },
 ];
@@ -93,15 +95,15 @@ export function smokePayload(repo) {
  * commits, WRITES less any the repo ignores.
  */
 export function commands({ j, card = {}, version = "", plate = WRITES }) {
-  const jcli = ["node", `${j}/cli/jstack.ts`];
-  const kcli = ["node", "kitchen/cli/jstack.ts"];
+  const jcli = [...BUN, `${j}/cli/jstack.ts`];
+  const kcli = [...BUN, "kitchen/cli/jstack.ts"];
   const hooks = [...kcli, "hooks", "--kitchen", ".", "--runtime", "claude-code"];
   const init = [DASH, "init", "--kitchen", String(card.name), "--chef", String(card.chef), "--port", String(card.port),
     "--modules", String(card.modules)];
   return {
     sync: [...jcli, "sync", "--from", j, "--to", ".", "--json"],
     syncDry: [...jcli, "sync", "--from", j, "--to", ".", "--dry-run", "--json"],
-    seedBaseline: ["node", "kitchen/invariants/invariants.ts", "--tighten"],
+    seedBaseline: ["kitchen/invariants/invariants", "--tighten"],
     check: [...kcli, "check", "--kitchen", ".", "--json"],
     hooks: [...hooks, "--json"],
     hooksDry: [...hooks, "--dry-run", "--json"],
@@ -120,7 +122,7 @@ export function commands({ j, card = {}, version = "", plate = WRITES }) {
     areaAdd: ["git", "add", "--", AREA.readme],
     areaCommit: ["git", "commit", "-m", "Open the kitchen's board", "--", AREA.readme],
     // The checkout's orders.ts and card library: the kitchen's copy can't load until step 9 installs its packages.
-    firstCard: ["node", `${j}/orders/orders.ts`, "new", "--kitchen", ".", "--json"],
+    firstCard: [...BUN, `${j}/orders/orders.ts`, "new", "--kitchen", ".", "--json"],
     config: [DASH, "config", "--json"],
     checkIgnore: ["git", "check-ignore", "-q", ".scratch/dash/dash.log"],
     checkIgnoreLocks: ["git", "check-ignore", "-q", "card.md.lock"],
@@ -148,10 +150,11 @@ export function ignoreLine(noNewline, need = { scratch: true, locks: true }) {
   return { argv: ["sh", "-c", `printf '${text}' >> .gitignore`], show: `printf '${text}' >> .gitignore`, lines };
 }
 
-/** The workshop route: the README's commands, run in the checkout. */
+/** The workshop route installs with the verified frozen runner, from the checkout. */
 export const workshop = {
-  install: ["npm", "install"],
-  docs: ["npm", "run", "check"],
+  install: [...BUN, "jstack/harness/frozen-install.ts"],
+  docsBuild: [...BUN, "build:native", "site"],
+  docs: [...BUN, "check"],
   tests: ["jstack/test.sh"],
 };
 

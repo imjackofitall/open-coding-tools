@@ -1,6 +1,6 @@
 // Tests for stations in a kitchen whose code sits in a submodule, with submodule.recurse=true as plugin-studio has
 // it: the main checkout's submodule keeps working whatever a station does, land takes a submodule detached at its
-// main, and station new links the kitchen's private setup. Run: node --test jstack/cli/
+// main, and station new links the kitchen's private setup. Run: bun test jstack/cli/
 // The kitchen lives in .scratch/test/submodule/ and is made fresh for each test.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -23,7 +23,7 @@ const ASUB = path.join(A, "core", "sub");
 const CONFIG = path.join(REPO, ".git", "modules", "core", "sub", "config");
 
 function station(cwd: string, ...args: string[]) {
-  const p = spawnSync(process.execPath, [JSTACK, "station", ...args, "--json"], { cwd, encoding: "utf8", timeout: 30_000 });
+  const p = spawnSync(process.execPath, ["--no-install", "--no-env-file", JSTACK, "station", ...args, "--json"], { cwd, encoding: "utf8", timeout: 30_000 });
   const env = JSON.parse(p.stdout);
   assert.equal(env.exit, p.status, JSON.stringify(env));
   return { code: p.status, env, stderr: p.stderr };

@@ -1,5 +1,4 @@
-// Test 1: every command the step table builds is one in adopting.md's or dashboard.md's code blocks, plus only
-// --json and the asks' flags. A docs change that moves a command fails here until prep follows.
+// Prep uses the documented operations with the same pinned Bun options.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

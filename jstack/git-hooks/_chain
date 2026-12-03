@@ -4,9 +4,10 @@
 #   _chain <hook name> [args...]   with the hook's stdin
 name=$1
 shift
-here=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+here=$(cd "${here:-/}" && pwd)
 prev=$(git config --get jstack.hooks.chain) || prev="$(git rev-parse --git-common-dir)/hooks"
 hook="$prev/$name"
 [ -f "$hook" ] && [ -x "$hook" ] || exit 0
-[ "$(cd "$(dirname "$hook")" && pwd)" = "$here" ] && exit 0
+[ "$(cd "${hook%/*}/" && pwd)" = "$here" ] && exit 0
 exec "$hook" "$@"

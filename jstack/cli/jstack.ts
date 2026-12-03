@@ -1,10 +1,7 @@
-#!/usr/bin/env node
-// jstack's command line: sync, check, hooks, card, station, canvas, results, commit, integrate and line-check. CONTRACT.md
-// holds each verb's arguments, envelope (--json) and exit codes, and `jstack <verb> --help` says what each does.
-// Kitchens copy jstack rather than link it (docs/jstack/adopting.md). Plain Node 24 runs it, no build. The card
-// verbs need the display's dependencies (npm install); the rest need only Node.
+#!/usr/bin/env -S bun --no-install --no-env-file
+// Native verbs run the installed jstack binary. This entry also hosts the named Bun commands.
+// CONTRACT.md holds each verb's arguments, envelope and exit codes.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -16,48 +13,21 @@ import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import { finishedCookNodes, NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
-import { integrate } from "../executive-chef/integrate.ts";
 import { LANES, landings, launchCard, mainRoot, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { commit } from "./commit.ts";
 import { docCheck, docRender, docShow } from "./doc.ts";
-import { isMain } from "./entry.ts";
+import { isMain, nativeInstall, nativeTool } from "./entry.ts";
 import { q } from "./quote.ts";
-import { addResult } from "./results.ts";
 import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf, toMain } from "./submodule.ts";
 
-const OMP_PARTS = ["runtimes/omp/house-rules.ts", "runtimes/omp/todos.ts"];
-const PARTS = ["worker.md", "craft.md", "hooks", "git-hooks", "trail", "executive-chef", "cli", "orders", "invariants", "formal"];
-const DASH_PARTS = ["core", "app", "bin", "modules", "package.json", "tsconfig.json", "next.config.ts", "proxy.ts", "vitest.config.ts", "VERSION"].map(
-  (p) => `dashboard/${p}`,
-);
-const SKIP = new Set([".DS_Store", "node_modules", ".next"]);
-// A kitchen's build type-checks dashboard/, and the display's tests need jstack's fixtures, so they stay in jstack.
-const DASH_TEST = /\.test\.tsx?$/;
-const LOCK = "jstack.lock";
 const DONE = 0;
 const ISSUES = 1;
 const COULD_NOT_RUN = 2;
 const REFUSED = 3;
 const HERE = fileURLToPath(import.meta.url);
 
-const SELF = `node ${q(HERE)}`;
-
-// Each gate's hook event and matcher. The test fails when jstack ships a gate missing here.
-const WRITES = "Bash|Write|Edit|MultiEdit|NotebookEdit";
-const GATES: Record<string, [string, string | null]> = {
-  "archive-not-delete": ["PreToolUse", "Bash"],
-  "invariants-commit": ["PreToolUse", "Bash"],
-  "keep-paths-in-repo": ["PreToolUse", WRITES],
-  "no-in-place-edits": ["PreToolUse", "Bash"],
-  "no-paid-route": ["PreToolUse", WRITES],
-  "no-scratch-scripts": ["PreToolUse", "Bash"],
-  "no-telemetry": ["PreToolUse", WRITES],
-  "orders-check": ["PostToolUse", WRITES],
-  "relative-paths": ["PreToolUse", "Bash"],
-  "scoped-searches": ["PreToolUse", "Bash"],
-  "status-claim": ["Stop", null],
-};
+const SELF = `bun --no-install --no-env-file ${q(HERE)}`;
 
 type Err = { code: string; message: string; fix: string };
 type Source = { source: string; readAt: string };
@@ -65,238 +35,21 @@ type Data = Record<string, any>;
 export type Envelope = { verb: string; exit: number; ok: boolean; data: Data | null; errors: Err[]; sources: Source[] };
 
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, "+00:00");
-const sha = (file: string) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const envelope = (verb: string, exit: number, data: Data | null, errors: Err[], sources: Source[]): Envelope => ({ verb, exit, ok: exit === DONE, data, errors, sources });
 const err = (code: string, message: string, fix: string): Err => ({ code, message, fix });
 const isFile = (p: string) => fs.statSync(p, { throwIfNoEntry: false })?.isFile() ?? false;
 
-// Python's json.dumps form, so a lock an older jstack wrote keeps the same bytes.
-const ascii = (s: string) => s.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-const sortKeys = (v: unknown): unknown =>
-  Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys((v as Data)[k])])) : v;
-export const dumps = (v: unknown, sorted = false) => ascii(JSON.stringify(sorted ? sortKeys(v) : v, null, 2));
+const dumps = (v: unknown) => JSON.stringify(v, null, 2).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
-function files(src: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  const walk = (rel: string) => {
-    for (const d of fs.readdirSync(path.join(src, rel), { withFileTypes: true })) {
-      if (SKIP.has(d.name)) continue;
-      const r = `${rel}/${d.name}`;
-      if (r.startsWith("dashboard/") && DASH_TEST.test(d.name)) continue;
-      if (d.isDirectory()) walk(r);
-      else if (isFile(path.join(src, r))) out[r] = sha(path.join(src, r));
-    }
-  };
-  for (const part of [...PARTS, ...DASH_PARTS, ...OMP_PARTS]) {
-    const st = fs.statSync(path.join(src, part), { throwIfNoEntry: false });
-    if (st?.isFile()) out[part] = sha(path.join(src, part));
-    else if (st?.isDirectory()) walk(part);
-  }
-  return out;
-}
-
-// Older locks name kitchen/ files without the prefix.
-const dest = (rel: string) =>
-  rel === "runtimes/omp/todos.ts" ? ".omp/extensions/jstack-todos.ts" :
-  rel.startsWith("runtimes/omp/") ? `.omp/extensions/${path.basename(rel)}` :
-  rel.startsWith("dashboard/") ? rel : `kitchen/${rel}`;
-const readLock = (kitchen: string) => JSON.parse(fs.readFileSync(path.join(kitchen, "kitchen", LOCK), "utf8"));
-const syncCmd = (src: string, kitchen: string) => `${SELF} sync --from ${q(src)} --to ${q(kitchen)}`;
-const edited = (kitchen: string, rel: string, src: string) =>
-  err("edited-in-place", `${dest(rel)} differs from ${LOCK}; land the change in jstack first`, `cp ${q(path.join(kitchen, dest(rel)))} ${q(path.join(src, rel))}`);
-
-// Requirement: SYNC-1 A copy edited in place is refused, never overwritten
-// check MUST exit 3 naming each copied file that differs from jstack.lock or is gone, and sync MUST
-// refuse, writing nothing, rather than copy over a local edit. The fix lands the edit in jstack first.
-// Scenario: WHEN a kitchen's copy of a gate is edited THEN check and sync refuse and the edit stays.
-// Relied on: SYNC-1 an edit in place is refused and never overwritten
-export function check(kitchenDir: string): Envelope {
-  const kitchen = path.resolve(kitchenDir);
-  const lockPath = path.join(kitchen, "kitchen", LOCK);
-  const sources = [{ source: lockPath, readAt: now() }];
-  let lock: Data;
-  try {
-    lock = readLock(kitchen);
-    if (!lock.files || typeof lock.files !== "object") throw new Error("it has no files");
-  } catch (e) {
-    return envelope("check", COULD_NOT_RUN, null, [err("no-lock", `cannot read ${lockPath}: ${(e as Error).message}`, `${SELF} sync --from <jstack dir> --to ${q(kitchen)}`)], sources);
-  }
-  const src = lock.from ? path.join(kitchen, lock.from) : "<jstack dir>";
-  const errors: Err[] = [];
-  const drifted: string[] = [];
-  for (const [rel, want] of Object.entries(lock.files as Record<string, string>).sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const f = path.join(kitchen, dest(rel));
-    if (!isFile(f)) errors.push(err("deleted-in-place", `${dest(rel)} is in ${LOCK} but missing`, syncCmd(src, kitchen)));
-    else if (sha(f) !== want) errors.push(edited(kitchen, rel, src));
-    else continue;
-    drifted.push(dest(rel));
-  }
-  const data = { version: lock.version ?? null, files: Object.keys(lock.files).length, drifted };
-  return envelope("check", errors.length ? REFUSED : DONE, data, errors, sources);
-}
-
-// Requirement: SYNC-2 Only committed jstack is copied
-// sync MUST refuse when jstack's shared parts have uncommitted changes, copying nothing.
-// Scenario: WHEN a shared part has an uncommitted edit THEN sync refuses and the kitchen is untouched.
-// Relied on: SYNC-2 an uncommitted jstack is refused and nothing copied
-//
-// Requirement: SYNC-3 A dry run lists the change and writes nothing
-// sync --dry-run SHALL list what it would add, change and remove, and any refusal, and MUST NOT write.
-// Scenario: WHEN a dry run follows a change in jstack THEN it lists the change and the kitchen and lock stay as they were.
-// Relied on: SYNC-3 a dry run lists the change and writes nothing
-//
-// Requirement: SYNC-4 The kitchen's own display files are never written
-// sync MUST NOT write the kitchen's dash.config.ts, adapters/ or modules/<kitchen>/, on the first
-// sync or any later one.
-// Scenario: WHEN jstack's display core changes THEN sync updates it and the kitchen's own files stay as they were.
-// Relied on: SYNC-4 the display lands in dashboard/ and the kitchen's files are never touched
+// Also used by the synced omp extension tests.
 export function sync(srcDir: string, kitchenDir: string, allowUncommitted = false, dryRun = false): Envelope {
-  const src = path.resolve(srcDir);
-  const kitchen = path.resolve(kitchenDir);
-  const sources = [{ source: src, readAt: now() }];
-  if (!fs.statSync(kitchen, { throwIfNoEntry: false })?.isDirectory())
-    return envelope("sync", COULD_NOT_RUN, null, [err("no-kitchen", `${kitchen} is not a directory`, `mkdir -p ${q(kitchen)}`)], sources);
-  const next = files(src);
-  if (!Object.keys(next).length)
-    return envelope("sync", COULD_NOT_RUN, null, [err("no-jstack", `${src} has none of ${PARTS.join(", ")}`, syncCmd("<jstack dir>", kitchen))], sources);
-  // The lock holds hashes, not a commit: a copy of unfinished work would pass for jstack. Outside git, nothing to check.
-  const parts = [...PARTS, ...DASH_PARTS, ...OMP_PARTS].filter((p) => fs.existsSync(path.join(src, p)));
-  const dirty = spawnSync("git", ["-C", src, "status", "--porcelain", "--untracked-files=all", "--", ...parts], { encoding: "utf8" });
-  if (dirty.status === 0 && dirty.stdout.trim() && !allowUncommitted) {
-    const changed = dirty.stdout.split("\n").filter(Boolean).map((l) => l.slice(3));
-    return envelope("sync", REFUSED, null, [err("jstack-uncommitted", `${src} has uncommitted changes: ${changed.join(", ")}`, `git -C ${q(src)} status --short`)], sources);
-  }
-  const base = path.join(kitchen, "kitchen");
-  let old: Record<string, string> = {};
-  try {
-    old = readLock(kitchen).files;
-    sources.push({ source: path.join(base, LOCK), readAt: now() });
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-  }
-
-  // Neither what jstack last shipped nor what it ships now: a local edit that a copy would lose.
-  const errors: Err[] = [];
-  for (const rel of [...new Set([...Object.keys(old), ...Object.keys(next)])].sort()) {
-    const f = path.join(kitchen, dest(rel));
-    if (!isFile(f)) continue;
-    const have = sha(f);
-    if (have === old[rel] || have === next[rel]) continue;
-    if (rel in old) errors.push(edited(kitchen, rel, src));
-    else errors.push(err("kitchen-file-in-the-way", `${dest(rel)} is the kitchen's own file and jstack now ships one there`, `mv ${q(f)} ${q(`${f}.kitchen`)}`));
-  }
-  if (errors.length) return envelope("sync", REFUSED, null, errors, sources);
-
-  const added = Object.keys(next).filter((r) => !(r in old)).sort();
-  const changed = Object.keys(next).filter((r) => r in old && next[r] !== old[r]).sort();
-  const removed = Object.keys(old).filter((r) => !(r in next)).sort();
-  const vfile = path.join(src, "VERSION");
-  const listing = `{${Object.keys(next).sort().map((k) => `${JSON.stringify(k)}: ${JSON.stringify(next[k])}`).join(", ")}}`;
-  const version = isFile(vfile) ? fs.readFileSync(vfile, "utf8").trim() : `sha256:${createHash("sha256").update(ascii(listing)).digest("hex").slice(0, 12)}`;
-  const data = { version, added, changed, removed, unchanged: Object.keys(next).length - added.length - changed.length, dryRun };
-  if (dryRun) return envelope("sync", DONE, data, [], sources);
-  for (const rel of Object.keys(next)) {
-    const f = path.join(kitchen, dest(rel));
-    if (isFile(f) && sha(f) === next[rel]) continue;
-    fs.mkdirSync(path.dirname(f), { recursive: true });
-    const tmp = `${f}.jstack-tmp`;
-    fs.copyFileSync(path.join(src, rel), tmp);
-    fs.chmodSync(tmp, fs.statSync(path.join(src, rel)).mode & 0o777);
-    fs.renameSync(tmp, f);
-  }
-  // Each was proved unedited above.
-  for (const rel of removed) fs.rmSync(path.join(kitchen, dest(rel)), { force: true });
-
-  const lock = { version, from: path.relative(kitchen, src) || ".", files: next };
-  fs.mkdirSync(base, { recursive: true });
-  fs.writeFileSync(path.join(base, `${LOCK}.tmp`), `${dumps(lock, true)}\n`);
-  fs.renameSync(path.join(base, `${LOCK}.tmp`), path.join(base, LOCK));
-  return envelope("sync", DONE, data, [], sources);
-}
-
-// Requirement: SYNC-5 Every gate is wired once under its matcher, and nothing else moves
-// hooks SHALL wire every gate jstack ships under its event and matcher, leave every other entry in
-// settings.json alone, and change nothing on a second run.
-// Scenario: WHEN hooks runs twice on a settings file with the kitchen's own hooks THEN each gate is there once and the rest is unchanged.
-// Relied on: SYNC-5 wires every gate under its matcher once and leaves the rest
-export function hooks(kitchenDir: string, dryRun = false): Envelope {
-  const kitchen = path.resolve(kitchenDir);
-  const gatesDir = path.join(kitchen, "kitchen", "hooks");
-  const file = path.join(kitchen, ".claude", "settings.json");
-  const sources = [{ source: gatesDir, readAt: now() }];
-  const gates = Object.keys(GATES)
-    .filter((g) => isFile(path.join(gatesDir, `${g}.sh`)))
-    .sort();
-  if (!gates.length)
-    return envelope("hooks", COULD_NOT_RUN, null, [err("no-gates", `${gatesDir} has none of jstack's gates`, `${SELF} sync --from <jstack dir> --to ${q(kitchen)}`)], sources);
-  const added: { gate: string; event: string; matcher: string | null }[] = [];
-  const wired: string[] = [];
-  let settings: Data;
-  try {
-    const exists = fs.existsSync(file);
-    settings = exists ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
-    if (exists) sources.push({ source: file, readAt: now() });
-    const map = (v: unknown, what: string) => {
-      if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(`${what} is not an object`);
-      return v as Data;
-    };
-    const list = (v: unknown, what: string) => {
-      if (!Array.isArray(v)) throw new Error(`${what} is not a list`);
-      return v as Data[];
-    };
-    for (const gate of gates) {
-      const [event, matcher] = GATES[gate];
-      const cmd = `$CLAUDE_PROJECT_DIR/kitchen/hooks/${gate}.sh`;
-      const byEvent = map((map(settings, "settings").hooks ??= {}), "hooks");
-      const entries = list((byEvent[event] ??= []), `hooks.${event}`);
-      let entry = entries.find((e) => (map(e, `a hooks.${event} entry`).matcher || null) === matcher);
-      if (!entry) {
-        entry = matcher ? { matcher, hooks: [] } : { hooks: [] };
-        entries.push(entry);
-      }
-      const hs = list(entry.hooks, `hooks.${event}[].hooks`);
-      if (hs.some((h) => h?.command === cmd)) {
-        wired.push(gate);
-        continue;
-      }
-      hs.push({ type: "command", command: cmd });
-      added.push({ gate, event, matcher });
-    }
-  } catch (e) {
-    const fix = `node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' ${q(file)}`;
-    return envelope("hooks", COULD_NOT_RUN, null, [err("bad-settings", `cannot merge into ${file}: ${(e as Error).message}`, fix)], sources);
-  }
-  if (added.length && !dryRun) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(`${file}.jstack-tmp`, `${dumps(settings)}\n`);
-    fs.renameSync(`${file}.jstack-tmp`, file);
-  }
-  return envelope("hooks", DONE, { runtime: "claude-code", settings: file, added, wired, dryRun }, [], sources);
-}
-
-// Requirement: SYNC-6 The git gates are wired as core.hooksPath, and the kitchen's own hooks still run
-// hooks --runtime git SHALL set core.hooksPath to the kitchen's git-hooks folder (kitchen/git-hooks, or
-// jstack/git-hooks in jstack's own repo), keep the path it replaces in jstack.hooks.chain so those hooks still
-// run after jstack's, and change nothing on a second run.
-// Scenario: WHEN a kitchen with its own .githooks runs hooks --runtime git twice THEN core.hooksPath is kitchen/git-hooks and .githooks still runs.
-// Relied on: SYNC-6 wires git's hooks path once and keeps the kitchen's own hooks running
-export function gitHooks(kitchenDir: string, dryRun = false): Envelope {
-  const kitchen = path.resolve(kitchenDir);
-  const sources = [{ source: kitchen, readAt: now() }];
-  const dir = ["kitchen/git-hooks", "jstack/git-hooks"].find((d) => isFile(path.join(kitchen, d, "gate.ts")));
-  if (!dir) return envelope("hooks", COULD_NOT_RUN, null, [err("no-git-hooks", `${kitchen} has no kitchen/git-hooks/`, `${SELF} sync --from <jstack dir> --to ${q(kitchen)}`)], sources);
-  const git = (...args: string[]) => spawnSync("git", ["-C", kitchen, ...args], { encoding: "utf8" });
-  const top = git("rev-parse", "--show-toplevel");
-  if (top.status !== 0 || fs.realpathSync(top.stdout.trim()) !== fs.realpathSync(kitchen))
-    return envelope("hooks", COULD_NOT_RUN, null, [err("not-a-repo", `${kitchen} is not the top of a git repo`, `git -C ${q(kitchen)} rev-parse --show-toplevel`)], sources);
-  const was = git("config", "--get", "core.hooksPath").stdout.trim() || null;
-  const chain = was && was !== dir ? was : git("config", "--get", "jstack.hooks.chain").stdout.trim() || null;
-  const changed = was !== dir;
-  if (changed && !dryRun) {
-    if (was) git("config", "jstack.hooks.chain", was);
-    git("config", "core.hooksPath", dir);
-  }
-  return envelope("hooks", DONE, { runtime: "git", hooksPath: dir, was, chain, changed, dryRun }, [], sources);
+  const cmd = nativeTool("jstack", HERE);
+  const p = spawnSync(cmd, [
+    "sync", "--from", srcDir, "--to", kitchenDir, "--json",
+    ...(allowUncommitted ? ["--allow-uncommitted"] : []), ...(dryRun ? ["--dry-run"] : []),
+  ], { encoding: "utf8" });
+  if (!p.stdout) throw new Error(p.error ? nativeInstall(cmd) : p.stderr.trim());
+  return JSON.parse(p.stdout) as Envelope;
 }
 
 // --- card
@@ -1057,14 +810,6 @@ export function canvasTidy(dryRun = false): Envelope {
   }
 }
 
-// --- results
-
-export function resultsAdd(title: string, text: string, image?: string): Envelope {
-  const r = addResult(mainRoot(process.cwd()), { title, text, image }, now());
-  if ("refused" in r) return envelope("results add", COULD_NOT_RUN, null, [err("bad-result", r.refused, `${SELF} results add --title <line> --text <words> --image <shot.png>`)], []);
-  return envelope("results add", DONE, { ...r.entry, log: r.log }, [], []);
-}
-
 // --- command line
 
 function printCard(env: Envelope) {
@@ -1082,47 +827,17 @@ function printCard(env: Envelope) {
 
 function printText(env: Envelope) {
   const d = env.data ?? {};
-  const dry = d.dryRun ? " (dry run, nothing written)" : "";
-  if (env.verb === "sync" && env.ok) {
-    for (const kind of ["added", "changed", "removed"]) for (const rel of d[kind]) console.log(`${kind.padEnd(8)} ${dest(rel)}`);
-    console.log(`jstack ${d.version}: ${d.added.length} added, ${d.changed.length} changed, ${d.removed.length} removed, ${d.unchanged} unchanged${dry}`);
-  } else if (env.verb === "hooks" && env.ok && d.runtime === "git") {
-    console.log(`core.hooksPath ${d.changed ? (d.dryRun ? "would be" : "is now") : "is already"} ${d.hooksPath}${d.chain ? `; ${d.chain} still runs after it` : ""}${dry}`);
-  } else if (env.verb === "hooks" && env.ok) {
-    for (const x of d.added) console.log(`added    ${x.event} ${x.matcher || "(every reply)"}: ${x.gate}`);
-    console.log(`${d.settings}: ${d.added.length} gates added, ${d.wired.length} already wired${dry}`);
-  } else if (env.verb.startsWith("card ") && env.data) printCard(env);
+  if (env.verb.startsWith("card ") && env.data) printCard(env);
   else if (env.verb.startsWith("station ") && env.data) printStation(env);
   else if (env.verb === "canvas tidy" && env.data) {
     for (const c of d.calls) console.log(c);
     console.log(`${d.calls.length ? `${d.calls.length} canvas calls` : "the canvas is already in its layout"}${d.dryRun ? " (dry run, nothing moved)" : ""}`);
   }
-  else if (env.verb === "results add" && env.data) console.log(`added "${d.title}" to the display's Results page (${d.log})`);
   else if ((env.verb === "doc render" || env.verb === "doc show") && env.data) console.log(`${d.out}: ${Math.round(d.bytes / 1024)} KB${d.node ? `, shown as ${d.node}${d.frame ? ` in "${d.frame}"` : ""}` : ""}`);
   else if (env.verb === "doc check" && env.data) console.log(`${d.checked} Markdown files checked; ${d.handDrawn.length ? `${d.handDrawn.length} draw by hand` : "none draw by hand"}; ${d.unswiped.length ? `${d.unswiped.length} headings have no swipe` : "every heading has its swipe"}`);
-  else if (env.verb === "integrate" && env.data) printIntegrate(d);
   else if (env.verb === "line-check" && env.data) console.log(table(d.stations, d.untasted));
   else if (env.verb.startsWith("commit ")) printCommit(env);
-  else if (env.ok) console.log(`jstack ${d.version}: ${d.files} copied files match ${LOCK}`);
   for (const e of env.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
-}
-
-// With --tell, standard output is the landing note alone, so `> agent://<agent>` sends it.
-function printIntegrate(d: Data) {
-  const out = d.tell ? console.error : console.log;
-  if (d.dryRun) return out(`dry run: nothing changed\n${d.steps.map((s: string, i: number) => `${i + 1}. ${s}`).join("\n")}`);
-  if (!d.land) return;
-  const { land, tests } = d;
-  out(`${d.slice}: ${land.commits} commit${land.commits === 1 ? "" : "s"} landed${d.merged ? " after merging main in" : ""}${d.tries > 1 ? ` on try ${d.tries}, as main moved meanwhile` : ""}; ${MAIN} is now ${land.to.slice(0, 12)}, was ${land.from.slice(0, 12)}
-tests    ${tests.passed ? `${tests.passed} suites PASS` : `${tests.command} passed`} at ${tests.at.slice(0, 12)}${tests.at === land.to ? "" : ", with only main's records merged in since"}
-push     ${d.pushed ? `${MAIN} pushed to ${d.remote}` : "not pushed"}
-tasted   ${d.tasted ? "yes: a taster's PASS names it" : "not yet: untasted until a taster's PASS names it"}
-rebuild  ${d.rebuilt ? `${d.rebuilt.result}: ${d.rebuilt.why}` : "not needed: the display's code did not change"}
-window   ${d.keptOpen ? "kept (--keep-open)" : d.closed.length ? `closed ${d.closed.join(", ")}` : "none closed"}
-station  ${d.done ? "removed" : "kept"}
-trail    ${d.trail}
-records  ${d.records.length ? `committed ${d.records.join(", ")}` : "none to commit"}${d.tell ? `\ntell     ${d.note ? `${d.tell}: the note is on standard output` : `${d.tell}: no note, as ${d.pushed ? "nothing landed in jstack" : "main was not pushed"}`}` : ""}`);
-  if (d.tell && d.note) console.log(d.note);
 }
 
 const ago = (s: number | null) => (s === null ? "never" : s < 120 ? `${s}s ago` : s < 7200 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`);
@@ -1175,27 +890,8 @@ const CHECK: Record<string, Opt> = {
   how: { type: "string", multiple: true, choices: ["look"], help: "the metric of the --check before it when no command can prove it: the chef looks; give the reason with --look" },
   look: { type: "string", multiple: true, meta: "LINE", help: "the metric of the --check before it when no command can prove it: why not; the chef looks (one look check a card, kept last)" },
 };
-const DRY: Opt = { type: "boolean", help: "say what would change and write nothing" };
 const HOLDER: Opt = { type: "string", required: true, meta: "COOK", help: "the cook holding the lease" };
 const VERBS: Record<string, Verb> = {
-  sync: {
-    help: "copy jstack's shared parts into <kitchen>/kitchen/ and <kitchen>/dashboard/",
-    opts: {
-      from: { type: "string", required: true, meta: "JSTACK_DIR", help: "the jstack folder" },
-      to: { type: "string", required: true, meta: "KITCHEN_DIR", help: "the kitchen's root" },
-      "allow-uncommitted": { type: "boolean", help: "copy jstack's uncommitted changes too (jstack's own tests)" },
-      "dry-run": DRY,
-    },
-  },
-  check: { help: "refuse copied files edited in place", opts: { kitchen: { ...KITCHEN, required: true, default: undefined, help: "the kitchen's root" } } },
-  hooks: {
-    help: "wire the copied gates into <kitchen>/.claude/settings.json, or git's into core.hooksPath",
-    opts: {
-      kitchen: { ...KITCHEN, required: true, default: undefined, help: "the kitchen's root" },
-      runtime: { type: "string", required: true, choices: ["claude-code", "git"], help: "the agent runtime, or git for every one of them" },
-      "dry-run": DRY,
-    },
-  },
   "card list": { help: "every card, by area", opts: { ready: { type: "boolean", help: "only cards a human has marked ready" }, kitchen: KITCHEN } },
   "card show": { help: "one card, as its file holds it", opts: { kitchen: KITCHEN }, args: ["CARD_ID"] },
   "card propose": {
@@ -1294,14 +990,6 @@ const VERBS: Record<string, Verb> = {
     help: "close finished cook windows in one batch, then arrange the remaining cook windows and their area frames",
     opts: { "dry-run": { type: "boolean", help: "show what would close or move without changing the canvas" } },
   },
-  "results add": {
-    help: "add a result to the display's Results page, newest first: a title, a few words and a screenshot",
-    opts: {
-      title: { type: "string", required: true, meta: "LINE", help: "what was done, one line" },
-      text: { type: "string", required: true, meta: "TEXT", help: "the words: what changed, how it was checked, what is still wrong" },
-      image: { type: "string", meta: "FILE", help: "a screenshot: png, jpg, gif or webp" },
-    },
-  },
   "commit plan": { help: "the uncommitted changes as logical commits in kitchen.config's [commit] form", opts: {} },
   "doc render": {
     help: "a Markdown file as one self-contained page in the docs' look, its diagrams drawn from the component library",
@@ -1323,17 +1011,6 @@ const VERBS: Record<string, Verb> = {
     opts: { plan: { type: "string", meta: "FILE", help: "an edited `commit plan --json` (- for stdin); default: the plan as it stands" } },
   },
   "commit learn": { help: "a [commit] read off this repo's recent history, as kitchen.config text to check and add", opts: {} },
-  integrate: {
-    help: "land a finished plate: merge main in if it moved, test its head, station land (again if main moved meanwhile), push main, rebuild the chef's display, close the retired cook's window, station done, a trail row, commit the order's records, canvas tidy",
-    opts: {
-      "keep-open": { type: "boolean", help: "land what is committed and keep the cook's window and station: for a cook still working" },
-      "no-rebuild": { type: "boolean", help: "skip kitchen.config's [display] rebuild after a landing that changes the display" },
-      trail: { type: "string", meta: "FILE", help: "the order's trail (default: the newest .tsv in kitchen.config's trail folder)" },
-      tell: { type: "string", meta: "AGENT", help: "write what landed in jstack and why, for another kitchen's agent, as the only standard output, once main is pushed: run it as `> agent://AGENT`" },
-      "dry-run": { type: "boolean", help: "print the steps and change nothing" },
-    },
-    args: ["SLICE"],
-  },
   "line-check": {
     help: "every station in one table: its cook, commits ahead of main, uncommitted files, last commit, to-dos and spend; flags quiet and retired cooks; lists landings no taster has passed, oldest first",
     opts: {},
@@ -1349,11 +1026,12 @@ const synopsis = (name: string, v: Verb) => {
   const or = (g: string[]) => g.map((o, n) => (n ? `[--${o} ...]` : `--${o} ...`)).join(" ");
   return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [v.or ? `{${[words, ...v.or.map(or)].join(" | ")}}` : words] : [])].join(" ")}`;
 };
-const GROUPS = ["card", "station", "canvas", "results", "commit", "doc"];
+const NATIVE = ["sync", "check", "hooks", "orders", "trail", "formal", "results", "mascot", "integrate"];
+const GROUPS = ["card", "station", "canvas", "commit", "doc"];
 const topUsage = (group?: string) => {
   const verbs = Object.entries(VERBS).filter(([k]) => !group || k.startsWith(`${group} `));
   const heads = [...new Set(verbs.map(([k]) => k.split(" ")[group ? 1 : 0]))];
-  return `usage: jstack ${group ? `${group} ` : ""}{${heads.join(",")}} ...\n\n${verbs.map(([k, v]) => `  ${k.padEnd(16)} ${v.help}`).join("\n")}`;
+  return `usage: jstack ${group ? `${group} ` : ""}{${(group ? heads : [...heads, ...NATIVE]).join(",")}} ...\n\n${verbs.map(([k, v]) => `  ${k.padEnd(16)} ${v.help}`).join("\n")}`;
 };
 function usageError(usage: string, why: string): never {
   console.error(`${usage}\njstack: error: ${why}`);
@@ -1442,6 +1120,12 @@ function parse(name: string, v: Verb, args: string[]): Record<string, any> {
 
 export async function main(argv: string[]): Promise<number> {
   const [verb, sub] = argv;
+  if (NATIVE.includes(verb)) {
+    const cmd = nativeTool(verb === "integrate" ? "go-core" : "jstack", HERE);
+    const p = spawnSync(cmd, argv, { stdio: "inherit" });
+    if (p.error) console.error(nativeInstall(cmd));
+    return p.status ?? 2;
+  }
   const group = GROUPS.includes(verb);
   const name = group ? `${verb} ${sub ?? ""}` : verb;
   if (verb === "-h" || verb === "--help" || (group && (sub === "-h" || sub === "--help"))) {
@@ -1458,15 +1142,10 @@ export async function main(argv: string[]): Promise<number> {
     // card edit's --why belongs to each --check, in metrics.
     const why = sub === "edit" ? undefined : a.why;
     env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, why, words, chef, back, keep, at });
-  } else if (verb === "sync") env = sync(a.from, a.to, a["allow-uncommitted"], a["dry-run"]);
-  else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
+  } else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);
-  else if (verb === "results") env = resultsAdd(a.title, a.text, a.image);
-  else if (verb === "integrate" || verb === "line-check") {
-    const r =
-      verb === "integrate"
-        ? integrate({ slice: a.positionals[0], keepOpen: !!a["keep-open"], noRebuild: !!a["no-rebuild"], dryRun: !!a["dry-run"], trail: a.trail, tell: a.tell }, station, (line) => console.error(line))
-        : lineCheck(station);
+  else if (verb === "line-check") {
+    const r = lineCheck(station);
     env = envelope(name, r.exit, r.data, r.errors, r.sources);
   } else if (verb === "commit") {
     const r = await commit(sub, { plan: a.plan });
@@ -1475,9 +1154,7 @@ export async function main(argv: string[]): Promise<number> {
     const file = a.positionals[0];
     const r = sub === "render" ? await docRender(file, a.out) : sub === "show" ? await docShow(file, a.frame) : await docCheck(a.positionals);
     env = envelope(name, r.exit, r.data, r.errors, []);
-  }
-  else if (verb === "hooks") env = a.runtime === "git" ? gitHooks(a.kitchen, a["dry-run"]) : hooks(a.kitchen, a["dry-run"]);
-  else env = check(a.kitchen);
+  } else return 2;
   if (a.json) console.log(dumps(env));
   else printText(env);
   return env.exit;

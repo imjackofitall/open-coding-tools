@@ -15,11 +15,15 @@
 //
 // Inert outside nodeterm: no NODETERM_NODE_ID in the env means no poster.
 
+import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 export type Role = "cook" | "chef" | "plain";
 export type Told = { order: string; outcome: "done" | "blocked"; note: string };
+type CookEvent = { key?: unknown; result?: unknown };
 export type Event =
 	| { kind: "session" } // started or switched
 	| { kind: "turn" } // a turn starts
@@ -30,8 +34,12 @@ export type Event =
 	| { kind: "plan" }
 	| { kind: "plan-end" }
 	| { kind: "turn-end"; told: readonly Told[] }
-	| { kind: "shutdown" };
-export type Post = { agent: "opencode" | "copilot"; payload: Record<string, unknown> };
+	| { kind: "shutdown"; slice?: string; pass?: CookEvent | null };
+export type Post = {
+	agent: "opencode" | "copilot";
+	payload: Record<string, unknown>;
+	outcome?: { status: "succeeded" } | { status: "failed"; note: string };
+};
 
 /** Who the session is. A cook carries COOK_SLICE; any other session inside a kitchen is its executive chef. */
 export function role(cookSlice: string | undefined, inKitchen: boolean): Role {
@@ -93,6 +101,15 @@ const toldLine = (t: Told) => oneLine(`${t.order} ${t.outcome}: ${t.note}`);
 // and shutdown waits HOOK_TIMEOUT_MS at most.
 // Relied on: PUSH-4 an unreachable or hung nodeterm delays a turn under 500 ms
 
+// Requirement: OUTCOME-1 Only the cook's pass event means success
+// The omp adapter reports the main cook's outcome to Nodeterm at shutdown, never at turn end.
+// Nodeterm's own report-outcome shim publishes the verdict.
+// Scenario: WHEN the cook shuts down without its own pass event THEN Nodeterm gets failure with a note.
+// Relied on: OUTCOME-1 a cook succeeds with its own pass event
+// Relied on: OUTCOME-1 a cook fails without a pass event
+// Relied on: OUTCOME-1 a cook fails with another slice's pass event
+// Relied on: OUTCOME-1 a cook fails with a non-pass event
+
 /** What to post for one omp event, or null for nothing. `main` is false in a subagent: only the main session's
  *  turns are the node's, but a child's question or approval still blocks it. */
 export function policy(who: Role, main: boolean, sid: string | undefined, e: Event): Post | null {
@@ -128,8 +145,17 @@ export function policy(who: Role, main: boolean, sid: string | undefined, e: Eve
 			const lines = [...blocked, ...told.filter((t) => t.outcome === "done")].map(toldLine).join("; ");
 			return blocked.length > 0 ? needsYou(lines) : copilot("Stop", { last_assistant_message: lines });
 		}
-		case "shutdown":
-			return main ? copilot("SessionEnd") : null;
+		case "shutdown": {
+			if (!main) return null;
+			const clear = copilot("SessionEnd");
+			if (who === "cook") {
+				const { slice, pass } = e;
+				clear.outcome = slice && pass?.result === "pass" && pass.key === slice
+					? { status: "succeeded" }
+					: { status: "failed", note: "The cook ended without a pass event." };
+			}
+			return clear;
+		}
 	}
 }
 
@@ -184,6 +210,7 @@ function parseEndpointEnv(text: string): Record<string, string> {
 type Poster = (p: Post) => Promise<void>;
 // The signal that ends one post after `ms`. Injected so a test fires it itself rather than racing the wall clock.
 type Timeout = (ms: number) => AbortSignal;
+type Run = (file: string, args: string[], options: { timeout: number; killSignal: "SIGKILL" }) => Promise<unknown>;
 
 // How long one hook post may take. nodeterm answers on localhost in milliseconds; a stuck one must not hold omp up.
 export const HOOK_TIMEOUT_MS = 500;
@@ -241,9 +268,8 @@ function makePoster(timeout: Timeout): Poster | null {
 				"&payload=" + encodeURIComponent(JSON.stringify(payload));
 			const signal = timeout(HOOK_TIMEOUT_MS);
 			// Bun's fetch takes a unix socket; omp runs extensions in Bun.
-			await (sock
-				? fetch(`http://localhost/hook/${agent}`, { method: "POST", headers, body, signal, unix: sock } as RequestInit)
-				: fetch(`http://127.0.0.1:${port}/hook/${agent}`, { method: "POST", headers, body, signal }));
+			const origin = sock ? "http://localhost" : `http://127.0.0.1:${port}`;
+			await fetch(`${origin}/hook/${agent}`, { method: "POST", headers, body, signal, ...(sock ? { unix: sock } : {}) });
 		} catch {}
 	};
 }
@@ -253,6 +279,15 @@ function inKitchen(dir: string): boolean {
 	for (let d = path.resolve(dir); ; d = path.dirname(d)) {
 		if (fs.existsSync(path.join(d, "kitchen.config"))) return true;
 		if (path.dirname(d) === d) return false;
+	}
+}
+
+function readPass(dir: string | undefined, slice: string): CookEvent | null | undefined {
+	if (!dir) return;
+	try {
+		return JSON.parse(fs.readFileSync(path.join(dir, `${slice}.json`), "utf8"));
+	} catch {
+		return undefined;
 	}
 }
 
@@ -274,13 +309,14 @@ type Omp = {
 };
 
 export default function nodetermStatus(pi: Omp) {
-	bridge(pi, (ms) => AbortSignal.timeout(ms));
+	bridge(pi, (ms) => AbortSignal.timeout(ms), promisify(execFile));
 }
 
-export function bridge(pi: Omp, timeout: Timeout) {
+export function bridge(pi: Omp, timeout: Timeout, run: Run) {
 	const send = makePoster(timeout);
 	if (!send) return;
-	const who = role(process.env.COOK_SLICE, inKitchen(process.cwd()));
+	const { COOK_SLICE: slice, COOK_EVENTS: events } = process.env;
+	const who = role(slice, inKitchen(process.cwd()));
 
 	// Factories are rebound into every subagent / advisor / /tan session. Only the main session's turn boundaries
 	// are the node's; a child's approval still blocks the node.
@@ -340,9 +376,22 @@ export function bridge(pi: Omp, timeout: Timeout) {
 		if (main) told = [];
 		void post(main, sid(ctx), e);
 	});
-	// Awaited, so a cook whose pass ends the session still clears its working state before omp exits. The post's own
-	// HOOK_TIMEOUT_MS bounds the wait.
-	pi.on("session_shutdown", (e, ctx) => post(isMain(ctx), e.sessionId ?? sid(ctx), { kind: "shutdown" }));
+	// Clear and report in parallel so the hook and shim timeouts don't add up.
+	pi.on("session_shutdown", async (e, ctx) => {
+		const main = isMain(ctx);
+		const pass = main && slice ? readPass(events, slice) : undefined;
+		const p = policy(who, main, e.sessionId ?? sid(ctx), { kind: "shutdown", slice, pass });
+		if (!p) return;
+		const clear = send(p);
+		if (!p.outcome) return clear;
+
+		const shim = path.join(os.homedir(), "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
+		const args = [shim, "report-outcome", "--outcome", p.outcome.status];
+		if (p.outcome.status === "failed") args.push("--note", p.outcome.note);
+		await Promise.all([clear, run("sh", args, { timeout: HOOK_TIMEOUT_MS, killSignal: "SIGKILL" }).catch((err) => {
+			console.error(`Could not report the cook's outcome to Nodeterm: ${err}`);
+		})]);
+	});
 	on("tool_execution_start", (e) => ({ kind: "tool", ask: e.toolName === "ask", question: askText(e.args) }));
 	on("tool_execution_end", (e) => ({ kind: "tool-end", ask: e.toolName === "ask" }));
 	// Approval prompts fire only when omp actually gates the tool.

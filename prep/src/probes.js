@@ -9,8 +9,7 @@ import { commands, plist, WRITES } from "./steps.js";
 /** The checks (§7.1). need: why prep needs it. brew: its formula. */
 export const TOOLS = [
   { tool: "git", argv: ["git", "--version"], need: "everything", brew: "git", url: "https://git-scm.com/downloads" },
-  { tool: "node", argv: ["node", "--version"], need: "jstack and the display", brew: "node", url: "https://nodejs.org/en/download", min: 24 },
-  { tool: "npm", argv: ["npm", "--version"], need: "the display", brew: "node", url: "https://nodejs.org/en/download" },
+  { tool: "bun", argv: ["bun", "--version"], need: "Prep and jstack scripts", url: "https://bun.sh/docs/installation" },
   { tool: "jq", argv: ["jq", "--version"], need: "the gates", brew: "jq", url: "https://jqlang.org/download/" },
   { tool: "bash", argv: ["bash", "--version"], need: "the gates", brew: "bash", url: "https://www.gnu.org/software/bash/" },
   { tool: "uname", argv: ["uname", "-s"] },
@@ -25,7 +24,7 @@ export function onPath(cmd) {
 }
 
 /** How to get a missing tool: brew when it's there, the project's download page otherwise. */
-export const installLine = (t) => (onPath("brew") ? `brew install ${t.brew}` : t.url);
+export const installLine = (t) => (t.brew && onPath("brew") ? `brew install ${t.brew}` : t.url);
 
 /** 127.0.0.1:port takes no connection within 200 ms. */
 export function portFree(port) {

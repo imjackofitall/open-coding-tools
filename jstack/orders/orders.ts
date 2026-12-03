@@ -1,5 +1,5 @@
-#!/usr/bin/env node
-// Orders: the check and the listing for a kitchen's .plans/. Plain Node 24 or later runs it: no build, no deps.
+#!/usr/bin/env -S bun --no-install --no-env-file
+// Orders: the check and the listing for a kitchen's .plans/. Bun 1.4.5 runs it without a build.
 //
 //   orders.ts check              every breach of the cards and plan files, each with its fix; exit 1 if any
 //   orders.ts list               the open cards by lane, then the open plans and the parked areas, made from the
@@ -21,7 +21,6 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SELF = path.join(HERE, "orders.ts");
 const DONE = 0, ISSUES = 1, COULD_NOT_RUN = 2, REFUSED = 3;
 const PARKED = ["deferred", "parked", "done", "archived"];
 const LANES = [["review", "Review"], ["doing", "Doing"], ["ready", "Ready"], ["idea", "Ideas"]] as const;
@@ -68,6 +67,7 @@ class Failed extends Error {
 
 const stamp = (d: Date) => d.toISOString().replace(/\.\d+Z$/, "Z");
 const q = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
+const SELF = `bun --no-install --no-env-file ${q(path.join(HERE, "orders.ts"))}`;
 const s = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 let lib: Lib;
@@ -124,7 +124,7 @@ class Kitchen {
 
   /** The exact command to run one of this script's verbs on this kitchen. */
   orders(verb: string) {
-    return `node ${q(SELF)} ${verb}${this.arg === undefined ? "" : ` --kitchen ${q(this.arg)}`}`;
+    return `${SELF} ${verb}${this.arg === undefined ? "" : ` --kitchen ${q(this.arg)}`}`;
   }
 
   cards(parked = false): [Area, Card][] {
@@ -346,9 +346,9 @@ function args(argv: string[]) {
     if (f === "--json") a.json = true;
     else if (f === "--kitchen" && rest[n + 1] !== undefined) a.kitchen = rest[++n];
     else if (f === "--days" && verb === "stale" && Number(rest[n + 1]) >= 0) a.days = Number(rest[++n]);
-    else throw new Failed(COULD_NOT_RUN, "bad-args", `${f} is not an option of ${verb}`, `node ${q(SELF)} --help`);
+    else throw new Failed(COULD_NOT_RUN, "bad-args", `${f} is not an option of ${verb}`, `${SELF} --help`);
   }
-  if (!(a.verb in VERBS)) throw new Failed(COULD_NOT_RUN, "bad-args", a.verb ? `${a.verb} is not a verb` : "no verb given", `node ${q(SELF)} --help`);
+  if (!(a.verb in VERBS)) throw new Failed(COULD_NOT_RUN, "bad-args", a.verb ? `${a.verb} is not a verb` : "no verb given", `${SELF} --help`);
   return a;
 }
 
@@ -369,7 +369,7 @@ function summary(verb: string, env: { exit: number; data: Record<string, unknown
 // Relied on: ORDERS-1 new --help prints the usage and makes no card, whatever is on stdin
 async function main(argv: string[]): Promise<number> {
   if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h" || (argv[0]! in VERBS && (argv.includes("--help") || argv.includes("-h")))) {
-    console.log(`node orders.ts <verb> [--kitchen DIR] [--json]\n${Object.entries(VERBS).map(([v, about]) => `  ${v.padEnd(6)} ${about}`).join("\n")}`);
+    console.log(`bun --no-install --no-env-file orders.ts <verb> [--kitchen DIR] [--json]\n${Object.entries(VERBS).map(([v, about]) => `  ${v.padEnd(6)} ${about}`).join("\n")}`);
     return DONE;
   }
   let verb = argv[0]!, json = argv.includes("--json");

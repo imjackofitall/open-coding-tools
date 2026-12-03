@@ -26,12 +26,12 @@ Every screen after the intro is drawn by `render` in `prep/src/show/screens.js`.
 `prep/src/show/demo.js` plays a made-up run through the real screens. Nothing runs and no repo is touched. Look at each screen at 120x36, then at 80x24, where the margins shrink, the title is one bold line and there's no dog.
 
 ```sh
-node prep/src/show/demo.js                         # night paper, truecolour, Live, the intro first
-node prep/src/show/demo.js --intro=none --fail=7   # straight to the working screens; step 7 fails
-node prep/src/show/demo.js --paper=day
-node prep/src/show/demo.js --motion=calm
-node prep/src/show/demo.js --tier=c                # 256 colours; d is 16 colours, e is NO_COLOR
-node prep/src/show/demo.js --speed=0.5             # half speed, to watch the motion
+bun prep/src/show/demo.js                         # night paper, truecolour, Live, the intro first
+bun prep/src/show/demo.js --intro=none --fail=7   # straight to the working screens; step 7 fails
+bun prep/src/show/demo.js --paper=day
+bun prep/src/show/demo.js --motion=calm
+bun prep/src/show/demo.js --tier=c                # 256 colours; d is 16 colours, e is NO_COLOR
+bun prep/src/show/demo.js --speed=0.5             # half speed, to watch the motion
 ```
 
 Screenshot with the terminal's own tool (Cmd-Shift-4 on macOS). Name each shot by screen, paper, tier and size, such as `failed-night-b-120x36.png`. Review in Ghostty, iTerm2 and nodeterm, the three terminals the budgets are measured in.
@@ -40,10 +40,10 @@ The checks below use these commands, run from the repo root:
 
 ```sh
 # The show's own tests: flashing, output holding still, Calm, poses, one dog, the 256 table
-node --test 'prep/test/show/*.test.js'
+bun test prep/test/show
 
 # Contrast of each ink on each paper (text needs 4.5)
-node -e 'import("./prep/src/show/palette.js").then(({ palette, contrast }) => { for (const p of ["night", "day"]) { const P = palette(p); for (const k of ["ink", "inkSoft", "inkQuiet", "inkFaint"]) console.log(p, k, contrast(P[k], P.paper).toFixed(2)); } })'
+bun -e 'import("./prep/src/show/palette.js").then(({ palette, contrast }) => { for (const p of ["night", "day"]) { const P = palette(p); for (const k of ["ink", "inkSoft", "inkQuiet", "inkFaint"]) console.log(p, k, contrast(P[k], P.paper).toFixed(2)); } })'
 
 # Every colour is a Sketchbook token: prints only the intro's five neon colours
 for h in $(sed -n '/^export const DAY/,/^export const NEON/p' prep/src/show/palette.js | rg -o '0x[0-9a-f]{6}' | sort -u | sed 's/0x//'); do rg -qi "#$h" packages/design/css || echo "not in Sketchbook: #$h"; done
@@ -141,7 +141,7 @@ Chipolata is jstack's dog, a black and tan dachshund who lives under the pass. T
 | No dog on the tape, under 100x30, or in tiers D and E | No room, or not enough colour to draw it | The demo at 80x24, `--tier=d`, `o` |
 | Calm holds `trotting-1` still while a command runs | Calm never moves the dog | `--motion=calm` |
 | The 3D Chipolata is in the intro only, and gone before the flat one trots in | One per view | The chip3d tests |
-| Art changes go in the pixel maps in `jstack/mascot/make.ts` (then `node jstack/mascot/make.ts`), never in `prep/` | The mascot folder is the source | `git diff --stat jstack/mascot` beside any art change |
+| Art changes go in the pixel maps in `jstack/mascot/make.ts` (then `bun jstack/mascot/make.ts`), never in `prep/` | The mascot folder is the source | `git diff --stat jstack/mascot` beside any art change |
 
 ## Motion
 
@@ -160,7 +160,7 @@ Why: Prep runs beside a build. Motion that costs a core or pulls the eye from th
 ## The five effect rules
 
 1. **Output holds still.** A cell holding a command's output, a command line, a path or a choice is held (`cells.js`), and effects paint round it. Why: you read and copy it, and it's the truth of the run. Check: test 9 in `prep/test/show/motion.test.js`.
-2. **Effects never hold back output or a key.** Output paints first. 500 npm lines arriving at once land in one frame. A key reaches the screen within 50 ms, and any key in the intro reaches the first screen within 150 ms. Why: Prep is a tool before it's a show. Check: the intro tests, and the tape (`o`) keeping up during step 7 in the demo.
+2. **Effects never hold back output or a key.** Output paints first. 500 install lines arriving at once land in one frame. A key reaches the screen within 50 ms, and any key in the intro reaches the first screen within 150 ms. Why: Prep is a tool before it's a show. Check: the intro tests, and the tape (`o`) keeping up during step 7 in the demo.
 3. **Two gentle things at most on a working screen,** far apart: the breathing dot and Chipolata. A failure is said in words, a rose `✗` and a rose dot. It has no effect of its own: no shake, no flash, no wash of colour. Why: a quiet screen makes the one thing that changes easy to see. Check: `--fail=7`, where only the dot and the dog move.
 4. **Contrast floor.** Text keeps 4.5:1 on paper. Static and the dot grid stay within 3 levels of paper. Check: the contrast command.
 5. **Stillness is a signal.** A command quiet for 20 s says so on its live line: `nothing new for 20 s · …`. Why: otherwise a stuck build and a slow one look the same. Check: `liveLine` in `screens.js`, and a real step 7, which goes quiet long enough to see it.
@@ -184,7 +184,7 @@ Why: flashing can set off a seizure, and no effect is worth that. Check: test 8 
 | Show motion | the intro, 11.76 s at most, never over SSH |
 | dependencies | none: `node:` imports only |
 
-Why: Prep runs while npm builds. It mustn't slow the build or the machine. Bytes follow the cells that change, not the frame rate, so an effect's cost is the cells it changes each frame.
+Why: Prep runs while the install and build run. It mustn't slow the build or the machine. Bytes follow the cells that change, not the frame rate, so an effect's cost is the cells it changes each frame.
 
 Check: `prep check` is planned (plan §15) and not built yet. Today the chip3d tests hold the opening under 64 KB in every second after the first paint. A proposed effect says how many cells it changes a frame.
 

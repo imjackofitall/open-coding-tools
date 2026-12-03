@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# _common.sh deny(): a reason over 4 KB is cut, the whole text goes to
+# A reason over 4 KB is cut, the whole text goes to
 # .scratch/hooks/<ts>.log under the root, and the cut text ends with that path.
 # Driven through relative-paths.sh, whose reason echoes the path it caught.
 # Each case runs with a Claude Code payload (Bash) and an omp one (bash).

@@ -24,13 +24,13 @@ export function runTo(stop) {
   for (const n of [4, 5, 6]) { e({ type: "step", n, name: STEPS[n - 1], title: STEPS[n - 1] }); e({ type: "done", n, ms: 100, summary: "ok" }); }
   e({ type: "step", n: 7, name: "build", title: "build" });
   e({ type: "command", n: 7, cmd: "dashboard/bin/dash install", pid: 4242 });
-  e({ type: "line", n: 7, stream: "out", text: "$ npm install --no-audit --no-fund" });
+  e({ type: "line", n: 7, stream: "out", text: "$ bun install --no-env-file --frozen-lockfile --ignore-scripts --linker hoisted" });
   for (let i = 0; i < 60; i++) e({ type: "line", n: 7, stream: "out", text: `added ${i} packages, and audited ${i * 3} in 1s` }, 15);
-  e({ type: "line", n: 7, stream: "out", text: "$ npm run build" });
+  e({ type: "line", n: 7, stream: "out", text: "$ bun run --no-env-file build" });
   if (stop === "build") return out;
   if (stop === "failed") {
     e({ type: "result", n: 7, cmd: "dashboard/bin/dash install", exit: 2, ms: 9000 });
-    e({ type: "failed", n: 7, exit: 2, cmd: "dashboard/bin/dash install", message: "npm run build failed", fix: "cd dashboard && npm run build", log: "/tmp/7-build.log" });
+    e({ type: "failed", n: 7, exit: 2, cmd: "dashboard/bin/dash install", message: "bun run --no-env-file build failed", fix: "cd dashboard && bun run --no-env-file build", log: "/tmp/7-build.log" });
     return out;
   }
   e({ type: "result", n: 7, cmd: "dashboard/bin/dash install", exit: 0, ms: 74000 });

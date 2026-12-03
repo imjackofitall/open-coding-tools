@@ -1,0 +1,89 @@
+{
+  "id": "MBT001",
+  "shortname": "faster-scripts",
+  "title": "Build the fastest deterministic harness tools",
+  "swipe": "fastest",
+  "summary": "Turn every necessary harness operation we can into a fast, repeatable script. Remove work we don't need. Build the Bun slice first, then the Go slice, using the same way to build and prove each tool.",
+  "author": { "by": "Executive chef", "model": "openai-codex/gpt-6.2-sol", "effort": "high" },
+  "description": {
+    "paragraph": "Build the fastest deterministic harness tools we can. Go through the whole harness: turn necessary work into\nscripts with repeatable results, and remove work we don't need. Remove nondeterministic paths rather than keep\nthem as fallbacks; if the outcome is necessary, find a deterministic way to produce it. Bun is the first slice.\nGo is the second. Both use the same inputs, expected results and speed checks.",
+    "problem": "A runtime swap doesn't make a harness fast or deterministic. An agent can still repeat work by hand, a command can\ndo work nobody needs, and a quicker run can be quicker because it skipped a check. Keep evidence of the work the\nharness actually needs to do, then make that work repeatable and measure how fast it runs.",
+    "design": "### Decide what ==stays==\n\nCover every harness operation in the target directory, including standalone scripts, dependency installs, builds,\ntests, CI and containers. Remove anything that doesn't serve a required outcome. For work that does, make its\ninputs explicit and turn it into a script that produces the same result for the same inputs. If the current path\ncan't do that, replace it. Don't discard the required result just because the old path was hard to reproduce.\n\n### One way to ==build== each tool\n\n1. Write down the job, its inputs, the result callers need and at least one example that would fail if it were wrong.\n2. Save the inputs and expected results. Record the pinned toolchain version and exact build command for each\n   implementation so another cook can build and check it.\n3. Run it twice on the saved inputs and check exit status, outputs and generated files. Keep clock, randomness\n   and network state out of decisions unless supplied as inputs.\n4. Time the same workload on the same machine with the same setup. Keep the command, inputs and results with\n   the timings so someone else can repeat the comparison.\n\n```mermaid\nflowchart TB\n  accTitle: One repeatable process for every harness tool\n  accDescr: Decide whether the operation is needed. Remove it if not. Otherwise define the result, build a deterministic script and check it on fixed inputs. Fix and retry failures. Time the script only after it passes.\n  N{\"Is the operation needed?\"} -->|No| X[\"Remove it\"]\n  N -->|Yes| C[\"Save inputs and expected results\"]\n  C --> B[\"Build the deterministic script\"]\n  B --> V{\"Does it repeat the right result?\"}\n  V -->|No| B\n  V -->|Yes| T[\"Time the same workload\"]\n  class V check\n```",
+    "changes": "The harness does less unnecessary work and runs the work you need faster. Run the same command with the same\ninputs and get the same result. The report shows what was removed, which tools repeat exactly and how fast they\nare on the same workloads.",
+    "changeover": "Record the existing commands, outputs and timings before changing them. Then do two slices in order:\n\n1. **Bun.** Build the deterministic tools in Bun and remove unnecessary or superseded paths. Use one pinned Bun\n   release across the in-scope Node.js work, including scripts outside a package, installs, builds, tests, CI and\n   containers. Compare the full dependency graph before replacing lockfiles, and keep coverage of required behaviour.\n   Leave behind the saved inputs, expected results and timing commands for every tool.\n2. **Go.** Build the harness tools in Go using those same inputs, checks and timing commands. Compare Go with Bun\n   and the baseline on identical workloads. The language doesn't win by default; the measured tools do.",
+    "success": "- **Repeatable:** someone else can build and check each tool from the recorded inputs and commands. Running it\n  again with the same inputs produces the same exit status, outputs and generated files. Timings are separate.\n- **Correct:** every required result is still produced and every passing check of that behaviour still passes.\n  A skipped check or missing result fails verification. Fix it before calling the slice done.\n- **Fast:** show before-and-after times per tool, and compare Bun and Go on the same workload and machine. Match\n  setup and cache state. Compare with the fastest relevant tools we can run and claim only the wins we measure.\n- **Less work:** name what was removed and show that no caller or required check depended on the removed path.",
+    "outOfScope": "Product work outside the harness. Generated files are outputs to check, not scripts to migrate by hand.",
+    "deferred": "No permanent duplicate paths, and no extra harness features just to win a benchmark."
+  },
+  "implementation": {
+    "proposedCards": "Prep pins Bun. Finish and verify Bun before starting Go. Ship one verified path per operation.",
+    "toolContract": "Start with the invariants check, `jstack/invariants/invariants.ts --check --root <fixture>`, using a passing\ntree and one with a source count over its baseline. Prove the shared build and check process on that tool in\nBun.",
+    "counted": "The tracked runnable scripts split into 19 Node and 28 shell. Wrappers can share an implementation, and\na single CLI can have several callers.",
+    "proposedVerifications": "Run `bun test jstack/cli/doc-author.test.ts` against the MBT001 fixture. Tasters who didn't write the work run the applicable checks on each clean plate commit. Verify the fast follow separately.",
+    "speedCheck": "Use the same runner, machine, input, environment and starting state for each comparison. Save the raw samples and report median and tail latency with the exact commands, versions and input sizes."
+  },
+  "cards": [
+    {
+      "id": "BT-1",
+      "title": "Prep and installs",
+      "count": "3 scripts",
+      "outcome": "Set up a kitchen from a clean checkout with the same dependencies every time.",
+      "proof": "Two clean frozen installs per platform resolve the same graph. A manifest mismatch fails.\nA fresh kitchen has the expected files and modes; re-running Prep adds no changes.",
+      "checks": [{ "text": "Verify the frozen install graph.", "command": "node --test jstack/harness/frozen-install.test.ts" }],
+      "slices": [
+        {
+          "id": "BT-1-S1", "title": "Freeze installs", "phase": "Bun", "cook": "Prep-freeze-2",
+          "work": "Own the Bun pin and [lockfile migration](https://bun.com/docs/pm/lockfile#automatic-lockfile-migration).\nHand over the frozen install command and dependency graph, including workspace links, peers, platform\npackages, integrity and [required install scripts](https://bun.com/docs/pm/cli/install#lifecycle-scripts).",
+          "outcome": "A frozen install resolves the same graph from a clean checkout.",
+          "reader": "Ben and the cooks who need the pinned, repeatable workspace install.",
+          "chef": "let me know when the menu is finished, dont come back to me til its done",
+          "owns": ["package.json", "bun.lock", "jstack/harness/frozen-install.ts", "jstack/harness/frozen-install.test.ts", "jstack/harness/fixtures/frozen-install/"],
+          "checks": [{ "text": "Check the locked graph and reject a stale manifest.", "command": "node --test jstack/harness/frozen-install.test.ts" }]
+        },
+        {
+          "id": "BT-1-S2", "title": "Set up a clean kitchen", "phase": "Bun", "cook": "BT-1-S2",
+          "work": "Move the `prep/` launcher, setup and demo scripts to the pinned Bun.\nSave the fresh-setup and second-run fixtures for Go.",
+          "outcome": "A second setup leaves the clean kitchen unchanged.",
+          "reader": "Cooks opening a clean kitchen.", "chef": "Finish Bun before starting Go.",
+          "owns": ["jstack/prep/"], "merges": ["BT-1-S1"],
+          "checks": [{ "text": "Verify the Bun cutover.", "command": "bun jstack/harness/verify.ts prep bun-cutover" }]
+        },
+        {
+          "id": "BT-1-S3", "title": "Build the Prep executable", "phase": "Go", "cook": "BT-1-S3",
+          "work": "Reuse the frozen Bun installer for JS dependencies. Compare the executable\non the same setup and rerun fixtures, including a failed setup. Change the launcher only after it passes.",
+          "outcome": "The Go executable produces the same kitchen and fails the same bad setup.",
+          "reader": "Cooks comparing the Go and Bun setup paths.", "chef": "Ship one verified path per operation.",
+          "owns": ["jstack/prep/"], "merges": ["BT-1-S2"],
+          "checks": [{ "text": "Check that the Go build repeats.", "command": "bun jstack/harness/verify.ts prep go-build" }]
+        }
+      ]
+    },
+    {
+      "id": "BT-6",
+      "title": "Write work-item documents",
+      "count": "Fast follow",
+      "outcome": "One Bun command writes a menu, its card drafts and its slice briefs in the same format every time.",
+      "proof": "Drafts only. Preserve unchanged approvals and refuse to overwrite approved text.",
+      "checks": [
+        { "text": "Render all three types with intact IDs and checks.", "command": "bun test jstack/cli/doc-author.test.ts --test-name-pattern 'three types'" },
+        { "text": "Match generated bytes across clean runs.", "command": "bun test jstack/cli/doc-author.test.ts --test-name-pattern 'byte-identical'" },
+        { "text": "Reject duplicate and orphan IDs before writing.", "command": "bun test jstack/cli/doc-author.test.ts --test-name-pattern 'invalid IDs'" },
+        { "text": "Refuse to overwrite changed approved text.", "command": "bun test jstack/cli/doc-author.test.ts --test-name-pattern 'approved text'" },
+        { "text": "Leave live board files untouched.", "command": "bun test jstack/cli/doc-author.test.ts --test-name-pattern 'live board'" }
+      ],
+      "slices": [
+        {
+          "id": "BT-6-S1", "title": "Build the document writer", "phase": "Bun", "cook": "BT-6-S1",
+          "work": "Add\n`bun jstack/cli/doc-author.ts <menu.json> --out <dir>`. Accept one structured draft with stable IDs,\nordered cards and slices, outcomes, verification commands and author metadata. Write\n`ID-shortname.md` and matching `.html` for the menu, plus draft card and slice documents under\n`cards/` and `slices/` in the output folder. Use the existing doc renderer. Use Bun so the writer\ncan call it directly rather than rebuild the rendering in Go.",
+          "outcome": "Fixed input produces the same menu, card drafts and slice briefs every time.",
+          "reader": "Ben and the agent refining a menu into work the kitchen can verify.",
+          "chef": "“propose a way, for their to be a bun, or go script to write these types of document, make that the fast follow card.”",
+          "owns": ["jstack/cli/doc-author.ts", "jstack/cli/doc-author.test.ts", "jstack/harness/fixtures/doc-author/"],
+          "merges": ["BT-1-S1"],
+          "checks": [{ "text": "Run the document writer acceptance checks.", "command": "bun test jstack/cli/doc-author.test.ts" }],
+          "author": { "by": "BT-6-S1", "model": "openai-codex/gpt-6.2-sol", "effort": "high" }
+        }
+      ]
+    }
+  ]
+}

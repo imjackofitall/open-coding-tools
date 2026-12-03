@@ -1,4 +1,4 @@
-// Tests for the card verbs (jstack.ts card ...) and the card library they write through. Run: node --test jstack/cli/
+// Tests for the card verbs (jstack.ts card ...) and the card library they write through. Run: bun test jstack/cli/
 // Each test copies fixtures/kitchen/ (the cards the display's tests also read) into a temp dir.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -25,7 +25,7 @@ const read = (id: string): Card => {
   return parsed.card;
 };
 function cli(...args: string[]) {
-  const p = spawnSync(process.execPath, [JSTACK, "card", ...args, "--kitchen", k, "--json"], { encoding: "utf8", timeout: 30_000 });
+  const p = spawnSync(process.execPath, ["--no-install", "--no-env-file", JSTACK, "card", ...args, "--kitchen", k, "--json"], { encoding: "utf8", timeout: 30_000 });
   const env = JSON.parse(p.stdout);
   assert.equal(env.exit, p.status, JSON.stringify(env));
   return { code: p.status, env };
@@ -84,7 +84,7 @@ test("CARD-8 card show and log from a station work the main checkout's cards", (
   git(k, "commit", "-qm", "base");
   const station = path.join(k, ".stations", "A");
   git(k, "worktree", "add", "-q", "-b", "slice/A", station);
-  const here = (...args: string[]) => spawnSync(process.execPath, [JSTACK, "card", ...args, "--json"], { cwd: station, encoding: "utf8", timeout: 30_000 });
+  const here = (...args: string[]) => spawnSync(process.execPath, ["--no-install", "--no-env-file", JSTACK, "card", ...args, "--json"], { cwd: station, encoding: "utf8", timeout: 30_000 });
   const shown = here("show", "PS-13");
   assert.equal(shown.status, 0, shown.stdout);
   assert.equal(JSON.parse(shown.stdout).data.id, "PS-13");
@@ -220,7 +220,7 @@ describe("verbs", () => {
     [1, 2, 3, 4, 5].flatMap((n) => ["--check", `${tag} check ${n}`, ...(n === 5 ? ["--look", "Only the chef can judge how it reads"] : ["--command", `npm test -- ${tag}-${n}`])]);
   /** A command line the CLI refuses before it reads a card: exit 2 and why, on stderr. */
   const usage = (...args: string[]) => {
-    const p = spawnSync(process.execPath, [JSTACK, "card", ...args, "--kitchen", k], { encoding: "utf8" });
+    const p = spawnSync(process.execPath, ["--no-install", "--no-env-file", JSTACK, "card", ...args, "--kitchen", k], { encoding: "utf8" });
     return [p.status, p.stderr.split("\n").find((l) => l.startsWith("jstack: error:"))];
   };
 
@@ -459,7 +459,7 @@ describe("writes", () => {
   test("CARD-2 concurrent writes lose nothing", async () => {
     const codes = await Promise.all(
       Array.from({ length: 8 }, async (_, n) => {
-        const [exit] = await once(spawn(process.execPath, [JSTACK, "card", "log", "PS-12", `line ${n}`, "--kitchen", k, "--json"], { stdio: "ignore" }), "exit");
+        const [exit] = await once(spawn(process.execPath, ["--no-install", "--no-env-file", JSTACK, "card", "log", "PS-12", `line ${n}`, "--kitchen", k, "--json"], { stdio: "ignore" }), "exit");
         return exit;
       }),
     );

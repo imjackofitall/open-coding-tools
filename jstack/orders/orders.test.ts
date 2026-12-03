@@ -1,4 +1,4 @@
-// Tests for orders.ts check, list, stale and new. Run: node --test jstack/orders/
+// Tests for orders.ts check, list, stale and new. Run: bun test jstack/orders/
 // Each test builds a small kitchen under .scratch/test/orders/ and runs the real CLI on it.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -14,7 +14,7 @@ const K = path.join(HERE, "../../.scratch/test/orders");
 type Envelope = { verb: string; exit: number; ok: boolean; data: Record<string, never> | null; errors: { code: string; message: string; fix: string }[] };
 
 function run(args: string[], stdin = ""): Envelope {
-  const p = spawnSync(process.execPath, [ORDERS, ...args, "--kitchen", K, "--json"], { input: stdin, encoding: "utf8" });
+  const p = spawnSync(process.execPath, ["--no-install", "--no-env-file", ORDERS, ...args, "--kitchen", K, "--json"], { input: stdin, encoding: "utf8" });
   const env = JSON.parse(p.stdout) as Envelope;
   assert.equal(env.exit, p.status, p.stderr);
   assert.equal(env.ok, env.exit === 0);
@@ -128,6 +128,6 @@ test("new refuses what only a human does, and input it cannot use, writing nothi
 });
 
 test("ORDERS-1 new --help prints the usage and makes no card, whatever is on stdin", () => {
-  const p = spawnSync(process.execPath, [ORDERS, "new", "--kitchen", K, "--help"], { input: "title: X\narea: studio\nowner: Ben\n", encoding: "utf8" });
-  assert.deepEqual([p.status, p.stdout.split("\n")[0], fs.existsSync(path.join(K, ".plans/studio/cards"))], [0, "node orders.ts <verb> [--kitchen DIR] [--json]", false]);
+  const p = spawnSync(process.execPath, ["--no-install", "--no-env-file", ORDERS, "new", "--kitchen", K, "--help"], { input: "title: X\narea: studio\nowner: Ben\n", encoding: "utf8" });
+  assert.deepEqual([p.status, p.stdout.split("\n")[0], fs.existsSync(path.join(K, ".plans/studio/cards"))], [0, "bun --no-install --no-env-file orders.ts <verb> [--kitchen DIR] [--json]", false]);
 });

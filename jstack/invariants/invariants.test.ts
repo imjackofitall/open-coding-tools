@@ -1,6 +1,4 @@
-// Tests for invariants.ts. Run: node --test jstack/invariants/
-// Each test builds a small kitchen under .scratch/test/invariants/ with invariants.ts copied into kitchen/invariants/,
-// as jstack sync puts it, and runs the real CLI there.
+// Tests for the installed Invariants CLI. Run: bun test jstack/invariants/
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -17,8 +15,8 @@ type Envelope = { verb: string; exit: number; ok: boolean; data: { requirements:
 function kitchen(name: string, files: Record<string, string>): string {
   const k = path.join(TMP, name);
   fs.rmSync(k, { recursive: true, force: true });
-  // The whole folder, as jstack sync copies it, so the tool's own requirements find their tests (seven, all ok).
-  for (const f of ["invariants.ts", "invariants.test.ts", "package.json"]) put(k, `kitchen/invariants/${f}`, fs.readFileSync(path.join(HERE, f), "utf8"));
+  fs.cpSync(path.join(HERE, "go"), path.join(k, "kitchen/invariants/go"), { recursive: true });
+  put(k, "kitchen/invariants/invariants.test.ts", fs.readFileSync(path.join(HERE, "invariants.test.ts"), "utf8"));
   for (const [rel, text] of Object.entries(files)) put(k, rel, text);
   return k;
 }
@@ -29,7 +27,7 @@ function put(k: string, rel: string, text: string) {
 }
 
 function cli(k: string, ...args: string[]) {
-  return spawnSync(process.execPath, [path.join(k, "kitchen/invariants/invariants.ts"), ...args], { encoding: "utf8" });
+  return spawnSync(path.join(HERE, "invariants"), ["--root", k, ...args], { encoding: "utf8" });
 }
 
 function json(k: string, ...args: string[]): Envelope {
@@ -155,7 +153,7 @@ test("REQ-5 json is the cli envelope and an ID picks one", () => {
   assert.deepEqual([quiet.status, quiet.stdout, quiet.stderr], [0, "", ""]);
   const help = cli(k, "--help");
   assert.deepEqual([help.status, help.stderr], [0, ""]);
-  assert.match(help.stdout, /^usage: node /);
+  assert.match(help.stdout, /^usage: kitchen\/invariants\/invariants /);
 });
 
 test("REQ-6 a proved law must exist and its last result shows", () => {

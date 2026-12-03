@@ -1,0 +1,166 @@
+[
+  {
+    "id": "archive dry run", "hook": "archive-not-delete",
+    "payload": {"tool_name":"bash", "tool_input":{"command":"git clean -nfdx"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "Prep smoke", "hook": "archive-not-delete",
+    "payload": {"tool_name":"Bash", "cwd":"$ROOT", "tool_input":{"command":"git clean -fdx"}},
+    "expect": {"exit":2, "stderr":"Blocked: git clean deletes every untracked file for good.\nMove it aside with the kitchen's `archive <path>` verb instead (psstack: `ps archive <path>`), so it can be brought back. Deleting is only fine under target/, build/, node_modules/ or inside .scratch/.\n"}
+  },
+  {
+    "id": "known requirement", "hook": "invariants-commit",
+    "payload": {"tool_name":"Bash", "tool_input":{"command":"git commit -m 'fix: restores FIXTURE-1'"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "unknown requirement", "hook": "invariants-commit",
+    "payload": {"tool_name":"bash", "tool_input":{"command":"git commit -m 'fix: retry again'"}},
+    "expect": {"exit":2, "stderr":"Blocked: a fix names the requirement it restores (invariants, not bandaids). This message names no requirement ID the kitchen knows, and the commit adds no Requirement block.\nPut the ID in the message, e.g. \"fix(cli): restores SYNC-1, an edited copy is never overwritten\", or add the missing `Requirement: <ID> <Name>` block and its test to this commit.\n`bun $ROOT/kitchen/invariants/invariants.ts` lists the IDs. If the fix restores nothing a requirement states, it is a bandaid: find the rule it breaks.\n"}
+  },
+  {
+    "id": "inside write", "hook": "keep-paths-in-repo",
+    "payload": {"hook_event_name":"PreToolUse", "tool_name":"Write", "tool_input":{"file_path":"$ROOT/src/new.ts"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "outside notebook", "hook": "keep-paths-in-repo",
+    "payload": {"hook_event_name":"PreToolUse", "tool_name":"notebookedit", "cwd":"$ROOT", "tool_input":{"notebook_path":"../.claude/projects/fixture/memory/notes.ipynb"}},
+    "expect": {"exit":2, "stderr":"Blocked: $PARENT/.claude/projects/fixture/memory/notes.ipynb is outside the repo ($ROOT).\nMemories live in this repo, in .claude/memory/. Follow the store's conventions there (feedback_*/project_*/reference_*, frontmatter, a line in MEMORY.md).\n"}
+  },
+  {
+    "id": "inside shell redirect", "hook": "keep-paths-in-repo",
+    "payload": {"tool_name":"Bash", "tool_input":{"command":"printf x > .scratch/tmp/new.txt"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "outside shell redirect", "hook": "keep-paths-in-repo",
+    "payload": {"tool_name":"bash", "tool_input":{"command":"printf x > /tmp/tool-hook-fixture.txt"}},
+    "expect": {"exit":2, "stderr":"Blocked: writing to /tmp/tool-hook-fixture.txt puts the file outside the repo, where the user cannot see it.\nTemp and intermediate files go in .scratch/tmp/, inside the repo. The agent's own job tmp dir is invisible to the user; anything under the repo can be inspected.\n"}
+  },
+  {
+    "id": "untracked redirect", "hook": "no-in-place-edits",
+    "payload": {"tool_name":"Bash", "tool_input":{"command":"printf x > src/new.ts"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "tracked redirect after first line", "hook": "no-in-place-edits",
+    "payload": {"tool_name":"bASh", "tool_input":{"command":"printf '%s' '\t$FIXTURE'\nprintf x > src/tracked.ts\n"}},
+    "expect": {"exit":2, "stderr":"Blocked: the redirect onto src/tracked.ts overwrites a tracked file from the shell.\nChange the file with the Edit tool (or Write for a whole new file), so the change is visible, fails loudly when the text is not there, and is tracked by the harness.\n"}
+  },
+  {
+    "id": "approved dispatch", "hook": "no-paid-route",
+    "files": {"kitchen.config":"[budgets]\npaid_routes_approved = [\"workflow-run\"]\n"},
+    "payload": {"tool_name":"Bash", "tool_input":{"command":"gh workflow run example.yml"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "unapproved dispatch", "hook": "no-paid-route",
+    "files": {"kitchen.config":"[budgets\npaid_routes_approved = [\"workflow-run\"]\n"},
+    "payload": {"tool_name":"bash", "tool_input":{"command":"gh workflow run example.yml"}},
+    "expect": {"exit":2, "stderr":"Blocked: 'workflow-run' starts a paid run, and kitchen.config ($ROOT/kitchen.config) does not list it in [budgets] paid_routes_approved.\nA hosted run spends the account's shared Actions allowance. Run the check locally, or read results with the kitchen's ci-status knife.\nApproving it is the chef's call. Stop and ask; do not route around this through another command.\n"}
+  },
+  {
+    "id": "rerun separately approved", "hook": "no-paid-route",
+    "files": {"kitchen.config":"[budgets]\npaid_routes_approved = [{ action = \"run-rerun\", cap = \"one\" }]\n"},
+    "payload": {"tool_name":"Bash", "tool_input":{"command":"gh run rerun 123"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "dispatch approval does not cover rerun", "hook": "no-paid-route",
+    "files": {"kitchen.config":"[budgets]\npaid_routes_approved = [\"workflow-run\"]\n"},
+    "payload": {"tool_name":"Bash", "tool_input":{"command":"gh run rerun 123"}},
+    "expect": {"exit":2, "stderr":"Blocked: 'run-rerun' starts a paid run, and kitchen.config ($ROOT/kitchen.config) does not list it in [budgets] paid_routes_approved.\nA hosted run spends the account's shared Actions allowance. Run the check locally, or read results with the kitchen's ci-status knife.\nApproving it is the chef's call. Stop and ask; do not route around this through another command.\n"}
+  },
+  {
+    "id": "self-hosted runner", "hook": "no-paid-route",
+    "payload": {"tool_name":"Edit", "tool_input":{"file_path":".github/workflows/example.yml", "new_string":"runs-on: [self-hosted, macOS]"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "new hosted runner", "hook": "no-paid-route",
+    "payload": {"tool_name":"multiedit", "tool_input":{"path":".github/workflows/example.yml", "edits":[{"old_string":"runs-on: ubuntu-latest", "new_string":"runs-on: macos-15"}]}},
+    "expect": {"exit":2, "stderr":"Blocked: 'hosted-macos' starts a paid run, and kitchen.config ($ROOT/kitchen.config) does not list it in [budgets] paid_routes_approved.\nHosted macOS costs about ten times Linux. Use the kitchen's own Macs: runs-on: [self-hosted, macOS]. To read a workflow, use the Read or Grep tool.\nApproving it is the chef's call. Stop and ask; do not route around this through another command.\n"}
+  },
+  {
+    "id": "approved configured cloud command", "hook": "no-paid-route",
+    "files": {"kitchen.config":"[budgets]\ncloud_agent_commands = [\"fixture-agent --cloud\"]\npaid_routes_approved = [\"cloud-agent\"]\n"},
+    "payload": {"tool_name":"bash", "tool_input":{"command":"fixture-agent --cloud"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "unapproved configured cloud command", "hook": "no-paid-route",
+    "files": {"kitchen.config":"[budgets]\ncloud_agent_commands = [\"fixture-agent --cloud\"]\n"},
+    "payload": {"tool_name":"Bash", "tool_input":{"command":"fixture-agent --cloud"}},
+    "expect": {"exit":2, "stderr":"Blocked: 'cloud-agent' starts a paid run, and kitchen.config ($ROOT/kitchen.config) does not list it in [budgets] paid_routes_approved.\nCloud agents are a paid route.\nApproving it is the chef's call. Stop and ask; do not route around this through another command.\n"}
+  },
+  {
+    "id": "reviewable script", "hook": "no-scratch-scripts",
+    "payload": {"tool_name":"bash", "tool_input":{"command":"bun scripts/example.ts"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "scratch script", "hook": "no-scratch-scripts",
+    "payload": {"tool_name":"Bash", "tool_input":{"command":"bun $TMPDIR/example.ts"}},
+    "expect": {"exit":2, "stderr":"Blocked: don't run one-off scripts out of scratch space.\nThis is the second half of the write-a-throwaway-script workaround: the script leaves nothing reviewable and usually means a tool call is being routed around. Use Read/Grep/Glob to inspect files and Edit/Write to change them. If the work genuinely needs a script, put it in the project's own tools/ or scripts/ dir so it can be read and reused.\n"}
+  },
+  {
+    "id": "scratch heredoc", "hook": "no-scratch-scripts",
+    "payload": {"tool_name":"bash", "tool_input":{"command":"bun - <<'CODE'\nconsole.log('inert');\nCODE\n"}},
+    "expect": {"exit":2, "stderr":"Blocked: don't pipe a heredoc program into an interpreter.\nThat is the same throwaway-script workaround with the file left out. Use the tool that does the job: Read/Grep/Glob to inspect, Edit/Write to change. If the work genuinely needs a script, put it in the project's tools/ or scripts/ dir.\n"}
+  },
+  {
+    "id": "ordinary dependency", "hook": "no-telemetry",
+    "payload": {"tool_name":"Bash", "tool_input":{"command":"bun add yaml"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "shell adds telemetry", "hook": "no-telemetry",
+    "payload": {"tool_name":"bash", "tool_input":{"command":"bun add @sentry/node"}},
+    "expect": {"exit":2, "stderr":"Blocked: this command would add telemetry: @sentry/node \nTelemetry the chef has not asked for is refused (jstack interface §5). If the chef wants it, the chef adds it. To read a manifest, use the Read or Grep tool.\n"}
+  },
+  {
+    "id": "keeps existing telemetry", "hook": "no-telemetry",
+    "files": {"package.json":"{\"dependencies\":{\"@sentry/node\":\"1\"}}\n"},
+    "payload": {"tool_name":"Write", "tool_input":{"file_path":"package.json", "content":"{\"dependencies\":{\"@sentry/node\":\"1\",\"yaml\":\"1\"}}"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "manifest adds telemetry", "hook": "no-telemetry",
+    "payload": {"tool_name":"edit", "tool_input":{"file_path":"package.json", "old_string":"{}", "new_string":"{\"dependencies\":{\"@sentry/node\":\"1\"}}"}},
+    "expect": {"exit":2, "stderr":"Blocked: this edit adds telemetry to package.json: @sentry/node \nTelemetry the chef has not asked for is refused (jstack interface §5). If the chef wants it, the chef adds it.\n"}
+  },
+  {
+    "id": "valid orders after an edit", "hook": "orders-check",
+    "payload": {"hook_event_name":"PostToolUse", "tool_name":"edit", "tool_input":{"file_path":".plans/studio/README.md"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "invalid card after an edit", "hook": "orders-check",
+    "files": {".plans/studio/cards/FIXTURE-1.md":"no front matter\n"},
+    "payload": {"hook_event_name":"PostToolUse", "tool_name":"Write", "tool_input":{"file_path":"$ROOT/.plans/studio/cards/FIXTURE-1.md"}},
+    "expect": {"exit":2, "stderr":"The orders check fails after that edit under .plans/. Fix each one:\n.plans/studio/cards/FIXTURE-1.md: does not start with a --- line\n  fix: fix .plans/studio/cards/FIXTURE-1.md: the card format is in dashboard/core/cards/card.ts\n1 breach in 1 card and 0 plans\n"}
+  },
+  {
+    "id": "repo-relative read", "hook": "relative-paths",
+    "payload": {"tool_name":"bash", "tool_input":{"command":"cat src/tracked.ts"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "absolute read in repo", "hook": "relative-paths",
+    "payload": {"tool_name":"Bash", "tool_input":{"command":"cat $ROOT/src/tracked.ts"}},
+    "expect": {"exit":2, "stderr":"Blocked: use the repo-relative path, not the absolute one.\nUse: src/tracked.ts\nRun from the repo root and name the path from there. An absolute path is also one the permission analyser cannot check against the read block, so it costs an approval prompt.\n"}
+  },
+  {
+    "id": "shortened absolute path reason", "hook": "relative-paths", "capped":true,
+    "payload": {"tool_name":"bash", "tool_input":{"command":"cat $ROOT/$LONG"}},
+    "expect": {"exit":2, "stderr":"Blocked: use the repo-relative path, not the absolute one.\nUse: $LONG\nRun from the repo root and name the path from there. An absolute path is also one the permission analyser cannot check against the read block, so it costs an approval prompt.\n"}
+  },
+  {
+    "id": "scoped search", "hook": "scoped-searches",
+    "payload": {"tool_name":"Bash", "tool_input":{"command":"grep -rn example src/"}}, "expect": {"exit":0}
+  },
+  {
+    "id": "unscoped search", "hook": "scoped-searches",
+    "payload": {"tool_name":"bash", "tool_input":{"command":"grep -rn example ."}},
+    "expect": {"exit":2, "stderr":"Blocked: scope the search. Root it at src/, apps/, packages/, docs/, tests/ or a named file, and name the extensions (--include=*.ts). Never / or ~ or .. (outside the repo), and never a bare . or the repo root, which looks able to reach .env files and drags in .next build output. (rooted at the repo root)\n"}
+  },
+  {
+    "id": "claim backed this turn", "hook": "status-claim",
+    "files": {"turn.jsonl":"{\"type\":\"user\",\"message\":{\"content\":\"run it\"}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"bash\",\"input\":{\"command\":\"bun test\"}}]}}\n"},
+    "payload": {"hook_event_name":"Stop", "transcript_path":"$ROOT/turn.jsonl", "last_assistant_message":"Tests passed."}, "expect": {"exit":0}
+  },
+  {
+    "id": "claim only backed last turn", "hook": "status-claim",
+    "files": {"turn.jsonl":"{\"type\":\"user\",\"message\":{\"content\":\"run it\"}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"bun test\"}}]}}\n{\"type\":\"user\",\"message\":{\"content\":\"new turn\"}}\n"},
+    "payload": {"hook_event_name":"Stop", "transcript_path":"$ROOT/turn.jsonl", "last_assistant_message":"Tests passed."},
+    "expect": {"exit":0, "stdout":"{\"decision\":\"block\",\"reason\":\"Blocked: the reply says passed, but no command run this turn could show it.\\nRun the command that shows the state (the tests, the build, git status or git log, gh run, ps) and cite its output, or take the claim out of the reply.\"}\n"}
+  }
+]

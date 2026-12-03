@@ -1,4 +1,4 @@
-// Tests for jstack station: new, list, lease, reclaim, land and done, with and without a submodule, in a throwaway repo. Run: node --test jstack/cli/
+// Tests for jstack station: new, list, lease, reclaim, land and done, with and without a submodule, in a throwaway repo. Run: bun test jstack/cli/
 // The repo lives in .scratch/test/station/ and is made fresh for each test.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -15,7 +15,7 @@ const REPO = path.join(ROOT, ".scratch", "test", "station", "repo");
 const A = path.join(REPO, ".stations", "A");
 
 function station(cwd: string, ...args: string[]) {
-  const p = spawnSync(process.execPath, [JSTACK, "station", ...args, "--json"], { cwd, encoding: "utf8", timeout: 30_000 });
+  const p = spawnSync(process.execPath, ["--no-install", "--no-env-file", JSTACK, "station", ...args, "--json"], { cwd, encoding: "utf8", timeout: 30_000 });
   const env = JSON.parse(p.stdout);
   assert.equal(env.exit, p.status, JSON.stringify(env));
   return { code: p.status, env };
@@ -123,7 +123,7 @@ test("STATION-12 done refuses a station with commits main lacks, names them and 
   const { message, fix } = r.env.errors[0];
   for (const c of ["slice/A~1", "slice/A"]) assert.ok(message.includes(git(REPO, "log", "-1", "--format=%h %s", c)), message);
   assert.match(message, /integrate lands work on main; done only removes a station/);
-  assert.equal(fix, `node ${JSTACK} integrate A`);
+  assert.equal(fix, `bun --no-install --no-env-file ${JSTACK} integrate A`);
   assert.equal(git(REPO, "rev-parse", "main"), main);
 });
 

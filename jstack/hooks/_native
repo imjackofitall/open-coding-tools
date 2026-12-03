@@ -1,0 +1,18 @@
+# Source from a launcher, passing the absolute jstack/ or kitchen/ path.
+jstack_native_path() {
+  local root=${1%/*} dir=${JSTACK_NATIVE_DIR:-${1%/*}/.scratch/jstack-bin} common
+  if [[ -z ${JSTACK_NATIVE_DIR:-} && ! -e $dir && -f $root/.git ]]; then
+    if common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [[ $common = /* ]]; then
+      dir=${common%/*}/.scratch/jstack-bin
+    fi
+  fi
+  case $dir in
+    /*) ;;
+    *) printf 'JSTACK_NATIVE_DIR must be an absolute path: %s\n' "$dir" >&2; return 2 ;;
+  esac
+  _jstack_bin=$dir/$2
+  if [[ ! -f $_jstack_bin || ! -x $_jstack_bin ]]; then
+    printf '%s is missing or not executable. From the source checkout run: bash jstack/harness/go/install.sh [KITCHEN_ROOT]\n' "$_jstack_bin" >&2
+    return 2
+  fi
+}

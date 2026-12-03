@@ -1,0 +1,40 @@
+{
+  "firstLook": {
+    "truth": {
+      "id": "board",
+      "title": "Board",
+      "summary": "The kitchen’s cards",
+      "headline": "Review: 3",
+      "act": true,
+      "action": "3 on its badge: Review: 3",
+      "records": "{\"review\":3}",
+      "at": "2026-12-02T10:08:42.779Z"
+    },
+    "readers": [
+      "```json\n{\"page\":\"Board\",\"telling\":\"3 cards await review\",\"act\":true,\"action\":\"Review the 3 cards\"}\n```",
+      "{\"page\":\"Board\",\"act\":false}",
+      "{\"page\":\"Board\",\"telling\":\"No cards await review\",\"act\":false,\"action\":null}",
+      ""
+    ],
+    "marker": "{\"marks\":[{\"q1\":{\"ok\":true,\"why\":\"names Board\"},\"q2\":{\"ok\":true,\"why\":\"gives review count\"},\"q3\":{\"ok\":true,\"why\":\"says to review cards\"}},{\"q1\":{\"ok\":true,\"why\":\"names Board\"},\"q2\":{\"ok\":false,\"why\":\"misses review count\"},\"q3\":{\"ok\":true,\"why\":\"marker cannot override act\"}}]}",
+    "expected": [[true, true, true], [false, false, false], [true, false, false], [false, false, false]],
+    "badMarkers": [
+      {"case": "malformed mark", "reply": "{\"marks\":[null,null]}"},
+      {"case": "wrong mark count", "reply": "{\"marks\":[]}"},
+      {"case": "missing marker", "reply": null}
+    ]
+  },
+  "coldRead": {
+    "truth": {
+      "needs": {"count": null, "items": []},
+      "cooks": null,
+      "landed": null,
+      "changed": {"decisions": null, "faultsChanged": null, "hypotheses": null}
+    },
+    "cases": [
+      {"case": "valid reader", "reply": "{\"needs\":{\"count\":null,\"items\":[]},\"cooks\":null,\"landed\":null,\"changed\":{\"decisions\":null,\"faultsChanged\":null,\"hypotheses\":null}}", "total": 4},
+      {"case": "malformed reader", "reply": "{\"needs\":null,\"changed\":null}", "total": 0},
+      {"case": "missing reader", "reply": "", "total": 0}
+    ]
+  }
+}

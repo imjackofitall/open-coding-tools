@@ -1,6 +1,6 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S bun --no-install --no-env-file
 // Chipolata's pixel art: writes term/*.ans (truecolor half-blocks) and svg/favicon-16.svg, svg/favicon-32.svg.
-// Run from anywhere: node jstack/mascot/make.ts. Plain Node 24 or later: no build, no dependencies.
+// Run from anywhere: bun --no-install --no-env-file jstack/mascot/make.ts. Bun 1.4.5, no build, no dependencies.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";

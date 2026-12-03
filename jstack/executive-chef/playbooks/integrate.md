@@ -7,7 +7,7 @@ A plate leaves its station as commits, never as files. The cook commits on its s
 `slice/<slice>` (`station new` made it from main), and the plate is that branch's head commit. Lanes ran
 on a clean copy of that commit, so nothing uncommitted in the station counts.
 On the local-merge route, one command lands it, run anywhere in the main checkout:
-`node {kitchen: jstack path}/cli/jstack.ts integrate <slice>`. Its `station land` step fast-forwards main to the
+`bun --no-install --no-env-file {kitchen: jstack path}/cli/jstack.ts integrate <slice>`. Its `station land` step fast-forwards main to the
 very commit the test passed, with no merge commit whose tree no test saw, and starts no `git merge` in the main
 checkout, which omp's git guard (`bash.gitGuard`) refuses. Like git's fast-forward, it refuses rather than
 overwrite an uncommitted change or an untracked file, and a refusal leaves main and every file where they were.
@@ -26,7 +26,8 @@ already moved.
    and save `before.png` and `after.png` beside `review.md`.
 2. See what it will do: `jstack integrate <slice> --dry-run`. Add `--keep-open` for a cook still working that
    committed part of its work: it lands what is committed and leaves the cook's window and station. Add
-   `--no-rebuild` to leave the chef's display as it is. For another kitchen that takes jstack, add
+   `--no-rebuild` to leave the chef's display as it is or `--no-push` to keep the landing local.
+   For another kitchen that takes jstack, add
    `--tell <agent> > agent://<agent>`: the note of what landed in jstack and why (the landed commits' subjects)
    is then the only standard output, written only once main is pushed, so nothing is sent for a landing that
    failed. Never write that note by hand.
@@ -47,8 +48,8 @@ already moved.
      It requires fresh evidence unless main brought only records (`work/`, `plans/`, `.plans/`) and
      none of the slice's own files. Main still moving after three tries: refused
      (`main-kept-moving`); land it again once main is still.
-   - pushes each submodule whose main is ahead of its remote, whichever landing moved it, then main, and main
-     only once every such submodule is pushed: a gitlink its submodule's remote lacks breaks every fresh clone.
+   - unless `--no-push` is set, pushes ahead submodules first, then main. A gitlink its submodule's remote
+     lacks breaks every fresh clone.
    - rebuilds and restarts the chef's display when the landing changes the display's code (the dashboard
      folder), with kitchen.config's `[display]` `rebuild` command, and says what it did. A failed rebuild is
      an issue (`rebuild-failed`, with the rebuild's last lines); the landing stands. Run the command yourself
@@ -60,7 +61,7 @@ already moved.
      accepted review or a legacy taster's PASS is `untasted`. Every landing is recorded in
      `.scratch/orchestration/landings.jsonl`, which `line-check` reads.
    - commits the order's records, the uncommitted files under `work/orders/` and the trail, by path in one
-     `orders: ...` commit, and pushes it. Every other uncommitted file stays yours. Then it runs `canvas tidy`.
+     `orders: ...` commit, and pushes it unless `--no-push` is set. Every other uncommitted file stays yours. Then it runs `canvas tidy`.
 
    A refusal stops before main moves. Once main has moved, a step that fails is an issue: integrate reports
    it, runs the rest and exits 1. A cook still running keeps its window and station (`cook-alive`); run
@@ -69,5 +70,5 @@ already moved.
 4. On a refusal, write the trail row by hand: `--phase integrate --decision "land <slice>" --result refused`
    with the reason.
 
-**Stop when** the slice is on main, main is pushed and the trail row is written, or the landing was refused
-with its reason in the trail. Red on main after a landing: go to `bisect-reds.md` before landing anything else.
+**Stop when** the slice is on main and the trail row is written, with main pushed unless you used `--no-push`,
+or the landing was refused with its reason in the trail. Red on main after a landing: go to `bisect-reds.md` before landing anything else.
