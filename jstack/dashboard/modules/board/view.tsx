@@ -1006,6 +1006,7 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid, back, decision, 
     if (!plain(e) || inField(e.target)) return;
     if (e.key === "[" || e.key === "]") (e.preventDefault(), void onMove(c, e.key === "[" ? beside(c, -1) : forward));
   };
+  const report = c.kind === "bug" || c.kind === "security";
   return (
     <WorkSheet onClose={onClose} onFollow={onFollow} onKeyDown={keys} decision={target} returnTo={returnTo}>
         <header>
@@ -1044,7 +1045,7 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid, back, decision, 
           </fieldset>
         ) : (
           <>
-            {!c.kind && <CardBrief body={c.body} />}
+            {!report && <CardBrief body={c.body} />}
             <section className="board-sheet-verification">
               <h3>Done when</h3>
               {c.acceptance.length ? <Verification c={c} runs={runs} chef={chef} act={act} /> : (
@@ -1064,7 +1065,7 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid, back, decision, 
                 <AddCheck act={act} chef={chef} />
               </fieldset>
             </section>
-            {c.kind ? <details className="board-reading-disclosure board-description">
+            {report ? <details className="board-reading-disclosure board-description">
               <summary>Read full description</summary>
               <div className="board-body board-report"><Markdown remarkPlugins={[remarkGfm]} components={{
                 img: ({ node: _node, ...image }) => <img {...image} loading="lazy" referrerPolicy="no-referrer" />,

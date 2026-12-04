@@ -108,6 +108,18 @@ test("tile column choices receive pointer input on a short phone", async ({ page
   await expect(column).toBeFocused();
 });
 
+test("Feature cards show the outcome before any description is expanded", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#board/X-1");
+  const card = page.getByRole("dialog", { name: "Task 1" });
+  await expect(card.getByText("Select a sound without changing its saved program ID.", { exact: true }).filter({ visible: true })).toBeInViewport();
+  await expect(card.getByRole("heading", { name: "Done when" })).toBeInViewport();
+  const detail = card.getByText("The host uses the existing choice order.", { exact: true });
+  await expect(detail).toBeHidden();
+  await card.getByText("Read full description", { exact: true }).click();
+  await expect(detail).toBeVisible();
+});
+
 test("Bug and Security reports leave the checks visible before the full description", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   for (const id of ["X-2", "X-3"]) {
