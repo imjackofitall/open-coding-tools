@@ -116,7 +116,7 @@ test("the cook command is [team]'s cook, not another table's or cook_env", () =>
   assert.equal(kitchenConfig('[other]\ncook = "no"\n[team]\ncoordinator = "omp"\n').team.cook, undefined);
 });
 
-test("every cook's brief ends with the same footer, whatever the coordinator wrote", () => {
+test("an omp cook's brief includes its shell check and commit instructions", () => {
   const sent = sentBrief("Read jstack/worker.md first.\n\nFix the board.\n\n\n", "checks/OC1.ts");
   assert.ok(sent.startsWith("Read jstack/worker.md first.\n\nFix the board.\n\n---\n"));
   assert.ok(sent.endsWith(footer("checks/OC1.ts")));
@@ -130,6 +130,14 @@ test("every cook's brief ends with the same footer, whatever the coordinator wro
     "- Never stop to wait for a reply: send your note and keep working; your turn ends only when you are finished.",
   ])
     assert.ok(sent.includes(`\n${line}\n`), line);
+});
+
+test("a Chipolata cook finishes its checklist before jstack commits and hands in", () => {
+  const sent = sentBrief("Fix the board.", "checks/OC1.ts", true);
+  assert.match(sent, /Run the assigned check with `run_check`/);
+  assert.match(sent, /After your turn, jstack creates the station commit, checks it again and hands it in/);
+  assert.match(sent, /Committing, pushing and landing are not tasks for you or your checklist/);
+  assert.doesNotMatch(sent, /COOK_CHECK|COOK_ORCH|Commit in your station/);
 });
 
 test("PONYTAIL-1 every brief tells the cook to use the ponytail skill at full", () => {

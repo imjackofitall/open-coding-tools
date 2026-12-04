@@ -98,7 +98,12 @@ export type Plan = { station: string; env: [string, string][]; cmd: string; sent
 // Scenario: WHEN open-cook sends any brief THEN its footer names the ponytail skill at full.
 // Relied on: PONYTAIL-1 every brief tells the cook to use the ponytail skill at full
 /** The lines every cook's brief ends with, so the coordinator never has to remember them. */
-export function footer(check: string): string {
+export function footer(check: string, chipolata = false): string {
+  const handIn = chipolata ? `- Run the assigned check with \`run_check\`. Your work ends when the requested result and that check are complete.
+- Finish the checklist and report what changed and what the check found. After your turn, jstack creates the station commit, checks it again and hands it in. Committing, pushing and landing are not tasks for you or your checklist.` :
+    `- Commit in your station and do not push: the coordinator lands your work on main.
+- Write anything for the executive chef (verdicts, reports) under $COOK_ORCH, not in your station, which is removed when you finish.
+- You finish when your check passes: \`bash -c "$COOK_CHECK"\` runs ${check} from your station's root.`;
   return `
 ---
 
@@ -106,9 +111,7 @@ Every cook, every slice:
 
 - Read ${PARTS}/worker.md and ${PARTS}/craft.md first.
 - Use the ponytail skill at full on all your code: the smallest change that fully does the job.
-- Commit in your station and do not push: the coordinator lands your work on main.
-- Write anything for the executive chef (verdicts, reports) under $COOK_ORCH, not in your station, which is removed when you finish.
-- You finish when your check passes: \`bash -c "$COOK_CHECK"\` runs ${check} from your station's root.
+${handIn}
 - Your brief's Reader: line is who the work is for, and its Chef: line is what the chef asked, in his own words. Build for that reader and those words: where they leave a choice open, make the one you can undo and say so, never a guess at what he meant.
 - Never stop to wait for a reply: send your note and keep working; your turn ends only when you are finished.
 - Never wait for the machine to go quiet or its load to drop: run your checks as soon as you're ready, alongside other cooks. How many cooks run at once is the executive chef's call, not yours.
@@ -116,7 +119,7 @@ Every cook, every slice:
 }
 
 /** The brief as the cook gets it: the coordinator's words, then the footer. */
-export const sentBrief = (brief: string, check: string) => `${brief.trimEnd()}\n${footer(check)}`;
+export const sentBrief = (brief: string, check: string, chipolata = false) => `${brief.trimEnd()}\n${footer(check, chipolata)}`;
 
 // Requirement: COOK-3 A brief says what it owns, who it is for and what the chef asked
 // open-cook MUST refuse, before it makes anything, a brief without an `Owns:` line, a `Reader:` line naming who the
@@ -440,6 +443,7 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
   if (approval.status !== 0)
     throw new Error(approval.stderr.trim() || "the owner must approve this checkout with jstack init");
   const managedCheck = approval.stdout.trim() === "chipolata" ? chipolataCheck(path.resolve(root, check)) : undefined;
+  const chipolata = managedCheck !== undefined;
   const config = configAt(root);
   const owned = owns(text) ?? [];
   const merged = merges(text);
@@ -482,7 +486,7 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
 1. station  bun ${q(path.relative(root, JSTACK))} station new ${q(slice)} --holder ${q(holder)}
             at ${p.station}
    card     ${gate.says}
-2. brief    ${path.relative(root, p.sent)}: ${brief}, then the footer every cook gets:${footer(check).replace(/\n(?=.)/g, "\n            ")}
+2. brief    ${path.relative(root, p.sent)}: ${brief}, then the cook's footer:${footer(check, chipolata).replace(/\n(?=.)/g, "\n            ")}
    order    ${kept ? `${ORDERS}/${kept}/briefs/${slice}.md and checks/${slice}${path.extname(check)}` : "(none: kept in no order's records)"}
 ${steps}
 the cook, in ${p.station}:
@@ -493,8 +497,8 @@ the cook, in ${p.station}:
   const made = station("new", { slice, holder, cwd: root, card: card ?? serves });
   for (const e of made.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
   if (!made.data) return made.exit;
-  const sent = sentBrief(text, check);
-  if (managedCheck !== undefined) {
+  const sent = sentBrief(text, check, chipolata);
+  if (chipolata) {
     const lease = JSON.parse(fs.readFileSync(path.join(root, ".git", "worktrees", slice, leaseName), "utf8"));
     if (lease.holder !== holder || lease.card !== (card ?? serves) ||
         !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(lease.allocationId))
