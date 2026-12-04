@@ -14,6 +14,7 @@ import { merge, reading } from "./live";
 import { badgeLabel, Shell } from "./shell";
 
 const ids = ["overview", "board", "ci", "cooks", "git", "invariants", "pool", "relay", "quality", "glossary", "spikes"];
+const navigation = { overview: "1", board: "2", ci: "5", git: "7" };
 
 describe("keys", () => {
   it("opens modules 1 to 9 and the tenth on 0, and nothing past the list", () => {
@@ -24,12 +25,30 @@ describe("keys", () => {
     expect(keyAction({ key: "0" }, ["overview", "ci"])).toBeNull();
   });
 
+  it("uses configured shortcuts without filling gaps or deriving keys from rail order", () => {
+    expect(keyAction({ key: "5" }, ids, navigation)).toEqual({ go: "ci" });
+    expect(keyAction({ key: "7" }, ids, navigation)).toEqual({ go: "git" });
+    expect(keyAction({ key: "3" }, ids, navigation)).toBeNull();
+    expect(keyAction({ key: "0" }, ids, navigation)).toBeNull();
+  });
+
+  it("reserves 0 for Stack tools and switches to their keys only while the group is open", () => {
+    const tools = ["films", "audio"];
+    expect(keyAction({ key: "0" }, ids, navigation, tools)).toEqual({ stack: true });
+    expect(keyAction({ key: "1" }, ids, navigation, tools)).toEqual({ go: "overview" });
+    expect(keyAction({ key: "1" }, ids, navigation, tools, true)).toEqual({ go: "films" });
+    expect(keyAction({ key: "2" }, ids, navigation, tools, true)).toEqual({ go: "audio" });
+    expect(keyAction({ key: "5" }, ids, navigation, tools, true)).toBeNull();
+  });
+
   it("leaves typing, shortcuts and other keys alone", () => {
     expect(keyAction({ key: "2", inField: true }, ids)).toBeNull();
     expect(keyAction({ key: "/", inField: true }, ids)).toBeNull();
     expect(keyAction({ key: "2", metaKey: true }, ids)).toBeNull();
     expect(keyAction({ key: "2", ctrlKey: true }, ids)).toBeNull();
     expect(keyAction({ key: "2", altKey: true }, ids)).toBeNull();
+    expect(keyAction({ key: "2", shiftKey: true }, ids)).toBeNull();
+    expect(keyAction({ key: "0", inField: true }, ids, navigation, ["films"])).toBeNull();
     expect(keyAction({ key: "a" }, ids)).toBeNull();
     expect(keyAction({ key: "/" }, ids)).toEqual({ search: true });
   });
@@ -39,6 +58,11 @@ describe("keys", () => {
     expect(fromHash("#board/KIT-1", ids)).toBe("board");
     expect(fromHash("#states", ids)).toBeNull();
     expect(fromHash("", ids)).toBeNull();
+  });
+
+  it("routes legacy Health links to Overview without requiring a Health rail item", () => {
+    expect(fromHash("#health", ids)).toBe("overview");
+    expect(fromHash("#health", ["health", "board"])).toBe("health");
   });
 });
 
@@ -74,17 +98,32 @@ describe("shell", () => {
   const View = (() => null) as never;
   const icon = () => null;
   const html = renderToStaticMarkup(
-    <Shell config={{ kitchen: "testkitchen", chef: "Sam", modules: ["ci", "pool"] }} modules={{ ci: { id: "ci", title: "Tests and builds", icon, View } }} />,
+    <Shell config={{ kitchen: "testkitchen", chef: "Sam", modules: ["ci", "pool"], navigation: { ci: "5", pool: "7" } }}
+      modules={{ ci: { id: "ci", title: "Tests and builds", icon, View } }} />,
   );
 
   it("puts Skip to content first and the module's h1 first in main", () => {
     expect(html.indexOf('class="skip')).toBeLessThan(html.indexOf("<header"));
-    expect(html).toMatch(/<main id="main" tabindex="-1"><h1>Tests and builds<\/h1>/);
+    expect(html).toMatch(/<main id="main" tabindex="-1"[^>]*><h1>Tests and builds<\/h1>/);
   });
 
   it("shows a module the config lists but nobody wrote as Missing, naming its folder", () => {
     const missing = renderToStaticMarkup(<Shell config={{ kitchen: "testkitchen", chef: "Sam", modules: ["pool", "ci"] }} modules={{}} />);
-    expect(missing).toMatch(/<h1>Pool<\/h1><div class="sheet sk" aria-busy="false"><div class="missing[^"]*" role="status"><p><strong>Missing<\/strong>.*<span>modules\/pool\/<\/span>/);
+    expect(missing).toMatch(/<div class="sheet sk" aria-busy="false"><div class="missing[^"]*" role="status"><p><strong>Missing<\/strong>.*<span>modules\/pool\/<\/span>/);
+  });
+
+  it("displays the configured ordinals in the same rows controlled by the phone disclosure", () => {
+    expect(html).toContain('aria-controls="module-nav" aria-expanded="false"');
+    expect(html).toMatch(/href="#ci" aria-current="page" aria-keyshortcuts="5"[^>]*><span[^>]*>5<\/span>/);
+    expect(html).toMatch(/href="#pool" aria-keyshortcuts="7"[^>]*><span[^>]*>7<\/span>/);
+  });
+
+  it("keeps Stack tools behind their own opener instead of making them top-level rows", () => {
+    const stack = renderToStaticMarkup(<Shell config={{
+      kitchen: "testkitchen", chef: "Sam", modules: ["ci", "films", "audio"], stackTools: ["films", "audio"],
+    }} modules={{}} />);
+    expect(stack).toMatch(/aria-keyshortcuts="0"[^>]*><span[^>]*>0<\/span><span>Stack tools<\/span>/);
+    expect(stack).not.toMatch(/href="#(?:films|audio)"/);
   });
 
   it("says Connecting before any frame, never Live", () => {

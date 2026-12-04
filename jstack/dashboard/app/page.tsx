@@ -5,7 +5,7 @@ import { Shell } from "../core/shell/shell";
 import { config, modules } from "./kitchen";
 
 const byId = Object.fromEntries(modules.map((m) => [m.id, m]));
-const shown = { kitchen: config.kitchen, chef: config.chef, modules: config.modules };
+const shown = { kitchen: config.kitchen, chef: config.chef, modules: config.modules, navigation: config.navigation, stackTools: config.stackTools };
 
 export default function Page() {
   return <Shell config={shown} modules={byId} />;

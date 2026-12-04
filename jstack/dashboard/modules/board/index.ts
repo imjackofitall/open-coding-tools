@@ -23,13 +23,15 @@ export type BoardOptions = {
   dir: string;
   /** The human the page acts as: every write from the board is theirs. */
   chef: string;
+  /** Ignore the old Done value for kitchens where the UI forced Done visible. */
+  legacyDoneWasForced?: boolean;
   /** Where the kitchen line beside the lanes reads; null or left out draws the board alone. */
   line?: LineOptions | null;
 };
 
 /** The board's section: the deck, the executive chef's changes for History, and the kitchen line when the kitchen
  *  names its records. `at`: the clock; `chef`: the human the page acts as, named in its words ("Ben looks at it"). */
-export type Board = Deck & VerificationSource & { at: number; line: Line | null; chef: string; history: Change[]; menus?: WorkMenu[]; menuProblems?: { file: string; why: string }[] };
+export type Board = Deck & VerificationSource & { at: number; line: Line | null; chef: string; history: Change[]; legacyDoneWasForced?: boolean; menus?: WorkMenu[]; menuProblems?: { file: string; why: string }[] };
 type VerificationSource = { verification?: VerificationRuns; verificationProblem?: { file: string; why: string } };
 
 /** Newest change first in every lane, so a card just moved is at the top of its new lane. */
@@ -43,7 +45,7 @@ function chefWork(s: Board & { ok: true }) {
   };
 }
 
-export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
+export function board({ dir, chef, legacyDoneWasForced, line: lineOptions = null }: BoardOptions) {
   const kitchen = lineOptions && line(lineOptions);
   const menuSource = menuCommand(dir);
   const commands: Record<string, CommandSpec> = { cards: cardsCommand(dir), "board-history": historyCommand(dir), [MENU_COMMAND]: menuSource, ...kitchen?.commands };
@@ -71,7 +73,7 @@ export function board({ dir, chef, line: lineOptions = null }: BoardOptions) {
             const read = s.verification;
             const verification: VerificationSource = read.ok ? { verification: read.value }
               : read.why !== "missing" ? { verificationProblem: read } : {};
-            const section = { ...work, ...verification, at, line: ln, chef, history };
+            const section = { ...work, ...verification, at, line: ln, chef, history, legacyDoneWasForced };
             return deck.ok ? { ...deck, ...section, cards: [...deck.cards].sort(newest) } : { ...deck, ...section };
           }
         : () => {

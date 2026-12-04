@@ -52,11 +52,11 @@ test("BOARD-12 each work item kind renders its own Sketchbook top bar", () => {
     cards: [{ id: "TK-1", title: "Card to try", slices: [{ id: "TK-1-S1", title: "Slice to try", phase: "Bun" }] }],
   }], []);
   const page = renderToStaticMarkup(createElement(WorkTree, { items: work.items, current: "TK-1-S1", searching: false }));
-  const bars = [...page.matchAll(/<div class="board-tree-row"><span class="board-work-top-bar" aria-hidden="true" style="background-color:(var\(--[\w-]+\))"><\/span>.*?<span class="board-work-meta">(Menu|Card|Slice) /g)];
-  expect(bars.map(([, colour, kind]) => [kind, colour])).toEqual([
-    ["Menu", "var(--apricot)"],
-    ["Card", "var(--board-card-top-bar)"],
-    ["Slice", "var(--lilac)"],
+  const bars = [...page.matchAll(/<span class="board-work-top-bar" aria-hidden="true" style="background-color:(var\(--[\w-]+\))"><\/span>[^]*?data-work-link="([^"]+)"/g)];
+  expect(bars.map(([, colour, id]) => [id, colour])).toEqual([
+    ["MP001", "var(--apricot)"],
+    ["TK-1", "var(--board-card-top-bar)"],
+    ["TK-1-S1", "var(--lilac)"],
   ]);
 });
 

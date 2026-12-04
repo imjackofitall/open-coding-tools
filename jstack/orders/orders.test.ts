@@ -89,13 +89,16 @@ test("check names every breach with its fix", () => {
 });
 
 test("stale finds doing and review cards untouched past the limit, and nothing else", () => {
-  card("studio", "PS-1", { status: "doing", agent: "claude", size: "S", acceptance: [item("a1")], created: at(20 * day), updated: at(10 * day) });
+  card("studio", "PS-1", { status: "doing", agent: "claude", agentModel: "anthropic/claude-sonnet-4-6", agentRuntime: "omp", size: "S", acceptance: [item("a1")], created: at(20 * day), updated: at(10 * day) });
   card("studio", "PS-2", { status: "doing", agent: "claude", size: "S", acceptance: [item("a1")], created: at(20 * day), updated: at(day) });
   card("studio", "PS-3", { status: "review", agent: "codex", size: "S", acceptance: [item("a1", { claim: claim("codex") })], created: at(20 * day), updated: at(5 * day) });
   card("studio", "PS-4", { created: at(90 * day), updated: at(90 * day) });
   const env = run(["stale"]);
   assert.equal(env.exit, 1);
-  assert.deepEqual((env.data!.stale as { id: string; days: number }[]).map((r) => [r.id, r.days]), [["PS-1", 10], ["PS-3", 5]]);
+  assert.deepEqual((env.data!.stale as { id: string; days: number; agentModel?: string }[]).map((r) => [r.id, r.days, r.agentModel]), [
+    ["PS-1", 10, "anthropic/claude-sonnet-4-6"],
+    ["PS-3", 5, undefined],
+  ]);
   assert.match(env.errors[1]!.fix, /tell Ben: PS-3 waits for them/);
   assert.equal(run(["stale", "--days", "30"]).exit, 0);
 });

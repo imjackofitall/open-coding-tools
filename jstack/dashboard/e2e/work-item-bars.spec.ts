@@ -1,4 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 
 const apricot = "rgb(251, 209, 162)";
 const mint = "rgb(180, 226, 197)";
@@ -23,25 +25,79 @@ test("BOARD-12 menus, cards and slices keep their distinct Sketchbook bars in Bo
     await expectBar(lanes.locator('[data-id="PEX001"] > .board-work-top-bar'), apricot);
     await expectBar(card.locator(".board-head"), mint, { pseudo: "before" });
     await card.locator(".board-title").click();
-    const inspector = page.getByRole("complementary", { name: "Export a patch as a file" });
-    await expectBar(inspector.locator('[data-work-link="PS-3-S1"] > .board-work-top-bar'), lilac);
+    const detail = page.getByRole("dialog", { name: "Export a patch as a file" });
+    await expectBar(detail.locator('[data-work-link="PS-3-S1"] > .board-work-top-bar'), lilac);
     await page.screenshot({ path: test.info().outputPath("board-bars.png") });
-    await inspector.getByRole("button", { name: "Close details" }).click();
+    await page.keyboard.press("Escape");
+    await expect(detail).toBeHidden();
   });
 
   await test.step("List shows all three bars in the tree and keeps mint on cards without a menu", async () => {
-    await page.getByRole("button", { name: "List", exact: true }).click();
+    await page.locator(".board-options summary").filter({ hasText: "View" }).click();
+    await page.getByRole("button", { name: "Layout: Kanban" }).click();
+    await page.getByRole("menuitemradio", { name: "List", exact: true }).click();
     const tree = page.getByRole("list", { name: "Menus, cards and slices" });
     await tree.getByRole("button", { name: "Toggle children of PS-3" }).click();
+    await expectBar(tree.locator('[data-id="PEX001"] > .board-work-top-bar'), apricot);
+    await expectBar(tree.locator('[data-id="PS-3"] .board-head'), mint, { pseudo: "before" });
     const bar = (id: string) => tree.locator(`.board-tree-row:has(> [data-work-link="${id}"]) > .board-work-top-bar`);
-    await expectBar(bar("PEX001"), apricot);
-    await expectBar(bar("PS-3"), mint);
     await expectBar(bar("PS-3-S1"), lilac);
     for (const id of ["PS-2", "LN-1"]) {
-      const cell = page.locator(".board-list").getByRole("cell", { name: id, exact: true });
-      await expect(cell).toBeVisible();
-      await expect(cell).toHaveCSS("border-top", `5px solid ${mint}`);
+      const card = page.locator(`.board-card-list [data-id="${id}"] .board-head`);
+      await expectBar(card, mint, { pseudo: "before" });
     }
     await page.screenshot({ path: test.info().outputPath("list-bars.png"), fullPage: true });
   });
+});
+
+test("Menu and Slice use one work dialog, even when the Menu document is missing", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#board");
+  const menu = page.locator('.board-lanes [data-id="PEX001"]');
+  await menu.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveAccessibleName("Share patches as files");
+  await expectBar(dialog.locator(".board-work-header > .board-work-top-bar"), apricot);
+  const frame = dialog.getByTitle("PEX001 Menu document").contentFrame();
+  await expect(frame.getByRole("heading", { name: "Menu document unavailable" })).toBeVisible();
+  await expect(frame.getByText(/Menu PEX001 could not open/)).toBeVisible();
+  await frame.getByRole("heading", { name: "Menu document unavailable" }).click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(menu).toBeFocused();
+  await menu.click();
+
+  await dialog.getByRole("button", { name: "Cards (1)", exact: true }).click();
+  const card = dialog.getByRole("link", { name: /Export a patch as a file/ });
+  await card.click();
+  await expect(dialog).toHaveAccessibleName("Export a patch as a file");
+  const slice = dialog.getByRole("link", { name: /Write the patch as SysEx/ });
+  await slice.click();
+  await expect(dialog).toHaveAccessibleName("Write the patch as SysEx");
+  await expectBar(dialog.locator(".board-work-header > .board-work-top-bar"), lilac);
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveAccessibleName("Export a patch as a file");
+  await expect(slice).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveAccessibleName("Share patches as files");
+  await expect(card).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(menu).toBeFocused();
+});
+
+test("a page on another origin cannot frame the Menu embed", async ({ page, baseURL }) => {
+  const document = new URL("/api/menu/PEX001?embed=1", baseURL);
+  const foreign = createServer((_request, response) => response.writeHead(200, { "Content-Type": "text/html" })
+    .end(`<iframe title="Menu document" src="${document.href}"></iframe>`));
+  await new Promise<void>((resolve) => foreign.listen(0, "127.0.0.1", resolve));
+  try {
+    const refused = page.waitForEvent("console", { predicate: (message) => message.text().includes("frame-ancestors 'self'") });
+    await page.goto(`http://127.0.0.1:${(foreign.address() as AddressInfo).port}/`);
+    await refused;
+  } finally {
+    await new Promise<void>((resolve) => foreign.close(() => resolve()));
+  }
 });

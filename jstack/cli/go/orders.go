@@ -477,13 +477,14 @@ func (k ordersKitchen) list() string {
 }
 
 type ordersStaleRow struct {
-	ID      string  `json:"id"`
-	Status  string  `json:"status"`
-	Agent   *string `json:"agent"`
-	Owner   string  `json:"owner"`
-	Updated string  `json:"updated"`
-	Days    int     `json:"days"`
-	Path    string  `json:"path"`
+	ID         string  `json:"id"`
+	Status     string  `json:"status"`
+	Agent      *string `json:"agent"`
+	AgentModel string  `json:"agentModel,omitempty"`
+	Owner      string  `json:"owner"`
+	Updated    string  `json:"updated"`
+	Days       int     `json:"days"`
+	Path       string  `json:"path"`
 }
 
 type ordersStaleData struct {
@@ -516,7 +517,7 @@ func (k ordersKitchen) stale(days float64, now time.Time) (ordersStaleData, []pr
 			if c.agent != "" {
 				agent = &c.agent
 			}
-			d.Stale = append(d.Stale, ordersStaleRow{c.id, c.status, agent, c.owner, c.updated, elapsed, ".plans/" + a.name + "/cards/" + c.id + ".md"})
+			d.Stale = append(d.Stale, ordersStaleRow{c.id, c.status, agent, c.agentModel, c.owner, c.updated, elapsed, ".plans/" + a.name + "/cards/" + c.id + ".md"})
 			p := problem{Code: "stale", Message: c.id + " has waited " + ordersCount(elapsed, "day") + " for review", Fix: "tell " + c.owner + ": " + c.id + " waits for them to verify it on the board"}
 			if c.status == "doing" {
 				by := c.agent

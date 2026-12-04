@@ -1,7 +1,14 @@
 /* The Overview on @open-coding-tools/design's tokens. Blue and Clean draw panels; Sketchbook draws each
    card as a .sk surface (sketchbook.css). Tone is an edge in Blue and Clean, a pastel tint in Sketchbook.
    From makersketch's dashboard.css (.tiles, .tile.warn, .tile.bad, .tile h2). */
-.dash .overview { display: grid; gap: 1.5rem; }
+.dash .overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); gap: .8rem; align-items: start; }
+.dash .overview-panel { min-width: 0; border: 1px solid var(--hairline); border-radius: var(--radius-s); background: var(--panel); padding: .7rem; }
+.dash .overview-panel summary { cursor: pointer; }
+.dash .overview-panel details { margin-top: .65rem; }
+.dash .overview-alerts li { overflow-wrap: anywhere; }
+.dash .overview .board-decision-card { margin-bottom: .4rem; }
+.dash .overview .board-decision-card > li { flex-basis: 100%; }
+.dash .overview .overview-details > :not(summary) { margin-top: .65rem; }
 /* max-width: none, since the design caps a list item at a reading measure. */
 .dash .overview ul { list-style: none; margin: 0; padding: 0; }
 .dash .overview li { max-width: none; margin: 0; }

@@ -1,4 +1,4 @@
-// The OCT display opens on Health, then Board and Verify. The other tabs still read this kitchen’s
+// The OCT display opens on Overview, then Board and Verify. The other tabs still read this kitchen’s
 // records. This file belongs to the kitchen, not jstack sync.
 // NEXT_PUBLIC_DASH_SAMPLE=1, set for both the build and the start, shows the sample kitchen instead
 // (fixtures/kitchen/, its made-up pages marked "(sample)"). Next writes the value into the page as it builds,
@@ -34,7 +34,8 @@ const own = defineConfig({
   repo: { root: process.env.DASH_ROOT ?? "../..", remote: "origin" },
   port: Number(process.env.DASH_PORT ?? 3333),
   design: { scheme: "sketchbook" },
-  modules: ["health", "board", "verify", "overview", "trail", "faults", "git", "dora", "machine"],
+  modules: ["overview", "board", "verify", "trail", "faults", "git", "dora", "machine", "health"],
+  navigation: { overview: "1", board: "2", verify: "3", trail: "5", faults: "6", git: "7", dora: "8", machine: "9" },
   adapters,
   github: { pollSeconds: 45, hourlyCap: 60 },
 });
@@ -55,6 +56,6 @@ const lead = [oct.module, cards.module, checks.module];
 const rest = [decisions.module, faults(shared), git(own.repo), delivery.module, machine];
 
 const isSample = process.env.NEXT_PUBLIC_DASH_SAMPLE === "1";
-export const modules = isSample ? sample.modules : [...lead, overview([...lead, ...rest]), ...rest];
+export const modules = isSample ? sample.modules : [overview([...lead, ...rest]), cards.module, checks.module, ...rest, oct.module];
 export const commands: Record<string, CommandSpec> = isSample ? sample.commands : { ...oct.commands, ...cards.commands, ...checks.commands, ...decisions.commands, ...gitCommands, ...delivery.commands, ...machineCommands };
 export default isSample ? sample.default : own;

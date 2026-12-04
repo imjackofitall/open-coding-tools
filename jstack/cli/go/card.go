@@ -27,6 +27,7 @@ var (
 
 type ordersCard struct {
 	id, title, area, status, owner, agent, estimate, created, updated string
+	agentModel                                                        string
 	openSuggestions                                                   int
 	acceptance                                                        []ordersItem
 	log                                                               []ordersLog
@@ -138,7 +139,7 @@ func (k ordersKitchen) parseCard(text, file string) (*ordersCard, string, error)
 		return nil, "", err
 	}
 	var why string
-	f := ordersFields(v, "", &why, "id", "title", "area", "status", "owner", "agent", "estimate", "size", "priority", "created", "updated", "archived", "acceptance", "suggestions", "log")
+	f := ordersFields(v, "", &why, "id", "title", "area", "status", "kind", "approvedAt", "owner", "agent", "agentModel", "agentRuntime", "estimate", "size", "priority", "created", "updated", "archived", "acceptance", "suggestions", "log")
 	c := &ordersCard{id: f.text("id", false)}
 	if !ordersCardID.MatchString(c.id) {
 		f.bad("id: must look like PS-12")
@@ -150,8 +151,20 @@ func (k ordersKitchen) parseCard(text, file string) (*ordersCard, string, error)
 	} else {
 		c.status = f.one("status", "", "idea", "ready", "doing", "review", "done")
 	}
+	if slices.Contains(f.obj.keys, "kind") {
+		f.one("kind", "", "bug", "security")
+	}
+	if slices.Contains(f.obj.keys, "approvedAt") {
+		f.text("approvedAt", false)
+	}
 	c.owner = f.text("owner", false)
 	c.agent = f.text("agent", true)
+	if slices.Contains(f.obj.keys, "agentModel") {
+		c.agentModel = f.text("agentModel", false)
+	}
+	if slices.Contains(f.obj.keys, "agentRuntime") {
+		f.text("agentRuntime", false)
+	}
 	if e, ok := f.nested("estimate", "range", "confidence", "why", "by", "at"); ok {
 		c.estimate = e.text("range", false)
 		if e.obj.get("confidence") != nil {

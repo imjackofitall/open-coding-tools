@@ -204,11 +204,14 @@ for (const ignored of [false, true]) {
 
 describe("verbs", () => {
   test("list shows every card, and --ready only the ready ones", () => {
+    const approvedAt = "2026-12-04T08:00:00+11:00";
+    fs.writeFileSync(cardPath("PS-13"), serialiseCard({ ...read("PS-13"), kind: "security", approvedAt }));
     let r = cli("list");
     assert.deepEqual([r.code, r.env.data.cards.map((c: Card) => c.id)], [0, ["PS-12", "PS-13"]]);
     assert.deepEqual(r.env.data.cards[0].acceptance, { items: 2, claimed: 1, verified: 0 });
     r = cli("list", "--ready");
     assert.deepEqual(r.env.data.cards.map((c: Card) => c.id), ["PS-13"]);
+    assert.deepEqual([r.env.data.cards[0].kind, r.env.data.cards[0].approvedAt], ["security", approvedAt]);
   });
 
   test("list names a broken card and still lists the rest", () => {
@@ -245,6 +248,24 @@ describe("verbs", () => {
     );
     assert.deepEqual([after.body, after.title, after.acceptance[0].text], [before.body, before.title, before.acceptance[0].text]);
     assert.equal(text("PS-13"), serialiseCard(after));
+  });
+
+  test("assignment model survives review and is cleared before the next take", () => {
+    const id = "PS-13";
+    const model = "openai-codex/gpt-6.2-sol";
+    const took = cli("take", id, "--agent", "cook-1", "--model", model);
+    assert.equal(took.code, 0, JSON.stringify(took.env));
+    assert.deepEqual([took.env.data.agent, took.env.data.agentModel], ["cook-1", model]);
+    assert.equal(cli("claim", id, "a1", "--result", "pass", "--evidence", "shots/held.png", "--note", "Checked the title").code, 0);
+    assert.equal(cli("review", id).code, 0);
+    assert.equal(cli("show", id).env.data.agentModel, model);
+    const reset = cli("move", id, "ready", "--chef", "executive chef");
+    assert.equal(reset.code, 0, JSON.stringify(reset.env));
+    assert.ok(!("agentModel" in cli("show", id).env.data));
+    assert.equal(cli("take", id, "--agent", "cook-2").code, 0);
+    const retaken = cli("show", id).env.data;
+    assert.equal(retaken.agent, "cook-2");
+    assert.ok(!("agentModel" in retaken));
   });
 
   test("an agent takes only a ready card, and nothing changes when refused", () => {
@@ -315,6 +336,37 @@ describe("verbs", () => {
     assert.equal(humanOnly(null, c), null);
     assert.deepEqual(code(cli("propose", "studio", "--title", "x", ...five("x").map((a) => (a === "x check 1" ? "two\nlines" : a)), "--agent", "exec-chef")), [2, "bad-text"]);
     assert.deepEqual(code(cli("propose", "studio", "--title", "x", ...five("x").slice(0, 12), "--agent", "exec-chef")), [2, "bad-checks"]);
+  });
+
+  test("approving an idea leaves it in Idea and preserves its open checks", () => {
+    fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
+    assert.equal(cli("propose", "studio", "--title", "Sort the board", ...five("sort"), "--agent", "exec-chef").code, 0);
+    const before = read("PS-14");
+    const approved = cli("approve", "PS-14", "--chef", "executive chef");
+    assert.deepEqual([approved.code, approved.env.data.did], [0, "approved the idea"]);
+    const card = read("PS-14");
+    assert.ok(card.approvedAt);
+    assert.deepEqual([card.status, card.acceptance, card.suggestions], ["idea", before.acceptance, before.suggestions]);
+  });
+
+  test("moving an idea to Ready requires an accepted check and leaves the other proposals open", () => {
+    fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
+    assert.equal(cli("propose", "studio", "--title", "Sort the board", ...five("sort"), "--agent", "exec-chef").code, 0);
+    const chef = ["--chef", "executive chef"];
+    const before = text("PS-14");
+    const refused = cli("move", "PS-14", "ready", ...chef);
+    assert.deepEqual(code(refused), [3, "refused"]);
+    assert.match(refused.env.errors[0].message, /needs at least one acceptance item/);
+    assert.equal(text("PS-14"), before);
+
+    assert.equal(cli("decide", "PS-14", "s1", "accept", ...chef).code, 0);
+    const moved = cli("move", "PS-14", "ready", ...chef);
+    assert.deepEqual([moved.code, moved.env.data.did], [0, "moved to ready"]);
+    const card = read("PS-14");
+    assert.deepEqual(
+      [card.status, card.approvedAt, card.acceptance.map((a) => a.text), card.suggestions.map((s) => s.state)],
+      ["ready", undefined, ["sort check 1"], ["accepted", "open", "open", "open", "open"]],
+    );
   });
 
   test("a check with no metric, or a metric with no check, is refused before anything is written", () => {

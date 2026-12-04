@@ -218,6 +218,7 @@ type suggestion struct{ ID, By, At, Kind, Text, How, Command, Why, State string 
 type logEntry struct{ At, By, Text string }
 type card struct {
 	ID, Title, Area, Status, Owner, Agent, Priority, Created, Archived, Body string
+	AgentModel, AgentRuntime, Kind, ApprovedAt                               string
 	Estimate                                                                 *estimate
 	Acceptance                                                               []item
 	Suggestions                                                              []suggestion
@@ -248,6 +249,12 @@ func humanOnly(was, now *card) string {
 			return why
 		}
 		switch {
+		case now.AgentModel != "":
+			return "it sets a model before the card is taken"
+		case now.AgentRuntime != "":
+			return "it sets a runtime before the card is taken"
+		case now.ApprovedAt != "":
+			return "it approves the idea"
 		case now.Priority != "":
 			return "it makes a new card with a priority"
 		case len(now.Acceptance) > 0:
@@ -261,9 +268,12 @@ func humanOnly(was, now *card) string {
 		}
 		return ""
 	}
+	if was.ApprovedAt != now.ApprovedAt {
+		return "it changes whether the idea is approved"
+	}
 	for _, f := range [][3]string{
 		{"id", was.ID, now.ID}, {"title", was.Title, now.Title}, {"area", was.Area, now.Area}, {"owner", was.Owner, now.Owner},
-		{"priority", was.Priority, now.Priority}, {"created", was.Created, now.Created}, {"body", was.Body, now.Body},
+		{"kind", was.Kind, now.Kind}, {"priority", was.Priority, now.Priority}, {"created", was.Created, now.Created}, {"body", was.Body, now.Body},
 	} {
 		if f[1] != f[2] {
 			return "it changes the " + f[0]
@@ -284,6 +294,12 @@ func humanOnly(was, now *card) string {
 	}
 	if !took && was.Agent != now.Agent {
 		return "it changes who has the card"
+	}
+	if !took && was.AgentModel != now.AgentModel {
+		return "it changes the assigned model"
+	}
+	if was.AgentRuntime != now.AgentRuntime {
+		return "it changes the recorded runtime"
 	}
 	if !slices.EqualFunc(was.Acceptance, now.Acceptance, func(a, b item) bool { return a.ID == b.ID }) {
 		return "it adds or removes acceptance items"

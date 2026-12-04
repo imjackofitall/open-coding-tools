@@ -1,22 +1,22 @@
 "use client";
-// The board's tools, Waiting on you, and its five lanes. Menu, Card and Slice relations open in the right rail;
-// otherwise the rail shows the kitchen line. Only the List switch changes lanes to a list.
-// Keys: `/` searches, an id typed anywhere jumps to it, `n` adds an idea, Enter opens an item, `[` and `]`
-// move it a lane, arrows move between cards; a card can be dragged to any lane. An open card shows the human's
-// words, verification progress, the agents' suggestions to accept or reject, and the log. The rules (Ready needs
-// a check, Done needs every check passed) are core/cards';
-// a refused write says why.
-import { Bot, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Ellipsis, Hand, Search, X } from "lucide-react";
-import { createContext, type CSSProperties, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+// The board's command bar, decision queue, lanes and one work-item dialog.
+import { ChevronDown, Circle, CircleCheck, Hand, Search, X } from "lucide-react";
+import { createContext, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ViewProps, Written } from "../../core/contract";
 import { type Card, type Item, PRIORITIES, sizeOf, STATUSES, type Status, type Suggestion, suggestedChecks } from "../../core/cards";
+import { CARD_KINDS, type CardKind } from "../../core/cards/card";
 import { inField } from "../../core/shell/keys";
 import { useOwner } from "../../core/shell/owner";
 import { Age, Missing } from "../../core/ui/ui";
+import { CardAssignee } from "./card-assignee";
+import { BoardHistory } from "./board-history";
+import { CardBrief, CardDescription, CardHistory } from "./card-reading";
+import { CardFace, ColumnPicker, DecisionQueue, Menu, type More, type Move } from "./card-face";
+import { ScrollPane } from "../../core/shell/scroll-pane";
+import { overviewDecision } from "./decision-route";
 import {
-  agentLine,
   asksOf,
   beside,
   CHECK_WORD,
@@ -25,15 +25,10 @@ import {
   COOK_WORD,
   DEFAULT_PREFS,
   doneBlocked,
-  eyesOf,
-  forYou,
   LANE_NAMES,
-  type Live,
   liveOf,
   matches,
-  passed,
   latest,
-  plainLog,
   priorityOf,
   type Prefs,
   proposer,
@@ -42,7 +37,6 @@ import {
   type SortKey,
   SORTS,
   sortCards,
-  todoOf,
   typedId,
   VERDICT_WORD,
   verificationOf,
@@ -51,15 +45,14 @@ import {
   wordsOf,
 } from "./face";
 import type { Board } from "./index";
-import { type Change, newSince, pressOf, refusal, said, stateOf } from "./history";
+import { type Change, newSince, refusal } from "./history";
 import type { Line, Part } from "./line";
 import { menuNeedsApproval } from "./menu-lane";
-import { exactWorkId, findWorkItems, indexWork, itemHref, itemMatches, MenuTile, WorkInspector, type WorkItem, WorkTree } from "./work-items-view";
+import { exactWorkId, findWorkItems, indexWork, itemHref, itemMatches, MenuTile, WorkItemHeader, WorkItemsPanel, WorkItemSlices, type WorkItem, WorkTree } from "./work-items-view";
 import "./board.css";
 
 type Write = ViewProps<Board>["write"];
 type Said = { text: string; bad?: boolean } | null;
-type Move = (c: Card, to: Status | undefined) => Promise<void>;
 /** True when the page has no owner key: every control that writes is disabled, and the page says why. */
 const ReadOnly = createContext(false);
 
@@ -73,7 +66,8 @@ const NONE: Record<Status, string> = {
 };
 // Versioned: the default sort became priority, and a choice saved before then said "Last changed" only because it
 // was the default.
-const PREFS = "dash.board.2";
+const PREFS = "dash.board.3";
+const LEGACY_PREFS = "dash.board.2";
 const FIND = "dash.board.find";
 const MENU_SCOPE = "dash.board.menu";
 const NO_MENU = "-";
@@ -83,8 +77,6 @@ const HISTORY_SEEN = "dash.board.history-seen";
 const SEARCH_MS = 150;
 /** How long a typed id waits for a longer one (PS-1, then PS-12). */
 const TYPED_MS = 800;
-/** How many cards Waiting on you lists before "Show all": two rows at most, so the lanes start on the first screen. */
-const ASKS_SHOWN = 4;
 /** A lane verdict older than this is history, not news. */
 const DAY = 24 * 3_600_000;
 
@@ -102,9 +94,10 @@ const plain = (e: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey">) => !(e.
 export default function BoardView({ section: s, write: send }: ViewProps<Board>) {
   // The selected work item lives in the hash, so a link opens it and Back closes it.
   const [open, setOpen] = useState<string | null>(null);
-  const [checks, setChecks] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [allAsks, setAllAsks] = useState(false);
+  const [stage, setStage] = useState<Status>("doing");
+  const newCardButton = useRef<HTMLButtonElement>(null);
+  const [decision, setDecision] = useState(false);
   const [history, setHistory] = useState(false);
   const [historySeen, setHistorySeen] = useState(0);
   const [said, setSaid] = useState<Said>(null);
@@ -117,12 +110,12 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const [find, setFind] = useState("");
   const [query, setQuery] = useState("");
   const [resultsOpen, setResultsOpen] = useState(false);
-  // The card a jump went to: drawn whatever the filters say, then focused and flashed.
-  const [jumped, setJumped] = useState<{ id: string; n: number } | null>(null);
   const lanes = useRef<HTMLDivElement>(null);
-  const wrap = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  const inspectorTitle = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLElement>(null);
+  const parents = useRef<string[]>([]);
+  const returned = useRef<string>(null);
   const inspected = useRef<string | null>(null);
   const later = useRef<ReturnType<typeof setTimeout>>(undefined);
   const ids = useRef<string[]>([]);
@@ -140,7 +133,6 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const work = useMemo(() => indexWork(s.menus ?? [], cards), [s.menus, cards]);
   const selected = open ? work.byId.get(open) : undefined;
   const selectedId = selected?.id;
-  const inspectedCard = selected?.kind === "Card" ? selected : selected?.kind === "Slice" ? selected.parent : undefined;
   const scope = menuFilter === NO_MENU || work.byId.get(menuFilter)?.kind === "Menu" ? menuFilter : "";
   const unseen = newSince(s.history, historySeen);
   const relatedIds = useRef(work.byId);
@@ -156,14 +148,12 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
       return next;
     });
   const filterMenu = (id: string) => {
-    setJumped(null);
     setMenuFilter(id);
     try {
       localStorage.setItem(MENU_SCOPE, id);
     } catch {}
   };
   const search = (text: string, now = false) => {
-    setJumped(null);
     setFind(text);
     try {
       sessionStorage.setItem(FIND, text);
@@ -172,17 +162,13 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     if (now) setQuery(text);
     else later.current = setTimeout(() => setQuery(text), SEARCH_MS);
   };
-  const jump = (id: string) => {
-    if (relatedIds.current.has(id)) {
-      const href = itemHref(id);
-      if (location.hash === href) inspectorTitle.current?.focus();
-      else location.hash = href;
-    } else setJumped((j) => ({ id, n: (j?.n ?? 0) + 1 }));
-  };
+  const jump = (id: string) => { if (relatedIds.current.has(id)) location.hash = itemHref(id); };
 
   useEffect(() => {
     try {
-      setPrefs(readPrefs(localStorage.getItem(PREFS)));
+      const saved = localStorage.getItem(PREFS);
+      const prefs = readPrefs(saved ?? localStorage.getItem(LEGACY_PREFS));
+      setPrefs(saved === null && s.legacyDoneWasForced ? { ...prefs, done: DEFAULT_PREFS.done } : prefs);
       setMenuFilter(localStorage.getItem(MENU_SCOPE) ?? "");
       const f = sessionStorage.getItem(FIND) ?? "";
       setFind(f);
@@ -190,16 +176,22 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
       setHistorySeen(Number(localStorage.getItem(HISTORY_SEEN)) || 0);
     } catch {}
     const read = () => {
-      setOpen(at(location.hash));
-      setChecks(null);
+      const next = at(location.hash);
+      setOpen(next);
+      if (!next) {
+        parents.current = [];
+        returned.current = null;
+        setDecision(false);
+      } else if (!overviewDecision.current?.restore && overviewDecision.current?.id !== next && !parents.current.length) {
+        delete overviewDecision.current;
+      }
     };
     let typed = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
     // In the capture phase, so the shell's keys (digits open modules, / searches them) see these as taken.
     const key = (e: globalThis.KeyboardEvent) => {
-      if (!plain(e) || inField(e.target) || document.querySelector("dialog[open]")) return;
+      if (!plain(e) || inField(e.target) || (e.target as Element | null)?.closest?.("#module-nav,.drawer-toggle") || document.querySelector("dialog[open]")) return;
       if (e.key === "/") return (e.preventDefault(), field.current?.focus());
-      if (e.key === "Escape" && inspectorTitle.current && !document.querySelector(".board-pop")) return (e.preventDefault(), (location.hash = "board"));
       if (e.key.length !== 1) return;
       clearTimeout(timer);
       if (!typed && e.key === "n") return (e.preventDefault(), setAdding(true));
@@ -224,56 +216,45 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   }, [s, focus, open]);
 
   useEffect(() => {
-    if (selectedId) inspectorTitle.current?.focus();
-    else if (!open && inspected.current) {
-      const id = CSS.escape(inspected.current);
-      (wrap.current?.querySelector<HTMLElement>(`[data-id="${id}"], [data-work-link="${id}"]`) ?? field.current)?.focus();
+    if (!open && inspected.current) {
+      const source = opener.current ?? viewport.current?.querySelector<HTMLElement>(
+        `:is([data-id="${CSS.escape(inspected.current)}"] .board-title,[data-work-link="${CSS.escape(inspected.current)}"])`,
+      );
+      (source?.isConnected && source.getClientRects().length ? source : field.current)?.focus();
+      opener.current = null;
     }
-    inspected.current = selectedId ?? null;
+    inspected.current = open;
   }, [selectedId, open]);
 
-  // A jump lands once the card is drawn: in view, focused and flashed.
-  useEffect(() => {
-    if (!jumped) return;
-    const el = document.querySelector<HTMLElement>(`.board-main [data-card][data-id="${CSS.escape(jumped.id)}"]`);
-    if (!el) return;
-    el.scrollIntoView({ block: "center", inline: "nearest" });
-    el.focus({ preventScroll: true });
-    el.classList.add("flash");
-    const t = setTimeout(() => el.classList.remove("flash"), 1600);
-    return () => (clearTimeout(t), el.classList.remove("flash"));
-  }, [jumped]);
-
-  // A long lane, and the kitchen panel, scroll on their own and end at the window's foot, so nothing on the first
-  // screen is below the fold. Measured, because the heading, the bar and the strip above them vary in height.
-  useEffect(() => {
-    const fit = () => {
-      const box = wrap.current;
-      if (!box) return;
-      // What the page draws under the board: each enclosing sheet's padding and edge.
-      let below = 0;
-      for (let el = box.parentElement; el && el !== document.body; el = el.parentElement) {
-        const st = getComputedStyle(el);
-        below += parseFloat(st.paddingBottom) + parseFloat(st.borderBottomWidth);
-      }
-      const foot = innerHeight - below - scrollY;
-      const room = (el: Element | null | undefined, after = 0) => el && `${Math.max(192, Math.floor(foot - el.getBoundingClientRect().top - after))}px`;
-      const main = box.querySelector(".board-main")?.getBoundingClientRect();
-      const ln = lanes.current?.getBoundingClientRect();
-      const set = (name: string, v: string | null | undefined) => (v ? box.style.setProperty(name, v) : box.style.removeProperty(name));
-      set("--lanes-max", room(lanes.current, main && ln ? main.bottom - ln.bottom : 0));
-      set("--side-max", room(box.querySelector(".board-side")));
-    };
-    fit();
-    const seen = new ResizeObserver(fit);
-    seen.observe(document.body);
-    addEventListener("resize", fit);
-    return () => (seen.disconnect(), removeEventListener("resize", fit));
-  }, [!!selected]);
-
-  const show = (id: string | null) => {
-    if (!id && open) setFocus(open);
-    location.hash = id ? itemHref(id) : "board";
+  const show = (id: string, from?: HTMLElement, atDecision = false) => {
+    if (!open) {
+      opener.current = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+      parents.current = [];
+    }
+    returned.current = null;
+    setDecision(atDecision);
+    location.hash = itemHref(id);
+  };
+  const close = () => {
+    const parent = parents.current.pop();
+    if (parent) {
+      returned.current = open;
+      setDecision(false);
+      location.hash = itemHref(parent);
+    } else if (overviewDecision.current) {
+      overviewDecision.current.restore = true;
+      location.hash = "overview";
+    } else location.hash = "board";
+  };
+  const follow = (event: Click<HTMLElement>) => {
+    if (!plain(event) || event.shiftKey) return;
+    const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#board/"]');
+    const target = link && at(link.hash);
+    if (!target || target === open || !open) return;
+    event.preventDefault();
+    if (target === parents.current.at(-1)) return close();
+    parents.current.push(open);
+    show(target);
   };
   const move: Move = async (c, to) => {
     if (!to || to === c.status) return;
@@ -281,11 +262,6 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     if (item?.kind === "Card" && item.deferred) return;
     if (ro) return;
     setFocus(c.id);
-    // An idea moved to Ready is approved: its proposed checks become the chef's in the same step.
-    if (c.status === "idea" && to === "ready") {
-      const r = await write("approve", { id: c.id, seen: c.updated });
-      return setSaid(r.ok ? { text: approved(c) } : { text: `${c.id} not approved: ${r.why}`, bad: true });
-    }
     if (to === "done") {
       const reason = doneBlocked(c, runs);
       if (reason) return setSaid({ text: `${c.id} not moved: ${reason}`, bad: true });
@@ -329,7 +305,6 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const exactQuery = words.length > 0 ? exactWorkId(query, work.ids) : null;
   const finds = (item: { id: string; title: string }) => !words.length || (exactQuery ? item.id === exactQuery : itemMatches(item, words));
   const shown = sortCards(laneCards.filter((c) => {
-    if (c.id === jumped?.id) return true;
     if ((c.archived && !prefs.archived && !words.length) || (prefs.area && c.area !== prefs.area) || (prefs.needs && !asksOf(c, runs).length)) return false;
     const item = work.byId.get(c.id);
     const parent = item?.kind === "Card" ? item.menu : null;
@@ -337,36 +312,35 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     if (!words.length) return true;
     return (exactQuery ? c.id === exactQuery : matches(c, words)) ||
       (item?.kind === "Card" && (item.slices.some(finds) || finds(item.menu)));
-  }), prefs.sort);
+  }), prefs.sort, runs);
   const menuItems = work.items.filter((m) =>
     (!scope || m.id === scope) && (!prefs.area || m.cards.some((c) => c.live?.area === prefs.area)) &&
     (finds(m) || m.cards.some((c) => finds(c) || c.slices.some(finds))),
   );
   const menuApprovals = menuItems.filter(menuNeedsApproval);
   const shownMenus = prefs.needs ? menuApprovals : menuItems;
-  const strip = waitingOnYou(shown, runs);
   const asks = [
-    ...menuApprovals.map((m) => ({ id: m.id, title: m.title, what: "Approve implementation plan" })),
-    ...strip.map((c) => ({ id: c.id, title: c.title, what: asksOf(c, runs).map((a) => a.what).join("; ") })),
+    ...menuApprovals.map((menu) => ({ id: menu.id, menu, card: undefined })),
+    ...waitingOnYou(shown, runs).map((card) => ({ id: card.id, menu: undefined, card })),
   ];
-  const todo = todoOf(strip, runs);
-  const eyes = eyesOf(strip, runs);
-  // Searches and jumps include Done, even while its toggle is off.
-  const doneShown = prefs.done || shown.some((c) => c.status === "done" && (words.length > 0 || c.id === jumped?.id)) ||
-    (words.length > 0 && shownMenus.some((m) => m.lane === "done")) ||
-    (selected?.kind === "Menu" ? selected.lane === "done" : inspectedCard?.live?.status === "done");
-  const lanesShown = STATUSES.filter((st) => st !== "done" || doneShown);
-  const menuList = prefs.view === "list" && prefs.needs
+  const lanesShown = STATUSES.filter((st) => st !== "done" || prefs.done);
+  const doneCount = cards.filter((card) => card.status === "done" && !card.archived).length +
+    work.items.filter((menu) => menu.lane === "done").length;
+  const activeStage = lanesShown.includes(stage) ? stage : "review";
+  const menuList = (prefs.needs
     ? menuItems.filter((m) => menuNeedsApproval(m) || shown.some((c) => m.cards.some((child) => child.id === c.id)))
-    : menuItems;
-  const ordinaryList = prefs.view === "list"
-    ? lanesShown.flatMap((st) => shown.filter((c) => c.status === st && !work.byId.has(c.id)))
-    : [];
+    : menuItems).filter((m) => lanesShown.includes(m.lane));
+  const listCards = prefs.view === "list" ? new Map(shown.filter((c) => lanesShown.includes(c.status)).map((c) => [c.id, c])) : null;
+  const inMenuList = prefs.view === "list" ? new Set(menuList.flatMap((m) => m.cards.map((c) => c.id))) : null;
+  const ordinaryList = listCards && [...listCards.values()].filter((c) => !inMenuList?.has(c.id));
   const line = s.line;
   const live = (c: Card) => liveOf(c, line?.cooks.ok ? line.cooks.value : [], line?.plates.ok ? line.plates.value : []);
-  const face = (c: Card, tab: boolean) => {
+  const face = (c: Card, tab: boolean, atDecision = false) => {
     const item = work.byId.get(c.id);
-    return <Face key={c.id} c={c} runs={runs} parent={item?.kind === "Card" ? item.menu.id : undefined} current={c.id === selectedId} tab={tab} compact={prefs.compact} live={live(c)} onOpen={show} onMove={move} onMenu={menu} />;
+    const label = atDecision ? asksOf(c, runs).map((a) => a.what).join(" · ") : undefined;
+    return <CardFace key={c.id} c={c} runs={runs} parent={item?.kind === "Card" ? item.menu.id : undefined} current={c.id === selectedId}
+      tab={tab} compact={prefs.compact} live={live(c)} decision={label} readOnly={ro}
+      onOpen={(id, from) => show(id, from, atDecision)} onMove={move} onMenu={menu} />;
   };
   /** The card's More menu: copy its id or path, or (the chef's, with the owner key) archive it or bring it back. */
   const menu = async (c: Card, what: More) => {
@@ -375,19 +349,18 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     const r = await write("archive", { id: c.id, seen: c.updated, archived: what === "archive" });
     setSaid(r.ok ? { text: what === "archive" ? `Archived ${c.id}. Show it with Archived, or find it by search.` : `Brought ${c.id} back.` } : { text: `${c.id} not changed: ${r.why}`, bad: true });
   };
-  const card = selected
-    ? inspectedCard && checks === inspectedCard.id && !inspectedCard.deferred ? inspectedCard.live : undefined
-    : open ? work.cardsById.get(open) : undefined;
-  const results = resultsOpen && find.trim() ? findWorkItems(find, work) : null;
+  const related = selected?.kind === "Card" && !selected.deferred ? selected : undefined;
+  const card = related?.live ?? (open && !selected ? work.cardsById.get(open) : undefined);
+  const needsDecision = decision || (!!open && overviewDecision.current?.id === open && !overviewDecision.current.restore);
+  const results = useMemo(() => find.trim() ? findWorkItems(find, work) : null, [find, work]);
+  const missingId = results?.length === 0 && /^[a-z][a-z0-9]*-?\d+(?:-s\d+)?$/i.test(find.trim()) ? find.trim().toUpperCase() : null;
   const none = words.length ? " for this search" : filtered ? " with these filters" : "";
 
   return (
     <ReadOnly.Provider value={ro}>
-      {s.ok && s.problems.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
-      {s.menuProblems?.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
-      {s.verificationProblem && <Missing file={s.verificationProblem.file} why={s.verificationProblem.why} />}
-      {/* One row in four groups: find a card, filter the cards, choose how they are shown, make one. */}
+      <div className="board-viewport" ref={viewport}>
       <div className="board-bar" role="toolbar" aria-label="Find, filter and view the board">
+        <span className="board-command-title" aria-hidden="true">Board</span>
         <form
           className="board-group"
           role="search"
@@ -395,18 +368,18 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
           onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setResultsOpen(false)}
           onSubmit={(e) => {
             e.preventDefault();
-            const [found, next] = findWorkItems(find, work);
+            const [found, next] = results ?? [];
             if (found && !next) {
-              const id = found.id;
-              search(work.byId.has(id) ? "" : find, true);
+              search("", true);
               setResultsOpen(false);
-              jump(id);
+              show(found.id, field.current ?? undefined);
             } else search(find, true);
           }}
         >
           <label className="board-find">
             <Search aria-hidden size={16} />
             <input
+              type="search"
               ref={field}
               aria-label="Search work items by title or ID"
               aria-keyshortcuts="/"
@@ -417,6 +390,11 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
               autoComplete="off"
               spellCheck={false}
             />
+            {results && (
+              <span className="board-count" role="status">
+                {missingId ? "No match" : `${results.length} ${results.length === 1 ? "match" : "matches"}`}
+              </span>
+            )}
             {find ? (
               <button type="button" className="board-clear" aria-label="Clear search" onClick={() => (search("", true), field.current?.focus())}>
                 <X aria-hidden size={14} strokeWidth={2.4} />
@@ -425,9 +403,9 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
               <kbd aria-hidden>/</kbd>
             )}
           </label>
-          {results && (
+          {resultsOpen && results && (
             <div className="board-results">
-              <p className="board-none" role="status">{results.length ? `${results.length} ${results.length === 1 ? "match" : "matches"}` : "No work items match."}</p>
+              {results.length === 0 && <p className="board-none">{missingId ? `No work item ${missingId}.` : "No work items match."}</p>}
               {results.length > 0 && <ul className="board-work-rows" aria-label="Search results">{results.map((item) => (
                 <li key={item.id}>
                   <a href={itemHref(item.id)} onClick={(e) => {
@@ -435,8 +413,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
                     e.preventDefault();
                     search("", true);
                     setResultsOpen(false);
-                    if (work.byId.has(item.id)) jump(item.id);
-                    else show(item.id);
+                    show(item.id, field.current ?? undefined);
                   }}>
                     <b>{item.title}</b><span className="board-work-meta">{item.kind} <code>{item.id}</code></span>
                   </a>
@@ -445,37 +422,27 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
             </div>
           )}
         </form>
-        <div className="board-group" role="group" aria-label="Filter">
-          {work.items.length > 0 && <Menu label="Menu filter" value={scope} options={[
-            { value: "", label: "All menus" },
-            ...work.items.map((m) => ({ value: m.id, label: m.id })),
-            { value: NO_MENU, label: "No menu" },
-          ]} onChange={filterMenu} />}
-          <Menu label="Area" value={prefs.area} options={[{ value: "", label: "Every area" }, ...areas.map((a) => ({ value: a, label: a }))]} onChange={(area) => set({ area })} />
-          <Toggle on={prefs.needs} onChange={(needs) => set({ needs })}>
-            Needs me
-          </Toggle>
-          <Toggle on={prefs.archived} onChange={(archived) => set({ archived })}>
-            Archived
-          </Toggle>
-          {filtered && (
-            <button type="button" className="board-link" onClick={() => (filterMenu(""), set({ area: "", needs: false }))}>
-              Clear filters
-            </button>
-          )}
-        </div>
-        <div className="board-group" role="group" aria-label="View">
-          <Menu<SortKey> label="Sort" value={prefs.sort} options={Object.entries(SORTS).map(([k, v]) => ({ value: k as SortKey, label: v.name }))} onChange={(sort) => set({ sort })} />
-          <Toggle on={prefs.compact} onChange={(compact) => set({ compact })}>
-            Compact
-          </Toggle>
-          <Toggle on={prefs.done} onChange={(done) => set({ done })}>
-            Done
-          </Toggle>
-          <Toggle on={prefs.view === "list"} onChange={(on) => set({ view: on ? "list" : "board" })}>
-            List
-          </Toggle>
-        </div>
+        <details className="board-group board-options" onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
+          <summary className="board-tool">Filters <ChevronDown aria-hidden size={12} /></summary>
+          <div className="board-options-body">
+            {work.items.length > 0 && <Menu label="Menu filter" value={scope} options={[
+              { value: "", label: "All menus" }, ...work.items.map((m) => ({ value: m.id, label: m.id })), { value: NO_MENU, label: "No menu" },
+            ]} onChange={filterMenu} />}
+            <Menu label="Area" value={prefs.area} options={[{ value: "", label: "Every area" }, ...areas.map((a) => ({ value: a, label: a }))]} onChange={(area) => set({ area })} />
+            <Toggle on={prefs.needs} onChange={(needs) => set({ needs })}>Needs me</Toggle>
+            <Toggle on={prefs.archived} onChange={(archived) => set({ archived })}>Archived</Toggle>
+            {filtered && <button type="button" className="board-link" onClick={() => (filterMenu(""), set({ area: "", needs: false }))}>Clear filters</button>}
+          </div>
+        </details>
+        <details className="board-group board-options" onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
+          <summary className="board-tool">View <ChevronDown aria-hidden size={12} /></summary>
+          <div className="board-options-body">
+            <Menu label="Layout" value={prefs.view} options={[{ value: "board", label: "Kanban" }, { value: "list", label: "List" }]} onChange={(view) => set({ view })} />
+            <Menu<SortKey> label="Sort" value={prefs.sort} options={Object.entries(SORTS).map(([k, v]) => ({ value: k as SortKey, label: v.name }))} onChange={(sort) => set({ sort })} />
+            <Toggle on={prefs.compact} onChange={(compact) => set({ compact })}>Compact</Toggle>
+          </div>
+        </details>
+        <Toggle on={prefs.done} onChange={(done) => set({ done })}>Done <span className="count">{doneCount}</span></Toggle>
         <div className="board-group" role="group" aria-label="Make">
           {/* What the executive chef changed for the chef, with Undo; the count is what came since he last looked. */}
           <button
@@ -491,101 +458,68 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
               } catch {}
             }}
           >
-            History{unseen > 0 && <b className="board-new">{unseen} new</b>}
+            History{unseen > 0 && <b className="board-new" aria-label={`${unseen} new changes`}>{unseen}</b>}
           </button>
-          <button type="button" className="board-tool primary" disabled={ro} onClick={() => setAdding(true)}>
-            New idea
+          <button ref={newCardButton} type="button" className="board-tool primary" disabled={ro} onClick={() => setAdding(true)}>
+            New card
           </button>
         </div>
       </div>
       <p className={`board-said${said?.bad ? " bad" : ""}`} role="status">
         {said?.text}
       </p>
-      <div className={`board-wrap${line || selected ? " with-line" : ""}`} ref={wrap}>
-        <div className="board-main" onKeyDown={keys}>
-          {!s.ok ? (
-            s.pending ? (
-              <p className="board-none">{s.why}</p>
-            ) : (
-              <Missing file={s.file} why={s.why} />
-            )
-          ) : (
-            <>
-              {/* What needs the chef: the work items are also in their own lanes. */}
+      {s.ok && prefs.view === "board" && <div className="board-stages" role="group" aria-label="Kanban columns">
+        {lanesShown.map((status) => <button key={status} type="button" className="board-tool" aria-pressed={activeStage === status} onClick={() => {
+          setStage(status);
+          requestAnimationFrame(() => lanes.current?.scrollIntoView({ block: "start" }));
+        }}>{LANE_NAMES[status]}<span className="count">{shown.filter((c) => c.status === status).length + shownMenus.filter((m) => m.lane === status).length}</span></button>)}
+      </div>}
+      <ScrollPane className="board-content" label="Board workspace">
+        <div className="board-wrap">
+          <div className="board-main" onKeyDown={keys}>
+          {s.ok && s.problems.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
+          {s.menuProblems?.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
+          {s.verificationProblem && <Missing file={s.verificationProblem.file} why={s.verificationProblem.why} />}
+          {!s.ok ? (s.pending ? <p className="board-none">{s.why}</p> : <Missing file={s.file} why={s.why} />) : <>
+            <div className="board-kanban">
               <section className={`board-strip${asks.length ? "" : " none"}`} aria-labelledby="board-waiting">
-                <h2 id="board-waiting">
-                  <Hand aria-hidden size={20} strokeWidth={2} /> Waiting on you <span className="count">{asks.length}</span>
-                </h2>
-                {eyes > 0 && (
-                  <p className="board-meta">
-                    {eyes === 1 ? "1 check waits" : `${eyes} checks wait`} on your eyes: no command can prove {eyes === 1 ? "it" : "them"}.
-                  </p>
-                )}
-                {asks.length ? (
-                  <>
-                    {menuApprovals.length > 0 && <p className="board-todo">Approve {menuApprovals.length === 1 ? "1 implementation plan" : `${menuApprovals.length} implementation plans`}.</p>}
-                    {todo && <p className="board-todo">{todo}.</p>}
-                    {/* One line a card, in words: what it wants, then its title, its id last. The card itself is in
-                        its lane, so its face is not drawn twice. The first rows, then the rest on asking. */}
-                    <ul className="board-asks-list">
-                      {(allAsks ? asks : asks.slice(0, ASKS_SHOWN)).map((item) => (
-                        <li key={item.id}>
-                          <button type="button" className="board-ask" onClick={() => show(item.id)}>
-                            <b>{item.what}</b> {item.title} <code className="board-id">{item.id}</code>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                    {asks.length > ASKS_SHOWN && (
-                      <button type="button" className="board-link" onClick={() => setAllAsks(!allAsks)}>
-                        {allAsks ? "Show fewer" : `Show all ${asks.length}`}
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <p className="board-none">Nothing waits on you{none}: no plan to approve, no card to approve or mark Done, no check to accept or sign off, no suggestion to answer.</p>
-                )}
+                <h2 id="board-waiting"><Hand aria-hidden size={18} /> Waiting on you <span className="count">{asks.length}</span></h2>
+                <DecisionQueue items={asks}>{(item) => item.card ? face(item.card, true, true) : item.menu && <MenuTile item={item.menu} tab
+                  current={selectedId === item.id} decision="Approve implementation plan" onOpen={show} />}</DecisionQueue>
               </section>
-              {prefs.view === "list" ? (
-                <>
-                  {menuList.length > 0 && <WorkTree items={menuList} current={selectedId ?? null} searching={words.length > 0} />}
-                  {ordinaryList.length > 0 && <List cards={ordinaryList} runs={runs} onOpen={show} />}
-                  {!menuList.length && !ordinaryList.length && <p className="board-none">No work items{none}.</p>}
-                </>
-              ) : (
-                <div className="board-lanes" ref={lanes} style={{ "--lanes": lanesShown.length } as CSSProperties}>
+              {prefs.view === "list" ? <div>
+                {menuList.length > 0 && <WorkTree items={menuList} current={selectedId ?? null} searching={words.length > 0}
+                  openMenu={show} cardFace={(id) => {
+                    const c = listCards?.get(id);
+                    const item = work.byId.get(id);
+                    return c ? face(c, true) : item?.kind === "Card" && item.live && !item.deferred ? null : undefined;
+                  }} />}
+                {ordinaryList?.length ? <ul className="board-card-list">{ordinaryList.map((c) => face(c, true))}</ul> : null}
+                {!menuList.length && !ordinaryList?.length && <p className="board-none">No work items{none}.</p>}
+              </div> : (
+                <div className="board-lanes" ref={lanes}>
                   {lanesShown.map((st) => {
                     const here = shown.filter((c) => c.status === st);
                     const menus = shownMenus.filter((m) => m.lane === st);
                     const count = here.length + menus.length;
-                    return (
-                      <section
-                        key={st}
-                        className={`board-lane${over === st ? " over" : ""}`}
-                        aria-labelledby={`board-${st}`}
-                        onDragOver={(e) => (e.preventDefault(), over !== st && setOver(st))}
-                        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(null)}
-                        onDrop={(e) => drop(st, e)}
-                      >
-                        <h2 id={`board-${st}`}>
-                          {LANE_NAMES[st]} <span className="count">{count}</span>
-                        </h2>
-                        {count ? (
-                          <ul data-lane={st}>
-                            {menus.map((m, n) => <MenuTile key={m.id} item={m} tab={n === 0} current={selectedId === m.id} />)}
-                            {here.map((c, n) => face(c, n === 0 && !menus.length))}
-                          </ul>
-                        ) : <p className="board-none">{none ? `Nothing here${none}.` : NONE[st]}</p>}
-                      </section>
-                    );
+                    return <section key={st} className={`board-lane${over === st ? " over" : ""}`} data-stage-current={st === activeStage}
+                      aria-labelledby={`board-${st}`} onDragOver={(e) => (e.preventDefault(), over !== st && setOver(st))}
+                      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(null)} onDrop={(e) => drop(st, e)}>
+                      <h2 id={`board-${st}`}>{LANE_NAMES[st]} <span className="count">{count}</span></h2>
+                      {count ? <ul data-lane={st}>
+                        {menus.map((m) => <MenuTile key={m.id} item={m} tab current={selectedId === m.id} onOpen={show} />)}
+                        {here.map((c) => face(c, true))}
+                      </ul> : <p className="board-none">{none ? `Nothing here${none}.` : NONE[st]}</p>}
+                    </section>;
                   })}
                 </div>
               )}
-            </>
-          )}
+            </div>
+            {line && <details className="board-kitchen-disclosure"><summary>Work in progress</summary><Kitchen line={line} at={s.at} work={work.byId} /></details>}
+          </>}
+          </div>
         </div>
-        {selected ? <WorkInspector item={selected} line={line} titleRef={inspectorTitle} onClose={() => show(null)} onChecks={setChecks} /> :
-          line && <Kitchen line={line} at={s.at} work={work.byId} />}
+      </ScrollPane>
       </div>
       {adding && !ro && (
         <NewIdea
@@ -593,11 +527,20 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
           write={write}
           onDone={(id) => {
             setAdding(false);
-            if (id) (setSaid({ text: `Added ${id}.` }), setFocus(id));
+            if (id) {
+              setStage("idea");
+              setSaid({ text: `Added ${id}.` });
+              setFocus(id);
+              show(id, newCardButton.current ?? undefined);
+            }
           }}
         />
       )}
-      {card && <Sheet key={card.id} c={card} runs={runs} chef={s.chef} write={write} onClose={() => selected ? setChecks(null) : show(null)} onMove={move} onSaid={setSaid} />}
+      {card ? <Sheet key={card.id} c={card} runs={runs} chef={s.chef} write={write} onClose={close} onMove={move} onSaid={setSaid}
+        back={parents.current.length > 0} decision={needsDecision} onFollow={follow} returnTo={returned.current ?? undefined}
+        related={related && <WorkItemSlices item={related} line={line} />} /> :
+        selected && <WorkDialog key={selected.id} item={selected} line={line} back={parents.current.length > 0}
+          returnTo={returned.current ?? undefined} onFollow={follow} onClose={close} />}
       {history && <HistorySheet changes={s.history} cards={s.ok ? s.cards : []} write={write} onClose={() => setHistory(false)} />}
     </ReadOnly.Provider>
   );
@@ -626,67 +569,6 @@ function step(card: HTMLElement, key: string): HTMLElement | null | undefined {
   return at < 0 ? undefined : to[key]?.();
 }
 
-/** A menu button: its list of choices opens under it. Escape, a choice, a click elsewhere or a scroll closes it.
- *  The list is placed against the window, so a lane that scrolls on its own never clips it. */
-function Menu<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-  trigger,
-  className = "",
-  disabled = false,
-}: { label: string; value: T; options: { value: T; label: string; blocked?: string | null }[]; onChange: (v: T) => void; trigger?: ReactNode; className?: string; disabled?: boolean }) {
-  const [at, setAt] = useState<CSSProperties | null>(null);
-  const open = at !== null;
-  const setOpen = (on: boolean) => {
-    const r = box.current?.getBoundingClientRect();
-    // The list opens from its button's left edge and scrolls inside its own frame if it reaches the window's foot.
-    setAt(on && r ? { top: r.bottom + 4, maxHeight: innerHeight - r.bottom - 12, left: r.left } : null);
-  };
-  const box = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setAt(null);
-    // The page scrolling moves the button from under the list; the list scrolling inside itself does not.
-    const moved = (e: Event) => !box.current?.contains(e.target as Node) && setAt(null);
-    addEventListener("pointerdown", away);
-    addEventListener("scroll", moved, true);
-    addEventListener("resize", moved);
-    return () => (removeEventListener("pointerdown", away), removeEventListener("scroll", moved, true), removeEventListener("resize", moved));
-  }, [open]);
-  const current = options.find((o) => o.value === value)?.label ?? label;
-  return (
-    <span
-      className={`board-menu ${className}`}
-      ref={box}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || !open) return;
-        e.preventDefault();
-        e.stopPropagation();
-        setOpen(false);
-        box.current?.querySelector("button")?.focus();
-      }}
-    >
-      <button type="button" className="board-tool" disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${current}`} onClick={() => setOpen(!open)}>
-        {trigger ?? (
-          <>
-            {current} <ChevronDown aria-hidden size={12} strokeWidth={2.4} />
-          </>
-        )}
-      </button>
-      {open && (
-        <span className="board-pop" role="menu" aria-label={label} style={at ?? undefined}>
-          {options.map((o) => (
-            <button key={o.value} type="button" role="menuitemradio" aria-checked={o.value === value} disabled={!!o.blocked} title={o.blocked ?? undefined} onClick={() => (setOpen(false), onChange(o.value))}>
-              {o.label}
-            </button>
-          ))}
-        </span>
-      )}
-    </span>
-  );
-}
 
 /** An on/off choice, named by what it is and pressed while on. The mark is always drawn, so its width holds. */
 function Toggle({ on, onChange, children }: { on: boolean; onChange: (on: boolean) => void; children: ReactNode }) {
@@ -698,192 +580,7 @@ function Toggle({ on, onChange, children }: { on: boolean; onChange: (on: boolea
   );
 }
 
-/** The card's lane, ‹ [Lane ▾] ›: the badge lists every other lane, the arrows move it one along. */
-function LaneMove({ c, onMove, blocked }: { c: Card; onMove: Move; blocked: string | null }) {
-  const ro = useContext(ReadOnly);
-  const arrow = (by: -1 | 1) => {
-    const to = beside(c, by);
-    const Icon = by < 0 ? ChevronLeft : ChevronRight;
-    return (
-      <button type="button" className="board-arrow" disabled={!to || ro || (to === "done" && !!blocked)} aria-label={to ? `Move ${c.id} to ${LANE_NAMES[to]}` : `${c.id} is in the ${by < 0 ? "first" : "last"} lane`} data-tip={to === "done" && blocked ? blocked : to ? `Move to ${LANE_NAMES[to]}` : undefined} onClick={() => onMove(c, to)}>
-        <Icon aria-hidden size={13} strokeWidth={2.4} />
-      </button>
-    );
-  };
-  return (
-    <span className="board-lane-move" role="group" aria-label={`${c.id}'s lane`}>
-      {arrow(-1)}
-      <Menu<Status>
-        label={`${c.id}'s lane`}
-        className="board-lane-menu"
-        value={c.status}
-        options={STATUSES.filter((st) => st !== c.status).map((st) => ({ value: st, label: LANE_NAMES[st], blocked: st === "done" ? blocked : null }))}
-        onChange={(to) => onMove(c, to)}
-        disabled={ro}
-        trigger={
-          <span className="board-lane-name">
-            <span className="board-lane-label">{LANE_NAMES[c.status]}</span> <ChevronDown aria-hidden size={11} strokeWidth={2.4} />
-          </span>
-        }
-      />
-      {arrow(1)}
-    </span>
-  );
-}
 
-/** The same live check states shown in the card, without counting cook claims as passes. */
-function Progress({ c, runs, looks }: { c: Card; runs?: VerificationRuns; looks: number }) {
-  if (!c.acceptance.length) return suggestedChecks(c).length ? null : <p className="board-progress">No checks yet</p>;
-  const count = passed(c, runs);
-  return (
-    <p className="board-progress">
-      <span>
-        Checks <b>{count}/{c.acceptance.length}</b>
-      </span>
-      <span className="board-segs" role="img" aria-label={`${count} of ${c.acceptance.length} checks passed`}>
-        {c.acceptance.map((i) => {
-          const state = checkState(i, publishedCheck(c, i, runs)?.state, looks);
-          return <i key={i.id} data-state={state} data-tip={`${i.text}: ${CHECK_WORD[state]}`} />;
-        })}
-      </span>
-    </p>
-  );
-}
-
-/** What a card's More menu does. */
-type More = "id" | "path" | "archive" | "unarchive";
-type FaceProps = { c: Card; runs?: VerificationRuns; parent?: string; current: boolean; tab: boolean; compact: boolean; live: Live; onOpen: (id: string) => void; onMove: Move; onMenu: (c: Card, what: More) => void };
-
-/** A card on the board with its metadata, live line and checks. Compact off adds its words. */
-function Face({ c, runs, parent, current, tab, compact, live, onOpen, onMove, onMenu }: FaceProps) {
-  const asks = asksOf(c, runs);
-  const n = asks.reduce((sum, a) => sum + a.n, 0);
-  const pri = priorityOf(c);
-  const verification = c.status === "review" ? verificationOf(c, runs) : null;
-  return (
-    <li
-      className={`board-card sk${n ? " needs" : ""}${compact ? "" : " full"}`}
-      data-card
-      data-id={c.id}
-      aria-current={current ? "true" : undefined}
-      tabIndex={tab ? 0 : -1}
-      draggable={!useContext(ReadOnly)}
-      onDragStart={(e) => (e.dataTransfer.setData("text/plain", c.id), (e.dataTransfer.effectAllowed = "move"))}
-      onClick={(e) => !(e.target as HTMLElement).closest("button, a, .board-menu") && onOpen(c.id)}
-    >
-      <div className="board-head">
-        <code className="board-id">{c.id}</code>
-        {pri && (
-          <span
-            className={`board-pri${pri.proposed ? " proposed" : ""}`}
-            aria-label={pri.proposed ? `${pri.p}, proposed` : `Priority ${pri.p}`}
-            data-tip={pri.proposed ? `Proposed priority ${pri.p}: yours to set` : `Priority ${pri.p}`}
-          >
-            {pri.p}
-          </span>
-        )}
-        <span className="board-controls">
-          <Menu<More | "">
-            label={`${c.id} more`}
-            className="board-more"
-            value=""
-            options={[
-              { value: "id", label: "Copy id" },
-              { value: "path", label: "Copy path" },
-              c.archived ? { value: "unarchive", label: "Bring back from the archive" } : { value: "archive", label: "Archive" },
-            ]}
-            onChange={(v) => v && onMenu(c, v)}
-            trigger={<Ellipsis aria-hidden size={14} strokeWidth={2} />}
-          />
-          <LaneMove c={c} onMove={onMove} blocked={doneBlocked(c, runs)} />
-        </span>
-        {n > 0 && (
-          <button type="button" className="board-for-you" data-tip={asks.map((a) => a.what).join("; ")} onClick={() => onOpen(c.id)}>
-            {n} for you
-          </button>
-        )}
-      </div>
-      <p className="board-title">
-        {c.archived && (
-          <>
-            <span className="board-archived">Archived</span>{" "}
-          </>
-        )}
-        {c.title}
-      </p>
-      {parent && <p className="board-foot board-parent">Menu <a href={itemHref(parent)}>{parent}</a></p>}
-      {/* The live line only while an agent works the card: on an idea or a ready card the lane already says it all. */}
-      {(c.status === "doing" || c.status === "review") && (live.text || live.last) && (
-        <p className="board-live">
-          <b>Live</b> {live.text}
-          {live.text && live.last && " · "}
-          {live.last && (
-            <>
-              {live.last.by} {live.last.text}, <Age since={Date.parse(live.last.at)} />
-            </>
-          )}
-        </p>
-      )}
-      {!compact && c.body.trim() && <p className="board-about">{c.body.trim().split(/\n\s*\n/)[0]}</p>}
-      {!compact && c.acceptance.length > 0 && (
-        <p className="board-about">
-          <b>Done when</b> {c.acceptance.map((i) => i.text).join("; ")}
-        </p>
-      )}
-      <Progress c={c} runs={runs} looks={verification?.looks ?? 0} />
-      {verification?.tone && <p><span className="board-check-state" data-state={verification.tone}>{verification.outcome}</span></p>}
-      <p className="board-foot">
-        {c.agent && (
-          <span className="board-who">
-            <Bot aria-hidden size={14} strokeWidth={2.2} /> {c.agent}
-          </span>
-        )}
-        <span className="board-area">{c.area}</span>
-        {c.estimate && (
-          <span className="board-size" data-tip={`${c.estimate.confidence ? "Estimated" : "Sized"} ${sizeOf(c.estimate)}`}>
-            {c.estimate.range.replace("-", "–")}%
-          </span>
-        )}
-      </p>
-    </li>
-  );
-}
-
-/** The list: every shown card as a row, lane by lane. Reached only by the List switch. */
-function List({ cards, runs, onOpen }: { cards: Card[]; runs?: VerificationRuns; onOpen: (id: string) => void }) {
-  return (
-    <table className="board-list">
-      <thead>
-        <tr>
-          <th scope="col">Card</th>
-          <th scope="col">Title</th>
-          <th scope="col">Lane</th>
-          <th scope="col">For you</th>
-          <th scope="col">Checks</th>
-          <th scope="col">Who</th>
-          <th scope="col">Changed</th>
-        </tr>
-      </thead>
-      <tbody>
-        {cards.map((c, n) => (
-          <tr key={c.id} data-card data-id={c.id} tabIndex={n === 0 ? 0 : -1} onClick={() => onOpen(c.id)}>
-            <td>
-              <code>{c.id}</code>
-            </td>
-            <td>{c.title}</td>
-            <td>{LANE_NAMES[c.status]}</td>
-            <td>{forYou(c, runs) || ""}</td>
-            <td>{c.acceptance.length ? `${passed(c, runs)} of ${c.acceptance.length}` : "none"}</td>
-            <td>{c.agent ?? ""}</td>
-            <td>
-              <Age since={Date.parse(c.updated)} />
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
 
 /** The part's answer, or why it can't say: still reading, or Missing naming the file. */
 function show<T>(p: Part<T>, body: (v: T) => ReactNode) {
@@ -1017,8 +714,8 @@ function Kitchen({ line: l, at, work }: { line: Line; at: number; work: Readonly
         <summary>Today’s numbers</summary>
         {show(l.decisions, (n) => <p><b>{n}</b> decisions today</p>)}
         {show(l.faults, (f) => <p><b>{f.changed} of {f.logged}</b> faults today turned into kitchen changes</p>)}
-        {show(l.hypotheses, (h) => <p>Hypotheses {h.measured ? <><b>measured</b>, {h.from} to {h.to}</> : <><b>not measured</b>: only one wave so far</>}</p>)}
-        {l.hypotheses.ok && l.hypotheses.value.measured && (
+        {l.hypotheses && show(l.hypotheses, (h) => <p>Hypotheses {h.measured ? <><b>measured</b>, {h.from} to {h.to}</> : <><b>not measured</b>: only one wave so far</>}</p>)}
+        {l.hypotheses?.ok && l.hypotheses.value.measured && (
           <table className="board-rows">
             <thead><tr><th scope="col">Hypothesis</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
             <tbody>{l.hypotheses.value.rows.map((r) => <tr key={r.label}><td>{r.label}</td><td>{r.before}</td><td>{r.after}</td></tr>)}</tbody>
@@ -1055,29 +752,73 @@ function useModal(self = false) {
   return { ref, away };
 }
 
+type WorkChrome = { onClose: () => void; onFollow: (event: Click<HTMLElement>) => void; returnTo?: string };
+
+function WorkSheet({ onClose, onFollow, returnTo, onKeyDown, decision, children }: WorkChrome & {
+  children: ReactNode; onKeyDown?: (event: KeyboardEvent) => void; decision?: string;
+}) {
+  const { ref, away } = useModal(true);
+  useEffect(() => {
+    const target = returnTo ? ref.current?.querySelector<HTMLElement>(`[data-work-link="${CSS.escape(returnTo)}"]`)
+      : decision ? ref.current?.querySelector<HTMLElement>(decision) : null;
+    target?.closest("details")?.setAttribute("open", "");
+    if (target && !target.matches("a,button,summary,input,[tabindex]")) target.tabIndex = -1;
+    target?.focus();
+  }, [ref, returnTo, decision]);
+  return <dialog ref={ref} className="board-sheet board-work-sheet" tabIndex={-1} aria-labelledby="board-card-title"
+    onClose={onClose} onKeyDown={onKeyDown} {...away} onClick={(event) => { away.onClick(event); onFollow(event); }}>
+    <div className="board-paper sk">{children}</div>
+  </dialog>;
+}
+
+function WorkDialog({ item, line, back, onClose, onFollow, returnTo }: WorkChrome & { item: WorkItem; line: Line | null; back: boolean }) {
+  return <WorkSheet onClose={onClose} onFollow={onFollow} returnTo={returnTo}>
+    <WorkItemHeader item={item} onBack={back ? onClose : undefined} onClose={onClose} />
+    {item.kind === "Menu" ? <div className="board-scroll board-work-document">
+      <WorkItemsPanel item={item} line={line} returnTo={returnTo} onEscape={onClose} />
+    </div> : <ScrollPane className="board-modal-scroll" label={`${item.id} details`}>
+      <WorkItemsPanel item={item} line={line} />
+    </ScrollPane>}
+  </WorkSheet>;
+}
+
 function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDone: (id?: string) => void }) {
   // A click outside drops nothing typed: the form closes on one only while it is empty.
   const { ref, away } = useModal();
   const words = useRef<HTMLTextAreaElement>(null);
-  const [f, setF] = useState({ title: "", body: "", area: areas[0] ?? "" });
+  const [f, setF] = useState({ title: "", kind: "idea" as "idea" | CardKind, body: "", issue: "", fix: "", screenshots: "", area: areas[0] ?? "" });
+  const isReport = f.kind !== "idea";
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
-  const make = async (e?: FormEvent) => {
-    e?.preventDefault();
-    if (!f.title.trim() || !f.area.trim()) return setWhy(f.title.trim() ? "it needs an area." : "it needs a title.");
+  const make = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!f.title.trim() || !f.area.trim()) return setWhy(f.title.trim() ? "Enter an area." : "Enter a title.");
+    if (isReport && (!f.issue.trim() || !f.fix.trim())) return setWhy("Enter the issue and the proposed fix.");
+    const screenshots = f.screenshots.trim().split(/\s+/).filter(Boolean);
+    if (isReport && (screenshots.length > 8 || screenshots.some((link) => !/^https?:\/\//i.test(link) || !URL.canParse(link)))) {
+      return setWhy("Enter up to eight HTTP or HTTPS image URLs, one per line.");
+    }
+    setWhy("");
     setBusy(true);
-    const r = await write("create", { area: f.area.trim(), title: f.title.trim(), body: f.body });
+    const common = { area: f.area.trim(), title: f.title.trim() };
+    const r = await write("create", f.kind === "idea" ? { ...common, body: f.body } : { ...common, kind: f.kind, issue: f.issue, fix: f.fix, screenshots });
     setBusy(false);
     if (!r.ok) return setWhy(r.why);
     onDone(r.text);
   };
   return (
-    <dialog ref={ref} className="board-sheet" aria-labelledby="board-new" onClose={() => onDone()} {...(f.title || f.body ? {} : away)}>
+    <dialog ref={ref} className="board-sheet" aria-labelledby="board-new" onClose={() => onDone()} {...(f.title || f.body || f.issue || f.fix || f.screenshots ? {} : away)}>
       <form className="board-paper sk" onSubmit={make}>
         <header>
-          <h2 id="board-new">New idea</h2>
+          <h2 id="board-new">New card</h2>
         </header>
-        <div className="board-scroll">
+        <ScrollPane className="board-modal-scroll" label="New card fields">
+        <fieldset className="board-fieldset board-kind-options">
+          <legend>Work item type</legend>
+          {(["idea", ...CARD_KINDS] as const).map((kind) => (
+            <label key={kind}><input type="radio" name="kind" checked={f.kind === kind} onChange={() => setF({ ...f, kind })} /> {cap(kind)}</label>
+          ))}
+        </fieldset>
         <label className="field">
           <span className="lbl">Title</span>
           <span className="wrap">
@@ -1092,13 +833,21 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
             />
           </span>
         </label>
-        <label className="field">
+        {isReport ? <>
+          <label className="field"><span className="lbl">Issue</span>
+            <span className="wrap"><textarea ref={words} rows={3} value={f.issue} onChange={(e) => setF({ ...f, issue: e.target.value })} required /></span>
+          </label>
+          <label className="field"><span className="lbl">Proposed fix</span>
+            <span className="wrap"><textarea rows={3} value={f.fix} onChange={(e) => setF({ ...f, fix: e.target.value })} required /></span>
+          </label>
+          <label className="field"><span className="lbl">Screenshot URLs (optional)</span>
+            <span className="wrap"><textarea rows={2} value={f.screenshots} onChange={(e) => { setF({ ...f, screenshots: e.target.value }); setWhy(""); }} /></span>
+            <span className="help">One HTTP or HTTPS image URL per line.</span>
+          </label>
+        </> : <label className="field">
           <span className="lbl">Your words</span>
-          <span className="wrap">
-            <textarea ref={words} value={f.body} rows={6} onChange={(e) => setF({ ...f, body: e.target.value })} onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && make()} />
-          </span>
-          <span className="help">The idea as you see it. Agents never change these words. Cmd+Enter adds it.</span>
-        </label>
+          <span className="wrap"><textarea ref={words} value={f.body} rows={6} onChange={(e) => setF({ ...f, body: e.target.value })} /></span>
+        </label>}
         <label className="field">
           <span className="lbl">Area</span>
           <span className="wrap">
@@ -1118,10 +867,10 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
             Not added: {why}
           </p>
         )}
-        </div>
+        </ScrollPane>
         <footer className="board-actions">
           <button type="submit" className="btn small primary" disabled={busy}>
-            <span>{busy ? "Adding…" : "Add idea"}</span>
+            <span>{busy ? "Adding…" : `Add ${f.kind} card`}</span>
           </button>
           <button type="button" className="btn small ghost board-close" onClick={() => ref.current?.close()}>
             <span>Cancel</span>
@@ -1152,41 +901,16 @@ function HistorySheet({ changes, cards, write, onClose }: { changes: Change[]; c
       <div className="board-paper sk">
         <header>
           <h2 id="board-history">History</h2>
-          <p className="board-meta">What the executive chef changed on the board for you, and what you undid, newest first. Undo takes a change back and Put back makes it again; the rest of each card stays as it is.</p>
+          <p className="board-meta">Board changes, newest first. Undo only affects that change.</p>
         </header>
         {why && (
           <p className="board-why" role="alert">
             Not done: {why}
           </p>
         )}
-        <div className="board-scroll">
-          {changes.length ? (
-            <ul className="board-checks">
-              {changes.map((c) => {
-                const shown = pressed.has(c.sha) && pressed.get(c.sha) === changes[0]?.sha ? { ...c, live: false } : c;
-                return (
-                  <li key={c.sha} className="board-check proposed">
-                    <p title={`${c.sha.slice(0, 7)}: ${c.what}`}>{said(c, cards)}</p>
-                    <p className="board-meta">
-                      {c.by ?? "you"} · <Age since={Date.parse(c.at)} />
-                    </p>
-                    <p className="board-actions">
-                      {shown.live ? (
-                        <button type="button" className="btn small" disabled={ro} onClick={() => undo(c.sha)}>
-                          <span>{pressOf(c)}</span>
-                        </button>
-                      ) : (
-                        <span className="board-meta">{stateOf(shown)}</span>
-                      )}
-                    </p>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="board-none">The executive chef has changed nothing on the board yet.</p>
-          )}
-        </div>
+        <ScrollPane className="board-modal-scroll" label="Board changes">
+          <BoardHistory changes={changes} cards={cards} readOnly={ro} onUndo={undo} pending={pressed} />
+        </ScrollPane>
         <footer className="board-actions">
           <button type="button" className="btn small ghost board-close" onClick={() => ref.current?.close()}>
             <span>Close</span>
@@ -1197,14 +921,14 @@ function HistorySheet({ changes, cards, write, onClose }: { changes: Change[]; c
   );
 }
 
-type SheetProps = { c: Card; runs?: VerificationRuns; chef: string; write: Write; onClose: () => void; onMove: Move; onSaid: (s: Said) => void };
+type SheetProps = WorkChrome & { c: Card; runs?: VerificationRuns; chef: string; write: Write; onMove: Move; onSaid: (s: Said) => void; back: boolean; decision: boolean; related?: ReactNode };
 
 /** An open card. [ and ] move it here too, when the keyboard is not in a field. */
-function Sheet({ c, runs, chef, write, onClose, onMove, onSaid }: SheetProps) {
+function Sheet({ c, runs, chef, write, onClose, onMove, onSaid, back, decision, related, onFollow, returnTo }: SheetProps) {
   const ro = useContext(ReadOnly);
   const by = proposer(c);
   const proposed = suggestedChecks(c);
-  const { ref, away } = useModal(true);
+  const pri = priorityOf(c);
   const [mode, setMode] = useState<"read" | "edit" | "split">("read");
   const [why, setWhy] = useState("");
   const act = async (action: string, input: Record<string, unknown>) => {
@@ -1212,97 +936,102 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid }: SheetProps) {
     setWhy(r.ok ? "" : r.why);
     return r;
   };
-  const back = beside(c, -1);
-  const on = beside(c, 1);
-  const blocked = on === "done" ? doneBlocked(c, runs) : c.status === "idea" && !c.acceptance.length && !proposed.length
-    ? "No checks yet: a card needs one before it is Ready" : null;
+  const forward = beside(c, 1);
+  const blocked = forward === "done" ? doneBlocked(c, runs) : forward === "ready" && !c.acceptance.length ? "Accept a check before moving to Ready." : null;
+  const target = decision ? [
+    ro ? ".board-sheet-verification h3" : ".board-mark-done", ".board-look-due summary", ".board-proposed-title",
+    ".board-suggestions-title", ro ? ".board-sheet-verification h3" : ".board-approve", ".board-properties summary",
+  ][asksOf(c, runs)[0]?.rank ?? 5] : undefined;
+  const approveIdea = async () => {
+    if ((await act("approve", {})).ok) onSaid({ text: `${c.id} approved. It stays in Ideas.` });
+  };
   const keys = (e: KeyboardEvent) => {
-    if (!plain(e) || (e.target as HTMLElement).closest("input, textarea, select")) return;
-    if (e.key === "[" || e.key === "]") (e.preventDefault(), void onMove(c, e.key === "[" ? back : on));
+    if (!plain(e) || inField(e.target)) return;
+    if (e.key === "[" || e.key === "]") (e.preventDefault(), void onMove(c, e.key === "[" ? beside(c, -1) : forward));
   };
   return (
-    <dialog ref={ref} className="board-sheet" tabIndex={-1} aria-labelledby="board-card-title" onClose={onClose} onKeyDown={keys} {...away}>
-      <div className="board-paper sk">
+    <WorkSheet onClose={onClose} onFollow={onFollow} onKeyDown={keys} decision={target} returnTo={returnTo}>
         <header>
-          <p className="board-head">
-            <code className="board-id">{c.id}</code>
-            <span className="board-area">{c.area}</span>
-            <span className="board-lane-name">{LANE_NAMES[c.status]}</span>
-          </p>
+          <div className="board-work-top-bar board-card-type" data-card-kind={c.kind} aria-hidden="true" />
+          <div className="board-sheet-kicker">
+            <div className="board-meta board-sheet-meta">
+              <code className="board-id">{c.id}</code>
+              {c.kind && <span>{cap(c.kind)}</span>}
+              {pri && <span className={`board-pri${pri.proposed ? " proposed" : ""}`} title={pri.proposed ? "Proposed priority" : "Priority"}>{pri.p}</span>}
+            </div>
+            <ColumnPicker card={c} runs={runs} move={onMove} readOnly={ro} />
+            <button type="button" className="btn small ghost board-close" onClick={onClose}><span>{back ? "Back" : "Close"}</span></button>
+          </div>
           <h2 id="board-card-title">{c.title}</h2>
-          <p className="board-meta">
-            {by ? (
-              <>
-                Proposed by {by} <Age since={Date.parse(c.created)} />. Nobody is on it yet.
-              </>
-            ) : (
-              <>
-                {c.owner === chef ? "Your" : `${c.owner}'s`} card{c.agent && `, ${c.agent} working it`}. Added <Age since={Date.parse(c.created)} />, changed <Age since={Date.parse(c.updated)} />.
-              </>
-            )}
-          </p>
+          {c.status === "idea" && c.approvedAt && <p className="board-meta board-approved" role="status">Approved idea</p>}
+          {(c.agent || c.agentModel) && <div className="board-sheet-byline"><CardAssignee card={c} /></div>}
         </header>
         {why && (
           <p className="board-why" role="alert">
             Not saved: {why}
           </p>
         )}
-        {/* Only this scrolls: the frame, the header and the actions stay in view. */}
-        <div className="board-scroll">
-        {!by && agentLine(c) && <p className="board-agent">{agentLine(c)}</p>}
+        <ScrollPane className="board-modal-scroll" label={`${c.id} details`}>
         {c.archived && (
           <p className="board-agent">
             Archived <Age since={Date.parse(c.archived)} />: off the lanes, and nothing changes it until you bring it back from its menu.
           </p>
         )}
-        <fieldset className="board-fieldset" disabled={ro}>
         {mode === "edit" ? (
-          <EditWords c={c} act={act} onDone={() => setMode("read")} />
+          <fieldset className="board-fieldset" disabled={ro}>
+            <EditWords c={c} act={act} onDone={() => setMode("read")} />
+          </fieldset>
         ) : mode === "split" ? (
-          <Split c={c} act={act} onDone={(id) => (setMode("read"), id && onSaid({ text: `Split ${c.id}: added ${id}.` }))} />
+          <fieldset className="board-fieldset" disabled={ro}>
+            <Split c={c} act={act} onDone={(id) => (setMode("read"), id && onSaid({ text: `Split ${c.id}: added ${id}.` }))} />
+          </fieldset>
         ) : (
           <>
-            <section>
-              <h3>{by ? `Proposed by ${by}` : "Your words"}</h3>
-              {c.body.trim() ? (
-                <div className="board-body">
-                  <Markdown remarkPlugins={[remarkGfm]}>{c.body}</Markdown>
-                </div>
-              ) : (
-                <p className="board-none">No words yet.</p>
+            {c.kind ? <div className="board-body board-report"><Markdown remarkPlugins={[remarkGfm]} components={{
+              img: ({ node: _node, ...image }) => <img {...image} loading="lazy" referrerPolicy="no-referrer" />,
+            }}>{c.body}</Markdown></div> : <CardBrief body={c.body} />}
+            <section className="board-sheet-verification">
+              <h3>Done when</h3>
+              {c.acceptance.length ? <Verification c={c} runs={runs} chef={chef} act={act} /> : (
+                <p className="board-none">{proposed.length ? "No approved checks yet." : "No checks yet."}</p>
               )}
+              <fieldset className="board-fieldset" disabled={ro}>
+                {proposed.length > 0 && (
+                  <>
+                    <h4 className="board-proposed-title">{proposed.length} proposed {proposed.length === 1 ? "check" : "checks"}</h4>
+                    <ul className="board-checks">
+                      {proposed.map((s) => (
+                        <Suggested key={s.id} s={s} chef={chef} act={act} />
+                      ))}
+                    </ul>
+                  </>
+                )}
+                <AddCheck act={act} chef={chef} />
+              </fieldset>
             </section>
-            <section>
-              <h3>Verification</h3>
-              <Verification c={c} runs={runs} chef={chef} act={act} />
-              {proposed.length > 0 && (
-                <>
-                  <h4>{proposed.length === 1 ? "A check" : `${proposed.length} checks`} proposed for you to approve</h4>
-                  <ul className="board-checks">
-                    {proposed.map((s) => (
-                      <Suggested key={s.id} s={s} chef={chef} act={act} />
-                    ))}
-                  </ul>
-                </>
-              )}
-              {!c.acceptance.length && !proposed.length && <p className="board-none">No checks yet. An agent proposes them for you to approve; a card needs one before it is Ready.</p>}
-              <AddCheck act={act} chef={chef} />
-            </section>
-            <section>
-              <h3>Priority</h3>
-              <p className="board-sizes" role="group" aria-label="Priority">
-                {PRIORITIES.map((p) => (
-                  <button key={p} type="button" className="btn small" aria-pressed={c.priority === p} onClick={() => act("priority", { priority: c.priority === p ? null : p })}>
-                    <span>{p}</span>
-                  </button>
-                ))}
-                {!c.priority && priorityOf(c) && <span className="board-meta">Proposed: {priorityOf(c)!.p}</span>}
+            {!c.kind && <CardDescription body={c.body} />}
+            <details className="board-reading-disclosure board-properties">
+              <summary>Card properties</summary>
+              <p className="board-meta board-sheet-meta">
+                <span>Area: {c.area}</span>
+                <span>Owner: {c.owner}</span>
+                <CardAssignee card={c} prefix={by ? "Proposed by " : "Assigned to "} />
               </p>
-            </section>
-            <Size c={c} chef={chef} act={act} />
+              <fieldset className="board-fieldset" disabled={ro}>
+                <h3>Priority</h3>
+                <p className="board-sizes" role="group" aria-label="Priority">
+                  {PRIORITIES.map((p) => (
+                    <button key={p} type="button" className="btn small" aria-pressed={c.priority === p} onClick={() => act("priority", { priority: c.priority === p ? null : p })}>
+                      <span>{p}</span>
+                    </button>
+                  ))}
+                </p>
+                <Size c={c} chef={chef} act={act} />
+              </fieldset>
+            </details>
             {c.suggestions.some((x) => x.kind !== "check") && (
               <section>
-                <h3>Suggestions</h3>
+                <h3 className="board-suggestions-title">Suggestions</h3>
                 <ul className="board-asks">
                   {c.suggestions
                     .filter((x) => x.kind !== "check")
@@ -1325,52 +1054,40 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid }: SheetProps) {
                           {x.state !== "open" && `. ${cap(x.state)}.`}
                         </p>
                         {x.state === "open" && (
-                          <p className="board-actions">
+                          <fieldset className="board-fieldset board-actions" disabled={ro}>
                             <button type="button" className="btn small primary" onClick={() => act("decide", { suggestion: x.id, state: "accepted" })}>
                               <span>Accept</span>
                             </button>
                             <button type="button" className="btn small" onClick={() => act("decide", { suggestion: x.id, state: "rejected" })}>
                               <span>Reject</span>
                             </button>
-                          </p>
+                          </fieldset>
                         )}
                       </li>
                     ))}
                 </ul>
               </section>
             )}
-            <section>
-              <h3>Log</h3>
-              <ul className="board-log">
-                {c.log.map((l, n) => (
-                  <li key={n}>
-                    <Age since={Date.parse(l.at)} /> <strong>{l.by === chef ? "You" : l.by}</strong> {plainLog(l.text)}
-                  </li>
-                ))}
-              </ul>
-            </section>
+            {related}
+            <CardHistory key={c.id} log={c.log} chef={chef} />
           </>
         )}
-        </fieldset>
-        </div>
-        <footer className="board-actions">
+        </ScrollPane>
+        <footer className="board-actions" hidden={ro}>
           {mode === "read" && (
             <fieldset className="board-fieldset" disabled={ro}>
-              {back && (
-                <button type="button" className="btn small" onClick={() => onMove(c, back)}>
-                  <span>Back to {LANE_NAMES[back]}</span>
+              {c.status === "idea" && !c.approvedAt && !c.archived && <button type="button" className="btn small primary board-approve" onClick={approveIdea}><span>Approve idea</span></button>}
+              {forward && (
+                <button
+                  type="button"
+                  className={`btn small${forward === "done" ? " primary board-mark-done" : ""}`}
+                  disabled={!!blocked}
+                  title={blocked ?? undefined}
+                  onClick={() => onMove(c, forward)}
+                >
+                  <span>{forward === "done" ? "Mark Done" : `Move to ${LANE_NAMES[forward]}`}</span>
                 </button>
               )}
-              {/* On an idea, the way on is the chef's approval: his proposed checks accepted and Ready, in one step. */}
-              <button
-                type="button"
-                className="btn small primary"
-                disabled={!on || !!blocked}
-                data-tip={blocked ?? undefined}
-                onClick={async () => (c.status === "idea" ? (await act("approve", {})).ok && onSaid({ text: approved(c) }) : onMove(c, on))}
-              >
-                <span>{c.status === "idea" ? (proposed.length ? `Approve: accept the ${proposed.length === 1 ? "check" : `${proposed.length} checks`} and move to Ready` : "Approve: move to Ready") : on ? `On to ${LANE_NAMES[on]}` : "Last lane"}</span>
-              </button>
               <button type="button" className="btn small ghost" onClick={() => setMode("edit")}>
                 <span>Edit words</span>
               </button>
@@ -1379,12 +1096,8 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid }: SheetProps) {
               </button>
             </fieldset>
           )}
-          <button type="button" className="btn small ghost board-close" onClick={() => ref.current?.close()}>
-            <span>Close</span>
-          </button>
         </footer>
-      </div>
-    </dialog>
+    </WorkSheet>
   );
 }
 
@@ -1413,8 +1126,8 @@ function Why({ value, onChange }: { value: string; onChange: (why: string) => vo
 }
 
 function Verification({ c, runs, chef, act }: { c: Card; runs?: VerificationRuns; chef: string; act: Act }) {
-  const { looks, finished, outcome, tone } = verificationOf(c, runs);
-  if (!c.acceptance.length) return null;
+  const ro = useContext(ReadOnly);
+  const { looks, passed: count, outcome, tone } = verificationOf(c, runs);
   const checks = c.acceptance.map((i) => {
     const published = publishedCheck(c, i, runs);
     return { i, state: checkState(i, published?.state, looks), detail: published?.detail };
@@ -1422,16 +1135,17 @@ function Verification({ c, runs, chef, act }: { c: Card; runs?: VerificationRuns
   return (
     <>
       <div className="board-verification" role="status" data-state={tone}>
-        <div><strong>{outcome}</strong><span className="board-meta">{finished} of {checks.length} checks finished</span></div>
+        <div>{outcome && <strong>{outcome}</strong>}<span className="board-meta">{count} of {checks.length} checks passed</span></div>
         <div className="board-verification-meter" aria-hidden="true">
           {checks.map(({ i, state }) => <span key={i.id} data-state={state} />)}
         </div>
       </div>
       <ul className="board-checks board-verification-checks">
-        {checks.map(({ i, state, detail }) => (
-          <li key={i.id} className="board-check">
+        {checks.map(({ i, state, detail }, n) => (
+          <li key={i.id} className={`board-check${looks > 0 && i.how === "look" && i.verified?.result !== "pass" ? " board-look-due" : ""}`}>
             <details>
               <summary>
+                <span className="board-check-number">{n + 1}</span>
                 <strong>{i.text}</strong>
                 <span className="board-check-state" data-state={state}>{CHECK_WORD[state]}</span>
               </summary>
@@ -1441,7 +1155,10 @@ function Verification({ c, runs, chef, act }: { c: Card; runs?: VerificationRuns
                 {i.claim && (
                   <p className="board-agent">
                     {i.claim.by} says it {i.claim.result === "pass" ? "passes" : "fails"}, <Age since={Date.parse(i.claim.at)} />
-                    {i.claim.note && `: ${i.claim.note}`}. Evidence: <code>{i.claim.evidence}</code>
+                    {i.claim.note && `: ${i.claim.note}`}. Evidence:{" "}
+                    {/^https?:\/\//i.test(i.claim.evidence) ? (
+                      <a href={i.claim.evidence} target="_blank" rel="noreferrer">{i.claim.evidence}</a>
+                    ) : <code>{i.claim.evidence}</code>}
                   </p>
                 )}
                 {i.verified && (
@@ -1452,7 +1169,9 @@ function Verification({ c, runs, chef, act }: { c: Card; runs?: VerificationRuns
                 )}
               </div>
             </details>
-            {looks > 0 && i.how === "look" && i.verified?.result !== "pass" && <LookVerdict item={i.id} act={act} />}
+            {looks > 0 && i.how === "look" && i.verified?.result !== "pass" && (
+              <fieldset className="board-fieldset" disabled={ro}><LookVerdict item={i.id} act={act} /></fieldset>
+            )}
           </li>
         ))}
       </ul>
@@ -1479,7 +1198,7 @@ function LookVerdict({ item, act }: { item: string; act: Act }) {
     }}>
       <label className="field">
         <span className="lbl">Failure note</span>
-        <span className="wrap"><input required value={note} onChange={(e) => setNote(e.target.value)} /></span>
+        <span className="wrap"><input required maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} /></span>
       </label>
       <div className="board-actions">
         <button type="submit" className="btn small primary" disabled={!note.trim()}><span>Record failure</span></button>
@@ -1646,11 +1365,6 @@ function AddCheck({ act, chef }: { act: Act; chef: string }) {
   );
 }
 
-/** What the board says when the chef approves an idea: its proposed checks became his and it went Ready. */
-function approved(c: Card) {
-  const n = suggestedChecks(c).length;
-  return `Approved ${c.id}: ${n ? `accepted ${n === 1 ? "its proposed check" : `its ${n} proposed checks`} and ` : ""}moved it to Ready.`;
-}
 
 function EditWords({ c, act, onDone }: { c: Card; act: Act; onDone: () => void }) {
   const [title, setTitle] = useState(c.title);

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { Card } from "../../core/cards";
 import type { Board } from "./index";
 import BoardView from "./view";
-import { findWorkItems, indexWork, WorkInspector, WorkTree } from "./work-items-view";
+import { findWorkItems, indexWork, WorkItemHeader, WorkItemsPanel, WorkTree } from "./work-items-view";
 import type { WorkMenu } from "./work-items";
 
 const at = Date.parse("2026-11-30T12:00:00Z");
@@ -76,21 +76,28 @@ describe("board view", () => {
   const html = renderToStaticMarkup(<BoardView section={section} write={async () => ({ ok: true })} />);
   const faces = html.match(/<li class="board-card[^"]*"[^>]*>.*?<\/li>/g)!;
 
-  it("draws Waiting on you above five lanes, Done behind its toggle, and no list", () => {
+  it("shows Waiting on you and all five Kanban lanes on first visit", () => {
     expect(html.indexOf("Waiting on you")).toBeLessThan(html.indexOf('id="board-idea"'));
-    for (const [lane, name, n] of [["idea", "Ideas", 1], ["ready", "Ready", 0], ["doing", "Doing", 0], ["review", "Review", 1]] as const) expect(html).toContain(`id="board-${lane}">${name} <span class="count">${n}</span>`);
-    expect(html).not.toContain('id="board-done"');
-    expect(html).not.toContain("board-list");
-    // Compact on, Done and List off, as the board first opens.
-    const toggles = [...html.matchAll(/aria-pressed="(true|false)"><svg.*?<\/svg> ([A-Za-z ]+)</g)].map((m) => [m[2], m[1]]);
-    expect(toggles).toEqual([["Needs me", "false"], ["Archived", "false"], ["Compact", "true"], ["Done", "false"], ["List", "false"]]);
+    for (const [lane, name, n] of [["idea", "Ideas", 1], ["ready", "Ready", 0], ["doing", "Doing", 0], ["review", "Review", 1], ["done", "Done", 1]] as const) {
+      expect(html).toContain(`id="board-${lane}">${name} <span class="count">${n}</span>`);
+    }
+    expect(laneOf(html, "done")).toContain("Saved");
+    expect(html).not.toContain("board-card-list");
+  });
+
+  it.each(["anthropic/claude-opus-5-5", "openai-codex/gpt-6.2-sol"])("shows the cook role and keeps Chip and %s in its tooltip", (agentModel) => {
+    const page = renderToStaticMarkup(<BoardView section={{ ...section, cards: [{ ...review, agent: "Chip", agentModel }] }} write={async () => ({ ok: true })} />);
+    const lane = laneOf(page, "review");
+    expect(lane).toContain('alt="Chipolata"');
+    expect(lane).toContain(">Cook</span>");
+    expect(lane).toContain(`data-tip="Chip · ${agentModel}"`);
   });
 
   it("keeps an archived card off the lanes and out of Waiting on you until the archive is shown", () => {
     const put: Card = { ...review, id: "PS-8", title: "Put away", archived: "2026-11-30T11:30:00Z" };
     const page = renderToStaticMarkup(<BoardView section={{ ...section, cards: [put, base] }} write={async () => ({ ok: true })} />);
     expect(page).not.toContain('data-id="PS-8"');
-    expect(page).toContain("Nothing waits on you");
+    expect(page).toContain("Nothing needs you");
   });
 
   it("counts automatic passes on the tile before the reviewed candidate lands", () => {
@@ -101,30 +108,24 @@ describe("board view", () => {
     } }} write={async () => ({ ok: true })} />), "review");
     expect(withRun(command)).toContain("1 of 1 checks passed");
     expect(withRun(command)).toContain("Awaiting landing");
-    expect(withRun(command)).not.toContain("Ready for Done");
+    expect(withRun(command)).not.toContain("Ready for you to mark Done");
     expect(withRun("old test command")).toContain("0 of 1 checks passed");
   });
 
-  it("marks the card back for review in its lane, and says in the strip what it wants, without drawing it twice", () => {
-    const [lane, twice] = faces.filter((c) => c.includes('data-id="PS-5"'));
-    expect(twice).toBeUndefined();
-    expect(lane).toContain('class="board-card sk needs"');
-    expect(html).toContain('<p class="board-todo">Sign off 1 check.</p>');
-    expect(html.replaceAll("<!-- -->", "")).toContain('<b>1 check to sign off</b> Accents <code class="board-id">PS-5</code>');
-    expect(lane).toContain("1 for you");
-    expect(lane).toContain("Checks <b>1/2</b>");
-    // Its cook is named for it, so the live line is the cook's.
-    expect(lane).toContain("<b>Live</b> its cook is stuck: fix the table (1 of 2)");
+  it("uses a complete card face for a decision without losing it from its lane", () => {
+    const copies = faces.filter((c) => c.includes('data-id="PS-5"'));
+    expect(copies).toHaveLength(2);
+    expect(copies[0]).toContain("1 check to sign off");
+    for (const card of copies) {
+      expect(card).toContain("Accents");
+      expect(card).toContain("1 of 2 checks passed");
+      expect(card).toContain("Stuck: fix the table");
+      expect(card).toContain('aria-label="Move to column: Review"');
+      expect(card).toContain('aria-label="PS-5 more"');
+    }
     const idea = faces.find((c) => c.includes('data-id="PS-1"'))!;
-    expect(idea).toContain('class="board-card sk"');
     expect(idea).toContain("No checks yet");
     expect(idea).toContain("Idea with &lt;b&gt;tags&lt;/b&gt;");
-  });
-
-  it("puts Review tile lane controls beside the priority without repeating the work kind", () => {
-    const lane = laneOf(html, "review");
-    expect(lane).toMatch(/class="board-pri"[^>]*>P0<\/span><span class="board-controls">/);
-    expect(lane).not.toContain('class="board-lane-name">Card</span>');
   });
 
   it("shows an independent failure on the tile without asking the chef to move it to Done", () => {
@@ -135,19 +136,16 @@ describe("board view", () => {
       verification: { [card.id]: { card: card.id, slice: "PS5", commit: "c".repeat(40), checks: { a1: { command: command.command, state: "failed", detail: "Fixture mismatched" } } } },
     }} write={async () => ({ ok: true })} />);
     expect(laneOf(page, "review")).toContain("A check failed");
-    expect(page).toContain("Nothing waits on you");
-    expect(page).not.toContain("Ready for Done");
+    expect(page).toContain("Nothing needs you");
+    expect(page).not.toContain("Ready for you to mark Done");
   });
 
   it("says a card's suggested checks wait on the chef, never that it has no checks", () => {
     const check = (id: string) => ({ id, by: "executive chef", at: "2026-11-30T10:00:00Z", kind: "check" as const, text: "t", state: "open" as const });
     const proposed: Card = { ...base, id: "KT-1", agent: "executive chef", suggestions: [check("s1"), check("s2"), { ...check("s3"), state: "rejected" }] };
     const page = renderToStaticMarkup(<BoardView section={{ ...section, cards: [proposed] }} write={async () => ({ ok: true })} />);
-    const lane = page.match(/<li class="board-card[^"]*"[^>]*>.*?<\/li>/g)!.at(-1)!;
-    // Counted in its "n for you", which names them; the face does not say them twice.
-    expect(lane).toContain("2 for you");
-    expect(lane).toContain('data-tip="2 checks to accept"');
-    expect(lane).not.toContain("board-progress");
+    const lane = laneOf(page, "idea")!;
+    expect(page).toContain('class="board-decision-word">2 checks to accept');
     expect(lane).not.toContain("No checks yet");
   });
 
@@ -190,7 +188,8 @@ describe("board work items", () => {
     expect(laneOf(page, "review")).not.toContain('data-id="MP001"');
     expect(laneOf(page, "review")).toContain('data-id="PS-5"');
     const waiting = page.match(/id="board-waiting"([\s\S]*?)<\/section>/)?.[1] ?? "";
-    expect(waiting.replaceAll("<!-- -->", "")).toContain("<b>Approve implementation plan</b> Repeatable workflows");
+    expect(waiting).toContain("Approve implementation plan");
+    expect(waiting).toContain('href="#board/MP001"');
     expect(waiting).not.toMatch(/MP002|MP003/);
   });
 
@@ -203,7 +202,7 @@ describe("board work items", () => {
     expect(doing).toContain('data-id="PS-5"');
     expect(doing).toContain('Menu <a href="#board/MP001">MP001</a>');
     expect(page).not.toContain('data-id="PS-1"');
-    expect(page).toContain("Nothing waits on you");
+    expect(page).toContain("Nothing needs you");
   });
 
   it("keeps a slice blocker visible on its active card after the cook stops", () => {
@@ -231,9 +230,11 @@ describe("board work items", () => {
 
   it("groups declared slices for an upcoming card without exposing live card actions", () => {
     const work = indexWork([{ ...menu, approved: true }], []);
-    const page = renderToStaticMarkup(<WorkInspector item={work.byId.get("PS-5")!} line={section.line} titleRef={null} onClose={() => {}} onChecks={() => {}} />);
+    const item = work.byId.get("PS-5")!;
+    const page = renderToStaticMarkup(<><WorkItemHeader item={item} onClose={() => {}} /><WorkItemsPanel item={item} line={section.line} /></>);
     expect(page).toContain('href="#board/MP001"');
     expect(page).toMatch(/<h4>Bun<\/h4>.*?Freeze the setup.*?<h4>Go<\/h4>.*?Build the executable/);
-    expect(page).not.toContain("Open card checks and actions");
+    expect(page).toContain("This card has not been published.");
+    expect(page).not.toContain("Done when");
   });
 });

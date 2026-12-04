@@ -1,0 +1,54 @@
+.dash .board-change-history { min-width: 0; }
+.dash .board-change-toggle { margin: .15rem 0 .5rem; }
+.dash .board-paper .board-change-history h3 { margin: .8rem 0 .25rem; color: var(--secondary); font: 600 .8rem var(--font); }
+.dash .board-change-list { list-style: none; margin: 0; padding: 0; }
+.dash .board-change-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .65rem;
+  margin: 0;
+  padding: .55rem 0;
+  border-bottom: 1px solid var(--hairline);
+  overflow-wrap: anywhere;
+}
+.dash .board-change-list > li::before,
+:root[data-scheme="sketchbook"] .dash .board-change-list > li::after { content: none; }
+.dash .board-change-content { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: .25rem .6rem; }
+.dash .board-change-content > :is(.board-change-heading, .board-change-summary, details[open]) { grid-column: 1 / -1; }
+.dash .board-change-heading, .dash .board-change-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .22rem .45rem; }
+.dash .board-change-heading { font-size: .9rem; }
+.dash .board-change-id { color: var(--secondary); font-size: .76rem; font-weight: 600; }
+.dash .board-change-badge {
+  padding: .1rem .38rem;
+  border: 1px solid color-mix(in srgb, var(--change-tone, var(--secondary)) 42%, transparent);
+  border-radius: .4rem;
+  background: color-mix(in srgb, var(--change-tone, var(--secondary)) 11%, var(--inset));
+  color: var(--change-tone, var(--secondary));
+  font-size: .73rem;
+  font-weight: 700;
+}
+.dash .board-change-badge[data-event="Move"] { --change-tone: var(--accent); --change-paper: var(--sky); }
+.dash .board-change-badge:is([data-event="Verification"], [data-event="Created"]) { --change-tone: var(--success); --change-paper: var(--mint); }
+.dash .board-change-badge:is([data-event="Archive"], [data-event="Undid"]) { --change-tone: var(--destructive); --change-paper: var(--rose); }
+.dash .board-change-badge:is([data-event="Restore"], [data-event="Put back"], [data-event="Assignment"]) { --change-tone: var(--snap); --change-paper: var(--lilac); }
+.dash .board-change-badge:is([data-event="Edit"], [data-event="Suggestion"], [data-event="Split"], [data-event="Merge"]) { --change-tone: var(--warning); --change-paper: var(--lemon); }
+.dash .board-change-summary { margin: 0; font-size: .86rem; line-height: 1.4; }
+.dash :is(.board-change-meta, .board-change-detail, .board-change-action) { color: var(--secondary); font-size: .78rem; }
+.dash .board-change-action { white-space: nowrap; }
+.dash .board-change-detail > summary { width: fit-content; cursor: pointer; }
+.dash .board-change-detail > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dash .board-change-detail > time { display: block; margin-top: .3rem; }
+.dash .board-change-detail :is(p, dl) { margin: .25rem 0 0; color: var(--primary); white-space: pre-wrap; }
+.dash .board-change-detail dt { font-weight: 600; }
+.dash .board-change-detail dd { margin: 0 0 .25rem; }
+.dash .board-change-detail pre { margin: .15rem 0 .4rem; padding: .4rem .5rem; border: 1px solid var(--edge); border-radius: .4rem; background: var(--inset); white-space: pre-wrap; overflow-wrap: anywhere; font: .75rem/1.5 var(--mono); }
+.dash .board-paper .board-change-detail pre code { display: block; border: 0; border-radius: 0; padding: 0; box-shadow: none; background: none; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dash .board-change-detail pre code::before, .dash .board-change-detail pre code::after { content: none; }
+:root[data-scheme="sketchbook"] .dash .board-change-list > li { border-bottom: 1px dashed var(--ink-faint); }
+:root[data-scheme="sketchbook"] .dash .board-change-badge {
+  border-color: var(--ink);
+  border-radius: 8px 7px 9px 6px;
+  background: var(--change-paper, var(--paper-shade));
+  color: var(--ink-on-pastel);
+}

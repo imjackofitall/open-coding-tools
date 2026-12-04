@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { type Card, CONFIDENCES, cardsCommand, PRIORITIES, parseCard, readDeck, STATUSES, serialiseCard } from "./index.ts";
+import { apply, type Card, CONFIDENCES, cardsCommand, PRIORITIES, parseCard, readDeck, STATUSES, serialiseCard } from "./index.ts";
 
 // The cards jstack's Python CLI writes and round-trips too (jstack/cli/fixtures/README.md).
 const kitchen = fileURLToPath(new URL("../../../cli/fixtures/kitchen/", import.meta.url));
@@ -84,6 +84,15 @@ function anyCard(n: number, rand: () => number, text: () => string): Card {
 }
 
 describe("card format", () => {
+  it("keeps the runtime separate from the model and clears both when the assignment is reset", () => {
+    const done = card({ status: "done", agent: "cook", agentRuntime: "omp", agentModel: "openai-codex/gpt-6.2-sol" });
+    const result = parseCard(serialiseCard(done), done.file);
+    expect(result).toEqual({ ok: true, card: done });
+    const reset = apply(done, { do: "move", to: "idea" }, { kind: "human", name: "Ben" }, done.updated);
+    expect(reset).not.toHaveProperty("agentModel");
+    expect(reset).not.toHaveProperty("agentRuntime");
+  });
+
   it("CARD-6 any card, written, reads back and writes again byte for byte", () => {
     // The cards jstack's Python CLI wrote: read and written, they are the same file.
     expect(fixtures.length).toBeGreaterThanOrEqual(2);

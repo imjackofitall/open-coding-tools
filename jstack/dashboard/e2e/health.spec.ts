@@ -1,12 +1,19 @@
 // The OCT display on a throwaway kitchen, using real cards, trail rows and measure.ts output.
-import { expect as baseExpect, test } from "@playwright/test";
+import { expect as baseExpect, test, type Page } from "@playwright/test";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 
-test("the health tab opens first with a verdict line, at least six numbers with arrows and what needs the chef on one screen", async ({ page }) => {
-  await page.setViewportSize({ width: 2088, height: 1680 });
+async function openHealth(page: Page) {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Health");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+  const region = page.getByRole("region", { name: "Health", exact: true });
+  await region.locator("summary").filter({ hasText: /^open-coding-tools (is working|needs you)/ }).click();
+  await expect(region.locator(".health-verdict")).toBeVisible();
+}
+
+test("Overview opens first and exposes the Health verdict, measures and executive chef’s work", async ({ page }) => {
+  await page.setViewportSize({ width: 2088, height: 1680 });
+  await openHealth(page);
   await expect(page.locator(".health-verdict")).toHaveText(/^open-coding-tools (is working|needs you)/);
   expect(await page.locator("[data-metric]").count()).toBeGreaterThanOrEqual(6);
   await expect(page.locator('[data-metric="chef_corrections"]')).toHaveAttribute("data-trend", "better");
@@ -19,7 +26,7 @@ test("the health tab opens first with a verdict line, at least six numbers with 
 });
 
 test("start to finish compares median hours from the real measurement, not the number of landings", async ({ page }) => {
-  await page.goto("/");
+  await openHealth(page);
   const finish = page.getByRole("region", { name: "Start to finish per task" });
   const hours = finish.getByRole("listitem").filter({ hasText: "Ready to landed" });
   await expect(hours).toContainText("5 h");
@@ -30,14 +37,14 @@ test("start to finish compares median hours from the real measurement, not the n
 
 test("specific asks are visible next to the verdict and before the metrics", async ({ page }) => {
   await page.setViewportSize({ width: 2088, height: 1680 });
-  await page.goto("/");
+  await openHealth(page);
   const ask = page.getByRole("listitem").filter({ hasText: "Review checks that failed after the cook’s pass" });
   await expect(ask).toBeInViewport({ ratio: 1 });
   expect((await ask.boundingBox())!.y).toBeLessThan((await page.getByRole("heading", { name: "Start to finish per task" }).boundingBox())!.y);
 });
 
 test("counts are in plain words and the commit range explains why it has no trend", async ({ page }) => {
-  await page.goto("/");
+  await openHealth(page);
   await expect(page.getByText("1 check failed after the cook’s pass", { exact: true })).toBeVisible();
   await expect(page.getByText("50% of landed cards needed rework", { exact: true })).toBeVisible();
   await expect(page.getByText("No comparison: some commits can’t be attributed.", { exact: true })).toBeVisible();
@@ -46,25 +53,51 @@ test("counts are in plain words and the commit range explains why it has no tren
 test("Board expands the selected card's look evidence without leaving the card", async ({ page }) => {
   await page.goto("/#board/X-1");
   const card = page.getByRole("dialog", { name: "Task 1" });
-  await expect(card.getByRole("heading", { name: "Verification" })).toBeVisible();
-  await expect(card.getByText("0 of 1 checks finished")).toBeVisible();
+  await expect(card.getByRole("heading", { name: "Done when" })).toBeVisible();
+  await expect(card.getByText("0 of 1 checks passed")).toBeVisible();
   const evidence = card.getByText("work/faults.tsv", { exact: true });
   await expect(evidence).toBeHidden();
   await card.getByText("The same check", { exact: true }).click();
   await expect(evidence).toBeVisible();
-  await expect(card.getByRole("button", { name: "On to Done" })).toBeDisabled();
+  await card.getByRole("button", { name: /Move to column/ }).click();
+  await expect(card.getByRole("menuitemradio", { name: /^Done/ })).toBeDisabled();
   await expect(page).toHaveURL(/#board\/X-1$/);
 });
 
-test("the sidebar leads with Health, Board and Verify without dropping existing tabs", async ({ page }) => {
-  await page.goto("/");
-  const names = page.getByRole("navigation", { name: "Modules" }).locator(".name");
-  await expect(names).toHaveText(["Health", "Board", "Verify", "Overview", "Trail", "Faults", "Git", "DORA", "Machine"]);
+test("the rail and phone drawer share configured shortcuts and old Health links open Overview", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 540 });
+  await page.goto("/#health");
+  await expect(page).toHaveURL(/#overview$/);
+  const nav = page.getByRole("navigation", { name: "Modules" });
+  const rows = nav.getByRole("link");
+  await expect(rows.locator(".name")).toHaveText(["Overview", "Board", "Verify", "Trail", "Faults", "Git", "DORA", "Machine"]);
+  await expect(rows.locator(".key")).toHaveText(["1", "2", "3", "5", "6", "7", "8", "9"]);
+  expect((await nav.boundingBox())!.y + (await nav.boundingBox())!.height).toBeCloseTo(540, 0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const opener = page.getByRole("button", { name: "Modules", exact: true });
+  await expect(nav).toBeHidden();
+  await opener.click();
+  await expect(rows.locator(".key")).toHaveText(["1", "2", "3", "5", "6", "7", "8", "9"]);
+  const search = nav.getByRole("searchbox", { name: "Search modules" });
+  await expect(search).toBeFocused();
+  await page.keyboard.press("2");
+  await expect(search).toHaveValue("2");
+  await expect(page).toHaveURL(/#overview$/);
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+  await expect(nav).toBeHidden();
+  await page.keyboard.press("4");
+  await expect(page).toHaveURL(/#overview$/);
+  await page.keyboard.press("5");
+  await expect(page).toHaveURL(/#trail$/);
 });
 
 test("Health actions fit the paper on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await openHealth(page);
   const asks = page.locator(".health-needs li");
   await expect(asks.first()).toBeVisible();
   const right = await page.locator("main .sheet").evaluate((el) => el.getBoundingClientRect().right);
@@ -77,7 +110,7 @@ test("Health actions fit the paper on a phone", async ({ page }) => {
 test("Board shows the full Before and After comparison without sideways scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 2088, height: 1600 });
   await page.goto("/#board");
-  // The numbers are folded under Work in progress since the approved Board change (89a8f5e); open them first.
+  await page.locator(".board-kitchen-disclosure > summary").click();
   const side = page.getByRole("complementary", { name: "Work in progress" });
   await side.getByText("Today’s numbers", { exact: true }).click();
   const table = side.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "After", exact: true }) });

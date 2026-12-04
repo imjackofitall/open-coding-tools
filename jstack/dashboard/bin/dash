@@ -267,7 +267,8 @@ function served(c) {
  *  that kitchen/jstack.lock names. In open-coding-tools the workspace already links it. */
 function design() {
   for (let dir = DIR; dir !== path.dirname(dir); dir = path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, "node_modules", "@open-coding-tools", "design"))) return;
+    const kit = path.join(dir, "node_modules", "@open-coding-tools", "design", "kit");
+    if (fs.existsSync(path.join(kit, "agents.ts")) && fs.existsSync(path.join(kit, "chipolata.svg"))) return;
   }
   const lockFile = path.join(DIR, "..", "kitchen", "jstack.lock");
   let from;
@@ -279,7 +280,7 @@ function design() {
   const src = path.resolve(DIR, "..", from, "..", "packages", "design");
   if (!fs.existsSync(path.join(src, "package.json"))) fail(`no design package at ${src}`, `ls ${path.dirname(src)}`);
   const dest = path.join(DIR, "node_modules", "@open-coding-tools", "design");
-  for (const part of ["package.json", "css", "fonts", "js"]) fs.cpSync(path.join(src, part), path.join(dest, part), { recursive: true });
+  for (const part of ["package.json", "css", "fonts", "js", "kit"]) fs.cpSync(path.join(src, part), path.join(dest, part), { recursive: true, dereference: part === "kit" });
   console.log(`copied ${src} to ${dest}`);
 }
 

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitCard, newSeed, publicOf, writeOwnerPublic } from "../dashboard/core/cards/proof.ts";
 import { Refused } from "../dashboard/core/cards/rules.ts";
-import { change } from "../dashboard/core/cards/store.ts";
+import { change, loadCard } from "../dashboard/core/cards/store.ts";
 
 const HOOKS = fileURLToPath(new URL(".", import.meta.url));
 const FIXTURES = fileURLToPath(new URL("../cli/fixtures/kitchen/", import.meta.url));
@@ -63,6 +63,15 @@ test("GATE-8 a move to ready without the owner key is refused", async () => {
   const before = [head(), text()];
   // An agent that calls the card library as a human gets the card key's proof, but not the owner's signature.
   await assert.rejects(change(k, "PS-13", { do: "move", to: "ready" }, ben), (e: Error) => e instanceof Refused && /only the human does that/.test(e.message));
+  assert.deepEqual([head(), text()], before);
+});
+
+test("GATE-8 approval needs owner proof even when the idea remains in the same lane and ownership", async () => {
+  const seed = newSeed();
+  writeOwnerPublic(k, publicOf(seed)!);
+  const { owner } = await loadCard(k, "PS-13");
+  const before = [head(), text()];
+  await assert.rejects(change(k, "PS-13", { do: "approve" }, { kind: "human", name: owner }), /changes whether the idea is approved/);
   assert.deepEqual([head(), text()], before);
 });
 
@@ -157,7 +166,7 @@ test("CARD-1 a write lands as one commit of the card, with its proof", async () 
   assert.equal(git("diff", "--cached", "--name-only").stdout.trim(), "notes.md");
 });
 
-test("CARD-1 a write of several steps lands as one commit: an approval of five checks, an edit of title and words", async () => {
+test("CARD-1 approval and editing title and words each land as one signed commit", async () => {
   const seed = newSeed();
   writeOwnerPublic(k, publicOf(seed)!);
   const r = spawnSync(process.execPath, [JSTACK, "card", "suggest", "PS-13", ...five("An idle card shows nobody"), "--agent", "exec-chef", "--kitchen", k, "--json"], { encoding: "utf8" });
@@ -165,9 +174,10 @@ test("CARD-1 a write of several steps lands as one commit: an approval of five c
   let before = head();
   const c = await change(k, "PS-13", { do: "approve" }, ben, { owner: seed });
   assert.equal(git("rev-list", "--count", `${before}..HEAD`).stdout.trim(), "1");
-  assert.equal(subject(), "card: PS-13 approved, accepting s1 as a2, s2 as a3, s3 as a4, s4 as a5, s5 as a6; moved to ready; renumbered a1 as a7");
+  assert.equal(subject(), "card: PS-13 approved the idea");
   assert.match(git("log", "-1", "--format=%B").stdout, /^Card-Owner: /m);
-  assert.equal(c.status, "ready");
+  assert.equal(c.status, "idea");
+  assert.equal(c.suggestions.filter((s) => s.state === "open").length, 5);
   before = head();
   await change(k, "PS-13", [{ do: "edit", field: "title", was: c.title, to: "A new title" }, { do: "edit", field: "body", was: c.body, to: "New words.\n" }], ben, { owner: seed });
   assert.equal(git("rev-list", "--count", `${before}..HEAD`).stdout.trim(), "1");

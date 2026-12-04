@@ -53,13 +53,20 @@ export type Entry = { at: string; by: string; text: string };
  *  the actual can be set beside it later. */
 export type Estimate = { range: string; confidence: Confidence | null; why: string | null; by: string; at: string };
 /** `body`: the human's words after the front matter. `file`: the card's path, relative to the repo root. */
+export const CARD_KINDS = ["bug", "security"] as const;
+export type CardKind = typeof CARD_KINDS[number];
+
 export type Card = {
   id: string;
   title: string;
   area: string;
   status: Status;
+  kind?: CardKind;
+  approvedAt?: string;
   owner: string;
   agent: string | null;
+  agentModel?: string;
+  agentRuntime?: string;
   estimate: Estimate | null;
   priority: Priority | null;
   created: string;
@@ -80,7 +87,7 @@ export const ID = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/;
 class Bad extends Error {}
 type Obj = Record<string, unknown>;
 // `size` was the chef's S, M or L before cards carried an estimate: still read, never written.
-const KEYS = ["id", "title", "area", "status", "owner", "agent", "estimate", "size", "priority", "created", "updated", "archived", "acceptance", "suggestions", "log"];
+const KEYS = ["id", "title", "area", "status", "kind", "approvedAt", "owner", "agent", "agentModel", "agentRuntime", "estimate", "size", "priority", "created", "updated", "archived", "acceptance", "suggestions", "log"];
 
 function obj(v: unknown, at: string, keys: string[]): Obj {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Bad(`${at}: must be a map`);
@@ -169,8 +176,12 @@ function front(v: unknown): Omit<Card, "body" | "file"> {
     area: str(o, "area", ""),
     // Shaping was a lane once; refining now happens on the idea itself, so an old card reads as an idea.
     status: o.status === "shaping" ? "idea" : one(o, "status", "", STATUSES),
+    ...(o.kind === undefined ? {} : { kind: one(o, "kind", "", CARD_KINDS) }),
+    ...(o.approvedAt === undefined ? {} : { approvedAt: str(o, "approvedAt", "") }),
     owner: str(o, "owner", ""),
     agent: maybe(o, "agent", ""),
+    ...(o.agentModel === undefined ? {} : { agentModel: str(o, "agentModel", "") }),
+    ...(o.agentRuntime === undefined ? {} : { agentRuntime: str(o, "agentRuntime", "") }),
     estimate: estimate(o.estimate),
     // A card written before cards had a priority has none.
     priority: o.priority === null || o.priority === undefined ? null : one(o, "priority", "", PRIORITIES),
@@ -231,6 +242,10 @@ export function serialiseCard(c: Card): string {
   const e = c.estimate;
   const top =
     head(["id", "title", "area", "status", "owner", "agent"]) +
+    (c.kind === undefined ? "" : head(["kind"])) +
+    (c.approvedAt === undefined ? "" : head(["approvedAt"])) +
+    (c.agentModel === undefined ? "" : `agentModel: ${scalar(c.agentModel)}\n`) +
+    (c.agentRuntime === undefined ? "" : `agentRuntime: ${scalar(c.agentRuntime)}\n`) +
     `estimate:${e ? `\n  ${block([["range", e.range], ["confidence", e.confidence], ["why", e.why], ["by", e.by], ["at", e.at]], 2)}` : " null\n"}` +
     head(["priority", "created", "updated", "archived"]);
   const items = c.acceptance.map(

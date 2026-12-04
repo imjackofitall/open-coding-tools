@@ -118,8 +118,12 @@ export type DashConfig = {
   repo: { root: string; remote: string };
   port: number;
   design: { scheme: Scheme };
-  /** Module ids in sidebar order; keys 1 to 9 and 0 follow it. */
+  /** Module ids in sidebar order, including modules used as data sources. */
   modules: string[];
+  /** Stable single-digit shortcuts for top-level modules. If omitted, use sidebar order. */
+  navigation?: Readonly<Record<string, string>>;
+  /** Modules nested under Stack tools: 0 opens the group, then 1–9 select in this order. */
+  stackTools?: readonly string[];
   /** How generic modules read this kitchen, by module id. */
   adapters: Record<string, unknown>;
   github: { pollSeconds: number; hourlyCap: number };

@@ -36,6 +36,7 @@ const LIB = [path.join(HERE, "../dashboard/core/cards"), path.join(HERE, "../../
 
 type Card = {
   id: string; title: string; area: string; status: string; owner: string; agent: string | null; estimate: { range: string } | null;
+  agentModel?: string;
   created: string; updated: string; body: string; file: string;
   acceptance: { id: string; text: string; how: string; command: string | null; claim: { by: string } | null; verified: { result: string; by: string } | null }[];
   suggestions: { id: string; state: string }[];
@@ -272,7 +273,7 @@ function stale(k: Kitchen, days: number) {
     const age = (Date.now() - Date.parse(c.updated)) / 86_400_000;
     if (!["doing", "review"].includes(c.status) || !(age > days)) continue;
     const d = Math.floor(age);
-    rows.push({ id: c.id, status: c.status, agent: c.agent, owner: c.owner, updated: c.updated, days: d, path: `.plans/${a.name}/cards/${c.id}.md` });
+    rows.push({ id: c.id, status: c.status, agent: c.agent, agentModel: c.agentModel, owner: c.owner, updated: c.updated, days: d, path: `.plans/${a.name}/cards/${c.id}.md` });
     errors.push(
       c.status === "doing"
         ? { code: "stale", message: `${c.id} has been in doing for ${s(d, "day")} with no change`, fix: `${c.agent ?? "its agent"} logs on ${c.id} where it stands, or tells ${c.owner} it has stopped` }

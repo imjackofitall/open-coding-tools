@@ -6,7 +6,7 @@
 // built inside cardWrites and the store loads inside each run, so the page's build has no use for zod or fs.
 import { z } from "zod";
 import type { Written, WriteSpec } from "../contract.ts";
-import { type Card, ID, PRIORITIES, STATUSES } from "./card.ts";
+import { CARD_KINDS, type Card, ID, PRIORITIES, STATUSES } from "./card.ts";
 import { type Action, type Actor, Refused } from "./rules.ts";
 
 export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: string }): Record<string, WriteSpec> {
@@ -19,6 +19,13 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
   const result = z.enum(["pass", "fail"]);
   const note = line.nullable().optional();
   const words = z.object({ was: z.string(), to: z.string().max(100_000) });
+  const title = { area: z.string().max(60), title: line };
+  const reportText = z.string().trim().min(1).max(30_000);
+  const screenshot = z.string().max(2048).refine((link) => {
+    if (!URL.canParse(link)) return false;
+    const url = new URL(link);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
+  }, "Use an HTTP or HTTPS screenshot URL without credentials");
 
   // The reply carries the cards as written, so the page shows them at once, not at the stream's next tick.
   const done = async (run: () => Promise<Card | Card[]>): Promise<Written> => {
@@ -51,11 +58,18 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
 
   return {
     create: spec({
-      input: z.object({ area: z.string().max(60), title: line, body: z.string().max(100_000).optional() }),
+      input: z.union([
+        z.object({ ...title, kind: z.undefined().optional(), body: z.string().max(100_000).optional() }),
+        z.object({ ...title, kind: z.enum(CARD_KINDS), issue: reportText, fix: reportText, screenshots: z.array(screenshot).max(8) }),
+      ]),
       run: (input, { root, owner }) =>
         done(async () => {
           const { create } = await store();
-          return create(root, input, who, { dir, owner });
+          if (!input.kind) return create(root, input, who, { dir, owner });
+          const { area, title, kind, issue, fix, screenshots } = input;
+          const images = screenshots.map((link, index) => `![Screenshot ${index + 1}](<${new URL(link).href}>)`);
+          const body = `## Issue\n\n${issue}\n\n## Proposed fix\n\n${fix}${images.length ? `\n\n## Screenshots\n\n${images.join("\n\n")}` : ""}`;
+          return create(root, { area, title, kind, body }, who, { dir, owner });
         }),
     }),
     // Undo a card commit the board's History lists: each card back as it was, in one commit you sign.

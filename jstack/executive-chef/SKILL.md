@@ -75,8 +75,8 @@ check passed. Cooks only take, claim and hand back. Every card verb is a commit:
 - **Your verbs:** `card merge <into> <from>`, `card split <ID> --title … --words … [--keep …]`, `card edit <ID>
   [--title …] [--words …] [--check <a2|s3> --how command|test|look --command "<cmd>" [--why "<why no command can>"]]`,
   `card archive <ID> [--back]`, `card priority <ID> <P0-P3|none>`, `card size <ID>
-  <range>`, `card decide <ID> <s1> accept|reject`, `card move <ID> <lane>` (an idea to ready is approved, its
-  proposed checks accepted) and `card undo <commit>`, each with `--chef <you>`.
+  <range>`, `card decide <ID> <s1> accept|reject`, `card approve <ID>` (keeps it in Ideas and leaves checks alone),
+  `card move <ID> <lane>` (Ready needs an accepted check), and `card undo <commit>`, each with `--chef <you>`.
 
 - **Propose a card once, complete, in one command:** its words, slices, proposed priority, your estimate of its
   size, and five checks you thought up and researched, each with its metric on the card's face:

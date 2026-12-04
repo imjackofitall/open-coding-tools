@@ -4,9 +4,6 @@
    waits on the human says so with its apricot "n for you" chip, never a tinted fill, which reads as mud on a dark
    page. Layout only: no design-system edge, filter, font or colour is restyled. */
 
-/* No big page heading over the board, as makersketch has none: the side list already names the page, and the
-   heading stays for a screen reader. */
-.dash main:has(> .sheet .board-bar) > h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* The board fills the page, as makersketch's does: no sheet drawn round it, so its cards and the kitchen panel are
    the only frames on it, no frame sits inside another, and the lanes get the sheet's padding back. */
 .dash .sheet:has(.board-bar), :root[data-scheme="sketchbook"] .dash .sheet:has(.board-bar) { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
@@ -21,6 +18,7 @@
 :root[data-scheme="sketchbook"] .dash .board-group { color: var(--ink-soft); }
 .dash .board-group[aria-label="Make"] { margin-left: auto; }
 .dash .board-find { display: flex; flex: 1; align-items: center; gap: .45rem; min-width: 0; padding: .3rem .6rem; border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--panel); color: var(--secondary); }
+.dash .board-count { font-size: .8rem; white-space: nowrap; }
 :root[data-scheme="sketchbook"] .dash .board-find { border: 1.4px solid var(--ink); border-radius: 12px 14px 11px 13px; background: var(--paper-shade); color: var(--ink-soft); }
 .dash .board-find input { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: 500 .9rem var(--font); color: var(--primary); outline: none; }
 :root[data-scheme="sketchbook"] .dash .board-find input { font: 15px var(--body); color: var(--ink); }
@@ -41,7 +39,7 @@
 .dash .board-tool:disabled { opacity: .45; cursor: not-allowed; }
 .dash .board-tool.primary { background: var(--action); color: var(--onAction); border-color: transparent; }
 :root[data-scheme="sketchbook"] .dash .board-tool.primary { background: var(--sky); color: var(--ink-on-pastel); border-color: var(--ink); }
-.dash :is(.board-tool, .board-arrow, .board-for-you):focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+.dash :is(.board-tool, .board-for-you, .board-ask):focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; }
 .dash .board-link { padding: 0; border: 0; background: none; color: var(--secondary); font: 600 .82rem var(--font); text-decoration: underline; cursor: pointer; }
 .dash .board-said { min-height: 1.2rem; margin: 0 0 .6rem; font-size: .88rem; color: var(--secondary); }
 /* Nothing said yet: no gap between the bar and the board. */
@@ -64,44 +62,53 @@
 :root[data-scheme="sketchbook"] .dash .board-pop button { font: 14px var(--body); color: var(--ink); }
 .dash .board-pop button:is(:hover, :focus-visible) { background: var(--inset); outline: none; }
 :root[data-scheme="sketchbook"] .dash .board-pop button:is(:hover, :focus-visible) { background: var(--paper-shade); }
-.dash .board-pop button:disabled { opacity: .5; cursor: not-allowed; background: none; }
 .dash .board-pop button[aria-checked="true"] { font-weight: 700; }
 
-/* The lanes and the kitchen line side by side; the line drops under them on a narrow sheet. */
-.dash .board-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; align-items: start; }
-.dash .board-wrap.with-line { grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); }
-/* Below 1360 px the lanes need the room more than the panel does: it drops under them. */
-@media (max-width: 1359px) { .dash .board-wrap.with-line { grid-template-columns: minmax(0, 1fr); } }
-/* Beside the lanes, the panel ends at the window's foot and scrolls on its own (--side-max, set by the view). */
-@media (min-width: 1360px) { .dash .board-wrap.with-line .board-side { max-height: var(--side-max, none); overflow-y: auto; } }
-.dash .board-main { min-width: 0; container-type: inline-size; }
+.dash .board-viewport { display: flex; flex-direction: column; height: 100%; min-height: 0; container: board-layout / inline-size; }
+.dash .board-wrap { padding: .2rem .35rem 1rem; min-width: 0; }
+.dash .board-main { min-width: 0; }
+.dash .board-command-title { font: 800 1.5rem/1.15 var(--display, var(--font)); margin-right: .25rem; }
+.dash .board-options { position: relative; }
+.dash .board-options summary { list-style: none; cursor: pointer; }
+.dash .board-options-body { position: absolute; z-index: 1; inset: calc(100% + .4rem) auto auto 0; display: flex; flex-wrap: wrap; gap: .35rem; padding: .5rem; width: min(15rem, calc(100vw - 2rem)); background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
+.dash .board-menu-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dash .board-pop { max-width: min(13.5rem, calc(100vw - 16px)); }
+.dash .board-pop button { white-space: normal; overflow-wrap: anywhere; }
+.dash .board-pop button small { display: block; font-size: .72rem; color: var(--secondary); }
+.dash .board-stages { display: none; }
+.dash .board-kitchen-disclosure { margin-top: .85rem; }
+.dash .board-kitchen-disclosure summary { cursor: pointer; }
 
-/* Waiting on you: a heading, one sentence, and one line a card above the lanes, never a lane and never the cards'
-   faces again. The lines wrap into columns as wide as the board allows, none cut off at the edge. */
-.dash .board-strip { margin: 0 0 1.1rem; }
-.dash .board-strip h2 { display: flex; align-items: center; gap: .4rem; margin: 0 0 .4rem; font: 750 1.05rem/1.2 var(--font); }
-:root[data-scheme="sketchbook"] .dash .board-strip h2 { margin: 0 0 .4rem; font: 700 19px/1.2 var(--display); }
-.dash .board-todo { margin: 0 0 .5rem; font-weight: 600; }
-.dash .board-asks-list { list-style: none; margin: 0 0 .4rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: .4rem .8rem; }
-.dash .board-ask { display: block; width: 100%; padding: .35rem .55rem; border: 1px solid var(--edge); border-left: 4px solid var(--warning); border-radius: var(--radius-s); background: none; font: 500 .84rem/1.35 var(--font); color: var(--primary); text-align: left; cursor: pointer; }
-:root[data-scheme="sketchbook"] .dash .board-ask { border: 1.3px solid var(--ink); border-left: 5px solid var(--apricot); border-radius: 10px 12px 9px 11px; font: 14px/1.35 var(--body); color: var(--ink); }
-.dash .board-ask:is(:hover, :focus-visible) { background: var(--inset); outline: none; }
-:root[data-scheme="sketchbook"] .dash .board-ask:is(:hover, :focus-visible) { background: var(--paper-shade); }
-.dash .board-ask b { font-weight: 700; }
-.dash .board-ask .board-id { margin-left: .2rem; font-size: .68rem; }
-
-/* The lanes side by side, each as wide as the next (--lanes, set by the view), so an empty lane keeps its place;
-   two across in a narrow sheet; stacked on a phone. */
-.dash .board-lanes { display: grid; grid-template-columns: repeat(var(--lanes, 4), minmax(0, 1fr)); gap: .8rem; align-items: start; }
-@container (max-width: 520px) { .dash .board-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container (max-width: 360px) { .dash .board-lanes { grid-template-columns: minmax(0, 1fr); } }
-/* Keep lane movement beside priority. Narrow lanes use the menu instead of step arrows. */
-.dash .board-lane { display: flex; flex-direction: column; min-width: 0; min-height: 6rem; max-height: var(--lanes-max, none); padding: .35rem; margin: -.35rem; border-radius: var(--radius-s); container-type: inline-size; }
-@container (max-width: 14rem) { .dash .board-lane .board-arrow { display: none; } }
-@container (max-width: 12rem) {
-  .dash .board-lane-menu .board-lane-name { padding-inline: .22rem; }
-  .dash .board-lane-label { display: none; }
+.dash .board-strip { position: relative; align-self: start; padding: .7rem; border: 1px solid var(--hairline); border-radius: var(--radius-s); background: var(--inset); margin-bottom: .65rem; }
+.dash .board-strip.none { padding: .1rem 0; background: none; border: 0; }
+:root .dash .board-strip > h2 { display: flex; align-items: center; gap: .35rem; margin: 0 0 .4rem; font: 750 1rem/1.2 var(--display, var(--font)); }
+.dash .board-decision-pager { display: flex; align-items: center; gap: .35rem; font: 650 .8rem var(--mono); margin: .4rem 0; }
+.dash .board-decision-pager .board-tool { justify-content: center; min-width: 2rem; min-height: 2rem; font-size: 1rem; line-height: 1; }
+.dash :is(.board-decision-card, .board-card-list) { list-style: none; margin: 0; padding: 0; display: grid; gap: .65rem; }
+.dash .board-card-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.dash .board-decision-word { font-size: .84rem; font-weight: 700; color: var(--warning); }
+.dash .board-decision-word::first-letter { text-transform: uppercase; }
+.dash .board-strip:not(.none) { max-width: 24rem; }
+@container board-layout (min-width: 80rem) {
+  .dash .board-kanban:has(.board-lanes):has(.board-strip:not(.none)) { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: .7rem; }
+  .dash .board-kanban .board-strip { position: sticky; top: 0; }
 }
+@container board-layout (max-width: 62rem) {
+  .dash .board-bar { column-gap: .35rem; }
+  .dash .board-bar .board-group[role="search"] { flex-basis: 100%; max-width: none; order: 1; }
+  .dash .board-bar .board-count { display: none; }
+  .dash .board-bar .board-tool { padding-inline: .4rem; }
+  .dash .board-stages { display: flex; gap: .24rem; margin-bottom: .55rem; }
+  .dash .board-stages .board-tool { flex: 1; justify-content: center; flex-direction: column; min-width: 0; padding-inline: .15rem; gap: .1rem; }
+  .dash .board-lanes:not(:has(.board-lane[data-stage-current="true"] > ul)) { min-height: 4rem; }
+  .dash .board-lanes .board-lane[data-stage-current="false"] { display: none; }
+  .dash .board-command-title { order: -2; }
+  .dash .board-group[aria-label="Make"] { order: -1; }
+}
+
+/* Keep lanes wide enough for their cards rather than squeezing all five into a narrow board. */
+.dash .board-lanes { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: .75rem; align-items: start; }
+.dash .board-lane { min-width: 0; min-height: 4rem; container: board-lane / inline-size; }
 /* Where a dragged card will land. */
 .dash .board-lane.over { outline: 2px dashed var(--accent); outline-offset: -2px; }
 :root[data-scheme="sketchbook"] .dash .board-lane.over { outline: 2.5px dashed var(--ink); background: color-mix(in srgb, var(--sky) 22%, transparent); border-radius: 12px 16px 11px 15px; }
@@ -109,13 +116,13 @@
 :root[data-scheme="sketchbook"] .dash .board-lane h2 { margin: 0 0 .2rem; font: 700 19px/1.2 var(--display); letter-spacing: -.01em; }
 .dash :is(.board-lane, .board-strip) h2 .count { margin-left: .35rem; padding: 0 .45rem; border-radius: 999px; font: 700 .75rem/1.4rem var(--font); background: var(--inset); color: var(--secondary); }
 :root[data-scheme="sketchbook"] .dash :is(.board-lane, .board-strip) h2 .count { background: var(--paper-shade); color: var(--ink); font-family: var(--mono); }
-/* A long lane scrolls on its own and ends at the window's foot (--lanes-max, set by the view). */
-.dash .board-lane ul { list-style: none; min-height: 0; margin: 0 -.4rem; padding: .7rem .4rem .5rem; display: grid; align-content: start; gap: .9rem; overflow-y: auto; }
+.dash .board-lane ul { list-style: none; margin: 0; padding: .45rem 0 .55rem; display: grid; align-content: start; gap: .65rem; }
+@container board-layout (max-width: 62rem) { .dash .board-lanes { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); } }
 .dash .board-none { margin: 0; font-size: .86rem; color: var(--secondary); }
 
 /* A card in its lane. */
-.dash .board-card { display: flex; flex-direction: column; gap: .3rem; min-width: 0; padding: .55rem .65rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); cursor: pointer; }
-:root[data-scheme="sketchbook"] .dash .board-card { --lift: 3px; padding: 9px 11px 10px; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.dash .board-card { display: flex; flex-direction: column; gap: .3rem; min-width: 0; max-width: none; padding: .55rem .65rem; background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); cursor: pointer; }
+:root[data-scheme="sketchbook"] .dash .board-card { --lift: 3px; padding: 8px 10px 9px; background: none; border: 0; border-radius: 0; box-shadow: none; line-height: 1.35; }
 .dash .board-card:focus-visible { outline: 2.5px solid var(--accent); outline-offset: 3px; }
 :root[data-scheme="sketchbook"] .dash .board-card:focus-visible { outline: 2.5px dashed var(--ink); outline-offset: 5px; }
 .dash .board-card.flash { outline: 3px solid var(--warning); outline-offset: 4px; }
@@ -125,7 +132,7 @@
 :root[data-scheme="sketchbook"] .dash .board-card.needs { border-left: 0; }
 .dash .board-card p { margin: 0; overflow-wrap: anywhere; }
 /* Above the card's other parts (the design system lifts each child of .sk), so its menus draw over the title. */
-.dash .board-card > .board-head { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .4rem; margin: 0; }
+.dash .board-card > .board-head { position: relative; z-index: 2; display: flex; align-items: center; gap: .25rem; margin: 0; }
 .dash .board-pri { font: 700 .7rem/1.5 var(--mono); padding: 0 .4rem; border: 1px solid var(--edge); border-radius: 999px; color: var(--primary); white-space: nowrap; }
 :root[data-scheme="sketchbook"] .dash .board-pri { border: 1.3px solid var(--ink); border-radius: 20px 16px 21px 17px; color: var(--ink-on-pastel); background: var(--sky); }
 /* Proposed, not yet the chef's: dashed, its tip and its name saying so; the word itself would wrap a narrow head. */
@@ -134,27 +141,39 @@
 .dash .board-id { font: 700 .74rem var(--mono); padding: .1rem .35rem; border-radius: 5px; background: var(--inset); color: var(--primary); white-space: nowrap; }
 :root[data-scheme="sketchbook"] .dash .board-id { background: var(--paper-shade); border: 0; box-shadow: none; }
 :root[data-scheme="sketchbook"] .dash .board-id::before, :root[data-scheme="sketchbook"] .dash .board-id::after { content: none; }
-.dash .board-for-you { padding: 0 .45rem; border: 1px solid var(--warning); border-radius: 999px; background: color-mix(in srgb, var(--warning) 18%, transparent); font: 700 .7rem/1.5 var(--mono); color: var(--primary); cursor: pointer; white-space: nowrap; }
-:root[data-scheme="sketchbook"] .dash .board-for-you { border: 1.3px solid var(--ink); border-radius: 20px 16px 21px 17px; background: var(--apricot); color: var(--ink-on-pastel); }
-.dash .board-controls { display: inline-flex; align-items: center; gap: .15rem; }
-.dash .board-controls .board-tool, :root[data-scheme="sketchbook"] .dash .board-controls .board-tool { padding: 0 .13rem; border: 0; background: none; box-shadow: none; color: var(--secondary); }
-.dash .board-lane-move { display: inline-flex; align-items: center; }
-.dash .board-arrow { display: inline-flex; padding: 2px; border: 0; background: none; color: var(--secondary); cursor: pointer; }
-.dash .board-arrow:disabled { opacity: .3; cursor: default; }
+.dash .board-head .board-column { margin-inline-start: auto; min-width: 0; }
+.dash .board-column > .board-tool, :root[data-scheme="sketchbook"] .dash .board-column > .board-tool { min-width: 0; gap: .25rem; padding-inline: .35rem .5rem; }
+.dash .board-column svg { flex: none; }
+.dash .board-head .board-more { flex: none; }
+.dash .board-head .board-more .board-tool, :root[data-scheme="sketchbook"] .dash .board-head .board-more .board-tool { justify-content: center; width: 1.4rem; min-height: 1.65rem; padding: 0; border: 0; background: none; box-shadow: none; color: var(--secondary); }
+.dash .board-head .board-more .board-tool:hover { background: var(--inset); }
 .dash :is(.board-size, .board-lane-name, .board-archived) { display: inline-flex; align-items: center; gap: .15rem; font: 700 .66rem/1.5 var(--mono); padding: 0 .4rem; border: 1px solid var(--edge); border-radius: 999px; color: var(--secondary); }
 :root[data-scheme="sketchbook"] .dash :is(.board-size, .board-lane-name, .board-archived) { border: 1.3px solid var(--ink); border-radius: 20px 16px 21px 17px; color: var(--ink); background: var(--paper); }
-.dash .board-size { margin-left: auto; }
-.dash .board-title { font: 600 .9rem/1.35 var(--font); }
+.dash .board-size { flex: none; margin-left: auto; white-space: nowrap; }
+.dash .board-title { color: inherit; text-decoration: none; font: 650 .9rem/1.35 var(--font); overflow-wrap: anywhere; }
+.dash a.board-title:hover { text-decoration: underline; }
 :root[data-scheme="sketchbook"] .dash .board-title { font: 600 16px/1.3 var(--display); }
+.dash .board-card:not(.full) .board-title,
+.dash .board-live { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .dash .board-agent { font-size: .84rem; line-height: 1.4; }
-.dash :is(.board-live, .board-about) { font-size: .8rem; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-.dash :is(.board-live, .board-about) b { font: 700 .62rem var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--secondary); }
-:root[data-scheme="sketchbook"] .dash :is(.board-live, .board-about) b { color: var(--ink-soft); }
-.dash .board-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .74rem; color: var(--secondary); }
-:root[data-scheme="sketchbook"] .dash .board-progress { font: 600 10px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
-.dash .board-segs { display: inline-flex; gap: 3px; }
-.dash .board-segs i { width: 1.1rem; height: .45rem; border: 1px solid var(--edge); border-radius: 3px; }
-:root[data-scheme="sketchbook"] .dash .board-segs i { border: 1.3px solid var(--ink); }
+.dash :is(.board-live, .board-about) { font-size: .8rem; line-height: 1.4; }
+.dash .board-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.dash .board-progress { display: flex; align-items: center; gap: .35rem; min-width: 0; font-size: .74rem; color: var(--secondary); white-space: nowrap; }
+.dash .board-progress > b { flex: none; font-variant-numeric: tabular-nums; }
+:root[data-scheme="sketchbook"] .dash .board-progress { color: var(--ink-soft); }
+.dash .board-verify-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dash .board-verify-state[data-state="failed"] { color: var(--destructive); font-weight: 700; }
+.dash .board-meter { display: flex; flex: 1 1 3rem; min-width: 1.75rem; max-width: 12rem; }
+.dash .board-segs { display: flex; flex: 1; min-width: 0; gap: 2px; }
+.dash .board-segs i { box-sizing: border-box; flex: 1 1 0; min-width: 0; height: .4rem; border: 1px solid var(--edge); border-radius: 3px; }
+:root[data-scheme="sketchbook"] .dash .board-segs i { border-color: var(--ink-faint); }
+.dash .board-segs.aggregate { gap: 0; overflow: hidden; border: 1px solid var(--edge); border-radius: 999px; background: var(--inset); }
+.dash .board-segs.aggregate i { border: 0; border-radius: 0; }
+.dash .board-progress[data-density="medium"] .aggregate { display: none; }
+@container board-lane (max-width: 15rem) {
+  .dash .board-progress[data-density="medium"] .board-segs:not(.aggregate) { display: none; }
+  .dash .board-progress[data-density="medium"] .aggregate { display: flex; }
+}
 .dash .board-segs [data-state="passed"] { background: var(--success); }
 :root[data-scheme="sketchbook"] .dash .board-segs [data-state="passed"] { background: var(--mint); }
 .dash .board-segs [data-state="look"] { background: color-mix(in srgb, var(--warning) 55%, transparent); }
@@ -163,9 +182,13 @@
 :root[data-scheme="sketchbook"] .dash .board-segs [data-state="running"] { background: var(--sky); }
 .dash .board-segs [data-state="failed"] { background: var(--destructive); }
 :root[data-scheme="sketchbook"] .dash .board-segs [data-state="failed"] { background: var(--rose); }
-.dash .board-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; font-size: .74rem; color: var(--secondary); }
+.dash .board-card .board-foot { display: flex; align-items: center; gap: .3rem; font-size: .74rem; line-height: 1.35; color: var(--secondary); white-space: nowrap; }
 :root[data-scheme="sketchbook"] .dash .board-foot { color: var(--ink-soft); }
 .dash .board-who { display: inline-flex; align-items: center; gap: .25rem; font-weight: 700; color: var(--primary); }
+.dash .board-who > :not(:last-child) { flex: none; }
+.dash .board-who > :last-child { min-width: 0; overflow-wrap: anywhere; }
+.dash .board-foot .board-who { flex: none; }
+.dash .board-foot .board-who > :last-child { overflow-wrap: normal; white-space: nowrap; }
 :root[data-scheme="sketchbook"] .dash .board-who { color: var(--ink); }
 .dash .board-area { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash a.board-menu-tile { color: inherit; text-decoration: none; }
@@ -173,26 +196,29 @@
 .dash .board-card[aria-current="true"] .board-title,
 .dash .board-menu-tile:hover .board-title { text-decoration: underline; }
 
-/* A card keeps the same pastel in the lanes, the work tree and the ordinary list. */
-.dash .board-work-top-bar { display: none; }
+/* Work items use a coloured top edge, not a type badge. */
+.dash .board-work-top-bar { display: block; height: 5px; border-radius: 999px; background: var(--board-card-top-bar, var(--success)); }
 :root[data-scheme="sketchbook"] .dash { --board-card-top-bar: var(--mint); }
+.dash [data-card-kind="bug"] { --board-card-top-bar: var(--rose, var(--error, #bf4556)); }
+.dash [data-card-kind="security"] { --board-card-top-bar: var(--sky, var(--accent)); }
+.dash .board-card[data-card-kind] > .board-head { padding-top: .5rem; }
+.dash .board-card[data-card-kind] > .board-head::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: 5px; border-radius: 999px; background: var(--board-card-top-bar);
+}
+:root[data-scheme="sketchbook"] .dash .board-card:not(.board-menu-tile) > .board-head { padding-top: .5rem; }
 :root[data-scheme="sketchbook"] .dash .board-card:not(.board-menu-tile) > .board-head::before {
-  content: ""; flex: 0 0 100%; background: var(--board-card-top-bar);
+  content: ""; position: absolute; inset: 0 0 auto; background: var(--board-card-top-bar);
 }
 :root[data-scheme="sketchbook"] .dash .board-card:not(.board-menu-tile) > .board-head::before,
 :root[data-scheme="sketchbook"] .dash .board-work-top-bar { display: block; height: 5px; border-radius: 999px; }
 .dash .board-tree-row > .board-work-top-bar { flex: 0 0 100%; }
 .dash :is(.board-inspector, .board-work-rows a) > .board-work-top-bar { margin-bottom: .3rem; }
 
-/* The list, behind its switch: a plain table, a row a card. */
-.dash .board-list { width: 100%; }
-.dash .board-list tr[data-card] { cursor: pointer; }
-.dash .board-list tr[data-card]:focus-visible { outline: 2.5px solid var(--accent); outline-offset: -2px; }
-:root[data-scheme="sketchbook"] .dash .sheet .board-list tr[data-card] > td {
-  border-top: 5px solid var(--board-card-top-bar); border-bottom: 0;
-}
+.dash .board-tool .count { font-variant-numeric: tabular-nums; }
 .dash :is(.board-tree, .board-tree ul, .board-work-rows) { list-style: none; padding: 0; }
 .dash .board-tree { margin: 0 0 .9rem; }
+.dash .board-tree .board-branch-face { flex: 1 1 min(80%, 20rem); min-width: 0; max-width: 30rem; padding: 0; margin: .3rem 0; border: 0; }
+.dash .board-tree-face { align-items: center; border: 0; }
 .dash .board-tree ul { margin: 0 0 0 .75rem; padding-left: .45rem; border-left: 1px solid var(--hairline); }
 .dash .board-tree-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: .15rem .5rem; padding: .25rem 0; border-bottom: 1px solid var(--hairline); }
 .dash .board-tree-row a { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
@@ -251,17 +277,24 @@
 /* The open card, and the new idea form, as makersketch's open card: the dialog never scrolls, so its drawn frame
    (edge, corners, shadow) always shows whole. Its header (id and title) and footer (the actions) stay put; only
    what is between them scrolls, inside the frame. The dialog's padding leaves room for the drawn shadow. */
-.dash .board-sheet { width: min(46rem, 94vw); max-height: 92vh; padding: 6px 12px 14px 6px; border: 0; background: none; color: var(--primary); overflow: visible; }
+.dash .board-sheet { width: min(46rem, 94vw); max-height: 92dvh; padding: 6px 12px 14px 6px; border: 0; background: none; color: var(--primary); overflow: visible; }
 /* A dialog is drawn in the top layer, centred: the page's own rules for its sheet's children (.sk > *, the last
    child's margin) must not move it, or a short one sits at the foot of the window. */
 .dash :is(.sheet > dialog, dialog).board-sheet { position: fixed; inset: 0; margin: auto; }
 .dash .board-sheet[open] { display: flex; }
 .dash .board-sheet::backdrop { background: color-mix(in srgb, #000 50%, transparent); }
-.dash .board-paper { --px: 1.5rem; display: flex; flex-direction: column; flex: 1; min-width: 0; max-height: calc(92vh - 20px); padding: 1.25rem var(--px); background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); }
+.dash .board-paper { --px: 1.5rem; display: flex; flex-direction: column; flex: 1; min-width: 0; max-height: calc(92dvh - 20px); padding: 1.25rem var(--px); background: var(--panel); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); }
 :root[data-scheme="sketchbook"] .dash .board-paper { --px: 28px; padding: 24px var(--px); background: none; border: 0; border-radius: 0; box-shadow: none; color: var(--ink); }
 .dash .board-paper > :is(header, footer, .board-why) { flex: none; }
 /* The scroll runs edge to edge inside the frame, so its bar sits against the frame, not in the text. */
 .dash .board-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 calc(-1 * var(--px)); padding: .2rem var(--px) 1rem; }
+.dash .board-modal-scroll { margin: 0 calc(-1 * var(--px)); }
+.dash .board-modal-scroll > .scroll-pane-body { padding: .25rem var(--px) .85rem; }
+.dash .board-card-type { margin: 0 0 .55rem; }
+.dash .board-work-sheet footer[hidden] { display: none; }
+.dash .board-work-sheet .board-paper { font-size: .95rem; line-height: 1.45; }
+:root .dash .board-work-sheet .board-checks summary { line-height: 1.35; padding-block: .45rem; }
+.dash .board-sheet-byline { margin-top: .25rem; font-size: .78rem; }
 .dash .board-scroll > .board-agent:first-child { margin-top: .5rem; }
 .dash .board-paper h2 { margin: .3rem 0 .4rem; font: 750 1.4rem/1.2 var(--font); }
 :root[data-scheme="sketchbook"] .dash .board-paper h2 { margin: .3rem 0 .4rem; font: 800 26px/1.15 var(--display); letter-spacing: -.02em; }
@@ -271,9 +304,20 @@
 .dash .board-paper header { padding-bottom: .6rem; border-bottom: 1px solid var(--hairline); }
 :root[data-scheme="sketchbook"] .dash .board-paper header { border-bottom: 1.4px dashed var(--ink-faint); }
 .dash .board-paper header p { margin: .2rem 0 0; }
-.dash .board-paper .board-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; }
+.dash .board-sheet-kicker { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .25rem .65rem; font-size: .8rem; }
+.dash .board-sheet-kicker > .board-who { margin-left: auto; }
+.dash .board-paper > header h2 { overflow-wrap: anywhere; }
+.dash .board-sheet-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .45rem; }
+.dash .board-properties { margin-top: .9rem; }
+.dash .board-paper .board-sheet-verification > h3 { margin-top: .85rem; }
 .dash .board-paper .board-why { margin: .6rem 0 0; }
 .dash .board-meta { margin: .15rem 0 0; font-size: .82rem; color: var(--secondary); }
+.dash .board-approved { color: var(--success); font-size: .78rem; font-weight: 700; }
+.dash .board-kind-options { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin-block: .65rem; }
+.dash .board-kind-options legend { font-weight: 700; }
+.dash .board-kind-options label { display: inline-flex; align-items: center; gap: .3rem; min-height: 32px; }
+.dash .board-report { overflow-wrap: anywhere; }
+.dash .board-report img { display: block; max-width: 100%; max-height: 55vh; object-fit: contain; }
 :root[data-scheme="sketchbook"] .dash .board-meta { color: var(--ink-soft); }
 .dash .board-body > :first-child { margin-top: 0; }
 .dash .board-body > :last-child { margin-bottom: 0; }
@@ -281,7 +325,7 @@
 .dash .board-body :is(h1, h2, h3, h4) { margin: 1.1rem 0 .35rem; font: 700 1rem/1.3 var(--font); letter-spacing: 0; }
 :root[data-scheme="sketchbook"] .dash .board-body :is(h1, h2, h3, h4) { margin: 1.1rem 0 .35rem; font: 700 17px/1.3 var(--display); letter-spacing: 0; text-transform: none; color: var(--ink); }
 
-.dash :is(.board-checks, .board-asks, .board-log) { margin: 0; padding: 0; list-style: none; display: grid; gap: .7rem; }
+.dash :is(.board-checks, .board-asks) { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
 .dash :is(.board-check, .board-asks li) { padding: 0 0 .7rem; border-bottom: 1px solid var(--hairline); }
 /* A proposed check: its words, then what holds it on the left and Approve, Edit, Reject on the right. */
 .dash .board-check.proposed { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 1rem; }
@@ -292,8 +336,8 @@
 .dash .board-check > p:first-child { font-weight: 600; }
 .dash .board-verification { padding: .6rem .8rem; margin-bottom: .35rem; background: var(--inset); border: 1px solid var(--hairline); border-radius: var(--radius-s); }
 .dash .board-verification > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .8rem; }
-.dash .board-verification-meter { display: flex; gap: .3rem; margin-top: .45rem; }
-.dash .board-verification-meter > span { flex: 1; min-width: 0; height: .3rem; border-radius: 999px; background: var(--edge); }
+.dash .board-verification-meter { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .45rem; }
+.dash .board-verification-meter > span { flex: 1 0 .35rem; height: .3rem; border-radius: 999px; background: var(--edge); }
 .dash .board-verification-checks { gap: 0; }
 .dash .board-verification-checks > li { padding: 0; }
 .dash .board-verification-checks summary { display: flex; align-items: center; gap: .5rem; min-height: 2.65rem; cursor: pointer; list-style: none; }
@@ -301,6 +345,8 @@
 .dash .board-verification-checks summary::after { content: "›"; color: var(--secondary); }
 .dash .board-verification-checks details[open] summary::after { transform: rotate(90deg); }
 .dash .board-verification-checks summary > strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dash .board-check-number { flex: none; min-width: 1.55rem; padding: .15rem .35rem; border-radius: 999px; text-align: center; font: 700 .75rem/1.2 var(--mono); color: var(--onAction); background: var(--action); }
+:root[data-scheme="sketchbook"] .dash .board-check-number { border: var(--line) solid var(--ink); border-radius: 10px 9px 10px 8px; color: var(--ink-on-pastel); background: var(--sky); }
 .dash .board-check-state { display: inline-block; padding: .1rem .45rem; border: 1px solid currentColor; border-radius: 999px; color: var(--secondary); font: 600 .72rem/1.35 var(--mono); }
 .dash [data-state="passed"] { --verification-tone: var(--success); }
 .dash [data-state="running"] { --verification-tone: var(--action); }
@@ -311,12 +357,11 @@
 .dash :is(.board-verification, .board-check-state)[data-state] { background: color-mix(in srgb, var(--verification-tone, var(--inset)) 28%, var(--panel)); }
 .dash .board-verification-meter > span[data-state] { background: var(--verification-tone, var(--edge)); }
 .dash .board-verification-detail { padding: .45rem .65rem; margin-bottom: .5rem; background: var(--inset); border-radius: var(--radius-s); overflow-wrap: anywhere; }
-.dash .board-verification-detail pre { max-height: 12rem; overflow: auto; white-space: pre-wrap; font: .76rem/1.4 var(--mono); }
+.dash .board-verification-detail pre { max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: .76rem/1.4 var(--mono); }
 .dash .board-verification-checks .board-actions { margin: .35rem 0 .6rem; }
 .dash .board-look-verdict { margin-top: .45rem; }
 .dash .board-asks li:not(.open) { color: var(--secondary); }
-.dash .board-log { gap: .25rem; font-size: .84rem; }
-.dash .board-log time { color: var(--secondary); margin-right: .3rem; }
+.dash .board-asks .board-actions { margin: .35rem 0 0; }
 
 .dash :is(.board-add, .board-edit) { margin-top: 1rem; }
 .dash .board-paper h4 { margin: 1rem 0 .4rem; font-size: .95rem; }
@@ -340,6 +385,13 @@
 :root[data-scheme="sketchbook"] .dash .board-paper .field :is(input, textarea) { background: none; }
 :root[data-scheme="sketchbook"] .dash .board-paper .field select { position: relative; z-index: 1; width: 100%; padding: 11px 14px; font: 16px var(--body); color: var(--ink); background: none; border: 0; border-radius: 11px; }
 .dash .board-paper .field .help { display: block; }
+
+@media (max-width: 36rem) {
+  .dash .board-sheet { width: calc(100% - .75rem); max-width: none; }
+  .dash .board-paper, :root[data-scheme="sketchbook"] .dash .board-paper { --px: .9rem; padding-block: .85rem; }
+  .dash footer.board-actions { gap: .4rem; padding-top: .5rem; }
+  .dash footer.board-actions > .board-fieldset { gap: .35rem; }
+}
 
 /* No keyboard on a phone or a tablet's touch screen: no key hint. */
 @media (max-width: 900px), (pointer: coarse) { .dash .board-keys { display: none; } }

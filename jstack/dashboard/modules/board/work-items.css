@@ -1,0 +1,46 @@
+.dash .board-sheet.board-work-sheet {
+  width: min(64rem, calc(100% - .75rem));
+}
+
+.dash .board-work-header > .board-work-top-bar {
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  margin-bottom: .55rem;
+}
+
+.dash :is(.board-work-controls, .board-work-document-tools) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem .65rem;
+}
+
+.dash .board-scroll.board-work-document {
+  display: flex;
+  flex-direction: column;
+  block-size: min(72dvh, 46rem);
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.dash .board-work-document-tools {
+  flex: none;
+  padding-block: .35rem;
+}
+
+.dash .board-work-frame:not([hidden]) {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--canvas);
+}
+
+.dash .board-work-children {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

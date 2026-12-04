@@ -123,6 +123,7 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   verb exits 2 with `no-card-library`. `--kitchen` defaults to the current folder; in a station, the same folder
   in the main checkout, where the git-ignored cards are (CARD-8).
   - `card list [--ready]`: `data.cards`, each with `id`, `title`, `area`, `status`, `owner`, `agent`, `size`,
+    optional `kind` and `approvedAt`,
     `priority`, `updated`, `path` and `acceptance` (`items`, `claimed`, `verified` counts). It exits 1 naming a
     card it cannot read, and lists the rest.
   - `card show <id>`: the whole card, its `body` and `path`.
@@ -141,21 +142,25 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     go together.
   - `card review <id>`: moves `doing` to `review`, once every acceptance item has a claim.
   - `card log <id> <text>`: adds a log line.
-  - `card verify <id> [<acceptance id>] --agent <name> [--at <commit>]`: runs each command check with no verdict yet
-    (or the one named) in a clean worktree of `--at` (default `main`), which must be on `main` and named by a
-    taster's `PASS <commit>` (TASTE-1). A check whose command passes is verified `pass` by `--agent`, its note naming
-    the commit; one whose command fails stays unverified, and the log says so with the end of its output. One write
-    holds them all. It exits 1 with a `command-failed` error for each that failed (VERIFY-1, VERIFY-2). A look check,
-    a check with a verdict, or a card `--agent` worked or claimed is refused.
+  - `card verify <id> [<acceptance id>] --agent <name> [--at <commit>]`: verifies each command check with no verdict yet
+    (or the one named) at `--at` (default `main`), which must be on `main` and have an accepted independent review
+    on landing or a taster's `PASS <commit>`. It uses a matching independent receipt or runs the command in a clean
+    worktree. A pass is recorded by `--agent`; a failure stays unverified, with the end of its output in the log.
+    One write holds them all. It exits 1 with `command-failed` for each that failed (VERIFY-1, VERIFY-2). Naming a
+    look check, a check with a verdict, or a verifier who worked the card or claimed the item is refused.
 
   `claim`, `suggest`, `review` and `log` take `--agent <name>`, which defaults to the card's agent. Every write
   also adds a log line and sets `updated`; its `data` is the card's summary and `did`, the log line. In a kitchen
   whose repo top is the kitchen and that does not ignore the card, every write is then its own commit of that card
   alone, `card: <ID> <did>`, with a `Card-Write:` proof that git's commit gate checks; if git refuses it, the card
-  goes back as it was and the verb exits 3 with `commit-refused`. No verb changes a card's body, title or
-  acceptance text, its priority, a verdict but `verify`'s pass, or the status `ready` or `done`: those are the
-  human's, and git refuses them without the owner key's signature. Only `propose` makes a card, and only as an idea
-  with its agent set and no priority. Refusals exit 3: `not-ready`, `not-taken`, `not-yours`, `verified`, `unclaimed`,
+  goes back as it was and the verb exits 3 with `commit-refused`. A cook cannot change the card's body, title,
+  acceptance text or priority, give a verdict, approve an idea, or move a card to `ready` or `done`. The executive chef's
+  `card approve <id> --chef <name>` records approval without moving the idea or accepting proposed checks.
+  `card move <id> ready --chef <name>` requires at least one accepted check. It does not approve the idea or accept
+  proposed checks; use `card decide <id> <suggestion id> accept --chef <name>` to accept a check.
+  `card move <id> done --chef <name>` requires every acceptance item to be verified `pass` (VERIFY-4), including the
+  chef's verdict on any look check. Only `propose` makes a card, and only as an idea with its agent set and
+  no priority. Refusals exit 3: `not-ready`, `not-taken`, `not-yours`, `verified`, `unclaimed`,
   `not-doing`, `card-locked`, `card-changed`, `card-dirty` (the card has edits nobody committed), `commit-refused`,
   `self-verify`, `not-landed`, `untasted`, and `refused` for any other rule the card library holds. Missing input
   exits 2: `no-card`, `bad-id`, `no-item`, `no-agent`, `bad-text`, `bad-card`, `no-card-library`.

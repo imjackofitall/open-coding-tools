@@ -22,6 +22,12 @@ import { lazy } from "react";
 import type { Badge, ModuleDef, Resolved, Sources, Tile } from "../../core/contract";
 import type { Point } from "../../core/history";
 import { defineModule } from "../../core/contract";
+import { asksOf, waitingOnYou, type VerificationRuns } from "../board/face";
+import type { Board } from "../board";
+import type { Card } from "../../core/cards";
+import { deferredMenuCardIds, menuNeedsApproval } from "../board/menu-lane";
+import type { WorkMenu } from "../board/work-items";
+import type { Health } from "../health";
 
 type Good = "up" | "down";
 type PartTone = "ok" | "warn" | "bad" | "idle";
@@ -32,7 +38,8 @@ export type Kpi = { id: string; label: string; value: number | string; unit?: st
 /** `commits`: each day's count, for the days history has. */
 export type Activity = { id: string; commits: Point[] };
 export type Agents = { id: string; parts: { label: string; value: number; tone: PartTone }[] };
-export type Overview = { needs: Row[]; kpis: Kpi[]; activity: Activity | null; agents: Agents | null; rest: Row[] };
+export type Decision = { id: string; label: string; card: Card; run?: VerificationRuns[string] };
+export type Overview = { needs: Row[]; kpis: Kpi[]; activity: Activity | null; agents: Agents | null; rest: Row[]; decisions?: Decision[]; menus?: WorkMenu[]; health?: Health };
 
 /** Numbers the Overview knows to look for in siblings' `record`, by history key. A kitchen may pass its own. */
 export type Options = {
@@ -116,6 +123,9 @@ export function overview(modules: readonly AnyModule[], options: Options = DEFAU
       const now = all.now as number;
       const live: Record<string, number> = {};
       const kpis: Kpi[] = [];
+      let decisions: Decision[] | undefined;
+      let menus: WorkMenu[] | undefined;
+      let health: Health | undefined;
       const rows = siblings.map((m): Row => {
         const own: Record<string, unknown> = {};
         for (const name of Object.keys(m.sources)) own[name] = all[`${m.id}${SEP}${name}`];
@@ -123,6 +133,17 @@ export function overview(modules: readonly AnyModule[], options: Options = DEFAU
         let badge: Badge;
         try {
           const section = m.derive(own as Resolved<Sources>);
+          if (m.id === "health") health = section as Health;
+          if (m.id === "board") {
+            const board = section as Board;
+            if (board.ok) {
+              const deferred = deferredMenuCardIds(board.menus ?? []);
+              menus = board.menus?.filter(menuNeedsApproval);
+              decisions = waitingOnYou(board.cards.filter((c) => c.status !== "idea" || !deferred.has(c.id)), board.verification).map((card) => ({
+                id: card.id, card, label: asksOf(card, board.verification).map((ask) => ask.what).join(" · "), run: board.verification?.[card.id],
+              }));
+            }
+          }
           tile = m.tile?.(section) ?? null;
           badge = m.badge?.(section) ?? null;
           for (const [k, v] of Object.entries(m.record?.(section) ?? {})) if (Number.isFinite(v)) live[k.startsWith(`${m.id}.`) ? k : `${m.id}.${k}`] = v;
@@ -144,6 +165,7 @@ export function overview(modules: readonly AnyModule[], options: Options = DEFAU
       const parts = options.agents.filter((p) => p.key in live).map((p) => ({ label: p.label, value: live[p.key]!, tone: p.tone }));
       const commits = daily(history[options.commits], now, live[options.commits]);
       return {
+        decisions, menus, health,
         // Array.prototype.sort is stable, so each group keeps the sidebar order.
         needs: rows.filter((r) => r.rank < 2).sort((a, b) => a.rank - b.rank),
         kpis,

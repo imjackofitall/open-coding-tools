@@ -4,45 +4,38 @@
 // Requirement: BOARD-1 Waiting on you holds only the chef's decisions, each card also in its own lane
 // The board SHALL draw, above the lanes and never as a lane, each card that needs the chef: one in Review ready for
 // Done or with a look check ready for a verdict (VERIFY-5), one with suggested checks to accept, one with an open suggestion,
-// an idea with a check (to approve, which moves it to Ready), and an idea an agent proposed that the chef has not
+// an unapproved idea with a check, and an idea an agent proposed that the chef has not
 // given a priority (to refine or approve). Each such card SHALL also stay in its own lane, and say on its head how
 // many things are for the chef, and in the strip what they are. Nothing else is drawn there: an archived card asks
 // nothing, and is drawn only when the chef shows the archive or searches. Cards it cannot read MUST show as Missing,
 // never as nothing needed.
 // Scenario: WHEN one card is in Review, one idea has a check and one Doing card has two open suggestions THEN the strip holds 3 cards.
 // Scenario: WHEN an agent proposed an idea and the chef set no priority THEN it waits on the chef to refine or approve.
-// Relied on: BOARD-1 the strip holds cards to mark Ready or Done, checks to sign off, suggestions to answer and proposals, and nothing else
+// Relied on: BOARD-1 the strip holds only cards with a pending decision
 //
 // Requirement: BOARD-6 A card's live line is generated from the kitchen's records, never typed
-// A card's live line SHALL be made only from records: the cook whose to-do list is named for the card, the lane
-// verdict for it, its claims and verdicts, and the last entry its log verbs wrote. No field an agent types MAY
-// appear in it.
-// Relied on: BOARD-6 the live line says the card's cook, lane verdict and last logged step, from records only
+// A card's live line SHALL show a current cook task, unresolved check issue, or cook-reported failure.
+// Historical hand-offs and actors belong in card history, not on the tile.
+// Relied on: BOARD-6 the tile shows current work or an exception, not a replay of card history
 //
 // Requirement: BOARD-7 Typing a card's id anywhere on the board jumps to it
 // Typing a card's id (PS-12, or PS12) while no field has the keyboard SHALL jump to that card; Enter on an id in
 // the search SHALL do the same. Keys that begin no card's id MUST be left to the rest of the display.
 // Relied on: BOARD-7 a typed id finds its card, waits while a longer id could follow, and leaves other keys alone
 //
-// Requirement: BOARD-5 The board is the display's first screen, and opens as the board
-// Every kitchen's config SHALL list the board first, or second after a Health tab (the chef's call for
-// open-coding-tools, KT-54), so the display opens on it or one key from it. The board SHALL open as its
-// lanes, each sorted by priority (P0 first; a priority proposed in the card's words counts until the chef sets
-// one); the list MUST be reached only by the List switch in the top bar. The chef's choices (sort, filters,
-// Compact, Done, List) SHALL be kept per browser, with Compact on and Done and List off until changed.
-// Relied on: BOARD-5 the board opens as lanes by priority with Compact on and Done and the list off, and keeps the chef's choices
+// Overview is first and Board is key 2. On first visit Kanban shows Done; an explicit saved choice wins.
 //
 // Requirement: BOARD-10 A write's result shows at once, from its reply
 // A card write's reply SHALL carry the card as written, and the board SHALL draw that card at once, never waiting
 // for the stream's next tick. The stream's copy MUST take over once it is as new or newer.
-// Scenario: WHEN the chef approves an idea and the stream still holds it as an idea THEN the board draws it in Ready.
+// Scenario: WHEN a write approves an idea before the stream updates THEN its Ideas card shows the approval.
 // Relied on: BOARD-10 a card a write returned is drawn until the stream's copy is as new
 //
-// Requirement: VERIFY-5 Review asks for a look after automatic checks pass, then for Done after all checks pass
-// A card in Review SHALL ask for its look verdict only after command checks are signed as passed and no matching
-// command is running or failed. It SHALL ask to move to Done only once every check is signed as passed.
-// Relied on: VERIFY-5 pending automatic checks never ask for a look or to mark Done
-import { canMove, type Card, type Entry, type Item, type Priority, PRIORITIES, STATUSES, type Status, suggestedChecks, waiting } from "../../core/cards";
+// Requirement: VERIFY-5 Review asks only for a due look or a Done move the executive chef cannot make
+// A card in Review SHALL ask for a look only once its commands are signed as passed and no matching command
+// is running or failed. Once every item passes, the executive chef closes it unless they worked on it.
+// Relied on: VERIFY-5 the human only closes the executive chef's own fully verified cards
+import { canMove, type Card, type Item, type Priority, PRIORITIES, STATUSES, type Status, suggestedChecks, waiting } from "../../core/cards";
 import type { VerificationRun } from "../../core/cards/verification";
 import type { Cook, CookState, Plate, Verdict } from "./line";
 
@@ -56,6 +49,7 @@ export const passed = (c: Card, runs?: VerificationRuns) =>
 export type VerificationRuns = Record<string, VerificationRun>;
 
 export function publishedCheck(c: Card, i: Item, runs?: VerificationRuns) {
+  if (c.status !== "review") return;
   const run = runs?.[c.id];
   if (run?.card !== c.id || i.how !== "command") return;
   const check = run.checks[i.id];
@@ -74,6 +68,11 @@ export function doneBlocked(c: Card, runs?: VerificationRuns) {
   return canMove(c, "done", { kind: "human", name: c.owner });
 }
 
+function needsHumanClose(c: Card) {
+  const executiveChef = "executive-chef";
+  return c.agent === executiveChef || c.acceptance.some((i) => i.claim?.by === executiveChef);
+}
+
 function looksDue(c: Card, runs?: VerificationRuns) {
   if (c.status !== "review" || c.archived || automaticBlocked(c, runs) ||
     c.acceptance.some((i) => i.how === "command" && i.verified?.result !== "pass")) return 0;
@@ -90,24 +89,29 @@ export function checkState(i: Item, state: VerificationRun["checks"][string]["st
 
 export function verificationOf(c: Card, runs?: VerificationRuns) {
   const looks = looksDue(c, runs);
-  let failed = false, running = false, pending = false, unsigned = false, finished = 0;
+  let failed = false, running = false, pending = false, unsigned = false, count = 0;
   for (const i of c.acceptance) {
     const state = checkState(i, publishedCheck(c, i, runs)?.state, looks);
-    if (state === "passed" || state === "failed") finished++;
-    if (state === "passed" && !i.verified && i.how === "command") unsigned = true;
+    if (state === "passed") {
+      count++;
+      if (!i.verified && i.how === "command") unsigned = true;
+    }
     if (state === "failed") failed = true;
     if (state === "running") running = true;
     if (state === "queued" || (i.how === "command" && state === "waiting")) pending = true;
   }
   const ready = c.status === "review" && !c.archived && !failed && !running && !doneBlocked(c, runs);
   const awaitingLanding = c.status === "review" && unsigned && !pending && runs?.[c.id]?.landed === false;
+  // A Done card has no live run to count: every pass must be signed on the card.
+  const complete = c.status === "done" && c.acceptance.length > 0 && count === c.acceptance.length;
   const outcome = failed ? "A check failed" : running ? "Verifying automatically…"
-    : ready ? "Ready for Done" : looks ? "Your look is needed"
+    : ready ? (needsHumanClose(c) ? "Ready for you to mark Done" : "Ready for executive chef")
+    : complete ? "All checks passed" : looks ? "Your look is needed"
     : c.status !== "review" ? null
     : pending ? "Waiting for independent checks"
     : awaitingLanding ? "Awaiting landing"
     : c.acceptance.length ? "Recording results automatically…" : null;
-  return { looks, finished, outcome, tone: failed ? "failed" : running ? "running" : ready ? "passed" : awaitingLanding ? "queued" : undefined };
+  return { looks, passed: count, outcome, tone: failed ? "failed" : running ? "running" : ready || complete ? "passed" : awaitingLanding ? "queued" : undefined };
 }
 
 /** The cards to draw: the stream's, each replaced by the copy a write's reply returned while that copy is newer,
@@ -131,23 +135,19 @@ export function asksOf(c: Card, runs?: VerificationRuns): Ask[] {
   const checks = suggestedChecks(c).length;
   const open = c.suggestions.filter((s) => s.state === "open" && s.kind !== "check").length;
   const asks: (Ask | false)[] = [
-    c.status === "review" && !doneBlocked(c, runs) && { what: "mark Done", n: 1, rank: 0 },
+    c.status === "review" && needsHumanClose(c) && !doneBlocked(c, runs) && { what: "mark Done", n: 1, rank: 0 },
     check > 0 && { what: `${check} ${check === 1 ? "check" : "checks"} to sign off`, n: check, rank: 1 },
     checks > 0 && { what: `${checks} ${checks === 1 ? "check" : "checks"} to accept`, n: checks, rank: 2 },
     open > 0 && { what: `${open} ${open === 1 ? "suggestion" : "suggestions"} to answer`, n: open, rank: 3 },
-    // Accepting its checks does not approve an idea: Approve does, and moves it to Ready.
-    c.status === "idea" && c.acceptance.length > 0 && { what: "approve it for Ready", n: 1, rank: 4 },
-    // An agent's proposal: an idea it made, which the chef has not yet given a priority, and that asks nothing else.
-    c.status === "idea" && !!c.agent && !c.priority && !c.acceptance.length && !checks && !open && { what: `proposed by ${c.agent}, to refine or approve`, n: 1, rank: 5 },
+    c.status === "idea" && !c.approvedAt && c.acceptance.length > 0 && { what: "approve the idea", n: 1, rank: 4 },
+    // An agent proposal that needs a decision and has nothing yet to review on it.
+    c.status === "idea" && !c.approvedAt && !!c.agent && !c.priority && !c.acceptance.length && !checks && !open && { what: `proposed by ${c.agent}, to refine or approve`, n: 1, rank: 5 },
   ];
   return asks.filter((a): a is Ask => !!a);
 }
 
 /** How many things on the card are for the chef: the "n for you" on its head. */
 export const forYou = (c: Card, runs?: VerificationRuns) => asksOf(c, runs).reduce((n, a) => n + a.n, 0);
-
-/** Look checks now ready for the chef's verdict. */
-export const eyesOf = (cards: readonly Card[], runs?: VerificationRuns) => cards.reduce((n, c) => n + looksDue(c, runs), 0);
 
 /** The cards that need the chef, most pressing first, then by priority (P0 first), then by id in number order. Pure. */
 export function waitingOnYou(cards: readonly Card[], runs?: VerificationRuns): Card[] {
@@ -165,7 +165,7 @@ export function todoOf(cards: readonly Card[], runs?: VerificationRuns): string 
     n[1] && s(n[1], "sign off 1 check", "sign off # checks"),
     n[2] && s(n[2], "accept or reject 1 suggested check", "accept or reject # suggested checks"),
     n[3] && s(n[3], "answer 1 suggestion", "answer # suggestions"),
-    n[4] && s(n[4], "approve 1 card for Ready", "approve # cards for Ready"),
+    n[4] && s(n[4], "approve 1 idea", "approve # ideas"),
     n[5] && s(n[5], "refine or approve 1 proposed card", "refine or approve # proposed cards"),
   ].filter((p): p is string => !!p);
   if (!parts.length) return null;
@@ -184,18 +184,21 @@ export function priorityOf(c: Card): { p: Priority; proposed: boolean } | null {
 /** The agent whose words an idea still is: its proposer, until the chef approves it, edits its words or accepts new
  *  ones. Then the words are his, and this is null. Pure. */
 export function proposer(c: Card): string | null {
-  if (c.status !== "idea" || !c.agent) return null;
+  if (c.status !== "idea" || c.approvedAt || !c.agent) return null;
   return c.log.some((l) => l.text === "edited the words" || /^accepted s\d+ as the words$/.test(l.text)) ? null : c.agent;
 }
 
 /** What the agents are doing with a card, in one plain line, from its own claims and verdicts, or null. */
 export function agentLine(c: Card): string | null {
-  const check = waiting(c).length;
   const fails = c.acceptance.filter((i) => i.claim?.result === "fail" && !i.verified).length;
+  if (c.status === "review") {
+    const report = fails ? `${fails} reported failing.` : null;
+    return c.agent ? `${c.agent} handed it back.${report ? ` ${report}` : ""}` : report;
+  }
+  const check = waiting(c).length;
   const tail = [check && `${check} to check`, fails && `${fails} failing`].filter(Boolean).join(", ");
   const then = tail ? `. ${tail}.` : ".";
   if (c.status === "doing") return c.agent ? `${c.agent} is on it${then}` : "No agent has it yet.";
-  if (c.status === "review") return c.agent ? `${c.agent} says it's done${then}` : `Waiting on you to check it${then}`;
   if (c.status === "ready" && !c.agent) return "Ready for an agent to take.";
   if (c.status === "idea" && c.agent && !tail) return `Proposed by ${c.agent}. Nobody is on it yet.`;
   return tail ? `${c.agent ?? "An agent"}: ${tail}.` : null;
@@ -204,8 +207,6 @@ export function agentLine(c: Card): string | null {
 /** A cook's state and a verdict, in plain words. */
 export const COOK_WORD: Record<CookState, string> = { working: "working", idle: "idle", stuck: "stuck", done: "done", ended: "ended", failed: "can't read its list" };
 export const VERDICT_WORD: Record<Verdict, string> = { PASS: "passed", ISSUES: "found issues", BLOCKED: "blocked" };
-
-export type Live = { text: string | null; last: Entry | null };
 
 /** A log line in words: the verbs write a check or suggestion by its id (a1, s2), which means nothing on a face. */
 export function plainLog(text: string): string {
@@ -223,9 +224,9 @@ export function plainLog(text: string): string {
     .replace(/^(accepted|rejected) s\d+$/, "$1 a suggestion");
 }
 
-/** The card's live line: its cook (the to-do list named for it), its independent check, else what its claims say;
- *  and the last step its log verbs wrote, in words. Pure. */
-export function liveOf(c: Card, cooks: readonly Cook[], plates: readonly Plate[]): Live {
+/** Current work or an exception, not a replay of the last log entry. */
+export function liveOf(c: Card, cooks: readonly Cook[], plates: readonly Plate[]): string | null {
+  if (c.archived || (c.status !== "doing" && c.status !== "review")) return null;
   const id = c.id.toUpperCase();
   const agent = c.agent?.toUpperCase();
   const slice = agent?.startsWith(`${id}-S`) ? agent : undefined;
@@ -233,14 +234,13 @@ export function liveOf(c: Card, cooks: readonly Cook[], plates: readonly Plate[]
     const key = name.toUpperCase();
     return key === id || key === slice;
   };
+  const issue = plates.find((p) => p.verdict !== "PASS" && matchesId(p.slice));
+  if (issue) return `Independent check ${VERDICT_WORD[issue.verdict]}`;
   const cook = cooks.find((k) => matchesId(k.name));
-  const plate = plates.find((p) => matchesId(p.slice));
-  const last = c.log.at(-1);
-  const parts = [
-    cook ? `its cook is ${COOK_WORD[cook.state]}${cook.doing ? `: ${cook.doing}` : ""} (${cook.done} of ${cook.total})` : plate ? null : agentLine(c),
-    plate && `independent check ${VERDICT_WORD[plate.verdict]}`,
-  ].filter((p): p is string => !!p);
-  return { text: parts.join(" · ") || null, last: last ? { ...last, text: plainLog(last.text) } : null };
+  if (cook?.state === "stuck") return cook.doing ? `Stuck: ${cook.doing}` : "Cook is stuck";
+  if (cook?.state === "working" && cook.doing) return cook.doing;
+  const failed = c.acceptance.filter((i) => i.claim?.result === "fail" && !i.verified).length;
+  return failed ? `${failed} ${failed === 1 ? "check" : "checks"} reported failing` : null;
 }
 
 /** An estimate's high end, for the Size sort: the largest first, unestimated cards last. */
@@ -254,15 +254,15 @@ const rankOf = (c: Card) => {
 export const SORTS = {
   priority: { name: "Priority", by: (a: Card, b: Card) => rankOf(a) - rankOf(b) },
   changed: { name: "Last changed", by: (a: Card, b: Card) => b.updated.localeCompare(a.updated) },
-  forYou: { name: "For you", by: (a: Card, b: Card) => forYou(b) - forYou(a) },
+  forYou: { name: "For you", by: (a: Card, b: Card, runs?: VerificationRuns) => forYou(b, runs) - forYou(a, runs) },
   title: { name: "Title", by: (a: Card, b: Card) => a.title.localeCompare(b.title) },
   size: { name: "Size", by: (a: Card, b: Card) => high(b) - high(a) },
   id: { name: "Id", by: (a: Card, b: Card) => a.id.localeCompare(b.id, undefined, { numeric: true }) },
 } as const;
 export type SortKey = keyof typeof SORTS;
 
-export const sortCards = (cards: readonly Card[], sort: SortKey) =>
-  [...cards].sort((a, b) => SORTS[sort].by(a, b) || b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id));
+export const sortCards = (cards: readonly Card[], sort: SortKey, runs?: VerificationRuns) =>
+  [...cards].sort((a, b) => SORTS[sort].by(a, b, runs) || b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id));
 
 /** The search's words, lower case. */
 export const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -292,7 +292,7 @@ export function typedId(keys: string, ids: readonly string[]): { id: string | nu
 
 /** How the chef last set the board, kept per browser. The board is always the default; the list only by choice. */
 export type Prefs = { view: "board" | "list"; sort: SortKey; area: string; needs: boolean; compact: boolean; done: boolean; archived: boolean };
-export const DEFAULT_PREFS: Prefs = { view: "board", sort: "priority", area: "", needs: false, compact: true, done: false, archived: false };
+export const DEFAULT_PREFS: Prefs = { view: "board", sort: "priority", area: "", needs: false, compact: true, done: true, archived: false };
 
 /** The saved choices, each checked; anything unreadable falls back to the default. */
 export function readPrefs(raw: string | null): Prefs {
@@ -307,7 +307,7 @@ export function readPrefs(raw: string | null): Prefs {
     area: typeof s.area === "string" ? s.area : "",
     needs: s.needs === true,
     compact: s.compact !== false,
-    done: s.done === true,
+    done: typeof s.done === "boolean" ? s.done : DEFAULT_PREFS.done,
     archived: s.archived === true,
   };
 }

@@ -8,11 +8,11 @@ export type Agent = { by?: string; model: string; effort?: string };
 type Cell = [x: number, y: number, w: number, h: number, fill: string];
 type Mascot = { name: string; w: number; h: number; cells: Cell[] };
 
-const MASCOTS: Record<string, Mascot> = {
+const MASCOTS = {
   anthropic: { name: "Claude", w: 12, h: 9, cells: [[1, 0, 10, 6, "#d97757"], [0, 2, 1, 2, "#d97757"], [11, 2, 1, 2, "#d97757"], [3, 2, 1, 2, "#2b1d17"], [8, 2, 1, 2, "#2b1d17"], [2, 6, 1, 3, "#d97757"], [4, 6, 1, 3, "#d97757"], [7, 6, 1, 3, "#d97757"], [9, 6, 1, 3, "#d97757"]] },
   openai: { name: "Codex", w: 10, h: 12, cells: [[4, 0, 2, 1, "#9db4ff"], [1, 1, 8, 6, "#5b7cfa"], [0, 3, 1, 2, "#5b7cfa"], [9, 3, 1, 2, "#5b7cfa"], [2, 2, 6, 4, "#1f2b6b"], [3, 3, 1, 2, "#cfe0ff"], [6, 3, 1, 2, "#cfe0ff"], [2, 7, 6, 4, "#5b7cfa"], [1, 8, 1, 2, "#5b7cfa"], [8, 8, 1, 2, "#5b7cfa"], [3, 11, 1, 1, "#5b7cfa"], [6, 11, 1, 1, "#5b7cfa"]] },
   other: { name: "Agent", w: 10, h: 10, cells: [[1, 1, 8, 8, "#8a96a3"], [3, 3, 1, 2, "#1f2730"], [6, 3, 1, 2, "#1f2730"], [3, 6, 4, 1, "#1f2730"]] },
-};
+} satisfies Record<ReturnType<typeof provider>, Mascot>;
 
 const EFFORT: Record<string, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max", auto: "Auto" };
 
@@ -36,17 +36,17 @@ export function modelName(model: string): string {
   const words = id.split("-");
   const out: string[] = [];
   for (let i = 0; i < words.length; i++) {
-    // A run of numbers is a version: claude-opus-5-5 reads Opus 5.5.
-    if (/^\d+$/.test(words[i])) {
-      const run = [words[i]];
-      while (/^\d+$/.test(words[i + 1] ?? "")) run.push(words[++i]);
+    const word = words[i]!;
+    if (/^\d+$/.test(word)) {
+      const run = [word];
+      while (/^\d+$/.test(words[i + 1] ?? "")) run.push(words[++i]!);
       out.push(run.join("."));
-    } else out.push(cap(words[i]));
+    } else out.push(cap(word));
   }
   return out.join(" ");
 }
 function cap(w: string): string {
-  return w ? w[0].toUpperCase() + w.slice(1) : w;
+  return w.charAt(0).toUpperCase() + w.slice(1);
 }
 
 /** The mascot as an inline pixel SVG, `size` px tall. */

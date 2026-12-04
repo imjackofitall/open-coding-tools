@@ -179,6 +179,7 @@ async function cookUp(t: TestContext, answer: string) {
   const proposed = K.jstack("card", "propose", "loop", "--title", "The kitchen answers cooked", ...CHECKS.flatMap(([c, cmd]) => ["--check", c, "--command", cmd]), "--agent", "executive-chef");
   const card: string = proposed.data.id;
   assert.equal(K.lane(card), "idea", JSON.stringify(proposed.errors));
+  for (const [n] of CHECKS.entries()) assert.equal(K.jstack("card", "decide", card, `s${n + 1}`, "accept", "--chef", "executive-chef").exit, 0);
   assert.equal(K.jstack("card", "move", card, "ready", "--chef", "executive-chef").exit, 0);
   assert.equal(K.lane(card), "ready");
 

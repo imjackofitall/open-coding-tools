@@ -1,0 +1,23 @@
+.dash .board-brief { margin: .65rem 0; line-height: 1.5; overflow-wrap: anywhere; }
+.dash .board-brief.trimmed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.dash .board-reading-disclosure > summary { width: fit-content; cursor: pointer; color: var(--secondary); font-size: .82rem; }
+.dash .board-description { margin: .85rem 0; }
+.dash .board-description > .board-body { margin-top: .6rem; overflow-wrap: anywhere; }
+.dash .board-card-history h4 { margin: 1rem 0 .4rem; color: var(--secondary); font-size: .8rem; font-weight: 600; }
+.dash .board-timeline { list-style: none; margin: 0; padding: 0; }
+.dash .board-card-history .board-timeline > li { display: grid; grid-template-columns: 1.65rem minmax(0, 1fr); gap: .6rem; margin: 0; padding: .6rem 0; border-bottom: 1px solid var(--hairline); font-size: .86rem; overflow-wrap: anywhere; }
+:root[data-scheme="sketchbook"] .dash .board-card-history .board-timeline > li { border-bottom: 1px dashed var(--ink-faint); }
+.dash .board-card-history .board-timeline > li::before, :root[data-scheme="sketchbook"] .dash .board-timeline > li::after { content: none; }
+.dash .board-history-icon { display: grid; place-items: center; width: 1.65rem; height: 1.65rem; border-radius: 9px 8px 10px 7px; background: var(--inset); color: var(--secondary); }
+:root[data-scheme="sketchbook"] .dash .board-history-icon { color: var(--ink-on-pastel); background: var(--history-mark, var(--paper-shade)); border: 1px solid var(--ink); }
+.dash [data-history-kind="Move"] { --history-mark: var(--sky); }
+.dash [data-history-kind="Verification"] { --history-mark: var(--mint); }
+.dash [data-history-kind="Assignment"] { --history-mark: var(--lilac); }
+.dash [data-history-kind="Edit"] { --history-mark: var(--lemon); }
+.dash [data-history-kind="Suggestion"], .dash [data-history-kind="Undo"] { --history-mark: var(--apricot); }
+.dash .board-history-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .1rem .6rem; }
+.dash .board-history-head time { color: var(--secondary); font-size: .78rem; white-space: nowrap; }
+.dash .board-history-event { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.dash .board-event-detail { margin-top: .25rem; }
+.dash .board-event-detail > p { margin: .25rem 0 0; white-space: pre-wrap; }
+.dash .board-history-toggle { margin-top: .65rem; }

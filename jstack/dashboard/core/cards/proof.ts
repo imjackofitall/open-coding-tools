@@ -25,11 +25,11 @@
 // commit, its subject naming each step.
 // Scenario: WHEN the human moves a card through the display THEN one commit holds that card and its proof.
 // Scenario: WHEN the commit gate refuses the commit THEN the card file is as it was before the write.
-// Scenario: WHEN the human approves an idea with five proposed checks THEN one commit accepts them and moves it.
+// Scenario: WHEN the human approves an idea THEN one signed commit records the decision and keeps the lane and checks.
 // Relied on: CARD-1 a write lands as one commit of the card, with its proof
 // Relied on: CARD-1 a refused commit puts the card back
 // Relied on: CARD-1 a card with uncommitted edits is refused
-// Relied on: CARD-1 a write of several steps lands as one commit: an approval of five checks, an edit of title and words
+// Relied on: CARD-1 approval and editing title and words each land as one signed commit
 import { spawnSync } from "node:child_process";
 import { createHmac, createPrivateKey, createPublicKey, randomBytes, sign, timingSafeEqual, verify } from "node:crypto";
 import fs from "node:fs";

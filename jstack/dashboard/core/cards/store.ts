@@ -240,7 +240,7 @@ export async function undo(root: string, sha: string, who: Actor, options: Optio
         const [was, now] = [version(`${c}^`, rel), version(c, rel)];
         return !!was && !!now && partsChanged(was, now).some((p) => held.includes(p));
       });
-  const named = (p: string) => (/^a\d+$/.test(p) ? `check ${p}` : /^s\d+$/.test(p) ? `suggestion ${p}` : p === "body" ? "words" : p);
+  const named = (p: string) => (/^a\d+$/.test(p) ? `check ${p}` : /^s\d+$/.test(p) ? `suggestion ${p}` : p === "body" ? "words" : p === "approvedAt" ? "idea approval" : p);
   return changeCards(
     root,
     ids,
@@ -281,7 +281,7 @@ export async function create(root: string, input: NewCard, who: Actor, options: 
   return made;
 }
 
-type NewCard = { area: string; title: string; body?: string; from?: string; owner?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } };
+type NewCard = { area: string; title: string; kind?: Card["kind"]; body?: string; from?: string; owner?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } };
 
 /** Writes a new card's file, not yet committed: the caller commits it, or removes it when it cannot. */
 async function make(root: string, input: NewCard, who: Actor, { dir = DIR, now = () => new Date() }: Options): Promise<Card> {
@@ -299,6 +299,7 @@ async function make(root: string, input: NewCard, who: Actor, { dir = DIR, now =
     title: oneLine(input.title, "The title", 120),
     area: input.area,
     status: "idea",
+    ...(input.kind ? { kind: input.kind } : {}),
     owner: input.owner ?? who.name,
     agent: who.kind === "agent" ? who.name : null,
     estimate,

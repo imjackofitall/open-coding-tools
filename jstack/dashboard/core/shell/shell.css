@@ -8,9 +8,12 @@
 
 /* Two columns, the modules and the page; the page uses the width and the height. `> .wrap`: a
    field's .wrap inside is not the page's grid. */
-.dash { min-height: 100vh; display: flex; flex-direction: column; }
-.dash > .wrap { flex: 1; width: 100%; grid-template-columns: 15rem minmax(0, 1fr); max-width: 116rem; gap: 2rem; }
-.dash main { max-width: none; padding: 1.75rem 0 1.5rem; display: flex; flex-direction: column; }
+.dash { height: 100vh; height: 100dvh; overflow: clip; display: flex; flex-direction: column; }
+.dash > .top { flex: none; }
+.dash > .wrap { position: relative; display: grid; flex: 1; min-height: 0; width: 100%; grid-template-columns: 12rem minmax(0, 1fr); max-width: 116rem; gap: 1.25rem; }
+.dash > .wrap > main { min-width: 0; min-height: 0; max-width: none; padding: 1.25rem 0 1rem; display: flex; flex-direction: column; }
+.dash .side.tabs { display: block; position: static; align-self: stretch; min-height: 0; max-height: none; overflow: auto; overscroll-behavior: contain; padding: 1.25rem .65rem .75rem .2rem; border-inline-end: 1px solid var(--hairline); }
+.dash .top .drawer-toggle { display: none; }
 .dash main:focus { outline: none; }
 
 /* Skip to content: above the page until a keyboard reaches it (off to the side would widen the page). */
@@ -31,16 +34,14 @@
 :root[data-scheme="sketchbook"] .dash .live.lost::before { display: none; }
 .dash .top .look { margin-left: .75rem; }
 
-/* One sticky notification, outside the flow so it does not move the Board. */
-.dash .read-only-toast { position: fixed; inset-block-start: 4.25rem; inset-inline-end: 1rem; z-index: 30; display: flex; align-items: center; gap: 1rem; max-width: calc(100% - 2rem); padding: .5rem .6rem .5rem .85rem; color: var(--primary); background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
-.dash .read-only-toast p { margin: 0; font-weight: 700; }
-.dash .read-only-toast .btn { min-inline-size: 32px; min-block-size: 32px; padding: .25rem; }
-:root[data-scheme="sketchbook"] .dash .read-only-toast { background: none; border: 0; box-shadow: none; }
+.dash .dash-read-only { flex: none; margin-inline-start: .55rem; padding: .15rem .5rem; border: 1px solid var(--hairline); border-radius: 999px; color: var(--secondary); font: 650 .75rem/1.35 var(--mono); white-space: nowrap; }
 
 /* Modules: the docs' sidebar links (docs.css draws them and the current one), laid out as key,
    icon, name and badge. */
 .dash .tabs a { display: flex; align-items: center; gap: .6rem; }
 .dash .tabs a + a { margin-top: 2px; }
+.dash .tabs .stack-toggle { display: flex; align-items: center; gap: .6rem; margin-top: .5rem; }
+.dash #stack-tools { margin-inline-start: .6rem; }
 /* The current module's drawn sky box is laid on like a marker each time the module changes. */
 :root[data-scheme="sketchbook"] .dash .tabs a[aria-current]::after { animation: dash-wipe .32s ease-out both; }
 .dash .tabs .ico { flex: none; }
@@ -68,8 +69,16 @@
 /* The field's input has no outline in the system, so the system's focus ring goes round the field. */
 :root[data-scheme="sketchbook"] .dash .find:focus-within { outline: 2.5px dashed var(--ink); outline-offset: 4px; border-radius: 4px; }
 
-/* The heading: the module's name, the docs' h1. */
-.dash main h1 { align-self: flex-start; margin-bottom: 1.5rem; }
+/* Keep the title still; Board supplies its own visible command-bar heading. */
+.dash main > h1 { flex: none; align-self: flex-start; margin-bottom: .75rem; }
+.dash main[data-module="board"] > h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.scroll-pane { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); flex: 1; min-width: 0; min-height: 0; }
+.scroll-pane-body { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.scroll-pane-progress { position: absolute; inset: auto 0 0; height: 4px; overflow: hidden; pointer-events: none; background: var(--hairline); }
+.scroll-pane-progress span { position: absolute; height: 100%; border-radius: 4px; background: var(--secondary); }
+
+.dash main[data-module="board"] > .scroll-pane > .scroll-pane-body > .sheet { height: 100%; min-height: 0; animation: none; }
 
 /* The module's sheet: a panel card in Blue and Clean, the system's drawn surface (.sk) in
    Sketchbook. It is as tall as what it holds: a short module is a short sheet. */
@@ -89,28 +98,23 @@
   .dash *, .dash *::before, .dash *::after { animation: none !important; transition: none !important; }
 }
 
-/* An iPad in portrait (834 px) and narrower: the sidebar becomes a grid of icons with names under
-   the top bar. It wraps and never scrolls sideways. */
+/* Keep the same numbered rows and counts in a drawer on narrow screens. */
 @media (max-width: 900px) {
-  .dash > .wrap { display: flex; flex-direction: column; padding: 0 1rem; }
-  .dash .top { flex-wrap: wrap; row-gap: .4rem; }
-  /* No room for Live; Reconnecting stays. */
+  .dash > .wrap { grid-template-columns: minmax(0, 1fr); padding: 0 .75rem; }
+  .dash > .top { flex-wrap: wrap; gap: .25rem .55rem; padding-inline: .75rem; }
+  .dash .top .drawer-toggle { display: inline-flex; flex: none; }
+  .dash .top .brand small { display: none; }
+  .dash .top .brand { min-width: 0; overflow-wrap: anywhere; }
   .dash .live.on { display: none; }
-  /* Brand and Appearance on the first row; Reconnecting gets a row of its own under them. */
   .dash .top .look { margin-left: auto; }
+  .dash .dash-read-only { margin-inline-start: auto; padding-inline: .35rem; }
+  .dash .dash-read-only + .look { margin-inline-start: 0; }
   .dash .live.lost { order: 1; margin-left: 0; white-space: normal; }
-  .dash .tabs { display: grid; position: static; align-self: stretch; grid-template-columns: repeat(auto-fit, minmax(4.1rem, 1fr)); gap: 2px .25rem; max-height: none; overflow: visible;
-    margin: 0 -1rem; padding: .35rem .75rem; background: var(--canvas); border-bottom: 1px solid var(--hairline); }
-  :root[data-scheme="sketchbook"] .dash .tabs { background: none; border-bottom: 1.4px dashed var(--ink-faint); }
-  .dash .tabs .keys, .dash .find { display: none; }
-  /* The current module keeps the same room as the others (the docs give it more). */
-  .dash .tabs a, :root[data-scheme] .dash .tabs a[aria-current] { position: relative; flex-direction: column; gap: .15rem; padding: .3rem .1rem .25rem; font-size: .7rem; line-height: 1.15; text-align: center; min-width: 0; overflow-wrap: anywhere; }
-  .dash .tabs a + a { margin-top: 0; }
-  /* The icon stands for the module; no key. */
-  .dash .tabs .key { display: none; }
-  .dash .tabs .name { flex: none; }
-  .dash .tabs .badge { position: absolute; top: 0; right: .15rem; min-width: 1.1rem; padding: 0 .25rem; font-size: .62rem; line-height: 1.1rem; }
-  .dash main { flex: 1; padding-top: 1.25rem; }
+  .dash .drawer-backdrop { position: absolute; inset: 0; z-index: 4; background: color-mix(in srgb, var(--primary) 24%, transparent); }
+  .dash .side.tabs { display: none; position: absolute; inset: 0 auto 0 0; z-index: 5; width: min(18rem, 100%); padding: .9rem; background: var(--canvas); box-shadow: var(--card-shadow); }
+  .dash .side.tabs.drawer-open { display: block; }
+  .dash .side.tabs a { min-height: 2.5rem; }
+  .dash > .wrap > main { padding-block: .8rem .6rem; }
   .dash .sheet { padding: 1rem; }
   :root[data-scheme="sketchbook"] .dash .sheet { padding: 20px 18px; }
 }

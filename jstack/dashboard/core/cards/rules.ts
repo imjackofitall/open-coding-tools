@@ -1,12 +1,9 @@
 // What may change a card, and who may change it: the blocks below and docs/jstack/board.md say it. Pure: a card and
 // an action in, the new card or Refused out. The store (store.ts) and jstack's CLI (cli/jstack.ts) apply these rules.
 //
-// Requirement: CARD-4 One approval readies an idea with every check proposed for it
-// The chef's approval of an idea SHALL, in one write, make each open check an agent proposed for it an acceptance
-// item in that agent's words and metric, and move the card to Ready. A rejected check MUST stay rejected; an idea
-// with no check, accepted or proposed, MUST stay an idea; an agent MUST NOT approve.
-// Scenario: WHEN an idea has five proposed checks, one rejected, and the chef approves it THEN it is Ready with four items.
-// Relied on: CARD-4 approves an idea in one step: every open proposed check becomes an item, and it goes ready
+// Requirement: CARD-4 Approval records the decision without moving the idea or accepting checks.
+// Only the chef or executive chef can approve. Moving to Ready is a separate action and needs an accepted check.
+// Relied on: CARD-4 approves an idea without moving it or accepting its proposed checks
 //
 // Requirement: CARD-5 The executive chef edits the board for the chef; cooks only take, claim and hand back
 // An agent acting as the executive chef SHALL make every change the chef makes on the board (merge, split, archive,
@@ -26,7 +23,7 @@
 import type { Card, Confidence, Estimate, Item, Priority, Status } from "./card.ts";
 
 /** `chef`: an agent acting as the executive chef, for the human (CARD-5). */
-export type Actor = { kind: "human" | "chef" | "agent"; name: string };
+export type Actor = { kind: "human" | "chef" | "agent"; name: string; agentModel?: string };
 
 /** A refusal, or a write that cannot land. `code` names it for a script; `first` is the commit to undo before
  *  this undo can land, and `what` its subject. */
@@ -97,7 +94,7 @@ export const CHECKS = 5;
 // Scenario: WHEN an idea with a look suggestion third of five is approved THEN its checks read a1 to a5, the look check a5.
 // Relied on: CARD-7 a look check needs its reason, a card takes one, and it stays last
 // Relied on: CARD-7 the executive chef changes a check's metric in one signed commit, and its undo puts it back
-// Relied on: CARD-7 the look check is numbered last: an added check, an approval and a metric change keep ids in order
+// Relied on: CARD-7 the look check is numbered last: accepting a check, adding one and changing its metric keep ids in order
 const RULE = "checks carry their metric: automatic first, at most one look check a card, kept last";
 
 /** A check's metric (CARD-7). Throws Refused. */
@@ -205,6 +202,7 @@ export function revert(before: Card, after: Card, now: Card): { card: Card; held
   for (const p of made) {
     if (/^a\d+$/.test(p)) card.acceptance = put(card.acceptance, p, before.acceptance.find((i) => i.id === p), before.acceptance.findIndex((i) => i.id === p));
     else if (/^s\d+$/.test(p)) card.suggestions = put(card.suggestions, p, before.suggestions.find((s) => s.id === p), before.suggestions.findIndex((s) => s.id === p));
+    else if (before[p as keyof Card] === undefined) delete (card as Record<string, unknown>)[p];
     else (card as Record<string, unknown>)[p] = before[p as keyof Card];
   }
   return { card, held: made.filter((p) => !same(part(now, p), part(after, p))) };
@@ -224,6 +222,9 @@ export function humanOnly(was: Card | null, now: Card): string | null {
   const agents = (e: Estimate | null) => !!e && e.confidence !== null;
   if (!was) {
     if (now.status !== "idea" || !now.agent) return `it makes a new card in ${now.status}${now.agent ? "" : " with no agent proposing it"}`;
+    if (now.agentModel !== undefined) return "it sets a model before the card is taken";
+    if (now.agentRuntime !== undefined) return "it sets a runtime before the card is taken";
+    if (now.approvedAt) return "it approves the idea";
     if (now.priority) return "it makes a new card with a priority";
     if (now.acceptance.length) return "it makes a new card with acceptance items";
     if (now.archived) return "it makes a new card archived";
@@ -232,13 +233,16 @@ export function humanOnly(was: Card | null, now: Card): string | null {
     if (now.suggestions.some((s) => s.kind !== "check" || s.state !== "open" || s.by !== now.agent)) return "it makes a new card with suggestions other than its agent's open checks";
     return null;
   }
-  for (const k of ["id", "title", "area", "owner", "priority", "created", "body"] as const) if (was[k] !== now[k]) return `it changes the ${k}`;
+  if (was.approvedAt !== now.approvedAt) return "it changes whether the idea is approved";
+  for (const k of ["id", "title", "area", "kind", "owner", "priority", "created", "body"] as const) if (was[k] !== now[k]) return `it changes the ${k}`;
   if (was.archived !== now.archived) return now.archived ? "it archives the card" : "it brings the card back from the archive";
   if (!same(was.estimate, now.estimate) && !(was.status === "idea" && agents(now.estimate) && (!was.estimate || agents(was.estimate)))) return "it changes the size";
   const took = was.status === "ready" && now.status === "doing" && !!now.agent;
   if (was.status !== now.status && !took && !(was.status === "doing" && now.status === "review"))
     return `it moves ${now.id} from ${was.status} to ${now.status}`;
   if (!took && was.agent !== now.agent) return "it changes who has the card";
+  if (!took && was.agentModel !== now.agentModel) return "it changes the assigned model";
+  if (was.agentRuntime !== now.agentRuntime) return "it changes the recorded runtime";
   if (!same(was.acceptance.map((i) => i.id), now.acceptance.map((i) => i.id))) return "it adds or removes acceptance items";
   for (const [n, i] of now.acceptance.entries()) {
     const o = was.acceptance[n]!;
@@ -365,8 +369,17 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       if (action.to === "doing") {
         for (const i of c.acceptance) i.verified = null;
       }
-      if (who.kind === "agent" && action.to === "doing") c.agent = who.name;
-      if (who.kind !== "agent" && ["idea", "ready"].includes(action.to)) c.agent = null;
+      if (who.kind === "agent" && action.to === "doing") {
+        c.agent = who.name;
+        delete c.agentRuntime;
+        if (who.agentModel === undefined) delete c.agentModel;
+        else c.agentModel = oneLine(who.agentModel, "The model ID");
+      }
+      if (action.to === "idea" || action.to === "ready") {
+        c.agent = null;
+        delete c.agentModel;
+        delete c.agentRuntime;
+      }
       said = who.kind === "agent" && action.to === "doing" ? "took the card" : `moved to ${action.to}`;
       break;
     }
@@ -432,24 +445,11 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
     }
     case "approve": {
       if (card.status !== "idea") no(`${card.id} is ${card.status}; only an idea is approved`);
-      // The look check is taken last, so it gets the last id (CARD-7).
-      const took = c.suggestions
-        .filter((s) => s.kind === "check" && s.state === "open")
-        .sort((a, b) => Number(a.how === "look") - Number(b.how === "look"))
-        .map((s) => {
-          s.state = "accepted";
-          const id = next(c.acceptance.map((i) => i.id), "a");
-          const text = oneLine(s.text, "The check");
-          c.acceptance.push({ id, text, ...metric({ text, how: s.how, command: s.command, why: s.why }), claim: null, verified: null });
-          return `${s.id} as ${id}`;
-        });
-      const why = canMove(c, "ready", who);
-      if (why) no(why);
-      c.status = "ready";
-      c.agent = null;
+      if (card.approvedAt) no(`${card.id} is already approved`);
+      c.approvedAt = at;
       // Once the chef approves it, the card is his, words and all, whoever proposed it.
       if (who.kind === "human") c.owner = who.name;
-      said = `approved${took.length ? `, accepting ${took.join(", ")}` : ""}; moved to ready`;
+      said = "approved the idea";
       break;
     }
     case "absorb": {
@@ -464,6 +464,10 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       if (action.to) {
         const { id: _id, file: _file, log: _log, ...kept } = action.to;
         Object.assign(c, kept);
+        if (action.to.agentModel === undefined) delete c.agentModel;
+        if (action.to.agentRuntime === undefined) delete c.agentRuntime;
+        if (action.to.approvedAt === undefined) delete c.approvedAt;
+        if (action.to.kind === undefined) delete c.kind;
       } else c.archived = at;
       said = action.said;
       break;

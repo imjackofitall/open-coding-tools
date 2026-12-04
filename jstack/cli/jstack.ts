@@ -79,7 +79,7 @@ type Lib = { card: typeof CardModule; rules: typeof RulesModule; store: typeof S
 let lib: Lib;
 
 /** Each needs --chef (CARD-5). */
-const CHEF_VERBS = ["merge", "move", "edit", "archive", "priority", "size", "split", "decide", "undo"];
+const CHEF_VERBS = ["merge", "move", "edit", "archive", "priority", "size", "split", "decide", "approve", "undo"];
 async function cardLibrary(): Promise<Lib> {
   const top = path.dirname(path.dirname(HERE));
   const dash = [path.join(top, "dashboard"), path.join(path.dirname(top), "dashboard")].find((d) => isFile(path.join(d, "core", "cards", "store.ts")));
@@ -99,8 +99,11 @@ const summary = (c: Card, rel: string) => ({
   title: c.title,
   area: c.area,
   status: c.status,
+  kind: c.kind,
+  approvedAt: c.approvedAt,
   owner: c.owner,
   agent: c.agent,
+  agentModel: c.agentModel,
   estimate: c.estimate,
   priority: c.priority,
   updated: c.updated,
@@ -133,6 +136,7 @@ export type CardArgs = {
   item?: string;
   text?: string[];
   agent?: string;
+  model?: string;
   result?: string;
   evidence?: string;
   note?: string;
@@ -250,7 +254,7 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       });
       const actions: Action[] =
         verb === "move"
-          ? [was.status === "idea" && to === "ready" ? { do: "approve" } : { do: "move", to: to as CardModule.Status }]
+          ? [{ do: "move", to: to as CardModule.Status }]
           : verb === "edit"
             ? [...(a.title !== undefined ? [{ do: "edit" as const, field: "title" as const, was: was.title, to: a.title }] : []), ...(a.words !== undefined ? [{ do: "edit" as const, field: "body" as const, was: was.body, to: a.words }] : []), ...metrics]
             : verb === "archive"
@@ -259,7 +263,9 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
                 ? [{ do: "priority", priority: to === "none" ? null : (to as CardModule.Priority) }]
                 : verb === "size"
                   ? [{ do: "estimate", range: to }]
-                  : [{ do: "decide", suggestion: to, state: verdict! }];
+                  : verb === "approve"
+                    ? [{ do: "approve" }]
+                    : [{ do: "decide", suggestion: to, state: verdict! }];
       const c = await lib.store.change(root, id, actions, who);
       return envelope(name, DONE, { ...summary(c, rel), did: c.log.slice(was.log.length).map((l) => l.text).join("; ") }, [], sources);
     }
@@ -345,7 +351,7 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       },
     };
     const plan = plans[verb];
-    const c = await lib.store.change(root, id, plan.action, { kind: "agent", name: who }, { check: plan.check });
+    const c = await lib.store.change(root, id, plan.action, { kind: "agent", name: who, agentModel: verb === "take" ? a.model : undefined }, { check: plan.check });
     return envelope(name, DONE, { ...summary(c, rel), did: c.log[c.log.length - 1].text }, [], sources);
   } catch (e) {
     if (!(e instanceof Error)) throw e;
@@ -998,7 +1004,7 @@ const VERBS: Record<string, Verb> = {
     },
     args: ["AREA"],
   },
-  "card take": { help: "take a ready card: it moves to doing", opts: { agent: { ...AGENT, required: true, help: "your name, as the card will show it" }, kitchen: KITCHEN }, args: ["CARD_ID"] },
+  "card take": { help: "take a ready card: it moves to doing", opts: { agent: { ...AGENT, required: true, help: "your name, as the card will show it" }, model: { type: "string", meta: "MODEL_ID", help: "the actual model ID, if known" }, kitchen: KITCHEN }, args: ["CARD_ID"] },
   "card claim": {
     help: "say an acceptance item passes or fails, with evidence",
     opts: {
@@ -1037,7 +1043,7 @@ const VERBS: Record<string, Verb> = {
   },
   "card log": { help: "add one line to the card's log", opts: { agent: AGENT, kitchen: KITCHEN }, args: ["CARD_ID"], rest: "TEXT" },
   "card merge": { help: "the executive chef's: merge the second card into the first, which takes its words and checks; the second is archived", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "OTHER_ID"] },
-  "card move": { help: "the executive chef's: move a card to a lane; an idea to ready is approved, its proposed checks accepted", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "LANE"] },
+  "card move": { help: "the executive chef's: move a card to a lane; Ready requires at least one accepted check", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "LANE"] },
   "card edit": {
     help: "the executive chef's: reword a card's title or words, or change how a check (a2) or an open suggested check (s3) is proved",
     opts: {
@@ -1061,6 +1067,7 @@ const VERBS: Record<string, Verb> = {
     args: ["CARD_ID"],
   },
   "card decide": { help: "the executive chef's: accept or reject a suggestion on a card", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID", "SUGGESTION_ID", "VERDICT"] },
+  "card approve": { help: "the executive chef's: approve an idea without moving it or accepting checks", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["CARD_ID"] },
   "card undo": { help: "the executive chef's: undo a card commit, each card it changed back as it was (the board's History lists them)", opts: { chef: CHEF, kitchen: KITCHEN }, args: ["COMMIT"] },
   "station new": {
     help: "a worktree at .stations/<slice> on slice/<slice>, its dependencies cloned, leased to a cook",
@@ -1232,10 +1239,10 @@ export async function main(argv: string[]): Promise<number> {
   if (verb === "card") {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
-    const { agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, words, chef, back, keep, at } = a;
+    const { agent, model, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, words, chef, back, keep, at } = a;
     // card edit's --why belongs to each --check, in metrics.
     const why = sub === "edit" ? undefined : a.why;
-    env = await card(sub, a.kitchen, { id, item, text, agent, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, why, words, chef, back, keep, at });
+    env = await card(sub, a.kitchen, { id, item, text, agent, model, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, why, words, chef, back, keep, at });
   } else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);
   else if (verb === "line-check") {

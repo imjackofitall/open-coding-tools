@@ -37,6 +37,9 @@ export type Change = { sha: string; at: string; by: string | null; what: string;
 const RS = "\x1e";
 const US = "\x1f";
 
+// The standalone approval is distinct from historical approvals which also moved the card.
+export const IDEA_APPROVAL = /^approved the idea(?:;|$)/i;
+
 /** The card commits of the last while that matter to History: the executive chef's, and every undo. */
 export function historyCommand(dir: string): CommandSpec {
   // Git finds the private plans repository if present, otherwise it reads this folder's history in the kitchen.

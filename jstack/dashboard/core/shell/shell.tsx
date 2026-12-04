@@ -3,18 +3,18 @@
 // modules with icon, name and badge, and the open module under its h1. From makersketch's
 // app/page.tsx; the module list, names and the chef come from the kitchen's DashConfig.
 //
-// Keys: 1 to 9 and 0 open modules in sidebar order, `/` searches the sidebar, Escape leaves the search. A key the
-// open module took first (the board's `/` and a typed card id) is the module's.
+// Number keys open configured modules, `/` searches the sidebar, and focused Views take precedence.
 // The open module is in the hash (#ci), so a reload or a link keeps it.
 // Every write carries the owner key (owner.ts): `dash open` hands the page a one-time code for it, never the key.
-import { Puzzle, X } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Menu, Puzzle } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DashConfig, ModuleDef, Sources, Written } from "../contract";
 import { Age, Badge, Empty, Missing } from "../ui/ui";
 import Appearance from "./appearance";
-import { fromHash, inField, keyAction, keyFor } from "./keys";
+import { fromHash, inField, keyAction, moduleKey } from "./keys";
 import { reading, useLive, type Phase } from "./live";
 import { ownerKey, takeOwnerCode, useOwner } from "./owner";
+import { ScrollPane } from "./scroll-pane";
 import "./shell.css";
 
 // Loaded after the first paint, out of the initial JS: no tooltip is needed before a hover or focus.
@@ -24,7 +24,7 @@ const Tooltips = lazy(() => import("../ui/tips").then((m) => ({ default: m.Toolt
 export type ShellModule = Pick<ModuleDef<Sources, any>, "id" | "title" | "icon" | "View">;
 
 export type ShellProps = {
-  config: Pick<DashConfig, "kitchen" | "chef" | "modules">;
+  config: Pick<DashConfig, "kitchen" | "chef" | "modules" | "navigation" | "stackTools">;
   /** By id. An id in config.modules with no entry here shows as Missing. */
   modules: Record<string, ShellModule>;
 };
@@ -50,16 +50,31 @@ function Status({ phase, at }: { phase: Phase; at: number }) {
   );
 }
 
+const noTools: readonly string[] = [];
+const phone = "(max-width: 900px)";
+
 export function Shell({ config, modules }: ShellProps) {
-  const ids = config.modules;
-  const [id, setId] = useState(ids[0]);
+  const { modules: ids, navigation, stackTools = noTools } = config;
+  const rail = useMemo(() => {
+    const hideHealth = ids.includes("overview");
+    return ids.filter((m) => !stackTools.includes(m) && !(hideHealth && m === "health"));
+  }, [ids, stackTools]);
+  const [id, setId] = useState(rail[0]);
+  const [drawer, setDrawer] = useState(false);
+  const [stack, setStack] = useState(false);
   const [query, setQuery] = useState("");
-  const [dismissed, setDismissed] = useState(false);
   const readOnly = !useOwner();
   const search = useRef<HTMLInputElement>(null);
+  const menu = useRef<HTMLButtonElement>(null);
+  const stackButton = useRef<HTMLButtonElement>(null);
+  const toolList = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null);
+  const first = rail[0];
   const { seen, phase, at } = useLive(id);
 
   const go = useCallback((next: string) => {
+    setDrawer(false);
+    setStack(false);
     if (location.hash.startsWith(`#${next}/`)) {
       location.replace(`#${next}`);
       return;
@@ -68,25 +83,75 @@ export function Shell({ config, modules }: ShellProps) {
     setId(next);
   }, []);
 
+  const open = useCallback((tools: boolean) => {
+    if (matchMedia(phone).matches) setDrawer(true);
+    setStack(tools);
+    if (!tools) requestAnimationFrame(() => search.current?.focus());
+  }, []);
+
+  useEffect(() => {
+    if (stack) toolList.current?.querySelector("a")?.focus();
+  }, [stack]);
+
+  useEffect(() => {
+    const narrow = matchMedia(phone);
+    const reset = () => {
+      setDrawer(false);
+      setStack(false);
+    };
+    narrow.addEventListener("change", reset);
+    return () => narrow.removeEventListener("change", reset);
+  }, []);
+
+  useEffect(() => { void takeOwnerCode(); }, []);
+
   useEffect(() => {
     const read = () => {
       const h = fromHash(location.hash, ids);
-      if (h) setId(h);
+      if (h) {
+        if (h === "overview" && (location.hash === "#health" || location.hash.startsWith("#health/"))) {
+          history.replaceState(null, "", "#overview");
+        }
+        setId(h);
+      } else if (!location.hash) setId(first);
     };
-    const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const action = keyAction({ key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, inField: inField(e.target) }, ids);
-      if (!action) return;
-      e.preventDefault();
-      if ("go" in action) go(action.go);
-      else search.current?.focus();
-    };
-    void takeOwnerCode();
     read();
     addEventListener("hashchange", read);
+    return () => removeEventListener("hashchange", read);
+  }, [ids, first]);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || document.querySelector("dialog[open], [role='dialog'][aria-modal='true']")) return;
+      if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        if (stack) {
+          setStack(false);
+          stackButton.current?.focus();
+        } else if (drawer) {
+          setDrawer(false);
+          menu.current?.focus();
+        } else return;
+        e.preventDefault();
+        return;
+      }
+      if (e.repeat) return;
+      const action = keyAction({
+        key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, inField: inField(e.target),
+      }, rail, navigation, stackTools, stack);
+      if (!action) return;
+      e.preventDefault();
+      if ("go" in action) {
+        go(action.go);
+        if (drawer || stack) main.current?.focus();
+      } else if ("stack" in action) {
+        open(true);
+      } else {
+        open(false);
+      }
+    };
     addEventListener("keydown", key);
-    return () => (removeEventListener("hashchange", read), removeEventListener("keydown", key));
-  }, [ids, go]);
+    return () => removeEventListener("keydown", key);
+  }, [rail, navigation, stackTools, stack, drawer, go, open]);
 
   useEffect(() => {
     if (id) document.title = `${titleOf(modules, id)} · ${config.kitchen}`;
@@ -109,9 +174,27 @@ export function Shell({ config, modules }: ShellProps) {
   );
 
   const q = query.trim().toLowerCase();
-  const shown = ids.filter((m) => !q || m.includes(q) || titleOf(modules, m).toLowerCase().includes(q));
+  const shown = rail.filter((m) => !q || m.includes(q) || titleOf(modules, m).toLowerCase().includes(q));
   const mod = id ? modules[id] : undefined;
   const section = id ? seen?.sections[id] : undefined;
+  const row = (m: string, k?: string) => {
+    const Icon = modules[m]?.icon ?? Puzzle;
+    const title = titleOf(modules, m);
+    const value = seen?.badges[m];
+    return (
+      <a key={m} href={`#${m}`} aria-current={m === id ? "page" : undefined} aria-keyshortcuts={k}
+        data-tip={k ? `${title} (${k})` : title} onClick={(e) => {
+          e.preventDefault();
+          go(m);
+          if (drawer || stack) main.current?.focus();
+        }}>
+        <span className="key pill" aria-hidden>{k}</span>
+        <Icon className="ico" size={18} aria-hidden />
+        <span className="name">{title}</span>
+        {value != null && <Badge value={value} label={badgeLabel(title, value, config.chef)} />}
+      </a>
+    );
+  };
 
   return (
     <div className="dash">
@@ -122,23 +205,37 @@ export function Shell({ config, modules }: ShellProps) {
         <span>Skip to content</span>
       </a>
       <header className="top">
-        <a className="brand" href={ids[0] ? `#${ids[0]}` : "#"} onClick={(e) => (e.preventDefault(), ids[0] && go(ids[0]))}>
+        <button ref={menu} className="drawer-toggle btn small" type="button" aria-label="Modules"
+          aria-controls="module-nav" aria-expanded={drawer} onClick={() => {
+            if (drawer) {
+              setDrawer(false);
+              setStack(false);
+            } else open(false);
+          }}>
+          <span><Menu size={18} aria-hidden /></span>
+        </button>
+        <a className="brand" href={first ? `#${first}` : "#"} onClick={(e) => (e.preventDefault(), first && go(first))}>
           {/* The highlighter marks one word: the kitchen's name. */}
           <span className="swipe">{config.kitchen}</span> <small>kitchen display</small>
         </a>
         <Status phase={phase} at={at} />
+        {readOnly && <span className="dash-read-only" role="status">Read only</span>}
         <Appearance />
       </header>
-      {readOnly && !dismissed && (
-        <aside className="read-only-toast sk">
-          <p role="status">Read only</p>
-          <button className="btn small" type="button" aria-label="Dismiss notification" onClick={() => setDismissed(true)}>
-            <span><X size={16} aria-hidden /></span>
-          </button>
-        </aside>
-      )}
       <div className="wrap">
-        <nav className="side tabs" aria-label="Modules">
+        {drawer && <div className="drawer-backdrop" aria-hidden="true" onPointerDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setDrawer(false);
+            setStack(false);
+            menu.current?.focus();
+          }} />}
+        <nav id="module-nav" className={`side tabs${drawer ? " drawer-open" : ""}`} aria-label="Modules"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== menu.current) {
+              if (drawer) setDrawer(false);
+              if (stack) setStack(false);
+            }
+          }}>
           {/* The system's field: Sketchbook draws its edge. */}
           <label className="field find">
             <span className="wrap">
@@ -150,55 +247,53 @@ export function Shell({ config, modules }: ShellProps) {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") (setQuery(""), e.currentTarget.blur());
-                  else if (e.key === "Enter" && shown[0]) (go(shown[0]), setQuery(""), document.getElementById("main")?.focus());
+                  if (e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+                  if (e.key === "Escape" && (query || !drawer)) {
+                    e.preventDefault();
+                    if (query) setQuery("");
+                    else e.currentTarget.blur();
+                  } else if (e.key === "Enter" && shown[0]) {
+                    go(shown[0]);
+                    setQuery("");
+                    main.current?.focus();
+                  }
                 }}
               />
             </span>
           </label>
-          {shown.map((m) => {
-            const Icon = modules[m]?.icon ?? Puzzle;
-            const title = titleOf(modules, m);
-            const k = keyFor(ids.indexOf(m));
-            const value = seen?.badges[m];
-            return (
-              <a key={m} href={`#${m}`} aria-current={m === id ? "page" : undefined} data-tip={k ? `${title} (${k})` : title} onClick={(e) => (e.preventDefault(), go(m))}>
-                {/* Its key, a pill in Sketchbook. A module with no code gets the generic puzzle piece. */}
-                <span className="key pill" aria-hidden>{k}</span>
-                <Icon className="ico" size={18} aria-hidden />
-                <span className="name">{title}</span>
-                {value != null && <Badge value={value} label={badgeLabel(title, value, config.chef)} />}
-              </a>
-            );
-          })}
+          {shown.map((m) => row(m, moduleKey(m, rail.indexOf(m), navigation)))}
+          {stackTools.length > 0 && (
+            <>
+              <button ref={stackButton} className="stack-toggle btn small" type="button" aria-expanded={stack}
+                aria-controls="stack-tools" aria-keyshortcuts="0" onClick={() => setStack(!stack)}>
+                <span className="key pill" aria-hidden>0</span><span>Stack tools</span>
+              </button>
+              <div id="stack-tools" ref={toolList} hidden={!stack}>
+                {stack && stackTools.map((m, index) => row(m, String(index + 1)))}
+              </div>
+            </>
+          )}
           {q && !shown.length && <p className="keys hand">No module matches “{query}”.</p>}
-          <p className="keys hand">
-            <span>Its number opens a module;</span> <span><kbd>/</kbd> searches</span>
-          </p>
         </nav>
-        <main id="main" tabIndex={-1}>
+        <main ref={main} id="main" tabIndex={-1} data-module={id}>
           {/* The shell draws each module's h1, so it is always the first heading read. Views start at h2. */}
           <h1>{id ? titleOf(modules, id) : config.kitchen}</h1>
           {/* The module's sheet of paper, filling the rest of the page. Busy while its sources are still being read. */}
-          <div className="sheet sk" key={`sheet-${id}`} aria-busy={!!mod && (section === undefined ? phase !== "live" : reading(section))}>
-            {!id ? (
-              <Missing file="dash.config.ts" why="lists no modules." />
-            ) : !mod ? (
-              <Missing file={`modules/${id}/`} why={`dash.config.ts lists ${id}, but no module has that id.`} />
-            ) : section === undefined ? (
-              <Empty>{phase === "live" ? `The server sent no section for ${id}.` : "Reading the sources…"}</Empty>
-            ) : (
-              <Suspense
-                fallback={
-                  <div aria-busy>
-                    <Empty>Loading {mod.title}…</Empty>
-                  </div>
-                }
-              >
-                <mod.View section={section} write={write} />
-              </Suspense>
-            )}
-          </div>
+          <ScrollPane key={id} label="Module content">
+            <div className="sheet sk" aria-busy={!!mod && (section === undefined ? phase !== "live" : reading(section))}>
+              {!id ? (
+                <Missing file="dash.config.ts" why="lists no modules." />
+              ) : !mod ? (
+                <Missing file={`modules/${id}/`} why={`dash.config.ts lists ${id}, but no module has that id.`} />
+              ) : section === undefined ? (
+                <Empty>{phase === "live" ? `The server sent no section for ${id}.` : "Reading the sources…"}</Empty>
+              ) : (
+                <Suspense fallback={<div aria-busy><Empty>Loading {mod.title}…</Empty></div>}>
+                  <mod.View section={section} write={write} />
+                </Suspense>
+              )}
+            </div>
+          </ScrollPane>
         </main>
       </div>
     </div>
