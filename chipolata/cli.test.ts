@@ -964,7 +964,8 @@ test("an unfinished checklist gets one reminder and stays visible after the task
   await app.see("I need the release date from you.");
   await app.see("Refused [todo-open]");
   await app.see("● Ready");
-  await app.see("Model: test-codex");
+  await app.see(/Model +│ Context +│ Total tokens/);
+  await app.see("test-codex");
   app.narrow(46, 10);
   await app.see(/Checklist · 0\/2 done.*Inspect the/);
   await app.see("▎ ");
@@ -1089,22 +1090,25 @@ test("pasted text stays editable across lines before deliberate submission", mac
   assert.deepEqual(await app.closed, [0, null]);
 });
 
-test("/grant reports scoped writes and check evidence paths without exposing check commands", mac, async t => {
+for (const noColour of [false, true]) test(`/grant reports scoped writes and check evidence paths without exposing check commands (${noColour ? "plain" : "colour"})`, mac, async t => {
   const workspace = fixture(t);
   mkdirSync(join(workspace, "src"));
   writeFileSync(join(workspace, "src", "hello.ts"), "export const hello = 1;\n");
   const secret = "synthetic-check-secret";
-  const app = terminal(t, workspace, { noColour: true, grant: [
+  const app = terminal(t, workspace, { noColour, grant: [
     "--allow-write", "src/", "--allow-write", "notes.txt",
     "--check", `printf ${secret}`, "--check", `types=printf ${secret}`,
     "--check-path", "src",
   ] });
-  await app.see("Ask: ");
-  await app.line("/grant", new RegExp([
-    `Workspace · ${RegExp.escape(workspace)}`, "Workspace access · Scoped writes",
-    "Write scope · notes\\.txt \\(file\\)", "Write scope · src/ \\(subtree\\)",
-    "Authorised checks · default, types", 'Check evidence scope · "src"',
-  ].join("\\n")));
+  await app.see(noColour ? "Ask: " : "▎ ");
+  app.send("/grant\r");
+  if (!noColour) await app.see("◇ Workspace grant");
+  await app.see("Workspace access · Scoped writes");
+  await app.see(`Workspace · ${workspace}`);
+  await app.see("Write scope · notes.txt (file)");
+  await app.see("Write scope · src/ (subtree)");
+  await app.see("Authorised checks · default, types");
+  await app.see('Check evidence scope · "src"');
   assert.ok(!app.screen().includes(secret));
 });
 
