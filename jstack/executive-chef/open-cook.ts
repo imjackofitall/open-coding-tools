@@ -14,6 +14,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
+import { userInfo } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -37,7 +38,7 @@ const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 /** Where a cook started with no canvas writes its output, in its station: .scratch/ is git-ignored in every kitchen. */
 export const LOG = ".scratch/cook.log";
 
-const USAGE = `usage: bun jstack/executive-chef/open-cook.ts <slice> (--card <ID> | --serves <ID>) --brief <file> --check <file> --area "<frame title>" --title "<plain words>" [--order <order>] [--holder <cook>] [--cost N] [--dry-run]`;
+const USAGE = `usage: bun jstack/executive-chef/open-cook.ts <slice> (--card <ID> | --serves <ID>) --brief <file> --check <file> --area "<frame title>" --title "<plain words>" [--order <order>] [--holder <cook>] [--cost N] [--keep-open] [--dry-run]`;
 export const HELP = `${USAGE}
        ${START_COMMAND}   (from an open-cook station)
 
@@ -82,6 +83,7 @@ for review. The approved image supplies the agent and model configuration.
   --holder   the cook's lease name, as its brief gives it (default: the slice). A reclaimed station needs a new one.
   --order    the order whose records keep the brief and check (default: the one <ID>-<order>-order.md in ${MENUS}/; with
              none or several there, a warning, and nothing kept).
+  --keep-open  leave the finished Chipolata screen open in Nodeterm until Ctrl+C.
   Set the spending cap in the owner-approved runner image.
   --dry-run  print each step and the cook's command, after the ownership check; make nothing, open nothing and
              never call nodeterm.
@@ -383,7 +385,7 @@ function configAt(root: string) {
   return { cook, cookEnv, todos };
 }
 
-type Args = { slice: string; card?: string; serves?: string; brief: string; check: string; area: string; title: string; order?: string; holder: string; cost?: number; dryRun: boolean };
+type Args = { slice: string; card?: string; serves?: string; brief: string; check: string; area: string; title: string; order?: string; holder: string; cost?: number; keepOpen: boolean; dryRun: boolean };
 
 /** The command line, checked; null for --help. Whatever it throws is an argument error, the only kind that
  *  prints the usage: a failure after the arguments are good, even after the cook opened, prints only itself. */
@@ -401,6 +403,7 @@ function args(argv: string[]): Args | null {
       holder: { type: "string" },
       order: { type: "string" },
       cost: { type: "string" },
+      "keep-open": { type: "boolean" },
       "dry-run": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -413,7 +416,8 @@ function args(argv: string[]): Args | null {
   if (cost !== undefined && !(cost > 0)) throw new Error(`--cost must be a number above 0, got ${v.cost}`);
   if (v.order !== undefined && !NAME.test(v.order)) throw new Error(`--order ${v.order} is not an order name: letters, digits, '.', '_' and '-'`);
   const { brief, check, title } = v as Record<"brief" | "check" | "title", string>;
-  return { slice, card: v.card, serves: v.serves, brief, check, area: areaName(v.area as string), title, order: v.order, holder: v.holder ?? slice, cost, dryRun: !!v["dry-run"] };
+  return { slice, card: v.card, serves: v.serves, brief, check, area: areaName(v.area as string), title, order: v.order,
+    holder: v.holder ?? slice, cost, keepOpen: !!v["keep-open"], dryRun: !!v["dry-run"] };
 }
 
 function chipolataCheck(file: string) {
@@ -425,7 +429,7 @@ function chipolataCheck(file: string) {
   return source;
 }
 
-async function run({ slice, card, serves, brief, check, area, title, order, holder, cost, dryRun }: Args): Promise<number> {
+async function run({ slice, card, serves, brief, check, area, title, order, holder, cost, keepOpen, dryRun }: Args): Promise<number> {
   const root = mainRoot(process.cwd());
   if (cost !== undefined) throw new Error("set the spending limit in the owner-approved runner image, not the launch command");
   for (const f of [brief, check]) {
@@ -444,6 +448,15 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
     throw new Error(approval.stderr.trim() || "the owner must approve this checkout with jstack init");
   const managedCheck = approval.stdout.trim() === "chipolata" ? chipolataCheck(path.resolve(root, check)) : undefined;
   const chipolata = managedCheck !== undefined;
+  let start = START_COMMAND;
+  if (keepOpen) {
+    if (!chipolata || !onCanvas) throw new Error("--keep-open requires a Chipolata pane in Nodeterm");
+    const home = userInfo().homedir;
+    const base = path.join(home, ".chipolata");
+    const idle = path.join(base, "share/chipolata/cook-idle.ts");
+    if (!fs.existsSync(idle)) throw new Error("upgrade Chipolata before using --keep-open");
+    start += ` && /usr/bin/env -i HOME=${q(home)} PATH=/usr/bin:/bin ${q(path.join(base, "libexec/bun"))} --config=/dev/null --no-install --no-env-file ${q(idle)}`;
+  }
   const config = configAt(root);
   const owned = owns(text) ?? [];
   const merged = merges(text);
@@ -465,7 +478,7 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
   const open = (frame: string | null, n: number) => [
     "open-terminal",
     // Nodeterm can retain an old profile command after settings.json changes.
-    `--cmd=${START_COMMAND}`,
+    `--cmd=${start}`,
     `--cwd=${p.station}`,
     ...(frame ? [`--group=${frame}`] : []),
     `--request-id=${requestId}-${n}`,
@@ -490,7 +503,7 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
    order    ${kept ? `${ORDERS}/${kept}/briefs/${slice}.md and checks/${slice}${path.extname(check)}` : "(none: kept in no order's records)"}
 ${steps}
 the cook, in ${p.station}:
-  ${START_COMMAND}`);
+  ${start}`);
     return 0;
   }
 
@@ -532,7 +545,7 @@ card     ${took}`);
   try {
     opened = startCook({ run: guard(nodeterm, mine), ps: processes, sleep, now: Date.now, seen: () => managedCook(p.station) }, (n) => open(frame, n), p.sent, mine);
   } catch (e) {
-    throw new Error(`${(e as Error).message}\nThe station is made and held by ${holder}. To retry in its own session:\n  cd ${q(p.station)} && ${START_COMMAND}`);
+    throw new Error(`${(e as Error).message}\nThe station is made and held by ${holder}. To retry in its own session:\n  cd ${q(p.station)} && ${start}`);
   }
   const { node, reply } = opened;
   const done = settle(nodeterm, node, frame, area, title, mine);
