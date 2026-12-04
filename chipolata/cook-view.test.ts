@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { stripVTControlCharacters } from "node:util";
@@ -7,7 +7,7 @@ import { stripVTControlCharacters } from "node:util";
 declare const Bun: {
   spawn(cmd: string[], options: { env: Partial<NodeJS.ProcessEnv>;
     terminal: { cols: number; rows: number; data(terminal: unknown, chunk: Uint8Array): void } }): {
-    exited: Promise<number>; terminal: { close(): void };
+    exited: Promise<number>; kill(): void; terminal: { close(): void; write(text: string): void };
   };
 };
 
@@ -61,3 +61,34 @@ for (const [columns, pixels] of [[48, true], [108, true], [108, false]] as const
     }
   });
 }
+
+test("the idle pane paints only high-res Chip asleep and stays open until Ctrl+C", { timeout: 3000 }, async t => {
+  const home = mkdtempSync("/private/tmp/chipolata-cook-idle-");
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const fonts = join(home, "Library", "Fonts");
+  mkdirSync(fonts, { recursive: true });
+  const art = new URL("../jstack/mascot/term/", import.meta.url);
+  copyFileSync(new URL("ChipolataPixels.otf", art), join(fonts, "ChipolataStatus.otf"));
+  const rows = readFileSync(new URL("status-pixels.ans", art), "utf8").split("\n");
+  const asleep = stripVTControlCharacters(rows[10]! + rows[11]!);
+  const clock = join(home, "clock.ts");
+  writeFileSync(clock, `const later = setTimeout;
+globalThis.setTimeout = (task, ms, ...args) => later(task, ms === 30000 ? 1 : ms, ...args);`);
+  const painted = Promise.withResolvers<void>();
+  const decoder = new TextDecoder();
+  let output = "";
+  const child = Bun.spawn([process.execPath, "--config=/dev/null", "--no-install", "--no-env-file", "--preload", clock,
+    new URL("./cook-idle.ts", import.meta.url).pathname], {
+    env: { HOME: home, PATH: "/usr/bin:/bin" },
+    terminal: { cols: 108, rows: 28, data(_, bytes) {
+      output += decoder.decode(bytes, { stream: true });
+      if (stripVTControlCharacters(output).includes(asleep)) painted.resolve();
+    } },
+  });
+  t.after(() => { child.terminal.close(); child.kill(); });
+  await Promise.race([painted.promise, child.exited.then(code => { throw new Error(`Idle pane exited before Chip slept (${code})`); })]);
+  assert.match(output, /^\x1b7\x1b\[26;93H/);
+  assert.equal(stripVTControlCharacters(output.replace(/\x1b[78]/g, "")), asleep);
+  child.terminal.write("\x03");
+  assert.equal(await child.exited, 0);
+});

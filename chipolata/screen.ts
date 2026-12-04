@@ -107,6 +107,8 @@ export function statusLines(activity: Activity | undefined, access: string, colu
 
 const at = (row: number, column = 1) => `\x1b[${row};${column}H`;
 const clearRow = "\x1b[2K";
+const badgePad = 4;
+export const chipIdleDelay = 30_000;
 const sitting = 0, walkFirst = 1;
 const graphemes = new Intl.Segmenter();
 
@@ -153,6 +155,22 @@ function composerRows(text: string, cursor: number, width: number) {
   return { parts, activeRow, column };
 }
 
+function mascotFrames(surface: string, managed: boolean) {
+  const art = readFileSync(new URL(colourBadge(managed) ? "status-pixels.ans" : "status.ans", mascotArt), "utf8").trimEnd().split("\n").map(row => row
+    .replaceAll("\x1b[39m", fg(surface)).replaceAll("\x1b[49m", background(surface)));
+  const width = Bun.stringWidth(stripVTControlCharacters(art[0]!));
+  const space = width + badgePad * 2 + 1;
+  const frames = Array.from({ length: art.length / 2 }, (_, i) =>
+    `${art[2 * i]}\x1b[B\x1b[${width}D${art[2 * i + 1]}`);
+  return { space, frames };
+}
+
+export function sleepingChip({ columns, rows }: { columns: number; rows: number }, palette: SketchbookTerminalPalette) {
+  const { space, frames } = mascotFrames(terminalTokens(palette).surface, true);
+  if (columns < space + 12 || rows < 9) return "";
+  return `\x1b7${at(rows - 2, columns - space + badgePad + 2)}${frames[frames.length - 3]}${reset}\x1b8`;
+}
+
 export function terminalScreen(out: { columns: number; rows: number; write(text: string): unknown }, palette: SketchbookTerminalPalette,
   { title, path, access, savedSignIn, hasWorked, card }: { title: string; path: string; access: string; savedSignIn: boolean;
     hasWorked: boolean; card?: string }) {
@@ -164,12 +182,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   const paper = paint(tokens.quiet);
   const transcript = conversation(tokens);
   const mascot = readFileSync(new URL("sitting.ans", mascotArt), "utf8");
-  const art = readFileSync(new URL(colourBadge(managed) ? "status-pixels.ans" : "status.ans", mascotArt), "utf8").trimEnd().split("\n").map(row => row
-    .replaceAll("\x1b[39m", fg(tokens.surface)).replaceAll("\x1b[49m", background(tokens.surface)));
-  const badgeWidth = Bun.stringWidth(stripVTControlCharacters(art[0]!));
-  const badgePad = 4, badgeSpace = badgeWidth + badgePad * 2 + 1;
-  const frames = Array.from({ length: art.length / 2 }, (_, i) =>
-    `${art[2 * i]}\x1b[B\x1b[${badgeWidth}D${art[2 * i + 1]}`);
+  const { space: badgeSpace, frames } = mascotFrames(tokens.surface, managed);
   const asleep = frames.length - 3, earsBack = asleep + 1, blink = earsBack + 1;
   const animate = process.env.REDUCE_MOTION !== "1";
   const painted: string[] = [];
@@ -206,7 +219,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   const drawPose = () => out.write(badgeAt + frames[pose]! + cursor);
   function waitForPose() {
     if (!animate || !badgeAt) return;
-    const delay = pose === earsBack ? 220 : pose === blink ? 320 : shown === "Working" ? 250 : pose === sitting ? 30_000 : 0;
+    const delay = pose === earsBack ? 220 : pose === blink ? 320 : shown === "Working" ? 250 : pose === sitting ? chipIdleDelay : 0;
     if (delay) timer = setTimeout(nextPose, delay).unref();
   }
   function nextPose() {
