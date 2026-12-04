@@ -13,6 +13,7 @@ export type Provider = (request: {
   instructions: string;
   history?: () => string | undefined;
   projectRules?: readonly ProjectRule[];
+  reloadProjectRules?: () => readonly ProjectRule[];
   tools: readonly ToolSpec[];
   signal: AbortSignal;
   onText: (delta: string, itemId?: string) => void;
@@ -148,6 +149,7 @@ ${rules}`;
     let calls = 0;
     let violation: Refusal | undefined;
     let item: string | undefined;
+    let attempts = 0;
     let pending = "";
     let midLine = false;
     let fence = "";
@@ -182,6 +184,7 @@ ${rules}`;
       fence = "";
     }
     const seen = new Set<string>();
+    const activeScopes = new Set<string>();
     let ruleBytes = 0;
     function activate(path: string | undefined) {
       const sources = files.rulesFor(path, seen);
@@ -191,6 +194,7 @@ ${rules}`;
         throw new Refusal("rule-budget", "Applicable project rules exceed the turn's rule budget", "Ask the workspace owner to shorten the rules, or split the task into smaller scopes.");
       ruleBytes += bytes;
       for (const { source } of sources) seen.add(source);
+      if (path !== undefined) activeScopes.add(path);
       sink.tool({ name: "rules", path, sources });
       return sources;
     }
@@ -213,9 +217,19 @@ ${rules}`;
     active();
     try {
       const projectRules = activate(undefined);
+      function reloadProjectRules() {
+        if (attempts === 1) return projectRules;
+        seen.clear();
+        ruleBytes = 0;
+        const restored = activate(undefined);
+        for (const path of activeScopes) {
+          for (const rule of activate(path)) restored.push(rule);
+        }
+        return restored;
+      }
       seen.add("AGENTS.md");
       const request: Parameters<Provider>[0] = {
-        prompt: plan.items.length ? withTodos(prompt) : scope(prompt), instructions, history, projectRules, tools: available, signal,
+        prompt: plan.items.length ? withTodos(prompt) : scope(prompt), instructions, history, projectRules, reloadProjectRules, tools: available, signal,
         onText(delta, itemId) {
           if (signal.aborted || violation) return;
           if (itemId !== item) finishText();
@@ -456,6 +470,7 @@ ${rules}`;
         },
       };
       async function runAttempt() {
+        attempts++;
         await provider(request);
         active();
         if (violation) throw violation;
@@ -470,7 +485,8 @@ ${rules}`;
         const next = violation.code === "rule-protected-policy" ? "Retrying once without editing AGENTS.md." :
           "Retrying once with the actual check status.";
         sink.tool({ name: "rules", refusal: new Refusal(violation.code, violation.message, next) });
-        request.prompt = plan.items.length ? withTodos(violation.next) : scope(violation.next);
+        const correction = `${violation.next}\n\nOriginal task:\n${prompt}`;
+        request.prompt = plan.items.length ? withTodos(correction) : scope(correction);
         violation = undefined;
         item = undefined;
         pending = "";

@@ -26,7 +26,7 @@ const budgetCodes = {
   "budget-rate-limit": "codex-budget-rate-limit",
 } as const;
 type Mode = "chatgpt" | "spoofed-url" | "api-account" | "unsafe-thread" | "interrupt" | "unconfirmed-interrupt"
-  | "rollover" | "rollover-overflow" | "unknown-window" | "reactive-rule" | "reactive-repeat" | "reactive-unconfirmed"
+  | "rollover" | "rollover-overflow" | "unknown-window" | "reactive-rule" | "reactive-repeat" | "reactive-unconfirmed" | "reactive-rollover"
   | keyof typeof failureCodes | keyof typeof budgetCodes;
 function fixture(t: TestContext, mode: Mode = "chatgpt", saved = false) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "chipolata-subscription-test-"));
@@ -156,7 +156,9 @@ createInterface({ input: process.stdin }).on('line', line => {
       }
       if (mode.startsWith('reactive-')) {
         reply({ turn: turn(turnId, 'inProgress') });
-        if (count === 1) send(create('kept', turnId, 'kept.txt'));
+        if (count === 1 && mode === 'reactive-rollover')
+          send(dynamic('activated-nested', turnId, 'nested', { arguments: { path: 'src/probe.ts', first: 1, last: 1 } }));
+        else if (count === 1) send(create('kept', turnId, 'kept.txt'));
         else if (mode === 'reactive-repeat') forbidden(turnId);
         else send(create('corrected', turnId, 'corrected.txt'));
         break;
@@ -181,13 +183,18 @@ createInterface({ input: process.stdin }).on('line', line => {
       break;
     }
     case 'turn/interrupt':
-      if (mode === 'interrupt' || mode === 'reactive-rule' || mode === 'reactive-repeat')
+      if (mode === 'interrupt' || mode === 'reactive-rule' || mode === 'reactive-repeat' || mode === 'reactive-rollover')
         send({ id, result: {} }, complete(params.turnId, 'interrupted'));
       else send({ id, error: { code: -32603, message: 'do not print raw server failure' } });
       break;
     case undefined:
       if (id === 'replay') send(complete('turn-1'));
       if (id === 'kept') forbidden('turn-1');
+      if (id === 'activated-nested') {
+        send(notification('thread/tokenUsage/updated', { threadId, turnId: 'turn-1',
+          tokenUsage: { last: tokens(800), total: tokens(800), modelContextWindow: 1000 } }));
+        forbidden('turn-1');
+      }
       if (id === 'corrected') send(delta('turn-2', 'Done without changing AGENTS.md.'), complete('turn-2'));
       break;
   }
@@ -438,3 +445,32 @@ for (const mode of ["reactive-rule", "reactive-repeat", "reactive-unconfirmed"] 
     assert.equal(readFileSync(join(server.workspace, "AGENTS.md"), "utf8"), "Keep these rules.\n");
   });
 }
+
+test("MCH001 rollover: rules and original task survive a corrective retry on a fresh thread", {
+  skip: process.platform !== "darwin" || process.arch !== "arm64", timeout: 4_000,
+}, async t => {
+  const server = fixture(t, "reactive-rollover");
+  const client = await server.connect();
+  await client.login(signal, () => {});
+  mkdirSync(join(server.workspace, "src"));
+  const rulePath = join(server.workspace, "src", "AGENTS.md");
+  writeFileSync(rulePath, "Use the first scope rule.\n");
+  writeFileSync(join(server.workspace, "src", "probe.ts"), "export const probe = 1;\n");
+  const files = fileViews(openHost({ root: server.workspace, mode: "workspace-write" }));
+  const objective = "Keep the change inside the requested task.";
+  await codingSession(client.turn, files, { write: true })(objective, signal, {
+    text() {}, usage() {},
+    tool(event) { if (event.refusal?.code === "rule-protected-policy") writeFileSync(rulePath, "Use the current scope rule.\n"); },
+  });
+  const calls = server.messages();
+  const ruleReply = calls.find(message => message.id === "activated-nested")?.result;
+  assert.match(ruleReply?.contentItems[0].text, /Use the first scope rule/);
+  const turns = calls.filter(message => message.method === "turn/start");
+  assert.deepEqual(turns.map(turn => turn.params.threadId), ["thread-1", "thread-2"]);
+  assert.ok(turns[1].params.input[0].text.includes(objective));
+  assert.deepEqual(JSON.parse(turns[1].params.input[1].text), {
+    kind: "project-rules", rules: [{ source: "src/AGENTS.md", scope: "src", text: "Use the current scope rule.\n" }],
+  });
+  assert.equal(readFileSync(join(server.workspace, "corrected.txt"), "utf8"), "saved\n");
+  assert.equal(existsSync(join(server.workspace, "not-dispatched.txt")), false);
+});

@@ -31,7 +31,7 @@ flowchart TD
   logs -.->|Requested excerpts only| model
 ```
 
-Recovery details can include confirmed saves and the last failed check. Chipolata does not replay tool calls. This is **session recovery**, not long-term memory. New sessions do not inherit preferences or facts from old sessions.
+The next model turn gets recovery details such as the previous task, confirmed saves and every check that failed and has not since passed. It can request the saved check logs when needed. The terminal shows the most recent failure. Chipolata does not replay tool calls, and a new session does not inherit an earlier session's work.
 
 ## Run a longer task while you watch
 

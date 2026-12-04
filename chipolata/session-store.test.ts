@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Refusal } from "./refusal.ts";
-import { sessionMetrics, sessionRun } from "./session-run.ts";
+import { promptLimit, sessionMetrics, sessionRun } from "./session-run.ts";
 import { inspectSession, openSession, type SessionOptions } from "./session-store.ts";
 
 const mac = { skip: process.platform !== "darwin" };
@@ -111,7 +111,7 @@ test("keeps legacy v1 plate records readable", mac, t => {
   assert.deepEqual(inspectSession(options.directory, journal.id).events.at(-1), plate);
 });
 
-test("refuses a changed workspace or grant before adding a ready record", mac, (t) => {
+test("MCH001 recovery: ambiguous or stale grants are refused before adding a ready record", mac, (t) => {
   const options = fixture(t);
   const session = openSession(options);
   const { id } = session;
@@ -131,7 +131,7 @@ test("excludes another writer while an active session can be inspected", mac, (t
   assert.deepEqual(inspectSession(options.directory, session.id).events, [session.ready]);
 });
 
-test("recovers an abandoned writer only when the durable mutation has ended", mac, (t) => {
+test("MCH001 recovery: ambiguous or stale mutations refuse resume unless the write was confirmed", mac, (t) => {
   const options = fixture(t);
   const completed = abandoned(options, "completed");
   const firstResume = openSession({ ...options, id: completed });
@@ -143,7 +143,7 @@ test("recovers an abandoned writer only when the durable mutation has ended", ma
   assert.deepEqual(resumed.history, []);
   assert.deepEqual(resumed.recovery, {
     status: "interrupted", task: "An unfinished turn", writes: [{ name: "edit_file", path: "one.ts" }],
-    lastFailedCheck: { check: "type-check", status: 1, code: "check-error", log: checkLog },
+    failedChecks: [{ check: "type-check", status: 1, code: "check-error", log: checkLog }],
   });
   assert.equal(readFileSync(join(options.workspace, "one.ts"), "utf8"), "written before the crash\n");
   const run = sessionRun(resumed);
@@ -151,7 +151,7 @@ test("recovers an abandoned writer only when the durable mutation has ended", ma
   const history = run.history()!;
   assert.deepEqual(JSON.parse(history).recovery, {
     status: "interrupted", task: "An unfinished turn", confirmedWrites: [{ name: "edit_file", path: "one.ts" }],
-    lastFailedCheck: { check: "type-check", status: 1, code: "check-error", log: checkLog },
+    failedChecks: [{ check: "type-check", status: 1, code: "check-error", log: checkLog }],
   });
   assert.doesNotMatch(history, /incomplete reply|secret check output|Continue the previous task/);
   assert.doesNotMatch(readFileSync(join(options.directory, `${completed}.jsonl`), "utf8"), /secret check output/);
@@ -163,7 +163,7 @@ test("recovers an abandoned writer only when the durable mutation has ended", ma
   assert.equal(inspectSession(interruptedOptions.directory, interrupted).events.at(-1)?.type, "mutation-start");
 });
 
-test("recovers a failed turn with only its confirmed writes", mac, (t) => {
+test("MCH001 recovery: known effects survive a failed turn", mac, (t) => {
   const options = fixture(t);
   const original = openSession(options);
   t.after(() => original.close());
@@ -187,7 +187,7 @@ test("job recovery retains confirmed writes and user steering", mac, (t) => {
   const options = fixture(t);
   const session = openSession(options);
   t.after(() => session.close());
-  const objective = "Add both files";
+  const objective = "Add both files.".padEnd(promptLimit, "x");
   session.append({ type: "prompt", text: objective });
   session.append({ type: "mutation-start", id: "write-1", name: "create_file", path: "one.ts" });
   session.append({ type: "mutation-end", id: "write-1", status: "completed" });
@@ -208,21 +208,24 @@ test("job recovery retains confirmed writes and user steering", mac, (t) => {
 
   const resumed = openSession({ ...options, id: session.id });
   t.after(() => resumed.close());
-  assert.equal(resumed.recovery?.task, "Add both files\n\nUser steering:\nUse green for the second file.");
+  const requested = `${objective}\n\nUser steering:\nUse green for the second file.`;
+  assert.equal(resumed.recovery?.task, requested);
+  assert.equal(JSON.parse(sessionRun(resumed).history()!).recovery.task, requested);
   assert.deepEqual(resumed.recovery?.writes, [
     { name: "create_file", path: "one.ts" },
     { name: "create_file", path: "two.ts" },
   ]);
-  assert.equal(resumed.recovery?.lastFailedCheck?.check, "types");
+  assert.equal(resumed.recovery?.failedChecks[0]?.check, "types");
 });
-test("keeps unresolved named checks across turns until each passes", mac, (t) => {
+test("MCH001 recovery: unresolved checks and both logs reach the next request until each passes", mac, (t) => {
   const options = fixture(t);
   const session = openSession(options);
   t.after(() => session.close());
   const run = sessionRun(session);
   run.record({ type: "prompt", text: "Verify the change" });
   run.mutate("edit_file", "one.ts", () => writeFileSync(join(options.workspace, "one.ts"), "edited\n", { flag: "wx" }));
-  run.record({ type: "tool", name: "run_check", check: "types", success: false, code: "check-timeout" });
+  const typesLog = { id: "cbcba4dd-817c-4576-ab98-463f91923984", bytes: 125 };
+  run.record({ type: "tool", name: "run_check", check: "types", success: false, code: "check-timeout", log: typesLog });
   run.record({ type: "tool", name: "run_check", check: "tests", status: 1, log: checkLog });
   run.record({ type: "tool", name: "run_check", success: false, code: "check-not-granted" });
   run.record({ type: "outcome", status: "completed", verification: "failed" });
@@ -232,10 +235,14 @@ test("keeps unresolved named checks across turns until each passes", mac, (t) =>
   t.after(() => resumed.close());
   assert.equal(resumed.recovery?.status, "check-failed");
   assert.deepEqual(resumed.recovery?.writes, [{ name: "edit_file", path: "one.ts" }]);
-  assert.deepEqual(resumed.recovery?.lastFailedCheck?.log, checkLog);
+  const nextRequest = () => JSON.parse(sessionRun(resumed).history()!).recovery;
+  assert.deepEqual(nextRequest().failedChecks, [
+    { check: "types", code: "check-timeout", log: typesLog },
+    { check: "tests", status: 1, log: checkLog },
+  ]);
   resumed.append({ type: "prompt", text: "Rerun verification" });
   resumed.append({ type: "tool", name: "run_check", check: "tests", status: 0 });
-  assert.equal(resumed.recovery?.lastFailedCheck?.code, "check-timeout");
+  assert.deepEqual(nextRequest().failedChecks, [{ check: "types", code: "check-timeout", log: typesLog }]);
   resumed.append({ type: "tool", name: "run_check", check: "types", status: 0 });
   resumed.append({ type: "outcome", status: "completed", verification: "passed" });
   assert.equal(resumed.recovery, undefined);

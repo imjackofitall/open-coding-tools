@@ -259,13 +259,14 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   if (changed) write(`New session · ${access}\n`, "tool");
   if (resumed) for (const message of journal.history) write(printable(message.text) + "\n", message.role === "user" ? "prompt" : "reply");
   const recovery = resumed ? journal.recovery : undefined;
-  let recentLog: { id: string; stream?: "stdout" | "stderr" } | undefined = recovery?.lastFailedCheck?.log;
+  const lastFailedCheck = recovery?.failedChecks.at(-1);
+  let recentLog: { id: string; stream?: "stdout" | "stderr" } | undefined = lastFailedCheck?.log;
   if (recovery) {
     write(`Previous task ${recovery.status === "interrupted" ? "was interrupted" : "did not verify"}.\n`, "tool");
     if (recovery.task) write(`Task: ${printable(recovery.task).slice(0, 500)}\n`, "tool");
     for (const { path } of recovery.writes.slice(0, 8)) if (path) write(`Already saved: ${printable(path)}\n`, "tool");
-    if (recovery.lastFailedCheck) {
-      const { check, status, code, log } = recovery.lastFailedCheck;
+    if (lastFailedCheck) {
+      const { check, status, code, log } = lastFailedCheck;
       write(`Last failed check: ${printable(check ?? "default")}${status === undefined ? "" : ` (exit ${status})`}${code ? ` · ${code}` : ""}${log ? " · /log to open" : ""}\n`, "tool");
     }
     write("Review the current files, then send a new instruction to continue. Nothing was replayed.\n", "tool");

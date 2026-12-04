@@ -46,7 +46,6 @@ export function sessionRun(journal: Session, emit?: (event: SessionRecord) => vo
         }
       }
       const saved = journal.recovery;
-      const failed = saved?.lastFailedCheck;
       let recovery;
       if (saved) {
         const omittedWrites = Math.max(0, saved.writes.length - 16);
@@ -55,9 +54,9 @@ export function sessionRun(journal: Session, emit?: (event: SessionRecord) => vo
           const { name, path } = saved.writes[i]!;
           confirmedWrites.push(path && path.length > 300 ? { name, pathPrefix: path.slice(0, 300) } : { name, path });
         }
-        recovery = { status: saved.status, task: saved.task?.slice(0, promptLimit),
+        recovery = { status: saved.status, task: saved.task,
           confirmedWrites, omittedWrites: omittedWrites || undefined,
-          lastFailedCheck: failed && { ...failed, check: failed.check?.slice(0, 128) } };
+          failedChecks: saved.failedChecks.map(failed => ({ ...failed, check: failed.check?.slice(0, 128) })) };
       }
       if (pairs.length || recent.length || recovery) return JSON.stringify({ conversation: pairs, recentFailures: recent, recovery });
     },

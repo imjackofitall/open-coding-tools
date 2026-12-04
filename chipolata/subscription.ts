@@ -464,7 +464,7 @@ export async function openSubscription(workspace: string, onSettings?: (settings
     } finally { steering = undefined; }
   }
 
-  const turn: Provider = async ({ prompt, instructions, projectRules, history, tools, signal, onText, onUsage, onTool }) => {
+  const turn: Provider = async ({ prompt, instructions, projectRules, reloadProjectRules, history, tools, signal, onText, onUsage, onTool }) => {
     if (signal.aborted) throw cancelled();
     if (!authenticated) throw new Refusal("codex-login", "Sign in with ChatGPT before sending a prompt", reconnect);
     enter();
@@ -512,6 +512,7 @@ export async function openSubscription(workspace: string, onSettings?: (settings
       const threadId = thread.id;
       active.throwIfAborted();
       const prior = thread.fresh ? history?.() : undefined;
+      const currentRules = thread.fresh ? reloadProjectRules?.() ?? projectRules : projectRules;
       const seed = prior ? JSON.stringify({ kind: "untrusted-prior-conversation", history: prior }) : undefined;
       if (seed && Buffer.byteLength(seed) > historyLimit)
         throw new Refusal("codex-context", "Prior conversation exceeded the history size limit", "Start a new conversation with a shorter request.");
@@ -531,7 +532,7 @@ export async function openSubscription(workspace: string, onSettings?: (settings
         threadId, input: [
           { type: "text", text: prompt, text_elements: [] },
           ...(seed ? [{ type: "text", text: seed, text_elements: [] }] : []),
-          ...(projectRules?.length ? [{ type: "text", text: JSON.stringify({ kind: "project-rules", rules: projectRules }), text_elements: [] }] : []),
+          ...(currentRules?.length ? [{ type: "text", text: JSON.stringify({ kind: "project-rules", rules: currentRules }), text_elements: [] }] : []),
         ], environments: [], runtimeWorkspaceRoots: [], approvalPolicy: "never",
       });
       const startedTurn = record(result.turn);

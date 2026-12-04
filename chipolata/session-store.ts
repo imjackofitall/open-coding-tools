@@ -36,8 +36,9 @@ type Message = Readonly<{ role: "user" | "assistant"; text: string }>;
 type RecoveryWrite = Readonly<{ name: string; path?: string }>;
 type RecoveryCheck = Readonly<{ check?: string; status?: number; code?: string; log?: LogReference }>;
 type IncompleteTurn = Readonly<{ status: "interrupted" | "failed"; task: string; writes: readonly RecoveryWrite[] }>;
-export type SessionRecovery = IncompleteTurn & { readonly lastFailedCheck?: RecoveryCheck }
-  | Readonly<{ status: "check-failed"; task?: never; writes: readonly RecoveryWrite[]; lastFailedCheck: RecoveryCheck }>;
+export type SessionRecovery = (IncompleteTurn |
+  Readonly<{ status: "check-failed"; task?: never; writes: readonly RecoveryWrite[] }>) &
+  Readonly<{ failedChecks: readonly RecoveryCheck[] }>;
 
 export type Session = {
   readonly id: string;
@@ -198,10 +199,15 @@ type State = {
 const blank = (): State => ({ seq: 0, pendingMutation: null, failedChecks: new Map(), history: [], recent: [] });
 
 function recovery(state: State): SessionRecovery | undefined {
+  if (!state.incomplete && !state.failedChecks.size) return;
+  const failedChecks: RecoveryCheck[] = [];
   let lastFailure;
-  for (const failed of state.failedChecks.values()) lastFailure = failed;
-  if (state.incomplete) return { ...state.incomplete, lastFailedCheck: lastFailure?.check };
-  if (lastFailure) return { status: "check-failed", writes: lastFailure.writes, lastFailedCheck: lastFailure.check };
+  for (const failed of state.failedChecks.values()) {
+    failedChecks.push(failed.check);
+    lastFailure = failed;
+  }
+  if (state.incomplete) return { ...state.incomplete, failedChecks };
+  if (lastFailure) return { status: "check-failed", writes: lastFailure.writes, failedChecks };
 }
 
 function requested(turn: NonNullable<State["turn"]>) {
