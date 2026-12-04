@@ -359,7 +359,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     ];
   }
 
-  const footerHeight = () => managed ? 2 : Math.min(3, Math.max(1, (out.rows || 24) - 7));
+  const footerHeight = () => managed ? 2 : Math.min(3, Math.max(1, (out.rows || 24) - 8));
 
   function footer(activity: Activity, meter?: Meter, reserve = 0, progress?: string, model?: string) {
     const columns = (out.columns || 80) - 2 - reserve;
