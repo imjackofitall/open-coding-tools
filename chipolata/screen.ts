@@ -21,10 +21,11 @@ export function terminalPalette(managed = false) {
 }
 
 const mascotArt = new URL("../jstack/mascot/term/", import.meta.url);
-function colourBadge() {
+function colourBadge(managed: boolean) {
   const { CHIPOLATA_PIXEL_BADGE: override, NODETERM_NODE_ID: node } = process.env;
   if (override === "1") return true;
-  if (override === "0" || !node || process.platform !== "darwin") return false;
+  // jstack's managed launcher strips Nodeterm's environment marker.
+  if (override === "0" || (!managed && !node) || process.platform !== "darwin") return false;
   const font = statSync(join(homedir(), "Library", "Fonts", "ChipolataStatus.otf"), { throwIfNoEntry: false });
   return font?.isFile() && font.size === statSync(new URL("ChipolataPixels.otf", mascotArt)).size;
 }
@@ -163,7 +164,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   const paper = paint(tokens.quiet);
   const transcript = conversation(tokens);
   const mascot = readFileSync(new URL("sitting.ans", mascotArt), "utf8");
-  const art = readFileSync(new URL(colourBadge() ? "status-pixels.ans" : "status.ans", mascotArt), "utf8").trimEnd().split("\n").map(row => row
+  const art = readFileSync(new URL(colourBadge(managed) ? "status-pixels.ans" : "status.ans", mascotArt), "utf8").trimEnd().split("\n").map(row => row
     .replaceAll("\x1b[39m", fg(tokens.surface)).replaceAll("\x1b[49m", background(tokens.surface)));
   const badgeWidth = Bun.stringWidth(stripVTControlCharacters(art[0]!));
   const badgePad = 4, badgeSpace = badgeWidth + badgePad * 2 + 1;

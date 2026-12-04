@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 
@@ -13,8 +14,15 @@ declare const Bun: {
 const program = new URL("./cook-view.ts", import.meta.url).href;
 const commit = "af74b4dc63799722b354f6cecdd537cfaf01bf3d9";
 
-for (const columns of [48, 108]) {
-  test(`a ${columns}-column cook pane keeps Chip bottom right from sign-in through hand-in`, { timeout: 3000 }, async t => {
+for (const [columns, pixels] of [[48, true], [108, true], [108, false]] as const) {
+  test(`a ${columns}-column managed pane keeps ${pixels ? "high-res" : "fallback"} Chip bottom right through hand-in`, { timeout: 3000 }, async t => {
+    const home = mkdtempSync("/private/tmp/chipolata-cook-view-");
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    if (pixels) {
+      const fonts = join(home, "Library", "Fonts");
+      mkdirSync(fonts, { recursive: true });
+      copyFileSync(new URL("../jstack/mascot/term/ChipolataPixels.otf", import.meta.url), join(fonts, "ChipolataStatus.otf"));
+    }
     const decoder = new TextDecoder();
     let output = "";
     const child = Bun.spawn([process.execPath, "--config=/dev/null", "--no-env-file", "--no-install", "-e", String.raw`
@@ -28,12 +36,12 @@ for (const columns of [48, 108]) {
       view.handedIn(${JSON.stringify(commit)});
       view.close();
     `], {
-      env: { HOME: process.env.HOME, PATH: "/usr/bin:/bin", LC_ALL: "C" },
+      env: { HOME: home, PATH: "/usr/bin:/bin", LC_ALL: "C" },
       terminal: { cols: columns, rows: 28, data(_, bytes) { output += decoder.decode(bytes, { stream: true }); } },
     });
     t.after(() => child.terminal.close());
     assert.equal(await child.exited, 0, output);
-    if (columns === 108 && process.env.CHIPOLATA_MANAGED_VISUAL)
+    if (columns === 108 && pixels && process.env.CHIPOLATA_MANAGED_VISUAL)
       writeFileSync(process.env.CHIPOLATA_MANAGED_VISUAL, output);
     const text = stripVTControlCharacters(output);
     assert.match(text, /Chipolata/);
@@ -43,10 +51,13 @@ for (const columns of [48, 108]) {
     assert.ok(text.includes(commit));
     assert.doesNotMatch(text, /API estimate|Scoped writes|"type":"usage"|\/auth|\/help|Handed in · Card/);
     assert.doesNotMatch(output, /\x1b\[\?1049[hl]/);
-    for (const phase of ["Signing in", "Working", "Done"]) {
-      const frame = output.slice(output.lastIndexOf(phase));
-      assert.match(frame, new RegExp(`^${phase}[^]*?\\x1b\\[26;${columns - 15}H\\x1b\\[38;2;166;176;186m[^]*?\\x1b\\[B`),
-        `Chip must be in the bottom-right slot during ${phase}`);
+    const phases = ["Signing in", "Working", "Done"];
+    for (const [i, phase] of phases.entries()) {
+      const frame = output.slice(output.lastIndexOf(phase), i + 1 === phases.length ? undefined : output.lastIndexOf(phases[i + 1]!));
+      const chip = frame.match(new RegExp(`\\x1b\\[26;${columns - 15}H([^]*?)\\x1b\\[B`))?.[1];
+      assert.ok(chip, `Chip must be in the bottom-right slot during ${phase}`);
+      if (pixels) assert.match(chip, /[\u{F4000}-\u{F4FFF}]/u);
+      else assert.match(chip, /\x1b\[38;2;166;176;186m/);
     }
   });
 }
