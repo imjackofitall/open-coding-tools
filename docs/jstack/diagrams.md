@@ -1,12 +1,12 @@
 ---
 title: Drawing a page
 nav: Drawing a page
-summary: Every picture in these docs and in a kitchen's plans comes from one library. Write the data in a fenced block and the library draws it in the Sketchbook style, laid out for you. A new kind of picture is added to the library, never drawn by hand in a page.
+summary: Choose a diagram or drawing, then check that it reads in Sketchbook on desktop and phone.
 order: 8
 dog: sitting
 ---
 
-Pages are Markdown. A picture is a fenced block whose name says what kind it is. The design package's component library draws it at build time, in whichever colour scheme the reader picks. `jstack doc show <file.md>` renders a plan or review the same way and puts it on your canvas. `jstack doc check` refuses a page that draws with raw `<svg>`, so every picture stays in the library. The build refuses a legend under a diagram, such as "Each band is a lane", so each diagram's labels have to say what each part means.
+Use a fenced block when the relationships can be written as data. Use a standalone drawing when the layout itself explains the idea. Both go through the design package, so they follow the reader’s colour scheme. `jstack doc show <file.md>` uses the same renderer on the canvas. Keep raw SVG out of Markdown.
 
 | Block | Draws | Use it for |
 |---|---|---|
@@ -201,9 +201,13 @@ bands:
 
 ## A drawing
 
-Pictures of people, places and things live as their own files in `docs/drawings/`, each with a `<title>` and a `<desc>`. A page shows one with the `drawing` shortcode. The executive chef's loop, from [How work moves](/jstack/executive-chef/):
+Keep hand-drawn SVGs in `docs/drawings/`. Give each one a `<title>` and a `<desc>` that explain the same relationship as the picture. Bring it into a page with the `drawing` shortcode. The loop below comes from [How work moves](/jstack/executive-chef/).
 
 {% drawing "drawings/jstack/chef-loop.svg" %}
+
+Draw the thing, not another box: a folder for a workspace, a receipt for a check. Use colour to distinguish outcomes, and label the arrows so the drawing still reads without colour. [How Chipolata works](/chipolata/how-it-works/) uses a return loop for refusals and a project tree for rule scope.
+
+Open the page at phone width. Shorten labels or split the drawing before making the type smaller. Keep arrows clear of labels, and put the explanation in the picture rather than a legend.
 
 ## Writing a page
 

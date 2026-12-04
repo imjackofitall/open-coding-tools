@@ -1,0 +1,40 @@
+<svg class="art" viewBox="0 0 480 236" xmlns="http://www.w3.org/2000/svg">
+<title>A tool call goes through Chipolata</title>
+<desc>You send a task. The model asks Chipolata to use a tool. Chipolata checks the grant and the request before touching files or running an authorised check. Allowed calls return a result to the model. Refused calls return the reason, available evidence and a next step to the model without making the edit.</desc>
+
+<!-- Two different replies lead back to the same model. -->
+<g class="wob">
+  <path class="edge" d="M116,39 Q136,34 159,37 M150,30 L160,37 L150,44"/>
+  <path class="edge" d="M227,70 Q223,96 234,126 M224,117 L234,127 L239,114"/>
+  <path class="edge" d="M326,166 Q338,160 352,163 M344,156 L353,163 L343,169"/>
+  <path class="edge" d="M404,135 C446,98 435,43 318,40 M329,33 L317,40 L328,48"/>
+  <path class="edge" d="M181,170 Q171,167 160,170 M168,163 L159,170 L169,177"/>
+  <path class="edge back" d="M76,131 C44,97 74,62 160,57"/>
+  <path class="head" d="M150,51 L161,57 L151,65"/>
+</g>
+<text class="big" x="12" y="45">Your task</text>
+<g class="lift">
+  <path class="ln f-coord" d="M177,17 Q170,17 170,26 L170,52 Q170,61 180,61 L207,61 L218,70 L220,61 L299,61 Q309,61 309,51 L309,26 Q309,17 300,17 Z"/>
+</g>
+<text class="big on" x="239" y="46" text-anchor="middle">Model</text>
+<text class="hand" x="246" y="105">requests a tool</text>
+<text class="hand" x="367" y="72" text-anchor="middle">tool result</text>
+
+<g class="lift">
+  <rect class="ln f-paper" x="187" y="134" width="133" height="64" rx="7"/>
+  <path class="ln" d="M188,150 L319,150 M198,143 L200,141 M208,143 L210,141 M218,143 L220,141"/>
+</g>
+<text class="big" x="253" y="180" text-anchor="middle">Chipolata</text>
+<text class="hand" x="253" y="219" text-anchor="middle">checks the grant</text>
+
+<g class="lift">
+  <path class="ln f-chef" d="M370,154 L370,144 L392,144 L401,151 L451,151 L451,188 L370,188 Z"/>
+  <path class="ln f-check" d="M371,162 L459,162 L451,188 L370,188 Z"/>
+  <path class="on-ln" d="M406,175 L412,181 L424,169"/>
+</g>
+<text class="big" x="413" y="217" text-anchor="middle">Files &amp; checks</text>
+
+<g class="lift"><rect class="ln f-knife" x="8" y="137" width="142" height="65" rx="6"/></g>
+<text class="big on" x="79" y="163" text-anchor="middle">Refused</text>
+<text class="lbl on" x="79" y="187" text-anchor="middle" style="font-size:17px">Why + next step</text>
+</svg>

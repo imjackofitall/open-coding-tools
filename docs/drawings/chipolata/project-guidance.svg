@@ -1,0 +1,40 @@
+<svg class="art" viewBox="0 0 480 292" xmlns="http://www.w3.org/2000/svg">
+<title>Project guidance loads in scope</title>
+<desc>At turn start Chipolata loads the workspace root AGENTS.md. The first tool request under src brings in src/AGENTS.md before the tool runs. The model can list portable skills under .agents/skills/ and request a specific SKILL.md body. The launch grant does not change.</desc>
+
+<g class="lift">
+  <path class="ln f-chef" d="M12,31 L12,17 L27,17 L32,22 L49,22 L49,44 L12,44 Z"/>
+  <path class="ln f-chef" d="M12,31 L55,31 L49,44 L12,44 Z"/>
+</g>
+<text class="big" x="66" y="40">Project</text>
+
+<!-- The tree is read from the root down; the annotations line up with the files. -->
+<path class="ln soft" d="M29,53 L29,216 Q29,221 35,221 L48,221 M29,79 L48,79 M29,126 L48,126 M60,139 L60,169 Q60,174 66,174 L80,174 M60,232 L60,261 Q60,266 66,266 L80,266"/>
+<g class="lift">
+  <path class="ln f-paper" d="M55,66 L68,66 L74,72 L74,89 L55,89 Z M68,66 L68,72 L74,72"/>
+  <path class="ln f-chef" d="M54,117 L61,117 L64,120 L76,120 L76,133 L54,133 Z"/>
+  <path class="ln f-paper" d="M86,161 L99,161 L105,167 L105,184 L86,184 Z M99,161 L99,167 L105,167"/>
+  <path class="ln f-coord" d="M54,212 L61,212 L64,215 L76,215 L76,228 L54,228 Z"/>
+  <path class="ln f-paper" d="M86,253 L99,253 L105,259 L105,276 L86,276 Z M99,253 L99,259 L105,259"/>
+</g>
+<g class="lbl" style="font-size:18px">
+  <text x="86" y="85">AGENTS.md</text>
+  <text x="86" y="132">src/</text>
+  <text x="116" y="180">AGENTS.md</text>
+  <text x="86" y="227">.agents/skills/</text>
+  <text x="116" y="272">docs/SKILL.md</text>
+</g>
+<g class="wob">
+  <path class="edge" d="M191,79 Q215,76 237,79 M230,73 L238,79 L229,85"/>
+  <path class="edge" d="M221,174 Q231,171 241,174 M234,168 L242,174 L234,180"/>
+  <path class="edge" d="M243,266 Q250,263 262,265 M255,259 L263,265 L254,271"/>
+</g>
+<g class="lift">
+  <rect class="ln f-chef" x="247" y="63" width="158" height="32" rx="5"/>
+  <rect class="ln f-chef" x="251" y="158" width="212" height="32" rx="5"/>
+  <rect class="ln f-coord" x="272" y="250" width="174" height="32" rx="5"/>
+</g>
+<text class="big on" x="326" y="85" text-anchor="middle">At turn start</text>
+<text class="big on" x="357" y="180" text-anchor="middle">First tool call in src/</text>
+<text class="big on" x="359" y="272" text-anchor="middle">Body on request</text>
+</svg>

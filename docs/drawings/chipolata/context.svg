@@ -1,0 +1,42 @@
+<svg class="art" viewBox="0 0 480 246" xmlns="http://www.w3.org/2000/svg">
+<title>Small replies, not whole files and logs</title>
+<desc>File tools send matching lines or requested ranges with snapshot tags and anchors. Checks send a short result and a reference to any retained log. Session history sends recent conversation within a size limit. The model receives those small replies, not the whole workspace or every past message.</desc>
+
+<!-- File excerpts: a few marked lines. -->
+<g class="lift">
+  <path class="ln f-shade" d="M55,17 L109,17 L109,84 L55,84 Z"/>
+  <path class="ln f-paper" d="M48,11 L92,11 L102,22 L102,77 L48,77 Z M92,11 L92,22 L102,22"/>
+  <path class="ln soft" d="M59,28 L82,28 M59,65 L87,65"/>
+  <rect class="f-chef" x="56" y="35" width="40" height="22" rx="3"/>
+  <path class="on-ln" d="M61,42 L90,42 M61,50 L82,50"/>
+</g>
+<text class="big" x="80" y="115" text-anchor="middle">Files</text>
+<text class="hand" x="80" y="146" text-anchor="middle">ranges + anchors</text>
+
+<!-- Check output: a small receipt. -->
+<g class="lift">
+  <path class="ln f-paper" d="M214,14 L269,14 L269,82 L262,76 L256,82 L249,76 L242,82 L235,76 L228,82 L222,76 L214,82 Z"/>
+  <circle class="ln f-check" cx="241" cy="37" r="12"/>
+  <path class="on-ln" d="M235,37 L240,42 L248,33"/>
+  <path class="ln soft" d="M225,60 L258,60 M225,67 L247,67"/>
+</g>
+<text class="big" x="240" y="115" text-anchor="middle">Checks</text>
+<text class="hand" x="240" y="146" text-anchor="middle">preview + log ID</text>
+
+<!-- Bounded history: the last few bubbles. -->
+<g class="lift">
+  <path class="ln f-shade" d="M367,20 Q367,14 374,14 L417,14 Q424,14 424,21 L424,42 Q424,48 417,48 L384,48 L376,54 L376,48 L374,48 Q367,48 367,41 Z"/>
+  <path class="ln f-coord" d="M380,43 Q380,37 387,37 L429,37 Q436,37 436,44 L436,67 Q436,73 429,73 L427,73 L427,80 L417,73 L387,73 Q380,73 380,66 Z"/>
+  <path class="on-ln" d="M392,51 L423,51 M392,60 L413,60"/>
+</g>
+<text class="big" x="400" y="115" text-anchor="middle">Chat</text>
+<text class="hand" x="400" y="146" text-anchor="middle">recent turns</text>
+
+<g class="wob">
+  <path class="edge" d="M80,162 C88,181 119,190 153,195 M143,185 L154,195 L140,198"/>
+  <path class="edge" d="M241,162 Q237,177 240,194 M233,184 L240,195 L247,184"/>
+  <path class="edge" d="M400,162 C390,181 361,190 326,195 M337,184 L325,195 L339,198"/>
+</g>
+<g class="lift"><rect class="ln f-check" x="125" y="204" width="230" height="32" rx="5"/></g>
+<text class="big on" x="240" y="227" text-anchor="middle">What the model sees</text>
+</svg>
