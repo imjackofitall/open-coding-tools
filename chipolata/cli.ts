@@ -380,9 +380,9 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     closedNow();
   }
 
-  function showStatus(activity: Activity) {
+  function showStatus(activity: Activity | undefined, showPrice = false) {
     shownActivity = activity;
-    write(`${statusLines(activity, access, stdout.columns || 80, false, meter, model).join("\n")}\n`);
+    write(`${statusLines(activity, access, stdout.columns || 80, false, meter, model, showPrice).join("\n")}\n`);
   }
 
   function diffRows({ removed, added }: FileChange, limit = 12) {
@@ -703,8 +703,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
           showTodos(latestPlan.items);
           break;
         case "/status":
-          if (screen) write(`${statusLines(undefined, access, stdout.columns, false, meter, model).join("\n")}\n`);
-          else showStatus("Ready");
+          showStatus(screen ? undefined : "Ready", true);
           break;
         case "/session":
           write(`Session ${journal.id}\nResume with --resume ${journal.id} and the same launch grant.\n`, "tool");

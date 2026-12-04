@@ -36,6 +36,8 @@ Run `/auth` in the interactive terminal to connect your ChatGPT subscription. Fi
 
 The header distinguishes **sign-in saved** from **signed in**. The latter means Codex confirmed the ChatGPT account for this connection. Sign-in does not grant workspace writes.
 
+`/status` shows an API-equivalent estimate for usage reported on this connection. For `gpt-6.2-sol` on Standard, it uses [OpenAI’s long-context API rates](https://developers.openai.com/api/docs/pricing): US$4 per million input tokens and US$15 per million output tokens, with no cache discount. This is a comparison, not a charge or a spending limit. Reconnecting with `/auth` or reopening a saved session starts a fresh estimate.
+
 When opening a folder, choose **Trust folder**, **Open read-only** or **Exit**. Enter opens read-only. For a launch without the prompt, pass `--read-only`, `--write` or repeat `--allow-write PATH`. Write paths are relative to the workspace; end a directory in `/`. Use `--workspace DIR` to choose another folder. Don’t open your home folder or a workspace containing the installation or sign-in profile.
 
 Use `--validate-config` to preview a launch grant without opening a terminal session or signing in:

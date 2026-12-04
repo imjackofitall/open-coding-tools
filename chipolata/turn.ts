@@ -6,7 +6,7 @@ import { listProjectSkills, loadProjectSkill } from "./project-skills.ts";
 import { Refusal, type Excerpt } from "./refusal.ts";
 
 export type Meter = { contextTokens: number | null; totalTokens: number; modelContextWindow?: number; contextBudgetTokens?: number;
-  cachedInputTokens?: number; cacheWriteInputTokens?: number; reasoningOutputTokens?: number };
+  cachedInputTokens?: number; cacheWriteInputTokens?: number; reasoningOutputTokens?: number; apiPriceMicrousd?: number };
 export type ToolSpec = { type: "function"; name: string; description: string; inputSchema: Record<string, unknown> };
 export type Provider = (request: {
   prompt: string;

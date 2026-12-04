@@ -194,6 +194,7 @@ export async function openSubscription(workspace: string, onSettings?: (settings
   let authenticated = false;
   let busy = false;
   let totalTokens = 0;
+  let apiPriceMicrousd: number | null | undefined;
   let steerTarget: { threadId: string; expectedTurnId: string } | undefined;
   let steering: Promise<void> | undefined;
   let thread: {
@@ -203,13 +204,17 @@ export async function openSubscription(workspace: string, onSettings?: (settings
     fresh: boolean;
     replace: boolean;
     totalTokens: number;
+    standardPricing: boolean;
+    inputTokens: number;
+    outputTokens: number;
   } | undefined;
 
   function updateUsage(params: Data) {
     const tokens = record(params.tokenUsage);
     const last = record(tokens?.last);
     const contextTokens = last?.totalTokens;
-    const threadTotal = record(tokens?.total)?.totalTokens;
+    const total = record(tokens?.total);
+    const threadTotal = total?.totalTokens;
     const modelContextWindow = tokens?.modelContextWindow ?? undefined;
     const cachedInputTokens = last?.cachedInputTokens;
     const cacheWriteInputTokens = last?.cacheWriteInputTokens;
@@ -223,11 +228,26 @@ export async function openSubscription(workspace: string, onSettings?: (settings
     if (!tokenCount(cumulative)) throw protocol();
     totalTokens = cumulative;
     thread.totalTokens = threadTotal;
+    if (apiPriceMicrousd !== null) {
+      const input = total?.inputTokens, output = total?.outputTokens;
+      if (thread.standardPricing && tokenCount(input) && tokenCount(output) && input + output === threadTotal &&
+          input >= thread.inputTokens && output >= thread.outputTokens) {
+        // https://developers.openai.com/api/docs/pricing: Standard long-context USD per million,
+        // or microdollars per token. Treat all input as uncached.
+        const price = (apiPriceMicrousd ?? 0) + 4 * (input - thread.inputTokens) + 15 * (output - thread.outputTokens);
+        apiPriceMicrousd = tokenCount(price) ? price : null;
+        thread.inputTokens = input;
+        thread.outputTokens = output;
+      } else {
+        apiPriceMicrousd = null;
+      }
+    }
     // Reserve one fifth for work before the next provider usage report.
     const contextBudgetTokens = modelContextWindow === undefined ? undefined : modelContextWindow - Math.floor(modelContextWindow / 5);
     thread.replace = contextBudgetTokens !== undefined && contextTokens >= contextBudgetTokens;
     return {
       contextTokens, totalTokens,
+      ...(apiPriceMicrousd != null ? { apiPriceMicrousd } : {}),
       ...(modelContextWindow !== undefined ? { modelContextWindow, contextBudgetTokens } : {}),
       ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
       ...(cacheWriteInputTokens !== undefined ? { cacheWriteInputTokens } : {}),
@@ -500,14 +520,17 @@ export async function openSubscription(workspace: string, onSettings?: (settings
         if (!identifier(info?.id) || info.ephemeral !== true || !empty(info.environments) || started.cwd !== directory ||
             started.approvalPolicy !== "never" || sandbox?.type !== "readOnly" || sandbox.networkAccess !== false ||
             !empty(started.runtimeWorkspaceRoots) || !empty(started.instructionSources) || started.modelProvider !== "openai") throw unsafe();
+        const { model, reasoningEffort, serviceTier } = started;
         if (onSettings) {
-          const { model, reasoningEffort, serviceTier } = started;
           if (!identifier(model) || reasoningEffort !== null && !identifier(reasoningEffort) ||
               serviceTier !== null && !identifier(serviceTier)) throw protocol();
           onSettings({ model, reasoningEffort, serviceTier });
         }
-        thread = { id: info.id, instructions, tools, fresh: true, replace: false, totalTokens: 0 };
-        if (replace) onUsage({ contextTokens: null, totalTokens });
+        // On the pinned App Server, unset tier and explicit "default" both send no tier override.
+        const standardPricing = model === "gpt-6.2-sol" && (serviceTier === null || serviceTier === "default");
+        thread = { id: info.id, instructions, tools, fresh: true, replace: false, totalTokens: 0,
+          standardPricing, inputTokens: 0, outputTokens: 0 };
+        if (replace) onUsage({ contextTokens: null, totalTokens, ...(apiPriceMicrousd != null ? { apiPriceMicrousd } : {}) });
       }
       const threadId = thread.id;
       active.throwIfAborted();

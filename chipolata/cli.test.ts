@@ -346,7 +346,7 @@ test("a narrow NO_COLOR terminal keeps the full status without repeated announce
   await app.see("Ask: ");
   await app.line("/help", "Commands\n");
   assert.equal(app.screen().match(/^Ready \| Read-only$/gm)?.length, 1);
-  await app.line("/status", ready);
+  await app.line("/status", `${ready}API estimate: n/a`);
   assert.doesNotMatch(app.raw(), /\x1b\[[\d;]*m/);
   app.send("/quit\r");
   assert.deepEqual(await app.closed, [0, null]);
@@ -376,7 +376,7 @@ Bun.spawn = (...args) => {
 
 const html = '<!doctype html>\n<html lang="en">\n<title>Chipolata</title>\n<h1>Chipolata says hello</h1>\n</html>\n';
 
-function fakeCodex(t: TestContext, completeLogin = true, gate?: string) {
+function fakeCodex(t: TestContext, completeLogin = true, gate?: string, priceStatus = false) {
   const bin = fixture(t);
   const fake = join(bin, "codex");
   writeFileSync(fake, `#!/usr/bin/env bun
@@ -430,7 +430,8 @@ for await (const line of createInterface({input: process.stdin})) {
       assert.equal(threadStarted, false);
       threadStarted = true;
       assert.deepEqual(params.environments, []);
-      reply(id, {thread:{id:threadId, path:null, ephemeral:true, environments:[]}, model:"test-codex", modelProvider:"openai",
+      reply(id, {thread:{id:threadId, path:null, ephemeral:true, environments:[]},
+        model:${JSON.stringify(priceStatus ? "gpt-6.2-sol" : "test-codex")}, modelProvider:"openai",
         cwd:process.cwd(), approvalPolicy:"never", sandbox:{type:"readOnly", networkAccess:false},
         runtimeWorkspaceRoots:[], instructionSources:[], reasoningEffort:null, serviceTier:null});
       break;
@@ -529,6 +530,10 @@ for await (const line of createInterface({input: process.stdin})) {
         reply(id, {turn:{id:turnId, status:"inProgress", items:[], error:null}});
         notify("item/agentMessage/delta", {threadId,turnId,itemId:"msg-2",delta:params.input[0].text === "Who are you?" ? "Chipolata is here." :
           params.input[0].text.includes("\\n") ? "One edited task received." : "I made index.html."});
+        if (${priceStatus}) notify("thread/tokenUsage/updated", {threadId,turnId,tokenUsage:{
+          last:{totalTokens:33,inputTokens:23,outputTokens:10,cachedInputTokens:0,cacheWriteInputTokens:0,reasoningOutputTokens:0},
+          total:{totalTokens:55,inputTokens:40,outputTokens:15,cachedInputTokens:0,cacheWriteInputTokens:0,reasoningOutputTokens:0},
+          modelContextWindow:1024}});
         notify("turn/completed", {threadId,turn:{id:turnId,status:"completed",items:[],error:null}});
       }
       break;
@@ -690,6 +695,22 @@ test("/auth opens ChatGPT and the terminal shows tool results and working messag
   assert.equal(readFileSync(join(workspace, "index.html"), "utf8"), html.replace("Chipolata says hello", "Hello from Chipolata"));
   app.send("/quit\r");
   assert.deepEqual(await app.closed, [0, null]);
+});
+
+test("/status shows the API-equivalent price only on request in plain and colour terminals", mac, async t => {
+  const { preload } = fakeBrowser(t, 0);
+  const bin = fakeCodex(t, true, undefined, true);
+  for (const noColour of [false, true]) {
+    const app = terminal(t, fixture(t), { bin, preload, noColour });
+    await app.see(noColour ? "Ask: " : "▎ ");
+    await app.line("/auth", "Codex connected");
+    await app.line("Who are you?", "Chipolata is here.");
+    assert.doesNotMatch(app.screen(), /API estimate/);
+    await app.line("/status", "API estimate: <US$0.01");
+    if (!noColour) await app.capture("api-price-status");
+    app.send("/quit\r");
+    assert.deepEqual(await app.closed, [0, null]);
+  }
 });
 
 test("a refusal shows ears back then a blink unless motion is reduced", mac, async t => {

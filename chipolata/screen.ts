@@ -38,7 +38,7 @@ function usageLabels(meter?: Meter) {
   };
 }
 
-export function statusLines(activity: Activity | undefined, access: string, columns: number, icons = false, meter?: Meter, model?: string) {
+export function statusLines(activity: Activity | undefined, access: string, columns: number, icons = false, meter?: Meter, model?: string, showPrice = false) {
   const lines = [activity ? icons ? marked(activity) : activity : ""];
   const gap = icons ? "  " : " | ";
   const { context, percent, tokens } = usageLabels(meter);
@@ -49,6 +49,11 @@ export function statusLines(activity: Activity | undefined, access: string, colu
     const joined = prev ? prev + gap + part : part;
     if (Bun.stringWidth(joined) > columns && prev) lines.push(part);
     else lines[lines.length - 1] = joined;
+  }
+  if (showPrice) {
+    const price = meter?.apiPriceMicrousd;
+    lines.push(`API estimate: ${price === undefined ? "n/a" :
+      price > 0 && price < 10_000 ? "<US$0.01" : `US$${(price / 1_000_000).toFixed(2)}`}`);
   }
   return lines;
 }

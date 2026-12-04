@@ -20,6 +20,7 @@ import (
 
 var initCommitID = regexp.MustCompile(`^(?:[a-f0-9]{40}|[a-f0-9]{64})$`)
 var initCardID = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[1-9][0-9]*$`)
+var initAllocationID = regexp.MustCompile(`^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
 
 type initPatchSink struct {
 	w io.Writer
@@ -35,7 +36,7 @@ func (p *initPatchSink) Write(b []byte) (int, error) {
 	return n, err
 }
 
-type initLease struct{ Slice, Holder, Since, Card string }
+type initLease struct{ Slice, Holder, Since, Card, AllocationID string }
 
 func initLaunchGit(ctx context.Context, c initCheckout, args ...string) *exec.Cmd {
 	argv := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
@@ -191,6 +192,7 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	role := args[0]
+	chipolata := role == "cook" && grant.CookRuntime == "chipolata"
 	checkout, err := os.OpenRoot(c.Root)
 	if err != nil {
 		return err
@@ -216,13 +218,16 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 		if err != nil || filepath.Dir(admin) != filepath.Join(c.Common, "worktrees") {
 			return errors.New("station Git registration changed")
 		}
-		if grant.CookRuntime == "chipolata" && (c.Worktree != filepath.Join(c.Root, ".stations", slice) || filepath.Base(admin) != slice) {
+		if chipolata && (c.Worktree != filepath.Join(c.Root, ".stations", slice) || filepath.Base(admin) != slice) {
 			return errors.New("Chipolata requires the registered kitchen station")
 		}
 		leaseFile = filepath.Join(".git", "worktrees", filepath.Base(admin), "jstack-lease.json")
 		lease, err = initCookLease(checkout, leaseFile, slice)
 		if err != nil {
 			return err
+		}
+		if chipolata && !initAllocationID.MatchString(lease.AllocationID) {
+			return errors.New("Chipolata requires a station lease with an allocation ID; allocate the station again with jstack")
 		}
 		prompt = filepath.Join(".scratch/orchestration/sent", slice+".md")
 	}
@@ -235,8 +240,8 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 	if err != nil || !initCommitID.MatchString(head) {
 		return errors.New("launch requires a committed snapshot")
 	}
-	if role == "cook" && grant.CookRuntime == "chipolata" {
-		return errors.New("Chipolata cook is not supported by the approved VM contract: the guest receives a Git archive and can return only a patch; Chipolata station-write requires macOS Seatbelt, the registered worktree and lease, and a trusted check, commit and hand-in bridge. No host fallback was launched")
+	if chipolata {
+		return errors.New("Chipolata cook not started: Codex cannot enforce a US$5 per-run limit before generating. Use omp for jstack cooks or open Chipolata on its own")
 	}
 	socket := filepath.Join(host.Home, ".docker", "run", "docker.sock")
 	socketInfo, err := os.Lstat(socket)

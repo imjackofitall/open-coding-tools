@@ -74,7 +74,7 @@ func TestInitLaunchArchivesCommittedFilesAndSeparateBrief(t *testing.T) {
 	}
 }
 
-func TestChipolataCookRefusesUnsupportedVMWithoutStartingHostRunner(t *testing.T) {
+func TestChipolataCookRefusesWithoutEnforceableRunLimit(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -112,12 +112,26 @@ func TestChipolataCookRefusesUnsupportedVMWithoutStartingHostRunner(t *testing.T
 		t.Fatalf("invalid station lease was not refused: %v", err)
 	}
 	write(".git/worktrees/Alpha/jstack-lease.json", `{"slice":"Alpha","holder":"cook","since":"today","card":"WORK-1"}`)
+	if err := launch(); err == nil || !strings.Contains(err.Error(), "lease with an allocation ID") {
+		t.Fatalf("station lease without exact allocation was not refused: %v", err)
+	}
+	write(".git/worktrees/Alpha/jstack-lease.json", `{"slice":"Alpha","holder":"cook","since":"today","card":"WORK-1","allocationId":"invalid"}`)
+	if err := launch(); err == nil || !strings.Contains(err.Error(), "lease with an allocation ID") {
+		t.Fatalf("malformed allocation was not refused: %v", err)
+	}
+	write(".git/worktrees/Alpha/jstack-lease.json", `{"slice":"Alpha","holder":"cook","since":"today","card":"WORK-1","allocationId":"00000000-0000-4000-8000-000000000001"}`)
 	if err := launch(); err == nil || !strings.Contains(err.Error(), "read launch brief") {
 		t.Fatalf("missing assignment was not refused: %v", err)
 	}
 	write(".scratch/orchestration/sent/Alpha.md", "Owns: src\n")
-	if err := launch(); err == nil || !strings.Contains(err.Error(), "not supported by the approved VM contract") {
-		t.Fatalf("Chipolata cook did not surface the unsupported VM contract: %v", err)
+	if err := launch(); err == nil || !strings.Contains(err.Error(), "Codex cannot enforce a US$5 per-run limit") {
+		t.Fatalf("Chipolata cook did not refuse before starting a runner: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(worktree, ".scratch")); !os.IsNotExist(err) {
+		t.Fatalf("budget refusal created managed session state: %v", err)
+	}
+	if err := initSession(c, initGrant{CookRuntime: "omp"}, host, []string{"cook"}); err == nil || !strings.Contains(err.Error(), "Docker Desktop socket") {
+		t.Fatalf("omp cook did not retain the VM route: %v", err)
 	}
 }
 

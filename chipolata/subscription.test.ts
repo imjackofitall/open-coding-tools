@@ -27,6 +27,7 @@ const budgetCodes = {
 } as const;
 type Mode = "chatgpt" | "spoofed-url" | "api-account" | "unsafe-thread" | "interrupt" | "unconfirmed-interrupt"
   | "rollover" | "rollover-overflow" | "unknown-window" | "reactive-rule" | "reactive-repeat" | "reactive-unconfirmed" | "reactive-rollover"
+  | "rollover-price" | "rollover-price-unknown-tier" | "rollover-price-no-breakdown"
   | keyof typeof failureCodes | keyof typeof budgetCodes;
 function fixture(t: TestContext, mode: Mode = "chatgpt", saved = false) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "chipolata-subscription-test-"));
@@ -131,8 +132,10 @@ createInterface({ input: process.stdin }).on('line', line => {
     case 'thread/start':
       threadId = 'thread-' + ++threadCount;
       reply({ thread: { id: threadId, cwd, environments: [], ephemeral: true }, cwd,
-        model: 'fixture-default', modelProvider: 'openai', approvalPolicy: 'never', approvalsReviewer: 'user',
-        runtimeWorkspaceRoots: [], instructionSources: [], disabledPluginIds: [], serviceTier: null,
+        model: mode.startsWith('rollover-price') ? 'gpt-6.2-sol' : 'fixture-default',
+        modelProvider: 'openai', approvalPolicy: 'never', approvalsReviewer: 'user',
+        runtimeWorkspaceRoots: [], instructionSources: [], disabledPluginIds: [],
+        serviceTier: mode === 'rollover-price-unknown-tier' && threadCount === 1 ? 'priority' : threadCount === 2 ? 'default' : null,
         activePermissionProfile: null, reasoningEffort: null, multiAgentMode: 'explicitRequestOnly',
         sandbox: { type: 'readOnly', networkAccess: mode === 'unsafe-thread' } });
       break;
@@ -143,15 +146,19 @@ createInterface({ input: process.stdin }).on('line', line => {
         const last = [700, 800, 40, 45][count - 1];
         const total = (threadCount === 1 ? [1000, 1800, 1840, 1885] : [0, 0, 40, 85])[count - 1];
         const window = mode === 'unknown-window' ? null : threadCount === 1 ? 1000 : 2000;
+        const split = mode.startsWith('rollover-price')
+          ? mode === 'rollover-price-no-breakdown' && threadCount === 1 ? { totalTokens: total }
+            : { ...tokens(total), inputTokens: total * 0.8, outputTokens: total * 0.2, cachedInputTokens: 5, reasoningOutputTokens: 1 }
+          : tokens(total);
         const usage = notification('thread/tokenUsage/updated', { threadId, turnId,
           tokenUsage: { last: { ...tokens(last), cachedInputTokens: 5, cacheWriteInputTokens: 2, reasoningOutputTokens: 1 },
-            total: tokens(total), modelContextWindow: window } });
+            total: split, modelContextWindow: window } });
         const final = mode === 'rollover-overflow' && count === 3
           ? notification('turn/completed', { threadId, turn: { ...turn(turnId, 'failed'), error: {
             codexErrorInfo: 'contextWindowExceeded', message: 'private details', additionalDetails: null, misalignment: null,
           } } })
           : complete(turnId);
-        send({ id, result: { turn: turn(turnId, 'inProgress') } }, usage, final);
+        send({ id, result: { turn: turn(turnId, 'inProgress') } }, usage, ...(mode === 'rollover-price' && count === 1 ? [usage] : []), final);
         break;
       }
       if (mode.startsWith('reactive-')) {
@@ -353,6 +360,27 @@ test("a full Codex context rolls over before the next turn and seeds only the fr
     { ...breakdown, contextTokens: 45, totalTokens: 1885, modelContextWindow: 2000, contextBudgetTokens: 1600 },
   ]);
 });
+
+test("API-equivalent price uses cumulative input and output across a Codex thread rollover", { timeout: 3000 }, async t => {
+  const client = await fixture(t, "rollover-price").connect();
+  await client.login(signal, () => {});
+  const prices: (number | undefined)[] = [];
+  const request = { ...task, onUsage: (meter: Meter) => prices.push(meter.apiPriceMicrousd) };
+  for (let turn = 0; turn < 4; turn++) await client.turn(request);
+  // At 1,000 tokens, 800 input and 200 output cost US$0.006200; the duplicate adds nothing.
+  assert.deepEqual(prices, [6200, 6200, 11160, 11160, 11408, 11687]);
+});
+
+for (const mode of ["rollover-price-unknown-tier", "rollover-price-no-breakdown"] as const) {
+  test(`API-equivalent price remains unavailable after ${mode} and rollover`, { timeout: 3000 }, async t => {
+    const client = await fixture(t, mode).connect();
+    await client.login(signal, () => {});
+    const prices: (number | undefined)[] = [];
+    const request = { ...task, onUsage: (meter: Meter) => prices.push(meter.apiPriceMicrousd) };
+    for (let turn = 0; turn < 3; turn++) await client.turn(request);
+    assert.deepEqual(prices, [undefined, undefined, undefined, undefined]);
+  });
+}
 
 test("Codex context exhaustion on a seeded thread refuses without replaying the turn", { timeout: 3000 }, async t => {
   const server = fixture(t, "rollover-overflow");
