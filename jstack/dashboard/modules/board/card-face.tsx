@@ -5,6 +5,7 @@ import { type CSSProperties, type MouseEvent, type ReactNode, useEffect, useRef,
 import { type Card, canMove, sizeOf, STATUSES, type Status, suggestedChecks } from "../../core/cards";
 import { CardAssignee } from "./card-assignee";
 import { CHECK_WORD, checkState, doneBlocked, LANE_NAMES, priorityOf, publishedCheck, verificationOf, type VerificationRuns } from "./face";
+import { Progress, type Segment } from "./progress";
 import { itemHref } from "./work-items-view";
 import "./board.css";
 
@@ -70,7 +71,7 @@ export function CardFace({ c, runs, parent, current, tab, compact, live, decisio
     {parent && <p className="board-foot board-parent">Menu <a href={itemHref(parent)}>{parent}</a></p>}
     {live && verification.tone !== "failed" && <p className="board-live" title={live}>{live}</p>}
     {!compact && c.body.trim() && <p className="board-about">{(c.kind ? c.body.replace(/^## Issue\r?\n+/, "") : c.body).trim().split(/\n\s*\n/)[0]}</p>}
-    <Progress c={c} runs={runs} verification={verification} />
+    <CheckProgress c={c} runs={runs} verification={verification} />
     <p className="board-foot"><CardAssignee card={c} /><span className="board-area">{c.area}</span>
       {c.estimate && <span className="board-size" title={`${c.estimate.confidence ? "Estimated" : "Sized"} ${sizeOf(c.estimate)}`}>{c.estimate.range.replace("-", "–")}%</span>}
     </p>
@@ -159,8 +160,7 @@ export function Menu<T extends string>({
     </span>
   );
 }
-/** Exact count and a meter stay on one line, even when individual checks no longer fit. */
-function Progress({ c, runs, verification }: { c: Card; runs?: VerificationRuns; verification: ReturnType<typeof verificationOf> }) {
+function CheckProgress({ c, runs, verification }: { c: Card; runs?: VerificationRuns; verification: ReturnType<typeof verificationOf> }) {
   const total = c.acceptance.length;
   if (!total) return suggestedChecks(c).length ? null : <p className="board-progress">No checks yet</p>;
   const { looks, outcome, passed: count, tone } = verification;
@@ -170,29 +170,10 @@ function Progress({ c, runs, verification }: { c: Card; runs?: VerificationRuns;
     : outcome === "Ready for you to mark Done" ? "Mark Done"
     : outcome === "Recording results automatically…" ? "Recording results…"
     : outcome ?? (count === total ? "Checks passed" : "Waiting for checks");
-  const states = c.acceptance.map((i) => checkState(i, publishedCheck(c, i, runs)?.state, looks));
-  const density = total > 12 ? "dense" : total > 8 ? "medium" : undefined;
-  const grouped = density ? { failed: 0, look: 0, running: 0, passed: 0, waiting: 0 } : null;
-  if (grouped) for (const state of states) grouped[state === "queued" ? "waiting" : state]++;
-  return (
-    <p className="board-progress" data-density={density}>
-      <b aria-hidden="true">{count}/{total}</b>
-      <span className="board-verify-state" data-state={tone} title={outcome === "All checks passed" ? undefined : outcome ?? undefined}>{stateLabel}</span>
-      <span className="board-meter" role="img" aria-label={`${count} of ${total} checks passed`}>
-        {density !== "dense" && (
-          <span className="board-segs">
-            {c.acceptance.map((i, n) => {
-              const state = states[n]!;
-              return <i key={i.id} data-state={state} data-tip={`${i.text}: ${CHECK_WORD[state]}`} />;
-            })}
-          </span>
-        )}
-        {grouped && (
-          <span className="board-segs aggregate">
-            {Object.entries(grouped).map(([state, num]) => num > 0 && <i key={state} data-state={state} style={{ flexGrow: num }} />)}
-          </span>
-        )}
-      </span>
-    </p>
-  );
+  const segments = c.acceptance.map((item): Segment => {
+    const state = checkState(item, publishedCheck(c, item, runs)?.state, looks);
+    return { id: item.id, state, tip: `${item.text}: ${CHECK_WORD[state]}` };
+  });
+  return <Progress count={count} label={stateLabel} summary={`${count} of ${total} checks passed`} segments={segments}
+    tone={tone} title={outcome === "All checks passed" ? undefined : outcome ?? undefined} />;
 }

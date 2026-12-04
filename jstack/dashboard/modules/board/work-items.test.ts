@@ -10,7 +10,7 @@ import type { CommandSpec } from "../../core/contract";
 import { board } from "./index";
 import { menuLane } from "./menu-lane";
 import { MENU_COMMAND, menuCommand, readMenus } from "./work-items";
-import { indexWork, WorkTree } from "./work-items-view";
+import { indexWork, MenuTile, WorkTree } from "./work-items-view";
 
 const plan = (id: string, extra = "", body = "") => `---\nkey: ${id}\ntitle: Example ${id}\nsummary: A plan to improve the kitchen.\n${extra}---\n\nWrite the proposed work.\n${body}`;
 const approval = "approvals: { description: true, implementation: true }\n";
@@ -96,6 +96,19 @@ test("a partially complete approved menu is Doing until every named card exists 
     menuLane(menu, [published, card("TK-2", "review")]),
     menuLane(menu, [published, card("TK-2", "done")]),
   ]).toEqual(["ready", "doing", "doing", "done"]);
+}));
+
+test("an approved Menu shows one segment per planned card, filled only for Done", () => kitchen((root, put) => {
+  put("MT001-order.md", plan("MT001", approval + children, implementation));
+  const menu = read(root).menus[0]!;
+  const tile = (cards: Card[]) => renderToStaticMarkup(createElement(MenuTile, { item: indexWork([menu], cards).items[0]!, tab: true, current: false }));
+  for (const [n, cards] of [[], [card("TK-1", "done")], [card("TK-1", "done"), card("TK-2", "done")]].entries()) {
+    const html = tile(cards);
+    expect(html).toContain(`aria-label="${n} of 2 cards done"`);
+    expect([...html.matchAll(/<i data-state="(passed|waiting)"/g)].map((m) => m[1])).toEqual(
+      Array.from({ length: 2 }, (_, i) => i < n ? "passed" : "waiting"),
+    );
+  }
 }));
 
 test("a malformed menu names its source and cannot hide a valid neighbour", () => kitchen((root, put) => {

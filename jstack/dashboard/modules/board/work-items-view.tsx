@@ -6,6 +6,7 @@ import { CardBrief } from "./card-reading";
 import { cardIdOf, COOK_WORD, LANE_NAMES, matches, VERDICT_WORD, wordsOf } from "./face";
 import type { Line } from "./line";
 import { menuLane, menuNeedsApproval } from "./menu-lane";
+import { Progress, type Segment } from "./progress";
 import type { WorkCard, WorkMenu, WorkSlice } from "./work-items";
 import "./work-items.css";
 
@@ -88,7 +89,12 @@ export function MenuTile({ item, tab, current, decision, onOpen }: {
   item: MenuItem; tab: boolean; current: boolean; decision?: string; onOpen?: (id: string, opener: HTMLElement) => void;
 }) {
   const count = item.cards.length;
-  const done = item.cards.filter((c) => c.live?.status === "done").length;
+  let done = 0;
+  const segments = item.approved && count ? item.cards.map((card): Segment => {
+    const complete = card.live?.status === "done";
+    if (complete) done++;
+    return { id: card.id, state: complete ? "passed" : "waiting", tip: `${card.title}: ${cardState(card)}` };
+  }) : null;
   return (
     <li>
       <a className="board-card board-menu-tile sk" href={itemHref(item.id)} draggable={false} data-card data-id={item.id} data-work-link={item.id}
@@ -102,8 +108,9 @@ export function MenuTile({ item, tab, current, decision, onOpen }: {
         <span className="board-head"><code className="board-id">{item.id}</code></span>
         <span className="board-title">{item.title}</span>
         {decision && <span className="board-decision-word">{decision}</span>}
-        {!decision && item.described && item.implementation && <span className="board-about">Implementation {item.approved ? "approved" : "awaiting approval"}</span>}
-        {count > 0 && <span className="board-foot">{item.approved ? `${done} of ${cardsCount(count)} done` : `${count} proposed ${count === 1 ? "card" : "cards"}`} · {slicesCount(item.cards.reduce((n, c) => n + c.slices.length, 0))}</span>}
+        {!decision && !segments && item.described && item.implementation && <span className="board-about">Implementation {item.approved ? "approved" : "awaiting approval"}</span>}
+        {segments ? <Progress count={done} label="Cards done" summary={`${done} of ${cardsCount(count)} done`} segments={segments} />
+          : count > 0 && <span className="board-foot">{count} proposed {count === 1 ? "card" : "cards"} · {slicesCount(item.cards.reduce((n, c) => n + c.slices.length, 0))}</span>}
       </a>
     </li>
   );
