@@ -72,9 +72,23 @@
 .dash .board-decision-word { font-size: .84rem; font-weight: 700; color: var(--warning); }
 .dash .board-decision-word::first-letter { text-transform: uppercase; }
 .dash .board-strip:not(.none) { max-width: 24rem; }
+.dash .board-decision-list { display: none; }
 @container board-layout (min-width: 75rem) {
   .dash .board-kanban:has(.board-lanes):has(.board-strip:not(.none)) { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: .7rem; }
   .dash .board-kanban .board-strip { position: sticky; top: 0; }
+  .dash .board-content { container-type: size; }
+  .dash .board-strip:has(> .board-decision-list) { display: grid; grid-template-rows: auto minmax(0, 1fr); max-block-size: calc(100cqh - 1.65rem); margin-bottom: 0; }
+  .dash .board-strip:has(> .board-decision-list) > :is(.board-decision-pager, .board-decision-card) { display: none; }
+  .dash .board-decision-list { display: grid; border: 1px solid var(--dash-seam); border-radius: .5rem; background: var(--panel); overflow: hidden; }
+  .dash .board-decision-list .scroll-pane-body { scroll-padding-block-end: .35rem; }
+  .dash .board-decision-list ul { list-style: none; margin: 0; padding: 0 0 .3rem; }
+  .dash .board-decision-list li + li { border-top: 1px solid var(--dash-seam); }
+  .dash .board-decision-list a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .15rem .35rem; padding: .5rem .6rem; color: var(--primary); text-decoration: none; }
+  .dash .board-decision-list a:is(:hover, :focus-visible) { background: var(--inset); }
+  .dash .board-decision-list a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .dash .board-decision-list .board-title { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .dash .board-decision-list .board-decision-word { font-size: .75rem; line-height: 1.3; overflow-wrap: anywhere; }
+  .dash .board-decision-list .board-id { padding: 0; border: 0; background: none; color: var(--secondary); font-size: .68rem; }
 }
 @container board-layout (max-width: 62rem) {
   .dash .board-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; padding: .65rem; }

@@ -328,8 +328,8 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const menuApprovals = menuItems.filter(menuNeedsApproval);
   const shownMenus = prefs.needs ? menuApprovals : menuItems;
   const asks = [
-    ...menuApprovals.map((menu) => ({ id: menu.id, menu, card: undefined })),
-    ...waitingOnYou(shown, runs).map((card) => ({ id: card.id, menu: undefined, card })),
+    ...menuApprovals.map((menu) => ({ id: menu.id, title: menu.title, action: "Approve implementation plan", menu, card: undefined })),
+    ...waitingOnYou(shown, runs).map((card) => ({ id: card.id, title: card.title, action: asksOf(card, runs).map((a) => a.what).join(" · "), card, menu: undefined })),
   ];
   const lanesShown = STATUSES.filter((st) => st !== "done" || prefs.done);
   const doneCount = cards.filter((card) => card.status === "done" && !card.archived).length +
@@ -343,12 +343,11 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const ordinaryList = listCards && [...listCards.values()].filter((c) => !inMenuList?.has(c.id));
   const line = s.line;
   const live = (c: Card) => liveOf(c, line?.cooks.ok ? line.cooks.value : [], line?.plates.ok ? line.plates.value : []);
-  const face = (c: Card, tab: boolean, atDecision = false) => {
+  const face = (c: Card, tab: boolean, decision?: string) => {
     const item = work.byId.get(c.id);
-    const label = atDecision ? asksOf(c, runs).map((a) => a.what).join(" · ") : undefined;
     return <CardFace key={c.id} c={c} runs={runs} parent={item?.kind === "Card" ? item.menu.id : undefined} current={c.id === selectedId}
-      tab={tab} compact={prefs.compact} live={live(c)} decision={label} readOnly={ro}
-      onOpen={(id, from) => show(id, from, atDecision)} onMove={move} onMenu={menu} />;
+      tab={tab} compact={prefs.compact} live={live(c)} decision={decision} readOnly={ro}
+      onOpen={(id, from) => show(id, from, !!decision)} onMove={move} onMenu={menu} />;
   };
   /** The card's More menu: copy its id or path, or (the chef's, with the owner key) archive it or bring it back. */
   const menu = async (c: Card, what: More) => {
@@ -496,8 +495,25 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
             <div className="board-kanban">
               <section className={`board-strip${asks.length ? "" : " none"}`} aria-labelledby="board-waiting">
                 <h2 id="board-waiting"><Hand aria-hidden size={18} /> Waiting on you <span className="count">{asks.length}</span></h2>
-                <DecisionQueue items={asks}>{(item) => item.card ? face(item.card, true, true) : item.menu && <MenuTile item={item.menu} tab
-                  current={selectedId === item.id} decision="Approve implementation plan" onOpen={(id, from) => show(id, from, true)} />}</DecisionQueue>
+                {prefs.view === "board" && asks.length > 0 && (
+                  <ScrollPane className="board-decision-list" label="Pending decisions">
+                    <ul role="list">{asks.map(({ id, title, action }) => (
+                      <li key={id}>
+                        <a href={itemHref(id)} aria-current={id === selectedId || undefined} onClick={(e) => {
+                          if (!plain(e) || e.shiftKey) return;
+                          e.preventDefault();
+                          show(id, e.currentTarget, true);
+                        }}>
+                          <span className="board-title" title={title}>{title}</span>
+                          <span className="board-decision-word">{action}</span>
+                          <code className="board-id">{id}</code>
+                        </a>
+                      </li>
+                    ))}</ul>
+                  </ScrollPane>
+                )}
+                <DecisionQueue items={asks}>{(item) => item.card ? face(item.card, true, item.action) : item.menu && <MenuTile item={item.menu} tab
+                  current={selectedId === item.id} decision={item.action} onOpen={(id, from) => show(id, from, true)} />}</DecisionQueue>
               </section>
               {prefs.view === "list" ? <div>
                 {menuList.length > 0 && <WorkTree items={menuList} current={selectedId ?? null} searching={words.length > 0}
