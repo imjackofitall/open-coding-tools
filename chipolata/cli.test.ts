@@ -274,40 +274,30 @@ test("a pane that starts short redraws the full composer immediately when it gro
   assert.deepEqual(await app.closed, [0, null]);
 });
 
-test("the wheel and Page Up browse output below a pinned title", mac, async (t) => {
+test("the wheel keeps the header pinned and a plain drag copies older chat", mac, async (t) => {
   const app = terminal(t, fixture(t));
   await app.see("Chipolata");
   await app.see("▎ ");
   await app.line("/run printf 'early-%s\\n' line; for i in {1..18}; do printf 'abcdefghij'; done; printf ' wrapped-end\\n'; for i in {1..24}; do echo \"$i\"; done; printf 'final-%s\\n' line", "Command passed");
-  const raw = app.raw();
-  assert.match(raw, /\x1b\[3;24r/);
-  assert.doesNotMatch(raw.slice(raw.indexOf("early-line"), raw.indexOf("final-line")), /Chipolata|\x1b\[2J/);
+  const before = app.raw().length;
+  app.send("\x1b[<64;8;9M".repeat(10));
+  app.send("draft-held");
+  await app.see("early-line");
+  await app.see("▎ draft-held");
+  const scrolled = app.raw().slice(before);
+  assert.doesNotMatch(scrolled, /Chipolata|\x1b\[1;1H|\x1b\[2J/);
+  const row = Array.from(scrolled.matchAll(/\x1b\[(\d+);1H\x1b\[0m\x1b\[2K early-line/g)).at(-1)?.[1];
+  assert.ok(row, "early chat should appear below the fixed header");
+  app.send(`\x1b[<0;11;${row}M\x1b[<32;2;${row}M\x1b[<0;2;${row}m`);
+  await app.seeFrame(`\x1b]52;c;${Buffer.from("early-line").toString("base64")}\x07`, before);
+  await app.capture("scrollback");
+  app.send("\x1b[<65;8;9M".repeat(10));
+  await app.see("final-line");
   app.send("\x1b[5~");
   await app.see("early-line");
-  await app.capture("scrollback");
   app.send("\x1b[6~");
   await app.see("final-line");
-  // Real SGR wheel and click reports must never become composer text.
-  app.send("\x1b[<64;9;7M".repeat(10));
-  await app.see("early-line");
-  app.send("\x1b[<65;9;7M".repeat(10) + "\x1b[<0;9;7M\x1b[<0;9;7m");
-  await app.see("final-line");
-  app.send("/quit\r");
-  assert.deepEqual(await app.closed, [0, null]);
-});
-
-test("copy mode releases mouse drags and preserves an unsent prompt", mac, async t => {
-  const app = terminal(t, fixture(t));
-  await app.see("▎ ");
-  app.send("/help\x1bOQ");
-  await app.see("Copy mode · Drag to select");
-  assert.ok(app.raw().lastIndexOf("\x1b[?1000l") > app.raw().lastIndexOf("\x1b[?1000h"));
-  app.send("ignored\r\x1b[200~ignored paste\x1b[201~\x1bOQ");
-  await app.see("▎ /help");
-  assert.ok(app.raw().lastIndexOf("\x1b[?1000h") > app.raw().lastIndexOf("\x1b[?1000l"));
-  app.send("\r");
-  await app.see("Tab completes commands.");
-  app.send("/quit\r");
+  app.send("\x15/quit\r");
   assert.deepEqual(await app.closed, [0, null]);
 });
 

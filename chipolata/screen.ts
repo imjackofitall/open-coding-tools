@@ -47,6 +47,23 @@ const sitting = 0, walkFirst = 1;
 const compact = (columns: number, rows: number) => columns < 16 || rows < 8;
 const graphemes = new Intl.Segmenter();
 
+type Point = { row: number; column: number };
+const before = (a: Point, b: Point) => a.row < b.row || a.row === b.row && a.column < b.column;
+
+function textCells(text: string, from: number, to: number) {
+  let cell = 0, mark = from, selected = "";
+  for (const { segment } of graphemes.segment(text)) {
+    if (cell >= to) break;
+    const next = cell + Bun.stringWidth(segment);
+    if (next > from) {
+      if (selected === "") mark = cell;
+      selected += segment;
+    }
+    cell = next;
+  }
+  return { mark, selected };
+}
+
 function clip(text: string, width: number) {
   let cells = 0;
   for (const { segment, index } of graphemes.segment(text)) {
@@ -88,17 +105,22 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   const asleep = frames.length - 1;
   const animate = process.env.REDUCE_MOTION !== "1";
   const painted: string[] = [];
+  const view: string[] = [];
   let width = 0, height = 0, bottom = 0, cursor = "", last = "", menuKey = "";
   let inputRows = 1;
   let shown: Activity | undefined;
   let shownMeter: Meter | undefined;
   let shownProgress: string | undefined;
   let historyEnd: number | undefined;
+  let selection: { from: Point; to: Point; dragging: boolean } | undefined;
   let notice: Notice | undefined;
   let welcome = true;
   let worked = hasWorked, pose = sitting, badgeAt = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const clearBody = () => `${at(bodyTop)}\x1b[${bottom - bodyTop + 1}M`;
+  const header = (columns: number) => `${at(1)}${paper}${clearRow}${paint(colours.strongInk, true)} ${clip(title, columns - 1)}${reset}` +
+    `${at(2)}${paper}${clearRow} ${clip(path, columns - 2)}${reset}`;
+  const highlight = `\x1b[38;2;${colours.inkOnPastel};48;2;${colours.sky}m`;
 
   function nextPose() {
     pose = shown !== "Working" ? asleep : pose + 1 === asleep ? walkFirst : pose + 1;
@@ -106,24 +128,37 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     if (shown === "Working") timer = setTimeout(nextPose, 250).unref();
   }
 
+  function selectedCells(row: number, line: string) {
+    if (!selection) return;
+    const { from, to } = selection;
+    if (from.row === to.row && from.column === to.column) return;
+    const [first, last] = before(from, to) ? [from, to] : [to, from];
+    if (row >= first.row && row <= last.row) return textCells(stripVTControlCharacters(line).trimEnd(),
+      row === first.row ? first.column - 1 : 0, row === last.row ? last.column : width);
+  }
+
   function replay() {
     const lines = transcript.layout(width);
     const rows = bottom - bodyTop + 1;
     const end = Math.min(lines.length, Math.max(rows, historyEnd ?? lines.length));
     historyEnd = end < lines.length ? end : undefined;
-    // Keep the newest row next to the composer; empty space belongs above it.
     let frame = "";
     for (let row = 0; row < rows; row++) {
-      const line = lines[end - rows + row] ?? "";
+      const screenRow = bodyTop + row;
+      if (!selection) view[row] = lines[end - rows + row] ?? "";
+      let line = view[row] ?? "";
+      const hit = selectedCells(screenRow, line);
+      if (hit?.selected) line += `${at(screenRow, hit.mark + 1)}${highlight}${hit.selected}${reset}`;
       if (line === (painted[row] ?? "")) continue;
       painted[row] = line;
-      frame += `${at(bodyTop + row)}${reset}${clearRow}${line}${row + 1 < rows ? "\n" : ""}`;
+      frame += `${at(screenRow)}${reset}${clearRow}${line}${row + 1 < rows ? "\n" : ""}`;
     }
     if (frame) out.write(frame + cursor);
   }
 
   function drawBody() {
     painted.length = 0;
+    selection = undefined;
     if (notice) {
       const column = width >= 48 ? 5 : 3;
       const cells = width - column;
@@ -171,10 +206,10 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     const columns = out.columns || 80, rows = out.rows || 24;
     const end = Math.max(bodyTop + 1, rows - 3 - footerRows);
     if (columns === width && rows === height && end === bottom) return false;
-    const heading = `${paper}${clearRow}${paint(colours.strongInk, true)} ${clip(title, columns - 1)}${reset}`;
-    const body = compact(columns, rows) ? "\x1b[?25l" :
-      `${at(2)}${paper}${clearRow} ${clip(path, columns - 2)}${reset}\x1b[${bodyTop};${end}r${at(bodyTop)}`;
-    out.write(`${bottom ? "" : "\x1b[?1049h"}\x1b[r\x1b[2J${at(1)}${heading}${body}`);
+    const small = compact(columns, rows);
+    out.write(`${bottom ? "" : "\x1b[?1049h"}\x1b[r\x1b[2J${header(columns)}` +
+      (small ? "\x1b[?25l" : `\x1b[${bodyTop};${end}r${at(bodyTop)}`));
+    selection = undefined;
     width = columns;
     height = rows;
     bottom = end;
@@ -208,6 +243,8 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
         if (!compact(width, height)) out.write(clearBody());
       }
       if (transcript.append(kind, text, file)) historyEnd = undefined;
+      if (selection?.dragging) return;
+      selection = undefined;
       if (!notice && historyEnd === undefined && !compact(width, height)) replay();
     },
     scroll(direction: -1 | 0 | 1, step = bottom - bodyTop + 1) {
@@ -218,10 +255,34 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       const end = direction === 0 ? count : Math.min(count, Math.max(page, (historyEnd ?? count) + direction * step));
       if (end === (historyEnd ?? count)) return;
       historyEnd = end === count ? undefined : end;
+      selection = undefined;
+      replay();
+    },
+    select(phase: "down" | "drag" | "up", column: number, row: number) {
+      if (welcome || notice || compact(width, height)) return;
+      const to = { row: Math.min(bottom, Math.max(bodyTop, row)), column: Math.min(width, Math.max(1, column)) };
+      if (phase === "down") {
+        if (selection) {
+          selection = undefined;
+          replay();
+        }
+        if (row === to.row) selection = { from: to, to, dragging: true };
+        return;
+      }
+      if (!selection?.dragging) return;
+      selection.to = to;
+      if (phase === "up") {
+        selection.dragging = false;
+        const first = Math.min(selection.from.row, to.row), last = Math.max(selection.from.row, to.row);
+        const parts = [];
+        for (let row = first; row <= last; row++) parts.push(selectedCells(row, view[row - bodyTop] ?? "")?.selected ?? "");
+        const text = parts.join("\n");
+        if (text.trim()) out.write(`\x1b]52;c;${Buffer.from(text).toString("base64")}\x07`);
+      }
       replay();
     },
     draw(activity: Activity, line: string, index: number, suggestions: readonly (readonly [string, string, string])[], meter?: Meter,
-      nextNotice?: Notice, progress?: string, selecting = false) {
+      nextNotice?: Notice, progress?: string) {
       if (compact(out.columns, out.rows)) {
         resize(0);
         clearTimeout(timer);
@@ -236,10 +297,8 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       notice = nextNotice;
       worked ||= activity === "Working";
       if (notice) welcome = false;
-      const prefix = selecting || busy(activity) ? "" : "▎ ";
-      const { parts, activeRow, column } = selecting
-        ? { parts: [clip("Copy mode · Drag to select · F2 or Esc to return", out.columns - 2)], activeRow: 0, column: 0 }
-        : composerRows(line, index, out.columns - prefix.length - 2);
+      const prefix = busy(activity) ? "" : "▎ ";
+      const { parts, activeRow, column } = composerRows(line, index, out.columns - prefix.length - 2);
       const scene = worked && !notice && out.columns >= badgeWidth + 36 && out.rows >= 10 &&
         (activity === "Working" || activity === "Ready") ? activity : undefined;
       const lines = footer(activity, meter, scene ? badgeWidth + 2 : 0, progress);
@@ -269,7 +328,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       cursor = next;
       const ink = paint(colours.strongInk);
       let frame = views.map((view, i) => `${at(composer + i)}${ink}${clearRow} ${paint(colours.sky, true)}${i + first === 0 ? prefix :
-        `${" ".repeat(Math.max(0, prefix.length - 2))}│ `}${selecting ? paint(colours.mint, true) : ink}${view}${reset}`).join("");
+        `${" ".repeat(Math.max(0, prefix.length - 2))}│ `}${ink}${view}${reset}`).join("");
       if (repaint) {
         const rail = `${paint(colours.rail)}${"─".repeat(width)}${reset}`;
         const tag = activity === "Ready" ? colours.mint : activity === "Editing" || activity === "Needs you" ? colours.lilac : colours.sky;
@@ -287,7 +346,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       shownMeter = meter;
       shownProgress = progress;
       menuKey = key;
-      out.write(`${frame}${cursor}${selecting || busy(activity) ? "\x1b[?25l" : "\x1b[?25h"}`);
+      out.write(`${frame}${cursor}${busy(activity) ? "\x1b[?25l" : "\x1b[?25h"}`);
     },
     close() {
       clearTimeout(timer);

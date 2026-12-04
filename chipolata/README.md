@@ -43,7 +43,7 @@ When there is room, a two-row Chipolata walks at the right of the status bar whi
 
 The footer is the only place that shows current activity and cancellation. It switches to **Needs you** when sign-in is waiting for your browser. The composer stays empty while work is running. The footer shows the context token count and, when the model window is known, the percentage of that window used, rounded to a whole percent.
 
-Press F2 to select text with the terminal’s mouse and copy it. Use Page Up and Page Down to reach earlier chat. F2 or Esc returns to typing and leaves your draft intact.
+The wheel and Page Up or Page Down scroll only the chat. The header, composer and status stay put. Drag over visible chat to select text; releasing copies it to the clipboard in terminals that allow OSC 52.
 
 For full-colour pixels in Nodeterm, install [`ChipolataPixels.otf`](../jstack/mascot/term/ChipolataPixels.otf), append `"Chipolata Mascot"` to the project's terminal font stack, then switch away from the project and back before launching with `CHIPOLATA_PIXEL_BADGE=1`. Leave the flag unset on terminals without the font.
 

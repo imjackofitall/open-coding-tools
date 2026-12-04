@@ -44,7 +44,7 @@ const commands = [
   ["/help", "", "Show commands"],
   ["/quit", "", "Close the session"],
 ] as const;
-const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${args}`.trimEnd().padEnd(25)} ${about}`).join("\n")}\n\nFull-screen composer: Enter sends, Alt+Enter adds a line. Paste stays in the composer until you send. Tab completes commands. Use the mouse wheel or Page Up and Page Down to browse output. F2 lets you drag to select and copy; F2 or Esc returns to typing.`;
+const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${args}`.trimEnd().padEnd(25)} ${about}`).join("\n")}\n\nFull-screen composer: Enter sends, Alt+Enter adds a line. Paste stays in the composer until you send. Tab completes commands. Scroll chat with the wheel or Page Up and Page Down. Drag across chat to copy on release.`;
 const matches = (input: string) => /^\/[a-z]*$/.test(input) ? commands.filter(([name]) => name.startsWith(input)) : [];
 
 const title = "Chipolata";
@@ -207,10 +207,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   const composer = screen && terminalComposer(stdin, {
     change: refresh, submit: handleLine, cancel: interrupt, close: closeSession,
     scroll: (direction, rows) => screen.scroll(direction, rows), blocked: () => Boolean(command),
-    select(enabled) {
-      stdout.write(enabled ? "\x1b[?1000l" : "\x1b[?1000h");
-      refresh();
-    },
+    select: (phase, column, row) => screen.select(phase, column, row),
     complete: line => !draft && matches(line)[0] ? `${matches(line)[0]![0]} ` : undefined,
   });
 
@@ -395,9 +392,8 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       command?.activity ?? (draft ? "Editing" : "Ready");
     if (screen) {
       const input = command ? "" : composer!.line.replaceAll("\t", " ");
-      const selecting = composer!.selecting;
-      screen.draw(activity, input, command ? 0 : composer!.cursor, !selecting && activity === "Ready" ? matches(input) : [], meter, notice,
-        activity === "Working" ? trail[trailIndex] + (animateTrail ? ".".repeat(1 + trailTick % 3) : "...") : undefined, selecting);
+      screen.draw(activity, input, command ? 0 : composer!.cursor, activity === "Ready" ? matches(input) : [], meter, notice,
+        activity === "Working" ? trail[trailIndex] + (animateTrail ? ".".repeat(1 + trailTick % 3) : "...") : undefined);
     } else {
       if (shownActivity !== activity) showStatus(activity);
       if (!command) rl?.prompt();
@@ -688,7 +684,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   process.on("SIGINT", interrupt);
   process.once("SIGTERM", terminate);
   if (screen) {
-    stdout.write("\x1b[?2004h\x1b[?1006h\x1b[?1000h");
+    stdout.write("\x1b[?2004h\x1b[?1006h\x1b[?1002h");
     stdout.on("resize", refresh);
   }
   try {
@@ -704,7 +700,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     process.off("SIGTERM", terminate);
     if (screen) {
       composer?.close();
-      stdout.write("\x1b[?1000l\x1b[?1006l\x1b[?2004l");
+      stdout.write("\x1b[?1002l\x1b[?1006l\x1b[?2004l");
       stdout.off("resize", refresh);
       screen.close();
     }
