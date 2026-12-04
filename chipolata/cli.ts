@@ -12,7 +12,7 @@ import type { FileCall, FileUpdateAction, LineDelta, Message } from "./conversat
 import { fileViews, type EditPlan, type FileChange } from "./files.ts";
 import { openHost } from "./host.ts";
 import { listProjectSkills, loadProjectSkill } from "./project-skills.ts";
-import { Refusal, type Excerpt } from "./refusal.ts";
+import { OperationFailure, Refusal, type Excerpt } from "./refusal.ts";
 import { cancelHint, cancelKey, statusLines, terminalScreen, type Activity, type Notice } from "./screen.ts";
 import { promptLimit, sessionMetrics, sessionRun, type Session } from "./session-run.ts";
 import { inspectSession, openSession, type SessionRecord } from "./session-store.ts";
@@ -139,7 +139,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   let meter: Meter | undefined;
   let model: string | undefined;
   const turn: ReturnType<typeof codingSession> = async (prompt, signal, sink, plan) =>
-    (ask ?? await connect(signal))(prompt, signal, sink, plan);
+    ((subscription?.signedIn && ask) || await connect(signal))(prompt, signal, sink, plan);
   if (request) {
     const controller = new AbortController();
     const interrupt = () => controller.abort();
@@ -452,7 +452,8 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       await work(signal);
     } catch (e) {
       if (!screen) write("\n");
-      report(Refusal.from(e, "operation-failed", "Review the failure before retrying."));
+      if (e instanceof OperationFailure) write(`Connection issue: ${printable(e.message)}\n${printable(e.next)}\n`);
+      else report(Refusal.from(e, "operation-failed", "Review the failure before retrying."));
     } finally {
       clearInterval(tick);
       if (showTrail) trailIndex = (trailIndex + 1) % trail.length;
@@ -765,7 +766,11 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
 try {
   await main();
 } catch (e) {
-  const refusal = Refusal.from(e, "launch-refused", "Check --help and the workspace path.");
-  process.stderr.write(`Refused [${refusal.code}]: ${printable(refusal.message)}\nNext: ${printable(refusal.next)}\n`);
+  if (e instanceof OperationFailure) {
+    process.stderr.write(`Failed [${e.code}]: ${printable(e.message)}\nNext: ${printable(e.next)}\n`);
+  } else {
+    const refusal = Refusal.from(e, "launch-refused", "Check --help and the workspace path.");
+    process.stderr.write(`Refused [${refusal.code}]: ${printable(refusal.message)}\nNext: ${printable(refusal.next)}\n`);
+  }
   process.exitCode = 2;
 }

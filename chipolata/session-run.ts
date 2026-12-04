@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Refusal } from "./refusal.ts";
+import { OperationFailure, Refusal } from "./refusal.ts";
 import type { SessionEvent, SessionRecord, openSession } from "./session-store.ts";
 import type { codingSession, TaskPlan, TurnSink } from "./turn.ts";
 
@@ -19,7 +19,7 @@ export function sessionRun(journal: Session, emit?: (event: SessionRecord) => vo
       } catch (error) {
         if (signal.aborted) record({ type: "termination", status: "cancelled", code: "session-cancelled" });
         else if (error instanceof Refusal) record({ type: "termination", status: "blocked", code: error.code });
-        else record({ type: "termination", status: "failed" });
+        else record({ type: "termination", status: "failed", code: error instanceof OperationFailure ? error.code : undefined });
         throw error;
       }
       record({ type: "termination", status: "completed" });
@@ -116,7 +116,7 @@ export function sessionRun(journal: Session, emit?: (event: SessionRecord) => vo
         flush();
         const failure = signal.aborted ? signal.reason : budget.signal.reason ?? error;
         record({ type: "outcome", status: signal.aborted ? "cancelled" : failure instanceof Refusal ? "refused" : "failed",
-          code: failure instanceof Refusal ? failure.code : undefined });
+          code: failure instanceof Refusal || failure instanceof OperationFailure ? failure.code : undefined });
         throw failure;
       }
     },

@@ -3,7 +3,7 @@ import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, mkd
 import { homedir, tmpdir, userInfo } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { Refusal } from "./refusal.ts";
+import { OperationFailure, Refusal } from "./refusal.ts";
 import type { Provider } from "./turn.ts";
 
 export type Subscription = {
@@ -26,6 +26,7 @@ const stopped = () => new Refusal("codex-closed", "The Codex connection closed",
 const protocol = () => new Refusal("codex-protocol", "Codex returned an invalid app-server message", reconnect);
 const unsafe = () => new Refusal("codex-isolation", "Codex did not start an isolated thread", "Review the local Codex installation and configuration before retrying.");
 const cancelled = () => new Refusal("codex-cancelled", "Codex request cancelled", "Review any completed edits before retrying.");
+const timingOut = (reason: string) => new OperationFailure("codex-timeout", reason, "Review any saved edits before sending a follow-up.");
 
 // Keep these app-server overrides aligned with the pinned CLI's temporary_structured_request.rs.
 const isolatedConfig = {
@@ -234,7 +235,7 @@ export async function openSubscription(workspace: string, onSettings?: (settings
     };
   }
 
-  function stop(reason = stopped()): Promise<void> {
+  function stop(reason: Error = stopped()): Promise<void> {
     if (stopTask) return stopTask;
     ended.abort(reason);
     child.stdin.end();
@@ -270,7 +271,7 @@ export async function openSubscription(workspace: string, onSettings?: (settings
       return await until(reply.promise, AbortSignal.any([clock, ended.signal]));
     } catch (error) {
       if (error !== clock.reason) throw error;
-      const failure = new Refusal("codex-timeout", `Codex did not respond to ${method} in time`, reconnect);
+      const failure = timingOut(`Codex did not respond to ${method} in time.`);
       void stop(failure);
       throw failure;
     } finally {
@@ -611,8 +612,9 @@ export async function openSubscription(workspace: string, onSettings?: (settings
       if (toolWork) await toolWork.catch(() => {});
       if (signal.aborted) throw cancelled();
       if (interruptFailure) throw interruptFailure;
-      if (error === timeout.reason) throw new Refusal("codex-timeout", "Codex did not complete the turn in time", reconnect);
-      throw error instanceof Refusal ? error : new Refusal("codex-turn", "Codex could not complete the turn", reconnect);
+      if (error === timeout.reason) throw timingOut("Codex did not complete the turn in time.");
+      throw error instanceof Refusal || error instanceof OperationFailure ? error
+        : new Refusal("codex-turn", "Codex did not complete the turn", reconnect);
     } finally {
       steerTarget = undefined;
       if (steering) await steering.catch(() => {});

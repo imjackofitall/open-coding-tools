@@ -429,6 +429,10 @@ for await (const line of createInterface({input: process.stdin})) {
       break;
     case "turn/start":
       assert.equal(params.threadId, threadId);
+      if (params.input[0].text === "Wait for the provider") {
+        reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
+        break;
+      }
       if (params.input[0].text === "Wait for steering") {
         reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
         reviewTool("steer-plan", "update_todos", {items:[{task:"Use the blue variant",done:false}]});
@@ -748,6 +752,25 @@ test("a fresh pane uses the saved ChatGPT sign-in on its first prompt without a 
   assert.equal(existsSync(browser.opened), false);
   second.send("/quit\r");
   assert.deepEqual(await second.closed, [0, null]);
+});
+
+test("a turn timeout is a connection issue and a follow-up does not require sign-in", mac, async t => {
+  const { preload } = fakeBrowser(t, 0);
+  writeFileSync(preload, `
+const deadline = AbortSignal.timeout.bind(AbortSignal);
+AbortSignal.timeout = ms => deadline(ms === 120_000 ? 350 : ms);
+`, { flag: "a" });
+  const app = terminal(t, fixture(t), { bin: fakeCodex(t), preload });
+  await app.see("▎ ");
+  await app.line("/auth", "Codex connected");
+  app.send("Wait for the provider\r");
+  await app.see("Connection issue: Codex did not complete the turn in time.");
+  await app.see("Review any saved edits before sending a follow-up.");
+  await app.see("▎ ");
+  assert.doesNotMatch(app.screen(), /Refused \[codex-timeout\]|Use \/auth to start a new ChatGPT connection/);
+  await app.line("Who are you?", "Chipolata is here.");
+  app.send("/quit\r");
+  assert.deepEqual(await app.closed, [0, null]);
 });
 
 test("/auth keeps a copyable link when the browser opener fails and Ctrl+C returns offline", mac, async t => {

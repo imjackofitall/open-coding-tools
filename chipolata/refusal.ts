@@ -5,6 +5,12 @@ export type Excerpt = {
   lines: { line: number; anchor: string; text: string }[];
 };
 
+export class OperationFailure extends Error {
+  constructor(readonly code: string, reason: string, readonly next: string) {
+    super(reason);
+  }
+}
+
 export class Refusal extends Error {
   readonly code: string;
   readonly next: string;
