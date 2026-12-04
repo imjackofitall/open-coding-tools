@@ -1,6 +1,10 @@
+import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import type { SketchbookTerminalPalette } from "../packages/design/kit/terminal.ts";
-import { conversation, type FileCall, type Message } from "./conversation.ts";
+import { sketchbookDark, type SketchbookTerminalPalette } from "../packages/design/kit/terminal.ts";
+import { conversation, type FileCall, type LineDelta, type Message } from "./conversation.ts";
+import type { FileChange } from "./files.ts";
 import type { Meter, TaskPlan } from "./turn.ts";
 import { background, foreground as fg, padCells, paint as style, reset, terminalTokens } from "./tui.ts";
 
@@ -9,12 +13,53 @@ declare const Bun: {
   wrapAnsi(text: string, columns: number, options: { hard: boolean; trim: boolean }): string;
 };
 
+export function terminalPalette(managed = false) {
+  const { TERM, COLORTERM, NO_COLOR } = process.env;
+  // The managed launcher supplies a private environment without terminal hints.
+  if (!NO_COLOR && TERM !== "dumb" && (/^(truecolor|24bit)$/i.test(COLORTERM ?? "") || managed && !TERM && !COLORTERM))
+    return sketchbookDark();
+}
+
+const mascotArt = new URL("../jstack/mascot/term/", import.meta.url);
+function colourBadge() {
+  const { CHIPOLATA_PIXEL_BADGE: override, NODETERM_NODE_ID: node } = process.env;
+  if (override === "1") return true;
+  if (override === "0" || !node || process.platform !== "darwin") return false;
+  const font = statSync(join(homedir(), "Library", "Fonts", "ChipolataStatus.otf"), { throwIfNoEntry: false });
+  return font?.isFile() && font.size === statSync(new URL("ChipolataPixels.otf", mascotArt)).size;
+}
+
+export function printable(text: string) {
+  return stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+}
+
+export const deltaLabel = ({ added, removed }: LineDelta) => `[+${added}/−${removed}]`;
+export function lineCount(text: string) {
+  let count = Number(text.length > 0 && !text.endsWith("\n"));
+  for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", end + 1)) count++;
+  return count;
+}
+
+export function diffRows({ removed, added }: FileChange, limit = 12) {
+  const rows: string[] = [];
+  if (removed !== added) {
+    for (const [mark, text] of [["-", removed], ["+", added]] as const) {
+      let count = 0;
+      for (const [line] of text.matchAll(/[^\n]*\n|[^\n]+/g)) {
+        if (count++ === limit) { rows.push(`… more ${mark === "+" ? "added" : "removed"} lines`); break; }
+        rows.push(`${mark} ${printable(line.replace(/\r?\n$/, ""))}`);
+      }
+    }
+  }
+  return rows;
+}
+
 const noTodos: TaskPlan["items"] = [];
 
-export type Activity = "Ready" | "Editing" | "Running" | "Signing in" | "Needs you" | "Working";
-const marks = { Ready: "●", Editing: "✎", Running: "▸", "Signing in": "↗", "Needs you": "↗", Working: "▸" };
+export type Activity = "Ready" | "Editing" | "Running" | "Signing in" | "Needs you" | "Working" | "Done";
+const marks = { Ready: "●", Editing: "✎", Running: "▸", "Signing in": "↗", "Needs you": "↗", Working: "▸", Done: "✓" };
 const marked = (activity: Activity) => `${marks[activity]} ${activity}`;
-const busy = (activity: Activity) => activity !== "Ready" && activity !== "Editing";
+const busy = (activity: Activity) => activity !== "Ready" && activity !== "Editing" && activity !== "Done";
 export const cancelKey = process.platform === "darwin" ? "⌃C" : "Ctrl+C";
 export const cancelHint = `${cancelKey} to cancel`;
 
@@ -38,6 +83,11 @@ function usageLabels(meter?: Meter) {
   };
 }
 
+function apiEstimate(meter?: Meter) {
+  const price = meter?.apiPriceMicrousd;
+  return price === undefined ? "n/a" : price > 0 && price < 10_000 ? "<US$0.01" : `US$${(price / 1_000_000).toFixed(2)}`;
+}
+
 export function statusLines(activity: Activity | undefined, access: string, columns: number, icons = false, meter?: Meter, model?: string, showPrice = false) {
   const lines = [activity ? icons ? marked(activity) : activity : ""];
   const gap = icons ? "  " : " | ";
@@ -50,19 +100,13 @@ export function statusLines(activity: Activity | undefined, access: string, colu
     if (Bun.stringWidth(joined) > columns && prev) lines.push(part);
     else lines[lines.length - 1] = joined;
   }
-  if (showPrice) {
-    const price = meter?.apiPriceMicrousd;
-    lines.push(`API estimate: ${price === undefined ? "n/a" :
-      price > 0 && price < 10_000 ? "<US$0.01" : `US$${(price / 1_000_000).toFixed(2)}`}`);
-  }
+  if (showPrice) lines.push(`API estimate: ${apiEstimate(meter)}`);
   return lines;
 }
 
 const at = (row: number, column = 1) => `\x1b[${row};${column}H`;
 const clearRow = "\x1b[2K";
-const bodyTop = 3;
 const sitting = 0, walkFirst = 1;
-const compact = (columns: number, rows: number) => columns < 16 || rows < 8;
 const graphemes = new Intl.Segmenter();
 
 type Point = { row: number; column: number };
@@ -109,13 +153,17 @@ function composerRows(text: string, cursor: number, width: number) {
 }
 
 export function terminalScreen(out: { columns: number; rows: number; write(text: string): unknown }, palette: SketchbookTerminalPalette,
-  { title, path, access, savedSignIn, mascot, badge, hasWorked }: { title: string; path: string; access: string; savedSignIn: boolean;
-    mascot: string; badge: string; hasWorked: boolean }) {
+  { title, path, access, savedSignIn, hasWorked, card }: { title: string; path: string; access: string; savedSignIn: boolean;
+    hasWorked: boolean; card?: string }) {
+  const managed = card !== undefined;
+  const bodyTop = managed ? 4 : 3;
+  const compact = (columns: number, rows: number) => columns < 16 || rows < bodyTop + 5;
   const tokens = terminalTokens(palette);
   const paint = (ink: string, bold = false, surface = tokens.surface) => style(ink, bold, surface);
   const paper = paint(tokens.quiet);
   const transcript = conversation(tokens);
-  const art = badge.trimEnd().split("\n").map(row => row
+  const mascot = readFileSync(new URL("sitting.ans", mascotArt), "utf8");
+  const art = readFileSync(new URL(colourBadge() ? "status-pixels.ans" : "status.ans", mascotArt), "utf8").trimEnd().split("\n").map(row => row
     .replaceAll("\x1b[39m", fg(tokens.surface)).replaceAll("\x1b[49m", background(tokens.surface)));
   const badgeWidth = Bun.stringWidth(stripVTControlCharacters(art[0]!));
   const badgePad = 4, badgeSpace = badgeWidth + badgePad * 2 + 1;
@@ -144,11 +192,13 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   let timer: ReturnType<typeof setTimeout> | undefined;
   const clearBody = () => `${at(bodyTop)}\x1b[${bottom - bodyTop + 1}M`;
   const header = (columns: number) => {
-    const label = `ChatGPT: ${auth}`;
+    const authLabel = `ChatGPT: ${auth}`;
+    const label = managed && columns - Bun.stringWidth(authLabel) < 15 ? auth : authLabel;
     const column = columns - Bun.stringWidth(label);
+    const heading = (row: number, text: string) => `${at(row)}${paper}${clearRow} ${clip(text, columns - 2)}${reset}`;
     return `${at(1)}${paper}${clearRow}${paint(tokens.text, true)} ${clip(title, columns - 1)}${reset}` +
-      (column >= 15 ? `${at(1, column)}${paint(auth === "signed in" ? tokens.success : tokens.quiet)}${label}${reset}` : "") +
-      `${at(2)}${paper}${clearRow} ${clip(path, columns - 2)}${reset}`;
+      (column >= (managed ? 12 : 15) ? `${at(1, column)}${paint(auth === "signed in" ? tokens.success : tokens.quiet)}${label}${reset}` : "") +
+      (managed ? heading(2, card) : "") + heading(bodyTop - 1, path);
   };
   const highlight = paint(tokens.text, false, tokens.selection);
 
@@ -226,7 +276,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       const dogFits = welcome && width > 32 && bottom - bodyTop >= 9;
       let frame = clearBody() + (dogFits ? mascot : "");
       const sideBySide = dogFits && width >= 64;
-      if (welcome && (!dogFits || sideBySide) && bottom - bodyTop >= 3) {
+      if (!managed && welcome && (!dogFits || sideBySide) && bottom - bodyTop >= 3) {
         const column = sideBySide ? 37 : 3;
         const row = bodyTop + (sideBySide ? 2 : 0);
         const signIn = savedSignIn ? clip("ChatGPT sign-in saved", width - column) :
@@ -239,9 +289,9 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     }
   }
 
-  function resize(footerRows: number) {
+  function resize(reserved: number) {
     const columns = out.columns || 80, rows = out.rows || 24;
-    const end = Math.max(bodyTop + 1, rows - 3 - footerRows);
+    const end = Math.max(bodyTop + 1, rows - reserved);
     if (columns === width && rows === height && end === bottom) return false;
     const small = compact(columns, rows);
     out.write(`${bottom ? "" : "\x1b[?1049h"}\x1b[r\x1b[2J${header(columns)}` +
@@ -258,7 +308,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   }
 
   function activityPaint(activity: Activity) {
-    const tint = activity === "Ready" ? tokens.success : tokens.action;
+    const tint = activity === "Ready" || activity === "Done" ? tokens.success : tokens.action;
     return activity === "Needs you" ? paint(tokens.onAccent, true, tokens.danger) : paint(tint, true);
   }
 
@@ -295,23 +345,34 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     ];
   }
 
-  const footerHeight = () => Math.min(3, Math.max(1, out.rows - 7));
+  const footerHeight = () => Math.min(3, Math.max(1, (out.rows || 24) - 7));
 
   function footer(activity: Activity, meter?: Meter, reserve = 0, progress?: string, model?: string) {
-    const columns = out.columns - 2 - reserve;
+    const columns = (out.columns || 80) - 2 - reserve;
     const rows = footerHeight();
-    const hintRow = busy(activity) && rows > 1;
-    const available = rows - Number(hintRow);
+    const hintRow = !managed && busy(activity) && rows > 1;
+    const available = rows - Number(managed || hintRow);
     const state = marked(activity);
     const styledState = activityPaint(activity) + state + paper;
     const grouped = model && available >= 2 ? groupedStatus(activity, model, columns, meter) : undefined;
-    const lines = grouped ?? statusLines(activity, access, columns, true, meter, model);
-    if (!grouped) lines[0] = styledState + lines[0]!.slice(state.length);
+    let lines = grouped ?? statusLines(activity, access, columns, true, meter, model);
+    if (managed && lines.length > available) {
+      const tokens = `∑ Tokens: ${usageLabels(meter).tokens}`;
+      lines = available > 1 ? [clip(`${state}  ${model ?? access}`, columns), tokens] : [tokens];
+    }
+    if (!grouped && lines[0]?.startsWith(state)) lines[0] = styledState + lines[0].slice(state.length);
     lines.length = Math.min(lines.length, available);
     if (hintRow) {
       const note = progress ? `${progress} · ${cancelHint}` : cancelHint;
       lines.push(Bun.stringWidth(note) > columns ? clip(cancelHint, columns) :
         progress ? paint(tokens.action, true) + progress + paper + ` · ${cancelHint}` : note);
+    }
+    if (managed) {
+      const estimate = meter?.apiPriceMicrousd === undefined ? "pending" : apiEstimate(meter);
+      const full = `API estimate: ${estimate}`;
+      const note = !notice && busy(activity) ? ` · ${cancelHint}` : "";
+      lines.push(Bun.stringWidth(full + note) <= columns ? full + note :
+        Bun.stringWidth(full) <= columns ? full : `API: ${estimate}`);
     }
     while (lines.length < rows) lines.push("");
     return lines;
@@ -324,7 +385,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     const start = Math.max(0, Math.min(next < 0 ? items.length - visible : next, items.length - visible));
     const tint = next < 0 ? tokens.success : tokens.text;
     const label = `Checklist · ${done}/${items.length} done`;
-    const hint = !visible && next >= 0 ? `  ·  ${items[next]!.task}` : visible < items.length ? "  ·  /todo for all" : "";
+    const hint = !visible && next >= 0 ? `  ·  ${items[next]!.task}` : !managed && visible < items.length ? "  ·  /todo for all" : "";
     const columns = width - (framed ? 6 : 4);
     const fill = (ink: string, bold = false) => paint(ink, bold, tokens.raised);
     const edge = paint(tokens.edge);
@@ -344,7 +405,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     return framed ? frame + border("╰", "╯") : frame;
   }
 
-  resize(footer("Ready").length);
+  resize((managed ? 1 : 3) + footer(managed ? "Signing in" : "Ready").length);
   return {
     write(text: string, kind: Message = "output", file?: FileCall) {
       if (!text) return;
@@ -399,7 +460,8 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     },
     draw(activity: Activity, line: string, index: number, suggestions: readonly (readonly [string, string, string])[], meter?: Meter,
       nextNotice?: Notice, progress?: string, todos = noTodos, model?: string, signIn = auth, queued?: typeof shownQueue) {
-      if (compact(out.columns, out.rows)) {
+      const columns = out.columns || 80, rows = out.rows || 24;
+      if (compact(columns, rows)) {
         resize(0);
         clearTimeout(timer);
         badgeAt = "";
@@ -408,7 +470,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       const authChanged = signIn !== auth;
       auth = signIn;
       const reserveTodo = todos.length ? 1 : 0;
-      const menu = suggestions.slice(0, Math.max(0, Math.min(3, out.rows - 10 - reserveTodo)));
+      const menu = suggestions.slice(0, Math.max(0, Math.min(3, rows - 10 - reserveTodo)));
       const key = menu.map(([name]) => name).join(" ");
       const previousScene = badgeAt ? shown : undefined;
       const bodyChanged = nextNotice !== notice;
@@ -416,36 +478,38 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       notice = nextNotice;
       worked ||= activity === "Working";
       if (notice) welcome = false;
-      const prefix = !busy(activity) || activity === "Working" && line ? "▎ " : "";
-      const { parts, activeRow, column } = composerRows(line, index, out.columns - prefix.length - 2);
-      const scene = worked && !notice && out.columns >= badgeSpace + 36 && out.rows >= 10 &&
+      const prefix = !managed && (!busy(activity) || activity === "Working" && line) ? "▎ " : "";
+      const composerLayout = managed ? undefined : composerRows(line, index, columns - prefix.length - 2);
+      const scene = worked && !notice && columns >= badgeSpace + (managed ? 24 : 36) && rows >= 10 &&
         (activity === "Working" || activity === "Ready") ? activity : undefined;
-      const queueSpace = queued ? Math.min(5, Math.max(0, out.rows - 7 - footerHeight())) : 0;
-      const queueChanged = queued !== shownQueue || width !== out.columns || queueSpace !== previewSpace;
+      const queueSpace = queued ? Math.min(5, Math.max(0, rows - 7 - footerHeight())) : 0;
+      const queueChanged = queued !== shownQueue || width !== columns || queueSpace !== previewSpace;
       if (queueChanged) {
-        queuePreview = queued && queueSpace ? transcript.queued(queued.text, out.columns, queueSpace, queued.error) : [];
+        queuePreview = queued && queueSpace ? transcript.queued(queued.text, columns, queueSpace, queued.error) : [];
         previewSpace = queueSpace;
       }
       const queueRows = queuePreview.length;
       const lines = footer(activity, meter, scene ? badgeSpace : 0, progress, model);
-      const count = Math.max(1, Math.min(parts.length, 4, out.rows - 8 - lines.length - menu.length - reserveTodo - queueRows));
-      const todoSpace = out.rows - 6 - lines.length - menu.length - count - queueRows;
+      const count = composerLayout ? Math.max(1, Math.min(composerLayout.parts.length, 4,
+        rows - 8 - lines.length - menu.length - reserveTodo - queueRows)) : 0;
+      const todoSpace = rows - 6 - lines.length - menu.length - count - queueRows;
       const previewRows = reserveTodo ? Math.max(0, Math.min(5, todos.length + 1, todoSpace)) : 0;
-      const framed = previewRows > 0 && out.columns >= 28 && todoSpace >= previewRows + 3;
+      const framed = previewRows > 0 && columns >= 28 && todoSpace >= previewRows + 3;
       const todoRows = previewRows + (framed ? 3 : 0);
       const todoChanged = shownTodos !== todos;
       const repaint = shown !== activity || shownMeter !== meter || shownProgress !== progress || menuKey !== key || inputRows !== count ||
-        width !== out.columns || height !== out.rows || Boolean(scene) !== Boolean(badgeAt) || todoChanged || shownModel !== model ||
+        width !== columns || height !== rows || Boolean(scene) !== Boolean(badgeAt) || todoChanged || shownModel !== model ||
         queueChanged;
       inputRows = count;
-      const resized = repaint && resize(lines.length + menu.length + count + todoRows + queueRows - 1);
+      const resized = repaint && resize(lines.length + menu.length + count + todoRows + queueRows + (managed ? 1 : 2));
       if (bodyChanged && !resized) drawBody();
       // Soft breaks only affect painting, never the buffer or its editing offsets.
+      const activeRow = composerLayout?.activeRow ?? 0;
       const first = Math.max(0, activeRow - count + 1);
-      const views = parts.slice(first, first + count);
+      const views = composerLayout?.parts.slice(first, first + count) ?? [];
       const input = views.join("\n");
       const composer = bottom + todoRows + menu.length + queueRows + 2;
-      const next = at(composer + activeRow - first, prefix.length + column + 2);
+      const next = composerLayout ? at(composer + activeRow - first, prefix.length + composerLayout.column + 2) : at(composer);
       const inputChanged = input !== last || cursor !== next;
       if (!repaint && !bodyChanged && !inputChanged && !authChanged) return;
       const previousPose = pose;
@@ -463,11 +527,11 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
         const panel = todoRows && (resized || todoChanged) ? checklist(todos, bottom + 1, previewRows, framed) : "";
         const list = menu.map(([name, , about], i) => `${at(bottom + todoRows + 1 + i)}${paper}${clearRow}${i === 0 ? paint(tokens.action, true) + " • " : "   "}${name.padEnd(10)}${paper}${clip(about, width - 14)}${reset}`).join("");
         const queue = queuePreview.map((text, i) => `${at(composer - queueRows - 1 + i)}${reset}${clearRow}${text}${reset}`).join("");
-        const statusRow = composer + count + 1;
+        const statusRow = composer + count + Number(!managed);
         const badgeEdge = width - badgeSpace + 1;
         const divider = scene ? `${paint(tokens.edge)}${at(statusRow, badgeEdge)}│${at(statusRow + 1, badgeEdge)}│${reset}` : "";
         badgeAt = scene ? at(statusRow, badgeEdge + badgePad + 1) : "";
-        frame = `${panel}${list}${queue}${at(composer - 1)}${rail}${frame}${at(composer + count)}${rail}` +
+        frame = `${panel}${list}${queue}${at(composer - 1)}${rail}${frame}${managed ? "" : at(composer + count) + rail}` +
           lines.map((text, i) => `${at(statusRow + i)}${paper}${clearRow} ${text}${reset}`).join("") + divider;
       }
       if (scene && (repaint || pose !== previousPose)) frame += badgeAt + frames[pose]!;
@@ -480,7 +544,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       shownTodos = todos;
       menuKey = key;
       if (resetPose && scene) waitForPose();
-      out.write(`${authChanged && !resized ? header(width) : ""}${frame}${cursor}${busy(activity) && activity !== "Working" ? "\x1b[?25l" : "\x1b[?25h"}`);
+      out.write(`${authChanged && !resized ? header(width) : ""}${frame}${cursor}${managed || busy(activity) && activity !== "Working" ? "\x1b[?25l" : "\x1b[?25h"}`);
     },
     close() {
       clearTimeout(timer);

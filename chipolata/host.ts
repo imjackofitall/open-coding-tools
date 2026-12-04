@@ -412,11 +412,11 @@ function admit(grant: Grant) {
         return runAt(check ?? argv, workspace, options);
       });
     },
-    commitVerified(expectedSnapshot: string | undefined, commit: () => string) {
+    commitVerified(expectedSnapshot: string | undefined, commit: () => string, paths: readonly string[] = ["."]) {
       if (!cook) throw new Error("A station grant is required to commit");
       const release = holdLease();
       try {
-        if (expectedSnapshot === undefined || sourceSnapshot(["."]) !== expectedSnapshot)
+        if (expectedSnapshot === undefined || sourceSnapshot(paths) !== expectedSnapshot)
           throw new Refusal("station-unverified", "The station no longer matches its approved check", "Rerun the approved check before asking the kitchen for a commit.");
         verifyAssignment();
         return commit();

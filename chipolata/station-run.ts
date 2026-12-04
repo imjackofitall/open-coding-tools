@@ -11,8 +11,9 @@ import { codingSession, type Provider, type TurnSink } from "./turn.ts";
 
 // The kitchen owns the assignment, lease, check and commit operation. None is a model tool.
 // The trusted caller admits the provider before passing it here. A plate is for independent review, never a landing.
-export async function runStation({ grant, directory, provider, commit, prompt, signal, sink, maxTokens, emit, finalise }: {
+export async function runStation({ grant, checkInputs, directory, provider, commit, prompt, signal, sink, maxTokens, emit, finalise }: {
   grant: Extract<Grant, { mode: "station-write" }>;
+  checkInputs?: readonly string[];
   directory: string;
   provider: Provider;
   commit: (signal: AbortSignal) => string;
@@ -28,19 +29,22 @@ export async function runStation({ grant, directory, provider, commit, prompt, s
   const root = realpathSync(grant.root);
   const host = openHost({ ...grant, root });
   const check = [...grant.check];
+  // The trusted caller pins these paths from the assigned brief, not from the model or worktree.
+  const inputs = checkInputs && [...checkInputs];
   const workspace = join(root, ".stations", grant.slice);
   const assignment = { slice: grant.slice, holder: grant.holder, card: grant.card, allocationId: grant.allocationId };
-  const journal = openSession({ directory, workspace, grantIdentity: JSON.stringify({ ...grant, root, check }), assignment });
+  const journal = openSession({ directory, workspace, grantIdentity: JSON.stringify({ ...grant, root, check, checkInputs: inputs }), assignment });
   const session = sessionRun(journal, emit);
   const active = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
   try {
     return await session.run(active, async () => {
       host.rulesFor(undefined, new Set());
+      if (inputs !== undefined) host.checkSnapshot(inputs);
       let verifiedSnapshot: string | undefined;
       const ask = codingSession(provider, fileViews(host), {
         write: true,
         check: signal => host.run(check, { signal }),
-        snapshot: () => (verifiedSnapshot = host.checkSnapshot()),
+        snapshot: () => (verifiedSnapshot = host.checkSnapshot(inputs)),
         history: session.history, mutate: session.mutate, logs: checkLogs(directory, journal.id),
       });
       if (await session.turn(ask, prompt, active, sink, maxTokens) !== "passed")
@@ -59,7 +63,7 @@ export async function runStation({ grant, directory, provider, commit, prompt, s
           active.throwIfAborted();
           committing = true;
           return commit(active);
-        });
+        }, inputs);
       } catch (error) {
         if (!committing) session.record({ type: "mutation-end", id, status: "refused" });
         throw error;

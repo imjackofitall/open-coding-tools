@@ -1,11 +1,10 @@
 #!/usr/bin/env -S bun --config=/dev/null --no-install --no-env-file
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { parseArgs, stripVTControlCharacters } from "node:util";
-import { sketchbookDark } from "../packages/design/kit/terminal.ts";
+import { parseArgs } from "node:util";
 import { checkCommands, checkLogs, type Check } from "./checks.ts";
 import { terminalComposer } from "./composer.ts";
 import type { FileCall, FileUpdateAction, LineDelta, Message } from "./conversation.ts";
@@ -13,7 +12,7 @@ import { fileViews, type EditPlan, type FileChange } from "./files.ts";
 import { openHost } from "./host.ts";
 import { listProjectSkills, loadProjectSkill } from "./project-skills.ts";
 import { OperationFailure, Refusal, type Excerpt } from "./refusal.ts";
-import { cancelHint, cancelKey, statusLines, terminalScreen, type Activity, type Notice } from "./screen.ts";
+import { cancelHint, cancelKey, deltaLabel, diffRows, lineCount, printable, statusLines, terminalPalette, terminalScreen, type Activity, type Notice } from "./screen.ts";
 import { promptLimit, sessionMetrics, sessionRun, type Session } from "./session-run.ts";
 import { inspectSession, openSession, type SessionRecord } from "./session-store.ts";
 import { hasSavedSubscription, openSubscription, type Subscription } from "./subscription.ts";
@@ -52,20 +51,8 @@ const matches = (input: string) => /^\/[a-z]*$/.test(input) ? commands.filter(([
 const title = "Chipolata";
 const trail = ["On the scent", "Herding semicolons", "Fetching a fix", "Untangling the lead", "Sniffing for loose ends"];
 const draftKeys = "/save to write; /cancel to discard.";
-const readArt = (name: string) => readFileSync(new URL(`../jstack/mascot/term/${name}.ans`, import.meta.url), "utf8");
 
 type Draft = { plan: EditPlan; lines: string[]; bytes: number };
-
-function printable(text: string) {
-  return stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
-}
-
-const deltaLabel = ({ added, removed }: LineDelta) => `[+${added}/−${removed}]`;
-function lineCount(text: string) {
-  let count = Number(text.length > 0 && !text.endsWith("\n"));
-  for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", end + 1)) count++;
-  return count;
-}
 
 const shellArgs = (shell: string) => ["/bin/bash", "--noprofile", "--norc", "-c", shell];
 
@@ -73,17 +60,6 @@ type Access = { mode: "read-only" } | { mode: "workspace-write"; paths?: readonl
 type Admitted = { grant: Access & { root: string }; host: ReturnType<typeof openHost> };
 const readOnly: Access = { mode: "read-only" };
 const writeAccess: Access = { mode: "workspace-write" };
-const terminalPalette = () => !process.env.NO_COLOR && process.env.TERM !== "dumb" && /^(truecolor|24bit)$/i.test(process.env.COLORTERM ?? "")
-  ? sketchbookDark() : undefined;
-
-const mascotFont = new URL("../jstack/mascot/term/ChipolataPixels.otf", import.meta.url);
-function colourBadge() {
-  const { CHIPOLATA_PIXEL_BADGE: override, NODETERM_NODE_ID: node } = process.env;
-  if (override === "1") return true;
-  if (override === "0" || !node || process.platform !== "darwin") return false;
-  const font = statSync(join(homedir(), "Library", "Fonts", "ChipolataStatus.otf"), { throwIfNoEntry: false });
-  return font?.isFile() && font.size === statSync(mascotFont).size;
-}
 
 async function trustFolder(workspace: string): Promise<Access | undefined> {
   const { stdin, stdout } = process;
@@ -243,9 +219,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     process.env.HOME && workspace.startsWith(`${process.env.HOME}/`) ? `~${workspace.slice(process.env.HOME.length)}` : workspace);
   let savedSignIn = hasSavedSubscription();
   const screen = colours ? terminalScreen(stdout, colours, {
-    title, path, access, savedSignIn, mascot: readArt("sitting"),
-    hasWorked: resumed && journal.history.some(message => message.role === "assistant"),
-    badge: readArt(colourBadge() ? "status-pixels" : "status"),
+    title, path, access, savedSignIn, hasWorked: resumed && journal.history.some(message => message.role === "assistant"),
   }) : undefined;
   const write = (text: string, kind: Message = "output") => { if (screen) screen.write(text, kind); else stdout.write(text); };
   const fileLabel = (action: FileCall["action"], target: string, suffix = ".", delta?: LineDelta) => {
@@ -383,20 +357,6 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   function showStatus(activity: Activity | undefined, showPrice = false) {
     shownActivity = activity;
     write(`${statusLines(activity, access, stdout.columns || 80, false, meter, model, showPrice).join("\n")}\n`);
-  }
-
-  function diffRows({ removed, added }: FileChange, limit = 12) {
-    const rows: string[] = [];
-    if (removed !== added) {
-      for (const [mark, text] of [["-", removed], ["+", added]] as const) {
-        let count = 0;
-        for (const [line] of text.matchAll(/[^\n]*\n|[^\n]+/g)) {
-          if (count++ === limit) { rows.push(`… more ${mark === "+" ? "added" : "removed"} lines`); break; }
-          rows.push(`${mark} ${printable(line.replace(/\r?\n$/, ""))}`);
-        }
-      }
-    }
-    return rows;
   }
 
   function showUpdate(action: FileUpdateAction, path: string, change: FileChange) {

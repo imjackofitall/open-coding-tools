@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -520,13 +520,55 @@ test("MCH001 protected hand-in: refused when exact-commit output cannot be retai
   assert.equal(existsSync(join(workspace, EVENTS, `${slice}.json`)), false);
 });
 
-test("a station change after its check prevents the cook from requesting a commit", mac, async t => {
-  const { workspace, slice, station, grant } = leased(t);
+test("a scoped station check plates a text edit despite an oversized unrelated file", mac, async t => {
+  const { workspace, slice, station, cli, grant } = leased(t, ["/usr/bin/grep", "-qx", "ready", "file.txt"],
+    ["file.txt"], "Owns: file.txt\nCheck inputs: file.txt\n");
+  const generated = join(station, "generated");
+  writeFileSync(generated, "");
+  truncateSync(generated, 64 * 1024 * 1024 + 1);
+  const base = git(workspace, "rev-parse", "main");
+  const pass = await runStation({
+    grant, checkInputs: ["file.txt"], directory: join(workspace, "sessions"), signal: new AbortController().signal,
+    prompt: "Update the text and run the assigned check.", sink: { text() {}, tool() {}, usage() {} },
+    async provider({ onTool }) {
+      const page = JSON.parse((await onTool("read_file", { path: "file.txt", first: 1, last: 1 })).text);
+      const edit = await onTool("edit_file", { path: "file.txt", tag: page.tag, first: 1, last: 1, insert: false, replacement: "ready" });
+      assert.equal(edit.success, true, edit.text);
+      assert.equal(JSON.parse((await onTool("run_check", {})).text).status, 0);
+    },
+    commit() {
+      const result = cli(["commit", "apply", "--plan", "-"], station,
+        JSON.stringify({ commits: [{ message: "fix(app): update the text", paths: ["file.txt"] }] }),
+        { COOK_SLICE: slice, COOK_ORCH: join(workspace, ".scratch/orchestration") });
+      assert.equal(result.exit, 0, JSON.stringify(result.errors));
+      return git(station, "rev-parse", "HEAD");
+    },
+  });
+  assert.equal(git(station, "show", `${pass.commit}:file.txt`), "ready");
+  assert.equal(git(station, "ls-tree", "--name-only", pass.commit, "--", "generated"), "");
+  assert.equal(git(workspace, "rev-parse", "main"), base);
+  assert.deepEqual(JSON.parse(readFileSync(join(workspace, EVENTS, `${slice}.json`), "utf8")), pass);
+});
+
+test("a protected station check input refuses before the provider starts", mac, async t => {
+  const { workspace, grant } = leased(t, undefined, ["file.txt"], "Owns: file.txt\nCheck inputs: .git\n");
+  await assert.rejects(runStation({
+    grant, checkInputs: [".git"], directory: join(workspace, "sessions"), signal: new AbortController().signal,
+    prompt: "Run the assigned check.", sink: { text() {}, tool() {}, usage() {} },
+    async provider() { assert.fail("Invalid check inputs must not start the provider"); },
+    commit() { assert.fail("Invalid check inputs must not be committed"); },
+  }), /Protected or invalid workspace path: \.git/);
+});
+
+for (const scope of ["default", "scoped"] as const) test(`a ${scope} station check refuses a changed input before commit`, mac, async t => {
+  const checkInputs = scope === "scoped" ? ["file.txt"] : undefined;
+  const { workspace, slice, station, grant } = leased(t, undefined, ["file.txt"],
+    checkInputs ? "Owns: file.txt\nCheck inputs: file.txt\n" : undefined);
   const directory = join(workspace, "sessions");
   const base = git(workspace, "rev-parse", "main");
   const events: SessionRecord[] = [];
   await assert.rejects(runStation({
-    grant, directory, signal: new AbortController().signal, maxTokens: 30_000,
+    grant, checkInputs, directory, signal: new AbortController().signal, maxTokens: 30_000,
     prompt: "Run the assigned check.", sink: { text() {}, tool() {}, usage() {} },
     emit(event) {
       events.push(event);
