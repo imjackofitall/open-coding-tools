@@ -6,8 +6,13 @@ export type Excerpt = {
 };
 
 export class OperationFailure extends Error {
-  constructor(readonly code: string, reason: string, readonly next: string) {
+  readonly code: string;
+  readonly next: string;
+
+  constructor(code: string, reason: string, next: string) {
     super(reason);
+    this.code = code;
+    this.next = next;
   }
 }
 
