@@ -13,13 +13,14 @@
 // because only that one has a turn end that is not "done" (SessionEnd clears the state and pushes nothing) and
 // carries a message into the push (the question, or which order is done).
 //
-// Inert outside nodeterm: no NODETERM_NODE_ID in the env means no poster.
+// Phone status needs Nodeterm. Card feedback does not.
 
 import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { lintCard } from "../../cli/card-lint.ts";
 import { ownerJstack } from "../../cli/entry.ts";
 
 export type Role = "cook" | "chef" | "plain";
@@ -280,17 +281,17 @@ function makePoster(timeout: Timeout): Poster | null {
 // root nested under a kitchen stays plain, even if the session inherited a cook's environment.
 // Scenario: WHEN omp starts in a nested independent repository with an outer kitchen THEN it offers no chef tool and posts ordinary status.
 // Relied on: PUSH-5 a nested Git checkout stays plain despite a parent kitchen and inherited cook settings
-function inKitchen(dir: string): boolean {
+function kitchenRoot(dir: string): string | undefined {
 	const env = { ...process.env };
 	for (const name of Object.keys(env)) if (name.startsWith("GIT_")) delete env[name];
 	const git = process.platform === "darwin" ? "/usr/bin/git" : "git";
 	const r = spawnSync(git, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd: dir, env, encoding: "utf8" });
-	if (r.status !== 0) return false;
+	if (r.status !== 0) return;
 	const [root, common] = r.stdout.trimEnd().split("\n");
-	if (!root || !common || path.basename(common) !== ".git") return false;
+	if (!root || !common || path.basename(common) !== ".git") return;
 	const main = path.dirname(common);
-	return (root === main || path.dirname(root) === path.join(main, ".stations"))
-		&& fs.existsSync(path.join(main, "kitchen.config"));
+	if ((root === main || path.dirname(root) === path.join(main, ".stations"))
+		&& fs.existsSync(path.join(main, "kitchen.config"))) return main;
 }
 
 function readPass(dir: string | undefined, slice: string): CookEvent | null | undefined {
@@ -303,8 +304,17 @@ function readPass(dir: string | undefined, slice: string): CookEvent | null | un
 }
 
 // The little of omp's ExtensionAPI this uses, typed here: jstack installs no omp packages.
-type Ctx = { agent?: { kind?: string }; sessionManager?: { getSessionId?(): string } };
-type OmpEvent = { toolName?: string; args?: unknown; sessionId?: string };
+type Ctx = { cwd?: string; agent?: { kind?: string }; sessionManager?: { getSessionId?(): string } };
+type ResultContent = { type: "text"; text: string } | { type: "image"; mimeType: string; data: string };
+type EditedFile = { path?: string; op?: "create" | "update" | "delete"; isError?: boolean };
+type OmpEvent = {
+	toolName?: string;
+	args?: unknown;
+	sessionId?: string;
+	isError?: boolean;
+	content?: ResultContent[];
+	details?: EditedFile & { resolvedPath?: string; errorKind?: string; perFileResults?: EditedFile[] };
+};
 type Schema = unknown;
 type Omp = {
 	on(event: string, handler: (e: OmpEvent, ctx: Ctx) => unknown): void;
@@ -331,11 +341,60 @@ function ownerApproved(cwd: string): boolean {
 	}
 }
 
+const cardPath = /^\.plans\/[^/]+\/cards\/[A-Z][A-Z0-9]*-[1-9][0-9]*\.md$/;
+
+async function lintResult(e: OmpEvent, cwd: string) {
+	if (e.isError !== false || !e.content || !e.details) return;
+	// omp 19.4.3's wrapper forwards the native result's details, not just the submitted arguments.
+	// Hashline detail paths are the landed destinations, including moves. A failed batch has no landed-file details.
+	const d = e.details;
+	const files = e.toolName === "write" ? [d.resolvedPath]
+		: e.toolName === "edit" && !d.errorKind
+			? (d.perFileResults ?? [d]).filter((f) => !f.isError && (f.op === "update" || f.op === "create")).map((f) => f.path)
+			: [];
+	const candidates = files.filter((file): file is string => typeof file === "string" && path.isAbsolute(file) && file.includes("/.plans/"));
+	if (!candidates.length) return;
+	const root = kitchenRoot(cwd);
+	if (!root) return;
+	const touched = new Set<string>();
+	for (const file of candidates) {
+		if (!cardPath.test(path.relative(root, file))) continue;
+		try {
+			if (fs.lstatSync(file).isFile() && fs.realpathSync(file) === file) touched.add(file);
+		} catch {
+			// A write receipt can outlive a path that was removed or moved.
+		}
+	}
+	if (!touched.size) return;
+	// Lint only the saved bytes, in process. This read-only check does not grant runner access or send status.
+	const [{ parseCard }, { CHECKS }] = await Promise.all([
+		import("../../dashboard/core/cards/card.ts"), import("../../dashboard/core/cards/rules.ts"),
+	]);
+	const warnings: string[] = [];
+	for (const file of touched) {
+		const rel = path.relative(root, file);
+		let bytes: string;
+		try { bytes = fs.readFileSync(file, "utf8"); }
+		catch (error) {
+			warnings.push(`${rel}: could not read the saved card (${(error as Error).message})`);
+			continue;
+		}
+		const parsed = parseCard(bytes, rel);
+		if (!parsed.ok) warnings.push(`bad-card: ${rel}: ${parsed.why}`);
+		else for (const finding of lintCard(parsed.card, CHECKS))
+			warnings.push(`${finding.code}: ${rel}: ${finding.message}`);
+	}
+	if (warnings.length) return { content: [...e.content, { type: "text" as const, text: `Card written. Fix these lint findings:\n${warnings.join("\n")}` }] };
+}
+
 export function bridge(pi: Omp, timeout: Timeout, run: Run, approved = ownerApproved) {
+	pi.on("tool_result", (e, ctx) => {
+		if (ctx.cwd) return lintResult(e, ctx.cwd);
+	});
 	const send = makePoster(timeout);
 	if (!send) return;
 	const cwd = process.cwd();
-	const kitchen = inKitchen(cwd) && approved(cwd);
+	const kitchen = !!kitchenRoot(cwd) && approved(cwd);
 	const { COOK_SLICE, COOK_EVENTS: events } = process.env;
 	const slice = kitchen ? COOK_SLICE : undefined;
 	const who = role(slice, kitchen);

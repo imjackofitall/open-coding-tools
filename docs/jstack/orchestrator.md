@@ -65,3 +65,5 @@ Install it once per machine, from jstack's main checkout, not a station. It back
 ```sh
 f=~/.omp/agent/extensions/nodeterm-status.ts; [ -L "$f" ] || [ ! -e "$f" ] || mv "$f" "$f.bak-$(date +%Y%m%d%H%M%S)"; ln -sfn "$PWD/jstack/runtimes/omp/nodeterm-status.ts" "$f"
 ```
+
+The same extension adds card lint findings to omp's `write` and anchored `edit` results when they save a card in the current kitchen. It reads only the saved card and does not run checks, require runner approval, use Nodeterm or notify your phone. Restart omp to load the change.

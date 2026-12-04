@@ -87,6 +87,7 @@ Agents work [the board](../docs/jstack/board.md) through `bun --no-install --no-
 |---|---|
 | `card list [--ready]` | every card, or only the ones a human marked Ready; an archived card is marked so, and never listed as ready. It keeps its file and ID, so no new card takes its number |
 | `card show <id>` | one card: the human's words, its acceptance items, claims, suggestions and log |
+| `card lint [<id>]` | checks one card or the whole board for authoring gaps, without running its checks or changing it. `propose`, `suggest` and `edit` report the same findings immediately after a successful write |
 | `card propose <area> --title <line> --agent <name> [--body <text>] [--priority P0-P3] [--slice <line>]… [--check <line> (--command <command> \| --look <why>)]… [--estimate <range> --confidence 1-5 --why <line>]` | proposes an idea in the area, the agent named on it, with its slices, a proposed priority, five researched checks as suggested checks, each with its metric, and the agent's estimate of its size |
 | `card take <id> --agent <name>` | takes a Ready card and moves it to Doing |
 | `card claim <id> <item> --result pass\|fail --evidence <ref> --note <line>` | says an acceptance item passes or fails, and points at the proof |
