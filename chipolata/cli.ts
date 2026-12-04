@@ -81,7 +81,7 @@ function colourBadge() {
   const { CHIPOLATA_PIXEL_BADGE: override, NODETERM_NODE_ID: node } = process.env;
   if (override === "1") return true;
   if (override === "0" || !node || process.platform !== "darwin") return false;
-  const font = statSync(join(homedir(), "Library", "Fonts", "ChipolataMascot.otf"), { throwIfNoEntry: false });
+  const font = statSync(join(homedir(), "Library", "Fonts", "ChipolataStatus.otf"), { throwIfNoEntry: false });
   return font?.isFile() && font.size === statSync(mascotFont).size;
 }
 

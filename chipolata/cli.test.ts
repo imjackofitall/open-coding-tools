@@ -859,7 +859,7 @@ test("Nodeterm uses the colour mascot when installed and keeps a block fallback"
   ] as const) {
     if (installed && !existsSync(fontDir)) {
       mkdirSync(fontDir, { recursive: true });
-      copyFileSync(new URL("../jstack/mascot/term/ChipolataPixels.otf", import.meta.url), join(fontDir, "ChipolataMascot.otf"));
+      copyFileSync(new URL("../jstack/mascot/term/ChipolataPixels.otf", import.meta.url), join(fontDir, "ChipolataStatus.otf"));
     }
     const app = terminal(t, fixture(t), { home, bin: env.PATH.split(":")[0], nodeterm, pixelBadge, write: true, task: "Create an HTML page" });
     await app.see("Page saved.");
