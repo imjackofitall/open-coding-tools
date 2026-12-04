@@ -9,7 +9,7 @@ Chipolata reads, edits and checks code from your terminal. She starts read-only.
 
 <figure class="terminal-example">
   <a href="/assets/chipolata/screenshots/launch.webp"><picture class="shot sk"><img src="/assets/chipolata/screenshots/launch.webp" width="1280" height="720" alt="Chipolata’s full startup pane with the sausage dog, composer and Ready status."></picture></a>
-  <figcaption>A new session with write access to one file.</figcaption>
+  <figcaption>A new session in read-only mode.</figcaption>
 </figure>
 
 1. [Get started](/chipolata/start/): install Chipolata, inspect a project and send a first task.
