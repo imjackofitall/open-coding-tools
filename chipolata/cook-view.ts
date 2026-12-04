@@ -119,7 +119,7 @@ export function cookView(output: WriteStream, { card, title: cardTitle, workspac
     close() {
       if (screen) {
         output.off("resize", draw);
-        screen.close();
+        if (screen.close()) return;
       }
       if (!receipt) return;
       const usage = statusLines(undefined, "", output.columns || 80, false, meter, model, true).join("\n");

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 
@@ -14,7 +14,7 @@ const program = new URL("./cook-view.ts", import.meta.url).href;
 const commit = "af74b4dc63799722b354f6cecdd537cfaf01bf3d9";
 
 for (const columns of [48, 108]) {
-  test(`a ${columns}-column cook pane shows Chipolata, usage and its checked commit`, { timeout: 3000 }, async t => {
+  test(`a ${columns}-column cook pane keeps Chip and the checked receipt on exit`, { timeout: 3000 }, async t => {
     const decoder = new TextDecoder();
     let output = "";
     const child = Bun.spawn([process.execPath, "--config=/dev/null", "--no-env-file", "--no-install", "-e", String.raw`
@@ -38,9 +38,13 @@ for (const columns of [48, 108]) {
     const text = stripVTControlCharacters(output);
     assert.match(text, /Chipolata/);
     assert.match(text, /CHP-6/);
-    assert.match(text, /API estimate: US\$0\.28 \/ US\$5\.00/);
+    assert.match(text, /API estimate: US\$0\.28/);
     assert.match(text, /Updated the overview\./);
     assert.ok(text.includes(commit));
-    assert.doesNotMatch(text, /"type":"usage"|\/auth|\/help/);
+    assert.doesNotMatch(text, /"type":"usage"|\/auth|\/help|Handed in · Card/);
+    assert.doesNotMatch(output, /\x1b\[\?1049[hl]/);
+    const lastFrame = output.slice(output.lastIndexOf("\x1b[2J")).replaceAll("\r", "");
+    const chip = readFileSync(new URL("../jstack/mascot/term/sitting.ans", import.meta.url), "utf8");
+    assert.ok(lastFrame.includes(chip), "the finished screen still displays Chip’s original full-size art");
   });
 }

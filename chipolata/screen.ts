@@ -191,6 +191,8 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   let worked = hasWorked, pose = sitting, badgeAt = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const clearBody = () => `${at(bodyTop)}\x1b[${bottom - bodyTop + 1}M`;
+  const noticeDogFits = (columns: number, end: number) =>
+    managed && columns >= 34 && end - bodyTop >= (columns >= 88 ? 9 : 13);
   const header = (columns: number) => {
     const authLabel = `ChatGPT: ${auth}`;
     const label = managed && columns - Bun.stringWidth(authLabel) < 15 ? auth : authLabel;
@@ -247,11 +249,13 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     painted.length = 0;
     selection = undefined;
     if (notice) {
-      const column = width >= 48 ? 5 : 3;
+      const dog = noticeDogFits(width, bottom);
+      const besideDog = dog && width >= 88;
+      const column = besideDog ? 37 : width >= 48 ? 5 : 3;
       const cells = width - column;
-      let row = bodyTop + (bottom - bodyTop >= 6 ? 2 : 0);
+      let row = bodyTop + (dog && !besideDog ? 10 : bottom - bodyTop >= 6 ? 2 : 0);
       const heading = `\x1b[1m${fg(tokens[notice.tone])}`;
-      let frame = `${clearBody()}${at(row, column - 2)}${heading}▌ ${clip(notice.title, cells)}${reset}`;
+      let frame = `${clearBody()}${dog ? at(bodyTop) + mascot : ""}${at(row, column - 2)}${heading}▌ ${clip(notice.title, cells)}${reset}`;
       const detail = (text: string, reserve = 0) => {
         while (text && row < bottom - reserve) {
           let part = clip(text, cells);
@@ -294,7 +298,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     const end = Math.max(bodyTop + 1, rows - reserved);
     if (columns === width && rows === height && end === bottom) return false;
     const small = compact(columns, rows);
-    out.write(`${bottom ? "" : "\x1b[?1049h"}\x1b[r\x1b[2J${header(columns)}` +
+    out.write(`${!managed && !bottom ? "\x1b[?1049h" : ""}\x1b[r\x1b[2J${header(columns)}` +
       (small ? "\x1b[?25l" : `\x1b[${bodyTop};${end}r${at(bodyTop)}`));
     selection = undefined;
     width = columns;
@@ -371,8 +375,9 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       const estimate = meter?.apiPriceMicrousd === undefined ? "pending" : apiEstimate(meter);
       const full = `API estimate: ${estimate}`;
       const note = !notice && busy(activity) ? ` · ${cancelHint}` : "";
-      lines.push(Bun.stringWidth(full + note) <= columns ? full + note :
-        Bun.stringWidth(full) <= columns ? full : `API: ${estimate}`);
+      const priceColumns = (out.columns || 80) - 2;
+      lines.push(Bun.stringWidth(full + note) <= priceColumns ? full + note :
+        Bun.stringWidth(full) <= priceColumns ? full : `API: ${estimate}`);
     }
     while (lines.length < rows) lines.push("");
     return lines;
@@ -405,7 +410,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     return framed ? frame + border("╰", "╯") : frame;
   }
 
-  resize((managed ? 1 : 3) + footer(managed ? "Signing in" : "Ready").length);
+  resize((managed ? 2 : 3) + footerHeight());
   return {
     write(text: string, kind: Message = "output", file?: FileCall) {
       if (!text) return;
@@ -480,8 +485,6 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       if (notice) welcome = false;
       const prefix = !managed && (!busy(activity) || activity === "Working" && line) ? "▎ " : "";
       const composerLayout = managed ? undefined : composerRows(line, index, columns - prefix.length - 2);
-      const scene = worked && !notice && columns >= badgeSpace + (managed ? 24 : 36) && rows >= 10 &&
-        (activity === "Working" || activity === "Ready") ? activity : undefined;
       const queueSpace = queued ? Math.min(5, Math.max(0, rows - 7 - footerHeight())) : 0;
       const queueChanged = queued !== shownQueue || width !== columns || queueSpace !== previewSpace;
       if (queueChanged) {
@@ -489,19 +492,23 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
         previewSpace = queueSpace;
       }
       const queueRows = queuePreview.length;
-      const lines = footer(activity, meter, scene ? badgeSpace : 0, progress, model);
+      const footerRows = footerHeight();
       const count = composerLayout ? Math.max(1, Math.min(composerLayout.parts.length, 4,
-        rows - 8 - lines.length - menu.length - reserveTodo - queueRows)) : 0;
-      const todoSpace = rows - 6 - lines.length - menu.length - count - queueRows;
+        rows - 8 - footerRows - menu.length - reserveTodo - queueRows)) : 0;
+      const todoSpace = rows - 6 - footerRows - menu.length - count - queueRows;
       const previewRows = reserveTodo ? Math.max(0, Math.min(5, todos.length + 1, todoSpace)) : 0;
       const framed = previewRows > 0 && columns >= 28 && todoSpace >= previewRows + 3;
       const todoRows = previewRows + (framed ? 3 : 0);
+      const scene = worked && columns >= badgeSpace + (managed ? 15 : 36) && rows >= 10 &&
+        (notice ? managed && !noticeDogFits(columns, rows - footerRows - todoRows - 2) : activity === "Working" || activity === "Ready")
+        ? activity : undefined;
+      const lines = footer(activity, meter, scene ? badgeSpace : 0, progress, model);
       const todoChanged = shownTodos !== todos;
       const repaint = shown !== activity || shownMeter !== meter || shownProgress !== progress || menuKey !== key || inputRows !== count ||
         width !== columns || height !== rows || Boolean(scene) !== Boolean(badgeAt) || todoChanged || shownModel !== model ||
         queueChanged;
       inputRows = count;
-      const resized = repaint && resize(lines.length + menu.length + count + todoRows + queueRows + (managed ? 1 : 2));
+      const resized = repaint && resize(lines.length + menu.length + count + todoRows + queueRows + 2);
       if (bodyChanged && !resized) drawBody();
       // Soft breaks only affect painting, never the buffer or its editing offsets.
       const activeRow = composerLayout?.activeRow ?? 0;
@@ -548,7 +555,12 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     },
     close() {
       clearTimeout(timer);
+      if (managed) {
+        out.write(`${reset}\x1b[r${at(height)}\x1b[?25h`);
+        return !compact(width, height);
+      }
       out.write(`${reset}\x1b[r\x1b[?1049l\x1b[?25h${transcript.plain()}`);
+      return false;
     },
   };
 }
