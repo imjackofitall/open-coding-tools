@@ -26,7 +26,7 @@ try {
   const { Version: version, Root: root, Slice: slice, Holder: holder, Card: card, AllocationID: allocationId, Brief: brief, Check: source,
     Model: model, Head: head, Git: git, NativeDir: nativeDir } = JSON.parse(readFileSync(0, "utf8"));
   const workspace = join(root, ".stations", slice);
-  if (version !== 1 || workspace !== process.cwd() || typeof source !== "string" || !source.trim()) throw refusal();
+  if (version !== 1 || workspace !== process.cwd() || typeof brief !== "string" || typeof source !== "string" || !source.trim()) throw refusal();
   const paths = owns(brief);
   if (!paths?.length) throw new Refusal("station-launch", "The assigned brief has no owned paths", "Ask the chef to correct the brief.");
   const declaredInputs = brief.match(/^Check inputs:[^\r\n]*/gmi);
