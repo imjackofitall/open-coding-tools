@@ -705,7 +705,7 @@ test("MCH001 station authority: revocation at the trusted commit seam blocks sta
 const tools = fileURLToPath(new URL("../jstack", import.meta.url));
 const nativeDir = resolve(process.env.JSTACK_NATIVE_DIR ?? fileURLToPath(new URL("../.scratch/jstack-bin", import.meta.url)));
 
-function commitFixture(t: TestContext, name = "file.txt") {
+function commitFixture(t: TestContext, name = "file.txt", linkedPolicy = false) {
   const temp = mkdtempSync("/private/tmp/chipolata-commit-test-");
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const root = realpathSync(temp), slice = "CHIP", work = join(root, ".stations", slice);
@@ -730,10 +730,12 @@ function commitFixture(t: TestContext, name = "file.txt") {
   put(root, name, "before\n");
   put(root, "unowned.txt", "unowned before\n");
   put(root, "kitchen.config", '[commit]\nform = "{type}({scope}): {subject}"\ntypes = ["feat"]\n[[commit.scope]]\nscope = "app"\npaths = ["*"]\n');
-  git(root, "add", "--", name, "unowned.txt", "kitchen.config", "jstack");
+  if (linkedPolicy) put(root, ".gitignore", "/kitchen.config\n");
+  git(root, "add", "--", name, "unowned.txt", linkedPolicy ? ".gitignore" : "kitchen.config", "jstack");
   git(root, "commit", "-qm", "base");
   const head = git(root, "rev-parse", "HEAD");
   git(root, "worktree", "add", "-q", "-b", `slice/${slice}`, work);
+  if (linkedPolicy) symlinkSync(join(root, "kitchen.config"), join(work, "kitchen.config"));
   git(root, "config", "core.hooksPath", "jstack/git-hooks");
   const brief = `Owns: ${name}\n`;
   put(root, `${SENT}/${slice}.md`, brief);
@@ -786,6 +788,14 @@ printf 'confined\n' > hook-marker`);
     index: git(work, "diff", "--cached", "--name-only"),
     escaped: existsSync(marker) || existsSync(join(work, "hook-marker")),
   }, { parent: head, main: head, station: sha, owned: "ready", unowned: "unowned before", index: "unowned.txt", escaped: false });
+});
+
+test("MCH001 launch boundary: native commits honour the ignored kitchen policy linked by jstack", mac, t => {
+  const { root, work, head, git, put, commit } = commitFixture(t, "file.txt", true);
+  put(work, "file.txt", "ready\n");
+  const sha = commit();
+  assert.match(git(work, "show", "--format=%s", "--name-only", sha), /^feat\(app\): .+\n\nfile\.txt$/);
+  assert.equal(git(root, "rev-parse", "main"), head);
 });
 
 test("MCH001 launch boundary: station refuses a configured hook that replaces the gated tree", mac, t => {
