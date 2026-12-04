@@ -183,7 +183,7 @@ test("recovers a failed turn with only its confirmed writes", mac, (t) => {
   assert.deepEqual(resumed.recovery?.writes, [{ name: "create_file", path: "one.ts" }]);
 });
 
-test("job recovery retains confirmed writes", mac, (t) => {
+test("job recovery retains confirmed writes and user steering", mac, (t) => {
   const options = fixture(t);
   const session = openSession(options);
   t.after(() => session.close());
@@ -191,6 +191,7 @@ test("job recovery retains confirmed writes", mac, (t) => {
   session.append({ type: "prompt", text: objective });
   session.append({ type: "mutation-start", id: "write-1", name: "create_file", path: "one.ts" });
   session.append({ type: "mutation-end", id: "write-1", status: "completed" });
+  session.append({ type: "steer", text: "Use green for the second file." });
   session.append({ type: "tool", name: "run_check", check: "types", status: 1 });
   session.append({ type: "outcome", status: "refused", code: "turn-tool-limit" });
 
@@ -207,7 +208,7 @@ test("job recovery retains confirmed writes", mac, (t) => {
 
   const resumed = openSession({ ...options, id: session.id });
   t.after(() => resumed.close());
-  assert.equal(resumed.recovery?.task, objective);
+  assert.equal(resumed.recovery?.task, "Add both files\n\nUser steering:\nUse green for the second file.");
   assert.deepEqual(resumed.recovery?.writes, [
     { name: "create_file", path: "one.ts" },
     { name: "create_file", path: "two.ts" },

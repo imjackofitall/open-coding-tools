@@ -34,6 +34,8 @@ cd /absolute/path/to/your/project
 
 Run `/auth` in the interactive terminal to connect your ChatGPT subscription. Finish signing in through the browser. New launches can reuse the saved sign-in. Chipolata uses a separate Codex profile at `$HOME/.chipolata-codex`; keep its files private. Sign-in and model turns need network access. Local commands such as `/read` can run without signing in.
 
+The header distinguishes **sign-in saved** from **signed in**. The latter means Codex confirmed the ChatGPT account for this connection. Sign-in does not grant workspace writes.
+
 By default the current directory is read-only. Use `--workspace DIR` to choose another directory. For a narrow write grant, repeat `--allow-write PATH` for workspace-relative file paths or directory paths ending in `/`. Alternatively, use `--write` to allow edits across the workspace. Do not use your home directory or any project that contains the installation or authentication profile. `NO_COLOR=1` selects a line-based display. `--version` prints the Chipolata version.
 
 Use `--review` with `--allow-write` to preview a patch to two to four existing files. Chipolata proposes the full diff without writing. Use `/apply` to check every file and apply the patch, or `/discard` to clear it. If a write stops partway through, completed edits stay in place.
@@ -44,7 +46,9 @@ For multi-step tasks, Chipolata pins a checklist just above the composer and upd
 
 When there is room, a two-row Chipolata walks at the right of the status bar while Codex works, sits when Ready, and sleeps after 30 seconds idle. Typing wakes her. `REDUCE_MOTION=1` keeps the artwork and the working dots still.
 
-The footer is the only place that shows current activity and cancellation. It switches to **Needs you** when sign-in is waiting for your browser. The composer stays empty while work is running. Once a turn starts, the footer shows the model reported by Codex. It also shows the context token count and, when the model window is known, the percentage used.
+The footer shows current activity and cancellation. It switches to **Needs you** when sign-in is waiting for your browser. Once a turn starts, the footer shows the model Codex reported, context tokens, and the percentage used when the model window is known.
+
+While Chipolata is working, type a steering message and press **⌘Enter** to send it into the current Codex turn. Nodeterm also sends on plain Enter. Alt+Enter adds a line. The draft stays in the composer until Codex confirms receipt; if the turn has ended, send it as a new task instead. Steering does not interrupt the turn or change workspace access.
 
 The wheel and Page Up or Page Down scroll only the chat. The header, composer and status stay put. Drag over visible chat to select text; releasing copies it to the clipboard in terminals that allow OSC 52.
 

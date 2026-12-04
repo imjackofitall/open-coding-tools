@@ -387,6 +387,7 @@ const notify = (method, params) => console.log(JSON.stringify({method, params}))
 const threadId = "test-thread", turnId = "test-turn";
 const auth = join(process.env.CODEX_HOME, "auth.json");
 let signedIn = existsSync(auth), threadStarted = false, turns = 0;
+let steerAttempts = 0;
 const emitText = (turnId, delta) => notify("item/agentMessage/delta", {threadId,turnId,itemId:"guard-message",delta});
 const reviewPaths = ["a.ts", "b.ts"], reviewTags = new Map();
 const reviewTool = (id, tool, args) => console.log(JSON.stringify({
@@ -428,6 +429,11 @@ for await (const line of createInterface({input: process.stdin})) {
       break;
     case "turn/start":
       assert.equal(params.threadId, threadId);
+      if (params.input[0].text === "Wait for steering") {
+        reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
+        reviewTool("steer-plan", "update_todos", {items:[{task:"Use the blue variant",done:false}]});
+        break;
+      }
       if (params.input[0].text === "Inspect the release prerequisites") {
         reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
         reviewTool("todo-open", "update_todos", {items:[
@@ -515,6 +521,18 @@ for await (const line of createInterface({input: process.stdin})) {
         notify("turn/completed", {threadId,turn:{id:turnId,status:"completed",items:[],error:null}});
       }
       break;
+    case "turn/steer":
+      assert.equal(params.threadId, threadId);
+      assert.equal(params.expectedTurnId, turnId);
+      if (steerAttempts++ === 0) {
+        assert.equal(params.input[0].text, "Use");
+        console.log(JSON.stringify({id, error:{code:-32602,message:"fixture declined the first draft"}}));
+        break;
+      }
+      assert.equal(params.input[0].text, "Use the green variant.");
+      reply(id, {turnId});
+      reviewTool("steer-update", "update_todos", {items:[{task:"Use the green variant",done:true}]});
+      break;
     case "turn/interrupt":
       assert.ok(["proposed-edit", "unverified-check", "test-turn", "job-first-turn"].includes(params.turnId));
       reply(id, {});
@@ -525,6 +543,15 @@ for await (const line of createInterface({input: process.stdin})) {
       reply(id, {status:"unsubscribed"});
       break;
     case undefined: {
+      if (id === "steer-plan" || id === "steer-update") {
+        assert.equal(result.success, true);
+        if (id === "steer-plan") emitText(turnId, "Waiting for direction.");
+        else {
+          emitText(turnId, "I will use green.");
+          notify("turn/completed", {threadId,turn:{id:turnId,status:"completed",items:[],error:null}});
+        }
+        break;
+      }
       if (id === "todo-open") {
         assert.equal(result.success, true);
         notify("turn/completed", {threadId,turn:{id:turnId,status:"completed",items:[],error:null}});
@@ -797,6 +824,27 @@ test("reviewed multi-file edits", mac, async t => {
     app.send("/quit\r");
     assert.deepEqual(await app.closed, [0, null]);
   }
+});
+
+test("Command+Enter steers the active turn and a refused draft stays editable", mac, async t => {
+  const { home, env } = headlessProfile(t);
+  const app = terminal(t, fixture(t), { home, bin: env.PATH.split(":")[0] });
+  await app.see("ChatGPT: sign-in saved");
+  await app.see("▎ ");
+  app.send("Wait for steering\r");
+  await app.see("ChatGPT: signed in");
+  await app.see("Waiting for direction.");
+  app.send("Use \x1b[13;9u");
+  await app.see("Refused [steer-refused]");
+  app.send("the green variant.");
+  await app.see("▎ Use the green variant.");
+  app.send("\r");
+  await app.see("Steering sent: Use the green variant.");
+  await app.see("Checklist · 1/1 done");
+  await app.see("I will use green.");
+  await app.see("● Ready");
+  app.send("/quit\r");
+  assert.deepEqual(await app.closed, [0, null]);
 });
 
 test("an unfinished checklist gets one reminder and stays visible after the task stops", mac, async t => {

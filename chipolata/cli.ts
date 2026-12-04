@@ -14,7 +14,7 @@ import { openHost } from "./host.ts";
 import { listProjectSkills, loadProjectSkill } from "./project-skills.ts";
 import { Refusal, type Excerpt } from "./refusal.ts";
 import { cancelHint, cancelKey, statusLines, terminalScreen, type Activity, type Notice } from "./screen.ts";
-import { sessionMetrics, sessionRun, type Session } from "./session-run.ts";
+import { promptLimit, sessionMetrics, sessionRun, type Session } from "./session-run.ts";
 import { inspectSession, openSession, type SessionRecord } from "./session-store.ts";
 import { hasSavedSubscription, openSubscription, type Subscription } from "./subscription.ts";
 import { codingSession, type Meter, type ProposedEdit, type TaskPlan, type TurnSink } from "./turn.ts";
@@ -45,7 +45,7 @@ const commands = [
   ["/help", "", "Show commands"],
   ["/quit", "", "Close the session"],
 ] as const;
-const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${args}`.trimEnd().padEnd(25)} ${about}`).join("\n")}\n\nFull-screen composer: Enter sends, Alt+Enter adds a line. Paste stays in the composer until you send. Tab completes commands. Scroll chat with the wheel or Page Up and Page Down. Drag across chat to copy on release.`;
+const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${args}`.trimEnd().padEnd(25)} ${about}`).join("\n")}\n\nFull-screen composer: Enter sends, Alt+Enter adds a line. While working, ⌘Enter or Enter steers the current turn. Paste stays in the composer until you send. Tab completes commands. Scroll chat with the wheel or Page Up and Page Down. Drag across chat to copy on release.`;
 const matches = (input: string) => /^\/[a-z]*$/.test(input) ? commands.filter(([name]) => name.startsWith(input)) : [];
 
 const title = "Chipolata";
@@ -160,7 +160,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   const access = paths ? "Scoped writes" : writable ? "Write access" : "Read-only";
   const path = printable(workspace === process.env.HOME ? "~" :
     process.env.HOME && workspace.startsWith(`${process.env.HOME}/`) ? `~${workspace.slice(process.env.HOME.length)}` : workspace);
-  const savedSignIn = hasSavedSubscription();
+  let savedSignIn = hasSavedSubscription();
   const screen = colours ? terminalScreen(stdout, colours, {
     title, path, access, savedSignIn, mascot: readArt("sitting"),
     hasWorked: resumed && journal.history.some(message => message.role === "assistant"),
@@ -209,9 +209,10 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   });
   const composer = screen && terminalComposer(stdin, {
     change: refresh, submit: handleLine, cancel: interrupt, close: closeSession,
-    scroll: (direction, rows) => screen.scroll(direction, rows), blocked: () => Boolean(command),
+    scroll: (direction, rows) => screen.scroll(direction, rows), blocked: () => !!command && command.activity !== "Working",
+    steer: steerTurn, working: () => command?.activity === "Working",
     select: (phase, column, row) => screen.select(phase, column, row),
-    complete: line => !draft && matches(line)[0] ? `${matches(line)[0]![0]} ` : undefined,
+    complete: line => !command && !draft && matches(line)[0] ? `${matches(line)[0]![0]} ` : undefined,
   });
 
   function present(next: Notice) {
@@ -255,6 +256,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       await connection.close();
       throw error;
     }
+    if (!request) savedSignIn = true;
     subscription = connection;
     meter = { contextTokens: null, totalTokens: 0 };
     return ask = codingSession(connection.turn, files, {
@@ -398,9 +400,11 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     const activity = command?.activity === "Signing in" && notice?.link ? "Needs you" :
       command?.activity ?? (draft ? "Editing" : "Ready");
     if (screen) {
-      const input = command ? "" : composer!.line.replaceAll("\t", " ");
-      screen.draw(activity, input, command ? 0 : composer!.cursor, activity === "Ready" ? matches(input) : [], meter, notice,
-        activity === "Working" ? trail[trailIndex] + (animateTrail ? ".".repeat(1 + trailTick % 3) : "...") : undefined, latestPlan.items, model);
+      const editable = !command || command.activity === "Working";
+      const input = editable ? composer!.line.replaceAll("\t", " ") : "";
+      screen.draw(activity, input, editable ? composer!.cursor : 0, activity === "Ready" ? matches(input) : [], meter, notice,
+        activity === "Working" ? trail[trailIndex] + (animateTrail ? ".".repeat(1 + trailTick % 3) : "...") : undefined, latestPlan.items, model,
+        subscription?.signedIn ? "signed in" : savedSignIn ? "sign-in saved" : "not signed in");
     } else {
       if (shownActivity !== activity) showStatus(activity);
       if (!command) rl?.prompt();
@@ -467,6 +471,30 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   function stopInput() {
     if (rl) rl.close();
     else closeSession();
+  }
+
+  async function steerTurn(text: string) {
+    const message = text.trim();
+    const active = command;
+    if (!message || active?.activity !== "Working") return;
+    try {
+      const scope = latestPlan.steering ? `${latestPlan.steering}\n${message}` : message;
+      if (Buffer.byteLength(scope) > promptLimit)
+        throw new Refusal("steer-size", "Steering messages exceed 12 KiB for this task", "Keep the draft for a new task or shorten it.");
+      if (!subscription || active.controller.signal.aborted)
+        throw new Refusal("steer-idle", "Codex is not accepting steering yet", "Your draft is saved in the composer. Try when the turn is running.");
+      await subscription.steer(message, () => {
+        latestPlan.steering = scope;
+        latestPlan.revise = true;
+        session.record({ type: "steer", text: message });
+        if (composer?.line === text) composer.clear();
+        screen?.scroll(0);
+        write(`Steering sent: ${printable(message)}\n`, "prompt");
+        refresh();
+      });
+    } catch (error) {
+      if (!isClosed) report(Refusal.from(error, "steer-failed", "Codex did not confirm the message. Your draft is still in the composer."));
+    }
   }
 
   function submitTask(text: string, job = false) {

@@ -8,6 +8,8 @@ type TerminalInput = NodeJS.ReadStream & { isRaw?: boolean; setRawMode(mode: boo
 type Actions = {
   change(): void;
   submit(text: string): void;
+  steer(text: string): void;
+  working(): boolean;
   cancel(): void;
   close(): void;
   scroll(direction: -1 | 1, rows?: number): void;
@@ -66,20 +68,17 @@ export function terminalComposer(input: TerminalInput, actions: Actions) {
       }
     }
     if (name === "pageup" || name === "pagedown") { actions.scroll(name === "pageup" ? -1 : 1); return; }
+    if (sequence === "\x1b[13;9u") {
+      if (actions.working()) actions.steer(text);
+      else if (!actions.blocked()) submit();
+      return;
+    }
     if (actions.blocked()) return;
     if (name !== "up" && name !== "down") goal = undefined;
     if (name === "return" || name === "enter") {
       if (meta || key.shift) replace(cursor, cursor, "\n");
-      else {
-        const submitted = text;
-        if (text.trim() && text !== history.at(-1)) {
-          if (history.length === 64) history.shift();
-          history.push(text);
-        }
-        reset();
-        actions.submit(submitted);
-        return;
-      }
+      else if (actions.working()) actions.steer(text);
+      else submit();
     } else if (name === "left" || name === "right" || name === "backspace" || name === "delete") {
       const backward = name === "left" || name === "backspace";
       const at = segments.segment(text).containing(backward ? cursor - 1 : cursor);
@@ -109,13 +108,23 @@ export function terminalComposer(input: TerminalInput, actions: Actions) {
       cursor = segments.segment(text).containing(cursor)?.index ?? cursor;
     } else if (ctrl && name === "u") replace(start(), cursor);
     else if (ctrl && name === "k") replace(cursor, end());
-    else if (ctrl && name === "d" && !text) { actions.close(); return; }
+    else if (ctrl && name === "d" && !text && !actions.working()) { actions.close(); return; }
     else if (name === "tab") {
       const completed = actions.complete(text);
       if (completed) replace(0, text.length, completed);
     } else if (!ctrl && !meta && value && !/[\x00-\x1f\x7f-\x9f]/.test(value)) replace(cursor, cursor, value);
     actions.change();
   }
+  function submit() {
+    const submitted = text;
+    if (text.trim() && text !== history.at(-1)) {
+      if (history.length === 64) history.shift();
+      history.push(text);
+    }
+    reset();
+    actions.submit(submitted);
+  }
+
   const wasRaw = Boolean(input.isRaw);
   emitKeypressEvents(input);
   input.setRawMode(true);

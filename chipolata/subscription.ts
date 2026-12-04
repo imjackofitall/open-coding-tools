@@ -10,6 +10,8 @@ export type Subscription = {
   login(signal: AbortSignal, showUrl?: (url: string) => void | Promise<void>): Promise<void>;
   admitUnattended(maxTokens: number, signal: AbortSignal): Promise<void>;
   turn: Provider;
+  readonly signedIn: boolean;
+  steer(text: string, accepted: () => void): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -191,6 +193,8 @@ export async function openSubscription(workspace: string, onSettings?: (settings
   let authenticated = false;
   let busy = false;
   let totalTokens = 0;
+  let steerTarget: { threadId: string; expectedTurnId: string } | undefined;
+  let steering: Promise<void> | undefined;
   let thread: {
     id: string;
     instructions: string;
@@ -441,6 +445,24 @@ export async function openSubscription(workspace: string, onSettings?: (settings
       "Use Chipolata interactively if you want to supervise usage.");
   }
 
+  async function steer(text: string, accepted: () => void) {
+    if (!steerTarget || ended.signal.aborted)
+      throw new Refusal("steer-idle", "No active Codex turn accepted the message", "Your draft is still in the composer. Send it when ready.");
+    if (steering)
+      throw new Refusal("steer-pending", "Waiting for Codex to confirm the last steering message", "Keep editing your draft while you wait.");
+    const target = steerTarget;
+    steering = (async () => {
+      const result = await request("turn/steer", { ...target, input: [{ type: "text", text, text_elements: [] }] });
+      if (result.turnId !== target.expectedTurnId) throw protocol();
+      accepted();
+    })();
+    try { await steering; }
+    catch (error) {
+      if (!(error instanceof Refusal) || error.code !== "codex-rpc") throw error;
+      throw new Refusal("steer-refused", "Codex did not accept the steering message", "Your draft is still in the composer.");
+    } finally { steering = undefined; }
+  }
+
   const turn: Provider = async ({ prompt, instructions, projectRules, history, tools, signal, onText, onUsage, onTool }) => {
     if (signal.aborted) throw cancelled();
     if (!authenticated) throw new Refusal("codex-login", "Sign in with ChatGPT before sending a prompt", reconnect);
@@ -470,7 +492,7 @@ export async function openSubscription(workspace: string, onSettings?: (settings
         const started = await request("thread/start", {
           approvalPolicy: "never", sandbox: "read-only", ephemeral: true, modelProvider: "openai",
           environments: [], runtimeWorkspaceRoots: [], selectedCapabilityRoots: [],
-          dynamicTools: tools, baseInstructions: instructions, config: isolatedConfig,
+          dynamicTools: tools, baseInstructions: `${instructions}\n\nThis Codex connection is signed in with a ChatGPT subscription. Sign-in is separate from workspace write access.`, config: isolatedConfig,
         });
         const info = record(started.thread);
         const sandbox = record(started.sandbox);
@@ -514,6 +536,8 @@ export async function openSubscription(workspace: string, onSettings?: (settings
       const startedTurn = record(result.turn);
       if (!identifier(startedTurn?.id)) throw protocol();
       turnId = startedTurn.id;
+      active.throwIfAborted();
+      steerTarget = { threadId, expectedTurnId: turnId };
 
       for (;;) {
         const { id, method, params } = await events.next(active);
@@ -563,6 +587,7 @@ export async function openSubscription(workspace: string, onSettings?: (settings
         }
       }
     } catch (error) {
+      steerTarget = undefined;
       let interruptFailure: Refusal | undefined;
       if (error instanceof Refusal && (error.code === "codex-isolation" || error.code === "codex-protocol" || starting && !turnId)) {
         await stop(error);
@@ -589,6 +614,8 @@ export async function openSubscription(workspace: string, onSettings?: (settings
       if (error === timeout.reason) throw new Refusal("codex-timeout", "Codex did not complete the turn in time", reconnect);
       throw error instanceof Refusal ? error : new Refusal("codex-turn", "Codex could not complete the turn", reconnect);
     } finally {
+      steerTarget = undefined;
+      if (steering) await steering.catch(() => {});
       receive = undefined;
       busy = false;
       if (!ended.signal.aborted) {
@@ -604,5 +631,5 @@ export async function openSubscription(workspace: string, onSettings?: (settings
     await stop();
     throw error;
   }
-  return { login, admitUnattended, turn, close: () => stop() };
+  return { login, admitUnattended, turn, steer, get signedIn() { return authenticated && !ended.signal.aborted; }, close: () => stop() };
 }

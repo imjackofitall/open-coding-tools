@@ -117,6 +117,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   let shownModel: string | undefined;
   let shownProgress: string | undefined;
   let shownTodos = noTodos;
+  let auth = savedSignIn ? "sign-in saved" : "not signed in";
   let historyEnd: number | undefined;
   let selection: { from: Point; to: Point; dragging: boolean } | undefined;
   let notice: Notice | undefined;
@@ -124,8 +125,13 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   let worked = hasWorked, pose = sitting, badgeAt = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const clearBody = () => `${at(bodyTop)}\x1b[${bottom - bodyTop + 1}M`;
-  const header = (columns: number) => `${at(1)}${paper}${clearRow}${paint(colours.strongInk, true)} ${clip(title, columns - 1)}${reset}` +
-    `${at(2)}${paper}${clearRow} ${clip(path, columns - 2)}${reset}`;
+  const header = (columns: number) => {
+    const label = `ChatGPT: ${auth}`;
+    const column = columns - Bun.stringWidth(label);
+    return `${at(1)}${paper}${clearRow}${paint(colours.strongInk, true)} ${clip(title, columns - 1)}${reset}` +
+      (column >= 15 ? `${at(1, column)}${paint(auth === "signed in" ? colours.mint : colours.ink)}${label}${reset}` : "") +
+      `${at(2)}${paper}${clearRow} ${clip(path, columns - 2)}${reset}`;
+  };
   const highlight = `\x1b[38;2;${colours.inkOnPastel};48;2;${colours.sky}m`;
 
   function nextPose() {
@@ -232,9 +238,10 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     const available = out.rows - 7;
     if (!busy(activity)) return lines.length <= available ? lines : [marked(activity)];
     if (available < 2) return [marked(activity)];
-    const note = progress ? `${progress} · ${cancelHint}` : cancelHint;
-    const hint = Bun.stringWidth(note) > columns ? clip(cancelHint, columns) :
-      progress ? paint(colours.lilac, true) + progress + paper + ` · ${cancelHint}` : note;
+    const steerHint = activity === "Working" ? " · ⌘↵ steer" : "";
+    const note = progress ? `${progress} · ${cancelHint}${steerHint}` : `${cancelHint}${steerHint}`;
+    const hint = Bun.stringWidth(note) > columns ? clip(cancelHint + steerHint, columns) :
+      progress ? paint(colours.lilac, true) + progress + paper + ` · ${cancelHint}${steerHint}` : note;
     if (lines.length + 1 > available) return [marked(activity), hint];
     lines.push(hint);
     return lines;
@@ -315,13 +322,15 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       replay();
     },
     draw(activity: Activity, line: string, index: number, suggestions: readonly (readonly [string, string, string])[], meter?: Meter,
-      nextNotice?: Notice, progress?: string, todos = noTodos, model?: string) {
+      nextNotice?: Notice, progress?: string, todos = noTodos, model?: string, signIn = auth) {
       if (compact(out.columns, out.rows)) {
         resize(0);
         clearTimeout(timer);
         badgeAt = "";
         return;
       }
+      const authChanged = signIn !== auth;
+      auth = signIn;
       const reserveTodo = todos.length ? 1 : 0;
       const menu = suggestions.slice(0, Math.max(0, Math.min(3, out.rows - 10 - reserveTodo)));
       const key = menu.map(([name]) => name).join(" ");
@@ -331,7 +340,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       notice = nextNotice;
       worked ||= activity === "Working";
       if (notice) welcome = false;
-      const prefix = busy(activity) ? "" : "▎ ";
+      const prefix = !busy(activity) || activity === "Working" && line ? "▎ " : "";
       const { parts, activeRow, column } = composerRows(line, index, out.columns - prefix.length - 2);
       const scene = worked && !notice && out.columns >= badgeWidth + 36 && out.rows >= 10 &&
         (activity === "Working" || activity === "Ready") ? activity : undefined;
@@ -355,7 +364,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       const composer = bottom + todoRows + menu.length + 2;
       const next = at(composer + activeRow - first, prefix.length + column + 2);
       const inputChanged = input !== last || cursor !== next;
-      if (!repaint && !bodyChanged && !inputChanged) return;
+      if (!repaint && !bodyChanged && !inputChanged && !authChanged) return;
       const previousPose = pose;
       if (scene !== previousScene || scene === "Ready" && inputChanged) {
         clearTimeout(timer);
@@ -388,7 +397,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       shownProgress = progress;
       shownTodos = todos;
       menuKey = key;
-      out.write(`${frame}${cursor}${busy(activity) ? "\x1b[?25l" : "\x1b[?25h"}`);
+      out.write(`${authChanged && !resized ? header(width) : ""}${frame}${cursor}${busy(activity) && activity !== "Working" ? "\x1b[?25l" : "\x1b[?25h"}`);
     },
     close() {
       clearTimeout(timer);

@@ -10,6 +10,7 @@ type Assignment = Readonly<{ slice: string; holder: string }>;
 
 export type SessionEvent =
   | { type: "prompt"; text: string; continuation?: true }
+  | { type: "steer"; text: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; path?: string; success?: boolean; status?: number; code?: string;
       check?: string; log?: LogReference; reason?: string; next?: string }
@@ -136,6 +137,7 @@ const fields = {
     assignment: optional(isAssignment),
   },
   prompt: { text, continuation: optional((value): value is true => value === true) },
+  steer: { text },
   text: { text },
   tool: {
     name: tag, path: optional(text), success: optional((value): value is boolean => typeof value === "boolean"),
@@ -183,9 +185,10 @@ type State = {
   ready?: ReadyRecord;
   terminated?: boolean;
   pendingMutation: Extract<SessionRecord, { type: "mutation-start" }> | null;
-  turn?: { prompt: string; chunks: string[]; writes: RecoveryWrite[] };
+  turn?: { prompt: string; steering: string[]; chunks: string[]; writes: RecoveryWrite[] };
   incomplete?: IncompleteTurn;
   continuationObjective?: string;
+  continuationSteering?: string[];
   failedChecks: Map<string, { check: RecoveryCheck; writes: readonly RecoveryWrite[] }>;
   ponytail?: PonytailLevel;
   recent: SessionRecord[];
@@ -201,6 +204,10 @@ function recovery(state: State): SessionRecovery | undefined {
   if (lastFailure) return { status: "check-failed", writes: lastFailure.writes, lastFailedCheck: lastFailure.check };
 }
 
+function requested(turn: NonNullable<State["turn"]>) {
+  return turn.steering.length ? `${turn.prompt}\n\nUser steering:\n${turn.steering.join("\n")}` : turn.prompt;
+}
+
 function checkTransition(state: State, event: Payload) {
   if (!state.ready && event.type !== "ready") throw invalid("Journal does not start with a ready event");
   if (event.type === "ready" && (state.pendingMutation !== null ||
@@ -210,6 +217,7 @@ function checkTransition(state: State, event: Payload) {
   if (state.terminated && event.type !== "ready") throw invalid("Journal has an event after termination without a new ready event");
   if (event.type === "prompt" && event.continuation && state.continuationObjective !== event.text)
     throw invalid("Continuation does not match a turn-tool-limit refusal");
+  if (event.type === "steer" && !state.turn) throw invalid("Steering does not match an active turn");
   if (event.type === "termination" && event.status === "completed" && (state.turn || state.pendingMutation))
     throw invalid("A session cannot complete with an unfinished turn or mutation");
   const assignment = state.ready?.assignment;
@@ -232,13 +240,17 @@ function advance(state: State, event: SessionRecord) {
       state.terminated = false;
       state.ready = event;
       state.continuationObjective = undefined;
-      if (state.turn) state.incomplete = { status: "interrupted", task: state.turn.prompt, writes: state.turn.writes };
+      state.continuationSteering = undefined;
+      if (state.turn) state.incomplete = { status: "interrupted", task: requested(state.turn), writes: state.turn.writes };
       state.turn = undefined;
       break;
     case "prompt":
       state.continuationObjective = undefined;
-      state.turn = { prompt: event.text, chunks: [], writes: event.continuation ? [...state.incomplete!.writes] : [] };
+      state.turn = { prompt: event.text, steering: event.continuation ? state.continuationSteering ?? [] : [], chunks: [],
+        writes: event.continuation ? [...state.incomplete!.writes] : [] };
+      state.continuationSteering = undefined;
       break;
+    case "steer": state.turn!.steering.push(event.text); break;
     case "text": state.turn?.chunks.push(event.text); break;
     case "tool": {
       if (event.name !== "run_check") break;
@@ -254,13 +266,14 @@ function advance(state: State, event: SessionRecord) {
     }
     case "outcome":
       state.continuationObjective = event.status === "refused" && event.code === "turn-tool-limit" ? state.turn?.prompt : undefined;
+      state.continuationSteering = state.continuationObjective === undefined ? undefined : state.turn?.steering;
       if (!state.turn) break;
       if (event.status === "completed") {
         state.incomplete = undefined;
-        state.history.push({ role: "user", text: state.turn.prompt }, { role: "assistant", text: state.turn.chunks.join("") });
+        state.history.push({ role: "user", text: requested(state.turn) }, { role: "assistant", text: state.turn.chunks.join("") });
       } else {
         state.incomplete = { status: event.status === "cancelled" ? "interrupted" : "failed",
-          task: state.turn.prompt, writes: state.turn.writes };
+          task: requested(state.turn), writes: state.turn.writes };
       }
       state.turn = undefined;
       break;
