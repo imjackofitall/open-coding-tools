@@ -21,7 +21,7 @@ import { isMain, managedJstack, ownerJstack } from "../cli/entry.ts";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
 import { areaFrame, areaName, type Call, groupId, guard, keep, list, NodetermError, nextSlot, nodeId, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
-import { EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
+import { EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, owns, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
 import { kitchenConfig } from "./measure.ts";
 import { check as readyGate, take } from "./ready-gate.ts";
 
@@ -116,17 +116,6 @@ Every cook, every slice:
 
 /** The brief as the cook gets it: the coordinator's words, then the footer. */
 export const sentBrief = (brief: string, check: string) => `${brief.trimEnd()}\n${footer(check)}`;
-
-/** The paths a brief owns, from its `Owns:` lines: comma separated up to the line's first full stop, a note in
- *  brackets dropped (`Owns: jstack/cli/jstack.ts (the verbs), .omp/. Tests...`). Null when the brief names none. */
-export function owns(brief: string): string[] | null {
-  const lines = [...brief.matchAll(/^\s*Owns:\s*(.*)$/gm)].map((m) => m[1]);
-  if (!lines.length) return null;
-  return lines
-    .flatMap((l) => l.replace(/\([^)]*\)/g, "").split(/\.(?:\s|$)/)[0].split(","))
-    .map((p) => p.trim().replace(/`/g, "").split(/\s+/)[0])
-    .filter(Boolean);
-}
 
 // Requirement: COOK-3 A brief says what it owns, who it is for and what the chef asked
 // open-cook MUST refuse, before it makes anything, a brief without an `Owns:` line, a `Reader:` line naming who the

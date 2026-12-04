@@ -23,6 +23,17 @@ export const LANES = `${ORCH}/lanes`;
 // Every landing integrate made, one JSON line each: what line-check reads to list the landings no taster passed.
 export const LANDINGS = `${ORCH}/landings.jsonl`;
 
+/** The paths a brief owns, from its `Owns:` lines: comma separated up to the line's first full stop, a note in
+ *  brackets dropped (`Owns: jstack/cli/jstack.ts (the verbs), .omp/. Tests...`). Null when the brief names none. */
+export function owns(brief: string): string[] | null {
+  const lines = [...brief.matchAll(/^\s*Owns:\s*(.*)$/gm)].map((m) => m[1]);
+  if (!lines.length) return null;
+  return lines
+    .flatMap((l) => l.replace(/\([^)]*\)/g, "").split(/\.(?:\s|$)/)[0].split(","))
+    .map((p) => p.trim().replace(/`/g, "").split(/\s+/)[0])
+    .filter(Boolean);
+}
+
 // Requirement: TASTE-1 A landing is done only once a taster passed it
 // integrate SHALL record every landing in LANDINGS and write its trail row's result as `untasted` unless
 // it required and accepted independent evidence, or a legacy PASS under LANES names the landed or cook's commit.

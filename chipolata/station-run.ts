@@ -21,11 +21,11 @@ export async function runStation({ grant, directory, provider, commit, prompt, s
   maxTokens: number;
   emit?: (event: SessionRecord) => void;
 }) {
-  const check = grant.check && [...grant.check];
-  if (!check?.length || !Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 100_000)
-    throw new Refusal("station-launch", "A station needs an approved check and an explicit token threshold", "Launch from the kitchen with a current lease, its required check and a token threshold.");
+  if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 100_000)
+    throw new Refusal("station-launch", "A station needs an explicit token threshold", "Launch from the kitchen with a current lease, its required check and a token threshold.");
   const root = realpathSync(grant.root);
-  const host = openHost({ ...grant, root, check });
+  const host = openHost({ ...grant, root });
+  const check = [...grant.check];
   const workspace = join(root, ".stations", grant.slice);
   const journal = openSession({ directory, workspace, grantIdentity: JSON.stringify({ ...grant, root, check }),
     assignment: { slice: grant.slice, holder: grant.holder } });
@@ -44,11 +44,10 @@ export async function runStation({ grant, directory, provider, commit, prompt, s
       if (await session.turn(ask, prompt, active, sink, maxTokens) !== "passed")
         throw new Refusal("station-unverified", "The working tree did not pass its approved check after the last edit", "Fix and verify the station before asking the kitchen for a commit.");
       active.throwIfAborted();
-      // Revalidate the lease just before handing control back to the trusted commit authority.
-      if (verifiedSnapshot === undefined || host.checkSnapshot() !== verifiedSnapshot)
-        throw new Refusal("station-unverified", "The station no longer matches its approved check", "Rerun the approved check before asking the kitchen for a commit.");
-      active.throwIfAborted();
-      const sha = session.mutate("commit", grant.slice, () => commit(active));
+      const sha = session.mutate("commit", grant.slice, () => host.commitVerified(verifiedSnapshot, () => {
+        active.throwIfAborted();
+        return commit(active);
+      }));
       const pass = await host.handIn(sha, active);
       session.record({ type: "plate_ready", assignment: { slice: pass.key, holder: pass.holder }, commit: pass.commit });
       return pass;

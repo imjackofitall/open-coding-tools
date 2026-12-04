@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import type { Envelope } from "../jstack/cli/jstack.ts";
+import { station as allocateStation, type Envelope } from "../jstack/cli/jstack.ts";
+import { leaseName, tryStationLock, type StationAllocation } from "../jstack/cli/station-lock.ts";
 import { EVENTS, SENT } from "../jstack/executive-chef/kitchen.ts";
 import { policy } from "../jstack/runtimes/omp/nodeterm-status.ts";
 import { openHost } from "./host.ts";
@@ -38,7 +40,8 @@ function git(cwd: string, ...args: string[]) {
   return out.stdout.trim();
 }
 
-function leased(t: { after(fn: () => void): void }) {
+function leased(t: { after(fn: () => void): void }, check = ["/usr/bin/grep", "-qx", "main", "file.txt"],
+  paths = ["file.txt"], brief = `Owns: ${paths.join(", ")}\n`) {
   const { workspace } = fixture(t);
   git(workspace, "init", "-q", "-b", "main");
   git(workspace, "config", "user.name", "Chipolata");
@@ -60,9 +63,17 @@ function leased(t: { after(fn: () => void): void }) {
     assert.equal(result.exit, out.status);
     return result;
   };
-  assert.equal(cli(["station", "new", slice, "--holder", "cook-a"]).exit, 0);
-  const grant = { root: workspace, mode: "station-write", slice, holder: "cook-a" } as const;
-  return { workspace, slice, station, cli, grant };
+  const made = allocateStation("new", { slice, cwd: workspace, holder: "cook-a", card: "CHP-2" });
+  assert.equal(made.exit, 0, JSON.stringify(made.errors));
+  const leaseFile = join(workspace, ".git", "worktrees", slice, leaseName);
+  const briefFile = join(workspace, SENT, `${slice}.md`);
+  mkdirSync(join(workspace, SENT), { recursive: true });
+  writeFileSync(briefFile, brief);
+  function readGrant() {
+    const { slice, holder, card, allocationId }: StationAllocation = JSON.parse(readFileSync(leaseFile, "utf8"));
+    return { root: workspace, mode: "station-write", slice, holder, card, allocationId, paths, brief, check } as const;
+  }
+  return { workspace, slice, station, cli, grant: readGrant(), readGrant, leaseFile, briefFile };
 }
 
 // The PRD-002 fixture reads the wire rather than importing the producer's event types.
@@ -252,14 +263,15 @@ test("launcher refusal leaves the command's sentinel untouched", mac, (t) => {
 });
 
 test("jstack refuses reclaim while a real confined command is still running", mac, async (t) => {
-  const { workspace, slice, station, cli, grant } = leased(t);
+  const check = ["/bin/cat", "hold"];
+  const { workspace, slice, station, cli, grant, readGrant } = leased(t, check);
   const host = openHost(grant);
   assert.throws(() => openHost({ ...grant, holder: "someone-else" }), /lease no longer belongs to/);
   assert.throws(() => openHost({ root: station, mode: "workspace-write" }), /station requires a station grant/);
   const { snapshot } = host.read("file.txt");
   host.write("file.txt", "plate\n", snapshot);
   assert.equal(readFileSync(join(workspace, "file.txt"), "utf8"), "main\n");
-  assert.notEqual((await host.run(["/bin/cat", ".git"])).status, 0);
+  await assert.rejects(host.run(["/bin/cat", ".git"]), { code: "check-not-approved" });
 
   const fifo = join(station, "hold");
   assert.equal(spawnSync("/usr/bin/mkfifo", [fifo]).status, 0);
@@ -287,16 +299,16 @@ test("jstack refuses reclaim while a real confined command is still running", ma
   assert.equal(cli(["station", "new", slice, "--holder", "cook-b"]).exit, 0);
   await assert.rejects(host.run(["/usr/bin/true"]), /lease no longer belongs to/);
   assert.throws(() => host.write("file.txt", "old\n", snapshot), /lease no longer belongs to/);
-  assert.equal(openHost({ ...grant, holder: "cook-b" }).read("file.txt").text, "plate\n");
+  const next = readGrant();
+  assert.notEqual(next.allocationId, grant.allocationId);
+  assert.equal(openHost(next).read("file.txt").text, "plate\n");
 });
 
 test("only the exact checked station commit can reach the real jstack pass consumer", mac, async (t) => {
-  const { workspace, slice, station, cli, grant } = leased(t);
+  const check = ["/usr/bin/grep", "-qx", "ready", "file.txt"];
+  const { workspace, slice, station, cli, grant, readGrant } = leased(t, check);
   const hooks = fileURLToPath(new URL("../jstack/git-hooks", import.meta.url));
   git(workspace, "config", "core.hooksPath", hooks);
-  const briefDir = join(workspace, SENT);
-  mkdirSync(briefDir, { recursive: true });
-  writeFileSync(join(briefDir, `${slice}.md`), "Owns: file.txt\n");
   const passDir = join(workspace, EVENTS);
   mkdirSync(passDir);
   const passFile = join(passDir, `${slice}.json`);
@@ -304,8 +316,7 @@ test("only the exact checked station commit can reach the real jstack pass consu
   const commit = (message: string) => cli(["commit", "apply", "--plan", "-"], station, JSON.stringify({ commits: [{ message, paths: ["file.txt"] }] }), {
     COOK_SLICE: slice, COOK_ORCH: join(workspace, ".scratch/orchestration"),
   });
-  const check = ["/usr/bin/grep", "-qx", "ready", "file.txt"];
-  const host = openHost({ ...grant, check });
+  const host = openHost(grant);
   host.write("file.txt", "red\n", host.read("file.txt").snapshot);
   const refused = commit("fix(app): restores UNKNOWN-991");
   assert.equal(refused.errors[0]?.code, "commit-refused");
@@ -319,7 +330,6 @@ test("only the exact checked station commit can reach the real jstack pass consu
   await assert.rejects(host.handIn(redHead), /Hand-in check failed/);
   await assert.rejects(host.handIn(main), /not the current station head/);
   await assert.rejects(host.handIn("pass"), /full commit ID/);
-  await assert.rejects(openHost(grant).handIn(redHead), /authorised check/);
   assert.throws(() => openHost({ root: workspace, mode: "workspace-write" }).write(`${EVENTS}/${slice}.json`, '{"result":"pass"}', null), { code: "file-refused" });
   assert.equal(existsSync(passFile), false);
 
@@ -330,7 +340,7 @@ test("only the exact checked station commit can reach the real jstack pass consu
   assert.equal(cli(["station", "new", slice, "--holder", "cook-b"]).exit, 0);
   await assert.rejects(host.handIn(greenHead), /lease no longer belongs to/);
   assert.equal(existsSync(passFile), false);
-  const next = openHost({ ...grant, holder: "cook-b", check });
+  const next = openHost(readGrant());
   await assert.rejects(next.handIn(greenHead, AbortSignal.abort()), { code: "hand-in-cancelled" });
   assert.equal(existsSync(passFile), false);
   const pass = await next.handIn(greenHead);
@@ -381,15 +391,13 @@ test("the JSONL consumer distinguishes a clean turn from a crash or torn tail", 
 });
 
 test("a coding session plates only after the real jstack commit and protected recheck", { ...mac, timeout: 55_000 }, async t => {
-  const { workspace, slice, station, cli, grant } = leased(t);
+  const check = ["/usr/bin/grep", "-qx", "ready", "file.txt"];
+  const { workspace, slice, station, cli, grant } = leased(t, check);
   const directory = mkdtempSync("/private/tmp/chipolata-station-sessions-");
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const hooks = fileURLToPath(new URL("../jstack/git-hooks", import.meta.url));
   git(workspace, "config", "core.hooksPath", hooks);
-  mkdirSync(join(workspace, SENT), { recursive: true });
-  writeFileSync(join(workspace, SENT, `${slice}.md`), "Owns: file.txt\n");
   const base = git(workspace, "rev-parse", "main");
-  const check = ["/usr/bin/grep", "-qx", "ready", "file.txt"];
   const active = new AbortController();
   const scripted: Provider = async ({ onTool, onText }) => {
     const page = JSON.parse((await onTool("read_file", { path: "file.txt", first: 1, last: 1 })).text);
@@ -403,7 +411,7 @@ test("a coding session plates only after the real jstack commit and protected re
     await live?.login(active.signal);
     const events: SessionRecord[] = [];
     const pass = await runStation({
-      grant: { ...grant, check }, provider: live?.turn ?? scripted, directory, signal: active.signal, maxTokens: 30_000,
+      grant, provider: live?.turn ?? scripted, directory, signal: active.signal, maxTokens: 30_000,
       prompt: "Set the single line in file.txt to ready, using the file edit tool. Run the authorised run_check afterwards. Do not edit any other file.",
       sink: { text() {}, tool() {}, usage() {} }, emit: event => events.push(event),
       commit() {
@@ -435,9 +443,8 @@ test("a station change after its check prevents the cook from requesting a commi
   const directory = join(workspace, "sessions");
   const base = git(workspace, "rev-parse", "main");
   const events: SessionRecord[] = [];
-  const check = ["/usr/bin/grep", "-qx", "main", "file.txt"];
   await assert.rejects(runStation({
-    grant: { ...grant, check }, directory, signal: new AbortController().signal, maxTokens: 30_000,
+    grant, directory, signal: new AbortController().signal, maxTokens: 30_000,
     prompt: "Run the assigned check.", sink: { text() {}, tool() {}, usage() {} },
     emit(event) {
       events.push(event);
@@ -460,11 +467,10 @@ test("cancelling a green station cannot commit or emit a plate", mac, async t =>
   const { workspace, slice, station, grant } = leased(t);
   const directory = join(workspace, "sessions");
   const base = git(workspace, "rev-parse", "main");
-  const check = ["/usr/bin/grep", "-qx", "main", "file.txt"];
   const active = new AbortController();
   const events: SessionRecord[] = [];
   await assert.rejects(runStation({
-    grant: { ...grant, check }, directory, signal: active.signal, maxTokens: 30_000,
+    grant, directory, signal: active.signal, maxTokens: 30_000,
     prompt: "Run the assigned check.", sink: { text() {}, tool() {}, usage() {} }, emit: event => events.push(event),
     async provider({ onTool }) {
       assert.equal(JSON.parse((await onTool("run_check", {})).text).status, 0);
@@ -477,4 +483,97 @@ test("cancelling a green station cannot commit or emit a plate", mac, async t =>
   assert.equal(existsSync(join(workspace, EVENTS, `${slice}.json`)), false);
   assert.equal(git(station, "rev-parse", "HEAD"), base);
   assert.equal(git(workspace, "rev-parse", "main"), base);
+});
+
+test("MCH001 station authority: lease binds Card and allocation, not heartbeat", mac, t => {
+  const { slice, cli, grant, readGrant, leaseFile } = leased(t);
+  assert.match(grant.allocationId, /^[a-f0-9-]{36}$/);
+  assert.equal(grant.card, "CHP-2");
+  const host = openHost(grant);
+  assert.equal(cli(["station", "lease", slice, "--holder", grant.holder]).exit, 0);
+  assert.equal(readGrant().allocationId, grant.allocationId);
+  assert.equal(host.read("file.txt").text, "main\n");
+  assert.throws(() => openHost({ ...grant, allocationId: "" }), /allocation ID/);
+  assert.throws(() => openHost({ ...grant, card: "CHP-1" }), /lease no longer belongs to/);
+  const { allocationId: _, ...legacy } = JSON.parse(readFileSync(leaseFile, "utf8"));
+  writeFileSync(leaseFile, JSON.stringify(legacy));
+  assert.throws(() => openHost(grant), /lease no longer belongs to/);
+});
+
+test("MCH001 station authority: ownership uses the Git gate's exact file and directory examples", mac, t => {
+  const paths = ["notes.md", "allowed/"];
+  const { station, grant } = leased(t, undefined, paths, "Owns: notes.md, allowed/ (the fixtures). Changes stay there.\n");
+  mkdirSync(join(station, "allowed"));
+  writeFileSync(join(station, "notes.md"), "before\n");
+  writeFileSync(join(station, "allowed-other.md"), "sibling\n");
+  const host = openHost(grant);
+  host.write("notes.md", "after\n", host.read("notes.md").snapshot);
+  host.write("allowed/check.md", "clean\n", null);
+  assert.equal(host.read("notes.md").text, "after\n");
+  assert.equal(host.read("allowed/check.md").text, "clean\n");
+  for (const path of ["allowed-other.md", "notes.md/child", "allowed-sibling/new.md"])
+    assert.throws(() => host.write(path, "denied\n", null), { code: "write-out-of-scope" });
+  assert.equal(host.read("allowed-other.md").text, "sibling\n");
+  assert.throws(() => host.write("allowed/AGENTS.md", "denied\n", null), /Protected or invalid/);
+  assert.equal(existsSync(join(station, "allowed/AGENTS.md")), false);
+});
+
+test("MCH001 station authority: alias cannot redirect an owned save", mac, t => {
+  const { station, grant } = leased(t, undefined, ["allowed/"]);
+  mkdirSync(join(station, "allowed"));
+  writeFileSync(join(station, "allowed/Keep.txt"), "keep\n");
+  symlinkSync("../file.txt", join(station, "allowed/link.txt"));
+  const host = openHost(grant);
+  assert.throws(() => host.write("allowed/link.txt", "denied\n", null), /linked path/);
+  assert.equal(host.read("file.txt").text, "main\n");
+  const alias = join(station, "allowed/keep.txt");
+  if (existsSync(alias)) assert.throws(() => host.write("allowed/keep.txt", "denied\n", null), /Aliased workspace path/);
+  assert.equal(host.read("allowed/Keep.txt").text, "keep\n");
+});
+
+test("MCH001 station authority: policy never runs a substitute for the approved check", mac, async t => {
+  const { grant, briefFile, station } = leased(t);
+  assert.throws(() => openHost({ ...grant, check: [] }), /approved station check/);
+  assert.throws(() => openHost({ ...grant, check: ["/usr/bin/nonexistent-chipolata-check"] }), /check executable is unavailable/);
+  assert.throws(() => openHost({ ...grant, paths: ["other.txt"] }), /assigned brief's Owns list/);
+  const check = [...grant.check];
+  const host = openHost({ ...grant, check });
+  check.splice(0, check.length, "/usr/bin/true");
+  await assert.rejects(host.run(check), { code: "check-not-approved" });
+  assert.equal((await host.run(grant.check)).status, 0);
+  const { snapshot } = host.read("file.txt");
+  writeFileSync(briefFile, "Owns: other.txt\n");
+  assert.throws(() => host.write("file.txt", "denied\n", snapshot), /assigned station brief has changed/);
+  await assert.rejects(host.handIn("0".repeat(40)), /assigned station brief has changed/);
+  assert.equal(readFileSync(join(station, "file.txt"), "utf8"), "main\n");
+});
+
+test("MCH001 station authority: revocation at the trusted commit seam blocks stale work", mac, async t => {
+  const { workspace, slice, station, cli, grant, readGrant, leaseFile } = leased(t);
+  const oldHost = openHost(grant);
+  const snapshot = oldHost.read("file.txt").snapshot;
+  const base = git(station, "rev-parse", "HEAD");
+  await assert.rejects(runStation({
+    grant, directory: join(workspace, "sessions"), signal: new AbortController().signal, maxTokens: 30_000,
+    prompt: "Run the assigned check.", sink: { text() {}, tool() {}, usage() {} },
+    emit(event) {
+      if (event.type !== "mutation-start" || event.name !== "commit") return;
+      const release = tryStationLock(workspace, slice);
+      assert.ok(release);
+      try {
+        const old = JSON.parse(readFileSync(leaseFile, "utf8"));
+        writeFileSync(leaseFile, JSON.stringify({ ...old, allocationId: randomUUID() }));
+      } finally { release(); }
+    },
+    async provider({ onTool }) {
+      assert.equal(JSON.parse((await onTool("run_check", {})).text).status, 0);
+    },
+    commit() { assert.fail("The superseded allocation must not commit"); },
+  }), /lease no longer belongs to/);
+  assert.throws(() => oldHost.write("file.txt", "denied\n", snapshot), /lease no longer belongs to/);
+  assert.equal(openHost(readGrant()).read("file.txt").text, "main\n");
+  assert.equal(git(station, "rev-parse", "HEAD"), base);
+  assert.equal(existsSync(join(workspace, EVENTS, `${slice}.json`)), false);
+  assert.equal(cli(["station", "reclaim", slice]).exit, 0);
+  assert.equal(cli(["station", "new", slice, "--holder", grant.holder]).errors[0]?.code, "reclaimed-holder");
 });

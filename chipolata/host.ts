@@ -1,17 +1,19 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createHash, randomUUID } from "node:crypto";
-import { lstatSync, mkdtempSync, opendirSync, readdirSync, realpathSync, rmdirSync } from "node:fs";
+import { accessSync, constants, lstatSync, mkdtempSync, opendirSync, readFileSync, readdirSync, realpathSync, rmdirSync } from "node:fs";
 import { dirname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { beatProtectedLease, stationName, tryStationLock } from "../jstack/cli/station-lock.ts";
+import { beatProtectedLease, stationName, tryStationLock, type StationAllocation } from "../jstack/cli/station-lock.ts";
+import { owns, SENT } from "../jstack/executive-chef/kitchen.ts";
 import { handInCommit, handInPathPattern } from "./hand-in.ts";
 import { Refusal } from "./refusal.ts";
 
 export type Grant =
   | { root: string; mode: "read-only" }
   | { root: string; mode: "workspace-write"; paths?: readonly string[] }
-  | { root: string; mode: "station-write"; slice: string; holder: string; check?: readonly string[] };
+  | (StationAllocation & Readonly<{ root: string; mode: "station-write"; paths: readonly string[];
+      brief: string; check: readonly string[] }>);
 
 export type ProjectRule = Readonly<{ source: string; scope: string; text: string }>;
 
@@ -88,11 +90,52 @@ function admit(grant: Grant) {
   const bun = realpathSync(process.execPath);
   const root = realpathSync(grant.root);
   const writable = grant.mode === "workspace-write" || grant.mode === "station-write";
-  const declaredPaths = grant.mode === "workspace-write" ? grant.paths : undefined;
   if (!writable && grant.mode !== "read-only") throw new Error("Unknown workspace grant");
-  const cook = grant.mode === "station-write" ? { slice: grant.slice, holder: grant.holder } : null;
-  const check = grant.mode === "station-write" && grant.check ? [...grant.check] : undefined;
-  if (cook && (!stationName.test(cook.slice) || !cook.holder.trim())) throw new Error("A valid station and holder are required");
+  const cook = grant.mode === "station-write" ? {
+    slice: grant.slice, holder: grant.holder, card: grant.card, allocationId: grant.allocationId, brief: grant.brief,
+  } : null;
+  const check = grant.mode === "station-write" && Array.isArray(grant.check) ? [...grant.check] : undefined;
+  const declaredPaths = grant.mode === "workspace-write" ? grant.paths :
+    grant.mode === "station-write" && Array.isArray(grant.paths) ? [...grant.paths] : undefined;
+  if (cook && (!stationName.test(cook.slice) || !cook.holder?.trim() || !cook.card?.trim() ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(cook.allocationId)))
+    throw new Error("A valid station, holder, Card and allocation ID are required");
+  // Use the same kitchen brief as the Git gate, never a copy from the cook's workspace.
+  const briefFile = cook && join(root, SENT, `${cook.slice}.md`);
+  const briefBytes = cook && typeof cook.brief === "string" ? Buffer.from(cook.brief) : null;
+  const owned = briefBytes && cook ? owns(cook.brief) : null;
+  if (cook && (!owned?.length || declaredPaths?.length !== owned.length ||
+      !declaredPaths.every((path, i) => path === owned[i])))
+    throw new Error("The station scope must match the assigned brief's Owns list");
+  const commandPath = [dirname(bun), "/usr/bin", "/bin"];
+  function verifyCheck() {
+    const executable = check?.[0];
+    if (typeof executable !== "string" || !executable || executable.startsWith("-") ||
+        !check?.every(arg => typeof arg === "string" && !arg.includes("\0")))
+      throw new Error("An approved station check is required");
+    const candidates = isAbsolute(executable) ? [executable] :
+      executable.includes("/") ? [] : commandPath.map(dir => join(dir, executable));
+    for (const candidate of candidates) {
+      if (!lstatSync(candidate, { throwIfNoEntry: false })) continue;
+      const resolved = realpathSync(candidate);
+      if (resolved !== bun && !within("/usr/bin", resolved) && !within("/bin", resolved)) continue;
+      accessSync(resolved, constants.X_OK);
+      if (lstatSync(resolved).isFile()) return;
+    }
+    throw new Error("The approved station check executable is unavailable");
+  }
+  function verifyAssignment() {
+    if (!cook || !briefFile || !briefBytes) return;
+    try {
+      beatProtectedLease(root, cook);
+      if (realpathSync(briefFile) !== briefFile || !lstatSync(briefFile).isFile() ||
+          !readFileSync(briefFile).equals(briefBytes))
+        throw new Error("The assigned station brief has changed");
+      verifyCheck();
+    } catch (e) {
+      throw Refusal.from(e, "station-authority", "Stop working in this station. Ask jstack for a current assignment.");
+    }
+  }
   const workspace = cook ? join(root, ".stations", cook.slice) : root;
   if (hiddenPath.test(workspace)) throw new Error("Protected paths cannot be workspaces");
   if (cook && realpathSync(join(root, ".git")) !== join(root, ".git"))
@@ -109,11 +152,11 @@ function admit(grant: Grant) {
     const release = tryStationLock(root, cook.slice);
     if (!release) throw new Refusal("station-busy", `Station ${cook.slice} is busy`, "Wait for the active operation to finish before retrying.");
     try {
-      beatProtectedLease(root, cook.slice, cook.holder);
+      verifyAssignment();
       return release;
     } catch (e) {
       release();
-      throw Refusal.from(e, "lease-unavailable", "Stop working in this station. Ask jstack for a current lease.");
+      throw e;
     }
   }
 
@@ -281,15 +324,26 @@ function admit(grant: Grant) {
     }
   }
 
-  const writePaths = declaredPaths?.map(entry => {
-    const subtree = entry.endsWith(sep);
-    const path = subtree ? entry.slice(0, -1) : entry;
-    const stat = lstatSync(filePath(path, true, true), { throwIfNoEntry: false });
-    if (stat && !(subtree ? stat.isDirectory() : stat.isFile()))
-      throw new Error(`Write scope must name a file, or a directory with a trailing slash: ${entry}`);
-    return { path, subtree };
-  });
+  function scopedPaths() {
+    return declaredPaths?.map(entry => {
+      const path = cook ? entry.replace(/^(?:\.?\/)|\/+$/g, "") : entry.endsWith(sep) ? entry.slice(0, -1) : entry;
+      const stat = lstatSync(filePath(path, true, true), { throwIfNoEntry: false });
+      const subtree = entry.endsWith(sep) || !!(cook && stat?.isDirectory());
+      if (stat && !(subtree ? stat.isDirectory() : stat.isFile()))
+        throw new Error(`Write scope must name a file, or a directory with a trailing slash: ${entry}`);
+      return { path, subtree };
+    });
+  }
+  const writePaths = cook ? withAccess(scopedPaths) : scopedPaths();
   withAccess(() => rejectHardLinks(workspace, join(workspace, ".stations")));
+  function sourceSnapshot(paths: readonly string[]) {
+    if (!paths.length || paths.length > 128) throw new Error("Declare between 1 and 128 check paths");
+    for (const path of paths) {
+      if (Buffer.byteLength(path) > 4096) throw new Error("Check path exceeds 4 KiB");
+      if (path !== ".") pathParts(path, false, true);
+    }
+    return fileTool(["check-snapshot", workspace, privatePath], [], JSON.stringify(paths)).toString("ascii");
+  }
   return {
     rulesFor(path: string | undefined, seen: ReadonlySet<string>): ProjectRule[] {
       return withAccess(() => {
@@ -333,14 +387,7 @@ function admit(grant: Grant) {
     },
     /** Compare source state before and after a trusted check; never use tool arguments as roots. */
     checkSnapshot(paths: readonly string[] = ["."]): string {
-      return withAccess(() => {
-        if (!paths.length || paths.length > 128) throw new Error("Declare between 1 and 128 check paths");
-        for (const path of paths) {
-          if (Buffer.byteLength(path) > 4096) throw new Error("Check path exceeds 4 KiB");
-          if (path !== ".") pathParts(path, false, true);
-        }
-        return fileTool(["check-snapshot", workspace, privatePath], [], JSON.stringify(paths)).toString("ascii");
-      });
+      return withAccess(() => sourceSnapshot(paths));
     },
     preflightWrite(relative: string, text: string, snapshot: string): void {
       withAccess(() => {
@@ -359,12 +406,30 @@ function admit(grant: Grant) {
       });
     },
     run(argv: readonly string[], options?: CommandOptions) {
-      return withCommandAccess(() => runAt(argv, workspace, options));
+      return withCommandAccess(() => {
+        if (cook && (!check || argv.length !== check.length || check.some((arg, i) => argv[i] !== arg)))
+          throw new Refusal("check-not-approved", "Only the assigned station check may run", "Use the approved check from the kitchen grant.");
+        return runAt(check ?? argv, workspace, options);
+      });
+    },
+    commitVerified(expectedSnapshot: string | undefined, commit: () => string) {
+      if (!cook) throw new Error("A station grant is required to commit");
+      const release = holdLease();
+      try {
+        if (expectedSnapshot === undefined || sourceSnapshot(["."]) !== expectedSnapshot)
+          throw new Refusal("station-unverified", "The station no longer matches its approved check", "Rerun the approved check before asking the kitchen for a commit.");
+        verifyAssignment();
+        return commit();
+      } finally { release?.(); }
     },
     async handIn(expectedCommit: string, signal?: AbortSignal) {
       if (!cook || !check?.length) throw new Refusal("check-required", "Hand-in requires an assigned station and an authorised check", "Ask jstack to assign the station and its required check.");
       return withCommandAccess(() => handInCommit(root, cook.slice, cook.holder, expectedCommit, check,
-        (argv, cwd) => runAt(argv, cwd, { signal }), signal), "hand-in");
+        async (argv, cwd) => {
+          const result = await runAt(argv, cwd, { signal });
+          verifyAssignment();
+          return result;
+        }, signal), "hand-in");
     },
   };
 }

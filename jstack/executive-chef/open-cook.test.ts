@@ -11,7 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { groupId, nodeId, parseList } from "./canvas.ts";
-import { parsePs } from "./kitchen.ts";
+import { owns, parsePs } from "./kitchen.ts";
 import { kitchenConfig } from "./measure.ts";
 import {
   activeOrders,
@@ -22,7 +22,6 @@ import {
   LOG,
   liveCook,
   merges,
-  owns,
   parseCwds,
   plan,
   START,

@@ -2,7 +2,7 @@
 // Native verbs run the installed jstack binary. This entry also hosts the named Bun commands.
 // CONTRACT.md holds each verb's arguments, envelope and exit codes.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -529,7 +529,7 @@ async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string)
 // lease's mtime, so it never writes back a holder reclaim took.
 const STATIONS = ".stations";
 const MAIN = "main";
-type Lease = { slice: string; holder: string | null; since: string; history: string[]; card?: string };
+type Lease = { slice: string; holder: string | null; since: string; history: string[]; card?: string; readonly allocationId?: string };
 type Station = { slice: string; dir: string; head: string; branch: string | null };
 export type StationArgs = { slice?: string; holder?: string; cwd?: string; card?: string; expectedHead?: string };
 
@@ -825,7 +825,7 @@ export function station(verb: string, a: StationArgs): Envelope {
         throw new StationError(COULD_NOT_RUN, "no-worktree-config", `${rel}: submodule.recurse=false could not be set in its worktree config: ${shallow.stderr.trim()}`, `git -C ${at(root)} config extensions.worktreeConfig true && git -C ${at(dir)} config --worktree submodule.recurse false`);
       const file = leaseFile(dir);
       const previous = readLease(file);
-      writeLease(file, { slice, holder: holder!, since: now(), history: [...(previous?.history ?? []), holder!], card: a.card ?? previous?.card });
+      writeLease(file, { slice, holder: holder!, since: now(), history: [...(previous?.history ?? []), holder!], card: a.card ?? previous?.card, allocationId: randomUUID() });
       const deps = dependencies(root, dir, submodulesOf(dir));
       const data = { ...describe(root, stationsOf(root).find((x) => x.slice === slice)!), dependencies: deps, linked: linkPrivate(root, dir) };
       if (!deps.missing.length) return envelope(name, DONE, data, [], sources);

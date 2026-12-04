@@ -1,19 +1,28 @@
-import { closeSync, openSync, readFileSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readFileSync, realpathSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 export const stationName = /^[A-Za-z0-9][\w.-]*$/;
 export const leaseName = "jstack-lease.json";
 
+export type StationAllocation = Readonly<{ slice: string; card: string; holder: string; allocationId: string }>;
+
 // Unlike station status, protected admission must not execute Git in the worktree.
-export function beatProtectedLease(root: string, slice: string, holder: string) {
+export function beatProtectedLease(root: string, { slice, card, holder, allocationId }: StationAllocation) {
   const gitdir = join(root, ".git", "worktrees", slice);
+  const stationGit = join(root, ".stations", slice, ".git");
+  if (realpathSync(stationGit) !== stationGit || !lstatSync(stationGit).isFile())
+    throw new Error(`Station ${slice} does not match its registered Git worktree`);
   const pointer = readFileSync(join(gitdir, "gitdir"), "utf8").trim();
-  if (resolve(gitdir, pointer) !== join(root, ".stations", slice, ".git"))
+  const back = /^gitdir: (.+)$/.exec(readFileSync(stationGit, "utf8").trim())?.[1];
+  if (resolve(gitdir, pointer) !== stationGit || !back ||
+      resolve(root, ".stations", slice, back) !== gitdir)
     throw new Error(`Station ${slice} does not match its registered Git worktree`);
   const file = join(gitdir, leaseName);
+  if (realpathSync(file) !== file || !lstatSync(file).isFile())
+    throw new Error(`Station ${slice} lease must be a protected regular file`);
   const lease = JSON.parse(readFileSync(file, "utf8"));
-  if (lease.slice !== slice || lease.holder !== holder)
-    throw new Error(`Station ${slice} lease no longer belongs to ${holder}`);
+  if (!allocationId || lease.slice !== slice || lease.holder !== holder || lease.card !== card || lease.allocationId !== allocationId)
+    throw new Error(`Station ${slice} lease no longer belongs to ${holder} for this Card and allocation`);
   const now = new Date();
   utimesSync(file, now, now);
 }
