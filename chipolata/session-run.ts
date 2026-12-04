@@ -100,7 +100,7 @@ export function sessionRun(journal: Session, emit?: (event: SessionRecord) => vo
             sink.tool(event);
           },
           usage(next) {
-            record({ type: "usage", contextTokens: next.contextTokens, totalTokens: next.totalTokens });
+            record({ type: "usage", contextTokens: next.contextTokens, totalTokens: next.totalTokens, apiPriceMicrousd: next.apiPriceMicrousd });
             if (maxTokens !== undefined && next.totalTokens >= maxTokens)
               budget.abort(new Refusal("token-budget", "Reported Codex usage reached the unattended token threshold", "Review the saved output before starting another request."));
             sink.usage(next);

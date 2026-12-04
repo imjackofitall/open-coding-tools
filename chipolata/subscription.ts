@@ -4,11 +4,12 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { OperationFailure, Refusal } from "./refusal.ts";
-import type { Provider } from "./turn.ts";
+import type { Meter, Provider } from "./turn.ts";
 
 export type Subscription = {
   login(signal: AbortSignal, showUrl?: (url: string) => void | Promise<void>): Promise<void>;
   admitUnattended(maxTokens: number, signal: AbortSignal): Promise<void>;
+  admitCook(signal: AbortSignal): Promise<void>;
   turn: Provider;
   readonly signedIn: boolean;
   steer(text: string, accepted: () => void): Promise<void>;
@@ -19,6 +20,8 @@ const version = "0.172.0";
 const rpcMs = 5_000;
 const lineLimit = 1024 * 1024;
 const historyLimit = 64 * 1024;
+export const cookCutoffMicrousd = 5_000_000;
+const pricedModel = "gpt-6.2-sol";
 const authHosts = { "auth.openai.com": true, "chatgpt.com": true };
 const install = `Put the official Codex CLI ${version} on the launch PATH, outside the workspace.`;
 const reconnect = "Use /auth to start a new ChatGPT connection.";
@@ -27,6 +30,10 @@ const protocol = () => new Refusal("codex-protocol", "Codex returned an invalid 
 const unsafe = () => new Refusal("codex-isolation", "Codex did not start an isolated thread", "Review the local Codex installation and configuration before retrying.");
 const cancelled = () => new Refusal("codex-cancelled", "Codex request cancelled", "Review any completed edits before retrying.");
 const timingOut = (reason: string) => new OperationFailure("codex-timeout", reason, "Review any saved edits before sending a follow-up.");
+const unpricedCook = () => new Refusal("codex-cook-model", "The approved cook model or its standard rate is unavailable",
+  "Check the model and standard service tier available through the ChatGPT subscription.");
+const unmeteredCook = () => new Refusal("codex-cook-usage", "Codex did not report usable priced usage for the cook",
+  "Review completed edits and check the Codex usage report before starting another cook.");
 
 // Keep these app-server overrides aligned with the pinned CLI's temporary_structured_request.rs.
 const isolatedConfig = {
@@ -148,7 +155,8 @@ function mailbox() {
 
 export async function openSubscription(workspace: string, onSettings?: (settings: {
   model: string; reasoningEffort: string | null; serviceTier: string | null;
-}) => void): Promise<Subscription> {
+}) => void, cook?: { model: string }): Promise<Subscription> {
+  const cookModel = cook?.model.replace(/^openai-codex\//u, "");
   let directory: string;
   let profile: string;
   let executable: string;
@@ -195,6 +203,8 @@ export async function openSubscription(workspace: string, onSettings?: (settings
   let busy = false;
   let totalTokens = 0;
   let apiPriceMicrousd: number | null | undefined;
+  let cookAdmitted = false;
+  let cookFailure: Refusal | undefined;
   let steerTarget: { threadId: string; expectedTurnId: string } | undefined;
   let steering: Promise<void> | undefined;
   let thread: {
@@ -426,44 +436,66 @@ export async function openSubscription(workspace: string, onSettings?: (settings
     }
   }
 
-  async function admitUnattended(maxTokens: number, signal: AbortSignal): Promise<void> {
+  async function admit(maxTokens: number | undefined, signal: AbortSignal): Promise<void> {
     if (signal.aborted) throw cancelled();
     if (!authenticated) throw new Refusal("codex-login", "Sign in with ChatGPT before checking subscription limits", reconnect);
-    if (!tokenCount(maxTokens) || maxTokens === 0)
+    if (maxTokens !== undefined && (!tokenCount(maxTokens) || maxTokens === 0))
       throw new Refusal("token-budget", "Unattended requests need a positive token threshold", "Use --max-tokens N.");
+    if (maxTokens === undefined && cookModel !== pricedModel) throw unpricedCook();
     enter();
-    let usage: Data;
+    if (maxTokens === undefined) cookAdmitted = false;
     try {
-      usage = await until(request("account/rateLimits/read", { excludeResetCreditDetails: true }), signal);
+      let usage: Data;
+      try {
+        usage = await until(request("account/rateLimits/read", { excludeResetCreditDetails: true }), signal);
+      } catch (error) {
+        if (error instanceof Refusal && error.code === "codex-rpc")
+          throw new Refusal("codex-budget-unknown", "Could not read ChatGPT subscription limits",
+            "Check your ChatGPT sign-in and Codex usage before retrying.");
+        throw error;
+      }
+      if (signal.aborted) throw cancelled();
+      const limits = record(record(usage.rateLimitsByLimitId)?.codex) ?? record(usage.rateLimits);
+      const reached = limits?.rateLimitReachedType;
+      if (limits?.spendControlReached === true || reached === "workspace_owner_credits_depleted" ||
+          reached === "workspace_member_credits_depleted" || reached === "workspace_owner_usage_limit_reached" ||
+          reached === "workspace_member_usage_limit_reached")
+        throw new Refusal("codex-budget-exhausted", "ChatGPT reported an exhausted Codex budget",
+          "Review Codex usage in ChatGPT or ask your workspace owner about limits and credits.");
+      if (reached === "rate_limit_reached")
+        throw new Refusal("codex-budget-rate-limit", "ChatGPT reported a Codex rate limit",
+          "Check the reset time in Codex usage and wait for the rate limit to reset.");
+
+      // Rounded percentages and credits cannot prove a hard remaining token allowance.
+      if (maxTokens !== undefined)
+        throw new Refusal("codex-budget-unknown", `ChatGPT did not confirm capacity for ${maxTokens} tokens`,
+          "Use Chipolata interactively if you want to supervise usage.");
+      if (usage.ordinaryUsageAllowed !== true || !limits || reached != null)
+        throw new Refusal("codex-budget-unknown", "ChatGPT did not confirm Codex usage is available",
+          "Check your ChatGPT sign-in and Codex usage before retrying.");
+
+      const cursors = new Set<string>();
+      let cursor: string | undefined;
+      for (;;) {
+        const models = await until(request("model/list", { includeHidden: false, cursor }), signal);
+        if (signal.aborted) throw cancelled();
+        if (Array.isArray(models.data) && models.data.some(model => record(model)?.model === cookModel)) break;
+        if (!identifier(models.nextCursor) || cursors.has(models.nextCursor)) throw unpricedCook();
+        cursor = models.nextCursor;
+        cursors.add(cursor);
+      }
+      cookAdmitted = true;
     } catch (error) {
       if (signal.aborted) {
         const failure = cancelled();
         void stop(failure);
         throw failure;
       }
-      if (error instanceof Refusal && error.code === "codex-rpc")
-        throw new Refusal("codex-budget-unknown", "Could not read ChatGPT subscription limits",
-          "Check your ChatGPT sign-in and Codex usage before retrying.");
+      if (error instanceof Refusal && error.code === "codex-rpc") throw unpricedCook();
       throw error;
     } finally {
       busy = false;
     }
-    if (signal.aborted) throw cancelled();
-
-    const limits = record(record(usage.rateLimitsByLimitId)?.codex) ?? record(usage.rateLimits);
-    const reached = limits?.rateLimitReachedType;
-    if (limits?.spendControlReached === true || reached === "workspace_owner_credits_depleted" ||
-        reached === "workspace_member_credits_depleted" || reached === "workspace_owner_usage_limit_reached" ||
-        reached === "workspace_member_usage_limit_reached")
-      throw new Refusal("codex-budget-exhausted", "ChatGPT reported an exhausted Codex budget",
-        "Review Codex usage in ChatGPT or ask your workspace owner about limits and credits.");
-    if (reached === "rate_limit_reached")
-      throw new Refusal("codex-budget-rate-limit", "ChatGPT reported a Codex rate limit",
-        "Check the reset time in Codex usage and wait for the rate limit to reset.");
-
-    // App Server 0.172.0 reports rounded usage percentages and credits, not remaining tokens.
-    throw new Refusal("codex-budget-unknown", `ChatGPT did not confirm capacity for ${maxTokens} tokens`,
-      "Use Chipolata interactively if you want to supervise usage.");
   }
 
   async function steer(text: string, accepted: () => void) {
@@ -487,6 +519,9 @@ export async function openSubscription(workspace: string, onSettings?: (settings
   const turn: Provider = async ({ prompt, instructions, projectRules, reloadProjectRules, history, tools, signal, onText, onUsage, onTool }) => {
     if (signal.aborted) throw cancelled();
     if (!authenticated) throw new Refusal("codex-login", "Sign in with ChatGPT before sending a prompt", reconnect);
+    if (cookFailure) throw cookFailure;
+    if (cook && !cookAdmitted)
+      throw new Refusal("codex-cook-admission", "The cook has not passed subscription admission", "Admit the cook before sending a prompt.");
     enter();
     const timeout = AbortSignal.timeout(120_000);
     const active = AbortSignal.any([signal, timeout, ended.signal]);
@@ -497,6 +532,26 @@ export async function openSubscription(workspace: string, onSettings?: (settings
     let turnId: string | undefined;
     let terminal = false;
     let toolWork: Promise<{ text: string; success: boolean }> | undefined;
+    const previousTokens = totalTokens;
+    let metered = false;
+    function revoke(failure: Refusal) {
+      cookFailure = failure;
+      if (thread && turnId && !terminal && !ended.signal.aborted)
+        void request("turn/interrupt", { threadId: thread.id, turnId }, 1_500).catch(() => {});
+      void stop(failure);
+      return failure;
+    }
+    function observe(params: Data) {
+      let meter: Meter;
+      try { meter = updateUsage(params); }
+      catch { revoke(unmeteredCook()); return; }
+      if (meter.apiPriceMicrousd === undefined) { revoke(unmeteredCook()); return; }
+      metered = meter.totalTokens > previousTokens;
+      if (meter.apiPriceMicrousd >= cookCutoffMicrousd)
+        revoke(new Refusal("codex-cook-cutoff", "The cook reached the US$5 reported API-equivalent usage stop",
+          "Review completed edits before starting another cook. This is not a ChatGPT charge or a hard cost cap."));
+      onUsage(meter);
+    }
     try {
       const replace = thread && (thread.replace || thread.instructions !== instructions ||
         thread.tools !== tools && JSON.stringify(thread.tools) !== JSON.stringify(tools));
@@ -512,6 +567,7 @@ export async function openSubscription(workspace: string, onSettings?: (settings
         active.throwIfAborted();
         const started = await request("thread/start", {
           approvalPolicy: "never", sandbox: "read-only", ephemeral: true, modelProvider: "openai",
+          ...(cook ? { model: cookModel, serviceTier: "default" } : {}),
           environments: [], runtimeWorkspaceRoots: [], selectedCapabilityRoots: [],
           dynamicTools: tools, baseInstructions: `${instructions}\n\nThis Codex connection is signed in with a ChatGPT subscription. Sign-in is separate from workspace write access.`, config: isolatedConfig,
         });
@@ -521,13 +577,14 @@ export async function openSubscription(workspace: string, onSettings?: (settings
             started.approvalPolicy !== "never" || sandbox?.type !== "readOnly" || sandbox.networkAccess !== false ||
             !empty(started.runtimeWorkspaceRoots) || !empty(started.instructionSources) || started.modelProvider !== "openai") throw unsafe();
         const { model, reasoningEffort, serviceTier } = started;
+        // On the pinned App Server, unset tier and explicit "default" both send no tier override.
+        const standardPricing = model === pricedModel && (serviceTier === null || serviceTier === "default");
+        if (cook && (!standardPricing || model !== cookModel)) throw revoke(unpricedCook());
         if (onSettings) {
           if (!identifier(model) || reasoningEffort !== null && !identifier(reasoningEffort) ||
               serviceTier !== null && !identifier(serviceTier)) throw protocol();
           onSettings({ model, reasoningEffort, serviceTier });
         }
-        // On the pinned App Server, unset tier and explicit "default" both send no tier override.
-        const standardPricing = model === "gpt-6.2-sol" && (serviceTier === null || serviceTier === "default");
         thread = { id: info.id, instructions, tools, fresh: true, replace: false, totalTokens: 0,
           standardPricing, inputTokens: 0, outputTokens: 0 };
         if (replace) onUsage({ contextTokens: null, totalTokens, ...(apiPriceMicrousd != null ? { apiPriceMicrousd } : {}) });
@@ -540,10 +597,25 @@ export async function openSubscription(workspace: string, onSettings?: (settings
       if (seed && Buffer.byteLength(seed) > historyLimit)
         throw new Refusal("codex-context", "Prior conversation exceeded the history size limit", "Start a new conversation with a shorter request.");
       active.throwIfAborted();
+      // Observe usage on receipt, even while the host is awaiting a tool result.
+      const earlyUsage: Event[] | undefined = cook ? [] : undefined;
+      let earlyUsageBytes = 0;
       receive = event => {
         if (event.params.threadId !== threadId || (event.id === undefined
           ? event.method !== "item/agentMessage/delta" && event.method !== "thread/tokenUsage/updated" && event.method !== "turn/completed"
           : event.method !== "item/tool/call")) return false;
+        if (earlyUsage && event.method === "thread/tokenUsage/updated") {
+          if (!identifier(event.params.turnId)) {
+            revoke(unmeteredCook());
+            return true;
+          }
+          if (turnId === undefined) {
+            earlyUsageBytes += event.bytes;
+            if (earlyUsage.length === 64 || earlyUsageBytes > 2 * lineLimit) throw protocol();
+            earlyUsage.push(event);
+          } else if (event.params.turnId === turnId) observe(event.params);
+          return true;
+        }
         events.push(event);
         return true;
       };
@@ -561,6 +633,13 @@ export async function openSubscription(workspace: string, onSettings?: (settings
       const startedTurn = record(result.turn);
       if (!identifier(startedTurn?.id)) throw protocol();
       turnId = startedTurn.id;
+      if (earlyUsage) {
+        for (const event of earlyUsage) {
+          if (cookFailure) break;
+          if (event.params.turnId === turnId) observe(event.params);
+        }
+        earlyUsage.length = 0;
+      }
       active.throwIfAborted();
       steerTarget = { threadId, expectedTurnId: turnId };
 
@@ -571,7 +650,10 @@ export async function openSubscription(workspace: string, onSettings?: (settings
           if (completed?.id !== turnId) continue;
           if (completed.status !== "completed" && completed.status !== "failed" && completed.status !== "interrupted") throw protocol();
           terminal = true;
-          if (completed.status === "completed") return;
+          if (completed.status === "completed") {
+            if (cook && !metered) throw revoke(unmeteredCook());
+            return;
+          }
           switch (record(completed.error)?.codexErrorInfo) {
             case "unauthorized": {
               const failure = new Refusal("codex-auth", "Codex could not authenticate the ChatGPT connection", reconnect);
@@ -634,6 +716,11 @@ export async function openSubscription(workspace: string, onSettings?: (settings
         }
       }
       if (toolWork) await toolWork.catch(() => {});
+      if (cookFailure) throw cookFailure;
+      if (cook && turnId && !metered) {
+        const failure = revoke(unmeteredCook());
+        if (!signal.aborted && !terminal) throw failure;
+      }
       if (signal.aborted) throw cancelled();
       if (interruptFailure) throw interruptFailure;
       if (error === timeout.reason) throw timingOut("Codex did not complete the turn in time.");
@@ -657,5 +744,8 @@ export async function openSubscription(workspace: string, onSettings?: (settings
     await stop();
     throw error;
   }
-  return { login, admitUnattended, turn, steer, get signedIn() { return authenticated && !ended.signal.aborted; }, close: () => stop() };
+  return {
+    login, admitUnattended: (maxTokens, signal) => admit(maxTokens, signal), admitCook: signal => admit(undefined, signal),
+    turn, steer, get signedIn() { return authenticated && !ended.signal.aborted; }, close: () => stop(),
+  };
 }

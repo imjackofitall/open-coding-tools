@@ -16,7 +16,7 @@ export type SessionEvent =
   | { type: "text"; text: string }
   | { type: "tool"; name: string; path?: string; success?: boolean; status?: number; code?: string;
       check?: string; log?: LogReference; reason?: string; next?: string }
-  | { type: "usage"; contextTokens: number | null; totalTokens: number }
+  | { type: "usage"; contextTokens: number | null; totalTokens: number; apiPriceMicrousd?: number }
   | { type: "outcome"; status: "completed" | "refused" | "failed" | "cancelled"; code?: string; verification?: "passed" | "failed" | "not run" }
   | { type: "mutation-start"; id: string; name: string; path?: string }
   | { type: "mutation-end"; id: string; status: "completed" | "refused" | "failed" }
@@ -159,7 +159,8 @@ const fields = {
     status: optional(integer), code: optional(tag), check: optional(text), reason: optional(text), next: optional(text),
     log: optional(isLog),
   },
-  usage: { contextTokens: (value): value is number | null => value === null || tokens(value), totalTokens: tokens },
+  usage: { contextTokens: (value): value is number | null => value === null || tokens(value), totalTokens: tokens,
+    apiPriceMicrousd: optional(tokens) },
   outcome: {
     status: oneOf("completed", "refused", "failed", "cancelled"), code: optional(tag),
     verification: optional(oneOf("passed", "failed", "not run")),

@@ -5,6 +5,7 @@ import { delimiter, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileViews } from "./files.ts";
 import { openHost } from "./host.ts";
+import { Refusal } from "./refusal.ts";
 import { openSubscription, type Subscription } from "./subscription.ts";
 import { codingSession, type Meter, type Provider } from "./turn.ts";
 
@@ -28,6 +29,8 @@ const budgetCodes = {
 type Mode = "chatgpt" | "spoofed-url" | "api-account" | "unsafe-thread" | "interrupt" | "unconfirmed-interrupt"
   | "rollover" | "rollover-overflow" | "unknown-window" | "reactive-rule" | "reactive-repeat" | "reactive-unconfirmed" | "reactive-rollover"
   | "rollover-price" | "rollover-price-unknown-tier" | "rollover-price-no-breakdown"
+  | "cook-retry" | "cook-over" | "cook-malformed" | "cook-missing" | "cook-cancel" | "cook-model-unavailable" | "cook-tier-unpriced"
+  | "cook-missing-later" | "cook-pending"
   | keyof typeof failureCodes | keyof typeof budgetCodes;
 function fixture(t: TestContext, mode: Mode = "chatgpt", saved = false) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "chipolata-subscription-test-"));
@@ -35,6 +38,7 @@ function fixture(t: TestContext, mode: Mode = "chatgpt", saved = false) {
   const bin = join(root, "bin");
   const link = join(root, "outside-link");
   const log = join(root, "transcript.jsonl");
+  const toolStarted = join(root, "tool-started");
   const script = join(root, "server.cjs");
   const quote = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
   mkdirSync(workspace);
@@ -64,7 +68,7 @@ function fixture(t: TestContext, mode: Mode = "chatgpt", saved = false) {
   });
 
   writeFileSync(script, `
-const { appendFileSync, statSync } = require('node:fs');
+const { appendFileSync, existsSync, statSync, watch } = require('node:fs');
 const { createInterface } = require('node:readline');
 const mode = ${JSON.stringify(mode)};
 const failures = ${JSON.stringify(failureCodes)};
@@ -129,19 +133,43 @@ createInterface({ input: process.stdin }).on('line', line => {
       break;
     }
     case 'config/read': reply({ config: { mcp_servers: {} }, origins: {}, layers: null }); break;
+    case 'model/list': reply({ data: mode === 'cook-model-unavailable' ? [] : [{ id: 'gpt-6.2-sol', model: 'gpt-6.2-sol' }],
+      nextCursor: null }); break;
     case 'thread/start':
       threadId = 'thread-' + ++threadCount;
       reply({ thread: { id: threadId, cwd, environments: [], ephemeral: true }, cwd,
-        model: mode.startsWith('rollover-price') ? 'gpt-6.2-sol' : 'fixture-default',
+        model: mode.startsWith('rollover-price') ? 'gpt-6.2-sol' : params.model ?? 'fixture-default',
         modelProvider: 'openai', approvalPolicy: 'never', approvalsReviewer: 'user',
         runtimeWorkspaceRoots: [], instructionSources: [], disabledPluginIds: [],
-        serviceTier: mode === 'rollover-price-unknown-tier' && threadCount === 1 ? 'priority' : threadCount === 2 ? 'default' : null,
+        serviceTier: (mode === 'rollover-price-unknown-tier' && threadCount === 1 || mode === 'cook-tier-unpriced')
+          ? 'priority' : threadCount === 2 ? 'default' : null,
         activePermissionProfile: null, reasoningEffort: null, multiAgentMode: 'explicitRequestOnly',
         sandbox: { type: 'readOnly', networkAccess: mode === 'unsafe-thread' } });
       break;
     case 'thread/unsubscribe': reply({ status: 'unsubscribed' }); break;
     case 'turn/start': {
       const turnId = 'turn-' + ++count;
+      if (mode.startsWith('cook-')) {
+        const total = mode === 'cook-over' ? 1250001 : mode === 'cook-retry' ? count === 1 ? 1249999 : 1 : 12;
+        const report = total => notification('thread/tokenUsage/updated', { threadId, turnId,
+          tokenUsage: { last: tokens(Math.min(total, 800)), modelContextWindow: 1000, total: mode === 'cook-malformed'
+            ? { totalTokens: total } : { ...tokens(total), inputTokens: total, outputTokens: 0 } } });
+        const usage = report(total);
+        const started = { id, result: { turn: turn(turnId, 'inProgress') } };
+        if (mode === 'cook-retry' && count === 1) send(usage, started, usage, dynamic('abort-tool', turnId, 'abort-tool'));
+        else if (mode === 'cook-cancel') send(started, usage, delta(turnId, 'working'));
+        else if (mode === 'cook-pending') {
+          const ready = watch(${JSON.stringify(root)}, { persistent: false }, () => {
+            if (!existsSync(${JSON.stringify(toolStarted)})) return;
+            ready.close();
+            send(report(1250000), dynamic('never-dispatched', turnId, 'never-dispatched'), complete(turnId));
+          });
+          send(started, usage, dynamic('pending', turnId, 'pending'));
+        }
+        else send(started, ...(mode === 'cook-missing' || mode === 'cook-missing-later' && count > 1 ? [] : [usage]),
+          ...(mode === 'cook-over' ? [dynamic('never-dispatched', turnId, 'never-dispatched')] : []), complete(turnId));
+        break;
+      }
       if (mode.startsWith('rollover') || mode === 'unknown-window') {
         const last = [700, 800, 40, 45][count - 1];
         const total = (threadCount === 1 ? [1000, 1800, 1840, 1885] : [0, 0, 40, 85])[count - 1];
@@ -190,7 +218,8 @@ createInterface({ input: process.stdin }).on('line', line => {
       break;
     }
     case 'turn/interrupt':
-      if (mode === 'interrupt' || mode === 'reactive-rule' || mode === 'reactive-repeat' || mode === 'reactive-rollover')
+      if (mode === 'interrupt' || mode === 'reactive-rule' || mode === 'reactive-repeat' || mode === 'reactive-rollover' ||
+          mode === 'cook-retry' || mode === 'cook-cancel')
         send({ id, result: {} }, complete(params.turnId, 'interrupted'));
       else send({ id, error: { code: -32603, message: 'do not print raw server failure' } });
       break;
@@ -209,7 +238,10 @@ createInterface({ input: process.stdin }).on('line', line => {
 `);
   return {
     workspace, bin, profile,
-    async connect(onSettings?: Parameters<typeof openSubscription>[1]) { return subscription = await openSubscription(workspace, onSettings); },
+    async connect(onSettings?: Parameters<typeof openSubscription>[1], cook?: Parameters<typeof openSubscription>[2]) {
+      return subscription = await openSubscription(workspace, onSettings, cook);
+    },
+    startTool() { writeFileSync(toolStarted, ""); },
     messages() { return readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line)); },
   };
 }
@@ -270,6 +302,128 @@ for (const mode of ["budget-unknown", "budget-rounded", "budget-unavailable", "b
     ]);
   });
 }
+
+for (const [mode, code, model = "gpt-6.2-sol"] of [
+  ["chatgpt", "codex-cook-model", "fixture-default"],
+  ["cook-model-unavailable", "codex-cook-model"],
+  ["cook-tier-unpriced", "codex-cook-model"],
+  ["budget-unavailable", "codex-budget-unknown"],
+  ["budget-exhausted", "codex-budget-exhausted"],
+  ["budget-rate-limit", "codex-budget-rate-limit"],
+] as const) {
+  test(`managed cook refuses ${mode} before generation`, { timeout: 3000 }, async t => {
+    const server = fixture(t, mode, true);
+    const client = await server.connect(undefined, { model });
+    await client.login(signal);
+    await assert.rejects(async () => {
+      await client.admitCook(signal);
+      await client.turn(task);
+    }, { code });
+    await client.close();
+    assert.equal(server.messages().filter(({ method }) => method === "turn/start").length, 0);
+  });
+}
+
+test("MCH001 unattended admission: retries", { timeout: 3000 }, async t => {
+  const server = fixture(t, "cook-retry", true);
+  const client = await server.connect(undefined, { model: "openai-codex/gpt-6.2-sol" });
+  await client.login(signal);
+  await assert.rejects(client.turn(task), { code: "codex-cook-admission" });
+  await client.admitCook(signal);
+  const prices: number[] = [];
+  const abortTool = new Refusal("rule-protected-policy", "Protected policy", "Do not change the protected policy.");
+  const request = { ...task, onUsage({ apiPriceMicrousd }: Meter) {
+    if (apiPriceMicrousd !== undefined) prices.push(apiPriceMicrousd);
+  }, async onTool() { throw abortTool; } };
+  await assert.rejects(client.turn(request), error => error === abortTool);
+  await assert.rejects(client.turn(request), { code: "codex-cook-cutoff" });
+  await assert.rejects(client.turn(request), { code: "codex-cook-cutoff" });
+  await client.close();
+  assert.deepEqual(prices, [4_999_996, 4_999_996, 4_999_996, 5_000_000]);
+  const trace = server.messages();
+  assert.deepEqual(trace.filter(({ method }) => method === "turn/start").map(({ params }) => params.threadId),
+    ["thread-1", "thread-2"]);
+  assert.equal(trace.filter(({ method }) => method === "turn/interrupt").length, 2);
+});
+
+test("MCH001 unattended admission: revoked", { timeout: 3000 }, async t => {
+  const server = fixture(t, "cook-over", true);
+  const client = await server.connect(undefined, { model: "gpt-6.2-sol" });
+  await client.login(signal);
+  await client.admitCook(signal);
+  const prices: Array<number | undefined> = [];
+  let tools = 0;
+  const request = { ...task, onUsage({ apiPriceMicrousd }: Meter) { prices.push(apiPriceMicrousd); },
+    async onTool() { tools++; return result; } };
+  await assert.rejects(client.turn(request), { code: "codex-cook-cutoff" });
+  await assert.rejects(client.turn(request), { code: "codex-cook-cutoff" });
+  await client.close();
+  assert.deepEqual(prices, [5_000_004]);
+  assert.equal(tools, 0);
+  assert.equal(server.messages().filter(({ method }) => method === "turn/start").length, 1);
+  assert.equal(server.messages().filter(({ method }) => method === "turn/interrupt").length, 1);
+});
+
+test("MCH001 unattended admission: revoked before the request sends no turn", { timeout: 3000 }, async t => {
+  const server = fixture(t, "cook-over", true);
+  const client = await server.connect(undefined, { model: "gpt-6.2-sol" });
+  await client.login(signal);
+  await client.admitCook(signal);
+  await assert.rejects(client.turn({ ...task, signal: AbortSignal.abort() }), { code: "codex-cancelled" });
+  await client.close();
+  assert.equal(server.messages().filter(({ method }) => method === "turn/start").length, 0);
+});
+
+test("a cutoff report prevents returning an in-flight tool result", { timeout: 3000 }, async t => {
+  const server = fixture(t, "cook-pending", true);
+  const client = await server.connect(undefined, { model: "gpt-6.2-sol" });
+  await client.login(signal);
+  await client.admitCook(signal);
+  const toolDone = Promise.withResolvers<typeof result>();
+  t.signal.addEventListener("abort", () => toolDone.resolve(result), { once: true });
+  let tools = 0;
+  await assert.rejects(client.turn({ ...task, signal: t.signal,
+    onUsage({ apiPriceMicrousd }) { if (apiPriceMicrousd === 5_000_000) toolDone.resolve(result); },
+    onTool() {
+      tools++;
+      server.startTool();
+      return toolDone.promise;
+    },
+  }), { code: "codex-cook-cutoff" });
+  await client.close();
+  assert.equal(tools, 1);
+  assert.ok(server.messages().every(({ id }) => id !== "pending"));
+});
+
+for (const mode of ["cook-missing", "cook-malformed", "cook-cancel"] as const) {
+  test(`managed ${mode} cannot complete the turn`, { timeout: 3000 }, async t => {
+    const server = fixture(t, mode, true);
+    const client = await server.connect(undefined, { model: "gpt-6.2-sol" });
+    await client.login(signal);
+    await client.admitCook(signal);
+    const controller = new AbortController();
+    const code = mode === "cook-cancel" ? "codex-cancelled" : "codex-cook-usage";
+    await assert.rejects(client.turn({ ...task, signal: controller.signal, onText() { controller.abort(); } }), { code });
+    if (mode !== "cook-cancel") await assert.rejects(client.turn(task), { code });
+    await client.close();
+    assert.equal(server.messages().filter(({ method }) => method === "turn/start").length, 1);
+  });
+}
+
+test("a below-cutoff cook can complete only turns with fresh priced usage", { timeout: 3000 }, async t => {
+  const server = fixture(t, "cook-missing-later", true);
+  const client = await server.connect(undefined, { model: "gpt-6.2-sol" });
+  await client.login(signal);
+  await client.admitCook(signal);
+  const prices: Array<number | undefined> = [];
+  const request = { ...task, onUsage({ apiPriceMicrousd }: Meter) { prices.push(apiPriceMicrousd); } };
+  await client.turn(request);
+  await assert.rejects(client.turn(request), { code: "codex-cook-usage" });
+  await assert.rejects(client.turn(request), { code: "codex-cook-usage" });
+  await client.close();
+  assert.deepEqual(prices, [48]);
+  assert.equal(server.messages().filter(({ method }) => method === "turn/start").length, 2);
+});
 
 test("a linked credential file is not opened by Codex", { timeout: 3000 }, async t => {
   const server = fixture(t);
