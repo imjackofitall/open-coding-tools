@@ -108,9 +108,19 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const [find, setFind] = useState("");
   const [query, setQuery] = useState("");
   const [resultsOpen, setResultsOpen] = useState(false);
+  useEffect(() => {
+    if (!resultsOpen) return;
+    // Touch can blur the input before its result receives a click.
+    const outside = (e: PointerEvent) => {
+      if (!searchForm.current?.contains(e.target as Node)) setResultsOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [resultsOpen]);
   const lanes = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const searchForm = useRef<HTMLFormElement>(null);
   const opener = useRef<HTMLElement>(null);
   const parents = useRef<string[]>([]);
   const returned = useRef<string>(null);
@@ -362,8 +372,17 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
         <form
           className="board-group"
           role="search"
+          ref={searchForm}
           onFocus={() => setResultsOpen(true)}
-          onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setResultsOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            if (e.target === field.current) {
+              if (find) search("", true);
+              else field.current?.blur();
+            } else field.current?.focus();
+            setResultsOpen(false);
+          }}
           onSubmit={(e) => {
             e.preventDefault();
             const [found, next] = results ?? [];
@@ -383,7 +402,6 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
               aria-keyshortcuts="/"
               value={find}
               onChange={(e) => (setResultsOpen(true), search(e.target.value))}
-              onKeyDown={(e) => e.key === "Escape" && (find ? search("", true) : e.currentTarget.blur())}
               placeholder="Search board"
               autoComplete="off"
               spellCheck={false}
@@ -1008,9 +1026,7 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid, back, decision, 
           </fieldset>
         ) : (
           <>
-            {c.kind ? <div className="board-body board-report"><Markdown remarkPlugins={[remarkGfm]} components={{
-              img: ({ node: _node, ...image }) => <img {...image} loading="lazy" referrerPolicy="no-referrer" />,
-            }}>{c.body}</Markdown></div> : <CardBrief body={c.body} />}
+            {!c.kind && <CardBrief body={c.body} />}
             <section className="board-sheet-verification">
               <h3>Done when</h3>
               {c.acceptance.length ? <Verification c={c} runs={runs} chef={chef} act={act} /> : (
@@ -1030,7 +1046,12 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid, back, decision, 
                 <AddCheck act={act} chef={chef} />
               </fieldset>
             </section>
-            {!c.kind && <CardDescription body={c.body} />}
+            {c.kind ? <details className="board-reading-disclosure board-description">
+              <summary>Read full description</summary>
+              <div className="board-body board-report"><Markdown remarkPlugins={[remarkGfm]} components={{
+                img: ({ node: _node, ...image }) => <img {...image} loading="lazy" referrerPolicy="no-referrer" />,
+              }}>{c.body}</Markdown></div>
+            </details> : <CardDescription body={c.body} />}
             <details className="board-reading-disclosure board-properties">
               <summary>Card properties</summary>
               <p className="board-meta board-sheet-meta">

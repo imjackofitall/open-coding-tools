@@ -90,6 +90,38 @@ test("BOARD-14 the open column picker is drawn above the card's scrolling detail
   }
 });
 
+test("tile column choices receive pointer input on a short phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 576 });
+  await page.goto("/#board");
+  await page.getByRole("group", { name: "Kanban columns" }).getByRole("button", { name: /^Review/ }).click();
+  const tile = page.locator('[data-id="X-1"]');
+  const column = tile.getByRole("button", { name: /Move to column/ });
+  await column.click();
+  await expect(tile.getByRole("menuitemradio")).toHaveCount(5);
+  const ideas = tile.getByRole("menuitemradio", { name: /^Ideas/ });
+  await ideas.scrollIntoViewIfNeeded();
+  expect(await ideas.evaluate((option) => {
+    const { x, y, width, height } = option.getBoundingClientRect();
+    return option.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(column).toBeFocused();
+});
+
+test("Bug and Security reports leave the checks visible before the full description", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const id of ["X-2", "X-3"]) {
+    await page.goto(`/#board/${id}`);
+    const card = page.getByRole("dialog");
+    await expect(card.getByRole("heading", { name: "Done when" })).toBeInViewport();
+    await expect(card.getByRole("heading", { name: "Issue", exact: true })).toBeHidden();
+    await card.getByText("Read full description", { exact: true }).click();
+    await expect(card.getByRole("heading", { name: "Issue", exact: true })).toBeVisible();
+    await expect(card.getByRole("heading", { name: "Proposed fix", exact: true })).toBeVisible();
+    await expect(card.getByRole("img", { name: "Report screenshot" })).toBeVisible();
+  }
+});
+
 test("the rail and phone drawer share configured shortcuts and old Health links open Overview", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 540 });
   await page.goto("/#health");
@@ -162,6 +194,24 @@ test("Tab reaches a collapsed Verify check and Enter opens its evidence", async 
   await expect(first).toHaveAttribute("aria-expanded", "true");
 });
 
+test("phone Verify opens on the filters and fits a long card title", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/#verify");
+  const card = page.getByRole("combobox", { name: "Card", exact: true });
+  await expect(card).toBeInViewport({ ratio: 1 });
+  const pane = page.locator('main[data-module="verify"] .scroll-pane-body');
+  const edges = await pane.evaluate((el) => ({
+    top: el.scrollTop, wider: el.scrollWidth > el.clientWidth, right: el.getBoundingClientRect().right,
+  }));
+  expect(edges.top).toBe(0);
+  expect(edges.wider).toBe(false);
+  const box = (await card.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(edges.right);
+  await card.selectOption("X-1");
+  await expect(page.getByRole("button", { name: /X-1.*The same check/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /X-2.*The same check/ })).toBeHidden();
+});
+
 test("the Menu shows one title and copies its ID without leaving the modal", async ({ page, context, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(baseURL!).origin });
@@ -215,6 +265,18 @@ test("phone command bar keeps the search between actions and board controls", as
   expect(positions[1]).toBeLessThan(positions[2]!);
   expect(positions.slice(2, 5)).toEqual(Array(3).fill(positions[2]));
   expect(positions[4]).toBeLessThan(positions[5]!);
+  const search = toolbar.getByRole("searchbox");
+  await search.fill("X-1");
+  const results = page.getByRole("list", { name: "Search results" });
+  await expect(results).toBeVisible();
+  const done = toolbar.getByRole("button", { name: /^Done/ });
+  const next = (await done.getAttribute("aria-pressed")) === "true" ? "false" : "true";
+  await done.click();
+  await expect(done).toHaveAttribute("aria-pressed", next);
+  await expect(results).toBeHidden();
+  await search.click();
+  await results.getByRole("link", { name: /Task 1/ }).click();
+  await expect(page.getByRole("dialog", { name: "Task 1" })).toBeVisible();
 });
 
 test("BOARD-13 View choices apply without closing the options on an inside click", async ({ page }) => {

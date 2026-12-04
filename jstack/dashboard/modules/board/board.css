@@ -39,8 +39,7 @@
 
 /* A menu: its choices drop under the button. */
 .dash .board-menu { position: relative; display: inline-flex; }
-/* Placed against the window by the view (its top and left), so no scrolling lane clips it. */
-.dash .board-pop { position: fixed; z-index: 20; display: grid; align-content: start; min-width: 9rem; padding: .3rem; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
+.dash .board-pop:popover-open { position: fixed; inset: auto; margin: 0; display: grid; align-content: start; min-width: 9rem; padding: .3rem; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
 :root[data-scheme="sketchbook"] .dash .board-pop { background: var(--paper); border: 1.4px solid var(--ink); border-radius: 12px 10px 13px 11px; box-shadow: 3px 3px 0 color-mix(in srgb, var(--ink) 22%, transparent); }
 .dash .board-pop button { padding: .35rem .6rem; border: 0; border-radius: 6px; background: none; font: 500 .86rem var(--font); color: var(--primary); text-align: left; cursor: pointer; white-space: nowrap; }
 :root[data-scheme="sketchbook"] .dash .board-pop button { font: 14px var(--body); color: var(--ink); }
@@ -81,7 +80,8 @@
   .dash .board-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; padding: .65rem; }
   .dash .board-command-title { grid-column: 1; grid-row: 1; }
   .dash .board-bar .board-group[aria-label="Make"] { grid-column: 2 / -1; grid-row: 1; border: 0; padding: 0; }
-  .dash .board-bar .board-group[role="search"] { grid-column: 1 / -1; grid-row: 2; }
+  .dash .board-bar .board-group[role="search"] { position: static; grid-column: 1 / -1; grid-row: 2; }
+  .dash .board-bar .board-results { inset-inline: .65rem; width: auto; }
   .dash .board-bar .board-group[role="search"] kbd, .dash .board-bar .board-count { display: none; }
   .dash .board-bar :is(.board-find, .board-tool) { min-height: 2.75rem; }
   .dash .board-bar .board-tool { padding-inline: .45rem; }

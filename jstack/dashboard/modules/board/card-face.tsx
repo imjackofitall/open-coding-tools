@@ -78,7 +78,7 @@ export function CardFace({ c, runs, parent, current, tab, compact, live, decisio
   </li>;
 }
 /** A menu button: its list of choices opens under it. Escape, a choice, a click elsewhere or a scroll closes it.
- *  The list is placed against the window, so a lane that scrolls on its own never clips it. */
+ *  The list uses the top layer so neither scrolling lanes nor other cards clip it. */
 export function Menu<T extends string>({
   label,
   value,
@@ -90,6 +90,7 @@ export function Menu<T extends string>({
   const [at, setAt] = useState<CSSProperties | null>(null);
   const open = at !== null;
   const box = useRef<HTMLSpanElement>(null);
+  const popup = useRef<HTMLSpanElement>(null);
   const anchor = useRef<DOMRect | null>(null);
   const setOpen = (on: boolean) => {
     const r = box.current?.getBoundingClientRect();
@@ -110,7 +111,9 @@ export function Menu<T extends string>({
       if (!r || r.top !== anchor.current?.top || r.left !== anchor.current?.left) setAt(null);
     };
     const resized = () => setAt(null);
-    box.current?.querySelector<HTMLButtonElement>(".board-pop button")?.focus({ preventScroll: true });
+    const menu = popup.current!;
+    if (!menu.matches(":popover-open")) menu.showPopover();
+    menu.querySelector("button")?.focus({ preventScroll: true });
     addEventListener("pointerdown", away);
     addEventListener("scroll", moved, true);
     addEventListener("resize", resized);
@@ -144,7 +147,7 @@ export function Menu<T extends string>({
         )}
       </button>
       {open && (
-        <span className="board-pop" role="menu" aria-label={label} style={at ?? undefined}>
+        <span ref={popup} popover="manual" className="board-pop" role="menu" aria-label={label} style={at ?? undefined}>
           {options.map((o) => (
             <button key={o.value} type="button" role={value === undefined ? "menuitem" : "menuitemradio"} aria-checked={value === undefined ? undefined : o.value === value} aria-disabled={o.reason ? true : undefined} onClick={() => {
               if (o.reason) return;
