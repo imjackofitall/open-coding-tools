@@ -1,3 +1,5 @@
+/// <reference types="next/image-types/global" />
+
 import Image from "next/image";
 import { mascot, provider } from "@open-coding-tools/design/kit/agents.ts";
 import chipolata from "@open-coding-tools/design/kit/chipolata.svg";
