@@ -15,7 +15,7 @@ is for cards whose development is complete and whose checks remain. Approve the 
 
 - **Command bar:** Search (`/`), Filters, View, Done, History and New card. Done is visible on a first visit.
   A search can open a completed Card without turning its column back on. Display choices are saved per browser.
-- **Waiting on you:** Wide Kanban shows a compact decision list with the title, action and ID. Only the list
+- **Waiting on you:** Wide Kanban groups decisions by action and shows full titles with IDs. Only the list
   scrolls within the rail. Narrow layouts show one decision at a time. Both open the same Card or Menu.
 - **Kanban and List:** View switches between them. On a phone, the column selector sits above Waiting on you.
   Long lists scroll inside the workspace, with a position bar; the command bar and navigation stay put.

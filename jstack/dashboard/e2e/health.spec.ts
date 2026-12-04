@@ -266,10 +266,15 @@ test("wide Waiting on you opens decisions from a list that scrolls inside the ra
   await page.goto("/#board");
   const waiting = page.getByRole("region", { name: /^Waiting on you/ });
   const list = waiting.getByRole("region", { name: "Pending decisions" });
-  const menu = list.getByRole("link", { name: /Choose how to route audio.*Approve implementation plan.*MEX002/ });
-  const card = list.getByRole("link", { name: /Task 2:.*1 check to sign off.*X-2/ });
+  const menu = list.getByRole("list", { name: "Approve implementation plans" }).getByRole("link", { name: /Choose how to route audio.*MEX002/ });
+  const checks = list.getByRole("list", { name: "Sign off checks" });
+  const card = checks.getByRole("link", { name: /Task 2:.*X-2/ });
   await expect(menu).toBeInViewport();
   await expect(card).toBeInViewport();
+  await expect(list.getByRole("heading", { name: "Sign off checks" })).toHaveCount(1);
+  await expect(checks.getByRole("link")).toHaveCount(2);
+  const titleFits = await card.getByText(/^Task 2:/).evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth);
+  expect(titleFits).toBe(true);
   await expect(waiting.getByRole("button")).toHaveCount(0);
   await menu.press("Enter");
   const menuDialog = page.getByRole("dialog", { name: "Choose how to route audio" });
@@ -283,7 +288,7 @@ test("wide Waiting on you opens decisions from a list that scrolls inside the ra
   await list.hover();
   await page.mouse.wheel(0, 300);
   await expect.poll(() => list.evaluate((pane) => pane.scrollTop)).toBeGreaterThan(0);
-  await expect(waiting.getByRole("heading")).toBeInViewport({ ratio: 1 });
+  await expect(waiting.getByRole("heading", { name: /^Waiting on you/ })).toBeInViewport({ ratio: 1 });
   expect(await page.getByRole("region", { name: "Board workspace" }).evaluate((pane) => pane.scrollTop)).toBe(0);
   await card.click();
   await expect(page.getByRole("dialog", { name: /^Task 2:/ }).getByRole("heading", { name: "Done when" })).toBeVisible();

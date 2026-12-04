@@ -66,6 +66,7 @@ const NONE: Record<Status, string> = {
   review: "Nothing to check.",
   done: "Nothing done yet.",
 };
+const DECISION_GROUPS = ["Mark Done", "Sign off checks", "Review suggested checks", "Answer suggestions", "Approve ideas", "Refine or approve"];
 const FIND = "dash.board.find";
 const MENU_SCOPE = "dash.board.menu";
 const NO_MENU = "-";
@@ -328,9 +329,18 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const menuApprovals = menuItems.filter(menuNeedsApproval);
   const shownMenus = prefs.needs ? menuApprovals : menuItems;
   const asks = [
-    ...menuApprovals.map((menu) => ({ id: menu.id, title: menu.title, action: "Approve implementation plan", menu, card: undefined })),
-    ...waitingOnYou(shown, runs).map((card) => ({ id: card.id, title: card.title, action: asksOf(card, runs).map((a) => a.what).join(" · "), card, menu: undefined })),
+    ...menuApprovals.map((menu) => ({ id: menu.id, title: menu.title, action: "Approve implementation plan", group: "Approve implementation plans", menu, card: undefined })),
+    ...waitingOnYou(shown, runs).map((card) => {
+      const pending = asksOf(card, runs);
+      return { id: card.id, title: card.title, action: pending.map((a) => a.what).join(" · "), group: DECISION_GROUPS[pending[0]!.rank]!, card, menu: undefined };
+    }),
   ];
+  const groups = new Map<string, typeof asks>();
+  if (prefs.view === "board") for (const item of asks) {
+    const group = groups.get(item.group);
+    if (group) group.push(item);
+    else groups.set(item.group, [item]);
+  }
   const lanesShown = STATUSES.filter((st) => st !== "done" || prefs.done);
   const doneCount = cards.filter((card) => card.status === "done" && !card.archived).length +
     work.items.filter((menu) => menu.lane === "done").length;
@@ -497,19 +507,22 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
                 <h2 id="board-waiting"><Hand aria-hidden size={18} /> Waiting on you <span className="count">{asks.length}</span></h2>
                 {prefs.view === "board" && asks.length > 0 && (
                   <ScrollPane className="board-decision-list" label="Pending decisions">
-                    <ul role="list">{asks.map(({ id, title, action }) => (
-                      <li key={id}>
-                        <a href={itemHref(id)} aria-current={id === selectedId || undefined} onClick={(e) => {
-                          if (!plain(e) || e.shiftKey) return;
-                          e.preventDefault();
-                          show(id, e.currentTarget, true);
-                        }}>
-                          <span className="board-title" title={title}>{title}</span>
-                          <span className="board-decision-word">{action}</span>
-                          <code className="board-id">{id}</code>
-                        </a>
-                      </li>
-                    ))}</ul>
+                    {[...groups].map(([group, items]) => (
+                      <section key={group}>
+                        <h3>{group}</h3>
+                        <ul role="list" aria-label={group}>{items.map(({ id, title }) => (
+                          <li key={id}>
+                            <a href={itemHref(id)} aria-current={id === selectedId || undefined} onClick={(e) => {
+                              if (!plain(e) || e.shiftKey) return;
+                              e.preventDefault();
+                              show(id, e.currentTarget, true);
+                            }}>
+                              <span className="board-title">{title}</span><span className="board-decision-id">{id}</span>
+                            </a>
+                          </li>
+                        ))}</ul>
+                      </section>
+                    ))}
                   </ScrollPane>
                 )}
                 <DecisionQueue items={asks}>{(item) => item.card ? face(item.card, true, item.action) : item.menu && <MenuTile item={item.menu} tab
