@@ -137,6 +137,7 @@ test("Tab reaches a collapsed Verify check and Enter opens its evidence", async 
 });
 
 test("the Menu shows one title and copies its ID without leaving the modal", async ({ page, context, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(baseURL!).origin });
   await page.goto("/#board/MEX001");
   const title = "Share patches as files";
@@ -147,6 +148,7 @@ test("the Menu shows one title and copies its ID without leaving the modal", asy
   await expect(dialog.getByRole("heading", { name: title })).toHaveCount(0);
   await expect(document.getByRole("button", { name: /Copy menu ID/ })).toHaveCount(0);
   await expect(document.getByText("Approved", { exact: true }).first()).toBeVisible();
+  await expect(document.getByRole("tab", { name: "Description, approved" })).toBeInViewport();
   await copy.press("Enter");
   await expect(dialog.getByRole("status")).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("MEX001");

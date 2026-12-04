@@ -18,6 +18,11 @@ const security = {
 const embedControls = `<style>
 body > header.top,
 body > main > .doc-meta > .doc-meta-line > :is(.menu-id, .sep:has(+ .menu-id), .menu-id:first-child + .sep) { display: none; }
+@media (max-width: 40rem) {
+  body > main { margin: 1rem auto 2rem; padding-inline: .85rem; }
+  :root[data-scheme] body > main > h1 { font-size: clamp(1.45rem, 6vw, 2rem); line-height: 1.12; }
+  :root[data-scheme] body > main > .lede { font-size: 1rem; line-height: 1.4; margin-bottom: 1rem; }
+}
 [data-menu-position] { position: fixed; inset: auto .25rem 0; width: calc(100% - .5rem); height: 4px; border: 0; z-index: 5; accent-color: var(--accent, currentColor); pointer-events: none; }
 </style><script>
 addEventListener("DOMContentLoaded", () => {
