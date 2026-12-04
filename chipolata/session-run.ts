@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Refusal } from "./refusal.ts";
 import type { SessionEvent, SessionRecord, openSession } from "./session-store.ts";
-import type { codingSession, TurnSink } from "./turn.ts";
+import type { codingSession, TaskPlan, TurnSink } from "./turn.ts";
 
 export type Session = ReturnType<typeof openSession>;
 export const promptLimit = 12_000;
@@ -74,7 +74,7 @@ export function sessionRun(journal: Session, emit?: (event: SessionRecord) => vo
       record({ type: "mutation-end", id, status: "completed" });
       return result;
     },
-    async turn(ask: ReturnType<typeof codingSession>, prompt: string, signal: AbortSignal, sink: TurnSink, maxTokens?: number, continuation = false) {
+    async turn(ask: ReturnType<typeof codingSession>, prompt: string, signal: AbortSignal, sink: TurnSink, maxTokens?: number, continuation = false, plan?: TaskPlan) {
       if (!prompt.trim() || Buffer.byteLength(prompt) > promptLimit)
         throw new Refusal("prompt-size", "A task must be non-empty and at most 12 KiB", "Submit one smaller task.");
       record({ type: "prompt", text: prompt, ...(continuation ? { continuation: true } : {}) });
@@ -106,7 +106,7 @@ export function sessionRun(journal: Session, emit?: (event: SessionRecord) => vo
               budget.abort(new Refusal("token-budget", "Reported Codex usage reached the unattended token threshold", "Review the saved output before starting another request."));
             sink.usage(next);
           },
-        });
+        }, plan);
         signal.throwIfAborted();
         flush();
         if (maxTokens !== undefined && budget.signal.aborted) throw budget.signal.reason;

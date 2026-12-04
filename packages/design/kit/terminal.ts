@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 export type SketchbookTerminalPalette = {
-  paper: string; paperDeep: string; ink: string; inkOnPastel: string; strongInk: string; rail: string;
+  paper: string; paperShade: string; paperDeep: string; ink: string; inkOnPastel: string; strongInk: string; rail: string;
   mint: string; lilac: string; sky: string; rose: string;
 };
 
@@ -19,6 +19,7 @@ export function sketchbookDark(): SketchbookTerminalPalette {
 
   return {
     paper: rgb(dark, "paper"),
+    paperShade: rgb(dark, "paper-shade"),
     paperDeep: rgb(dark, "paper-deep"),
     ink: rgb(dark, "ink-soft"),
     inkOnPastel: rgb(docs, "ink-on-pastel"),

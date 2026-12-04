@@ -38,10 +38,13 @@ By default the current directory is read-only. Use `--workspace DIR` to choose a
 
 Use `--review` with `--allow-write` to preview a patch to two to four existing files. Chipolata proposes the full diff without writing. Use `/apply` to check every file and apply the patch, or `/discard` to clear it. If a write stops partway through, completed edits stay in place.
 
-Use `/job <objective>` to let Chipolata continue the same objective after a recoverable stop, up to three turns total.
+Use `/job <objective>` to let Chipolata continue the same objective across up to three tool-budget attempts. The checklist carries over between attempts.
+
+For multi-step tasks, Chipolata pins a checklist just above the composer and updates it as work finishes. The next item is highlighted. Short panes show a compact preview; `/todo` prints the full list. Chipolata is reminded once if she tries to finish with items open. If work is still open after the reminder, she reports it instead of marking the task complete. A checklist does not grant access or replace verification. A new task or restarted session starts a new list.
+
 When there is room, a two-row Chipolata walks at the right of the status bar while Codex works, sits when Ready, and sleeps after 30 seconds idle. Typing wakes her. `REDUCE_MOTION=1` keeps the artwork and the working dots still.
 
-The footer is the only place that shows current activity and cancellation. It switches to **Needs you** when sign-in is waiting for your browser. The composer stays empty while work is running. The footer shows the context token count and, when the model window is known, the percentage of that window used, rounded to a whole percent.
+The footer is the only place that shows current activity and cancellation. It switches to **Needs you** when sign-in is waiting for your browser. The composer stays empty while work is running. Once a turn starts, the footer shows the model reported by Codex. It also shows the context token count and, when the model window is known, the percentage used.
 
 The wheel and Page Up or Page Down scroll only the chat. The header, composer and status stay put. Drag over visible chat to select text; releasing copies it to the clipboard in terminals that allow OSC 52.
 

@@ -17,7 +17,7 @@ import { cancelHint, cancelKey, statusLines, terminalScreen, type Activity, type
 import { sessionMetrics, sessionRun, type Session } from "./session-run.ts";
 import { inspectSession, openSession, type SessionRecord } from "./session-store.ts";
 import { hasSavedSubscription, openSubscription, type Subscription } from "./subscription.ts";
-import { codingSession, type Meter, type ProposedEdit, type TurnSink } from "./turn.ts";
+import { codingSession, type Meter, type ProposedEdit, type TaskPlan, type TurnSink } from "./turn.ts";
 
 declare const Bun: {
   spawn(options: { cmd: string[]; stdout: "ignore"; stderr: "ignore"; signal: AbortSignal }): { exited: Promise<number> };
@@ -33,6 +33,7 @@ const commands = [
   ["/discard", "", "Discard the pending proposal"],
   ["/run", "COMMAND", `Run a confined command; ${cancelKey} cancels it`],
   ["/job", "TASK", "Run a supervised task for up to three turns"],
+  ["/todo", "", "Show the latest task checklist"],
   ["/auth", "", "Sign in to Codex with your ChatGPT subscription"],
   ["/log", "[ID STREAM FIRST LAST]", "Open the latest check log or a line range"],
   ["/rules", "[PATH]", "Show active project rules and their scopes"],
@@ -136,8 +137,9 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   let subscription: Subscription | undefined;
   let ask: ReturnType<typeof codingSession> | undefined;
   let meter: Meter | undefined;
-  const turn: ReturnType<typeof codingSession> = async (prompt, signal, sink) =>
-    (ask ?? await connect(signal))(prompt, signal, sink);
+  let model: string | undefined;
+  const turn: ReturnType<typeof codingSession> = async (prompt, signal, sink, plan) =>
+    (ask ?? await connect(signal))(prompt, signal, sink, plan);
   if (request) {
     const controller = new AbortController();
     const interrupt = () => controller.abort();
@@ -190,6 +192,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   let isClosed = false;
   let draft: Draft | undefined;
   let proposal: readonly ProposedEdit[] | undefined;
+  let latestPlan: TaskPlan = { items: [] };
   let command: { controller: AbortController; activity: "Running" | "Signing in" | "Working"; edits?: Map<string, LineDelta> } | undefined;
   let pending: Promise<void> | undefined;
   let shownActivity: Activity | undefined;
@@ -241,7 +244,10 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   }
 
   async function connect(signal: AbortSignal, showUrl?: (url: string) => Promise<void>) {
-    const connection = await openSubscription(workspace);
+    const connection = await openSubscription(workspace, ({ model: name }) => {
+      model = printable(name).replace(/\s+/g, " ").trim();
+      if (!request && screen) refresh();
+    });
     try {
       await connection.login(signal, showUrl);
       if (request) await connection.admitUnattended(request.bound, signal);
@@ -261,6 +267,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     ask = undefined;
     if (meter) session.record({ type: "usage", contextTokens: null, totalTokens: 0 });
     meter = undefined;
+    model = undefined;
     const previous = subscription;
     subscription = undefined;
     present({ title: "Connect ChatGPT", detail: "Checking sign-in…", tone: "sky" });
@@ -289,7 +296,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
 
   function showStatus(activity: Activity) {
     shownActivity = activity;
-    write(`${statusLines(activity, access, stdout.columns || 80, false, meter).join("\n")}\n`);
+    write(`${statusLines(activity, access, stdout.columns || 80, false, meter, model).join("\n")}\n`);
   }
 
   function diffRows({ removed, added }: FileChange, limit = 12) {
@@ -393,7 +400,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     if (screen) {
       const input = command ? "" : composer!.line.replaceAll("\t", " ");
       screen.draw(activity, input, command ? 0 : composer!.cursor, activity === "Ready" ? matches(input) : [], meter, notice,
-        activity === "Working" ? trail[trailIndex] + (animateTrail ? ".".repeat(1 + trailTick % 3) : "...") : undefined);
+        activity === "Working" ? trail[trailIndex] + (animateTrail ? ".".repeat(1 + trailTick % 3) : "...") : undefined, latestPlan.items, model);
     } else {
       if (shownActivity !== activity) showStatus(activity);
       if (!command) rl?.prompt();
@@ -467,10 +474,12 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       report(new Refusal("model-unavailable", "No model connected", "Type /auth to connect Codex, or /help for offline commands."));
       return;
     }
+    const plan: TaskPlan = { items: [] };
+    latestPlan = plan;
     start(async signal => {
       for (let attempt = 1; ; attempt++) {
         try {
-          await session.turn(turn, text, signal, turnSink, undefined, attempt > 1);
+          await session.turn(turn, text, signal, turnSink, undefined, attempt > 1, plan);
           break;
         } catch (error) {
           if (!job || signal.aborted || !(error instanceof Refusal) || error.code !== "turn-tool-limit") throw error;
@@ -484,13 +493,26 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     }, "Working");
   }
 
+  function showTodos(items: TaskPlan["items"], reminder = false) {
+    const done = items.filter(item => item.done).length;
+    write(items.length ? `${reminder ? "Todo reminder" : "Todo"} · ${done}/${items.length} done\n` +
+      items.map(item => `  ${item.done ? "✓" : "○"} ${printable(item.task)}`).join("\n") + "\n" : "No checklist for the latest task.\n");
+  }
+
   const turnSink: TurnSink = {
     text: delta => write(printable(delta), "reply"),
     usage(next) { meter = next; if (screen) refresh(); },
     tool(result) {
       if (!screen) write("\n");
       if (result.refusal) report(result.refusal, result.name === "rules");
-      else if (result.sources) {
+      else if (result.todos) {
+        const reminder = result.name === "todo_reminder";
+        if (!screen) showTodos(result.todos, reminder);
+        else {
+          if (reminder) write("Todo reminder: review the open items before finishing.\n", "tool");
+          refresh();
+        }
+      } else if (result.sources) {
         for (const { source } of result.sources)
           fileLabel("Loaded", source, result.path ? ` for ${result.path}.` : " for this workspace.");
       } else if (result.status !== undefined) {
@@ -563,8 +585,12 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
           if (!arg) throw new Refusal("job-syntax", "/job needs a task", "Use /job TASK.");
           submitTask(arg, true);
           break;
+        case "/todo":
+          if (arg) throw new Refusal("todo-command-syntax", "/todo takes no arguments", "Use /todo on its own.");
+          showTodos(latestPlan.items);
+          break;
         case "/status":
-          if (screen) write(`${statusLines(undefined, access, stdout.columns, false, meter).join("\n")}\n`);
+          if (screen) write(`${statusLines(undefined, access, stdout.columns, false, meter, model).join("\n")}\n`);
           else showStatus("Ready");
           break;
         case "/session":

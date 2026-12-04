@@ -348,3 +348,28 @@ test("a seventeenth tool call cannot mutate the workspace", mac, async t => {
     error => error instanceof Refusal && error.code === "turn-tool-limit");
   assert.throws(() => readFileSync(join(root, "over-limit")), { code: "ENOENT" });
 });
+
+test("a todo reminder resumes only the original checklist and can finish the remaining work", mac, async t => {
+  const { files, root } = workspace(t);
+  const items = [{ task: "Create the example", done: false }, { task: "Read back the saved example", done: false }];
+  const objective = "Create example.txt, then read it back";
+  const provider: Provider = async ({ prompt, onTool }) => {
+    if (prompt === objective) {
+      result(await onTool("update_todos", { items }));
+      result(await onTool("create_file", { path: "example.txt", text: "dog\n" }));
+      result(await onTool("update_todos", { items: [{ ...items[0], done: true }, items[1]] }));
+      return;
+    }
+    assert.ok(prompt.includes(objective));
+    assert.ok(prompt.includes('"task":"Create the example","done":true'));
+    assert.ok(prompt.includes('"task":"Read back the saved example","done":false'));
+    const dropped = result(await onTool("update_todos", { items: [{ ...items[0], done: true }] }), false);
+    assert.equal(dropped.code, "todo-scope");
+    const read = result(await onTool("read_file", { path: "example.txt", first: 1, last: 1 }));
+    assert.equal(read.lines[0].text, "dog\n");
+    result(await onTool("update_todos", { items: items.map(item => ({ ...item, done: true })) }));
+  };
+  const status = await codingSession(provider, files, { write: true })(objective, new AbortController().signal, sink);
+  assert.equal(status, "not run", "a completed checklist is not check evidence");
+  assert.equal(readFileSync(join(root, "example.txt"), "utf8"), "dog\n");
+});

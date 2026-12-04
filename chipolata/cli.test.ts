@@ -424,10 +424,24 @@ for await (const line of createInterface({input: process.stdin})) {
       assert.deepEqual(params.environments, []);
       reply(id, {thread:{id:threadId, path:null, ephemeral:true, environments:[]}, model:"test-codex", modelProvider:"openai",
         cwd:process.cwd(), approvalPolicy:"never", sandbox:{type:"readOnly", networkAccess:false},
-        runtimeWorkspaceRoots:[], instructionSources:[]});
+        runtimeWorkspaceRoots:[], instructionSources:[], reasoningEffort:null, serviceTier:null});
       break;
     case "turn/start":
       assert.equal(params.threadId, threadId);
+      if (params.input[0].text === "Inspect the release prerequisites") {
+        reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
+        reviewTool("todo-open", "update_todos", {items:[
+          {task:"Inspect the changelog",done:false}, {task:"Confirm the release date",done:false}
+        ]});
+        break;
+      }
+      if (params.input[0].text.startsWith("Some checklist items are still open.")) {
+        const turnId = "todo-reminder";
+        reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
+        emitText(turnId, "I need the release date from you.");
+        notify("turn/completed", {threadId,turn:{id:turnId,status:"completed",items:[],error:null}});
+        break;
+      }
       if (params.input[0].text === "Stage a two-file edit") {
         reply(id, {turn:{id:turnId,status:"inProgress",items:[],error:null}});
         for (const path of reviewPaths) reviewTool("review-" + path, "read_file", {path,first:1,last:1});
@@ -511,6 +525,11 @@ for await (const line of createInterface({input: process.stdin})) {
       reply(id, {status:"unsubscribed"});
       break;
     case undefined: {
+      if (id === "todo-open") {
+        assert.equal(result.success, true);
+        notify("turn/completed", {threadId,turn:{id:turnId,status:"completed",items:[],error:null}});
+        break;
+      }
       if (reviewPaths.some(path => id === "review-" + path)) {
         assert.equal(result.success, true);
         const {path, tag} = JSON.parse(result.contentItems[0].text);
@@ -603,6 +622,7 @@ test("/auth opens ChatGPT and the terminal shows tool results and working messag
   await app.see("Page saved.");
   await app.see("Context: 33 (3%)  ∑ Tokens: 55");
   await app.see("● Ready");
+  await app.see("Model: test-codex");
   await app.capture("reply");
   assert.equal(readFileSync(join(workspace, "index.html"), "utf8"), html);
   const readyAt = app.raw().lastIndexOf("● Ready");
@@ -778,6 +798,35 @@ test("reviewed multi-file edits", mac, async t => {
     assert.deepEqual(await app.closed, [0, null]);
   }
 });
+
+test("an unfinished checklist gets one reminder and stays visible after the task stops", mac, async t => {
+  const { home, env } = headlessProfile(t);
+  const app = terminal(t, fixture(t), { home, bin: env.PATH.split(":")[0] });
+  await app.see("▎ ");
+  app.send("Inspect the release prerequisites\r");
+  await app.see(/╭─+╮/);
+  await app.see("Checklist · 0/2 done");
+  await app.see(/╰─+╯/);
+  await app.see("Todo reminder: review the open items");
+  await app.see("I need the release date from you.");
+  await app.see("Refused [todo-open]");
+  await app.see("● Ready");
+  await app.see("Model: test-codex");
+  app.narrow(46, 10);
+  await app.see(/Checklist · 0\/2 done.*Inspect the/);
+  await app.see("▎ ");
+  await app.see("● Ready");
+  app.narrow(100, 28);
+  await app.see("› Inspect the changelog");
+  await app.see("○ Confirm the release date");
+  app.send("/todo\r");
+  await app.see("Todo · 0/2 done");
+  await app.see("○ Inspect the changelog");
+  await app.see("○ Confirm the release date");
+  app.send("/quit\r");
+  assert.deepEqual(await app.closed, [0, null]);
+});
+
 test("supervised job", mac, async t => {
   const { home, env } = headlessProfile(t);
   const bin = env.PATH.split(":")[0]!;
