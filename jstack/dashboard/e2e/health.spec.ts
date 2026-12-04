@@ -190,3 +190,29 @@ test("phone command bar keeps the search between actions and board controls", as
   expect(positions.slice(2, 5)).toEqual(Array(3).fill(positions[2]));
   expect(positions[4]).toBeLessThan(positions[5]!);
 });
+
+test("BOARD-13 View choices apply without closing the options on an inside click", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#board");
+  const toolbar = page.getByRole("toolbar");
+  const view = toolbar.getByText("View", { exact: true });
+  await view.click();
+  const layout = toolbar.getByRole("button", { name: /^Layout:/ });
+  await layout.click();
+  const options = toolbar.getByRole("menu", { name: "Layout" });
+  await expect(options).toBeInViewport();
+  const y = (await options.boundingBox())!.y;
+  expect(Math.abs(y - (await layout.boundingBox())!.y)).toBeLessThan(80);
+  await options.getByRole("menuitemradio", { name: "List", exact: true }).click();
+  await expect(layout).toHaveAccessibleName("Layout: List");
+  await expect(page.getByRole("list", { name: "Menus, cards and slices" })).toBeVisible();
+  const compact = toolbar.getByRole("button", { name: "Compact" });
+  await compact.click();
+  await expect(compact).toHaveAttribute("aria-pressed", "true");
+  await layout.press("Enter");
+  await options.getByRole("menuitemradio", { name: "Kanban" }).press("Enter");
+  await expect(layout).toHaveAccessibleName("Layout: Kanban");
+  await layout.press("Escape");
+  await expect(layout).toBeHidden();
+  await expect(view).toBeFocused();
+});

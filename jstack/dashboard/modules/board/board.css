@@ -54,7 +54,7 @@
 .dash .board-command-title { font: 800 1.5rem/1.15 var(--display, var(--font)); margin-right: .25rem; }
 .dash .board-options { position: relative; }
 .dash .board-options summary { list-style: none; cursor: pointer; }
-.dash .board-options-body { position: absolute; z-index: 1; inset: calc(100% + .4rem) auto auto 0; display: flex; flex-wrap: wrap; gap: .35rem; padding: .5rem; width: min(15rem, calc(100vw - 2rem)); background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
+.dash .board-options-body { --options-width: min(15rem, calc(100vw - 2rem)); position: absolute; z-index: 1; inset: calc(100% + .4rem) auto auto 0; display: flex; flex-wrap: wrap; gap: .35rem; padding: .5rem; width: var(--options-width); background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow); }
 .dash .board-menu-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dash .board-pop { max-width: min(13.5rem, calc(100vw - 16px)); }
 .dash .board-pop button { white-space: normal; overflow-wrap: anywhere; }
@@ -86,7 +86,7 @@
   .dash .board-bar :is(.board-find, .board-tool) { min-height: 2.75rem; }
   .dash .board-bar .board-tool { padding-inline: .45rem; }
   .dash .board-bar > .board-options > summary { width: 100%; }
-  .dash .board-bar > .board-options:nth-of-type(2) .board-options-body { inset-inline-start: 50%; transform: translateX(-50%); }
+  .dash .board-bar > .board-options:nth-of-type(2) .board-options-body { inset-inline-start: calc((100% - var(--options-width)) / 2); }
   .dash .board-history-word, .dash .board-lanes .board-lane h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .dash .board-stages { display: flex; gap: .15rem; margin: .65rem .65rem 0; padding: .2rem; background: var(--panel); border: 1px solid var(--dash-seam); border-radius: .6rem; }
   .dash .board-stages .board-tool { flex: 1; justify-content: center; flex-direction: column; min-width: 0; min-height: 2.75rem; padding: .15rem; gap: .05rem; border-color: transparent; font-size: .8rem; }

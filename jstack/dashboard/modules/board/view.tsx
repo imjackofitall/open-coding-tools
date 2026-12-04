@@ -420,26 +420,20 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
             </div>
           )}
         </form>
-        <details className="board-group board-options" onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
-          <summary className="board-tool"><ListFilter aria-hidden size={16} /> Filters</summary>
-          <div className="board-options-body">
-            {work.items.length > 0 && <Menu label="Menu filter" value={scope} options={[
-              { value: "", label: "All menus" }, ...work.items.map((m) => ({ value: m.id, label: m.id })), { value: NO_MENU, label: "No menu" },
-            ]} onChange={filterMenu} />}
-            <Menu label="Area" value={prefs.area} options={[{ value: "", label: "Every area" }, ...areas.map((a) => ({ value: a, label: a }))]} onChange={(area) => set({ area })} />
-            <Toggle on={prefs.needs} onChange={(needs) => set({ needs })}>Needs me</Toggle>
-            <Toggle on={prefs.archived} onChange={(archived) => set({ archived })}>Archived</Toggle>
-            {filtered && <button type="button" className="board-link" onClick={() => (filterMenu(""), set({ area: "", needs: false }))}>Clear filters</button>}
-          </div>
-        </details>
-        <details className="board-group board-options" onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
-          <summary className="board-tool"><SlidersHorizontal aria-hidden size={16} /> View</summary>
-          <div className="board-options-body">
-            <Menu label="Layout" value={prefs.view} options={[{ value: "board", label: "Kanban" }, { value: "list", label: "List" }]} onChange={(view) => set({ view })} />
-            <Menu<SortKey> label="Sort" value={prefs.sort} options={Object.entries(SORTS).map(([k, v]) => ({ value: k as SortKey, label: v.name }))} onChange={(sort) => set({ sort })} />
-            <Toggle on={prefs.compact} onChange={(compact) => set({ compact })}>Compact</Toggle>
-          </div>
-        </details>
+        <BoardOptions heading={<><ListFilter aria-hidden size={16} /> Filters</>}>
+          {work.items.length > 0 && <Menu label="Menu filter" value={scope} options={[
+            { value: "", label: "All menus" }, ...work.items.map((m) => ({ value: m.id, label: m.id })), { value: NO_MENU, label: "No menu" },
+          ]} onChange={filterMenu} />}
+          <Menu label="Area" value={prefs.area} options={[{ value: "", label: "Every area" }, ...areas.map((a) => ({ value: a, label: a }))]} onChange={(area) => set({ area })} />
+          <Toggle on={prefs.needs} onChange={(needs) => set({ needs })}>Needs me</Toggle>
+          <Toggle on={prefs.archived} onChange={(archived) => set({ archived })}>Archived</Toggle>
+          {filtered && <button type="button" className="board-link" onClick={() => (filterMenu(""), set({ area: "", needs: false }))}>Clear filters</button>}
+        </BoardOptions>
+        <BoardOptions heading={<><SlidersHorizontal aria-hidden size={16} /> View</>}>
+          <Menu label="Layout" value={prefs.view} options={[{ value: "board", label: "Kanban" }, { value: "list", label: "List" }]} onChange={(view) => set({ view })} />
+          <Menu<SortKey> label="Sort" value={prefs.sort} options={Object.entries(SORTS).map(([k, v]) => ({ value: k as SortKey, label: v.name }))} onChange={(sort) => set({ sort })} />
+          <Toggle on={prefs.compact} onChange={(compact) => set({ compact })}>Compact</Toggle>
+        </BoardOptions>
         <button type="button" className="board-tool" aria-pressed={prefs.done} onClick={() => set({ done: !prefs.done })}>
           {prefs.done ? <Eye aria-hidden size={16} /> : <EyeOff aria-hidden size={16} />} Done <span className="count">{doneCount}</span>
         </button>
@@ -569,6 +563,29 @@ function step(card: HTMLElement, key: string): HTMLElement | null | undefined {
   return at < 0 ? undefined : to[key]?.();
 }
 
+// Requirement: BOARD-13 View and Filters remain open while selecting their controls
+// Safari may move focus to main on a click inside the disclosure; use the pointer target, not blur.
+// Relied on: BOARD-13 View choices apply without closing the options on an inside click
+function BoardOptions({ heading, children }: { heading: ReactNode; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const details = ref.current!;
+    const outside = (event: PointerEvent) => {
+      if (details.open && !details.contains(event.target as Node)) details.open = false;
+    };
+    addEventListener("pointerdown", outside);
+    return () => removeEventListener("pointerdown", outside);
+  }, []);
+  return <details ref={ref} className="board-group board-options" onKeyDown={(e) => {
+    if (e.key !== "Escape" || !e.currentTarget.open) return;
+    e.preventDefault();
+    e.currentTarget.open = false;
+    e.currentTarget.querySelector("summary")?.focus();
+  }}>
+    <summary className="board-tool">{heading}</summary>
+    <div className="board-options-body">{children}</div>
+  </details>;
+}
 
 /** An on/off choice, named by what it is and pressed while on. The mark is always drawn, so its width holds. */
 function Toggle({ on, onChange, children }: { on: boolean; onChange: (on: boolean) => void; children: ReactNode }) {
