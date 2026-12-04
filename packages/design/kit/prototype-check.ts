@@ -44,7 +44,7 @@ export async function checkPrototypes(page: Page): Promise<string[]> {
       const name = (await size.textContent())!;
       const where = `${title}, ${name}`;
       const frame = await pick(figure, size);
-      const [w, h] = /(\d+)×(\d+)$/.exec(name)!.slice(1).map(Number);
+      const [w, h] = await size.evaluate((el: HTMLElement) => [Number(el.dataset.width), Number(el.dataset.height)]);
       const got = await frame.evaluate(() => [innerWidth, innerHeight]);
       if (got[0] !== w || got[1] !== h) problems.push(`${where}: the window is ${got.join("×")}`);
       problems.push(...(await axe(frame)).map((v) => `${where}: ${v}`));

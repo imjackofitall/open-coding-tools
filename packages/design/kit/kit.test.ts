@@ -177,7 +177,7 @@ test("PROTOTYPE-1 a prototype block runs its own file in a sandboxed frame, at e
   fs.writeFileSync(path.join(dir, "menu.html"), "<!doctype html><title>Menu</title><style>\n  /* The <body> uses the page background. */\n  nav { color: red; }\n</style><body><header>Top</header><nav>Menu</nav><script>\n  document.title = 'ready';\n</script></body>");
   const html = body(["```prototype", "src: menu.html", "title: The menu", "sizes:", "  - { name: Wide, width: 1440, height: 900, note: \"Sidebar, page.\" }", "  - { name: Phone, width: 390, height: 844 }", "```"].join("\n"), dir);
   assert.deepEqual({
-    sizes: [...html.matchAll(/role="radio"[^>]*>([^<]+)</g)].map((m) => m[1]),
+    sizes: [...html.matchAll(/role="radio"[^>]*><span>([^<]+)<\/span> <span class="proto-dimensions">([^<]+)<\/span>/g)].map((m) => `${m[1]} ${m[2]}`),
     sandbox: /<iframe[^>]*sandbox="([^"]*)"/.exec(html)?.[1],
     code: [...html.matchAll(/<pre class="proto-code"[^>]*>([^<]*)</g)].map((m) => m[1]),
   }, {

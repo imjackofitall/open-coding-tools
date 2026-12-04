@@ -69,7 +69,7 @@ export function prototype(spec: Spec, base: string): string {
   const tab = (t: string, i: number) =>
     `<button role="tab" id="${id}-tab-${i}" aria-controls="${id}-pane-${i}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${t}</button>`;
   const size = (s: Size, i: number) =>
-    `<button role="radio" aria-checked="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-width="${s.width}" data-height="${s.height}" data-note="${esc(s.note ?? "")}">${esc(s.name)} ${s.width}×${s.height}</button>`;
+    `<button role="radio" aria-checked="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-width="${s.width}" data-height="${s.height}" data-note="${esc(s.note ?? "")}"><span>${esc(s.name)}</span> <span class="proto-dimensions">${s.width}×${s.height}</span></button>`;
   const code = (t: string, i: number, text: string) =>
     `<div class="proto-pane" id="${id}-pane-${i}" role="tabpanel" aria-labelledby="${id}-tab-${i}" hidden><pre class="proto-code" tabindex="0" aria-label="${esc(spec.title)} ${t}">${esc(text)}</pre></div>`;
   return `<figure class="prototype" data-prototype>

@@ -396,16 +396,25 @@ main ol:not([class]) ol:not([class]) > li::before { content: counter(step) count
 
 /* A prototype block (kit/prototype.ts, js/prototype.js): a working page at real window sizes, with its
    code in tabs. Wider than the text column, since a prototype needs the room. */
-figure.prototype { margin: 1.5rem calc(50% - min(38rem, 50vw - 24px)) 1.75rem; border: var(--card-border); border-radius: var(--radius-s); background: var(--panel); box-shadow: var(--card-shadow); overflow: hidden; }
-.proto-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .4rem .6rem; border-bottom: 1px solid var(--hairline); }
-.proto-name { margin-right: auto; font: 600 .85rem var(--font); color: var(--secondary); }
+figure.prototype {
+  --proto-controls: color-mix(in srgb, var(--panel) 90%, var(--primary));
+  --proto-quiet: color-mix(in srgb, var(--primary) 45%, var(--secondary));
+  --proto-selected: color-mix(in srgb, var(--axisZ) 18%, var(--panel));
+  --proto-selected-edge: color-mix(in srgb, var(--axisZ) 60%, var(--panel));
+  margin: 1.5rem calc(50% - min(38rem, 50vw - 24px)) 1.75rem; border: var(--card-border); border-radius: var(--radius-s);
+  background: var(--panel); box-shadow: 0 4px 12px color-mix(in srgb, var(--shadow) 19%, transparent); overflow: hidden;
+}
+.proto-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .4rem .6rem; border-bottom: 1px solid var(--hairline); background: var(--proto-controls); }
+.proto-name { margin-right: auto; font: 600 .85rem var(--font); color: var(--proto-quiet); }
 .proto-group { display: flex; flex-wrap: wrap; gap: .25rem; }
-.proto-bar button { font: .85rem var(--font); padding: .3rem .7rem; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--secondary); cursor: pointer; }
+.proto-bar button { font: .85rem var(--font); padding: .3rem .7rem; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--proto-quiet); cursor: pointer; }
 .proto-bar button:hover { color: var(--primary); }
-.proto-bar button:is([aria-selected="true"], [aria-checked="true"]) { border-color: var(--hairline); background: var(--inset); color: var(--primary); font-weight: 600; }
+.proto-bar button:is([aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]) { border-color: var(--proto-selected-edge); background: var(--proto-selected); color: var(--primary); font-weight: 600; }
 .proto-bar button:focus-visible, .proto-code:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.proto-sizes button { display: grid; justify-items: start; gap: .08rem; text-align: start; }
+.proto-dimensions { color: var(--proto-quiet); font-size: .75rem; font-weight: 400; font-variant-numeric: tabular-nums; }
 .proto-note { margin: 0; max-width: none; padding: .45rem .9rem; border-bottom: 1px solid var(--hairline); font-size: .85rem; color: var(--secondary); }
-.proto-stage { padding: 16px; background: var(--inset); overflow: hidden; }
+.proto-stage { padding: 16px; background: color-mix(in srgb, var(--inset) 88%, var(--shadow)); box-shadow: inset 0 2px 4px color-mix(in srgb, var(--shadow) 12%, transparent); overflow: hidden; }
 .proto-device { position: relative; margin: 0 auto; }
 .proto-device iframe { position: absolute; top: 0; left: 0; border: 0; border-radius: 6px; outline: 1px solid var(--hairline); background: #fff; transform-origin: 0 0; }
 .proto-code { margin: 0; max-height: 70vh; overflow: auto; padding: 1rem 1.25rem; border: 0; border-radius: 0; font: .8rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); color: var(--primary); }
