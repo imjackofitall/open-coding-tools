@@ -6,7 +6,7 @@
 // built inside cardWrites and the store loads inside each run, so the page's build has no use for zod or fs.
 import { z } from "zod";
 import type { Written, WriteSpec } from "../contract.ts";
-import { CARD_KINDS, type Card, ID, PRIORITIES, STATUSES } from "./card.ts";
+import { type Card, ID, PRIORITIES, STATUSES } from "./card.ts";
 import { type Action, type Actor, Refused } from "./rules.ts";
 
 export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: string }): Record<string, WriteSpec> {
@@ -59,13 +59,13 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
   return {
     create: spec({
       input: z.union([
-        z.object({ ...title, kind: z.undefined().optional(), body: z.string().max(100_000).optional() }),
-        z.object({ ...title, kind: z.enum(CARD_KINDS), issue: reportText, fix: reportText, screenshots: z.array(screenshot).max(8) }),
+        z.object({ ...title, kind: z.literal("feature").optional(), body: z.string().max(100_000).optional() }),
+        z.object({ ...title, kind: z.enum(["bug", "security"]), issue: reportText, fix: reportText, screenshots: z.array(screenshot).max(8) }),
       ]),
       run: (input, { root, owner }) =>
         done(async () => {
           const { create } = await store();
-          if (!input.kind) return create(root, input, who, { dir, owner });
+          if (!("issue" in input)) return create(root, input, who, { dir, owner });
           const { area, title, kind, issue, fix, screenshots } = input;
           const images = screenshots.map((link, index) => `![Screenshot ${index + 1}](<${new URL(link).href}>)`);
           const body = `## Issue\n\n${issue}\n\n## Proposed fix\n\n${fix}${images.length ? `\n\n## Screenshots\n\n${images.join("\n\n")}` : ""}`;

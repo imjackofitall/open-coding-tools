@@ -238,7 +238,16 @@ export function stationCommit(grant: Extract<Grant, { mode: "station-write" }>, 
       const fresh = sourceGit(from, "ls-files", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
       for (const path of fresh)
         if ((from === station && owned(path)) || /^(\.gitignore|\.gitattributes)$/.test(basename(path))) paths.add(path);
-      for (const path of paths) copyPath(from, to, path);
+      for (const path of paths) if (path !== "kitchen.config") copyPath(from, to, path);
+      const policy = join(from, "kitchen.config");
+      const stat = lstatSync(policy, { throwIfNoEntry: false });
+      if (stat) {
+        const ownerPolicy = join(root, "kitchen.config");
+        // jstack links the owner's ignored policy into the station. Copy its bytes, never the link.
+        if (stat.isSymbolicLink() && (from !== station || realpathSync(policy) !== ownerPolicy))
+          refuse("The station's kitchen.config must link to the main checkout's kitchen.config");
+        writeFileSync(join(to, "kitchen.config"), plain(stat.isSymbolicLink() ? ownerPolicy : policy), { flag: "wx" });
+      }
       const formal = ".scratch/formal/results.json";
       if (!paths.has(formal) && lstatSync(join(from, formal), { throwIfNoEntry: false })) {
         plain(join(from, formal));

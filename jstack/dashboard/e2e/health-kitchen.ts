@@ -50,8 +50,16 @@ put("work/faults.tsv", [
 for (const [n, ready, updated] of [[1, ts(4, 2), ts(4, 14)], [2, ts(2, 1), ts(2, 5)], [3, ts(2, 1), ts(2, 7)]] as const) {
   const id = `X-${n}`;
   put(`.plans/studio/cards/${id}.md`, [serialiseCard({
-    id, file: "", title: `Task ${n}`, area: "studio", status: "review", owner: "Ben", agent: "cook-1",
-    created: ready, updated, archived: null, priority: null, estimate: null, suggestions: [], body: "",
+    id, file: "", title: n === 2 ? `Task 2: ${"a long title in the card filter ".repeat(5).trim()}` : `Task ${n}`,
+    area: "studio", status: "review", owner: "Ben", agent: "cook-1",
+    created: ready, updated, archived: null, priority: null, estimate: null, suggestions: [],
+    ...(n === 1 ? {
+      kind: "feature",
+      body: "Select a sound without changing its saved program ID.\n\nThe host uses the existing choice order.",
+    } : {
+      kind: n === 2 ? "security" : "bug",
+      body: `## Issue\n\n${"The report explains the expected behaviour. ".repeat(35)}\n\n## Proposed fix\n\nRestore the original settings.\n\n![Report screenshot](/favicon.ico)`,
+    }),
     log: [{ at: ready, by: "Ben", text: "moved to ready" }],
     acceptance: n === 3 ? [] : [{
       id: "a1", text: "The same check", how: "look", command: null, verified: null,

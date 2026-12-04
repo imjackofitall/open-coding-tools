@@ -16,6 +16,7 @@ import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import { finishedCookNodes, NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { LANES, landings, launchCard, mainRoot, ORCH, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
+import { lintCard } from "./card-lint.ts";
 import { commit } from "./commit.ts";
 import { docCheck, docRender, docShow } from "./doc.ts";
 import { isMain, nativeInstall, nativeTool } from "./entry.ts";
@@ -122,12 +123,15 @@ const byOrder = (a: string, b: string) => {
   return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : x[2] - y[2];
 };
 
-function find(root: string, id: string, fix: (rest: string) => string): string {
+function find(root: string, id: string, fix: (rest: string) => string, unique = false): string {
   if (!lib.card.ID.test(id)) throw new CardError("bad-id", `${id} is not a card id (like PS-12)`, fix("card list"));
   const plans = fs.statSync(path.join(root, ".plans"), { throwIfNoEntry: false })?.isDirectory() ? fs.readdirSync(path.join(root, ".plans"), { withFileTypes: true }) : [];
   const areas = plans.filter((d) => d.isDirectory()).map((d) => d.name).sort();
-  const area = areas.find((a) => isFile(path.join(root, ".plans", a, "cards", `${id}.md`)));
+  const holds = (area: string) => isFile(path.join(root, ".plans", area, "cards", `${id}.md`));
+  const area = areas.find(holds);
   if (!area) throw new CardError("no-card", `no card ${id} under .plans/*/cards/`, fix("card list"));
+  if (unique && areas.some((a) => a !== area && holds(a)))
+    throw new CardError("duplicate-card", `${id} is in more than one card area; fix the duplicate before linting it`, fix("card list"));
   return `.plans/${area}/cards/${id}.md`;
 }
 
@@ -194,7 +198,13 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
   const fix = (rest: string) => `${SELF} ${rest}${kitchen === "." ? "" : ` --kitchen ${q(kitchen)}`}`;
   try {
     lib ??= await cardLibrary();
-    if (verb === "list") {
+    const lint = (c: Card) => lintCard(c, lib.rules.CHECKS).map(({ code, message }) =>
+      err(code, `${c.file}: ${message}`, fix(`card suggest ${q(c.id)} --help`)));
+    const written = (c: Card, did: string, check: boolean) => {
+      const warnings = check ? lint(c) : [];
+      return envelope(name, DONE, { ...summary(c, c.file), did, ...(warnings.length ? { lint: warnings } : {}) }, [], sources);
+    };
+    if (verb === "list" || (verb === "lint" && !a.id)) {
       const { cards, problems } = await lib.store.loadCards(root);
       const read = [...cards.map((c) => c.file), ...problems.map((p) => p.file)].filter((f) => lib.card.ID.test(path.basename(f, ".md"))).sort(byOrder);
       for (const f of read) sources.push({ source: f, readAt: now() });
@@ -202,6 +212,10 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
         .filter((p) => lib.card.ID.test(path.basename(p.file, ".md")))
         .sort((x, y) => byOrder(x.file, y.file))
         .map((p) => err("bad-card", `${p.file}: ${p.why}`, `git diff -- ${q(p.file)}`));
+      if (verb === "lint") {
+        for (const c of cards.sort((x, y) => byOrder(x.file, y.file))) errors.push(...lint(c));
+        return envelope(name, errors.length ? ISSUES : DONE, { checked: read.length }, errors, sources);
+      }
       const rows = cards
         .sort((x, y) => byOrder(x.file, y.file))
         .filter((c) => !a.ready || (c.status === "ready" && !c.archived))
@@ -214,7 +228,7 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       const estimate = a.estimate === undefined ? undefined : { range: a.estimate, confidence: a.confidence as CardModule.Confidence | undefined, why: a.why };
       const c = await lib.store.create(root, { area: a.id ?? "", title: a.title ?? "", body: proposal(a), checks: a.checks, estimate }, { kind: "agent", name: who });
       sources.push({ source: c.file, readAt: now() });
-      return envelope(name, DONE, { ...summary(c, c.file), did: c.log[0].text }, [], sources);
+      return written(c, c.log[0].text, true);
     }
     if (CHEF_VERBS.includes(verb)) {
       const chef = a.chef?.trim() ?? "";
@@ -267,12 +281,16 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
                     ? [{ do: "approve" }]
                     : [{ do: "decide", suggestion: to, state: verdict! }];
       const c = await lib.store.change(root, id, actions, who);
-      return envelope(name, DONE, { ...summary(c, rel), did: c.log.slice(was.log.length).map((l) => l.text).join("; ") }, [], sources);
+      return written(c, c.log.slice(was.log.length).map((l) => l.text).join("; "), verb === "edit");
     }
     const id = a.id as string;
-    const rel = find(root, id, fix);
+    const rel = find(root, id, fix, verb === "lint");
     sources.push({ source: rel, readAt: now() });
     const seen = await lib.store.loadCard(root, id);
+    if (verb === "lint") {
+      const errors = lint(seen);
+      return envelope(name, errors.length ? ISSUES : DONE, { checked: 1 }, errors, sources);
+    }
     if (verb === "show") {
       const { file: _, ...c } = seen;
       return envelope(name, DONE, { ...c, path: rel }, [], sources);
@@ -352,7 +370,7 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
     };
     const plan = plans[verb];
     const c = await lib.store.change(root, id, plan.action, { kind: "agent", name: who, agentModel: verb === "take" ? a.model : undefined }, { check: plan.check });
-    return envelope(name, DONE, { ...summary(c, rel), did: c.log[c.log.length - 1].text }, [], sources);
+    return written(c, c.log[c.log.length - 1].text, verb === "suggest");
   } catch (e) {
     if (!(e instanceof Error)) throw e;
     const code = "code" in e && typeof e.code === "string" ? e.code : undefined;
@@ -910,7 +928,9 @@ export function canvasTidy(dryRun = false): Envelope {
 
 function printCard(env: Envelope) {
   const d = env.data as Data;
-  if (env.verb === "card list") {
+  if (env.verb === "card lint") {
+    console.log(`${d.checked} ${d.checked === 1 ? "card" : "cards"} checked`);
+  } else if (env.verb === "card list") {
     for (const c of d.cards) {
       const n = c.acceptance;
       console.log(`${c.id.padEnd(8)} ${c.status.padEnd(8)} ${n.verified}/${n.items} verified  ${c.title}${c.agent ? `  (${c.agent})` : ""}${c.archived ? "  [archived]" : ""}`);
@@ -919,6 +939,11 @@ function printCard(env: Envelope) {
   } else if (env.verb === "card show") process.stdout.write(lib.card.serialiseCard(d as Card));
   else if (d.cards) console.log(`${d.cards.map((c: Data) => `${c.id} is ${c.status}`).join(", ")}: ${d.did}`);
   else console.log(`${d.id} is ${d.status}: ${d.did}`);
+  const warnings = d.lint as Err[] | undefined;
+  if (warnings?.length) {
+    console.error("Card written. Fix these lint findings:");
+    for (const e of warnings) console.error(`${e.code}: ${e.message}`);
+  }
 }
 
 function printText(env: Envelope) {
@@ -990,6 +1015,7 @@ const HOLDER: Opt = { type: "string", required: true, meta: "COOK", help: "the c
 const VERBS: Record<string, Verb> = {
   "card list": { help: "every card, by area", opts: { ready: { type: "boolean", help: "only cards a human has marked ready" }, kitchen: KITCHEN } },
   "card show": { help: "one card, as its file holds it", opts: { kitchen: KITCHEN }, args: ["CARD_ID"] },
+  "card lint": { help: "check an authored card, or all cards, without running checks or writing", opts: { kitchen: KITCHEN }, optional: "CARD_ID" },
   "card propose": {
     help: "propose a card: a new idea in <area>, for the chef to refine, prioritise and move on",
     opts: {

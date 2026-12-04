@@ -1,9 +1,11 @@
 /* Verify: one list. Blue and Clean draw each item as a panel; Sketchbook draws it with the system's .sk
    surface. The picked item is outlined and opens its evidence; items with an agent are quieter. */
 
+:root[data-scheme="sketchbook"] .dash main[data-module="verify"] .sheet { margin-inline-end: var(--lift); }
+
 .dash .verify-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.2rem; margin: 0 0 .6rem; }
-.dash .verify-bar label { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; }
-.dash .verify-bar select { font: inherit; padding: .2rem .4rem; border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--panel); color: var(--primary); }
+.dash .verify-bar label { display: inline-flex; align-items: center; gap: .4rem; max-width: 100%; font-weight: 600; }
+.dash .verify-bar select { min-width: 0; font: inherit; padding: .2rem .4rem; border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--panel); color: var(--primary); }
 :root[data-scheme="sketchbook"] .dash .verify-bar select { border: 1.3px solid var(--ink); border-radius: 10px 14px 9px 13px; background: var(--paper); color: var(--ink); }
 .dash .verify-quiet { color: var(--secondary); font-size: .86rem; }
 .dash :is(.verify-keys-hint, .verify-said) { margin: 0 0 .8rem; font-size: .8rem; color: var(--secondary); }

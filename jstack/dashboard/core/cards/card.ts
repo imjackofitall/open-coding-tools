@@ -53,7 +53,7 @@ export type Entry = { at: string; by: string; text: string };
  *  the actual can be set beside it later. */
 export type Estimate = { range: string; confidence: Confidence | null; why: string | null; by: string; at: string };
 /** `body`: the human's words after the front matter. `file`: the card's path, relative to the repo root. */
-export const CARD_KINDS = ["bug", "security"] as const;
+export const CARD_KINDS = ["feature", "bug", "security"] as const;
 export type CardKind = typeof CARD_KINDS[number];
 
 export type Card = {

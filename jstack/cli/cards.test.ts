@@ -349,6 +349,51 @@ describe("verbs", () => {
     assert.deepEqual([card.status, card.acceptance, card.suggestions], ["idea", before.acceptance, before.suggestions]);
   });
 
+  test("card lint reports an incomplete proposal in the write result without writing it again", () => {
+    fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
+    const made = cli("propose", "studio", "--title", "Keep the editor size", "--body", "Restore the size when reopening a saved editor.",
+      "--slice", "Reopen the saved editor", "--priority", "P1", "--agent", "executive-chef");
+    assert.equal(made.code, 0);
+    assert.deepEqual(made.env.data.lint.map((v: { code: string }) => v.code), ["card-estimate", "card-checks"]);
+    const id = made.env.data.id as string;
+    assert.deepEqual(code(cli("lint", id)), [1, "card-estimate"]);
+    assert.equal(read(id).log.length, 1);
+
+    const proposed = cli("suggest", id, ...five("editor"));
+    assert.equal(proposed.code, 0);
+    assert.deepEqual(proposed.env.data.lint.map((v: { code: string }) => v.code), ["card-estimate"]);
+    const sized = cli("suggest", id, "--estimate", "0.2-0.4", "--confidence", "3", "--why", "Like the last editor preference");
+    assert.equal(sized.code, 0);
+    assert.equal(sized.env.data.lint, undefined);
+    const before = text(id);
+    assert.deepEqual(code(cli("lint", id)), [0, undefined]);
+    assert.equal(text(id), before);
+    assert.equal(read(id).status, "idea");
+  });
+
+  test("card lint catches plain-text bug reports and self-passing checks in existing files", () => {
+    fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
+    const made = cli("propose", "studio", "--title", "Restore the editor size", "--body", "Restore the size when reopening a saved editor.",
+      "--slice", "Reopen the saved editor", "--priority", "P1", "--estimate", "0.2", "--confidence", "3", "--why", "Like the zoom setting",
+      ...five("editor").map((a) => a === "npm test -- editor-1" ? "true" : a), "--agent", "executive-chef");
+    const id = made.env.data.id as string;
+    const c = read(id);
+    fs.writeFileSync(cardPath(id), serialiseCard({ ...c, kind: "bug", body: `## Issue\n\n## Proposed fix\n\n${c.body}` }));
+    const before = text(id);
+    const result = cli("lint", id);
+    assert.equal(result.code, 1);
+    assert.deepEqual(result.env.errors.map((v: { code: string }) => v.code),
+      ["card-issue", "card-check-metric", "card-checks"]);
+    assert.equal(text(id), before);
+  });
+
+  test("card lint refuses a duplicate ID rather than diagnosing an unrelated card", () => {
+    const other = path.join(k, ".plans/other/cards");
+    fs.mkdirSync(other, { recursive: true });
+    fs.copyFileSync(cardPath("PS-13"), path.join(other, "PS-13.md"));
+    assert.deepEqual(code(cli("lint", "PS-13")), [2, "duplicate-card"]);
+  });
+
   test("moving an idea to Ready requires an accepted check and leaves the other proposals open", () => {
     fs.writeFileSync(path.join(k, ".plans/studio/README.md"), "---\ntitle: Studio\nprefix: PS\n---\n");
     assert.equal(cli("propose", "studio", "--title", "Sort the board", ...five("sort"), "--agent", "exec-chef").code, 0);

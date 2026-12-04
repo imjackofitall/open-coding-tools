@@ -54,7 +54,7 @@ export function CardFace({ c, runs, parent, current, tab, compact, live, decisio
     onDragStart={(event) => { event.dataTransfer.setData("text/plain", c.id); event.dataTransfer.effectAllowed = "move"; }}
     onClick={(event) => { if (!(event.target as Element).closest("button, a, .board-menu")) open(event); }}>
     <div className="board-head">
-      <code className="board-id" title={c.kind ? `${c.kind === "bug" ? "Bug" : "Security"} card` : undefined}>{c.id}</code>
+      <code className="board-id" title={c.kind ? `${c.kind.charAt(0).toUpperCase()}${c.kind.slice(1)} card` : undefined}>{c.id}</code>
       {pri && <span className={`board-pri${pri.proposed ? " proposed" : ""}`} aria-label={pri.proposed ? `${pri.p}, proposed` : `Priority ${pri.p}`}>{pri.p}</span>}
       {onMove ? <ColumnPicker card={c} runs={runs} move={onMove} readOnly={readOnly} /> : <span className="board-lane-name board-column">{LANE_NAMES[c.status]}</span>}
       {onMenu && <Menu<More> label={`${c.id} more`} className="board-more"
@@ -78,7 +78,7 @@ export function CardFace({ c, runs, parent, current, tab, compact, live, decisio
   </li>;
 }
 /** A menu button: its list of choices opens under it. Escape, a choice, a click elsewhere or a scroll closes it.
- *  The list is placed against the window, so a lane that scrolls on its own never clips it. */
+ *  The list uses the top layer so neither scrolling lanes nor other cards clip it. */
 export function Menu<T extends string>({
   label,
   value,
@@ -90,6 +90,7 @@ export function Menu<T extends string>({
   const [at, setAt] = useState<CSSProperties | null>(null);
   const open = at !== null;
   const box = useRef<HTMLSpanElement>(null);
+  const popup = useRef<HTMLSpanElement>(null);
   const anchor = useRef<DOMRect | null>(null);
   const setOpen = (on: boolean) => {
     const r = box.current?.getBoundingClientRect();
@@ -110,7 +111,9 @@ export function Menu<T extends string>({
       if (!r || r.top !== anchor.current?.top || r.left !== anchor.current?.left) setAt(null);
     };
     const resized = () => setAt(null);
-    box.current?.querySelector<HTMLButtonElement>(".board-pop button")?.focus({ preventScroll: true });
+    const menu = popup.current!;
+    if (!menu.matches(":popover-open")) menu.showPopover();
+    menu.querySelector("button")?.focus({ preventScroll: true });
     addEventListener("pointerdown", away);
     addEventListener("scroll", moved, true);
     addEventListener("resize", resized);
@@ -144,7 +147,7 @@ export function Menu<T extends string>({
         )}
       </button>
       {open && (
-        <span className="board-pop" role="menu" aria-label={label} style={at ?? undefined}>
+        <span ref={popup} popover="manual" className="board-pop" role="menu" aria-label={label} style={at ?? undefined}>
           {options.map((o) => (
             <button key={o.value} type="button" role={value === undefined ? "menuitem" : "menuitemradio"} aria-checked={value === undefined ? undefined : o.value === value} aria-disabled={o.reason ? true : undefined} onClick={() => {
               if (o.reason) return;

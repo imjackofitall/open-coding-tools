@@ -118,6 +118,16 @@ describe("card rules", () => {
     expect((await loadCard(k, "PS-2")).body).not.toContain("Screenshots");
   });
 
+  it("creates and reads a Feature idea without requiring a bug report", async () => {
+    const { k, post } = gated("k1-feature");
+    const body = "Let authors connect one visual to different inputs.";
+    const feature = { area: "studio", title: "Connect reusable visuals", kind: "feature", body };
+    const result = await (await post("create", feature)).json();
+    expect(result, result.why).toMatchObject({ ok: true, text: "PS-1" });
+    expect(await loadCard(k, "PS-1")).toMatchObject({ status: "idea", kind: "feature", body });
+    expect((await post("create", { ...feature, kind: "unrecognised" })).status).toBe(400);
+  });
+
   it("CARD-5 the executive chef may make the chef's changes but no verdict, and a cook may not", async () => {
     const chef: Actor = { kind: "chef", name: "executive-chef" };
     const { id } = await create(root, { area: "studio", title: "An idea", body: "Words.\n" }, chef);

@@ -338,6 +338,59 @@ test("a cook outside Nodeterm sends no status", () =>
 		assert.deepEqual(posts, []);
 	}));
 
+test("card lint appends findings to successful OMP write and anchored edit results without Nodeterm", () =>
+	inKitchen({ NODETERM_NODE_ID: undefined }, async (posts) => {
+		const cwd = process.cwd();
+		const card = (id: string) => path.join(cwd, ".plans", "service", "cards", `${id}.md`);
+		fs.mkdirSync(path.dirname(card("PS-1")), { recursive: true });
+		const draft = ["---", "id: PS-1", "title: Incomplete card", "area: service", "status: idea",
+			"owner: exec-chef", "agent: exec-chef", "created: 2026-12-04T10:00:00Z", "updated: 2026-12-04T10:00:00Z",
+			"---", "", "A note without acceptance."].join("\n");
+		fs.writeFileSync(card("PS-1"), draft);
+		fs.writeFileSync(card("PS-2"), "# A file without front matter");
+		const prose = path.join(cwd, "notes.md");
+		fs.writeFileSync(prose, "# Unrelated");
+		const omp = fakeOmp();
+		bridge(omp.pi, (ms) => AbortSignal.timeout(ms), ignoreOutcome, () => false);
+		const ctx = { ...subCtx, cwd };
+
+		const writeReceipt = { type: "text", text: "Successfully wrote .plans/service/cards/PS-1.md" };
+		const write = {
+			type: "tool_result", toolName: "write", toolCallId: "write-1", isError: false,
+			input: { path: "[.plans/service/cards/PS-1.md#ABCD]", content: draft },
+			content: [writeReceipt], details: { resolvedPath: card("PS-1") },
+		};
+		const result = await omp.fire("tool_result", ctx, write) as { content: typeof writeReceipt[] };
+		assert.deepEqual(result.content[0], writeReceipt);
+		assert.match(result.content[1].text, /card-checks: \.plans\/service\/cards\/PS-1\.md: 0\/5 checks have a metric/);
+
+		const update = (file: string) => ({ path: file, op: "update", diff: "@@ -1 +1 @@\n-old\n+new\n" });
+		const editReceipt = { type: "text", text: "[.plans/service/cards/PS-2.md#FFAA]\n[notes.md#CCBB]" };
+		const edit = {
+			type: "tool_result", toolName: "edit", toolCallId: "edit-1", isError: false,
+			input: { input: "[.plans/service/cards/PS-2.md#AAFF]\nPUT 1.=1:\n+new\n[notes.md#BBCC]\nPUT 1.=1:\n+new" },
+			content: [editReceipt],
+			details: { diff: "", perFileResults: [update(card("PS-2")), update(prose)] },
+		};
+		for (const saved of [edit, { ...edit, details: update(card("PS-2")) }]) {
+			const result = await omp.fire("tool_result", ctx, saved) as { content: typeof editReceipt[] };
+			assert.deepEqual(result.content[0], editReceipt);
+			assert.match(result.content[1].text, /bad-card: \.plans\/service\/cards\/PS-2\.md: does not start with a --- line/);
+			assert.doesNotMatch(result.content[1].text, /notes\.md/);
+		}
+
+		fs.symlinkSync(card("PS-1"), card("PS-3"));
+		for (const result of [
+			{ ...write, toolName: "read" },
+			{ ...write, isError: true },
+			{ ...write, details: { resolvedPath: prose } },
+			{ ...write, details: { resolvedPath: card("PS-3") } },
+			{ ...write, details: { resolvedPath: card("PS-4") } },
+			{ ...edit, details: { ...update(card("PS-2")), op: "delete" } },
+		]) assert.equal(await omp.fire("tool_result", ctx, result), undefined);
+		assert.deepEqual(posts, []);
+	}));
+
 test("PUSH-2 only a question, an approval prompt, or tell_chef done or blocked pushes", () =>
 	inKitchen({}, async (posts) => {
 		const omp = fakeOmp();

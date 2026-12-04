@@ -66,6 +66,7 @@ export function Shell({ config, modules }: ShellProps) {
   const readOnly = !useOwner();
   const search = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLButtonElement>(null);
+  const nav = useRef<HTMLElement>(null);
   const stackButton = useRef<HTMLButtonElement>(null);
   const toolList = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
@@ -92,6 +93,16 @@ export function Shell({ config, modules }: ShellProps) {
   useEffect(() => {
     if (stack) toolList.current?.querySelector("a")?.focus();
   }, [stack]);
+
+  useEffect(() => {
+    // The drawer has a backdrop. On desktop, dismiss Stack tools on an actual outside press.
+    if (drawer || !stack) return;
+    const close = (e: PointerEvent) => {
+      if (e.target instanceof Node && !nav.current?.contains(e.target)) setStack(false);
+    };
+    addEventListener("pointerdown", close, true);
+    return () => removeEventListener("pointerdown", close, true);
+  }, [drawer, stack]);
 
   useEffect(() => {
     const narrow = matchMedia(phone);
@@ -228,13 +239,7 @@ export function Shell({ config, modules }: ShellProps) {
             setStack(false);
             menu.current?.focus();
           }} />}
-        <nav id="module-nav" className={`side tabs${drawer ? " drawer-open" : ""}`} aria-label="Modules"
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== menu.current) {
-              if (drawer) setDrawer(false);
-              if (stack) setStack(false);
-            }
-          }}>
+        <nav ref={nav} id="module-nav" className={`side tabs${drawer ? " drawer-open" : ""}`} aria-label="Modules">
           <h2 className="tabs-title">Modules</h2>
           {/* The system's field: Sketchbook draws its edge. */}
           <label className="field find">
@@ -248,7 +253,7 @@ export function Shell({ config, modules }: ShellProps) {
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-                  if (e.key === "Escape" && (query || !drawer)) {
+                  if (e.key === "Escape" && (query || (!drawer && !stack))) {
                     e.preventDefault();
                     if (query) setQuery("");
                     else e.currentTarget.blur();

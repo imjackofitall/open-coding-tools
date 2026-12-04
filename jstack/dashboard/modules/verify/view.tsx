@@ -124,6 +124,7 @@ export default function VerifyView({ section: s, write }: ViewProps<Verify>) {
   const [picked, setPicked] = useState("");
   const [failing, setFailing] = useState(false);
   const [said, setSaid] = useState("");
+  const list = useRef<HTMLUListElement>(null);
   const seen = useRef<Seen>(new Map()).current;
 
   const rows = s.ok ? s.rows : [];
@@ -168,9 +169,10 @@ export default function VerifyView({ section: s, write }: ViewProps<Verify>) {
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   });
+  // Keep the filters in view on entry. Only an explicit pick moves the pane.
   useEffect(() => {
-    if (row) document.querySelector(`[data-key="${CSS.escape(keyOf(row))}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [row && keyOf(row)]);
+    if (picked) list.current?.querySelector(`[data-key="${CSS.escape(picked)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [picked]);
 
   if (!s.ok) return s.pending ? <Empty>{s.why}</Empty> : <Missing file={s.file} why={s.why} />;
   const yours = shown.filter((r) => r.yours).length;
@@ -193,6 +195,7 @@ export default function VerifyView({ section: s, write }: ViewProps<Verify>) {
           Card{" "}
           <select value={card} onChange={(e) => setCard(e.target.value)}>
             <option value="">All cards</option>
+            {card && !cards.some(([id]) => id === card) && <option value={card}>{card}</option>}
             {cards.map(([id, title]) => (
               <option key={id} value={id}>
                 {id} {title}
@@ -214,6 +217,7 @@ export default function VerifyView({ section: s, write }: ViewProps<Verify>) {
         <Empty>{rows.length ? "Nothing to verify here." : "Nothing to verify. Every claimed item has your verdict."}</Empty>
       ) : (
         <ul
+          ref={list}
           className="verify-list"
           onClick={(e) => {
             const v = (e.target as HTMLElement).closest<HTMLElement>("[data-verdict]")?.dataset.verdict;
