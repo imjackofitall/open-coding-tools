@@ -46,7 +46,7 @@ To use Chipolata as the cook, install it at `~/.chipolata` and sign in once with
 
 On a large checkout, put `Check inputs: path/to/file, path/to/directory` in the cook brief. List every workspace path the check reads. This lets Chipolata verify those inputs without scanning the whole workspace. The hand-in still runs the same check against the exact commit.
 
-The cook pane shows Chipolata working, with the running API estimate alongside its activity. Headless runs keep the machine-readable session events. Chipolata stops at the first reported usage worth at least US$5 at Standard API rates. The estimate is not a charge or a hard cap: the response in progress can exceed it before Codex reports its usage. A stopped cook keeps any saved changes in its station and does not hand in a pass.
+The cook pane shows Chipolata working. At hand-in, Chip stays visible in the pane with the checked commit after the cook exits. The footer shows the API estimate based on reported tokens. Headless runs keep the machine-readable session events. Chipolata stops at the first reported usage worth at least US$5 at Standard API rates. The estimate is not a charge or a hard cap: the response in progress can exceed it before Codex reports its usage. A stopped cook keeps any saved changes in its station and does not hand in a pass.
 
 `jstack init --remove` revokes approval, cancels sessions and takes back unchanged files and hooks written by native adoption. It does not overwrite your later edits. If it reports a Prep run, use the `prep undo` command it prints, then retry removal. Prep owns its commits and display settings; `init --remove` never rewrites history.
 
