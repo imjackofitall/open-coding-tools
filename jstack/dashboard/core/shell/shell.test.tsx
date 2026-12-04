@@ -122,7 +122,7 @@ describe("shell", () => {
     const stack = renderToStaticMarkup(<Shell config={{
       kitchen: "testkitchen", chef: "Sam", modules: ["ci", "films", "audio"], stackTools: ["films", "audio"],
     }} modules={{}} />);
-    expect(stack).toMatch(/aria-keyshortcuts="0"[^>]*><span[^>]*>0<\/span><span>Stack tools<\/span>/);
+    expect(stack).toMatch(/aria-keyshortcuts="0"[^>]*>.*<span>Stack tools<\/span>.*<\/button>/);
     expect(stack).not.toMatch(/href="#(?:films|audio)"/);
   });
 

@@ -386,4 +386,7 @@
 @media (max-width: 760px) {
   .dash .board-card .board-column .board-tool { min-height: 2.75rem; padding-inline: .55rem .65rem; }
   .dash .board-card .board-more .board-tool { min-width: 2.75rem; min-height: 2.75rem; }
+  .dash .board-strip:has(.board-decision-pager) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .4rem; }
+  .dash .board-strip:has(.board-decision-pager) > h2, .dash .board-strip > .board-decision-pager { margin: 0; }
+  .dash .board-strip > .board-decision-card { grid-column: 1 / -1; }
 }
