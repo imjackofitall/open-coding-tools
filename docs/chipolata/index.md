@@ -7,8 +7,8 @@ order: 0
 
 Chipolata is an interactive preview. You can use it without a [jstack kitchen](/jstack/). It starts read-only. Chat uses your ChatGPT subscription; local inspection and manual edits don’t need sign-in.
 
-<figure class="hero">
-  <a href="/assets/chipolata/screenshots/launch.webp"><picture class="shot sk"><img src="/assets/chipolata/screenshots/launch.webp" alt="Chipolata’s first screen in Nodeterm, with the sausage dog mascot beside the saved sign-in status."></picture></a>
+<figure class="terminal-example">
+  <a href="/assets/chipolata/screenshots/launch.webp"><picture class="shot sk"><img src="/assets/chipolata/screenshots/launch.webp" width="2024" height="384" alt="Chipolata’s first screen in Nodeterm, with the sausage dog mascot beside the saved sign-in status."></picture></a>
   <figcaption>A new pane can see a saved sign-in before the model connects.</figcaption>
 </figure>
 

@@ -111,7 +111,7 @@
   --success: #32664A;
   --warning: #80500A;
 }
-:root[data-mode="dark"][data-scheme="sketchbook"] {
+:root[data-mode="dark"][data-scheme="sketchbook"], .terminal-excerpt {
   --accent: #B4E2C5;
   --action: #B4E2C5;
   --axisX: #F6B8C7;

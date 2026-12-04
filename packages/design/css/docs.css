@@ -155,6 +155,21 @@ picture img, figure img {
   background: var(--panel); padding: 6px; border: var(--card-border); box-shadow: var(--card-shadow);
 }
 figcaption { margin-top: .55rem; font-size: .9rem; color: var(--secondary); max-width: 40rem; }
+
+/* Terminal captures and selectable excerpts share the same column, not a fixed height. */
+.terminal-example { max-width: 40rem; }
+.terminal-example > a, .terminal-example picture { display: block; }
+.terminal-excerpt {
+  background: var(--canvas); color: var(--primary); border-radius: var(--radius-s);
+  padding: 1rem 1.125rem; font: .875rem/1.6 var(--mono); overflow-wrap: anywhere;
+}
+.terminal-refusal { margin: .2rem 0 .3rem; padding: .5rem .65rem; background: var(--inset); box-shadow: 4px 4px var(--destructive); }
+.terminal-reason { color: var(--destructive); }
+.terminal-evidence { color: var(--secondary); }
+.terminal-next { color: var(--snap); }
+.terminal-pass { color: var(--success); }
+.terminal-verification { margin-top: .75rem; }
+
 /* Gesture clips: the same framed card as a screenshot, playing a short silent loop. */
 main > span.clip, main > p > span.clip { display: block; margin: 1.25rem 0 1.5rem; }
 span.clip video {

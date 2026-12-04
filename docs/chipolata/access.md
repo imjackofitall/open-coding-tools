@@ -18,9 +18,16 @@ Use `/grant` to see the actual access. Relaunch to change it. Project rules and 
 
 The refusal is for the **model**. Chipolata sends a reason, a next step and evidence when available. The card shows what happened. The model can correct its request within the current grant; you only need to act if continuing requires your approval or a different grant. Protected paths stay blocked.
 
-<figure>
-  <a href="/assets/chipolata/screenshots/refusal.webp"><picture class="shot sk"><img src="/assets/chipolata/screenshots/refusal.webp" alt="A refused edit displays the missing line and a next step for the model."></picture></a>
-  <figcaption>The unseen-line edit wrote nothing. In a follow-up under the same grant, the model read the line and <a href="/chipolata/work/#review-or-make-an-edit">saved and checked the heading</a>.</figcaption>
+<figure class="terminal-example">
+  <div class="terminal-excerpt">
+    <strong class="terminal-reason">◆ Refusal</strong>
+    <div class="terminal-refusal">
+      <div class="terminal-reason"><strong>Refused [anchors-unseen]:</strong> Line 7 was not displayed for #1. Nothing written.</div>
+      <div class="terminal-evidence">chipolata/how-it-works.md#1 · lines 7–7 of 76<br>7:01BA</div>
+      <div class="terminal-next"><strong>Next:</strong> Review the returned lines, then retry the same edit.</div>
+    </div>
+  </div>
+  <figcaption>Excerpt from the live demo. In a follow-up under the same grant, the model read the line and <a href="/chipolata/work/#review-or-make-an-edit">saved and checked the heading</a>.</figcaption>
 </figure>
 
 | Blocked | What happens |
