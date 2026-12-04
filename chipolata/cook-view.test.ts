@@ -38,10 +38,10 @@ for (const columns of [48, 108]) {
     const text = stripVTControlCharacters(output);
     assert.match(text, /Chipolata/);
     assert.match(text, /CHP-6/);
-    assert.match(text, /API estimate: US\$0\.28/);
+    assert.match(text, /Scoped · US\$0\.28/);
     assert.match(text, /Updated the overview\./);
     assert.ok(text.includes(commit));
-    assert.doesNotMatch(text, /"type":"usage"|\/auth|\/help|Handed in · Card/);
+    assert.doesNotMatch(text, /API estimate|Scoped writes|"type":"usage"|\/auth|\/help|Handed in · Card/);
     assert.doesNotMatch(output, /\x1b\[\?1049[hl]/);
     for (const phase of ["Signing in", "Working", "Done"]) {
       const frame = output.slice(output.lastIndexOf(phase));

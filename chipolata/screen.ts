@@ -312,12 +312,12 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     return activity === "Needs you" ? paint(tokens.onAccent, true, tokens.danger) : paint(tint, true);
   }
 
-  function groupedStatus(activity: Activity, model: string, columns: number, meter?: Meter) {
+  function groupedStatus(activity: Activity, model: string, columns: number, secondary: string, meter?: Meter) {
     const { ratio, percent, context, tokens: totalTokens } = usageLabels(meter);
     const modelWidth = Math.max(14, Bun.stringWidth(model));
     let contextWidth = Math.max(18, context.length + (percent ? percent.length + 2 : 0));
     const tokensWidth = Math.max(12, totalTokens.length);
-    const leadWidth = 15;
+    const leadWidth = Math.max(15, Bun.stringWidth(secondary));
     let gap = columns - leadWidth - modelWidth - contextWidth - tokensWidth - 9;
     if (gap < 0) return;
 
@@ -341,38 +341,37 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     const label = paint(tokens.quiet);
     return [
       row(activityPaint(activity) + marked(activity) + paper, label + "Model", label + "Context", label + "Total tokens"),
-      row(`◇ ${access}`, strong + model, usage, strong + totalTokens),
+      row(secondary, strong + model, usage, strong + totalTokens),
     ];
   }
 
-  const footerHeight = () => Math.min(3, Math.max(1, (out.rows || 24) - 7));
+  const footerHeight = () => managed ? 2 : Math.min(3, Math.max(1, (out.rows || 24) - 7));
 
   function footer(activity: Activity, meter?: Meter, reserve = 0, progress?: string, model?: string) {
     const columns = (out.columns || 80) - 2 - reserve;
     const rows = footerHeight();
     const hintRow = !managed && busy(activity) && rows > 1;
-    const available = rows - Number(managed || hintRow);
+    const available = rows - Number(hintRow);
     const state = marked(activity);
-    const styledState = activityPaint(activity) + state + paper;
-    const grouped = model && available >= 2 ? groupedStatus(activity, model, columns, meter) : undefined;
-    let lines = grouped ?? statusLines(activity, access, columns, true, meter, model);
-    if (managed && lines.length > available) {
-      const tokens = `∑ Tokens: ${usageLabels(meter).tokens}`;
-      lines = available > 1 ? [clip(`${state}  ${model ?? access}`, columns), tokens] : [tokens];
+    const price = managed && meter?.apiPriceMicrousd !== undefined ? apiEstimate(meter) : "";
+    const secondary = managed ? price ? `${access} · ${price}` : access : `◇ ${access}`;
+    const grouped = model && available >= 2 ? groupedStatus(activity, model, columns, secondary, meter) : undefined;
+    if (managed) {
+      if (grouped) return grouped;
+      const left = price && Bun.stringWidth(secondary) > columns ? price : secondary;
+      const total = meter ? `  ∑${meter.totalTokens.toLocaleString("en-AU")}` : "";
+      return [
+        activityPaint(activity) + clip(model ? `${state}  ${model}` : state, columns) + paper,
+        clip(left, columns) + (Bun.stringWidth(left + total) <= columns ? total : ""),
+      ];
     }
-    if (!grouped && lines[0]?.startsWith(state)) lines[0] = styledState + lines[0].slice(state.length);
+    const lines = grouped ?? statusLines(activity, access, columns, true, meter, model);
+    if (!grouped) lines[0] = activityPaint(activity) + state + paper + lines[0]!.slice(state.length);
     lines.length = Math.min(lines.length, available);
     if (hintRow) {
       const note = progress ? `${progress} · ${cancelHint}` : cancelHint;
       lines.push(Bun.stringWidth(note) > columns ? clip(cancelHint, columns) :
         progress ? paint(tokens.action, true) + progress + paper + ` · ${cancelHint}` : note);
-    }
-    if (managed) {
-      const estimate = meter?.apiPriceMicrousd === undefined ? "pending" : apiEstimate(meter);
-      const full = `API estimate: ${estimate}`;
-      const note = !notice && busy(activity) ? ` · ${cancelHint}` : "";
-      lines.push(Bun.stringWidth(full + note) <= columns ? full + note :
-        Bun.stringWidth(full) <= columns ? full : clip(`API: ${estimate}`, columns));
     }
     while (lines.length < rows) lines.push("");
     return lines;
@@ -530,9 +529,8 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
         const queue = queuePreview.map((text, i) => `${at(composer - queueRows - 1 + i)}${reset}${clearRow}${text}${reset}`).join("");
         const statusRow = composer + count + Number(!managed);
         const badgeEdge = width - badgeSpace + 1;
-        const badgeRow = statusRow + (managed ? lines.length - 2 : 0);
-        const divider = scene ? `${paint(tokens.edge)}${at(badgeRow, badgeEdge)}│${at(badgeRow + 1, badgeEdge)}│${reset}` : "";
-        badgeAt = scene ? at(badgeRow, badgeEdge + badgePad + 1) : "";
+        const divider = scene ? `${paint(tokens.edge)}${at(statusRow, badgeEdge)}│${at(statusRow + 1, badgeEdge)}│${reset}` : "";
+        badgeAt = scene ? at(statusRow, badgeEdge + badgePad + 1) : "";
         frame = `${panel}${list}${queue}${at(composer - 1)}${rail}${frame}${managed ? "" : at(composer + count) + rail}` +
           lines.map((text, i) => `${at(statusRow + i)}${paper}${clearRow} ${text}${reset}`).join("") + divider;
       }
