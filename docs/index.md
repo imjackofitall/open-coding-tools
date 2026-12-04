@@ -64,7 +64,7 @@ And name your knives after your own commands, not mine. Having one name for each
 <div class="cards">
   <a class="card sk" href="/pstack/"><strong>pstack</strong><span>Lauren Tan's skills, playbooks and principles, and the mental models behind them.</span></a>
   <a class="card sk" href="/jstack/"><strong>jstack</strong><span>Shared files that let one person run a team of coding agents on their own repo.</span></a>
-  <a class="card sk" href="/chipolata/"><strong>Chipolata</strong><span>A terminal coding assistant, and the design behind her chat, tools and status.</span></a>
+  <a class="card sk" href="/chipolata/"><strong>Chipolata</strong><span>A local coding assistant with scoped edits, authorised checks and resumable sessions.</span></a>
   <a class="card sk" href="/kitchens/"><strong>Kitchens</strong><span>mstack and psstack, my two kitchens built from jstack, and what went wrong in each.</span></a>
   <a class="card sk" href="/glossary/"><strong>Glossary</strong><span>Every term on this site, filterable by where it comes from, with its kitchen word and synonyms.</span></a>
 </div>

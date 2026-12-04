@@ -45,7 +45,7 @@ const commands = [
   ["/help", "", "Show commands"],
   ["/quit", "", "Close the session"],
 ] as const;
-const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${args}`.trimEnd().padEnd(25)} ${about}`).join("\n")}\n\nFull-screen composer: Enter sends, Alt+Enter adds a line. While working, ⌘Enter or Enter steers the current turn. Paste stays in the composer until you send. Tab completes commands. Scroll chat with the wheel or Page Up and Page Down. Drag across chat to copy on release.`;
+const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${args}`.trimEnd().padEnd(25)} ${about}`).join("\n")}\n\nEnter sends. While working, Enter queues and ⌘Enter sends now. Alt+Enter adds a line. Tab completes commands.`;
 const matches = (input: string) => /^\/[a-z]*$/.test(input) ? commands.filter(([name]) => name.startsWith(input)) : [];
 
 const title = "Chipolata";

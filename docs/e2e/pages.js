@@ -1,6 +1,7 @@
 // Every page on the site, for the checks that walk them all.
 export const pages = ["/", "/about/", "/chefs/", "/chefs/dietrich-gebert/", "/chefs/jake-van-clief/", "/chefs/lauren-tan/",
-  "/chefs/matt-pocock/", "/chipolata/", "/glossary/", "/jstack/", "/jstack/adopting/", "/jstack/board/", "/jstack/dashboard/",
+  "/chefs/matt-pocock/", "/chipolata/", "/chipolata/start/", "/chipolata/work/", "/chipolata/access/",
+  "/chipolata/sessions/", "/chipolata/terminal-design/", "/glossary/", "/jstack/", "/jstack/adopting/", "/jstack/board/", "/jstack/dashboard/",
   "/jstack/executive-chef/", "/jstack/kitchen/", "/jstack/orchestrator/", "/jstack/sous-chef/",
   "/kitchens/", "/kitchens/mstack/", "/kitchens/psstack/", "/pstack/", "/pstack/automatic-mode/", "/pstack/lauren-tan/",
   "/pstack/mental-models/"];

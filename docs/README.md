@@ -1,6 +1,6 @@
 # docs
 
-The site for pstack, jstack and the kitchens built from it. Markdown pages built by Eleventy, in the look of `@open-coding-tools/design` (`../packages/design`), which also draws every diagram with Pele and the glossary from `glossary/terms.md`.
+The site for pstack, jstack, Chipolata and the kitchens. Eleventy builds the Markdown. `@open-coding-tools/design` (`../packages/design`) supplies the layout, Pele diagrams and glossary.
 
 ```
 bun run install:frozen  # at the repo root: the frozen Bun install of the workspace
