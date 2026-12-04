@@ -156,6 +156,23 @@ test("the Menu shows one title and copies its ID without leaving the modal", asy
   await expect(document.getByText("Write the patch as a SysEx file.")).toBeVisible();
 });
 
+test("Menu decisions open the pending Implementation from Board and Overview", async ({ page }) => {
+  const dialog = page.getByRole("dialog", { name: "Choose how to route audio" });
+  const frame = dialog.getByTitle("MEX002 Menu document").contentFrame();
+  const implementation = frame.getByRole("tab", { name: "Implementation, not approved" });
+  for (const start of ["board", "overview"]) {
+    await page.goto(`/#${start}`);
+    const decision = page.getByRole("link", { name: /Choose how to route audio.*Approve implementation plan/ });
+    await decision.click();
+    await expect(implementation).toHaveAttribute("aria-selected", "true");
+    await expect(frame.getByText("Write the patch as a SysEx file.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(decision).toBeFocused();
+  }
+  await page.goto("/#board/MEX002");
+  await expect(frame.getByRole("tab", { name: "Description, approved" })).toHaveAttribute("aria-selected", "true");
+});
+
 test("phone command bar keeps the search between actions and board controls", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#board");

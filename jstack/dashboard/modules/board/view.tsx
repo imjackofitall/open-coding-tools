@@ -485,7 +485,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
               <section className={`board-strip${asks.length ? "" : " none"}`} aria-labelledby="board-waiting">
                 <h2 id="board-waiting"><Hand aria-hidden size={18} /> Waiting on you <span className="count">{asks.length}</span></h2>
                 <DecisionQueue items={asks}>{(item) => item.card ? face(item.card, true, true) : item.menu && <MenuTile item={item.menu} tab
-                  current={selectedId === item.id} decision="Approve implementation plan" onOpen={show} />}</DecisionQueue>
+                  current={selectedId === item.id} decision="Approve implementation plan" onOpen={(id, from) => show(id, from, true)} />}</DecisionQueue>
               </section>
               {prefs.view === "list" ? <div>
                 {menuList.length > 0 && <WorkTree items={menuList} current={selectedId ?? null} searching={words.length > 0}
@@ -540,7 +540,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
         back={parents.current.length > 0} decision={needsDecision} onFollow={follow} returnTo={returned.current ?? undefined}
         related={related && <WorkItemSlices item={related} line={line} />} /> :
         selected && <WorkDialog key={selected.id} item={selected} line={line} back={parents.current.length > 0}
-          returnTo={returned.current ?? undefined} onFollow={follow} onClose={close} />}
+          returnTo={returned.current ?? undefined} decision={needsDecision} onFollow={follow} onClose={close} />}
       {history && <HistorySheet changes={s.history} cards={s.ok ? s.cards : []} write={write} onClose={() => setHistory(false)} />}
     </ReadOnly.Provider>
   );
@@ -771,12 +771,12 @@ function WorkSheet({ onClose, onFollow, returnTo, onKeyDown, decision, children 
   </dialog>;
 }
 
-function WorkDialog({ item, line, back, onClose, onFollow, returnTo }: WorkChrome & { item: WorkItem; line: Line | null; back: boolean }) {
+function WorkDialog({ item, line, back, onClose, onFollow, returnTo, decision }: WorkChrome & { item: WorkItem; line: Line | null; back: boolean; decision: boolean }) {
   const [menuCards, setMenuCards] = useState(() => item.kind === "Menu" && !!returnTo && item.cards.some(({ id }) => id === returnTo));
   return <WorkSheet onClose={onClose} onFollow={onFollow} returnTo={returnTo}>
     <WorkItemHeader item={item} onBack={back ? onClose : undefined} onClose={onClose}
       menuCards={menuCards} toggleMenuCards={() => setMenuCards(!menuCards)} />
-    {item.kind === "Menu" ? <WorkItemsPanel item={item} line={line} menuCards={menuCards} onEscape={onClose} />
+    {item.kind === "Menu" ? <WorkItemsPanel item={item} line={line} menuCards={menuCards} implementation={decision && menuNeedsApproval(item)} onEscape={onClose} />
       : <ScrollPane className="board-modal-scroll" label={`${item.id} details`}>
       <WorkItemsPanel item={item} line={line} />
     </ScrollPane>}

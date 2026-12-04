@@ -21,6 +21,11 @@ const menu = [
 ];
 put(".plans/menus/MEX001-export.md", menu);
 execFileSync(process.execPath, [path.resolve(import.meta.dirname, "../../cli/jstack.ts"), "doc", "render", path.join(root, ".plans/menus/MEX001-export.md")]);
+put(".plans/menus/MEX002-routing.md", menu.map((line) => line
+  .replace("MEX001", "MEX002")
+  .replace("Share patches as files", "Choose how to route audio")
+  .replace("implementation: true", "implementation: false")));
+execFileSync(process.execPath, [path.resolve(import.meta.dirname, "../../cli/jstack.ts"), "doc", "render", path.join(root, ".plans/menus/MEX002-routing.md")]);
 put("work/todos/coordinator.json", [
   JSON.stringify({
     name: "coordinator",

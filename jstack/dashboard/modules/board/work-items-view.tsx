@@ -229,7 +229,7 @@ export function WorkItemSlices({ item, line }: { item: CardItem; line: Line | nu
   );
 }
 
-function MenuDocument({ item, showCards, onEscape }: { item: MenuItem; showCards: boolean; onEscape?: () => void }) {
+function MenuDocument({ item, showCards, implementation, onEscape }: { item: MenuItem; showCards: boolean; implementation: boolean; onEscape?: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const url = `/api/menu/${encodeURIComponent(item.id)}`;
   const [appearance] = useState(() => {
@@ -249,7 +249,7 @@ function MenuDocument({ item, showCards, onEscape }: { item: MenuItem; showCards
   }, [onEscape, showCards]);
   return (
     <div className="board-scroll board-work-document">
-      <iframe ref={frame} className="board-work-frame" src={`${url}?embed=1${appearance}`} sandbox="allow-scripts" title={`${item.id} Menu document`} hidden={showCards} />
+      <iframe ref={frame} className="board-work-frame" src={`${url}?embed=1${appearance}${implementation ? "#plan-implementation" : ""}`} sandbox="allow-scripts" title={`${item.id} Menu document`} hidden={showCards} />
       {showCards && (
         <section className="board-work-children">
           <h3>{item.approved ? "Cards" : "Proposed cards"}</h3>
@@ -260,10 +260,10 @@ function MenuDocument({ item, showCards, onEscape }: { item: MenuItem; showCards
   );
 }
 
-export function WorkItemsPanel({ item, line, menuCards = false, onEscape }: {
-  item: WorkItem; line: Line | null; menuCards?: boolean; onEscape?: () => void;
+export function WorkItemsPanel({ item, line, menuCards = false, implementation = false, onEscape }: {
+  item: WorkItem; line: Line | null; menuCards?: boolean; implementation?: boolean; onEscape?: () => void;
 }) {
-  if (item.kind === "Menu") return <MenuDocument key={item.id} item={item} showCards={menuCards} onEscape={onEscape} />;
+  if (item.kind === "Menu") return <MenuDocument key={item.id} item={item} showCards={menuCards} implementation={implementation} onEscape={onEscape} />;
   if (item.kind === "Card") {
     return (
       <>
