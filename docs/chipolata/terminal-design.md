@@ -31,8 +31,9 @@ The atoms are foreground, background, paint, badge and cell padding. Compose the
 | Recipe | Shape and behaviour |
 |---|---|
 | **Message** | Authored chat is right-aligned in a neutral bubble labelled **You**. Replies are left-aligned on the transcript. The pending message uses the same bubble, one step quieter, in the pinned area. Its one hint is **⌘Enter Send now**; an error replaces that hint. |
-| **Notice** | A left-aligned raised bubble. Lead with the reason; colour small **Refused**, anchor and **Next** badges differently so they scan in order. Put the way forward in the notice, not in another message. |
+| **Notice** | A left-aligned bubble with a neutral fill. A refusal uses rose for the reason and the drop shadow, quiet ink for anchors, and lilac for the next step. Put the way forward in the card, not in another message. |
 | **Inset card** | One subdued left edge for `/grant`, verification and file changes. Routine reads get a plain verb and bold filename, not a filled badge. Changes get the compact success badge and signed line counts. |
+| **Turn result** | Mint for a pass, rose for a failure and quiet ink when checks didn’t run. The change summary uses the same green additions and red removals as each diff. |
 | **Checklist** | Raised inset with a rounded frame when it fits. The next item is bold with `›`; completed items have `✓`. Short panes keep a compact preview. |
 | **Composer and strip** | Two rules contain input. One activity label leads the strip; model, context and total tokens stay quieter. Drop the context meter before the counts. Chip has her own slot beyond a divider. |
 

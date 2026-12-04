@@ -131,16 +131,19 @@ test("the terminal exposes missing anchors for a same-tag retry and refuses chan
   expectReadableStatus(app.raw(), "● Ready  ◇ Write access  Context: no model  ∑ Tokens: 0");
   const [, tag] = await app.line("/read work.txt:1-1", /work\.txt#(\d+) · lines 1-1 of 3/);
   const edit = `/edit work.txt#${tag} 2-3`;
+  const refusalStart = app.raw().length;
   app.send(`${edit}\r`);
   await app.see("◆ Refusal");
   await app.see("Refused [anchors-unseen]");
   await app.see(`work.txt#${tag} · lines 2-3 of 3`);
   await app.see(/2:[A-F0-9]{4} second +▌\n +3:[A-F0-9]{4} third/);
   await app.see("Next: Review the returned lines, then retry the same edit.");
-  const { rose, sky, mint, paperDeep } = sketchbookDark();
-  for (const [label, tint] of [["Refused [anchors-unseen]", rose], ["2:", sky], ["Next:", mint]])
-    assert.ok(app.raw().includes(`\x1b[1;48;2;${tint}m${label}`), `${label} should have its own accent`);
-  assert.ok(app.raw().includes(`\x1b[38;2;${paperDeep}m▀▀`));
+  const card = app.raw().slice(refusalStart);
+  const { rose, ink, lilac } = sketchbookDark();
+  for (const [label, tint] of [["Refused [anchors-unseen]", rose], ["2:", ink], ["Next:", lilac]])
+    assert.ok(card.includes(`\x1b[38;2;${tint}m${label}`), `${label} should use coloured text`);
+  assert.ok(card.includes(`\x1b[38;2;${rose}m▌`) && card.includes(`\x1b[38;2;${rose}m▀▀`),
+    "The refusal shadow is rose at the side and bottom");
   await app.see("▎ ");
   assert.equal(readFileSync(path, "utf8"), "keep\r\nsecond\r\nthird");
   app.send(`/edit work.txt#${tag} 2:0000\r`);

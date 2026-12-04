@@ -342,7 +342,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       removed += delta.removed;
       rows.push(`${printable(path).replaceAll("\n", "\\n")} ${deltaLabel(delta)}`);
     }
-    write(`Changes · ${edits.size} ${edits.size === 1 ? "file" : "files"} ${deltaLabel({ added, removed })}\n${rows.join("\n")}\n`);
+    write(`Changes · ${edits.size} ${edits.size === 1 ? "file" : "files"} ${deltaLabel({ added, removed })}\n${rows.join("\n")}\n`, "changes");
   }
 
   function showProposal(edits: readonly ProposedEdit[]) {

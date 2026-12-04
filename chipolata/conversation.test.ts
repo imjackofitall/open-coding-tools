@@ -3,6 +3,10 @@ import { test } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 import { sketchbookDark, synthwave84 } from "../packages/design/kit/terminal.ts";
 import { conversation } from "./conversation.ts";
+import { terminalTokens } from "./tui.ts";
+
+const palette = sketchbookDark();
+const tokens = terminalTokens(palette);
 
 test("Python fences colour tokens without changing source or leaking past a multiline string", () => {
   const source = [
@@ -15,7 +19,7 @@ test("Python fences colour tokens without changing source or leaking past a mult
     '    flags = [True, None, 0x2a]',
   ];
   for (const language of ["python", "py", "python3"]) {
-    const transcript = conversation(sketchbookDark());
+  const transcript = conversation(tokens);
     transcript.append("reply", `\`\`\`${language}\n${source.join("\n")}\n\`\`\`\n\nPlain reply.`);
     const rows = transcript.layout(100);
     const code = rows.filter(row => stripVTControlCharacters(row).startsWith(" │ "));
@@ -37,7 +41,7 @@ test("Python fences colour tokens without changing source or leaking past a mult
 test("Shell fences colour tokens without changing source", () => {
   const source = ['if test "$name" = "# literal"; then', "  echo ${name} '# also literal' # comment", "fi"];
   for (const language of ["bash", "sh", "shell"]) {
-    const transcript = conversation(sketchbookDark());
+  const transcript = conversation(tokens);
     transcript.append("reply", `\`\`\`${language}\n${source.join("\n")}\n\`\`\``);
     const code = transcript.layout(100).filter(row => stripVTControlCharacters(row).startsWith(" │ "));
     assert.deepEqual(code.map(row => stripVTControlCharacters(row).slice(3)), source);
@@ -52,7 +56,7 @@ test("Shell fences colour tokens without changing source", () => {
 });
 
 test("wrapped code and diff rows reopen their RGB colours without colouring the next paragraph", () => {
-  const transcript = conversation(sketchbookDark());
+  const transcript = conversation(tokens);
   const word = "quartz-".repeat(14);
   transcript.append("reply", `\`\`\`bash\necho "${word}"\n\`\`\`\n\nPlain paragraph.`);
   transcript.append("diff", `+ ${word}\n`);
@@ -67,8 +71,7 @@ test("wrapped code and diff rows reopen their RGB colours without colouring the 
 });
 
 test("edit result and diff share a muted card without raising the preceding tool call", () => {
-  const colours = sketchbookDark();
-  const transcript = conversation(colours);
+  const transcript = conversation(tokens);
   const path = "src/version.ts";
   transcript.append("tool", `Read ${path}.`, { action: "Read", path, tail: "." });
   transcript.append("update", `Edited ${path}. [+1/−1]`, { action: "Edited", path, tail: ".", delta: { added: 1, removed: 1 } });
@@ -80,5 +83,30 @@ test("edit result and diff share a muted card without raising the preceding tool
   assert.ok(cards[0]!.includes(`\x1b[38;2;${synthwave84.add}m+1`) &&
     cards[0]!.includes(`\x1b[38;2;${synthwave84.remove}m−1`));
   for (const [row, ink] of [[cards[1], synthwave84.remove], [cards[2], synthwave84.add]] as const)
-    assert.ok(row!.includes(`\x1b[48;2;${colours.paper}m \x1b[38;2;${ink}m`));
+    assert.ok(row!.includes(`\x1b[48;2;${palette.paper}m \x1b[38;2;${ink}m`));
+});
+
+test("chat uses neutral ink and paper; only the link uses blue", () => {
+  const transcript = conversation(tokens);
+  transcript.append("prompt", "Can you check this?");
+  transcript.append("reply", "## Checked\n\nSee [the docs](https://example.com).");
+  const rows = transcript.layout(76);
+  const prompt = rows.find(row => row.includes("Can you check this?"))!;
+  assert.match(prompt, new RegExp(`\\x1b\\[38;2;${palette.strongInk}m\\x1b\\[48;2;${palette.paperShade}m`));
+  assert.deepEqual(rows.filter(row => row.includes(`\x1b[38;2;${palette.sky}m`)).map(stripVTControlCharacters),
+    [" See the docs (https://example.com)."]);
+});
+
+test("verification outcomes and change totals are coloured without colouring an example as a pass", () => {
+  const transcript = conversation(tokens);
+  transcript.append("reply", "```text\nVerification: passed.\n```\n\nVerification: failed.\n\nVerification: not run.\n\nVerification: passed.");
+  transcript.append("changes", "Changes · 1 file [+2/−1]\nchipolata/how-it-works.md [+2/−1]\n");
+  const rows = transcript.layout(100);
+  assert.equal(rows.filter(row => row.includes("Verification: ") && row.includes(`\x1b[38;2;${palette.mint}mpassed.`)).length, 1);
+  assert.ok(rows.some(row => row.includes(`\x1b[38;2;${palette.rose}mfailed.`)));
+  assert.ok(rows.some(row => row.includes(`\x1b[38;2;${palette.ink}mnot run.`)));
+  const totals = rows.filter(row => stripVTControlCharacters(row).endsWith("[+2/−1]"));
+  assert.equal(totals.length, 2);
+  assert.ok(totals.every(row => row.includes(`\x1b[38;2;${synthwave84.add}m+2`) &&
+    row.includes(`\x1b[38;2;${synthwave84.remove}m−1`)));
 });

@@ -2,6 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 import type { SketchbookTerminalPalette } from "../packages/design/kit/terminal.ts";
 import { conversation, type FileCall, type Message } from "./conversation.ts";
 import type { Meter, TaskPlan } from "./turn.ts";
+import { background, foreground as fg, padCells, paint as style, reset, terminalTokens } from "./tui.ts";
 
 declare const Bun: {
   stringWidth(text: string): number;
@@ -21,20 +22,28 @@ export type Notice = {
   title: string;
   detail: string;
   note?: string;
-  tone: "sky" | "mint" | "lilac";
+  tone: "action" | "success" | "danger";
   link?: { url: string; label?: string };
 };
+
+function usageLabels(meter?: Meter) {
+  const used = meter?.contextTokens;
+  const window = meter?.modelContextWindow;
+  const ratio = used != null && window ? used / window : undefined;
+  return {
+    ratio,
+    percent: ratio === undefined ? "" : `${Math.round(ratio * 100)}%`,
+    context: used?.toLocaleString("en-AU") ?? (meter ? "pending" : "no model"),
+    tokens: meter?.totalTokens.toLocaleString("en-AU") ?? "0",
+  };
+}
 
 export function statusLines(activity: Activity | undefined, access: string, columns: number, icons = false, meter?: Meter, model?: string) {
   const lines = [activity ? icons ? marked(activity) : activity : ""];
   const gap = icons ? "  " : " | ";
-  const contextTokens = meter?.contextTokens;
-  const window = meter?.modelContextWindow;
-  const occupancy = contextTokens != null && window ? ` (${Math.round(contextTokens / window * 100)}%)` : "";
-  const context = (contextTokens?.toLocaleString("en-AU") ?? (meter ? "pending" : "no model")) + occupancy;
-  const tokens = meter?.totalTokens.toLocaleString("en-AU") ?? "0";
+  const { context, percent, tokens } = usageLabels(meter);
   for (const part of [icons ? `◇ ${access}` : access, model && clip(`Model: ${model}`, columns),
-    `Context: ${context}`, `${icons ? "∑ " : ""}Tokens: ${tokens}`]) {
+    `Context: ${context}${percent ? ` (${percent})` : ""}`, `${icons ? "∑ " : ""}Tokens: ${tokens}`]) {
     if (!part) continue;
     const prev = lines.at(-1)!;
     const joined = prev ? prev + gap + part : part;
@@ -45,7 +54,7 @@ export function statusLines(activity: Activity | undefined, access: string, colu
 }
 
 const at = (row: number, column = 1) => `\x1b[${row};${column}H`;
-const reset = "\x1b[0m", clearRow = "\x1b[2K";
+const clearRow = "\x1b[2K";
 const bodyTop = 3;
 const sitting = 0, walkFirst = 1;
 const compact = (columns: number, rows: number) => columns < 16 || rows < 8;
@@ -94,16 +103,17 @@ function composerRows(text: string, cursor: number, width: number) {
   return { parts, activeRow, column };
 }
 
-export function terminalScreen(out: { columns: number; rows: number; write(text: string): unknown }, colours: SketchbookTerminalPalette,
+export function terminalScreen(out: { columns: number; rows: number; write(text: string): unknown }, palette: SketchbookTerminalPalette,
   { title, path, access, savedSignIn, mascot, badge, hasWorked }: { title: string; path: string; access: string; savedSignIn: boolean;
     mascot: string; badge: string; hasWorked: boolean }) {
-  const paint = (colour: string, bold = false, background = colours.paper) => `\x1b[${bold ? 1 : 0};38;2;${colour};48;2;${background}m`;
-  const foreground = (colour: string, bold = false) => `\x1b[${bold ? 1 : 0};38;2;${colour}m`;
-  const paper = paint(colours.ink);
-  const transcript = conversation(colours);
+  const tokens = terminalTokens(palette);
+  const paint = (ink: string, bold = false, surface = tokens.surface) => style(ink, bold, surface);
+  const paper = paint(tokens.quiet);
+  const transcript = conversation(tokens);
   const art = badge.trimEnd().split("\n").map(row => row
-    .replaceAll("\x1b[39m", `\x1b[38;2;${colours.paper}m`).replaceAll("\x1b[49m", `\x1b[48;2;${colours.paper}m`));
+    .replaceAll("\x1b[39m", fg(tokens.surface)).replaceAll("\x1b[49m", background(tokens.surface)));
   const badgeWidth = Bun.stringWidth(stripVTControlCharacters(art[0]!));
+  const badgePad = 4, badgeSpace = badgeWidth + badgePad * 2 + 1;
   const frames = Array.from({ length: art.length / 2 }, (_, i) =>
     `${art[2 * i]}\x1b[B\x1b[${badgeWidth}D${art[2 * i + 1]}`);
   const asleep = frames.length - 1;
@@ -116,6 +126,9 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   let shownMeter: Meter | undefined;
   let shownModel: string | undefined;
   let shownProgress: string | undefined;
+  let shownQueue: { text: string; error?: string } | undefined;
+  let queuePreview: string[] = [];
+  let previewSpace = 0;
   let shownTodos = noTodos;
   let auth = savedSignIn ? "sign-in saved" : "not signed in";
   let historyEnd: number | undefined;
@@ -128,11 +141,11 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   const header = (columns: number) => {
     const label = `ChatGPT: ${auth}`;
     const column = columns - Bun.stringWidth(label);
-    return `${at(1)}${paper}${clearRow}${paint(colours.strongInk, true)} ${clip(title, columns - 1)}${reset}` +
-      (column >= 15 ? `${at(1, column)}${paint(auth === "signed in" ? colours.mint : colours.ink)}${label}${reset}` : "") +
+    return `${at(1)}${paper}${clearRow}${paint(tokens.text, true)} ${clip(title, columns - 1)}${reset}` +
+      (column >= 15 ? `${at(1, column)}${paint(auth === "signed in" ? tokens.success : tokens.quiet)}${label}${reset}` : "") +
       `${at(2)}${paper}${clearRow} ${clip(path, columns - 2)}${reset}`;
   };
-  const highlight = `\x1b[38;2;${colours.inkOnPastel};48;2;${colours.sky}m`;
+  const highlight = paint(tokens.text, false, tokens.selection);
 
   function nextPose() {
     pose = shown !== "Working" ? asleep : pose + 1 === asleep ? walkFirst : pose + 1;
@@ -175,14 +188,14 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       const column = width >= 48 ? 5 : 3;
       const cells = width - column;
       let row = bodyTop + (bottom - bodyTop >= 6 ? 2 : 0);
-      const heading = foreground(colours[notice.tone], true);
+      const heading = `\x1b[1m${fg(tokens[notice.tone])}`;
       let frame = `${clearBody()}${at(row, column - 2)}${heading}▌ ${clip(notice.title, cells)}${reset}`;
       const detail = (text: string, reserve = 0) => {
         while (text && row < bottom - reserve) {
           let part = clip(text, cells);
           const space = part.lastIndexOf(" ");
           if (part.length < text.length && space > 0) part = part.slice(0, space);
-          frame += `${at(++row, column)}${foreground(colours.strongInk)}${part}${reset}`;
+          frame += `${at(++row, column)}${fg(tokens.text)}${part}${reset}`;
           text = text.slice(part.length).trimStart();
         }
       };
@@ -190,7 +203,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       if (notice.link && row < bottom) {
         const { url, label } = notice.link;
         const text = label ?? (url.length <= cells + (bottom - row - 1) * width ? url : "Open ChatGPT sign-in");
-        frame += `${at(++row, column)}\x1b]8;;${url}\x1b\\${foreground(colours.sky, true)}\x1b[4m${label ? clip(text, cells) : text}${reset}\x1b]8;;\x1b\\`;
+        frame += `${at(++row, column)}\x1b]8;;${url}\x1b\\${fg(tokens.link)}\x1b[1;4m${label ? clip(text, cells) : text}${reset}\x1b]8;;\x1b\\`;
       }
       if (notice.note) detail(notice.note);
       out.write(`${frame}${at(bodyTop)}`);
@@ -205,10 +218,10 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
         const column = sideBySide ? 37 : 3;
         const row = bodyTop + (sideBySide ? 2 : 0);
         const signIn = savedSignIn ? clip("ChatGPT sign-in saved", width - column) :
-          `${foreground(colours.sky, true)}/auth${reset}  ${clip("Connect ChatGPT", width - column - 7)}`;
-        frame += `${at(row, column)}${foreground(colours.strongInk, true)}${clip("Ponytail · Full", width - column)}${reset}` +
+          `${fg(tokens.action)}\x1b[1m/auth${reset}  ${clip("Connect ChatGPT", width - column - 7)}`;
+        frame += `${at(row, column)}${fg(tokens.text)}\x1b[1m${clip("Ponytail · Full", width - column)}${reset}` +
           `${at(row + 2, column)}${signIn}${reset}` +
-          `${at(row + 3, column)}${foreground(colours.sky, true)}/help${reset}  ${clip("See commands", width - column - 7)}`;
+          `${at(row + 3, column)}${fg(tokens.action)}\x1b[1m/help${reset}  ${clip("See commands", width - column - 7)}`;
       }
       out.write(`${frame}${reset}${at(bodyTop)}`);
     }
@@ -232,17 +245,58 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     return true;
   }
 
-  function footer(activity: Activity, meter?: Meter, reserve = 0, progress?: string, model?: string) {
+  function activityPaint(activity: Activity) {
+    const tint = activity === "Ready" ? tokens.success : tokens.action;
+    return activity === "Needs you" ? paint(tokens.onAccent, true, tokens.danger) : paint(tint, true);
+  }
+
+  function groupedStatus(activity: Activity, model: string, columns: number, meter?: Meter) {
+    const { ratio, percent, context, tokens: totalTokens } = usageLabels(meter);
+    const modelWidth = Math.max(14, Bun.stringWidth(model));
+    let contextWidth = Math.max(18, context.length + (percent ? percent.length + 2 : 0));
+    const tokensWidth = Math.max(12, totalTokens.length);
+    const leadWidth = 15;
+    let gap = columns - leadWidth - modelWidth - contextWidth - tokensWidth - 9;
+    if (gap < 0) return;
+
+    let usage = paint(tokens.text, true) + context;
+    if (gap >= 10) {
+      contextWidth += 10;
+      gap -= 10;
+      if (ratio !== undefined) {
+        const eighths = Math.round(Math.min(1, Math.max(0, ratio)) * 64);
+        const full = Math.floor(eighths / 8), part = eighths % 8;
+        const fill = "█".repeat(full) + (part ? "▏▎▍▌▋▊▉"[part - 1] : "");
+        const track = "─".repeat(8 - full - Number(part > 0));
+        usage += `  ${paint(ratio >= 0.8 ? tokens.danger : tokens.quiet)}${fill}${paint(tokens.edge)}${track}`;
+      }
+    }
+    if (percent) usage += `  ${paint(ratio !== undefined && ratio >= 0.8 ? tokens.danger : tokens.text, true)}${percent}`;
+    const rule = `${paint(tokens.edge)} │ ${paper}`;
+    const row = (left: string, model: string, context: string, total: string) =>
+      padCells(left, leadWidth + gap) + rule + padCells(model, modelWidth) + rule + padCells(context, contextWidth) + rule + total;
+    const strong = paint(tokens.text, true);
+    const label = paint(tokens.quiet);
+    return [
+      row(activityPaint(activity) + marked(activity) + paper, label + "Model", label + "Context", label + "Total tokens"),
+      row(`◇ ${access}`, strong + model, usage, strong + totalTokens),
+    ];
+  }
+
+  function footer(activity: Activity, meter?: Meter, reserve = 0, progress?: string, model?: string, queueRows = 0) {
     const columns = out.columns - 2 - reserve;
-    const lines = statusLines(activity, access, columns, true, meter, model);
-    const available = out.rows - 7;
-    if (!busy(activity)) return lines.length <= available ? lines : [marked(activity)];
-    if (available < 2) return [marked(activity)];
-    const steerHint = activity === "Working" ? " · ⌘↵ steer" : "";
-    const note = progress ? `${progress} · ${cancelHint}${steerHint}` : `${cancelHint}${steerHint}`;
-    const hint = Bun.stringWidth(note) > columns ? clip(cancelHint + steerHint, columns) :
-      progress ? paint(colours.lilac, true) + progress + paper + ` · ${cancelHint}${steerHint}` : note;
-    if (lines.length + 1 > available) return [marked(activity), hint];
+    const available = out.rows - 7 - queueRows;
+    const state = marked(activity);
+    const styledState = activityPaint(activity) + state + paper;
+    const grouped = model && available >= (busy(activity) ? 3 : 2) ? groupedStatus(activity, model, columns, meter) : undefined;
+    const lines = grouped ?? statusLines(activity, access, columns, true, meter, model);
+    if (!grouped) lines[0] = styledState + lines[0]!.slice(state.length);
+    if (!busy(activity)) return lines.length <= available ? lines : [styledState];
+    if (available < 2) return [styledState];
+    const note = progress ? `${progress} · ${cancelHint}` : cancelHint;
+    const hint = Bun.stringWidth(note) > columns ? clip(cancelHint, columns) :
+      progress ? paint(tokens.action, true) + progress + paper + ` · ${cancelHint}` : note;
+    if (lines.length + 1 > available) return [styledState, hint];
     lines.push(hint);
     return lines;
   }
@@ -252,24 +306,24 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     const next = items.findIndex(item => !item.done);
     const visible = rows - 1;
     const start = Math.max(0, Math.min(next < 0 ? items.length - visible : next, items.length - visible));
-    const tint = next < 0 ? colours.mint : colours.lilac;
+    const tint = next < 0 ? tokens.success : tokens.text;
     const label = `Checklist · ${done}/${items.length} done`;
     const hint = !visible && next >= 0 ? `  ·  ${items[next]!.task}` : visible < items.length ? "  ·  /todo for all" : "";
     const columns = width - (framed ? 6 : 4);
-    const fill = (ink: string, bold = false) => paint(ink, bold, colours.paperShade);
-    const edge = paint(colours.rail);
+    const fill = (ink: string, bold = false) => paint(ink, bold, tokens.raised);
+    const edge = paint(tokens.edge);
     const border = (left: string, right: string) => `${at(row++)}${reset}${clearRow} ${edge}${left}${"─".repeat(columns + 2)}${right}${reset}`;
-    const card = (text: string) => `${at(row++)}${reset}${clearRow} ${framed ? `${edge}│` : ""}${fill(colours.ink)} ${text}` +
-      `${fill(colours.ink)}${" ".repeat(columns - Bun.stringWidth(text))} ${reset}${framed ? `${edge}│${reset}` : ""}`;
+    const card = (text: string) => `${at(row++)}${reset}${clearRow} ${framed ? `${edge}│` : ""}${fill(tokens.quiet)} ` +
+      `${padCells(text, columns)} ${reset}${framed ? `${edge}│${reset}` : ""}`;
     let frame = framed ? `${at(row++)}${reset}${clearRow}${border("╭", "╮")}` : "";
     const room = columns - Bun.stringWidth(label);
-    frame += card(`${fill(tint, true)}${clip(label, columns)}${fill(colours.ink)}${room > 0 ? clip(hint, room) : ""}`);
+    frame += card(`${fill(tint, true)}${clip(label, columns)}${fill(tokens.quiet)}${room > 0 ? clip(hint, room) : ""}`);
     for (let i = 0; i < visible; i++) {
       const index = start + i;
       const item = items[index]!;
-      const accent = item.done ? colours.mint : index === next ? colours.sky : colours.ink;
+      const accent = item.done ? tokens.success : index === next ? tokens.action : tokens.quiet;
       frame += card(`${fill(accent, true)}${item.done ? "✓" : index === next ? "›" : "○"} ` +
-        `${index === next ? fill(colours.strongInk, true) : fill(colours.ink)}${clip(item.task, columns - 2)}`);
+        `${index === next ? fill(tokens.text, true) : fill(tokens.quiet)}${clip(item.task, columns - 2)}`);
     }
     return framed ? frame + border("╰", "╯") : frame;
   }
@@ -322,7 +376,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       replay();
     },
     draw(activity: Activity, line: string, index: number, suggestions: readonly (readonly [string, string, string])[], meter?: Meter,
-      nextNotice?: Notice, progress?: string, todos = noTodos, model?: string, signIn = auth) {
+      nextNotice?: Notice, progress?: string, todos = noTodos, model?: string, signIn = auth, queued?: typeof shownQueue) {
       if (compact(out.columns, out.rows)) {
         resize(0);
         clearTimeout(timer);
@@ -342,26 +396,34 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       if (notice) welcome = false;
       const prefix = !busy(activity) || activity === "Working" && line ? "▎ " : "";
       const { parts, activeRow, column } = composerRows(line, index, out.columns - prefix.length - 2);
-      const scene = worked && !notice && out.columns >= badgeWidth + 36 && out.rows >= 10 &&
+      const scene = worked && !notice && out.columns >= badgeSpace + 36 && out.rows >= 10 &&
         (activity === "Working" || activity === "Ready") ? activity : undefined;
-      const lines = footer(activity, meter, scene ? badgeWidth + 2 : 0, progress, model);
+      const queueSpace = queued ? Math.min(5, Math.max(0, out.rows - (scene ? 9 : 8))) : 0;
+      const queueChanged = queued !== shownQueue || width !== out.columns || queueSpace !== previewSpace;
+      if (queueChanged) {
+        queuePreview = queued && queueSpace ? transcript.queued(queued.text, out.columns, queueSpace, queued.error) : [];
+        previewSpace = queueSpace;
+      }
+      const queueRows = queuePreview.length;
+      const lines = footer(activity, meter, scene ? badgeSpace : 0, progress, model, queueRows);
       if (scene && lines.length === 1) lines.push("");
-      const count = Math.max(1, Math.min(parts.length, 4, out.rows - 8 - lines.length - menu.length - reserveTodo));
-      const todoSpace = out.rows - 6 - lines.length - menu.length - count;
+      const count = Math.max(1, Math.min(parts.length, 4, out.rows - 8 - lines.length - menu.length - reserveTodo - queueRows));
+      const todoSpace = out.rows - 6 - lines.length - menu.length - count - queueRows;
       const previewRows = reserveTodo ? Math.max(0, Math.min(5, todos.length + 1, todoSpace)) : 0;
       const framed = previewRows > 0 && out.columns >= 28 && todoSpace >= previewRows + 3;
       const todoRows = previewRows + (framed ? 3 : 0);
       const todoChanged = shownTodos !== todos;
       const repaint = shown !== activity || shownMeter !== meter || shownProgress !== progress || menuKey !== key || inputRows !== count ||
-        width !== out.columns || height !== out.rows || Boolean(scene) !== Boolean(badgeAt) || todoChanged || shownModel !== model;
+        width !== out.columns || height !== out.rows || Boolean(scene) !== Boolean(badgeAt) || todoChanged || shownModel !== model ||
+        queueChanged;
       inputRows = count;
-      const resized = repaint && resize(lines.length + menu.length + count + todoRows - 1);
+      const resized = repaint && resize(lines.length + menu.length + count + todoRows + queueRows - 1);
       if (bodyChanged && !resized) drawBody();
       // Soft breaks only affect painting, never the buffer or its editing offsets.
       const first = Math.max(0, activeRow - count + 1);
       const views = parts.slice(first, first + count);
       const input = views.join("\n");
-      const composer = bottom + todoRows + menu.length + 2;
+      const composer = bottom + todoRows + menu.length + queueRows + 2;
       const next = at(composer + activeRow - first, prefix.length + column + 2);
       const inputChanged = input !== last || cursor !== next;
       if (!repaint && !bodyChanged && !inputChanged && !authChanged) return;
@@ -374,20 +436,20 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
         }
       }
       cursor = next;
-      const ink = paint(colours.strongInk);
-      let frame = views.map((view, i) => `${at(composer + i)}${ink}${clearRow} ${paint(colours.sky, true)}${i + first === 0 ? prefix :
+      const ink = paint(tokens.text);
+      let frame = views.map((view, i) => `${at(composer + i)}${ink}${clearRow} ${paint(tokens.action, true)}${i + first === 0 ? prefix :
         `${" ".repeat(Math.max(0, prefix.length - 2))}│ `}${ink}${view}${reset}`).join("");
       if (repaint) {
-        const rail = `${paint(colours.rail)}${"─".repeat(width)}${reset}`;
-        const tag = activity === "Ready" ? colours.mint : activity === "Editing" || activity === "Needs you" ? colours.lilac : colours.sky;
-        const phase = marked(activity);
+        const rail = `${paint(tokens.edge)}${"─".repeat(width)}${reset}`;
         const panel = todoRows && (resized || todoChanged) ? checklist(todos, bottom + 1, previewRows, framed) : "";
-        const list = menu.map(([name, , about], i) => `${at(bottom + todoRows + 1 + i)}${paper}${clearRow}${i === 0 ? paint(colours.sky, true) + " • " : "   "}${name.padEnd(10)}${paper}${clip(about, width - 14)}${reset}`).join("");
+        const list = menu.map(([name, , about], i) => `${at(bottom + todoRows + 1 + i)}${paper}${clearRow}${i === 0 ? paint(tokens.action, true) + " • " : "   "}${name.padEnd(10)}${paper}${clip(about, width - 14)}${reset}`).join("");
+        const queue = queuePreview.map((text, i) => `${at(composer - queueRows - 1 + i)}${reset}${clearRow}${text}${reset}`).join("");
         const statusRow = composer + count + 1;
-        badgeAt = scene ? at(statusRow, width - badgeWidth) : "";
-        frame = `${panel}${list}${at(composer - 1)}${rail}${frame}${at(composer + count)}${rail}` +
-          lines.map((text, i) => `${at(statusRow + i)}${paper}${clearRow} ${
-            i === 0 ? paint(tag, true) + phase + paper + text.slice(phase.length) : text}${reset}`).join("");
+        const badgeEdge = width - badgeSpace + 1;
+        const divider = scene ? `${paint(tokens.edge)}${at(statusRow, badgeEdge)}│${at(statusRow + 1, badgeEdge)}│${reset}` : "";
+        badgeAt = scene ? at(statusRow, badgeEdge + badgePad + 1) : "";
+        frame = `${panel}${list}${queue}${at(composer - 1)}${rail}${frame}${at(composer + count)}${rail}` +
+          lines.map((text, i) => `${at(statusRow + i)}${paper}${clearRow} ${text}${reset}`).join("") + divider;
       }
       if (scene && (repaint || pose !== previousPose)) frame += badgeAt + frames[pose]!;
       last = input;
@@ -395,6 +457,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       shownMeter = meter;
       shownModel = model;
       shownProgress = progress;
+      shownQueue = queued;
       shownTodos = todos;
       menuKey = key;
       out.write(`${authChanged && !resized ? header(width) : ""}${frame}${cursor}${busy(activity) && activity !== "Working" ? "\x1b[?25l" : "\x1b[?25h"}`);
