@@ -14,6 +14,24 @@ order: 30
 
 Use `/grant` to see the actual access. Relaunch to change it. Project rules and skills guide the work; they cannot grant permissions. A ChatGPT sign-in is not permission to write.
 
+## What Chipolata refuses
+
+The refusal is for the **model**. Chipolata sends a reason, a next step and evidence when available. The card shows what happened. The model can correct its request within the current grant; you only need to act if continuing requires your approval or a different grant. Protected paths stay blocked.
+
+<figure>
+  <picture class="shot sk"><img src="/assets/chipolata/screenshots/refusal.webp" alt="A refused edit displays the missing line and a next step for the model."></picture>
+  <figcaption>The unseen-line edit wrote nothing. In a follow-up under the same grant, the model read the line and <a href="/chipolata/work/#review-or-make-an-edit">saved and checked the heading</a>.</figcaption>
+</figure>
+
+| Blocked | What happens |
+|---|---|
+| Stale snapshot, unseen lines or mismatched anchors | Chipolata rejects that edit. The model gets current lines when they fit. |
+| A write in read-only mode or outside the grant; access to protected paths | The action stays blocked. The model cannot change the grant. |
+| A check not authorised at launch | The check does not run. The model cannot choose a substitute command. |
+| A “Verification: passed” claim without a current pass | Chipolata stops the claim and asks the model once to report the actual status. |
+
+A failed check ran and returned a failure. A refused check did not run. A refused edit does not undo earlier saves. A connection timeout is separate: the model turn stopped before it could finish.
+
 ## Approve a check
 
 From a project with a README, this launch lets Chipolata edit only that file and check for the heading `# Project setup`:

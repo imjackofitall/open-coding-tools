@@ -16,6 +16,23 @@ Set `SESSION_ID` to the value from `/session`. The command above is for a defaul
 
 An interrupted task is not replayed. Read the current files, check any edits reported as already saved, and send a fresh instruction. If Chipolata refuses to resume because a write may have been interrupted, inspect the workspace before starting a new session. Do not assume the last edit either succeeded or rolled back.
 
+## What survives a restart
+
+```mermaid
+flowchart TD
+  accTitle: Local records and resumed model context
+  accDescr: Chipolata keeps the journal and retained check logs on your Mac. Resume requires the same workspace and grant. The next model turn gets bounded conversation and recovery details, not a full journal or log.
+  work[Session activity] --> journal[Local journal]
+  work --> logs[Local check logs]
+  journal --> resume{Same workspace and grant?}
+  resume -->|No| stop[Resume refused]
+  resume -->|Yes| recent[Bounded conversation and recovery details]
+  recent --> model[Next model turn]
+  logs -.->|Requested excerpts only| model
+```
+
+Recovery details can include confirmed saves and the last failed check. Chipolata does not replay tool calls. This is **session recovery**, not long-term memory. New sessions do not inherit preferences or facts from old sessions.
+
 ## Run a longer task while you watch
 
 Use `/job TASK` when a single objective may hit the tool limit. Chipolata can continue that objective across up to three attempts, carrying the checklist and confirmed writes. She stops at the limit rather than starting a different task. This is still an interactive, supervised session.

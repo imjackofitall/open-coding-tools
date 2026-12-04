@@ -12,9 +12,19 @@ Name the outcome, the files in scope and how to check it. Try “Add a `# Projec
 
 For work with several steps, the checklist stays above the composer. Use `/todo` to see the full list in a short pane. A checked-off list is not proof that a verification command passed.
 
+<figure>
+  <picture class="shot sk"><img src="/assets/chipolata/screenshots/working.webp" alt="Chipolata working on the OCT docs with a pinned checklist and model usage in the status bar."></picture>
+  <figcaption>The checklist shows what’s left. The status bar reports the model and usage for this session.</figcaption>
+</figure>
+
 ## Review or make an edit
 
 **Created** and **Edited** mean a file was saved. The numbers beside a file are lines added and removed. Review the diff before committing it yourself. A proposed diff in [review mode](/chipolata/access/#approve-an-edit) is not saved until you use `/apply`.
+
+<figure>
+  <picture class="shot sk"><img src="/assets/chipolata/screenshots/checked.webp" alt="The OCT guide’s saved heading in a green diff, with the authorised guide check passing."></picture>
+  <figcaption>The heading was saved. The separate <code>guide</code> check passed on the saved file.</figcaption>
+</figure>
 
 To change a file yourself without signing in, open a session with write access to it. Then:
 

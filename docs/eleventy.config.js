@@ -12,6 +12,7 @@ export default function (config) {
   config.addPassthroughCopy("glossary/terms.md");
   // Chipolata's poses, served from the mascot's own folder so the site never holds a copy.
   config.addPassthroughCopy({ "../jstack/mascot/svg": "assets/chipolata" });
+  config.addPassthroughCopy({ "chipolata/screenshots": "assets/chipolata/screenshots" });
 
   config.addPlugin(design, {
     title: "Open Coding Tools",
