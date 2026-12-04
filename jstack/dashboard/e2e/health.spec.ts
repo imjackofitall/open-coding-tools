@@ -108,6 +108,18 @@ test("tile column choices receive pointer input on a short phone", async ({ page
   await expect(column).toBeFocused();
 });
 
+test("Feature cards show the outcome before any description is expanded", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#board/X-1");
+  const card = page.getByRole("dialog", { name: "Task 1" });
+  await expect(card.getByText("Select a sound without changing its saved program ID.", { exact: true }).filter({ visible: true })).toBeInViewport();
+  await expect(card.getByRole("heading", { name: "Done when" })).toBeInViewport();
+  const detail = card.getByText("The host uses the existing choice order.", { exact: true });
+  await expect(detail).toBeHidden();
+  await card.getByText("Read full description", { exact: true }).click();
+  await expect(detail).toBeVisible();
+});
+
 test("Bug and Security reports leave the checks visible before the full description", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   for (const id of ["X-2", "X-3"]) {
@@ -247,6 +259,52 @@ test("Menu decisions open the pending Implementation from Board and Overview", a
   }
   await page.goto("/#board/MEX002");
   await expect(frame.getByRole("tab", { name: "Description, approved" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("wide Waiting on you opens decisions from a list that scrolls inside the rail", async ({ page }) => {
+  await page.setViewportSize({ width: 1568, height: 825 });
+  await page.goto("/#board");
+  const waiting = page.getByRole("region", { name: /^Waiting on you/ });
+  const list = waiting.getByRole("region", { name: "Pending decisions" });
+  const menu = list.getByRole("list", { name: "Approve implementation plans" }).getByRole("link", { name: /Choose how to route audio.*MEX002/ });
+  const checks = list.getByRole("list", { name: "Sign off checks" });
+  const card = checks.getByRole("link", { name: /Task 2:.*X-2/ });
+  await expect(menu).toBeInViewport();
+  await expect(card).toBeInViewport();
+  await expect(list.getByRole("heading", { name: "Sign off checks" })).toHaveCount(1);
+  await expect(checks.getByRole("link")).toHaveCount(2);
+  const titleFits = await card.getByText(/^Task 2:/).evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth);
+  expect(titleFits).toBe(true);
+  await expect(waiting.getByRole("button")).toHaveCount(0);
+  await menu.press("Enter");
+  const menuDialog = page.getByRole("dialog", { name: "Choose how to route audio" });
+  const frame = menuDialog.getByTitle("MEX002 Menu document").contentFrame();
+  await expect(frame.getByRole("tab", { name: "Implementation, not approved" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+
+  await page.setViewportSize({ width: 1568, height: 280 });
+  await expect(list).toBeInViewport({ ratio: 1 });
+  await list.hover();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(() => list.evaluate((pane) => pane.scrollTop)).toBeGreaterThan(0);
+  await expect(waiting.getByRole("heading", { name: /^Waiting on you/ })).toBeInViewport({ ratio: 1 });
+  expect(await page.getByRole("region", { name: "Board workspace" }).evaluate((pane) => pane.scrollTop)).toBe(0);
+  await card.click();
+  await expect(page.getByRole("dialog", { name: /^Task 2:/ }).getByRole("heading", { name: "Done when" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(card).toBeFocused();
+});
+
+test("phone Waiting on you still moves through one decision at a time", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#board");
+  const waiting = page.getByRole("region", { name: /^Waiting on you/ });
+  await expect(waiting.getByRole("link", { name: "Choose how to route audio" })).toBeVisible();
+  await expect(waiting.getByRole("region", { name: "Pending decisions" })).toBeHidden();
+  await waiting.getByRole("button", { name: "Next decision" }).click();
+  await expect(waiting.getByRole("link", { name: "Task 1", exact: true })).toBeVisible();
+  await expect(waiting.getByRole("link", { name: "Choose how to route audio" })).toBeHidden();
 });
 
 test("phone command bar keeps the search between actions and board controls", async ({ page }) => {

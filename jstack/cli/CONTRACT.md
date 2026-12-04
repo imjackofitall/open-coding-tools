@@ -127,6 +127,10 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     `priority`, `updated`, `path` and `acceptance` (`items`, `claimed`, `verified` counts). It exits 1 naming a
     card it cannot read, and lists the rest.
   - `card show <id>`: the whole card, its `body` and `path`.
+  - `card lint [<id>]`: reads one card or the whole board and reports authoring gaps in active agent Ideas.
+    It checks the brief, slices, priority, size and structured checks, and the Issue and Proposed fix of Bug
+    and Security cards. It never runs verification commands or changes a card. Exit 1 names the findings;
+    exit 2 means the named card could not be read unambiguously.
   - `card propose <area> --title <line> --agent <name> [--body <text>] [--priority P0-P3] [--slice <line>]...`:
     a new card in `.plans/<area>/cards/`, status `idea`, its `owner` and `agent` the proposing agent, its ID the
     next free number after the prefix in `.plans/<area>/README.md`'s front matter. Its body is `--body`, then a
@@ -148,6 +152,9 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     worktree. A pass is recorded by `--agent`; a failure stays unverified, with the end of its output in the log.
     One write holds them all. It exits 1 with `command-failed` for each that failed (VERIFY-1, VERIFY-2). Naming a
     look check, a check with a verdict, or a verifier who worked the card or claimed the item is refused.
+
+  `propose`, `suggest` and `edit` also lint the result they wrote. Findings are on stderr and in the JSON
+  `data.lint` array. A successful write still exits 0: correct the existing card instead of retrying the write.
 
   `claim`, `suggest`, `review` and `log` take `--agent <name>`, which defaults to the card's agent. Every write
   also adds a log line and sets `updated`; its `data` is the card's summary and `did`, the log line. In a kitchen

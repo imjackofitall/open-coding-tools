@@ -54,7 +54,7 @@ export function CardFace({ c, runs, parent, current, tab, compact, live, decisio
     onDragStart={(event) => { event.dataTransfer.setData("text/plain", c.id); event.dataTransfer.effectAllowed = "move"; }}
     onClick={(event) => { if (!(event.target as Element).closest("button, a, .board-menu")) open(event); }}>
     <div className="board-head">
-      <code className="board-id" title={c.kind ? `${c.kind === "bug" ? "Bug" : "Security"} card` : undefined}>{c.id}</code>
+      <code className="board-id" title={c.kind ? `${c.kind.charAt(0).toUpperCase()}${c.kind.slice(1)} card` : undefined}>{c.id}</code>
       {pri && <span className={`board-pri${pri.proposed ? " proposed" : ""}`} aria-label={pri.proposed ? `${pri.p}, proposed` : `Priority ${pri.p}`}>{pri.p}</span>}
       {onMove ? <ColumnPicker card={c} runs={runs} move={onMove} readOnly={readOnly} /> : <span className="board-lane-name board-column">{LANE_NAMES[c.status]}</span>}
       {onMenu && <Menu<More> label={`${c.id} more`} className="board-more"

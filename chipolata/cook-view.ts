@@ -5,7 +5,6 @@ import { cookCutoffMicrousd } from "./subscription.ts";
 import type { Meter, TaskPlan, TurnSink } from "./turn.ts";
 
 const title = "Chipolata";
-const access = "Scoped writes";
 const cap = `US$${(cookCutoffMicrousd / 1_000_000).toFixed(2)}`;
 const oneLine = (text: string) => printable(text).replace(/\s+/g, " ").trim();
 const pathLabel = (text: string) => printable(text).replaceAll("\n", "\\n").replaceAll("\t", "\\t");
@@ -15,7 +14,7 @@ export function cookView(output: WriteStream, { card, title: cardTitle, workspac
   const path = pathLabel(workspace);
   const palette = output.isTTY && terminalPalette(true);
   const screen = palette ? terminalScreen(output, palette, {
-    title, card: assignment, path, access, savedSignIn: false, hasWorked: false,
+    title, card: assignment, path, access: "Scoped", savedSignIn: false, hasWorked: false,
   }) : undefined;
   let model: string | undefined;
   let meter: Meter | undefined;

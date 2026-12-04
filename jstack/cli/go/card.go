@@ -152,7 +152,7 @@ func (k ordersKitchen) parseCard(text, file string) (*ordersCard, string, error)
 		c.status = f.one("status", "", "idea", "ready", "doing", "review", "done")
 	}
 	if slices.Contains(f.obj.keys, "kind") {
-		f.one("kind", "", "bug", "security")
+		f.one("kind", "", "feature", "bug", "security")
 	}
 	if slices.Contains(f.obj.keys, "approvedAt") {
 		f.text("approvedAt", false)

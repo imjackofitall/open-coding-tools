@@ -53,7 +53,10 @@ for (const [n, ready, updated] of [[1, ts(4, 2), ts(4, 14)], [2, ts(2, 1), ts(2,
     id, file: "", title: n === 2 ? `Task 2: ${"a long title in the card filter ".repeat(5).trim()}` : `Task ${n}`,
     area: "studio", status: "review", owner: "Ben", agent: "cook-1",
     created: ready, updated, archived: null, priority: null, estimate: null, suggestions: [],
-    ...(n === 1 ? { body: "" } : {
+    ...(n === 1 ? {
+      kind: "feature",
+      body: "Select a sound without changing its saved program ID.\n\nThe host uses the existing choice order.",
+    } : {
       kind: n === 2 ? "security" : "bug",
       body: `## Issue\n\n${"The report explains the expected behaviour. ".repeat(35)}\n\n## Proposed fix\n\nRestore the original settings.\n\n![Report screenshot](/favicon.ico)`,
     }),

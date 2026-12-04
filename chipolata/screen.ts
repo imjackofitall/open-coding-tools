@@ -21,10 +21,11 @@ export function terminalPalette(managed = false) {
 }
 
 const mascotArt = new URL("../jstack/mascot/term/", import.meta.url);
-function colourBadge() {
+function colourBadge(managed: boolean) {
   const { CHIPOLATA_PIXEL_BADGE: override, NODETERM_NODE_ID: node } = process.env;
   if (override === "1") return true;
-  if (override === "0" || !node || process.platform !== "darwin") return false;
+  // jstack's managed launcher strips Nodeterm's environment marker.
+  if (override === "0" || (!managed && !node) || process.platform !== "darwin") return false;
   const font = statSync(join(homedir(), "Library", "Fonts", "ChipolataStatus.otf"), { throwIfNoEntry: false });
   return font?.isFile() && font.size === statSync(new URL("ChipolataPixels.otf", mascotArt)).size;
 }
@@ -106,6 +107,8 @@ export function statusLines(activity: Activity | undefined, access: string, colu
 
 const at = (row: number, column = 1) => `\x1b[${row};${column}H`;
 const clearRow = "\x1b[2K";
+const badgePad = 4;
+export const chipIdleDelay = 30_000;
 const sitting = 0, walkFirst = 1;
 const graphemes = new Intl.Segmenter();
 
@@ -152,6 +155,22 @@ function composerRows(text: string, cursor: number, width: number) {
   return { parts, activeRow, column };
 }
 
+function mascotFrames(surface: string, managed: boolean) {
+  const art = readFileSync(new URL(colourBadge(managed) ? "status-pixels.ans" : "status.ans", mascotArt), "utf8").trimEnd().split("\n").map(row => row
+    .replaceAll("\x1b[39m", fg(surface)).replaceAll("\x1b[49m", background(surface)));
+  const width = Bun.stringWidth(stripVTControlCharacters(art[0]!));
+  const space = width + badgePad * 2 + 1;
+  const frames = Array.from({ length: art.length / 2 }, (_, i) =>
+    `${art[2 * i]}\x1b[B\x1b[${width}D${art[2 * i + 1]}`);
+  return { space, frames };
+}
+
+export function sleepingChip({ columns, rows }: { columns: number; rows: number }, palette: SketchbookTerminalPalette) {
+  const { space, frames } = mascotFrames(terminalTokens(palette).surface, true);
+  if (columns < space + 12 || rows < 9) return "";
+  return `\x1b7${at(rows - 2, columns - space + badgePad + 2)}${frames[frames.length - 3]}${reset}\x1b8`;
+}
+
 export function terminalScreen(out: { columns: number; rows: number; write(text: string): unknown }, palette: SketchbookTerminalPalette,
   { title, path, access, savedSignIn, hasWorked, card }: { title: string; path: string; access: string; savedSignIn: boolean;
     hasWorked: boolean; card?: string }) {
@@ -163,12 +182,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   const paper = paint(tokens.quiet);
   const transcript = conversation(tokens);
   const mascot = readFileSync(new URL("sitting.ans", mascotArt), "utf8");
-  const art = readFileSync(new URL(colourBadge() ? "status-pixels.ans" : "status.ans", mascotArt), "utf8").trimEnd().split("\n").map(row => row
-    .replaceAll("\x1b[39m", fg(tokens.surface)).replaceAll("\x1b[49m", background(tokens.surface)));
-  const badgeWidth = Bun.stringWidth(stripVTControlCharacters(art[0]!));
-  const badgePad = 4, badgeSpace = badgeWidth + badgePad * 2 + 1;
-  const frames = Array.from({ length: art.length / 2 }, (_, i) =>
-    `${art[2 * i]}\x1b[B\x1b[${badgeWidth}D${art[2 * i + 1]}`);
+  const { space: badgeSpace, frames } = mascotFrames(tokens.surface, managed);
   const asleep = frames.length - 3, earsBack = asleep + 1, blink = earsBack + 1;
   const animate = process.env.REDUCE_MOTION !== "1";
   const painted: string[] = [];
@@ -191,8 +205,6 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   let worked = hasWorked, pose = sitting, badgeAt = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const clearBody = () => `${at(bodyTop)}\x1b[${bottom - bodyTop + 1}M`;
-  const noticeDogFits = (columns: number, end: number) =>
-    managed && columns >= 34 && end - bodyTop >= (columns >= 88 ? 9 : 13);
   const header = (columns: number) => {
     const authLabel = `ChatGPT: ${auth}`;
     const label = managed && columns - Bun.stringWidth(authLabel) < 15 ? auth : authLabel;
@@ -207,7 +219,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   const drawPose = () => out.write(badgeAt + frames[pose]! + cursor);
   function waitForPose() {
     if (!animate || !badgeAt) return;
-    const delay = pose === earsBack ? 220 : pose === blink ? 320 : shown === "Working" ? 250 : pose === sitting ? 30_000 : 0;
+    const delay = pose === earsBack ? 220 : pose === blink ? 320 : shown === "Working" ? 250 : pose === sitting ? chipIdleDelay : 0;
     if (delay) timer = setTimeout(nextPose, delay).unref();
   }
   function nextPose() {
@@ -249,13 +261,11 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     painted.length = 0;
     selection = undefined;
     if (notice) {
-      const dog = noticeDogFits(width, bottom);
-      const besideDog = dog && width >= 88;
-      const column = besideDog ? 37 : width >= 48 ? 5 : 3;
+      const column = width >= 48 ? 5 : 3;
       const cells = width - column;
-      let row = bodyTop + (dog && !besideDog ? 10 : bottom - bodyTop >= 6 ? 2 : 0);
+      let row = bodyTop + (bottom - bodyTop >= 6 ? 2 : 0);
       const heading = `\x1b[1m${fg(tokens[notice.tone])}`;
-      let frame = `${clearBody()}${dog ? at(bodyTop) + mascot : ""}${at(row, column - 2)}${heading}▌ ${clip(notice.title, cells)}${reset}`;
+      let frame = `${clearBody()}${at(row, column - 2)}${heading}▌ ${clip(notice.title, cells)}${reset}`;
       const detail = (text: string, reserve = 0) => {
         while (text && row < bottom - reserve) {
           let part = clip(text, cells);
@@ -277,7 +287,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       out.write(clearBody());
       replay();
     } else {
-      const dogFits = welcome && width > 32 && bottom - bodyTop >= 9;
+      const dogFits = !managed && welcome && width > 32 && bottom - bodyTop >= 9;
       let frame = clearBody() + (dogFits ? mascot : "");
       const sideBySide = dogFits && width >= 64;
       if (!managed && welcome && (!dogFits || sideBySide) && bottom - bodyTop >= 3) {
@@ -316,12 +326,12 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     return activity === "Needs you" ? paint(tokens.onAccent, true, tokens.danger) : paint(tint, true);
   }
 
-  function groupedStatus(activity: Activity, model: string, columns: number, meter?: Meter) {
+  function groupedStatus(activity: Activity, model: string, columns: number, secondary: string, meter?: Meter) {
     const { ratio, percent, context, tokens: totalTokens } = usageLabels(meter);
     const modelWidth = Math.max(14, Bun.stringWidth(model));
     let contextWidth = Math.max(18, context.length + (percent ? percent.length + 2 : 0));
     const tokensWidth = Math.max(12, totalTokens.length);
-    const leadWidth = 15;
+    const leadWidth = Math.max(15, Bun.stringWidth(secondary));
     let gap = columns - leadWidth - modelWidth - contextWidth - tokensWidth - 9;
     if (gap < 0) return;
 
@@ -345,39 +355,37 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     const label = paint(tokens.quiet);
     return [
       row(activityPaint(activity) + marked(activity) + paper, label + "Model", label + "Context", label + "Total tokens"),
-      row(`◇ ${access}`, strong + model, usage, strong + totalTokens),
+      row(secondary, strong + model, usage, strong + totalTokens),
     ];
   }
 
-  const footerHeight = () => Math.min(3, Math.max(1, (out.rows || 24) - 7));
+  const footerHeight = () => managed ? 2 : Math.min(3, Math.max(1, (out.rows || 24) - 7));
 
   function footer(activity: Activity, meter?: Meter, reserve = 0, progress?: string, model?: string) {
     const columns = (out.columns || 80) - 2 - reserve;
     const rows = footerHeight();
     const hintRow = !managed && busy(activity) && rows > 1;
-    const available = rows - Number(managed || hintRow);
+    const available = rows - Number(hintRow);
     const state = marked(activity);
-    const styledState = activityPaint(activity) + state + paper;
-    const grouped = model && available >= 2 ? groupedStatus(activity, model, columns, meter) : undefined;
-    let lines = grouped ?? statusLines(activity, access, columns, true, meter, model);
-    if (managed && lines.length > available) {
-      const tokens = `∑ Tokens: ${usageLabels(meter).tokens}`;
-      lines = available > 1 ? [clip(`${state}  ${model ?? access}`, columns), tokens] : [tokens];
+    const price = managed && meter?.apiPriceMicrousd !== undefined ? apiEstimate(meter) : "";
+    const secondary = managed ? price ? `${access} · ${price}` : access : `◇ ${access}`;
+    const grouped = model && available >= 2 ? groupedStatus(activity, model, columns, secondary, meter) : undefined;
+    if (managed) {
+      if (grouped) return grouped;
+      const left = price && Bun.stringWidth(secondary) > columns ? price : secondary;
+      const total = meter ? `  ∑${meter.totalTokens.toLocaleString("en-AU")}` : "";
+      return [
+        activityPaint(activity) + clip(model ? `${state}  ${model}` : state, columns) + paper,
+        clip(left, columns) + (Bun.stringWidth(left + total) <= columns ? total : ""),
+      ];
     }
-    if (!grouped && lines[0]?.startsWith(state)) lines[0] = styledState + lines[0].slice(state.length);
+    const lines = grouped ?? statusLines(activity, access, columns, true, meter, model);
+    if (!grouped) lines[0] = activityPaint(activity) + state + paper + lines[0]!.slice(state.length);
     lines.length = Math.min(lines.length, available);
     if (hintRow) {
       const note = progress ? `${progress} · ${cancelHint}` : cancelHint;
       lines.push(Bun.stringWidth(note) > columns ? clip(cancelHint, columns) :
         progress ? paint(tokens.action, true) + progress + paper + ` · ${cancelHint}` : note);
-    }
-    if (managed) {
-      const estimate = meter?.apiPriceMicrousd === undefined ? "pending" : apiEstimate(meter);
-      const full = `API estimate: ${estimate}`;
-      const note = !notice && busy(activity) ? ` · ${cancelHint}` : "";
-      const priceColumns = (out.columns || 80) - 2;
-      lines.push(Bun.stringWidth(full + note) <= priceColumns ? full + note :
-        Bun.stringWidth(full) <= priceColumns ? full : `API: ${estimate}`);
     }
     while (lines.length < rows) lines.push("");
     return lines;
@@ -495,13 +503,12 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       const footerRows = footerHeight();
       const count = composerLayout ? Math.max(1, Math.min(composerLayout.parts.length, 4,
         rows - 8 - footerRows - menu.length - reserveTodo - queueRows)) : 0;
-      const todoSpace = rows - 6 - footerRows - menu.length - count - queueRows;
+      const todoSpace = rows - (managed ? bodyTop + 3 : 6) - footerRows - count - queueRows;
       const previewRows = reserveTodo ? Math.max(0, Math.min(5, todos.length + 1, todoSpace)) : 0;
       const framed = previewRows > 0 && columns >= 28 && todoSpace >= previewRows + 3;
       const todoRows = previewRows + (framed ? 3 : 0);
-      const scene = worked && columns >= badgeSpace + (managed ? 15 : 36) && rows >= 10 &&
-        (notice ? managed && !noticeDogFits(columns, rows - footerRows - todoRows - 2) : activity === "Working" || activity === "Ready")
-        ? activity : undefined;
+      const scene = (managed ? columns >= badgeSpace + 12 : worked && !notice &&
+        columns >= badgeSpace + 36 && rows >= 10 && (activity === "Working" || activity === "Ready")) ? activity : undefined;
       const lines = footer(activity, meter, scene ? badgeSpace : 0, progress, model);
       const todoChanged = shownTodos !== todos;
       const repaint = shown !== activity || shownMeter !== meter || shownProgress !== progress || menuKey !== key || inputRows !== count ||

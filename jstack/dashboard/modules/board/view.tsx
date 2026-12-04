@@ -66,6 +66,7 @@ const NONE: Record<Status, string> = {
   review: "Nothing to check.",
   done: "Nothing done yet.",
 };
+const DECISION_GROUPS = ["Mark Done", "Sign off checks", "Review suggested checks", "Answer suggestions", "Approve ideas", "Refine or approve"];
 const FIND = "dash.board.find";
 const MENU_SCOPE = "dash.board.menu";
 const NO_MENU = "-";
@@ -328,9 +329,18 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const menuApprovals = menuItems.filter(menuNeedsApproval);
   const shownMenus = prefs.needs ? menuApprovals : menuItems;
   const asks = [
-    ...menuApprovals.map((menu) => ({ id: menu.id, menu, card: undefined })),
-    ...waitingOnYou(shown, runs).map((card) => ({ id: card.id, menu: undefined, card })),
+    ...menuApprovals.map((menu) => ({ id: menu.id, title: menu.title, action: "Approve implementation plan", group: "Approve implementation plans", menu, card: undefined })),
+    ...waitingOnYou(shown, runs).map((card) => {
+      const pending = asksOf(card, runs);
+      return { id: card.id, title: card.title, action: pending.map((a) => a.what).join(" · "), group: DECISION_GROUPS[pending[0]!.rank]!, card, menu: undefined };
+    }),
   ];
+  const groups = new Map<string, typeof asks>();
+  if (prefs.view === "board") for (const item of asks) {
+    const group = groups.get(item.group);
+    if (group) group.push(item);
+    else groups.set(item.group, [item]);
+  }
   const lanesShown = STATUSES.filter((st) => st !== "done" || prefs.done);
   const doneCount = cards.filter((card) => card.status === "done" && !card.archived).length +
     work.items.filter((menu) => menu.lane === "done").length;
@@ -343,12 +353,11 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const ordinaryList = listCards && [...listCards.values()].filter((c) => !inMenuList?.has(c.id));
   const line = s.line;
   const live = (c: Card) => liveOf(c, line?.cooks.ok ? line.cooks.value : [], line?.plates.ok ? line.plates.value : []);
-  const face = (c: Card, tab: boolean, atDecision = false) => {
+  const face = (c: Card, tab: boolean, decision?: string) => {
     const item = work.byId.get(c.id);
-    const label = atDecision ? asksOf(c, runs).map((a) => a.what).join(" · ") : undefined;
     return <CardFace key={c.id} c={c} runs={runs} parent={item?.kind === "Card" ? item.menu.id : undefined} current={c.id === selectedId}
-      tab={tab} compact={prefs.compact} live={live(c)} decision={label} readOnly={ro}
-      onOpen={(id, from) => show(id, from, atDecision)} onMove={move} onMenu={menu} />;
+      tab={tab} compact={prefs.compact} live={live(c)} decision={decision} readOnly={ro}
+      onOpen={(id, from) => show(id, from, !!decision)} onMove={move} onMenu={menu} />;
   };
   /** The card's More menu: copy its id or path, or (the chef's, with the owner key) archive it or bring it back. */
   const menu = async (c: Card, what: More) => {
@@ -496,8 +505,28 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
             <div className="board-kanban">
               <section className={`board-strip${asks.length ? "" : " none"}`} aria-labelledby="board-waiting">
                 <h2 id="board-waiting"><Hand aria-hidden size={18} /> Waiting on you <span className="count">{asks.length}</span></h2>
-                <DecisionQueue items={asks}>{(item) => item.card ? face(item.card, true, true) : item.menu && <MenuTile item={item.menu} tab
-                  current={selectedId === item.id} decision="Approve implementation plan" onOpen={(id, from) => show(id, from, true)} />}</DecisionQueue>
+                {prefs.view === "board" && asks.length > 0 && (
+                  <ScrollPane className="board-decision-list" label="Pending decisions">
+                    {[...groups].map(([group, items]) => (
+                      <section key={group}>
+                        <h3>{group}</h3>
+                        <ul role="list" aria-label={group}>{items.map(({ id, title }) => (
+                          <li key={id}>
+                            <a href={itemHref(id)} aria-current={id === selectedId || undefined} onClick={(e) => {
+                              if (!plain(e) || e.shiftKey) return;
+                              e.preventDefault();
+                              show(id, e.currentTarget, true);
+                            }}>
+                              <span className="board-title">{title}</span><span className="board-decision-id">{id}</span>
+                            </a>
+                          </li>
+                        ))}</ul>
+                      </section>
+                    ))}
+                  </ScrollPane>
+                )}
+                <DecisionQueue items={asks}>{(item) => item.card ? face(item.card, true, item.action) : item.menu && <MenuTile item={item.menu} tab
+                  current={selectedId === item.id} decision={item.action} onOpen={(id, from) => show(id, from, true)} />}</DecisionQueue>
               </section>
               {prefs.view === "list" ? <div>
                 {menuList.length > 0 && <WorkTree items={menuList} current={selectedId ?? null} searching={words.length > 0}
@@ -826,7 +855,7 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
   const { ref, away } = useModal();
   const words = useRef<HTMLTextAreaElement>(null);
   const [f, setF] = useState({ title: "", kind: "idea" as "idea" | CardKind, body: "", issue: "", fix: "", screenshots: "", area: areas[0] ?? "" });
-  const isReport = f.kind !== "idea";
+  const isReport = f.kind === "bug" || f.kind === "security";
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const make = async (e: FormEvent) => {
@@ -840,7 +869,9 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
     setWhy("");
     setBusy(true);
     const common = { area: f.area.trim(), title: f.title.trim() };
-    const r = await write("create", f.kind === "idea" ? { ...common, body: f.body } : { ...common, kind: f.kind, issue: f.issue, fix: f.fix, screenshots });
+    const r = await write("create", isReport
+      ? { ...common, kind: f.kind, issue: f.issue, fix: f.fix, screenshots }
+      : { ...common, ...(f.kind === "feature" ? { kind: f.kind } : {}), body: f.body });
     setBusy(false);
     if (!r.ok) return setWhy(r.why);
     onDone(r.text);
@@ -988,6 +1019,7 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid, back, decision, 
     if (!plain(e) || inField(e.target)) return;
     if (e.key === "[" || e.key === "]") (e.preventDefault(), void onMove(c, e.key === "[" ? beside(c, -1) : forward));
   };
+  const report = c.kind === "bug" || c.kind === "security";
   return (
     <WorkSheet onClose={onClose} onFollow={onFollow} onKeyDown={keys} decision={target} returnTo={returnTo}>
         <header>
@@ -1026,7 +1058,7 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid, back, decision, 
           </fieldset>
         ) : (
           <>
-            {!c.kind && <CardBrief body={c.body} />}
+            {!report && <CardBrief body={c.body} />}
             <section className="board-sheet-verification">
               <h3>Done when</h3>
               {c.acceptance.length ? <Verification c={c} runs={runs} chef={chef} act={act} /> : (
@@ -1046,7 +1078,7 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid, back, decision, 
                 <AddCheck act={act} chef={chef} />
               </fieldset>
             </section>
-            {c.kind ? <details className="board-reading-disclosure board-description">
+            {report ? <details className="board-reading-disclosure board-description">
               <summary>Read full description</summary>
               <div className="board-body board-report"><Markdown remarkPlugins={[remarkGfm]} components={{
                 img: ({ node: _node, ...image }) => <img {...image} loading="lazy" referrerPolicy="no-referrer" />,

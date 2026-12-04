@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -60,10 +61,13 @@ func invariants(e event) string {
 }
 
 var plans = rx(`(^|[^[:alnum:]_])\.plans([/[:space:]"';|&)]|$)`)
+var cardPath = rx(`^\.plans/[^/]+/cards/([A-Z][A-Z0-9]*-[1-9][0-9]*)\.md$`)
 
 func orders(e event) string {
+	var file string
 	if e.fileTool() {
-		if !strings.HasPrefix(abs(e.cwd, e.file("file_path", "notebook_path")), e.root+"/.plans/") {
+		file = abs(e.cwd, e.file("file_path", "notebook_path"))
+		if !strings.HasPrefix(filepath.Clean(file), filepath.Clean(e.root)+"/.plans/") {
 			return ""
 		}
 	} else if e.lower == "bash" && hit(plans, e.cmd) != "" {
@@ -81,13 +85,45 @@ func orders(e event) string {
 	cmd := exec.Command(jstack, "orders", "check", "--kitchen", e.root)
 	cmd.Dir = e.root
 	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if len(out) == 0 {
+			out = []byte(err.Error())
+		}
+		return "The orders check fails after that edit under .plans/. Fix each one:\n" + text(string(out))
+	}
+	if file == "" || e.body["hook_event_name"] != "PostToolUse" || obj(e.body["tool_response"])["is_error"] == true {
+		return ""
+	}
+	rel, err := filepath.Rel(e.root, file)
+	if err != nil {
+		return ""
+	}
+	match := cardPath.FindStringSubmatch(rel)
+	if match == nil {
+		return ""
+	}
+	// The ID lookup must name the file actually written, not a symlink target.
+	root, err := filepath.EvalSymlinks(e.root)
+	if err != nil {
+		return ""
+	}
+	resolved, err := filepath.EvalSymlinks(file)
+	if err != nil || resolved != filepath.Join(root, rel) || !regular(resolved) {
+		return ""
+	}
+	cmd = exec.Command(jstack, "card", "lint", match[1], "--kitchen", e.root)
+	cmd.Dir = e.root
+	out, err = cmd.CombinedOutput()
 	if err == nil {
 		return ""
 	}
 	if len(out) == 0 {
 		out = []byte(err.Error())
 	}
-	return "The orders check fails after that edit under .plans/. Fix each one:\n" + text(string(out))
+	if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 {
+		return "The write already landed. Card lint found issues in " + match[1] + ":\n" + text(string(out))
+	}
+	return "The write already landed, but card lint could not check " + match[1] + ":\n" + text(string(out))
 }
 
 var stateClaims = []struct {
