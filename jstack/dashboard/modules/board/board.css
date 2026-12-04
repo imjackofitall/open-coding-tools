@@ -202,6 +202,7 @@
 /* Work items use a coloured top edge, not a type badge. */
 .dash .board-work-top-bar { display: block; height: 5px; border-radius: 999px; background: var(--board-card-top-bar, var(--success)); }
 :root[data-scheme="sketchbook"] .dash { --board-card-top-bar: var(--mint); }
+.dash [data-card-kind="feature"] { --board-card-top-bar: var(--mint, var(--success)); }
 .dash [data-card-kind="bug"] { --board-card-top-bar: var(--rose, var(--error, #bf4556)); }
 .dash [data-card-kind="security"] { --board-card-top-bar: var(--sky, var(--accent)); }
 .dash .board-card[data-card-kind] > .board-head { padding-top: .5rem; }

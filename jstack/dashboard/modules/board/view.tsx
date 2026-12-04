@@ -842,7 +842,7 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
   const { ref, away } = useModal();
   const words = useRef<HTMLTextAreaElement>(null);
   const [f, setF] = useState({ title: "", kind: "idea" as "idea" | CardKind, body: "", issue: "", fix: "", screenshots: "", area: areas[0] ?? "" });
-  const isReport = f.kind !== "idea";
+  const isReport = f.kind === "bug" || f.kind === "security";
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const make = async (e: FormEvent) => {
@@ -856,7 +856,9 @@ function NewIdea({ areas, write, onDone }: { areas: string[]; write: Write; onDo
     setWhy("");
     setBusy(true);
     const common = { area: f.area.trim(), title: f.title.trim() };
-    const r = await write("create", f.kind === "idea" ? { ...common, body: f.body } : { ...common, kind: f.kind, issue: f.issue, fix: f.fix, screenshots });
+    const r = await write("create", isReport
+      ? { ...common, kind: f.kind, issue: f.issue, fix: f.fix, screenshots }
+      : { ...common, ...(f.kind === "feature" ? { kind: f.kind } : {}), body: f.body });
     setBusy(false);
     if (!r.ok) return setWhy(r.why);
     onDone(r.text);
