@@ -39,7 +39,7 @@ Use `/job TASK` when a single objective may hit the tool limit. Chipolata can co
 
 Run `--task 'Read README.md and suggest a check'` to open the terminal and start the task with your saved sign-in. The unattended `--prompt` option is disabled.
 
-For a managed jstack cook, not a standalone session, use [`open-cook --keep-open`](/jstack/orchestrator/) to keep the same Nodeterm pane open after hand-in. Chip falls asleep and no new model call starts. Press `Ctrl+C` to exit.
+For a managed jstack cook, use [`open-cook --keep-open`](/jstack/orchestrator/) to keep the same Nodeterm pane open after hand-in. Chip falls asleep if the pane has room for her and you leave its size unchanged. No new model call starts. Press `Ctrl+C` to exit.
 
 ## Inspect what happened
 
