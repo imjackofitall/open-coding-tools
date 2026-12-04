@@ -37,7 +37,7 @@ Recovery details can include confirmed saves and the last failed check. Chipolat
 
 Use `/job TASK` when a single objective may hit the tool limit. Chipolata can continue that objective across up to three attempts, carrying the checklist and confirmed writes. She stops at the limit rather than starting a different task. This is still an interactive, supervised session.
 
-With saved sign-in, `--task 'Read README.md and suggest a check'` opens the terminal and starts that task. Use this instead of `--prompt` in the preview. Unattended `--prompt` requires a quota signal the current Codex release does not provide.
+Run `--task 'Read README.md and suggest a check'` to open the terminal and start the task with your saved sign-in. The unattended `--prompt` option is disabled.
 
 ## Inspect what happened
 
@@ -46,6 +46,6 @@ With saved sign-in, `--task 'Read README.md and suggest a check'` opens the term
 "$HOME/.chipolata/bin/chipolata" --metrics "$SESSION_ID"
 ```
 
-`--inspect` prints the session’s JSON Lines records, including outcomes and check results. `--metrics` reports observed Codex tokens and context usage, not billing or remaining quota. In the terminal, `/status` shows the current model and usage.
+`--inspect` prints the session’s JSON Lines records, including outcomes and check results. `--metrics` shows the token counts and context usage reported by the provider, not billing or remaining quota. In the terminal, `/status` shows the current model and usage.
 
 Session journals and retained logs live in `~/.chipolata-sessions`. The separate `~/.chipolata-codex` directory holds the saved sign-in. Keep both private; don’t publish a journal to share a result.

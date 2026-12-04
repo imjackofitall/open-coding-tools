@@ -19,15 +19,8 @@ Use `/grant` to see the actual access. Relaunch to change it. Project rules and 
 The refusal is for the **model**. Chipolata sends a reason, a next step and evidence when available. The card shows what happened. The model can correct its request within the current grant; you only need to act if continuing requires your approval or a different grant. Protected paths stay blocked.
 
 <figure class="terminal-example">
-  <div class="terminal-excerpt">
-    <strong class="terminal-reason">◆ Refusal</strong>
-    <div class="terminal-refusal">
-      <div class="terminal-reason"><strong>Refused [anchors-unseen]:</strong> Line 7 was not displayed for #1. Nothing written.</div>
-      <div class="terminal-evidence">chipolata/how-it-works.md#1 · lines 7–7 of 76<br>7:01BA</div>
-      <div class="terminal-next"><strong>Next:</strong> Review the returned lines, then retry the same edit.</div>
-    </div>
-  </div>
-  <figcaption>Excerpt from the live demo. In a follow-up under the same grant, the model read the line and <a href="/chipolata/work/#review-or-make-an-edit">saved and checked the heading</a>.</figcaption>
+  <a href="/assets/chipolata/screenshots/refusal.webp"><picture class="shot sk"><img src="/assets/chipolata/screenshots/refusal.webp" width="1280" height="720" alt="Chipolata’s full pane with a rose refusal card, the missing line anchor and a lilac Next instruction for the model."></picture></a>
+  <figcaption>Chipolata returned the unseen line to the model. It retried within the same grant and <a href="/chipolata/work/#review-or-make-an-edit">saved and checked the heading</a>.</figcaption>
 </figure>
 
 | Blocked | What happens |
@@ -54,7 +47,7 @@ Ask for the README change and tell Chipolata to run `heading`. Use `--check 'NAM
 
 A pass means all authorised checks passed after the last save and the checked inputs stayed unchanged. A failing check or **not run** is not a pass. Save-time TypeScript diagnostics don’t count as verification. If a check prints output, `/log` opens the latest retained log.
 
-Checks and commands you type with `/run` run in a macOS sandbox with no network. They can write to temporary scratch, not to the project, even in a write-enabled session. Codex can request named checks you supplied; it cannot choose its own shell commands.
+Checks and commands you type with `/run` run in a macOS sandbox with no network. They can write to temporary scratch, not to the project, even in a write-enabled session. The model can request named checks you supplied; it cannot choose its own shell commands.
 
 ## Approve an edit
 
@@ -62,4 +55,4 @@ For changes across two to four existing files, launch with `--review` and an `--
 
 ## Keep private data out
 
-Only open a workspace you can share with OpenAI. Prompts and requested file or check excerpts can leave your Mac during model work. Chipolata blocks protected paths such as credential files and Git internals, but a secret in a normal file is still a secret. Keep credentials and private data out of the workspace, prompts and check output.
+Only open a workspace you’re allowed to share with your model provider. Prompts and requested file or check excerpts can leave your Mac during model work. Chipolata blocks protected paths such as credential files and Git internals, but a secret in a normal file is still a secret. Keep credentials and private data out of the workspace, prompts and check output.

@@ -28,7 +28,7 @@ sequenceDiagram
   M-->>U: Reply with the outcome
 ```
 
-You set write paths and authorised checks at launch. The model can request those tools, not shell commands of its own. The preview uses Codex with a ChatGPT subscription. [Access and checks](/chipolata/access/) shows the grant and what Chipolata refuses.
+You set write paths and authorised checks at launch. The model can request those tools, not shell commands of its own. [Access and checks](/chipolata/access/) shows the grant and what Chipolata refuses.
 
 ## What goes into context
 

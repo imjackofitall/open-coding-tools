@@ -1,7 +1,7 @@
 ---
 title: Get started with Chipolata
 nav: Get started
-summary: Install the preview, inspect a project offline and connect your ChatGPT subscription when you’re ready to chat.
+summary: Install Chipolata, open a project and send your first task.
 order: 10
 ---
 
@@ -30,7 +30,7 @@ You should see **Read-only**. Try `/grant` to confirm the project folder and `/l
 
 ## Send your first task
 
-Type `/auth` and finish signing in through the browser. If the browser doesn’t open, use the link shown in the terminal. Chipolata remembers the sign-in for new panes. **Sign-in saved** means credentials are available; **signed in** means Codex confirmed the current connection. Neither changes **Read-only**.
+Model chat currently uses Codex with a ChatGPT subscription. Run `/auth` to sign in. If the browser doesn’t open, use the link in the terminal. **Sign-in saved** means the credentials are on disk. **Signed in** means the connection is confirmed. Signing in doesn’t grant write access.
 
 Try: “Read the README and tell me the smallest way to check a change. Don’t edit anything.” Then follow [Work in a session](/chipolata/work/) when you’re ready to make a change.
 
