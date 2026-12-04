@@ -137,7 +137,7 @@ export function conversation(tokens: TerminalTokens) {
     link: (text: string, { href }: { href: string }) => `${fg(tokens.link)}${text === href ? text : `${text} (${clean(href)})`}${reset}`,
   };
 
-  function bubble(rows: string[], width: number, kind: "prompt" | "rule" | "ponytail" | "lint" | "refusal",
+  function bubble(rows: string[], width: number, kind: "prompt" | "rule" | "ponytail" | "lint" | "check" | "refusal",
     text: string, queued?: { label: string; maxRows: number; tone: "action" | "danger" }) {
     const prompt = kind === "prompt";
     const title = queued ? queued.label.slice(0, width - 6) : titles[kind];
