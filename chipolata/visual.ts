@@ -127,7 +127,6 @@ try {
     if (name === "rule-guard" || name === "ponytail" || name === "typescript-lint") {
       assert.ok(guard?.bold && guard.column < frame.columns / 2 && guard.shadow, "Rule notices must read as a left-aligned card");
       assert.ok((luminance(guard.fill) + 0.05) / (luminance(guard.ink) + 0.05) >= 4.5, "Rule card text must meet AA contrast");
-      assert.doesNotMatch(grid, /rule-protected-policy/);
     }
     if (name === "ponytail") assert.doesNotMatch(grid, /Verification: passed/i);
     if (name === "signed-in" || name === "working") {

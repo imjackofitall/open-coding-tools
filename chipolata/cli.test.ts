@@ -132,10 +132,15 @@ test("the terminal exposes missing anchors for a same-tag retry and refuses chan
   const [, tag] = await app.line("/read work.txt:1-1", /work\.txt#(\d+) · lines 1-1 of 3/);
   const edit = `/edit work.txt#${tag} 2-3`;
   app.send(`${edit}\r`);
+  await app.see("◆ Refusal");
   await app.see("Refused [anchors-unseen]");
   await app.see(`work.txt#${tag} · lines 2-3 of 3`);
-  await app.see(/2:[A-F0-9]{4} second\n +3:[A-F0-9]{4} third/);
-  await app.see("retry the same edit");
+  await app.see(/2:[A-F0-9]{4} second +▌\n +3:[A-F0-9]{4} third/);
+  await app.see("Next: Review the returned lines, then retry the same edit.");
+  const { rose, sky, mint, paperDeep } = sketchbookDark();
+  for (const [label, tint] of [["Refused [anchors-unseen]", rose], ["2:", sky], ["Next:", mint]])
+    assert.ok(app.raw().includes(`\x1b[1;48;2;${tint}m${label}`), `${label} should have its own accent`);
+  assert.ok(app.raw().includes(`\x1b[38;2;${paperDeep}m▀▀`));
   await app.see("▎ ");
   assert.equal(readFileSync(path, "utf8"), "keep\r\nsecond\r\nthird");
   app.send(`/edit work.txt#${tag} 2:0000\r`);
@@ -184,7 +189,7 @@ test("the read-only terminal streams a confined command, cancels it and can run 
   const app = terminal(t, workspace);
   await app.see("▎ ");
   await app.see("● Ready  ◇ Read-only  Context: no model  ∑ Tokens: 0");
-  await app.line("/edit work.txt#1 1", /Refused \[read-only\].*\n +Next: Relaunch with --write/);
+  await app.line("/edit work.txt#1 1", /Refused \[read-only\].*▌\n +Next: Relaunch with --write/);
   app.send("/run printf '%s%s\\n' 'stream-' 'marker'; /bin/sleep 10; printf '%s%s\\n' 'end-' 'marker'\r");
   await app.see("⌃C to cancel");
   await app.see("stream-marker");
@@ -231,6 +236,21 @@ test("long composer lines wrap at words without inserting newlines into the draf
   assert.deepEqual(await app.closed, [0, null]);
 });
 
+test("update badges count lines beyond the shortened diff preview", mac, async t => {
+  const workspace = fixture(t);
+  const app = terminal(t, workspace, { write: true });
+  await app.see("▎ ");
+  await app.line("/new long.txt", "Creating long.txt");
+  const lines = Array.from({ length: 14 }, (_, i) => `line ${i + 1}`);
+  app.send(`${lines.join("\r")}\r/save\r`);
+  await app.see("Created long.txt. [+14/−0]");
+  await app.see("… more added lines");
+  await app.see("▎ ");
+  assert.equal(readFileSync(join(workspace, "long.txt"), "utf8"), `${lines.join("\n")}\n`);
+  app.send("/quit\r");
+  assert.deepEqual(await app.closed, [0, null]);
+});
+
 test("a submitted prompt reflows without clipping when its terminal narrows", mac, async t => {
   const app = terminal(t, fixture(t));
   await app.see("∑ Tokens: 0");
@@ -272,6 +292,21 @@ test("the wheel and Page Up browse output below a pinned title", mac, async (t) 
   await app.see("early-line");
   app.send("\x1b[<65;9;7M".repeat(10) + "\x1b[<0;9;7M\x1b[<0;9;7m");
   await app.see("final-line");
+  app.send("/quit\r");
+  assert.deepEqual(await app.closed, [0, null]);
+});
+
+test("copy mode releases mouse drags and preserves an unsent prompt", mac, async t => {
+  const app = terminal(t, fixture(t));
+  await app.see("▎ ");
+  app.send("/help\x1bOQ");
+  await app.see("Copy mode · Drag to select");
+  assert.ok(app.raw().lastIndexOf("\x1b[?1000l") > app.raw().lastIndexOf("\x1b[?1000h"));
+  app.send("ignored\r\x1b[200~ignored paste\x1b[201~\x1bOQ");
+  await app.see("▎ /help");
+  assert.ok(app.raw().lastIndexOf("\x1b[?1000h") > app.raw().lastIndexOf("\x1b[?1000l"));
+  app.send("\r");
+  await app.see("Tab completes commands.");
   app.send("/quit\r");
   assert.deepEqual(await app.closed, [0, null]);
 });
@@ -739,10 +774,14 @@ test("reviewed multi-file edits", mac, async t => {
     if (stale) {
       await app.see("Refused [stale-snapshot]");
     } else {
-      await app.see("Edited a.ts.");
-      await app.see("Edited b.ts.");
+      await app.see("Edited a.ts. [+1/−1]");
+      await app.see("Edited b.ts. [+1/−1]");
+      await app.see("Changes · 2 files [+2/−2]");
+      await app.see("a.ts [+1/−1]");
+      await app.see("b.ts [+1/−1]");
     }
     await app.see("● Ready");
+    if (stale) assert.doesNotMatch(app.screen(), /Changes ·/);
     assert.equal(readFileSync(a, "utf8"), stale ? original : updated);
     assert.equal(readFileSync(b, "utf8"), stale ? external : updated);
     app.send("/quit\r");
@@ -761,11 +800,12 @@ test("supervised job", mac, async t => {
     if (supervised) {
       app.send(`/job ${objective}\r`);
       await app.see(/turn 2\/3/i);
-      await app.see("Created index.html.");
+      await app.see("Created index.html. [+5/−0]");
     } else {
       app.send(`${objective}\r`);
       await app.see("Refused [turn-tool-limit]");
     }
+    await app.see(supervised ? "Changes · 2 files [+6/−0]" : "Changes · 1 file [+1/−0]");
     await app.see("● Ready");
     app.send("/quit\r");
     assert.deepEqual(await app.closed, [0, null]);

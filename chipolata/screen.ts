@@ -221,7 +221,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       replay();
     },
     draw(activity: Activity, line: string, index: number, suggestions: readonly (readonly [string, string, string])[], meter?: Meter,
-      nextNotice?: Notice, progress?: string) {
+      nextNotice?: Notice, progress?: string, selecting = false) {
       if (compact(out.columns, out.rows)) {
         resize(0);
         clearTimeout(timer);
@@ -236,8 +236,10 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       notice = nextNotice;
       worked ||= activity === "Working";
       if (notice) welcome = false;
-      const prefix = busy(activity) ? "" : "▎ ";
-      const { parts, activeRow, column } = composerRows(line, index, out.columns - prefix.length - 2);
+      const prefix = selecting || busy(activity) ? "" : "▎ ";
+      const { parts, activeRow, column } = selecting
+        ? { parts: [clip("Copy mode · Drag to select · F2 or Esc to return", out.columns - 2)], activeRow: 0, column: 0 }
+        : composerRows(line, index, out.columns - prefix.length - 2);
       const scene = worked && !notice && out.columns >= badgeWidth + 36 && out.rows >= 10 &&
         (activity === "Working" || activity === "Ready") ? activity : undefined;
       const lines = footer(activity, meter, scene ? badgeWidth + 2 : 0, progress);
@@ -267,7 +269,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       cursor = next;
       const ink = paint(colours.strongInk);
       let frame = views.map((view, i) => `${at(composer + i)}${ink}${clearRow} ${paint(colours.sky, true)}${i + first === 0 ? prefix :
-        `${" ".repeat(Math.max(0, prefix.length - 2))}│ `}${ink}${view}${reset}`).join("");
+        `${" ".repeat(Math.max(0, prefix.length - 2))}│ `}${selecting ? paint(colours.mint, true) : ink}${view}${reset}`).join("");
       if (repaint) {
         const rail = `${paint(colours.rail)}${"─".repeat(width)}${reset}`;
         const tag = activity === "Ready" ? colours.mint : activity === "Editing" || activity === "Needs you" ? colours.lilac : colours.sky;
@@ -285,7 +287,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       shownMeter = meter;
       shownProgress = progress;
       menuKey = key;
-      out.write(`${frame}${cursor}${busy(activity) ? "\x1b[?25l" : "\x1b[?25h"}`);
+      out.write(`${frame}${cursor}${selecting || busy(activity) ? "\x1b[?25l" : "\x1b[?25h"}`);
     },
     close() {
       clearTimeout(timer);

@@ -14,10 +14,11 @@ declare const Bun: {
 
 export type Message = "prompt" | "reply" | "tool" | "update" | "diff" | "rule" | "ponytail" | "lint" | "check" | "refusal" | "output";
 export type FileUpdateAction = "Created" | "Edited";
-export type FileCall = { action: "Read" | "Searched" | "Listed" | "Loaded" | FileUpdateAction; path: string; tail: string };
+export type LineDelta = Readonly<{ added: number; removed: number }>;
+export type FileCall = { action: "Read" | "Searched" | "Listed" | "Loaded" | FileUpdateAction; path: string; tail: string; delta?: LineDelta };
 type Block = { kind: Message; text: string; first: number; file?: FileCall };
 const titles = { prompt: "You", reply: "Chipolata", tool: "", update: "", diff: "", rule: "◆ Rule guard", ponytail: "◆ Ponytail · Full",
-  lint: "◆ TypeScript", check: "◆ Verification", refusal: "", output: "" };
+  lint: "◆ TypeScript", check: "◆ Verification", refusal: "◆ Refusal", output: "" };
 const clean = (text: string) => stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").replaceAll("\t", "    ");
 const fg = (colour: string) => `\x1b[38;2;${colour}m`;
 const reset = "\x1b[0m";
@@ -104,8 +105,8 @@ export function conversation(colours: SketchbookTerminalPalette) {
   let rendered = 0, width = 0, size = 0, omitted = false;
   const sky = fg(colours.sky), mint = fg(colours.mint), lilac = fg(colours.lilac), soft = fg(colours.ink);
   const shadow = fg(colours.paperDeep);
-  const editPaper = `\x1b[48;2;${colours.paper}m`;
-  const editRail = ` ${editPaper}${fg(colours.rail)}▏${reset}${editPaper} `;
+  const cardPaper = `\x1b[48;2;${colours.paper}m`;
+  const editRail = ` ${cardPaper}${fg(colours.rail)}▏${reset}${cardPaper} `;
   const markdown = {
     text: clean,
     heading: (text: string) => `\x1b[1m${sky}${text}${reset}\n\n`,
@@ -132,13 +133,23 @@ export function conversation(colours: SketchbookTerminalPalette) {
     link: (text: string, { href }: { href: string }) => text === href ? text : `${text} (${clean(href)})`,
   };
 
-  function bubble(kind: "prompt" | "rule" | "ponytail" | "lint" | "check", text: string) {
+  function bubble(kind: "prompt" | "rule" | "ponytail" | "lint" | "check" | "refusal", text: string) {
     const prompt = kind === "prompt";
     const title = titles[kind];
     const tint = prompt ? colours.sky : kind === "check" && /^[^\n]* passed\./.test(text) ? colours.mint : colours.lilac;
     const fill = `${fg(colours.inkOnPastel)}\x1b[48;2;${tint}m`;
-    const lines = Bun.wrapAnsi(clean(text).replace(/\n+$/, ""), Math.max(3, Math.floor(width * 0.72) - 2),
-      { hard: true, trim: false }).split("\n");
+    const columns = kind === "refusal" ? width - 5 : Math.max(3, Math.floor(width * 0.72) - 2);
+    let body = clean(text).replace(/\n+$/, "");
+    const label = (value: string, accent: string) => `\x1b[1;48;2;${accent}m${value}\x1b[22;48;2;${tint}m`;
+    if (kind === "refusal") {
+      body = body.replace(/^Refused \[[a-z0-9-]+\](?=:)/, code => label(code, colours.rose))
+        .replace(/^\d+:[A-F0-9]{4}(?= )/gm, anchor => label(anchor, colours.sky))
+        .replace(/^Next:(?= )/gm, next => label(next, colours.mint));
+    } else if (kind === "rule" || kind === "ponytail") {
+      body = body.replace(/^(↻ Retrying once|Retry stopped\.)/m, next =>
+        label(next, next.startsWith("↻") ? colours.mint : colours.rose));
+    }
+    const lines = wrapPaint(body, columns);
     const inner = lines.reduce((max, line) => Math.max(max, Bun.stringWidth(line)), Bun.stringWidth(title));
     const left = " ".repeat(prompt ? width - inner - 5 : 1);
     rows.push(`${left} ${fg(tint)}\x1b[1m${title}${reset}`);
@@ -149,12 +160,13 @@ export function conversation(colours: SketchbookTerminalPalette) {
     rows.push(`${left} ${shadow}${"▀".repeat(inner + 2)}${reset}`);
   }
 
-  function fileLabel({ action, path, tail }: FileCall, kind: Message) {
+  function fileLabel({ action, path, tail, delta }: FileCall, kind: Message) {
     const tint = kind === "update" ? colours.mint : action === "Read" ? colours.sky : colours.lilac;
     const plainPath = clean(path);
     const split = plainPath.lastIndexOf("/", plainPath.endsWith("/") ? plainPath.length - 2 : undefined) + 1;
     const tag = `${fg(colours.inkOnPastel)}\x1b[1;48;2;${tint}m ${action} ${reset}`;
-    return `${tag}${soft}${plainPath.slice(0, split)}${fg(tint)}\x1b[1m${plainPath.slice(split)}\x1b[22m${soft}${clean(tail)}${reset}`;
+    const badge = delta ? ` [${fg(synth.add)}+${delta.added}${soft}/${fg(synth.remove)}−${delta.removed}${soft}]` : "";
+    return `${tag}${soft}${plainPath.slice(0, split)}${fg(tint)}\x1b[1m${plainPath.slice(split)}\x1b[22m${soft}${clean(tail)}${badge}${reset}`;
   }
 
   function layout(columns: number) {
@@ -169,11 +181,11 @@ export function conversation(colours: SketchbookTerminalPalette) {
       block.first = rows.length;
       const { kind, text, file } = block;
       if (!file && kind !== "diff" && blocks[rendered - 1]?.file) rows.push("");
-      const rule = kind === "rule" || kind === "ponytail" || kind === "lint" || kind === "check";
-      if ((kind === "prompt" && width >= 8) || (rule && width >= 20)) {
+      const notice = kind === "rule" || kind === "ponytail" || kind === "lint" || kind === "check" || kind === "refusal";
+      if ((kind === "prompt" && width >= 8) || (notice && width >= 20)) {
         bubble(kind, text);
       } else {
-        if (titles[kind]) rows.push(` ${kind === "reply" ? mint : rule ? lilac : sky}\x1b[1m${titles[kind]}${reset}`);
+        if (titles[kind]) rows.push(` ${kind === "reply" ? mint : notice ? lilac : sky}\x1b[1m${titles[kind]}${reset}`);
         let body = file ? fileLabel(file, kind) :
           kind === "reply" ? Bun.markdown.render(text, markdown, { noHtmlBlocks: true, noHtmlSpans: true }) : clean(text);
         if (kind === "tool" && !file) body = `${soft}· ${body}${reset}`;
@@ -187,7 +199,7 @@ export function conversation(colours: SketchbookTerminalPalette) {
             continue;
           }
           const padding = " ".repeat(Math.max(0, columns - Bun.stringWidth(line)) + 1);
-          rows.push(`${editRail}${line.replaceAll(reset, reset + editPaper)}${padding}${reset}`);
+          rows.push(`${editRail}${line.replaceAll(reset, reset + cardPaper)}${padding}${reset}`);
         }
       }
       if (!file) rows.push("");

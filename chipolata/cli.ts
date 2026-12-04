@@ -8,7 +8,7 @@ import { parseArgs, stripVTControlCharacters } from "node:util";
 import { sketchbookDark } from "../packages/design/kit/terminal.ts";
 import { checkCommands, checkLogs, type Check } from "./checks.ts";
 import { terminalComposer } from "./composer.ts";
-import type { FileCall, FileUpdateAction, Message } from "./conversation.ts";
+import type { FileCall, FileUpdateAction, LineDelta, Message } from "./conversation.ts";
 import { fileViews, type EditPlan, type FileChange } from "./files.ts";
 import { openHost } from "./host.ts";
 import { listProjectSkills, loadProjectSkill } from "./project-skills.ts";
@@ -44,7 +44,7 @@ const commands = [
   ["/help", "", "Show commands"],
   ["/quit", "", "Close the session"],
 ] as const;
-const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${args}`.trimEnd().padEnd(25)} ${about}`).join("\n")}\n\nFull-screen composer: Enter sends, Alt+Enter adds a line. Paste stays in the composer until you send. Tab completes commands. Use the mouse wheel or Page Up and Page Down to browse output.`;
+const help = `Commands\n${commands.map(([name, args, about]) => `  ${`${name} ${args}`.trimEnd().padEnd(25)} ${about}`).join("\n")}\n\nFull-screen composer: Enter sends, Alt+Enter adds a line. Paste stays in the composer until you send. Tab completes commands. Use the mouse wheel or Page Up and Page Down to browse output. F2 lets you drag to select and copy; F2 or Esc returns to typing.`;
 const matches = (input: string) => /^\/[a-z]*$/.test(input) ? commands.filter(([name]) => name.startsWith(input)) : [];
 
 const title = "Chipolata";
@@ -56,6 +56,13 @@ type Draft = { plan: EditPlan; lines: string[]; bytes: number };
 
 function printable(text: string) {
   return stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+}
+
+const deltaLabel = ({ added, removed }: LineDelta) => `[+${added}/−${removed}]`;
+function lineCount(text: string) {
+  let count = Number(text.length > 0 && !text.endsWith("\n"));
+  for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", end + 1)) count++;
+  return count;
 }
 
 const shellArgs = (shell: string) => ["/bin/bash", "--noprofile", "--norc", "-c", shell];
@@ -158,11 +165,11 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     badge: readArt(process.env.CHIPOLATA_PIXEL_BADGE === "1" ? "status-pixels" : "status"),
   }) : undefined;
   const write = (text: string, kind: Message = "output") => { if (screen) screen.write(text, kind); else stdout.write(text); };
-  const fileLabel = (action: FileCall["action"], target: string, suffix = ".") => {
+  const fileLabel = (action: FileCall["action"], target: string, suffix = ".", delta?: LineDelta) => {
     const path = printable(target).replaceAll("\n", "\\n");
     const tail = printable(suffix);
-    const text = `${action} ${path}${tail}\n`;
-    if (screen) screen.write(text, action === "Created" || action === "Edited" ? "update" : "tool", { action, path, tail });
+    const text = `${action} ${path}${tail}${delta ? " " + deltaLabel(delta) : ""}\n`;
+    if (screen) screen.write(text, action === "Created" || action === "Edited" ? "update" : "tool", { action, path, tail, delta });
     else stdout.write(text);
   };
   if (!screen) write(`${title}\n${path}\nPonytail · ${journal.ponytail ?? "full"}  |  /help for commands\n\n`);
@@ -183,7 +190,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   let isClosed = false;
   let draft: Draft | undefined;
   let proposal: readonly ProposedEdit[] | undefined;
-  let command: { controller: AbortController; activity: "Running" | "Signing in" | "Working" } | undefined;
+  let command: { controller: AbortController; activity: "Running" | "Signing in" | "Working"; edits?: Map<string, LineDelta> } | undefined;
   let pending: Promise<void> | undefined;
   let shownActivity: Activity | undefined;
   const animateTrail = process.env.REDUCE_MOTION !== "1";
@@ -200,6 +207,10 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   const composer = screen && terminalComposer(stdin, {
     change: refresh, submit: handleLine, cancel: interrupt, close: closeSession,
     scroll: (direction, rows) => screen.scroll(direction, rows), blocked: () => Boolean(command),
+    select(enabled) {
+      stdout.write(enabled ? "\x1b[?1000l" : "\x1b[?1000h");
+      refresh();
+    },
     complete: line => !draft && matches(line)[0] ? `${matches(line)[0]![0]} ` : undefined,
   });
 
@@ -299,8 +310,14 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   }
 
   function showUpdate(action: FileUpdateAction, path: string, change: FileChange) {
-    fileLabel(action, path);
-    const { diagnostics } = change;
+    const { added, removed, diagnostics } = change;
+    const delta = added === removed ? { added: 0, removed: 0 } : { added: lineCount(added), removed: lineCount(removed) };
+    fileLabel(action, path, ".", delta);
+    if (command && (action === "Created" || delta.added || delta.removed)) {
+      const edits = command.edits ??= new Map();
+      const prior = edits.get(path);
+      edits.set(path, prior ? { added: prior.added + delta.added, removed: prior.removed + delta.removed } : delta);
+    }
     const rows = diffRows(change);
     if (rows.length) write(rows.join("\n") + "\n", "diff");
     if (diagnostics?.length) {
@@ -309,6 +326,17 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       if (diagnostics.length > 3) issues.push("More diagnostics in the tool result.");
       write(`${screen ? "" : "TypeScript\n"}${issues.join("\n\n")}\n`, "lint");
     }
+  }
+
+  function showChanges(edits: ReadonlyMap<string, LineDelta>) {
+    let added = 0, removed = 0;
+    const rows = [];
+    for (const [path, delta] of edits) {
+      added += delta.added;
+      removed += delta.removed;
+      rows.push(`${printable(path).replaceAll("\n", "\\n")} ${deltaLabel(delta)}`);
+    }
+    write(`Changes · ${edits.size} ${edits.size === 1 ? "file" : "files"} ${deltaLabel({ added, removed })}\n${rows.join("\n")}\n`);
   }
 
   function showProposal(edits: readonly ProposedEdit[]) {
@@ -323,33 +351,31 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     write("Use /apply to save the proposal or /discard to drop it.\n", "tool");
   }
 
-  function display(page: Excerpt) {
-    const { path, tag, total, lines } = page;
+  function excerptText({ path, tag, total, lines }: Excerpt) {
     const label = `${printable(path)}#${tag}`;
-    if (!lines.length) {
-      write(`${label}: empty file. Use /edit ${label} +0 to insert.\n`, "tool");
-      return;
-    }
+    if (!lines.length) return `${label}: empty file. Use /edit ${label} +0 to insert.\n`;
     const content = lines.map(({ line, anchor, text }) => `${line}:${anchor} ${printable(text.replace(/\r?\n$/, ""))}`).join("\n");
-    write(`${label} · lines ${lines[0]!.line}-${lines.at(-1)!.line} of ${total}\n${content}\n`, "tool");
+    return `${label} · lines ${lines[0]!.line}-${lines.at(-1)!.line} of ${total}\n${content}\n`;
+  }
+
+  function display(page: Excerpt) {
+    write(excerptText(page), "tool");
     files.expose(page);
   }
 
   function report(refusal: Refusal, retrying = false) {
-    if (screen && (refusal.code === "rule-protected-policy" || refusal.code === "rule-unverified-check")) {
-      const evidence = refusal.code === "rule-unverified-check";
-      const title = evidence ? "No passing check" : "AGENTS.md · Edit blocked";
-      const next = retrying ? "↻ Retrying once" : "Retry stopped. Review the request.";
-      write(`${title}\n${next}\n`, evidence ? "ponytail" : "rule");
+    const { code, evidence } = refusal;
+    if (screen && (code === "rule-protected-policy" || code === "rule-unverified-check")) {
+      const claim = code === "rule-unverified-check";
+      const title = claim ? "No passing check" : "AGENTS.md · Edit blocked";
+      const next = retrying ? "↻ Retrying once" : `Retry stopped. ${printable(refusal.next)}`;
+      write(`${title}\n${next}\n`, claim ? "ponytail" : "rule");
       return;
     }
-    const reason = `Refused [${refusal.code}]: ${printable(refusal.message)}\n`;
+    const reason = `Refused [${code}]: ${printable(refusal.message)}\n`;
     const next = `Next: ${printable(refusal.next)}\n`;
-    if (refusal.evidence) {
-      write(reason, "refusal");
-      display(refusal.evidence);
-      write(next, "refusal");
-    } else write(reason + next, "refusal");
+    write(reason + (evidence ? excerptText(evidence) : "") + next, "refusal");
+    if (evidence) files.expose(evidence);
   }
 
   function beginEdit(arg: string) {
@@ -369,8 +395,9 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       command?.activity ?? (draft ? "Editing" : "Ready");
     if (screen) {
       const input = command ? "" : composer!.line.replaceAll("\t", " ");
-      screen.draw(activity, input, command ? 0 : composer!.cursor, activity === "Ready" ? matches(input) : [], meter, notice,
-        activity === "Working" ? trail[trailIndex] + (animateTrail ? ".".repeat(1 + trailTick % 3) : "...") : undefined);
+      const selecting = composer!.selecting;
+      screen.draw(activity, input, command ? 0 : composer!.cursor, !selecting && activity === "Ready" ? matches(input) : [], meter, notice,
+        activity === "Working" ? trail[trailIndex] + (animateTrail ? ".".repeat(1 + trailTick % 3) : "...") : undefined, selecting);
     } else {
       if (shownActivity !== activity) showStatus(activity);
       if (!command) rl?.prompt();
@@ -423,6 +450,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
       clearInterval(tick);
       if (showTrail) trailIndex = (trailIndex + 1) % trail.length;
       trailTick = 0;
+      if (command?.edits) showChanges(command.edits);
       command = undefined;
       refresh();
     }

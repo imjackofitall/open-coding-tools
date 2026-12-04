@@ -43,11 +43,17 @@ When there is room, a two-row Chipolata walks at the right of the status bar whi
 
 The footer is the only place that shows current activity and cancellation. It switches to **Needs you** when sign-in is waiting for your browser. The composer stays empty while work is running. The footer shows the context token count and, when the model window is known, the percentage of that window used, rounded to a whole percent.
 
+Press F2 to select text with the terminal’s mouse and copy it. Use Page Up and Page Down to reach earlier chat. F2 or Esc returns to typing and leaves your draft intact.
+
 For full-colour pixels in Nodeterm, install [`ChipolataPixels.otf`](../jstack/mascot/term/ChipolataPixels.otf), append `"Chipolata Mascot"` to the project's terminal font stack, then switch away from the project and back before launching with `CHIPOLATA_PIXEL_BADGE=1`. Leave the flag unset on terminals without the font.
 
 Python, JavaScript, TypeScript, shell and markup code fences use SynthWave ’84 colours without glow, and wrapped lines retain their colour. Python docstrings and comments stay distinct, and diffs keep separate colours for additions and removals. Created and Edited each display in a single card with their added and removed lines.
 
+Each write card counts all added and removed lines, even when the preview is shortened. After a task or an approved batch, the summary lists affected files and totals for completed writes, not the net change from the start.
+
 Use `/help` for the current command list. `/ls` lists visible paths; `/search TEXT` and `/read PATH[:FIRST-LAST]` show text and edit anchors. `/new` starts a file. `/run COMMAND` runs a command you enter yourself inside the host sandbox. To let Codex verify a change, repeat `--check 'NAME=COMMAND'` at launch (or use one unnamed check). All authorised checks must pass after the last save. Repeat `--check-path PATH` to narrow which workspace-relative files or directory trees count towards check freshness. This does not expand write access or restrict what the existing sandbox lets a check read. `/log` opens the latest retained check; `/log ID stdout|stderr FIRST LAST` reads a specific range.
+
+Refusal cards show why an action stopped, any current file lines needed to recover, and what to try next. If the snapshot tag is unchanged, review the returned anchors and retry the same edit.
 
 `/session` shows the current ID. `--resume ID` reopens it with the same workspace and grant, and refuses when a write may have been interrupted. `--inspect ID` reads the versioned JSON Lines journal. `--metrics ID` reports observed Codex usage, latest and peak context token observations, and tokens per verified task, not billing or estimated savings. These records and retained check logs are private under `$HOME/.chipolata-sessions`; do not include secrets in prompts or check output.
 

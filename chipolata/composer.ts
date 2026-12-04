@@ -11,6 +11,7 @@ type Actions = {
   cancel(): void;
   close(): void;
   scroll(direction: -1 | 1, rows?: number): void;
+  select(enabled: boolean): void;
   complete(line: string): string | undefined;
   blocked(): boolean;
 };
@@ -19,6 +20,7 @@ export function terminalComposer(input: TerminalInput, actions: Actions) {
   let text = "", cursor = 0, paste: string[] | undefined, pasteLength = 0;
   let pastedCR = false;
   let mouse: string | undefined;
+  let selecting = false;
   let goal: number | undefined;
   const history: string[] = [];
   let recalled = 0, unsent = "";
@@ -35,7 +37,7 @@ export function terminalComposer(input: TerminalInput, actions: Actions) {
     const { name, ctrl, meta, sequence } = key;
     if (sequence === pasteStart || name === "paste-start") { paste = []; pasteLength = 0; pastedCR = false; return; }
     if (sequence === pasteEnd || name === "paste-end") {
-      if (paste && pasteLength <= limit && !actions.blocked()) replace(cursor, cursor, paste.join(""));
+      if (paste && pasteLength <= limit && !selecting && !actions.blocked()) replace(cursor, cursor, paste.join(""));
       paste = undefined;
       actions.change();
       return;
@@ -62,6 +64,12 @@ export function terminalComposer(input: TerminalInput, actions: Actions) {
       }
     }
     if (name === "pageup" || name === "pagedown") { actions.scroll(name === "pageup" ? -1 : 1); return; }
+    if (name === "f2" || selecting && name === "escape") {
+      selecting = !selecting;
+      actions.select(selecting);
+      return;
+    }
+    if (selecting) return;
     if (actions.blocked()) return;
     if (name !== "up" && name !== "down") goal = undefined;
     if (name === "return" || name === "enter") {
@@ -119,7 +127,7 @@ export function terminalComposer(input: TerminalInput, actions: Actions) {
   input.on("end", actions.close);
   input.resume();
   return {
-    get line() { return text; }, get cursor() { return cursor; }, clear: reset,
+    get line() { return text; }, get cursor() { return cursor; }, get selecting() { return selecting; }, clear: reset,
     close() {
       input.off("keypress", keypress);
       input.off("end", actions.close);

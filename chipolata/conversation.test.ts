@@ -71,12 +71,14 @@ test("edit result and diff share a muted card without raising the preceding tool
   const transcript = conversation(colours);
   const path = "src/version.ts";
   transcript.append("tool", `Read ${path}.`, { action: "Read", path, tail: "." });
-  transcript.append("update", `Edited ${path}.`, { action: "Edited", path, tail: "." });
+  transcript.append("update", `Edited ${path}. [+1/−1]`, { action: "Edited", path, tail: ".", delta: { added: 1, removed: 1 } });
   transcript.append("diff", "- old\n+ new\n");
   const rows = transcript.layout(42);
   const cards = rows.filter(row => stripVTControlCharacters(row).startsWith(" ▏ "));
   assert.deepEqual(cards.map(row => stripVTControlCharacters(row).trimEnd()),
-    [" ▏  Edited src/version.ts.", " ▏ - old", " ▏ + new"]);
+    [" ▏  Edited src/version.ts. [+1/−1]", " ▏ - old", " ▏ + new"]);
+  assert.ok(cards[0]!.includes(`\x1b[38;2;${synthwave84.add}m+1`) &&
+    cards[0]!.includes(`\x1b[38;2;${synthwave84.remove}m−1`));
   for (const [row, ink] of [[cards[1], synthwave84.remove], [cards[2], synthwave84.add]] as const)
     assert.ok(row!.includes(`\x1b[48;2;${colours.paper}m \x1b[38;2;${ink}m`));
 });

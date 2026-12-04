@@ -148,7 +148,7 @@ export function fileViews(host: {
       if (!view.shown.has(n)) {
         const evidence = excerpt(path, file, n, last);
         throw new Refusal("anchors-unseen", `Line ${n} was not displayed for #${view.tag}. Nothing written.`,
-          evidence.lines.length ? "Review the lines below, then retry the same edit." : "This line is too long to show. Choose a smaller change that does not replace it.",
+          evidence.lines.length ? "Review the returned lines, then retry the same edit." : "This line is too long to show. Choose a smaller change that does not replace it.",
           evidence.lines.length ? evidence : undefined);
       }
     }
