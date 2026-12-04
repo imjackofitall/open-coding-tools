@@ -164,20 +164,20 @@ function Progress({ c, runs, verification }: { c: Card; runs?: VerificationRuns;
   const total = c.acceptance.length;
   if (!total) return suggestedChecks(c).length ? null : <p className="board-progress">No checks yet</p>;
   const { looks, outcome, passed: count, tone } = verification;
-  const stateLabel = outcome === "All checks passed" ? null
+  const stateLabel = outcome === "All checks passed" ? "Checks passed"
     : outcome === "Waiting for independent checks" ? "Waiting for checks"
     : outcome === "Ready for executive chef" ? "Ready for Chef"
     : outcome === "Ready for you to mark Done" ? "Mark Done"
     : outcome === "Recording results automatically…" ? "Recording results…"
-    : outcome;
+    : outcome ?? (count === total ? "Checks passed" : "Waiting for checks");
   const states = c.acceptance.map((i) => checkState(i, publishedCheck(c, i, runs)?.state, looks));
   const density = total > 12 ? "dense" : total > 8 ? "medium" : undefined;
   const grouped = density ? { failed: 0, look: 0, running: 0, passed: 0, waiting: 0 } : null;
   if (grouped) for (const state of states) grouped[state === "queued" ? "waiting" : state]++;
   return (
     <p className="board-progress" data-density={density}>
-      <b aria-hidden="true">{count}/{total}{!stateLabel && " passed"}</b>
-      {stateLabel && <span className="board-verify-state" data-state={tone} title={outcome ?? undefined}>{stateLabel}</span>}
+      <b aria-hidden="true">{count}/{total}</b>
+      <span className="board-verify-state" data-state={tone} title={outcome === "All checks passed" ? undefined : outcome ?? undefined}>{stateLabel}</span>
       <span className="board-meter" role="img" aria-label={`${count} of ${total} checks passed`}>
         {density !== "dense" && (
           <span className="board-segs">

@@ -9,7 +9,7 @@
   margin-bottom: .55rem;
 }
 
-.dash :is(.board-work-controls, .board-work-document-tools) {
+.dash .board-work-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -24,10 +24,16 @@
   padding-bottom: 0;
 }
 
-.dash .board-work-document-tools {
-  flex: none;
-  padding-block: .35rem;
+.dash .board-copy-id {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 2rem;
+  cursor: pointer;
+  border: 1px solid var(--hairline);
 }
+.dash .board-copy-id:hover { background: var(--inset); }
+.dash .board-copy-id:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .dash .board-work-frame:not([hidden]) {
   display: block;

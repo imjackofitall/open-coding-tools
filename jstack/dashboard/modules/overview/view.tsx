@@ -9,6 +9,7 @@ import { Badge, Missing } from "../../core/ui/ui";
 import type { Overview, Row } from "./index";
 import { CardFace, DecisionQueue } from "../board/card-face";
 import { overviewDecision } from "../board/decision-route";
+import { DEFAULT_PREFS, LEGACY_PREFS_KEY, PREFS_KEY, readPrefs } from "../board/face";
 import { indexWork, itemHref, MenuTile } from "../board/work-items-view";
 import "./overview.css";
 
@@ -27,9 +28,11 @@ const Said = ({ r }: { r: Row }) =>
 
 export default function OverviewView({ section: s }: ViewProps<Overview>) {
   const [healthOpen, setHealthOpen] = useState(false);
+  const [compact, setCompact] = useState(DEFAULT_PREFS.compact);
   const queue = useRef<HTMLElement>(null);
   const initial = useRef(overviewDecision.current?.restore ? overviewDecision.current.id : undefined);
   useEffect(() => {
+    try { setCompact(readPrefs(localStorage.getItem(PREFS_KEY) ?? localStorage.getItem(LEGACY_PREFS_KEY)).compact); } catch {}
     if (!initial.current || !queue.current) return;
     queue.current.querySelector<HTMLElement>(`[data-id="${CSS.escape(initial.current)}"] .board-title, [data-work-link="${CSS.escape(initial.current)}"]`)?.focus();
     delete overviewDecision.current;
@@ -64,7 +67,7 @@ export default function OverviewView({ section: s }: ViewProps<Overview>) {
         {(s.decisions?.length || s.menus?.length) ? <DecisionQueue initialId={initial.current} items={[
           ...indexWork(s.menus ?? [], []).items.map((menu) => ({ id: menu.id, menu, decision: undefined })),
           ...(s.decisions ?? []).map((decision) => ({ id: decision.id, menu: undefined, decision })),
-        ]}>{({ menu, decision }) => decision ? <CardFace c={decision.card} tab compact decision={decision.label}
+        ]}>{({ menu, decision }) => decision ? <CardFace c={decision.card} tab compact={compact} decision={decision.label}
           runs={decision.run ? { [decision.id]: decision.run } : undefined}
           onOpen={openDecision} /> : menu && <MenuTile item={menu} current={false} tab decision="Approve implementation plan" onOpen={openDecision} />}</DecisionQueue> : !s.needs.length && <p className="board-none">Nothing needs you.</p>}
         {s.needs.some((r) => r.id !== "board" || r.rank === 0) && <ul className="overview-alerts">

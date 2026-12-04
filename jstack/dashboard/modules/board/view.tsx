@@ -1,6 +1,6 @@
 "use client";
 // The board's command bar, decision queue, lanes and one work-item dialog.
-import { ChevronDown, Circle, CircleCheck, Hand, Search, X } from "lucide-react";
+import { Circle, CircleCheck, Eye, EyeOff, Hand, History, ListFilter, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { createContext, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -25,6 +25,8 @@ import {
   COOK_WORD,
   DEFAULT_PREFS,
   doneBlocked,
+  LEGACY_PREFS_KEY,
+  PREFS_KEY,
   LANE_NAMES,
   liveOf,
   matches,
@@ -64,10 +66,6 @@ const NONE: Record<Status, string> = {
   review: "Nothing to check.",
   done: "Nothing done yet.",
 };
-// Versioned: the default sort became priority, and a choice saved before then said "Last changed" only because it
-// was the default.
-const PREFS = "dash.board.3";
-const LEGACY_PREFS = "dash.board.2";
 const FIND = "dash.board.find";
 const MENU_SCOPE = "dash.board.menu";
 const NO_MENU = "-";
@@ -143,7 +141,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     setPrefs((old) => {
       const next = { ...old, ...p };
       try {
-        localStorage.setItem(PREFS, JSON.stringify(next));
+        localStorage.setItem(PREFS_KEY, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -166,8 +164,8 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(PREFS);
-      const prefs = readPrefs(saved ?? localStorage.getItem(LEGACY_PREFS));
+      const saved = localStorage.getItem(PREFS_KEY);
+      const prefs = readPrefs(saved ?? localStorage.getItem(LEGACY_PREFS_KEY));
       setPrefs(saved === null && s.legacyDoneWasForced ? { ...prefs, done: DEFAULT_PREFS.done } : prefs);
       setMenuFilter(localStorage.getItem(MENU_SCOPE) ?? "");
       const f = sessionStorage.getItem(FIND) ?? "";
@@ -386,7 +384,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
               value={find}
               onChange={(e) => (setResultsOpen(true), search(e.target.value))}
               onKeyDown={(e) => e.key === "Escape" && (find ? search("", true) : e.currentTarget.blur())}
-              placeholder="Search work items"
+              placeholder="Search board"
               autoComplete="off"
               spellCheck={false}
             />
@@ -423,7 +421,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
           )}
         </form>
         <details className="board-group board-options" onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
-          <summary className="board-tool">Filters <ChevronDown aria-hidden size={12} /></summary>
+          <summary className="board-tool"><ListFilter aria-hidden size={16} /> Filters</summary>
           <div className="board-options-body">
             {work.items.length > 0 && <Menu label="Menu filter" value={scope} options={[
               { value: "", label: "All menus" }, ...work.items.map((m) => ({ value: m.id, label: m.id })), { value: NO_MENU, label: "No menu" },
@@ -435,14 +433,16 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
           </div>
         </details>
         <details className="board-group board-options" onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
-          <summary className="board-tool">View <ChevronDown aria-hidden size={12} /></summary>
+          <summary className="board-tool"><SlidersHorizontal aria-hidden size={16} /> View</summary>
           <div className="board-options-body">
             <Menu label="Layout" value={prefs.view} options={[{ value: "board", label: "Kanban" }, { value: "list", label: "List" }]} onChange={(view) => set({ view })} />
             <Menu<SortKey> label="Sort" value={prefs.sort} options={Object.entries(SORTS).map(([k, v]) => ({ value: k as SortKey, label: v.name }))} onChange={(sort) => set({ sort })} />
             <Toggle on={prefs.compact} onChange={(compact) => set({ compact })}>Compact</Toggle>
           </div>
         </details>
-        <Toggle on={prefs.done} onChange={(done) => set({ done })}>Done <span className="count">{doneCount}</span></Toggle>
+        <button type="button" className="board-tool" aria-pressed={prefs.done} onClick={() => set({ done: !prefs.done })}>
+          {prefs.done ? <Eye aria-hidden size={16} /> : <EyeOff aria-hidden size={16} />} Done <span className="count">{doneCount}</span>
+        </button>
         <div className="board-group" role="group" aria-label="Make">
           {/* What the executive chef changed for the chef, with Undo; the count is what came since he last looked. */}
           <button
@@ -458,10 +458,10 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
               } catch {}
             }}
           >
-            History{unseen > 0 && <b className="board-new" aria-label={`${unseen} new changes`}>{unseen}</b>}
+            <History aria-hidden size={16} /><span className="board-history-word">History</span>{unseen > 0 && <b className="board-new" aria-label={`${unseen} new changes`}>{unseen}</b>}
           </button>
           <button ref={newCardButton} type="button" className="board-tool primary" disabled={ro} onClick={() => setAdding(true)}>
-            New card
+            <Plus aria-hidden size={16} /> New card
           </button>
         </div>
       </div>
@@ -772,11 +772,12 @@ function WorkSheet({ onClose, onFollow, returnTo, onKeyDown, decision, children 
 }
 
 function WorkDialog({ item, line, back, onClose, onFollow, returnTo }: WorkChrome & { item: WorkItem; line: Line | null; back: boolean }) {
+  const [menuCards, setMenuCards] = useState(() => item.kind === "Menu" && !!returnTo && item.cards.some(({ id }) => id === returnTo));
   return <WorkSheet onClose={onClose} onFollow={onFollow} returnTo={returnTo}>
-    <WorkItemHeader item={item} onBack={back ? onClose : undefined} onClose={onClose} />
-    {item.kind === "Menu" ? <div className="board-scroll board-work-document">
-      <WorkItemsPanel item={item} line={line} returnTo={returnTo} onEscape={onClose} />
-    </div> : <ScrollPane className="board-modal-scroll" label={`${item.id} details`}>
+    <WorkItemHeader item={item} onBack={back ? onClose : undefined} onClose={onClose}
+      menuCards={menuCards} toggleMenuCards={() => setMenuCards(!menuCards)} />
+    {item.kind === "Menu" ? <WorkItemsPanel item={item} line={line} menuCards={menuCards} onEscape={onClose} />
+      : <ScrollPane className="board-modal-scroll" label={`${item.id} details`}>
       <WorkItemsPanel item={item} line={line} />
     </ScrollPane>}
   </WorkSheet>;

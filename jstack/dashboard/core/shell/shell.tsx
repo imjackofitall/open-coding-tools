@@ -6,7 +6,7 @@
 // Number keys open configured modules, `/` searches the sidebar, and focused Views take precedence.
 // The open module is in the hash (#ci), so a reload or a link keeps it.
 // Every write carries the owner key (owner.ts): `dash open` hands the page a one-time code for it, never the key.
-import { Menu, Puzzle } from "lucide-react";
+import { ChevronRight, Layers, Menu, Puzzle } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DashConfig, ModuleDef, Sources, Written } from "../contract";
 import { Age, Badge, Empty, Missing } from "../ui/ui";
@@ -188,7 +188,7 @@ export function Shell({ config, modules }: ShellProps) {
           go(m);
           if (drawer || stack) main.current?.focus();
         }}>
-        <span className="key pill" aria-hidden>{k}</span>
+        <span className="key" aria-hidden>{k}</span>
         <Icon className="ico" size={18} aria-hidden />
         <span className="name">{title}</span>
         {value != null && <Badge value={value} label={badgeLabel(title, value, config.chef)} />}
@@ -205,18 +205,17 @@ export function Shell({ config, modules }: ShellProps) {
         <span>Skip to content</span>
       </a>
       <header className="top">
-        <button ref={menu} className="drawer-toggle btn small" type="button" aria-label="Modules"
+        <button ref={menu} className="drawer-toggle" type="button" aria-label="Modules"
           aria-controls="module-nav" aria-expanded={drawer} onClick={() => {
             if (drawer) {
               setDrawer(false);
               setStack(false);
             } else open(false);
           }}>
-          <span><Menu size={18} aria-hidden /></span>
+          <Menu size={17} aria-hidden /><span>Modules</span>
         </button>
         <a className="brand" href={first ? `#${first}` : "#"} onClick={(e) => (e.preventDefault(), first && go(first))}>
-          {/* The highlighter marks one word: the kitchen's name. */}
-          <span className="swipe">{config.kitchen}</span> <small>kitchen display</small>
+          {config.kitchen}
         </a>
         <Status phase={phase} at={at} />
         {readOnly && <span className="dash-read-only" role="status">Read only</span>}
@@ -236,6 +235,7 @@ export function Shell({ config, modules }: ShellProps) {
               if (stack) setStack(false);
             }
           }}>
+          <h2 className="tabs-title">Modules</h2>
           {/* The system's field: Sketchbook draws its edge. */}
           <label className="field find">
             <span className="wrap">
@@ -264,9 +264,9 @@ export function Shell({ config, modules }: ShellProps) {
           {shown.map((m) => row(m, moduleKey(m, rail.indexOf(m), navigation)))}
           {stackTools.length > 0 && (
             <>
-              <button ref={stackButton} className="stack-toggle btn small" type="button" aria-expanded={stack}
+              <button ref={stackButton} className="stack-toggle" type="button" aria-expanded={stack}
                 aria-controls="stack-tools" aria-keyshortcuts="0" onClick={() => setStack(!stack)}>
-                <span className="key pill" aria-hidden>0</span><span>Stack tools</span>
+                <span className="key" aria-hidden>0</span><Layers size={16} aria-hidden /><span>Stack tools</span><ChevronRight size={12} aria-hidden />
               </button>
               <div id="stack-tools" ref={toolList} hidden={!stack}>
                 {stack && stackTools.map((m, index) => row(m, String(index + 1)))}

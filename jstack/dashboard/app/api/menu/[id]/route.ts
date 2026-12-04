@@ -16,6 +16,8 @@ const security = {
 
 // Keep the standalone document intact; the opaque reading frame reports its position and Escape.
 const embedControls = `<style>
+body > header.top,
+body > main > .doc-meta > .doc-meta-line > :is(.menu-id, .sep:has(+ .menu-id), .menu-id:first-child + .sep) { display: none; }
 [data-menu-position] { position: fixed; inset: auto .25rem 0; width: calc(100% - .5rem); height: 4px; border: 0; z-index: 5; accent-color: var(--accent, currentColor); pointer-events: none; }
 </style><script>
 addEventListener("DOMContentLoaded", () => {

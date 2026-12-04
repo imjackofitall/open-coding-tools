@@ -135,3 +135,39 @@ test("Tab reaches a collapsed Verify check and Enter opens its evidence", async 
   await page.keyboard.press("k");
   await expect(first).toHaveAttribute("aria-expanded", "true");
 });
+
+test("the Menu shows one title and copies its ID without leaving the modal", async ({ page, context, baseURL }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(baseURL!).origin });
+  await page.goto("/#board/MEX001");
+  const title = "Share patches as files";
+  const dialog = page.getByRole("dialog", { name: title });
+  const document = dialog.getByTitle("MEX001 Menu document").contentFrame();
+  const copy = dialog.getByRole("button", { name: "Copy menu ID MEX001" });
+  await expect(document.getByRole("heading", { name: title })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: title })).toHaveCount(0);
+  await expect(document.getByRole("button", { name: /Copy menu ID/ })).toHaveCount(0);
+  await expect(document.getByText("Approved", { exact: true }).first()).toBeVisible();
+  await copy.press("Enter");
+  await expect(dialog.getByRole("status")).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("MEX001");
+  await document.getByRole("tab", { name: "Implementation, approved" }).click();
+  await expect(document.getByText("Write the patch as a SysEx file.")).toBeVisible();
+});
+
+test("phone command bar keeps the search between actions and board controls", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#board");
+  const toolbar = page.getByRole("toolbar", { name: "Find, filter and view the board" });
+  const positions = await Promise.all([
+    toolbar.getByRole("button", { name: "New card" }),
+    toolbar.getByRole("searchbox"),
+    toolbar.getByText("Filters", { exact: true }),
+    toolbar.getByText("View", { exact: true }),
+    toolbar.getByRole("button", { name: /^Done/ }),
+    page.getByRole("group", { name: "Kanban columns" }),
+  ].map(async (control) => { await expect(control).toBeVisible(); return (await control.boundingBox())!.y; }));
+  expect(positions[0]).toBeLessThan(positions[1]!);
+  expect(positions[1]).toBeLessThan(positions[2]!);
+  expect(positions.slice(2, 5)).toEqual(Array(3).fill(positions[2]));
+  expect(positions[4]).toBeLessThan(positions[5]!);
+});

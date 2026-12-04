@@ -292,7 +292,9 @@ export function typedId(keys: string, ids: readonly string[]): { id: string | nu
 
 /** How the chef last set the board, kept per browser. The board is always the default; the list only by choice. */
 export type Prefs = { view: "board" | "list"; sort: SortKey; area: string; needs: boolean; compact: boolean; done: boolean; archived: boolean };
-export const DEFAULT_PREFS: Prefs = { view: "board", sort: "priority", area: "", needs: false, compact: true, done: true, archived: false };
+export const PREFS_KEY = "dash.board.3";
+export const LEGACY_PREFS_KEY = "dash.board.2";
+export const DEFAULT_PREFS: Prefs = { view: "board", sort: "priority", area: "", needs: false, compact: false, done: true, archived: false };
 
 /** The saved choices, each checked; anything unreadable falls back to the default. */
 export function readPrefs(raw: string | null): Prefs {
@@ -306,7 +308,7 @@ export function readPrefs(raw: string | null): Prefs {
     sort: typeof s.sort === "string" && Object.hasOwn(SORTS, s.sort) ? (s.sort as SortKey) : DEFAULT_PREFS.sort,
     area: typeof s.area === "string" ? s.area : "",
     needs: s.needs === true,
-    compact: s.compact !== false,
+    compact: typeof s.compact === "boolean" ? s.compact : DEFAULT_PREFS.compact,
     done: typeof s.done === "boolean" ? s.done : DEFAULT_PREFS.done,
     archived: s.archived === true,
   };

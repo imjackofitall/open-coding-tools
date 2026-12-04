@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowLeft, X } from "lucide-react";
+import { ArrowLeft, Copy, X } from "lucide-react";
 import type { Card, Status } from "../../core/cards";
 import { CardAssignee } from "./card-assignee";
 import { CardBrief } from "./card-reading";
@@ -164,8 +164,24 @@ function sliceActivity(id: string, line: Line | null) {
   return { cook, plate, status: plate ? VERDICT_WORD[plate.verdict] : cook ? COOK_WORD[cook.state] : "No activity recorded" };
 }
 
-export function WorkItemHeader({ item, titleRef, onBack, onClose }: {
+function MenuId({ id }: { id: string }) {
+  const [message, setMessage] = useState("");
+  return <>
+    <button type="button" className="board-id board-copy-id" aria-label={`Copy menu ID ${id}`} onClick={async () => {
+      try {
+        await navigator.clipboard.writeText(id);
+        setMessage("Copied");
+      } catch {
+        setMessage("Couldn’t copy");
+      }
+    }}><span translate="no">{id}</span><Copy aria-hidden size={14} /></button>
+    <span role="status">{message}</span>
+  </>;
+}
+
+export function WorkItemHeader({ item, titleRef, onBack, onClose, menuCards, toggleMenuCards }: {
   item: WorkItem; titleRef?: Ref<HTMLHeadingElement>; onBack?: () => void; onClose: () => void;
+  menuCards?: boolean; toggleMenuCards?: () => void;
 }) {
   const menu = item.kind === "Card" ? item.menu : item.kind === "Slice" ? item.parent.menu : null;
   return (
@@ -173,16 +189,17 @@ export function WorkItemHeader({ item, titleRef, onBack, onClose }: {
       <WorkTopBar kind={item.kind} />
       <div className="board-sheet-kicker">
         <div className="board-meta board-sheet-meta">
-          <code className="board-id">{item.id}</code>
+          {item.kind === "Menu" ? <MenuId id={item.id} /> : <code className="board-id">{item.id}</code>}
           {item.kind === "Card" && <span>{cardState(item)}</span>}
           {item.kind === "Slice" && <span>{item.phase}</span>}
         </div>
         <div className="board-work-controls">
+          {item.kind === "Menu" && item.cards.length > 0 && <button type="button" className="board-tool" onClick={toggleMenuCards}>{menuCards ? "Plan" : `Cards (${item.cards.length})`}</button>}
           {onBack && <button type="button" className="board-tool" onClick={onBack}><ArrowLeft aria-hidden size={14} /> Back</button>}
           <button type="button" className="board-tool" aria-label="Close details" onClick={onClose}><X aria-hidden size={16} /></button>
         </div>
       </div>
-      <h2 id="board-card-title" tabIndex={-1} ref={titleRef}>{item.title}</h2>
+      <h2 id="board-card-title" tabIndex={-1} ref={titleRef} hidden={item.kind === "Menu" && !menuCards}>{item.title}</h2>
       {menu && <nav className="board-work-meta" aria-label="Parent work items">
         <ItemLink item={menu}>{menu.id}</ItemLink>
         {item.kind === "Slice" && <><span aria-hidden="true"> / </span><ItemLink item={item.parent}>{item.parent.id}</ItemLink></>}
@@ -212,8 +229,7 @@ export function WorkItemSlices({ item, line }: { item: CardItem; line: Line | nu
   );
 }
 
-function MenuDocument({ item, returnTo, onEscape }: { item: MenuItem; returnTo?: string | null; onEscape?: () => void }) {
-  const [showCards, setShowCards] = useState(() => !!returnTo && item.cards.some(({ id }) => id === returnTo));
+function MenuDocument({ item, showCards, onEscape }: { item: MenuItem; showCards: boolean; onEscape?: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const url = `/api/menu/${encodeURIComponent(item.id)}`;
   const [appearance] = useState(() => {
@@ -232,11 +248,7 @@ function MenuDocument({ item, returnTo, onEscape }: { item: MenuItem; returnTo?:
     return () => removeEventListener("message", escape);
   }, [onEscape, showCards]);
   return (
-    <>
-      <div className="board-work-document-tools">
-        {item.cards.length > 0 && <button type="button" className="board-tool" onClick={() => setShowCards(!showCards)}>{showCards ? "Plan" : `Cards (${item.cards.length})`}</button>}
-        <a href={url} target="_blank" rel="noopener" className="board-link">Open standalone document</a>
-      </div>
+    <div className="board-scroll board-work-document">
       <iframe ref={frame} className="board-work-frame" src={`${url}?embed=1${appearance}`} sandbox="allow-scripts" title={`${item.id} Menu document`} hidden={showCards} />
       {showCards && (
         <section className="board-work-children">
@@ -244,14 +256,14 @@ function MenuDocument({ item, returnTo, onEscape }: { item: MenuItem; returnTo?:
           <ul className="board-work-rows">{item.cards.map((child) => <WorkRow key={child.id} item={child} kind={child.kind} meta={`${cardState(child)} · ${slicesCount(child.slices.length)}`} />)}</ul>
         </section>
       )}
-    </>
+    </div>
   );
 }
 
-export function WorkItemsPanel({ item, line, returnTo, onEscape }: {
-  item: WorkItem; line: Line | null; returnTo?: string | null; onEscape?: () => void;
+export function WorkItemsPanel({ item, line, menuCards = false, onEscape }: {
+  item: WorkItem; line: Line | null; menuCards?: boolean; onEscape?: () => void;
 }) {
-  if (item.kind === "Menu") return <MenuDocument key={item.id} item={item} returnTo={returnTo} onEscape={onEscape} />;
+  if (item.kind === "Menu") return <MenuDocument key={item.id} item={item} showCards={menuCards} onEscape={onEscape} />;
   if (item.kind === "Card") {
     return (
       <>

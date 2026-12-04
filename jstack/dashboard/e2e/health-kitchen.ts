@@ -14,6 +14,13 @@ const put = (rel: string, lines: string[]) => {
   fs.writeFileSync(file, lines.join("\n") + "\n");
 };
 put("kitchen.config", ["[paths.shared]", 'trail = "work/trail"', 'faults = "work/faults.tsv"', 'todos = "work/todos"']);
+const menu = [
+  "---", "key: MEX001", "title: Share patches as files", "status: Approved",
+  "approvals: { description: true, implementation: true }", "---", "",
+  "Let musicians share an exported patch.", "", "## Implementation", "", "Write the patch as a SysEx file.",
+];
+put(".plans/menus/MEX001-export.md", menu);
+execFileSync(process.execPath, [path.resolve(import.meta.dirname, "../../cli/jstack.ts"), "doc", "render", path.join(root, ".plans/menus/MEX001-export.md")]);
 put("work/todos/coordinator.json", [
   JSON.stringify({
     name: "coordinator",
