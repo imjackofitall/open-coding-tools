@@ -18,6 +18,6 @@ Chipolata reads, edits and checks code from your terminal. You choose which fold
 4. [Resume and inspect sessions](/chipolata/sessions/): pick up after an interruption without repeating saved edits.
 5. [See how it works](/chipolata/how-it-works/): follow a tool call, see what uses tokens and where project guidance comes from.
 
-Chipolata doesn’t run unattended, commit or push.
+When you use Chipolata standalone, she doesn’t run unattended, and you decide whether to commit. In an approved jstack station, she can work unattended as a cook and hand in a checked commit for review. The cook never pushes or lands it. See the [jstack orchestrator setup](/jstack/orchestrator/).
 
 For contributors: [terminal design](/chipolata/terminal-design/) covers the colour tokens and components.
