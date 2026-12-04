@@ -64,6 +64,32 @@ test("Board expands the selected card's look evidence without leaving the card",
   await expect(page).toHaveURL(/#board\/X-1$/);
 });
 
+test("BOARD-14 the open column picker is drawn above the card's scrolling details", async ({ page }) => {
+  for (const width of [824, 390]) {
+    await page.setViewportSize({ width, height: 884 });
+    await page.goto("/#board/X-1");
+    const card = page.getByRole("dialog", { name: "Task 1" });
+    const column = card.getByRole("button", { name: /Move to column/ });
+    await column.click();
+    const menu = card.getByRole("menu", { name: "Move to column" });
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(5);
+    const details = (await card.getByRole("region", { name: "X-1 details" }).boundingBox())!;
+    const hits = await menu.evaluate((popup, details) => {
+      const box = popup.getBoundingClientRect();
+      const top = Math.max(box.top, details.y);
+      const bottom = Math.min(box.bottom, details.y + details.height);
+      const left = Math.max(box.left, details.x);
+      const right = Math.min(box.right, details.x + details.width);
+      if (bottom <= top || right <= left) return [];
+      return [0.2, 0.5, 0.8].map((t) => popup.contains(document.elementFromPoint((left + right) / 2, top + (bottom - top) * t)));
+    }, details);
+    expect(hits, `at ${width}px, the overlapping menu receives pointer input instead of the card body`).toEqual([true, true, true]);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(column).toBeFocused();
+  }
+});
+
 test("the rail and phone drawer share configured shortcuts and old Health links open Overview", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 540 });
   await page.goto("/#health");

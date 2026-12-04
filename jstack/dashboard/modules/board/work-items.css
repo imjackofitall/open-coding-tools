@@ -2,6 +2,12 @@
   width: min(64rem, calc(100% - .75rem));
 }
 
+/* Sketchbook gives the header and scroll pane their own layers. Lift the header, not just its popup. */
+.dash .board-work-sheet > .board-paper > header {
+  position: relative;
+  z-index: 2;
+}
+
 .dash .board-work-header > .board-work-top-bar {
   display: block;
   height: 5px;

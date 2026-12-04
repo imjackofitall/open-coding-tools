@@ -771,6 +771,9 @@ function useModal(self = false) {
 
 type WorkChrome = { onClose: () => void; onFollow: (event: Click<HTMLElement>) => void; returnTo?: string };
 
+// Requirement: BOARD-14 The column picker is above the open card's details
+// The header menu SHALL receive pointer input even where it overlaps the scrolling card body.
+// Relied on: BOARD-14 the open column picker is drawn above the card's scrolling details
 function WorkSheet({ onClose, onFollow, returnTo, onKeyDown, decision, children }: WorkChrome & {
   children: ReactNode; onKeyDown?: (event: KeyboardEvent) => void; decision?: string;
 }) {
