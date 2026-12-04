@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -1172,6 +1172,88 @@ test("a named failed check shows its first error and opens its retained output",
   await reopened.line("/log", "2: Second diagnostic");
   reopened.send("/quit\r");
   assert.deepEqual(await reopened.closed, [0, null]);
+});
+
+function previewConfig(workspace: string, home: string, args: string[], path = "/usr/bin:/bin") {
+  return spawnSync(process.execPath, ["--config=/dev/null", "--no-install", "--no-env-file",
+    cli, "--validate-config", "--workspace", workspace, ...args], {
+    cwd: workspace, env: { HOME: home, PATH: path, NODE_ENV: "test" }, encoding: "utf8", timeout: 3000,
+  });
+}
+
+test("MCH001 preview config: reports the effective scoped grant and named checks without command text", mac, t => {
+  const workspace = fixture(t);
+  mkdirSync(join(workspace, "src"));
+  writeFileSync(join(workspace, "src", "input.txt"), "input\n");
+  const result = previewConfig(workspace, fixture(t), ["--allow-write", "src/input.txt",
+    "--allow-write", "src/input.txt", "--check", "lint=echo private-command-text", "--check", "verify=exit 19",
+    "--check-path", "src/input.txt"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), [
+    "Configuration valid. No session started or checks run.",
+    `Workspace: ${JSON.stringify(realpathSync(workspace))}`,
+    "Access: workspace-write",
+    'Write scope: "src/input.txt"',
+    "Checks: lint, verify",
+    'Check inputs: "src/input.txt"',
+  ].join("\n"));
+  assert.equal(result.stderr, "");
+});
+
+test("MCH001 preview config: modes reject competing access and session options", mac, t => {
+  const workspace = fixture(t), home = fixture(t);
+  for (const [code, args] of [
+    ["write-grant", ["--read-only", "--write"]],
+    ["write-grant", ["--write", "--allow-write", "input.txt"]],
+    ["validate-options", ["--task", "read input"]],
+    ["validate-options", ["--prompt", "read input", "--max-tokens", "20"]],
+    ["validate-options", ["--resume", "id"]],
+    ["validate-options", ["--inspect", "id"]],
+    ["validate-options", ["--metrics", "id"]],
+    ["validate-options", ["--review", "--allow-write", "input.txt"]],
+  ] as const) {
+    const result = previewConfig(workspace, home, [...args]);
+    assert.equal(result.status, 2, `${args.join(" ")}: ${result.stderr}`);
+    assert.equal(result.stdout, "");
+    assert.ok(result.stderr.includes(`Refused [${code}]`), result.stderr);
+  }
+});
+
+test("MCH001 preview config: invalid protected and linked scopes or malformed checks are refused", mac, t => {
+  const workspace = fixture(t), home = fixture(t);
+  writeFileSync(join(workspace, "input.txt"), "input\n");
+  symlinkSync("input.txt", join(workspace, "linked.txt"));
+  writeFileSync(join(workspace, ".env"), "PRIVATE=not-for-the-preview\n");
+  for (const [reason, args] of [
+    [/Protected or invalid workspace path/, ["--allow-write", ".env"]],
+    [/Invalid or linked path/, ["--allow-write", "linked.txt"]],
+    [/Protected or invalid workspace path/, ["--check", "true", "--check-path", ".env"]],
+    [/requires unlinked workspace paths/, ["--check", "true", "--check-path", "linked.txt"]],
+    [/Refused \[invalid-check\]/, ["--check", "lint=true", "--check", "lint=false"]],
+    [/Refused \[invalid-check\]/, ["--check", "lint=  "]],
+    [/Refused \[check-path\]/, ["--check-path", "input.txt"]],
+  ] as const) {
+    const result = previewConfig(workspace, home, [...args]);
+    assert.equal(result.status, 2, `${args.join(" ")}: ${result.stderr}`);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, reason);
+    assert.doesNotMatch(result.stderr, /not-for-the-preview/);
+  }
+});
+
+test("MCH001 preview config: offline defaults to read-only without auth, checks or session state", mac, t => {
+  const workspace = fixture(t), home = fixture(t), bin = fixture(t);
+  const codex = join(bin, "codex"), providerMarker = join(home, "codex-started");
+  writeFileSync(codex, `#!/bin/sh\n: > '${providerMarker}'\nexit 99\n`, { mode: 0o700 });
+  const result = previewConfig(workspace, home, ["--check", "sentinel=echo check-started; touch check-started; exit 99"],
+    `${bin}:/usr/bin:/bin`);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^Access: read-only\nChecks: sentinel\nCheck inputs: workspace \(default\)$/m);
+  assert.doesNotMatch(result.stdout + result.stderr, /check-started|Trust this folder/);
+  assert.deepEqual(readdirSync(workspace), []);
+  assert.equal(existsSync(providerMarker), false);
+  assert.equal(existsSync(join(home, ".chipolata-sessions")), false);
+  assert.equal(existsSync(join(home, ".chipolata-codex")), false);
 });
 
 test("non-interactive help is plain and a host refusal has model-readable recovery", mac, (t) => {

@@ -40,4 +40,5 @@ archive/
 HANDOVER-diagrams.md
 skills/
 !/jstack/skills/
+!/chipolata/skills/
 .stations/

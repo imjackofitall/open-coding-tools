@@ -42,6 +42,8 @@ refuses 'the prefix must not be a sign-in or session directory' "$@" --prefix "$
 
 install_from_fixture "$@" --prefix "$prefix"
 [ -x "$prefix/libexec/codex-code-mode-host" ]
+notice="$prefix/share/chipolata/skills/ponytail/LICENSE"
+cmp "$source_root/chipolata/skills/ponytail/LICENSE" "$notice"
 refuses 'will not replace an existing path' "$@" --prefix "$prefix"
 chmod 755 "$prefix"
 refuses 'not a private managed Chipolata installation' "$@" --prefix "$prefix" --upgrade
@@ -50,6 +52,18 @@ cd "$scratch/workspace"
 env -i HOME="$scratch/home" PATH=/usr/bin:/bin "$launcher" --help | grep -F 'Usage: chipolata'
 printf 'local smoke input\n' > input.txt
 printf 'protected smoke input\n' > .env
+validate_installed() {
+  env -i HOME="$1" PATH=/usr/bin:/bin "$launcher" --validate-config \
+    --allow-write input.txt --check 'smoke=echo smoke-command-ran; exit 99' --check-path input.txt \
+    > "$scratch/validation"
+  grep -Fx 'Access: workspace-write' "$scratch/validation"
+  grep -Fx 'Write scope: "input.txt"' "$scratch/validation"
+  grep -Fx 'Checks: smoke' "$scratch/validation"
+  grep -Fx 'Check inputs: "input.txt"' "$scratch/validation"
+  if grep -Fq 'smoke-command-ran' "$scratch/validation"; then return 1; fi
+  [ ! -e "$1/.chipolata-sessions" ] && [ ! -e "$1/.chipolata-codex" ]
+}
+validate_installed "$scratch/home"
 
 # Empty environment and home: exercise the installed operator tools without signing in.
 env -i HOME="$scratch/home" PATH=/usr/bin:/bin NO_COLOR=1 TERM=dumb CHIPOLATA="$launcher" SESSION_ID_FILE="$scratch/session-id" /usr/bin/expect <<'EXPECT'
@@ -108,6 +122,7 @@ cp "$scratch/source/chipolata/cli.ts" "$scratch/cli.ts"
 printf 'throw new Error("broken staged launcher");\n' > "$scratch/source/chipolata/cli.ts"
 refuses 'the staged launcher did not start' "$@" --prefix "$prefix" --upgrade
 [ "$(stat -f %i "$prefix")" = "$before" ]
+cmp "$source_root/chipolata/skills/ponytail/LICENSE" "$notice"
 env -i HOME="$scratch/home" PATH=/usr/bin:/bin "$launcher" --help | grep -F 'Usage: chipolata'
 mv "$scratch/cli.ts" "$scratch/source/chipolata/cli.ts"
 install_from_fixture "$@" --prefix "$prefix" --upgrade
@@ -115,6 +130,9 @@ install_from_fixture "$@" --prefix "$prefix" --upgrade
 [ "$(cat "$scratch/home/.chipolata-codex/keep")" = 'profile data outside the install' ]
 
 rm -rf "$scratch/source"
+cmp "$source_root/chipolata/skills/ponytail/LICENSE" "$notice"
+mkdir "$scratch/offline-home"
+validate_installed "$scratch/offline-home"
 env -i HOME="$scratch/home" PATH=/usr/bin:/bin "$launcher" --inspect "$session" | grep -Fq '"type":"ready"'
 env -i HOME="$scratch/home" PATH=/usr/bin:/bin NO_COLOR=1 TERM=dumb CHIPOLATA="$launcher" SESSION_ID="$session" /usr/bin/expect <<'EXPECT'
 set timeout 5
@@ -134,4 +152,4 @@ if {[llength $result] != 4 || [lindex $result 2] != 0 || [lindex $result 3] != 0
   exit 1
 }
 EXPECT
-printf 'Fresh-HOME install, confined tools, failed and successful upgrades, and standalone resume passed.\n'
+printf 'Fresh-HOME install, bundled licence, offline config validation, confined tools, failed and successful upgrades, and standalone resume passed.\n'

@@ -38,6 +38,15 @@ The header distinguishes **sign-in saved** from **signed in**. The latter means 
 
 When opening a folder, choose **Trust folder**, **Open read-only** or **Exit**. Enter opens read-only. For a launch without the prompt, pass `--read-only`, `--write` or repeat `--allow-write PATH`. Write paths are relative to the workspace; end a directory in `/`. Use `--workspace DIR` to choose another folder. Don’t open your home folder or a workspace containing the installation or sign-in profile.
 
+Use `--validate-config` to preview a launch grant without opening a terminal session or signing in:
+
+```sh
+"$HOME/.chipolata/bin/chipolata" --validate-config --workspace "$PWD" \
+  --allow-write README.md --check 'readme=/usr/bin/test -s README.md' --check-path README.md
+```
+
+Without an access option, validation defaults to read-only. It reports the workspace, access and check names and inputs, not command text. It validates explicitly declared check inputs without running the check commands. A valid configuration does not mean the checks pass or that Codex is usable. To start working, remove `--validate-config` and run the command in a terminal.
+
 Use `--review` with `--allow-write` to preview a patch to two to four existing files. Chipolata proposes the full diff without writing. Use `/apply` to check every file and apply the patch, or `/discard` to clear it. If a write stops partway through, completed edits stay in place.
 
 Use `/job <objective>` to let Chipolata continue the same objective across up to three tool-budget attempts. The checklist carries over between attempts.
@@ -82,7 +91,7 @@ Read authority is still authority to share project data with the model during a 
 /bin/bash -p chipolata/install-smoke.sh /absolute/path/to/bun /absolute/path/to/codex
 ```
 
-This uses the real provisioned binaries, a temporary install, a fresh test `HOME`, and macOS `expect` to drive the installed terminal. It checks refusals for occupied or unmanaged prefixes, local confined reads, preservation of the old install on a failed upgrade, activation of a successful upgrade, and session resume after the source staging directory is removed. It runs on the host OS; a fresh `HOME` is not a clean macOS VM. It does not test browser sign-in, live model turns, graphical terminal artwork, or other macOS versions.
+This uses the real provisioned binaries, a temporary install, a fresh test `HOME`, and macOS `expect` to drive the installed terminal. It checks refusals for occupied or unmanaged prefixes, the bundled Ponytail licence, offline grant validation without creating a session or sign-in profile, and local confined reads. It also checks preservation of the old install on a failed upgrade, then validation and session resume from the upgraded launcher after the source staging directory is removed. It runs on the host OS; a fresh `HOME` is not a clean macOS VM. It does not test browser sign-in, live model turns, graphical terminal artwork, or other macOS versions.
 
 ## Opt-in live installed smoke
 

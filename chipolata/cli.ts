@@ -122,22 +122,27 @@ function grantChoice(arg: string, paths?: readonly string[]): Access {
 async function main() {
   const { values } = parseArgs({ options: {
     workspace: { type: "string" }, "read-only": { type: "boolean" }, write: { type: "boolean" }, "allow-write": { type: "string", multiple: true },
-    review: { type: "boolean" },
+    review: { type: "boolean" }, "validate-config": { type: "boolean" },
     check: { type: "string", multiple: true }, "check-path": { type: "string", multiple: true },
     help: { type: "boolean", short: "h" }, version: { type: "boolean" }, prompt: { type: "string" }, task: { type: "string" },
     "max-tokens": { type: "string" }, inspect: { type: "string" }, metrics: { type: "string" }, resume: { type: "string" },
   } });
   if (values.help) {
-    process.stdout.write(`Usage: chipolata [--workspace DIR] [--read-only | --write | --allow-write PATH ...] [--review] [--check [NAME=]COMMAND] [--check-path PATH ...] [--resume ID]\n       chipolata --task TEXT [same grant options, interactive]\n       chipolata --prompt TEXT --max-tokens N [same grant options, unattended]\n       chipolata --inspect ID | --metrics ID | --version\n\nChoose folder access when opening interactively, or pass a grant. --review requires --allow-write PATH and an interactive terminal. Use /auth to connect your ChatGPT subscription. Unattended output is JSONL and requires verifiable quota. Set NO_COLOR=1 for line-based mode.\n\n${help}\n`);
+    process.stdout.write(`Usage: chipolata [--workspace DIR] [--read-only | --write | --allow-write PATH ...] [--review] [--check [NAME=]COMMAND] [--check-path PATH ...] [--resume ID]\n       chipolata --validate-config [same workspace, access and check options]\n       chipolata --task TEXT [same grant options, interactive]\n       chipolata --prompt TEXT --max-tokens N [same grant options, unattended]\n       chipolata --inspect ID | --metrics ID | --version\n\nChoose folder access when opening interactively, or pass a grant. Validation defaults to read-only and does not start a session or run checks. --review requires --allow-write PATH and an interactive terminal. Use /auth to connect your ChatGPT subscription. Unattended output is JSONL and requires verifiable quota. Set NO_COLOR=1 for line-based mode.\n\n${help}\n`);
     return;
   }
   if (values.version) { process.stdout.write("chipolata 0.1.0\n"); return; }
-  const directory = join(realpathSync(process.env.HOME || homedir()), ".chipolata-sessions");
   const inspect = values.inspect ?? values.metrics;
+  const validate = values["validate-config"];
+  if (validate && (inspect !== undefined || values.prompt !== undefined || values.task !== undefined || values.resume !== undefined ||
+      values.review || values["max-tokens"] !== undefined))
+    throw new Refusal("validate-options", "--validate-config cannot be combined with session options",
+      "Use only workspace, access and check options with --validate-config.");
   if (inspect !== undefined) {
     if ((values.inspect !== undefined && values.metrics !== undefined) || values.prompt !== undefined || values.task !== undefined || values.resume !== undefined ||
         values["read-only"] || values.write || values["allow-write"] || values.review || values.check || values["check-path"] || values.workspace || values["max-tokens"])
       throw new Refusal("inspect-options", "Session inspection cannot be combined with a launch grant", "Use chipolata --inspect ID or --metrics ID.");
+    const directory = join(realpathSync(process.env.HOME || homedir()), ".chipolata-sessions");
     const { events } = inspectSession(directory, inspect);
     if (values.metrics !== undefined) process.stdout.write(`${JSON.stringify(sessionMetrics(events))}\n`);
     else for (const event of events) process.stdout.write(`${JSON.stringify(event)}\n`);
@@ -151,7 +156,7 @@ async function main() {
   const bound = Number(values["max-tokens"]);
   if (headless ? (!Number.isSafeInteger(bound) || bound < 1 || bound > 100_000) : values["max-tokens"] !== undefined)
     throw new Refusal("token-budget", "Headless requests need an explicit token threshold between 1 and 100000", "Use --prompt TEXT --max-tokens N.");
-  if (!headless && (!process.stdin.isTTY || !process.stdout.isTTY))
+  if (!validate && !headless && (!process.stdin.isTTY || !process.stdout.isTTY))
     throw new Refusal("terminal-required", "Chipolata needs an interactive terminal", "Run it in a terminal or use --prompt TEXT with --max-tokens N.");
   const workspace = realpathSync(values.workspace ?? process.cwd());
   if (Number(Boolean(values["read-only"])) + Number(Boolean(values.write)) + Number(Boolean(values["allow-write"])) > 1)
@@ -161,13 +166,22 @@ async function main() {
   const commands = checkCommands(values.check);
   if (checkPaths && !commands.size) throw new Refusal("check-path", "--check-path needs an authorised check", "Add --check COMMAND or remove --check-path.");
   const access = paths ? { mode: "workspace-write", paths } as const : values.write ? writeAccess :
-    values["read-only"] || headless || values.resume ? readOnly : await trustFolder(workspace);
+    values["read-only"] || validate || headless || values.resume ? readOnly : await trustFolder(workspace);
   if (!access) return;
   function admit(selected: Access): Admitted {
     const grant = { root: workspace, ...selected };
     return { grant, host: openHost(grant) };
   }
   let { grant, host } = admit(access);
+  if (validate) {
+    if (checkPaths) host.checkSnapshot(checkPaths);
+    const scope = (paths: readonly string[]) => paths.map(path => printable(JSON.stringify(path))).join(", ");
+    const writes = grant.mode === "workspace-write" ? `\nWrite scope: ${grant.paths ? scope(grant.paths) : "eligible workspace files"}` : "";
+    process.stdout.write(`Configuration valid. No session started or checks run.\nWorkspace: ${scope([grant.root])}\nAccess: ${grant.mode}${writes}\n` +
+      `Checks: ${[...commands.keys()].join(", ") || "none"}\nCheck inputs: ${checkPaths ? scope(checkPaths) : commands.size ? "workspace (default)" : "none"}\n`);
+    return;
+  }
+  const directory = join(realpathSync(process.env.HOME || homedir()), ".chipolata-sessions");
   let resume = values.resume, initial = values.task, changed = false;
   for (;;) {
     const activeHost = host;
