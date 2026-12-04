@@ -5,7 +5,7 @@ summary: A terminal coding agent for Apple Silicon Macs. Choose what it can edit
 order: 0
 ---
 
-Chipolata reads, edits and checks code from your terminal. She starts read-only. You choose what she can edit and which checks she can run. You can read files and make manual edits without connecting a model.
+Chipolata reads, edits and checks code from your terminal. You choose which folders she can edit and which checks she can run. Reading files and making manual edits don’t require a model.
 
 <figure class="terminal-example">
   <a href="/assets/chipolata/screenshots/launch.webp"><picture class="shot sk"><img src="/assets/chipolata/screenshots/launch.webp" width="1280" height="720" alt="Chipolata’s full startup pane with the sausage dog, composer and Ready status."></picture></a>

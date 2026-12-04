@@ -1,6 +1,6 @@
 ---
 title: Access and checks
-summary: Start read-only, grant a specific edit and use a check you chose to verify the saved files.
+summary: Choose which files Chipolata can edit and which checks she can run.
 order: 30
 ---
 
@@ -8,11 +8,15 @@ order: 30
 
 | Launch with | Can change |
 |---|---|
-| No write flags | Nothing. Use this to read, search or ask for a plan. |
+| `--read-only` | Nothing. Use this to read, search or ask for a plan. |
 | `--allow-write README.md` | That file only. Repeat the flag for other files. Use `docs/` with a trailing slash for a subtree. |
 | `--write` | Eligible files across the workspace. Protected paths stay protected. |
 
-Use `/grant` to see the actual access. Relaunch to change it. Project rules and skills guide the work; they cannot grant permissions. A ChatGPT sign-in is not permission to write.
+Without a grant, an interactive launch asks whether to trust the folder, open read-only or exit. Enter opens read-only.
+
+`/grant` shows the current access. Use `/grant docs/` to set a write scope, `/grant add src/` to add another, or `/grant read-only` to revoke writes. `/grant write` grants workspace-wide edits. A change opens a new session in the same pane. Review sessions keep their original grant.
+
+Exec Chef supplies a station grant when launching a cook. That grant stays tied to its station and lease. Project rules, skills, model requests and signing in cannot grant permissions.
 
 ## What Chipolata refuses
 

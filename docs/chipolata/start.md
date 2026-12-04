@@ -26,7 +26,7 @@ cd /path/to/your/project
 "$HOME/.chipolata/bin/chipolata"
 ```
 
-You should see **Read-only**. Try `/grant` to confirm the project folder and `/ls` to list visible files. If the project has a README, `/read README.md:1-10` shows its first lines and the anchors used for edits. These commands work offline. Don’t open your home directory as the project.
+Choose **Trust folder** to allow eligible edits, or press Enter to **Open read-only**. Use `/grant` to see your access, `/ls` to list visible files, and `/read README.md:1-10` to read the start of a README. These commands work offline. Don’t open your home directory as the project.
 
 ## Send your first task
 

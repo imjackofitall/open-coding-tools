@@ -9,7 +9,7 @@ order: 45
 
 {% drawing "drawings/chipolata/tool-loop.svg" %}
 
-You set write paths and authorised checks at launch. The model can request those tools, not shell commands of its own. [Access and checks](/chipolata/access/) shows the grant and what Chipolata refuses.
+You choose the write scope and supply any authorised checks. The model can request those tools, not shell commands of its own. [Access and checks](/chipolata/access/) shows how grants work and what Chipolata refuses.
 
 ## What goes into context
 

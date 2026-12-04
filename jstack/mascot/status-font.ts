@@ -14,6 +14,8 @@ type FontEncoder = {
 };
 
 const advance = 602, em = 1000, ascent = 800;
+// Nodeterm's row pitch is taller than the font's em. Bleed only the shared edge.
+const joinBleed = 250;
 const first = 0xf4000;
 
 function pixel(path: PixelPath, left: number, bottom: number, right: number, top: number) {
@@ -36,8 +38,8 @@ export function statusFont(encoding: FontEncoder, frames: readonly string[][], c
     const outline = new Path();
     const offset = col * advance;
     for (let y = row * down / 2; y < (row + 1) * down / 2; y++) {
-      const top = ascent - Math.round((2 * y / down - row) * em);
-      const bottom = ascent - Math.round((2 * (y + 1) / down - row) * em);
+      const top = ascent - Math.round((2 * y / down - row) * em) + (row === 1 && y === down / 2 ? joinBleed : 0);
+      const bottom = ascent - Math.round((2 * (y + 1) / down - row) * em) - (row === 0 && y + 1 === down / 2 ? joinBleed : 0);
       const line = pixels[y]!;
       for (let x = Math.floor(col * across / columns); x < (col + 1) * across / columns; x++) {
         const colour = line[x]!;
@@ -63,11 +65,12 @@ export function statusFont(encoding: FontEncoder, frames: readonly string[][], c
     layers.push({ base, items });
     return String.fromCodePoint(unicode);
   };
-  const rows = frames.flatMap(pixels => [0, 1].map(row => "\x1b[0m\x1b[49m" +
+  // Keep the atlas's antialias threshold at zero so the dark coat stays in the colour glyph.
+  const rows = frames.flatMap(pixels => [0, 1].map(row => "\x1b[0m\x1b[39m\x1b[49m" +
     Array.from({ length: columns }, (_, col) => {
       const start = Math.floor(col * pixels[0]!.length / columns);
       const end = Math.ceil((col + 1) * pixels[0]!.length / columns);
-      const key = `${(col * pixels[0]!.length) % columns}:${pixels.slice(row * pixels.length / 2, (row + 1) * pixels.length / 2).map(line => line.slice(start, end)).join("")}`;
+      const key = `${row}:${(col * pixels[0]!.length) % columns}:${pixels.slice(row * pixels.length / 2, (row + 1) * pixels.length / 2).map(line => line.slice(start, end)).join("")}`;
       if (!cache.has(key)) cache.set(key, cell(pixels, row, col));
       return cache.get(key)!;
     }).join("") + "\x1b[0m"));

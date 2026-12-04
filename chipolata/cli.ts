@@ -1,5 +1,5 @@
 #!/usr/bin/env -S bun --config=/dev/null --no-install --no-env-file
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +18,7 @@ import { promptLimit, sessionMetrics, sessionRun, type Session } from "./session
 import { inspectSession, openSession, type SessionRecord } from "./session-store.ts";
 import { hasSavedSubscription, openSubscription, type Subscription } from "./subscription.ts";
 import { codingSession, type Meter, type ProposedEdit, type TaskPlan, type TurnSink } from "./turn.ts";
+import { foreground, paint, reset, terminalTokens } from "./tui.ts";
 
 declare const Bun: {
   spawn(options: { cmd: string[]; stdout: "ignore"; stderr: "ignore"; signal: AbortSignal }): { exited: Promise<number> };
@@ -37,7 +38,7 @@ const commands = [
   ["/auth", "", "Sign in to Codex with your ChatGPT subscription"],
   ["/log", "[ID STREAM FIRST LAST]", "Open the latest check log or a line range"],
   ["/rules", "[PATH]", "Show active project rules and their scopes"],
-  ["/grant", "", "Show workspace access and authorised check scopes"],
+  ["/grant", "[read-only|write|PATH|add PATH]", "Show or change workspace access"],
   ["/skills", "[NAME]", "List or read portable project skills"],
   ["/ponytail", "[lite|full|ultra]", "Show or change Ponytail level"],
   ["/session", "", "Show the ID for resuming this session"],
@@ -68,16 +69,66 @@ function lineCount(text: string) {
 
 const shellArgs = (shell: string) => ["/bin/bash", "--noprofile", "--norc", "-c", shell];
 
+type Access = { mode: "read-only" } | { mode: "workspace-write"; paths?: readonly string[] };
+type Admitted = { grant: Access & { root: string }; host: ReturnType<typeof openHost> };
+const readOnly: Access = { mode: "read-only" };
+const writeAccess: Access = { mode: "workspace-write" };
+const terminalPalette = () => !process.env.NO_COLOR && process.env.TERM !== "dumb" && /^(truecolor|24bit)$/i.test(process.env.COLORTERM ?? "")
+  ? sketchbookDark() : undefined;
+
+const mascotFont = new URL("../jstack/mascot/term/ChipolataPixels.otf", import.meta.url);
+function colourBadge() {
+  const { CHIPOLATA_PIXEL_BADGE: override, NODETERM_NODE_ID: node } = process.env;
+  if (override === "1") return true;
+  if (override === "0" || !node || process.platform !== "darwin") return false;
+  const font = statSync(join(homedir(), "Library", "Fonts", "ChipolataMascot.otf"), { throwIfNoEntry: false });
+  return font?.isFile() && font.size === statSync(mascotFont).size;
+}
+
+async function trustFolder(workspace: string): Promise<Access | undefined> {
+  const { stdin, stdout } = process;
+  const palette = terminalPalette();
+  const tokens = palette && terminalTokens(palette);
+  const label = (text: string) => tokens ? `${foreground(tokens.action)}\x1b[1m${text}${reset}` : text;
+  const heading = tokens ? `${paint(tokens.text, true, tokens.surface)}  Trust this folder?  ${reset}` : "  Trust this folder?";
+  if (tokens) stdout.write("\x1b[?1049h\x1b[2J\x1b[H");
+  stdout.write(`\n${heading}\n  ${printable(workspace)}\n\n  Trust lets Chipolata edit eligible files in this folder. It does not authorise shell checks.\n\n` +
+    `  ${label("1")}  Trust folder\n  ${label("2")}  Open read-only\n  ${label("3")}  Exit\n\n`);
+  const input = createInterface({ input: stdin, output: stdout, terminal: true, prompt: "  Choose [2]: " });
+  try {
+    input.prompt();
+    for await (const value of input) {
+      switch (value.trim()) {
+        case "1": return writeAccess;
+        case "": case "2": return readOnly;
+        case "3": return;
+        default: input.prompt();
+      }
+    }
+  } finally {
+    input.close();
+    if (tokens) stdout.write("\x1b[?1049l");
+  }
+}
+
+function grantChoice(arg: string, paths?: readonly string[]): Access {
+  if (arg === "read-only") return readOnly;
+  if (arg === "write") return writeAccess;
+  const add = arg.startsWith("add ");
+  const path = add ? arg.slice(4).trimStart() : arg;
+  return { mode: "workspace-write", paths: [...new Set([...(add ? paths ?? [] : []), path])].sort() };
+}
+
 async function main() {
   const { values } = parseArgs({ options: {
-    workspace: { type: "string" }, write: { type: "boolean" }, "allow-write": { type: "string", multiple: true },
+    workspace: { type: "string" }, "read-only": { type: "boolean" }, write: { type: "boolean" }, "allow-write": { type: "string", multiple: true },
     review: { type: "boolean" },
     check: { type: "string", multiple: true }, "check-path": { type: "string", multiple: true },
     help: { type: "boolean", short: "h" }, version: { type: "boolean" }, prompt: { type: "string" }, task: { type: "string" },
     "max-tokens": { type: "string" }, inspect: { type: "string" }, metrics: { type: "string" }, resume: { type: "string" },
   } });
   if (values.help) {
-    process.stdout.write(`Usage: chipolata [--workspace DIR] [--write | --allow-write PATH ...] [--review] [--check [NAME=]COMMAND] [--check-path PATH ...] [--resume ID]\n       chipolata --task TEXT [same grant options, interactive]\n       chipolata --prompt TEXT --max-tokens N [same grant options, unattended]\n       chipolata --inspect ID | --metrics ID | --version\n\nRead-only by default. --review requires --allow-write PATH and an interactive terminal. Use /auth once to connect your ChatGPT subscription. Unattended output is JSONL and requires verifiable quota. Set NO_COLOR=1 for line-based mode.\n\n${help}\n`);
+    process.stdout.write(`Usage: chipolata [--workspace DIR] [--read-only | --write | --allow-write PATH ...] [--review] [--check [NAME=]COMMAND] [--check-path PATH ...] [--resume ID]\n       chipolata --task TEXT [same grant options, interactive]\n       chipolata --prompt TEXT --max-tokens N [same grant options, unattended]\n       chipolata --inspect ID | --metrics ID | --version\n\nChoose folder access when opening interactively, or pass a grant. --review requires --allow-write PATH and an interactive terminal. Use /auth to connect your ChatGPT subscription. Unattended output is JSONL and requires verifiable quota. Set NO_COLOR=1 for line-based mode.\n\n${help}\n`);
     return;
   }
   if (values.version) { process.stdout.write("chipolata 0.1.0\n"); return; }
@@ -85,7 +136,7 @@ async function main() {
   const inspect = values.inspect ?? values.metrics;
   if (inspect !== undefined) {
     if ((values.inspect !== undefined && values.metrics !== undefined) || values.prompt !== undefined || values.task !== undefined || values.resume !== undefined ||
-        values.write || values["allow-write"] || values.review || values.check || values["check-path"] || values.workspace || values["max-tokens"])
+        values["read-only"] || values.write || values["allow-write"] || values.review || values.check || values["check-path"] || values.workspace || values["max-tokens"])
       throw new Refusal("inspect-options", "Session inspection cannot be combined with a launch grant", "Use chipolata --inspect ID or --metrics ID.");
     const { events } = inspectSession(directory, inspect);
     if (values.metrics !== undefined) process.stdout.write(`${JSON.stringify(sessionMetrics(events))}\n`);
@@ -103,31 +154,48 @@ async function main() {
   if (!headless && (!process.stdin.isTTY || !process.stdout.isTTY))
     throw new Refusal("terminal-required", "Chipolata needs an interactive terminal", "Run it in a terminal or use --prompt TEXT with --max-tokens N.");
   const workspace = realpathSync(values.workspace ?? process.cwd());
-  if (values.write && values["allow-write"])
-    throw new Refusal("write-grant", "Choose workspace-wide or path-scoped writes, not both", "Use --allow-write PATH to limit edits, or --write for the whole workspace.");
-  const paths = values["allow-write"]?.sort();
+  if (Number(Boolean(values["read-only"])) + Number(Boolean(values.write)) + Number(Boolean(values["allow-write"])) > 1)
+    throw new Refusal("write-grant", "Choose one workspace access mode", "Use --read-only, --write or one or more --allow-write PATH flags.");
+  const paths = values["allow-write"] && [...new Set(values["allow-write"])].sort();
   const checkPaths = values["check-path"]?.sort();
-  const grant = values.write || paths ? { root: workspace, mode: "workspace-write", paths } as const :
-    { root: workspace, mode: "read-only" } as const;
   const commands = checkCommands(values.check);
-  const host = openHost(grant);
-  const checks = new Map<string, Check>([...commands].map(([name, command]) => [name, signal => host.run(shellArgs(command), { signal })]));
-  if (checkPaths && !checks.size) throw new Refusal("check-path", "--check-path needs an authorised check", "Add --check COMMAND or remove --check-path.");
-  const journal = openSession({ directory, workspace,
-    grantIdentity: JSON.stringify([grant, [...commands].sort(), ...(checkPaths ? [checkPaths] : []), ...(values.review ? [{ review: true }] : [])]),
-    id: values.resume });
-  try {
-    await useWorkspace({ workspace, host, writable: grant.mode === "workspace-write", paths, checkPaths, journal, directory, checks,
-      snapshot: checks.size ? () => host.checkSnapshot(checkPaths) : undefined, initial: values.task, review: values.review,
-      request: headless ? { prompt: values.prompt!, bound } : undefined, resumed: values.resume !== undefined });
-  } finally { journal.close(); }
+  if (checkPaths && !commands.size) throw new Refusal("check-path", "--check-path needs an authorised check", "Add --check COMMAND or remove --check-path.");
+  const access = paths ? { mode: "workspace-write", paths } as const : values.write ? writeAccess :
+    values["read-only"] || headless || values.resume ? readOnly : await trustFolder(workspace);
+  if (!access) return;
+  function admit(selected: Access): Admitted {
+    const grant = { root: workspace, ...selected };
+    return { grant, host: openHost(grant) };
+  }
+  let { grant, host } = admit(access);
+  let resume = values.resume, initial = values.task, changed = false;
+  for (;;) {
+    const activeHost = host;
+    const checks = new Map<string, Check>([...commands].map(([name, command]) => [name, signal => activeHost.run(shellArgs(command), { signal })]));
+    const journal = openSession({ directory, workspace,
+      grantIdentity: JSON.stringify([grant, [...commands].sort(), ...(checkPaths ? [checkPaths] : []), ...(values.review ? [{ review: true }] : [])]),
+      id: resume });
+    try {
+      const next = await useWorkspace({ workspace, host, writable: grant.mode === "workspace-write",
+        paths: grant.mode === "workspace-write" ? grant.paths : undefined, checkPaths, journal, directory, checks,
+        snapshot: checks.size ? () => activeHost.checkSnapshot(checkPaths) : undefined, initial, review: values.review,
+        request: headless ? { prompt: values.prompt!, bound } : undefined, resumed: resume !== undefined,
+        changeAccess: values.review || headless ? undefined : admit, changed });
+      if (!next) return;
+      ({ grant, host } = next);
+      resume = initial = undefined;
+      changed = true;
+    } finally { journal.close(); }
+  }
 }
 
-async function useWorkspace({ workspace, host, writable, paths, checkPaths, journal, directory, checks, request, resumed, snapshot, initial, review }: {
+async function useWorkspace({ workspace, host, writable, paths, checkPaths, journal, directory, checks, request, resumed, snapshot, initial, review,
+  changeAccess, changed }: {
   workspace: string; host: ReturnType<typeof openHost>; writable: boolean; paths?: readonly string[]; checkPaths?: readonly string[];
   journal: Session; directory: string;
   checks: ReadonlyMap<string, Check>; request?: { prompt: string; bound: number }; resumed: boolean;
   snapshot?: () => string; initial?: string; review?: boolean;
+  changeAccess?: (access: Access) => Admitted; changed: boolean;
 }) {
   const { stdin, stdout } = process;
   const files = fileViews(host);
@@ -155,8 +223,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     }
     return;
   }
-  const colours = !process.env.NO_COLOR && process.env.TERM !== "dumb" && /^(truecolor|24bit)$/i.test(process.env.COLORTERM ?? "")
-    ? sketchbookDark() : undefined;
+  const colours = terminalPalette();
   const access = paths ? "Scoped writes" : writable ? "Write access" : "Read-only";
   const path = printable(workspace === process.env.HOME ? "~" :
     process.env.HOME && workspace.startsWith(`${process.env.HOME}/`) ? `~${workspace.slice(process.env.HOME.length)}` : workspace);
@@ -164,7 +231,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   const screen = colours ? terminalScreen(stdout, colours, {
     title, path, access, savedSignIn, mascot: readArt("sitting"),
     hasWorked: resumed && journal.history.some(message => message.role === "assistant"),
-    badge: readArt(process.env.CHIPOLATA_PIXEL_BADGE === "1" ? "status-pixels" : "status"),
+    badge: readArt(colourBadge() ? "status-pixels" : "status"),
   }) : undefined;
   const write = (text: string, kind: Message = "output") => { if (screen) screen.write(text, kind); else stdout.write(text); };
   const fileLabel = (action: FileCall["action"], target: string, suffix = ".", delta?: LineDelta) => {
@@ -175,6 +242,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     else stdout.write(text);
   };
   if (!screen) write(`${title}\n${path}\nPonytail · ${journal.ponytail ?? "full"}  |  /help for commands\n\n`);
+  if (changed) write(`New session · ${access}\n`, "tool");
   if (resumed) for (const message of journal.history) write(printable(message.text) + "\n", message.role === "user" ? "prompt" : "reply");
   const recovery = resumed ? journal.recovery : undefined;
   let recentLog: { id: string; stream?: "stdout" | "stderr" } | undefined = recovery?.lastFailedCheck?.log;
@@ -191,6 +259,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   const { promise: closed, resolve: closedNow } = Promise.withResolvers<void>();
   let isClosed = false;
   let draft: Draft | undefined;
+  let nextAccess: Admitted | undefined;
   let proposal: readonly ProposedEdit[] | undefined;
   let latestPlan: TaskPlan = { items: [] };
   let command: { controller: AbortController; activity: "Running" | "Signing in" | "Working"; edits?: Map<string, LineDelta> } | undefined;
@@ -226,7 +295,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
   }
 
   async function showAuthUrl(url: string, signal: AbortSignal) {
-    present({ title: "Connect ChatGPT", detail: "Opening your browser…", tone: "sky" });
+    present({ title: "Connect ChatGPT", detail: "Opening your browser…", tone: "action" });
     let opened = false;
     try {
       const opener = Bun.spawn({
@@ -237,10 +306,10 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     } catch { /* Keep the manual link if the browser launcher fails. */ }
     if (signal.aborted) return;
     present(opened ? {
-      title: "Connect ChatGPT", detail: "Continue in your browser.", tone: "sky",
+      title: "Connect ChatGPT", detail: "Continue in your browser.", tone: "action",
       link: { url, label: "Open ChatGPT sign-in" },
     } : {
-      title: "Browser didn’t open", detail: "Open this link to sign in.", tone: "lilac", link: { url },
+      title: "Browser didn’t open", detail: "Open this link to sign in.", tone: "danger", link: { url },
     });
   }
 
@@ -272,13 +341,13 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     model = undefined;
     const previous = subscription;
     subscription = undefined;
-    present({ title: "Connect ChatGPT", detail: "Checking sign-in…", tone: "sky" });
+    present({ title: "Connect ChatGPT", detail: "Checking sign-in…", tone: "action" });
     await previous?.close();
     try {
       await connect(signal, url => showAuthUrl(url, signal));
       present({
         title: "Codex connected", detail: "Type a task for this workspace.",
-        note: "Sign-in is saved for new panes. Prompts and requested file excerpts go to OpenAI.", tone: "mint",
+        note: "Sign-in is saved for new panes. Prompts and requested file excerpts go to OpenAI.", tone: "success",
       });
     } catch (error) {
       if (!signal.aborted) {
@@ -286,7 +355,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
         refresh();
         throw error;
       }
-      present({ title: "Sign-in cancelled", detail: "Use /auth to try again.", tone: "lilac" });
+      present({ title: "Sign-in cancelled", detail: "Use /auth to try again.", tone: "action" });
     }
   }
 
@@ -626,15 +695,28 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
           write(`Session ${journal.id}\nResume with --resume ${journal.id} and the same launch grant.\n`, "tool");
           break;
         case "/grant": {
-          if (arg) throw new Refusal("grant-syntax", "/grant takes no arguments", "Type /grant to inspect the current launch grant.");
-          write(`Workspace · ${printable(workspace)}\nWorkspace access · ${access}\n`, "tool");
+          if (arg) {
+            if (!changeAccess) throw new Refusal("grant-fixed", "This session has a fixed grant", "Start a new session with the access you need.");
+            const choice = grantChoice(arg, paths);
+            if ((choice.mode === "workspace-write") === writable &&
+              JSON.stringify(choice.mode === "workspace-write" ? choice.paths : undefined) === JSON.stringify(paths)) {
+              write("Workspace access is unchanged.\n", "tool");
+              break;
+            }
+            nextAccess = changeAccess(choice);
+            stopInput();
+            break;
+          }
+          const details = [`Workspace access · ${access}`, `Workspace · ${printable(workspace)}`];
           if (paths) for (const path of paths)
-            write(`Write scope · ${printable(path)} (${path.endsWith("/") ? "subtree" : "file"})\n`, "tool");
+            details.push(`Write scope · ${printable(path)} (${path.endsWith("/") ? "subtree" : "file"})`);
+          details.push(`Authorised checks · ${checks.size ? [...checks.keys()].join(", ") : "none"}`);
           if (checks.size) {
-            write(`Authorised checks · ${[...checks.keys()].join(", ")}\n`, "tool");
-            if (checkPaths) for (const path of checkPaths) write(`Check evidence scope · ${JSON.stringify(path)}\n`, "tool");
-            else write("Check evidence scope · workspace\n", "tool");
-          } else write("Authorised checks · none\n", "tool");
+            for (const path of checkPaths ?? []) details.push(`Check evidence scope · ${JSON.stringify(path)}`);
+            if (!checkPaths) details.push("Check evidence scope · workspace");
+          }
+          if (changeAccess) details.push("Change access · /grant PATH, /grant add PATH, /grant write, /grant read-only");
+          write(`${details.join("\n")}\n`, "grant");
           break;
         }
         case "/rules": {
@@ -710,7 +792,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
           break;
         }
         case "/edit": case "/new": {
-          if (!writable) throw new Refusal("read-only", "Read-only workspace", "Relaunch with --write to edit files.");
+          if (!writable) throw new Refusal("read-only", "Read-only workspace", "Use /grant PATH to allow the edit.");
           if (!arg) throw new Error(`${verb} requires a workspace-relative path`);
           if (verb === "/edit") beginEdit(arg);
           else {
@@ -761,6 +843,7 @@ async function useWorkspace({ workspace, host, writable, paths, checkPaths, jour
     }
     await subscription?.close();
   }
+  return nextAccess;
 }
 
 try {

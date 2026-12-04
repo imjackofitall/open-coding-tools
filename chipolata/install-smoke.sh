@@ -61,7 +61,7 @@ proc see {text} {
     eof { puts stderr "Closed before: $text"; exit 1 }
   }
 }
-spawn -noecho $env(CHIPOLATA)
+spawn -noecho $env(CHIPOLATA) --read-only
 see "Ask: "
 send -- "/read input.txt\r"
 see "local smoke input"

@@ -77,6 +77,8 @@ test("edit result and diff share a muted card without raising the preceding tool
   transcript.append("update", `Edited ${path}. [+1/−1]`, { action: "Edited", path, tail: ".", delta: { added: 1, removed: 1 } });
   transcript.append("diff", "- old\n+ new\n");
   const rows = transcript.layout(42);
+  const read = rows.find(row => stripVTControlCharacters(row).includes("Read src/version.ts."))!;
+  assert.ok(read.includes(`\x1b[38;2;${palette.lilac}m Read `) && read.includes(`\x1b[38;2;${palette.lilac}m\x1b[1mversion.ts`));
   const cards = rows.filter(row => stripVTControlCharacters(row).startsWith(" ▏ "));
   assert.deepEqual(cards.map(row => stripVTControlCharacters(row).trimEnd()),
     [" ▏  Edited src/version.ts. [+1/−1]", " ▏ - old", " ▏ + new"]);
@@ -86,15 +88,16 @@ test("edit result and diff share a muted card without raising the preceding tool
     assert.ok(row!.includes(`\x1b[48;2;${palette.paper}m \x1b[38;2;${ink}m`));
 });
 
-test("chat uses neutral ink and paper; only the link uses blue", () => {
+test("sent messages use a blue bubble; the response stays neutral apart from its link", () => {
   const transcript = conversation(tokens);
   transcript.append("prompt", "Can you check this?");
   transcript.append("reply", "## Checked\n\nSee [the docs](https://example.com).");
   const rows = transcript.layout(76);
   const prompt = rows.find(row => row.includes("Can you check this?"))!;
-  assert.match(prompt, new RegExp(`\\x1b\\[38;2;${palette.strongInk}m\\x1b\\[48;2;${palette.paperShade}m`));
-  assert.deepEqual(rows.filter(row => row.includes(`\x1b[38;2;${palette.sky}m`)).map(stripVTControlCharacters),
-    [" See the docs (https://example.com)."]);
+  assert.ok(prompt.includes(`\x1b[38;2;${palette.inkOnPastel}m\x1b[48;2;${palette.sky}m`));
+  assert.deepEqual(rows.filter(row => row.includes(`\x1b[38;2;${palette.sky}m`)).map(row => stripVTControlCharacters(row).trim()),
+    ["You", "See the docs (https://example.com)."]);
+  assert.equal(rows.filter(row => row.includes(`\x1b[48;2;${palette.sky}m`)).length, 1);
 });
 
 test("verification outcomes and change totals are coloured without colouring an example as a pass", () => {

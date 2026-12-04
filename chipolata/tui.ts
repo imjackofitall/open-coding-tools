@@ -7,6 +7,8 @@ export function terminalTokens(palette: SketchbookTerminalPalette) {
     surface: palette.paper,
     raised: palette.paperShade,
     selection: palette.rail,
+    chat: palette.sky,
+    read: palette.lilac,
     shadow: palette.paperDeep,
     text: palette.strongInk,
     quiet: palette.ink,

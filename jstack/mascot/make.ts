@@ -318,7 +318,9 @@ function statusRow(matrix: readonly number[][]) {
   return line + "\x1b[0m";
 }
 
-const poses = [POSES.sitting!, ...Array.from({ length: 4 }, (_, phase) => walking(phase)), POSES.asleep!]
+const startled = POSES["ears-flat"]!;
+const blink = POSES.sniffing!.map(row => row.replace("kkwkk", "qqqqk"));
+const poses = [POSES.sitting!, ...Array.from({ length: 4 }, (_, phase) => walking(phase)), POSES.asleep!, startled, blink]
   .map(pose => keyline(pose).map(row => [...row].reverse().join("")));
 const footer = poses.map(pixels => {
   const matrix = lines.map(y => columns.map(x => colourId.get(pixels[y]![x]!)!));

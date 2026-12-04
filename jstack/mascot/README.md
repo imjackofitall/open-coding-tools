@@ -45,7 +45,7 @@ Draw new shapes inside the `ink` group and give a lone line `filter="url(#pen)"`
 
 - `*.ans`: truecolor half-blocks (`▀▄`). `cat` one to see it. Needs a terminal with 24-bit colour; where colour is off, show no dog.
 - `trotting-1` and `trotting-2` are a two-frame trot. Swap them every 200 ms or so while a cook works.
-- `status.ans`: two-row sprites for Chipolata's status bar, facing into the pane. Sitting, four walking frames, then sleeping.
+- `status.ans`: two-row sprites facing into the pane. Sitting, four walking frames, sleeping, then the two refusal poses: ears back and a blink.
 - `ChipolataPixels.otf` and `status-pixels.ans`: the same frames with every source pixel retained. The font gives each terminal cell its own colour tile.
 
 The terminal art and both favicons come from the pixel maps in `make.ts`. Edit a map and run

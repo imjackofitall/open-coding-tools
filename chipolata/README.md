@@ -36,7 +36,7 @@ Run `/auth` in the interactive terminal to connect your ChatGPT subscription. Fi
 
 The header distinguishes **sign-in saved** from **signed in**. The latter means Codex confirmed the ChatGPT account for this connection. Sign-in does not grant workspace writes.
 
-By default the current directory is read-only. Use `--workspace DIR` to choose another directory. For a narrow write grant, repeat `--allow-write PATH` for workspace-relative file paths or directory paths ending in `/`. Alternatively, use `--write` to allow edits across the workspace. Do not use your home directory or any project that contains the installation or authentication profile. `NO_COLOR=1` selects a line-based display. `--version` prints the Chipolata version.
+When opening a folder, choose **Trust folder**, **Open read-only** or **Exit**. Enter opens read-only. For a launch without the prompt, pass `--read-only`, `--write` or repeat `--allow-write PATH`. Write paths are relative to the workspace; end a directory in `/`. Use `--workspace DIR` to choose another folder. Don’t open your home folder or a workspace containing the installation or sign-in profile.
 
 Use `--review` with `--allow-write` to preview a patch to two to four existing files. Chipolata proposes the full diff without writing. Use `/apply` to check every file and apply the patch, or `/discard` to clear it. If a write stops partway through, completed edits stay in place.
 
@@ -52,7 +52,7 @@ While Chipolata is working, type a steering message and press **⌘Enter** to se
 
 The wheel and Page Up or Page Down scroll only the chat. The header, composer and status stay put. Drag over visible chat to select text; releasing copies it to the clipboard in terminals that allow OSC 52.
 
-For full-colour pixels in Nodeterm, install [`ChipolataPixels.otf`](../jstack/mascot/term/ChipolataPixels.otf), append `"Chipolata Mascot"` to the project's terminal font stack, then switch away from the project and back before launching with `CHIPOLATA_PIXEL_BADGE=1`. Leave the flag unset on terminals without the font.
+Nodeterm uses the full-resolution footer when the bundled colour font is installed. Save or replace [`ChipolataPixels.otf`](../jstack/mascot/term/ChipolataPixels.otf) as `~/Library/Fonts/ChipolataMascot.otf`, add `"Chipolata Mascot"` to the project's terminal font stack, then switch away from the project and back. Other terminals use the block sprite. Set `CHIPOLATA_PIXEL_BADGE=0` to use it in Nodeterm too. Chip walks while working and briefly drops her ears and blinks at a refusal.
 
 Python, JavaScript, TypeScript, shell and markup code fences use SynthWave ’84 colours without glow, and wrapped lines retain their colour. Python docstrings and comments stay distinct, and diffs keep separate colours for additions and removals. Created and Edited each display in a single card with their added and removed lines.
 
@@ -66,7 +66,9 @@ Refusal cards show why an action stopped, any current file lines needed to recov
 
 `/session` shows the current ID. `--resume ID` reopens it with the same workspace and grant, and refuses when a write may have been interrupted. `--inspect ID` reads the versioned JSON Lines journal. `--metrics ID` reports observed Codex usage, latest and peak context token observations, and tokens per verified task, not billing or estimated savings. These records and retained check logs are private under `$HOME/.chipolata-sessions`; do not include secrets in prompts or check output.
 
-`/grant` shows the workspace, write scopes, authorised check names and what the checks cover. It does not show command text. `/rules [PATH]` shows which rule files apply, their scope and why they were loaded. `/skills [NAME]` lists or reads portable skills. `/ponytail [lite|full|ultra]` changes the guidance level without changing the grant. Use `--task TEXT` to start a task in the interactive terminal using saved sign-in. The pinned Codex version does not report the remaining token quota required by unattended `--prompt` mode, so that mode refuses to start a model turn.
+`/grant` shows access and authorised checks without showing command text. `/grant docs/` starts a new session limited to `docs/`; `/grant add src/` adds `src/` to the scoped paths. `/grant read-only` revokes writes and `/grant write` allows eligible edits across the folder. Review sessions keep their launch grant.
+
+`/rules [PATH]` shows which rules apply and why. `/skills [NAME]` lists or reads portable skills. `/ponytail [lite|full|ultra]` changes guidance, not access. `--task TEXT` starts an interactive task. Unattended `--prompt` fails closed when Codex cannot report the remaining quota.
 
 ## Trust and confinement
 

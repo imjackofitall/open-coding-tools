@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -29,19 +29,20 @@ function fixture(t: TestContext) {
   return workspace;
 }
 
-function terminal(t: TestContext, workspace: string, { write = false, columns = 100, rows = 28, noColour = false, bin, preload, home = fixture(t), resume, task, check, grant = [] }: {
+function terminal(t: TestContext, workspace: string, { write = false, columns = 100, rows = 28, noColour = false, bin, preload, home = fixture(t), resume, task, check, grant = [], nodeterm, pixelBadge, trust = false, reduceMotion = false }: {
   write?: boolean; columns?: number; rows?: number; noColour?: boolean; bin?: string; preload?: string; home?: string; resume?: string;
-  task?: string; check?: string; grant?: readonly string[];
+  task?: string; check?: string; grant?: readonly string[]; nodeterm?: string; pixelBadge?: string; trust?: boolean; reduceMotion?: boolean;
 } = {}) {
   const output = new EventEmitter();
   const utf8 = new TextDecoder();
   let raw = "", offset = 0;
   const cmd = [process.execPath, "--config=/dev/null", "--no-env-file", "--no-install",
-    ...(preload ? ["--preload", preload] : []), cli, ...(write ? ["--write"] : []),
+    ...(preload ? ["--preload", preload] : []), cli, ...(write ? ["--write"] : trust || grant.includes("--allow-write") ? [] : ["--read-only"]),
     ...(resume ? ["--resume", resume] : []), ...(task ? ["--task", task] : []), ...(check ? ["--check", check] : []), ...grant];
   const child = Bun.spawn(cmd, {
     cwd: workspace,
-    env: { ...process.env, HOME: home, TERM: "xterm-256color", COLORTERM: "truecolor", NO_COLOR: noColour ? "1" : "", REDUCE_MOTION: "",
+    env: { ...process.env, HOME: home, TERM: "xterm-256color", COLORTERM: "truecolor", NO_COLOR: noColour ? "1" : "", REDUCE_MOTION: reduceMotion ? "1" : "",
+      NODETERM_NODE_ID: nodeterm, CHIPOLATA_PIXEL_BADGE: pixelBadge,
       PATH: bin ? `${bin}:${dirname(process.execPath)}:${process.env.PATH ?? ""}` : process.env.PATH, OPENAI_API_KEY: "must-not-reach-codex" },
     terminal: { cols: columns, rows, data(_, chunk) {
       raw += utf8.decode(chunk, { stream: true });
@@ -101,8 +102,11 @@ function terminal(t: TestContext, workspace: string, { write = false, columns = 
   return { send, see, seeFrame, line, screen, capture, narrow, raw: () => raw, closed };
 }
 
-function expectReadableStatus(raw: string, text: string) {
-  const line = raw.split(/\n|\x1b8|\x1b\[\d+;\d+H/).find((line) => stripVTControlCharacters(line).trim().endsWith(text));
+function expectReadableStatus(raw: string, text: string | RegExp) {
+  const line = raw.split(/\n|\x1b8|\x1b\[\d+;\d+H/).find((line) => {
+    const visible = stripVTControlCharacters(line).trim();
+    return typeof text === "string" ? visible.endsWith(text) : text.test(visible);
+  });
   assert.ok(line, `Missing status: ${text}`);
   const paints = [...line.matchAll(/\x1b\[(?:[01];)?38;2;(\d+);(\d+);(\d+);48;2;(\d+);(\d+);(\d+)m/g)];
   assert.ok(paints.length >= 2, "state and details both specify a foreground and background");
@@ -192,7 +196,7 @@ test("the read-only terminal streams a confined command, cancels it and can run 
   const app = terminal(t, workspace);
   await app.see("▎ ");
   await app.see("● Ready  ◇ Read-only  Context: no model  ∑ Tokens: 0");
-  await app.line("/edit work.txt#1 1", /Refused \[read-only\].*▌\n +Next: Relaunch with --write/);
+  await app.line("/edit work.txt#1 1", /Refused \[read-only\].*▌\n +Next: Use \/grant PATH/);
   app.send("/run printf '%s%s\\n' 'stream-' 'marker'; /bin/sleep 10; printf '%s%s\\n' 'end-' 'marker'\r");
   await app.see("⌃C to cancel");
   await app.see("stream-marker");
@@ -213,7 +217,7 @@ test("the full-height composer keeps a long input editable between full-width ru
   const app = terminal(t, workspace, { write: true });
   await app.see("∑ Tokens: 0");
   const rule = "─".repeat(100);
-  assert.match(app.raw(), new RegExp(`\\x1b\\[25;1H[^\\n]*${rule}[^\\n]*\\x1b\\[26;1H[^\\n]*▎ [^\\n]*\\x1b\\[27;1H[^\\n]*${rule}[^\\n]*\\x1b\\[28;1H`));
+  assert.match(app.raw(), new RegExp(`\\x1b\\[23;1H[^\\n]*${rule}[^\\n]*\\x1b\\[24;1H[^\\n]*▎ [^\\n]*\\x1b\\[25;1H[^\\n]*${rule}[^\\n]*\\x1b\\[26;1H`));
   await app.line("/new input.txt", "Creating input.txt");
   const long = "unbroken-text-".repeat(10) + "界";
   app.send(`${long}\x01start-\x05-end\r/save\r`);
@@ -636,16 +640,20 @@ test("/auth opens ChatGPT and the terminal shows tool results and working messag
   expectReadableStatus(app.raw(), "↗ Signing in  ◇ Write access  Context: no model  ∑ Tokens: 0");
   await app.see("● Ready");
   await app.see("Context: pending");
+  const statusRow = (label: string) => {
+    const raw = app.raw();
+    return [...raw.slice(0, raw.lastIndexOf(label)).matchAll(/\x1b\[(\d+);1H/g)].at(-1)?.[1];
+  };
+  const readyRow = statusRow("● Ready");
   await app.capture("signed-in");
   app.send("Create an HTML page\r");
   await app.see("▸ Working");
   for (const dots of [".", "..", "..."]) await app.see(`On the scent${dots} · ⌃C to cancel`);
   assert.ok(app.raw().includes(`\x1b[1;38;2;${lilac};48;2;${paper}mOn the scent.`));
-  await app.see("▸ Working");
-  await app.see("∑ Tokens: 0");
-  expectReadableStatus(app.raw(), "▸ Working  ◇ Write access  Context: pending  ∑ Tokens: 0");
+  expectReadableStatus(app.raw(), /^▸ Working\s+(?:◇ Write access|│ Model)/);
   await app.see(/Herding semicolons\.{1,3} · ⌃C to cancel/);
   await app.capture("working");
+  assert.equal(statusRow("▸ Working"), readyRow, "The activity and composer stay on the same rows while working");
   const workAt = app.raw().lastIndexOf("▸ Working");
   for (const step of steps) await app.seeFrame(step, workAt);
   writeFileSync(gate, "");
@@ -658,6 +666,7 @@ test("/auth opens ChatGPT and the terminal shows tool results and working messag
   await app.see("● Ready");
   await app.see("Model: test-codex");
   await app.capture("reply");
+  assert.equal(statusRow("● Ready"), readyRow, "Finishing does not move the footer");
   assert.equal(readFileSync(join(workspace, "index.html"), "utf8"), html);
   const readyAt = app.raw().lastIndexOf("● Ready");
   await app.seeFrame(sleep, readyAt);
@@ -681,6 +690,32 @@ test("/auth opens ChatGPT and the terminal shows tool results and working messag
   assert.equal(readFileSync(join(workspace, "index.html"), "utf8"), html.replace("Chipolata says hello", "Hello from Chipolata"));
   app.send("/quit\r");
   assert.deepEqual(await app.closed, [0, null]);
+});
+
+test("a refusal shows ears back then a blink unless motion is reduced", mac, async t => {
+  const art = mascotRows(sketchbookDark().paper);
+  const frames = [0, 12, 14].map(row => `${art[row]}\x1b[B\x1b[12D${art[row + 1]}`);
+  const [sitting, earsBack, blink] = frames as [string, string, string];
+  assert.equal(new Set(frames).size, 3);
+  for (const reduceMotion of [false, true]) {
+    const { home, env } = headlessProfile(t);
+    const app = terminal(t, fixture(t), { home, bin: env.PATH.split(":")[0], reduceMotion, write: true, task: "Create an HTML page" });
+    await app.see("Page saved.");
+    await app.see("● Ready");
+    await app.seeFrame(sitting, app.raw().lastIndexOf("● Ready"));
+    const start = app.raw().length;
+    app.send("/read ../outside.txt\r");
+    await app.see("Refused [file-refused]");
+    if (reduceMotion) {
+      assert.ok(!app.raw().includes(earsBack, start) && !app.raw().includes(blink, start));
+    } else {
+      await app.seeFrame(earsBack, start);
+      await app.seeFrame(blink, app.raw().indexOf(earsBack, start) + earsBack.length);
+      await app.seeFrame(sitting, app.raw().indexOf(blink, start) + blink.length);
+    }
+    app.send("/quit\r");
+    assert.deepEqual(await app.closed, [0, null]);
+  }
 });
 
 test("saving TypeScript shows a diagnostic without discarding the draft", mac, async t => {
@@ -812,6 +847,29 @@ function headlessProfile(t: TestContext) {
   return { home, env: { ...process.env, HOME: home, PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH ?? ""}` } };
 }
 
+test("Nodeterm uses the colour mascot when installed and keeps a block fallback", mac, async t => {
+  const { home, env } = headlessProfile(t);
+  const fontDir = join(home, "Library", "Fonts");
+  const tiles = /[\u{F4000}-\u{F4FFF}]/u;
+  for (const [installed, nodeterm, pixelBadge, colour] of [
+    [false, "term-test", undefined, false],
+    [true, undefined, undefined, false],
+    [true, "term-test", undefined, true],
+    [true, "term-test", "0", false],
+  ] as const) {
+    if (installed && !existsSync(fontDir)) {
+      mkdirSync(fontDir, { recursive: true });
+      copyFileSync(new URL("../jstack/mascot/term/ChipolataPixels.otf", import.meta.url), join(fontDir, "ChipolataMascot.otf"));
+    }
+    const app = terminal(t, fixture(t), { home, bin: env.PATH.split(":")[0], nodeterm, pixelBadge, write: true, task: "Create an HTML page" });
+    await app.see("Page saved.");
+    assert.equal(tiles.test(app.screen()), colour, `installed=${installed}, nodeterm=${nodeterm}, override=${pixelBadge}`);
+    if (!colour) await app.seeFrame(mascotRows(sketchbookDark().paper)[2]!, app.raw().indexOf("▸ Working"));
+    app.send("/quit\r");
+    assert.deepEqual(await app.closed, [0, null]);
+  }
+});
+
 test("reviewed multi-file edits", mac, async t => {
   const { home, env } = headlessProfile(t);
   const bin = env.PATH.split(":")[0]!;
@@ -936,9 +994,14 @@ test("an initial interactive task runs without keystrokes and can resume under t
   const workspace = fixture(t);
   const { home, env } = headlessProfile(t);
   const bin = env.PATH.split(":")[0]!;
-  const first = terminal(t, workspace, { write: true, home, bin, task: "Create an HTML page" });
+  const first = terminal(t, workspace, { write: true, home, bin, columns: 104, task: "Create an HTML page" });
   await first.see("Created index.html.");
-  await first.see(/Ready[^\n]*Tokens: 55/);
+  await first.see(/● Ready +│ Model +│ Context +│ Total tokens/);
+  await first.see(/◇ Write access +│ test-codex +│ 33 +▎─────── +3% +│ 55/);
+  first.narrow(94);
+  await first.see(/◇ Write access +│ test-codex +│ 33 +3% +│ 55/);
+  first.narrow(65);
+  await first.see("Context: 33 (3%)  ∑ Tokens: 55");
   const [, sessionId] = await first.line("/session", /Session ([a-f0-9-]{36})/);
   first.send("/quit\r");
   assert.deepEqual(await first.closed, [0, null]);
@@ -952,7 +1015,7 @@ test("an initial interactive task runs without keystrokes and can resume under t
   await app.see("▎ ");
   await app.see("● Ready");
   const [sitting] = mascotRows(sketchbookDark().paper);
-  await app.seeFrame(`\x1b[27;46H${sitting}`, app.raw().lastIndexOf("● Ready"));
+  await app.seeFrame(`\x1b[26;38H│\x1b[27;38H│\x1b[0m\x1b[26;43H${sitting}`, app.raw().lastIndexOf("● Ready"));
   await app.line("/ponytail ultra", "Ponytail · ultra");
   app.send("/quit\r");
   assert.deepEqual(await app.closed, [0, null]);
@@ -1022,6 +1085,56 @@ test("/grant reports scoped writes and check evidence paths without exposing che
     "Authorised checks · default, types", 'Check evidence scope · "src"',
   ].join("\\n")));
   assert.ok(!app.screen().includes(secret));
+});
+
+test("folder trust defaults to read-only and /grant starts a new session with exact paths", mac, async t => {
+  const workspace = fixture(t);
+  mkdirSync(join(workspace, "src"));
+  mkdirSync(join(workspace, "notes"));
+  const app = terminal(t, workspace, { trust: true });
+  await app.see("Trust this folder?");
+  await app.see(workspace);
+  await app.see("Choose [2]:");
+  app.send("\r");
+  await app.see("Read-only");
+  const [, before] = await app.line("/session", /Session ([a-f0-9-]{36})/);
+  await app.line("/new outside.txt", "Refused [read-only]");
+  await app.line("/grant ../", "Refused [workspace-unavailable]");
+  await app.line("/grant src/", "New session · Scoped writes");
+  await app.line("/grant add notes/", "New session · Scoped writes");
+  const [, after] = await app.line("/session", /Session ([a-f0-9-]{36})/);
+  assert.notEqual(before, after);
+  for (const path of ["src/allowed.txt", "notes/allowed.txt"]) {
+    await app.line(`/new ${path}`, `Creating ${path}.`);
+    app.send("allowed\r/save\r");
+    await app.see(`Created ${path}.`);
+    assert.equal(readFileSync(join(workspace, path), "utf8"), "allowed\n");
+  }
+  app.send("/new outside.txt\routside\r/save\r");
+  await app.see("Refused [write-out-of-scope]");
+  assert.ok(!existsSync(join(workspace, "outside.txt")));
+  await app.line("/grant read-only", "New session · Read-only");
+  await app.line("/new src/revoked.txt", "Refused [read-only]");
+  app.send("/quit\r");
+  assert.deepEqual(await app.closed, [0, null]);
+});
+
+test("trusting an opened folder enables edits but never authorises checks", mac, async t => {
+  const workspace = fixture(t);
+  const app = terminal(t, workspace, { trust: true, noColour: true });
+  await app.see("Choose [2]:");
+  app.send("1\r");
+  await app.see("Ask: ");
+  app.send("/grant\r");
+  await app.see("Workspace access · Write access");
+  await app.see("Authorised checks · none");
+  await app.see("Ask: ");
+  await app.line("/new trusted.txt", "Creating trusted.txt.");
+  app.send("trusted\r/save\r");
+  await app.see("Created trusted.txt.");
+  assert.equal(readFileSync(join(workspace, "trusted.txt"), "utf8"), "trusted\n");
+  app.send("/quit\r");
+  assert.deepEqual(await app.closed, [0, null]);
 });
 
 test("/rules explains path-scoped rules and refuses invalid targets without falling back to root", mac, async t => {

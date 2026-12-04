@@ -116,7 +116,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   const badgePad = 4, badgeSpace = badgeWidth + badgePad * 2 + 1;
   const frames = Array.from({ length: art.length / 2 }, (_, i) =>
     `${art[2 * i]}\x1b[B\x1b[${badgeWidth}D${art[2 * i + 1]}`);
-  const asleep = frames.length - 1;
+  const asleep = frames.length - 3, earsBack = asleep + 1, blink = earsBack + 1;
   const animate = process.env.REDUCE_MOTION !== "1";
   const painted: string[] = [];
   const view: string[] = [];
@@ -147,10 +147,17 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
   };
   const highlight = paint(tokens.text, false, tokens.selection);
 
+  const drawPose = () => out.write(badgeAt + frames[pose]! + cursor);
+  function waitForPose() {
+    if (!animate || !badgeAt) return;
+    const delay = pose === earsBack ? 220 : pose === blink ? 320 : shown === "Working" ? 250 : pose === sitting ? 30_000 : 0;
+    if (delay) timer = setTimeout(nextPose, delay).unref();
+  }
   function nextPose() {
-    pose = shown !== "Working" ? asleep : pose + 1 === asleep ? walkFirst : pose + 1;
-    out.write(badgeAt + frames[pose]! + cursor);
-    if (shown === "Working") timer = setTimeout(nextPose, 250).unref();
+    pose = pose === earsBack ? blink : pose === blink ? (shown === "Working" ? walkFirst : sitting) :
+      shown !== "Working" ? asleep : pose + 1 === asleep ? walkFirst : pose + 1;
+    drawPose();
+    waitForPose();
   }
 
   function selectedCells(row: number, line: string) {
@@ -283,21 +290,25 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
     ];
   }
 
-  function footer(activity: Activity, meter?: Meter, reserve = 0, progress?: string, model?: string, queueRows = 0) {
+  const footerHeight = () => Math.min(3, Math.max(1, out.rows - 7));
+
+  function footer(activity: Activity, meter?: Meter, reserve = 0, progress?: string, model?: string) {
     const columns = out.columns - 2 - reserve;
-    const available = out.rows - 7 - queueRows;
+    const rows = footerHeight();
+    const hintRow = busy(activity) && rows > 1;
+    const available = rows - Number(hintRow);
     const state = marked(activity);
     const styledState = activityPaint(activity) + state + paper;
-    const grouped = model && available >= (busy(activity) ? 3 : 2) ? groupedStatus(activity, model, columns, meter) : undefined;
+    const grouped = model && available >= 2 ? groupedStatus(activity, model, columns, meter) : undefined;
     const lines = grouped ?? statusLines(activity, access, columns, true, meter, model);
     if (!grouped) lines[0] = styledState + lines[0]!.slice(state.length);
-    if (!busy(activity)) return lines.length <= available ? lines : [styledState];
-    if (available < 2) return [styledState];
-    const note = progress ? `${progress} · ${cancelHint}` : cancelHint;
-    const hint = Bun.stringWidth(note) > columns ? clip(cancelHint, columns) :
-      progress ? paint(tokens.action, true) + progress + paper + ` · ${cancelHint}` : note;
-    if (lines.length + 1 > available) return [styledState, hint];
-    lines.push(hint);
+    lines.length = Math.min(lines.length, available);
+    if (hintRow) {
+      const note = progress ? `${progress} · ${cancelHint}` : cancelHint;
+      lines.push(Bun.stringWidth(note) > columns ? clip(cancelHint, columns) :
+        progress ? paint(tokens.action, true) + progress + paper + ` · ${cancelHint}` : note);
+    }
+    while (lines.length < rows) lines.push("");
     return lines;
   }
 
@@ -337,6 +348,12 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
         if (!compact(width, height)) out.write(clearBody());
       }
       if (transcript.append(kind, text, file)) historyEnd = undefined;
+      if (animate && badgeAt && pose < earsBack && (kind === "refusal" || kind === "rule" || kind === "ponytail")) {
+        clearTimeout(timer);
+        pose = earsBack;
+        drawPose();
+        waitForPose();
+      }
       if (selection?.dragging) return;
       selection = undefined;
       if (!notice && historyEnd === undefined && !compact(width, height)) replay();
@@ -398,15 +415,14 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       const { parts, activeRow, column } = composerRows(line, index, out.columns - prefix.length - 2);
       const scene = worked && !notice && out.columns >= badgeSpace + 36 && out.rows >= 10 &&
         (activity === "Working" || activity === "Ready") ? activity : undefined;
-      const queueSpace = queued ? Math.min(5, Math.max(0, out.rows - (scene ? 9 : 8))) : 0;
+      const queueSpace = queued ? Math.min(5, Math.max(0, out.rows - 7 - footerHeight())) : 0;
       const queueChanged = queued !== shownQueue || width !== out.columns || queueSpace !== previewSpace;
       if (queueChanged) {
         queuePreview = queued && queueSpace ? transcript.queued(queued.text, out.columns, queueSpace, queued.error) : [];
         previewSpace = queueSpace;
       }
       const queueRows = queuePreview.length;
-      const lines = footer(activity, meter, scene ? badgeSpace : 0, progress, model, queueRows);
-      if (scene && lines.length === 1) lines.push("");
+      const lines = footer(activity, meter, scene ? badgeSpace : 0, progress, model);
       const count = Math.max(1, Math.min(parts.length, 4, out.rows - 8 - lines.length - menu.length - reserveTodo - queueRows));
       const todoSpace = out.rows - 6 - lines.length - menu.length - count - queueRows;
       const previewRows = reserveTodo ? Math.max(0, Math.min(5, todos.length + 1, todoSpace)) : 0;
@@ -428,12 +444,10 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       const inputChanged = input !== last || cursor !== next;
       if (!repaint && !bodyChanged && !inputChanged && !authChanged) return;
       const previousPose = pose;
-      if (scene !== previousScene || scene === "Ready" && inputChanged) {
+      const resetPose = !scene || pose < earsBack && (scene !== previousScene || scene === "Ready" && inputChanged);
+      if (resetPose) {
         clearTimeout(timer);
         pose = scene === "Working" ? walkFirst : sitting;
-        if (animate && (scene === "Working" || scene === "Ready")) {
-          timer = setTimeout(nextPose, scene === "Working" ? 250 : 30_000).unref();
-        }
       }
       cursor = next;
       const ink = paint(tokens.text);
@@ -460,6 +474,7 @@ export function terminalScreen(out: { columns: number; rows: number; write(text:
       shownQueue = queued;
       shownTodos = todos;
       menuKey = key;
+      if (resetPose && scene) waitForPose();
       out.write(`${authChanged && !resized ? header(width) : ""}${frame}${cursor}${busy(activity) && activity !== "Working" ? "\x1b[?25l" : "\x1b[?25h"}`);
     },
     close() {

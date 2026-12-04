@@ -141,8 +141,8 @@ export function conversation(tokens: TerminalTokens) {
     text: string, queued?: { label: string; maxRows: number; tone: "action" | "danger" }) {
     const prompt = kind === "prompt";
     const title = queued ? queued.label.slice(0, width - 6) : titles[kind];
-    const tint = queued ? tokens[queued.tone] : prompt ? tokens.quiet : tokens.danger;
-    const fill = strong + background(queued ? tokens.surface : tokens.raised);
+    const tint = queued ? tokens[queued.tone] : prompt ? tokens.chat : tokens.danger;
+    const fill = prompt && !queued ? fg(tokens.onAccent) + background(tokens.chat) : strong + background(queued ? tokens.surface : tokens.raised);
     const columns = kind === "refusal" ? width - 5 : Math.max(3, Math.floor(width * 0.72) - 2);
     let body = clean(text).replace(/\n+$/, "");
     const label = (value: string, accent: string) => badge(value, tokens.onAccent, accent) + fill;
@@ -179,12 +179,12 @@ export function conversation(tokens: TerminalTokens) {
   }
 
   function fileLabel({ action, path, tail, delta }: FileCall, kind: Message) {
-    const tint = kind === "update" ? tokens.success : tokens.quiet;
+    const tint = kind === "update" ? tokens.success : action === "Read" ? tokens.read : tokens.quiet;
     const plainPath = clean(path);
     const split = plainPath.lastIndexOf("/", plainPath.endsWith("/") ? plainPath.length - 2 : undefined) + 1;
-    const label = kind === "update" ? badge(` ${action} `, tokens.onAccent, tint) : `\x1b[1m${quiet} ${action} ${reset}`;
+    const label = kind === "update" ? badge(` ${action} `, tokens.onAccent, tint) : `\x1b[1m${fg(tint)} ${action} ${reset}`;
     const numbers = delta ? ` ${deltaCounts(delta.added, delta.removed)}` : "";
-    return `${label}${quiet}${plainPath.slice(0, split)}${fg(kind === "update" ? tint : tokens.text)}\x1b[1m${plainPath.slice(split)}\x1b[22m${quiet}${clean(tail)}${numbers}${reset}`;
+    return `${label}${quiet}${plainPath.slice(0, split)}${fg(kind === "update" || action === "Read" ? tint : tokens.text)}\x1b[1m${plainPath.slice(split)}\x1b[22m${quiet}${clean(tail)}${numbers}${reset}`;
   }
 
   function layout(columns: number) {
