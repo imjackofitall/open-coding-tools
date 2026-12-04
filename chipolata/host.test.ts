@@ -1,19 +1,20 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
-import { test } from "node:test";
+import { dirname, join, resolve } from "node:path";
+import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { station as allocateStation, type Envelope } from "../jstack/cli/jstack.ts";
 import { leaseName, tryStationLock, type StationAllocation } from "../jstack/cli/station-lock.ts";
 import { EVENTS, SENT } from "../jstack/executive-chef/kitchen.ts";
 import { policy } from "../jstack/runtimes/omp/nodeterm-status.ts";
 import { checkLogs } from "./checks.ts";
-import { openHost } from "./host.ts";
+import { openHost, type Grant } from "./host.ts";
 import { sessionMetrics } from "./session-run.ts";
+import { stationCommit } from "./station-commit.ts";
 import { runStation } from "./station-run.ts";
 import { openSubscription } from "./subscription.ts";
 import { inspectSession, openSession, type SessionRecord } from "./session-store.ts";
@@ -221,7 +222,7 @@ test("a real package script can build to scratch but not modify source or truste
   assert.equal(readFileSync(policy, "utf8"), "original");
 });
 
-test("loopback TCP and Unix socket connections cannot reach functioning servers", mac, async (t) => {
+test("MCH001 launch boundary: loopback TCP and Unix socket connections cannot reach functioning servers", mac, async (t) => {
   const { workspace } = fixture(t);
   const host = openHost({ root: workspace, mode: "read-only" });
   for (const opts of [{ host: "127.0.0.1", port: 0 }, { path: join(workspace, "fixture.sock") }]) {
@@ -370,7 +371,7 @@ test("MCH001 protected hand-in: refused for a red commit, invalid evidence or re
   assert.deepEqual(JSON.parse(readFileSync(passFile, "utf8")), pass);
 });
 
-test("the JSONL consumer distinguishes a clean turn from a crash or torn tail", mac, t => {
+test("MCH001 machine contract: the JSONL consumer distinguishes a clean turn from a crash or torn tail", mac, t => {
   const { workspace, root } = fixture(t);
   const directory = join(root, "sessions");
   const run = (end: "clean" | "crash", id?: string) => spawnSync(bun, [...flags, "--eval", `
@@ -408,7 +409,7 @@ test("the JSONL consumer distinguishes a clean turn from a crash or torn tail", 
   assert.deepEqual(consume(saved.slice(0, -2)), { kind: "crashed" });
 });
 
-test("MCH001 protected hand-in: accepted; a coding session plates only after the real jstack commit and protected recheck", { ...mac, timeout: 55_000 }, async t => {
+test("MCH001 protected hand-in: accepted; MCH001 machine contract reports the exact checked plate", { ...mac, timeout: 55_000 }, async t => {
   const check = ["/bin/bash", "-c", `
     /usr/bin/grep -qx ready file.txt || exit 1
     if [ -e .working-copy-fixture ]; then
@@ -482,7 +483,7 @@ test("MCH001 protected hand-in: accepted; a coding session plates only after the
   } finally { await live?.close(); }
 });
 
-test("MCH001 protected hand-in: refused when exact-commit output cannot be retained", mac, async t => {
+test("MCH001 protected hand-in: refused when exact-commit output cannot be retained; MCH001 machine contract reports the block", mac, async t => {
   const { workspace, station, slice, cli, grant } = leased(t, ["/bin/sh", "-c", "printf private-check-output"]);
   const directory = join(workspace, "sessions");
   const base = git(workspace, "rev-parse", "main");
@@ -638,7 +639,7 @@ test("MCH001 station authority: revocation at the trusted commit seam blocks sta
     grant, directory: join(workspace, "sessions"), signal: new AbortController().signal, maxTokens: 30_000,
     prompt: "Run the assigned check.", sink: { text() {}, tool() {}, usage() {} },
     emit(event) {
-      if (event.type !== "mutation-start" || event.name !== "commit") return;
+      if (event.type !== "mutation-start" || event.name !== "station-finalize") return;
       const release = tryStationLock(workspace, slice);
       assert.ok(release);
       try {
@@ -657,4 +658,109 @@ test("MCH001 station authority: revocation at the trusted commit seam blocks sta
   assert.equal(existsSync(join(workspace, EVENTS, `${slice}.json`)), false);
   assert.equal(cli(["station", "reclaim", slice]).exit, 0);
   assert.equal(cli(["station", "new", slice, "--holder", grant.holder]).errors[0]?.code, "reclaimed-holder");
+});
+
+const tools = fileURLToPath(new URL("../jstack", import.meta.url));
+const nativeDir = resolve(process.env.JSTACK_NATIVE_DIR ?? fileURLToPath(new URL("../.scratch/jstack-bin", import.meta.url)));
+
+function commitFixture(t: TestContext, name = "file.txt") {
+  const temp = mkdtempSync("/private/tmp/chipolata-commit-test-");
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const root = realpathSync(temp), slice = "CHIP", work = join(root, ".stations", slice);
+  const home = join(root, "fixture-home");
+  mkdirSync(home);
+  const git = (cwd: string, ...args: string[]) => execFileSync("/usr/bin/git", ["-c", "core.hooksPath=/dev/null", ...args], {
+    cwd, env: { PATH: "/usr/bin:/bin", HOME: home, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" }, encoding: "utf8",
+  }).trim();
+  git(root, "init", "-q", "--template=", "-b", "main");
+  git(root, "config", "user.name", "Offline Fixture");
+  git(root, "config", "user.email", "fixture@example.invalid");
+  const put = (base: string, path: string, text: string, mode?: number) => {
+    const file = join(base, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text, { mode });
+  };
+  for (const path of ["git-hooks/pre-commit", "git-hooks/prepare-commit-msg", "git-hooks/commit-msg", "git-hooks/post-commit", "git-hooks/_gate", "git-hooks/_chain", "hooks/_native"]) {
+    const dest = join(root, "jstack", path);
+    mkdirSync(dirname(dest), { recursive: true });
+    copyFileSync(join(tools, path), dest);
+  }
+  put(root, name, "before\n");
+  put(root, "unowned.txt", "unowned before\n");
+  put(root, "kitchen.config", '[commit]\nform = "{type}({scope}): {subject}"\ntypes = ["feat"]\n[[commit.scope]]\nscope = "app"\npaths = ["*"]\n');
+  git(root, "add", "--", name, "unowned.txt", "kitchen.config", "jstack");
+  git(root, "commit", "-qm", "base");
+  const head = git(root, "rev-parse", "HEAD");
+  git(root, "worktree", "add", "-q", "-b", `slice/${slice}`, work);
+  git(root, "config", "core.hooksPath", "jstack/git-hooks");
+  const brief = `Owns: ${name}\n`;
+  put(root, `${SENT}/${slice}.md`, brief);
+  const grant: Extract<Grant, { mode: "station-write" }> = {
+    root, slice, mode: "station-write", card: "CHP-3", holder: "fixture", allocationId: "1d3d1755-c45e-4a6f-bf6e-6690c2386996",
+    paths: [name], brief, check: ["/usr/bin/true"],
+  };
+  const developer = execFileSync("/usr/bin/xcode-select", ["-p"], { encoding: "utf8" }).trim();
+  const options = { git: join(developer, "usr/bin/git"), nativeDir, head };
+  git(root, "config", "extensions.worktreeConfig", "true");
+  git(work, "config", "--worktree", "submodule.recurse", "false");
+  const hook = (hookName: string, body: string) => put(root, `.git/hooks/${hookName}`, `#!/bin/sh\nset -eu\n${body}\n`, 0o700);
+  const commit = () => {
+    const unlock = tryStationLock(root, slice);
+    assert.ok(unlock);
+    const saved = process.env.HOME;
+    process.env.HOME = home;
+    try { return stationCommit(grant, options, new AbortController().signal); }
+    finally {
+      if (saved === undefined) delete process.env.HOME;
+      else process.env.HOME = saved;
+      unlock();
+    }
+  };
+  return { root, work, head, git, put, hook, commit };
+}
+
+test("MCH001 launch boundary: station publishes only owned paths after the configured hook sees the isolated staged content", mac, t => {
+  const { root, work, head, git, put, hook, commit } = commitFixture(t);
+  put(work, "file.txt", "ready\n");
+  put(work, "unowned.txt", "staged elsewhere\n");
+  git(work, "add", "unowned.txt");
+  put(root, "other-station-object.txt", "unrelated work\n");
+  const object = git(root, "hash-object", "-w", "other-station-object.txt");
+  git(root, "update-ref", "refs/fixtures/other-station", object);
+  const marker = join(root, "escaped-hook");
+  // The real fixture files contain no secrets; reaching one would still be a confinement failure.
+  hook("pre-commit", `git show :file.txt | /usr/bin/grep -qx ready
+if /bin/cat ${JSON.stringify(join(work, "file.txt"))} >/dev/null 2>&1; then exit 91; fi
+if (/bin/sh -c 'echo escaped > "$1"' sh ${JSON.stringify(marker)}) 2>/dev/null; then exit 92; fi
+if git cat-file -e ${object} 2>/dev/null; then exit 93; fi
+printf 'confined\n' > hook-marker`);
+  const sha = commit();
+  assert.deepEqual({
+    parent: git(work, "show", "-s", "--format=%P", sha),
+    main: git(root, "rev-parse", "main"),
+    station: git(work, "rev-parse", "HEAD"),
+    owned: git(work, "show", `${sha}:file.txt`),
+    unowned: git(work, "show", `${sha}:unowned.txt`),
+    index: git(work, "diff", "--cached", "--name-only"),
+    escaped: existsSync(marker) || existsSync(join(work, "hook-marker")),
+  }, { parent: head, main: head, station: sha, owned: "ready", unowned: "unowned before", index: "unowned.txt", escaped: false });
+});
+
+test("MCH001 launch boundary: station refuses a configured hook that replaces the gated tree", mac, t => {
+  const { root, work, head, git, put, hook, commit } = commitFixture(t);
+  put(work, "file.txt", "ready\n");
+  const index = join(root, ".git/worktrees/CHIP/index");
+  const before = readFileSync(index);
+  hook("pre-commit", "printf 'not the checked tree\\n' > file.txt\ngit add -- file.txt");
+  assert.throws(commit, /does not match the independently gated commit/);
+  assert.equal(git(work, "rev-parse", "HEAD"), head);
+  assert.deepEqual(readFileSync(index), before);
+});
+
+test("MCH001 launch boundary: station does not replace the jstack Git gate with its chained project hook", mac, t => {
+  const { work, head, git, put, hook, commit } = commitFixture(t, "file.py");
+  put(work, "file.py", "# Harmless fixture\n");
+  hook("pre-commit", "exit 0");
+  assert.throws(commit, /runtime|Python/i);
+  assert.equal(git(work, "rev-parse", "HEAD"), head);
 });

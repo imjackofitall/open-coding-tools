@@ -134,8 +134,11 @@ native_tool "$tool_host" "Codex tool host from the same distribution"
 install -m 700 "$tool_host" "$candidate/libexec/codex-code-mode-host"
 
 for asset in \
-  chipolata/{package.json,checks.ts,cli.ts,composer.ts,conversation.ts,file-worker.ts,files.ts,hand-in.ts,host.ts,project-skills.ts,refusal.ts,screen.ts,session-run.ts,session-store.ts,station-run.ts,subscription.ts,tui.ts,turn.ts,typescript-lint.ts,skills/ponytail/{SKILL.md,LICENSE}} \
+  chipolata/{package.json,checks.ts,cli.ts,composer.ts,conversation.ts,cook.ts,file-worker.ts,files.ts,hand-in.ts,host.ts,project-skills.ts,refusal.ts,screen.ts,session-run.ts,session-store.ts,station-commit.ts,station-run.ts,subscription.ts,tui.ts,turn.ts,typescript-lint.ts,skills/ponytail/{SKILL.md,LICENSE}} \
   jstack/cli/{commit.ts,quote.ts,station-lock.ts} \
+  jstack/dashboard/core/config.ts \
+  jstack/git-hooks/{_chain,_gate,commit-msg,post-commit,pre-commit,prepare-commit-msg} \
+  jstack/hooks/_native \
   jstack/executive-chef/kitchen.ts \
   jstack/mascot/term/{sitting.ans,status.ans,status-pixels.ans,ChipolataPixels.otf} \
   packages/design/css/{sketchbook.css,sketchbook-docs.css} \

@@ -11,7 +11,7 @@ import { codingSession, type Provider, type TurnSink } from "./turn.ts";
 
 // The kitchen owns the assignment, lease, check and commit operation. None is a model tool.
 // The trusted caller admits the provider before passing it here. A plate is for independent review, never a landing.
-export async function runStation({ grant, directory, provider, commit, prompt, signal, sink, maxTokens, emit }: {
+export async function runStation({ grant, directory, provider, commit, prompt, signal, sink, maxTokens, emit, finalise }: {
   grant: Extract<Grant, { mode: "station-write" }>;
   directory: string;
   provider: Provider;
@@ -19,10 +19,11 @@ export async function runStation({ grant, directory, provider, commit, prompt, s
   prompt: string;
   signal: AbortSignal;
   sink: TurnSink;
-  maxTokens: number;
+  maxTokens?: number;
   emit?: (event: SessionRecord) => void;
+  finalise?: () => void;
 }) {
-  if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 100_000)
+  if (maxTokens !== undefined && (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 100_000))
     throw new Refusal("station-launch", "A station needs an explicit token threshold", "Launch from the kitchen with a current lease, its required check and a token threshold.");
   const root = realpathSync(grant.root);
   const host = openHost({ ...grant, root });
@@ -44,6 +45,8 @@ export async function runStation({ grant, directory, provider, commit, prompt, s
       });
       if (await session.turn(ask, prompt, active, sink, maxTokens) !== "passed")
         throw new Refusal("station-unverified", "The working tree did not pass its approved check after the last edit", "Fix and verify the station before asking the kitchen for a commit.");
+      active.throwIfAborted();
+      finalise?.();
       active.throwIfAborted();
       const id = randomUUID();
       // Keep the commit and publication in one journalled operation. If either could already

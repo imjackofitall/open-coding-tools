@@ -455,6 +455,9 @@ func runInitCLI(args []string) int {
 					fmt.Println(grant.CookAgent)
 				}
 			}
+			if err == nil && args[0] == "--status" && grant.CookRuntime == "chipolata" {
+				fmt.Println("chipolata")
+			}
 		}
 	}
 	if err != nil {

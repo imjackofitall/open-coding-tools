@@ -2,8 +2,10 @@ package main
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -240,13 +242,27 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 	if err != nil || !initCommitID.MatchString(head) {
 		return errors.New("launch requires a committed snapshot")
 	}
-	if chipolata {
-		return errors.New("Chipolata cook not started: Codex cannot enforce a US$5 per-run limit before generating. Use omp for jstack cooks or open Chipolata on its own")
-	}
+	var chipHome, chipGit, checkFile string
+	var checkBytes []byte
+	var chipCheck initChipolataCheck
 	socket := filepath.Join(host.Home, ".docker", "run", "docker.sock")
-	socketInfo, err := os.Lstat(socket)
-	if err != nil || socketInfo.Mode()&os.ModeSocket == 0 || socketInfo.Sys().(*syscall.Stat_t).Uid != grant.Owner {
-		return errors.New("the checkout owner's local Docker Desktop socket is unavailable")
+	if chipolata {
+		checkFile = filepath.Join(".scratch/orchestration/sent", slice+"."+lease.AllocationID+".check.json")
+		checkBytes, err = initReadSmall(checkout, checkFile)
+		if err != nil || json.Unmarshal(checkBytes, &chipCheck) != nil || chipCheck.AllocationID != lease.AllocationID ||
+			chipCheck.BriefHash != fmt.Sprintf("%x", sha256.Sum256(brief)) ||
+			strings.TrimSpace(chipCheck.Source) == "" || len(chipCheck.Source) > 16<<10 || strings.IndexByte(chipCheck.Source, 0) >= 0 {
+			return errors.New("Chipolata requires the TypeScript check approved with this station allocation; use open-cook to launch it")
+		}
+		chipHome, chipGit, err = initChipolataInstall(host, c.Root)
+		if err != nil {
+			return err
+		}
+	} else {
+		socketInfo, err := os.Lstat(socket)
+		if err != nil || socketInfo.Mode()&os.ModeSocket == 0 || socketInfo.Sys().(*syscall.Stat_t).Uid != grant.Owner {
+			return errors.New("the checkout owner's local Docker Desktop socket is unavailable")
+		}
 	}
 	// Lock in the host, not a writable guest path. The output is staged until
 	// the current grant and exact lease have been checked again.
@@ -275,6 +291,16 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 		if err != nil || g != grant {
 			return false
 		}
+		if chipolata {
+			wantBrief, err := initReadSmall(checkout, prompt)
+			if err != nil || !bytes.Equal(wantBrief, brief) {
+				return false
+			}
+			wantCheck, err := initReadSmall(checkout, checkFile)
+			if err != nil || !bytes.Equal(wantCheck, checkBytes) {
+				return false
+			}
+		}
 		if leaseFile != "" {
 			now, err := initCookLease(checkout, leaseFile, slice)
 			return err == nil && now == lease
@@ -302,6 +328,44 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 			}
 		}
 	}()
+	const active = ".scratch/jstack-session.pid"
+	ready := false
+	defer func() {
+		if ready {
+			station.Remove(active)
+		}
+	}()
+	markReady := func() error {
+		if !stillCurrent() {
+			return errors.New("approval or lease changed before the managed session started")
+		}
+		tmp := ".scratch/.jstack-session-" + rand.Text()
+		f, err := station.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		defer station.Remove(tmp)
+		_, err = fmt.Fprintln(f, os.Getpid())
+		if err := errors.Join(err, f.Close()); err != nil {
+			return err
+		}
+		if err := station.Rename(tmp, active); err != nil {
+			return err
+		}
+		ready = true
+		return nil
+	}
+	if chipolata {
+		err := initRunChipolata(ctx, c, host, chipHome, initChipolataRequest{
+			Version: 1,
+			Root: c.Root, Slice: slice, Holder: lease.Holder, Card: lease.Card, AllocationID: lease.AllocationID,
+			Brief: string(brief), Check: chipCheck.Source, Model: grant.Model, Head: head, Git: chipGit, NativeDir: filepath.Dir(host.Executable),
+		}, stillCurrent, markReady)
+		if !stillCurrent() {
+			return errors.New("approval or assignment changed; review the station before resuming")
+		}
+		return err
+	}
 	archive, err := os.CreateTemp("", "jstack-snapshot-")
 	if err != nil {
 		return err
@@ -323,33 +387,6 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 	defer result.Close()
 	tty := exec.Command("/bin/test", "-t", "0")
 	tty.Stdin = os.Stdin
-	const active = ".scratch/jstack-session.pid"
-	ready := false
-	defer func() {
-		if ready {
-			station.Remove(active)
-		}
-	}()
-	markReady := func() error {
-		if !stillCurrent() {
-			return errors.New("approval or lease changed before the guest started")
-		}
-		tmp := ".scratch/.jstack-session-" + rand.Text()
-		f, err := station.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			return err
-		}
-		defer station.Remove(tmp)
-		_, err = fmt.Fprintln(f, os.Getpid())
-		if err := errors.Join(err, f.Close()); err != nil {
-			return err
-		}
-		if err := station.Rename(tmp, active); err != nil {
-			return err
-		}
-		ready = true
-		return nil
-	}
 	vm := initVMRun{Context: ctx, Socket: socket, Image: grant.Image, Archive: archive,
 		Args: []string{"/usr/local/bin/bun", "--no-env-file", "/opt/jstack/session.ts", role, grant.Model},
 		Provider: &initProvider{Executable: host.OMP, Home: host.Home, Model: grant.Model},

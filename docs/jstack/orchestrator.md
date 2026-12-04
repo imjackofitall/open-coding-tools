@@ -34,13 +34,17 @@ Run `jstack canvas tidy` from your terminal to close finished cooks in one batch
 
 Of the harness: the kitchen rules and skills from the repo (`AGENTS.md`, `worker.md`), so every cook follows the same ones; the kitchen's hooks, or an equivalent guard, before a tool runs; a model per cook, because a small slice doesn't need the largest model; and the station's sandbox.
 
-Managed sessions run on this Mac in Docker Desktop, in a pinned image with no external network, host mounts or credentials. The Mac's omp gateway sends inference requests to the approved provider and model through a private pipe. It does not give the guest an API key or offer a general-purpose proxy.
+The chef and omp cooks run in Docker Desktop, in a pinned image with no external network, host mounts or credentials. The Mac's omp gateway sends inference requests to the approved provider and model through a private pipe. It does not give the guest an API key or offer a general-purpose proxy.
 
 Install `jstack` and the pinned `omp` in `~/Library/Application Support/jstack/bin/` and create its sibling `grants/` directory as your login user. Do not use `sudo`. Set your Nodeterm cook profile to the absolute path to the installed `jstack` in single quotes, followed by ` launch cook`.
 
 In the main checkout, use `jstack init --image sha256:… --cook-agent <id> --model <provider/model> --owner <dashboard-keychain-account>`. The grant is signed with the existing dashboard owner key. Allow the Keychain request once, never choose Always Allow. The approval protects the runner from unapproved checkouts and confined agents, not from arbitrary software running as your Mac account.
 
 Use `jstack launch chef <brief-path>` from the approved main checkout. `open-cook` passes the installed launcher directly to Nodeterm, so a cached agent profile cannot select a different command. It uses the same launcher headlessly. Review the patch under `.scratch/` before applying it.
+
+To use Chipolata as the cook, install it at `~/.chipolata` and sign in once with `/auth`. Install `git-gate` and `invariants` from the same jstack build alongside the owner launcher. Use Xcode or the Command Line Tools for native Git. Approve the checkout with `--cook-runtime chipolata --model openai-codex/gpt-6.2-sol`. Use `open-cook` with a self-contained TypeScript check. Chipolata runs project code under macOS Seatbelt and hands back a checked commit for review, not a VM patch. The chef still uses the Docker route.
+
+Chipolata stops at the first reported usage worth at least US$5 at Standard API rates. The estimate appears in the cook output. It is not a charge or a hard cap: the response in progress can exceed it before Codex reports its usage. A stopped cook keeps any saved changes in its station and does not hand in a pass.
 
 `jstack init --remove` revokes approval, cancels sessions and takes back unchanged files and hooks written by native adoption. It does not overwrite your later edits. If it reports a Prep run, use the `prep undo` command it prints, then retry removal. Prep owns its commits and display settings; `init --remove` never rewrites history.
 

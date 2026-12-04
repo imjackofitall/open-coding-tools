@@ -12,7 +12,7 @@
 // Scenario: WHEN there is no nodeterm THEN the cook runs in the background in its station, its output in the log there.
 // Relied on: COOK-4 with no nodeterm the cook runs in the background, its output logged in the station
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,7 @@ import { parseArgs } from "node:util";
 import { isMain, managedJstack, ownerJstack } from "../cli/entry.ts";
 import { station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
+import { leaseName } from "../cli/station-lock.ts";
 import { areaFrame, areaName, type Call, groupId, guard, keep, list, NodetermError, nextSlot, nodeId, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
 import { EVENTS, mainRoot, NODES, ORCH, ORDERS, overlaps, owns, type Proc, processes, SENT, stationChanges } from "./kitchen.ts";
 import { kitchenConfig } from "./measure.ts";
@@ -412,6 +413,15 @@ function args(argv: string[]): Args | null {
   return { slice, card: v.card, serves: v.serves, brief, check, area: areaName(v.area as string), title, order: v.order, holder: v.holder ?? slice, cost, dryRun: !!v["dry-run"] };
 }
 
+function chipolataCheck(file: string) {
+  if (path.extname(file) !== ".ts" || fs.statSync(file).size > 16 * 1024)
+    throw new Error("Chipolata needs a self-contained TypeScript check of at most 16 KiB");
+  const source = new TextDecoder("utf-8", { fatal: true }).decode(fs.readFileSync(file));
+  if (!source.trim() || Buffer.byteLength(source) > 16 * 1024 || source.includes("\0"))
+    throw new Error("Chipolata needs a non-empty TypeScript check of at most 16 KiB");
+  return source;
+}
+
 async function run({ slice, card, serves, brief, check, area, title, order, holder, cost, dryRun }: Args): Promise<number> {
   const root = mainRoot(process.cwd());
   if (cost !== undefined) throw new Error("set the spending limit in the owner-approved runner image, not the launch command");
@@ -429,6 +439,7 @@ async function run({ slice, card, serves, brief, check, area, title, order, hold
   const approval = spawnSync(broker, ["init", "--status"], { cwd: root, env: {}, encoding: "utf8" });
   if (approval.status !== 0)
     throw new Error(approval.stderr.trim() || "the owner must approve this checkout with jstack init");
+  const managedCheck = approval.stdout.trim() === "chipolata" ? chipolataCheck(path.resolve(root, check)) : undefined;
   const config = configAt(root);
   const owned = owns(text) ?? [];
   const merged = merges(text);
@@ -482,9 +493,19 @@ the cook, in ${p.station}:
   const made = station("new", { slice, holder, cwd: root, card: card ?? serves });
   for (const e of made.errors) console.error(`${e.code}: ${e.message}\n  fix: ${e.fix}`);
   if (!made.data) return made.exit;
+  const sent = sentBrief(text, check);
+  if (managedCheck !== undefined) {
+    const lease = JSON.parse(fs.readFileSync(path.join(root, ".git", "worktrees", slice, leaseName), "utf8"));
+    if (lease.holder !== holder || lease.card !== (card ?? serves) ||
+        !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(lease.allocationId))
+      throw new Error("the allocated station changed before the Chipolata check could be saved");
+    fs.mkdirSync(path.dirname(p.sent), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(p.sent), `${slice}.${lease.allocationId}.check.json`),
+      JSON.stringify({ allocationId: lease.allocationId, briefHash: createHash("sha256").update(sent).digest("hex"), source: managedCheck }),
+      { flag: "wx", mode: 0o600 });
+  }
   const took = await take(root, { card, serves }, holder);
   fs.mkdirSync(path.dirname(p.sent), { recursive: true });
-  const sent = sentBrief(text, check);
   fs.writeFileSync(p.sent, sent);
   const records = kept ? keepWithOrder(root, kept, slice, sent, check) : [];
   if (!onCanvas) {
