@@ -40,10 +40,13 @@ function dedent(text: string): string {
   return lines.map((l) => l.slice(indent)).join("\n");
 }
 
-/** A prototype page split the way the tabs show it. */
+// Requirement: PROTOTYPE-1 A prototype preview contains only the document body
+// The preview and HTML tab SHALL ignore body tags inside styles or scripts when extracting the markup.
+// Relied on: PROTOTYPE-1 a prototype block runs its own file in a sandboxed frame, at each window size, with that file's code in the tabs
 export function parts(page: string): { html: string; css: string; js: string; title?: string } {
-  const body = /<body[^>]*>([\s\S]*)<\/body>/i.exec(page)?.[1] ?? page;
-  const html = dedent(body.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "").replace(/<!doctype[^>]*>|<\/?(?:html|head)\b[^>]*>|<meta[^>]*>|<title>[\s\S]*?<\/title>/gi, "").replace(/\n{3,}/g, "\n\n"));
+  const markup = page.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "");
+  const body = /<body\b[^>]*>([\s\S]*)<\/body>/i.exec(markup)?.[1] ?? markup;
+  const html = dedent(body.replace(/<!doctype[^>]*>|<\/?(?:html|head)\b[^>]*>|<meta[^>]*>|<title>[\s\S]*?<\/title>/gi, "").replace(/\n{3,}/g, "\n\n"));
   return { html, css: blocks(page, "style").join("\n\n"), js: blocks(page, "script").join("\n\n"), title: /<title>([\s\S]*?)<\/title>/i.exec(page)?.[1] };
 }
 

@@ -172,9 +172,9 @@ test("SEQ-CAST-1 a sequence draws each participant as its own look, numbers its 
   assert.deepEqual(sequenceProblems({ ...spec, cast: [{ id: "C", name: "Chef", look: "robot" }] }).slice(0, 1), ["Chef's look must be one of executive-chef, chef, cook, session, audit, screen, board, mac"]);
 });
 
-test("DOC-PROTO-1 a prototype block runs its own file in a sandboxed frame, at each window size, with that file's code in the tabs", () => {
+test("PROTOTYPE-1 a prototype block runs its own file in a sandboxed frame, at each window size, with that file's code in the tabs", () => {
   const dir = tmp();
-  fs.writeFileSync(path.join(dir, "menu.html"), "<!doctype html><title>Menu</title><style>\n  nav { color: red; }\n</style><body><header>Top</header><nav>Menu</nav><script>\n  document.title = 'ready';\n</script></body>");
+  fs.writeFileSync(path.join(dir, "menu.html"), "<!doctype html><title>Menu</title><style>\n  /* The <body> uses the page background. */\n  nav { color: red; }\n</style><body><header>Top</header><nav>Menu</nav><script>\n  document.title = 'ready';\n</script></body>");
   const html = body(["```prototype", "src: menu.html", "title: The menu", "sizes:", "  - { name: Wide, width: 1440, height: 900, note: \"Sidebar, page.\" }", "  - { name: Phone, width: 390, height: 844 }", "```"].join("\n"), dir);
   assert.deepEqual({
     sizes: [...html.matchAll(/role="radio"[^>]*>([^<]+)</g)].map((m) => m[1]),
@@ -183,7 +183,7 @@ test("DOC-PROTO-1 a prototype block runs its own file in a sandboxed frame, at e
   }, {
     sizes: ["Wide 1440×900", "Phone 390×844"],
     sandbox: "allow-scripts",
-    code: ["&lt;header&gt;Top&lt;/header&gt;&lt;nav&gt;Menu&lt;/nav&gt;", "nav { color: red; }", "document.title = 'ready';"],
+    code: ["&lt;header&gt;Top&lt;/header&gt;&lt;nav&gt;Menu&lt;/nav&gt;", "/* The &lt;body&gt; uses the page background. */\nnav { color: red; }", "document.title = 'ready';"],
   });
 });
 
