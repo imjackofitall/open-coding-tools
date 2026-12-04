@@ -38,5 +38,6 @@ The atoms are foreground, background, paint, badge and cell padding. Compose the
 | **Checklist** | Raised inset with a rounded frame when it fits. The next item is bold with `›`; completed items have `✓`. Short panes keep a compact preview. |
 | **Composer and strip** | Two rules contain input. One activity label leads the strip; model, context and total tokens stay quieter. Room for progress is reserved so finishing a turn doesn’t move the composer. Chip has her own slot beyond a divider. |
 
-Managed jstack cooks use a two-row footer with no composer. Chip stays fixed at the bottom right during sign-in, work and hand-in. The estimate appears beside the scope without a label, for example `Scoped · US$0.27`.
+Managed jstack cooks use a two-row footer with no composer. Chip stays bottom right during sign-in, work and hand-in when the pane has room for her. The estimate sits beside the scope, for example `Scoped · US$0.27`.
+
 Use words or symbols as well as colour. Keep text at 4.5:1 contrast on its actual surface. Check a normal pane and a narrow pane in Nodeterm; do not fix a contrast problem by adding another label.
