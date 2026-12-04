@@ -6,7 +6,9 @@ import { Refusal } from "./refusal.ts";
 
 type LogReference = Readonly<{ id: string; bytes: number }>;
 type PonytailLevel = "lite" | "full" | "ultra";
-type Assignment = Readonly<{ slice: string; holder: string }>;
+type Allocation = Readonly<{ card: string; allocationId: string }>;
+type Assignment = Readonly<{ slice: string; holder: string }> & (Allocation | { card?: never; allocationId?: never });
+type PlateEvidence = Readonly<{ check: string; status: 0; log: LogReference }>;
 
 export type SessionEvent =
   | { type: "prompt"; text: string; continuation?: true }
@@ -20,7 +22,7 @@ export type SessionEvent =
   | { type: "mutation-end"; id: string; status: "completed" | "refused" | "failed" }
   | { type: "ponytail"; level: PonytailLevel }
   | { type: "plate"; status: "passed" | "refused" | "failed"; commit?: string; code?: string } // Legacy v1 journals.
-  | { type: "plate_ready"; assignment: Assignment; commit: string }
+  | { type: "plate_ready"; assignment: Assignment; commit: string; evidence?: PlateEvidence }
   | { type: "termination"; status: "completed" | "blocked" | "cancelled" | "failed"; code?: string };
 
 type Ready = { type: "ready"; workspace: string; grant: string; assignment?: Assignment };
@@ -125,8 +127,20 @@ const integer = (value: unknown): value is number => typeof value === "number" &
 const tokens = (value: unknown): value is number => integer(value) && value >= 0;
 const optional = <T>(check: (value: unknown) => value is T) => (value: unknown): value is T | undefined => value === undefined || check(value);
 const oneOf = <T extends string>(...values: T[]) => (value: unknown): value is T => values.some(option => option === value);
+const isAllocation = (value: Record<string, unknown>): value is Record<string, unknown> & Allocation =>
+  text(value.card) && value.card.trim().length > 0 && text(value.allocationId) &&
+  /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value.allocationId);
 const isAssignment = (value: unknown): value is Assignment =>
-  object(value) && text(value.slice) && value.slice.length > 0 && text(value.holder) && value.holder.trim().length > 0;
+  object(value) && text(value.slice) && value.slice.length > 0 && text(value.holder) && value.holder.trim().length > 0 &&
+  ((value.card === undefined && value.allocationId === undefined) || isAllocation(value));
+const assignmentFields = ({ slice, holder, card, allocationId }: Assignment): Assignment =>
+  Object.freeze(card === undefined ? { slice, holder } : { slice, holder, card, allocationId });
+const sameAssignment = (a?: Assignment, b?: Assignment) => a?.slice === b?.slice && a?.holder === b?.holder &&
+  a?.card === b?.card && a?.allocationId === b?.allocationId;
+const isLog = (value: unknown): value is LogReference => object(value) && text(value.id) && uuid.test(value.id) && tokens(value.bytes);
+const isCheck = (value: unknown): value is string => text(value) && /^[0-9a-f]{64}$/.test(value);
+const isPlateEvidence = (value: unknown): value is PlateEvidence =>
+  object(value) && isCheck(value.check) && value.status === 0 && isLog(value.log);
 const isCommit = (value: unknown): value is string => text(value) && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
 type Schema<E> = { [K in keyof Omit<E, "type">]-?: (value: unknown) => value is E[K] };
 
@@ -134,7 +148,7 @@ type Schema<E> = { [K in keyof Omit<E, "type">]-?: (value: unknown) => value is 
 const fields = {
   ready: {
     workspace: (value: unknown): value is string => text(value) && isAbsolute(value) && resolve(value) === value,
-    grant: (value: unknown): value is string => text(value) && /^[0-9a-f]{64}$/.test(value),
+    grant: isCheck,
     assignment: optional(isAssignment),
   },
   prompt: { text, continuation: optional((value): value is true => value === true) },
@@ -143,7 +157,7 @@ const fields = {
   tool: {
     name: tag, path: optional(text), success: optional((value): value is boolean => typeof value === "boolean"),
     status: optional(integer), code: optional(tag), check: optional(text), reason: optional(text), next: optional(text),
-    log: optional((value): value is LogReference => object(value) && text(value.id) && uuid.test(value.id) && tokens(value.bytes)),
+    log: optional(isLog),
   },
   usage: { contextTokens: (value): value is number | null => value === null || tokens(value), totalTokens: tokens },
   outcome: {
@@ -154,7 +168,7 @@ const fields = {
   "mutation-end": { id: tag, status: oneOf("completed", "refused", "failed") },
   ponytail: { level: oneOf("lite", "full", "ultra") },
   plate: { status: oneOf("passed", "refused", "failed"), commit: optional(isCommit), code: optional(tag) },
-  plate_ready: { assignment: isAssignment, commit: isCommit },
+  plate_ready: { assignment: isAssignment, commit: isCommit, evidence: optional(isPlateEvidence) },
   termination: { status: oneOf("completed", "blocked", "cancelled", "failed"), code: optional(tag) },
 } satisfies { [E in Payload as E["type"]]: Schema<E> };
 
@@ -173,8 +187,10 @@ function payload(value: unknown): Payload {
     const input = value[key];
     if (!check(input)) throw invalid(`Invalid ${value.type} event field: ${key}`);
     if (input !== undefined) {
-      if (key === "log" && object(input)) event.log = Object.freeze({ id: input.id, bytes: Number(input.bytes) + 0 });
-      else if (key === "assignment" && isAssignment(input)) event.assignment = Object.freeze({ slice: input.slice, holder: input.holder });
+      if (key === "log" && isLog(input)) event.log = Object.freeze({ id: input.id, bytes: input.bytes + 0 });
+      else if (key === "assignment" && isAssignment(input)) event.assignment = assignmentFields(input);
+      else if (key === "evidence" && isPlateEvidence(input))
+        event.evidence = Object.freeze({ check: input.check, status: 0, log: Object.freeze({ id: input.log.id, bytes: input.log.bytes + 0 }) });
       else event[key] = input === 0 ? 0 : input;
     }
   }
@@ -218,7 +234,7 @@ function checkTransition(state: State, event: Payload) {
   if (!state.ready && event.type !== "ready") throw invalid("Journal does not start with a ready event");
   if (event.type === "ready" && (state.pendingMutation !== null ||
     (state.ready && (state.ready.workspace !== event.workspace || state.ready.grant !== event.grant ||
-      state.ready.assignment?.slice !== event.assignment?.slice || state.ready.assignment?.holder !== event.assignment?.holder))))
+      !sameAssignment(state.ready.assignment, event.assignment)))))
     throw invalid("Invalid ready event");
   if (state.terminated && event.type !== "ready") throw invalid("Journal has an event after termination without a new ready event");
   if (event.type === "prompt" && event.continuation && state.continuationObjective !== event.text)
@@ -227,9 +243,9 @@ function checkTransition(state: State, event: Payload) {
   if (event.type === "termination" && event.status === "completed" && (state.turn || state.pendingMutation))
     throw invalid("A session cannot complete with an unfinished turn or mutation");
   const assignment = state.ready?.assignment;
-  if (event.type === "plate_ready" && (!assignment ||
-    event.assignment.slice !== assignment.slice || event.assignment.holder !== assignment.holder))
-    throw invalid("Plate does not match the station assignment");
+  if (event.type === "plate_ready" && (!assignment || !sameAssignment(event.assignment, assignment) ||
+    (event.evidence === undefined) !== (assignment.allocationId === undefined)))
+    throw invalid("Plate does not match the station assignment and check evidence");
   if (event.type === "mutation-start" && state.pendingMutation !== null) throw uncertain();
   if (event.type === "mutation-end" && state.pendingMutation?.id !== event.id) throw invalid("Mutation end does not match the outstanding mutation");
 }
@@ -404,7 +420,7 @@ export function openSession({ directory: requested, workspace: selected, grantId
     }
 
     const ready = persist({ type: "ready", workspace, grant,
-      ...(assignment && { assignment: Object.freeze({ slice: assignment.slice, holder: assignment.holder }) }) });
+      ...(assignment && { assignment: assignmentFields(assignment) }) });
     if (resume === undefined) syncDirectory(directory);
     return {
       id,

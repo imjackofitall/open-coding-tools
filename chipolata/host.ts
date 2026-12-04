@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beatProtectedLease, stationName, tryStationLock, type StationAllocation } from "../jstack/cli/station-lock.ts";
 import { owns, SENT } from "../jstack/executive-chef/kitchen.ts";
-import { handInCommit, handInPathPattern } from "./hand-in.ts";
+import { handInCommit, handInPathPattern, type JournalLogStore } from "./hand-in.ts";
 import { Refusal } from "./refusal.ts";
 
 export type Grant =
@@ -422,14 +422,10 @@ function admit(grant: Grant) {
         return commit();
       } finally { release?.(); }
     },
-    async handIn(expectedCommit: string, signal?: AbortSignal) {
+    async handIn(expectedCommit: string, store: JournalLogStore, signal?: AbortSignal) {
       if (!cook || !check?.length) throw new Refusal("check-required", "Hand-in requires an assigned station and an authorised check", "Ask jstack to assign the station and its required check.");
-      return withCommandAccess(() => handInCommit(root, cook.slice, cook.holder, expectedCommit, check,
-        async (argv, cwd) => {
-          const result = await runAt(argv, cwd, { signal });
-          verifyAssignment();
-          return result;
-        }, signal), "hand-in");
+      return withCommandAccess(() => handInCommit(root, cook, expectedCommit, check, store,
+        (argv, cwd) => runAt(argv, cwd, { signal }), verifyAssignment, signal), "hand-in");
     },
   };
 }

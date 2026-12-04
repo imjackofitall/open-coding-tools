@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { checkLogs } from "./checks.ts";
@@ -27,8 +28,8 @@ export async function runStation({ grant, directory, provider, commit, prompt, s
   const host = openHost({ ...grant, root });
   const check = [...grant.check];
   const workspace = join(root, ".stations", grant.slice);
-  const journal = openSession({ directory, workspace, grantIdentity: JSON.stringify({ ...grant, root, check }),
-    assignment: { slice: grant.slice, holder: grant.holder } });
+  const assignment = { slice: grant.slice, holder: grant.holder, card: grant.card, allocationId: grant.allocationId };
+  const journal = openSession({ directory, workspace, grantIdentity: JSON.stringify({ ...grant, root, check }), assignment });
   const session = sessionRun(journal, emit);
   const active = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
   try {
@@ -44,12 +45,26 @@ export async function runStation({ grant, directory, provider, commit, prompt, s
       if (await session.turn(ask, prompt, active, sink, maxTokens) !== "passed")
         throw new Refusal("station-unverified", "The working tree did not pass its approved check after the last edit", "Fix and verify the station before asking the kitchen for a commit.");
       active.throwIfAborted();
-      const sha = session.mutate("commit", grant.slice, () => host.commitVerified(verifiedSnapshot, () => {
-        active.throwIfAborted();
-        return commit(active);
-      }));
-      const pass = await host.handIn(sha, active);
-      session.record({ type: "plate_ready", assignment: { slice: pass.key, holder: pass.holder }, commit: pass.commit });
+      const id = randomUUID();
+      // Keep the commit and publication in one journalled operation. If either could already
+      // have happened, leave the operation unresolved for inspection instead of replaying it.
+      session.record({ type: "mutation-start", id, name: "station-finalize", path: assignment.slice });
+      let committing = false;
+      let sha: string;
+      try {
+        sha = host.commitVerified(verifiedSnapshot, () => {
+          active.throwIfAborted();
+          committing = true;
+          return commit(active);
+        });
+      } catch (error) {
+        if (!committing) session.record({ type: "mutation-end", id, status: "refused" });
+        throw error;
+      }
+      const pass = await host.handIn(sha, { directory, sessionId: journal.id }, active);
+      const { check: checkId, status, log: { id: logId, bytes } } = pass;
+      session.record({ type: "plate_ready", assignment, commit: pass.commit, evidence: { check: checkId, status, log: { id: logId, bytes } } });
+      session.record({ type: "mutation-end", id, status: "completed" });
       return pass;
     });
   } finally { journal.close(); }

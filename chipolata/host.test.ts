@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -11,11 +11,12 @@ import { station as allocateStation, type Envelope } from "../jstack/cli/jstack.
 import { leaseName, tryStationLock, type StationAllocation } from "../jstack/cli/station-lock.ts";
 import { EVENTS, SENT } from "../jstack/executive-chef/kitchen.ts";
 import { policy } from "../jstack/runtimes/omp/nodeterm-status.ts";
+import { checkLogs } from "./checks.ts";
 import { openHost } from "./host.ts";
 import { sessionMetrics } from "./session-run.ts";
 import { runStation } from "./station-run.ts";
 import { openSubscription } from "./subscription.ts";
-import { inspectSession, type SessionRecord } from "./session-store.ts";
+import { inspectSession, openSession, type SessionRecord } from "./session-store.ts";
 import type { Provider } from "./turn.ts";
 
 const mac = { skip: process.platform !== "darwin" || process.arch !== "arm64" };
@@ -80,8 +81,8 @@ function leased(t: { after(fn: () => void): void }, check = ["/usr/bin/grep", "-
 function consume(jsonl: string) {
   if (!jsonl.endsWith("\n")) return { kind: "crashed" };
   let id: string | undefined, previous = 0;
-  let assignment: { slice: string; holder: string } | undefined;
-  let commit: string | undefined;
+  let assignment: { slice: string; holder: string; card: string; allocationId: string } | undefined;
+  let plate: { commit: string; evidence: { check: string; status: number; log: { id: string; bytes: number } } } | undefined;
   let terminal: { status: string; code?: string } | undefined;
   try {
     for (const line of jsonl.slice(0, -1).split("\n")) {
@@ -93,16 +94,21 @@ function consume(jsonl: string) {
       previous = event.seq;
       if (event.type === "ready") {
         assignment = event.assignment;
-        commit = terminal = undefined;
+        plate = terminal = undefined;
       } else if (terminal) return { kind: "crashed" };
       else if (event.type === "termination") terminal = event;
       else if (event.type === "plate_ready" && assignment &&
         event.assignment?.slice === assignment.slice && event.assignment?.holder === assignment.holder &&
-        typeof event.commit === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(event.commit)) commit = event.commit;
+        event.assignment?.card === assignment.card && event.assignment?.allocationId === assignment.allocationId &&
+        typeof event.commit === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(event.commit) &&
+        /^[0-9a-f]{64}$/.test(event.evidence?.check) && event.evidence?.status === 0 &&
+        /^[0-9a-f-]{36}$/.test(event.evidence?.log?.id) &&
+        Number.isSafeInteger(event.evidence?.log?.bytes) && event.evidence.log.bytes >= 0)
+        plate = { commit: event.commit, evidence: event.evidence };
     }
   } catch { return { kind: "crashed" }; }
   if (terminal?.status === "completed")
-    return commit ? { kind: "plate", assignment, commit } : { kind: "clean" };
+    return plate ? { kind: "plate", assignment, ...plate } : { kind: "clean" };
   if (terminal?.status === "blocked" || terminal?.status === "cancelled" || terminal?.status === "failed")
     return { kind: terminal.status, code: terminal.code };
   return { kind: "crashed" };
@@ -304,8 +310,8 @@ test("jstack refuses reclaim while a real confined command is still running", ma
   assert.equal(openHost(next).read("file.txt").text, "plate\n");
 });
 
-test("only the exact checked station commit can reach the real jstack pass consumer", mac, async (t) => {
-  const check = ["/usr/bin/grep", "-qx", "ready", "file.txt"];
+test("MCH001 protected hand-in: refused for a red commit, invalid evidence or revoked authority", mac, async (t) => {
+  const check = ["/bin/sh", "-c", '/usr/bin/grep -qx ready file.txt || { echo private-red-output >&2; exit 1; }'];
   const { workspace, slice, station, cli, grant, readGrant } = leased(t, check);
   const hooks = fileURLToPath(new URL("../jstack/git-hooks", import.meta.url));
   git(workspace, "config", "core.hooksPath", hooks);
@@ -313,10 +319,17 @@ test("only the exact checked station commit can reach the real jstack pass consu
   mkdirSync(passDir);
   const passFile = join(passDir, `${slice}.json`);
   const main = git(workspace, "rev-parse", "main");
+  const directory = join(workspace, "sessions");
+  function logStore(assignment: StationAllocation) {
+    const journal = openSession({ directory, workspace: station, grantIdentity: "protected-hand-in-fixture", assignment });
+    t.after(() => journal.close());
+    return { directory, sessionId: journal.id };
+  }
   const commit = (message: string) => cli(["commit", "apply", "--plan", "-"], station, JSON.stringify({ commits: [{ message, paths: ["file.txt"] }] }), {
     COOK_SLICE: slice, COOK_ORCH: join(workspace, ".scratch/orchestration"),
   });
   const host = openHost(grant);
+  const store = logStore(grant);
   host.write("file.txt", "red\n", host.read("file.txt").snapshot);
   const refused = commit("fix(app): restores UNKNOWN-991");
   assert.equal(refused.errors[0]?.code, "commit-refused");
@@ -327,9 +340,10 @@ test("only the exact checked station commit can reach the real jstack pass consu
   const redHead = git(station, "rev-parse", "HEAD");
   host.write("file.txt", "ready\n", host.read("file.txt").snapshot);
   assert.equal((await host.run(check)).status, 0, "the dirty working tree would pass");
-  await assert.rejects(host.handIn(redHead), /Hand-in check failed/);
-  await assert.rejects(host.handIn(main), /not the current station head/);
-  await assert.rejects(host.handIn("pass"), /full commit ID/);
+  await assert.rejects(host.handIn(redHead, store), error => error instanceof Error &&
+    /Hand-in check failed/.test(error.message) && !error.message.includes("private-red-output"));
+  await assert.rejects(host.handIn(main, store), /not the current station head/);
+  await assert.rejects(host.handIn("pass", store), /full commit ID/);
   assert.throws(() => openHost({ root: workspace, mode: "workspace-write" }).write(`${EVENTS}/${slice}.json`, '{"result":"pass"}', null), { code: "file-refused" });
   assert.equal(existsSync(passFile), false);
 
@@ -338,17 +352,21 @@ test("only the exact checked station commit can reach the real jstack pass consu
   const greenHead = git(station, "rev-parse", "HEAD");
   assert.equal(cli(["station", "reclaim", slice]).exit, 0);
   assert.equal(cli(["station", "new", slice, "--holder", "cook-b"]).exit, 0);
-  await assert.rejects(host.handIn(greenHead), /lease no longer belongs to/);
+  await assert.rejects(host.handIn(greenHead, store), /lease no longer belongs to/);
   assert.equal(existsSync(passFile), false);
-  const next = openHost(readGrant());
-  await assert.rejects(next.handIn(greenHead, AbortSignal.abort()), { code: "hand-in-cancelled" });
+  const nextGrant = readGrant();
+  const next = openHost(nextGrant);
+  const nextStore = logStore(nextGrant);
+  await assert.rejects(next.handIn(greenHead, store), { code: "log-unavailable" });
+  await assert.rejects(next.handIn(greenHead, { directory, sessionId: randomUUID() }), { code: "log-unavailable" });
+  await assert.rejects(next.handIn(greenHead, nextStore, AbortSignal.abort()), { code: "hand-in-cancelled" });
   assert.equal(existsSync(passFile), false);
-  const pass = await next.handIn(greenHead);
+  const pass = await next.handIn(greenHead, nextStore);
   assert.deepEqual(JSON.parse(readFileSync(passFile, "utf8")), pass);
   assert.equal(pass.commit, greenHead);
   assert.equal(policy("cook", true, "fixture", { kind: "shutdown", slice, pass })?.outcome?.status, "succeeded");
   assert.equal(git(workspace, "rev-parse", "main"), main);
-  await assert.rejects(next.handIn(greenHead), /EEXIST/);
+  await assert.rejects(next.handIn(greenHead, nextStore), /EEXIST/);
   assert.deepEqual(JSON.parse(readFileSync(passFile, "utf8")), pass);
 });
 
@@ -390,9 +408,19 @@ test("the JSONL consumer distinguishes a clean turn from a crash or torn tail", 
   assert.deepEqual(consume(saved.slice(0, -2)), { kind: "crashed" });
 });
 
-test("a coding session plates only after the real jstack commit and protected recheck", { ...mac, timeout: 55_000 }, async t => {
-  const check = ["/usr/bin/grep", "-qx", "ready", "file.txt"];
+test("MCH001 protected hand-in: accepted; a coding session plates only after the real jstack commit and protected recheck", { ...mac, timeout: 55_000 }, async t => {
+  const check = ["/bin/bash", "-c", `
+    /usr/bin/grep -qx ready file.txt || exit 1
+    if [ -e .working-copy-fixture ]; then
+      echo private-working-stdout
+      echo private-working-stderr >&2
+    else
+      echo private-commit-stdout
+      echo private-commit-stderr >&2
+    fi
+  `];
   const { workspace, slice, station, cli, grant } = leased(t, check);
+  writeFileSync(join(station, ".working-copy-fixture"), "");
   const directory = mkdtempSync("/private/tmp/chipolata-station-sessions-");
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const hooks = fileURLToPath(new URL("../jstack/git-hooks", import.meta.url));
@@ -429,13 +457,66 @@ test("a coding session plates only after the real jstack commit and protected re
     assert.deepEqual(durablePass, pass);
     assert.equal(policy("cook", true, "fixture", { kind: "shutdown", slice, pass: durablePass })?.outcome?.status, "succeeded");
     assert.equal(pass.commit, git(station, "rev-parse", "HEAD"));
-    assert.deepEqual(replay(directory, events), { kind: "plate", assignment: { slice, holder: grant.holder }, commit: pass.commit });
+    assert.equal(pass.card, grant.card);
+    assert.equal(pass.allocationId, grant.allocationId);
+    assert.equal(pass.check, createHash("sha256").update(JSON.stringify(check)).digest("hex"));
+    const workingCheck = events.find(event => event.type === "tool" && event.name === "run_check");
+    assert.ok(workingCheck?.type === "tool" && workingCheck.log);
+    const { sessionId, ...log } = pass.log;
+    assert.equal(sessionId, workingCheck.sessionId);
+    assert.notEqual(log.id, workingCheck.log.id);
+    const logs = checkLogs(directory, sessionId);
+    assert.deepEqual(logs.read(workingCheck.log.id, "stdout", 1, 1).lines, ["private-working-stdout"]);
+    assert.deepEqual(logs.read(workingCheck.log.id, "stderr", 1, 1).lines, ["private-working-stderr"]);
+    assert.deepEqual(logs.read(log.id, "stdout", 1, 1).lines, ["private-commit-stdout"]);
+    assert.deepEqual(logs.read(log.id, "stderr", 1, 1).lines, ["private-commit-stderr"]);
+    assert.doesNotMatch(JSON.stringify({ events, durablePass }), /private-(working|commit)-(stdout|stderr)/);
+    assert.deepEqual(replay(directory, events), { kind: "plate",
+      assignment: { slice, holder: grant.holder, card: grant.card, allocationId: grant.allocationId },
+      commit: pass.commit, evidence: { check: pass.check, status: 0, log } });
     if (live) {
       const metrics = sessionMetrics(events);
       assert.ok(metrics.reportedTokens > 0 && metrics.verifiedTasks === 1, JSON.stringify(metrics));
       process.stdout.write(`Live Codex plate accepted: ${pass.commit}; main unchanged. ${metrics.tokensPerVerifiedTask} reported tokens per verified task.\n`);
     }
   } finally { await live?.close(); }
+});
+
+test("MCH001 protected hand-in: refused when exact-commit output cannot be retained", mac, async t => {
+  const { workspace, station, slice, cli, grant } = leased(t, ["/bin/sh", "-c", "printf private-check-output"]);
+  const directory = join(workspace, "sessions");
+  const base = git(workspace, "rev-parse", "main");
+  const events: SessionRecord[] = [];
+  await assert.rejects(runStation({
+    grant, directory, signal: new AbortController().signal, maxTokens: 30_000,
+    prompt: "Edit the station and run its check.", sink: { text() {}, tool() {}, usage() {} },
+    emit(event) {
+      events.push(event);
+      if (event.type === "outcome" && event.verification === "passed")
+        chmodSync(join(directory, `${event.sessionId}.logs`), 0o755);
+    },
+    async provider({ onTool }) {
+      const page = JSON.parse((await onTool("read_file", { path: "file.txt", first: 1, last: 1 })).text);
+      const edit = await onTool("edit_file", { path: "file.txt", tag: page.tag, first: 1, last: 1, insert: false, replacement: "ready" });
+      assert.equal(edit.success, true, edit.text);
+      assert.equal(JSON.parse((await onTool("run_check", {})).text).status, 0);
+    },
+    commit() {
+      const result = cli(["commit", "apply", "--plan", "-"], station,
+        JSON.stringify({ commits: [{ message: "feat(app): mark station ready", paths: ["file.txt"] }] }),
+        { COOK_SLICE: slice, COOK_ORCH: join(workspace, ".scratch/orchestration") });
+      assert.equal(result.exit, 0, JSON.stringify(result.errors));
+      return git(station, "rev-parse", "HEAD");
+    },
+  }), { code: "log-unavailable" });
+  const finalising = events.find(event => event.type === "mutation-start" && event.name === "station-finalize");
+  assert.ok(finalising?.type === "mutation-start");
+  assert.equal(inspectSession(directory, finalising.sessionId).pendingMutation, finalising.id);
+  assert.notEqual(git(station, "rev-parse", "HEAD"), base);
+  assert.equal(git(workspace, "rev-parse", "main"), base);
+  assert.deepEqual(replay(directory, events), { kind: "blocked", code: "log-unavailable" });
+  assert.equal(events.some(event => event.type === "plate_ready"), false);
+  assert.equal(existsSync(join(workspace, EVENTS, `${slice}.json`)), false);
 });
 
 test("a station change after its check prevents the cook from requesting a commit", mac, async t => {
@@ -544,7 +625,7 @@ test("MCH001 station authority: policy never runs a substitute for the approved 
   const { snapshot } = host.read("file.txt");
   writeFileSync(briefFile, "Owns: other.txt\n");
   assert.throws(() => host.write("file.txt", "denied\n", snapshot), /assigned station brief has changed/);
-  await assert.rejects(host.handIn("0".repeat(40)), /assigned station brief has changed/);
+  await assert.rejects(host.handIn("0".repeat(40), { directory: grant.root, sessionId: randomUUID() }), /assigned station brief has changed/);
   assert.equal(readFileSync(join(station, "file.txt"), "utf8"), "main\n");
 });
 
