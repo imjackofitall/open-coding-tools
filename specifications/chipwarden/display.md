@@ -28,7 +28,7 @@ author:
 | **Chat** | Your messages on the right. On the left: Chipwarden's replies, questions and reports, and one line for each thing it did, such as **Directed** `studio`, **Answered** `studio` or **Limits** set. |
 | **Status strip** | First row: what Chipwarden is doing (**Ready**, **Working**, **Needs you**), **Outer-loop supervisor**, then live cooks across this account's kitchens against the machine limit, such as `5 of 6`. Second row: context used and the model. |
 
-A live cook is working when its heartbeat is under 10 minutes old, and quiet when it isn't. A stopped cook is one Chiperus parked: its process has stopped and it still holds its station. Live cooks count against the limits; stopped ones don't.
+A live cook is working when its heartbeat is under 10 minutes old, and quiet when it isn't. A parked cook is one Chiperus stopped at a safe point. Its process has stopped, and it still holds its card and station. Live cooks count against the limits. Parked ones don't.
 
 ```requirements
 story: As the chef, I want to see at a glance how the whole machine is doing, so that I only open a kitchen when something needs me.
@@ -42,7 +42,7 @@ Chipolata's `/status`, `/auth`, `/help` and `/quit` work the same here. Quitting
 
 | Level | Input | Result |
 |---|---|---|
-| 1 | `/kitchens` | One row per kitchen: on or off, working, quiet and stopped cooks, its cook limit, any missing settings, and when its records were last read in full. |
+| 1 | `/kitchens` | One row per kitchen: on or off, working, quiet and parked cooks, its cook limit, any missing settings, and when its records were last read in full. |
 | 1 | `/order KITCHEN …` | Set the kitchens' order, most important first. This is the chef's own setting; the model cannot change it. |
 | 2 | `/kitchen NAME off`; `/kitchen NAME on` | Switch a kitchen, as in [Chiperus's pane](../chiperus/display.md#commands). macOS asks for the chef's key. |
 | 2 | `/drift [KITCHEN]` | The drift signs for one kitchen or all, with their evidence and, from level 3, any open direction. |

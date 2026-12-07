@@ -4,7 +4,7 @@ summary: The chef approves the outcome and grants checkout authority. Chiperus c
 swipe: Authority
 type: contract
 status: partial
-availability: Owner preview and verification can bind signed scope for a managed project. Installed admission, launch and landing paths do not yet consume that decision.
+availability: The chef's preview and verification can bind signed scope for a managed project. Installed admission, launch and landing paths do not yet consume that decision.
 order: 44
 related:
   - spec-to-cards.md
@@ -19,29 +19,29 @@ author:
 
 ## What the chef ==grants==
 
-The chef makes two decisions. One authenticated action can record both:
+The chef makes two decisions. One authenticated action can record both.
 
-- **Checkout grant:** Register the project, code and private plans locations, allowed refs, write actions and check authority, in the managed-project binding set out in [kitchen identity](../jstack/plans.md#kitchen-identity). The grant names a commit; jstack only runs checks saved in the project's `jstack-checks.json` at that commit. A revoked grant stops new writes and landing.
-- **Outcome approval:** Bind the project and the approved requirements to their text at a pinned specification revision. A new or changed outcome needs explicit approval. A heading move or unrelated commit does not revoke an unchanged approval.
+- **Checkout grant.** It registers the project in the managed-project binding that [kitchen identity](../jstack/plans.md#kitchen-identity) sets out. The binding holds the code and private plans locations, the allowed refs, the write actions and the check authority. The grant names a commit. jstack runs only the checks saved in the project's `jstack-checks.json` at that commit. The grant also says whether [Detective Chip's investigator checks](../detective-chip/architecture.md#what-she-may-touch) may run. If they may, they run only in scratch worktrees. A revoked grant stops new writes and landing.
+- **Outcome approval.** It binds the project and the approved requirements to their text at a pinned spec revision. A new or changed outcome needs the chef's explicit approval. A moved heading or an unrelated commit does not revoke an unchanged approval.
 
-Neither decision alone admits work. A spec commit, prompt, card note or menu does not confer authority. jstack checks both decisions against current state on every managed route that writes live work, assigns a cook or lands code. Draft planning may proceed under a planning-only grant.
+Neither decision alone admits work. A spec commit, prompt, card note or menu gives no authority. jstack checks both decisions against the current records on every managed route that writes live work, assigns a cook or lands code. Draft planning may go ahead under a planning-only grant.
 
-The [owner preview](../../jstack/executive-chef/spec-card-owner.ts) shows the full integration branch ref, literal repository-relative paths, permitted actions and pinned check revision before signing a managed grant. The check revision names a full commit on the integration branch, not a command supplied by [Chiperus](README.md). The one-card pilot lacks managed scope and cannot authorise managed dispatch.
+Before the chef signs a managed grant, the [chef's preview](../../jstack/executive-chef/spec-card-owner.ts) shows the full integration ref, the literal repository-relative paths, the permitted actions and the pinned check revision. The check revision names a full commit on the integration ref, not a command that [Chiperus](README.md) supplies. The one-card pilot has no managed scope, so it cannot authorise managed dispatch.
 
-The installed host must choose the project from a trusted registration, pin the checkout and owner, and use a controlled execution environment. Reading private records requires owner authentication and a signed checkout binding, but not approval of an outcome. Use the two decisions together for managed work; never treat routing as permission to write.
+The installed host must choose the project from a trusted registration. It must pin the checkout and the chef, and use a controlled execution environment. Reading private records needs the chef's authentication and a signed managed-project binding, but no outcome approval. Managed work needs both decisions together. Routing is never permission to write.
 
 ## What Chiperus can ==request==
 
 | Request | Limit |
 |---|---|
-| Save a draft menu | Write planning records only. No live cards or cook launches. |
-| Apply the scoped plan | Use the [spec-to-card workflow](spec-to-cards.md) to write only uncovered work. There is [no separate menu approval](decisions/0001-no-menu-approval.md). |
-| Assign or request review | Use the admitted outcome, eligible card, accepted brief and checks, and available attempt budget. Enforce this on every managed launch, including `--serves`. Do not rewrite an active brief. The reviewing cook must not have worked on the candidate. |
-| Request local landing | Name the exact reviewed candidate. [jstack](../jstack/README.md) checks the grant and evidence at landing. No push, tag, release or waiver of a check. |
-| Prepare a release | Gather the exact commit, its checks and the release notes, then ask the chef to publish. Preparing never pushes, tags or releases. |
+| Save a draft menu | Writes planning records only. It writes no live cards and launches no cooks. |
+| Apply the scoped plan | Uses the [spec-to-card workflow](spec-to-cards.md) to write only uncovered work. There is [no separate menu approval](decisions/0001-no-menu-approval.md). |
+| Assign or request review | Needs the admitted outcome, an eligible card, an accepted brief and checks, and repair budget left. jstack enforces this on every managed launch, including `--serves`. An active brief is never rewritten. The reviewing cook must not have worked on the candidate. |
+| Request local landing | Names the exact reviewed candidate. [jstack](../jstack/README.md) checks the grant and evidence at landing. It never pushes, tags, releases or waives a check. |
+| Prepare a release | Gathers the exact commit, its checks and the release notes, then asks the chef to publish. Preparing never pushes, tags or releases. |
 
-Chiperus requests these actions without direct write access to protected state or an owner credential. The registered writer checks the request on current records and refuses a stale approval, revoked grant or project mismatch without a write.
+Chiperus asks for these actions. It has no direct write access to protected state and no credential of the chef's. jstack checks each request against the current records. It refuses a stale approval, a revoked grant or a project mismatch, and writes nothing.
 
 ## What stays with the ==chef==
 
-A new outcome, wider permissions or check authority, and publication stay with the chef. Chiperus may archive and merge cards; each shows in the board's History, and the chef can undo it. Chiperus chooses implementation and checks within the grant; it cannot widen either decision. [Dog Pen](../dog-pen/README.md) runs processes; [Chipwarden](../chipwarden/README.md) sets priorities across projects. Neither supplies the chef's approval.
+A new outcome, wider permissions or check authority, and publishing stay with the chef. Chiperus may archive and merge cards. Each such change shows in the board's History, and the chef can undo it. Chiperus chooses the implementation and checks within the grant. It cannot widen either decision. [Dog Pen](../dog-pen/README.md) runs processes. [Chipwarden](../chipwarden/README.md) sets priorities across kitchens. Neither gives the chef's approval.

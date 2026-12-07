@@ -1,6 +1,6 @@
 ---
 title: Architecture
-summary: Chipwarden is Chipolata run in its outer-loop supervisor mode, once per owner account. How it finds kitchens, proves who it is, wakes, directs each Chiperus and shares the machine's cooks.
+summary: Chipwarden is Chipolata run in its outer-loop supervisor mode, once per owner account. This page covers how it finds kitchens, proves who it is, wakes, directs each Chiperus and shares the machine's cooks.
 swipe: Architecture
 type: contract
 status: specified
@@ -21,22 +21,22 @@ author:
 
 ## One per owner ==account==
 
-Chipwarden is [Chipolata](../chipolata/README.md) started in its outer-loop supervisor mode. Like [Chiperus](../chiperus/architecture.md#one-program-three-modes), it shares Chipolata's pane, model connection, grant checks, refusals and session journal, and differs in what it looks after, which tools its model gets and what its grant allows.
+Chipwarden is [Chipolata](../chipolata/README.md) run in its outer-loop supervisor mode. Like [Chiperus](../chiperus/architecture.md#one-program-three-modes), it shares Chipolata's pane, model connection, grant checks, refusals and session journal. It differs in what it looks after, which tools its model gets and what its grant allows.
 
 | Mode | Looks after | Its grant |
 |---|---|---|
 | Executive chef | One kitchen | The kitchen's checkout grant and outcome approvals |
-| Outer-loop supervisor | Every kitchen the chef has bound, on this owner account | Read every kitchen's records; write only directions and cook limits to them |
+| Outer-loop supervisor | Every kitchen the chef has bound, on this owner account | Read every kitchen's records, and write only directions and cook limits to them |
 
-There is one Chipwarden per owner account on the machine. It keeps its state, its journal, trail, settings and the chef's kitchen order, in `~/Library/Application Support/jstack/chipwarden/`, and holds an exclusive lock on that folder while it runs; a second start is refused. Until [Dog Pen](../dog-pen/README.md) can host a long-running session, the chef starts it in a Nodeterm pane, and that pane is its Chat. Dog Pen's `submit` isn't used to start it: it admits one run per operation and serialises only Chiperus runs, so it neither keeps Chipwarden running nor stops a second one.
+There is one Chipwarden per owner account on the machine. It keeps its state in `~/Library/Application Support/jstack/chipwarden/`. Its state is its journal, its trail, its settings and the chef's kitchen order. While it runs, it holds an exclusive lock on that folder. A second start is refused. Until [Dog Pen](../dog-pen/README.md) can host a long-running session, the chef starts it in a Nodeterm pane, and that pane is its Chat. Dog Pen's `submit` isn't used to start it. `submit` admits one run per operation and serialises only Chiperus runs. So it would not keep Chipwarden running, and would not stop a second one.
 
 When Chipwarden is stopped, the cook limits it last wrote stay in force, and every kitchen keeps working within them.
 
 ## Which kitchens it ==looks after==
 
-A kitchen is a project with a signed managed-project binding: the chef's record that ties a code checkout to its private plans, its project name and its integration branch. A kitchen's ID is its binding's checkout identity and project name; its name is the project name. jstack refuses a second binding with a name already in use, so names are unique. jstack's launcher approval only says where a checkout is, and Dog Pen's registration only says how to start a process; neither makes a checkout a kitchen. A project registered only for planning has no cooks, so Chipwarden doesn't look after it.
+A kitchen is a project with a signed managed-project binding. The binding is the chef's record that ties a code checkout to its private plans, its namespace and its integration ref. A kitchen's ID is its binding's code identity and namespace. Its name is its namespace. jstack refuses a second binding with a name already in use, so names are unique. jstack's launcher approval only says where a checkout is. Dog Pen's registration only says how to start a process. Neither makes a checkout a kitchen. A project registered only for planning has no cooks, so Chipwarden doesn't look after it.
 
-When the chef signs a binding, jstack also writes an entry for it in the account's kitchen index, `~/Library/Application Support/jstack/kitchens/`, pointing at the signed record in the checkout. That write is where jstack enforces unique names, and the index is the one list of kitchens. Chipwarden watches the index, so a new kitchen is picked up as soon as it is bound. When the chef revokes a binding, jstack writes the revocation to the index and, in the same write, closes that kitchen's open directions as `withdrawn`. Any Chipwarden read or write that jstack receives after the revocation is written is refused; one already answered or written stands.
+When the chef signs a binding, jstack also writes an entry for it in the account's kitchen index, `~/Library/Application Support/jstack/kitchens/`. The entry points at the signed record in the checkout. jstack enforces unique names in that write, and the index is the one list of kitchens. Chipwarden watches the index, so it picks up a new kitchen as soon as it is bound. When the chef revokes a binding, jstack writes the revocation to the index. In the same write, it closes that kitchen's open directions as `withdrawn`. jstack refuses any Chipwarden read or write that it receives after the revocation is written. A read already answered, or a write already made, stands.
 
 ```requirements
 story: As the chef, I want Chipwarden to look after exactly the kitchens I bound, so that it never reaches into a checkout I didn't hand over.
@@ -46,16 +46,16 @@ items:
 
 ## Who it ==is==
 
-jstack must know that a read, direction or cook limit came from Chipwarden, and that an answer came from that kitchen's Chiperus. Each gets an actor grant, as the managed reviewer does today: a record the chef signs that names the role, the grant generation and the actor's public key. Chipwarden's grant is signed with the chef's key, the same key that signs every binding, and is kept in jstack's grants folder for the account, with its current generation. It covers every kitchen in the index signed with that key, so binding a new kitchen needs no new grant. Each Chiperus's grant also names its kitchen, and is kept with that kitchen's binding. Revoking or replacing a grant raises its generation, and jstack then refuses the old one.
+jstack must know that a read, direction or cook limit came from Chipwarden, and that an answer came from that kitchen's Chiperus. Each of them gets an actor grant, as the managed reviewing cook does today. An actor grant is a record the chef signs that names the role, the grant generation and the actor's public key. The chef signs Chipwarden's grant with the chef's key, the same key that signs every binding. jstack keeps that grant in its grants folder for the account, with its current generation. The grant covers every kitchen in the index signed with that key, so binding a new kitchen needs no new grant. Each Chiperus's grant also names its kitchen, and is kept with that kitchen's binding. Revoking or replacing a grant raises its generation, and jstack then refuses the old one.
 
-The actor's private key is loaded by the Chipolata process at launch and is never shown to the model. Every request Chipwarden or Chiperus makes to jstack, reads included, carries the actor's signature over the request and the current time. jstack checks the chef's signature on the grant, the actor's signature on the request, the role, the kitchen, the grant generation and that the time is within a minute, and refuses anything that fails one of them.
+The Chipolata process loads the actor's private key at launch and never shows it to the model. Every request Chipwarden or Chiperus makes to jstack, reads included, carries the actor's signature over the request and the current time. jstack checks the chef's signature on the grant, the actor's signature on the request, the role, the kitchen and the grant generation. It also checks that the time is within a minute. It refuses anything that fails one of these checks.
 
 ## Every tool call is ==checked==
 
 Chipwarden's model never acts directly. Every tool call is checked against its grant before anything happens.
 
-- **Reads.** It reads each kitchen's menus, cards, stations, leases, line check, trail and event log through one jstack route, by kitchen ID. jstack resolves the checkout and plans from the binding, as in [kitchen identity](../jstack/plans.md#kitchen-identity). When only part of a kitchen can be read, the result names the parts and why.
-- **Writes to kitchens.** Only two: a direction to a kitchen's Chiperus, and the cook limits.
+- **Reads.** It reads each kitchen's menus, cards, stations, leases, line check, trail and event log through one jstack route, by kitchen ID. jstack resolves the checkout and plans from the binding, as in [kitchen identity](../jstack/plans.md#kitchen-identity). When only part of a kitchen can be read, the result names the parts it couldn't read, and why.
+- **Writes to kitchens.** It makes only two: a direction to a kitchen's Chiperus, and the cook limits.
 - **Its own records.** It writes its own trail, journal and notification records, as Chiperus does.
 
 It has no shell. File reads name a kitchen and stay inside that kitchen's checkout.
@@ -68,9 +68,9 @@ items:
 
 ## What ==wakes== it
 
-jstack appends every hand-in, gate result, verdict, landing, lease change, park result, refused replacement, card or menu change, kitchen switch and direction event to the kitchen's event log. Each event also carries the time it was written. Each log has an epoch ID that changes whenever the log is reset, so an event is identified by its epoch and sequence number. Beside each log jstack keeps a notice file holding only the epoch and latest sequence number, updated after each append, which the owner account can watch for changes. The events themselves are read through the authorised route.
+jstack appends every hand-in, gate result, verdict, landing, lease change, park result, refused replacement, card or menu change, kitchen switch and direction event to the kitchen's event log. Each event also carries the time it was written. Each log has an epoch ID that changes whenever the log is reset. An event is known by its epoch and sequence number. Beside each log, jstack keeps a notice file that holds only the epoch and the latest sequence number. jstack updates it after each append. It also keeps a copy of the notice file in that kitchen's folder of the kitchen index. Chipwarden watches that copy for changes. Chipwarden reads the events themselves through jstack's kitchen events route.
 
-Chipwarden watches every kitchen's notice file. On start, and when it picks up a new kitchen, it reads that kitchen's log from its saved sequence number, then starts watching, then reads once more, so nothing written in between is missed. If a log's epoch changes, it reads the log again from the start and skips any event it has already handled, by its operation and step. Its 30-minute timer reads every kitchen's log as well, so an event whose notice was never written is still found. It saves a kitchen's sequence number once the decision that event led to has its result row. For a direction, `given` is that result.
+Chipwarden watches every kitchen's notice file. On start, and when it picks up a new kitchen, it reads that kitchen's log from its saved sequence number. It then starts watching and reads once more, so it misses nothing written in between. If a log's epoch changes, it reads the log again from the start. It skips any event it has already handled, which it knows by the event's operation and step. Its 30-minute timer also reads every kitchen's log, so it still finds an event whose notice was never written. It saves a kitchen's sequence number once the decision that the event led to has its result row. For a direction, `given` is that result.
 
 | Event | What it does |
 |---|---|
@@ -81,9 +81,9 @@ Chipwarden watches every kitchen's notice file. On start, and when it picks up a
 | The chef writes in its pane | Answers, or acts on it |
 | 30 minutes since a kitchen was last checked | Checks that kitchen |
 
-Each kitchen has its own 30-minute timer, so a busy kitchen never delays the check on a quiet one. A check that couldn't read some of the evidence, or that lacks the history a sign needs, is marked incomplete. It reports no sign that the missing evidence would decide, and the kitchen shows as stale until a full check succeeds.
+Each kitchen has its own 30-minute timer, so a busy kitchen never delays the check on another. A check that couldn't read some of the evidence, or that lacks the history a sign needs, is marked incomplete. It reports no sign that the missing evidence would decide. The kitchen shows as stale until a full check succeeds.
 
-Every decision is written to its trail twice, under one operation ID: once as planned and once with its result. On restart Chipwarden looks each planned operation up in jstack by its ID, records its result or decides afresh, and restores its open directions from the logs. It never waits for an answer before reading on.
+Chipwarden writes every decision to its trail twice, under one operation ID, once as planned and once with its result. On restart, Chipwarden looks each planned operation up in jstack by its ID, and either records its result or decides afresh. It restores its open directions from the logs. It never waits for an answer before reading on.
 
 ```requirements
 story: As the chef, I want Chipwarden to notice a change in any kitchen without being asked, so that a kitchen going wrong gets attention while I'm away.
@@ -94,13 +94,13 @@ items:
 
 ## ==Directions==
 
-A direction is how Chipwarden tells a kitchen's Chiperus to fix a drift sign. It says which sign, with its evidence, and what to do in plain words. It is done when the sign is gone. Directions only fix drift. They never reorder a kitchen's cards; Chiperus owns its plan, and the order across kitchens is set through cook limits.
+A direction is how Chipwarden tells a kitchen's Chiperus to fix a drift sign. It says which sign, with its evidence, and what to do, in plain words. It is done when the sign is gone. Directions only fix drift. They never reorder a kitchen's cards. Chiperus owns its plan, and Chipwarden sets the order across kitchens through cook limits.
 
 Each direction has a direction ID. Each event about it carries that ID and the operation ID of the write that made it.
 
 1. Chipwarden gives it with `direct`. jstack writes a `given` event.
 2. Chiperus answers `working` when it starts. This is not final.
-3. Chiperus answers `done` or `refused`, with a reason, or Chipwarden withdraws it. The first of these is final, and it is the final event of the `direct` operation. jstack serialises writes to a direction, so of two arriving together, the first wins and the second is refused. A retry of the write that won returns its first result.
+3. Chiperus answers `done` or `refused`, with a reason, or Chipwarden withdraws it. Whichever comes first is final. It is the final event of the `direct` operation. jstack serialises writes to a direction. Of two writes that arrive together, the first wins and jstack refuses the second. A retry of the write that won returns its first result.
 
 Chipwarden tells the chef once, with the sign, the direction and any answer, when:
 
@@ -109,7 +109,7 @@ Chipwarden tells the chef once, with the sign, the direction and any answer, whe
 - it was refused
 - it was answered `done` and the sign is still there at the next check
 
-After that, Chipwarden gives no new direction for the same sign until the sign has been seen gone, or the chef has answered the escalation. The chef's answer is a `chef` row in Chipwarden's trail, so a restart knows it was given. A sign that comes back after being seen gone is a new one.
+After that, Chipwarden gives no new direction for the same sign until the sign has been seen gone or the chef has answered. The chef's answer is a `chef` row in Chipwarden's trail, so after a restart Chipwarden knows the answer was given. A sign that comes back after being seen gone is a new one.
 
 Chipwarden keeps at most one open direction per sign per kitchen, and never repeats one that is open.
 
@@ -122,24 +122,25 @@ items:
 
 ## Sharing ==cooks==
 
-The machine limit is one number per owner account, in Chipwarden's settings. jstack keeps the account's cook count in one file under `~/Library/Application Support/jstack/`, changed only under its lock.
+The machine limit is one number per owner account, in Chipwarden's settings. jstack keeps the account's cook slots in one file under `~/Library/Application Support/jstack/`. The cook slots are the account's live cooks and open reservations. jstack changes that file only under the cook slots lock.
 
-**A live cook** is any cook with a launch record in a kitchen of this account whose process isn't confirmed stopped, whatever its runtime, whether it is starting, working or quiet, whether it still holds its lease, and whether its kitchen is on, off or revoked. Every route that starts a cook writes its launch record: Dog Pen's `cook`, `open-cook` and jstack's `launch`.
+**A live cook** is any cook with a launch record in a kitchen of this account whose process isn't confirmed stopped. It counts whatever its runtime, whether it is starting, working or quiet, whether it still holds its lease, and whether its kitchen is on, off or revoked. Every route that starts a cook writes its launch record: Dog Pen's `cook`, `open-cook` and jstack's `launch`.
 
 **What a kitchen can use** is its live cooks, plus one for each:
 
 - slice of an admitted card with no live cook, whose `dependsOn` cards are all Done, and whose station isn't dirty or unresolved
 - candidate that passed the gates and waits for a reviewing cook
 - repair requested and not yet started
+- investigation due or asked for and not yet running
 
-**Who gets them.** The capacity to share is the machine limit, less the live cooks of kitchens that are off or revoked. For a kitchen whose last check was incomplete, Chipwarden keeps the last use it read in full, and never lowers its limit on missing data. Chipwarden shares it between the kitchens that are on, in the chef's order:
+**Who gets them.** The capacity to share is the machine limit, less the live cooks of kitchens that are off or revoked. For a kitchen whose last check was incomplete, Chipwarden keeps the last use it read in full, and never lowers that kitchen's limit on missing data. Chipwarden shares the capacity between the kitchens that are on, in the chef's order:
 
 1. Each kitchen that can use a cook gets one, in order, while any remain.
 2. The rest go to kitchens in order, each up to what it can use.
 
-This is a fixed rule: the same order, limit and use always give the same limits. Chipwarden writes the limits for every kitchen that is on as one record. jstack gives an off kitchen a limit of zero itself, as part of the switch, whether Chipwarden is running or not. A kitchen switched back on gets the number in its `kitchen.config` from jstack, as part of the switch, until Chipwarden's next sharing, which the switch triggers. The machine limit still applies.
+This is a fixed rule. The same order, machine limit and use always give the same limits. Chipwarden writes the limits for every kitchen that is on as one record. When a kitchen is switched off, jstack itself sets its limit to zero as part of the switch, whether Chipwarden is running or not. When a kitchen is switched back on, jstack sets its limit to the number in its `kitchen.config`, as part of the switch. That number holds until Chipwarden next shares the cooks, which the switch triggers. The machine limit still applies.
 
-**Launching.** A launch first reserves a slot, then starts the cook. jstack reserves under its lock only if the reservation keeps both the kitchen and the account within their limits, counting every live cook and every open reservation. The slot becomes the live cook once its process is confirmed started. A launch that fails gives its slot back. A reservation not confirmed started within two minutes is released, and one whose launch didn't survive a reboot is retired without a cook, as Dog Pen retires an unconfirmed spawn. A reservation can't be confirmed once its kitchen is off or revoked, or once the live count is over either limit; jstack releases it instead. Lowering a limit stops no cook: running cooks finish their slices, and no new slot is reserved until the live count is under both limits.
+**Launching.** A launch first reserves a slot, then starts the cook. Under the cook slots lock, jstack reserves a slot only if the reservation keeps both the kitchen and the account within their limits. It counts every live cook and every open reservation. The slot becomes the live cook once its process is confirmed started. A launch that fails gives its slot back. jstack releases a reservation that is not confirmed started within two minutes. jstack retires a reservation whose launch didn't survive a reboot, and starts no cook for it. Dog Pen retires an unconfirmed spawn the same way. A reservation can't be confirmed once its kitchen is off or revoked, or once the live count is over either limit. jstack releases it instead. Lowering a limit stops no cook. Running cooks finish their slices. jstack reserves no new slot until the live count is under both limits.
 
 ```requirements
 story: As the chef, I want the machine's cooks to go where they matter most, so that my most important kitchen moves fastest without overloading the Mac.

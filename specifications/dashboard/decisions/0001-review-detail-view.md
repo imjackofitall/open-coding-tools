@@ -1,6 +1,6 @@
 ---
 title: Review detail view
-summary: Whether the display shows a candidate's review detail itself, or links to Dagu's run view.
+summary: The display shows a candidate's review detail itself, with each run's logs and downloads from jstack's records.
 swipe: Review
 type: decision
 status: proposed
@@ -16,12 +16,12 @@ author:
 
 ## The ==question==
 
-A card in [review](../../jstack/architecture.md#review-and-land) needs its pinned diff, findings, checks, disposition and landed commit in view, plus the run's logs and downloads. Should the display build that view itself?
+A card in [review](../../jstack/architecture.md#review-and-land) needs its pinned diff, findings, checks, verdict and landed commit in view, plus the run's logs and downloads. Should the display build that view itself?
 
 ## The ==proposal==
 
-Show the candidate's summary on its card, and link to the owning run view for logs and downloads. Trial [Dagu](https://docs.dagu.sh/overview/web-ui) as that run view.
+Show the candidate's summary on its card. Behind it, show a view of each run: gate runs, checks and verification, with their logs and downloads. The view reads from jstack's own records. jstack doesn't use Dagu, as [its decision](../../jstack/decisions/0001-dagu.md) sets out. So the display builds this view itself.
 
 ## What it ==must not== become
 
-Dagu is not a second board, a cook scheduler or a source of approval. A missing build or expired run is shown as missing. A staged release bundle does not depend on how long Dagu keeps a run.
+The run view is not a second board, a cook scheduler or a source of approval. It only shows what jstack recorded. A run whose evidence jstack no longer keeps is shown as missing.
