@@ -1,5 +1,6 @@
 // The destination check's installation is the login account's, never one a caller names with HOME. The test makes an
-// installation under a throwaway HOME that protects a throwaway checkout, then checks that checkout under that HOME.
+// installation under a throwaway HOME that protects a throwaway checkout, then checks that checkout under that HOME,
+// with a stand-in login account (dashboard/core/account.testkit.ts) that has no installation.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -10,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { managedDestinationStatus, provisionManagedDestinations } from "./legacy-destination.ts";
 
 const MODULE = fileURLToPath(new URL("legacy-destination.ts", import.meta.url));
+const ACCOUNT = fileURLToPath(new URL("../dashboard/core/account.testkit.ts", import.meta.url));
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "legacy-destination-")));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -29,12 +31,10 @@ test("DEST-1 a HOME of the caller's choosing never supplies the destinations a l
   // Named outright, that installation protects the checkout.
   assert.equal(managedDestinationStatus(repo, installation).state, "protected");
 
-  // Under that HOME, with no installation named, the check reads the login account's and so never this one.
-  const r = spawnSync(process.execPath, ["--no-install", "--no-env-file", "-e",
+  // Under that HOME, the check reads the login account's installation, here a stand-in account with none.
+  const r = spawnSync(process.execPath, ["--no-install", "--no-env-file", "--preload", ACCOUNT, "-e",
     "const m = await import(process.argv[1]); console.log(JSON.stringify([m.managedDestinationStatus(process.argv[2]).state, m.legacyLandingRefusal(process.argv[2], 'S1')]))",
-    MODULE, repo], { env: { HOME: home, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+    MODULE, repo], { env: { HOME: home, JSTACK_ACCOUNT_STAND_IN: path.join(tmp, "account"), PATH: "/usr/bin:/bin" }, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  const [state, refusal] = JSON.parse(r.stdout) as [string, string];
-  assert.notEqual(state, "protected");
-  assert.doesNotMatch(refusal, /cannot write managed/);
+  assert.deepEqual(JSON.parse(r.stdout), ["unmanaged", ""]);
 });

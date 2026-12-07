@@ -19,6 +19,9 @@ const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 const OPEN_COOK = fileURLToPath(new URL("../executive-chef/open-cook.ts", import.meta.url));
 const HOOKS = fileURLToPath(new URL("../git-hooks", import.meta.url));
+// The loop's stand-in launcher sits in its throwaway HOME; this preload makes that HOME the login account's for the
+// loop's own Bun processes, since jstack reads the account from its user record (DEST-1).
+const ACCOUNT = fileURLToPath(new URL("../dashboard/core/account.testkit.ts", import.meta.url));
 const SLICE = "LOOP1";
 const ANSWER = "answer.txt";
 const AREA = "Loop";
@@ -155,9 +158,9 @@ function kitchen(t: TestContext) {
   fs.mkdirSync(path.dirname(shim), { recursive: true });
   fs.writeFileSync(shim, nodeterm(launcher));
 
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, E2E_BUN: process.execPath, E2E_JSTACK: JSTACK };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, JSTACK_ACCOUNT_STAND_IN: home, E2E_BUN: process.execPath, E2E_JSTACK: JSTACK };
   delete env.NODETERM_NODE_ID;
-  const run = (file: string, args: string[], extra: Record<string, string> = {}) => spawnSync(process.execPath, [file, ...args], { cwd: k, encoding: "utf8", env: { ...env, ...extra } });
+  const run = (file: string, args: string[], extra: Record<string, string> = {}) => spawnSync(process.execPath, ["--preload", ACCOUNT, file, ...args], { cwd: k, encoding: "utf8", env: { ...env, ...extra } });
   /** A jstack verb's envelope, its exit checked against the process's. */
   const jstack = (...args: string[]) => {
     const r = run(JSTACK, [...args, "--json"]);

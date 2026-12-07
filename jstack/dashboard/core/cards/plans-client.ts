@@ -6,8 +6,8 @@
 import { spawn } from "node:child_process";
 import { createPrivateKey, randomUUID, sign } from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { installedLauncher } from "../account.ts";
 import { OWNER_HEADER } from "../writes.ts";
 import { parseCard, type Card } from "./card.ts";
 import { byArea } from "./deck.ts";
@@ -136,8 +136,7 @@ export type Broker = (root: string, signed: string) => Promise<BrokerAnswer>;
 export const installedBroker: Broker = (root, signed) =>
   // The dashboard's TypeScript library predates Promise.withResolvers.
   new Promise<BrokerAnswer>((resolve, reject) => {
-    const exe = path.join(os.homedir(), "Library", "Application Support", "jstack", "bin", "jstack");
-    const child = spawn(exe, ["plans", "write", "--signed", "-", "--json"], { cwd: root, stdio: ["pipe", "pipe", "inherit"] });
+    const child = spawn(installedLauncher(), ["plans", "write", "--signed", "-", "--json"], { cwd: root, stdio: ["pipe", "pipe", "inherit"] });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.on("error", reject);

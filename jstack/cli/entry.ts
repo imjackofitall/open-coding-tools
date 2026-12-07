@@ -9,9 +9,9 @@
 // Relied on: CLI-1 jstack's scripts run through a symlinked path
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type * as Account from "../dashboard/core/account.ts";
 
 /** True when `url` (the caller's import.meta.url) is the script the runtime is running. */
 export function isMain(url: string): boolean {
@@ -41,19 +41,33 @@ export function nativeInstall(file: string): string {
   return `${file}: native tool unavailable; from the source checkout run bash jstack/harness/go/install.sh [KITCHEN_ROOT] with Go 1.27.4`;
 }
 
-export const managedJstack = path.join(os.userInfo().homedir, "Library/Application Support/jstack/bin/jstack");
+/** The display's account module (dashboard/core/account.ts), at ../dashboard in jstack and ../../dashboard in a
+ *  kitchen. Literal paths, so the installed bundle carries it inside. */
+function account(): typeof Account {
+  try {
+    return require("../dashboard/core/account.ts");
+  } catch (e) {
+    if (!(e instanceof Error && "code" in e && e.code === "MODULE_NOT_FOUND")) throw e;
+    return require("../../dashboard/core/account.ts");
+  }
+}
+
+/** The login account's jstack folder and its launcher, from the account's user record, never $HOME. */
+export const installationDir = (): string => account().installationDir();
+export const managedJstack = (): string => account().installedLauncher();
 
 /** The installed launcher is outside the checkout and runs as the login user. */
 export function ownerJstack(): string {
   if (process.platform !== "darwin") throw new Error("the managed launcher requires Docker Desktop on the Mac");
   const uid = process.getuid?.();
   if (uid === undefined || uid === 0) throw new Error("use the managed launcher as your Mac login user, not root");
-  for (let p = managedJstack; ; p = path.dirname(p)) {
+  const launcher = managedJstack();
+  for (let p = launcher; ; p = path.dirname(p)) {
     const st = fs.lstatSync(p, { throwIfNoEntry: false });
     if (!st || (st.uid !== 0 && st.uid !== uid) || (st.mode & 0o022) !== 0 ||
-        !(p === managedJstack ? st.uid === uid && st.isFile() : st.isDirectory())) {
-      throw new Error(`install your user-owned jstack launcher at ${managedJstack}`);
+        !(p === launcher ? st.uid === uid && st.isFile() : st.isDirectory())) {
+      throw new Error(`install your user-owned jstack launcher at ${launcher}`);
     }
-    if (p === "/") return managedJstack;
+    if (p === "/") return launcher;
   }
 }

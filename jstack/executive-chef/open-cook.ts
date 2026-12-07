@@ -31,7 +31,7 @@ const MENUS = ".plans/menus";
 const NAME = /^[A-Za-z0-9][\w.-]*$/;
 // jstack's own folder, or kitchen/ in a kitchen: where worker.md and craft.md sit beside executive-chef/.
 const PARTS = path.basename(fileURLToPath(new URL("..", import.meta.url)));
-const START_COMMAND = `${q(managedJstack)} launch cook`;
+const START_COMMAND = `${q(managedJstack())} launch cook`;
 const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 /** Where a cook started with no canvas writes its output, in its station: .scratch/ is git-ignored in every kitchen. */
 export const LOG = ".scratch/cook.log";
@@ -344,7 +344,7 @@ function cooks(cook: string, sent: string): Seen[] {
 function managedCook(dir: string) {
   try {
     const pid = Number(fs.readFileSync(path.join(dir, ".scratch/jstack-session.pid"), "utf8").trim());
-    return processes().find((p) => p.pid === pid && p.args.startsWith(`${managedJstack} launch cook`));
+    return processes().find((p) => p.pid === pid && p.args.startsWith(`${managedJstack()} launch cook`));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }

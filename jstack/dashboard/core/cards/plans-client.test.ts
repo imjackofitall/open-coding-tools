@@ -1,5 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { createPublicKey, verify } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ModuleDef } from "../contract.ts";
@@ -157,5 +160,30 @@ describe("the display in a bound kitchen", () => {
     const res = await post("priority", { id: "PS-3", priority: "P1" });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ ok: false, why: expect.stringMatching(/PS-3 changed/) });
+  });
+});
+
+describe("the display's broker", () => {
+  // The login account is a stand-in (../account.testkit.ts), so the test runs neither the real launcher nor HOME's.
+  it("DEST-1 the display's broker is the login account's installed launcher, whatever HOME says", () => {
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "plans-client-broker-")));
+    try {
+      const launcher = (home: string, name: string) => {
+        const bin = path.join(home, "Library/Application Support/jstack/bin");
+        fs.mkdirSync(bin, { recursive: true });
+        fs.writeFileSync(path.join(bin, "jstack"), `#!/bin/sh\ntouch "${tmp}/${name}"\necho '{"exit":0,"data":null,"errors":[]}'\n`, { mode: 0o755 });
+      };
+      launcher(path.join(tmp, "home"), "home-ran");
+      launcher(path.join(tmp, "account"), "account-ran");
+      const r = spawnSync(process.execPath, ["--no-install", "--no-env-file", "--preload", fileURLToPath(new URL("../account.testkit.ts", import.meta.url)), "-e",
+        "const m = await import(process.argv[1]); console.log(JSON.stringify(await m.installedBroker(process.argv[2], '{}')))",
+        fileURLToPath(new URL("plans-client.ts", import.meta.url)), tmp],
+        { env: { HOME: path.join(tmp, "home"), JSTACK_ACCOUNT_STAND_IN: path.join(tmp, "account"), PATH: "/usr/bin:/bin", NODE_ENV: "test" }, encoding: "utf8" });
+      expect(r.status, r.stderr).toBe(0);
+      expect(JSON.parse(r.stdout)).toEqual({ exit: 0, data: null, errors: [] });
+      expect([fs.existsSync(path.join(tmp, "account-ran")), fs.existsSync(path.join(tmp, "home-ran"))]).toEqual([true, false]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
