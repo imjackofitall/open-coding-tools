@@ -13,7 +13,7 @@ House style for every picture on the docs site and in a kitchen's display, after
 
 ## How this site draws
 
-How things connect is drawn by hand as a small scene from the kitchen. The chef's order is a ticket on a rail, jstack is a knife block, a kitchen is a stove or a little restaurant. Each is an SVG in `docs/drawings/<page>/`, written into the page at build time:
+How things connect is drawn by hand as a small scene from the kitchen. The chef's spec is a ticket on a rail, jstack is a knife block, a kitchen is a stove or a little restaurant. Each is an SVG in `docs/drawings/<page>/`, written into the page at build time:
 
 ```text
 {% drawing "drawings/jstack/pass.svg", "A caption, if the page needs one", 2 %}
@@ -23,7 +23,7 @@ The number is the step in a series. A part between `<!--from 2-->` and `<!--/fro
 
 Every colour is a class from `packages/design/css/components.css`, so light and dark come free, and the words are real text. Each role keeps its colour on every page, listed in `docs/colours.json`: the chef blue, whoever directs purple, whoever does the work tan, verification teal, skills, rules, gates and jstack pink, machinery plain paper. A label always names the thing, so colour never carries the meaning alone.
 
-![The cast: the chef in blue, the executive chef in purple, a cook in tan, a tasting in teal, a knife in pink](../../docs/drawings/jstack/cast.svg)
+![The cast: the chef in blue, the executive chef in purple, a cook in tan, a check in teal, a knife in pink](../../docs/drawings/jstack/cast.svg)
 
 | Role | Colour | For | Drawn as |
 |---|---|---|---|
@@ -31,7 +31,7 @@ Every colour is a class from `packages/design/css/components.css`, so light and 
 | `coord` | purple | who directs: the executive chef, an orchestrator, the router, a merge | the executive chef with a clipboard |
 | `upstream` | purple | pstack, on the repo maps | Lauren's cookbook |
 | `cook` | tan | who does the work: cooks, agents, a kitchen | a cook at a stove, a stove, a little restaurant |
-| `check` | teal | verification: tastings, checks, CI, the kitchen display | a tasting spoon and a tick |
+| `check` | teal | verification: gates, reviews, checks, CI, the kitchen display | a tasting spoon and a tick |
 | `knife` | pink | skills, rules, hooks, gates, playbooks, and jstack itself | a knife, the knife block |
 | none | paper | machinery, files and outputs | pots, pans, tickets, plates under a cloche |
 

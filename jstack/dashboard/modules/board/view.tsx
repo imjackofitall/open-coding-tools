@@ -1,6 +1,6 @@
 "use client";
-// The board's command bar, decision queue, lanes and one work-item dialog.
-import { Circle, CircleCheck, Eye, EyeOff, Hand, History, ListFilter, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+// The board's command bar, lanes, dependencies and one work-item dialog.
+import { ArrowLeft, Circle, CircleCheck, Eye, EyeOff, History, ListFilter, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { createContext, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -13,16 +13,16 @@ import { Age, Missing } from "../../core/ui/ui";
 import { CardAssignee } from "./card-assignee";
 import { BoardHistory } from "./board-history";
 import { CardBrief, CardDescription, CardHistory } from "./card-reading";
-import { CardFace, ColumnPicker, DecisionQueue, Menu, type More, type Move } from "./card-face";
+import { CardFace, ColumnPicker, Menu, type More, type Move } from "./card-face";
 import { ScrollPane } from "../../core/shell/scroll-pane";
 import { overviewDecision } from "./decision-route";
+import { BoardDependencies } from "./dependencies";
+import { FactoryProgressPanel } from "./factory-progress-panel";
 import {
   asksOf,
   beside,
   CHECK_WORD,
   checkState,
-  clockTime,
-  COOK_WORD,
   DEFAULT_PREFS,
   doneBlocked,
   LEGACY_PREFS_KEY,
@@ -40,7 +40,6 @@ import {
   SORTS,
   sortCards,
   typedId,
-  VERDICT_WORD,
   verificationOf,
   type VerificationRuns,
   waitingOnYou,
@@ -48,7 +47,7 @@ import {
 } from "./face";
 import type { Board } from "./index";
 import { type Change, newSince, refusal } from "./history";
-import type { Line, Part } from "./line";
+import type { Line } from "./line";
 import { menuNeedsApproval } from "./menu-lane";
 import { exactWorkId, findWorkItems, indexWork, itemHref, itemMatches, MenuTile, WorkItemHeader, WorkItemsPanel, WorkItemSlices, type WorkItem, WorkTree } from "./work-items-view";
 import "./board.css";
@@ -66,18 +65,16 @@ const NONE: Record<Status, string> = {
   review: "Nothing to check.",
   done: "Nothing done yet.",
 };
-const DECISION_GROUPS = ["Mark Done", "Sign off checks", "Review suggested checks", "Answer suggestions", "Approve ideas", "Refine or approve"];
 const FIND = "dash.board.find";
 const MENU_SCOPE = "dash.board.menu";
 const NO_MENU = "-";
+const DEPENDENCIES = itemHref("dependencies");
 /** When the chef last opened History, per browser: changes after it count as new in the top bar. */
 const HISTORY_SEEN = "dash.board.history-seen";
 /** The search filters once per burst of keys, as makersketch's does. */
 const SEARCH_MS = 150;
 /** How long a typed id waits for a longer one (PS-1, then PS-12). */
 const TYPED_MS = 800;
-/** A lane verdict older than this is history, not news. */
-const DAY = 24 * 3_600_000;
 
 const at = (hash: string) => {
   const id = /^#board\/([^/]+)$/.exec(hash)?.[1];
@@ -89,14 +86,15 @@ const at = (hash: string) => {
   }
 };
 const plain = (e: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey">) => !(e.metaKey || e.ctrlKey || e.altKey);
+const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export default function BoardView({ section: s, write: send }: ViewProps<Board>) {
   // The selected work item lives in the hash, so a link opens it and Back closes it.
   const [open, setOpen] = useState<string | null>(null);
+  const [dependencyView, setDependencyView] = useState(false);
   const [adding, setAdding] = useState(false);
   const [stage, setStage] = useState<Status>("doing");
   const newCardButton = useRef<HTMLButtonElement>(null);
-  const [decision, setDecision] = useState(false);
   const [history, setHistory] = useState(false);
   const [historySeen, setHistorySeen] = useState(0);
   const [said, setSaid] = useState<Said>(null);
@@ -184,23 +182,31 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
       setQuery(f);
       setHistorySeen(Number(localStorage.getItem(HISTORY_SEEN)) || 0);
     } catch {}
+    let typed = "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const read = () => {
-      const next = at(location.hash);
+      const hash = location.hash;
+      const next = hash === DEPENDENCIES ? null : at(hash);
+      if (!next) setDependencyView(hash === DEPENDENCIES);
       setOpen(next);
+      if (hash === DEPENDENCIES) {
+        clearTimeout(timer);
+        typed = "";
+        setResultsOpen(false);
+        setAdding(false);
+        setHistory(false);
+      }
       if (!next) {
         parents.current = [];
         returned.current = null;
-        setDecision(false);
       } else if (!overviewDecision.current?.restore && overviewDecision.current?.id !== next && !parents.current.length) {
         delete overviewDecision.current;
       }
     };
-    let typed = "";
-    let timer: ReturnType<typeof setTimeout> | undefined;
     // In the capture phase, so the shell's keys (digits open modules, / searches them) see these as taken.
     const key = (e: globalThis.KeyboardEvent) => {
-      if (!plain(e) || inField(e.target) || (e.target as Element | null)?.closest?.("#module-nav,.drawer-toggle") || document.querySelector("dialog[open]")) return;
-      if (e.key === "/") return (e.preventDefault(), field.current?.focus());
+      if (!field.current || !plain(e) || inField(e.target) || (e.target as Element | null)?.closest?.("#module-nav,.drawer-toggle") || document.querySelector("dialog[open]")) return;
+      if (e.key === "/") return (e.preventDefault(), field.current.focus());
       if (e.key.length !== 1) return;
       clearTimeout(timer);
       if (!typed && e.key === "n") return (e.preventDefault(), setAdding(true));
@@ -235,25 +241,23 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
     inspected.current = open;
   }, [selectedId, open]);
 
-  const show = (id: string, from?: HTMLElement, atDecision = false) => {
+  const show = (id: string, from?: HTMLElement) => {
     if (!open) {
       opener.current = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
       parents.current = [];
     }
     returned.current = null;
-    setDecision(atDecision);
     location.hash = itemHref(id);
   };
   const close = () => {
     const parent = parents.current.pop();
     if (parent) {
       returned.current = open;
-      setDecision(false);
       location.hash = itemHref(parent);
     } else if (overviewDecision.current) {
       overviewDecision.current.restore = true;
       location.hash = "overview";
-    } else location.hash = "board";
+    } else location.hash = dependencyView ? DEPENDENCIES : "board";
   };
   const follow = (event: Click<HTMLElement>) => {
     if (!plain(event) || event.shiftKey) return;
@@ -328,19 +332,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   );
   const menuApprovals = menuItems.filter(menuNeedsApproval);
   const shownMenus = prefs.needs ? menuApprovals : menuItems;
-  const asks = [
-    ...menuApprovals.map((menu) => ({ id: menu.id, title: menu.title, action: "Approve implementation plan", group: "Approve implementation plans", menu, card: undefined })),
-    ...waitingOnYou(shown, runs).map((card) => {
-      const pending = asksOf(card, runs);
-      return { id: card.id, title: card.title, action: pending.map((a) => a.what).join(" · "), group: DECISION_GROUPS[pending[0]!.rank]!, card, menu: undefined };
-    }),
-  ];
-  const groups = new Map<string, typeof asks>();
-  if (prefs.view === "board") for (const item of asks) {
-    const group = groups.get(item.group);
-    if (group) group.push(item);
-    else groups.set(item.group, [item]);
-  }
+  const decisionCount = waitingOnYou(laneCards, runs).length + work.items.filter(menuNeedsApproval).length;
   const lanesShown = STATUSES.filter((st) => st !== "done" || prefs.done);
   const doneCount = cards.filter((card) => card.status === "done" && !card.archived).length +
     work.items.filter((menu) => menu.lane === "done").length;
@@ -352,12 +344,12 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const inMenuList = prefs.view === "list" ? new Set(menuList.flatMap((m) => m.cards.map((c) => c.id))) : null;
   const ordinaryList = listCards && [...listCards.values()].filter((c) => !inMenuList?.has(c.id));
   const line = s.line;
-  const live = (c: Card) => liveOf(c, line?.cooks.ok ? line.cooks.value : [], line?.plates.ok ? line.plates.value : []);
-  const face = (c: Card, tab: boolean, decision?: string) => {
+  const face = (c: Card, tab: boolean) => {
     const item = work.byId.get(c.id);
     return <CardFace key={c.id} c={c} runs={runs} parent={item?.kind === "Card" ? item.menu.id : undefined} current={c.id === selectedId}
-      tab={tab} compact={prefs.compact} live={live(c)} decision={decision} readOnly={ro}
-      onOpen={(id, from) => show(id, from, !!decision)} onMove={move} onMenu={menu} />;
+      tab={tab} compact={prefs.compact} readOnly={ro}
+      live={liveOf(c, line?.cooks.ok ? line.cooks.value : [], line?.plates.ok ? line.plates.value : [], item?.kind === "Card" ? item.slices : undefined)}
+      onOpen={show} onMove={move} onMenu={menu} />;
   };
   /** The card's More menu: copy its id or path, or (the chef's, with the owner key) archive it or bring it back. */
   const menu = async (c: Card, what: More) => {
@@ -368,7 +360,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   };
   const related = selected?.kind === "Card" && !selected.deferred ? selected : undefined;
   const card = related?.live ?? (open && !selected ? work.cardsById.get(open) : undefined);
-  const needsDecision = decision || (!!open && overviewDecision.current?.id === open && !overviewDecision.current.restore);
+  const needsDecision = !!open && overviewDecision.current?.id === open && !overviewDecision.current.restore && !parents.current.length;
   const results = useMemo(() => find.trim() ? findWorkItems(find, work) : null, [find, work]);
   const missingId = results?.length === 0 && /^[a-z][a-z0-9]*-?\d+(?:-s\d+)?$/i.test(find.trim()) ? find.trim().toUpperCase() : null;
   const none = words.length ? " for this search" : filtered ? " with these filters" : "";
@@ -376,6 +368,11 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   return (
     <ReadOnly.Provider value={ro}>
       <div className="board-viewport" ref={viewport}>
+      {dependencyView ? (
+        <div className="board-bar board-map-bar" role="toolbar" aria-label="Dependency map navigation">
+          <a className="board-tool board-map-back" href="#board"><ArrowLeft aria-hidden size={16} /> Back to Board</a>
+        </div>
+      ) : (
       <div className="board-bar" role="toolbar" aria-label="Find, filter and view the board">
         <span className="board-command-title" aria-hidden="true">Board</span>
         <form
@@ -447,6 +444,13 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
             </div>
           )}
         </form>
+        <div className="board-navigation">
+          <div className="board-layout-switch" role="group" aria-label="Board layout">
+            <button type="button" className="board-tool" aria-pressed={prefs.view === "board"} onClick={() => set({ view: "board" })}>Kanban</button>
+            <button type="button" className="board-tool" aria-pressed={prefs.view === "list"} onClick={() => set({ view: "list" })}>List</button>
+          </div>
+          <a className="board-tool board-map-link" href={DEPENDENCIES}>Dependency map</a>
+        </div>
         <BoardOptions heading={<><ListFilter aria-hidden size={16} /> Filters</>}>
           {work.items.length > 0 && <Menu label="Menu filter" value={scope} options={[
             { value: "", label: "All menus" }, ...work.items.map((m) => ({ value: m.id, label: m.id })), { value: NO_MENU, label: "No menu" },
@@ -457,7 +461,6 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
           {filtered && <button type="button" className="board-link" onClick={() => (filterMenu(""), set({ area: "", needs: false }))}>Clear filters</button>}
         </BoardOptions>
         <BoardOptions heading={<><SlidersHorizontal aria-hidden size={16} /> View</>}>
-          <Menu label="Layout" value={prefs.view} options={[{ value: "board", label: "Kanban" }, { value: "list", label: "List" }]} onChange={(view) => set({ view })} />
           <Menu<SortKey> label="Sort" value={prefs.sort} options={Object.entries(SORTS).map(([k, v]) => ({ value: k as SortKey, label: v.name }))} onChange={(sort) => set({ sort })} />
           <Toggle on={prefs.compact} onChange={(compact) => set({ compact })}>Compact</Toggle>
         </BoardOptions>
@@ -486,9 +489,16 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
           </button>
         </div>
       </div>
+      )}
       <p className={`board-said${said?.bad ? " bad" : ""}`} role="status">
         {said?.text}
       </p>
+      {dependencyView ? (
+        <BoardDependencies menus={s.ok ? s.menus : undefined} cards={work.cardsById} unavailable={s.ok ? undefined : s.why}
+          incomplete={!!s.menuProblems?.length} onOpen={show}>
+          {s.factoryProgress && <FactoryProgressPanel progress={s.factoryProgress} />}
+        </BoardDependencies>
+      ) : <>
       {s.ok && prefs.view === "board" && <div className="board-stages" role="group" aria-label="Kanban columns">
         {lanesShown.map((status) => <button key={status} type="button" className="board-tool" aria-pressed={activeStage === status} onClick={() => {
           setStage(status);
@@ -501,43 +511,14 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
           {s.ok && s.problems.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
           {s.menuProblems?.map((p) => <Missing key={p.file + p.why} file={p.file} why={p.why} />)}
           {s.verificationProblem && <Missing file={s.verificationProblem.file} why={s.verificationProblem.why} />}
-          {!s.ok ? (s.pending ? <p className="board-none">{s.why}</p> : <Missing file={s.file} why={s.why} />) : <>
-            <div className="board-kanban">
-              <section className={`board-strip${asks.length ? "" : " none"}`} aria-labelledby="board-waiting">
-                <h2 id="board-waiting"><Hand aria-hidden size={18} /> Waiting on you <span className="count">{asks.length}</span></h2>
-                {prefs.view === "board" && asks.length > 0 && (
-                  <ScrollPane className="board-decision-list" label="Pending decisions">
-                    {[...groups].map(([group, items]) => (
-                      <section key={group}>
-                        <h3>{group}</h3>
-                        <ul role="list" aria-label={group}>{items.map(({ id, title }) => (
-                          <li key={id}>
-                            <a href={itemHref(id)} aria-current={id === selectedId || undefined} onClick={(e) => {
-                              if (!plain(e) || e.shiftKey) return;
-                              e.preventDefault();
-                              show(id, e.currentTarget, true);
-                            }}>
-                              <span className="board-title">{title}</span><span className="board-decision-id">{id}</span>
-                            </a>
-                          </li>
-                        ))}</ul>
-                      </section>
-                    ))}
-                  </ScrollPane>
-                )}
-                <DecisionQueue items={asks}>{(item) => item.card ? face(item.card, true, item.action) : item.menu && <MenuTile item={item.menu} tab
-                  current={selectedId === item.id} decision={item.action} onOpen={(id, from) => show(id, from, true)} />}</DecisionQueue>
-              </section>
-              {prefs.view === "list" ? <div>
-                {menuList.length > 0 && <WorkTree items={menuList} current={selectedId ?? null} searching={words.length > 0}
-                  openMenu={show} cardFace={(id) => {
-                    const c = listCards?.get(id);
-                    const item = work.byId.get(id);
-                    return c ? face(c, true) : item?.kind === "Card" && item.live && !item.deferred ? null : undefined;
-                  }} />}
-                {ordinaryList?.length ? <ul className="board-card-list">{ordinaryList.map((c) => face(c, true))}</ul> : null}
-                {!menuList.length && !ordinaryList?.length && <p className="board-none">No work items{none}.</p>}
-              </div> : (
+          {s.ok && <p className="board-decisions"><a href="#overview">Overview decisions <span className="count">{decisionCount}</span></a></p>}
+          {!s.ok ? (s.pending ? <p className="board-none">{s.why}</p> : <Missing file={s.file} why={s.why} />) :
+              prefs.view === "list" ? (
+                menuList.length || ordinaryList?.length ?
+                  <WorkTree items={menuList} current={open} searching={words.length > 0}
+                    visibleCards={listCards ?? undefined} ordinary={ordinaryList ?? undefined} onOpen={show} />
+                  : <p className="board-none">No work items{none}.</p>
+              ) : (
                 <div className="board-lanes" ref={lanes}>
                   {lanesShown.map((st) => {
                     const here = shown.filter((c) => c.status === st);
@@ -555,14 +536,12 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
                   })}
                 </div>
               )}
-            </div>
-            {line && <details className="board-kitchen-disclosure"><summary>Work in progress</summary><Kitchen line={line} at={s.at} work={work.byId} /></details>}
-          </>}
           </div>
         </div>
       </ScrollPane>
+      </>}
       </div>
-      {adding && !ro && (
+      {!dependencyView && adding && !ro && (
         <NewIdea
           areas={areas}
           write={write}
@@ -582,7 +561,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
         related={related && <WorkItemSlices item={related} line={line} />} /> :
         selected && <WorkDialog key={selected.id} item={selected} line={line} back={parents.current.length > 0}
           returnTo={returned.current ?? undefined} decision={needsDecision} onFollow={follow} onClose={close} />}
-      {history && <HistorySheet changes={s.history} cards={s.ok ? s.cards : []} write={write} onClose={() => setHistory(false)} />}
+      {!dependencyView && history && <HistorySheet changes={s.history} cards={s.ok ? s.cards : []} write={write} onClose={() => setHistory(false)} />}
     </ReadOnly.Provider>
   );
 }
@@ -644,151 +623,6 @@ function Toggle({ on, onChange, children }: { on: boolean; onChange: (on: boolea
   );
 }
 
-
-
-/** The part's answer, or why it can't say: still reading, or Missing naming the file. */
-function show<T>(p: Part<T>, body: (v: T) => ReactNode) {
-  if (p.ok) return body(p.value);
-  return p.pending ? <p className="board-none">{p.why}</p> : <Missing file={p.file} why={p.why} />;
-}
-
-/** A cook or plate with no brief and no words in its records: said so, its code after, never the code alone. */
-const NO_BRIEF = "Work with no brief";
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** The activity beside the lanes: current cook stations and checks first, historical numbers on demand. */
-function Kitchen({ line: l, at, work }: { line: Line; at: number; work: ReadonlyMap<string, WorkItem> }) {
-  return (
-    <aside className="board-side sk" aria-labelledby="board-kitchen">
-      <h2 id="board-kitchen">Work in progress</h2>
-      <section aria-labelledby="board-cooks">
-        <h3 id="board-cooks">Active cooks</h3>
-        {show(l.cooks, (v) => {
-          if (!v.length) return <p className="board-none">No cook has a to-do list.</p>;
-          const busy = v.filter((c) => c.state !== "done" && c.state !== "ended");
-          const cooks = busy.filter((c) => /\d/.test(c.name));
-          const roles = busy.filter((c) => !/\d/.test(c.name));
-          const row = (c: (typeof busy)[number]) => {
-            const role = !/\d/.test(c.name);
-            const item = work.get(c.name);
-            const slice = item?.kind === "Slice" ? item : undefined;
-            const what = slice?.title ?? c.title ?? (role ? cap(c.name) : (c.doing ?? NO_BRIEF));
-            const task = c.note ?? (slice || c.title || role ? `${c.doing ?? "nothing in progress"} (${c.done} of ${c.total} done)` : `${c.done} of ${c.total} done`);
-            return (
-              <li key={c.name} className={c.state}>
-                <b className="board-cook">{slice ? <a href={itemHref(slice.id)}>{what}</a> : what}</b>
-                {slice && <span className="board-work-meta">{slice.parent.title} · {slice.phase}</span>}
-                <span className="board-doing">
-                  <span className="board-state">{cap(COOK_WORD[c.state])}</span>: {task}
-                  {c.since !== null && ` · last change ${clockTime(c.since, at)}`}
-                  {!role && ` · ${c.name}`}
-                </span>
-              </li>
-            );
-          };
-          const past = v.length - busy.length;
-          return (
-            <>
-              {cooks.length ? <ul className="board-cooks">{cooks.map(row)}</ul> : <p className="board-none">No active cook stations.</p>}
-              {(past > 0 || roles.length > 0) && <details className="board-group-line">
-                <summary>Other activity</summary>
-                {roles.length > 0 && <ul className="board-cooks">{roles.map(row)}</ul>}
-                {([["done", "Done"], ["ended", "Ended"]] as const).map(([st, name]) => {
-                  const these = v.filter((c) => c.state === st);
-                  return these.length > 0 && (
-                    <details key={st} className="board-group-line">
-                      <summary><b>{name}</b> ({these.length})</summary>
-                      <ul className="board-names">
-                        {these.map((c) => <li key={c.name}>{c.title ?? NO_BRIEF}<span className="board-code"> · {c.name}</span></li>)}
-                      </ul>
-                    </details>
-                  );
-                })}
-              </details>}
-            </>
-          );
-        })}
-      </section>
-      <section aria-labelledby="board-plates">
-        <h3 id="board-plates">Independent checks</h3>
-        {show(l.plates, (v) => {
-          if (!v.length) return <p className="board-none">No one has checked a plate yet.</p>;
-          // An unresolved check stays current while its card is underway, even after the cook stops.
-          const working = l.cooks.ok ? new Set(l.cooks.value.filter((c) => c.state !== "done" && c.state !== "ended").map((c) => c.name.toUpperCase())) : null;
-          const live = (p: (typeof v)[number]) => {
-            const item = work.get(p.slice);
-            const status = item?.kind === "Slice" ? item.parent.live?.status : undefined;
-            return status === "doing" || status === "review" || (working ? working.has(p.slice.toUpperCase()) : !!p.at && at - Date.parse(p.at) < DAY);
-          };
-          const trouble = v.filter((p) => p.verdict !== "PASS" && live(p));
-          const older = v.filter((p) => p.verdict !== "PASS" && !live(p));
-          const passed = v.filter((p) => p.verdict === "PASS");
-          // The slice and commit follow the words, small, for the reader who wants them.
-          const code = (p: (typeof v)[number]) => [p.slice, p.commit && `at ${p.commit}`].filter(Boolean).join(" ");
-          return (
-            <>
-              {trouble.length > 0 && (
-                <ul className="board-trouble">
-                  {trouble.map((p) => (
-                    <li key={p.slice}>
-                      <b>{p.title ?? NO_BRIEF}</b>
-                      <span className="board-doing">
-                        <span className="board-state">{cap(VERDICT_WORD[p.verdict])}</span> · {code(p)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {trouble.length === 0 && <p className="board-none">No check issues on active work.</p>}
-              {older.length > 0 && (
-                <details className="board-group-line">
-                  <summary>
-                    <b>Earlier trouble</b> ({older.length})
-                  </summary>
-                  <ul className="board-names">
-                    {older.map((p) => (
-                      <li key={p.slice}>
-                        {p.title ?? NO_BRIEF}: {VERDICT_WORD[p.verdict]}
-                        <span className="board-code"> · {code(p)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-              {passed.length > 0 && (
-                <details className="board-group-line">
-                  <summary>
-                    <b>Passed</b> ({passed.length})
-                  </summary>
-                  <ul className="board-names">
-                    {passed.map((p) => (
-                      <li key={p.slice}>
-                        {p.title ?? NO_BRIEF}
-                        <span className="board-code"> · {code(p)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </>
-          );
-        })}
-      </section>
-      <details className="board-group-line">
-        <summary>Today’s numbers</summary>
-        {show(l.decisions, (n) => <p><b>{n}</b> decisions today</p>)}
-        {show(l.faults, (f) => <p><b>{f.changed} of {f.logged}</b> faults today turned into kitchen changes</p>)}
-        {l.hypotheses && show(l.hypotheses, (h) => <p>Hypotheses {h.measured ? <><b>measured</b>, {h.from} to {h.to}</> : <><b>not measured</b>: only one wave so far</>}</p>)}
-        {l.hypotheses?.ok && l.hypotheses.value.measured && (
-          <table className="board-rows">
-            <thead><tr><th scope="col">Hypothesis</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
-            <tbody>{l.hypotheses.value.rows.map((r) => <tr key={r.label}><td>{r.label}</td><td>{r.before}</td><td>{r.after}</td></tr>)}</tbody>
-          </table>
-        )}
-      </details>
-    </aside>
-  );
-}
 
 // Requirement: BOARD-9 An open card keeps its whole frame in view, and a click outside closes it
 // An open card SHALL keep its frame, its id and title and its actions in view however far it scrolls: only what

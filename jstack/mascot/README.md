@@ -1,13 +1,13 @@
 # Chipolata
 
-Chipolata is jstack's dog: a black and tan dachshund who lives under the pass. Long body, short legs, black coat, tan
+Chipolata, Chip for short, is jstack's dog: a black and tan dachshund who waits where cooks hand in their work. Long body, short legs, black coat, tan
 eyebrows, muzzle, chest and paws, and ears that flop. The kitchen runs over the top of it all day.
 
 ## Who Chipolata is
 
 - Always underfoot, never in the way.
 - Smells trouble before anyone sees it. If something is burning, the nose goes up first.
-- Loyal to the chef, friendly with every cook, keeps an eye on the orders.
+- Loyal to the chef, friendly with every cook, keeps an eye on the cards.
 - Not a hero. A good dog who notices things.
 
 ## The poses
@@ -45,8 +45,7 @@ Draw new shapes inside the `ink` group and give a lone line `filter="url(#pen)"`
 
 - `*.ans`: truecolor half-blocks (`▀▄`). `cat` one to see it. Needs a terminal with 24-bit colour; where colour is off, show no dog.
 - `trotting-1` and `trotting-2` are a two-frame trot. Swap them every 200 ms or so while a cook works.
-- `status.ans`: two-row sprites facing into the pane. Sitting, four walking frames, sleeping, then the two refusal poses: ears back and a blink.
-- `ChipolataPixels.otf` and `status-pixels.ans`: the same frames with every source pixel retained. The font gives each terminal cell its own colour tile.
+- `ChipolataPixels.otf` and `status-pixels.ans` give Nodeterm the full-resolution two-row poses. Ghostty uses the same colour pixels in `status-pixels.kitty`. Both use eight walking frames; Ghostty also animates the Zs while Chip sleeps.
 
 The terminal art and both favicons come from the pixel maps in `make.ts`. Edit a map and run
 `./jstack/mascot/make.ts`.

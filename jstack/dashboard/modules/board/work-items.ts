@@ -6,7 +6,7 @@ import { ID as CARD_ID } from "../../core/cards";
 import type { CommandSpec, Ran } from "../../core/contract";
 
 export type WorkSlice = { id: string; title: string; phase: string };
-export type WorkCard = { id: string; title: string; slices: WorkSlice[] };
+export type WorkCard = { id: string; title: string; slices: WorkSlice[]; dependsOn?: string[] };
 export type WorkMenu = { id: string; title: string; summary: string; file: string; described: boolean; implementation: boolean; approved: boolean; cards: WorkCard[] };
 type Problem = { file: string; why: string };
 
@@ -60,6 +60,7 @@ const front = z.object({
     id: z.string().regex(CARD_ID).refine((id) => id === id.trim(), "must not contain surrounding whitespace"),
     title: words,
     slices: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*(?![\s\S])/), title: words, phase: words })),
+    dependsOn: z.array(z.string().regex(CARD_ID)).optional(),
   })).default([]),
 });
 const markdown = unified().use(remarkParse);

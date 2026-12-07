@@ -2,7 +2,7 @@
 <!-- What lands in your repo (N8), on "Start on your repo": jstack's knife block, in the checkout
      beside your repo, and an arrow into a folder, your repo after Prep, holding six things in two
      rows: kitchen/, dashboard/, .plans/kitchen/, kitchen.config, the gates wired in, and the one
-     commit Prep makes. The list follows prep/src/steps.js (KITCHEN and WRITES). Six parts, the
+     commit Prep makes. The list follows jstack/prep/src/steps.js (KITCHEN and WRITES). Six parts, the
      most a summary picture holds (diagrams.md, rule 4). -->
 <title>What lands in your repo</title>
 <desc>Your repo after setup, a folder. Prep brings jstack in from the open-coding-tools checkout beside it. Inside: kitchen/ with the rules, the executive chef's skill, the gates and the command line tool; dashboard/, the display; .plans/kitchen/, the board with a first card; kitchen.config; the gates wired into Claude Code and git; and one commit holding it all.</desc>

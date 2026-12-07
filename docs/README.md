@@ -13,3 +13,4 @@ bun run test:e2e        # the site in WebKit and Chromium with Playwright (gloss
 
 - A page is a Markdown file with `title`, `summary` and `order` in its frontmatter; the folder sets its section.
 - A `mermaid` block becomes an SVG at build time. A diagram Pele cannot draw fails the build.
+- Put source links in `sourceTrace` front matter. List each `spec` as a repository-relative specification path plus its `#REQ-…` ID, and `files` as the implementation paths to inspect. The build checks that the requirement and files exist, not that the code fulfils the requirement. Neither HTML nor Markdown twins publish these links.

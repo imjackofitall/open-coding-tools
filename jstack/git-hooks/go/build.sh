@@ -28,4 +28,4 @@ if [[ $version != "go version $pin "* ]]; then
 fi
 cd "$src"
 # Match the Invariants recipe: -trimpath alone leaves path-dependent linker build IDs.
-"${runner[@]}" build -trimpath -buildvcs=false -ldflags=-buildid= -o "$out" cards.go config.go main.go policy.go
+"${runner[@]}" build -trimpath -buildvcs=false -ldflags=-buildid= -o "$out" cards.go config.go destination_client.go main.go managed.go policy.go

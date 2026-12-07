@@ -81,8 +81,17 @@ function WorkTopBar({ kind }: { kind: WorkItem["kind"] }) {
   return <span className="board-work-top-bar" aria-hidden="true" style={{ backgroundColor: topBarColour[kind] }} />;
 }
 
-function ItemLink({ item, current, children }: { item: { id: string; title: string }; current?: string | null; children?: ReactNode }) {
-  return <a href={itemHref(item.id)} data-work-link={item.id} aria-current={item.id === current ? "true" : undefined}>{children ?? item.title}</a>;
+type OpenItem = (id: string, opener: HTMLElement) => void;
+
+function ItemLink({ item, current, children, onOpen }: {
+  item: { id: string; title: string }; current?: string | null; children?: ReactNode; onOpen?: OpenItem;
+}) {
+  return <a href={itemHref(item.id)} data-work-link={item.id} aria-current={item.id === current ? "true" : undefined}
+    onClick={onOpen && ((e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      onOpen(item.id, e.currentTarget);
+    })}>{children ?? item.title}</a>;
 }
 
 export function MenuTile({ item, tab, current, decision, onOpen }: {
@@ -116,48 +125,57 @@ export function MenuTile({ item, tab, current, decision, onOpen }: {
   );
 }
 
-function Branch({ item, kind, meta, status, current, initiallyOpen, face, children }: {
-  item: { id: string; title: string }; kind: WorkItem["kind"]; meta?: string; status?: string; current: string | null; initiallyOpen?: boolean; face?: ReactNode; children?: ReactNode;
+function Branch({ item, kind, status, current, initiallyOpen, card, onOpen, children }: {
+  item: { id: string; title: string }; kind: WorkItem["kind"]; status: string; current: string | null;
+  initiallyOpen?: boolean; card?: Card; onOpen?: OpenItem; children?: ReactNode;
 }) {
   const [choice, setChoice] = useState<{ current: string | null; open: boolean }>();
   const open = choice?.current === current ? choice.open : initiallyOpen ?? false;
   return (
     <li>
-      <div className={`board-tree-row${face ? " board-tree-face" : ""}`}>
-        {!face && <WorkTopBar kind={kind} />}
-        {children ? (
+      <div className="board-tree-row" data-card-kind={card?.kind}>
+        <WorkTopBar kind={kind} />
+        {children && (
           <button type="button" className="board-tree-toggle" aria-label={`Toggle children of ${item.id}`} aria-expanded={open} aria-controls={`board-children-${item.id}`} onClick={() => setChoice({ current, open: !open })}>›</button>
-        ) : <span className="board-tree-indent" aria-hidden />}
-        {face ? <ul className="board-branch-face">{face}</ul> : <>
-          <ItemLink item={item} current={current}><b>{item.title}</b><span className="board-work-meta"><code className="board-id">{item.id}</code>{meta && ` · ${meta}`}</span></ItemLink>
-          {status && <span className="board-tree-state">{status}</span>}
-        </>}
+        )}
+        <ItemLink item={item} current={current} onOpen={onOpen}>
+          <code title={item.id}>{item.id}</code>{" "}<b title={item.title}>{item.title}</b>
+        </ItemLink>
+        <span className="board-tree-state" title={status}>{status}</span>
+        {card?.agent && <span className="board-tree-assignee" title={card.agent}>{card.agent}</span>}
       </div>
       {children && <ul id={`board-children-${item.id}`} hidden={!open}>{open && children}</ul>}
     </li>
   );
 }
 
-export function WorkTree({ items, current, searching, cardFace, openMenu }: {
-  items: MenuItem[]; current: string | null; searching: boolean; cardFace?: (id: string) => ReactNode;
-  openMenu?: (id: string, opener: HTMLElement) => void;
+export function WorkTree({ items, current, searching, visibleCards, ordinary = [], onOpen }: {
+  items: MenuItem[]; current: string | null; searching: boolean; visibleCards?: ReadonlyMap<string, Card>;
+  ordinary?: readonly Card[]; onOpen?: OpenItem;
 }) {
   return (
+    <>
+    <div className="board-tree-row board-tree-heading" aria-hidden="true"><span>Work</span><span className="board-tree-state">Status</span><span className="board-tree-assignee">Assignee</span></div>
     <ul className="board-tree" aria-label="Menus, cards and slices">
-      {items.map((menu) => (
-        <Branch key={menu.id} item={menu} kind="Menu" meta={menu.cards.length ? cardsCount(menu.cards.length) : undefined} status={menuState(menu)} current={current} initiallyOpen
-          face={openMenu && <MenuTile item={menu} current={current === menu.id} tab onOpen={openMenu} />}>
-          {menu.cards.length ? menu.cards.map((card) => {
-            const face = cardFace?.(card.id);
-            if (face === null) return null;
-            return <Branch key={card.id} item={card} kind="Card" meta={slicesCount(card.slices.length)} status={cardState(card)} current={current} face={face}
+      {items.map((menu) => {
+        const children = menu.cards.filter((card) => !visibleCards || !card.live || card.deferred || visibleCards.has(card.id));
+        return <Branch key={menu.id} item={menu} kind="Menu" status={menuState(menu)} current={current} initiallyOpen onOpen={onOpen}>
+          {children.length ? children.map((card) => (
+            <Branch key={card.id} item={card} kind="Card" status={cardState(card)} current={current} card={card.live} onOpen={onOpen}
               initiallyOpen={searching || current === card.id || card.slices.some((slice) => slice.id === current)}>
-              {card.slices.length ? card.slices.map((slice) => <Branch key={slice.id} item={slice} kind="Slice" meta={slice.phase} current={current} />) : null}
-            </Branch>;
-          }) : null}
-        </Branch>
+              {card.slices.length ? card.slices.map((slice) => (
+                <Branch key={slice.id} item={slice} kind="Slice" status={slice.phase} current={current} onOpen={onOpen} />
+              )) : null}
+            </Branch>
+          )) : null}
+        </Branch>;
+      })}
+      {ordinary.map((card) => (
+        <Branch key={card.id} item={card} kind="Card" status={card.archived ? "Archived" : LANE_NAMES[card.status]}
+          current={current} card={card} onOpen={onOpen} />
       ))}
     </ul>
+    </>
   );
 }
 

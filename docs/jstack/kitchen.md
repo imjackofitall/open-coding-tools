@@ -4,7 +4,7 @@ summary: Your repo keeps its own copy of jstack, not a link to it. A copy is nev
 order: 6
 ---
 
-A repo built from jstack is a kitchen, and several kitchens built from one jstack are a restaurant group. Each runs its own executive chef with its own board, stations and trail. Towards another kitchen, an executive chef only says what landed in jstack and why. What that means over there is that kitchen's chef's call.
+A project built from jstack gets a kitchen: the way its development happens, with its own executive chef, board, stations and trail. Several kitchens built from one jstack are a restaurant group. An executive chef never talks to another kitchen; [Chipwarden](/jstack/orchestrator/#who-talks-to-whom) watches every kitchen and tells each executive chef what comes first.
 
 ## Copied, with a lock
 
@@ -22,7 +22,7 @@ Into `kitchen/` go the kitchen rules, `craft.md`, the executive chef's skill and
 
 ## A fix goes to jstack first
 
-A change to a shared part lands in jstack with its tests, and passes against every kitchen's sample data. Then each kitchen takes it with `sync`, which lists what changed. A command, display module or gate a second kitchen needs moves into jstack, and the part only one kitchen needs stays behind an adapter. A kitchen's sous chef can propose a jstack change; you approve it.
+A change to a shared part lands in jstack with its tests, and passes against every kitchen's sample data. Then each kitchen takes it with `sync`, which lists what changed. A command, display module or gate a second kitchen needs moves into jstack, and the part only one kitchen needs stays behind an adapter. [Detective Chip](/jstack/detective-chip/) can propose a jstack change as an Idea, and it goes through like any other work.
 
 {% drawing "drawings/jstack/group.svg", "", 3 %}
 
@@ -30,7 +30,7 @@ A change to a shared part lands in jstack with its tests, and passes against eve
 
 ## What stays yours
 
-`sync` never writes your kitchen's own files: `dashboard/dash.config.ts`, `dashboard/adapters/`, `dashboard/modules/<kitchen>/`, `kitchen.config`, the board under `.plans/`, and the rest of your repo. If jstack starts shipping a file you already have, `sync` refuses, and its fix line renames yours to `<file>.kitchen`. Which parts are jstack's and which are yours: [the interface reference](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/interface.md), on GitHub.
+`sync` never writes your kitchen's own files: `dashboard/dash.config.ts`, `dashboard/adapters/`, `dashboard/modules/<kitchen>/`, `kitchen.config`, [the board](/jstack/board/) under `.plans/`, and the rest of your repo. If jstack starts shipping a file you already have, `sync` refuses, and its fix line renames yours to `<file>.kitchen`. Which parts are jstack's and which are yours: [the interface reference](https://github.com/imjackofitall/open-coding-tools/blob/main/jstack/interface.md), on GitHub.
 
 ## Where it runs
 

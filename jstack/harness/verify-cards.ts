@@ -13,11 +13,11 @@ export type Check = typeof checks[number];
 type Entry = readonly [path: string, signature: string, outcome: string];
 const entryPoints: Record<Card, readonly Entry[]> = {
   prep: [
-    ["prep/prep", "prep.js", "parse Prep options and run a setup or undo"],
+    ["jstack/prep/prep", "prep.js", "parse Prep options and run a setup or undo"],
     ["package.json", "bun jstack/harness/frozen-install.ts", "install the saved workspace graph"],
-    ["prep/src/steps.js", "jstack/harness/frozen-install.ts", "install the same graph in the workshop"],
-    ["prep/src/steps.js", "kitchen/invariants/invariants", "seed source limits for a new kitchen"],
-    ["prep/src/flow.js", "workshop.docsBuild", "install only the checker when Docs is selected"],
+    ["jstack/prep/src/steps.js", "jstack/harness/frozen-install.ts", "install the same graph in the workshop"],
+    ["jstack/prep/src/steps.js", "kitchen/invariants/invariants", "seed source limits for a new kitchen"],
+    ["jstack/prep/src/flow.js", "workshop.docsBuild", "install only the checker when Docs is selected"],
   ],
   hooks: [
     ["jstack/git-hooks/pre-commit", "_gate", "check the staged tree"],
@@ -102,14 +102,14 @@ function verifyInstalledReplay(repo: string) {
 }
 
 const goProbes: Record<Card, readonly string[]> = {
-  prep: [fixture("go-prep", "verify.sh")],
+  prep: [],
   hooks: [],
   core: [],
   dashboard: [fixture("go-dashboard-run", "verify.sh"), fixture("go-dashboard-measure", "verify.sh")],
   docs: [fixture("go-docs-site", "verify.sh"), fixture("go-docs-quotes", "verify.sh")],
 };
 const packages: Record<Card, readonly string[]> = {
-  prep: [fixture("go-prep", "candidate")],
+  prep: [],
   hooks: ["jstack/git-hooks/go", "jstack/hooks/go"],
   core: ["jstack/cli/go", "jstack/executive-chef/go", "jstack/invariants/go"],
   dashboard: [fixture("go-dashboard-run", "candidate"), "jstack/dashboard/baseline/go"],

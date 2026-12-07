@@ -4,12 +4,12 @@
      stoves. Step 2 adds tasting: the plate goes through three tastings, and passed plates come
      back to the chef. Step 3 shows where they really go: the executive chef lands them on main
      and pushes it, and only the chef releases anything out the door. -->
-<!--only 1--><title>The chef's order reaches the cooks</title>
-<desc>The chef sends the order along the ticket rail to the executive chef, who holds a clipboard. The executive chef hands a brief per slice to three cooks, each at a stove: the cooks at stations.</desc><!--/only-->
-<!--only 2--><title>Plates are tasted before the chef sees them</title>
-<desc>The chef sends the order to the executive chef, who hands a brief per slice to the cooks at stations. New in this step: the cooks send the plate to three tastings, checks by agents that did not cook it, and passed plates go back to the chef.</desc><!--/only-->
-<!--only 3--><title>Passed plates land on main, and only the chef releases them</title>
-<desc>The chef sends the order to the executive chef, who hands a brief per slice to the cooks at stations, and their plates go through three tastings. New in this step: the executive chef lands each passed plate on main, a covered dish on a cake stand, and pushes main. Nothing is released or deployed until the chef sends it out the door.</desc><!--/only-->
+<!--only 1--><title>The chef's spec reaches the cooks</title>
+<desc>The chef sends the spec along the ticket rail to the executive chef, who holds a clipboard. The executive chef hands a brief per slice to three cooks, each at a stove: the cooks at stations.</desc><!--/only-->
+<!--only 2--><title>Hand-ins are checked before the chef sees them</title>
+<desc>The chef sends the spec to the executive chef, who hands a brief per slice to the cooks at stations. New in this step: the cooks hand in, the gates and a reviewing cook that did not write it check each hand-in, and passed hand-ins go back to the chef.</desc><!--/only-->
+<!--only 3--><title>Passed hand-ins land on main, and only the chef releases them</title>
+<desc>The chef sends the spec to the executive chef, who hands a brief per slice to the cooks at stations, and their hand-ins go through the gates and a review. New in this step: the executive chef lands each passed hand-in on local main, a covered dish on a cake stand. Nothing is released or deployed until the chef sends it out the door.</desc><!--/only-->
 <style>
   .art-pass .tick { stroke-width: 2.6px; }
   .art-pass .fine { stroke-width: 1.2px; }
@@ -47,7 +47,7 @@
   <path class="edge" d="M146,112 C250,140 390,140 488,112"/>
   <path class="head" d="M473,109 L489,112 L478,124"/>
 </g>
-<text class="hand" x="318" y="162" text-anchor="middle">the order</text>
+<text class="hand" x="318" y="162" text-anchor="middle">the spec</text>
 
 <!-- The executive chef, with a clipboard -->
 <g class="wob" transform="translate(550,78)">
@@ -142,7 +142,7 @@
   <path class="ln f-metal" d="M291,355 C291,334 329,334 329,355 Z"/>
   <circle class="ln f-paper" cx="310" cy="333" r="3"/>
 </g>
-<text class="hand" x="310" y="320" text-anchor="middle">the plate</text>
+<text class="hand" x="310" y="320" text-anchor="middle">the hand-in</text>
 <!-- Three tastings, a plate in each, one being tasted -->
 <g class="wob">
   <rect class="ln f-check" x="30" y="300" width="212" height="22" rx="11"/>
@@ -155,7 +155,7 @@
   <path class="ln" d="M58,262 C72,274 86,284 102,294"/>
   <ellipse class="ln f-metal" cx="107" cy="297" rx="8" ry="5" transform="rotate(32 107 297)"/>
 </g>
-<g class="label"><rect class="tag" x="62" y="400" width="156" height="24"/><text class="lbl" x="140" y="417" text-anchor="middle">Tastings</text></g>
+<g class="label"><rect class="tag" x="62" y="400" width="156" height="24"/><text class="lbl" x="140" y="417" text-anchor="middle">Gates, review</text></g>
 <g class="flag label" transform="rotate(-8 262 283)"><rect class="tag" x="238" y="266" width="48" height="32"/><text class="hand" x="262" y="289" text-anchor="middle">new</text></g>
 <!--/from-->
 <!--only 2--><g class="new">
@@ -168,7 +168,7 @@
   <circle class="ln f-check" cx="66" cy="234" r="8"/>
   <path class="ln" d="M62,234 L65,237 L70,231"/>
 </g>
-<text class="hand" x="112" y="248">passed plates</text>
+<text class="hand" x="112" y="248">passed hand-ins</text>
 </g><!--/only-->
 <!--from 3-->
 <!-- passed plates, landed on main by the executive chef -->

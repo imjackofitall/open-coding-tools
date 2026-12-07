@@ -44,7 +44,7 @@ const config = defineConfig({
 const line = cooks(adapters.cooks);
 const delivery = dora(adapters.dora);
 const health = agents({ source: leases(adapters.agents.leases), stuckAfterSeconds: adapters.agents.stuckAfterSeconds });
-const checks = verify({ chef: config.chef, dir: ".plans" });
+const checks = verify({ dir: ".plans" });
 // Read once, as the config loads: kitchen.config's [paths.shared] names where trail and faults read.
 const shared = readShared(config.repo.root);
 const decisions = trail(shared);

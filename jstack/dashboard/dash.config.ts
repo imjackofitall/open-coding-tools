@@ -50,7 +50,7 @@ const cards = board({
   chef: own.chef,
   line: { shared, events: ".scratch/orchestration/events", lanes: ".scratch/orchestration/lanes", briefs: ".scratch/orchestration/slices", measure },
 });
-const checks = verify({ chef: own.chef, dir: ".plans" });
+const checks = verify({ dir: ".plans" });
 const delivery = dora(adapters.dora);
 const lead = [oct.module, cards.module, checks.module];
 const rest = [decisions.module, faults(shared), git(own.repo), delivery.module, machine];

@@ -92,11 +92,12 @@ export async function loadCard(root: string, id: string, dir = DIR): Promise<Car
 }
 
 /** Every card under `<dir>/*\/cards/`, and the files that are not cards, with why. */
-export async function loadCards(root: string, dir = DIR): Promise<{ cards: Card[]; problems: { file: string; why: string }[] }> {
+export async function loadCards(root: string, dir = DIR, namespace?: string): Promise<{ cards: Card[]; problems: { file: string; why: string }[] }> {
   const cards: Card[] = [];
   const problems: { file: string; why: string }[] = [];
   // The cards live in the kitchen, not in the app: nothing here is for the build to trace.
-  for (const area of await fs.readdir(path.join(/* turbopackIgnore: true */ root, dir)).catch(() => [])) {
+  const areas = namespace === undefined ? await fs.readdir(path.join(/* turbopackIgnore: true */ root, dir)).catch(() => []) : [namespace];
+  for (const area of areas) {
     const names = await fs.readdir(path.join(root, dir, area, "cards")).catch(() => []);
     for (const name of names.filter((n) => n.endsWith(".md")).sort()) {
       const rel = `${dir}/${area}/cards/${name}`;
@@ -283,19 +284,27 @@ export async function create(root: string, input: NewCard, who: Actor, options: 
 
 type NewCard = { area: string; title: string; kind?: Card["kind"]; body?: string; from?: string; owner?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } };
 
-/** Writes a new card's file, not yet committed: the caller commits it, or removes it when it cannot. */
-async function make(root: string, input: NewCard, who: Actor, { dir = DIR, now = () => new Date() }: Options): Promise<Card> {
+/** Prepares a new Idea without writing it. The managed writer reserves the number under the plans lock. */
+export async function prepareCard(root: string, input: NewCard, who: Actor, { dir = DIR, now = () => new Date() }: Options = {}): Promise<Card> {
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(input.area)) throw new Refused(`${input.area} is not an area`);
   const readme = await fs.readFile(path.join(root, dir, input.area, "README.md"), "utf8").catch(() => "");
   const front = /^---\n([\s\S]*?)\n---/.exec(readme)?.[1];
   const prefix = (front ? (parseYaml(front) as { prefix?: unknown } | null)?.prefix : undefined) ?? null;
   if (typeof prefix !== "string" || !/^[A-Z][A-Z0-9]*$/.test(prefix)) throw new Refused(`${dir}/${input.area}/README.md names no prefix (like prefix: PS)`);
   const cardsDir = path.join(root, dir, input.area, "cards");
-  await fs.mkdir(cardsDir, { recursive: true });
-  const taken = (await fs.readdir(cardsDir)).map((n) => new RegExp(`^${prefix}-(\\d+)\\.md$`).exec(n)?.[1]).map(Number).filter(Boolean);
+  const names = await fs.readdir(cardsDir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const numbered = new RegExp(`^${prefix}-(\\d+)\\.md$`);
+  let last = 0;
+  for (const name of names) last = Math.max(last, Number(numbered.exec(name)?.[1] ?? 0));
+  const id = `${prefix}-${last + 1}`;
   const at = stamp(now());
   const estimate = input.estimate ? estimateBy(input.estimate, who, at) : null;
-  const card: Omit<Card, "id" | "file"> = {
+  return {
+    id,
+    file: `${dir}/${input.area}/cards/${id}.md`,
     title: oneLine(input.title, "The title", 120),
     area: input.area,
     status: "idea",
@@ -316,16 +325,26 @@ async function make(root: string, input: NewCard, who: Actor, { dir = DIR, now =
     ],
     body: input.body ?? "",
   };
+}
+
+/** Writes a new card's file, not yet committed: the caller commits it, or removes it when it cannot. */
+async function make(root: string, input: NewCard, who: Actor, options: Options): Promise<Card> {
+  const first = await prepareCard(root, input, who, options);
+  const dir = path.dirname(first.file);
+  const cardsDir = path.join(root, dir);
+  await fs.mkdir(cardsDir, { recursive: true });
+  const split = first.id.indexOf("-");
+  const prefix = first.id.slice(0, split);
+  const number = Number(first.id.slice(split + 1));
   // Written to a temp file, then linked to its name: a reader never sees half a card, and two makers
   // never get the same ID (link fails when the name is taken, so the loser takes the next number).
-  for (let n = Math.max(0, ...taken) + 1; ; n++) {
-    const id = `${prefix}-${n}`;
-    const rel = `${dir}/${input.area}/cards/${id}.md`;
-    const full: Card = { id, ...card, file: rel };
+  for (let n = number; ; n++) {
+    const id = n === number ? first.id : `${prefix}-${n}`;
+    const full: Card = n === number ? first : { ...first, id, file: `${dir}/${id}.md` };
     const tmp = path.join(cardsDir, `.${id}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`);
     await fs.writeFile(tmp, serialiseCard(full));
     try {
-      await fs.link(tmp, path.join(root, rel));
+      await fs.link(tmp, path.join(root, full.file));
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       continue;

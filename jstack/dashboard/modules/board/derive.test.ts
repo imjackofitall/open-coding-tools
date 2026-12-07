@@ -16,7 +16,8 @@ const { module, commands } = board({ dir: ".plans", chef: "Ben" });
 const [cmd, ...args] = commands.cards!.argv;
 const stdout = execFileSync(cmd!, args, { cwd: root, encoding: "utf8" });
 const noRun = { ok: false, why: "missing", file: module.sources.verification.path } as const;
-const s = module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 }, menus: { done: false }, history: { done: false }, now: 1, verification: noRun });
+const noFactory = { ok: false, why: "missing", file: module.sources.factory.path } as const;
+const s = module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 }, menus: { done: false }, history: { done: false }, now: 1, verification: noRun, factory: noFactory });
 
 const card = (c: Partial<Card>): Card => ({
   id: "PS-9", title: "t", area: "studio", status: "doing", owner: "Ben", agent: "claude", estimate: null, priority: null, created: "", updated: "", archived: null,
@@ -187,7 +188,7 @@ describe("board derive", () => {
   });
 
   it("says a missing folder, never an empty board", () => {
-    const gone = module.derive({ cards: { done: true, code: 1, stdout: "", stderr: "find: .plans: No such file or directory\n", at: 1 }, menus: { done: false }, history: { done: false }, now: 1, verification: noRun });
+    const gone = module.derive({ cards: { done: true, code: 1, stdout: "", stderr: "find: .plans: No such file or directory\n", at: 1 }, menus: { done: false }, history: { done: false }, now: 1, verification: noRun, factory: noFactory });
     expect(gone).toMatchObject({ ok: false, pending: false, why: "find: .plans: No such file or directory" });
     expect(module.badge?.(gone)).toBe("missing");
   });
@@ -238,10 +239,10 @@ test("BOARD-1 the strip holds only cards with a pending decision", () => {
     label: "Sign off 1 check, accept or reject 5 suggested checks, answer 1 suggestion and approve 1 idea",
     value: 3,
     tone: "warn",
-    metric: { value: 3, unit: "cards wait on you" },
+    metric: { value: 3, unit: "cards need the executive chef" },
   });
-  expect(module.tile?.({ ...s, cards: [] })).toMatchObject({ label: "Nothing waits on you", value: 0, tone: "ok", metric: { value: 0 } });
-  expect(module.text(s)[0]).toEqual(["waiting on you", "PS-5", "Preset names keep their accents", "1 check to sign off"]);
+  expect(module.tile?.({ ...s, cards: [] })).toMatchObject({ label: "Nothing needs the executive chef", value: 0, tone: "ok", metric: { value: 0 } });
+  expect(module.text(s)[0]).toEqual(["needs executive chef", "PS-5", "Preset names keep their accents", "1 check to sign off"]);
 });
 
 test("VERIFY-3 only a claimed look check waits on the chef, never a claimed command check", () => {

@@ -148,7 +148,7 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   - `card log <id> <text>`: adds a log line.
   - `card verify <id> [<acceptance id>] --agent <name> [--at <commit>]`: verifies each command check with no verdict yet
     (or the one named) at `--at` (default `main`), which must be on `main` and have an accepted independent review
-    on landing or a taster's `PASS <commit>`. It uses a matching independent receipt or runs the command in a clean
+    on landing or a reviewing cook's `PASS <commit>`. It uses a matching independent receipt or runs the command in a clean
     worktree. A pass is recorded by `--agent`; a failure stays unverified, with the end of its output in the log.
     One write holds them all. It exits 1 with `command-failed` for each that failed (VERIFY-1, VERIFY-2). Naming a
     look check, a check with a verdict, or a verifier who worked the card or claimed the item is refused.
@@ -205,7 +205,7 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     nothing and never moves `main`: `integrate` lands. A commit counts as on `main` when `main` has its patch, so a
     station cut from a history `main` has since rewritten is removed. It refuses a station with uncommitted changes
     (`station-dirty`) or with commits `main` lacks (`unlanded`, naming each and fixed by `integrate <slice>`). How a
-    plate reaches `main` is `executive-chef/playbooks/integrate.md`.
+    hand-in reaches `main` is `executive-chef/playbooks/integrate.md`.
   Missing input exits 2: `not-a-repo`, `not-in-station`, `no-station`, `no-holder`, `bad-slice`, `bad-lease`,
   `no-worktree`, `not-removed`, `no-slice`.
 - `canvas tidy [--dry-run]` snaps what open-cook made to the one layout (`executive-chef/canvas.ts`): each area

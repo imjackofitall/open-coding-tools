@@ -9,6 +9,8 @@
 .dash .overview .board-decision-card { margin-bottom: .4rem; }
 .dash .overview .board-decision-card > li { flex-basis: 100%; }
 .dash .overview .overview-details > :not(summary) { margin-top: .65rem; }
+.dash .overview .overview-hypotheses { width: 100%; table-layout: fixed; overflow-wrap: anywhere; }
+.dash .overview .overview-hypotheses th:first-child { width: 50%; }
 /* max-width: none, since the design caps a list item at a reading measure. */
 .dash .overview ul { list-style: none; margin: 0; padding: 0; }
 .dash .overview li { max-width: none; margin: 0; }
@@ -18,13 +20,18 @@
 .dash .overview h2 a::after { content: " ›"; }
 .dash .overview h2 a:hover { color: var(--primary); }
 :root[data-scheme="sketchbook"] .dash .overview h2 { font: 600 11px/1.3 var(--mono); letter-spacing: .2em; color: var(--ink-soft); }
+.dash .overview-work h3 { font: 650 .9rem var(--font); margin: .75rem 0 .35rem; }
+.dash .overview-work-items li { padding: .3rem 0; overflow-wrap: anywhere; }
+.dash .overview-work-items small { display: block; color: var(--secondary); }
+.dash .overview-work a { text-decoration: underline; text-underline-offset: .16em; }
+.dash .overview-work > a { display: inline-block; margin-top: .65rem; }
 
 /* A box: a panel in Blue and Clean; the .sk surface draws it in Sketchbook. */
 .dash .overview .box { display: block; min-width: 0; padding: 1rem 1.1rem; background: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius-s); }
 :root[data-scheme="sketchbook"] .dash .overview :is(.box, .need) { padding: 16px 18px; background: none; border: 0; border-radius: 0; --lift: 3px; }
 .dash .overview a.box:hover { border-color: var(--accent); }
 
-/* Needs you now: loud and short. The title and what it says in big type. Every list here wraps with
+/* Needs executive chef: loud and short. The title and what it says in big type. Every list here wraps with
    flex-grow, so a short last row stretches instead of leaving a hole. */
 .dash .overview :is(.needs ul, .kpis, .tiles) { display: flex; flex-wrap: wrap; }
 .dash .overview .needs ul { gap: .75rem; }

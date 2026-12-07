@@ -1,0 +1,410 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+type fixture struct {
+	t               *testing.T
+	root, cwd, self string
+}
+
+func newFixture(t *testing.T) fixture {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := filepath.Join(root, "work")
+	if err := os.Mkdir(cwd, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fixture{t, root, cwd, self}
+}
+
+func (f fixture) cmd(command string, args ...string) *exec.Cmd {
+	return exec.Command(f.self, append([]string{command, f.root}, args...)...)
+}
+
+func (f fixture) do(command string, args ...string) []byte {
+	f.t.Helper()
+	out, err := f.cmd(command, args...).CombinedOutput()
+	if err != nil {
+		f.t.Fatalf("%s %v: %v\n%s", command, args, err, out)
+	}
+	return out
+}
+
+func (f fixture) refuses(reason, command string, args ...string) {
+	f.t.Helper()
+	out, err := f.cmd(command, args...).CombinedOutput()
+	if err == nil || !strings.Contains(string(out), reason) {
+		f.t.Fatalf("expected %s to refuse %q: %v\n%s", command, reason, err, out)
+	}
+}
+
+func (f fixture) run(command string, args ...string) observed {
+	f.t.Helper()
+	return decodeRun(f.t, f.do(command, args...))
+}
+
+func decodeRun(t *testing.T, data []byte) observed {
+	t.Helper()
+	var r observed
+	if err := json.Unmarshal(data, &r); err != nil {
+		t.Fatalf("decode run: %v\n%s", err, data)
+	}
+	return r
+}
+
+func (f fixture) mark(name string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.cwd, name), nil, 0600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f fixture) text(name string) string {
+	f.t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.cwd, name))
+	if err != nil && !os.IsNotExist(err) {
+		f.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func (f fixture) plan(project, script string) {
+	f.t.Helper()
+	f.do("register", project, "chiperus", f.cwd, "/bin/sh", "-c", script)
+}
+
+func (f fixture) state(id, state string) observed {
+	f.t.Helper()
+	var r observed
+	f.until(func() bool {
+		r = f.run("status", id)
+		return r.State == state
+	}, "run %s did not reach %s", id, state)
+	return r
+}
+
+func (f fixture) until(test func() bool, message string, args ...any) {
+	f.t.Helper()
+	end := time.Now().Add(3 * time.Second)
+	for !test() {
+		if time.Now().After(end) {
+			f.t.Fatalf(message, args...)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+
+func (f fixture) concurrent(n int, command string, args ...string) [][]byte {
+	f.t.Helper()
+	type result struct {
+		out []byte
+		err error
+	}
+	done := make(chan result, n)
+	for range n {
+		go func() {
+			out, err := f.cmd(command, args...).CombinedOutput()
+			done <- result{out, err}
+		}()
+	}
+	out := make([][]byte, n)
+	for i := range n {
+		res := <-done
+		if res.err != nil {
+			f.t.Fatalf("concurrent %s: %v\n%s", command, res.err, res.out)
+		}
+		out[i] = res.out
+	}
+	return out
+}
+
+func TestPEN_5ExclusiveClaimAndQueuedDispatchAfterExit(t *testing.T) {
+	f := newFixture(t)
+	f.plan("one", `echo "$DOG_PEN_INPUT" >> starts; while [ ! -f release ]; do /bin/sleep 0.02; done`)
+	t.Cleanup(func() { f.mark("release") })
+	results := f.concurrent(6, "submit", "one", "chiperus", "refs/heads/main:one", "first")
+	id := decodeRun(t, results[0]).ID
+	for _, data := range results {
+		if r := decodeRun(t, data); r.ID != id || r.State != "admitted" {
+			t.Fatalf("different admission: %+v", r)
+		}
+	}
+	// Every reconcile is a fresh OS process and no launcher remains to own the workload.
+	f.concurrent(4, "reconcile")
+	live := f.state(id, "running")
+	f.until(func() bool { return f.text("starts") == "first\n" }, "expected one first launch")
+	if live.Anchor == nil || live.Anchor.Boot == "" || live.Anchor.Started == 0 || live.Anchor.PID <= 1 {
+		t.Fatalf("missing kernel identity: %+v", live)
+	}
+	next := f.run("submit", "one", "chiperus", "refs/heads/main:two", "second")
+	f.do("reconcile")
+	if r := f.run("status", next.ID); r.State != "queued" {
+		t.Fatalf("second operation did not wait: %+v", r)
+	}
+	f.mark("release")
+	exit := f.state(id, "exited")
+	if exit.Code == nil || *exit.Code != 0 {
+		t.Fatalf("missing workload exit status: %+v", exit)
+	}
+	if replay := f.run("submit", "one", "chiperus", "refs/heads/main:one", "first"); replay.ID != id || replay.State != "exited" {
+		t.Fatalf("did not replay saved exit: %+v", replay)
+	}
+	f.refuses("different immutable request", "submit", "one", "chiperus", "refs/heads/main:one", "replacement")
+	f.state(next.ID, "exited")
+	if starts := f.text("starts"); starts != "first\nsecond\n" {
+		t.Fatalf("wrong number or order of workload starts: %q", starts)
+	}
+}
+
+func TestCurrentRegistrationAtSpawn(t *testing.T) {
+	f := newFixture(t)
+	f.refuses("no current launch registration", "submit", "unknown", "chiperus", "wake", "")
+	f.refuses("needs current jstack admission and allocation", "register", "one", "chipolata", f.cwd, "/bin/sh")
+	f.plan("one", `echo unsafe >> starts`)
+	old := f.run("submit", "one", "chiperus", "old", "")
+	f.do("revoke", "one", "chiperus")
+	f.do("reconcile")
+	if r := f.run("status", old.ID); r.State != "not-started" || !strings.Contains(r.Evidence, "no current launch registration") {
+		t.Fatalf("recovered admission ignored revocation: %+v", r)
+	}
+	exe := filepath.Join(f.cwd, "exec")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\necho unsafe >> starts\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.do("register", "one", "chiperus", f.cwd, exe)
+	changed := f.run("submit", "one", "chiperus", "changed", "")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\necho replacement >> starts\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.do("reconcile")
+	if r := f.run("status", changed.ID); r.State != "not-started" || r.Evidence != "registered executable changed" {
+		t.Fatalf("changed executable was not refused: %+v", r)
+	}
+	if starts := f.text("starts"); starts != "" {
+		t.Fatalf("a refused workload ran: %q", starts)
+	}
+}
+
+func TestRestartResumesStopAndWaitsForOrphan(t *testing.T) {
+	f := newFixture(t)
+	f.plan("one", `trap 'echo gone > leader; exit 18' TERM
+		/bin/sh -c 'trap "" TERM; echo ready > child; while [ ! -f release ]; do /bin/sleep 0.03; done' &
+		while [ ! -f child ]; do /bin/sleep 0.02; done
+		echo ready > ready
+		wait`)
+	t.Cleanup(func() { f.mark("release") })
+	r := f.run("submit", "one", "chiperus", "wake", "")
+	f.do("reconcile")
+	live := f.state(r.ID, "running")
+	f.until(func() bool { return f.text("ready") == "ready\n" }, "child and leader did not start")
+	pid := live.Anchor.PID
+	if err := syscall.Kill(pid, syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGCONT) })
+	if r := f.run("stop", r.ID); r.State != "stopping" || !r.Stop {
+		t.Fatalf("stop intent not saved: %+v", r)
+	}
+	f.do("reconcile")
+	if f.text("leader") != "" {
+		t.Fatal("stop was delivered even though its guardian was suspended")
+	}
+	if err := syscall.Kill(pid, syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	f.until(func() bool { return f.text("leader") == "gone\n" }, "recovered guardian did not deliver stop")
+	next := f.run("submit", "one", "chiperus", "next", "")
+	f.do("reconcile")
+	if v := f.run("status", r.ID); v.State != "stopping" || !v.Stop || v.Code != nil {
+		t.Fatalf("leader exit was mistaken for group exit: %+v", v)
+	}
+	if v := f.run("status", next.ID); v.State != "queued" {
+		t.Fatalf("stopping run lost its slot: %+v", v)
+	}
+	f.mark("release")
+	if v := f.state(r.ID, "exited"); v.Code == nil || *v.Code != 18 || !v.Stop {
+		t.Fatalf("workload exit or stop intent not retained: %+v", v)
+	}
+	f.state(next.ID, "exited")
+}
+
+func TestUnknownIdentityHoldsOnlyItsOwnSlot(t *testing.T) {
+	f := newFixture(t)
+	f.plan("one", `echo one >> starts; while [ ! -f release ]; do /bin/sleep 0.03; done`)
+	f.plan("other", `echo other >> starts`)
+	t.Cleanup(func() { f.mark("release") })
+	first := f.run("submit", "one", "chiperus", "first", "")
+	f.do("reconcile")
+	live := f.state(first.ID, "running")
+	f.until(func() bool { return f.text("starts") == "one\n" }, "first workload did not start")
+	if err := syscall.Kill(live.Anchor.PID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	f.state(first.ID, "unknown")
+	standIn := exec.Command("/bin/sleep", "8")
+	standIn.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := standIn.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = standIn.Process.Kill(); _ = standIn.Wait() })
+	s, err := openStore(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Model a recycled numeric PID: a real different session leader, stale saved birth time.
+	stale := live.run
+	stale.Anchor.PID = standIn.Process.Pid
+	if err := s.saveRun(stale); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.run("stop", first.ID); v.State != "unknown" || !v.Stop {
+		t.Fatalf("unverified anchor accepted: %+v", v)
+	}
+	if _, ok := observeAnchor(s.boot, standIn.Process.Pid); !ok {
+		t.Fatal("stop targeted the unrelated session leader")
+	}
+	stale.Phase, stale.Anchor, stale.Stop = "spawn-intent", nil, true
+	if err := s.saveRun(stale); err != nil {
+		t.Fatal(err)
+	}
+	// Model the persisted spawn/identity crash cut with the original workload still alive.
+	if v := f.run("submit", "one", "chiperus", "first", ""); v.ID != first.ID || v.State != "unknown" || !v.Stop {
+		t.Fatalf("ambiguous spawn was not replayed as unknown: %+v", v)
+	}
+	next := f.run("submit", "one", "chiperus", "next", "")
+	other := f.run("submit", "other", "chiperus", "next", "")
+	f.concurrent(2, "reconcile")
+	f.state(other.ID, "exited")
+	if v := f.run("status", next.ID); v.State != "queued" {
+		t.Fatalf("ambiguous spawn released its slot: %+v", v)
+	}
+	if starts := f.text("starts"); starts != "one\nother\n" {
+		t.Fatalf("unknown run was relaunched or unrelated project stalled: %q", starts)
+	}
+	if err := standIn.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Fatal(fmt.Errorf("unrelated session did not survive: %w", err))
+	}
+}
+
+func TestPEN_1PreparedLaunchUsesPinnedExecutableAndDirectory(t *testing.T) {
+	f := newFixture(t)
+	old, err := os.Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	defer old.Chdir()
+	exe := filepath.Join(f.cwd, "exec")
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(exe, "#!/bin/sh\ncat marker\n")
+	write(filepath.Join(f.cwd, "marker"), "pinned\n")
+	f.do("register", "one", "chiperus", f.cwd, exe)
+	s, err := openStore(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.grant(request{Project: "one", Role: "chiperus"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, program, err := s.pinWork(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	defer os.Remove(program)
+
+	// Change both original names after the actual preparation boundary.
+	if err := os.Rename(f.cwd, f.cwd+"-original"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(f.cwd, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(exe, "#!/bin/sh\nprintf 'replacement executable\\n'\n")
+	write(filepath.Join(f.cwd, "marker"), "replacement directory\n")
+	if err := dir.Chdir(); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(program).CombinedOutput(); err != nil || string(out) != "pinned\n" {
+		t.Fatalf("launch reopened a replaced path: %v %q", err, out)
+	}
+}
+
+func TestPEN_1ExecutesOnlyTheReadOnlySystemBinInPlace(t *testing.T) {
+	f := newFixture(t)
+	const shell = "/bin/sh"
+	if !systemProgram(shell) || systemProgram("/usr/libexec/PlistBuddy") {
+		t.Fatal("in-place execution did not restrict paths to the read-only system bin directories")
+	}
+	fi, err := os.Stat("/usr/libexec/PlistBuddy")
+	if err != nil || fi.Sys().(*syscall.Stat_t).Uid != 0 {
+		t.Fatal("negative control is not a root-owned platform executable")
+	}
+	f.plan("one", `echo system > starts`)
+	r := f.run("submit", "one", "chiperus", "wake", "")
+	f.do("reconcile")
+	exit := f.state(r.ID, "exited")
+	if exit.Code == nil || *exit.Code != 0 || f.text("starts") != "system\n" {
+		t.Fatalf("trusted platform binary did not execute: %+v", exit)
+	}
+}
+
+func TestPEN_2PriorBootClaimReleasesSlotWithoutInventingExit(t *testing.T) {
+	f := newFixture(t)
+	f.plan("one", `echo "$DOG_PEN_INPUT" >> starts`)
+	r := f.run("submit", "one", "chiperus", "first", "first")
+	s, err := openStore(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := r.run
+	cut.Phase, cut.ClaimBoot, cut.Stop = "spawn-intent", "11111111-1111-1111-1111-111111111111", true
+	if err := s.saveRun(cut); err != nil {
+		t.Fatal(err)
+	}
+	next := f.run("submit", "one", "chiperus", "next", "next")
+	f.do("reconcile")
+	f.state(next.ID, "exited")
+	replay := f.run("submit", "one", "chiperus", "first", "first")
+	if replay.ID != r.ID || replay.State != "unknown" || replay.Phase != "retired" ||
+		replay.Code != nil || replay.Signal != 0 || !replay.Stop || !strings.Contains(replay.Evidence, "no former process remains") {
+		t.Fatalf("old boot was treated as a retry or observed exit: %+v", replay)
+	}
+	if launches := f.text("starts"); launches != "next\n" {
+		t.Fatalf("old boot claim relaunched or retained the slot: %q", launches)
+	}
+}

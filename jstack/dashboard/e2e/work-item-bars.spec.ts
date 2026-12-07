@@ -17,7 +17,7 @@ async function expectBar(bar: Locator, colour: string, options?: { pseudo: "befo
 test("BOARD-12 menus, cards and slices keep their distinct Sketchbook bars in Board and List", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#board");
-  await expect(page.getByRole("heading", { name: /^Waiting on you/ })).toBeInViewport({ timeout: 30_000 });
+  await expect(page.getByRole("link", { name: /^Overview decisions/ })).toBeInViewport({ timeout: 30_000 });
 
   await test.step("Board shows the menu and card in the lanes and the slice in the card details", async () => {
     const lanes = page.locator(".board-lanes");
@@ -33,20 +33,28 @@ test("BOARD-12 menus, cards and slices keep their distinct Sketchbook bars in Bo
   });
 
   await test.step("List shows all three bars in the tree and keeps mint on cards without a menu", async () => {
-    await page.locator(".board-options summary").filter({ hasText: "View" }).click();
-    await page.getByRole("button", { name: "Layout: Kanban" }).click();
-    await page.getByRole("menuitemradio", { name: "List", exact: true }).click();
+    await page.getByRole("group", { name: "Board layout" }).getByRole("button", { name: "List", exact: true }).click();
     const tree = page.getByRole("list", { name: "Menus, cards and slices" });
     await tree.getByRole("button", { name: "Toggle children of PS-3" }).click();
-    await expectBar(tree.locator('[data-id="PEX001"] > .board-work-top-bar'), apricot);
-    await expectBar(tree.locator('[data-id="PS-3"] .board-head'), mint, { pseudo: "before" });
+    const idea = tree.getByRole("link", { name: /^LN-1 / });
+    const menu = tree.getByRole("link", { name: /^PEX001 / });
+    await expect(idea).toBeVisible();
+    await expect(menu).toBeVisible();
+    expect((await idea.boundingBox())!.width).toBe((await menu.boundingBox())!.width);
+    await idea.press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(idea).toBeFocused();
     const bar = (id: string) => tree.locator(`.board-tree-row:has(> [data-work-link="${id}"]) > .board-work-top-bar`);
+    await expectBar(bar("PEX001"), apricot);
+    for (const id of ["PS-3", "PS-2", "LN-1"]) await expectBar(bar(id), mint);
     await expectBar(bar("PS-3-S1"), lilac);
-    for (const id of ["PS-2", "LN-1"]) {
-      const card = page.locator(`.board-card-list [data-id="${id}"] .board-head`);
-      await expectBar(card, mint, { pseudo: "before" });
-    }
     await page.screenshot({ path: test.info().outputPath("list-bars.png"), fullPage: true });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(idea).toBeVisible();
+    await expect(idea.locator("..").getByText("Ideas", { exact: true })).toBeVisible();
+    expect(await tree.evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
   });
 });
 

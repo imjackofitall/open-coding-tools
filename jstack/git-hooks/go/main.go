@@ -286,10 +286,10 @@ Put the ID in the message, e.g. "fix(cli): restores SYNC-1, an edited copy is ne
 }
 
 func main() {
-	os.Exit(gateMain(os.Args[1:]))
+	os.Exit(gateMain(os.Args[1:], installedDestinationHook))
 }
 
-func gateMain(args []string) int {
+func gateMain(args []string, classify func(string) (destinationState, error)) int {
 	if !(len(args) == 1 && args[0] == "pre-commit" ||
 		len(args) == 2 && args[1] != "" && (args[0] == "commit-msg" || args[0] == "pre-push")) {
 		fmt.Fprintln(os.Stderr, "usage: git-gate pre-commit | commit-msg <message file> | pre-push <remote>  (git's ref lines on stdin)")
@@ -307,6 +307,11 @@ func gateMain(args []string) int {
 	root := git("rev-parse", "--show-toplevel")
 	if root.err != nil {
 		return refuse("git could not find the checkout: " + trim(root.stderr))
+	}
+	if verb == "pre-commit" {
+		if err := refuseManagedPlans(trim(root.stdout), classify); err != nil {
+			return refuse(err.Error())
+		}
 	}
 	exe, err := os.Executable()
 	if err != nil {

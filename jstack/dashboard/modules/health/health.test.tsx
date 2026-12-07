@@ -87,14 +87,14 @@ test("HEALTH-2 a wave under a day old is drawn without a direction, and the page
 test("HEALTH-3 the verdict leads and says what needs the chef: refuted hypotheses and numbers that got worse", () => {
   const s = module.derive({ measure: ran(envelope()), todos: noLists, now: at });
   expect(s.ok && [s.verdict, s.needs]).toEqual([
-    "open-coding-tools needs you: 4 things.",
+    "open-coding-tools: 4 items need the executive chef.",
     ["Review checks that failed after the cook’s pass.", "Review median spend: $4.50 → $6.00.", "Review handoffs: 1 → 3.", "Review faults by cause: 3 → 4."],
   ]);
 });
 
 test("HEALTH-3 a kitchen with nothing refuted or worse says nothing needs the chef", () => {
   const calm = { waves: [{ wave: 1, label: "wave 1", from: "2026-12-01T12:00:00Z", metrics: { rework: { count: 0 } } }], hypotheses: [hypothesis("H1", "holds", [0])], broken: [] };
-  expect(page(calm)).toContain("open-coding-tools is working: nothing needs you.");
+  expect(page(calm)).toContain("open-coding-tools is working: nothing needs the executive chef.");
 });
 
 test("HEALTH-4 the tab lists the executive chef's open to-dos, in progress first, each with its phase", () => {

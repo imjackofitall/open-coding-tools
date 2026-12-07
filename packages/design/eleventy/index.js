@@ -13,9 +13,10 @@ import { PeleError, render } from "pele";
 import { parse as parseYaml } from "yaml";
 import { parseGlossary } from "../js/glossary-parse.js";
 import { agentBadge, asAgent } from "../kit/agents.ts";
-import { details, escapeHtml } from "../kit/header.ts";
+import { details, escapeHtml, publishableMarkdown } from "../kit/header.ts";
 import { layers } from "../kit/layers.ts";
 import { prototype } from "../kit/prototype.ts";
+import { requirements } from "../kit/requirements.ts";
 import { sequence } from "../kit/sequence.ts";
 
 const here = import.meta.dirname;
@@ -105,7 +106,8 @@ export function drawing(source, caption = "", step = Infinity, file = "a drawing
  *  C4 container, flowchart, state, swimlane and more); `layers` and `sequence` (a sequence diagram
  *  whose participants are the cast's people and things) are drawn here from YAML; `agent` is an
  *  agent's badge and `doc-meta` a document's header, both from YAML; `prototype` is a working HTML
- *  file at real window sizes, read from the document's folder (`env.base`). A new kind of graphic is
+ *  file at real window sizes, read from the document's folder (`env.base`); `requirements` is a user story
+ *  with its requirements folded behind short IDs, each status found from the repository's tests. A new kind of graphic is
  *  added to this table, never drawn by hand in a page. */
 export const components = {
   mermaid: (source, _env, id) => diagram(source, "", id),
@@ -118,6 +120,7 @@ export const components = {
   },
   "doc-meta": (source) => details(parseYaml(source) ?? {}),
   prototype: (source, env) => prototype(parseYaml(source), env?.base ?? process.cwd()),
+  requirements: (source, env) => requirements(parseYaml(source), env?.base ?? process.cwd()),
 };
 
 /** `==word==`: Sketchbook's highlighter swipe on the one word a heading turns on, lemon by default.
@@ -167,7 +170,7 @@ export function extend(md) {
 // Headings get ids, anchors and an "On this page" entry; tables, callouts and code blocks become
 // cards the Sketchbook scheme draws as sketched surfaces (`sk` means nothing in the other schemes).
 // Regexes over the Markdown's own HTML, not a parser: fine while pages stay plain.
-export function shape(page) {
+export function shape(page, headingPrefix = "") {
   const from = page.indexOf("<main>"), to = page.indexOf("</main>");
   if (from < 0 || to < 0) return page;
   let html = page.slice(from, to);
@@ -175,7 +178,7 @@ export function shape(page) {
   html = html.replace(/<h([23])>(.*?)<\/h\1>/g, (_, level, text) => {
     const base = slug(text) || "section", n = seen.get(base) || 0;
     seen.set(base, n + 1);
-    const id = base + (n ? `-${n}` : "");
+    const id = headingPrefix + base + (n ? `-${n}` : "");
     toc.push({ level, id, text: text.replace(/<[^>]+>/g, "") });
     return `<h${level} id="${id}"><a class="anchor" href="#${id}" aria-hidden="true" tabindex="-1">#</a>${text}</h${level}>`;
   });
@@ -264,7 +267,7 @@ export default function design(config, options = {}) {
       if (!page.inputPath.endsWith(".md") || !page.outputPath) continue;
       const twin = page.outputPath.replace(/index\.html$/, "index.md").replace(/\.html$/, ".md");
       fs.mkdirSync(path.dirname(twin), { recursive: true });
-      fs.writeFileSync(twin, twinOf(fs.readFileSync(page.inputPath, "utf8")));
+      fs.writeFileSync(twin, twinOf(publishableMarkdown(fs.readFileSync(page.inputPath, "utf8"))));
     }
   });
 }

@@ -10,7 +10,7 @@ describe("overview view", () => {
   it("is calm when nothing needs the chef, and still shows every module", () => {
     const s: Overview = { needs: [], kpis: [], activity: null, agents: null, rest: [{ id: "git", title: "Git", tile: { label: "main", value: "clean", tone: "ok" }, badge: null, rank: 2 }] };
     const html = renderToStaticMarkup(<OverviewView section={s} write={write} />);
-    expect(html).toContain("Nothing needs you.");
+    expect(html).toContain("Nothing needs the executive chef.");
     expect(html).not.toMatch(/class="need |class="[^"]*\bbad\b|class="graphs"|class="kpis"/);
     expect(html).toContain('<a href="#git" class="tile ok">');
   });

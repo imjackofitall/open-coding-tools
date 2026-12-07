@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { copyFixture, tmp } from "../../../prep/test/helpers.js";
+import { copyFixture, tmp } from "../../prep/test/helpers.js";
 
 const omp = spawnSync("omp", ["--version"], { encoding: "utf8" });
 const needsOmp = { skip: (omp.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT" && "omp is not installed" };

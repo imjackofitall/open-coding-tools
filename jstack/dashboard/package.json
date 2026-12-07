@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.5",
-  "description": "jstack's kitchen display: a local, abstract dashboard core and generic modules (.plans/menus/MKD001-kitchen-display-plan.md).",
+  "description": "jstack's kitchen display: a local, abstract dashboard core and generic modules.",
   "scripts": {
     "dev": "NEXT_TELEMETRY_DISABLED=1 bun --no-env-file --bun next dev -H 127.0.0.1 -p ${DASH_PORT:-3333}",
     "build": "NEXT_TELEMETRY_DISABLED=1 bun --no-env-file --bun next build",

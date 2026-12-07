@@ -1,6 +1,6 @@
 ---
 title: Board
-summary: The display's first screen. What waits on you, every card in its lane, and beside them each cook, each lane verdict and what changed today.
+summary: Cards by lane, work-item hierarchy and dependencies.
 ---
 # board
 
@@ -13,18 +13,18 @@ is for cards whose development is complete and whose checks remain. Approve the 
 
 ## What it shows
 
-- **Command bar:** Search (`/`), Filters, View, Done, History and New card. Done is visible on a first visit.
-  A search can open a completed Card without turning its column back on. Display choices are saved per browser.
-- **Waiting on you:** Wide Kanban groups decisions by action and shows full titles with IDs. Only the list
-  scrolls within the rail. Narrow layouts show one decision at a time. Both open the same Card or Menu.
-- **Kanban and List:** View switches between them. On a phone, the column selector sits above Waiting on you.
-  Long lists scroll inside the workspace, with a position bar; the command bar and navigation stay put.
+- **Command bar:** Search (`/`), Kanban, List, the **Dependency map** link, Filters, View, Done, History and New card.
+  Done is visible on a first visit. Search can open a completed Card without turning its column back on.
+  Display choices are saved per browser.
+- **Overview decisions:** A count and link to the decision queue on Overview.
+- **Layouts:** Kanban shows lanes. List shows menus, cards and slices in full-width rows. On a phone, Kanban has a column selector.
+- **Dependency map:** A separate canvas joins prerequisites to their successors across menus. Completed and archived work stays visible when it is connected to the plan. Focus on one plan to keep its entire connected set. Open a node for the original work item.
 - **Card face:** ID, priority, column and actions at the top. The column selector lists every destination and
   says why a move is blocked. The check count and coloured meter stay on one line. Work item types have coloured
   top bars, not type badges. Compact hides the brief.
 - **Work details:** Menu, Card and Slice open in a large modal with the same frame. A Menu shows the rendered
   document read from disk. Open its cards and slices in that modal and use Back or Escape to return.
-- **Work in progress:** Expand it below the board for active cooks, independent checks and earlier activity.
+- **Kitchen activity:** Overview keeps cook activity, independent check history and today’s numbers. Verify shows detailed card checks and evidence.
 - **An open card.** Its title, lane and compact metadata stay at the top and its actions at the foot. The
   first description paragraph leads into **Done when**, with numbered checks, the outcome, how many checks passed, and a segment
   for each check. Open a row for the command, its reported output, or the reason it needs your eyes, plus any
@@ -68,7 +68,7 @@ and the change is in force again, with its Undo. The "n new" on History counts o
 
 The rules are `core/cards`', and a refused move says why. Ready needs at least one check. On an idea, **Approve**
 accepts every proposed check and moves it to Ready in one signed write; moving an idea to Ready on the board does
-the same. Removing a check needs the owner token, so the board does not offer it.
+the same. Removing a check needs the chef's token, so the board does not offer it.
 
 When a Review card's automatic checks have not started, **Done when** says **Waiting for independent checks**.
 Published checks show **Queued**, **Running**, **Passed** or **Failed** only for the exact command on the card.

@@ -20,9 +20,15 @@ Every value comes from its source as it is now. A missing or broken file shows a
 
 {% drawing "drawings/jstack/dashboard.svg", "", 2 %}
 
-Your actions are writes: answer a question, move a card, archive. A module declares each one, and nothing else writes. Every write needs the owner key, which only the page opened by `dash open` holds, so a cook posting without it gets a 403. Pages update within 200 ms. Restarting the display (`dash start`, as a rebuild after a landing does) never asks you for the key and leaves the board on your canvas as it is, so it may say Read only until you run `dash open --canvas`.
+Your actions are writes: answer a question, refine a card's words or checks, archive. A module declares each one, and nothing else writes. Every write needs your key, which only the page opened by `dash open` holds, so a cook posting without it gets a 403. Pages update within 200 ms. Restarting the display (`dash start`, as a rebuild after a landing does) never asks you for the key and leaves the board on your canvas as it is, so it may say Read only until you run `dash open --canvas`.
 
 The agents read the same section you do. The page's stream, `/api/stream?module=<id>` on the display's port, sends it as JSON, and a source that couldn't be read names its file there too.
+
+Use Overview for a short list of work in development, what can start next, and completed cards. Links open the original cards. **Needs executive chef** is the triage queue; decisions that are yours still wait for you. Agents can get the same work summary in one JSON response from `GET /api/board` on the local display port.
+
+Open **Dependency map** from the Board to see connected cards once, from completed work to planned successors. Focus on a plan without losing its links to other plans. Under **Factory progress and evidence**, fixture results stay separate from installed proof and do not move cards to Done.
+
+**Verify** reports what the independent verification crew proved. Open a card to see recorded verdicts, command results and evidence references. A producer’s claim is not a verdict. Verify does not ask you to sign off checks. Installed workflow status is separate from fixture and card results.
 
 ## Results
 

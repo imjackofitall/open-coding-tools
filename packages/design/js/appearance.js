@@ -49,9 +49,34 @@ addEventListener("DOMContentLoaded", () => {
     document.addEventListener("keydown", close);
   }
 
+  // A link into a closed fold, such as a requirement, opens the fold so the target shows.
+  const openTarget = () => {
+    const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    const fold = target?.closest("details");
+    if (fold && !fold.open) { fold.open = true; target.scrollIntoView({ block: "center" }); }
+  };
+  addEventListener("hashchange", openTarget);
+  openTarget();
+
   const menu = document.querySelector(".menu");
   const side = document.querySelector(".side");
   if (menu && side) menu.addEventListener("click", () => menu.setAttribute("aria-expanded", side.classList.toggle("open")));
+  const book = document.querySelector(".spec-book");
+  if (book && side) {
+    const sheet = () => book.querySelector(".spec-sheet:has(:target)") ?? book.querySelector(".spec-sheet.start");
+    const markSpec = () => {
+      const id = sheet()?.querySelector("article")?.id;
+      for (const link of side.querySelectorAll("a")) {
+        if (link.hash === `#${id}`) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      }
+    };
+    addEventListener("hashchange", markSpec);
+    markSpec();
+    side.addEventListener("click", (event) => {
+      if (event.target.closest("a") && side.classList.contains("open")) menu.click();
+    });
+  }
 
   for (const group of document.querySelectorAll(".menu-id")) {
     const button = group.querySelector("button");
@@ -80,7 +105,6 @@ addEventListener("DOMContentLoaded", () => {
 
   const links = [...document.querySelectorAll(".toc a")];
   const heads = links.map((a) => document.getElementById(a.hash.slice(1))).filter(Boolean);
-  const toc = document.querySelector(".toc");
   // The heading the reader is in is the last one above the line under the header; hidden ones
   // (a filtered-out glossary term) are skipped. The list scrolls to keep that entry in view.
   // At the end of the page the last few headings can never reach the top: there the one a link
@@ -102,6 +126,7 @@ addEventListener("DOMContentLoaded", () => {
     }
     // Keep the highlighted entry in the middle of the list. Near either end the list cannot
     // scroll further, so the first entries stay at the top and the last at the bottom.
+    const toc = current?.closest(".toc");
     if (current && toc && toc.scrollHeight > toc.clientHeight) {
       const box = toc.getBoundingClientRect(), at = current.getBoundingClientRect();
       toc.scrollTop += at.top + at.height / 2 - (box.top + box.height / 2);
@@ -124,7 +149,7 @@ addEventListener("DOMContentLoaded", () => {
     list.classList.toggle("more-above", list.scrollTop > 1);
     list.classList.toggle("more-below", list.scrollTop + list.clientHeight < list.scrollHeight - 1);
   };
-  const lists = [side, toc].filter(Boolean);
+  const lists = [side, ...document.querySelectorAll(".toc")].filter(Boolean);
   for (const list of lists) list.addEventListener("scroll", () => edges(list), { passive: true });
 
   // Anything wider than its box (a diagram, a table on a phone, a long line of code) says it

@@ -1,8 +1,8 @@
 #!/usr/bin/env -S bun run --no-install --no-env-file
 // Measures the kitchen wave by wave, from its own records: the order's trail, the fault log, the cooks' pass and
 // stuck events, git, the cards' logs and omp's sessions. It scores the executive chef on the chef's five measures
-// (start to finish, autonomy, cost, rework, useless tests) and tests its hypotheses (.plans/menus/MKT001-kitchen-and-team-order.md,
-// "The coordinator as an experiment"), so every number carries how it was counted and what it can't see.
+// (start to finish, autonomy, cost, rework, useless tests) and tests its six hypotheses, H1 to H6, so every number
+// carries how it was counted and what it can't see.
 //
 //   bun run --no-install --no-env-file jstack/executive-chef/measure.ts [--order NAME] [--events DIR] [--json]
 //

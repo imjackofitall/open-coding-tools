@@ -55,7 +55,7 @@ func TestInitVMCurrentProvider(t *testing.T) {
 	const marker = "KT3-LOCAL-PROVIDER-OK"
 	write(filepath.Join(c.Common, "worktrees", "Smoke", "jstack-lease.json"), `{"slice":"Smoke","holder":"fixture","since":"2026-01-01","card":"KT-3"}`)
 	write(filepath.Join(root, ".scratch", "orchestration", "sent", "Smoke.md"), "Use the write tool to replace fixture.txt with a single line: "+marker+". Then reply with exactly "+marker+".")
-	if err := initSession(initIdentityTestGet(t, station), grant, host, []string{"cook"}); err != nil {
+	if err := initSession(initIdentityTestGet(t, station), grant, host, []string{"cook"}, nil); err != nil {
 		t.Fatalf("leased cook did not complete: %v", err)
 	}
 	patches, err := filepath.Glob(filepath.Join(station, ".scratch", "handoff-*.patch"))

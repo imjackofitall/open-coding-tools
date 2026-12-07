@@ -9,6 +9,7 @@ import { type Card, serialiseCard, type Status } from "../../core/cards";
 import type { CommandSpec } from "../../core/contract";
 import { board } from "./index";
 import { menuLane } from "./menu-lane";
+import { boardProgress } from "./progress-snapshot";
 import { MENU_COMMAND, menuCommand, readMenus } from "./work-items";
 import { indexWork, MenuTile, WorkTree } from "./work-items-view";
 
@@ -68,7 +69,7 @@ test("the Board reads a menu's proposal, approval and child plan from Markdown, 
   put("MT005-generated.html", "an HTML-only export");
   put("archive/MT006-ignored.md", plan("MT006", "", implementation));
   const { module, commands } = board({ dir: "planning", chef: "Ben" });
-  const s = module.derive({ cards: { done: true, code: 0, stdout: "", stderr: "", at: 1 }, menus: sample(root, commands[MENU_COMMAND]!), history: { done: false }, verification: { ok: false, file: module.sources.verification.path, why: "missing" }, now: 1 });
+  const s = module.derive({ cards: { done: true, code: 0, stdout: "", stderr: "", at: 1 }, menus: sample(root, commands[MENU_COMMAND]!), history: { done: false }, verification: { ok: false, file: module.sources.verification.path, why: "missing" }, factory: { ok: false, file: module.sources.factory.path, why: "missing" }, now: 1 });
   expect(s.menuProblems).toEqual([]);
   expect(s.menus?.map((menu) => [menu.id, menu.described, menuLane(menu, [])])).toEqual([
     ["MT001", false, "idea"], ["MT002", false, "idea"], ["MT003", true, "idea"], ["MT004", true, "ready"],
@@ -81,9 +82,9 @@ test("an approved menu defers its own Idea cards without hiding an ordinary Idea
   put("MT001-approved.md", plan("MT001", approval + children, implementation));
   const { module, commands } = board({ dir: "planning", chef: "Ben" });
   const pipe = ["TK-1", "TK-4"].map((id) => `planning/example/cards/${id}.md\0${serialiseCard(card(id, "idea"))}\0`).join("");
-  const s = module.derive({ cards: { done: true, code: 0, stdout: pipe, stderr: "", at: 1 }, menus: sample(root, commands[MENU_COMMAND]!), history: { done: false }, verification: { ok: false, file: module.sources.verification.path, why: "missing" }, now: 1 });
-  const rows = module.text(s).filter((r) => r[0] === "waiting on you" || r[0] === "deferred");
-  expect(rows.map((r) => r.slice(0, 2))).toEqual([["waiting on you", "TK-4"], ["deferred", "TK-1"]]);
+  const s = module.derive({ cards: { done: true, code: 0, stdout: pipe, stderr: "", at: 1 }, menus: sample(root, commands[MENU_COMMAND]!), history: { done: false }, verification: { ok: false, file: module.sources.verification.path, why: "missing" }, factory: { ok: false, file: module.sources.factory.path, why: "missing" }, now: 1 });
+  const rows = module.text(s).filter((r) => r[0] === "needs executive chef" || r[0] === "deferred");
+  expect(rows.map((r) => r.slice(0, 2))).toEqual([["needs executive chef", "TK-4"], ["deferred", "TK-1"]]);
 }));
 
 test("a partially complete approved menu is Doing until every named card exists and is Done", () => kitchen((root, put) => {
@@ -144,4 +145,31 @@ test("neither menu can claim the same card ID, and a menu cannot repeat a slice"
   expect(menuProblems.map((p) => p.why)).toEqual([
     expect.stringContaining("card TK-1"), expect.stringContaining("card TK-1"), expect.stringContaining("slice S3"),
   ]);
+}));
+
+test("progress keeps a cross-menu prerequisite out of Next until the source is Done", () => kitchen((root, put) => {
+  put("MT001-source.md", plan("MT001", "cards: [{ id: TK-1, title: Upstream, slices: [] }]\n"));
+  put("MT002-target.md", plan("MT002", "cards: [{ id: TK-2, title: Downstream, slices: [], dependsOn: [TK-1] }]\n"));
+  const { module, commands } = board({ dir: "planning", chef: "Ben" });
+  const menus = sample(root, commands[MENU_COMMAND]!);
+  const factory = { ok: true, file: module.sources.factory.path, value: JSON.stringify({
+    title: "Factory", owner: "Nothing needs the owner.", menus: [{ id: "MT001", link: ".plans/menus/MT001.md", items: ["cook"] }],
+    items: [{ id: "cook", title: "Seal the hand-in", state: "fixture", evidence: "Exact fixture passed." }],
+  }) } as const;
+  const progress = (prior: Status) => {
+    const records = [card("TK-1", prior), card("TK-2", "ready"), card("TK-3", "ready")];
+    const stdout = records.map(c => `planning/example/cards/${c.id}.md\0${serialiseCard(c)}\0`).join("");
+    const snapshot = boardProgress(module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 },
+      menus, history: { done: false }, verification: { ok: false, file: module.sources.verification.path, why: "missing" }, factory, now: 1 }));
+    if (snapshot.status !== "available") throw new Error("Expected a readable board");
+    return snapshot;
+  };
+  const waiting = progress("review");
+  expect(waiting.inDevelopment.map(row => row.id)).toEqual(["TK-1"]);
+  expect(waiting.next.map(row => row.id)).toEqual(["TK-3"]);
+  expect(waiting.factoryProgress).toMatchObject({ ok: true, value: { items: [{ id: "cook", state: "fixture", evidence: "Exact fixture passed.", menus: ["MT001"] }] } });
+  expect(waiting.blocked).toMatchObject([{ id: "TK-2", menus: ["MT002"], dependsOn: ["TK-1"], detail: "Waiting for TK-1" }]);
+  const complete = progress("done");
+  expect(complete.completed.map(row => row.id)).toEqual(["TK-1"]);
+  expect(complete.next.map(row => row.id)).toEqual(["TK-2", "TK-3"]);
 }));

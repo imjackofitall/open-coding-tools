@@ -85,6 +85,16 @@ func dispatch(args []string) int {
 		return runInitCLI(args[1:])
 	case "launch":
 		return initLaunch(args[1:])
+	case "__project-read":
+		return runProjectRequest(args[1:], "read")
+	case "__project-publish":
+		return runProjectRequest(args[1:], "publish")
+	case "__project-display":
+		return runProjectDisplay(args[1:])
+	case "__project-destination":
+		return runProjectDestination(args[1:])
+	case "__legacy-landing-destination":
+		return runLegacyLandingDestination(args[1:])
 	case "sync", "check", "hooks":
 		return runCopyCLI(args)
 	case "orders":

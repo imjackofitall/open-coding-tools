@@ -7,14 +7,14 @@ async function openHealth(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
   const region = page.getByRole("region", { name: "Health", exact: true });
-  await region.locator("summary").filter({ hasText: /^open-coding-tools (is working|needs you)/ }).click();
+  await region.locator("summary").filter({ hasText: /^open-coding-tools(?: is working|: \d+ items? needs? the executive chef)/ }).click();
   await expect(region.locator(".health-verdict")).toBeVisible();
 }
 
 test("Overview opens first and exposes the Health verdict, measures and executive chef’s work", async ({ page }) => {
   await page.setViewportSize({ width: 2088, height: 1680 });
   await openHealth(page);
-  await expect(page.locator(".health-verdict")).toHaveText(/^open-coding-tools (is working|needs you)/);
+  await expect(page.locator(".health-verdict")).toHaveText(/^open-coding-tools(?: is working|: \d+ items? needs? the executive chef)/);
   expect(await page.locator("[data-metric]").count()).toBeGreaterThanOrEqual(6);
   await expect(page.locator('[data-metric="chef_corrections"]')).toHaveAttribute("data-trend", "better");
   await expect(page.locator(".health-needs")).toBeInViewport({ ratio: 1 });
@@ -177,11 +177,11 @@ test("Health actions fit the paper on a phone", async ({ page }) => {
   }
 });
 
-test("Board shows the full Before and After comparison without sideways scrolling", async ({ page }) => {
+test("Overview activity shows the full Before and After comparison without sideways scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 2088, height: 1600 });
-  await page.goto("/#board");
-  await page.locator(".board-kitchen-disclosure > summary").click();
-  const side = page.getByRole("complementary", { name: "Work in progress" });
+  await page.goto("/#overview");
+  await page.getByText("Kitchen activity and modules", { exact: true }).click();
+  const side = page.getByRole("region", { name: "Cook activity" });
   await side.getByText("Today’s numbers", { exact: true }).click();
   const table = side.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "After", exact: true }) });
   await expect(table).toBeVisible();
@@ -190,38 +190,32 @@ test("Board shows the full Before and After comparison without sideways scrollin
   expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
 });
 
-test("Tab reaches a collapsed Verify check and Enter opens its evidence", async ({ page }) => {
-  await page.goto("/#verify");
-  const first = page.getByRole("button", { name: /X-2.*The same check/ });
-  const next = page.getByRole("button", { name: /X-1.*The same check/ });
-  await expect(next).toHaveAttribute("aria-expanded", "false");
-  await page.getByRole("combobox", { name: "Card", exact: true }).focus();
-  await page.keyboard.press("Tab");
-  await expect(first).toBeFocused();
-  for (const _ of [1, 2, 3]) await page.keyboard.press("Tab");
-  await expect(next).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(next).toHaveAttribute("aria-expanded", "true");
-  await page.keyboard.press("k");
-  await expect(first).toHaveAttribute("aria-expanded", "true");
+test("Verify distinguishes a reported pass from an independent verdict without asking for one", async ({ page }) => {
+  await page.goto("/#verify/X-1");
+  await expect(page.getByRole("heading", { name: "Open card verification" })).toBeVisible();
+  const records = page.locator(".verify-open");
+  await expect(records.getByText("The same check", { exact: true })).toBeVisible();
+  await expect(records.getByText("No verdict recorded", { exact: true })).toBeVisible();
+  await expect(records.getByText(/Reported pass by cook-1/)).toBeVisible();
+  await expect(records.getByText("work/faults.tsv", { exact: true })).toBeVisible();
+  await expect(records.getByRole("link", { name: "Open card X-1" })).toHaveAttribute("href", "#board/X-1");
+  await expect(page.getByRole("button", { name: /^(Pass|Fail)(?: |$)/ })).toHaveCount(0);
 });
 
-test("phone Verify opens on the filters and fits a long card title", async ({ page }) => {
+test("phone Verify can filter by card without sideways scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/#verify");
   const card = page.getByRole("combobox", { name: "Card", exact: true });
-  await expect(card).toBeInViewport({ ratio: 1 });
-  const pane = page.locator('main[data-module="verify"] .scroll-pane-body');
-  const edges = await pane.evaluate((el) => ({
-    top: el.scrollTop, wider: el.scrollWidth > el.clientWidth, right: el.getBoundingClientRect().right,
-  }));
-  expect(edges.top).toBe(0);
-  expect(edges.wider).toBe(false);
-  const box = (await card.boundingBox())!;
-  expect(box.x + box.width).toBeLessThanOrEqual(edges.right);
+  await expect(page.getByRole("heading", { name: "0 of 0 completed cards verified" })).toBeVisible();
+  await expect(page.getByText("Open cards with check records (3)", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open card X-1" })).toBeHidden();
+  await expect(card).toBeVisible();
   await card.selectOption("X-1");
-  await expect(page.getByRole("button", { name: /X-1.*The same check/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /X-2.*The same check/ })).toBeHidden();
+  await expect(page).toHaveURL(/#verify\/X-1$/);
+  await expect(page.getByRole("link", { name: "Open card X-1" })).toBeVisible();
+  await expect(page.locator(".verify-open").getByText(/^Task 2:/)).toHaveCount(0);
+  const pane = page.locator('main[data-module="verify"] .scroll-pane-body');
+  expect(await pane.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(false);
 });
 
 test("the Menu shows one title and copies its ID without leaving the modal", async ({ page, context, baseURL }) => {
@@ -244,67 +238,38 @@ test("the Menu shows one title and copies its ID without leaving the modal", asy
   await expect(document.getByText("Write the patch as a SysEx file.")).toBeVisible();
 });
 
-test("Menu decisions open the pending Implementation from Board and Overview", async ({ page }) => {
+test("Board links to the Overview decision that opens the pending Implementation", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Choose how to route audio" });
   const frame = dialog.getByTitle("MEX002 Menu document").contentFrame();
   const implementation = frame.getByRole("tab", { name: "Implementation, not approved" });
-  for (const start of ["board", "overview"]) {
-    await page.goto(`/#${start}`);
-    const decision = page.getByRole("link", { name: /Choose how to route audio.*Approve implementation plan/ });
-    await decision.click();
-    await expect(implementation).toHaveAttribute("aria-selected", "true");
-    await expect(frame.getByText("Write the patch as a SysEx file.")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(decision).toBeFocused();
-  }
+  await page.goto("/#board");
+  await expect(page.getByRole("region", { name: "Needs executive chef" })).toHaveCount(0);
+  await page.getByRole("link", { name: /^Overview decisions/ }).click();
+  const decision = page.getByRole("link", { name: /Choose how to route audio.*Approve implementation plan/ });
+  await decision.click();
+  await expect(implementation).toHaveAttribute("aria-selected", "true");
+  await expect(frame.getByText("Write the patch as a SysEx file.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(decision).toBeFocused();
   await page.goto("/#board/MEX002");
   await expect(frame.getByRole("tab", { name: "Description, approved" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("wide Waiting on you opens decisions from a list that scrolls inside the rail", async ({ page }) => {
-  await page.setViewportSize({ width: 1568, height: 825 });
-  await page.goto("/#board");
-  const waiting = page.getByRole("region", { name: /^Waiting on you/ });
-  const list = waiting.getByRole("region", { name: "Pending decisions" });
-  const menu = list.getByRole("list", { name: "Approve implementation plans" }).getByRole("link", { name: /Choose how to route audio.*MEX002/ });
-  const checks = list.getByRole("list", { name: "Sign off checks" });
-  const card = checks.getByRole("link", { name: /Task 2:.*X-2/ });
-  await expect(menu).toBeInViewport();
-  await expect(card).toBeInViewport();
-  await expect(list.getByRole("heading", { name: "Sign off checks" })).toHaveCount(1);
-  await expect(checks.getByRole("link")).toHaveCount(2);
-  const titleFits = await card.getByText(/^Task 2:/).evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth);
-  expect(titleFits).toBe(true);
-  await expect(waiting.getByRole("button")).toHaveCount(0);
-  await menu.press("Enter");
-  const menuDialog = page.getByRole("dialog", { name: "Choose how to route audio" });
-  const frame = menuDialog.getByTitle("MEX002 Menu document").contentFrame();
-  await expect(frame.getByRole("tab", { name: "Implementation, not approved" })).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeFocused();
-
-  await page.setViewportSize({ width: 1568, height: 280 });
-  await expect(list).toBeInViewport({ ratio: 1 });
-  await list.hover();
-  await page.mouse.wheel(0, 300);
-  await expect.poll(() => list.evaluate((pane) => pane.scrollTop)).toBeGreaterThan(0);
-  await expect(waiting.getByRole("heading", { name: /^Waiting on you/ })).toBeInViewport({ ratio: 1 });
-  expect(await page.getByRole("region", { name: "Board workspace" }).evaluate((pane) => pane.scrollTop)).toBe(0);
-  await card.click();
-  await expect(page.getByRole("dialog", { name: /^Task 2:/ }).getByRole("heading", { name: "Done when" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(card).toBeFocused();
-});
-
-test("phone Waiting on you still moves through one decision at a time", async ({ page }) => {
+test("phone Overview still moves through one decision at a time", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/#board");
-  const waiting = page.getByRole("region", { name: /^Waiting on you/ });
-  await expect(waiting.getByRole("link", { name: "Choose how to route audio" })).toBeVisible();
-  await expect(waiting.getByRole("region", { name: "Pending decisions" })).toBeHidden();
+  await page.goto("/#overview");
+  const waiting = page.getByRole("region", { name: "Needs executive chef", exact: true });
+  const decision = waiting.locator('.board-decision-card a[href^="#board/"]');
+  await expect(decision).toHaveCount(1);
+  await expect(decision).toBeVisible();
+  const first = (await decision.getAttribute("href"))!;
   await waiting.getByRole("button", { name: "Next decision" }).click();
-  await expect(waiting.getByRole("link", { name: "Task 1", exact: true })).toBeVisible();
-  await expect(waiting.getByRole("link", { name: "Choose how to route audio" })).toBeHidden();
+  await expect(decision).toHaveCount(1);
+  await expect(decision).toBeVisible();
+  await expect(decision).not.toHaveAttribute("href", first);
+  await waiting.getByRole("button", { name: "Previous decision" }).click();
+  await expect(decision).toHaveCount(1);
+  await expect(decision).toHaveAttribute("href", first);
 });
 
 test("phone command bar keeps the search between actions and board controls", async ({ page }) => {
@@ -314,6 +279,8 @@ test("phone command bar keeps the search between actions and board controls", as
   const positions = await Promise.all([
     toolbar.getByRole("button", { name: "New card" }),
     toolbar.getByRole("searchbox"),
+    toolbar.getByRole("group", { name: "Board layout" }),
+    toolbar.getByRole("link", { name: "Dependency map" }),
     toolbar.getByText("Filters", { exact: true }),
     toolbar.getByText("View", { exact: true }),
     toolbar.getByRole("button", { name: /^Done/ }),
@@ -321,8 +288,10 @@ test("phone command bar keeps the search between actions and board controls", as
   ].map(async (control) => { await expect(control).toBeVisible(); return (await control.boundingBox())!.y; }));
   expect(positions[0]).toBeLessThan(positions[1]!);
   expect(positions[1]).toBeLessThan(positions[2]!);
-  expect(positions.slice(2, 5)).toEqual(Array(3).fill(positions[2]));
-  expect(positions[4]).toBeLessThan(positions[5]!);
+  expect(positions[2]).toBe(positions[3]);
+  expect(positions[3]).toBeLessThan(positions[4]!);
+  expect(positions.slice(4, 7)).toEqual(Array(3).fill(positions[4]));
+  expect(positions[6]).toBeLessThan(positions[7]!);
   const search = toolbar.getByRole("searchbox");
   await search.fill("X-1");
   const results = page.getByRole("list", { name: "Search results" });
@@ -340,25 +309,30 @@ test("phone command bar keeps the search between actions and board controls", as
 test("BOARD-13 View choices apply without closing the options on an inside click", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#board");
-  const toolbar = page.getByRole("toolbar");
+  const toolbar = page.getByRole("toolbar", { name: "Find, filter and view the board" });
+  const switcher = toolbar.getByRole("group", { name: "Board layout" });
+  const list = switcher.getByRole("button", { name: "List", exact: true });
+  await list.press("Enter");
+  await expect(list).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("list", { name: "Menus, cards and slices" })).toBeVisible();
   const view = toolbar.getByText("View", { exact: true });
   await view.click();
-  const layout = toolbar.getByRole("button", { name: /^Layout:/ });
-  await layout.click();
-  const options = toolbar.getByRole("menu", { name: "Layout" });
-  await expect(options).toBeInViewport();
-  const y = (await options.boundingBox())!.y;
-  expect(Math.abs(y - (await layout.boundingBox())!.y)).toBeLessThan(80);
-  await options.getByRole("menuitemradio", { name: "List", exact: true }).click();
-  await expect(layout).toHaveAccessibleName("Layout: List");
-  await expect(page.getByRole("list", { name: "Menus, cards and slices" })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: /^Layout:/ })).toHaveCount(0);
   const compact = toolbar.getByRole("button", { name: "Compact" });
   await compact.click();
   await expect(compact).toHaveAttribute("aria-pressed", "true");
-  await layout.press("Enter");
-  await options.getByRole("menuitemradio", { name: "Kanban" }).press("Enter");
-  await expect(layout).toHaveAccessibleName("Layout: Kanban");
-  await layout.press("Escape");
-  await expect(layout).toBeHidden();
+  await compact.press("Escape");
   await expect(view).toBeFocused();
+  await toolbar.getByRole("link", { name: "Dependency map", exact: true }).click();
+  await expect(page).toHaveURL(/#board\/dependencies$/);
+  await expect(page.getByRole("heading", { name: "Dependency map", exact: true })).toBeVisible();
+  await expect(toolbar).toBeHidden();
+  await page.getByRole("link", { name: "Back to Board" }).click();
+  await expect(page).toHaveURL(/#board$/);
+  await expect(list).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("list", { name: "Menus, cards and slices" })).toBeVisible();
+  const kanban = switcher.getByRole("button", { name: "Kanban", exact: true });
+  await kanban.click();
+  await expect(kanban).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: "Kanban columns" })).toBeVisible();
 });

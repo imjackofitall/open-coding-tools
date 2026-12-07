@@ -21,7 +21,7 @@ Reading back weeks of yourself telling a computer off is humbling. The same few 
 
 ## Two kitchens, one chef
 
-Both kitchens run on the same [orchestrator and agent harnesses](/jstack/orchestrator/), the programs that hand out the work and run the agents, so I give orders to both the same way. Past that, they're different kitchens. They cook different things, they get a plate to main differently, and their CI runs in different places. The full designs live in their own repos.
+Both kitchens run in [Dog Pen](/jstack/orchestrator/), with the same three agents, so I give both their specs the same way. Past that, they're different kitchens. They cook different things, they get a hand-in to main differently, and their CI runs in different places. The full designs live in their own repos.
 
 {% drawing "drawings/kitchens/two.svg" %}
 

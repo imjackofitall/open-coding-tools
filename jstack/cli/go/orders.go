@@ -54,6 +54,7 @@ func ordersExists(path string) bool {
 type ordersKitchen struct {
 	root, dir, self, here, lib string
 	arg                        *string
+	readYAML                   func(string) (any, error)
 	areas                      []ordersArea
 }
 
@@ -171,6 +172,10 @@ func ordersReadKitchen(cwd, entry, self string, arg *string) (ordersKitchen, err
 			}
 		}
 	}
+	return k.read()
+}
+
+func (k ordersKitchen) read() (ordersKitchen, error) {
 	k.dir = filepath.Join(k.root, ".plans")
 	dir, err := os.Stat(k.dir)
 	if os.IsNotExist(err) || (err == nil && !dir.IsDir()) {

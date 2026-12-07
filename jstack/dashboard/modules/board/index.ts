@@ -6,12 +6,12 @@
 // core/cards' (the seam): this module only lays them out. See README.md.
 import { SquareKanban } from "lucide-react";
 import { lazy } from "react";
-import { z } from "zod";
 import type { CommandSpec, Ran, SourceSpec } from "../../core/contract";
 import { defineModule } from "../../core/contract";
 import { cardsCommand, type Deck, readDeck, sizeOf, STATUSES } from "../../core/cards";
-import { VERIFICATION_DIR, verificationRun } from "../../core/cards/verification";
+import { verificationSource } from "../../core/cards/verification";
 import { cardWrites } from "../../core/cards/writes";
+import { factoryProgress, factorySource, type FactoryProgressSource } from "./factory-progress";
 import { agentLine, asksOf, LANE_NAMES, passed, todoOf, type VerificationRuns, waitingOnYou } from "./face";
 import { type Change, historyCommand, readHistory } from "./history";
 import { type Line, type LineOptions, line, lineText } from "./line";
@@ -31,7 +31,7 @@ export type BoardOptions = {
 
 /** The board's section: the deck, the executive chef's changes for History, and the kitchen line when the kitchen
  *  names its records. `at`: the clock; `chef`: the human the page acts as, named in its words ("Ben looks at it"). */
-export type Board = Deck & VerificationSource & { at: number; line: Line | null; chef: string; history: Change[]; legacyDoneWasForced?: boolean; menus?: WorkMenu[]; menuProblems?: { file: string; why: string }[] };
+export type Board = Deck & VerificationSource & { at: number; line: Line | null; chef: string; history: Change[]; legacyDoneWasForced?: boolean; menus?: WorkMenu[]; menuProblems?: { file: string; why: string }[]; factoryProgress?: FactoryProgressSource };
 type VerificationSource = { verification?: VerificationRuns; verificationProblem?: { file: string; why: string } };
 
 /** Newest change first in every lane, so a card just moved is at the top of its new lane. */
@@ -52,13 +52,14 @@ export function board({ dir, chef, legacyDoneWasForced, line: lineOptions = null
   const sources = {
     cards: { kind: "command", name: "cards" }, history: { kind: "command", name: "board-history" },
     menus: { kind: "command", name: MENU_COMMAND }, ...kitchen?.sources, now: { kind: "clock" },
-    verification: { kind: "json", path: `${VERIFICATION_DIR}/status.json`, schema: z.record(z.string(), verificationRun) },
+    verification: verificationSource,
+    factory: factorySource,
   } as const satisfies Record<string, SourceSpec>;
   const module = defineModule({
     id: "board",
     title: "Board",
     icon: SquareKanban,
-    summary: "The first screen: what waits on you, every card in its lane, and beside them each cook, each lane verdict and what changed today.",
+    summary: "Cards by lane, work-item hierarchy and dependencies. Open a card to inspect its work and checks.",
     sources,
     tick: 5_000,
     // Reading parses front matter: on the server only, so the browser build leaves the parser out.
@@ -73,7 +74,7 @@ export function board({ dir, chef, legacyDoneWasForced, line: lineOptions = null
             const read = s.verification;
             const verification: VerificationSource = read.ok ? { verification: read.value }
               : read.why !== "missing" ? { verificationProblem: read } : {};
-            const section = { ...work, ...verification, at, line: ln, chef, history, legacyDoneWasForced };
+            const section = { ...work, ...verification, at, line: ln, chef, history, legacyDoneWasForced, factoryProgress: factoryProgress(s.factory) };
             return deck.ok ? { ...deck, ...section, cards: [...deck.cards].sort(newest) } : { ...deck, ...section };
           }
         : () => {
@@ -90,9 +91,9 @@ export function board({ dir, chef, legacyDoneWasForced, line: lineOptions = null
       const { cards, menus } = chefWork(s);
       const n = waitingOnYou(cards, s.verification).length + menus.length;
       const ask = menus.length ? `Approve ${menus.length} ${menus.length === 1 ? "menu" : "menus"}` : null;
-      const label = [todoOf(cards, s.verification), ask].filter(Boolean).join("; ") || "Nothing waits on you";
+      const label = [todoOf(cards, s.verification), ask].filter(Boolean).join("; ") || "Nothing needs the executive chef";
       const noun = menus.length ? "work item" : "card";
-      return { label, value: n, tone: n ? "warn" : "ok", metric: { value: n, unit: n === 1 ? `${noun} waits on you` : `${noun}s wait on you` } };
+      return { label, value: n, tone: n ? "warn" : "ok", metric: { value: n, unit: n === 1 ? `${noun} needs the executive chef` : `${noun}s need the executive chef` } };
     },
     text: (s) => {
       const rows = (s.menuProblems ?? []).map((p) => ["missing", p.file, p.why]);
@@ -101,8 +102,8 @@ export function board({ dir, chef, legacyDoneWasForced, line: lineOptions = null
         const { cards, menus } = chefWork(s);
         rows.push(
           ...s.problems.map((p) => ["missing", p.file, p.why]),
-          ...waitingOnYou(cards, s.verification).map((c) => ["waiting on you", c.id, c.title, asksOf(c, s.verification).map((a) => a.what).join("; ")]),
-          ...menus.map((m) => ["waiting on you", m.id, m.title, "approve menu"]),
+          ...waitingOnYou(cards, s.verification).map((c) => ["needs executive chef", c.id, c.title, asksOf(c, s.verification).map((a) => a.what).join("; ")]),
+          ...menus.map((m) => ["needs executive chef", m.id, m.title, "approve menu"]),
         );
         for (const st of STATUSES) {
           for (const m of s.menus ?? []) {

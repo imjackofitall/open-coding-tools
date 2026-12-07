@@ -1,0 +1,284 @@
+mod app;
+mod args;
+mod claims;
+mod host;
+mod language_styles;
+mod managed;
+mod poll;
+mod proposal;
+mod provider;
+mod tools;
+mod trusted_path;
+mod ui;
+mod work;
+
+use std::{
+    collections::BTreeMap,
+    ffi::CString,
+    io::{self, IsTerminal, Read},
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+pub type Result<T, E = Box<dyn std::error::Error + Send + Sync>> = std::result::Result<T, E>;
+
+fn home_dir() -> Result<PathBuf> {
+    let value = std::env::var_os("HOME").ok_or("HOME is not set")?;
+    let path = PathBuf::from(value);
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("HOME must name an existing absolute directory".into());
+    }
+    Ok(path)
+}
+fn bytes_from_stdin(max: usize) -> Result<Vec<u8>> {
+    let mut data = Vec::new();
+    io::stdin().take((max + 1) as u64).read_to_end(&mut data)?;
+    if data.len() > max {
+        return Err("The private handoff exceeds the input limit".into());
+    }
+    Ok(data)
+}
+fn local_libexec() -> Result<PathBuf> {
+    let exe = std::env::current_exe()?.canonicalize()?;
+    let prefix = exe
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("Missing private installation directory")?;
+    Ok(prefix.join("libexec"))
+}
+fn tty(output_only: bool) -> Result<()> {
+    if !io::stdout().is_terminal()
+        || !output_only && !io::stdin().is_terminal()
+        || ui::ghostty_host().is_err()
+    {
+        return Err("Chipolata needs an interactive colour terminal. Open it in Ghostty or a jstack canvas pane.".into());
+    }
+    Ok(())
+}
+fn display_path(path: &Path, home: &Path) -> String {
+    if let Ok(suffix) = path.strip_prefix(home) {
+        if suffix.as_os_str().is_empty() {
+            "~".into()
+        } else {
+            format!("~/{}", suffix.display())
+        }
+    } else {
+        path.display().to_string()
+    }
+}
+fn activate_install(values: &[String]) -> Result<i32> {
+    if values.len() != 3 {
+        return Err("Invalid installer activation request".into());
+    }
+    let source = Path::new(&values[0]);
+    let destination = Path::new(&values[1]);
+    let parent = destination.parent().ok_or("Invalid installation prefix")?;
+    if !source.is_absolute()
+        || !destination.is_absolute()
+        || source.file_name().is_none_or(|x| x != "install")
+        || source.parent().and_then(Path::parent) != Some(parent)
+        || !source
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|x| x.as_encoded_bytes().starts_with(b".chipolata-stage."))
+    {
+        return Err("Invalid installation staging path".into());
+    }
+    let flags = match values[2].as_str() {
+        "true" => 2,
+        "false" => 4,
+        _ => return Err("Invalid installation activation mode".into()),
+    };
+    managed::verify_staged_install(source)?;
+    let source = CString::new(source.as_os_str().as_bytes())?;
+    let destination = CString::new(destination.as_os_str().as_bytes())?;
+    // The trusted installer built and checked the stage on this same volume.
+    if unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), flags) } != 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    Ok(0)
+}
+
+fn run(argv: Vec<String>) -> Result<i32> {
+    match argv.as_slice() {
+        [role] if role == "--native-file-worker" => return Ok(host::file_worker()),
+        [role] if role == "--managed-idle" => {
+            tty(true)?;
+            let view = serde_json::from_slice(&bytes_from_stdin(256 * 1024)?)?;
+            return app::idle(view);
+        }
+        [role] if role == "--managed-cook" => {
+            tty(true)?;
+            let managed = managed::Managed::load()?;
+            let home = home_dir()?;
+            let screen = ui::Config {
+                path: display_path(&managed.workspace, &home),
+                access: "Scoped".into(),
+                saved_sign_in: provider::has_saved_subscription(&home),
+                card: Some(managed.card.clone()),
+            };
+            let workspace = Some(managed.workspace.clone());
+            let task = Some(managed.brief.clone());
+            let model = Some(managed.model.clone());
+            let scope = managed.scope.clone();
+            let timeout = Some(managed.timeout);
+            return app::run(app::Start {
+                open: work::Open::Managed(managed),
+                screen,
+                grant: tools::Grant::Managed,
+                workspace,
+                home,
+                libexec: local_libexec()?,
+                task,
+                model,
+                scope,
+                checks: BTreeMap::new(),
+                timeout,
+            });
+        }
+        [role, values @ ..] if role == "--activate-install" => return activate_install(values),
+        _ => (),
+    }
+    let options = args::parse(argv)?;
+    if options.help {
+        println!("{}\n\n{}", args::HELP, args::command_help());
+        return Ok(0);
+    }
+    if options.version {
+        println!("chipolata {}", env!("CARGO_PKG_VERSION"));
+        return Ok(0);
+    }
+    let home = home_dir()?;
+    let saved_sign_in = provider::has_saved_subscription(&home);
+    if let Some(id) = options.resume {
+        tty(false)?;
+        return app::run(app::Start {
+            open: work::Open::Resume {
+                home: home.clone(),
+                id,
+            },
+            home,
+            libexec: local_libexec()?,
+            grant: tools::Grant::Read,
+            workspace: None,
+            screen: ui::Config {
+                path: "Saved review".into(),
+                access: "Review".into(),
+                saved_sign_in,
+                card: None,
+            },
+            task: None,
+            model: None,
+            scope: Vec::new(),
+            checks: BTreeMap::new(),
+            timeout: None,
+        });
+    }
+    let path = options
+        .workspace
+        .unwrap_or(std::env::current_dir()?)
+        .canonicalize()?;
+    if !path.is_dir() {
+        return Err("The workspace must be a directory".into());
+    }
+    let scope = host::proposal_scope(&options.scope)?;
+    if options.validate {
+        let scope_text =
+            |v: &str| serde_json::to_string(v).expect("serialising strings is infallible");
+        println!("Configuration valid. Path syntax only; no session started or checks run.");
+        println!("Workspace: {}", scope_text(&path.to_string_lossy()));
+        println!(
+            "Access: {}",
+            if scope.is_empty() {
+                "read-only"
+            } else {
+                "proposal-only"
+            }
+        );
+        if !scope.is_empty() {
+            println!(
+                "Allowed proposal paths: {}",
+                scope
+                    .iter()
+                    .map(|item| scope_text(item))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        println!(
+            "Checks: {}",
+            if options.checks.is_empty() {
+                "none".into()
+            } else {
+                options
+                    .checks
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+        );
+        return Ok(0);
+    }
+    tty(false)?;
+    let screen = ui::Config {
+        path: display_path(&path, &home),
+        access: if scope.is_empty() {
+            "Read-only".into()
+        } else {
+            "Proposal scope".into()
+        },
+        saved_sign_in,
+        card: None,
+    };
+    let grant = if scope.is_empty() {
+        tools::Grant::Read
+    } else {
+        tools::Grant::Proposal
+    };
+    app::run(app::Start {
+        open: work::Open::Workspace {
+            root: path.clone(),
+            scope: scope.clone(),
+            checks: options.checks.clone(),
+            home: home.clone(),
+        },
+        screen,
+        grant,
+        workspace: Some(path),
+        home,
+        libexec: local_libexec()?,
+        task: options.task,
+        model: None,
+        scope,
+        checks: options.checks,
+        timeout: None,
+    })
+}
+fn main() -> ExitCode {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let managed = argv
+        .first()
+        .is_some_and(|role| role == "--managed-cook" || role == "--managed-idle");
+    match run(argv) {
+        Ok(code) => ExitCode::from(code as u8),
+        Err(err) => {
+            let text: String = err
+                .to_string()
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect();
+            if managed {
+                eprintln!(
+                    "Cook blocked: {text}\nNext: Review the station or ask jstack for a current assignment."
+                );
+            } else {
+                eprintln!(
+                    "Refused [launch-refused]: {text}\nNext: Check --help and the workspace path."
+                );
+            }
+            ExitCode::from(if managed { 3 } else { 2 })
+        }
+    }
+}

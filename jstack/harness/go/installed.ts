@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { copyFixture } from "../../../prep/test/helpers.js";
+import { copyFixture } from "../../prep/test/helpers.js";
 
 const [source, kitchen, empty] = process.argv.slice(2);
 const bin = path.join(kitchen, ".scratch/jstack-bin");

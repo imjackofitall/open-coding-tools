@@ -24,6 +24,7 @@ import {
   merges,
   parseCwds,
   plan,
+  planManagedGate,
   START,
   type Shell,
   sentBrief,
@@ -86,6 +87,43 @@ test("check by type refuses everything except .ts and .go", () => {
   }
 });
 
+test("a reallocated station refuses a linked managed gate asset", () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "managed-gate-")));
+  try {
+    const station = path.join(root, "station");
+    const trusted = path.join(root, "trusted");
+    const hooks = ".scratch/jstack/git-hooks";
+    const staged = path.join(station, ".scratch/jstack");
+    const files = ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-push", "_gate", "_chain"]
+      .map(name => `git-hooks/${name}`).concat("hooks/_native", "dashboard/core/config.ts", "dashboard/core/cards/proof.ts");
+    for (const dir of [trusted, staged]) {
+      for (const name of files) {
+        const file = path.join(dir, name);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, name, { mode: 0o700 });
+      }
+    }
+    for (const [cwd, args] of [
+      [root, ["init", "--quiet"]],
+      [root, ["config", "core.hooksPath", "kitchen/git-hooks"]],
+      [station, ["init", "--quiet"]],
+      [station, ["config", "--worktree", "core.hooksPath", hooks]],
+    ] as const) {
+      const result = spawnSync("git", [...args], { cwd, encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const trustedHook = path.join(trusted, "git-hooks/pre-commit");
+    const stationHook = path.join(station, hooks, "pre-commit");
+    assert.equal(planManagedGate(root, station, trusted), undefined);
+    fs.unlinkSync(stationHook);
+    fs.symlinkSync(trustedHook, stationHook);
+    assert.throws(() => planManagedGate(root, station, trusted), /station Git gate does not match/);
+    assert.equal(fs.readlinkSync(stationHook), trustedHook);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("every path the cook writes to is absolute and in the main checkout, not the station", () => {
   const root = "/k";
   const p = plan({ root, slice: "OC1", check: "c.ts", cook: "omp", todos: "work/todos" });
@@ -137,10 +175,10 @@ test("a Chipolata cook finishes its checklist before jstack commits and hands in
   assert.match(sent, /Run the assigned check with `run_check`/);
   assert.match(sent, /After your turn, jstack creates the station commit, checks it again and hands it in/);
   assert.match(sent, /Committing, pushing and landing are not tasks for you or your checklist/);
-  assert.doesNotMatch(sent, /COOK_CHECK|COOK_ORCH|Commit in your station/);
+  assert.doesNotMatch(sent, /COOK_CHECK|COOK_ORCH|Commit in your station|ponytail/);
 });
 
-test("PONYTAIL-1 every brief tells the cook to use the ponytail skill at full", () => {
+test("PONYTAIL-1 the OMP brief tells the cook to use the ponytail skill at full", () => {
   assert.ok(sentBrief("Fix the board.", "checks/OC1.ts").includes("\n- Use the ponytail skill at full on all your code: the smallest change that fully does the job.\n"));
 });
 
@@ -285,6 +323,18 @@ test("a cook opened at the top level is framed, named and tidied, with no move f
   assert.ok(mine.has(FRAME));
 });
 
+test("automatic layout does not ask to close an empty frame", () => {
+  const empty = "group-mx50cccc-00000003";
+  const s = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 4400,0 800×600\n${empty} [group] Tasting @ 5000,0 600×400`, "close");
+  assert.deepEqual(settle(s.run, NEW, null, "Kitchen", "Board test", new Set([NEW, empty])), { frame: FRAME, failed: [] });
+});
+
+test("keep-open names the new managed pane without rearranging the canvas", () => {
+  const s = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 4400,0 800×600`);
+  assert.deepEqual(settle(s.run, NEW, null, "Kitchen", "Board test", new Set([NEW]), true), { frame: null, failed: [] });
+  assert.deepEqual(s.changes(), ["rename"]);
+});
+
 test("a cook opened inside the executive chef's frame is moved out before it is framed", () => {
   const s = standIn(`${TOP_ROW}\n${NEW} [terminal] cook @ 3300,100 800×600 in ${CHEF}`);
   assert.deepEqual(settle(s.run, NEW, null, "Kitchen", "Board test", new Set([NEW])), { frame: FRAME, failed: [] });
@@ -368,23 +418,23 @@ function shell(showsOn: number | null) {
   };
   return { sh, calls, looks: () => looks, waited: () => t };
 }
-const tries = (n: number) => ["open-terminal", `--request-id=r-${n}`];
+const open = ["open-terminal", "--request-id=r-1"];
 
 test("COOK-2 a cook that shows on the second look is taken", () => {
   const s = shell(2);
   const mine = new Set<string>();
-  assert.equal(startCook(s.sh, tries, SENT_IR1, mine).node, "term-mx50aaaa-00000001");
+  assert.equal(startCook(s.sh, open, SENT_IR1, mine).node, "term-mx50aaaa-00000001");
   assert.deepEqual(s.calls, ["open-terminal --request-id=r-1"]);
   assert.deepEqual([s.looks(), s.waited()], [2, START.every]);
   assert.ok(mine.has("term-mx50aaaa-00000001"));
 });
 
-test("COOK-2 a cook that never starts has its window closed, one more try, then a loud failure", () => {
+test("COOK-2 a failed cook launch keeps one pane and never asks to close it", () => {
   const s = shell(null);
-  assert.throws(() => startCook(s.sh, tries, SENT_IR1, new Set()), /no cook started on \/k\/\.scratch\/orchestration\/sent\/IR1\.md within 30 s, in either of two windows; both are closed/);
-  assert.deepEqual(s.calls, ["open-terminal --request-id=r-1", "close --node=term-mx50aaaa-00000001", "open-terminal --request-id=r-2", "close --node=term-mx50aaaa-00000002"]);
-  // 30 s for each window, never less.
-  assert.equal(s.waited(), 2 * START.wait);
+  assert.throws(() => startCook(s.sh, open, SENT_IR1, new Set()),
+    /no cook started.*check pane term-mx50aaaa-00000001\. No retry started/);
+  assert.deepEqual(s.calls, ["open-terminal --request-id=r-1"]);
+  assert.equal(s.waited(), START.wait);
 });
 
 test("the cook is found by its brief as sent, not by another kitchen's brief whose path ends the same", () => {

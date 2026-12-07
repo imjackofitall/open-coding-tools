@@ -32,6 +32,13 @@ const PAGE_CSS = [
   "header.top { justify-content: flex-end; }",
   // No side menu on a plan page, so a drawing wider than the docs column fits it instead of scrolling.
   "figure.diagram.wide .drawing { overflow: visible; } figure.diagram .drawing > svg { width: 100%; height: auto; } .scroll-hint { display: none; }",
+  "header.top.mobile-sections { justify-content: flex-start; }",
+  "@media (min-width: 761px) { header.top.mobile-sections { display: none; } .with-sections :is(.side, .toc) { top: 1rem; max-height: calc(100vh - 2rem); } .wrap.with-contents { grid-template-columns: minmax(0, 1fr) 13rem; max-width: 62rem; } .with-contents .toc { display: block; top: 1rem; } }",
+  "@media (max-width: 760px) { .wrap.with-contents { padding: 0 36px; } .with-contents > main { margin: 24px auto 80px; padding: 0; } }",
+  ".spec-book { display: contents; } .spec-sheet { display: none; } .spec-sheet.start, .spec-sheet:has(:target) { display: contents; } .spec-book:has(.spec-sheet :target) .spec-sheet.start:not(:has(:target)) { display: none; }",
+  ".spec-sheet article { min-width: 0; max-width: var(--measure); padding: 2rem 0 5rem; }",
+  ".spec-sheet figure.prototype { margin-inline: 0; }",
+  ".spec-breadcrumbs { display: flex; flex-wrap: wrap; gap: .25rem .5rem; margin: 0 0 1rem; padding: 0; list-style: none; font-size: .875rem; color: var(--secondary); }",
   ":root .doc-meta:has(+ .plan-tabs) { margin-bottom: .75rem; padding-bottom: 0; border-bottom: 0; }",
   ".plan-tabs { display: flex; gap: clamp(.75rem, 3vw, 1.5rem); margin-bottom: 1.5rem; border-bottom: 1px solid var(--hairline); }",
   ".plan-tabs > button { display: inline-flex; align-items: center; gap: .5rem; min-width: 0; padding: .65rem 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--secondary); font: inherit; text-align: left; cursor: pointer; }",
@@ -102,11 +109,17 @@ ${plan.description ? hasProposal ? md.renderer.render(proposal, md.options, env)
 }
 
 /** The whole page. `title` is the tab's title; the Markdown's own first heading is its heading. */
-export function renderPage(markdown: string, opts: { base: string; title?: string; store?: string }): string {
+export function renderPage(markdown: string, opts: {
+  base: string;
+  title?: string;
+  store?: string;
+  book?: { start: string; pages: readonly { id: string; title: string; html: string; subpage?: boolean }[] };
+}): string {
   const t = layout();
   const filters = between(t, '<svg class="filters"', "</svg>");
-  const look = between(t, '<details class="look">', "</details>");
   const { data, rest } = frontMatter(markdown);
+  const switchable = data.appearance !== "sketchbook-light";
+  const look = switchable ? between(t, '<details class="look">', "</details>") : "";
   const title = opts.title ?? (data.title ? String(data.title) : undefined) ?? /^#\s+(.+)$/m.exec(rest)?.[1] ?? "Document";
   const js = (f: string) => fs.readFileSync(path.join(pkg, "js", f), "utf8");
   const approval = data.approvals !== null && typeof data.approvals === "object" ? data.approvals : {};
@@ -115,7 +128,14 @@ export function renderPage(markdown: string, opts: { base: string; title?: strin
     implementation: "implementation" in approval && approval.implementation === true,
   } : undefined;
   const oldHeading = plan && !data.title ? /^\s*# +([^\r\n]+)(?:\r?\n|$)/.exec(rest) : null;
-  const main = renderMarkdown(oldHeading ? rest.slice(oldHeading[0].length) : rest, opts.base, plan);
+  const book = opts.book;
+  const main = book ? "" : renderMarkdown(oldHeading ? rest.slice(oldHeading[0].length) : rest, opts.base, plan);
+  const hasPrototype = book ? book.pages.some(({ html }) => html.includes("data-prototype")) : main.includes("data-prototype");
+  const contents = data.sidebar === "contents" && /<h[23]>/.test(main);
+  const side = book ? `<nav class="side" id="sections" aria-label="Specifications"><h2>Specifications</h2>${book.pages.map(({ id, title, subpage }) =>
+    `<a href="#${escapeHtml(id)}"${subpage ? ' class="sub"' : ""}${id === book.start ? ' aria-current="page"' : ""}>${escapeHtml(title)}</a>`).join("")}</nav>` : "";
+  const menu = book ? '<button class="menu btn small" type="button" aria-expanded="false" aria-controls="sections"><span>Specifications</span></button>' : "";
+  const wrapped = book || contents;
   const page = `<!doctype html>
 <html lang="en" data-scheme="sketchbook" data-mode="light" data-store="${opts.store ?? "oct.docs"}">
 <head>
@@ -126,21 +146,23 @@ export function renderPage(markdown: string, opts: { base: string; title?: strin
 <style class="sketchbook-only">${css(CSS.sketchbook)}</style>
 <style>${css(CSS.after)}
 ${PAGE_CSS}</style>
-<script>${js("appearance-early.js")}</script>
+${switchable ? `<script>${js("appearance-early.js")}</script>` : ""}
 </head>
 <body class="dots">
 ${filters}
-<header class="top">${look}</header>
-<main>
-${header(oldHeading ? { ...data, title: oldHeading[1] } : data)}
-${main}
-</main>
-<script>${js("appearance.js")}</script>${main.includes("data-prototype") ? `\n<script>${js("prototype.js")}</script>` : ""}
+${switchable || menu ? `<header class="top${switchable ? "" : " mobile-sections"}">${menu}${look}</header>` : ""}
+${wrapped ? `<div class="wrap ${book ? "with-sections" : "with-contents"}">${side}` : ""}
+${book
+  ? `<main class="spec-book">${book.pages.map(({ id, html }) => `<div class="spec-sheet${id === book.start ? " start" : ""}">${html}</div>`).join("")}</main>`
+  : `<main>${header(oldHeading ? { ...data, title: oldHeading[1] } : data)}\n${main}</main>
+${contents ? '<nav class="toc" aria-label="On this page"><h2>On this page</h2><!--toc--></nav>' : ""}`}
+${wrapped ? "</div>" : ""}
+<script>${js("appearance.js")}</script>${hasPrototype ? `\n<script>${js("prototype.js")}</script>` : ""}
 ${plan?.description ? `<script>${js("plan-tabs.js")}</script>` : ""}
 </body>
 </html>
 `;
-  return shape(page);
+  return book ? page : shape(page);
 }
 
 /** Markdown files that draw a picture by hand (`<svg` outside code), which the library replaces. */

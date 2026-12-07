@@ -9,7 +9,7 @@ Once, the film checks passed while I sat listening to a muddy mix and a filter I
 
 That's psstack, the kitchen for my audio plugin studio: plugins in C++, a Rust studio app, a test host, a film recorder and an iPad port. It started with almost nothing, three git hooks and three skills, so it's built from jstack nearly whole.
 
-The checks had passed, and they were wrong. So a change to the sound gets a tasting of its own now. Its renders have to match the golden renders and clear thresholds set by a producer's ear. And a check can never change in the same go as the output it judges, so nobody gets to move the goalposts.
+The checks had passed, and they were wrong. So a change to the sound gets a gate of its own now. Its renders have to match the golden renders and clear thresholds set by a producer's ear. And a check can never change in the same go as the output it judges, so nobody gets to move the goalposts.
 
 ## Cooks in one checkout
 

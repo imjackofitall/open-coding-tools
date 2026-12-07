@@ -1,6 +1,6 @@
 # The decision trail
 
-The executive chef's step 6: one row per decision, one TSV per order. The chef, the sous chef and the dashboard's `trail` view read it later to see what was decided, why, on what evidence, and how it went.
+The executive chef's step 6: one row per decision, one TSV per card. The chef, the fault review and the dashboard's `trail` view read it later to see what was decided, why, on what evidence, and how it went.
 
 Header (the first line of every trail):
 
@@ -15,12 +15,12 @@ ts	phase	decision	why	evidence	result	slice
 ## Use
 
 ```sh
-./jstack/trail/trail.ts append work/trail/<order>.tsv \
+./jstack/trail/trail.ts append work/trail/<card>.tsv \
   --phase lane --slice S3 --decision "send the page back to its cook" \
   --why "lane 2 red" --evidence "receipts/slice-3.json" --result "cook re-fired"
 
-./jstack/trail/trail.ts show work/trail/<order>.tsv          # the TSV as stored
-./jstack/trail/trail.ts show work/trail/<order>.tsv --json   # rows, values unescaped
+./jstack/trail/trail.ts show work/trail/<card>.tsv           # the TSV as stored
+./jstack/trail/trail.ts show work/trail/<card>.tsv --json    # rows, values unescaped
 ```
 
 - A missing file (and its folder) is created with the header. The header is written to a temp file and linked into place, so when several cooks start one file at once, exactly one header lands and no row comes before it.

@@ -10,7 +10,7 @@ Every claim cites a command run in this turn.
 4. Report, pictures first if the kitchen has a display (`{kitchen: display}`), the board first:
    - **Waiting on him:** his decision or sign-off, one line each, or "nothing needs you". Never a step an agent
      can do: do it before you report.
-   - **Landed:** each plate since the last report, in plain words: what he can now do or see, and where
+   - **Landed:** each hand-in since the last report, in plain words: what he can now do or see, and where
      (a page, a command, a screenshot). None landed? Say why, and what you changed about it.
    - **Next:** the slices cooking, each with what it will land and what stands in its way.
    Each line names the command it came from. No card admin, briefs or messages counted as progress.

@@ -22,6 +22,16 @@ How code is written in a jstack kitchen, by any agent or person. `worker.md` say
 - **Invariants, not bandaids.** A fix restores a named requirement and adds the test that fails without it.
 - **Design through Sketchbook.** UI uses `packages/design` exactly as `docs/` does. Fixes go into the design system, never around it.
 
+## Fix, refactor or leave it
+
+- **Fix** a demonstrated failure of the agreed behaviour. Find the first broken requirement, prove it at the nearest caller-visible boundary, and restore it with the smallest complete change. Keep the check that caught it.
+- **Refactor** only when the current shape blocks the requested work or hides the invariant it needs to enforce. Preserve behaviour and verify the move separately where practical. When replacing a path, migrate its callers and remove the old code, shims and fallbacks. Keep historical records.
+- **Leave it** when the change would only satisfy a preference or prepare for a hypothetical future. Record an unrelated issue only if it materially affects the work. Do not mix cleanup into a fix.
+
+## Build, measure, learn
+
+Name the smallest uncertainty that could change the plan and the evidence that would settle it. Use a reversible experiment on the real boundary where possible. A prototype answers that question; it is not shippable behaviour. Keep what the evidence supports, discard what it rejects, and deliver the smallest complete change. Do not add machinery just to keep a prototype alive.
+
 ## Screens
 
 **First look.** A person seeing a screen for the first time knows within seconds what they are looking at, what it tells them, and whether they need to act.
@@ -38,7 +48,9 @@ How code is written in a jstack kitchen, by any agent or person. `worker.md` say
 3. **Build the smallest complete change.** Finish every caller, test and doc it touches. Nothing for later.
 4. **Check once.** After the last edit, run the cheapest check that covers the change, on the real surface where there is one.
 5. **Show it.** Say what changed, the command or screenshot that proves it, and what is still unverified or wrong.
-6. **Commit as you go.** Explicit paths, to `main`, pushed at each green step.
+6. **Commit as you go.** Commit only your verified changes, by explicit path, to `main`. Push only when asked.
+7. **Keep work moving.** Use OMP for agent work unless the chef asks otherwise. Name visible windows for their work, respect the run's concurrency limit, and start the next unblocked slice from its recorded evidence. Ask only for a decision or authority the tools cannot supply.
+8. **Document with the change.** Specs define required behaviour, ownership and proof. Guides explain what ships and how to use it. Keep the guide's source and requirement references in front matter only, validate them, and leave them out of published output. Keep plans, run logs and private evidence in their own records.
 
 Never ask a question tools can answer. Spend tokens like they're yours. Never run a command that needs a human's approval, because it stalls you until someone notices:
 

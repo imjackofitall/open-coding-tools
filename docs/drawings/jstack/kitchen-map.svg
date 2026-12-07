@@ -6,11 +6,11 @@
      the board; faults go to the sous chef, who changes the kitchen. Six parts, the most a summary
      picture holds (diagrams.md, rule 4). -->
 <!--only 1--><title>You and the board</title>
-<desc>You, the chef, approve cards on the board: a screen on the kitchen display with five lanes of cards, Ideas, Ready, Doing, Review and Done. One card waits in Review for you.</desc><!--/only-->
+<desc>You, the chef, write the spec, and see the cards on the board: a screen on the kitchen display with five lanes of cards, Ideas, Ready, Doing, Review and Done. One card sits in Review.</desc><!--/only-->
 <!--only 2--><title>The executive chef and the cooks</title>
-<desc>You approve cards on the board. New in this step: the executive chef proposes cards into Ideas, each with five researched checks, a dotted arrow, and takes a card you approved into Ready as an order. It splits the order into slices, one for each cook, and each cook works at a station of its own.</desc><!--/only-->
+<desc>You write the spec and see the board. New in this step: the executive chef writes cards into Ideas from your spec, each with the checks it chose, a dotted arrow, and takes a Ready card. It splits the card into slices, one for each cook, and each cook works at a station of its own.</desc><!--/only-->
 <!--only 3--><title>The kitchen at a glance</title>
-<desc>You approve cards; the executive chef proposes them, takes a Ready card as an order and splits it among cooks at their stations. New in this step: every plate goes through three tastings by agents that didn't cook it, verdicts on the board, and faults go to the sous chef, who changes the kitchen so they can't come back.</desc><!--/only-->
+<desc>You write the spec; the executive chef writes the cards, takes a Ready card and splits it among cooks at their stations. New in this step: every hand-in goes through the gates and a reviewing cook that didn't write it, verdicts on the board, and faults go to Detective Chip, who files the change to the kitchen so they can't come back.</desc><!--/only-->
 <style>
   .art-map .tick { stroke-width: 2.6px; }
   .art-map .fine { stroke-width: 1.2px; }
@@ -36,7 +36,7 @@
   <path class="edge" d="M128,100 C160,92 200,92 228,100"/>
   <path class="head" d="M221,89 L229,100 L216,106"/>
 </g>
-<text class="hand" x="178" y="76" text-anchor="middle">approves cards</text>
+<text class="hand" x="178" y="76" text-anchor="middle">writes the spec</text>
 
 <!-- The board: a screen on the wall, five lanes of cards, one in Review waiting on you -->
 <g class="wob">
@@ -70,7 +70,7 @@
   <path class="edge back" d="M506,118 C476,130 442,130 410,118"/>
   <path class="head" d="M416,130 L409,118 L422,113"/>
 </g>
-<text class="hand" x="458" y="152" text-anchor="middle">proposes cards</text>
+<text class="hand" x="458" y="152" text-anchor="middle">writes cards</text>
 
 <!-- The executive chef, with a clipboard -->
 <g class="wob" transform="translate(560,90)">
@@ -143,7 +143,7 @@
   <path class="edge" d="M430,330 C414,326 402,326 390,330"/>
   <path class="head" d="M401,322 L389,330 L402,337"/>
 </g>
-<text class="hand" x="410" y="296" text-anchor="middle">plates</text>
+<text class="hand" x="410" y="296" text-anchor="middle">hand-ins</text>
 
 <!-- Tastings: three, a plate in each, one being tasted, ticks at the end -->
 <g class="wob">
@@ -155,7 +155,7 @@
   <ellipse class="ln f-paper" cx="276" cy="372" rx="16" ry="6"/><path class="ln f-cook" d="M265,370 C267,363 285,363 287,370 Z"/>
   <path class="ln tick" d="M234,311 L239,316 L250,305 M234,341 L239,346 L250,335 M234,371 L239,376 L250,365"/>
 </g>
-<g class="label"><rect class="tag" x="226" y="408" width="156" height="24"/><text class="lbl" x="304" y="425" text-anchor="middle">Tastings</text></g>
+<g class="label"><rect class="tag" x="226" y="408" width="156" height="24"/><text class="lbl" x="304" y="425" text-anchor="middle">Gates, review</text></g>
 
 <!-- verdicts show on the board -->
 <g class="wob">
@@ -186,7 +186,7 @@
     <path class="ln fine" d="M25,40 L39,40 M25,46 L37,46 M25,52 L39,52 M25,58 L34,58"/>
   </g>
 </g>
-<g class="label"><rect class="tag" x="34" y="408" width="100" height="24"/><text class="lbl" x="84" y="425" text-anchor="middle">Sous chef</text></g>
+<g class="label"><rect class="tag" x="24" y="408" width="120" height="24"/><text class="lbl" x="84" y="425" text-anchor="middle">Detective Chip</text></g>
 
 <!-- changes the kitchen, so the fault cannot come back -->
 <g class="wob">

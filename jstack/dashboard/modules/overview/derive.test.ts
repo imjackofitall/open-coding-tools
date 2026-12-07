@@ -48,7 +48,7 @@ describe("overview derive", () => {
     expect(s.needs).toEqual([]);
     expect(o.badge?.(s)).toBeNull();
     expect([s.activity, s.agents]).toEqual([null, null]);
-    expect(o.text(s)[0]).toEqual(["calm", "nothing needs you now"]);
+    expect(o.text(s)[0]).toEqual(["calm", "nothing needs the executive chef"]);
   });
 
   it("OVERVIEW-1 shows a sibling whose derive throws as failed and first, and still shows the others", () => {

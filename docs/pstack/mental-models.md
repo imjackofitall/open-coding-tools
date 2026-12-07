@@ -35,7 +35,7 @@ You stop carrying context to the agents by hand and give them enough to work alo
 
 But if nobody's watching, who notices when something starts to smell? "[every team needs a gardener](https://x.com/poteto/status/2090546476464451907). someone quietly watching the stream of PRs flowing into your codebase, noticing the smells". And "every weed you pull becomes a rule, so it can't grow back."
 
-The gardener doesn't fix the smells itself. It queues them, groups them by cause and samples merged work. When several agents take the same shortcut, it changes the garden bed. Each fix goes [as high up as it can](https://x.com/poteto/status/2089067865098113024): the architecture or the data structures first, then a lint rule or a test, then a skill or a rule. A human reading the code comes last ("ngmi"). In jstack the gardener is [the sous chef](/jstack/sous-chef/).
+The gardener doesn't fix the smells itself. It queues them, groups them by cause and samples merged work. When several agents take the same shortcut, it changes the garden bed. Each fix goes [as high up as it can](https://x.com/poteto/status/2089067865098113024): the architecture or the data structures first, then a lint rule or a test, then a skill or a rule. A human reading the code comes last ("ngmi"). In jstack the gardener is [Detective Chip](/jstack/detective-chip/).
 
 ## Hands and eyes
 

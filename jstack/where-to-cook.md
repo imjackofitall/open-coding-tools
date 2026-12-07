@@ -1,6 +1,6 @@
 # Where cooking happens
 
-Where a kitchen's checks and worker agents run, given your money, machines and team. Every station is sandboxed; heavy builds run on your own machines; the cloud is for what your machines cannot do; a plate reaches main by the kitchen's own route; CI runs locally first; and every kitchen keeps three budgets. This is plumbing for whoever sets a kitchen up, so it lives beside jstack's code rather than on the docs site.
+Where a kitchen's checks and worker agents run, given your money, machines and team. Every station is sandboxed; heavy builds run on your own machines; the cloud is for what your machines cannot do; a hand-in reaches main by the kitchen's own route; CI runs locally first; and every kitchen keeps three budgets. This is plumbing for whoever sets a kitchen up, so it lives beside jstack's code rather than on the docs site.
 
 These are the defaults I use: one developer, Apple hardware, private repos, nothing paid beyond GitHub Pro. Change them for your own kitchen; keep the questions at the end.
 
@@ -68,7 +68,7 @@ Every kitchen keeps three budgets, written in `kitchen.config`:
 
 Included Actions minutes a month on GitHub Pro: Linux 3,000, Windows 1,800, macOS 290.
 
-## How a plate reaches main
+## How a hand-in reaches main
 
 A kitchen picks one route and writes it down. The chef's own git rules win over any default.
 
@@ -79,7 +79,7 @@ A kitchen picks one route and writes it down. The chef's own git rules win over 
 | A local merge queue | each landing becomes a PR the queue batches, tests in the pool and lands; no person reviews it | one developer with many cooks landing at once, CI on your own machines |
 | Pull requests with review | pstack's route: a PR per change, with bots and verifiers, merged when verified and green | a team, a public repo, or anything that needs the forge's record |
 
-On any route, every plate passes every tasting before it moves, and releases, deploys and marking a card Done stay with the chef.
+On any route, every hand-in passes every gate and review before it moves, and releases, deploys and marking a card Done stay with the chef.
 
 ## CI: local first, remote as a verdict
 
@@ -90,7 +90,7 @@ On any route, every plate passes every tasting before it moves, and releases, de
 | What triggers a remote workflow? | dispatch from a kitchen command, or a release; never every push in a kitchen with many cooks |
 | How is it watched? | the kitchen's own `ci-status`: local results first, then one ETag'd read of the runs list, every 30 to 60 seconds |
 | What keeps it cheap? | concurrency groups, short timeouts, one-day artefact retention, no hosted macOS |
-| What if local and remote disagree? | the drift is a fault for the sous chef: the same command list should run in both places |
+| What if local and remote disagree? | the drift is a fault for the fault review: the same command list should run in both places |
 
 ## The questions to answer for your own kitchen
 

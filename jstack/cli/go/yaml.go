@@ -425,5 +425,8 @@ func (k ordersKitchen) yaml(text string) (any, error) {
 	if v, ok := ordersNativeYAML(text); ok {
 		return v, nil
 	}
+	if k.readYAML != nil {
+		return k.readYAML(text)
+	}
 	return k.adapter(map[string]any{"op": "yaml", "text": text})
 }

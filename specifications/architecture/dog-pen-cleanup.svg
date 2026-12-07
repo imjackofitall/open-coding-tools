@@ -1,0 +1,50 @@
+<svg class="art" viewBox="0 0 420 404" xmlns="http://www.w3.org/2000/svg">
+<title>Dog Pen triggers cleanup; jstack decides what can go</title>
+<desc>When a worker exits or Dog Pen starts up and recovers session state, Dog Pen asks jstack to reconcile. jstack checks ownership, processes, leases and Git. It removes the worktree only when the checks show it is safe. Otherwise it keeps the worktree and reports anything needing attention.</desc>
+<g class="wob" transform="translate(47,19)">
+  <rect class="ln f-metal" x="0" y="0" width="62" height="44" rx="5"/>
+  <rect class="ln f-paper" x="6" y="6" width="50" height="25" rx="2"/>
+  <path class="ln" d="M22,44 L20,51 H42 L40,44 M28,37 H34"/>
+  <path class="ln soft" d="M13,23 H23 L28,14 L34,26 L39,20 H49"/>
+</g>
+<text class="big" x="130" y="39">Dog Pen detects an event</text>
+<text class="lbl" x="130" y="62">Worker exits or the app starts up</text>
+<g class="wob">
+  <path class="edge" d="M77,77 C75,90 80,101 78,112"/>
+  <path class="head" d="M71,103 L78,112 L85,103"/>
+</g>
+<text class="hand" x="95" y="101">asks jstack to check</text>
+<g class="lift" transform="translate(48,128)">
+  <rect class="ln f-check" x="0" y="0" width="61" height="61" rx="6"/>
+  <rect class="ln f-paper" x="7" y="7" width="47" height="46" rx="2"/>
+  <rect class="ln f-metal" x="20" y="-5" width="21" height="11" rx="3"/>
+  <path class="ln" d="M14,19 L18,23 L24,15 M30,20 H46 M14,32 L18,36 L24,28 M30,33 H46 M14,45 L18,49 L24,41 M30,46 H46"/>
+</g>
+<text class="big" x="130" y="147">jstack checks the station</text>
+<text class="lbl" x="130" y="170">Ownership, processes, leases and Git</text>
+<text class="big" x="210" y="217" text-anchor="middle">Safe to reclaim?</text>
+<g class="wob">
+  <path class="edge" d="M210,228 C209,247 106,228 105,263 M210,228 C211,247 314,228 315,263"/>
+  <path class="head" d="M98,254 L105,263 L112,254 M308,254 L315,263 L322,254"/>
+</g>
+<g text-anchor="middle">
+  <text class="hand" x="105" y="286">No or unknown</text>
+  <text class="hand" x="315" y="286">Yes, verified</text>
+</g>
+<g class="wob" transform="translate(75,299)">
+  <path class="ln f-shade" d="M0,5 H22 L30,13 H59 V48 H0 Z"/>
+  <path class="ln f-paper" d="M-4,20 H54 L59,48 H0 Z"/>
+  <path class="ln" d="M15,37 H41"/>
+</g>
+<g class="wob" transform="translate(285,299)">
+  <path class="ln f-paper" stroke-dasharray="4 5" d="M0,5 H22 L30,13 H59 V48 H0 Z"/>
+  <circle class="ln f-check" cx="50" cy="35" r="14"/>
+  <path class="on-ln" d="M43,35 L48,40 L57,30"/>
+</g>
+<g text-anchor="middle">
+  <text class="big" x="105" y="371">Keep worktree</text>
+  <text class="lbl" x="105" y="391">Flag anything blocked</text>
+  <text class="big" x="315" y="371">Remove worktree</text>
+  <text class="lbl" x="315" y="391">Keep unmerged commits</text>
+</g>
+</svg>

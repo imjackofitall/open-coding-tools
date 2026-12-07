@@ -6,7 +6,7 @@
      to you is a suggestion, which only you accept or reject. The rules are core/cards/rules.ts
      (canMove, humanOnly). -->
 <title>A card's life</title>
-<desc>The board's five lanes: Ideas, Ready, Doing, Review and Done. The executive chef proposes a card with five researched checks and a size; you approve the checks and the card into Ready. An agent takes it into Doing, claims each item with evidence and hands it back in Review; you move it to Done. Every move is its own commit.</desc>
+<desc>The board's five lanes: Ideas, Ready, Doing, Review and Done. The executive chef writes a card from your spec, with its checks and a size; you can refine anything, and the card reaches Ready by itself. An agent takes it into Doing, claims each check with evidence and hands it back in Review; when all checks pass it moves to Done. Every move is its own commit, with History and Undo.</desc>
 <style>
   .art-card .fine { stroke-width: 1.2px; }
   .art-card .tick { stroke-width: 2.6px; }
@@ -36,13 +36,13 @@
   <path class="edge" d="M296,100 C250,108 212,122 196,152"/>
   <path class="head" d="M189,141 L196,153 L205,142"/>
 </g>
-<text class="hand" x="214" y="104" text-anchor="end">approve: Ready</text>
+<text class="hand" x="214" y="104" text-anchor="end">refine anything</text>
 <!-- you pass every item, into Done -->
 <g class="wob">
   <path class="edge" d="M344,100 C430,108 556,118 574,152"/>
   <path class="head" d="M565,143 L574,153 L582,141"/>
 </g>
-<text class="hand" x="610" y="96" text-anchor="end">pass every item: Done</text>
+<text class="hand" x="610" y="96" text-anchor="end">all checks pass: Done</text>
 
 <!-- The board: five lanes, a card in each -->
 <g class="wob">
@@ -101,8 +101,8 @@
   <path class="edge" d="M74,326 C84,310 82,292 72,278"/>
   <path class="head" d="M67,289 L72,277 L81,287"/>
 </g>
-<text class="hand" x="92" y="314">proposes, with</text>
-<text class="hand" x="92" y="338">five checks, a size</text>
+<text class="hand" x="92" y="314">writes it from</text>
+<text class="hand" x="92" y="338">your spec, a size</text>
 
 <!-- An agent -->
 <g class="wob" transform="translate(385,352) scale(.7)">
@@ -133,6 +133,6 @@
   <path class="edge back" d="M385,322 L385,140 C385,104 366,82 343,77"/>
   <path class="head" d="M353,70 L342,77 L353,84"/>
 </g>
-<text class="hand" x="452" y="346">a suggestion:</text>
-<text class="hand" x="452" y="370">your yes or no</text>
+<text class="hand" x="452" y="346">every change:</text>
+<text class="hand" x="452" y="370">History, Undo</text>
 </svg>

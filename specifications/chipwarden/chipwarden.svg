@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="art spec-mascot" width="144" height="144" viewBox="0 0 128 128" style="display:block;margin-bottom:1rem" role="img" aria-label="Chipwarden, a grey-bearded dachshund in a purple robe and bowtie, meditating">
+  <circle class="ln f-shade" cx="64" cy="64" r="59"/>
+  <g transform="translate(64,62)">
+    <ellipse cx="0" cy="44" rx="34" ry="2.5" fill="#26313D" opacity=".12"/>
+    <path class="ln f-coord" d="M-13,5 Q-27,8 -30,24 C-41,28 -43,38 -32,42 Q-19,47 0,40 Q19,47 32,42 C43,38 41,28 30,24 Q27,8 13,5 Z"/>
+    <path class="on-ln" d="M-31,27 Q-12,26 0,40 M31,27 Q14,27 0,40 M-27,37 Q-14,35 -6,37 M23,36 Q14,34 8,37"/>
+    <path class="ln f-coord" d="M-19,10 Q-28,14 -26,24 Q-20,29 -10,24 L-12,19 M19,10 Q28,14 26,24 Q20,29 10,24 L12,19"/>
+    <path fill="#FBD1A2" stroke="#26313D" stroke-width="1.4" d="M-14,20 Q-7,18 -6,22 Q-10,27 -16,24 Z M14,20 Q7,18 6,22 Q10,27 16,24 Z"/>
+    <path fill="#26313D" stroke="#76818D" stroke-width="1.3" d="M-15,-36 C-25,-38 -28,-27 -27,-13 C-26,-2 -24,6 -19,5 Q-12,5 -13,-9 Z M15,-36 C25,-38 28,-27 27,-13 C26,-2 24,6 19,5 Q12,5 13,-9 Z"/>
+    <path fill="#26313D" stroke="#FBF9F1" stroke-width="1.15" d="M-18,-20 C-20,-32 -11,-43 0,-43 C11,-43 20,-32 18,-20 C18,-9 11,-1 0,0 C-11,-1 -18,-9 -18,-20 Z"/>
+    <path class="ln" style="fill:var(--ink-faint,var(--art-metal))" d="M-15,-15 Q-7,-11 0,-13 Q7,-11 15,-15 C17,-1 13,7 12,17 Q9,24 2,33 L0,28 L-4,32 Q-17,21 -15,-15 Z"/>
+    <path fill="#FBD1A2" d="M0,-15 C-5,-19 -12,-17 -13,-11 C-14,-6 -8,-3 -2,-6 Q0,-5 2,-6 C8,-3 14,-6 13,-11 C12,-17 5,-19 0,-15 Z"/>
+    <path fill="#0A0E14" d="M-5,-13 Q0,-16 5,-13 Q6,-11 0,-8 Q-6,-11 -5,-13 Z"/>
+    <path fill="none" stroke="#A6B0BA" stroke-width="2.2" stroke-linecap="round" d="M-13,-27 Q-9,-30 -5,-27 M5,-27 Q9,-30 13,-27 M-13,-22 Q-9,-19 -5,-22 M5,-22 Q9,-19 13,-22"/>
+    <path fill="none" stroke="#26313D" stroke-width="1.2" stroke-linecap="round" d="M-5,-6 Q0,-2 5,-6"/>
+    <path fill="none" stroke="#76818D" stroke-width="1.25" stroke-linecap="round" d="M-9,1 Q-9,12 -5,20 M-2,2 Q-4,16 0,23 M6,2 Q7,12 3,20"/>
+    <path class="ln f-coord" stroke-linejoin="round" d="M0,1 L-7.5,-3 Q-9,1 -7.5,5 Z M0,1 L7.5,-3 Q9,1 7.5,5 Z"/>
+    <circle class="ln f-coord" cx="0" cy="1" r="2.2"/>
+  </g>
+</svg>

@@ -31,7 +31,7 @@ case ${1:-} in
     ;;
   wiring)
     go_check '^Test(InitGrant|InitRemovalRestoresAdoption|CopyCLIRequiresApprovalOnlyForWrites)'
-    bun --no-env-file test --timeout 15000 prep/test/{adoption,failures,fixes,team,undo}.test.js
+    bun --no-env-file test --timeout 15000 jstack/prep/test/{adoption,failures,fixes,team,undo}.test.js
     ;;
   *) printf 'usage: bash init-check.sh {adapters|trust|launch|wiring}\n' >&2; exit 2 ;;
 esac

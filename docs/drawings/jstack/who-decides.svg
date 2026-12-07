@@ -4,7 +4,7 @@
      the executive chef and a cook, holds everything that can be undone. The lines follow
      worker.md (rules 2, 3 and 8), the executive chef's skill and the card verbs. -->
 <title>Who decides what</title>
-<desc>Two order tickets. Yours: what to build, approving each card and its checks, priority, Done, releases, deploys, and anything that costs money. The agents': proposing cards with checks and size, splitting orders, choices that can be undone, claims with evidence, and landing and pushing passed plates.</desc>
+<desc>Two order tickets. Yours: what to build, the spec and each go-ahead, refining cards and checks, switching kitchens on and off, releases, deploys, and anything that costs money. The agents': cards with checks, size and priority, splitting cards into slices, choices that can be undone, claims with evidence, and landing and moving to Done.</desc>
 <style>
   .art-decides .fine { stroke-width: 1.2px; }
 </style>
@@ -63,14 +63,14 @@
   <circle class="ln f-coord" cx="350" cy="271" r="5"/><circle class="ln f-coord" cx="350" cy="301" r="5"/>
 </g>
 <text class="lbl" x="54" y="186">What to build, and why</text>
-<text class="lbl" x="54" y="216">Approving cards and checks</text>
-<text class="lbl" x="54" y="246">Priority, and Done</text>
-<text class="lbl" x="54" y="276">Yes or no to a suggestion</text>
+<text class="lbl" x="54" y="216">The spec, and each go-ahead</text>
+<text class="lbl" x="54" y="246">Refining cards and checks</text>
+<text class="lbl" x="54" y="276">Switching kitchens on, off</text>
 <text class="lbl" x="54" y="306">Releases and deploys</text>
 <text class="lbl" x="54" y="336">Anything that costs money</text>
-<text class="lbl" x="364" y="186">Proposed cards, checks, size</text>
-<text class="lbl" x="364" y="216">Splitting an order into slices</text>
+<text class="lbl" x="364" y="186">Cards, checks, size, priority</text>
+<text class="lbl" x="364" y="216">Splitting cards into slices</text>
 <text class="lbl" x="364" y="246">Choices that can be undone</text>
 <text class="lbl" x="364" y="276">Claims, with evidence</text>
-<text class="lbl" x="364" y="306">Landing and pushing plates</text>
+<text class="lbl" x="364" y="306">Landing, and moving to Done</text>
 </svg>

@@ -64,7 +64,7 @@ C4Container
   accDescr: Ben starts the executive chef, which runs in a sealed session and calls jstack.
   Person(ben, "Ben", "decides what and why")
   System_Boundary(session, "Sealed session") {
-    Container(chef, "Executive chef", "omp", "reads anything, acts through one tool")
+    Container(chef, "Executive chef", "Chiperus", "reads anything, acts through one tool")
   }
   System(jstack, "jstack", "cards, stations, landing")
   Rel(ben, chef, "starts")
@@ -78,7 +78,7 @@ C4Container
   accDescr: Ben starts the executive chef, which runs in a sealed session and calls jstack.
   Person(ben, "Ben", "decides what and why")
   System_Boundary(session, "Sealed session") {
-    Container(chef, "Executive chef", "omp", "reads anything, acts through one tool")
+    Container(chef, "Executive chef", "Chiperus", "reads anything, acts through one tool")
   }
   System(jstack, "jstack", "cards, stations, landing")
   Rel(ben, chef, "starts")

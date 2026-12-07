@@ -1,10 +1,10 @@
-// kitchen.config's [paths.shared], read from a file shaped like .plans/menus/MPS001-psstack-spec.md §4: other tables before
-// and after it, comments, multi-line arrays, inline tables. Then the files it must refuse rather than half-read.
+// Read [paths.shared] alongside other tables, comments, multi-line arrays and inline tables.
+// Then reject files that cannot be read in full.
 import path from "node:path";
 import { expect, test } from "vitest";
 import { readShared, sharedPaths } from "./config";
 
-const KITCHEN = `# A kitchen. Format: .plans/menus/MPS001-psstack-spec.md §4.
+const KITCHEN = `# A sample kitchen configuration.
 [kitchen]
 name = "psstack"   # [paths.shared] in a comment is not a table
 jstack_version = "0.1.0"

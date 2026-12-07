@@ -10,14 +10,23 @@ import (
 	"testing"
 )
 
-func receiptKitchen(t *testing.T) (string, string, string, func(map[string]any, ...map[string]any)) {
+func receiptKitchen(t *testing.T) (string, string, string, func(map[string]any, ...map[string]any), destinationAccount) {
 	t.Helper()
 	root := t.TempDir()
 	source, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("JSTACK_ROOT", source)
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter := t.TempDir()
+	fixtureLegacyBridge(t, source, adapter, filepath.Join(home, "Library", "Application Support", "jstack"))
+	if err := os.Symlink(filepath.Join(source, "jstack", "cli"), filepath.Join(adapter, "jstack", "cli")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JSTACK_ROOT", adapter)
 	t.Setenv("HOME", root)
 	t.Setenv("NODETERM_NODE_ID", "")
 	must := func(r result) string {
@@ -107,14 +116,14 @@ func receiptKitchen(t *testing.T) (string, string, string, func(map[string]any, 
 		}
 		put(orch+"/receipts/"+head+".jsonl", body)
 	}
-	return root, main, head, write
+	return root, main, head, write, destinationAccount{Home: home, UID: uint32(os.Getuid())}
 }
 
 func TestIntegrateReceiptPassesCardAndGate(t *testing.T) {
-	root, _, head, write := receiptKitchen(t)
+	root, _, head, write, host := receiptKitchen(t)
 	t.Chdir(root)
 	write(nil, nil)
-	if code := integrate([]string{"A", "--keep-open", "--no-push", "--trail", "work/trail.tsv"}); code != 0 {
+	if code := integrateWithFence([]string{"A", "--keep-open", "--no-push", "--trail", "work/trail.tsv"}, host.legacyLanding); code != 0 {
 		t.Fatalf("receipts did not land the candidate: exit %d", code)
 	}
 	if got := strings.TrimSpace(git(root, "rev-parse", "main").stdout); got != head {
@@ -123,7 +132,7 @@ func TestIntegrateReceiptPassesCardAndGate(t *testing.T) {
 }
 
 func TestIntegrateReceiptFallsBackWhenEvidenceDoesNotMatch(t *testing.T) {
-	root, main, _, write := receiptKitchen(t)
+	root, main, _, write, host := receiptKitchen(t)
 	t.Chdir(root)
 	cases := []struct {
 		name string
@@ -148,7 +157,7 @@ func TestIntegrateReceiptFallsBackWhenEvidenceDoesNotMatch(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			write(tc.card, tc.gate...)
-			if code := integrate([]string{"A", "--keep-open", "--no-push", "--trail", "work/trail.tsv"}); code != 3 {
+			if code := integrateWithFence([]string{"A", "--keep-open", "--no-push", "--trail", "work/trail.tsv"}, host.legacyLanding); code != 3 {
 				t.Fatalf("failing fallback exit = %d, want 3", code)
 			}
 			if got := strings.TrimSpace(git(root, "rev-parse", "main").stdout); got != main {

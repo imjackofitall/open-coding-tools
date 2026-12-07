@@ -5,9 +5,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Card } from "../../core/cards";
 import type { Board } from "./index";
+import { KitchenActivity } from "../overview/kitchen-activity";
 import BoardView from "./view";
 import { findWorkItems, indexWork, WorkItemHeader, WorkItemsPanel, WorkTree } from "./work-items-view";
 import type { WorkMenu } from "./work-items";
+import { BoardDependencies } from "./dependencies";
 
 const at = Date.parse("2026-11-30T12:00:00Z");
 const base: Card = {
@@ -76,13 +78,16 @@ describe("board view", () => {
   const html = renderToStaticMarkup(<BoardView section={section} write={async () => ({ ok: true })} />);
   const faces = html.match(/<li class="board-card[^"]*"[^>]*>.*?<\/li>/g)!;
 
-  it("shows Waiting on you and all five Kanban lanes on first visit", () => {
-    expect(html.indexOf("Waiting on you")).toBeLessThan(html.indexOf('id="board-idea"'));
+  it("shows the Overview decision link and all five Kanban lanes on first visit", () => {
+    expect(html).toContain('href="#overview">Overview decisions <span class="count">1</span>');
+    expect(html.indexOf("Overview decisions")).toBeLessThan(html.indexOf('id="board-idea"'));
     for (const [lane, name, n] of [["idea", "Ideas", 1], ["ready", "Ready", 0], ["doing", "Doing", 0], ["review", "Review", 1], ["done", "Done", 1]] as const) {
       expect(html).toContain(`id="board-${lane}">${name} <span class="count">${n}</span>`);
     }
     expect(laneOf(html, "done")).toContain("Saved");
     expect(html).not.toContain("board-card-list");
+    expect(html).toMatch(/href="#board\/dependencies"[^>]*>.*?Dependency map<\/a>/s);
+    expect(html).toMatch(/aria-label="Board layout"[^>]*>.*?aria-pressed="true">Kanban.*?aria-pressed="false">List<\/button><\/div>/s);
   });
 
   it.each(["anthropic/claude-opus-5-5", "openai-codex/gpt-6.2-sol"])("shows the cook role and keeps Chip and %s in its tooltip", (agentModel) => {
@@ -97,7 +102,7 @@ describe("board view", () => {
     const put: Card = { ...review, id: "PS-8", title: "Put away", archived: "2026-11-30T11:30:00Z" };
     const page = renderToStaticMarkup(<BoardView section={{ ...section, cards: [put, base] }} write={async () => ({ ok: true })} />);
     expect(page).not.toContain('data-id="PS-8"');
-    expect(page).toContain("Nothing needs you");
+    expect(page).toContain('href="#overview">Overview decisions <span class="count">0</span>');
   });
 
   it("counts automatic passes on the tile before the reviewed candidate lands", () => {
@@ -112,17 +117,16 @@ describe("board view", () => {
     expect(withRun("old test command")).toContain("0 of 1 checks passed");
   });
 
-  it("uses a complete card face for a decision without losing it from its lane", () => {
+  it("shows a waiting card once, in its lane, with live cook status", () => {
     const copies = faces.filter((c) => c.includes('data-id="PS-5"'));
-    expect(copies).toHaveLength(2);
-    expect(copies[0]).toContain("1 check to sign off");
-    for (const card of copies) {
-      expect(card).toContain("Accents");
-      expect(card).toContain("1 of 2 checks passed");
-      expect(card).toContain("Stuck: fix the table");
-      expect(card).toContain('aria-label="Move to column: Review"');
-      expect(card).toContain('aria-label="PS-5 more"');
-    }
+    expect(copies).toHaveLength(1);
+    const card = copies[0]!;
+    expect(card).toContain("Accents");
+    expect(card).toContain("1 of 2 checks passed");
+    expect(card).toContain("Stuck: fix the table");
+    expect(card).toContain('aria-label="Move to column: Review"');
+    expect(card).toContain('aria-label="PS-5 more"');
+    expect(html).not.toContain("Pending decisions");
     const idea = faces.find((c) => c.includes('data-id="PS-1"'))!;
     expect(idea).toContain("No checks yet");
     expect(idea).toContain("Idea with &lt;b&gt;tags&lt;/b&gt;");
@@ -136,7 +140,7 @@ describe("board view", () => {
       verification: { [card.id]: { card: card.id, slice: "PS5", commit: "c".repeat(40), checks: { a1: { command: command.command, state: "failed", detail: "Fixture mismatched" } } } },
     }} write={async () => ({ ok: true })} />);
     expect(laneOf(page, "review")).toContain("A check failed");
-    expect(page).toContain("Nothing needs you");
+    expect(page).toContain('href="#overview">Overview decisions <span class="count">0</span>');
     expect(page).not.toContain("Ready for you to mark Done");
   });
 
@@ -145,35 +149,27 @@ describe("board view", () => {
     const proposed: Card = { ...base, id: "KT-1", agent: "executive chef", suggestions: [check("s1"), check("s2"), { ...check("s3"), state: "rejected" }] };
     const page = renderToStaticMarkup(<BoardView section={{ ...section, cards: [proposed] }} write={async () => ({ ok: true })} />);
     const lane = laneOf(page, "idea")!;
-    expect(page).toContain('class="board-decision-word">2 checks to accept');
+    expect(page).toContain('href="#overview">Overview decisions <span class="count">1</span>');
     expect(lane).not.toContain("No checks yet");
   });
 
-  it("leads with active cooks and checks and folds coordination and numbers away", () => {
-    const side = html.slice(html.indexOf('class="board-side')).replaceAll("<!-- -->", "");
-    expect(side).toContain('id="board-kitchen">Work in progress</h2>');
-    expect(side).toContain('<details class="board-group-line"><summary>Other activity</summary>');
-    expect(side).toContain('<details class="board-group-line"><summary>Today’s numbers</summary>');
-    expect(side.indexOf("Active cooks")).toBeLessThan(side.indexOf("Independent checks"));
-    expect(side.indexOf("Independent checks")).toBeLessThan(side.indexOf("Today’s numbers"));
-    // A cook with a brief is named by it; one without, by its task in hand.
-    // A cook's state leads the line under its name, so it never reads as part of the name.
-    expect(side).toMatch(/<li class="working"><b class="board-cook">Fix what the independent check found<\/b><span class="board-doing"><span class="board-state">Working<\/span>: write the tests \(3 of 9 done\) · last change \d\d:\d\d · KB2<\/span>/);
-    expect(side).toContain('<li class="stuck"><b class="board-cook">fix the table</b><span class="board-doing"><span class="board-state">Stuck</span>:');
-    // A role is named as itself, its task under it, so the task is never read as a slice cook's.
-    expect(side).toContain('<li class="idle"><b class="board-cook">Coordinator</b><span class="board-doing"><span class="board-state">Idle</span>: Watch the line (1 of 3 done)</span>');
-    // Each cook's first line is what it is on: never a slice code, a card id or a commit.
-    const names = [...side.matchAll(/<b class="board-cook">(.*?)<\/b>/g)].map((m) => m[1]);
-    expect(names).toEqual(["fix the table", "Fix what the independent check found", "Coordinator"]);
-    // Cooks that ended and plates that passed fold away, so trouble and work in hand fit the screen; so does
-    // trouble on a slice no cook still works, while a working cook's trouble stays in view.
-    expect(side).toContain('<summary><b>Ended</b> (1)</summary><ul class="board-names"><li>The first screen answers the chef<span class="board-code"> · DB1</span></li>');
-    expect(side).toContain('<ul class="board-trouble"><li><b>Fix what the independent check found</b><span class="board-doing"><span class="board-state">Blocked</span> · KB2 at 4ea598f</span>');
-    expect(side).toContain('<summary><b>Earlier trouble</b> (1)</summary><ul class="board-names"><li>The trail and faults modules: found issues<span class="board-code"> · TR1 at c539697</span>');
-    expect(side).toContain("<summary><b>Passed</b> (1)</summary>");
-    expect(side).toContain("<b>52</b> decisions today");
-    expect(side).toContain("Hypotheses <b>not measured</b>: only one wave so far");
-    expect(side).toMatch(/<strong>Missing<\/strong> missing<span>work\/faults.tsv<\/span>/);
+  it("keeps station, independent verdict and count details in Overview rather than the Board", () => {
+    expect(html).not.toContain("Work in progress");
+    expect(html).not.toContain("Today’s numbers");
+    const page = renderToStaticMarkup(<KitchenActivity activity={{
+      ...section.line!, at: section.at, slices: [],
+    }} />).replaceAll("<!-- -->", "");
+    expect(page).toContain("Other cooks and roles (2)");
+    expect(page).toContain("Coordinator");
+    expect(page).toContain("The first screen answers the chef");
+    expect(page).toContain("Stuck: fix the table");
+    expect(page).toContain("Blocked · KB2 at 4ea598f · ln/KB2/verdict.md");
+    expect(page).toContain("Found issues · TR1 at c539697 · ln/TR1/verdict.md");
+    expect(page).toContain("Passed · MS1 · t/o.tsv:4");
+    expect(page).toContain('<a href="#verify">Open Verify for card checks and evidence</a>');
+    expect(page).toContain("<b>52</b> decisions today");
+    expect(page).toContain("Hypotheses <b>not measured</b>: only one wave so far");
+    expect(page).toMatch(/<strong>Missing<\/strong> missing<span>work\/faults.tsv<\/span>/);
   });
 });
 
@@ -187,10 +183,7 @@ describe("board work items", () => {
     expect(laneOf(page, "idea")).toContain('href="#board/MP003"');
     expect(laneOf(page, "review")).not.toContain('data-id="MP001"');
     expect(laneOf(page, "review")).toContain('data-id="PS-5"');
-    const waiting = page.match(/id="board-waiting"([\s\S]*?)<\/section>/)?.[1] ?? "";
-    expect(waiting).toContain("Approve implementation plan");
-    expect(waiting).toContain('href="#board/MP001"');
-    expect(waiting).not.toMatch(/MP002|MP003/);
+    expect(page).toContain('href="#overview">Overview decisions <span class="count">2</span>');
   });
 
   it("mixes an approved menu and its active card but does not put deferred cards up for approval", () => {
@@ -202,7 +195,7 @@ describe("board work items", () => {
     expect(doing).toContain('data-id="PS-5"');
     expect(doing).toContain('Menu <a href="#board/MP001">MP001</a>');
     expect(page).not.toContain('data-id="PS-1"');
-    expect(page).toContain("Nothing needs you");
+    expect(page).toContain('href="#overview">Overview decisions <span class="count">0</span>');
   });
 
   it("keeps a slice blocker visible on its active card after the cook stops", () => {
@@ -210,7 +203,7 @@ describe("board work items", () => {
     const cards: Card[] = [{ ...base, id: "PS-5", status: "doing" }];
     const plate = { slice: "PS-5-S1", title: "The lock loses a platform", verdict: "BLOCKED" as const, commit: "c539697", at: null, from: "work/trail/order.tsv:4" };
     const page = renderToStaticMarkup(<BoardView section={{ ...section, cards, menus: [{ ...menu, approved: true }], line: { ...line, cooks: { ok: true, value: [] }, plates: { ok: true, value: [plate] } } }} write={async () => ({ ok: true })} />);
-    expect(page).toMatch(/<ul class="board-trouble"><li><b>The lock loses a platform<\/b>.*Blocked/);
+    expect(laneOf(page, "doing")).toContain("Independent check blocked");
   });
 
   it("finds exactly the requested identifier, or a slice by title", () => {
@@ -236,5 +229,39 @@ describe("board work items", () => {
     expect(page).toMatch(/<h4>Bun<\/h4>.*?Freeze the setup.*?<h4>Go<\/h4>.*?Build the executable/);
     expect(page).toContain("This card has not been published.");
     expect(page).not.toContain("Done when");
+  });
+});
+
+describe("board dependencies", () => {
+  const page = (menus: WorkMenu[], cards = section.cards) => renderToStaticMarkup(<BoardDependencies menus={menus}
+    cards={indexWork(menus, cards).cardsById} onOpen={() => {}} />);
+  const menuOf = (id: string, cards: WorkMenu["cards"]): WorkMenu => ({ ...menu, id, cards });
+
+  it("keeps archived work, the current card and the planned successor in one cross-plan chain", () => {
+    const html = page([
+      menuOf("MP001", [{ id: "PS-6", title: "Save progress", slices: [] }]),
+      menuOf("MP002", [{ id: "PS-5", title: "Review colours", slices: [], dependsOn: ["PS-6"] }]),
+      menuOf("MP003", [{ id: "PS-20", title: "Publish the next theme", slices: [], dependsOn: ["PS-5"] }]),
+    ], section.cards.map(c => c.id === "PS-6" ? { ...c, archived: "2026-12-01" } : c));
+    expect(html).toMatch(/Done · Archived.*href="#board\/PS-6".*href="#board\/MP001".*Unlocks PS-5/s);
+    expect(html).toMatch(/href="#board\/PS-5".*href="#board\/MP002".*Depends on PS-6\. Unlocks PS-20/s);
+    expect(html).toMatch(/Planned.*href="#board\/PS-20".*href="#board\/MP003".*Depends on PS-5/s);
+    expect(html.match(/href="#board\/PS-5"/g)).toHaveLength(1);
+    expect(html.match(/marker-end="url/g)).toHaveLength(2);
+  });
+
+  it("shows both a cyclic chain and a missing prerequisite without making the missing card a link", () => {
+    const html = page([menuOf("MP002", [
+      { id: "PS-1", title: "First", slices: [], dependsOn: ["PS-5", "PS-99"] },
+      { id: "PS-5", title: "Second", slices: [], dependsOn: ["PS-1"] },
+      { id: "PS-6", title: "Downstream", slices: [], dependsOn: ["PS-5"] },
+    ])]);
+    expect(html.match(/(?:Dependency cycle|Cycle · Missing link)<\/span>/g)).toHaveLength(3);
+    expect(html).toMatch(/PS-99<\/code><span>Not found<\/span>.*Missing card/s);
+    expect(html).not.toContain('href="#board/PS-99"');
+  });
+
+  it("says when menus declare no dependencies", () => {
+    expect(page([menu])).toContain("No dependencies recorded yet.");
   });
 });

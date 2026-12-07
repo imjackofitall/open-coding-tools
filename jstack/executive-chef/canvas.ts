@@ -191,8 +191,8 @@ export function emptiedBy(nodes: Node[], closing: readonly string[], mine: Reado
   return [...frames].filter((f) => mine.has(f) && !gone.has(f) && nodes.every((n) => n.parent !== f || gone.has(n.id)));
 }
 
-/** First pass (CANVAS-2), closing every empty frame in one call, as the chef confirms a close once. */
-export function mergeCalls(nodes: Node[], mine: ReadonlySet<string>): Call[] {
+/** Merge matching areas. Only explicit cleanup closes the empty frames. */
+export function mergeCalls(nodes: Node[], mine: ReadonlySet<string>, prune: boolean): Call[] {
   const calls: Call[] = [];
   const empty: string[] = [];
   const held = (g: Node) => nodes.filter((n) => n.parent === g.id);
@@ -207,7 +207,7 @@ export function mergeCalls(nodes: Node[], mine: ReadonlySet<string>): Call[] {
     }
     if (!held(keep).length) empty.push(keep.id);
   }
-  if (empty.length) calls.push(["close", `--node=${empty.join(",")}`]);
+  if (prune && empty.length) calls.push(["close", `--node=${empty.join(",")}`]);
   return calls;
 }
 
@@ -341,9 +341,8 @@ export function finishedCookNodes(root: string): Set<string> {
   return ready;
 }
 
-/** Snaps what open-cook made to the layout and returns the calls made; with `dryRun`, moves nothing and returns the
- *  calls it would make. */
-export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlySet<string> = recorded(path.join(mainRoot(process.cwd()), NODES)), here: Here = hereAt(process.cwd()), finished: ReadonlySet<string> = new Set()): Call[] {
+/** Lay out open-cook's nodes. An explicit `finished` set also enables cleanup; `dryRun` only previews. */
+export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlySet<string> = recorded(path.join(mainRoot(process.cwd()), NODES)), here: Here = hereAt(process.cwd()), finished?: ReadonlySet<string>): Call[] {
   const now = list(run);
   const mine = ours(now, recordedIds);
   const byId = new Map(now.map((n) => [n.id, n]));
@@ -352,10 +351,10 @@ export function tidy(run: Run = nodeterm, dryRun = false, recordedIds: ReadonlyS
     while (top.parent && byId.has(top.parent)) top = byId.get(top.parent)!;
     if (top.title === CHEF || top.title === VIEW) mine.delete(n.id);
   }
-  const windows = now.filter((n) => n.kind === "terminal" && n.id !== here.session && mine.has(n.id) && finished.has(n.id)).map((n) => n.id);
+  const windows = now.filter((n) => n.kind === "terminal" && n.id !== here.session && mine.has(n.id) && finished?.has(n.id)).map((n) => n.id);
   const closing = new Set([...windows, ...emptiedBy(now, windows, mine)]);
   const remaining = closing.size ? now.filter((n) => !closing.has(n.id)) : now;
-  const merge = mergeCalls(remaining, mine);
+  const merge = mergeCalls(remaining, mine, finished !== undefined);
   if (closing.size) {
     const last = merge.at(-1);
     if (last?.[0] === "close") last[1] += `,${[...closing].join(",")}`;

@@ -30,7 +30,7 @@
     "purpose": "Read the envelope for the dashboard."
   },
   {
-    "file": "prep/src/steps.js",
+    "file": "jstack/prep/src/steps.js",
     "observed": "[\"node\", \"kitchen/invariants/invariants.ts\", \"--tighten\"]",
     "bun": "[\"bun\", \"--no-install\", \"--no-env-file\", \"kitchen/invariants/invariants.ts\", \"--tighten\"]",
     "purpose": "Seed a new kitchen's source baseline."

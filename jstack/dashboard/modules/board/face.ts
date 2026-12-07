@@ -225,14 +225,14 @@ export function plainLog(text: string): string {
 }
 
 /** Current work or an exception, not a replay of the last log entry. */
-export function liveOf(c: Card, cooks: readonly Cook[], plates: readonly Plate[]): string | null {
+export function liveOf(c: Card, cooks: readonly Cook[], plates: readonly Plate[], declaredSlices?: readonly { id: string }[]): string | null {
   if (c.archived || (c.status !== "doing" && c.status !== "review")) return null;
   const id = c.id.toUpperCase();
   const agent = c.agent?.toUpperCase();
   const slice = agent?.startsWith(`${id}-S`) ? agent : undefined;
   const matchesId = (name: string) => {
     const key = name.toUpperCase();
-    return key === id || key === slice;
+    return key === id || key === slice || declaredSlices?.some(item => item.id.toUpperCase() === key);
   };
   const issue = plates.find((p) => p.verdict !== "PASS" && matchesId(p.slice));
   if (issue) return `Independent check ${VERDICT_WORD[issue.verdict]}`;

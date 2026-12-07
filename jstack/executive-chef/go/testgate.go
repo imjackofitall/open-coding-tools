@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -74,7 +75,7 @@ func testGate(args []string) int {
 		log := filepath.Join(gateLogs, strings.ReplaceAll(name, "/", "_")+".log")
 		report(name, runLogged(log, "bash", script), log)
 	}
-	for _, dir := range append(mustGlob("jstack/*"), ".omp/tests", "chipolata") {
+	for _, dir := range append(mustGlob("jstack/*"), ".omp/tests") {
 		st, err := os.Stat(dir)
 		if os.IsNotExist(err) {
 			continue
@@ -102,10 +103,11 @@ func testGate(args []string) int {
 		report(name+"/*.test.ts", code, log)
 	}
 
-	files := gateFiles("jstack", ".ts", true)
-	if exists("chipolata") {
-		files = append(files, gateFiles("chipolata", ".ts", false)...)
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" && exists("chipolata/native/Cargo.toml") {
+		log := filepath.Join(gateLogs, "chipolata-native.log")
+		report("Chipolata", runLogged(log, "cargo", "test", "--locked", "--manifest-path", "chipolata/native/Cargo.toml"), log)
 	}
+	files := gateFiles("jstack", ".ts", true)
 	log := filepath.Join(gateLogs, "tsc.log")
 	ts := run(root, bunExecutable(), "-e", "console.log(require.resolve(\"typescript/package.json\", { paths: [`${process.cwd()}/jstack/dashboard`] }))")
 	code := 2

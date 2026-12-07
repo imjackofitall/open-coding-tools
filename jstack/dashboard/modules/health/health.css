@@ -51,7 +51,7 @@
 :root[data-scheme="sketchbook"] .dash .health-verdict-chip.ok { color: var(--ink-on-pastel); background: var(--mint); }
 :root[data-scheme="sketchbook"] .dash .health-verdict-chip.bad { color: var(--ink-on-pastel); background: var(--rose); }
 
-/* What needs the chef: one line each, marked down the left as the board's Waiting on you. */
+/* Use the Board's decision treatment for Health actions. */
 .dash .health-needs ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: .4rem .8rem; }
 .dash .health-needs li { padding: .4rem .6rem; border: 1px solid var(--edge); border-left: 4px solid var(--warning); border-radius: var(--radius-s); font: 500 .9rem/1.4 var(--font); overflow-wrap: anywhere; }
 :root[data-scheme="sketchbook"] .dash .health-needs li { border: 1.3px solid var(--ink); border-left: 5px solid var(--apricot); border-radius: 10px 12px 9px 11px; font: 15px/1.4 var(--body); color: var(--ink); }

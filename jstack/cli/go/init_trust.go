@@ -64,13 +64,17 @@ func initReadOwnerKey(git *os.Root) (ed25519.PublicKey, error) {
 }
 
 func initReadSignedGrant(c initCheckout, dir string) (initSignedGrant, error) {
+	return initReadGrantFile(dir, filepath.Base(initRecord(c, dir)))
+}
+
+func initReadGrantFile(dir, name string) (initSignedGrant, error) {
 	var signed initSignedGrant
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return signed, err
 	}
 	defer root.Close()
-	b, err := initReadSmall(root, filepath.Base(initRecord(c, dir)))
+	b, err := initReadSmall(root, name)
 	if err != nil {
 		return signed, err
 	}
@@ -131,30 +135,35 @@ func initReadMarkerAt(git *os.Root, name string) (string, error) {
 
 func initReadGrant(c initCheckout, dir string, owner uint32, program string) (initGrant, error) {
 	signed, err := initReadSignedGrant(c, dir)
-	g := signed.Grant
 	if err != nil {
-		return g, err
+		return signed.Grant, err
 	}
+	_, err = initVerifyGrant(c, signed, owner, program)
+	return signed.Grant, err
+}
+
+func initVerifyGrant(c initCheckout, signed initSignedGrant, owner uint32, program string) (ed25519.PublicKey, error) {
+	g := signed.Grant
 	if g.Root != c.Root || g.Common != c.Common || g.Device != c.Device || g.Inode != c.Inode || g.Owner != owner || !initImageID.MatchString(g.Image) || !initAgentID.MatchString(g.CookAgent) || !initModelID.MatchString(g.Model) || !initCookRuntime(g.CookRuntime) {
-		return g, errors.New("approval does not match this checkout and owner")
+		return nil, errors.New("approval does not match this checkout and owner")
 	}
 	if g.Program != program {
-		return g, errors.New("jstack changed; the owner must renew approval")
+		return nil, errors.New("jstack changed; the owner must renew approval")
 	}
 	repo, err := initBoundGit(c)
 	if err != nil {
-		return g, err
+		return nil, err
 	}
 	defer repo.Close()
 	key, err := initReadOwnerKey(repo)
 	if err != nil || !ed25519.Verify(key, initGrantPayload(g), signed.Signature) {
-		return g, errors.New("checkout grant is not signed by the owner")
+		return nil, errors.New("checkout grant is not signed by the owner")
 	}
 	id, err := initReadMarker(repo)
 	if err != nil || id != g.Installation {
-		return g, errors.New("checkout approval was replaced or revoked")
+		return nil, errors.New("checkout approval was replaced or revoked")
 	}
-	return g, nil
+	return key, nil
 }
 
 func initCookRuntime(runtime string) bool {

@@ -49,6 +49,7 @@ for (const fig of document.querySelectorAll("figure[data-prototype]")) {
   for (const t of tabs) t.addEventListener("click", () => show(t));
   roving(sizes, pickSize);
   roving(tabs, show);
-  new ResizeObserver(fit).observe(stage);
+  // Refit on the next frame: fit() sets the stage height, and doing that inside the observer's own callback loops.
+  new ResizeObserver(() => requestAnimationFrame(fit)).observe(stage);
   fit();
 }

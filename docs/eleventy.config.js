@@ -1,4 +1,7 @@
 import design from "@open-coding-tools/design/eleventy";
+import { realpathSync } from "node:fs";
+import path from "node:path";
+import { checkSourceTrace } from "./scripts/source-trace.ts";
 
 // The site's look, diagrams, glossary and Markdown twins all come from @open-coding-tools/design.
 // This file only says what the site is.
@@ -12,7 +15,7 @@ export default function (config) {
   config.addPassthroughCopy("glossary/terms.md");
   // Chipolata's poses, served from the mascot's own folder so the site never holds a copy.
   config.addPassthroughCopy({ "../jstack/mascot/svg": "assets/chipolata" });
-  config.addPassthroughCopy({ "chipolata/screenshots": "assets/chipolata/screenshots" });
+  config.addPassthroughCopy({ "../specifications/chipolata/screenshots": "assets/chipolata/screenshots" });
 
   config.addPlugin(design, {
     title: "Open Coding Tools",
@@ -34,6 +37,11 @@ export default function (config) {
       { id: "chefs", name: "Chefs I admire" },
       { id: "kitchens", name: "Kitchens" },
     ],
+  });
+
+  const repo = realpathSync(path.join(import.meta.dirname, ".."));
+  config.on("eleventy.after", ({ results }) => {
+    for (const page of results) if (page.inputPath.endsWith(".md")) checkSourceTrace(repo, page.inputPath);
   });
 
   return { markdownTemplateEngine: "njk", htmlTemplateEngine: "njk" };

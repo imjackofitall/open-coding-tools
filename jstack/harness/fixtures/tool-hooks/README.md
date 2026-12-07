@@ -10,7 +10,7 @@
 | Stop | None | `status-claim` | Exit 0 for both outcomes; JSON `decision: "block"` with `reason` blocks once. Empty stdout allows. |
 
 - All eleven scripts source `_common.sh`. It has no independent registration. Its `deny` sends stderr and exit 2, and stores overlong reasons in `.scratch/hooks/` with a UTF-8-safe capped stderr excerpt. `archive-not-delete` and `no-in-place-edits` also use `split_commands` and `find_command`.
-- `prep/src/steps.js` and `prep/src/flow.js` register the Claude Code hooks, then call the installed `archive-not-delete.sh` via Bash with inert `git clean -fdx` input. Prep requires exit 2. The preview and `prep/src/show/demo.js` display this smoke call, not another gate.
+- `jstack/prep/src/steps.js` and `jstack/prep/src/flow.js` register the Claude Code hooks, then call the installed `archive-not-delete.sh` via Bash with inert `git clean -fdx` input. Prep requires exit 2. The preview and `jstack/prep/src/show/demo.js` display this smoke call, not another gate.
 - `jstack/test.sh` and the BT-2-S2 cook check run the eight shell tests. `jstack/cli/jstack.test.ts` checks registration of all shipped gates. `output-cap.test.sh` exercises the shared log contract via `relative-paths`.
 - Runtime calls in the leaf scripts: `invariants-commit` reads known IDs from the Invariants `--json` envelope even if the check exits 1; `orders-check` calls `orders.ts check`; `no-paid-route` reads approvals and cloud command names from the main checkout's config using the same TOML grammar as before. All three use Bun on PATH. No rules or registrations were removed.
 

@@ -17,3 +17,7 @@ export const verificationRun = z.object({
 });
 
 export type VerificationRun = z.infer<typeof verificationRun>;
+
+export const verificationSource = {
+  kind: "json", path: `${VERIFICATION_DIR}/status.json`, schema: z.record(z.string(), verificationRun),
+} as const;

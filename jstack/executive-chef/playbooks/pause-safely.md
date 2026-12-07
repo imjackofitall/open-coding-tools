@@ -11,7 +11,7 @@ The chef says stop, or the machine must sleep. Everything must be picked up late
 5. Leave every station and lease as it is. Resuming is `resume-slice.md`, not a fresh start.
 6. Run `handover.md` steps 1 to 3, so the next session knows where each slice stopped.
 7. Write the trail row:
-   `--phase pause --decision "pause <order>" --why "<reason>" --evidence "station list; handover file" --result done`.
+   `--phase pause --decision "pause <card>" --why "<reason>" --evidence "station list; handover file" --result done`.
 
 **Stop when** every station is committed or listed as dirty, nothing is running, and the handover file
 is written.

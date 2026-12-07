@@ -1,6 +1,6 @@
 ---
 title: Trail
-summary: Every decision the kitchen made, grouped by order, newest first: what was decided, why, on what evidence, and how it went.
+summary: Every decision the kitchen made, grouped by card, newest first: what was decided, why, on what evidence, and how it went.
 ---
 # trail
 
@@ -20,12 +20,12 @@ appends it. It reads every `.tsv` under the kitchen's trail folder and changes n
 - **Problems.** A file with neither trail header, or a row with neither six nor seven fields, shows as Missing
   naming the file and line, never dropped (TRAILS-1). No trail in `kitchen.config`, a trail path outside the repo,
   or a folder find cannot read shows as Missing, naming `kitchen.config` or the folder (TRAILS-2).
-- **What waits on you** first: an order whose newest decision is BLOCKED is named with its decision and why, as
+- **What waits on you** first: a card whose newest decision is BLOCKED is named with its decision and why, as
   waiting on you; with none, the page says nothing here waits (TRAILS-4).
 
-The tile reads "Decisions" with the number of rows, warn when a file has a problem or an order is blocked. The
-badge counts problems and blocked orders.
-`dash trail` prints one row per decision: order, time, phase, result and decision.
+The tile reads "Decisions" with the number of rows, warn when a file has a problem or a card is blocked. The
+badge counts problems and blocked cards.
+`dash trail` prints one row per decision: card, time, phase, result and decision.
 
 ## Source
 

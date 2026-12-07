@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { copyFixture } from '../../../../prep/test/helpers.js';
+import { copyFixture } from '../../../prep/test/helpers.js';
 import { q } from '../../../cli/quote.ts';
 
 const core = new URL('../core-commands/', import.meta.url);

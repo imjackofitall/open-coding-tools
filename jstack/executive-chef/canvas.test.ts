@@ -317,7 +317,7 @@ const MESSY_RECORDS = new Set(["term-mx43qluj-2039793a", DOCS, "term-mx441ifu-df
 
 test("CANVAS-2 duplicate area frames are merged, empties closed in one call, and the row starts at x 0", () => {
   const s = canvasOf(MESSY, act);
-  tidy(s.run, false, MESSY_RECORDS);
+  tidy(s.run, false, MESSY_RECORDS, undefined, new Set());
   assert.deepEqual(s.changes(), [
     `move --nodes=${DUP} --group=${DOCS}`,
     `close --node=${DOCS2},${EMPTY}`,

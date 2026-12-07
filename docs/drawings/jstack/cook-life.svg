@@ -7,10 +7,10 @@
      open-cook.ts and playbooks/integrate.md. -->
 <!--only 1--><title>A brief, a station and a cook</title>
 <desc>The executive chef writes a brief. One command, open-cook, makes the station, leases it to the cook, and opens the cook there with the brief.</desc><!--/only-->
-<!--only 2--><title>The cook works and hands in its plate</title>
-<desc>The executive chef writes a brief, and open-cook makes the station, leases it and opens the cook there. New in this step: the cook checks it still holds the lease before each edit. When its check passes, it commits its plate, replies with what changed, hands the plate in at the pass, and retires.</desc><!--/only-->
-<!--only 3--><title>The plate is tasted, then lands</title>
-<desc>The executive chef writes a brief, open-cook makes and leases the station and opens the cook, and the cook hands in its plate at the pass. New in this step: the plate's tastings, checks by agents that did not cook it. ISSUES sends it back to the cook, a dotted arrow. PASS lands it on main, the executive chef pushes main, and the station is removed.</desc><!--/only-->
+<!--only 2--><title>The cook works and hands in</title>
+<desc>The executive chef writes a brief, and open-cook makes the station, leases it and opens the cook there. New in this step: the cook checks it still holds the lease before each edit. When its check passes, it commits, replies with what changed, hands in its sealed commit, and finishes.</desc><!--/only-->
+<!--only 3--><title>The hand-in is checked, then lands</title>
+<desc>The executive chef writes a brief, open-cook makes and leases the station and opens the cook, and the cook hands in its sealed commit. New in this step: the gates, then a reviewing cook that did not write it. Issues send it back to the cook, a dotted arrow. A pass lands it on local main, and the station is removed.</desc><!--/only-->
 <style>
   .art-cook .fine { stroke-width: 1.2px; }
 </style>
@@ -92,7 +92,7 @@
   <rect class="ln f-paper" x="428" y="240" width="30" height="34" rx="2"/>
   <path class="ln fine" d="M433,249 L453,249 M433,257 L449,257 M433,265 L453,265"/>
 </g>
-<g class="label"><rect class="tag" x="350" y="282" width="120" height="24"/><text class="lbl" x="410" y="299" text-anchor="middle">The plate</text></g>
+<g class="label"><rect class="tag" x="350" y="282" width="120" height="24"/><text class="lbl" x="410" y="299" text-anchor="middle">Hand-in</text></g>
 
 <!-- hands it in at the pass -->
 <g class="wob">
@@ -106,7 +106,7 @@
   <path class="ln f-metal" d="M206,261 C206,247 226,247 226,261 Z"/>
   <path class="ln" d="M216,247 L216,243"/>
 </g>
-<g class="label"><rect class="tag" x="124" y="282" width="88" height="24"/><text class="lbl" x="168" y="299" text-anchor="middle">The pass</text></g>
+<g class="label"><rect class="tag" x="124" y="282" width="88" height="24"/><text class="lbl" x="168" y="299" text-anchor="middle">sealed</text></g>
 <!--/from-->
 
 <!--from 3-->
@@ -120,14 +120,14 @@
   <rect class="ln f-check" x="48" y="384" width="240" height="20" rx="10"/>
   <rect class="ln f-check" x="48" y="410" width="240" height="20" rx="10"/>
 </g>
-<g class="label"><rect class="tag" x="78" y="440" width="180" height="24"/><text class="lbl" x="168" y="457" text-anchor="middle">Tastings</text></g>
+<g class="label"><rect class="tag" x="78" y="440" width="180" height="24"/><text class="lbl" x="168" y="457" text-anchor="middle">Gates, review</text></g>
 
 <!-- ISSUES goes back to the cook -->
 <g class="wob">
   <path class="edge back" d="M296,366 C430,372 548,300 548,190 C548,170 520,152 482,146"/>
   <path class="head" d="M493,139 L481,146 L492,154"/>
 </g>
-<text class="hand" x="560" y="300">ISSUES:</text>
+<text class="hand" x="560" y="300">issues:</text>
 <text class="hand" x="560" y="324">back</text>
 
 <!-- PASS lands it on local main -->
@@ -135,7 +135,7 @@
   <path class="edge" d="M296,412 C330,420 352,430 370,442"/>
   <path class="head" d="M358,441 L371,443 L366,431"/>
 </g>
-<text class="hand" x="314" y="452" text-anchor="end">PASS</text>
+<text class="hand" x="314" y="452" text-anchor="end">pass</text>
 <g class="wob">
   <path class="ln f-metal" d="M384,464 L452,464 L444,470 L392,470 Z"/>
   <path class="ln" d="M418,470 L418,484 M402,486 L434,486"/>

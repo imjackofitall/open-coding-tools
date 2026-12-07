@@ -12,6 +12,7 @@ sharpens, so every kitchen in the restaurant group gets better together.
 
 | Area                                   | What it holds                                                                                        |
 |----------------------------------------|------------------------------------------------------------------------------------------------------|
+| [`specifications/`](specifications/README.md) | The system architecture and component specifications. |
 | [`docs/`](docs/)                       | The site: pstack, jstack (the source of truth for the interface), two example kitchens, a glossary. |
 | [`packages/design/`](packages/design/) | `@open-coding-tools/design`: the three-scheme look, fonts, Pele diagrams and glossary, as a package. |
 | [`jstack/`](jstack/)                   | The parts kitchens copy. Today: the guard hooks every kitchen keeps. More as the interface is built. |
@@ -21,6 +22,7 @@ sharpens, so every kitchen in the restaurant group gets better together.
 
 ```text
 open-coding-tools/
+  specifications/         component responsibilities, boundaries and system architecture
   docs/
     index.md               start here
     pstack/                Lauren Tan's kitchen: overview, mental models, automatic mode, source notes

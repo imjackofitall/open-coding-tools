@@ -25,7 +25,7 @@ export function DecisionQueue<T extends { id: string }>({ items, children, initi
   const [cursor, setCursor] = useState(initialId);
   const index = Math.max(0, items.findIndex((item) => item.id === cursor));
   const item = items[index];
-  if (!item) return <p className="board-none">Nothing needs you.</p>;
+  if (!item) return <p className="board-none">Nothing needs the executive chef.</p>;
   return <>
     {items.length > 1 && <div className="board-decision-pager" aria-label="Decisions" role="group">
       <button type="button" className="board-tool" aria-label="Previous decision" disabled={index === 0} onClick={() => setCursor(items[index - 1]?.id)}>‹</button>

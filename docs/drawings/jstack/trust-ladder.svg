@@ -4,7 +4,7 @@
      tasted plates float down by parachute. Each rung's scene sits on one side, alternating, with
      its words just above it on the same side (the top rung's words in the sky, beside the moon). -->
 <title>The trust ladder</title>
-<desc>A ladder of five rungs. One: watch one cook closely, through a magnifying glass. Two: stop being the meat proxy. Three: cooks verify their own plates. Four: a prepared kitchen, prep bowls and a knife laid out. Five, at the top: plates land overnight, tasted, while the chef sleeps on the moon.</desc>
+<desc>A ladder of five rungs. One: watch one cook closely, through a magnifying glass. Two: stop being the meat proxy. Three: cooks prove their own work. Four: a prepared kitchen, prep bowls and a knife laid out. Five, at the top: work lands overnight, reviewed, while the chef sleeps on the moon.</desc>
 <style>
   .art-ladder .tick { stroke-width: 2.6px; }
   .art-ladder .fine { stroke-width: 1.2px; }
@@ -109,7 +109,7 @@
   <path class="on-ln tick" d="M224,288 L229,293 L237,283"/>
   <rect class="ln f-shade" x="60" y="326" width="190" height="8" rx="3"/>
 </g>
-<g class="label"><rect class="tag" x="14" y="226" width="254" height="24"/><text class="lbl" x="258" y="243" text-anchor="end">Cooks verify their own plates</text></g>
+<g class="label"><rect class="tag" x="14" y="226" width="254" height="24"/><text class="lbl" x="258" y="243" text-anchor="end">Cooks prove their own work</text></g>
 
 <!-- Rung 4: a prepared kitchen. Mise en place: prep bowls and a knife, laid out on a board. -->
 <g class="label"><rect class="tag" x="392" y="182" width="164" height="24"/><text class="lbl" x="402" y="199">A prepared kitchen</text></g>
@@ -129,7 +129,7 @@
 </g>
 
 <!-- Rung 5: plates land overnight, tasted. The chef asleep on the moon; plates float down. -->
-<g class="label"><rect class="tag" x="24" y="108" width="254" height="24"/><text class="lbl" x="268" y="125" text-anchor="end">Plates land overnight, tasted</text></g>
+<g class="label"><rect class="tag" x="24" y="108" width="254" height="24"/><text class="lbl" x="268" y="125" text-anchor="end">Work lands overnight, reviewed</text></g>
 <g class="wob" transform="translate(316,50) rotate(10) scale(.5)">
   <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
   <path class="on-ln" d="M-10,31 L0,40 L10,31"/>

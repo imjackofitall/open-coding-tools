@@ -47,7 +47,7 @@ test("the highlight follows the term being read, and the list keeps it in view",
     };
   });
   expect(await placement()).toMatchObject({ visible: true, atTop: true });
-  for (const name of ["Executive chef", "Kitchen display", "Pele", "Sous chef", "worker.md"]) {
+  for (const name of ["Executive chef", "Kitchen display", "Pele", "Detective Chip", "worker.md"]) {
     const id = await page.locator(".term", { has: page.locator(".term-name", { hasText: new RegExp(`^${name.replace(/[.+]/g, "\\$&")} `) }) }).getAttribute("id");
     await page.evaluate((id) => document.getElementById(id).scrollIntoView({ block: "start" }), id);
     await expect(here).toHaveAttribute("href", `#${id}`);

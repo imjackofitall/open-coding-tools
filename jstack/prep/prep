@@ -1,0 +1,12 @@
+#!/bin/sh
+# prep: set up jstack and the kitchen display in a repo. Run it from the kitchen's root:
+#   ../open-coding-tools/jstack/prep/prep
+# Prep itself runs before any dependencies are installed.
+here=$(cd "$(dirname "$0")" && pwd -P)
+version=1.4.5
+if ! found=$(bun --version 2>/dev/null) || [ "$found" != "$version" ]; then
+  echo "prep needs Bun $version (found ${found:-none}). Install it, then run prep again: https://github.com/oven-sh/bun/releases/tag/bun-v$version" >&2
+  exit 2
+fi
+# Even the runtime and its child commands must leave HOME untouched on a dry run.
+BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 exec bun run --no-install --no-env-file "$here/src/prep.js" "$@"

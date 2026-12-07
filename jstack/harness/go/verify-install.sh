@@ -63,6 +63,7 @@ for tool in jstack go-core invariants git-gate tool-hooks; do
   printf '%s  %s\n' "$(shasum -a 256 "$sbin/$tool" | cut -d ' ' -f 1)" "$tool"
 done
 
+bash "$source/jstack/harness/go/verify-installed-project.sh" "$sbin/jstack"
 bun --no-install --no-env-file "$source/jstack/harness/go/installed.ts" "$source" "$kitchen" "$work/empty"
 bun --no-install --no-env-file "$source/jstack/harness/fixtures/go-git-gate/installed.ts" "$kitchen"
 linked=$work/linked

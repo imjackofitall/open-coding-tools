@@ -7,9 +7,9 @@
      before a release or a deploy.
      Gates are pink (the knife role, jstack's own); the lanes teal; the chef blue. -->
 <!--only 1--><title>Two gates on this machine</title>
-<desc>A cook acts, and meets a pink gate: the hooks check each action before a tool runs, and refuse a write outside the repo, a delete or a paid run. The cook commits, and meets a second pink gate: git's gates check every commit, whoever makes it. What passes both is a plate under a cloche: the cook's commits.</desc><!--/only-->
+<desc>A cook acts, and meets a pink gate: the hooks check each action before a tool runs, and refuse a write outside the repo, a delete or a paid run. The cook commits, and meets a second pink gate: git's gates check every commit, whoever makes it. What passes both is a hand-in, drawn as a dish under a cloche: the cook's sealed commit.</desc><!--/only-->
 <!--only 2--><title>Where the gates bite</title>
-<desc>A cook's action passes the hooks and its commit passes git's gates: a plate. New in this step: the plate goes through three tastings by agents that didn't cook it, then the executive chef lands it on main and pushes. The last gate is you, the chef: no release or deploy goes out the door, to the cloud on the left, until you say so.</desc><!--/only-->
+<desc>A cook's action passes the hooks and its commit passes git's gates: a hand-in. New in this step: the hand-in goes through the kitchen's gates and a reviewing cook that didn't write it, then the executive chef lands it on local main. The last gate is you, the chef: no release or deploy goes out the door, to the cloud on the left, until you say so.</desc><!--/only-->
 <style>
   .art-gates .tick { stroke-width: 2.6px; }
 </style>
@@ -82,7 +82,7 @@
   <circle class="ln f-metal" cx="0" cy="-12" r="4"/>
   <path class="on-ln" d="M-16,6 C-14,-2 -8,-6 -2,-8"/>
 </g>
-<g class="label"><rect class="tag" x="526" y="150" width="88" height="24"/><text class="lbl" x="570" y="167" text-anchor="middle">A plate</text></g>
+<g class="label"><rect class="tag" x="526" y="150" width="88" height="24"/><text class="lbl" x="570" y="167" text-anchor="middle">A hand-in</text></g>
 
 <!--from 2-->
 <!-- the plate, down to the lanes -->
@@ -103,7 +103,7 @@
   <path class="ln soft" d="M580,297 L592,297 M582,304 L590,304 M608,323 L614,323 M556,349 L566,349 M558,356 L564,356"/>
   <path class="ln tick" d="M488,300 L493,305 L503,295 M488,326 L493,331 L503,321 M488,352 L493,357 L503,347"/>
 </g>
-<g class="label"><rect class="tag" x="464" y="384" width="168" height="44"/><text class="lbl" x="548" y="401" text-anchor="middle">Verification lanes:</text><text class="lbl" x="548" y="420" text-anchor="middle">before landing</text></g>
+<g class="label"><rect class="tag" x="464" y="384" width="168" height="44"/><text class="lbl" x="548" y="401" text-anchor="middle">Gates and review:</text><text class="lbl" x="548" y="420" text-anchor="middle">before landing</text></g>
 
 <g class="wob">
   <path class="edge" d="M472,326 C460,320 446,320 432,326"/>
@@ -119,7 +119,7 @@
   <circle class="ln f-paper" cx="388" cy="326" r="7"/>
   <circle class="ln f-check" cx="414" cy="326" r="7"/>
 </g>
-<g class="label"><rect class="tag" x="324" y="384" width="110" height="24"/><text class="lbl" x="379" y="401" text-anchor="middle">Main, pushed</text></g>
+<g class="label"><rect class="tag" x="324" y="384" width="110" height="24"/><text class="lbl" x="379" y="401" text-anchor="middle">Local main</text></g>
 
 <g class="wob">
   <path class="edge" d="M320,326 C306,320 292,320 276,326"/>

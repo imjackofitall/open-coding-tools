@@ -20,6 +20,7 @@ import { lintCard } from "./card-lint.ts";
 import { commit } from "./commit.ts";
 import { docCheck, docRender, docShow } from "./doc.ts";
 import { isMain, nativeInstall, nativeTool } from "./entry.ts";
+import { legacyLandingRefusal, type LegacyLandingFence } from "./legacy-destination.ts";
 import { q } from "./quote.ts";
 import { leaseName, stationName, tryStationLock } from "./station-lock.ts";
 import { type At, gitNoRecurse as gitAt, keepWorktrees, landable, linkPrivate, moveMain, noRecurseIn, repointed, submodulesOf, toMain } from "./submodule.ts";
@@ -541,7 +542,7 @@ async function verify(root: string, seen: Card, a: CardArgs, fix: (rest: string)
 }
 
 // --- station
-// Cooks sharing one checkout lost each other's work (work/faults.tsv, verified-in-dirty-checkout), so each slice gets
+// Cooks sharing one checkout lost each other's work (fault verified-in-dirty-checkout), so each slice gets
 // its own worktree (CONTRACT.md). A branch, not a detached head, so its commits outlive the worktree. A station's
 // submodule is a worktree of the main checkout's, so landing it is a fast-forward there. A beat only touches the
 // lease's mtime, so it never writes back a holder reclaim took.
@@ -783,7 +784,7 @@ function land(root: string, slice: string, at: (p: string) => string, expectedHe
 // history main has since rewritten (new shas, same patches) is removed. Merge commits carry no patch of their own.
 // Scenario: WHEN main is rewritten with the station's patches under new shas THEN done removes the station.
 // Relied on: STATION-13 done removes a station whose patches main has under rewritten shas
-export function station(verb: string, a: StationArgs): Envelope {
+export function station(verb: string, a: StationArgs, fence: LegacyLandingFence = legacyLandingRefusal): Envelope {
   const name = `station ${verb}`;
   const cwd = path.resolve(a.cwd ?? ".");
   const sources: Source[] = [];
@@ -797,6 +798,10 @@ export function station(verb: string, a: StationArgs): Envelope {
     const slice = a.slice ?? stationHere(root, cwd);
     if (!stationName.test(slice))
       throw new StationError(COULD_NOT_RUN, "bad-slice", `${slice} is not a slice name: letters, digits, '.', '_' and '-'`, `${SELF} station list`);
+    if (verb === "land") {
+      const refusal = fence(root, slice);
+      if (refusal) throw new StationError(REFUSED, "managed-destination", refusal, "check the host destination registration");
+    }
     if (verb !== "lease") {
       release = tryStationLock(root, slice);
       if (!release) throw new StationError(REFUSED, "station-busy", `${slice} has an active protected operation`, `${SELF} station list`);

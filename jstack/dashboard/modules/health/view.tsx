@@ -73,7 +73,7 @@ function Measured({ s }: { s: Extract<Health, { ok: true }> }) {
       {s.needs.length > 0 && (
         <section className="health-needs" aria-labelledby="health-needs">
           <h2 id="health-needs">
-            <Hand aria-hidden size={20} strokeWidth={2} /> What needs you
+            <Hand aria-hidden size={20} strokeWidth={2} /> Needs executive chef
           </h2>
           <ul>
             {s.needs.map((n) => <li key={n}>{n}</li>)}

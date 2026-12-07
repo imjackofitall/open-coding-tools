@@ -12,7 +12,7 @@ and the interface or the docs disagree, the interface and the docs win and the p
 | `worker.md` | The kitchen rules. The first line of every brief: `Read <path>/worker.md before anything else.` |
 | `craft.md` | The code style, philosophy and ways of working, for any agent or person. |
 | `executive-chef/SKILL.md` | The executive chef's loop, with `{kitchen: …}` slots the kitchen fills in. |
-| `executive-chef/playbooks/` | Ten generic playbooks: resume, integrate, release, run status, research, bisect, handover, pause, tidy, sous-chef review. |
+| `executive-chef/playbooks/` | Ten generic playbooks: resume, integrate, release, run status, research, bisect, handover, pause, tidy, fault review. |
 | `hooks/_native` | Runs the installed agent-tool gate. |
 | `hooks/keep-paths-in-repo.sh` | Refuses a write outside the repo. |
 | `hooks/scoped-searches.sh` | Refuses a search rooted at `/`, `~`, `..` or the repo root. |

@@ -1,10 +1,10 @@
 # Integrate
 
-A plate has passed its lanes. It reaches main by the kitchen's route (`{kitchen: route}`: a local merge,
+A hand-in has passed its lanes. It reaches main by the kitchen's route (`{kitchen: route}`: a local merge,
 a local merge queue, or pull requests with review), one slice at a time.
 
-A plate leaves its station as commits, never as files. The cook commits on its station's branch,
-`slice/<slice>` (`station new` made it from main), and the plate is that branch's head commit. Lanes ran
+A hand-in leaves its station as commits, never as files. The cook commits on its station's branch,
+`slice/<slice>` (`station new` made it from main), and the hand-in is that branch's head commit. Lanes ran
 on a clean copy of that commit, so nothing uncommitted in the station counts.
 On the local-merge route, one command lands it, run anywhere in the main checkout:
 `bun --no-install --no-env-file {kitchen: jstack path}/cli/jstack.ts integrate <slice>`. Its `station land` step fast-forwards main to the
@@ -58,9 +58,9 @@ already moved.
      was the last window there, runs `station done <slice>`, which removes the
      submodules' worktrees and branches too, and appends the trail row (`integrate`, the slice, `landed`, the
      commits, the test result) to the newest trail (`--trail <file>` for another). A landing without an
-     accepted review or a legacy taster's PASS is `untasted`. Every landing is recorded in
+     accepted review or an older review lane's PASS is `untasted`. Every landing is recorded in
      `.scratch/orchestration/landings.jsonl`, which `line-check` reads.
-   - commits the order's records, the uncommitted files under `work/orders/` and the trail, by path in one
+   - commits the card's records, the uncommitted files under `work/orders/` and the trail, by path in one
      `orders: ...` commit, and pushes it unless `--no-push` is set. Every other uncommitted file stays yours. Then it runs `canvas tidy`.
 
    A refusal stops before main moves. Once main has moved, a step that fails is an issue: integrate reports

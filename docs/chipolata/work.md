@@ -1,38 +1,31 @@
 ---
 title: Work in a session
-summary: Send a task, change direction while Chipolata works and review what actually changed.
+summary: Send a task, change direction while Chipolata works and review a managed cook’s changes.
 order: 20
 ---
 
 ## Give Chipolata a small task
 
-Name the outcome, the files in scope and how to check it. Try “Add a `# Project setup` heading to `README.md`. Make no other changes and run `heading`.” This assumes you [granted the file and check](/chipolata/access/#approve-a-check).
+Name the outcome and the files to look at. Try “Read `README.md` and tell me how to check the setup instructions.” If you’re directing a managed cook, name the authorised check you want her to run.
 
-**Enter** sends. While Chipolata is working, Enter queues one follow-up above the composer. **⌘Enter** sends it now. If delivery is unconfirmed, the message stays put rather than being sent twice.
+**Enter** sends. While Chipolata is working, **⌘Enter** steers the current turn; in Nodeterm, plain **Enter** does too. If Codex does not accept it, the draft stays editable.
 
 For work with several steps, the checklist stays above the composer. Use `/todo` to see the full list in a short pane. A checked-off list is not proof that a verification command passed.
 
 <figure class="terminal-example">
-  <a href="/assets/chipolata/screenshots/working.webp"><picture class="shot sk"><img src="/assets/chipolata/screenshots/working.webp" width="1280" height="720" alt="Chipolata’s full working pane with a pinned checklist, composer and model usage."></picture></a>
-  <figcaption>The demo uses a scripted model. The file edits and check are real.</figcaption>
+  <a href="/assets/chipolata/screenshots/working.webp"><picture class="shot sk"><img src="/assets/chipolata/screenshots/working.webp" width="2096" height="1240" alt="Chipolata working: your message, file activity and a proposed change, the task list, the composer and the status strip with model usage."></picture></a>
+  <figcaption>Working on a two-step task.</figcaption>
 </figure>
 
-## Review or make an edit
+## Publish a standalone review
 
-**Created** and **Edited** mean a file was saved. The numbers beside a file are lines added and removed. Review the diff before committing it yourself. A proposed diff in [review mode](/chipolata/access/#approve-an-edit) is not saved until you use `/apply`.
+Chipolata shows the changed lines, where they are and the check results. Use `/status` for the commit, base and path to the full patch, or `/log CHECK` for check output. A failed or skipped required check blocks approval. **Checks not run** means you did not configure checks.
 
-<figure class="terminal-example">
-  <a href="/assets/chipolata/screenshots/checked.webp"><picture class="shot sk"><img src="/assets/chipolata/screenshots/checked.webp" width="1280" height="720" alt="The full pane after Chipolata saves the README diff, passes the heading check and reports its change totals."></picture></a>
-  <figcaption>The <code>heading</code> check ran after the README was saved.</figcaption>
-</figure>
+Page through the patch, then use `/apply ID` to publish one Git bundle. If the patch is no longer available or the pane was too small, enlarge it if needed and type `/apply` without an ID to reopen the patch. Import the bundle separately into a repository with the pinned base. The workspace files, index and branches stay unchanged. If publication is unconfirmed, reopen the same ID instead of starting again.
 
-To change a file yourself without signing in, open a session with write access to it. Then:
+## Review a managed cook’s changes
 
-1. Use `/read README.md:1-3`. Copy `README.md#TAG` from the result, substituting the actual number for `TAG`.
-2. Use `/edit README.md#TAG 2-3`, then enter the replacement lines. Use `+3` instead of `2-3` to insert after line 3.
-3. Use `/save` to write the draft or `/cancel` to discard it. For a new file, start with `/new PATH`.
-
-If you get a stale snapshot, read the file again and use the new tag. If Chipolata returns unseen lines with an unchanged tag, review those lines before retrying. Don’t guess new line numbers.
+In a managed cook pane, **Created** and **Edited** mean a file was saved in the station. The numbers beside a file show lines added and removed. Review the diff and check results before landing the cook’s hand-in.
 
 ## Find what you need
 
@@ -42,8 +35,7 @@ If you get a stale snapshot, read the file again and use the new tag. If Chipola
 | See which project guidance applies | `/rules PATH`; `/skills` lists visible project skills |
 | Copy part of the conversation | Drag over chat in a terminal that supports clipboard forwarding |
 | Return to older chat | Wheel or Page Up; Page Down returns towards the latest reply |
-| Stop current work | Ctrl+C. It does not undo completed saves. |
+| Stop current work | Ctrl+C. In a managed cook pane, this does not undo completed saves. |
 
 Tab completes slash commands. Alt+Enter adds a line without sending. `/help` lists the commands available in the installed build.
 
-If ⌘Enter queues instead of sending, your terminal did not pass the modifier through. Nodeterm 0.5.3 is affected. Enter still sends the follow-up when Chipolata finishes.

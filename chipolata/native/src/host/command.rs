@@ -1,0 +1,945 @@
+use super::{LIMIT, Refusal, Result, canonical_root, reject_hard_links};
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+const SANDBOX: &str = "/usr/bin/sandbox-exec";
+const EMPTY: &str = "/private/var/empty";
+const SYSTEM: &[&str] = &[
+    "/System/Library",
+    "/System/Cryptexes/OS",
+    "/usr/bin",
+    "/usr/lib",
+    "/usr/libexec",
+    "/usr/share",
+    "/bin",
+    "/private/var/db/dyld",
+];
+const PROTECTED: &str = "/([^/]*[.]git|[.]((omp|claude|codex|chipolata-codex|chipolata-sessions|chipolata-reviews|ssh|aws|gnupg|netrc|npmrc)|env([.][^/]*)?)|[^/]+[.](pem|p12|key))(/|$)|/[.]scratch/orchestration(/|$)|/[.]cargo/credentials([.]toml)?(/|$)";
+const INSTALL: &str = "/[.]chipolata(/|$)";
+const TOOLCHAIN_NEXT: &str = "Install the pinned Rust toolchain with `rustup toolchain install 1.99.1 --profile minimal` and select an installed macOS SDK with xcode-select.";
+const COMMAND_NEXT: &str = "Review the confined command error before retrying.";
+pub(super) static NEVER_CANCEL: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Copy, Debug)]
+pub enum OutputStream {
+    Stdout,
+    Stderr,
+}
+
+#[derive(Debug)]
+pub struct CommandOutput {
+    pub status: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub refusal: Option<Refusal>,
+}
+
+fn refused(err: impl std::fmt::Display) -> Refusal {
+    Refusal::new(
+        "sandbox-unavailable",
+        format!("Confined process failed: {err}"),
+        "Repair the macOS sandbox launcher. Do not run the command unrestricted.",
+    )
+}
+
+pub(super) fn cancelled() -> Refusal {
+    Refusal::new(
+        "command-cancelled",
+        "Command cancelled",
+        "Retry only if you still need the command.",
+    )
+}
+
+fn filter(kind: &str, path: &Path) -> Result<String> {
+    let text = path
+        .to_str()
+        .filter(|s| !s.bytes().any(|b| b.is_ascii_control()))
+        .ok_or_else(|| refused("Invalid sandbox path"))?;
+    Ok(format!(
+        "({kind} {})",
+        serde_json::to_string(text).map_err(refused)?
+    ))
+}
+
+fn pattern(expr: &str) -> String {
+    let mut insensitive = String::with_capacity(expr.len() * 4);
+    for ch in expr.chars() {
+        if ch.is_ascii_lowercase() {
+            insensitive.extend(['[', ch, ch.to_ascii_uppercase(), ']']);
+        } else {
+            insensitive.push(ch);
+        }
+    }
+    format!("(regex #\"{insensitive}\")")
+}
+
+fn base_profile(root: &Path) -> Result<String> {
+    let mut profile = "(version 1)\n(deny default)\n(allow sysctl-read)\n".to_string();
+    profile.push_str(
+        "(allow file-read* (literal \"/\") (literal \"/dev/null\") (literal \"/dev/urandom\")",
+    );
+    for system in SYSTEM {
+        profile.push_str(&format!(" (subpath \"{system}\")"));
+    }
+    profile.push(' ');
+    profile.push_str(&filter("subpath", root)?);
+    profile.push_str(")\n");
+    // realpath inspects each parent; its metadata does not grant directory listing or file reads.
+    for parent in root
+        .ancestors()
+        .skip(1)
+        .take_while(|parent| *parent != Path::new("/"))
+    {
+        profile.push_str(&format!(
+            "(allow file-read-metadata {})\n",
+            filter("literal", parent)?
+        ));
+    }
+    Ok(profile)
+}
+
+fn protected_policy(
+    profile: &mut String,
+    root: &Path,
+    installation_reads: &[String],
+) -> Result<()> {
+    let nested_stations = filter("subpath", &root.join(".stations"))?;
+    profile.push_str(&format!(
+        "(deny file-read* file-write* {} {nested_stations})\n",
+        pattern(PROTECTED)
+    ));
+    profile.push_str(&format!("(deny file-write* {})\n", pattern(INSTALL)));
+    let install = pattern(INSTALL);
+    if installation_reads.is_empty() {
+        profile.push_str(&format!("(deny file-read* {install})\n"));
+    } else {
+        profile.push_str(&format!("(deny file-read* (require-all {install}"));
+        for read in installation_reads {
+            profile.push_str(&format!(" (require-not {read})"));
+        }
+        profile.push_str("))\n");
+    }
+    Ok(())
+}
+
+pub(super) fn file_profile(executable: &Path, root: &Path, writes: &[&Path]) -> Result<String> {
+    let mut profile = base_profile(root)?;
+    let exe = filter("literal", executable)?;
+    profile.push_str(&format!(
+        "(allow process-exec {exe})\n(allow file-read* {exe})\n"
+    ));
+    if !writes.is_empty() {
+        profile.push_str("(allow file-write*");
+        for path in writes {
+            profile.push(' ');
+            profile.push_str(&filter("literal", path)?);
+        }
+        profile.push_str(")\n");
+    }
+    protected_policy(&mut profile, root, &[exe])?;
+    Ok(profile)
+}
+
+fn command_profile(
+    root: &Path,
+    scratch: &Path,
+    bun: Option<&Path>,
+    cargo: Option<&CargoToolchain>,
+) -> Result<String> {
+    let mut profile = base_profile(root)?;
+    let writable = filter("subpath", scratch)?;
+    profile.push_str(&format!(
+        "(allow process-fork)\n(allow file-read* file-write* {writable})\n"
+    ));
+    let mut exec = vec![
+        "(subpath \"/bin\")".to_string(),
+        "(subpath \"/usr/bin\")".to_string(),
+    ];
+    let mut read = Vec::new();
+    if let Some(bun) = bun {
+        let bun = filter("literal", bun)?;
+        exec.push(bun.clone());
+        read.push(bun);
+    }
+    if let Some(cargo) = cargo {
+        for executable in &cargo.executables {
+            let item = filter("literal", executable)?;
+            exec.push(item.clone());
+            read.push(item);
+        }
+        for path in &cargo.read {
+            read.push(filter("subpath", path)?);
+        }
+        for name in ["tmp", "target"] {
+            exec.push(filter("subpath", &scratch.join(name))?);
+        }
+        read.extend([
+            "(literal \"/private/etc/ssl/openssl.cnf\")".into(),
+            "(literal \"/private/var/select/sh\")".into(),
+        ]);
+        profile.push_str("(allow file-read-metadata");
+        let mut parents = std::collections::BTreeSet::new();
+        for path in std::iter::once(root)
+            .chain(std::iter::once(scratch))
+            .chain(cargo.read.iter().map(PathBuf::as_path))
+            .chain(cargo.executables.iter().map(PathBuf::as_path))
+        {
+            for parent in path
+                .ancestors()
+                .skip(1)
+                .take_while(|p| *p != Path::new("/"))
+            {
+                parents.insert(parent);
+            }
+        }
+        for parent in parents {
+            profile.push(' ');
+            profile.push_str(&filter("literal", parent)?);
+        }
+        profile.push_str(")\n");
+    }
+    profile.push_str(&format!("(allow process-exec {})\n", exec.join(" ")));
+    if !read.is_empty() {
+        profile.push_str(&format!("(allow file-read* {})\n", read.join(" ")));
+    }
+    protected_policy(&mut profile, root, &read)?;
+    Ok(profile)
+}
+
+fn preparation(cwd: &Path, executable: &Path) -> Command {
+    let mut command = Command::new(executable);
+    command
+        .current_dir(cwd)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", EMPTY)
+        .env("TMPDIR", EMPTY)
+        .env("NODE_ENV", "development")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    command
+}
+
+pub(super) fn launch(
+    cwd: &Path,
+    profile: &str,
+    executable: &Path,
+    args: &[impl AsRef<OsStr>],
+    env: Option<&[(OsString, OsString)]>,
+) -> Result<Child> {
+    let mut command = preparation(cwd, Path::new(SANDBOX));
+    if let Some(env) = env {
+        command.envs(env.iter().map(|(k, v)| (k, v)));
+    }
+    command
+        .arg("-p")
+        .arg(profile)
+        .arg(executable)
+        .args(args)
+        .spawn()
+        .map_err(refused)
+}
+
+fn nonblock(fd: RawFd) -> io::Result<()> {
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags == -1 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn exited(pid: u32) -> io::Result<bool> {
+    // Keep the group leader unreaped until its process group has been stopped.
+    let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
+    let status = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if status == 0 {
+        Ok(unsafe { info.si_pid() } != 0)
+    } else {
+        let err = io::Error::last_os_error();
+        if err.kind() == io::ErrorKind::Interrupted {
+            Ok(false)
+        } else {
+            Err(err)
+        }
+    }
+}
+
+pub(super) fn capture(
+    child: &mut Child,
+    mut input: &[u8],
+    limit: Duration,
+    cancel: &AtomicBool,
+    on_output: &mut dyn FnMut(OutputStream, &[u8]),
+) -> Result<CommandOutput> {
+    let start = Instant::now();
+    let mut stdin = child.stdin.take();
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+    let (mut out, mut err, mut total) = (Vec::new(), Vec::new(), 0);
+    let mut buffer = [0; 8192];
+    let outcome: Result<Option<Refusal>> = (|| {
+        let mut exit = crate::poll::child_exit_event(child.id()).map_err(refused)?;
+        let mut leader_done = false;
+        for fd in [
+            stdin.as_ref().map(AsRawFd::as_raw_fd),
+            stdout.as_ref().map(AsRawFd::as_raw_fd),
+            stderr.as_ref().map(AsRawFd::as_raw_fd),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            nonblock(fd).map_err(refused)?;
+        }
+        loop {
+            if cancel.load(Ordering::Acquire) {
+                return Ok(Some(cancelled()));
+            }
+            if start.elapsed() >= limit {
+                return Ok(Some(Refusal::new(
+                    "command-timeout",
+                    "Confined command timed out",
+                    "Narrow the command or split the check.",
+                )));
+            }
+            if input.is_empty() {
+                stdin = None;
+            }
+            if !leader_done
+                && (exit.is_none() || stdout.is_none() && stderr.is_none())
+                && exited(child.id()).map_err(refused)?
+            {
+                // The group leader remains unreaped until its inherited pipes are drained.
+                unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
+                leader_done = true;
+                stdin = None;
+            }
+            if leader_done && stdout.is_none() && stderr.is_none() {
+                return Ok(None);
+            }
+            let mut fds = [
+                libc::pollfd {
+                    fd: stdin.as_ref().map_or(-1, AsRawFd::as_raw_fd),
+                    events: libc::POLLOUT,
+                    revents: 0,
+                },
+                libc::pollfd {
+                    fd: stdout.as_ref().map_or(-1, AsRawFd::as_raw_fd),
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
+                libc::pollfd {
+                    fd: stderr.as_ref().map_or(-1, AsRawFd::as_raw_fd),
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
+                crate::poll::fd(exit.as_ref().map_or(-1, AsRawFd::as_raw_fd), libc::POLLIN),
+            ];
+            if leader_done {
+                // Drain buffered data without waiting for a writer outside the stopped group.
+                fds[1].revents = if stdout.is_some() { libc::POLLIN } else { 0 };
+                fds[2].revents = if stderr.is_some() { libc::POLLIN } else { 0 };
+            } else if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 20) } < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(refused(error));
+            }
+            if fds[3].revents != 0 {
+                exit = None;
+            }
+            if fds[0].revents != 0 {
+                match stdin.as_mut().expect("polled stdin is open").write(input) {
+                    Ok(n) => input = &input[n..],
+                    Err(err)
+                        if matches!(
+                            err.kind(),
+                            io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                        ) =>
+                    {
+                        ()
+                    }
+                    Err(err) if err.kind() == io::ErrorKind::BrokenPipe => stdin = None,
+                    Err(err) => return Err(refused(err)),
+                }
+            }
+            for (which, fd, sink) in [
+                (OutputStream::Stdout, fds[1].revents, &mut out),
+                (OutputStream::Stderr, fds[2].revents, &mut err),
+            ] {
+                if fd == 0 {
+                    continue;
+                }
+                let read = match which {
+                    OutputStream::Stdout => stdout
+                        .as_mut()
+                        .expect("polled stdout is open")
+                        .read(&mut buffer),
+                    OutputStream::Stderr => stderr
+                        .as_mut()
+                        .expect("polled stderr is open")
+                        .read(&mut buffer),
+                };
+                match read.or_else(|err| {
+                    if leader_done && err.kind() == io::ErrorKind::WouldBlock {
+                        Ok(0)
+                    } else {
+                        Err(err)
+                    }
+                }) {
+                    Ok(0) => match which {
+                        OutputStream::Stdout => stdout = None,
+                        OutputStream::Stderr => stderr = None,
+                    },
+                    Ok(n) => {
+                        let keep = n.min(LIMIT - total);
+                        if keep > 0 {
+                            sink.extend_from_slice(&buffer[..keep]);
+                            on_output(which, &buffer[..keep]);
+                            total += keep;
+                        }
+                        if keep < n {
+                            return Ok(Some(Refusal::new(
+                                "command-output-limit",
+                                "Confined command exceeded 1 MiB of output",
+                                "Run a narrower command or limit its output.",
+                            )));
+                        }
+                    }
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                        ) =>
+                    {
+                        ()
+                    }
+                    Err(error) => return Err(refused(error)),
+                }
+            }
+        }
+    })();
+    unsafe {
+        libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+    }
+    drop((stdin, stdout, stderr));
+    let status = child.wait().map_err(refused)?;
+    let refusal = outcome?.or_else(|| {
+        if err.starts_with(b"sandbox-exec:") {
+            Some(refused(String::from_utf8_lossy(&err).trim()))
+        } else {
+            status.signal().map(|signal| {
+                Refusal::new(
+                    "command-stopped",
+                    format!("Confined process stopped by signal {signal}"),
+                    COMMAND_NEXT,
+                )
+            })
+        }
+    });
+    Ok(CommandOutput {
+        status: if refusal.is_none() {
+            status.code()
+        } else {
+            None
+        },
+        stdout: out,
+        stderr: err,
+        refusal,
+    })
+}
+
+fn scratch() -> Result<PathBuf> {
+    let mut template = b"/private/tmp/chipolata-XXXXXXXX\0".to_vec();
+    if unsafe { libc::mkdtemp(template.as_mut_ptr().cast()) }.is_null() {
+        return Err(refused(io::Error::last_os_error()));
+    }
+    template.pop();
+    Ok(OsString::from_vec(template).into())
+}
+
+fn trusted(path: &Path, root: &Path) -> io::Result<fs::Metadata> {
+    let meta = fs::symlink_metadata(path)?;
+    if !path.is_absolute()
+        || path.as_os_str().as_bytes().contains(&b':')
+        || path.starts_with(root)
+        || root.starts_with(path)
+        || (meta.uid() != 0 && meta.uid() != unsafe { libc::geteuid() })
+        || meta.mode() & 0o022 != 0
+    {
+        return Err(io::Error::other(format!(
+            "Untrusted toolchain path: {}",
+            path.display()
+        )));
+    }
+    Ok(meta)
+}
+
+fn directory(path: &Path, parent: &Path, root: &Path, allow_link: bool) -> io::Result<PathBuf> {
+    let real = fs::canonicalize(path)?;
+    if (!allow_link && real != path) || !real.starts_with(parent) || !trusted(&real, root)?.is_dir()
+    {
+        return Err(io::Error::other(format!(
+            "Untrusted toolchain directory: {}",
+            path.display()
+        )));
+    }
+    Ok(real)
+}
+
+fn executable(path: &Path, parent: &Path, root: &Path) -> io::Result<PathBuf> {
+    let real = fs::canonicalize(path)?;
+    let meta = trusted(&real, root)?;
+    if !real.starts_with(parent) || !meta.is_file() || meta.mode() & 0o111 == 0 {
+        return Err(io::Error::other(format!(
+            "Untrusted toolchain executable: {}",
+            path.display()
+        )));
+    }
+    Ok(real)
+}
+
+fn home() -> io::Result<PathBuf> {
+    let home =
+        std::env::var_os("HOME").ok_or_else(|| io::Error::other("No owner home directory"))?;
+    fs::canonicalize(home)
+}
+
+fn installed_bun(root: &Path) -> Option<PathBuf> {
+    let exe = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+    let install = exe.parent()?.parent()?;
+    let libexec = directory(&install.join("libexec"), install, root, false).ok()?;
+    executable(&libexec.join("bun"), &libexec, root).ok()
+}
+
+pub fn check_uses_cargo(brief: &str) -> Result<bool> {
+    let mut fields = brief.lines().filter(|line| {
+        let mut words = line
+            .trim_start()
+            .trim_start_matches(|c: char| ">*_`+-".contains(c))
+            .split_ascii_whitespace();
+        words
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case("check"))
+            && words.next().is_some_and(|word| {
+                word.get(..9)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("toolchain"))
+                    && word[9..]
+                        .chars()
+                        .next()
+                        .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_')
+            })
+    });
+    match (fields.next(), fields.next()) {
+        (None, _) => Ok(false),
+        (Some("Check toolchain: cargo"), None) => Ok(true),
+        _ => Err(Refusal::new(
+            "station-toolchain",
+            "Malformed or duplicate Check toolchain field",
+            "Use a single literal `Check toolchain: cargo` line or omit the field.",
+        )),
+    }
+}
+
+pub struct CargoToolchain {
+    bin: PathBuf,
+    rustc: PathBuf,
+    rustdoc: PathBuf,
+    developer: PathBuf,
+    sdk: PathBuf,
+    clang: PathBuf,
+    clangxx: PathBuf,
+    allocate: PathBuf,
+    node: Option<PathBuf>,
+    vendor: Option<PathBuf>,
+    read: Vec<PathBuf>,
+    executables: Vec<PathBuf>,
+}
+
+impl CargoToolchain {
+    pub fn discover(root: &Path) -> Result<Self> {
+        Self::find(root)
+            .map_err(|err| Refusal::new("station-toolchain", err.to_string(), TOOLCHAIN_NEXT))
+    }
+
+    fn find(root: &Path) -> crate::Result<Self> {
+        let home = home()?;
+        let target = "aarch64-apple-darwin";
+        let rust = directory(
+            &home.join(format!(".rustup/toolchains/1.99.1-{target}")),
+            &home,
+            root,
+            false,
+        )?;
+        let bin = directory(&rust.join("bin"), &rust, root, false)?;
+        let cargo = executable(&bin.join("cargo"), &bin, root)?;
+        let rustc = executable(&bin.join("rustc"), &bin, root)?;
+        let rustdoc = executable(&bin.join("rustdoc"), &bin, root)?;
+        let rust_lib = directory(&rust.join("lib"), &rust, root, false)?;
+        let objcopy = executable(
+            &rust_lib.join(format!("rustlib/{target}/bin/rust-objcopy")),
+            &rust_lib,
+            root,
+        )?;
+        let mut child = preparation(Path::new("/"), Path::new("/usr/bin/xcode-select"))
+            .arg("-p")
+            .spawn()?;
+        let out = capture(
+            &mut child,
+            &[],
+            Duration::from_secs(5),
+            &NEVER_CANCEL,
+            &mut |_, _| {},
+        )?;
+        if out.status != Some(0) || out.stdout.len() > 4096 {
+            return Err("No Apple developer tools are selected".into());
+        }
+        let selection = String::from_utf8(out.stdout)?;
+        let selected = Path::new(selection.trim());
+        let developer = directory(selected, selected, root, false)?;
+        let clt = developer == Path::new("/Library/Developer/CommandLineTools");
+        let apple = directory(
+            &developer.join(if clt {
+                "usr"
+            } else {
+                "Toolchains/XcodeDefault.xctoolchain/usr"
+            }),
+            &developer,
+            root,
+            false,
+        )?;
+        let apple_bin = directory(&apple.join("bin"), &apple, root, false)?;
+        let sdk = directory(
+            &developer.join(if clt {
+                "SDKs/MacOSX.sdk"
+            } else {
+                "Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
+            }),
+            &developer,
+            root,
+            true,
+        )?;
+        let clang = executable(&apple_bin.join("clang"), &apple_bin, root)?;
+        let clangxx = apple_bin.join("clang++");
+        let allocate = executable(&apple_bin.join("codesign_allocate"), &apple_bin, root)?;
+        let mut executables = vec![
+            cargo,
+            rustc.clone(),
+            rustdoc.clone(),
+            objcopy,
+            clang.clone(),
+            executable(&clangxx, &apple_bin, root)?,
+            executable(&apple_bin.join("ld"), &apple_bin, root)?,
+            executable(&apple_bin.join("ar"), &apple_bin, root)?,
+            allocate.clone(),
+        ];
+        let mut read = vec![
+            rust_lib,
+            sdk.clone(),
+            directory(&apple.join("lib"), &apple, root, false)?,
+        ];
+        let tools = home.join(".chipolata/libexec");
+        let node_path = tools.join("node");
+        let node = if fs::symlink_metadata(&node_path).is_ok() {
+            Some(executable(
+                &node_path,
+                &directory(&tools, &home, root, false)?,
+                root,
+            )?)
+        } else {
+            None
+        };
+        if let Some(node) = &node {
+            executables.push(node.clone());
+        }
+        let vendor_path = tools.join("cargo-vendor");
+        let vendor = if fs::symlink_metadata(&vendor_path).is_ok() {
+            Some(directory(&vendor_path, &home, root, false)?)
+        } else {
+            None
+        };
+        if let Some(vendor) = &vendor {
+            read.push(vendor.clone());
+        }
+        Ok(Self {
+            bin,
+            rustc,
+            rustdoc,
+            developer,
+            sdk,
+            clang,
+            clangxx,
+            allocate,
+            node,
+            vendor,
+            read,
+            executables,
+        })
+    }
+}
+
+fn path_entries<'a>(
+    bun: Option<&'a Path>,
+    cargo: Option<&'a CargoToolchain>,
+) -> impl Iterator<Item = &'a Path> {
+    cargo
+        .into_iter()
+        .flat_map(|c| {
+            std::iter::once(c.bin.as_path()).chain(c.node.as_deref().and_then(Path::parent))
+        })
+        .chain(bun.and_then(Path::parent))
+        .chain([Path::new("/usr/bin"), Path::new("/bin")])
+}
+
+fn env(
+    scratch: &Path,
+    bun: Option<&Path>,
+    cargo: Option<&CargoToolchain>,
+) -> crate::Result<Vec<(OsString, OsString)>> {
+    let mut vars = vec![(
+        "PATH".into(),
+        std::env::join_paths(path_entries(bun, cargo))?,
+    )];
+    let mut path = |key: &str, value: &Path| vars.push((key.into(), value.as_os_str().to_owned()));
+    if let Some(cargo) = cargo {
+        for (key, suffix) in [
+            ("HOME", "home"),
+            ("TMPDIR", "tmp"),
+            ("CARGO_HOME", "cargo"),
+            ("CARGO_TARGET_DIR", "target"),
+        ] {
+            let dir = scratch.join(suffix);
+            if suffix != "target" {
+                fs::DirBuilder::new().mode(0o700).create(&dir)?;
+            }
+            path(key, &dir);
+        }
+        for (key, value) in [
+            ("DEVELOPER_DIR", &cargo.developer),
+            ("SDKROOT", &cargo.sdk),
+            ("CC", &cargo.clang),
+            ("CXX", &cargo.clangxx),
+            ("CODESIGN_ALLOCATE", &cargo.allocate),
+            ("RUSTC", &cargo.rustc),
+            ("RUSTDOC", &cargo.rustdoc),
+            ("CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER", &cargo.clang),
+        ] {
+            path(key, value);
+        }
+        vars.extend([
+            ("CARGO_NET_OFFLINE".into(), "true".into()),
+            ("CARGO_BUILD_JOBS".into(), "1".into()),
+        ]);
+        if let Some(vendor) = &cargo.vendor {
+            let mut config = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(scratch.join("cargo/config.toml"))?;
+            let directory = serde_json::to_string(vendor.to_str().ok_or("Invalid vendor path")?)?;
+            write!(
+                config,
+                "[source.crates-io]\nreplace-with = \"chipolata-vendor\"\n[source.chipolata-vendor]\ndirectory = {directory}\n"
+            )?;
+        }
+    } else {
+        path("HOME", scratch);
+        path("TMPDIR", scratch);
+    }
+    Ok(vars)
+}
+
+fn resolve(argv: &[String], bun: Option<&Path>, cargo: Option<&CargoToolchain>) -> Result<PathBuf> {
+    let invalid = || {
+        Refusal::new(
+            "invalid-command",
+            "An approved command executable is required",
+            "Supply the trusted executable followed by its arguments.",
+        )
+    };
+    let command = argv
+        .first()
+        .filter(|s| !s.is_empty() && !s.starts_with('-'))
+        .ok_or_else(invalid)?;
+    if argv.iter().any(|s| s.contains('\0')) {
+        return Err(invalid());
+    }
+    let path = Path::new(command);
+    let candidates: Vec<PathBuf> = if path.is_absolute() {
+        vec![path.into()]
+    } else if command.contains('/') {
+        return Err(invalid());
+    } else {
+        path_entries(bun, cargo).map(|dir| dir.join(path)).collect()
+    };
+    for candidate in candidates {
+        let Ok(real) = fs::canonicalize(&candidate) else {
+            continue;
+        };
+        if real.starts_with("/usr/bin")
+            || real.starts_with("/bin")
+            || bun == Some(real.as_path())
+            || cargo.is_some_and(|c| c.executables.contains(&real))
+        {
+            if fs::metadata(&real).is_ok_and(|meta| meta.is_file() && meta.mode() & 0o111 != 0) {
+                return Ok(candidate);
+            }
+        }
+    }
+    Err(Refusal::new(
+        "command-unavailable",
+        "The approved command executable is unavailable",
+        "Use an installed, authorised executable.",
+    ))
+}
+
+pub fn verify_argv(argv: &[String], cargo: Option<&CargoToolchain>) -> Result<()> {
+    let bun = installed_bun(Path::new("/private/var/empty"));
+    resolve(argv, bun.as_deref(), cargo).map(|_| ())
+}
+
+fn run(
+    cwd: &Path,
+    argv: &[String],
+    cargo: Option<&CargoToolchain>,
+    cancel: &AtomicBool,
+    on_output: &mut dyn FnMut(OutputStream, &[u8]),
+) -> crate::Result<CommandOutput> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(cancelled().into());
+    }
+    let cwd = canonical_root(cwd)?;
+    reject_hard_links(&cwd, &cwd.join(".stations"), cancel)?;
+    let bun = installed_bun(&cwd);
+    let executable = resolve(argv, bun.as_deref(), cargo)?;
+    let scratch = scratch()?;
+    let profile = match command_profile(&cwd, &scratch, bun.as_deref(), cargo) {
+        Ok(profile) => profile,
+        Err(err) => {
+            fs::remove_dir(&scratch)?;
+            return Err(err.into());
+        }
+    };
+    let turn = (|| -> crate::Result<CommandOutput> {
+        let env = env(&scratch, bun.as_deref(), cargo)?;
+        if cancel.load(Ordering::Acquire) {
+            return Err(cancelled().into());
+        }
+        let mut child = launch(&cwd, &profile, &executable, &argv[1..], Some(&env))?;
+        let timeout = if cargo.is_some() { 180 } else { 30 };
+        Ok(capture(
+            &mut child,
+            &[],
+            Duration::from_secs(timeout),
+            cancel,
+            on_output,
+        )?)
+    })();
+    let clean = (|| -> Result<()> {
+        match fs::remove_dir(&scratch) {
+            Ok(()) => return Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::DirectoryNotEmpty => (),
+            Err(err) => return Err(refused(err)),
+        }
+        let mut child = launch(
+            &cwd,
+            &profile,
+            Path::new("/bin/rm"),
+            &[OsStr::new("-rf"), OsStr::new("--"), scratch.as_os_str()],
+            None,
+        )?;
+        let result = capture(
+            &mut child,
+            &[],
+            Duration::from_secs(5),
+            &NEVER_CANCEL,
+            &mut |_, _| {},
+        )?;
+        if result.status == Some(0) {
+            Ok(())
+        } else {
+            Err(Refusal::new(
+                "scratch-cleanup",
+                "Could not clean private scratch",
+                COMMAND_NEXT,
+            ))
+        }
+    })();
+    let mut turn = turn?;
+    if let Err(err) = clean {
+        turn.status = None;
+        turn.refusal = Some(err);
+    }
+    Ok(turn)
+}
+
+pub fn run_check(cwd: &Path, command: &str, cancel: &AtomicBool) -> crate::Result<CommandOutput> {
+    run_check_stream(cwd, command, cancel, &mut |_, _| {})
+}
+
+pub fn run_check_stream(
+    cwd: &Path,
+    command: &str,
+    cancel: &AtomicBool,
+    on_output: &mut dyn FnMut(OutputStream, &[u8]),
+) -> crate::Result<CommandOutput> {
+    run(
+        cwd,
+        &[
+            "/bin/bash".into(),
+            "--noprofile".into(),
+            "--norc".into(),
+            "-c".into(),
+            command.into(),
+        ],
+        None,
+        cancel,
+        on_output,
+    )
+}
+
+pub fn run_argv(
+    cwd: &Path,
+    argv: &[String],
+    cargo: Option<&CargoToolchain>,
+    cancel: &AtomicBool,
+) -> crate::Result<CommandOutput> {
+    run(cwd, argv, cargo, cancel, &mut |_, _| {})
+}
+
+#[cfg(test)]
+#[test]
+fn an_exited_leader_does_not_wait_for_inherited_pipes() -> crate::Result<()> {
+    let mut child = preparation(Path::new("/private/tmp"), Path::new("/bin/sh"))
+        .args(["-c", "/bin/sleep 5 & printf 'last output'"])
+        .spawn()?;
+    let result = capture(
+        &mut child,
+        &[],
+        Duration::from_millis(800),
+        &NEVER_CANCEL,
+        &mut |_, _| {},
+    )?;
+    assert_eq!(result.status, Some(0));
+    assert_eq!(result.stdout, b"last output");
+    Ok(())
+}

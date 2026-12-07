@@ -2,7 +2,7 @@
 
 The reference for building a kitchen from jstack, and for the agents that work in one: every part, sorted by who supplies it. A kitchen copies jstack's parts in unchanged and supplies the rest. "You" here is the chef, the human who owns the kitchen. What jstack is and how to use it are on [the docs site](../docs/jstack/index.md); setting a kitchen up is [Start on your repo](../docs/jstack/adopting.md).
 
-The names are fixed, so any executive chef, the coordinator agent, can work in any kitchen. `jstack check` refuses a copied part that was edited in place, so a fix to a shared part goes into jstack first: [jstack and your kitchen](../docs/jstack/kitchen.md).
+The names are fixed, so any executive chef can work in any kitchen. `jstack check` refuses a copied part that was edited in place, so a fix to a shared part goes into jstack first: [jstack and your kitchen](../docs/jstack/kitchen.md).
 
 ## The parts
 
@@ -17,7 +17,7 @@ What the cooks, the worker agents, stand on, and what keeps them honest.
 | Gates | the tool-call hooks and git's hooks | the wiring, with `jstack hooks` |
 | The executive chef | its skill and ten playbooks | nothing; it may add playbooks of its own |
 | The code's rules | the invariants check, the orders check and the trail tool | its requirements, their tests and their Bend 2 laws |
-| Checking a plate | the four verification lanes every kitchen runs | its verification skill, its Feature Map and any lanes of its own |
+| Checking a hand-in | the four verification lanes every kitchen runs | its verification skill, its Feature Map and any lanes of its own |
 | The display | its core, the board and the modules that need no adapter | `dash.config.ts`, its adapters and its own modules |
 
 ## 1. Your kitchen's map
@@ -75,7 +75,7 @@ jstack ships none of these. `CONTRACT.md` fixes their names and arguments, and y
 | `handover` | a short, task-only file for the next agent, copied to the clipboard |
 | `archive` | moves a path aside instead of deleting it |
 
-Your kitchen's own `check` takes `--base REF` and gives one JSON result keyed by tree. It is the Gates lane every plate goes through.
+Your kitchen's own `check` takes `--base REF` and gives one JSON result keyed by tree. It is the Gates lane every hand-in goes through.
 
 The verification skill is yours too. It wraps `snapshot` and `screenshot` with launch, drive, evidence and cleanup steps, and owns the Feature Map: `features/README.md` plus one file per feature, each saying what the feature is, how a user reaches it, how to drive it and what proves it works. Both follow pstack's `create-verification-skill`.
 
@@ -96,7 +96,7 @@ Agents work [the board](../docs/jstack/board.md) through `bun --no-install --no-
 | `card suggest <id> --check <line> (--command <command> \| --look <why>) …` | on an idea card, suggests five checks, as `card propose --check` does. Each carries its metric, set by the agent: `--command`, the command that proves it, or `--look` and why no command can, only when none can (the chef looks; at most one a card, kept last, CARD-7). Accepting one makes it an acceptance item, and needs the owner key. A new set closes the agent's open checks as replaced |
 | `card suggest <id> --words <text> [--slice <line>]…` or `card suggest <id> --slice <line>…` | suggests new words for the card: `--words` (with its slices) as a whole new body, or `--slice` alone as a new slices list in the card's own words. Accepting needs the owner key. A newer suggestion closes the agent's open one as replaced |
 | `card review <id>` | hands a Doing card back to a human once every item has a claim |
-| `card verify <id> [<item>] --agent <name> [--at <commit>]` | a taster's or the executive chef's, never the cook's: runs the card's command checks at a landed commit a taster passed (default `main`). Each that passes is verified pass, signed as the agent, with no owner key; each that fails stays unverified, its output in the log. Only look checks then wait on the chef, and the executive chef may move a card whose checks all passed to Done |
+| `card verify <id> [<item>] --agent <name> [--at <commit>]` | a reviewing cook's or the executive chef's, never the writing cook's: runs the card's command checks at a landed commit a reviewing cook passed (default `main`). Each that passes is verified pass, signed as the agent, with no owner key; each that fails stays unverified, its output in the log. Only look checks then wait on the chef, and the executive chef may move a card whose checks all passed to Done |
 | `card log <id> <text>` | adds one line to the card's log |
 | `card merge`, `split`, `edit`, `archive`, `priority`, `size`, `decide`, `move`, `undo` | the executive chef's verbs (card decision 18), with their arguments in [his skill](executive-chef/SKILL.md#cards). Each needs `--chef <name>` and is one commit signed as him. `card merge <into> <from>` gives `<into>` the words and checks of `<from>` and archives `<from>`; `card edit` sets a new metric for each check or open suggested check it names, each `--check` followed by its own options |
 
@@ -144,9 +144,9 @@ Beside it, [`craft.md`](craft.md) says how good code and writing look. What a br
 
 A gate is a check that refuses an action, whoever asks for it. One change meets four of them on its way out of the kitchen:
 
-![Where the gates bite: a cook's action passes the hooks and its commit passes git's gates, making a plate; three tastings check the plate before the executive chef lands it on main and pushes; you, the chef, are the last gate before a release or a deploy](../docs/drawings/jstack/gates.svg)
+![Where the gates bite: a cook's action passes the hooks and its commit passes git's gates, making a hand-in; the gates and a reviewing cook check it before the executive chef lands it on main and pushes; you, the chef, are the last gate before a release or a deploy](../docs/drawings/jstack/gates.svg)
 
-jstack ships the first two, below. The tastings are on [How work moves](../docs/jstack/executive-chef.md#the-tastings), and what waits on you is on [the overview](../docs/jstack/index.md#who-decides-what).
+jstack ships the first two, below. The gates and review are on [How work moves](../docs/jstack/executive-chef.md#gates-and-review), and what waits on you is on [the overview](../docs/jstack/index.md#who-decides-what).
 
 ### Before a tool runs
 

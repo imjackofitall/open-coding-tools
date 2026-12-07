@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="art spec-mascot" width="144" height="144" viewBox="0 0 128 128" style="display:block;margin-bottom:1rem" role="img" aria-label="Chiperus, a dachshund in a purple collar and bowtie, with analytical, determined and observant heads">
+  <circle class="ln f-chef" cx="64" cy="64" r="59" style="fill:color-mix(in srgb,var(--art-chef) 38%,var(--art-paper))"/>
+  <ellipse cx="64" cy="105" rx="29" ry="2.5" fill="#26313D" opacity=".12"/>
+  <path fill="#26313D" stroke="#FBF9F1" stroke-width="1.2" stroke-linejoin="round" d="M42,94 C28,99 23,91 24,85 Q30,92 42,87 L37,72 L46,62 L51,63 L51,45 H77 V63 L82,62 L91,72 L86,85 Q88,93 86,104 H72 L69,96 H59 L56,104 H42 Z"/>
+  <path fill="#FBD1A2" d="M53,76 Q64,81 75,76 C75,88 70,94 64,95 C58,94 53,88 53,76 Z M42,101 Q49,96 57,101 L56,104 H42 Z M71,101 Q79,96 87,101 L86,104 H72 Z"/>
+  <path class="ln f-coord" d="M48,69 Q64,76 80,69 L82,76 Q64,85 46,76 Z"/>
+  <path class="ln f-coord" stroke-linejoin="round" d="M64,79 L56.5,75 Q55,79 56.5,83 Z M64,79 L71.5,75 Q73,79 71.5,83 Z"/>
+  <circle class="ln f-coord" cx="64" cy="79" r="2.2"/>
+  <defs>
+    <g id="chiperus-portrait-head">
+      <path fill="#26313D" stroke="#76818D" stroke-width="1.1" d="M-8,-8 C-15,-11 -16,-2 -15,7 Q-15,17 -11,17 Q-7,17 -7,9 Z M8,-8 C15,-11 16,-2 15,7 Q15,17 11,17 Q7,17 7,9 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".9" d="M-10,-2 C-10,-9 -6,-13 0,-13 C6,-13 10,-9 10,-2 C10,7 7,12 0,13 C-7,12 -10,7 -10,-2 Z"/>
+      <path fill="#FBD1A2" d="M0,2 C-5,-1 -8,2 -8,7 Q-8,12 0,13 Q8,12 8,7 C8,2 5,-1 0,2 Z"/>
+      <path fill="#0A0E14" d="M-3.5,3.7 Q0,1.5 3.5,3.7 Q4.2,5.3 0,7 Q-4.2,5.3 -3.5,3.7 Z"/>
+    </g>
+  </defs>
+  <g transform="translate(36,58) scale(1.08)">
+    <use href="#chiperus-portrait-head"/>
+    <path fill="none" stroke="#FBD1A2" stroke-width="2" stroke-linecap="round" d="M-7,-7.5 Q-5,-10 -2.5,-7.7 M2.6,-5.5 Q5,-6 7,-5.3"/>
+    <circle fill="#0A0E14" cx="-4.3" cy="-2.6" r="1.9"/><circle fill="#FBF9F1" cx="-4.7" cy="-3.2" r=".75"/>
+    <path fill="none" stroke="#FBF9F1" stroke-width="1" stroke-linecap="round" d="M2.8,-2.5 Q4.4,-1.7 6.1,-2.5"/>
+    <path fill="none" stroke="#26313D" stroke-width=".95" stroke-linecap="round" d="M0,6.4 V8 Q-2.1,9.1 -3.4,8.5 M0,8 Q1.7,9.4 4.4,8.1"/>
+  </g>
+  <g transform="translate(92,58) scale(1.08)">
+    <use href="#chiperus-portrait-head"/>
+    <path fill="none" stroke="#FBD1A2" stroke-width="2" stroke-linecap="round" d="M-7,-7 Q-5,-9 -2.4,-7.6 M2.4,-7.6 Q5,-9 7,-7"/>
+    <circle fill="#0A0E14" cx="-4.4" cy="-2.6" r="2.1"/><circle fill="#0A0E14" cx="4.4" cy="-2.6" r="2.1"/>
+    <circle fill="#FBF9F1" cx="-4.7" cy="-3.4" r="1.05"/><circle fill="#FBF9F1" cx="4.1" cy="-3.4" r="1.05"/>
+    <ellipse fill="#26313D" cx="0" cy="9.6" rx="1.4" ry="1"/>
+  </g>
+  <g transform="translate(64,39) scale(1.24)">
+    <use href="#chiperus-portrait-head"/>
+    <path fill="none" stroke="#FBD1A2" stroke-width="2.1" stroke-linecap="round" d="M-7,-7.1 L-2.6,-5.5 M2.6,-5.5 L7,-7.1"/>
+    <ellipse fill="#0A0E14" cx="-4.4" cy="-2.2" rx="2.15" ry="1.45"/><ellipse fill="#0A0E14" cx="4.4" cy="-2.2" rx="2.15" ry="1.45"/>
+    <circle fill="#FBF9F1" cx="-4.3" cy="-2.5" r=".68"/><circle fill="#FBF9F1" cx="4.3" cy="-2.5" r=".68"/>
+    <path fill="none" stroke="#26313D" stroke-width="1.05" stroke-linecap="round" d="M0,6.4 V8.2 M-4.2,9 Q0,7.7 4.2,9"/>
+  </g>
+</svg>

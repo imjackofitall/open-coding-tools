@@ -1,7 +1,7 @@
-# The sous chef's review
+# The fault review
 
 Faults have built up, or the chef asks for a review. Run it every few days. Source: jstack's
-`docs/jstack/sous-chef.md`.
+`docs/jstack/detective-chip.md`.
 
 1. **Watch.** Collect new faults since the last review: what the chef corrected, what a lane caught, what
    a cook had to rediscover. Sources: the trails' `ISSUES` and `refused` rows, and the chef's corrections.
@@ -12,7 +12,7 @@ Faults have built up, or the chef asks for a review. Run it every few days. Sour
    check-missed-it, done-by-hand, cost-the-chef-attention), so faults that share a cause show; and a trail row
    names the fault's id. The faults module's `check` holds a log to all three. Fix nothing one fault at a time.
 3. **Group.** Group the log by cause (`{kitchen: fault grouping command}`).
-4. **Sample.** Pick a sample of landed plates for the chef to taste closely, and list them in the report.
+4. **Sample.** Pick a sample of landed hand-ins for the chef to look at closely, and list them in the report.
 5. **Change the kitchen.** For each cause several cooks share, open a slice that changes the kitchen, as
    high on this list as it goes: architecture or data structures, then a lint rule or a test, then a hook
    or a script, then a line in a skill. A one-off mistake needs nothing. A correction the chef gave twice

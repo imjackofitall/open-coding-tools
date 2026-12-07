@@ -33,7 +33,7 @@ In that kitchen you're the chef. You set the intent and the standard, and whatev
 
 Lauren works at a scale and budget I don't have. pstack assumes cloud agents with computers of their own, several model families per role, and a swarm of verifiers on every pull request. I'm one person with a few Macs, private repos and GitHub Pro, and I pay for nothing beyond that.
 
-So [jstack](/jstack/) keeps her ideas and swaps the machinery. My own machines, not the cloud. A few tastings, not a swarm. Nothing that costs money without my say-so. It's a set of shared files that lets one person run a team of AI coding agents on their own repo, and it's the part of this site you can run.
+So [jstack](/jstack/) keeps her ideas and swaps the machinery. My own machines, not the cloud. A few gates and one reviewing cook, not a swarm of verifiers. Nothing that costs money without my say-so. It's a set of shared files that lets one person run a team of AI coding agents on their own repo, and it's the part of this site you can run.
 
 The rules came from my own sessions. I went back through about fifty Claude Code and omp sessions across two repos, looking for the corrections I'd given more than once. "Read the logs." "Don't make me do it." "Your memories mean nothing." Any correction that showed up in two sessions became a rule, written into config, hooks and scripts. Never agent memory. That last quote is why.
 

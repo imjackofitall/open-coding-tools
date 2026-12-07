@@ -23,7 +23,7 @@ function git(...args) {
 }
 const verbs = new Set(["sync", "check", "hooks", "card", "station", "canvas", "commit", "integrate", "line-check"]);
 const programs = [
-  [/^(?:\.\.\/open-coding-tools\/)?prep(?:\/prep)?$/, "prep/prep"],
+  [/^(?:\.\.\/open-coding-tools\/)?(?:jstack\/)?prep(?:\/prep)?$/, "jstack/prep/prep"],
   [/^(?:dashboard\/)?(?:bin\/)?dash$/, "jstack/dashboard/bin/dash"],
   [/^(?:jstack|jstack\.ts)$/, "jstack/cli/jstack.ts"],
   [/^open-cook(?:\.ts)?$/, "jstack/executive-chef/open-cook.ts"],

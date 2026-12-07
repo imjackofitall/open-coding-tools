@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { deflateSync } from "node:zlib";
 import { statusFont } from "./status-font.ts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -232,31 +233,15 @@ fs.writeFileSync(`${HERE}svg/favicon-16.svg`, pixelSvg(FAVICON_16, 16, "Chipolat
 const pad = Array<string>(8).fill(".".repeat(32));
 fs.writeFileSync(`${HERE}svg/favicon-32.svg`, pixelSvg([...pad, ...STAND.map((r) => `.${r}.`), ...pad], 32, "Chipolata"));
 
-// Fit the original pixels to glyphs that Nodeterm already draws. Bits are a 2×8 grid, row-major.
-const tiles = [
-  [" ", 0], ["▔", 0x0003], ["─", 0x0300], ["━", 0x03c0], ["▌", 0x5555], ["▐", 0xaaaa],
-  ["▘", 0x0055], ["▝", 0x00aa], ["▖", 0x5500], ["▗", 0xaa00],
-  ["▚", 0xaa55], ["▞", 0x55aa], ["▛", 0x55ff], ["▜", 0xaaff], ["▙", 0xff55], ["▟", 0xffaa],
-  ...Array.from("▁▂▃▄▅▆▇█", (glyph, i) => [glyph, (0xffff << (14 - 2 * i)) & 0xffff] as const),
-] as const;
-
-// Sample each glyph at 4×16, twice the old fit in both directions.
-const glyphs: Array<readonly [string, boolean[]]> = tiles.map(([glyph, mask]) => [glyph,
-  Array.from({ length: 64 }, (_, i) => Boolean(mask & (1 << (2 * (i >> 3) + ((i & 3) >> 1))))),
-]);
-for (const [glyph, halfHeight] of [["·", 1], ["▪", 3]] as const) {
-  glyphs.push([glyph, Array.from({ length: 64 }, (_, i) =>
-    ((i & 3) === 1 || (i & 3) === 2) && Math.abs((i >> 2) - 7.5) < halfHeight)]);
-}
-
 function walking(phase: number) {
   // The far pair is painted first. Hind and fore paws reach, plant and lift on staggered beats.
   const stride = [-2, 0, 2, 0] as const;
   const legs = Array.from({ length: 3 }, () => Array<string>(W).fill("."));
   for (const [hip, offset, far] of [[6, 2, true], [20, 3, true], [4, 0, false], [18, 1, false]] as const) {
     const beat = (phase + offset) % stride.length;
-    const step = stride[beat]!;
-    const lift = beat === 3;
+    const left = Math.floor(beat);
+    const step = stride[left]! + (stride[(left + 1) % stride.length]! - stride[left]!) * (beat - left);
+    const lift = beat >= 2.5 && beat < 3.5;
     legs[0]!.fill(far ? "q" : "k", hip, hip + 3);
     if (!lift) legs[1]!.fill(far ? "q" : "k", hip + Math.trunc(step / 2), hip + Math.trunc(step / 2) + 3);
     legs[lift ? 1 : 2]!.fill(far ? "q" : "t", hip + step, hip + step + 3);
@@ -265,70 +250,31 @@ function walking(phase: number) {
   return [...upper, ...legs.map(row => row.join(""))];
 }
 
-const palette = [".", ...Object.keys(COLOURS)];
-const colourId = new Map(palette.map((colour, id) => [colour, id]));
-const loss = palette.map(want => palette.map(drawn =>
-  want === drawn ? 0 : want === "." || drawn === "." ? 10 : "wto".includes(want) ? 6 : 1));
-
-function statusCell(pixels: readonly number[]) {
-  const colours = new Set(pixels);
-  const counts = new Uint8Array(palette.length * 2);
-  let best = Infinity, shape = " ", ink = 0, fill = 0;
-  for (const [glyph, pixelsOn] of glyphs) {
-    counts.fill(0);
-    for (let i = 0; i < pixels.length; i++) {
-      const j = 2 * pixels[i]! + Number(pixelsOn[i]);
-      counts[j] = counts[j]! + 1;
-    }
-    let fg = 0, bg = 0, fgLoss = Infinity, bgLoss = Infinity;
-    // Once a glyph partitions the cell, ink and fill are independent fits.
-    for (const id of colours) {
-      let on = 0, off = 0;
-      for (const target of colours) {
-        const error = loss[target]![id]!;
-        on += error * counts[2 * target + 1]!;
-        off += error * counts[2 * target]!;
-      }
-      if (on < fgLoss) { fgLoss = on; fg = id; }
-      if (off < bgLoss) { bgLoss = off; bg = id; }
-    }
-    if (fgLoss + bgLoss >= best) continue;
-    best = fgLoss + bgLoss;
-    shape = glyph;
-    ink = fg;
-    fill = bg;
-  }
-  return { shape, ink, fill };
-}
-
-const inks = palette.map((colour, id) => id === 0 ? "\x1b[39m" : `\x1b[38;2;${rgb(colour)}m`);
-const fills = palette.map((colour, id) => id === 0 ? "\x1b[49m" : `\x1b[48;2;${rgb(colour)}m`);
 const badgeWidth = 12;
-const columns = Array.from({ length: 4 * badgeWidth }, (_, x) => Math.floor((x + 0.5) * (W + 2) / (4 * badgeWidth)));
-const lines = Array.from({ length: 32 }, (_, y) => Math.floor((y + 0.5) * (H + 2) / 32));
-
-function statusRow(matrix: readonly number[][]) {
-  let line = "", ink = -1, fill = -1;
-  for (let col = 0; col < columns.length; col += 4) {
-    const cell = statusCell(matrix.flatMap(row => row.slice(col, col + 4)));
-    if (cell.ink !== ink) line += inks[ink = cell.ink];
-    if (cell.fill !== fill) line += fills[fill = cell.fill];
-    line += cell.shape;
-  }
-  return line + "\x1b[0m";
-}
-
 const startled = POSES["ears-flat"]!;
 const blink = POSES.sniffing!.map(row => row.replace("kkwkk", "qqqqk"));
-const poses = [POSES.sitting!, ...Array.from({ length: 4 }, (_, phase) => walking(phase)), POSES.asleep!, startled, blink]
-  .map(pose => keyline(pose).map(row => [...row].reverse().join("")));
-const footer = poses.map(pixels => {
-  const matrix = lines.map(y => columns.map(x => colourId.get(pixels[y]![x]!)!));
-  return `${statusRow(matrix.slice(0, 16))}\n${statusRow(matrix.slice(16))}`;
+const poses = [POSES.sitting!, ...Array.from({ length: 8 }, (_, phase) => walking(phase / 2)), POSES.asleep!, startled, blink];
+const inward = poses.map(pose => keyline(pose).map(row => [...row].reverse().join("")));
+// Append raster-only frames, keeping the atlas unchanged. In the top six rows
+// of this pose, the quiet pixels are the two Zs; the dog and basket stay still.
+const snore = [0, 1, 2].map(mask => POSES.asleep!.map((row, y) => y > 5 ? row
+  : row.replace(/q/g, (ink, x: number) => (mask & (x < 25 ? 1 : 2)) ? ink : ".")));
+
+// Ghostty rasterises this font's colour outlines as monochrome. Use the same pixels as a sprite.
+const scale = 8, rasterWidth = (W + 2) * scale, rasterHeight = (H + 2) * scale;
+const rgba = new Map(Object.entries(COLOURS).map(([ink, hex]) => [ink, parseInt(hex.slice(1) + "ff", 16)]));
+const raster = Buffer.alloc(rasterWidth * rasterHeight * 4);
+const packets = [...inward, ...snore.map(pose => keyline(pose).map(row => [...row].reverse().join("")))].map(pose => {
+  for (let y = 0; y < rasterHeight; y++)
+    for (let x = 0; x < rasterWidth; x++)
+      raster.writeUInt32BE(rgba.get(pose[Math.floor(y / scale)]![Math.floor(x / scale)]!) ?? 0, 4 * (y * rasterWidth + x));
+  const packet = deflateSync(raster).toString("base64");
+  assert.ok(packet.length <= 4096, "The sprite must fit in one terminal graphics packet");
+  return packet;
 });
-fs.writeFileSync(`${HERE}term/status.ans`, `${footer.join("\n")}\n`);
+fs.writeFileSync(`${HERE}term/status-pixels.kitty`, `${packets.join("\n")}\n`);
 if (process.argv[2]) {
-  const { font, rows } = statusFont(await import(process.argv[2]), poses, COLOURS, badgeWidth);
+  const { font, rows } = statusFont(await import(process.argv[2]), inward, COLOURS, badgeWidth);
   fs.writeFileSync(`${HERE}term/ChipolataPixels.otf`, font);
   fs.writeFileSync(`${HERE}term/status-pixels.ans`, rows);
 }

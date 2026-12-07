@@ -3,8 +3,7 @@
   "private": true,
   "packageManager": "bun@1.4.5",
   "scripts": {
-    "install:frozen": "bun jstack/harness/frozen-install.ts",
-    "chipolata": "bun --config=/dev/null --no-env-file --no-install chipolata/cli.ts"
+    "install:frozen": "bun jstack/harness/frozen-install.ts"
   },
   "workspaces": ["packages/*", "docs", "jstack/dashboard"]
 }

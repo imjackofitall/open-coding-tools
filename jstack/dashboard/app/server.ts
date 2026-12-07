@@ -3,12 +3,14 @@
 // numbers in the kitchen's `.scratch/dash/history/`.
 import path from "node:path";
 import { startVerification } from "../core/cards/verification-server";
-import type { SourceSpec, Subscription } from "../core/contract";
+import type { Resolved, Sources, SourceSpec, Subscription } from "../core/contract";
 import { createHistory } from "../core/history";
 import { createSampler } from "../core/sampler";
 import { readJson, readLines, readText } from "../core/sources/files";
-import { latest, register, setRoot } from "../core/sources/run";
+import { latest, now, register, setRoot } from "../core/sources/run";
 import { createStream } from "../core/stream";
+import type { Board } from "../modules/board";
+import { boardProgress, type BoardProgress } from "../modules/board/progress-snapshot";
 import { commands, config, modules } from "./kitchen";
 
 const root = path.resolve(config.repo.root);
@@ -60,3 +62,12 @@ function idle() {
 }
 
 export const stream = { open: (sub: Subscription, signal?: AbortSignal) => (idle(), live.open(sub, signal)) };
+
+export async function readBoardProgress(): Promise<BoardProgress | null> {
+  const board = enabled.find(module => module.id === "board");
+  if (!board) return null;
+  const sources = await Promise.all(Object.entries(board.sources as Record<string, SourceSpec>).map(async ([key, spec]) =>
+    [key, spec.kind === "command" && (key === "cards" || key === "menus") ? await now(spec.name, spec.arg) : read(spec)] as const,
+  ));
+  return boardProgress(board.derive(Object.fromEntries(sources) as Resolved<Sources>) as Board);
+}

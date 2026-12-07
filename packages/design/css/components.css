@@ -333,6 +333,8 @@ main ol:not([class]) ol:not([class]) > li::before { content: counter(step) count
 .doc-meta .flag::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
 .doc-meta .sep { opacity: .45; }
 .doc-meta .more { display: flex; align-items: center; gap: .45rem; font-size: .85rem; }
+.doc-meta .more--dated { width: 100%; }
+.doc-meta .more--dated > span { margin-inline-end: auto; }
 .doc-meta .more::after { content: ""; width: .42rem; height: .42rem; margin-top: -.2rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform .15s ease, margin .15s ease; }
 .doc-meta details[open] .more::after { margin-top: .2rem; transform: rotate(-135deg); }
 .doc-meta summary:hover { color: var(--ink, inherit); }
@@ -418,3 +420,38 @@ figure.prototype {
 .proto-device { position: relative; margin: 0 auto; }
 .proto-device iframe { position: absolute; top: 0; left: 0; border: 0; border-radius: 6px; outline: 1px solid var(--hairline); background: #fff; transform-origin: 0 0; }
 .proto-code { margin: 0; max-height: 70vh; overflow: auto; padding: 1rem 1.25rem; border: 0; border-radius: 0; font: .8rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); color: var(--primary); }
+
+/* A requirements block (kit/requirements.ts): a user story, then its requirements folded behind short IDs. The
+   status shows as the dot's shape and colour and, opened, in words. */
+.reqs-block { margin: 1rem 0 1.5rem; }
+.req-story { margin: 0 0 .6rem; font-style: italic; }
+.reqs { border: 0; }
+.reqs > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; padding: .35rem 0; cursor: pointer; list-style: none; }
+.reqs > summary::-webkit-details-marker { display: none; }
+.reqs > summary::before { content: "▸"; color: var(--secondary); }
+.reqs[open] > summary::before { content: "▾"; }
+.reqs-title { font-weight: 700; }
+.reqs-ids { display: flex; flex: 1 1 0; min-width: 0; flex-wrap: wrap; gap: .25rem .7rem; }
+.reqs-count { margin-inline-start: auto; white-space: nowrap; color: var(--secondary); font-size: .85rem; }
+.req-id { display: inline-flex; align-items: center; gap: .3rem; font: 600 .8rem var(--mono, ui-monospace, monospace); white-space: nowrap; }
+.req-id i { width: .6rem; height: .6rem; border: 1.5px solid var(--primary); border-radius: 50%; }
+.req-id[data-status="held"] i { background: var(--success); border-color: var(--success); }
+.req-id[data-status="missing"] i { border-radius: 2px; background: var(--destructive); border-color: var(--destructive); }
+.req-id[data-status="planned"] i { background: linear-gradient(90deg, var(--primary) 50%, transparent 50%); }
+.reqs-table { width: 100%; margin: 0; border-top: 1px solid var(--hairline); font-size: .9rem; }
+.reqs-table td { vertical-align: top; }
+.reqs-table tr:target { background: color-mix(in srgb, var(--inset) 80%, transparent); }
+.reqs-table td:nth-child(3) { white-space: nowrap; }
+.reqs-table td:nth-child(2) { width: 55%; }
+.reqs-table td:nth-child(4) { overflow-wrap: anywhere; }
+.reqs-table tr[data-status="missing"] td:nth-child(3) { color: var(--destructive); font-weight: 700; }
+@media (max-width: 560px) {
+  .reqs-table thead { display: none; }
+  .reqs-table tr { display: grid; gap: .15rem; padding: .5rem .8rem; border-top: 1px dashed var(--hairline); }
+  .reqs-table td { padding: 0; }
+}
+:root[data-scheme="sketchbook"] .reqs { border: 0; background: none; }
+:root[data-scheme="sketchbook"] .req-id[data-status="held"] i { background: var(--mint); border-color: var(--ink); }
+:root[data-scheme="sketchbook"] .req-id[data-status="missing"] i { background: var(--rose); border-color: var(--ink); }
+.req-proof { color: var(--secondary); font-size: .82rem; }
+@media (max-width: 560px) { :root .reqs-table tr td { border: 0; } }

@@ -1,0 +1,78 @@
+---
+title: Chiperus
+summary: A terminal coding agent that does the executive chef's job. It plans one kitchen's work, directs its cooks and has another cook review each hand-in.
+swipe: Chiperus
+type: overview
+status: partial
+availability: Runs today as the executive chef skill inside an agent harness. Chipolata's executive chef mode is specified, not built.
+order: 40
+related:
+  - ../chipolata/README.md
+  - spec-to-cards.md
+  - authority.md
+  - decisions/0001-no-menu-approval.md
+  - ../jstack/README.md
+  - ../chipwarden/README.md
+  - ../dog-pen/README.md
+mascot: chiperus.svg
+updated: "2026-12-07"
+author:
+  by: Claude
+  model: anthropic/claude-opus-5-5
+---
+
+## What it ==is==
+
+Chiperus is Chipolata run in its executive chef mode. It looks after one kitchen, has an executive chef's tools, and acts only inside the kitchen's [checkout grant](authority.md). The [architecture](architecture.md) covers how it runs and the path each slice takes from a cook to main.
+
+## The ==project loop==
+
+Work starts when a spec changes: Chiperus finds the missing work, and jstack writes the cards, as set out in [spec to cards](spec-to-cards.md). Chiperus then splits each card into slices, one [Chipolata](../chipolata/README.md) cook per slice, each in its own [station](../jstack/architecture.md#station-leases). Briefs and decisions stay with the project, so another cook can take over a slice without inventing new scope.
+
+1. **Say what done is.** Before anyone cooks, name the command or observation that is true when the work is done. Read the docs of every tool the work touches and look for an existing way, so no slice builds what is already there.
+2. **Split the work.** Cut it into slices that can each land on their own, and open one cook per slice, each in its own station. Slices may change the same files; git merges them as they land.
+3. **Check the line.** On every event, and at least every 30 minutes, judge each cook by what it did, not what it says: new commits, new output, its heartbeat, a command still running. A cook that stays parked is replaced with the same brief, once its old process is confirmed stopped.
+4. **Record every decision.** Each one is a row in the [decision trail](../../jstack/trail/README.md). A decision with no row did not happen.
+5. **Report.** When a card is done, run the first check again, then report: pictures first, then what landed, what is unverified, and what waits on the chef.
+
+Chiperus also does the research before anything is cooked, and prepares releases for the chef to publish, as the last build level below.
+
+## What counts as ==done==
+
+A cook hands in work; it never decides that it passed. The gates check the candidate first. Then a reviewing cook, a Chipolata that did not write it, gives the verdict, and jstack lands it only after checking the exact candidate. A card is done when every slice has landed and every check has a verified pass. Missing evidence never counts as a pass. The [architecture](architecture.md#from-hand-in-to-main) has each step.
+
+### When a ==repair== fails
+
+After the first failed gate or review, Chiperus may ask for two corrections. Both keep the slice's approach and fix what failed. jstack charges each once, against the approved outcome and the requirement still unmet. A replay, a moved base, an unavailable runner, an expired lease or a launch that never started costs nothing. Renaming, splitting, a new cook, a new commit or a restart does not reset the count. When both are spent, no cook may write on that approach again; other work carries on.
+
+Chiperus then asks for a diagnosis: a fresh, read-only Chipolata reproduces the failure and tests the assumptions behind both corrections. If it finds new evidence, Chiperus may ask for one trial of a different approach, with a check that tells it apart and a fresh review. If that trial fails, or the diagnosis finds nothing new, the slice stays blocked and Chiperus tells the chef.
+
+## Build ==levels==
+
+Chiperus is built in levels. Each level works on its own and is built on the one before. Requirements carry the level they belong to.
+
+| Level | What works | Requirements |
+|---|---|---|
+| 1. It runs and talks | The executive chef mode starts in a kitchen, checks every tool call, has its confined shell and its pane, asks and tells the chef, and records its decisions. | [R-CAPI-1](api-contract.md#r-capi-1), [R-CAPI-2](api-contract.md#r-capi-2), [R-CAPI-3](api-contract.md#r-capi-3), [R-CAPI-4](api-contract.md#r-capi-4), [R-CAPI-5](api-contract.md#r-capi-5), [R-CHEF-1](architecture.md#r-chef-1), [R-CHEF-2](architecture.md#r-chef-2), [R-CHEF-3](architecture.md#r-chef-3), [R-CDISP-1](display.md#r-cdisp-1), [R-CDISP-2](display.md#r-cdisp-2), [R-CDISP-3](display.md#r-cdisp-3) |
+| 2. It runs cooks | It reads the event log, opens, parks, resumes and replaces cooks on admitted cards, checks the line, picks what starts next, and holds when the chef switches the kitchen off. | [R-CHEF-7](architecture.md#r-chef-7), [R-CHEF-10](architecture.md#r-chef-10), [R-JSTK-1](../jstack/api-contract.md#r-jstk-1), [R-JSTK-2](../jstack/api-contract.md#r-jstk-2), [R-JSTK-3](../jstack/api-contract.md#r-jstk-3), [R-JSTK-4](../jstack/api-contract.md#r-jstk-4), [R-JSTK-5](../jstack/api-contract.md#r-jstk-5), [R-JSTK-6](../jstack/api-contract.md#r-jstk-6), [R-JSTK-7](../jstack/api-contract.md#r-jstk-7), [R-JSTK-13](../jstack/api-contract.md#r-jstk-13) |
+| 3. It lands work | It takes each hand-in through the gates and review, lands it, runs repairs, holds a red main and finishes cards. | [R-CAPI-6](api-contract.md#r-capi-6), [R-CHEF-4](architecture.md#r-chef-4), [R-CHEF-5](architecture.md#r-chef-5), [R-CHEF-6](architecture.md#r-chef-6), [R-CHEF-8](architecture.md#r-chef-8), [R-CHEF-9](architecture.md#r-chef-9) |
+| 4. It turns specs into cards | It compares a spec, writes cards and admits them to Ready. | [R-STC-1](spec-to-cards.md#r-stc-1), [R-STC-2](spec-to-cards.md#r-stc-2), [R-STC-3](spec-to-cards.md#r-stc-3), [R-STC-4](spec-to-cards.md#r-stc-4), [R-STC-5](spec-to-cards.md#r-stc-5), [R-STC-6](spec-to-cards.md#r-stc-6), [R-STC-7](spec-to-cards.md#r-stc-7) |
+| 5. It prepares releases | It checks a release, walks its checklist, drafts the notes and asks the chef to publish. | [R-CREL-1](api-contract.md#r-crel-1), [R-CREL-2](api-contract.md#r-crel-2), [R-CREL-3](api-contract.md#r-crel-3) |
+| With Chipwarden | It answers Chipwarden's directions, once jstack's level 5 carries them. | [R-CHEF-11](architecture.md#r-chef-11) |
+| Later | It wakes when a spec changes, and Dog Pen takes over starting it. | |
+
+Until level 4, cards come from the board as they do today. A card counts as admitted when it is in Ready on the board and every check on it names an entry in the kitchen's [check list](api-contract.md#the-check-list), so levels 2 and 3 can be built and tested without level 4.
+
+## Asking the ==chef==
+
+Chiperus asks the chef only what is the chef's to decide. It asks one question at a time, with at least three researched options, its preference first with the reason but not chosen for you, and always "Something else". It never nags or says "still waiting".
+
+Every other choice it makes itself, picking the one that can be undone. It never waits on the chef for a step a cook can do, and brings finished work to see, never a blank to fill in.
+
+The chef's phone buzzes only for a question, a sign-off, or work done or blocked. Cooks never notify the chef.
+
+## Its ==boundary==
+
+Chiperus talks only to its own cooks, and takes direction from Chipwarden and the chef. It does not set priorities across kitchens, run operating-system processes or change worktrees itself. Those jobs belong to [Chipwarden](../chipwarden/README.md), [Dog Pen](../dog-pen/README.md) and [jstack](../jstack/README.md). Only the chef can widen its authority or change an outcome.
+
+The [executive chef skill](../../jstack/executive-chef/SKILL.md) and [How work moves](../../docs/jstack/executive-chef.md) describe how the executive chef works today.

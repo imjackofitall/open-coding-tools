@@ -75,7 +75,7 @@
 }
 :root[data-scheme="sketchbook"] .side a[aria-current] {
   position: relative; z-index: 0; background: none; border: 0; box-shadow: none; padding: .32rem .6rem;
-  font-weight: 700; color: var(--ink-on-pastel);
+  color: var(--ink-on-pastel);
 }
 :root[data-scheme="sketchbook"] .side a[aria-current]::after {
   content: ""; position: absolute; inset: 0; z-index: -1; background: var(--sky);

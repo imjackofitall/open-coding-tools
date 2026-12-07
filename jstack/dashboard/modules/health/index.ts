@@ -202,7 +202,7 @@ export function read(r: Ran, at: number, kitchen: string, file: string): Measure
   for (const b of json.broken ?? []) needs.push(`Check the record that wasn’t counted: ${b}`);
   return {
     ok: true,
-    verdict: needs.length ? `${kitchen} needs you: ${plural(needs.length, "thing", "things")}.` : `${kitchen} is working: nothing needs you.`,
+    verdict: needs.length ? `${kitchen}: ${plural(needs.length, "item", "items")} ${needs.length === 1 ? "needs" : "need"} the executive chef.` : `${kitchen} is working: nothing needs the executive chef.`,
     compare: !prev
       ? `Only ${last.label} so far, so nothing to compare yet.`
       : fresh
@@ -246,7 +246,7 @@ export function health({ kitchen, measure, todos }: { kitchen: string; measure: 
     badge: (s) => (s.ok ? s.needs.length || null : s.pending ? null : "missing"),
     tile: (s) =>
       s.ok
-        ? { label: s.verdict, value: s.needs.length, tone: s.needs.length ? "warn" : "ok", metric: { value: s.needs.length, unit: s.needs.length === 1 ? "thing needs you" : "things need you" } }
+        ? { label: s.verdict, value: s.needs.length, tone: s.needs.length ? "warn" : "ok", metric: { value: s.needs.length, unit: s.needs.length === 1 ? "item for the executive chef" : "items for the executive chef" } }
         : { label: "Health", value: s.pending ? "…" : "missing", tone: s.pending ? "run" : "bad" },
     text: (s) => [
       ...(s.ok
@@ -254,7 +254,7 @@ export function health({ kitchen, measure, todos }: { kitchen: string; measure: 
             ["verdict", s.verdict, s.compare],
             ...(s.landings ? [["landings", s.landings]] : []),
             ...[...s.finish, ...s.metrics, ...s.hypotheses].map((m) => [m.label, m.now, m.before ?? "", m.trend ?? m.noTrend, m.detail]),
-            ...s.needs.map((n) => ["needs you", n]),
+            ...s.needs.map((n) => ["needs executive chef", n]),
           ]
         : [[s.pending ? "reading" : "missing", s.file, s.why]]),
       ...(s.doing.why ? [["executive chef", s.doing.file, s.doing.why]] : s.doing.tasks.map((t) => ["executive chef", TODO_WORD[t.status], t.phase, t.content])),

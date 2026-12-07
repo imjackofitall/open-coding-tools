@@ -77,8 +77,7 @@ export function statusFont(encoding: FontEncoder, frames: readonly string[][], c
       if (!cache.has(key)) cache.set(key, cell(pixels, row, col));
       return cache.get(key)!;
     }).join("") + "\x1b[0m"));
-  // A new family keeps Nodeterm from reusing a cached face with the old row bounds.
-  const font = new Font({ familyName: "Chipolata Status", styleName: "Regular", unitsPerEm: em, ascender: ascent, descender: ascent - em, glyphs });
+  const font = new Font({ familyName: "Chipolata Native", styleName: "Regular", unitsPerEm: em, ascender: ascent, descender: ascent - em, glyphs });
   font.palettes.ensureCPAL(Object.values(colours));
   for (const { base, items } of layers) font.layers.add(base, items);
   return { font: new Uint8Array(font.toArrayBuffer()), rows: rows.join("\n") + "\n" };

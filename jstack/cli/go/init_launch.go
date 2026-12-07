@@ -25,7 +25,7 @@ var initCardID = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[1-9][0-9]*$`)
 var initAllocationID = regexp.MustCompile(`^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
 
 type initPatchSink struct {
-	w io.Writer
+	w    io.Writer
 	left int
 }
 
@@ -132,13 +132,13 @@ func initArchive(ctx context.Context, to io.Writer, c initCheckout, head string,
 }
 
 func initLaunch(args []string) int {
-	const usage = "usage: jstack launch chef BRIEF_PATH | jstack launch cook"
+	const usage = "usage: jstack launch chef BRIEF_PATH | jstack launch cook [--keep-open]"
 	if len(args) == 1 && args[0] == "--help" {
 		fmt.Println(usage)
 		return 0
 	}
 	chef := len(args) == 2 && args[0] == "chef" && filepath.IsLocal(args[1])
-	cook := len(args) == 1 && args[0] == "cook"
+	cook := len(args) > 0 && args[0] == "cook" && (len(args) == 1 || len(args) == 2 && args[1] == "--keep-open")
 	if !chef && !cook {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -187,14 +187,30 @@ func initRunSession(args []string) error {
 			return fmt.Errorf("install the local omp gateway: %w", err)
 		}
 	}
-	return initSession(c, grant, host, args)
+	return initSession(c, grant, host, args, nil)
 }
 
-func initSession(c initCheckout, grant initGrant, host initHost, args []string) error {
+func initSession(c initCheckout, grant initGrant, host initHost, args []string, managed *initManagedHandIn) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	role := args[0]
 	chipolata := role == "cook" && grant.CookRuntime == "chipolata"
+	if managed != nil && !chipolata {
+		return errors.New("a managed hand-in requires the installed Chipolata cook")
+	}
+	keepOpen := role == "cook" && len(args) == 2 && args[1] == "--keep-open"
+	if keepOpen && !chipolata {
+		return errors.New("--keep-open requires a managed Chipolata cook")
+	}
+	// Registered before all authority defers: idle must not keep any lock,
+	// session marker or approval watcher alive.
+	var idleView json.RawMessage
+	var idleBase string
+	defer func() {
+		if idleView != nil {
+			initChipolataIdle(host, idleBase, idleView)
+		}
+	}()
 	checkout, err := os.OpenRoot(c.Root)
 	if err != nil {
 		return err
@@ -224,6 +240,11 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 			return errors.New("Chipolata requires the registered kitchen station")
 		}
 		leaseFile = filepath.Join(".git", "worktrees", filepath.Base(admin), "jstack-lease.json")
+		if chipolata {
+			if err := initChipolataDirs(checkout, filepath.Dir(leaseFile)); err != nil {
+				return err
+			}
+		}
 		lease, err = initCookLease(checkout, leaseFile, slice)
 		if err != nil {
 			return err
@@ -232,6 +253,11 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 			return errors.New("Chipolata requires a station lease with an allocation ID; allocate the station again with jstack")
 		}
 		prompt = filepath.Join(".scratch/orchestration/sent", slice+".md")
+	}
+	if chipolata {
+		if err := initChipolataDirs(checkout, filepath.Dir(prompt)); err != nil {
+			return fmt.Errorf("read launch brief: %w", err)
+		}
 	}
 	brief, err := initReadSmall(checkout, prompt)
 	if err != nil {
@@ -247,6 +273,9 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 	var chipCheck initChipolataCheck
 	socket := filepath.Join(host.Home, ".docker", "run", "docker.sock")
 	if chipolata {
+		if err := initChipolataNoPass(checkout, slice); err != nil {
+			return err
+		}
 		checkFile = filepath.Join(".scratch/orchestration/sent", slice+"."+lease.AllocationID+".check.json")
 		checkBytes, err = initReadSmall(checkout, checkFile)
 		if err != nil || json.Unmarshal(checkBytes, &chipCheck) != nil || chipCheck.AllocationID != lease.AllocationID ||
@@ -292,6 +321,10 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 			return false
 		}
 		if chipolata {
+			if initChipolataDirs(checkout, filepath.Dir(prompt)) != nil ||
+				initChipolataDirs(checkout, filepath.Dir(leaseFile)) != nil {
+				return false
+			}
 			wantBrief, err := initReadSmall(checkout, prompt)
 			if err != nil || !bytes.Equal(wantBrief, brief) {
 				return false
@@ -356,15 +389,45 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 		return nil
 	}
 	if chipolata {
-		err := initRunChipolata(ctx, c, host, chipHome, initChipolataRequest{
+		input := initChipolataRequest{
 			Version: 1,
-			Root: c.Root, Slice: slice, Holder: lease.Holder, Card: lease.Card, AllocationID: lease.AllocationID,
+			Root:    c.Root, Slice: slice, Holder: lease.Holder, Card: lease.Card, AllocationID: lease.AllocationID,
 			Brief: string(brief), Check: chipCheck.Source, Model: grant.Model, Head: head, Git: chipGit, NativeDir: filepath.Dir(host.Executable),
-		}, stillCurrent, markReady)
-		if !stillCurrent() {
-			return errors.New("approval or assignment changed; review the station before resuming")
 		}
-		return err
+		if managed != nil {
+			if err := managed.validate(ctx, c, chipHome, lease, input); err != nil {
+				return err
+			}
+		}
+		ready := func() error {
+			if err := initChipolataNoPass(checkout, slice); err != nil {
+				return err
+			}
+			return markReady()
+		}
+		admit := func() bool {
+			return stillCurrent() && initChipolataNoPass(checkout, slice) == nil &&
+				(managed == nil || managed.validate(ctx, c, chipHome, lease, input) == nil)
+		}
+		view, err := initRunChipolata(ctx, c, host, chipHome, input, admit, ready,
+			func(record initChipolataCompletion, childErr error) error {
+				return initRetireChipolata(ctx, c, checkout, host, chipHome, lease, input, record, stillCurrent, childErr, managed)
+			})
+		if err != nil {
+			if !stillCurrent() && errors.Is(err, errChipolataNoCompletion) {
+				return errors.New("approval or assignment changed; review the station before resuming")
+			}
+			// Only the broker decides the public cook status (0 or 3).
+			return fmt.Errorf("%v", err)
+		}
+		if keepOpen {
+			if view == nil {
+				fmt.Fprintln(os.Stderr, "Handed in and retired; final screen unavailable.")
+			} else {
+				idleBase, idleView = chipHome, view
+			}
+		}
+		return nil
 	}
 	archive, err := os.CreateTemp("", "jstack-snapshot-")
 	if err != nil {
@@ -388,10 +451,10 @@ func initSession(c initCheckout, grant initGrant, host initHost, args []string) 
 	tty := exec.Command("/bin/test", "-t", "0")
 	tty.Stdin = os.Stdin
 	vm := initVMRun{Context: ctx, Socket: socket, Image: grant.Image, Archive: archive,
-		Args: []string{"/usr/local/bin/bun", "--no-env-file", "/opt/jstack/session.ts", role, grant.Model},
+		Args:     []string{"/usr/local/bin/bun", "--no-env-file", "/opt/jstack/session.ts", role, grant.Model},
 		Provider: &initProvider{Executable: host.OMP, Home: host.Home, Model: grant.Model},
-		Input: os.Stdin, Output: os.Stdout, Errors: os.Stderr,
-		Result: &initPatchSink{w: result, left: 16<<20}, TTY: tty.Run() == nil, Ready: markReady}
+		Input:    os.Stdin, Output: os.Stdout, Errors: os.Stderr,
+		Result: &initPatchSink{w: result, left: 16 << 20}, TTY: tty.Run() == nil, Ready: markReady}
 	if err := initRunVM(vm); err != nil {
 		if !stillCurrent() {
 			return errors.New("approval or lease was revoked; no handoff was kept")

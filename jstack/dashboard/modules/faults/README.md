@@ -1,10 +1,10 @@
 ---
 title: Faults
-summary: The sous chef's fault log grouped by cause: how often each cause struck, and the kitchen change that removed it.
+summary: The fault log grouped by cause: how often each cause struck, and the kitchen change that removed it.
 ---
 # faults
 
-The sous chef's fault log, one row per fault, grouped by cause. It reads one file and changes nothing.
+The fault log, one row per fault, grouped by cause. It reads one file and changes nothing.
 
 ## What it shows
 

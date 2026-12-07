@@ -1,0 +1,244 @@
+<svg class="art dog-pen-map" viewBox="0 0 420 764" xmlns="http://www.w3.org/2000/svg">
+<title>Dog Pen supervises every agent process directly</title>
+<desc>Dog Pen is the native macOS workbench for coding agents, worktrees and spec-driven work. It schedules, launches and supervises agent processes. Chipwarden, a grey-bearded dachshund meditating in a purple robe, directs each kitchen's Chiperus and shares capacity across kitchens. Each Chiperus, a purple-collared three-headed dachshund, plans and delegates within one kitchen. Chipolata cooks run the coding sessions, shown as dachshunds inside terminals. jstack supplies the rules and tools for deterministic engineering operations. The two kitchens and two cooks each are examples.</desc>
+<style>
+  .dog-pen-map .role-badge { font: 600 12px var(--mono, var(--font-mono, monospace)); letter-spacing: .05em; }
+  .dog-pen-map .role { font-size: 16px; }
+  .dog-pen-map .detail { font-size: 14px; font-weight: 500; }
+</style>
+<g class="lift">
+  <rect class="ln f-metal" x="40" y="21" width="61" height="43" rx="6"/>
+  <rect class="ln f-paper" x="46" y="27" width="49" height="25" rx="2"/>
+  <path class="ln" d="M63,64 L61,72 H79 L77,64 M67,58 H73"/>
+  <path class="ln soft" d="M52,45 L59,38 L65,42 L76,34 L88,38"/>
+</g>
+<text class="big" x="121" y="37">Dog Pen</text>
+<rect class="ln f-paper" x="217" y="21" width="93" height="20" rx="10"/>
+<text class="role-badge" x="263.5" y="35" text-anchor="middle">NATIVE APP</text>
+<text class="lbl role" x="121" y="57">macOS agent workbench</text>
+<text class="lbl detail" x="121" y="77">Projects, worktrees and</text>
+<text class="lbl detail" x="121" y="95">live coding sessions</text>
+<g class="wob">
+  <path class="edge" d="M70,82 C64,105 76,129 71,155"/>
+  <path class="head" d="M65,145 L71,155 L78,146"/>
+</g>
+<text class="hand" x="92" y="117">Launches and supervises</text>
+<text class="hand" x="92" y="141">every agent process directly</text>
+
+<!-- Dog Pen's arrow targets the whole group, not Chipwarden alone. -->
+<path class="ln soft" stroke-dasharray="5 5" d="M17,161 H401 Q411,161 411,171 V614 Q411,625 399,625 H19 Q9,625 9,615 V171 Q9,161 17,161 Z"/>
+<g class="wob chipwarden-guru" transform="translate(60,224)" aria-hidden="true">
+  <ellipse class="f-shade" cx="0" cy="43" rx="37" ry="3"/>
+  <path class="ln f-coord" d="M-13,5 Q-27,8 -30,24 C-41,28 -43,38 -32,42 Q-19,47 0,40 Q19,47 32,42 C43,38 41,28 30,24 Q27,8 13,5 Z"/>
+  <path class="on-ln" d="M-31,27 Q-12,26 0,40 M31,27 Q14,27 0,40 M-27,37 Q-14,35 -6,37 M23,36 Q14,34 8,37"/>
+  <path class="ln f-coord" d="M-19,10 Q-28,14 -26,24 Q-20,29 -10,24 L-12,19 M19,10 Q28,14 26,24 Q20,29 10,24 L12,19"/>
+  <path fill="#FBD1A2" stroke="#26313D" stroke-width="1.4" d="M-14,20 Q-7,18 -6,22 Q-10,27 -16,24 Z M14,20 Q7,18 6,22 Q10,27 16,24 Z"/>
+  <path fill="#26313D" stroke="#76818D" stroke-width="1.3" d="M-15,-36 C-25,-38 -28,-27 -27,-13 C-26,-2 -24,6 -19,5 Q-12,5 -13,-9 Z M15,-36 C25,-38 28,-27 27,-13 C26,-2 24,6 19,5 Q12,5 13,-9 Z"/>
+  <path fill="#26313D" stroke="#FBF9F1" stroke-width="1.15" d="M-18,-20 C-20,-32 -11,-43 0,-43 C11,-43 20,-32 18,-20 C18,-9 11,-1 0,0 C-11,-1 -18,-9 -18,-20 Z"/>
+  <path class="ln" style="fill:var(--ink-faint,var(--art-metal))" d="M-15,-15 Q-7,-11 0,-13 Q7,-11 15,-15 C17,-1 13,7 12,17 Q9,24 2,33 L0,28 L-4,32 Q-17,21 -15,-15 Z"/>
+  <path fill="#FBD1A2" d="M0,-15 C-5,-19 -12,-17 -13,-11 C-14,-6 -8,-3 -2,-6 Q0,-5 2,-6 C8,-3 14,-6 13,-11 C12,-17 5,-19 0,-15 Z"/>
+  <path fill="#0A0E14" d="M-5,-13 Q0,-16 5,-13 Q6,-11 0,-8 Q-6,-11 -5,-13 Z"/>
+  <path fill="none" stroke="var(--ink-faint, var(--art-metal))" stroke-width="2.2" stroke-linecap="round" d="M-13,-27 Q-9,-30 -5,-27 M5,-27 Q9,-30 13,-27 M-13,-22 Q-9,-19 -5,-22 M5,-22 Q9,-19 13,-22"/>
+  <path fill="none" stroke="#26313D" stroke-width="1.2" stroke-linecap="round" d="M-5,-6 Q0,-2 5,-6"/>
+  <path fill="none" stroke="#76818D" stroke-width="1.25" stroke-linecap="round" d="M-9,1 Q-9,12 -5,20 M-2,2 Q-4,16 0,23 M6,2 Q7,12 3,20"/>
+</g>
+<text class="big" x="105" y="200">Chipwarden</text>
+<rect class="ln f-paper" x="245" y="183" width="40" height="20" rx="10"/>
+<text class="role-badge" x="265" y="197" text-anchor="middle">LLM</text>
+<text class="lbl role" x="105" y="219">Outer-loop supervisor</text>
+<text class="lbl detail" x="105" y="241">Priorities, capacity and drift</text>
+<text class="lbl detail" x="105" y="261">Talks only to each Chiperus</text>
+<text class="hand" x="210" y="293" text-anchor="middle">Directs one Chiperus per kitchen</text>
+<g class="wob">
+  <path class="edge" d="M210,302 C209,324 116,306 111,335 M210,302 C211,324 304,306 309,335"/>
+  <path class="head" d="M105,326 L111,335 L119,328 M301,328 L309,335 L315,326"/>
+</g>
+
+<!-- Inline both projects: some viewers drop theme styles on SVG use instances. -->
+<g transform="translate(20,340)">
+  <path class="ln f-shade" d="M0,8 Q0,0 8,0 H54 L64,8 H174 Q182,8 182,16 L181,266 Q181,274 173,274 H8 Q0,274 0,266 Z"/>
+  <text class="lbl" x="91" y="27" text-anchor="middle">Kitchen A</text>
+  <g class="chiperus" aria-hidden="true">
+    <path fill="#26313D" stroke="#FBF9F1" stroke-width="1.2" stroke-linejoin="round" d="M25,94 Q13,96 10,87 Q17,91 24,86 Q20,83 16,76 L25,73 Q30,75 33,76 L33,58 H53 L53,76 Q56,75 61,73 L70,76 Q66,83 62,88 L61,102 H50 L47,94 H39 L36,102 H25 Z"/>
+    <path fill="#FBD1A2" d="M34,80 Q43,84 52,80 Q51,92 43,94 Q35,92 34,80 Z M25,99 Q31,94 37,98 L36,102 H25 Z M49,98 Q55,94 61,99 V102 H50 Z"/>
+    <path class="f-coord" d="M31,76 Q43,81 55,76 L56,81 Q43,87 30,81 Z"/>
+    <circle class="f-paper" cx="43" cy="84" r="2"/>
+    <g class="chiperus-head" transform="translate(20,68) scale(.88)">
+      <path fill="#26313D" stroke="#76818D" stroke-width="1.1" d="M-8,-8 C-15,-11 -16,-2 -15,7 Q-15,17 -11,17 Q-7,17 -7,9 Z M8,-8 C15,-11 16,-2 15,7 Q15,17 11,17 Q7,17 7,9 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".9" d="M-10,-2 C-10,-9 -6,-13 0,-13 C6,-13 10,-9 10,-2 C10,7 7,12 0,13 C-7,12 -10,7 -10,-2 Z"/>
+      <path fill="#FBD1A2" d="M0,2 C-5,-1 -8,2 -8,7 Q-8,12 0,13 Q8,12 8,7 C8,2 5,-1 0,2 Z"/>
+      <path fill="none" stroke="#FBD1A2" stroke-width="2" stroke-linecap="round" d="M-7,-7.5 Q-5,-10 -2.5,-7.7 M2.6,-5.5 Q5,-6 7,-5.3"/>
+      <circle fill="#0A0E14" cx="-4.3" cy="-2.6" r="1.9"/><circle fill="#FBF9F1" cx="-4.7" cy="-3.2" r=".75"/>
+      <path fill="none" stroke="#FBF9F1" stroke-width="1" stroke-linecap="round" d="M2.8,-2.5 Q4.4,-1.7 6.1,-2.5"/>
+      <path fill="none" stroke="#26313D" stroke-width=".95" stroke-linecap="round" d="M0,6.4 V8 Q-2.1,9.1 -3.4,8.5 M0,8 Q1.7,9.4 4.4,8.1"/>
+      <path fill="#0A0E14" d="M-3.5,3.7 Q0,1.5 3.5,3.7 Q4.2,5.3 0,7 Q-4.2,5.3 -3.5,3.7 Z"/>
+    </g>
+    <g class="chiperus-head" transform="translate(66,68) scale(.88)">
+      <path fill="#26313D" stroke="#76818D" stroke-width="1.1" d="M-8,-8 C-15,-11 -16,-2 -15,7 Q-15,17 -11,17 Q-7,17 -7,9 Z M8,-8 C15,-11 16,-2 15,7 Q15,17 11,17 Q7,17 7,9 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".9" d="M-10,-2 C-10,-9 -6,-13 0,-13 C6,-13 10,-9 10,-2 C10,7 7,12 0,13 C-7,12 -10,7 -10,-2 Z"/>
+      <path fill="#FBD1A2" d="M0,2 C-5,-1 -8,2 -8,7 Q-8,12 0,13 Q8,12 8,7 C8,2 5,-1 0,2 Z"/>
+      <path fill="none" stroke="#FBD1A2" stroke-width="2" stroke-linecap="round" d="M-7,-7 Q-5,-9 -2.4,-7.6 M2.4,-7.6 Q5,-9 7,-7"/>
+      <circle fill="#0A0E14" cx="-4.4" cy="-2.6" r="2.1"/><circle fill="#0A0E14" cx="4.4" cy="-2.6" r="2.1"/>
+      <circle fill="#FBF9F1" cx="-4.7" cy="-3.4" r="1.05"/><circle fill="#FBF9F1" cx="4.1" cy="-3.4" r="1.05"/>
+      <ellipse fill="#26313D" cx="0" cy="9.6" rx="1.4" ry="1"/>
+      <path fill="#0A0E14" d="M-3.5,3.7 Q0,1.5 3.5,3.7 Q4.2,5.3 0,7 Q-4.2,5.3 -3.5,3.7 Z"/>
+    </g>
+    <g class="chiperus-head" transform="translate(43,49)">
+      <path fill="#26313D" stroke="#76818D" stroke-width="1.1" d="M-8,-8 C-15,-11 -16,-2 -15,7 Q-15,17 -11,17 Q-7,17 -7,9 Z M8,-8 C15,-11 16,-2 15,7 Q15,17 11,17 Q7,17 7,9 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".9" d="M-10,-2 C-10,-9 -6,-13 0,-13 C6,-13 10,-9 10,-2 C10,7 7,12 0,13 C-7,12 -10,7 -10,-2 Z"/>
+      <path fill="#FBD1A2" d="M0,2 C-5,-1 -8,2 -8,7 Q-8,12 0,13 Q8,12 8,7 C8,2 5,-1 0,2 Z"/>
+      <path fill="none" stroke="#FBD1A2" stroke-width="2.1" stroke-linecap="round" d="M-7,-7.1 L-2.6,-5.5 M2.6,-5.5 L7,-7.1"/>
+      <ellipse fill="#0A0E14" cx="-4.4" cy="-2.2" rx="2.15" ry="1.45"/><ellipse fill="#0A0E14" cx="4.4" cy="-2.2" rx="2.15" ry="1.45"/>
+      <circle fill="#FBF9F1" cx="-4.3" cy="-2.5" r=".68"/><circle fill="#FBF9F1" cx="4.3" cy="-2.5" r=".68"/>
+      <path fill="none" stroke="#26313D" stroke-width="1.05" stroke-linecap="round" d="M0,6.4 V8.2 M-4.2,9 Q0,7.7 4.2,9"/>
+      <path fill="#0A0E14" d="M-3.5,3.7 Q0,1.5 3.5,3.7 Q4.2,5.3 0,7 Q-4.2,5.3 -3.5,3.7 Z"/>
+    </g>
+  </g>
+  <text class="big" x="82" y="58">Chiperus</text>
+  <text class="lbl role" x="82" y="77"><tspan>Executive</tspan><tspan x="82" y="98">chef</tspan></text>
+  <rect class="ln f-paper" x="126" y="84" width="40" height="20" rx="10"/>
+  <text class="role-badge" x="146" y="98" text-anchor="middle">LLM</text>
+  <text class="lbl detail" x="91" y="124" text-anchor="middle">Plans this kitchen only</text>
+  <path class="edge" d="M91,132 C91,149 47,141 47,166 M91,132 C91,149 135,141 135,166"/>
+  <path class="head" d="M42,161 L47,166 L52,161 M130,161 L135,166 L140,161"/>
+  <text class="hand" x="91" y="163" text-anchor="middle">delegates</text>
+  <g text-anchor="middle" transform="translate(47,21)">
+    <rect class="ln f-cook" x="-25" y="150" width="50" height="42" rx="5"/>
+    <path class="on-ln" d="M-25,158 H25"/>
+    <circle class="f-on" cx="-19" cy="154" r="1.2"/><circle class="f-on" cx="-14" cy="154" r="1.2"/>
+    <g class="chip-head" transform="translate(0,176)" aria-hidden="true">
+      <path fill="#26313D" stroke="#76818D" stroke-width=".9" d="M-7,-12 C-15,-13 -17,-5 -16,4 Q-16,12 -12,13 C-7,14 -7,7 -8,0 Z M7,-12 C15,-13 17,-5 16,4 Q16,12 12,13 C7,14 7,7 8,0 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".85" d="M0,-14 C-7,-14 -11,-9 -10,-2 C-10,5 -8,11 0,12 C8,11 10,5 10,-2 C11,-9 7,-14 0,-14 Z"/>
+      <path fill="#FBD1A2" d="M0,-1 C-4,-2 -8,1 -8,6 C-8,10 -4,12 0,12 C4,12 8,10 8,6 C8,1 4,-2 0,-1 Z"/>
+      <path fill="none" stroke="#FBD1A2" stroke-width="1.75" stroke-linecap="round" d="M-7,-7 Q-5,-8 -3,-6.9 M3,-6.9 Q5,-8 7,-7"/>
+      <path fill="#0A0E14" d="M-4.3,2.8 C-4.4,.5 4.4,.5 4.3,2.8 C4,4.4 1.5,6 0,6 C-1.5,6 -4,4.4 -4.3,2.8 Z"/>
+      <path fill="none" stroke="#26313D" stroke-width="1" stroke-linecap="round" d="M0,6 V8.1 M-4.1,7.8 Q-2.2,10 0,8.1 Q2.2,10 4.1,7.8"/>
+      <circle fill="#0A0E14" cx="-5.1" cy="-3.5" r="2.3"/><circle fill="#0A0E14" cx="5.1" cy="-3.5" r="2.3"/>
+      <circle fill="#FBF9F1" cx="-5.1" cy="-4" r=".95"/><circle fill="#FBF9F1" cx="5.1" cy="-4" r=".95"/>
+    </g>
+    <text class="lbl" x="0" y="208">Chipolata</text>
+    <rect class="ln f-paper" x="-20" y="213" width="40" height="20" rx="10"/>
+    <text class="role-badge" x="0" y="227">LLM</text>
+    <text class="lbl detail" x="0" y="248">Slice 1</text>
+  </g>
+  <g text-anchor="middle" transform="translate(135,21)">
+    <rect class="ln f-cook" x="-25" y="150" width="50" height="42" rx="5"/>
+    <path class="on-ln" d="M-25,158 H25"/>
+    <circle class="f-on" cx="-19" cy="154" r="1.2"/><circle class="f-on" cx="-14" cy="154" r="1.2"/>
+    <g class="chip-head" transform="translate(0,176)" aria-hidden="true">
+      <path fill="#26313D" stroke="#76818D" stroke-width=".9" d="M-7,-12 C-15,-13 -17,-5 -16,4 Q-16,12 -12,13 C-7,14 -7,7 -8,0 Z M7,-12 C15,-13 17,-5 16,4 Q16,12 12,13 C7,14 7,7 8,0 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".85" d="M0,-14 C-7,-14 -11,-9 -10,-2 C-10,5 -8,11 0,12 C8,11 10,5 10,-2 C11,-9 7,-14 0,-14 Z"/>
+      <path fill="#FBD1A2" d="M0,-1 C-4,-2 -8,1 -8,6 C-8,10 -4,12 0,12 C4,12 8,10 8,6 C8,1 4,-2 0,-1 Z"/>
+      <path fill="none" stroke="#FBD1A2" stroke-width="1.75" stroke-linecap="round" d="M-7,-7 Q-5,-8 -3,-6.9 M3,-6.9 Q5,-8 7,-7"/>
+      <path fill="#0A0E14" d="M-4.3,2.8 C-4.4,.5 4.4,.5 4.3,2.8 C4,4.4 1.5,6 0,6 C-1.5,6 -4,4.4 -4.3,2.8 Z"/>
+      <path fill="none" stroke="#26313D" stroke-width="1" stroke-linecap="round" d="M0,6 V8.1 M-4.1,7.8 Q-2.2,10 0,8.1 Q2.2,10 4.1,7.8"/>
+      <circle fill="#0A0E14" cx="-5.1" cy="-3.5" r="2.3"/><circle fill="#0A0E14" cx="5.1" cy="-3.5" r="2.3"/>
+      <circle fill="#FBF9F1" cx="-5.1" cy="-4" r=".95"/><circle fill="#FBF9F1" cx="5.1" cy="-4" r=".95"/>
+    </g>
+    <text class="lbl" x="0" y="208">Chipolata</text>
+    <rect class="ln f-paper" x="-20" y="213" width="40" height="20" rx="10"/>
+    <text class="role-badge" x="0" y="227">LLM</text>
+    <text class="lbl detail" x="0" y="248">Slice 2</text>
+  </g>
+</g>
+<g transform="translate(218,340)">
+  <path class="ln f-shade" d="M0,8 Q0,0 8,0 H54 L64,8 H174 Q182,8 182,16 L181,266 Q181,274 173,274 H8 Q0,274 0,266 Z"/>
+  <text class="lbl" x="91" y="27" text-anchor="middle">Kitchen B</text>
+  <g class="chiperus" aria-hidden="true">
+    <path fill="#26313D" stroke="#FBF9F1" stroke-width="1.2" stroke-linejoin="round" d="M25,94 Q13,96 10,87 Q17,91 24,86 Q20,83 16,76 L25,73 Q30,75 33,76 L33,58 H53 L53,76 Q56,75 61,73 L70,76 Q66,83 62,88 L61,102 H50 L47,94 H39 L36,102 H25 Z"/>
+    <path fill="#FBD1A2" d="M34,80 Q43,84 52,80 Q51,92 43,94 Q35,92 34,80 Z M25,99 Q31,94 37,98 L36,102 H25 Z M49,98 Q55,94 61,99 V102 H50 Z"/>
+    <path class="f-coord" d="M31,76 Q43,81 55,76 L56,81 Q43,87 30,81 Z"/>
+    <circle class="f-paper" cx="43" cy="84" r="2"/>
+    <g class="chiperus-head" transform="translate(20,68) scale(.88)">
+      <path fill="#26313D" stroke="#76818D" stroke-width="1.1" d="M-8,-8 C-15,-11 -16,-2 -15,7 Q-15,17 -11,17 Q-7,17 -7,9 Z M8,-8 C15,-11 16,-2 15,7 Q15,17 11,17 Q7,17 7,9 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".9" d="M-10,-2 C-10,-9 -6,-13 0,-13 C6,-13 10,-9 10,-2 C10,7 7,12 0,13 C-7,12 -10,7 -10,-2 Z"/>
+      <path fill="#FBD1A2" d="M0,2 C-5,-1 -8,2 -8,7 Q-8,12 0,13 Q8,12 8,7 C8,2 5,-1 0,2 Z"/>
+      <path fill="none" stroke="#FBD1A2" stroke-width="2" stroke-linecap="round" d="M-7,-7.5 Q-5,-10 -2.5,-7.7 M2.6,-5.5 Q5,-6 7,-5.3"/>
+      <circle fill="#0A0E14" cx="-4.3" cy="-2.6" r="1.9"/><circle fill="#FBF9F1" cx="-4.7" cy="-3.2" r=".75"/>
+      <path fill="none" stroke="#FBF9F1" stroke-width="1" stroke-linecap="round" d="M2.8,-2.5 Q4.4,-1.7 6.1,-2.5"/>
+      <path fill="none" stroke="#26313D" stroke-width=".95" stroke-linecap="round" d="M0,6.4 V8 Q-2.1,9.1 -3.4,8.5 M0,8 Q1.7,9.4 4.4,8.1"/>
+      <path fill="#0A0E14" d="M-3.5,3.7 Q0,1.5 3.5,3.7 Q4.2,5.3 0,7 Q-4.2,5.3 -3.5,3.7 Z"/>
+    </g>
+    <g class="chiperus-head" transform="translate(66,68) scale(.88)">
+      <path fill="#26313D" stroke="#76818D" stroke-width="1.1" d="M-8,-8 C-15,-11 -16,-2 -15,7 Q-15,17 -11,17 Q-7,17 -7,9 Z M8,-8 C15,-11 16,-2 15,7 Q15,17 11,17 Q7,17 7,9 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".9" d="M-10,-2 C-10,-9 -6,-13 0,-13 C6,-13 10,-9 10,-2 C10,7 7,12 0,13 C-7,12 -10,7 -10,-2 Z"/>
+      <path fill="#FBD1A2" d="M0,2 C-5,-1 -8,2 -8,7 Q-8,12 0,13 Q8,12 8,7 C8,2 5,-1 0,2 Z"/>
+      <path fill="none" stroke="#FBD1A2" stroke-width="2" stroke-linecap="round" d="M-7,-7 Q-5,-9 -2.4,-7.6 M2.4,-7.6 Q5,-9 7,-7"/>
+      <circle fill="#0A0E14" cx="-4.4" cy="-2.6" r="2.1"/><circle fill="#0A0E14" cx="4.4" cy="-2.6" r="2.1"/>
+      <circle fill="#FBF9F1" cx="-4.7" cy="-3.4" r="1.05"/><circle fill="#FBF9F1" cx="4.1" cy="-3.4" r="1.05"/>
+      <ellipse fill="#26313D" cx="0" cy="9.6" rx="1.4" ry="1"/>
+      <path fill="#0A0E14" d="M-3.5,3.7 Q0,1.5 3.5,3.7 Q4.2,5.3 0,7 Q-4.2,5.3 -3.5,3.7 Z"/>
+    </g>
+    <g class="chiperus-head" transform="translate(43,49)">
+      <path fill="#26313D" stroke="#76818D" stroke-width="1.1" d="M-8,-8 C-15,-11 -16,-2 -15,7 Q-15,17 -11,17 Q-7,17 -7,9 Z M8,-8 C15,-11 16,-2 15,7 Q15,17 11,17 Q7,17 7,9 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".9" d="M-10,-2 C-10,-9 -6,-13 0,-13 C6,-13 10,-9 10,-2 C10,7 7,12 0,13 C-7,12 -10,7 -10,-2 Z"/>
+      <path fill="#FBD1A2" d="M0,2 C-5,-1 -8,2 -8,7 Q-8,12 0,13 Q8,12 8,7 C8,2 5,-1 0,2 Z"/>
+      <path fill="none" stroke="#FBD1A2" stroke-width="2.1" stroke-linecap="round" d="M-7,-7.1 L-2.6,-5.5 M2.6,-5.5 L7,-7.1"/>
+      <ellipse fill="#0A0E14" cx="-4.4" cy="-2.2" rx="2.15" ry="1.45"/><ellipse fill="#0A0E14" cx="4.4" cy="-2.2" rx="2.15" ry="1.45"/>
+      <circle fill="#FBF9F1" cx="-4.3" cy="-2.5" r=".68"/><circle fill="#FBF9F1" cx="4.3" cy="-2.5" r=".68"/>
+      <path fill="none" stroke="#26313D" stroke-width="1.05" stroke-linecap="round" d="M0,6.4 V8.2 M-4.2,9 Q0,7.7 4.2,9"/>
+      <path fill="#0A0E14" d="M-3.5,3.7 Q0,1.5 3.5,3.7 Q4.2,5.3 0,7 Q-4.2,5.3 -3.5,3.7 Z"/>
+    </g>
+  </g>
+  <text class="big" x="82" y="58">Chiperus</text>
+  <text class="lbl role" x="82" y="77"><tspan>Executive</tspan><tspan x="82" y="98">chef</tspan></text>
+  <rect class="ln f-paper" x="126" y="84" width="40" height="20" rx="10"/>
+  <text class="role-badge" x="146" y="98" text-anchor="middle">LLM</text>
+  <text class="lbl detail" x="91" y="124" text-anchor="middle">Plans this kitchen only</text>
+  <path class="edge" d="M91,132 C91,149 47,141 47,166 M91,132 C91,149 135,141 135,166"/>
+  <path class="head" d="M42,161 L47,166 L52,161 M130,161 L135,166 L140,161"/>
+  <text class="hand" x="91" y="163" text-anchor="middle">delegates</text>
+  <g text-anchor="middle" transform="translate(47,21)">
+    <rect class="ln f-cook" x="-25" y="150" width="50" height="42" rx="5"/>
+    <path class="on-ln" d="M-25,158 H25"/>
+    <circle class="f-on" cx="-19" cy="154" r="1.2"/><circle class="f-on" cx="-14" cy="154" r="1.2"/>
+    <g class="chip-head" transform="translate(0,176)" aria-hidden="true">
+      <path fill="#26313D" stroke="#76818D" stroke-width=".9" d="M-7,-12 C-15,-13 -17,-5 -16,4 Q-16,12 -12,13 C-7,14 -7,7 -8,0 Z M7,-12 C15,-13 17,-5 16,4 Q16,12 12,13 C7,14 7,7 8,0 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".85" d="M0,-14 C-7,-14 -11,-9 -10,-2 C-10,5 -8,11 0,12 C8,11 10,5 10,-2 C11,-9 7,-14 0,-14 Z"/>
+      <path fill="#FBD1A2" d="M0,-1 C-4,-2 -8,1 -8,6 C-8,10 -4,12 0,12 C4,12 8,10 8,6 C8,1 4,-2 0,-1 Z"/>
+      <path fill="none" stroke="#FBD1A2" stroke-width="1.75" stroke-linecap="round" d="M-7,-7 Q-5,-8 -3,-6.9 M3,-6.9 Q5,-8 7,-7"/>
+      <path fill="#0A0E14" d="M-4.3,2.8 C-4.4,.5 4.4,.5 4.3,2.8 C4,4.4 1.5,6 0,6 C-1.5,6 -4,4.4 -4.3,2.8 Z"/>
+      <path fill="none" stroke="#26313D" stroke-width="1" stroke-linecap="round" d="M0,6 V8.1 M-4.1,7.8 Q-2.2,10 0,8.1 Q2.2,10 4.1,7.8"/>
+      <circle fill="#0A0E14" cx="-5.1" cy="-3.5" r="2.3"/><circle fill="#0A0E14" cx="5.1" cy="-3.5" r="2.3"/>
+      <circle fill="#FBF9F1" cx="-5.1" cy="-4" r=".95"/><circle fill="#FBF9F1" cx="5.1" cy="-4" r=".95"/>
+    </g>
+    <text class="lbl" x="0" y="208">Chipolata</text>
+    <rect class="ln f-paper" x="-20" y="213" width="40" height="20" rx="10"/>
+    <text class="role-badge" x="0" y="227">LLM</text>
+    <text class="lbl detail" x="0" y="248">Slice 1</text>
+  </g>
+  <g text-anchor="middle" transform="translate(135,21)">
+    <rect class="ln f-cook" x="-25" y="150" width="50" height="42" rx="5"/>
+    <path class="on-ln" d="M-25,158 H25"/>
+    <circle class="f-on" cx="-19" cy="154" r="1.2"/><circle class="f-on" cx="-14" cy="154" r="1.2"/>
+    <g class="chip-head" transform="translate(0,176)" aria-hidden="true">
+      <path fill="#26313D" stroke="#76818D" stroke-width=".9" d="M-7,-12 C-15,-13 -17,-5 -16,4 Q-16,12 -12,13 C-7,14 -7,7 -8,0 Z M7,-12 C15,-13 17,-5 16,4 Q16,12 12,13 C7,14 7,7 8,0 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".85" d="M0,-14 C-7,-14 -11,-9 -10,-2 C-10,5 -8,11 0,12 C8,11 10,5 10,-2 C11,-9 7,-14 0,-14 Z"/>
+      <path fill="#FBD1A2" d="M0,-1 C-4,-2 -8,1 -8,6 C-8,10 -4,12 0,12 C4,12 8,10 8,6 C8,1 4,-2 0,-1 Z"/>
+      <path fill="none" stroke="#FBD1A2" stroke-width="1.75" stroke-linecap="round" d="M-7,-7 Q-5,-8 -3,-6.9 M3,-6.9 Q5,-8 7,-7"/>
+      <path fill="#0A0E14" d="M-4.3,2.8 C-4.4,.5 4.4,.5 4.3,2.8 C4,4.4 1.5,6 0,6 C-1.5,6 -4,4.4 -4.3,2.8 Z"/>
+      <path fill="none" stroke="#26313D" stroke-width="1" stroke-linecap="round" d="M0,6 V8.1 M-4.1,7.8 Q-2.2,10 0,8.1 Q2.2,10 4.1,7.8"/>
+      <circle fill="#0A0E14" cx="-5.1" cy="-3.5" r="2.3"/><circle fill="#0A0E14" cx="5.1" cy="-3.5" r="2.3"/>
+      <circle fill="#FBF9F1" cx="-5.1" cy="-4" r=".95"/><circle fill="#FBF9F1" cx="5.1" cy="-4" r=".95"/>
+    </g>
+    <text class="lbl" x="0" y="208">Chipolata</text>
+    <rect class="ln f-paper" x="-20" y="213" width="40" height="20" rx="10"/>
+    <text class="role-badge" x="0" y="227">LLM</text>
+    <text class="lbl detail" x="0" y="248">Slice 2</text>
+  </g>
+</g>
+
+<!-- Shared tooling sits outside the process boundary and has no delegation arrow. -->
+<g class="wob" transform="translate(36,666)">
+  <path class="ln f-ink" d="M10,18 L4,0 Q8,-5 13,-2 L20,17 M28,18 L24,-5 Q29,-9 34,-5 L39,18 M46,17 L45,0 Q50,-5 55,-2 L57,17"/>
+  <path class="ln f-knife" d="M2,16 L64,16 L70,25 L66,45 H3 Z"/>
+  <path class="on-ln" d="M64,16 V44 M9,33 H52"/>
+</g>
+<text class="big" x="122" y="662">jstack</text>
+<rect class="ln f-knife" x="195" y="646" width="65" height="20" rx="10"/>
+<text class="role-badge on" x="227.5" y="660" text-anchor="middle">SCRIPT</text>
+<text class="lbl role" x="122" y="683">Shared toolkit</text>
+<text class="lbl detail" x="122" y="706">Engineering: Chiperus and Chipolata</text>
+<text class="lbl detail" x="122" y="725">Deterministic operations: Dog Pen</text>
+<text class="lbl detail" x="122" y="744">Not an agent or orchestrator</text>
+</svg>

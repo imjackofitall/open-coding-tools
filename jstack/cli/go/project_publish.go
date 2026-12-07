@@ -1,0 +1,311 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+)
+
+type projectPublishScope struct {
+	Code, Plans, Project, PlanningRef, IntegrationRef                    string
+	Revision, Requirement, GrantDigest, RequirementDigest, CheckRevision string
+}
+
+type projectPublishAdmission struct {
+	Scope       projectPublishScope
+	Destination struct {
+		State       string
+		Destination struct{ Kind, Root, Common, Device, Inode, Ref string }
+	}
+}
+
+type projectPublishRecord struct {
+	Path    string `json:"path"`
+	Text    string `json:"text"`
+	Subject string `json:"subject"`
+	Card    string `json:"card"`
+}
+type projectPublication struct {
+	Card    string `json:"card"`
+	Menu    string `json:"menu"`
+	Created bool   `json:"created"`
+}
+
+type projectPublisher struct {
+	host    initHost
+	project string
+	routes  string
+}
+
+func (p projectPublisher) run(ctx context.Context, verb string, in io.Reader, out any, args ...string) error {
+	if verb != "publish-input" && verb != "orders-yaml" {
+		args = append([]string{p.project, p.routes}, args...)
+	}
+	cmd, err := installedProjectCommand(ctx, p.host, append([]string{verb}, args...)...)
+	if err != nil {
+		return err
+	}
+	cmd.Stdin = in
+	data, err := cmd.Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && len(exit.Stderr) != 0 {
+			return errors.New(strings.TrimSpace(string(exit.Stderr)))
+		}
+		return err
+	}
+	return json.Unmarshal(data, out)
+}
+
+func (p projectPublisher) publish(ctx context.Context, code initCheckout, input *os.File, output io.Writer) error {
+	var proposal json.RawMessage
+	if err := p.run(ctx, "publish-input", input, &proposal); err != nil {
+		return err
+	}
+	inventory := filepath.Dir(p.host.Grants)
+	var admitted projectPublishAdmission
+	if err := p.run(ctx, "publish-admit", nil, &admitted, inventory); err != nil {
+		return err
+	}
+	scope := admitted.Scope
+	destination := admitted.Destination.Destination
+	if scope.Code != code.Root || scope.Project != p.project || !initInstallationID.MatchString(scope.GrantDigest) || !initInstallationID.MatchString(scope.RequirementDigest) ||
+		admitted.Destination.State != "protected" || destination.Kind != "plans" || destination.Root != scope.Plans {
+		return errors.New("publish requires a signed project and a registered protected plans destination")
+	}
+	plans, err := initIdentity(scope.Plans)
+	if err != nil || plans.Root != scope.Plans || plans.Worktree != plans.Root || destination.Common != plans.Common ||
+		destination.Device != fmt.Sprint(plans.Device) || destination.Inode != fmt.Sprint(plans.Inode) {
+		return errors.New("the protected plans checkout identity changed")
+	}
+	lock, err := initCheckoutLock(plans, syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		return fmt.Errorf("an installed plans publication is active or refused: %w", err)
+	}
+	defer lock.Close()
+	if err := initCheckLandingCheckoutBranch(ctx, plans, destination.Ref); err != nil {
+		return err
+	}
+
+	pin := func(ref string) (initCodeRefPin, error) {
+		if !strings.HasPrefix(ref, "refs/heads/") || initLandingRefGit(ctx, code, "check-ref-format", ref).Run() != nil {
+			return initCodeRefPin{}, fmt.Errorf("invalid signed code ref %q", ref)
+		}
+		out, err := initLandingRefRead(ctx, code, "show-ref", "--verify", "--hash", "--", ref)
+		return initCodeRefPin{Ref: ref, SHA: strings.TrimSpace(out)}, err
+	}
+	planning, err := pin(scope.PlanningRef)
+	if err != nil {
+		return err
+	}
+	integration, err := pin(scope.IntegrationRef)
+	if err != nil {
+		return err
+	}
+	return initWithCodeRefsLocked(ctx, code, initCodeRefPins{Planning: planning, Integration: integration}, func(hold initCodeRefHold) error {
+		var current projectPublishAdmission
+		if err := p.run(ctx, "publish-admit", nil, &current, inventory); err != nil {
+			return err
+		}
+		if current != admitted {
+			return errors.New("the admitted project changed before publication")
+		}
+		if actual, err := initIdentity(scope.Plans); err != nil || actual != plans {
+			return errors.New("the protected plans checkout changed before publication")
+		}
+		return p.write(ctx, plans, destination.Ref, scope, proposal, hold, output)
+	})
+}
+
+func (p projectPublisher) write(ctx context.Context, plans initCheckout, ref string, scope projectPublishScope, proposal json.RawMessage, hold initCodeRefHold, output io.Writer) error {
+	journal, err := initProjectPublishJournal(p.host, plans)
+	if err != nil {
+		return err
+	}
+	defer journal.Close()
+	pending, err := initReadSmall(journal, initLandingRefsPending)
+	if err == nil {
+		var previous initLandingRefsIntent
+		if json.Unmarshal(pending, &previous) != nil || previous.Checkout != plans || previous.Request.IntegrationRef != ref {
+			return errors.New("unconfirmed plans publication has a different protected destination")
+		}
+		if _, err := initRecoverLandingRefs(ctx, plans, journal, previous.Request); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	created := false
+	for records := 0; records <= 2; records++ {
+		tip, err := initLandingRefRead(ctx, plans, "show-ref", "--verify", "--hash", "--", ref)
+		if err != nil {
+			return err
+		}
+		base := strings.TrimSpace(tip)
+		var prepared struct {
+			Scope projectPublishScope
+			Next  struct {
+				projectPublication
+				Record *projectPublishRecord
+			}
+		}
+		if err := p.run(ctx, "publish-plan", bytes.NewReader(proposal), &prepared, base); err != nil {
+			return err
+		}
+		if prepared.Scope != scope {
+			return errors.New("the admitted project changed while preparing publication")
+		}
+		if prepared.Next.Record == nil {
+			prepared.Next.Created = created
+			return json.NewEncoder(output).Encode(prepared.Next.projectPublication)
+		}
+		if records == 2 {
+			return errors.New("the prepared publication did not finish after its card and menu")
+		}
+		if err := p.commit(ctx, plans, ref, base, scope, *prepared.Next.Record, journal, hold); err != nil {
+			return err
+		}
+		created = created || prepared.Next.Created
+	}
+	return errors.New("the prepared publication did not complete")
+}
+
+func (p projectPublisher) commit(ctx context.Context, plans initCheckout, ref, base string, scope projectPublishScope, record projectPublishRecord, journal *os.Root, hold initCodeRefHold) error {
+	tree, blob, err := prepareProjectTree(ctx, plans, base, record.Path, record.Text)
+	if err != nil {
+		return err
+	}
+	decode := func(text string) (any, error) {
+		data, err := json.Marshal(text)
+		if err != nil {
+			return nil, err
+		}
+		var response struct {
+			Value json.RawMessage
+			Error string
+		}
+		if err := p.run(ctx, "orders-yaml", bytes.NewReader(data), &response); err != nil {
+			return nil, err
+		}
+		if response.Error != "" {
+			return nil, ordersYAMLError(response.Error)
+		}
+		v, ok := ordersDecodeJSON(string(response.Value))
+		if !ok {
+			return nil, errors.New("installed front matter decoder returned invalid data")
+		}
+		return v, nil
+	}
+	if err := checkProjectOrders(ctx, plans, p.project, base, tree, decode); err != nil {
+		return err
+	}
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	var result struct {
+		Scope projectPublishScope
+		Proof struct{ Blob, Message string }
+	}
+	if err := p.run(ctx, "publish-prove", bytes.NewReader(data), &result, base, tree); err != nil {
+		return err
+	}
+	if result.Scope != scope || result.Proof.Blob != blob || result.Proof.Message == "" {
+		return errors.New("admission or staged publication proof changed before commit")
+	}
+	cmd := initLandingRefGit(ctx, plans, "-c", "commit.gpgSign=false", "commit-tree", tree, "-p", base, "-F", "-")
+	cmd.Stdin = strings.NewReader(result.Proof.Message)
+	out, err := cmd.Output()
+	if err != nil {
+		return err
+	}
+	return initCommitProjectPublication(ctx, plans, ref, base, strings.TrimSpace(string(out)), journal, hold)
+}
+
+func initProjectPublishJournal(host initHost, plans initCheckout) (*os.Root, error) {
+	key := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d", plans.Root, plans.Device, plans.Inode)))
+	path := host.Grants
+	for _, name := range []string{"plans-commits", hex.EncodeToString(key[:])} {
+		parent, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		path = filepath.Join(path, name)
+		err = os.Mkdir(path, 0700)
+		if errors.Is(err, os.ErrExist) {
+			err = nil
+		}
+		if err := errors.Join(err, parent.Sync(), parent.Close()); err != nil {
+			return nil, err
+		}
+		st, err := os.Lstat(path)
+		if err != nil || !st.IsDir() || !initChipolataPrivate(st, host.Owner) {
+			return nil, errors.New("plans journal directory must be private")
+		}
+	}
+	return os.OpenRoot(path)
+}
+
+func initCommitProjectPublication(ctx context.Context, plans initCheckout, ref, base, candidate string, journal *os.Root, hold initCodeRefHold) error {
+	if !initCommitID.MatchString(candidate) || candidate == base || len(candidate) != len(base) {
+		return errors.New("invalid prepared plans commit")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
+	seal := sha256.Sum256([]byte(base + "\x00" + candidate))
+	var token [16]byte
+	if _, err := rand.Read(token[:]); err != nil {
+		return err
+	}
+	id := hex.EncodeToString(token[:])
+	request := initLandingRefsRequest{Operation: id, IntegrationRef: ref, SealID: hex.EncodeToString(seal[:]), Base: base, Candidate: candidate}
+	intent := initLandingRefsIntent{Checkout: plans, Request: request, Token: id}
+	tx, err := initStartLandingRefTransaction(ctx, plans, &initLandingRefUpdate{Ref: ref, Before: base, After: candidate, Message: intent.message(), Hold: hold})
+	if err != nil {
+		return err
+	}
+	defer tx.close()
+	tx.intent = intent
+	if err := initCheckLandingCheckoutBranch(ctx, plans, ref); err != nil {
+		return err
+	}
+	if _, err := initLandingCheckoutEndpoint(ctx, plans, request, base); err != nil {
+		return err
+	}
+	digest, seen, err := initLandingRefHistory(plans, intent)
+	if err != nil {
+		return err
+	}
+	if seen {
+		return errors.New("the plans operation token already exists")
+	}
+	intent.ReflogBefore = digest
+	if err := initWriteLandingRefsIntent(journal, intent); err != nil {
+		return err
+	}
+	if err := tx.checkout(ctx); err != nil {
+		return err
+	}
+	if _, err := initLandingCheckoutEndpoint(ctx, plans, request, candidate); err != nil {
+		return err
+	}
+	if err := tx.commit(); err != nil {
+		return err
+	}
+	_, err = initRecoverLandingRefs(ctx, plans, journal, request)
+	return err
+}

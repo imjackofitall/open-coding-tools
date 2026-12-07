@@ -27,6 +27,6 @@ Then the hooks bit back. Once the hooks that run at session start landed, every 
 
 The executive chef here is a head-of-engineering agent with its own guide, and every rule in that guide is a correction I gave. It waits on me for paid model runs, device installs, acceptance and deploys. Everything else, it just gets on with.
 
-What mstack was missing, jstack brought. A plate gets tasted now by a cook that didn't cook it. The rules each part of the app has to keep got written down as laws, in Bend 2. And the sous chef does a version of what I did by hand at the start of all this, going back through the agents' recorded failures and sorting them by cause.
+What mstack was missing, jstack brought. A hand-in gets reviewed now by a cook that didn't write it. The rules each part of the app has to keep got written down as laws, in Bend 2. And Detective Chip does a version of what I did by hand at the start of all this, going back through the agents' recorded failures and sorting them by cause.
 
 mstack gave something back, too. Its dashboard is where jstack's [kitchen display](/jstack/dashboard/) came from. It streams each module on its own now, so a frame went from 868 KB to under 150 KB, and those modules are moving into jstack.

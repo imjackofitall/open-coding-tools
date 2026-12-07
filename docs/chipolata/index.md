@@ -1,23 +1,23 @@
 ---
 title: Chipolata
 nav: Overview
-summary: A terminal coding agent for Apple Silicon Macs. Choose what it can edit and which checks it can run.
+summary: A terminal coding agent for Apple Silicon Macs, with standalone project inspection and managed jstack cooks.
 order: 0
 ---
 
-Chipolata reads, edits and checks code from your terminal. You choose which folders she can edit and which checks she can run. Reading files and making manual edits don’t require a model.
+Chipolata reads and searches code from your terminal. You can inspect a project without signing in or connect a model to ask questions. Standalone sessions don’t save edits to your project.
 
 <figure class="terminal-example">
-  <a href="/assets/chipolata/screenshots/launch.webp"><picture class="shot sk"><img src="/assets/chipolata/screenshots/launch.webp" width="1280" height="720" alt="Chipolata’s full startup pane with the sausage dog, composer and Ready status."></picture></a>
-  <figcaption>A new session in read-only mode.</figcaption>
+  <a href="/assets/chipolata/screenshots/launch.webp"><picture class="shot sk"><img src="/assets/chipolata/screenshots/launch.webp" width="2096" height="1240" alt="A new Chipolata session: Chip sitting large beside dev-guidance and the saved sign-in, with an empty composer and Ready · Proposals in the status strip."></picture></a>
+  <figcaption>A new session that may propose changes to README.md.</figcaption>
 </figure>
 
 1. [Get started](/chipolata/start/): install Chipolata, inspect a project and send a first task.
-2. [Work in a session](/chipolata/work/): send a follow-up, review a diff and make a small edit.
-3. [Control access and checks](/chipolata/access/): choose what Chipolata can write, what she can run and what a passing check means.
-4. [Resume and inspect sessions](/chipolata/sessions/): pick up after an interruption without repeating saved edits.
+2. [Work in a session](/chipolata/work/): send a follow-up, navigate the terminal and review a managed cook’s changes.
+3. [Control access and checks](/chipolata/access/): declare a proposal scope and named checks, and see what a passing check means for a managed cook.
+4. [Sessions and jobs](/chipolata/sessions/): run a supervised task and view current usage.
 5. [See how it works](/chipolata/how-it-works/): follow a tool call, see what uses tokens and where project guidance comes from.
 
-When you use Chipolata standalone, she doesn’t run unattended, and you decide whether to commit. In an approved jstack station, she can work unattended as a cook and hand in a checked commit for review. The cook never pushes or lands it. See the [jstack orchestrator setup](/jstack/orchestrator/).
+Standalone Chipolata opens in an interactive terminal. In an approved jstack station, the cook hands in a checked commit for review. She never pushes or lands it. See [Dog Pen and the agents](/jstack/orchestrator/).
 
 For contributors: [terminal design](/chipolata/terminal-design/) covers the colour tokens and components.

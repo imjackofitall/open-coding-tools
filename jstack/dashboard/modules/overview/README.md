@@ -7,20 +7,20 @@ summary: What needs the chef now, the kitchen's key numbers and trends, then eve
 
 The chef's first glance, readable from across the room. Top to bottom:
 
-1. **Needs you now**: each module whose tile is `bad` (a red check, a failed read, a stuck agent), then each
+1. **Needs executive chef**: each module whose tile is `bad` (a red check, a failed read, a stuck agent), then each
    with a badge showing or a `warn` tile (questions waiting, a count). Each group keeps the sidebar order.
-   Nothing waiting: one quiet line, "Nothing needs you."
+   Nothing waiting: one quiet line, "Nothing needs the executive chef."
 2. **Key numbers**: one `Kpi` per tile that carries a `metric`, with its trend, in sidebar order. After a
    module's metric come any of its extra numbers named in `options.kpis` that it records (by default DORA's
    lead time, change failure rate and time to restore; deploys a week is DORA's own tile metric).
 3. **Commits a day**: one bar per day of the last 14, from the history of `git.commitsToday`.
 4. **Agents**: one stacked bar of `agents.working`, `idle`, `needsYou`, `stuck` and `failed`, live.
 5. **Everything else**: every module not shown above, as a compact tile. A module with no `metric`
-   always lands here or in Needs you now. A module with no `tile` shows "no tile".
+   always lands here or in Needs executive chef. A module with no `tile` shows "no tile".
 
 A part with nothing to say is left out, so an empty kitchen is short and calm. Every part links to its
 module (`#<id>`), so Tab and Enter reach any module, as do the keys 1 to 9 and 0. The Overview's own badge
-counts Needs you now. A module whose `derive` throws shows as failed and names itself. With no other
+counts Needs executive chef. A module whose `derive` throws shows as failed and names itself. With no other
 module, it shows Missing and names `dash.config.ts`.
 
 Requirement OVERVIEW-1 is in `index.ts`; `derive.test.ts` and `view.test.tsx` check it.

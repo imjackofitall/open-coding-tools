@@ -3,15 +3,15 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { checkout, git, gitState, kitchen, tmp } from "../../../../prep/test/helpers.js";
+import { checkout, git, gitState, kitchen, tmp } from "../../../prep/test/helpers.js";
 import expected from "./expected.json" with { type: "json" };
 
 // Use the real run and plain face, keeping the macOS display, Keychain and LaunchAgent out as in undo.test.js.
 const core = `
   const [oct, cwd] = process.argv.slice(1);
-  const { Run } = await import(oct + '/prep/src/flow.js');
-  const { Events } = await import(oct + '/prep/src/events.js');
-  const { attach } = await import(oct + '/prep/src/plain.js');
+  const { Run } = await import(oct + '/jstack/prep/src/flow.js');
+  const { Events } = await import(oct + '/jstack/prep/src/events.js');
+  const { attach } = await import(oct + '/jstack/prep/src/plain.js');
   const flags = { yes: true, plain: true };
   const events = new Events(flags);
   const face = await attach(events, flags);
@@ -77,7 +77,7 @@ function launcher(oct: string, bin: string) {
   const shell = call("/bin/sh", ["-c", "command -v bun && ! command -v node && ! command -v npm"], oct, env);
   assert.equal(shell.status, 0, shell.stdout + shell.stderr);
   assert.equal(shell.stdout.trim(), path.join(bin, "bun"));
-  const exe = path.join(oct, "prep/prep");
+  const exe = path.join(oct, "jstack/prep/prep");
   const flags = ["--repo", ".", "--plain", "--dry-run"];
   const before = gitState(oct);
   const refused = call(exe, flags, oct, env);

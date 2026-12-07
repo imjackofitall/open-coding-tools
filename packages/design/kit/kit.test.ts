@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { crossings, layers } from "./layers.ts";
 import { problems as sequenceProblems, sequence } from "./sequence.ts";
-import { frontMatter } from "./header.ts";
+import { frontMatter, publishableMarkdown } from "./header.ts";
 import { body, handDrawn, renderPage, unswiped } from "./page.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -102,7 +102,7 @@ test("DOC-NO-RAW-SVG a page drawing with raw <svg> is refused, naming the file; 
   assert.equal(cli(quoted).status, 0);
 });
 
-test("DOC-META-1 front matter becomes the title, one quiet line, and a details list: status as a lifecycle, times, and what changed each revision", () => {
+test("DOC-META-1 front matter becomes the title, only the latest date above the fold, and a details list: status as a lifecycle, author, times, and what changed each revision", () => {
   const md = "---\nkey: MBT001\ntitle: A plan\nsummary: What it does.\nstatus: Approved\nenforced: false\nwritten: \"2026-12-02 12:09\"\nrevised:\n  - { at: \"2026-12-02 16:00\", what: First change. }\n  - { at: \"2026-12-03 09:05\", what: Second change. }\nreviewer: Someone else\nticket: 42\n---\n\n## Body\n";
   assert.equal(frontMatter(md).rest.trimStart().startsWith("## Body"), true);
   const html = renderPage(md, { base: root });
@@ -110,13 +110,70 @@ test("DOC-META-1 front matter becomes the title, one quiet line, and a details l
   assert.match(html, /<h1[^>]*>.*A plan<\/h1>\s*<p class="lede">What it does\.<\/p>/s);
   const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   const line = /<span class="doc-meta-line">([\s\S]*?)<\/span><details>/.exec(html)?.[1] ?? "";
-  assert.equal(text(line), "Approved · MBT001 Not enforced yet · Revised 3 Dec, 9:05 am");
+  assert.equal(text(line), "MBT001", "only the menu ID copy button sits beside the date");
+  assert.equal(text(/<summary class="more[^"]*">([\s\S]*?)<\/summary>/.exec(html)?.[1] ?? ""), "Revised 3 Dec, 9:05 am Details");
   assert.match(line, /<button[^>]+aria-label="Copy menu ID MBT001"><span translate="no">MBT001<\/span>/);
   const fields = [...html.matchAll(/<dt>([^<]+)<\/dt><dd>(.*?)<\/dd>/g)].map(([, k, v]) => `${k}=${text(v)}`);
-  assert.deepEqual(fields, ["Status=Draft Approved In progress Done", "Written=2 December 2026, 12:09 pm", "Revised=3 Dec, 9:05 am Second change. 2 Dec, 4:00 pm First change.", "Reviewed by=Someone else", "ticket=42"]);
+  assert.deepEqual(fields, ["Status=Draft Approved In progress Done", "Written=2 December 2026, 12:09 pm", "Revised=3 Dec, 9:05 am Second change. 2 Dec, 4:00 pm First change.", "Reviewed by=Someone else", "Enforced=Not yet", "ticket=42"]);
   assert.match(html, /<li class="now" aria-current="step"><span><i aria-hidden="true"><\/i>Approved<\/span><\/li>/);
   assert.match(body("```doc-meta\nstatus: Rejected\n```", root), /<dd><span class="badge">Rejected<\/span><\/dd>/, "a status outside the lifecycle is a plain badge");
   assert.doesNotMatch(html, /title: A plan/);
+});
+
+test("DOC-META-2 a page shows only its date above the fold, whatever its front matter says", () => {
+  const html = renderPage("---\ntitle: T\nupdated: \"2026-12-07\"\nstatus: specified\nprovenance: authored\nauthor: { model: anthropic/claude-opus-5-5, effort: high }\n---\n\n## Body\n", { base: root });
+  const above = html.slice(html.indexOf("<div class=\"doc-meta\">"), html.indexOf("<dl"));
+  assert.equal(above.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), "Updated 7 Dec 2026 Details");
+  assert.match(html, /<dt>Written by<\/dt>[\s\S]*?>Opus 5\.5</);
+});
+
+test("REQS-1 a requirements block shows a user story and folds its requirements behind short IDs with status", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "reqs-"));
+  fs.mkdirSync(path.join(repo, ".git"));
+  fs.mkdirSync(path.join(repo, "docs"));
+  fs.writeFileSync(path.join(repo, "a.test.ts"), `test("reports the gaps in a spec change", () => {});\n`);
+  const html = body(["```requirements", "story: As the owner, I want cards made for me, so that I never write them by hand.",
+    "items:", "  - { id: R-T-1, when: a spec change is committed, then: the gaps are reported, test: reports the gaps in a spec change }",
+    "  - { id: R-T-2, when: a card is written, then: it is written once, test: a test nobody wrote }",
+    "  - { id: R-T-3, when: a change arrives twice, then: one card is written, status: planned }",
+    "  - { id: R-T-4, when: a spec describes a check, then: it cannot authorise a command, status: stated }", "```"].join("\n"), path.join(repo, "docs"));
+  const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  assert.match(text(html), /^As the owner, I want cards made for me, so that I never write them by hand\./);
+  const summary = text(/<summary[^>]*>([\s\S]*?)<\/summary>/.exec(html)?.[1] ?? "");
+  assert.equal(summary, "Requirements R-T-1 R-T-2 R-T-3 R-T-4 1 held · 1 missing · 1 planned · 1 stated");
+  assert.match(html, /<details class="reqs">/, "folded by default");
+  const rows = [...html.matchAll(/<tr id="[^"]+" data-status="([a-z]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(rows, ["held", "missing", "planned", "stated"]);
+  assert.match(text(html), /When a spec change is committed, the gaps are reported\./);
+  assert.throws(() => body("```requirements\nitems:\n  - { id: STC-1, when: x, then: y, status: planned }\n```", repo), /R-/, "an ID that could be a card ID is refused");
+});
+
+test("REQS-3 each requirement row is a link target named by its ID", () => {
+  const html = body(["```requirements", "story: As the chef, I want links to land on a requirement, so that I can read it at once.", "items:",
+    "  - { id: R-T-12, when: a link names it, then: the row is its target, status: planned }", "```"].join("\n"), root);
+  assert.match(html, /<tr id="r-t-12" data-status="planned">/);
+});
+
+test("REQS-2 a Rust test function holds a requirement by its name", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "reqs-rs-"));
+  fs.mkdirSync(path.join(repo, ".git"));
+  fs.mkdirSync(path.join(repo, "docs"));
+  fs.writeFileSync(path.join(repo, "sprite.rs"), "#[test]\n#[ignore]\nfn chip_keeps_her_slot() {}\n\nfn only_a_helper() {}\n");
+  const html = body(["```requirements", "story: As the owner, I want Chip to stay put, so that I can find her.", "items:",
+    "  - { id: R-T-1, when: the footer repaints, then: Chip stays, test: chip_keeps_her_slot }",
+    "  - { id: R-T-2, when: a helper is named, then: it proves nothing, test: only_a_helper }", "```"].join("\n"), path.join(repo, "docs"));
+  assert.deepEqual([...html.matchAll(/<tr id="[^"]+" data-status="([a-z]+)">/g)].map((m) => m[1]), ["held", "missing"]);
+});
+
+test("source trace remains private in rendered documentation", () => {
+  const md = "---\ntitle: Hand-in\n'sourceTrace':\n  - spec: specifications/hand-in.md#REQ-HAND-IN\n    files: [native/private-check.rs]\n---\n\n## Read the receipt\n";
+  const html = renderPage(md, { base: root });
+  assert.match(html, /Read the receipt/);
+  assert.doesNotMatch(html, /sourceTrace|REQ-HAND-IN|native\/private-check\.rs/);
+  const twin = publishableMarkdown(md);
+  assert.doesNotMatch(twin, /sourceTrace|REQ-HAND-IN|native\/private-check\.rs/);
+  assert.equal(frontMatter(twin).data.title, "Hand-in");
+  assert.equal(frontMatter(twin).rest, "\n## Read the receipt\n");
 });
 
 test("DOC-AGENT-1 an agent shows as its provider's mascot, its model in words and its effort", async () => {
@@ -126,7 +183,7 @@ test("DOC-AGENT-1 an agent shows as its provider's mascot, its model in words an
   assert.deepEqual(["anthropic/claude-fable-5-2", "openai-codex/gpt-6.2-sol", "google/gemini-3-pro"].map(provider), ["anthropic", "openai", "other"]);
   assert.match(agentBadge({ model: "anthropic/claude-opus-5-5", effort: "xhigh" }), /aria-label="Claude"[\s\S]*>Opus 5\.5<[\s\S]*Extra high/);
   const html = renderPage("---\ntitle: T\nauthor: { by: Executive chef, model: anthropic/claude-opus-5-5, effort: high }\nreviewer: { by: Reviewer, model: openai-codex/gpt-5.6-sol, effort: xhigh }\n---\n", { base: root });
-  assert.match(/<span class="doc-meta-line">([\s\S]*?)<\/span><details>/.exec(html)?.[1] ?? "", /aria-label="Claude"[\s\S]*>Opus 5\.5<[\s\S]*High/);
+  assert.doesNotMatch(html.split("<details>")[0], /class="agent"/, "the author never shows above the fold");
   assert.match(html, /<dt>Written by<\/dt><dd><span class="agent-role">Executive chef<\/span><span class="agent"/);
   assert.match(html, /<dt>Reviewed by<\/dt><dd><span class="agent-role">Reviewer<\/span>[\s\S]*?aria-label="Codex"[\s\S]*?>5\.6 Sol<[\s\S]*?Extra high/);
 });
@@ -134,7 +191,7 @@ test("DOC-AGENT-1 an agent shows as its provider's mascot, its model in words an
 test("DOC-AGENT-2 any page can show an agent or a header from a fenced block", () => {
   const html = body(["```agent", "{ by: Reviewer, model: openai/o3, effort: medium }", "```", "", "```doc-meta", "status: Plan", "author: { model: anthropic/claude-opus-5-5 }", "```"].join("\n"), root);
   assert.match(html, /<span class="agent-role">Reviewer<\/span><span class="agent"[\s\S]*?aria-label="Codex"[\s\S]*?>o3<[\s\S]*?>Medium</);
-  assert.match(html, /class="doc-meta-line">[\s\S]*?Plan[\s\S]*?>Opus 5\.5</);
+  assert.match(html, /<details>[\s\S]*?<dt>Status<\/dt><dd>[\s\S]*?Plan[\s\S]*?<dt>Written by<\/dt><dd>[\s\S]*?>Opus 5\.5</);
   assert.doesNotMatch(html, /<pre/);
 });
 

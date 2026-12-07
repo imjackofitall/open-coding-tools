@@ -36,7 +36,7 @@ badge. A failed read names its file and shows as failed, never as no agents.
 
 One `<agent>.json` per agent in the `todos` folder (kitchen.config's `[paths.shared] todos`, default
 `work/todos`), as omp's kitchen-todos backend writes them (`.omp/extensions/todos.ts`): a cook's under
-its `COOK_SLICE`, the coordinator's as `coordinator.json`.
+its `COOK_SLICE`, the executive chef's as `coordinator.json`.
 
 ```json
 { "name": "TD1", "at": "2026-12-01T09:00:00.000Z", "phases": [{ "name": "Build", "tasks": [{ "content": "Write it", "status": "in_progress" }] }] }

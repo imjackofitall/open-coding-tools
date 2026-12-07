@@ -20,6 +20,7 @@ tools/
 
 # Node
 node_modules
+/chipolata/native/target/
 
 # nodeterm canvas state
 .nodeterm/

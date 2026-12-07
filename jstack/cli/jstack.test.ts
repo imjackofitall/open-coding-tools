@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { copyFixture } from "../../prep/test/helpers.js";
+import { copyFixture } from "../prep/test/helpers.js";
 import { publicOf } from "../dashboard/core/cards/proof.ts";
 import { nativeTool } from "./entry.ts";
 import { q } from "./quote.ts";

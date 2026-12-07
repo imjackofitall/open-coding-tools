@@ -10,7 +10,7 @@ Main is red after a landing. Nothing else lands until main is green again.
 5. In that station, `git bisect start <red> <last green>`, then
    `git bisect run {kitchen: the failing check, as one command}`.
 6. Name the first bad commit and the slice it landed with (its trail `integrate` row). Log a fault for
-   the sous chef: which lane should have caught it.
+   the fault review: which lane should have caught it.
 7. Fix forward: a fix slice with a fresh cook and the failing command as its bar. If main must be green
    sooner, a revert slice instead. Either passes every lane and lands through `integrate.md`.
 8. `git bisect reset` in the bisect station, then `station done bisect-<date>`.

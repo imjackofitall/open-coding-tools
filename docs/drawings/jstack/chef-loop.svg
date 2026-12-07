@@ -3,7 +3,7 @@
      It says what done is once, then goes round split and open, taste, land, for each slice, with
      a line check on the clock and a trail row for every decision, until it stops at your gate. -->
 <title>The executive chef's loop</title>
-<desc>The executive chef in a loop. 1: say what done is. Then for each slice: 2, split and open cooks; 3, taste each plate; 4, land what passed and push main. On the side, 5: a line check every 30 to 60 minutes. Underneath, 6: a trail row per decision. At the end, 7: stop at your gate and report.</desc>
+<desc>The executive chef in a loop. 1: say what done is. Then for each slice: 2, split and open cooks; 3, the gates and a reviewing cook check each hand-in; 4, land what passed on local main. On the side, 5: a line check at least every 30 minutes. Underneath, 6: a trail row per decision. When the work is done, 7: report to you.</desc>
 <style>
   .art-loop .fine { stroke-width: 1.2px; }
 </style>
@@ -17,7 +17,7 @@
 
 <!-- 2, 3 and 4, round the loop -->
 <g class="label"><rect class="tag ln f-paper" x="236" y="62" width="168" height="28"/><text class="lbl" x="320" y="81" text-anchor="middle">2 Split, open cooks</text></g>
-<g class="label"><rect class="tag ln f-check" x="14" y="300" width="178" height="28"/><text class="lbl on" x="103" y="319" text-anchor="middle">3 Taste every plate</text></g>
+<g class="label"><rect class="tag ln f-check" x="14" y="300" width="178" height="28"/><text class="lbl on" x="103" y="319" text-anchor="middle">3 Gates and review</text></g>
 <g class="label"><rect class="tag ln f-paper" x="430" y="300" width="164" height="28"/><text class="lbl" x="512" y="319" text-anchor="middle">4 Land what passed</text></g>
 <g class="wob">
   <path class="edge" d="M234,84 C160,110 110,200 106,292"/>
@@ -56,7 +56,7 @@
   <path class="ln fine" d="M580,36 L580,39 M600,56 L597,56 M580,76 L580,73 M560,56 L563,56"/>
 </g>
 <text class="lbl" x="580" y="104" text-anchor="middle">5 Line check</text>
-<text class="hand" x="630" y="128" text-anchor="end">every 30 to 60 min</text>
+<text class="hand" x="630" y="128" text-anchor="end">at least every 30 min</text>
 
 <!-- 6: a trail row for every decision -->
 <g class="wob">
@@ -71,8 +71,8 @@
   <path class="edge" d="M506,332 C502,362 484,386 466,402"/>
   <path class="head" d="M466,390 L465,403 L478,400"/>
 </g>
-<text class="hand" x="484" y="372" text-anchor="end">order done</text>
-<g class="label"><rect class="tag ln f-chef" x="330" y="406" width="176" height="28"/><text class="lbl on" x="418" y="425" text-anchor="middle">7 Stop at your gate</text></g>
+<text class="hand" x="484" y="372" text-anchor="end">work done</text>
+<g class="label"><rect class="tag ln f-chef" x="330" y="406" width="176" height="28"/><text class="lbl on" x="418" y="425" text-anchor="middle">7 Report to you</text></g>
 <g class="wob" transform="translate(572,398) scale(.55)">
   <path class="ln f-chef" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
   <path class="on-ln" d="M-10,31 L0,40 L10,31"/>

@@ -8,7 +8,7 @@
 // `derive`, and keeps only what `tile`, `badge` and `record` return.
 //
 // Requirement: OVERVIEW-1 The Overview puts what needs the chef first
-// The Overview SHALL show every other enabled module. "Needs you now" MUST list each module whose tile
+// The Overview SHALL show every other enabled module. "Needs executive chef" MUST list each module whose tile
 // is `bad` first, then each with a badge showing or a `warn` tile, each group in the kitchen's sidebar
 // order. A module whose tile has no `metric` MUST still show, as a compact tile. A sibling whose
 // `derive` throws MUST show as failed, naming the module. A kitchen where nothing needs the chef
@@ -27,7 +27,9 @@ import type { Board } from "../board";
 import type { Card } from "../../core/cards";
 import { deferredMenuCardIds, menuNeedsApproval } from "../board/menu-lane";
 import type { WorkMenu } from "../board/work-items";
+import { boardProgress, type BoardProgress } from "../board/progress-snapshot";
 import type { Health } from "../health";
+import type { KitchenActivityData } from "./kitchen-activity";
 
 type Good = "up" | "down";
 type PartTone = "ok" | "warn" | "bad" | "idle";
@@ -39,7 +41,7 @@ export type Kpi = { id: string; label: string; value: number | string; unit?: st
 export type Activity = { id: string; commits: Point[] };
 export type Agents = { id: string; parts: { label: string; value: number; tone: PartTone }[] };
 export type Decision = { id: string; label: string; card: Card; run?: VerificationRuns[string] };
-export type Overview = { needs: Row[]; kpis: Kpi[]; activity: Activity | null; agents: Agents | null; rest: Row[]; decisions?: Decision[]; menus?: WorkMenu[]; health?: Health };
+export type Overview = { needs: Row[]; kpis: Kpi[]; activity: Activity | null; agents: Agents | null; rest: Row[]; decisions?: Decision[]; menus?: WorkMenu[]; health?: Health; progress?: BoardProgress; kitchen?: KitchenActivityData };
 
 /** Numbers the Overview knows to look for in siblings' `record`, by history key. A kitchen may pass its own. */
 export type Options = {
@@ -62,7 +64,7 @@ export const DEFAULTS: Options = {
   agents: [
     { key: "agents.working", label: "Working", tone: "ok" },
     { key: "agents.idle", label: "Idle", tone: "idle" },
-    { key: "agents.needsYou", label: "Needs you", tone: "warn" },
+    { key: "agents.needsYou", label: "Needs executive chef", tone: "warn" },
     { key: "agents.stuck", label: "Stuck", tone: "bad" },
     { key: "agents.failed", label: "Failed", tone: "bad" },
   ],
@@ -126,6 +128,8 @@ export function overview(modules: readonly AnyModule[], options: Options = DEFAU
       let decisions: Decision[] | undefined;
       let menus: WorkMenu[] | undefined;
       let health: Health | undefined;
+      let progress: BoardProgress | undefined;
+      let kitchen: KitchenActivityData | undefined;
       const rows = siblings.map((m): Row => {
         const own: Record<string, unknown> = {};
         for (const name of Object.keys(m.sources)) own[name] = all[`${m.id}${SEP}${name}`];
@@ -136,6 +140,15 @@ export function overview(modules: readonly AnyModule[], options: Options = DEFAU
           if (m.id === "health") health = section as Health;
           if (m.id === "board") {
             const board = section as Board;
+            progress = boardProgress(board);
+            if (board.line) {
+              const { cooks, plates } = board.line;
+              const names = new Set(cooks.ok ? cooks.value.map(cook => cook.name) : []);
+              if (plates.ok) for (const plate of plates.value) names.add(plate.slice);
+              const slices = names.size ? (board.menus ?? []).flatMap(menu => menu.cards.flatMap(card =>
+                card.slices.filter(slice => names.has(slice.id)).map(slice => ({ ...slice, card: card.title })))) : [];
+              kitchen = { ...board.line, at: board.at, slices };
+            }
             if (board.ok) {
               const deferred = deferredMenuCardIds(board.menus ?? []);
               menus = board.menus?.filter(menuNeedsApproval);
@@ -165,7 +178,7 @@ export function overview(modules: readonly AnyModule[], options: Options = DEFAU
       const parts = options.agents.filter((p) => p.key in live).map((p) => ({ label: p.label, value: live[p.key]!, tone: p.tone }));
       const commits = daily(history[options.commits], now, live[options.commits]);
       return {
-        decisions, menus, health,
+        decisions, menus, health, progress, kitchen,
         // Array.prototype.sort is stable, so each group keeps the sidebar order.
         needs: rows.filter((r) => r.rank < 2).sort((a, b) => a.rank - b.rank),
         kpis,
@@ -179,7 +192,7 @@ export function overview(modules: readonly AnyModule[], options: Options = DEFAU
       if (!siblings.length) return [["missing", "dash.config.ts lists no module besides overview"]];
       const said = (r: Row) => (r.tile ? `${r.tile.label}: ${r.tile.value}` : "no tile");
       return [
-        ...(s.needs.length ? s.needs.map((r) => ["needs you", r.title, said(r), shows(r.badge) ? String(r.badge) : ""]) : [["calm", "nothing needs you now"]]),
+        ...(s.needs.length ? s.needs.map((r) => ["needs executive chef", r.title, said(r), shows(r.badge) ? String(r.badge) : ""]) : [["calm", "nothing needs the executive chef"]]),
         ...s.kpis.map((k) => ["number", k.label, `${k.value}${k.unit ?? ""}`]),
         ...(s.agents ? [["agents", s.agents.parts.map((p) => `${p.value} ${p.label.toLowerCase()}`).join(", ")]] : []),
         ...(s.activity?.commits.length ? [["commits a day", s.activity.commits.map((p) => p.v).join(" ")]] : []),

@@ -3,7 +3,7 @@
      binder every agent reads; under it the orchestrator, a purple frame; inside the frame three
      agent harnesses, each a box with one cook in it. Drawn before the two setups. -->
 <title>Three layers under every kitchen</title>
-<desc>Three layers. On top, the kitchen: jstack's files in your repo, a binder every agent reads. Under it, the orchestrator, such as nodeterm or Grok Bot, which opens, wakes and shows each agent. Inside it, three agent harnesses, Claude Code, Codex and omp, each running a cook. Swap either layer and the kitchen stays the same.</desc>
+<desc>Three layers. On top, the kitchen: jstack's files in your repo, a binder every agent reads. Under it, Dog Pen, which opens, wakes and shows each agent. Inside it, three terminal coding agents, Chipwarden, Chiperus and Chipolata, each wrapping a model.</desc>
 <style>
   .art-layers .fine { stroke-width: 1.2px; }
 </style>
@@ -12,7 +12,7 @@
 <g class="lift">
   <rect class="ln f-coord" x="24" y="146" width="592" height="238" rx="12"/>
 </g>
-<text class="lbl on" x="320" y="370" text-anchor="middle">Orchestrator: nodeterm or Grok Bot</text>
+<text class="lbl on" x="320" y="370" text-anchor="middle">Dog Pen</text>
 
 <!-- Three agent harnesses, a box each, one cook in each -->
 <g class="wob">
@@ -20,9 +20,9 @@
   <rect class="ln f-paper" x="232" y="166" width="176" height="180" rx="8"/>
   <rect class="ln f-paper" x="420" y="166" width="176" height="180" rx="8"/>
 </g>
-<text class="lbl" x="132" y="190" text-anchor="middle">Agent harness</text>
-<text class="lbl" x="320" y="190" text-anchor="middle">Agent harness</text>
-<text class="lbl" x="508" y="190" text-anchor="middle">Agent harness</text>
+<text class="lbl" x="132" y="190" text-anchor="middle">Coding agent</text>
+<text class="lbl" x="320" y="190" text-anchor="middle">Coding agent</text>
+<text class="lbl" x="508" y="190" text-anchor="middle">Coding agent</text>
 
 <g class="wob" transform="translate(132,262) scale(.8)">
   <path class="ln f-cook" d="M-34,64 C-34,40 -22,30 0,30 C22,30 34,40 34,64 Z"/>
@@ -51,9 +51,9 @@
   <path class="ln f-paper" d="M-15,-14 C-25,-16 -25,-32 -14,-32 C-11,-42 9,-42 12,-32 C24,-33 25,-16 15,-14 Z"/>
   <path class="ln f-paper" d="M-15,-9 L-15,-17 L15,-17 L15,-9 Z"/>
 </g>
-<g class="label"><rect class="tag ln f-paper" x="82" y="314" width="100" height="26"/><text class="lbl" x="132" y="332" text-anchor="middle">Claude Code</text></g>
-<g class="label"><rect class="tag ln f-paper" x="280" y="314" width="80" height="26"/><text class="lbl" x="320" y="332" text-anchor="middle">Codex</text></g>
-<g class="label"><rect class="tag ln f-paper" x="474" y="314" width="68" height="26"/><text class="lbl" x="508" y="332" text-anchor="middle">omp</text></g>
+<g class="label"><rect class="tag ln f-paper" x="76" y="314" width="112" height="26"/><text class="lbl" x="132" y="332" text-anchor="middle">Chipwarden</text></g>
+<g class="label"><rect class="tag ln f-paper" x="280" y="314" width="80" height="26"/><text class="lbl" x="320" y="332" text-anchor="middle">Chiperus</text></g>
+<g class="label"><rect class="tag ln f-paper" x="462" y="314" width="92" height="26"/><text class="lbl" x="508" y="332" text-anchor="middle">Chipolata</text></g>
 
 <!-- The kitchen's files, on top: one open ring binder -->
 <g class="lift" transform="translate(0,-364)">
@@ -64,7 +64,7 @@
   <path class="ln" d="M314,392 C314,386 326,386 326,392 M314,404 C314,398 326,398 326,404 M314,416 C314,410 326,410 326,416"/>
 </g>
 <text class="hand" x="244" y="44" text-anchor="end">rules, skills,</text>
-<text class="hand" x="396" y="44">gates, tastings</text>
+<text class="hand" x="396" y="44">gates, checks</text>
 <g class="label"><rect class="tag ln f-knife" x="176" y="72" width="288" height="28"/><text class="lbl on" x="320" y="91" text-anchor="middle">The kitchen: jstack's files</text></g>
 
 <!-- every agent reads them -->

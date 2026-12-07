@@ -1,6 +1,6 @@
 # The kitchen display's speed budgets
 
-`dash check` holds these budgets in each kitchen's Gates tasting, on the kitchen's real data, and a miss fails the check. The baseline is makersketch's dashboard, measured on 30 November 2026 by `jstack/dashboard/baseline/measure.mjs` into `baseline/baseline.json`. The machine was busy with other agents (load average 35), so its times read high.
+`dash check` holds these budgets in each kitchen's Gates lane, on the kitchen's real data, and a miss fails the check. The baseline is makersketch's dashboard, measured on 30 November 2026 by `jstack/dashboard/baseline/measure.mjs` into `baseline/baseline.json`. The machine was busy with other agents (load average 35), so its times read high.
 
 | Measure | Budget | Baseline |
 |---|---|---|

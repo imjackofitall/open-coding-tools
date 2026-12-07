@@ -2,7 +2,7 @@
 <!-- After, the second of two on the home page: you sit still while three kitchens cook on their
      own and a plate arrives already tasted. cats.svg is the before. -->
 <title>Zen while your kitchens work</title>
-<desc>You sit cross-legged, eyes closed, with a cup of tea, and nothing needs you. Behind you three kitchens, mstack, psstack and the next one, cook on their own, and a plate arrives beside you already tasted.</desc>
+<desc>You sit cross-legged, eyes closed, with a cup of tea, and nothing needs you. Behind you three kitchens, mstack, psstack and the next one, cook on their own, and a plate arrives beside you already reviewed.</desc>
 
 <!-- Three stoves, cooking -->
 <g class="wob" transform="translate(110,100) scale(.7)">
@@ -82,5 +82,5 @@
   <path class="ln f-metal" d="M408,277 C408,250 452,250 452,277 Z"/>
   <circle class="ln f-paper" cx="430" cy="251" r="3"/>
 </g>
-<g class="label"><rect class="tag ln f-check" x="398" y="294" width="64" height="24"/><text class="lbl on" x="430" y="311" text-anchor="middle">tasted</text></g>
+<g class="label"><rect class="tag ln f-check" x="388" y="294" width="84" height="24"/><text class="lbl on" x="430" y="311" text-anchor="middle">reviewed</text></g>
 </svg>

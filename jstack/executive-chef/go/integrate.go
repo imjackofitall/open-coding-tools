@@ -375,6 +375,10 @@ func integrationReceiptLog(root string, rows []integrationReceipt, card, item, c
 }
 
 func integrate(args []string) int {
+	return integrateWithFence(args, installedLegacyLanding)
+}
+
+func integrateWithFence(args []string, fence func(root, slice string) (string, error)) int {
 	a, ok := integrationParse(args)
 	if !ok {
 		return 2
@@ -394,6 +398,17 @@ func integrate(args []string) int {
 	if err != nil {
 		return stop(2, "no-kitchen", err.Error(), "run from the kitchen", nil)
 	}
+	var cfg kitchenConfig
+	if !a.dryRun {
+		refusal, err := fence(root, a.slice)
+		if err != nil {
+			refusal = "Legacy landing cannot prove an unmanaged destination from the host inventory: " + err.Error()
+		}
+		if refusal != "" {
+			return stop(3, "managed-destination", refusal, "check the host destination registration", nil)
+		}
+		cfg = config(root)
+	}
 	sliceStation := func() (stationInfo, bool) {
 		for _, s := range stationList(root, a.slice) {
 			if s.Slice == a.slice {
@@ -407,7 +422,9 @@ func integrate(args []string) int {
 		return stop(2, "no-station", "there is no station "+a.slice, "jstack station list", nil)
 	}
 	dir := filepath.Join(root, s.Path)
-	cfg := config(root)
+	if a.dryRun {
+		cfg = config(root)
+	}
 	command := cfg.tests
 	trail := a.trail
 	if !a.trailSet {

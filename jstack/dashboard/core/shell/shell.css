@@ -44,7 +44,7 @@
 .dash .tabs .stack-toggle { margin-top: .35rem; background: none; }
 .dash .tabs .stack-toggle > svg:last-child { margin-inline-start: auto; }
 .dash #stack-tools { margin-inline-start: .6rem; }
-:root .dash .tabs :is(a[aria-current], .stack-toggle[aria-expanded="true"]) { background: color-mix(in srgb, var(--axisZ) 14%, var(--panel)); border-color: var(--dash-seam); font-weight: 750; }
+:root .dash .tabs :is(a[aria-current], .stack-toggle[aria-expanded="true"]) { background: color-mix(in srgb, var(--axisZ) 14%, var(--panel)); color: var(--primary); border-color: var(--dash-seam); font-weight: 750; }
 :root .dash .tabs a[aria-current]::after { display: none; }
 .dash .tabs .ico { flex: none; }
 .dash .tabs .name { flex: 1; min-width: 0; }

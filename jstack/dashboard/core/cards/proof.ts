@@ -111,6 +111,8 @@ export function isOwner(root: string, seed: string): boolean {
 const said = (what: string, rel: string, old: string, next: string) => Buffer.from(`${what}\0${rel}\0${old}\0${next}`);
 
 export const macOf = (key: Buffer, rel: string, old: string, next: string) => createHmac("sha256", key).update(said("card-write", rel, old, next)).digest("hex");
+export const cardWriteLine = (key: Buffer, rel: string, old: string, next: string) =>
+  `Card-Write: ${old} ${next} ${macOf(key, rel, old, next)} ${rel}`;
 export const chefMacOf = (key: Buffer, rel: string, old: string, next: string) => createHmac("sha256", key).update(said("card-chef", rel, old, next)).digest("hex");
 
 export function signOwner(seed: string, rel: string, old: string, next: string): string {
@@ -187,7 +189,7 @@ export async function commitCard(
     const next = git(root, ["hash-object", "--", rel]).stdout.trim();
     const head = git(root, ["rev-parse", "--verify", "-q", `HEAD:${rel}`]);
     const old = head.status === 0 ? head.stdout.trim() : "0".repeat(next.length);
-    lines.push(`Card-Write: ${old} ${next} ${macOf(key, rel, old, next)} ${rel}`);
+    lines.push(cardWriteLine(key, rel, old, next));
     if (sign.owner) lines.push(`Card-Owner: ${old} ${next} ${signOwner(sign.owner, rel, old, next)} ${rel}`);
     if (chef) lines.push(`Card-Chef: ${old} ${next} ${chefMacOf(chef, rel, old, next)} ${rel}`);
   }
