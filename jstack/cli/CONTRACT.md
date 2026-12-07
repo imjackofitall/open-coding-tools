@@ -123,10 +123,12 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   `kitchen/` in a kitchen), so they need the display's dependencies installed (`bun install --frozen-lockfile`); without them a
   verb exits 2 with `no-card-library`. `--kitchen` defaults to the current folder; in a station, the same folder
   in the main checkout, where the git-ignored cards are (CARD-8).
-  - `card list [--ready]`: `data.cards`, each with `id`, `title`, `area`, `status`, `owner`, `agent`, `size`,
+  - `card list [--ready] [--owner <account>]`: `data.cards`, each with `id`, `title`, `area`, `status`, `owner`, `agent`, `size`,
     optional `kind` and `approvedAt`,
     `priority`, `updated`, `path` and `acceptance` (`items`, `claimed`, `verified` counts). It exits 1 naming a
-    card it cannot read, and lists the rest.
+    card it cannot read, and lists the rest. In a bound kitchen it lists the plans branch's cards, each with its
+    `version` (the blob), as the display shows them, and needs `--owner`: the Keychain account whose
+    `jstack dash owner` key is the kitchen's owner key. Without it, or with another key, it exits 3.
   - `card show <id>`: the whole card, its `body` and `path`.
   - `card lint [<id>]`: reads one card or the whole board and reports authoring gaps in active agent Ideas.
     It checks the brief, slices, priority, size and structured checks, and the Issue and Proposed fix of Bug
@@ -246,17 +248,28 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   Missing input exits 2: `not-a-repo`, `no-kitchen-config`, `no-commit-config`, `bad-config`, `no-toml-reader`,
   `no-status`, `no-history`, `bad-plan` (a FILE that is not a plan).
 - `integrate <slice>` runs the landing checks, including independent review, and lands locally: it pushes nothing
-  and makes no network call. `--push FILE` takes one chef envelope from `jstack sign push` (verb `integrate push`,
-  destination `unbound`, request `{remote, ref, commit, submodules}`). Before anything changes integrate checks it
-  against `.git/jstack/owner.pub` and the clock, that `remote` and `ref` are main's remote and `refs/heads/main`,
-  and that the landing fast-forwards main to exactly `commit`; anything else refuses (exit 3, `push-unsigned`,
-  `push-signature`, `push-remote`, `push-commit`, `push-submodule`) and lands nothing. After landing it runs
-  `git push REMOTE COMMIT:REF` and the same for each submodule the request names, and reports `push`
-  (`pushed`, `remote`, `ref`, `commit`, `operation`, `submodules`, `recordsLocal`); a records commit it makes after
-  landing stays local. A failed push is an issue, never retried. In a bound kitchen (binding `live` or `revoked`)
-  integrate refuses (exit 3, `bound` or `revoked`) before any effect, naming `land`, which jstack level 3 brings.
+  and makes no network call. It writes the in-repo board's trail and records, so it holds the main checkout's old
+  source lock shared from its binding check to its last effect, and a `switching` binding refuses it (exit 3,
+  `cutover`). `--push FILE` takes one chef envelope from `jstack sign push` (verb `integrate push`, destination
+  `unbound.<first 16 hex of this checkout's code identity>`, request `{remote, url, ref, commit, submodules}`, each
+  submodule `{path, remote, url, ref, commit}`). Before anything changes integrate checks it against
+  `.git/jstack/owner.pub` and the clock, that the destination is this checkout's, that `remote` and `ref` are main's
+  remote and `refs/heads/main`, that the remote's push URLs are exactly the one signed `url`, and that the landing
+  fast-forwards main to exactly `commit`; anything else refuses (exit 3, `push-unsigned`, `push-signature`,
+  `push-remote`, `push-commit`, `push-submodule`) and lands nothing. After landing it makes the push's own
+  operation record durable in `.git/jstack/operations/` (keyed `<destination>/chef/<operation>`, holding the envelope,
+  state `started`), runs `git push --no-follow-tags --no-recurse-submodules URL COMMIT:REF` for each submodule the
+  request names and then main, reads the remote's ref back and records `pushed` or `interrupted`. It reports `push`
+  (`pushed`, `remote`, `url`, `ref`, `commit`, `operation`, `submodules`, `recordsLocal`); a records commit it makes
+  after landing stays local. A failed push is an issue, never retried. A repeat with the same operation answers from
+  its record (`id`, `envelope`, `state`, `remoteRef`) and lands and pushes nothing: exit 0 when `pushed`, exit 1
+  `push-interrupted` otherwise; a record left `started` is settled once by reading the remote's ref. Another envelope
+  under a recorded operation refuses (`push-conflict`). In a bound kitchen (binding `live` or `revoked`) integrate
+  refuses (exit 3, `bound` or `revoked`) before any effect, naming `land`, which jstack level 3 brings.
 - `jstack sign push --remote R --ref REF --commit SHA [--submodule PATH=REMOTE:REF:SHA ...] --operation ID
-  --owner ACCOUNT [--out FILE]` signs that envelope with the chef's Keychain key and writes it to FILE or stdout.
+  --owner ACCOUNT [--out FILE]` works out the destination from the checkout and each remote's one push URL
+  (`git remote get-url --push --all`; a remote with more or fewer refuses), prints the request to stderr, signs that
+  envelope with the chef's Keychain key and writes it to FILE or stdout.
 - The chef's signed writes. Each is one chef envelope, `{operation, destination, verb, request, time}`, run as one
   operation keyed `<destination>/chef/<ID>` (`specifications/jstack/api-contract.md`, "Protected writes"). Each runs
   from the installed launcher (`launcher` otherwise) in the kitchen's main checkout (`station` in a station or linked
@@ -286,8 +299,13 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     refuses `level`, naming jstack level 4, and changes nothing.
   - `destinations set [--code ROOT=refs/heads/B ...] [--plans ROOT=refs/heads/B ...]`: destination `account`,
     request `{destinations}`, each `{kind, root, branch, identity}` in the order given. It replaces the whole of
-    `managed-destinations.json`. `result` is `{destinations}`. It refuses `bad-destination`.
+    `managed-destinations.json`. `result` is `{destinations}`. It refuses `bad-destination`, and `not-owner` unless the
+    checkout's owner key is the owner key of every checkout in the current list and the new one.
   - `events reset`: request `{}`. It starts the kitchen's event log at its next epoch; `result` is `{epoch}`.
+  - `lookup --operation ID [--in kitchen|account]`: request `{operation}`, signed with the chef's key, for one of the
+    chef's operations in the kitchen's records or, with `--in account`, the owner account's. It first recovers any
+    stopped operation it can, then answers `{state, id, receipt, outcome, fenced}`, `state` one of `unknown`, `open`,
+    `accepted`, `answered` and `fenced`. A key nothing has is fenced, so a request for it then refuses `fenced`.
   - `hooks --kitchen DIR --runtime git --operation ID (--owner ACCOUNT | --signed FILE)` in a `live` kitchen: verb
     `hooks git`, request `{hooks_path}`. It records what it replaces in the adoption journal and keeps the replaced
     path in `jstack.hooks.chain`, then sets `core.hooksPath`, its commit point. `result` is `{runtime, hooks_path,
@@ -314,7 +332,10 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   plans lock. Each refuses `foreign-commit` while the branch tip is a commit the writer did not make, naming it, until
   `plans adopt` accepts it; `bad-plans-path` for a path outside the namespace, ignored, a symbolic link or not a
   regular file; and `unsaved` for a path with unsaved changes in the plans checkout. Their commit carries
-  `Plans-Operation: <broker-wide ID>` and `Plans-Namespace: <namespace>`, and `result` is `{commit, branch}`.
+  `Plans-Operation: <broker-wide ID>` and `Plans-Namespace: <namespace>`. The branch's compare-and-swap is the commit
+  point; then the ref and its reflog are synced, the writer's tip recorded, and the plans checkout brought up to date
+  path by path. A touched path someone edited meanwhile is left as it is. `result` is `{commit, branch, left}`, `left`
+  naming each such path. Any later Plans writer call first finishes a call stopped part way.
   - `plans write --signed FILE|- [--json]`: verb `plans write`, request `{mutations}`, from the kitchen display or a
     signed file. Only a `live` binding takes it (`not-live`). Each mutation is one of
     `{kind: "card", card: ID, version: BLOB, by: NAME, actions: [ACTION, ...]}`, the display's actions on one card in
@@ -332,8 +353,11 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     repository's tip or a commit on the integration ref that tracks `.plans/`, into the namespace with `cutover.json`,
     while the binding is `pending` or `switching`; it refuses `source-unsaved`, `station-lease`, `todos-in-plans`,
     `namespace-in-use`, `bad-revision` and `bad-card`. `fence` takes the old source lock alone, waiting for every old
-    writer, and records the binding `switching` (`not-copied` without this revision's copy). `live` refuses
-    `source-moved` while the old board differs from the copy, leaving the binding `switching`, and otherwise makes it
+    writer, then the plans lock, and records the binding `switching`. It refuses `not-copied` unless the branch, at the
+    writer's tip, holds exactly this revision's copy: `cutover.json` naming this old board and revision, each of its
+    files at its row's path, and nothing else. `live` refuses
+    `source-moved` while the old board differs from the copy, or no commit after the revision removes a tracked
+    `.plans/` whole, leaving the binding `switching`, and otherwise makes it
     `live` with the old source retired; at jstack level 1 only a `fixture` binding (`level` otherwise).
 - `bash jstack/test.sh [--at REF]` runs the installed `go-core test` gate. `--at` runs that commit's own
   test script in a detached checkout. `integrate` uses the same installed Core binary.

@@ -101,7 +101,8 @@ func chefInitImageExec(place chefPlace, grants string, owner uint32, program str
 		return chefCLIFailed(a.verb, err)
 	}
 	id := chefInitRecorded(place, b.Binding.Kitchen, a.verb, a.operation)
-	if id == "" {
+	fresh := id == ""
+	if fresh {
 		if id, err = initNewInstallation(); err != nil {
 			return chefCLIFailed(a.verb, err)
 		}
@@ -125,7 +126,20 @@ func chefInitImageExec(place chefPlace, grants string, owner uint32, program str
 		return chefCLIFailed(a.verb, err)
 	}
 	defer lock.Close()
-	return chefCLIAnswer(code, a, place.initImage(b, grants, append(grant, '\n')), wire, now)
+	// A new operation's approval is staged before the operation is recorded, so a recovery that finds the operation
+	// stranded before its commit point, run by any later chef call, has the owner's signature the record does not hold.
+	// A staged approval is no installation record, and one whose operation is refused is removed.
+	staged := initStagedGrant(grants, id)
+	if fresh {
+		if err := chefWriteFile(staged, append(grant, '\n')); err != nil {
+			return chefCLIFailed(a.verb, err)
+		}
+	}
+	env := chefCLIAnswer(code, a, place.initImage(b, grants, append(grant, '\n')), wire, now)
+	if reply, ok := env.Data.(opReply); fresh && ok && reply.Status == "refused" {
+		os.Remove(staged)
+	}
+	return env
 }
 
 func chefInitRemoveExec(place chefPlace, grants string, a chefCLIArgs, now time.Time, sign chefSignAll, stdin io.Reader, stderr io.Writer) envelope {
@@ -261,24 +275,33 @@ func (c chefPlace) initImageCheck(req initImageRequest, grant []byte, record str
 	return nil
 }
 
-// The commit point of jstack init --image: the exclusive create of the marker holding id, synced.
+// The commit point of jstack init --image: the marker appears holding the whole id or not at all. The id is written
+// to a temporary file and synced first, then linked into place, which fails if any marker is there, and the folder
+// is synced.
 func initCreateMarker(c initCheckout, id string) error {
 	repo, err := initBoundGit(c)
 	if err != nil {
 		return err
 	}
-	defer repo.Close()
-	f, err := repo.OpenFile(initMarker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
-	if errors.Is(err, os.ErrExist) {
-		return errors.New("another approval's installation marker appeared meanwhile")
+	repo.Close()
+	// A temporary file left by a stop before its link is stale: every marker write holds the event log lock.
+	stale, _ := filepath.Glob(filepath.Join(c.Common, "."+initMarker+"-*"))
+	for _, file := range stale {
+		os.Remove(file)
 	}
+	tmp, err := os.CreateTemp(c.Common, "."+initMarker+"-*")
 	if err != nil {
 		return err
 	}
-	_, writeErr := fmt.Fprintln(f, id)
-	if err := errors.Join(writeErr, f.Chmod(0644), fullSync(f), f.Close()); err != nil {
-		// A marker never holds less than a whole ID, so a failed write takes its marker with it.
-		repo.Remove(initMarker)
+	defer os.Remove(tmp.Name())
+	_, writeErr := fmt.Fprintln(tmp, id)
+	if err := errors.Join(writeErr, tmp.Chmod(0644), fullSync(tmp), tmp.Close()); err != nil {
+		return err
+	}
+	crashPoint("init-marker")
+	if err := os.Link(tmp.Name(), filepath.Join(c.Common, initMarker)); errors.Is(err, os.ErrExist) {
+		return errors.New("another approval's installation marker appeared meanwhile")
+	} else if err != nil {
 		return err
 	}
 	return syncDir(c.Common)

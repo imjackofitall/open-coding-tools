@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -24,7 +25,52 @@ type chefPlace struct {
 }
 
 func (c chefPlace) kitchenRoute(verb, destination string) chefRoute {
-	return chefRoute{Verb: verb, Destination: destination, Records: opKitchenDir(c.code), Kitchen: &c.code}
+	return chefRoute{Verb: verb, Destination: destination, Records: opKitchenDir(c.code), Kitchen: &c.code, Stranded: c.stranded}
+}
+
+// The route of a stranded chef operation whose effects pass under the event log lock alone, built from its record so
+// any later chef call recovers it first. The Plans writer's routes recover under the plans lock instead
+// (plansWriter.locked), the cutover's switch under the old source lock, and Git hooks with its adoption journal, so
+// they are not here.
+func (c chefPlace) stranded(rec opRecord) (chefRoute, bool) {
+	b, err := bindingRead(c.code)
+	if err != nil {
+		return chefRoute{}, false
+	}
+	grants := filepath.Join(c.account, "grants")
+	var r chefRoute
+	switch {
+	case rec.Route == "binding sign":
+		var req bindingRequest
+		json.Unmarshal(rec.Request, &req)
+		r = c.bindingSign(req.Namespace)
+	case b == nil:
+		return chefRoute{}, false
+	case rec.Route == "binding scope":
+		r = c.bindingScope(b)
+	case rec.Route == "binding revoke":
+		r = c.bindingRevoke(b)
+	case rec.Route == "approve spec":
+		r = c.approveSpec(b)
+	case rec.Route == "events reset":
+		r = c.eventsReset(b)
+	case rec.Route == "init image":
+		// Before its commit point it needs the owner-signed approval, which the record does not hold; once staged, the
+		// staged copy is it. Not staged yet and not marked, it is left for its repeat, which signs the approval again.
+		var req initImageRequest
+		json.Unmarshal(rec.Request, &req)
+		staged, err := os.ReadFile(initStagedGrant(grants, req.Installation))
+		if _, marked := os.Stat(filepath.Join(c.code.Common, initMarker)); err != nil && marked != nil {
+			return chefRoute{}, false
+		}
+		r = c.initImage(b, grants, staged)
+	case rec.Route == "init remove":
+		r = c.initRemove(b, grants)
+	default:
+		return chefRoute{}, false
+	}
+	r.Stranded = nil
+	return r, r.Destination == rec.Destination
 }
 
 // The binding's state after an operation, as each binding verb answers it.
@@ -254,6 +300,14 @@ func specRequirements(ctx context.Context, code initCheckout, ref, spec, revisio
 // jstack destinations set: the whole list of protected checkouts in the owner account.
 func (c chefPlace) destinationsSet() chefRoute {
 	r := chefRoute{Verb: "destinations set", Destination: opAccount, Records: filepath.Join(c.account, "operations")}
+	r.Stranded = func(rec opRecord) (chefRoute, bool) {
+		if rec.Route != "destinations set" {
+			return chefRoute{}, false
+		}
+		stranded := c.destinationsSet()
+		stranded.Stranded = nil
+		return stranded, true
+	}
 	file := filepath.Join(c.account, destinationsFile)
 	r.Result = func(rec opRecord) any {
 		var req destinationsSetRequest
@@ -269,6 +323,15 @@ func (c chefPlace) destinationsSet() chefRoute {
 		if err != nil {
 			return chefPrepared{}, err
 		}
+		if !committed {
+			current, err := destinationsRead(c.account)
+			if err != nil {
+				return chefPrepared{}, err
+			}
+			if err := c.ownsAll(append(current, rows...)); err != nil {
+				return chefPrepared{}, err
+			}
+		}
 		data, err := destinationsBytes(rows)
 		if err != nil {
 			return chefPrepared{}, err
@@ -278,6 +341,23 @@ func (c chefPlace) destinationsSet() chefRoute {
 		return chefPrepared{Effects: []chefEffect{chefFileEffect(file+".initialised", []byte{}), chefFileEffect(file, data)}, Commit: 1}, nil
 	}
 	return r
+}
+
+// The chef may set the list only when its key, the owner key of the checkout it runs in, is the owner key of every
+// checkout the list names now or will name: a key that owns one checkout does not grant authority over another's.
+func (c chefPlace) ownsAll(rows []destinationRow) error {
+	mine, err := os.ReadFile(filepath.Join(c.code.Common, "jstack", "owner.pub"))
+	if err != nil {
+		return refuse("not-owner", "This checkout has no owner key", "Provision the owner key first.")
+	}
+	for _, row := range rows {
+		theirs, err := os.ReadFile(filepath.Join(row.Common, "jstack", "owner.pub"))
+		if err != nil || strings.TrimSpace(string(theirs)) != strings.TrimSpace(string(mine)) {
+			return refuse("not-owner", row.Root+" is not owned by this checkout's owner key",
+				"Run jstack destinations set from a checkout whose owner key owns every checkout in the old and new lists.")
+		}
+	}
+	return nil
 }
 
 // jstack events reset: a new epoch for the kitchen's event log, its old events kept aside. The new epoch follows from

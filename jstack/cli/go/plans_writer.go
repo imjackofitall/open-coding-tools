@@ -68,9 +68,10 @@ func installedPlansApply(host initHost) func(context.Context, []byte) ([]byte, e
 }
 
 // The plans of a kitchen whose binding names them, with the plans lock held and the journal open, its unconfirmed
-// commit finished and its recorded tip recovered. The binding is read without being resolved: a route's own
-// preparation checks its authority, so a recovery past a commit point still finishes after a revocation.
-func (w plansWriter) locked(fn func(b *bindingFile, plans initCheckout, journal *os.Root) (opReply, error)) (opReply, error) {
+// commit finished, and every stranded Plans writer operation recovered first, so a call never starts at a tip an
+// earlier call moved but did not record. The binding is read without being resolved: a route's own preparation
+// checks its authority, so a recovery past a commit point still finishes after a revocation.
+func (w plansWriter) locked(now time.Time, fn func(b *bindingFile, plans initCheckout, journal *os.Root) (opReply, error)) (opReply, error) {
 	b, err := bindingRead(w.place.code)
 	if err != nil {
 		return opReply{}, refuse("bad-binding", err.Error(), "Sign the binding again with jstack binding sign.")
@@ -92,7 +93,38 @@ func (w plansWriter) locked(fn func(b *bindingFile, plans initCheckout, journal 
 		return opReply{}, err
 	}
 	defer journal.Close()
+	log, err := eventLockOpen(w.place.code)
+	if err != nil {
+		return opReply{}, err
+	}
+	probe := chefRoute{Records: opKitchenDir(w.place.code), Stranded: func(rec opRecord) (chefRoute, bool) { return w.plansRoute(rec, b, plans, journal) }}
+	err = chefRecoverStranded(probe, log, now)
+	log.Close()
+	if err != nil {
+		return opReply{}, err
+	}
 	return fn(b, plans, journal)
+}
+
+// The route of a stranded Plans writer operation, built from its record under the plans lock.
+func (w plansWriter) plansRoute(rec opRecord, b *bindingFile, plans initCheckout, journal *os.Root) (chefRoute, bool) {
+	var r chefRoute
+	switch rec.Route {
+	case "plans write":
+		r = w.writeRoute(b, plans, journal)
+	case "plans adopt":
+		r = w.adoptRoute(b, plans, journal)
+	case "plans cutover":
+		var req cutoverRequest
+		if json.Unmarshal(rec.Request, &req) != nil || req.Step != "copy" {
+			return chefRoute{}, false
+		}
+		r = w.copyRoute(b, plans, journal, req)
+	default:
+		return chefRoute{}, false
+	}
+	r.Stranded = nil
+	return r, r.Destination == rec.Destination
 }
 
 // jstack plans write: the chef's signed typed call, from the CLI or the kitchen display.
@@ -101,32 +133,65 @@ func (w plansWriter) write(signed []byte, now time.Time) (opReply, error) {
 	if err != nil {
 		return opReply{}, err
 	}
-	return w.locked(func(b *bindingFile, plans initCheckout, journal *os.Root) (opReply, error) {
-		route := w.commitRoute("plans write", b, plans, journal, func(e chefEnvelopeSigned, tip string) ([]plansFile, error) {
-			current, err := kitchenResolve(w.place.ctx, w.place.code, w.place.account)
-			if err != nil {
-				return nil, err
-			}
-			if current.State != bindingLive {
-				return nil, refuse("not-live", "The binding is "+current.State+": only its cutover's copy writes the plans until it is live",
-					"Finish the cutover with jstack plans cutover.")
-			}
-			return w.cards(e, plans, current, tip)
-		})
-		return chefRun(route, signed, e, now)
+	return w.locked(now, func(b *bindingFile, plans initCheckout, journal *os.Root) (opReply, error) {
+		return chefRun(w.writeRoute(b, plans, journal), signed, e, now)
+	})
+}
+
+func (w plansWriter) writeRoute(b *bindingFile, plans initCheckout, journal *os.Root) chefRoute {
+	return w.commitRoute("plans write", b, plans, journal, func(e chefEnvelopeSigned, tip string) ([]plansFile, error) {
+		current, err := kitchenResolve(w.place.ctx, w.place.code, w.place.account)
+		if err != nil {
+			return nil, err
+		}
+		if current.State != bindingLive {
+			return nil, refuse("not-live", "The binding is "+current.State+": only its cutover's copy writes the plans until it is live",
+				"Finish the cutover with jstack plans cutover.")
+		}
+		return w.cards(e, plans, current, tip)
 	})
 }
 
 // The route of one plans commit. build checks the call's authority and works out its files at the tip; the route
-// checks the writer's tip and every path, and prepares the commit. A recovery that finds the commit not on the branch
-// prepares it again at the current tip from the stored request.
+// checks the writer's tip and every path, and prepares the commit. Its effects, in order:
+//
+//	commit   the compare-and-swap of the plans branch, the commit point, with the call's events
+//	sync     the ref and its reflog synced, so a power cut cannot take the commit back
+//	tip      the writer's recorded tip, so the next call does not take its own commit for a foreign one
+//	view     each touched path of the checkout, one effect each: a path holding its content before is brought up to
+//	         date, and any other content is someone else's edit, left as it is and named in the reply
+//
+// A recovery past the commit point builds the same effects from the record, so it never prepares again at a tip the
+// commit moved. One before it prepares again at the current tip from the stored request.
 func (w plansWriter) commitRoute(verb string, b *bindingFile, plans initCheckout, journal *os.Root,
 	build func(e chefEnvelopeSigned, tip string) ([]plansFile, error)) chefRoute {
 	ctx, ref := w.place.ctx, b.Binding.PlansBranch
 	r := w.place.kitchenRoute(verb, b.Binding.Kitchen)
 	r.Redo = true
-	r.Result = func(rec opRecord) any { return map[string]string{"commit": rec.Effects[0].After, "branch": ref} }
+	r.Result = func(rec opRecord) any {
+		var left []string
+		for _, eff := range rec.Effects {
+			if eff.Kind == "view" {
+				if got, _ := plansViewBlob(ctx, eff.Target); got != eff.After {
+					left = append(left, plansViewPath(eff.Target))
+				}
+			}
+		}
+		return map[string]any{"commit": rec.Effects[0].After, "branch": ref, "left": left}
+	}
 	r.Prepare = func(e chefEnvelopeSigned, signed json.RawMessage, committed bool) (chefPrepared, error) {
+		id := operationKey(b.Binding.Kitchen, "chef", e.Operation)
+		if committed {
+			rec, err := opRead(r.Records, id)
+			if err != nil || rec == nil || len(rec.Effects) < 3 {
+				return chefPrepared{}, fmt.Errorf("operation %s has no recorded commit", id)
+			}
+			var views []opEffect
+			for _, eff := range rec.Effects[3:] {
+				views = append(views, eff)
+			}
+			return w.commitEffects(plans, ref, journal, rec.Effects[1].Before, rec.Effects[0].After, views), nil
+		}
 		tip, err := initLandingRefRead(ctx, plans, "rev-parse", "--verify", "-q", ref+"^{commit}")
 		if err != nil {
 			return chefPrepared{}, refuse("bad-plans", "The plans branch "+ref+" has no commit", "Make the plans branch's first commit.")
@@ -142,26 +207,106 @@ func (w plansWriter) commitRoute(verb string, b *bindingFile, plans initCheckout
 		if err := plansCheckPaths(ctx, plans, b.Binding.Namespace, tip, files); err != nil {
 			return chefPrepared{}, err
 		}
-		id := operationKey(b.Binding.Kitchen, "chef", e.Operation)
 		candidate, err := plansCommit(ctx, plans, tip, files, plansMessage(id, b.Binding.Namespace, files), time.Unix(e.Time, 0))
 		if err != nil {
 			return chefPrepared{}, err
 		}
-		effect := chefEffect{Target: plans.Root + "#" + ref, After: candidate,
-			State: func() (string, error) { return plansHolds(ctx, plans, ref, candidate) },
-			Do: func() error {
-				return initCommitProjectPublication(ctx, plans, ref, tip, candidate, journal, initCodeRefHold{})
-			},
-			Evidence: eventEvidence{Kind: "commit", Target: plans.Root, Name: ref, After: candidate}}
-		var events []event
+		var views []opEffect
+		for _, f := range files {
+			before, _ := initLandingRefRead(ctx, plans, "rev-parse", "--verify", "-q", tip+":"+f.Path)
+			after, _ := initLandingRefRead(ctx, plans, "rev-parse", "--verify", "-q", candidate+":"+f.Path)
+			views = append(views, opEffect{Kind: "view", Target: plans.Root + "#view#" + f.Path, Before: strings.TrimSpace(before), After: strings.TrimSpace(after)})
+		}
+		p := w.commitEffects(plans, ref, journal, tip, candidate, views)
 		for _, f := range files {
 			if f.Kind == "card" || f.Kind == "menu" {
-				events = append(events, event{Kind: f.Kind, Subject: f.Subject, Outcome: f.Outcome, Record: f.Path, Final: true})
+				p.Events = append(p.Events, event{Kind: f.Kind, Subject: f.Subject, Outcome: f.Outcome, Record: f.Path, Final: true})
 			}
 		}
-		return chefPrepared{Effects: []chefEffect{effect}, Events: events}, nil
+		return p, nil
 	}
 	return r
+}
+
+// The effects of one plans commit from tip to candidate, as commitRoute sets them out.
+func (w plansWriter) commitEffects(plans initCheckout, ref string, journal *os.Root, tip, candidate string, views []opEffect) chefPrepared {
+	ctx := w.place.ctx
+	tipRecord, _ := json.Marshal(initPlansWriterTip{ref, candidate})
+	tipFile := filepath.Join(journal.Name(), initWriterTip)
+	effects := []chefEffect{
+		{Target: plans.Root + "#" + ref, After: candidate,
+			State: func() (string, error) { return plansHolds(ctx, plans, ref, candidate) },
+			Do: func() error {
+				// The reflog message names the operation's commit, so a move by someone else to the same commit is told apart.
+				return initLandingRefGit(ctx, plans, "update-ref", "-m", "jstack plans "+candidate, ref, candidate, tip).Run()
+			},
+			Evidence: eventEvidence{Kind: "commit", Target: plans.Root, Name: ref, After: candidate}},
+		// The record keeps the tip the commit was made on as this effect's state before, for a recovery to read.
+		{Target: plans.Root + "#sync#" + ref, Before: tip, After: "synced",
+			State:    func() (string, error) { return "", nil },
+			Do:       func() error { return initSyncLandingRef(plans, ref) },
+			Evidence: eventEvidence{Kind: "sync"}},
+		{Target: tipFile, After: contentDigest(tipRecord),
+			State:    func() (string, error) { return fileDigest(tipFile) },
+			Do:       func() error { return initRecordWriterTip(journal, ref, candidate) },
+			Evidence: eventEvidence{Kind: "file", Target: tipFile, After: contentDigest(tipRecord)}},
+	}
+	for _, v := range views {
+		effects = append(effects, plansViewEffect(ctx, plans, v))
+	}
+	return chefPrepared{Effects: effects}
+}
+
+// One touched path of the plans checkout's view. It is done once the path holds anything but its content before:
+// its content after, or someone else's edit, which is left as it is.
+func plansViewEffect(ctx context.Context, plans initCheckout, v opEffect) chefEffect {
+	path := plansViewPath(v.Target)
+	return chefEffect{Target: v.Target, Before: v.Before, After: v.After,
+		State: func() (string, error) {
+			got, err := plansViewBlob(ctx, v.Target)
+			if err == nil && got != v.Before {
+				return v.After, nil
+			}
+			return got, err
+		},
+		Do: func() error {
+			file := filepath.Join(plans.Root, path)
+			if v.After == "" {
+				if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+				return initLandingRefGit(ctx, plans, "update-index", "--force-remove", "--", path).Run()
+			}
+			text, err := initLandingRefRead(ctx, plans, "cat-file", "blob", v.After)
+			if err != nil {
+				return err
+			}
+			if err := chefWriteFile(file, []byte(text)); err != nil {
+				return err
+			}
+			return initLandingRefGit(ctx, plans, "update-index", "--add", "--cacheinfo", "100644,"+v.After+","+path).Run()
+		},
+		Evidence: eventEvidence{Kind: "view"}}
+}
+
+func plansViewPath(target string) string {
+	_, path, _ := strings.Cut(target, "#view#")
+	return path
+}
+
+// The blob ID of a view path's content now, or "" when it holds none.
+func plansViewBlob(ctx context.Context, target string) (string, error) {
+	root, path, _ := strings.Cut(target, "#view#")
+	file := filepath.Join(root, path)
+	if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	plans, err := initIdentity(root)
+	if err != nil {
+		return "", err
+	}
+	out, err := initLandingRefRead(ctx, plans, "hash-object", "--no-filters", "--", path)
+	return strings.TrimSpace(out), err
 }
 
 // commit when ref holds it, or "" when it does not.

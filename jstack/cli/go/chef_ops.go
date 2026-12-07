@@ -13,6 +13,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -27,7 +28,9 @@ import (
 
 // One effect of a route: what it changes, its state after, how to read its state now, and how to make it.
 type chefEffect struct {
-	Target   string
+	Target string
+	// Before, when set, is recorded as the effect's state before instead of what State reads at admission.
+	Before   string
 	After    string
 	State    func() (string, error)
 	Do       func() error
@@ -57,6 +60,9 @@ type chefRoute struct {
 	// Redo lets a recovery that finds nothing done prepare the effects again at what it reads now, as the Plans
 	// writer does at a moved tip, instead of ending refused because they changed.
 	Redo bool
+	// Stranded builds the route of another operation found in Records with no receipt and no live claim, when its
+	// effects pass under this route's lock, so chefRun recovers it first.
+	Stranded func(rec opRecord) (chefRoute, bool)
 }
 
 // The reply every managed route gives, as api-contract.md "The CLI" sets out.
@@ -102,6 +108,12 @@ func chefRun(r chefRoute, signed []byte, e chefEnvelopeSigned, now time.Time) (o
 		return opReply{}, err
 	}
 	defer unlock()
+	if err := chefRecoverStranded(r, log, now); err != nil {
+		return opReply{}, err
+	}
+	if r.Verb == "lookup" {
+		return chefOwnLookup(r, e)
+	}
 	rec, err := opRead(r.Records, id)
 	if err != nil {
 		return opReply{}, err
@@ -136,12 +148,8 @@ func chefRun(r chefRoute, signed []byte, e chefEnvelopeSigned, now time.Time) (o
 	if err != nil {
 		return opReply{}, err
 	}
-	for i, eff := range p.Effects {
-		before, err := eff.State()
-		if err != nil {
-			return opReply{}, err
-		}
-		rec.Effects = append(rec.Effects, opEffect{Step: i + 1, Kind: eff.Evidence.Kind, Target: eff.Target, Before: before, After: eff.After})
+	if err := chefRecordEffects(rec, p); err != nil {
+		return opReply{}, err
 	}
 	for _, ev := range p.Events {
 		rec.Events = append(rec.Events, opEventPlan{Step: p.Commit + 1, Kind: ev.Kind})
@@ -155,6 +163,96 @@ func chefRun(r chefRoute, signed []byte, e chefEnvelopeSigned, now time.Time) (o
 	}
 	crashPoint("chef-recorded")
 	return chefApply(r, log, rec, e.Operation, p, now)
+}
+
+// What lookup answers about one of the chef's operations.
+type chefLookupResult struct {
+	State   string          `json:"state"`
+	ID      string          `json:"id"`
+	Receipt json.RawMessage `json:"receipt"`
+	Outcome json.RawMessage `json:"outcome"`
+	Fenced  bool            `json:"fenced"`
+}
+
+// lookup {operation}: answers one of the chef's own operations in r's records without repeating it, under the lock
+// its requests take, after stranded ones are recovered. A key nothing has is fenced by the exclusive create of its
+// record with route fence, so a request lost in flight can never take effect after the chef decided afresh.
+// Chiperus's actor looks up its own operations with chefLookup.
+func chefOwnLookup(r chefRoute, e chefEnvelopeSigned) (opReply, error) {
+	var req struct {
+		Operation string `json:"operation"`
+	}
+	if strictDecode(e.Request, &req) != nil || req.Operation == "" {
+		return chefRefusedReply(e.Operation, "", refusal{"bad-request", "A lookup is {operation}", "Name the operation ID to look up."}), nil
+	}
+	id := operationKey(r.Destination, "chef", req.Operation)
+	done := func(res chefLookupResult) (opReply, error) {
+		res.ID = id
+		data, err := json.Marshal(res)
+		return opReply{Operation: e.Operation, ID: id, Status: "done", Result: data}, err
+	}
+	rec, err := opRead(r.Records, id)
+	if err != nil {
+		return opReply{}, err
+	}
+	switch {
+	case rec == nil:
+		receipt, _ := json.Marshal(chefRefusedReply(req.Operation, id, refusal{"fenced", "A lookup fenced operation " + req.Operation + " before this request arrived",
+			"Decide afresh and sign the request under a new operation ID."}))
+		fence := opRecord{ID: id, Caller: "chef", Destination: r.Destination, Route: "fence", Request: e.Request, Digest: opDigest(e.Request), Receipt: receipt, Outcome: receipt}
+		won, err := opCreate(r.Records, fence)
+		if err != nil {
+			return opReply{}, err
+		}
+		if !won {
+			return opReply{}, errors.New("operation " + id + " was created meanwhile; look it up again")
+		}
+		return done(chefLookupResult{State: "unknown", Fenced: true})
+	case rec.Route == "fence":
+		return done(chefLookupResult{State: "fenced", Fenced: true})
+	case rec.Receipt == nil:
+		return done(chefLookupResult{State: "open"})
+	case rec.Outcome == nil:
+		return done(chefLookupResult{State: "accepted", Receipt: rec.Receipt})
+	}
+	return done(chefLookupResult{State: "answered", Receipt: rec.Receipt, Outcome: rec.Outcome})
+}
+
+// Recovers, under the lock the caller holds, every chef operation of r's records that has no receipt and no live
+// claim and whose route r.Stranded can build, before any other work, so nothing later overwrites what it left or
+// waits on it. An operation no route here can build is left for its own lock's holder, or its repeat.
+func chefRecoverStranded(r chefRoute, log *eventLog, now time.Time) error {
+	if r.Stranded == nil {
+		return nil
+	}
+	entries, err := os.ReadDir(r.Records)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".json") || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(r.Records, entry.Name()))
+		if err != nil {
+			return err
+		}
+		var rec opRecord
+		if json.Unmarshal(data, &rec) != nil || rec.Caller != "chef" || rec.Route == "fence" || rec.Receipt != nil || rec.Claim.live(now) {
+			continue
+		}
+		route, ok := r.Stranded(rec)
+		if !ok {
+			continue
+		}
+		if _, err := chefRecover(route, log, &rec, now); err != nil {
+			return fmt.Errorf("recovering operation %s: %w", rec.ID, err)
+		}
+	}
+	return nil
 }
 
 func compactJSON(data []byte) (json.RawMessage, error) {
@@ -223,16 +321,7 @@ func chefEvents(log *eventLog, id string) []event {
 	if log == nil {
 		return nil
 	}
-	_, all, err := eventReadLocked(log)
-	if err != nil {
-		return nil
-	}
-	var mine []event
-	for _, ev := range all {
-		if ev.Operation == id {
-			mine = append(mine, ev)
-		}
-	}
+	mine, _ := eventsOf(log, id)
 	return mine
 }
 
@@ -310,13 +399,8 @@ func chefRecover(r chefRoute, log *eventLog, rec *opRecord, now time.Time) (opRe
 		switch {
 		case !same && r.Redo:
 			// The route prepares again at what it reads now, and the record says so before any effect.
-			rec.Effects = nil
-			for i, eff := range p.Effects {
-				before, err := eff.State()
-				if err != nil {
-					return opReply{}, err
-				}
-				rec.Effects = append(rec.Effects, opEffect{Step: i + 1, Kind: eff.Evidence.Kind, Target: eff.Target, Before: before, After: eff.After})
+			if err := chefRecordEffects(rec, p); err != nil {
+				return opReply{}, err
 			}
 			if err := opReplace(r.Records, *rec); err != nil {
 				return opReply{}, err
@@ -331,7 +415,8 @@ func chefRecover(r chefRoute, log *eventLog, rec *opRecord, now time.Time) (opRe
 }
 
 // Whether a recorded effect happened, read from its target alone: a file by its content's digest, a commit by its
-// branch holding it. Other kinds need their route to read them.
+// branch holding it, a plans view path by holding anything but its content before. Other kinds need their route to
+// read them.
 func opEffectHappened(eff opEffect) (bool, error) {
 	switch eff.Kind {
 	case "file":
@@ -343,8 +428,27 @@ func opEffectHappened(eff opEffect) (bool, error) {
 			return false, fmt.Errorf("commit effect target %q names no ref", eff.Target)
 		}
 		return eventHappened(eventEvidence{Kind: "commit", Target: eff.Target[:at], Name: eff.Target[at+1:], After: eff.After})
+	case "view":
+		got, err := plansViewBlob(context.Background(), eff.Target)
+		return got != eff.Before, err
 	}
 	return false, nil
+}
+
+// Records each prepared effect with its state before, as the record's plan of steps.
+func chefRecordEffects(rec *opRecord, p chefPrepared) error {
+	rec.Effects = nil
+	for i, eff := range p.Effects {
+		before := eff.Before
+		if before == "" {
+			var err error
+			if before, err = eff.State(); err != nil {
+				return err
+			}
+		}
+		rec.Effects = append(rec.Effects, opEffect{Step: i + 1, Kind: eff.Evidence.Kind, Target: eff.Target, Before: before, After: eff.After})
+	}
+	return nil
 }
 
 // Replaces a record file durably, or removes it, as "what durable means" sets out.

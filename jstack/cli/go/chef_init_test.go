@@ -70,7 +70,8 @@ func TestChefInitImageRecoversAfterMarker(t *testing.T) {
 	f := newChefFixture(t)
 	f.bind("fixture")
 	b := f.live()
-	c, grants, owner := f.place.code, t.TempDir(), uint32(os.Getuid())
+	// The owner account's grants folder, where the host keeps approvals and any later chef call finds a staged one.
+	c, grants, owner := f.place.code, filepath.Join(f.place.account, "grants"), uint32(os.Getuid())
 	id := strings.Repeat("d", 64)
 	g := initGrant{c.Root, c.Common, c.Device, c.Inode, owner, id, chefTestImage, "program", "cook", "openai/model", ""}
 	grant, _ := json.Marshal(initSignedGrant{g, ed25519.Sign(f.key, initGrantPayload(g))})

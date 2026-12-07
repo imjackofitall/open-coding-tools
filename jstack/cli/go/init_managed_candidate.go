@@ -197,7 +197,7 @@ func initManagedRetainCommit(ctx context.Context, c initCheckout, ref, head stri
 	if err == nil {
 		return errors.New("candidate retention ref names a different commit")
 	}
-	cmd := initLandingGit(ctx, c.Root, "-c", "core.fsync=all", "update-ref", "--no-deref", ref, head, strings.Repeat("0", len(head)))
+	cmd := initLandingGit(ctx, c.Root, "-c", "core.fsync=objects,reference", "-c", "core.fsyncMethod=fsync", "update-ref", "--no-deref", ref, head, strings.Repeat("0", len(head)))
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("retain exact candidate commit: %w", err)
 	}

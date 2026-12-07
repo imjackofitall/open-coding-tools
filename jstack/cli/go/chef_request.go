@@ -19,10 +19,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
-	"unicode/utf8"
+	"unicode/utf16"
 )
 
 const chefRequestDomain = "jstack-chef-request-v1\x00"
@@ -231,22 +232,7 @@ func canonicalString(s string, out *bytes.Buffer) {
 	out.WriteByte('"')
 }
 
+// RFC 8785 orders keys by their UTF-16 code units, the whole sequence of them.
 func utf16Less(a, b string) bool {
-	for a != "" && b != "" {
-		ra, na := utf8.DecodeRuneInString(a)
-		rb, nb := utf8.DecodeRuneInString(b)
-		if ra != rb {
-			return utf16Key(ra) < utf16Key(rb)
-		}
-		a, b = a[na:], b[nb:]
-	}
-	return a == "" && b != ""
-}
-
-// A rune's first UTF-16 code unit, which decides its order: supplementary runes sort by their high surrogate.
-func utf16Key(r rune) rune {
-	if r >= 0x10000 {
-		return 0xD800 + (r-0x10000)>>10
-	}
-	return r
+	return slices.Compare(utf16.Encode([]rune(a)), utf16.Encode([]rune(b))) < 0
 }

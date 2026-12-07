@@ -63,6 +63,10 @@ func TestChefCanonicalJSON(t *testing.T) {
 		`{"b":1,"a":[true,null,"x"]}`:                 `{"a":[true,null,"x"],"b":1}`,
 		`{ "s": "\u2028<&>é\u001f\n\"\\/" }`:          `{"s":"` + "\u2028<&>é" + `\u001f\n\"\\/"}`,
 		`{"n":-9007199254740991,"z":{"y":{},"x":[]}}`: `{"n":-9007199254740991,"z":{"x":[],"y":{}}}`,
+		// Two supplementary keys sharing a high surrogate order by their low one, in either input order, and both sort
+		// before U+FFFD, since UTF-16 orders them by their surrogates, 0xD83D < 0xFFFD.
+		`{"😁":1,"\ufffd":3,"😀":2}`: `{"😀":2,"😁":1,"` + "\ufffd" + `":3}`,
+		`{"😀":2,"😁":1}`:            `{"😀":2,"😁":1}`,
 	}
 	for in, want := range cases {
 		got, err := canonicalJSON([]byte(in))

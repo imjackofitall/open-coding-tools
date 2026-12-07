@@ -73,6 +73,7 @@ var chefCLIVerbs = map[string]chefCLIVerb{
 	"approve spec":     {single: []string{"spec", "revision"}, required: []string{"spec", "revision"}, usage: "--spec PATH --revision SHA"},
 	"destinations set": {repeat: []string{"code", "plans"}, usage: "[--code ROOT=refs/heads/B ...] [--plans ROOT=refs/heads/B ...]"},
 	"events reset":     {},
+	"lookup":           {single: []string{"in"}, usage: "[--in kitchen|account]"},
 }
 
 const chefCLISigning = "--operation ID (--owner ACCOUNT | --signed FILE) [--json]"
@@ -179,6 +180,70 @@ func runChefVerbCLI(args []string) int {
 	defer stop()
 	place := chefPlace{ctx, code, filepath.Dir(host.Grants)}
 	return chefCLIPrint(chefCLIExec(place, a, chefNow(), chefCLIKeychain(host, code, a.owner), os.Stdin, os.Stderr), a.asJSON)
+}
+
+// jstack lookup --operation ID [--in kitchen|account]: the chef's lookup of one of its own operations, in the
+// kitchen's records or, with --in account, the owner account's. In a bound kitchen it runs under the plans lock, so a
+// stranded Plans writer operation is recovered before it is looked up.
+func runChefLookupCLI(args []string) int {
+	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
+		fmt.Println("usage: " + chefCLIVerbUsage("lookup"))
+		return 0
+	}
+	a, err := chefCLIParse("lookup", args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "usage: %s\njstack: error: %v\n", chefCLIVerbUsage("lookup"), err)
+		return 2
+	}
+	host, code, err := chefCLIHost(".")
+	if err != nil {
+		return chefCLIPrint(chefCLIFailed("lookup", err), a.asJSON)
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer stop()
+	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants)}, host: host, apply: installedPlansApply(host)}
+	return chefCLIPrint(chefLookupExec(w, a, chefNow(), chefCLIKeychain(host, code, a.owner), os.Stdin, os.Stderr), a.asJSON)
+}
+
+func chefLookupExec(w plansWriter, a chefCLIArgs, now time.Time, sign chefSignAll, stdin io.Reader, stderr io.Writer) envelope {
+	var route chefRoute
+	var b *bindingFile
+	switch a.get("in") {
+	case "account":
+		route = w.place.destinationsSet()
+	case "", "kitchen":
+		var err error
+		if b, err = w.place.currentBinding(); err != nil {
+			return chefCLIFailed(a.verb, err)
+		}
+		route = w.place.kitchenRoute("lookup", b.Binding.Kitchen)
+	default:
+		return chefCLIFailed(a.verb, refuse("bad-request", "--in takes kitchen or account, not "+a.get("in"), "Look up a kitchen operation, or one of the owner account's with --in account."))
+	}
+	route.Verb = "lookup"
+	var wire []byte
+	var err error
+	if a.signed != "" {
+		wire, err = chefCLIReadSigned(a.signed, stdin)
+	} else {
+		body, _ := json.Marshal(map[string]string{"operation": a.operation})
+		wire, _, err = chefCLISign(chefEnvelopeSigned{a.operation, route.Destination, a.verb, body, now.Unix()}, sign, stderr)
+	}
+	if err != nil {
+		return chefCLIFailed(a.verb, err)
+	}
+	if b == nil {
+		return chefCLIAnswer(w.place.code, a, route, wire, now)
+	}
+	var answer envelope
+	_, err = w.locked(now, func(*bindingFile, initCheckout, *os.Root) (opReply, error) {
+		answer = chefCLIAnswer(w.place.code, a, route, wire, now)
+		return opReply{}, nil
+	})
+	if err != nil {
+		return chefCLIFailed(a.verb, err)
+	}
+	return answer
 }
 
 // The installed launcher and the checkout at dir. A chef write runs only from the installed launcher, as jstack init

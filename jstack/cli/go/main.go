@@ -72,7 +72,7 @@ func main() {
 }
 
 func dispatch(args []string) int {
-	const usage = "usage: jstack {init,launch,sync,check,hooks,orders,trail,formal,results,mascot,integrate,card,station,canvas,commit,doc,line-check,chiperus,plans,binding,approve,destinations,events,sign} ..."
+	const usage = "usage: jstack {init,launch,sync,check,hooks,orders,trail,formal,results,mascot,integrate,card,station,canvas,commit,doc,line-check,chiperus,plans,binding,approve,destinations,events,lookup,sign} ..."
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -117,6 +117,8 @@ func dispatch(args []string) int {
 			return 2
 		}
 		return 0
+	case "lookup":
+		return runChefLookupCLI(args[1:])
 	case "actor":
 		return runChefCLI(args)
 	case "plans":

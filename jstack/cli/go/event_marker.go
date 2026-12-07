@@ -11,6 +11,7 @@ package main
 // any later one.
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -194,26 +195,51 @@ func eventHolds(logged []event, e event) bool {
 
 // Every event of the current epoch, read while holding the lock.
 func eventReadLocked(l *eventLog) (string, []event, error) {
-	data, err := os.ReadFile(filepath.Join(l.Dir, "log.jsonl"))
+	events, err := eventLines(filepath.Join(l.Dir, "log.jsonl"))
+	return l.Epoch, events, err
+}
+
+// Every whole line of one log file, as events.
+func eventLines(file string) ([]event, error) {
+	data, err := os.ReadFile(file)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	var events []event
 	for len(data) > 0 {
-		end := 0
-		for end < len(data) && data[end] != '\n' {
-			end++
-		}
-		if end == len(data) {
+		end := bytes.IndexByte(data, '\n')
+		if end < 0 {
 			break
 		}
 		var e event
 		if err := json.Unmarshal(data[:end], &e); err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		events, data = append(events, e), data[end+1:]
 	}
-	return l.Epoch, events, nil
+	return events, nil
+}
+
+// The events of one operation, in the current epoch and every epoch a reset set aside, so a receipt finished after
+// a reset still names the events its commit appended. Called holding the lock.
+func eventsOf(l *eventLog, operation string) ([]event, error) {
+	files, err := filepath.Glob(filepath.Join(l.Dir, "log-*.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	var mine []event
+	for _, file := range append(files, filepath.Join(l.Dir, "log.jsonl")) {
+		events, err := eventLines(file)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range events {
+			if e.Operation == operation {
+				mine = append(mine, e)
+			}
+		}
+	}
+	return mine, nil
 }
 
 // Resets the log: its events are kept aside as log-<old epoch>.jsonl, and a new epoch starts at sequence 1. Called
