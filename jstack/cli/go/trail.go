@@ -47,7 +47,17 @@ func runTrail(args []string) int {
 		return 2
 	}
 	if cmd == "append" {
-		err = trailAppend(file, fields)
+		var release func()
+		abs, _ := filepath.Abs(file)
+		release, err = oldSourceWriter(filepath.Dir(abs), "trail append", trailRowsReplacement)
+		if r, ok := err.(refusal); ok {
+			fmt.Fprintf(os.Stderr, "%s: %s\n  fix: %s\n", r.Code, r.Message, r.Fix)
+			return 3
+		}
+		if err == nil {
+			err = trailAppend(file, fields)
+			release()
+		}
 	} else {
 		var valid bool
 		valid, err = trailShow(file, json)

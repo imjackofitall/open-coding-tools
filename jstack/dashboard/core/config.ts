@@ -222,9 +222,36 @@ export function sharedPaths(text: string): Read<SharedPaths> {
   const value: SharedPaths = {};
   for (const [k, v] of Object.entries(shared)) {
     if (typeof v !== "string") return { ok: false, file: FILE, why: `[paths.shared] ${k} is not a string` };
+    const bad = plansPathRefusal(k, v);
+    if (bad) return { ok: false, file: FILE, why: bad };
     Object.defineProperty(value, k, { value: v, enumerable: true, writable: true, configurable: true });
   }
   return { ok: true, file: FILE, value };
+}
+
+// The plans keys and the names a plans path may not start with (specifications/jstack/plans.md, "Where paths
+// resolve"). The display reads the in-repo layout only, where `.plans/P` is P in the checkout's .plans/ folder, so a
+// good key resolves against the root exactly as before. The jstack plans where command is the same rule in Go.
+const PLANS_KEYS = ["trail", "faults"];
+const RESERVED = ["menus", "approvals", "proposals", "reports", "cutover.json"];
+const PLANS_FIX = 'write it as .plans/<path> inside the plans, such as ".plans/trail"';
+
+/** Why a plans key's path is refused, naming the key and the fix, or undefined. Pure. A trail or faults outside
+ *  .plans/ entirely is a kitchen not yet moved to the plans, and still reads from the root as it always has. */
+export function plansPathRefusal(key: string, path: string): string | undefined {
+  if (!PLANS_KEYS.includes(key)) return undefined;
+  const say = (why: string, fix = PLANS_FIX) => `[paths.shared] ${key} = "${path}" ${why}: ${fix}`;
+  if (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path)) return say("is absolute");
+  const parts = path.split("/");
+  if (parts.includes("..")) return say("holds ..");
+  // Looser than Go's plansWhere, which refuses this as leaving .plans/: the dashboard fixtures and e2e still use work/.
+  if (parts[0] !== ".plans") return undefined;
+  const rest = parts.slice(1);
+  if (rest.at(-1) === "") rest.pop();
+  if (rest.length === 0 || rest.includes("") || rest.includes(".")) return say("leaves .plans/");
+  const [first = ""] = rest;
+  if (RESERVED.includes(first)) return say(`names the reserved path ${first}`, `move it to a path not named ${RESERVED.join(", ")}`);
+  return undefined;
 }
 
 /** The shared paths in `<root>/kitchen.config`, read when the kitchen's dash.config.ts loads: a changed file
@@ -242,6 +269,23 @@ export const readShared: (root: string) => Read<SharedPaths> =
           const code = (e as NodeJS.ErrnoException).code;
           return { ok: false, file: FILE, why: code === "ENOENT" ? "missing" : `unreadable: ${(e as Error).message}` };
         }
-        return sharedPaths(text);
+        const read = sharedPaths(text);
+        if (!read.ok) return read;
+        // A plans path must not pass through a symbolic link, from .plans down, where it exists.
+        for (const [k, v] of Object.entries(read.value)) {
+          if (!PLANS_KEYS.includes(k) || !v.startsWith(".plans/")) continue;
+          let at = root;
+          for (const part of v.split("/").filter(Boolean)) {
+            at = `${at}/${part}`;
+            let link: boolean;
+            try {
+              link = fs.lstatSync(at).isSymbolicLink();
+            } catch {
+              break;
+            }
+            if (link) return { ok: false, file: FILE, why: `[paths.shared] ${k} = "${v}" passes through the symbolic link ${at}: replace the link with a real folder, or point the key at one` };
+          }
+        }
+        return read;
       }
     : () => ({ ok: false, file: FILE, why: "is read on the server only" });

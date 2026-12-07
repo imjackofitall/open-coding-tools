@@ -62,7 +62,7 @@ func TestInitGrant(t *testing.T) {
 		t.Fatal("fresh checkout was approved")
 	}
 	denied := errors.New("owner cancelled")
-	if err := initApprove(c, dir, image, "approved-cook", model, "", owner, program, func(ed25519.PublicKey, []byte) ([]byte, error) {
+	if err := initApprove(c, dir, strings.Repeat("e", 64), image, "approved-cook", model, "", owner, program, func(ed25519.PublicKey, []byte) ([]byte, error) {
 		return nil, denied
 	}); !errors.Is(err, denied) {
 		t.Fatalf("approval did not respect a refused signature: %v", err)
@@ -70,13 +70,13 @@ func TestInitGrant(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(c.Common, initMarker)); !os.IsNotExist(err) {
 		t.Fatalf("refused approval left an installation marker: %v", err)
 	}
-	if err := initApprove(c, dir, image, "approved-cook", model, "chipolata", owner, program, sign); err != nil {
+	if err := initApprove(c, dir, strings.Repeat("e", 64), image, "approved-cook", model, "chipolata", owner, program, sign); err != nil {
 		t.Fatal(err)
 	}
 	if g, err := initReadGrant(c, dir, owner, program); err != nil || g.Image != image || g.CookAgent != "approved-cook" || g.Model != model || g.CookRuntime != "chipolata" {
 		t.Fatalf("owner's grant: %v, image %q", err, g.Image)
 	}
-	if err := initApprove(c, dir, "sha256:"+strings.Repeat("b", 64), "other-cook", "openai/other", "", owner, program, sign); err == nil {
+	if err := initApprove(c, dir, strings.Repeat("f", 64), "sha256:"+strings.Repeat("b", 64), "other-cook", "openai/other", "", owner, program, sign); err == nil {
 		t.Fatal("a second grant replaced the original without revocation")
 	}
 	record := initRecord(c, dir)

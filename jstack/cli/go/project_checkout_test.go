@@ -158,7 +158,7 @@ func fixtureProjectRegistration(host initHost, root string) error {
 		return fmt.Errorf("expected the fixture owner's seed")
 	}
 	key := ed25519.NewKeyFromSeed(seed)
-	if err := initApprove(c, host.Grants, "sha256:"+strings.Repeat("a", 64), "fixture", "openai/fixture", "", host.Owner, program, func(pub ed25519.PublicKey, data []byte) ([]byte, error) {
+	if err := initApprove(c, host.Grants, strings.Repeat("e", 64), "sha256:"+strings.Repeat("a", 64), "fixture", "openai/fixture", "", host.Owner, program, func(pub ed25519.PublicKey, data []byte) ([]byte, error) {
 		if !key.Public().(ed25519.PublicKey).Equal(pub) {
 			return nil, fmt.Errorf("wrong fixture owner")
 		}

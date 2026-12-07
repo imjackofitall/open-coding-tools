@@ -43,6 +43,8 @@ type eventLog struct {
 	Epoch string
 	Seq   uint64
 	lock  *os.File
+	// The wake notice's path, set by eventDrain; empty when the kitchen has no binding.
+	Notice string
 }
 
 func eventDir(code initCheckout) string { return filepath.Join(code.Common, "jstack", "events") }
@@ -76,7 +78,11 @@ func eventLockOpen(code initCheckout) (*eventLog, error) {
 		lock.Close()
 		return nil, err
 	}
-	// The pending marker's drain goes here, so every holder of the lock appends a committed effect's events first.
+	// The pending marker's drain, so every holder of the lock appends a committed effect's events first.
+	if err := eventDrain(log, code); err != nil {
+		lock.Close()
+		return nil, err
+	}
 	return log, nil
 }
 
@@ -197,6 +203,7 @@ func eventAppendLocked(l *eventLog, events []event) error {
 		return err
 	}
 	l.Seq = seq
+	eventNoticeWrite(l)
 	return nil
 }
 

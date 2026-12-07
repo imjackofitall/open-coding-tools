@@ -642,9 +642,17 @@ func runOrders(args []string) int {
 			case "new":
 				var text []byte
 				text, err = io.ReadAll(os.Stdin)
+				var release func()
+				if err == nil {
+					release, err = oldSourceWriter(k.root, "orders new", newCardReplacement)
+					if r, ok := err.(refusal); ok {
+						err = ordersFail(3, r.Code, r.Message, r.Fix)
+					}
+				}
 				if err == nil {
 					var d ordersNewData
 					d, err = k.newCard(string(text))
+					release()
 					data, summary = d, d.ID+" "+d.Path
 				}
 			}

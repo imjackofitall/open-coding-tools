@@ -123,7 +123,7 @@ func TestIntegrateReceiptPassesCardAndGate(t *testing.T) {
 	root, _, head, write, host := receiptKitchen(t)
 	t.Chdir(root)
 	write(nil, nil)
-	if code := integrateWithFence([]string{"A", "--keep-open", "--no-push", "--trail", "work/trail.tsv"}, host.legacyLanding); code != 0 {
+	if code := integrateWithFence([]string{"A", "--keep-open", "--trail", "work/trail.tsv"}, host.legacyLanding); code != 0 {
 		t.Fatalf("receipts did not land the candidate: exit %d", code)
 	}
 	if got := strings.TrimSpace(git(root, "rev-parse", "main").stdout); got != head {
@@ -157,7 +157,7 @@ func TestIntegrateReceiptFallsBackWhenEvidenceDoesNotMatch(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			write(tc.card, tc.gate...)
-			if code := integrateWithFence([]string{"A", "--keep-open", "--no-push", "--trail", "work/trail.tsv"}, host.legacyLanding); code != 3 {
+			if code := integrateWithFence([]string{"A", "--keep-open", "--trail", "work/trail.tsv"}, host.legacyLanding); code != 3 {
 				t.Fatalf("failing fallback exit = %d, want 3", code)
 			}
 			if got := strings.TrimSpace(git(root, "rev-parse", "main").stdout); got != main {

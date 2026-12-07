@@ -167,7 +167,7 @@ func TestChipolataCookApprovedLaunch(t *testing.T) {
 	write(".git/jstack/owner.pub", hex.EncodeToString(key.Public().(ed25519.PublicKey)))
 	const model = "openai-codex/gpt-6.2-sol"
 	main = initIdentityTestGet(t, root)
-	if err := initApprove(main, host.Grants, "sha256:"+strings.Repeat("a", 64), "fixture", model, "chipolata", host.Owner, program,
+	if err := initApprove(main, host.Grants, strings.Repeat("e", 64), "sha256:"+strings.Repeat("a", 64), "fixture", model, "chipolata", host.Owner, program,
 		func(_ ed25519.PublicKey, payload []byte) ([]byte, error) { return ed25519.Sign(key, payload), nil }); err != nil {
 		t.Fatal(err)
 	}

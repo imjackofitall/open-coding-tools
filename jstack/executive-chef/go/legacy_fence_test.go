@@ -14,7 +14,7 @@ import (
 
 func TestLegacyFenceIntegrateProcess(t *testing.T) {
 	if mode := os.Getenv("JSTACK_FENCE_TEST_INTEGRATE"); mode != "" {
-		args := []string{"A", "--keep-open", "--no-push", "--no-rebuild", "--trail", "work/trail.tsv", "--json"}
+		args := []string{"A", "--keep-open", "--no-rebuild", "--trail", "work/trail.tsv", "--json"}
 		if mode == "dry" {
 			args = append(args, "--dry-run")
 		}

@@ -106,6 +106,15 @@ func (h initHost) cookProfile(id string) error {
 }
 
 func (h initHost) ownerSign(account string, public ed25519.PublicKey, grant []byte) ([]byte, error) {
+	signatures, err := h.ownerSignAll(account, public, grant)
+	if err != nil {
+		return nil, err
+	}
+	return signatures[0], nil
+}
+
+// Signs every payload with one read of the owner key, so a verb that signs two things asks macOS once.
+func (h initHost) ownerSignAll(account string, public ed25519.PublicKey, payloads ...[]byte) ([][]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/bin/security", "find-generic-password", "-s", initKeychainService, "-a", account, "-w")
@@ -126,5 +135,9 @@ func (h initHost) ownerSign(account string, public ed25519.PublicKey, grant []by
 	if !key.Public().(ed25519.PublicKey).Equal(public) {
 		return nil, errors.New("the Keychain item does not match this checkout's owner key")
 	}
-	return ed25519.Sign(key, grant), nil
+	signatures := make([][]byte, len(payloads))
+	for i, payload := range payloads {
+		signatures[i] = ed25519.Sign(key, payload)
+	}
+	return signatures, nil
 }
