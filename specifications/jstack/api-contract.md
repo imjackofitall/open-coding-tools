@@ -533,3 +533,10 @@ Questions the cooks raised while building level 1, answered by the spec lead, an
 | What a chef or actor signature covers | The RFC 8785 canonical JSON of `{operation, destination, verb, request, time}`, prefixed by a domain tag ending in a zero byte: `jstack-chef-request-v1` for the chef, with the actor's own tag for actor requests. Ed25519. |
 | A kitchen's ID, the envelope's destination | `<namespace>.<first 16 hex digits of the sha256 of the Git common folder, its device and its inode>` |
 | `read_trail` with no card | Reads the whole kitchen: every card's trail and the kitchen's own, `<trail>/kitchen.tsv`. Each row names its card. |
+| `destinations set` | Each destination also carries `kind`, `code` or `plans`. jstack writes today's version 1 `managed-destinations.json` from it. |
+| `binding sign`'s scope | `binding sign` takes only `planning-only`, or `fixture` at level 1. The managed scope, with its paths, actions and check revision, is set by `binding scope`. |
+| Destinations before a binding | `binding sign` refuses until `destinations set` lists the kitchen's code and plans checkouts. |
+| The switch record at level 1 | Going live writes no switch record at level 1, so `kitchen_status` answers off with `recorded: false`. The first switch record is written at level 2. |
+| Which binding record Chiperus's routes read | `.git/jstack/binding.json` only, after the two level 1 slices merge. `spec-card-checkout.json` serves only today's publish route until level 4. |
+| Two adopt paths | One: the signed `jstack plans adopt`. The earlier `chefAdopt` route is deleted at the merge, and its test moves to the signed verb. |
+| The path rule in TypeScript | The dashboard follows the same rule as Go: a `trail` or `faults` path outside `.plans/` is refused. Its fixtures and e2e kitchen move those paths under `.plans/`. |
