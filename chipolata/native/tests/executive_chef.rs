@@ -1,6 +1,7 @@
 //! Chiperus's launch, through the real binary. Every refusal must come before a pane opens or a model connects, so
 //! the refusal tests never reach the terminal check, write a session journal or start Codex. The owner's installed
 //! jstack is a stand-in at its installed path; jstack's own tests (jstack/cli/chef.test.ts) cover the real broker.
+//! The Keychain is a test store the debug build takes from CHIPOLATA_TEST_KEYCHAIN; the real one is never asked.
 
 use std::{
     fs,
@@ -39,28 +40,27 @@ fn dir() -> Dir {
 const CONFIG: &str =
     "[paths.shared]\ntrail = \".plans/trail\"\n\n[team]\ncook_limit = 2\npark_minutes = 10\n";
 
-/// The installed jstack's kitchen route as a stand-in: it logs each route, and refuses with no-grant while
-/// $HOME/no-grant exists.
+/// The installed jstack's routes as a stand-in: it logs each route, accepts only the key in $HOME/granted, and
+/// refuses with no-grant while $HOME/no-grant exists.
 const BROKER: &str = r#"#!/bin/sh
-cat > /dev/null
+input=$(cat)
 printf '%s\n' "$2" >> "$HOME/routes.log"
+if ! [ -f "$HOME/granted" ] || ! printf '%s' "$input" | grep -qF "$(cat "$HOME/granted")"; then
+  echo '{"status":"refused","code":"no-actor-grant","reason":"This kitchen has no actor grant for this key","next":"Ask the chef."}'; exit 3
+fi
 case "$2" in
 kitchen) problems='[]'
   [ -f "$HOME/no-grant" ] && problems='[{"code":"no-grant","reason":"This checkout has no approved checkout grant","next":"Ask the chef to sign this checkout grant."}]'
-  printf '{"kitchen":"pilot","checkout":"/k","grant":"approved","plans":null,"trail":null,"on":true,"cookLimit":2,"parkMinutes":10,"cookModel":null,"cooks":{"working":0,"parked":0},"defaults":[],"problems":%s}\n' "$problems" ;;
+  printf '{"status":"done","result":{"kitchen":"pilot","checkout":"/k","grant":"approved","plans":null,"trail":null,"problems":%s}}\n' "$problems" ;;
+kitchen_status) echo '{"status":"done","result":{"kitchen":"pilot.0123456789abcdef","name":"pilot","binding":"b","level":1,"switch":{"state":"off","recorded":false,"since":""},"cooks":{"working":0,"quiet":0,"parked":0,"stopped":0},"cook_limit":2,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":0}}' ;;
+read_trail) echo '{"status":"done","result":{"tip":"t","rows":[],"next":""}}' ;;
+read_events) echo '{"status":"done","result":{"epoch":"e1","events":[],"next":0}}' ;;
 esac
 "#;
 
-/// A stand-in for macOS's `security`, first on PATH so the real Keychain is never asked: it holds one Chiperus key,
-/// generation 1, until $HOME/no-key exists.
-const KEYCHAIN: &str = "#!/bin/sh\n[ -f \"$HOME/no-key\" ] && exit 44\necho '1 0707070707070707070707070707070707070707070707070707070707070707'\n";
-
-/// The folder holding the stand-in Keychain, beside each test's home.
+/// The test Keychain, beside each test's home.
 fn keychain(home: &Path) -> PathBuf {
     home.parent().unwrap().join("keychain")
-}
-fn path(home: &Path) -> String {
-    format!("{}:/usr/bin:/bin", keychain(home).display())
 }
 
 /// A home with the stand-in installed jstack, and a kitchen's main checkout: a .git folder and kitchen.config.
@@ -73,10 +73,7 @@ fn setup(d: &Dir) -> (PathBuf, PathBuf) {
     let root = d.0.join("kitchen");
     fs::create_dir_all(root.join(".git")).unwrap();
     fs::write(root.join("kitchen.config"), CONFIG).unwrap();
-    let keychain = d.0.join("keychain");
-    fs::create_dir(&keychain).unwrap();
-    fs::write(keychain.join("security"), KEYCHAIN).unwrap();
-    fs::set_permissions(keychain.join("security"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir(keychain(&home)).unwrap();
     (home, root)
 }
 
@@ -91,11 +88,28 @@ fn chiperus(cwd: &Path, home: &Path) -> Command {
         .arg("--executive-chef")
         .current_dir(cwd)
         .env("HOME", home)
-        .env("PATH", path(home));
+        .env("PATH", "/usr/bin:/bin")
+        .env("CHIPOLATA_TEST_KEYCHAIN", keychain(home));
     command
 }
 fn run(cwd: &Path, home: &Path) -> Output {
     chiperus(cwd, home).stdin(Stdio::null()).output().unwrap()
+}
+
+/// The chef's grant of the key Chiperus names when it first refuses to start.
+fn grant(root: &Path, home: &Path) -> String {
+    let out = run(root, home);
+    refused(&out, "no-actor-key");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let public = stderr
+        .split("--public-key ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .unwrap_or_else(|| panic!("no public key named: {stderr}"))
+        .to_owned();
+    fs::write(home.join("granted"), &public).unwrap();
+    let _ = fs::remove_file(home.join("routes.log"));
+    public
 }
 
 fn refused(out: &Output, code: &str) {
@@ -137,6 +151,10 @@ fn starting_outside_an_approved_kitchen_exits_2_with_the_reason_and_next_step_be
         "jstack was asked before the root was checked"
     );
 
+    // With no key yet, Chiperus makes one in the Keychain and names it for the chef's grant.
+    let public = grant(&root, &home);
+    assert_eq!(public.len(), 64);
+
     fs::write(home.join("no-grant"), "").unwrap();
     let out = run(&root, &home);
     refused(&out, "no-grant");
@@ -145,10 +163,6 @@ fn starting_outside_an_approved_kitchen_exits_2_with_the_reason_and_next_step_be
     let bare = d.0.join("bare-home");
     fs::create_dir(&bare).unwrap();
     refused(&run(&root, &bare), "no-jstack");
-
-    fs::remove_file(home.join("no-grant")).unwrap();
-    fs::write(home.join("no-key"), "").unwrap();
-    refused(&run(&root, &home), "no-actor-key");
 
     for state in [".chipolata-sessions", ".chipolata-codex", ".codex"] {
         assert!(!home.join(state).exists(), "{state} was written");
@@ -159,6 +173,7 @@ fn starting_outside_an_approved_kitchen_exits_2_with_the_reason_and_next_step_be
 fn the_kitchen_checkout_and_path_never_choose_what_answers_for_jstack() {
     let d = dir();
     let (home, root) = setup(&d);
+    grant(&root, &home);
     let marker = d.0.join("ran");
     // The old bridge ran the checkout's own chiperus.ts with whatever bun came first on PATH. Neither may run now.
     let script = format!(
@@ -172,7 +187,8 @@ fn the_kitchen_checkout_and_path_never_choose_what_answers_for_jstack() {
     }
     let path = d.0.join("path");
     fs::create_dir(&path).unwrap();
-    for name in ["bun", "jstack"] {
+    // Nor may a `security` found on PATH: the Keychain is reached through its API.
+    for name in ["bun", "jstack", "security"] {
         fs::write(
             path.join(name),
             format!(
@@ -185,14 +201,7 @@ fn the_kitchen_checkout_and_path_never_choose_what_answers_for_jstack() {
     }
     let out = chiperus(&root, &home)
         .arg("--validate-config")
-        .env(
-            "PATH",
-            format!(
-                "{}:{}:/usr/bin:/bin",
-                keychain(&home).display(),
-                path.display()
-            ),
-        )
+        .env("PATH", format!("{}:/usr/bin:/bin", path.display()))
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -203,7 +212,7 @@ fn the_kitchen_checkout_and_path_never_choose_what_answers_for_jstack() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("Kitchen: pilot"));
-    assert_eq!(routes(&home), "kitchen\n");
+    assert_eq!(routes(&home), "kitchen\nkitchen_status\n");
     assert!(!marker.exists(), "something in the checkout or on PATH ran");
 }
 
@@ -247,6 +256,7 @@ fn a_second_executive_chef_for_a_running_kitchen_is_refused_and_the_first_is_unt
 fn the_kitchen_lock_is_held_from_a_real_launch_until_quit_and_then_free() {
     let d = dir();
     let (home, root) = setup(&d);
+    grant(&root, &home);
     // The first executive chef runs in a real 40 by 120 terminal, so it opens its pane.
     let (mut master, mut slave) = (0, 0);
     let size = libc::winsize {
@@ -273,7 +283,8 @@ fn the_kitchen_lock_is_held_from_a_real_launch_until_quit_and_then_free() {
         .current_dir(&root)
         .env_clear()
         .env("HOME", &home)
-        .env("PATH", path(&home))
+        .env("PATH", "/usr/bin:/bin")
+        .env("CHIPOLATA_TEST_KEYCHAIN", keychain(&home))
         .env("TERM", "xterm-ghostty")
         .stdin(Stdio::from(slave.try_clone().unwrap()))
         .stdout(Stdio::from(slave.try_clone().unwrap()))
@@ -303,7 +314,7 @@ fn the_kitchen_lock_is_held_from_a_real_launch_until_quit_and_then_free() {
     });
     let mut output = String::new();
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !(output.contains("Chiperus") && output.contains("Kitchen on")) {
+    while !(output.contains("Chiperus") && output.contains("Kitchen off")) {
         assert!(
             Instant::now() < deadline,
             "the first pane never opened: {output:?}"

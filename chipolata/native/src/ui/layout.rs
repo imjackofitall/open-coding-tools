@@ -82,19 +82,16 @@ fn header(rows: &mut [String], columns: usize, config: &Config, state: &State) {
     }
     let line = if managed { 2 } else { 1 };
     rows[line] = match &config.kitchen {
-        // Whether the kitchen is on comes first, so it survives the narrowest pane. There is no switch before
-        // jstack's level 2, so on is a default, and the pane says so.
+        // Whether the kitchen is on or off comes first, so it survives the narrowest pane. It is jstack's word, from
+        // kitchen_status: at level 1 nothing can start, so it is off.
         Some(kitchen) => {
-            let switch = "Kitchen on";
-            let rest = one_line(&format!(
-                " (no switch yet) · {} · {}",
-                kitchen.name, config.path
-            ))
-            .into_owned();
+            let switch = format!("Kitchen {}", one_line(&kitchen.switch));
+            let rest = one_line(&format!(" · {} · {}", kitchen.name, config.path)).into_owned();
+            let colour = if kitchen.switch == "on" { MINT } else { QUIET };
             format!(
                 " {}\x1b[1m{switch}{RESET}{}",
-                fg(MINT),
-                clip(&rest, columns.saturating_sub(2 + width(switch)))
+                fg(colour),
+                clip(&rest, columns.saturating_sub(2 + width(&switch)))
             )
         }
         None => format!(" {}", clip(&one_line(&config.path), columns - 2)),
@@ -463,7 +460,7 @@ fn footer(
         used += 3 + width(scope);
     }
     if let Some(kitchen) = &config.kitchen {
-        let cooks = format!("{} working · 0 parked (no parking yet)", kitchen.working);
+        let cooks = format!("{} working · {} parked", kitchen.working, kitchen.parked);
         if used + 3 + width(&cooks) + right_width <= columns {
             let _ = write!(lead, " · {cooks}");
             used += 3 + width(&cooks);
@@ -602,29 +599,34 @@ mod tests {
             card: None,
             kitchen: Some(Kitchen {
                 name: "pilot".into(),
+                switch: "off".into(),
                 working: 2,
+                parked: 1,
             }),
         }
     }
 
     #[test]
-    fn the_pane_says_the_kitchen_is_on_and_none_parked_as_level_1_defaults_and_counts_working_cooks()
-     {
+    fn the_pane_shows_the_kitchen_s_switch_and_cooks_as_kitchen_status_reports_them() {
         let state = State::default();
-        let config = chef();
+        let mut config = chef();
         let mut rows = vec![String::new(); 3];
         header(&mut rows, 100, &config, &state);
         assert!(rows[0].contains("Chiperus"));
-        assert!(rows[1].contains("Kitchen on"), "{}", rows[1]);
-        assert!(rows[1].contains("(no switch yet) · pilot"), "{}", rows[1]);
+        assert!(rows[1].contains("Kitchen off"), "{}", rows[1]);
+        assert!(rows[1].contains(" · pilot · ~/src/pilot"), "{}", rows[1]);
+        assert!(!rows[1].contains("Kitchen on"), "{}", rows[1]);
         let lead = &footer(&config, &state, 120, 2, None)[0];
         assert!(
-            lead.contains("Executive chef · 2 working · 0 parked (no parking yet)"),
+            lead.contains("Executive chef · 2 working · 1 parked"),
             "{lead}"
         );
-        // The narrowest pane still says whether the kitchen is on.
+        // The narrowest pane still says whether the kitchen is on or off.
         let mut rows = vec![String::new(); 3];
         header(&mut rows, 16, &config, &state);
-        assert!(rows[1].contains("Kitchen on"));
+        assert!(rows[1].contains("Kitchen off"));
+        config.kitchen.as_mut().unwrap().switch = "on".into();
+        header(&mut rows, 100, &config, &state);
+        assert!(rows[1].contains("Kitchen on"), "{}", rows[1]);
     }
 }

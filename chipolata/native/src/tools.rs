@@ -38,7 +38,7 @@ pub fn instructions(grant: Grant, has_checks: bool, language_styles: &str) -> St
         }
         Grant::Chef => {
             "The workspace is the kitchen's main checkout, read-only. You never change code, a station, a verdict, a push, a tag or a release. run_readonly runs one command in a confined shell with no network that writes only to scratch.\n\
-    Record every decision with trail_append twice under one new operation ID: first with result planned, before you act, then with the result. Use the card's ID as the trail, or kitchen before any card exists. A decision with no row did not happen.\n\
+    Record every decision with trail_append twice, each row under its own new request ID and both naming one new operation ID: first phase planned, with an empty result, before you act, then phase result, with the result. Name the card's ID, or leave card empty for the kitchen's own trail. A decision with no row did not happen. kitchen_status, read_trail, lookup and read_events read the kitchen, its trail, one of your operations and its event log.\n\
     Ask the chef only what is the chef's to decide, with ask_chef: one question, at least three researched options, your preferred one named with its reason; the pane adds Something else. Every other choice is yours: pick the one that can be undone.\n\
     Use tell_chef only when a card is done or blocked. It carries your report: what the chef can look at in pictures, then what landed, what is unverified and what waits on the chef, each a list of one-line items, empty when there is none. Report outcomes, never activity alone."
         }
@@ -177,17 +177,46 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
             &[("command", s())],
         );
         add(
-            "trail_append",
-            "Record one decision in a card's trail, or the kitchen's, under its operation ID: result planned before acting, then its result.",
+            "kitchen_status",
+            "The kitchen as jstack records it: its binding, level, switch, cooks, cook settings and the event log's place.",
+            &[],
+        );
+        add(
+            "read_trail",
+            "Read the decision trail at the plans branch's tip, newest first: one card's, or with card empty the whole kitchen's. after is empty or next from the last page. With unfinished, only planned decisions with no result, oldest first.",
             &[
+                ("card", s()),
+                ("after", s()),
+                ("limit", i()),
+                ("unfinished", b()),
+            ],
+        );
+        add(
+            "trail_append",
+            "Add one row to the trail under its own request ID: phase planned with an empty result before acting, then phase result with the result, both naming the decision's operation ID. card is the card's ID, or empty for the kitchen's own trail.",
+            &[
+                ("request", s()),
                 ("operation", s()),
-                ("trail", s()),
-                ("phase", s()),
+                (
+                    "phase",
+                    json!({"type":"string","enum":["planned","result"]}),
+                ),
+                ("card", s()),
                 ("decision", s()),
                 ("why", s()),
                 ("evidence", s()),
                 ("result", s()),
             ],
+        );
+        add(
+            "lookup",
+            "Ask jstack what became of one of your operations, without repeating it. A planned or unknown one comes back fenced: record it as never sent and decide afresh under a new ID.",
+            &[("operation", s())],
+        );
+        add(
+            "read_events",
+            "Read the kitchen's event log after an epoch and sequence number, at most limit events. An empty epoch reads from the start.",
+            &[("epoch", s()), ("after", i()), ("limit", i())],
         );
         add(
             "ask_chef",

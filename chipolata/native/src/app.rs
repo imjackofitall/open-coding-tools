@@ -654,7 +654,7 @@ impl App {
             }
             Output::Rules(project_rules, calls, status) => {
                 if let Some(status) = status {
-                    self.screen.kitchen(status.working);
+                    self.screen.kitchen(&status);
                 }
                 if self.task.is_none() {
                     return Ok(());
@@ -734,7 +734,7 @@ impl App {
                 self.tick = Some(Instant::now() + TICK);
                 match status {
                     Ok(status) => {
-                        self.screen.kitchen(status.working);
+                        self.screen.kitchen(&status);
                         self.tick_problem = None;
                     }
                     // Said once, not every tick, until it changes or clears.

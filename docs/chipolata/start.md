@@ -54,20 +54,28 @@ To upgrade, close Chipolata and run the installer again with `--upgrade` and the
 
 Chiperus is Chipolata in its executive chef mode. It looks after one kitchen, and starts only at the root of that kitchen's main checkout, with an approved checkout grant and a cook limit and park time under `[team]` in `kitchen.config`. The kitchen must be installed with `jstack init`: every read and write goes through your installed jstack, never a copy in the checkout or on your `PATH`.
 
-Before the first start, give the kitchen's Chiperus its own key. Run this in the kitchen's main checkout, with the Keychain account that holds your jstack owner key:
+Chiperus signs every request to jstack with its own key, which it makes and keeps in your Keychain. Before the first start, run it once to have it name the key:
 
 ```sh
-jstack chiperus grant --owner ACCOUNT
+"$HOME/.chipolata/bin/chipolata" --executive-chef --validate-config
 ```
 
-It stores a new key in your Keychain and signs a grant for it with your owner key. Running it again replaces the key, and jstack then refuses requests signed with the old one. Chiperus signs every request to jstack with this key.
+It exits 2 and prints the command that grants the key. Run that command in the kitchen's main checkout, with the Keychain account that holds your jstack owner key:
+
+```sh
+jstack actor grant --public-key KEY --owner ACCOUNT
+```
+
+Each grant raises the grant's generation, and jstack then refuses requests signed with an older key. To change keys, revoke the grant with `jstack actor revoke --owner ACCOUNT`, start Chiperus to have it name a new key, and grant that one. If a grant stops halfway, Chiperus keeps using the key the current grant names.
 
 ```sh
 "$HOME/.chipolata/bin/chipolata" --executive-chef --validate-config
 "$HOME/.chipolata/bin/chipolata" --executive-chef
 ```
 
-The first line reports the kitchen, its grant, paths, cook limit and park time, and names anything missing, without opening a pane or signing in. The second opens the pane. If the checkout isn't approved, its Chiperus has no key, or another executive chef already runs for the kitchen, it exits 2 with the reason and the next step.
+The first line reports the kitchen, its grant and paths, and from jstack whether the kitchen is on or off, its cook limit, park time and cooks' model, and names anything missing, without opening a pane or signing in. The second opens the pane. If the checkout isn't approved, its Chiperus has no granted key, or another executive chef already runs for the kitchen, it exits 2 with the reason and the next step.
+
+Before the pane opens, Chiperus sorts out anything a stop left half done, from jstack's records alone. It closes each decision it planned but never recorded a result for: with jstack's answer if jstack carried it out, or as never sent if jstack never received it, which jstack then refuses for good. Then it reads the kitchen's event log from where it last stopped, or from the start after the log was reset. Starting it again repeats nothing.
 
 Chiperus writes each trail row as one commit on the plans branch. jstack refuses a row while the branch holds a commit it didn't make, such as a direct commit to the plans checkout, and names that commit. Check it, then adopt the branch's tip as the writer's own, in the kitchen's main checkout:
 
@@ -77,4 +85,4 @@ jstack plans adopt COMMIT --owner ACCOUNT
 
 A new kitchen's plans branch needs the same adoption before its first row.
 
-The header says the kitchen is on, and the status strip shows how many cooks are working and that none are parked. Until jstack can switch a kitchen off or park cooks, both are marked as not yet there. The cook count refreshes every 10 seconds while the pane is open, once any tool call that is running finishes. Chiperus reads the checkout, runs commands in a confined shell with no network, records each decision in the kitchen's trail before and after it acts, and asks you questions in a card you answer with a number or your own words. A write to the project or a network connection stops the command, and Chiperus is told the sandbox refused it. While a question waits, `/status`, `/help`, `/grant`, `/todo` and `/quit` still work. When a card is done or blocked, Chiperus reports once: pictures first, then what landed, what is unverified and what waits on you. Questions and done or blocked cards are kept for your phone in the session journal, but nothing sends them yet. It doesn't open cooks yet.
+The header says whether the kitchen is on or off, and the status strip shows how many cooks are working and parked, both as jstack reports them. Until jstack can switch a kitchen on, it is off and no cooks run. The status refreshes every 10 seconds while the pane is open, once any tool call that is running finishes. Chiperus reads the checkout, its trail, its own operations and the kitchen's events, runs commands in a confined shell with no network, records each decision in the kitchen's trail before and after it acts, and asks you questions in a card you answer with a number or your own words. When the sandbox itself records a refused write to the project or a network connection, the command stops and Chiperus is told the sandbox refused it. A command that fails or is stopped for any other reason is reported as its own failure. While a question waits, `/status`, `/help`, `/grant`, `/todo` and `/quit` still work. When a card is done or blocked, Chiperus reports once: pictures first, then what landed, what is unverified and what waits on you. Questions and done or blocked cards are kept for your phone in the session journal, but nothing sends them yet. It doesn't open cooks yet.

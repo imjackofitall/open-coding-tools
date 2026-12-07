@@ -141,6 +141,46 @@ impl Journal {
         Self::start(directory, kitchen, "executive-chef", json!({"kitchen":name}), true)
     }
 
+    /// The event log place the kitchen's last executive chef session saved: the epoch and sequence number of the
+    /// last event it handled. Each session carries the place forward as its first record after `ready`, so the
+    /// newest session journal that holds a place has the current one.
+    pub(crate) fn chef_place(home: &Path, kitchen: &Path) -> Result<Option<(String, u64)>> {
+        let directory = sessions(home, kitchen)?;
+        let mut journals = Vec::new();
+        for entry in directory.read_dir()? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
+                journals.push((entry.metadata()?.modified()?, path));
+            }
+        }
+        journals.sort_by(|a, b| b.cmp(a));
+        for (_, path) in journals {
+            let mut lines = BufReader::new(private_file(&path)?).lines();
+            let Some(Ok(first)) = lines.next() else {
+                continue;
+            };
+            let ready: Value = serde_json::from_str(&first).unwrap_or_default();
+            if ready["grant"] != "executive-chef" || ready["workspace"] != json!(kitchen) {
+                continue;
+            }
+            let mut place = None;
+            for line in lines {
+                let record: Value = serde_json::from_str(&line?).unwrap_or_default();
+                if record["type"] == "place" {
+                    place = Some((
+                        record["epoch"].as_str().unwrap_or_default().to_owned(),
+                        record["last"].as_u64().unwrap_or_default(),
+                    ));
+                }
+            }
+            if place.is_some() {
+                return Ok(place);
+            }
+        }
+        Ok(None)
+    }
+
     fn start(
         directory: PathBuf,
         workspace: &Path,
@@ -210,6 +250,9 @@ impl Journal {
                 "notification" if self.turn => &["delivery", "kind", "card", "text"],
                 "outcome" if self.turn => &["status", "code"],
                 "termination" => &["status", "code"],
+                // The event log place Chiperus handled up to: the epoch and the last event's sequence number, saved
+                // after each event, in or out of a turn.
+                "place" => &["epoch", "last"],
                 _ => return Err(format!("Invalid executive chef journal transition: {kind}").into()),
             }
         } else { match kind.as_str() {

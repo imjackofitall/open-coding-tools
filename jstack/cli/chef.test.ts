@@ -506,3 +506,86 @@ test("a card outside the kitchen's namespace is refused with only its own record
   }
   assert.equal(git(k.plans, "rev-parse", "HEAD"), head);
 });
+
+/** The real Chipolata, built for tests, started as the executive chef in the kitchen. It has no terminal here, so it
+ *  opens its session, sorts out what a stop left from jstack's records, then stops before any pane or model. */
+function chipolata(k: Kitchen, home: string, keychain: string) {
+  return spawnSync(path.join(repoRoot, "chipolata/native/target/debug/chipolata"), ["--executive-chef"], {
+    cwd: k.code, env: { HOME: home, PATH: "/usr/bin:/bin", CHIPOLATA_TEST_KEYCHAIN: keychain, NODE_ENV: "test" }, encoding: "utf8", timeout: 60_000,
+  });
+}
+
+test("R-CHEF-6 a restarted Chiperus closes what jstack carried out and what it fenced, does neither again, and reads on from its saved place or a new epoch", (t) => {
+  const cargo = spawnSync("cargo", ["build", "--offline", "--quiet"], { cwd: path.join(repoRoot, "chipolata/native"), encoding: "utf8", timeout: 600_000 });
+  assert.equal(cargo.status, 0, cargo.stderr);
+  const k = kitchen(t);
+  // The chef's home: the installed jstack is this fixture's broker, and the Keychain is a test store.
+  const home = path.join(k.root, "home"), keychain = path.join(k.root, "keychain");
+  const bin = path.join(home, "Library/Application Support/jstack/bin");
+  fs.mkdirSync(bin, { recursive: true, mode: 0o700 });
+  for (let dir = bin; dir !== k.root; dir = path.dirname(dir)) fs.chmodSync(dir, 0o700);
+  fs.writeFileSync(path.join(bin, "jstack"), `#!/bin/sh\nexec ${JSON.stringify(k.launcher)} "$@"\n`, { mode: 0o700 });
+  fs.mkdirSync(keychain, { mode: 0o700 });
+
+  // First start: Chiperus makes its key and names it. The chef grants it.
+  const first = chipolata(k, home, keychain);
+  assert.equal(first.status, 2, first.stderr);
+  const named = /--public-key ([0-9a-f]{64})/.exec(first.stderr)?.[1];
+  assert.ok(named, first.stderr);
+  assert.equal(grant(k, { seed: "", key: named }), 2);
+  // Sign as Chiperus with the key it keeps, to set up the moment it stopped.
+  const item = fs.readdirSync(keychain).map((f) => fs.readFileSync(path.join(keychain, f), "utf8")).find((t) => t.includes(named))!;
+  k.actor = { key: named, seed: item.split("\n")[1]! };
+
+  // It planned a note about PIL-1 and jstack carried it out, then it stopped before writing the result row. A second
+  // decision was planned and its request was lost in flight.
+  assert.equal(chef(k, "trail_append", row("r-1", "note-1")).exit, 0);
+  const carried = chef(k, "trail_append", { ...row("note-1", "about-PIL-1", "noted in the kitchen's trail"), card: "" });
+  assert.equal(carried.exit, 0, carried.raw);
+  assert.equal(chef(k, "trail_append", row("r-2", "lost-1")).exit, 0);
+  const event = (op: string) => ({ time: "2026-12-07T00:00:00Z", operation: `${k.id}/chef/${op}`, kind: "card", subject: "PIL-1", outcome: "changed", record: "", step: 1, closes: "", final: true });
+  const append = (...events: object[]) => assert.equal(spawnSync(k.launcher, ["__fixture-events", k.code], { input: JSON.stringify(events), env: gitEnv }).status, 0);
+  append(event("a"));
+  const before = commits(k);
+
+  const restart = () => {
+    const r = chipolata(k, home, keychain);
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /interactive colour terminal/, "it stopped somewhere other than the pane");
+    return r;
+  };
+  type Place = { epoch: string; last: number };
+  const place = (): Place => {
+    const dir = path.join(home, ".chipolata-sessions");
+    const records = fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort((a, b) => fs.statSync(path.join(dir, a)).mtimeMs - fs.statSync(path.join(dir, b)).mtimeMs)
+      .flatMap((f) => fs.readFileSync(path.join(dir, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Place & { type: string }));
+    const last = records.filter((r) => r.type === "place").at(-1)!;
+    return { epoch: last.epoch, last: last.last };
+  };
+  const epoch = () => fs.readFileSync(path.join(k.code, ".git/jstack/events/epoch"), "utf8").replaceAll('"', "");
+
+  restart();
+  // Both decisions are closed: the carried one answered, the lost one never sent. Nothing was carried out again.
+  assert.deepEqual(rowsOf(trail(k, { unfinished: true })), []);
+  const results = rowsOf(trail(k)).filter((r) => r.phase === "result" && r.operation !== "about-PIL-1");
+  assert.deepEqual(results.map((r) => [r.operation, r.result.split(":")[0]]).sort(), [["lost-1", "never sent"], ["note-1", "answered"]]);
+  assert.equal(rowsOf(trail(k)).filter((r) => r.operation === "about-PIL-1").length, 1);
+  assert.equal(commits(k), before + 2);
+  // The lost request, arriving late, is refused as fenced.
+  assert.equal(chef(k, "trail_append", { ...row("lost-1", "about-PIL-2"), card: "" }).out.code, "fenced");
+  assert.deepEqual(place(), { epoch: epoch(), last: 1 });
+
+  // It handles a second event, then stops before saving its place, and the log is reset to a new epoch with one event.
+  append(event("b"));
+  assert.equal(spawnSync(k.launcher, ["__fixture-events", k.code, "reset"], { env: gitEnv }).status, 0);
+  append(event("c"));
+  const settled = commits(k);
+  restart();
+  assert.deepEqual(place(), { epoch: epoch(), last: 1 });
+  // Handling it all again sends the same requests, which jstack answers as repeats: no new commit.
+  assert.equal(commits(k), settled);
+  fs.rmSync(path.join(home, ".chipolata-sessions"), { recursive: true });
+  restart();
+  assert.equal(commits(k), settled);
+  assert.deepEqual(place(), { epoch: epoch(), last: 1 });
+});

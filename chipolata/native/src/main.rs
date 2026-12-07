@@ -3,6 +3,7 @@ mod args;
 mod chef;
 mod claims;
 mod host;
+mod keychain;
 mod language_styles;
 mod managed;
 mod poll;
@@ -304,44 +305,39 @@ fn executive_chef(rest: &[String]) -> Result<i32> {
         Err(refused) => return refuse(&refused),
     };
     let home = home_dir()?;
+    let credentials = keychain::backend();
+    let refused = |error: Box<dyn std::error::Error + Send + Sync>| {
+        error
+            .downcast::<chef::Refused>()
+            .map_or_else(Err, |r| refuse(&r))
+    };
     if validate {
-        let report =
-            match chef::ActorKey::load(&root).and_then(|key| chef::report(&root, &home, key)) {
-                Ok(report) => report,
-                Err(error) => {
-                    return error
-                        .downcast::<chef::Refused>()
-                        .map_or_else(Err, |r| refuse(&r));
-                }
-            };
-        print!("{}", chef::describe(&report));
+        let (report, status) = match chef::report(&root, &home, credentials.as_ref()) {
+            Ok(found) => found,
+            Err(error) => return refused(error),
+        };
+        print!("{}", chef::describe(&report, status.as_ref()));
         return Ok(if report.problems.is_empty() { 0 } else { 2 });
     }
-    let kitchen = match chef::open(root, &home, chef::ActorKey::load) {
-        Ok(kitchen) => kitchen,
-        Err(error) => {
-            return error
-                .downcast::<chef::Refused>()
-                .map_or_else(Err, |r| refuse(&r));
-        }
+    // What a stop left half done is sorted out before the pane opens or any model connects.
+    let session = match chef::open(root, &home, credentials.as_ref())
+        .and_then(|kitchen| chef::Session::open(kitchen, &home))
+    {
+        Ok(session) => session,
+        Err(error) => return refused(error),
     };
     tty(false)?;
+    let status = session.kitchen_status().clone();
     let screen = ui::Config {
-        path: display_path(&kitchen.root, &home),
+        path: display_path(session.root(), &home),
         access: "Executive chef".into(),
         saved_sign_in: provider::has_saved_subscription(&home),
         card: None,
-        kitchen: Some(ui::Kitchen {
-            name: kitchen.name.clone(),
-            working: kitchen.status.working,
-        }),
+        kitchen: Some(ui::Kitchen::from(&status)),
     };
-    let workspace = Some(kitchen.root.clone());
+    let workspace = Some(session.root().to_owned());
     app::run(app::Start {
-        open: work::Open::Chef {
-            kitchen,
-            home: home.clone(),
-        },
+        open: work::Open::Chef(Box::new(session)),
         screen,
         grant: tools::Grant::Chef,
         workspace,

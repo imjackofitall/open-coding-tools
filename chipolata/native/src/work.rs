@@ -39,11 +39,8 @@ pub enum Open {
         id: String,
     },
     Managed(Managed),
-    /// Chiperus: the kitchen it opened, and the home holding its session journal.
-    Chef {
-        kitchen: chef::Kitchen,
-        home: PathBuf,
-    },
+    /// Chiperus: its session, opened and caught up before the pane.
+    Chef(Box<chef::Session>),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TurnStart {
@@ -243,10 +240,10 @@ impl Workspace {
                 state.managed = Some(managed);
                 state.grant = Grant::Managed;
             }
-            Open::Chef { kitchen, home } => {
-                state.host = Some(Host::read_only(&kitchen.root)?);
-                state.workspace = Some(kitchen.root.clone());
-                state.chef = Some(chef::Session::open(kitchen, &home)?);
+            Open::Chef(session) => {
+                state.host = Some(Host::read_only(session.root())?);
+                state.workspace = Some(session.root().to_owned());
+                state.chef = Some(*session);
                 state.grant = Grant::Chef;
             }
         }

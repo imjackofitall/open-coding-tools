@@ -9,6 +9,8 @@ base64 = "0.22"
 libc = "0.2"
 # Ed25519 signing for Chiperus's actor key, the scheme jstack's broker verifies.
 ring = { version = "0.17", default-features = false }
+# The Keychain API, for Chiperus's actor key: no `security` tool, and no secret on any command line.
+security-framework = { version = "3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde-saphyr = { version = "1", default-features = false, features = ["deserialize"] }

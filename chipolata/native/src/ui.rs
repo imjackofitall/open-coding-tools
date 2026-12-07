@@ -38,12 +38,24 @@ pub struct Config {
     pub kitchen: Option<Kitchen>,
 }
 
-/// What Chiperus's pane shows of its kitchen: its name and working cooks. Until jstack's level 2 there is no kitchen
-/// switch and no parking: the pane shows the kitchen on with none parked, each marked as not yet there.
+/// What Chiperus's pane shows of its kitchen, exactly as `kitchen_status` reports it: its name, whether it is on or
+/// off, and how many cooks are working and parked.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Kitchen {
     pub name: String,
+    pub switch: String,
     pub working: usize,
+    pub parked: usize,
+}
+impl From<&crate::chef::Status> for Kitchen {
+    fn from(status: &crate::chef::Status) -> Self {
+        Self {
+            name: status.name.clone(),
+            switch: status.switch.state.clone(),
+            working: status.cooks.working,
+            parked: status.cooks.parked,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -516,10 +528,10 @@ impl Screen {
             })
     }
 
-    /// Shows the working cooks as jstack last counted them.
-    pub fn kitchen(&mut self, working: usize) {
+    /// Shows the kitchen as jstack last reported it.
+    pub fn kitchen(&mut self, status: &crate::chef::Status) {
         if let Some(kitchen) = &mut self.config.kitchen {
-            kitchen.working = working;
+            *kitchen = Kitchen::from(status);
             self.dirty = true;
         }
     }
@@ -995,6 +1007,7 @@ impl Screen {
         }
         if let Some(kitchen) = &mut config.kitchen {
             bound(&mut kitchen.name, 256);
+            bound(&mut kitchen.switch, 32);
         }
         let mut state = self.state.clone();
         bound(&mut state.sign_in, 128);
