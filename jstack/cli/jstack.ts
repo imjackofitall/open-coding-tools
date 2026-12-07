@@ -15,6 +15,7 @@ import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
 import type * as BindingModule from "../dashboard/core/cards/binding.ts";
+import type * as PlansModule from "../dashboard/core/cards/plans-client.ts";
 import { finishedCookNodes, NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { LANES, landings, launchCard, mainRoot, ORCH, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
@@ -77,9 +78,9 @@ class CardError extends Error {
     this.fix = fix;
   }
 }
-const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "self-verify", "not-landed", "untasted", "refused"];
+const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "self-verify", "not-landed", "untasted", "refused", "owner-needed", "not-owner"];
 
-type Lib = { card: typeof CardModule; rules: typeof RulesModule; store: typeof StoreModule };
+type Lib = { card: typeof CardModule; rules: typeof RulesModule; store: typeof StoreModule; plans: typeof PlansModule };
 let lib: Lib;
 
 /** Each needs --chef (CARD-5). */
@@ -90,13 +91,23 @@ async function cardLibrary(): Promise<Lib> {
   if (!dash) throw new CardError("no-card-library", `no dashboard/core/cards/ beside ${top}`, `${SELF} sync --from <jstack dir> --to <kitchen dir>`);
   const load = (f: string) => import(pathToFileURL(path.join(dash, "core", "cards", f)).href);
   try {
-    const [card, rules, store] = await Promise.all([load("card.ts"), load("rules.ts"), load("store.ts")]);
-    return { card, rules, store };
+    const [card, rules, store, plans] = await Promise.all([load("card.ts"), load("rules.ts"), load("store.ts"), load("plans-client.ts")]);
+    return { card, rules, store, plans };
   } catch (e) {
     if (!(e instanceof Error && "code" in e && e.code === "ERR_MODULE_NOT_FOUND")) throw e;
     throw new CardError("no-card-library", `the card library cannot load: ${e.message.split("\n")[0]}`, `npm --prefix ${q(dash)} install`);
   }
 }
+
+/** The executive chef's owner key seed, from the Keychain item `jstack dash owner` of `account`, which dash open reads
+ *  too. An object, so a test replaces `read` and never runs the real security. */
+export const ownerKeychain = {
+  read(account: string): string {
+    const r = spawnSync("/usr/bin/security", ["find-generic-password", "-s", "jstack dash owner", "-a", account, "-w"], { encoding: "utf8" });
+    if (r.status !== 0) throw new CardError("no-owner-key", `the Keychain did not release the owner key of ${account}: check the account and allow access to its 'jstack dash owner' item`);
+    return r.stdout.trim();
+  },
+};
 
 // The station verbs and open-cook are synchronous at their check, so they load the binding rules with require from
 // wherever cardLibrary looks.
@@ -169,6 +180,7 @@ export type CardArgs = {
   metrics?: Metric[];
   words?: string;
   chef?: string;
+  owner?: string;
   back?: boolean;
   keep?: string;
   at?: string;
@@ -217,6 +229,22 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       const warnings = check ? lint(c) : [];
       return envelope(name, DONE, { ...summary(c, c.file), did, ...(warnings.length ? { lint: warnings } : {}) }, [], sources);
     };
+    // A bound kitchen's cards are its plans branch's, read as the chef with his owner key, the display's reader
+    // (R-PLANS-21): its in-repo board is retired.
+    if (verb === "list" && lib.plans.liveBinding(root)) {
+      const again = fix("card list --owner <ACCOUNT>");
+      if (!a.owner) throw new CardError("owner-needed", "card list in a bound kitchen reads its plans as the executive chef: name the Keychain account of his owner key with --owner ACCOUNT", again);
+      let deck: PlansModule.BoundDeck;
+      try {
+        deck = lib.plans.boundDeck(root, ownerKeychain.read(a.owner))!;
+      } catch (e) {
+        throw e instanceof lib.rules.Refused ? new CardError(e.code ?? "not-owner", `${a.owner}'s Keychain key is not this kitchen's owner key`, again) : e;
+      }
+      for (const c of deck.cards) sources.push({ source: c.file, readAt: now() });
+      const errors = deck.problems.map((p) => err("bad-card", `${p.file}: ${p.why}`, again));
+      const rows = deck.cards.filter((c) => !a.ready || (c.status === "ready" && !c.archived)).map((c) => ({ ...summary(c, c.file), version: c.version }));
+      return envelope(name, errors.length ? ISSUES : DONE, { cards: rows }, errors, sources);
+    }
     if (verb === "list" || (verb === "lint" && !a.id)) {
       const { cards, problems } = await lib.store.loadCards(root);
       const read = [...cards.map((c) => c.file), ...problems.map((p) => p.file)].filter((f) => lib.card.ID.test(path.basename(f, ".md"))).sort(byOrder);
@@ -1040,7 +1068,7 @@ const CHECK: Record<string, Opt> = {
 };
 const HOLDER: Opt = { type: "string", required: true, meta: "COOK", help: "the cook holding the lease" };
 const VERBS: Record<string, Verb> = {
-  "card list": { help: "every card, by area", opts: { ready: { type: "boolean", help: "only cards a human has marked ready" }, kitchen: KITCHEN } },
+  "card list": { help: "every card, by area; in a bound kitchen, its plans as the executive chef reads them", opts: { ready: { type: "boolean", help: "only cards a human has marked ready" }, owner: { type: "string", meta: "ACCOUNT", help: "in a bound kitchen: the Keychain account whose 'jstack dash owner' key proves the executive chef" }, kitchen: KITCHEN } },
   "card show": { help: "one card, as its file holds it", opts: { kitchen: KITCHEN }, args: ["CARD_ID"] },
   "card lint": { help: "check an authored card, or all cards, without running checks or writing", opts: { kitchen: KITCHEN }, optional: "CARD_ID" },
   "card propose": {
@@ -1292,10 +1320,10 @@ export async function main(argv: string[]): Promise<number> {
   if (verb === "card") {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);
-    const { agent, model, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, words, chef, back, keep, at } = a;
+    const { agent, model, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, words, chef, owner, back, keep, at } = a;
     // card edit's --why belongs to each --check, in metrics.
     const why = sub === "edit" ? undefined : a.why;
-    env = await card(sub, a.kitchen, { id, item, text, agent, model, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, why, words, chef, back, keep, at });
+    env = await card(sub, a.kitchen, { id, item, text, agent, model, result, evidence, note, ready, title, body, priority, slice, checks, metrics, estimate, confidence, why, words, chef, owner, back, keep, at });
   } else if (verb === "station") env = station(sub, { slice: a.positionals[0], holder: a.holder });
   else if (verb === "canvas") env = canvasTidy(a["dry-run"]);
   else if (verb === "line-check") {

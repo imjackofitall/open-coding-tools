@@ -46,7 +46,8 @@ const HEX32 = /^[0-9a-f]{64}$/;
 export function git(root: string, args: string[], input?: string) {
   const env = { ...process.env };
   for (const k of ["GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PREFIX"]) delete env[k];
-  return spawnSync("git", ["-C", root, ...args], { encoding: "utf8", env, input });
+  // A whole board's blobs come through one cat-file: more than spawnSync's 1 MiB default.
+  return spawnSync("git", ["-C", root, ...args], { encoding: "utf8", env, input, maxBuffer: 1 << 28 });
 }
 
 /** <git common dir>/jstack, or null when `root` is in no repo. */

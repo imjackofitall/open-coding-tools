@@ -1,44 +1,62 @@
-import { spawnSync } from "node:child_process";
 import { createPublicKey, verify } from "node:crypto";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ModuleDef } from "../contract.ts";
 import { handleWrite, OWNER_HEADER } from "../writes.ts";
-import { canonical, type BrokerAnswer } from "./plans-client.ts";
-import { newSeed, publicOf, writeOwnerPublic } from "./proof.ts";
+import { boundDeck, canonical, cardsGet, type BrokerAnswer } from "./plans-client.ts";
+import { fixtureCard, git, livePlans } from "./plans.testkit.ts";
+import { newSeed, publicOf } from "./proof.ts";
 import { cardWrites } from "./writes.ts";
 
 const base = fileURLToPath(new URL("../../../../.scratch/test/plans-client/", import.meta.url));
-const code = `${base}code/`;
-const plans = `${base}plans/`;
-const git = (dir: string, ...a: string[]) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
 const SPKI = Buffer.from("302a300506032b6570032100", "hex");
-const card = fs.readFileSync(fileURLToPath(new URL("../../fixtures/kitchen/.plans/studio/cards/PS-3.md", import.meta.url)), "utf8");
+let code = "";
+let plans = "";
 let seed = "";
 
-/** A code checkout bound live to a plans checkout that holds the studio area at .plans/demo/studio. */
+/** A code checkout bound live to a plans checkout holding PS-3 and PS-4; the retired in-repo board holds PS-5. */
 beforeEach(() => {
-  fs.rmSync(base, { recursive: true, force: true });
-  fs.mkdirSync(`${plans}.plans/demo/studio/cards`, { recursive: true });
-  fs.writeFileSync(`${plans}.plans/demo/studio/README.md`, "---\ntitle: Studio\nprefix: PS\n---\n");
-  fs.writeFileSync(`${plans}.plans/demo/studio/cards/PS-3.md`, card);
-  for (const dir of [code, plans]) {
-    fs.mkdirSync(dir, { recursive: true });
-    git(dir, "init", "-q", "-b", dir === plans ? "plans" : "main");
-    git(dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first");
-  }
+  ({ code, plans, seed } = livePlans(base, ["PS-3", "PS-4"], ["PS-5"]));
+});
+const commit = (message: string) => {
   git(plans, "add", "-A");
-  git(plans, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "board");
-  seed = newSeed();
-  writeOwnerPublic(code, publicOf(seed)!);
-  const binding = { kitchen: "demo.0123456789abcdef", namespace: "demo", plans_root: plans.slice(0, -1), plans_branch: "refs/heads/plans" };
-  fs.writeFileSync(`${code}.git/jstack/binding.json`, JSON.stringify({ state: "live", binding }));
+  git(plans, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", message);
+};
+const blob = (id: string) => git(plans, "rev-parse", `plans:.plans/demo/studio/cards/${id}.md`).stdout.trim();
+
+describe("the display's reads in a bound kitchen", () => {
+  const get = (headers: Record<string, string> = { [OWNER_HEADER]: seed }) => cardsGet(code)(new Request("http://127.0.0.1:3333/api/cards", { headers }));
+
+  it("R-PLANS-25 shows the namespace's cards at the plans tip, each with its blob, never the retired board or an unsaved edit", async () => {
+    const file = `${plans}.plans/demo/studio/cards/PS-3.md`;
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("title: Export a patch as a file", "title: Unsaved words"));
+    const res = await get();
+    expect(res.status).toBe(200);
+    const { cards } = (await res.json()) as { cards: { id: string; title: string; version: string }[] };
+    expect(cards.map((c) => [c.id, c.version])).toEqual([["PS-3", blob("PS-3")], ["PS-4", blob("PS-4")]]);
+    expect(cards[0]!.title).toBe("Export a patch as a file");
+  });
+
+  it("R-PLANS-15 answers nothing without the chef's owner proof", async () => {
+    for (const headers of [{}, { [OWNER_HEADER]: newSeed() }] as Record<string, string>[]) {
+      const res = await get(headers);
+      expect(res.status).toBe(403);
+      expect(await res.json()).not.toHaveProperty("cards");
+    }
+    expect(() => boundDeck(code, newSeed())).toThrow(/owner/);
+  });
+
+  it("leaves an unbound kitchen to its in-repo board", async () => {
+    fs.rmSync(`${code}.git/jstack/binding.json`);
+    expect(boundDeck(code, seed)).toBeNull();
+    expect((await get()).status).toBe(404);
+  });
 });
 
 /** The display's write route, with a broker that checks each envelope against the chef's key and keeps it. */
-function display(answer: BrokerAnswer = { exit: 0, data: { events: [] }, errors: [] }) {
-  const sent: { envelope: { operation: string; destination: string; verb: string; request: { mutations: unknown[] }; time: number }; signature: string }[] = [];
+function display(answer: BrokerAnswer | ((wire: Sent) => BrokerAnswer) = { exit: 0, data: { events: [] }, errors: [] }) {
+  const sent: Sent[] = [];
   const broker = async (root: string, signed: string) => {
     const wire = JSON.parse(signed);
     const key = createPublicKey({ key: Buffer.concat([SPKI, Buffer.from(publicOf(seed)!, "hex")]), format: "der", type: "spki" });
@@ -46,13 +64,71 @@ function display(answer: BrokerAnswer = { exit: 0, data: { events: [] }, errors:
     expect(root).toBe(code);
     expect(verify(null, payload, key, Buffer.from(wire.signature, "hex"))).toBe(true);
     sent.push(wire);
-    return answer;
+    return typeof answer === "function" ? answer(wire) : answer;
   };
   const mod = { id: "board", writes: cardWrites({ chef: "Ben", broker }) } as unknown as ModuleDef;
   const post = (action: string, input: unknown) =>
     handleWrite(new Request("http://127.0.0.1:3333/api/write", { method: "POST", headers: { [OWNER_HEADER]: seed }, body: JSON.stringify({ module: "board", action, input }) }), [mod], { repo: { root: code, remote: "origin" } });
   return { sent, post };
 }
+type Sent = { envelope: { operation: string; destination: string; verb: string; request: { mutations: { kind: string; version?: string }[] }; time: number }; signature: string };
+
+/** A broker that applies each operation once, to the plans branch, and answers a repeat with its first receipt. */
+function replaying() {
+  const receipts = new Map<string, BrokerAnswer>();
+  let applied = 0;
+  const answer = (wire: Sent): BrokerAnswer => {
+    const first = receipts.get(wire.envelope.operation);
+    if (first) return first;
+    const [m] = wire.envelope.request.mutations;
+    let receipt: BrokerAnswer;
+    if (m!.kind === "create") {
+      fs.writeFileSync(`${plans}.plans/demo/studio/cards/PS-7.md`, fixtureCard("PS-7"));
+      receipt = { exit: 0, data: { events: [{ subject: "PS-7", outcome: "created" }] }, errors: [] };
+    } else if (m!.version !== blob("PS-3")) {
+      receipt = { exit: 3, data: {}, errors: [{ code: "conflict", message: "PS-3 changed since it was read" }] };
+    } else {
+      const file = `${plans}.plans/demo/studio/cards/PS-3.md`;
+      fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('updated: "2026-11-30T09:00:00Z"', 'updated: "2026-12-07T09:00:00Z"'));
+      receipt = { exit: 0, data: { events: [] }, errors: [] };
+    }
+    applied++;
+    commit(`op ${wire.envelope.operation}`);
+    receipts.set(wire.envelope.operation, receipt);
+    return receipt;
+  };
+  return { answer, applied: () => applied };
+}
+
+describe("a press the display sends again", () => {
+  // The page lost the first reply, so it sends the same payload again: same operation, same blob.
+  it("sends an edit's identical request, and the broker's first receipt answers it", async () => {
+    const broker = replaying();
+    const { sent, post } = display(broker.answer);
+    const press = { id: "PS-3", seen: "2026-11-30T09:00:00Z", version: blob("PS-3"), priority: "P1", operation: "page-op-edit" };
+    expect((await post("priority", press)).status).toBe(200);
+    const again = await post("priority", press);
+    expect([again.status, broker.applied()]).toEqual([200, 1]);
+    expect(sent.map((w) => [w.envelope.operation, canonical(w.envelope.request)])).toEqual([
+      ["page-op-edit", canonical(sent[0]!.envelope.request)],
+      ["page-op-edit", canonical(sent[0]!.envelope.request)],
+    ]);
+    expect(sent[0]!.envelope.request.mutations[0]!.version).toBe(press.version);
+  });
+
+  it("sends a create's identical request, and makes one card", async () => {
+    const broker = replaying();
+    const { sent, post } = display(broker.answer);
+    const press = { area: "studio", title: "Glass panel", operation: "page-op-create" };
+    expect((await post("create", press)).status).toBe(200);
+    const again = await post("create", press);
+    expect([again.status, broker.applied()]).toEqual([200, 1]);
+    expect(sent.map((w) => [w.envelope.operation, canonical(w.envelope.request)])).toEqual([
+      ["page-op-create", canonical(sent[0]!.envelope.request)],
+      ["page-op-create", canonical(sent[0]!.envelope.request)],
+    ]);
+  });
+});
 
 describe("the display in a bound kitchen", () => {
   it("sends each board action as one signed plans write, versioned by the blob at the plans tip", async () => {
@@ -63,8 +139,9 @@ describe("the display in a bound kitchen", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.envelope).toMatchObject({ operation: "page-op-1", destination: "demo.0123456789abcdef", verb: "plans write" });
     expect(sent[0]!.envelope.request.mutations).toEqual([{ kind: "card", card: "PS-3", version, by: "Ben", actions: [{ do: "priority", priority: "P1" }] }]);
-    // Nothing was written to an in-repo board.
-    expect(fs.existsSync(`${code}.plans`)).toBe(false);
+    // Nothing was written to the retired in-repo board.
+    expect(fs.readdirSync(`${code}.plans/studio/cards`)).toEqual(["PS-5.md"]);
+    expect(git(code, "status", "--porcelain").stdout).toBe("");
   });
 
   it("refuses a stale page before sending anything, and split and undo until level 4", async () => {

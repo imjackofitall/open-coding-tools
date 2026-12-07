@@ -16,7 +16,7 @@ import type { Read } from "./contract.ts";
 
 export const FILE = "kitchen.config";
 
-/** [paths.shared]: key to a path relative to the repo root, e.g. `trail = "work/trail"`. */
+/** [paths.shared]: key to a path relative to the repo root, e.g. `trail = ".plans/trail"`. */
 export type SharedPaths = Record<string, string>;
 
 type Table = { [key: string]: unknown };
@@ -236,16 +236,14 @@ const PLANS_KEYS = ["trail", "faults"];
 const RESERVED = ["menus", "approvals", "proposals", "reports", "cutover.json"];
 const PLANS_FIX = 'write it as .plans/<path> inside the plans, such as ".plans/trail"';
 
-/** Why a plans key's path is refused, naming the key and the fix, or undefined. Pure. A trail or faults outside
- *  .plans/ entirely is a kitchen not yet moved to the plans, and still reads from the root as it always has. */
+/** Why a plans key's path is refused, naming the key and the fix, or undefined. Pure. */
 export function plansPathRefusal(key: string, path: string): string | undefined {
   if (!PLANS_KEYS.includes(key)) return undefined;
   const say = (why: string, fix = PLANS_FIX) => `[paths.shared] ${key} = "${path}" ${why}: ${fix}`;
   if (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path)) return say("is absolute");
   const parts = path.split("/");
   if (parts.includes("..")) return say("holds ..");
-  // Looser than Go's plansWhere, which refuses this as leaving .plans/: the dashboard fixtures and e2e still use work/.
-  if (parts[0] !== ".plans") return undefined;
+  if (parts[0] !== ".plans") return say("leaves .plans/");
   const rest = parts.slice(1);
   if (rest.at(-1) === "") rest.pop();
   if (rest.length === 0 || rest.includes("") || rest.includes(".")) return say("leaves .plans/");

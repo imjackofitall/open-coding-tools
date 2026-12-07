@@ -12,6 +12,10 @@ import { fileURLToPath } from "node:url";
 import { type Card, parseCard, serialiseCard } from "../dashboard/core/cards/card.ts";
 import { apply, humanOnly, Refused } from "../dashboard/core/cards/rules.ts";
 import { change, stamp } from "../dashboard/core/cards/store.ts";
+import { cardsGet } from "../dashboard/core/cards/plans-client.ts";
+import { livePlans } from "../dashboard/core/cards/plans.testkit.ts";
+import { newSeed } from "../dashboard/core/cards/proof.ts";
+import { card, ownerKeychain } from "./jstack.ts";
 
 const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
 const FIXTURES = fileURLToPath(new URL("fixtures/kitchen/", import.meta.url));
@@ -668,5 +672,36 @@ describe("writes", () => {
     fs.utimesSync(lock, stale, stale);
     await change(k, "PS-12", { do: "log", text: "x" }, cook3);
     assert.ok(!fs.existsSync(lock));
+  });
+});
+
+describe("card list in a bound kitchen", () => {
+  const base = fileURLToPath(new URL("../../.scratch/test/cards-bound/", import.meta.url));
+  const keychain = ownerKeychain.read;
+  afterEach(() => (ownerKeychain.read = keychain));
+  type Listed = { cards: { id: string; version: string }[] };
+
+  test("R-PLANS-21 lists the cards the display shows, all from the plans tip, with the chef's Keychain key", async () => {
+    const { code, seed } = livePlans(base, ["PS-3", "PS-4"], ["PS-5"]);
+    const asked: string[] = [];
+    ownerKeychain.read = (account) => (asked.push(account), seed);
+    const listed = await card("list", code, { owner: "plate" });
+    assert.equal(listed.exit, 0, JSON.stringify(listed.errors));
+    const shown = (await (await cardsGet(code)(new Request("http://127.0.0.1:3333/api/cards", { headers: { "x-dashboard-owner": seed } }))).json()) as Listed;
+    const rows = (listed.data as unknown as Listed).cards.map((c) => [c.id, c.version]);
+    assert.deepEqual(rows, shown.cards.map((c) => [c.id, c.version]));
+    assert.deepEqual(rows.map(([id]) => id), ["PS-3", "PS-4"]);
+    assert.deepEqual(asked, ["plate"]);
+  });
+
+  test("refuses without --owner, naming the flag, and with a key that is not the chef's", async () => {
+    const { code } = livePlans(base, ["PS-3"], ["PS-5"]);
+    ownerKeychain.read = () => assert.fail("the Keychain is read only for --owner");
+    const bare = await card("list", code, {});
+    assert.equal(bare.exit, 3);
+    assert.match(bare.errors[0]!.message, /--owner/);
+    ownerKeychain.read = () => newSeed();
+    const wrong = await card("list", code, { owner: "plate" });
+    assert.deepEqual([wrong.exit, wrong.data], [3, null]);
   });
 });

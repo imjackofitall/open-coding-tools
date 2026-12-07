@@ -19,7 +19,7 @@ note = """
 a [table] = "inside" a string"""
 
 [paths.shared]                      # resolve from the main checkout
-trail = "work/trail"
+trail = ".plans/trail"
 faults = ".plans/faults"
 "odd key" = 'C:\\no\\escapes'
 state = ".git/ps#locks"
@@ -39,10 +39,10 @@ test("DASH-53 reads [paths.shared] from a whole kitchen.config and fails one it 
   expect(sharedPaths(KITCHEN)).toEqual({
     ok: true,
     file: "kitchen.config",
-    value: { trail: "work/trail", faults: ".plans/faults", "odd key": "C:\\no\\escapes", state: ".git/ps#locks" },
+    value: { trail: ".plans/trail", faults: ".plans/faults", "odd key": "C:\\no\\escapes", state: ".git/ps#locks" },
   });
   // Dotted keys reach the same table.
-  expect(sharedPaths('[paths]\nshared.trail = "t"\nshared.faults = "f.tsv"\n')).toMatchObject({ ok: true, value: { trail: "t", faults: "f.tsv" } });
+  expect(sharedPaths('[paths]\nshared.trail = ".plans/t"\nshared.faults = ".plans/f.tsv"\n')).toMatchObject({ ok: true, value: { trail: ".plans/t", faults: ".plans/f.tsv" } });
   // No table is no shared paths, not a failure.
   expect(sharedPaths('[kitchen]\nname = "x"\n')).toEqual({ ok: true, file: "kitchen.config", value: {} });
 
@@ -66,6 +66,8 @@ test("R-PLANS-2 refuses a bad plans path in [paths.shared], naming the key and t
   for (const [key, bad, why] of [
     ["trail", "/tmp/trail", "is absolute"],
     ["trail", ".plans/../trail", "holds .."],
+    ["trail", "work/trail", "leaves .plans/"],
+    ["faults", "work/faults.tsv", "leaves .plans/"],
     ["faults", ".plans", "leaves .plans/"],
     ["faults", ".plans/./faults.tsv", "leaves .plans/"],
     ["trail", ".plans/menus/trail", "names the reserved path menus"],

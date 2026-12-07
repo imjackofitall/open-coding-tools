@@ -8,7 +8,7 @@ import type { ViewProps, Written } from "../../core/contract";
 import { type Card, type Item, PRIORITIES, sizeOf, STATUSES, type Status, type Suggestion, suggestedChecks } from "../../core/cards";
 import { CARD_KINDS, type CardKind } from "../../core/cards/card";
 import { inField } from "../../core/shell/keys";
-import { useOwner } from "../../core/shell/owner";
+import { ownerKey, useOwner } from "../../core/shell/owner";
 import { Age, Missing } from "../../core/ui/ui";
 import { CardAssignee } from "./card-assignee";
 import { BoardHistory } from "./board-history";
@@ -54,6 +54,26 @@ import "./board.css";
 
 type Write = ViewProps<Board>["write"];
 type Said = { text: string; bad?: boolean } | null;
+
+/** A bound kitchen's cards, read from its plans branch with the owner key (GET /api/cards) each time the stream ticks:
+ *  the stream holds no key, so it carries none. Without the key there are none to show. */
+function useTipCards(bound: boolean, at: number): Card[] {
+  const [cards, setCards] = useState<Card[]>([]);
+  useEffect(() => {
+    if (!bound) return;
+    let gone = false;
+    fetch("/api/cards", { headers: { "x-dashboard-owner": ownerKey() } })
+      .then((r) => r.json() as Promise<{ ok: boolean; cards?: Card[] }>)
+      .then((read) => gone || setCards(read.ok ? read.cards ?? [] : []))
+      // A failed read keeps the cards last read; the next tick reads again.
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [bound, at]);
+  return cards;
+}
+
 /** True when the page has no owner key: every control that writes is disabled, and the page says why. */
 const ReadOnly = createContext(false);
 
@@ -129,14 +149,23 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   // Each card as its last write's reply left it, until the stream shows it as new or newer: the chef sees what he
   // did at once, never at the stream's next tick.
   const [fresh, setFresh] = useState<ReadonlyMap<string, Card>>(new Map());
+  // A press keeps its operation ID until it is written: pressing again after a lost reply sends the same request,
+  // which a bound kitchen's Plans writer answers with its first receipt, not a second change.
+  const presses = useRef(new Map<string, string>());
   const write: Write = async (action, input) => {
-    const r = await send(action, input);
+    const press = JSON.stringify([action, input]);
+    const operation = presses.current.get(press) ?? crypto.randomUUID();
+    presses.current.set(press, operation);
+    const r = await send(action, input && typeof input === "object" && !Array.isArray(input) ? { ...input, operation } : input);
+    if (r.ok) presses.current.delete(press);
     const made = r.ok && Array.isArray(r.value) ? (r.value as Card[]) : [];
     if (made.length) setFresh((m) => new Map([...m, ...made.map((c) => [c.id, c] as const)]));
     return r;
   };
   const runs = s.verification;
-  const cards = useMemo(() => s.ok ? latest(s.cards, fresh) : [], [s, fresh]);
+  const tip = useTipCards(s.ok && !!s.bound, s.at);
+  const deck = s.ok ? (s.bound ? tip : s.cards) : [];
+  const cards = useMemo(() => latest(deck, fresh), [deck, fresh]);
   const work = useMemo(() => indexWork(s.menus ?? [], cards), [s.menus, cards]);
   const selected = open ? work.byId.get(open) : undefined;
   const selectedId = selected?.id;
@@ -279,7 +308,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
       const reason = doneBlocked(c, runs);
       if (reason) return setSaid({ text: `${c.id} not moved: ${reason}`, bad: true });
     }
-    const r = await write("move", { id: c.id, seen: c.updated, to });
+    const r = await write("move", { id: c.id, seen: c.updated, version: c.version, to });
     setSaid(r.ok ? { text: `Moved ${c.id} to ${LANE_NAMES[to]}.` } : { text: `${c.id} not moved: ${r.why}`, bad: true });
   };
   const keys = (e: KeyboardEvent<HTMLElement>) => {
@@ -355,7 +384,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
   const menu = async (c: Card, what: More) => {
     if (what === "id" || what === "path") return void (what === "id" ? copy(c.id, c.id) : copy(c.file, `${c.id}'s path`));
     if (ro) return;
-    const r = await write("archive", { id: c.id, seen: c.updated, archived: what === "archive" });
+    const r = await write("archive", { id: c.id, seen: c.updated, version: c.version, archived: what === "archive" });
     setSaid(r.ok ? { text: what === "archive" ? `Archived ${c.id}. Show it with Archived, or find it by search.` : `Brought ${c.id} back.` } : { text: `${c.id} not changed: ${r.why}`, bad: true });
   };
   const related = selected?.kind === "Card" && !selected.deferred ? selected : undefined;
@@ -561,7 +590,7 @@ export default function BoardView({ section: s, write: send }: ViewProps<Board>)
         related={related && <WorkItemSlices item={related} line={line} />} /> :
         selected && <WorkDialog key={selected.id} item={selected} line={line} back={parents.current.length > 0}
           returnTo={returned.current ?? undefined} decision={needsDecision} onFollow={follow} onClose={close} />}
-      {!dependencyView && history && <HistorySheet changes={s.history} cards={s.ok ? s.cards : []} write={write} onClose={() => setHistory(false)} />}
+      {!dependencyView && history && <HistorySheet changes={s.history} cards={deck} write={write} onClose={() => setHistory(false)} />}
     </ReadOnly.Provider>
   );
 }
@@ -836,7 +865,7 @@ function Sheet({ c, runs, chef, write, onClose, onMove, onSaid, back, decision, 
   const [mode, setMode] = useState<"read" | "edit" | "split">("read");
   const [why, setWhy] = useState("");
   const act = async (action: string, input: Record<string, unknown>) => {
-    const r = await write(action, { id: c.id, seen: c.updated, ...input });
+    const r = await write(action, { id: c.id, seen: c.updated, version: c.version, ...input });
     setWhy(r.ok ? "" : r.why);
     return r;
   };

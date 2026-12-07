@@ -78,6 +78,8 @@ export type Card = {
   log: Entry[];
   body: string;
   file: string;
+  /** In a bound kitchen, the blob the plans branch's tip holds it as: the version a write sends back. */
+  version?: string;
 };
 
 /** A card's ID: the area's prefix, a hyphen and a number, e.g. PS-12. */

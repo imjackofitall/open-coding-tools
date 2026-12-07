@@ -16,8 +16,10 @@ import type * as PlansClient from "./plans-client.ts";
 export function cardWrites({ chef, dir = ".plans", broker }: { chef: string; dir?: string; broker?: Broker }): Record<string, WriteSpec> {
   const who: Actor = { kind: "human", name: chef };
   const line = z.string().max(300);
-  // `operation` is the ID the page chose for this action, so a resent action is a repeat in a bound kitchen.
-  const card = { id: z.string().regex(ID, "not a card ID"), seen: z.string().optional(), operation: z.string().max(128).optional() };
+  // `operation` is the ID the page chose for this press, kept when the press is sent again, so a resend is a repeat
+  // in a bound kitchen. `version` is the blob the page showed the card at there (Card.version).
+  const operation = z.string().max(128).optional();
+  const card = { id: z.string().regex(ID, "not a card ID"), seen: z.string().optional(), operation, version: z.string().regex(/^[0-9a-f]{40,64}$/, "not a blob").optional() };
   const item = z.string().regex(/^a\d+$/, "not an acceptance item");
   const how = z.enum(["command", "look"]);
   const command = line.nullable().optional();
@@ -66,12 +68,16 @@ export function cardWrites({ chef, dir = ".plans", broker }: { chef: string; dir
       input: z.object({ ...card, ...shape }),
       run: (input, { root, owner }) =>
         done(async () => {
-          const { id, seen, operation } = input as { id: string; seen?: string; operation?: string };
+          const { id, seen, operation, version } = input as { id: string; seen?: string; operation?: string; version?: string };
           const written = await bound(root, owner, (p, b) => {
-            // The page's version is the card's updated stamp; the writer checks the blob it reads at the same tip.
-            const { card: read, version } = p.tipCard(b, id);
+            const actions = [action(input)].flat();
+            // The blob the page showed: a resend is then the same request, which the broker answers with its first
+            // receipt. Checking it here against the tip would refuse a resend of a change already made.
+            if (version) return { kind: "card", card: id, version, by: chef, actions };
+            // A page without it sent the card's updated stamp; the writer checks the blob read at the same tip.
+            const { card: read, version: tip } = p.tipCard(b, id);
             if (seen !== undefined && read.updated !== seen) throw new Refused(`${id} changed since you read it; reload and try again`, "card-changed");
-            return { kind: "card", card: id, version, by: chef, actions: [action(input)].flat() };
+            return { kind: "card", card: id, version: tip, by: chef, actions };
           }, operation);
           if (written) return written;
           const { change } = await store();
@@ -82,8 +88,8 @@ export function cardWrites({ chef, dir = ".plans", broker }: { chef: string; dir
   return {
     create: spec({
       input: z.union([
-        z.object({ ...title, kind: z.literal("feature").optional(), body: z.string().max(100_000).optional() }),
-        z.object({ ...title, kind: z.enum(["bug", "security"]), issue: reportText, fix: reportText, screenshots: z.array(screenshot).max(8) }),
+        z.object({ ...title, operation, kind: z.literal("feature").optional(), body: z.string().max(100_000).optional() }),
+        z.object({ ...title, operation, kind: z.enum(["bug", "security"]), issue: reportText, fix: reportText, screenshots: z.array(screenshot).max(8) }),
       ]),
       run: (input, { root, owner }) =>
         done(async () => {
@@ -91,7 +97,7 @@ export function cardWrites({ chef, dir = ".plans", broker }: { chef: string; dir
           const body = "issue" in input
             ? `## Issue\n\n${input.issue}\n\n## Proposed fix\n\n${input.fix}${input.screenshots.length ? `\n\n## Screenshots\n\n${input.screenshots.map((link, index) => `![Screenshot ${index + 1}](<${new URL(link).href}>)`).join("\n\n")}` : ""}`
             : input.body;
-          const written = await bound(root, owner, () => ({ kind: "create", by: chef, card: { area, title, kind, body } }));
+          const written = await bound(root, owner, () => ({ kind: "create", by: chef, card: { area, title, kind, body } }), input.operation);
           if (written) return written;
           const { create } = await store();
           return create(root, { area, title, kind, body }, who, { dir, owner });

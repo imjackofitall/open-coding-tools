@@ -174,9 +174,7 @@ export function Shell({ config, modules }: ShellProps) {
         const r = await fetch("/api/write", {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-dashboard-owner": ownerKey() },
-          // Each press carries an operation ID the page chooses, so a bound kitchen's Plans writer answers a resend
-          // as a repeat. A module whose input has no such field drops it.
-          body: JSON.stringify({ module: id, action, input: input && typeof input === "object" && !Array.isArray(input) ? { operation: crypto.randomUUID(), ...input } : input }),
+          body: JSON.stringify({ module: id, action, input }),
         });
         return (await r.json()) as Written;
       } catch (e) {
