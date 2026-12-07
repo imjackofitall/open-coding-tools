@@ -2,8 +2,8 @@
 // its plate handed in, reviewed, landed by integrate, verified and moved to Done. Each part has its own
 // tests; this one catches the loop breaking between them. Run: bun test jstack/e2e/loop.test.ts
 //
-// The kitchen is a fresh clone of this repo at HEAD, pushing to a bare remote beside it. Stand-ins for the
-// installed launcher and Nodeterm live under a throwaway HOME: no model, no network, no real canvas.
+// The kitchen is a fresh clone of this repo at HEAD, with a bare remote beside it that only a signed push moves.
+// Stand-ins for the installed launcher and Nodeterm live under a throwaway HOME: no model, no network, no real canvas.
 // The checkout's own tools still open the cook and manage the station and card.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -148,7 +148,10 @@ function kitchen(t: TestContext) {
   write(".scratch/brief.md", `Owns: ${ANSWER}\nReader: the loop test\nChef: "answer cooked"\n`);
   write(SLICE_CHECK, `if (await Bun.file(${JSON.stringify(ANSWER)}).text() !== "cooked\\n") process.exit(1);\n`);
   const launcher = path.join(home, "Library/Application Support/jstack/bin/jstack");
-  fs.mkdirSync(path.dirname(launcher), { recursive: true });
+  // The stand-in installation is private, with no protected destinations, as install-account.sh leaves one: landing
+  // refuses an installation it cannot read.
+  fs.mkdirSync(path.dirname(launcher), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(home, "Library/Application Support/jstack/managed-destinations.json"), '{"version":1,"destinations":[]}\n', { mode: 0o600 });
   fs.writeFileSync(launcher, broker(k, home), { mode: 0o700 });
   fs.writeFileSync(path.join(home, "launch"), COOK);
   const shim = path.join(home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
@@ -231,7 +234,9 @@ test("OCT-E2E-1 a Ready card goes through cook, pass, review, land and verify to
   const landed = K.jstack("integrate", SLICE);
   assert.equal(landed.exit, 0, JSON.stringify(landed.errors));
   const sliceHead = landed.data.land.to;
-  assert.equal(K.git(K.remote, "rev-parse", "main"), sliceHead, "main is pushed to the remote at the cook's commit");
+  assert.equal(K.git(K.k, "rev-parse", "main"), sliceHead, "main lands at the cook's commit");
+  // Only a chef-signed push leaves the machine (api-contract, "Settled while building"): unsigned, the landing stays local.
+  assert.equal(K.git(K.remote, "rev-parse", "main"), K.main, "the remote is untouched without a signed push");
   assert.ok(!fs.existsSync(station), "the station is removed");
   assert.doesNotMatch(K.canvas(), /\[terminal\]/, "the cook's window is closed");
   assert.match(fs.readFileSync(path.join(K.k, ".plans/trail/loop.tsv"), "utf8"), new RegExp(`\\tintegrate\\tlanded\\t.*\\tdone\\t${SLICE}\\n$`));
