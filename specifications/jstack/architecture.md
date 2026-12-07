@@ -27,7 +27,7 @@ jstack is neither an agent nor a process orchestrator. It is the one door every 
 | CLI | `jstack.ts`, run by Bun, forwards each native verb to the installed tools in `.scratch/jstack-bin`. It never runs a second implementation. |
 | Native tools | The Go executables `jstack`, `go-core`, `invariants`, `git-gate` and `tool-hooks`, installed once, with no build at launch. |
 | Host | The trusted process that holds the locks and does every protected write: sealing a hand-in, recording a verdict, landing, and writing the plans. |
-| Plans writer | The one route that writes cards, menus, approvals, proposals and fault rows. The CLI and the [kitchen display](../dashboard/README.md) both write through it. |
+| Plans writer | The one route that writes a bound kitchen's plans: cards, menus, approvals, proposals, report records, trail rows and fault rows. The CLI, the [kitchen display](../dashboard/README.md), Chiperus's tools and a cook's card verbs all write through it. |
 | Display | Reads the same records. It grants no separate route to land changes. |
 
 Who calls it:
@@ -46,7 +46,7 @@ Who calls it:
 | Place | Holds | Who can reach it |
 |---|---|---|
 | The code repository | Code, specs, `kitchen.config`, the check lists and `kitchen/` | Every station, at its own commit |
-| The plans | Cards, menus, approvals, proposals, the trail and the fault log, in `.plans/` or a separate private plans checkout | The Plans writer, and agents reading through routes |
+| The plans | Cards, menus, approvals, proposals, reports, the trail and the fault log: in `.plans/` of the code checkout without a binding, or in the kitchen's namespace of a standalone private plans checkout with one, as in [private plans](plans.md#where-the-plans-live) | The Plans writer. The chef, and Chiperus, Chipwarden and Detective Chip through routes, as in [who can read what](plans.md#who-can-read-what). Never a cook. |
 | The kitchen's records | Operations, the event log, allocations, launch records, landings, investigations and the kitchen switch, in `.git/jstack/` of the main checkout. Today some sit in `.scratch/orchestration/`, which this replaces. | The host only |
 | The private review store | Sealed hand-ins, receipts and verdicts | The host only |
 | The owner account | Actor grants, the kitchen index, cook limits and cook slots, in `~/Library/Application Support/jstack/` | The host only |
@@ -127,9 +127,9 @@ A process launched for an allocation gets two inherited channels, descriptor 3 f
 
 ## The Plans ==writer==
 
-Every write to the plans goes through the Plans writer, under the plans lock, as one commit per call: a `publish_cards` call, a filed report, an approval, a proposal's state. A crash leaves the whole call written or none of it. The commit names the operation ID, so a replay finds it and writes nothing new.
+Every write to a bound kitchen's plans goes through the Plans writer, under the plans lock, as one commit per call. A crash leaves the whole call written or none of it, and a replay of its operation ID writes nothing new. It keeps everyone's edits and refuses a conflicting one. [Private plans](plans.md#the-plans-writer) sets out the writer, the two layouts, how jstack finds a kitchen's plans from its binding, who may read them, where evidence lives, and the cutover from today's board.
 
-The writer keeps the chef's edits, active briefs, IDs and evidence, and reports a conflict instead of overwriting newer work. It refuses any write that the [checkout grant and outcome approvals](../chiperus/authority.md) do not allow.
+Before writing live work or granting a managed allocation, jstack enforces [outcome admission and the checkout grant](../chiperus/authority.md), accepted checks and the [repair budget](../chiperus/README.md#when-a-repair-fails), including on `--serves`. Current work-item guides describe the shipped path.
 
 ## ==Grants==
 
@@ -159,13 +159,3 @@ Every kitchen keeps three budgets in `kitchen.config`: nothing paid beyond GitHu
 A kitchen keeps its own copy of jstack, not a link. `sync` copies the shared parts in and records each file's hash, with jstack's version, in `kitchen/jstack.lock`. `check` refuses a copy edited in place and names the file, and `sync` refuses to copy over the edit.
 
 A fix to a shared part lands in jstack first, with its tests, and passes against every kitchen's sample data. Each kitchen then takes it with `sync`. A part a second kitchen needs moves into jstack; a part only one kitchen needs stays behind an adapter.
-
-## Private ==plans==
-
-This is a proposal. A one-card pilot proves writing cards and replay, not managed allocation or landing.
-
-Projects with the same authorised readers share one standalone private plans repository. Namespaces distinguish projects, not Git permissions. Owner registration resolves the canonical code repo and integration ref, plans Git root and project namespace. All card and evidence consumers use that identity, never the selected board or working directory.
-
-CLI and display write through one trusted plans writer. Reconcile records and preserve write proofs and owner controls before switching both together; make the old source read-only and remove managed fallback and private-plan links. Plan writes never move code refs or change code checkouts. No plans gitlink, mount or credentials in a code-only checkout or runner. Keep executable checks and fixtures with code; keep bulky evidence outside Git under equivalent access controls.
-
-Before writing live work or granting a managed allocation, jstack enforces [outcome admission and the checkout grant](../chiperus/authority.md), accepted checks and the [repair budget](../chiperus/README.md#when-a-repair-fails), including on `--serves`. Current work-item guides describe the shipped path, not another approval gate for this proposal.

@@ -60,7 +60,7 @@ items:
 
 You approve the outcome at a pinned spec revision, and the checkout grant, as set out in [delegated authority](authority.md). Neither one alone admits work.
 
-Each outcome approval covers one requirement: its ID, the digest of its text, and the spec revision. The approvals are kept one record per requirement in the plans, so a card serving three requirements relies on three records. Approvals given in the old format, one `Requirement: REQ-…` line under a heading, are not carried over; each requirement is approved again in this format.
+Each outcome approval covers one requirement: its ID, the digest of its text, and the spec revision. The approvals are kept one record per requirement in the plans, at `approvals/<requirement>.json` in the kitchen's [namespace](../jstack/plans.md#where-the-plans-live), so a card serving three requirements relies on three records. Approvals given in the old format, one `Requirement: REQ-…` line under a heading, are not carried over; each requirement is approved again in this format.
 
 ```requirements
 story: As the chef, I want my approval to cover exactly what I approved, so that nothing starts on text I have not seen.
@@ -71,7 +71,7 @@ items:
 
 ## ==Write== the cards
 
-jstack writes the cards through the [authorised Plans writer](authority.md), after checking the outcome, grant and scope again. Each card has a key that Chiperus chooses, unique within its menu, and keeps for good. Writing a card with the same menu and key updates that card; a new key writes a new one. Each card also carries its slices, its `dependsOn` cards, the paths it owns, and its checks.
+jstack writes the cards through the [Plans writer](../jstack/plans.md#the-plans-writer), after checking the outcome, grant and scope again. Each card has a key that Chiperus chooses, unique within its menu, and keeps for good. Writing a card with the same menu and key updates that card; a new key writes a new one. Each card also carries its slices, its `dependsOn` cards, the paths it owns, and its checks.
 
 Each check names an entry in the kitchen's [check list](api-contract.md#the-check-list) and the requirement it proves. For a requirement with a named test, the entry's `proves` must be that test. A card from a [Detective Chip](../detective-chip/README.md) finding may instead name a [Craft rule](../craft/README.md#code-style) by its ID. The chef owns Craft, so a rule needs no approval record of its own; the checkout grant still applies. jstack refuses a card if any check proves neither an approved requirement nor a Craft rule, if a check for a tested requirement doesn't run its test, or if any owned path is outside the grant.
 

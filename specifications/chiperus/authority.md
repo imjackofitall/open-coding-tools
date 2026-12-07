@@ -21,7 +21,7 @@ author:
 
 The chef makes two decisions. One authenticated action can record both:
 
-- **Checkout grant:** Register the project, code and private plans locations, allowed refs, write actions and check authority. The grant names a commit; jstack only runs checks saved in the project's `jstack-checks.json` at that commit. A revoked grant stops new writes and landing.
+- **Checkout grant:** Register the project, code and private plans locations, allowed refs, write actions and check authority, in the managed-project binding set out in [kitchen identity](../jstack/plans.md#kitchen-identity). The grant names a commit; jstack only runs checks saved in the project's `jstack-checks.json` at that commit. A revoked grant stops new writes and landing.
 - **Outcome approval:** Bind the project and the approved requirements to their text at a pinned specification revision. A new or changed outcome needs explicit approval. A heading move or unrelated commit does not revoke an unchanged approval.
 
 Neither decision alone admits work. A spec commit, prompt, card note or menu does not confer authority. jstack checks both decisions against current state on every managed route that writes live work, assigns a cook or lands code. Draft planning may proceed under a planning-only grant.

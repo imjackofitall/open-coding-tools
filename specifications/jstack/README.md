@@ -31,7 +31,7 @@ Every agent changes a kitchen only through jstack. [Chiperus](../chiperus/README
 | Stations, leases and recovery | [Architecture](architecture.md#station-leases) |
 | Sealing a hand-in, the gates, review and landing | [Architecture](architecture.md#review-and-land) |
 | The event log, operations and records | [Architecture](architecture.md#the-event-log) and [API contract](api-contract.md#records) |
-| The plans, approvals and grants | [Architecture](architecture.md#the-plans-writer) |
+| The plans, approvals and grants | [Private plans](plans.md) and [Architecture](architecture.md#grants) |
 | Commands, arguments and results | [CLI contract](../../jstack/cli/CONTRACT.md) and [API contract](api-contract.md#the-cli) |
 | What jstack ships and what each kitchen supplies | [Kitchen interface](../../jstack/interface.md) and [kitchen settings](api-contract.md#kitchen-settings) |
 | How a cook works inside a station | [Worker rules](../../jstack/worker.md) |

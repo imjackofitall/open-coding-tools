@@ -34,7 +34,7 @@ A role is the job. Who does it is the person or tool doing that job. Name the jo
 | **[Dog Pen](../dog-pen/README.md)** | The macOS app the chef directs every kitchen from. It launches and supervises every agent process. | IDE, dashboard |
 | **[Kitchen display](../dashboard/README.md)** | The local page that shows one kitchen's board, cooks, decisions and evidence. | dashboard |
 | **Sandbox** | What a cook's station may read, write and reach. The kitchen writes it, and no cook relaxes it. | jail, container |
-| **[Plans](../jstack/architecture.md#private-plans)** | A kitchen's private records: menus, cards, approvals, the trail, the fault log and evidence, kept apart from the project's code, in its `.plans` folder or a separate private plans checkout. Not the same as a plan. | plans checkout |
+| **[Plans](../jstack/plans.md)** | A kitchen's private records: menus, cards, approvals, the trail, the fault log and evidence, kept apart from the project's code, in its `.plans` folder or, once it is bound, its namespace of a separate private plans checkout. Not the same as a plan. | plans checkout |
 | **[Station](../jstack/architecture.md#station-leases)** | The git worktree a cook works in, named after its slice. | worktree, workspace, slot |
 
 ## Specs and ==approval==

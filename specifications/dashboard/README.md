@@ -19,7 +19,7 @@ author:
 
 The display reads the kitchen's configured sources. Its modules show cards, agent and station activity, verification, results, decisions and faults from their owning records. A missing source or a refusal should be visible as such, not shown as an empty or passing result.
 
-A separate staged private profile can read cards for one signed project. It checks the current installation and authenticates the plans owner before returning cards. It exposes no stream, writes, menus or evidence, and does not replace the normal dashboard.
+A separate staged private profile can read cards for one signed project. It checks the current installation and authenticates the chef before returning cards. It exposes no stream, writes, menus or evidence, and does not replace the normal dashboard. [Who can read what](../jstack/plans.md#who-can-read-what) sets out what the display may read and write once a kitchen is bound.
 
 A card in review shows its candidate; [how that detail view is built](decisions/0001-review-detail-view.md) is still a proposal.
 

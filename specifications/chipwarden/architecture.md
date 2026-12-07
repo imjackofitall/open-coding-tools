@@ -54,7 +54,7 @@ The actor's private key is loaded by the Chipolata process at launch and is neve
 
 Chipwarden's model never acts directly. Every tool call is checked against its grant before anything happens.
 
-- **Reads.** It reads each kitchen's menus, cards, stations, leases, line check, trail and event log through one jstack route, by kitchen ID. jstack resolves the checkout and plans from the binding. When only part of a kitchen can be read, the result names the parts and why.
+- **Reads.** It reads each kitchen's menus, cards, stations, leases, line check, trail and event log through one jstack route, by kitchen ID. jstack resolves the checkout and plans from the binding, as in [kitchen identity](../jstack/plans.md#kitchen-identity). When only part of a kitchen can be read, the result names the parts and why.
 - **Writes to kitchens.** Only two: a direction to a kitchen's Chiperus, and the cook limits.
 - **Its own records.** It writes its own trail, journal and notification records, as Chiperus does.
 

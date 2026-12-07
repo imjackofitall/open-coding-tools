@@ -37,6 +37,8 @@ New verbs, by level:
 
 | Level | Verb | Does |
 |---|---|---|
+| 1 | `jstack plans where` | Reports the kitchen's plans layout, plans folder, plans Git root, namespace and every resolved shared path, as in [private plans](plans.md#where-paths-resolve) |
+| 1 | `jstack plans cutover` | Moves an in-repo board into the kitchen's namespace and retires it, signed with the chef's key, as in [the cutover](plans.md#cutover-from-today-s-board) |
 | 2 | `jstack kitchen on`, `jstack kitchen off` | Switches the kitchen, signed with the chef's key |
 | 3 | `jstack detective feature MENU` | Starts a feature investigation of a finished menu, for the chef |
 | 4 | `jstack detective faults` | Starts a fault review, for the chef |
@@ -68,6 +70,7 @@ Each row is one route. **For** names the agent level that needs it. A level of j
 | Operation records | Chiperus 1 | Above. | Partly: the repair ledger and landing record one |
 | Record reads | Chiperus 1 | `get_record` and operation lookup, by ID. Chiperus reads its own kitchen's; Chipwarden reads any kitchen its grant covers; Detective Chip reads only her snapshot; a cook reads none. An ID that never arrived says so. | New |
 | Trail | Chiperus 1 | Rows carry an operation ID, with a planned row before an action and a result row after. A kitchen trail holds decisions made before any card exists. | New |
+| Plans writer core | Chiperus 1 | Resolves a kitchen's plans from its binding on every route, and writes a bound kitchen's plans, starting with trail rows: one commit per call under the plans lock, replay by operation ID, and conflicts refused, as in [the Plans writer](plans.md#the-plans-writer). | Partly: the one-card publish route locks, rechecks the binding and commits |
 | Event log | Chiperus 1 | Writes each record with its event, under the event log lock. On start, appends the event for any record that has none. Reports an operation interrupted only once it has proved nothing changed. Keeps the notice file beside the log. | New |
 | Push delivery | Chiperus 1 | Reads notification records from a native Chipolata journal and sends each through the pane host with a stable delivery ID. The pane host drops an ID it has already shown and acknowledges it; jstack writes the record as sent only after that acknowledgement. | New; today only omp sessions push |
 
@@ -195,9 +198,9 @@ Each kitchen's `kitchen.config` holds the settings jstack and the agents read. A
 
 | Section and setting | Holds | Read by |
 |---|---|---|
-| `[paths.shared] trail` | The decision trail's folder, in the plans | Every agent |
-| `[paths.shared] faults` | The fault log, in the plans | Fault rows, Detective Chip, the kitchen display |
-| `[paths.shared] todos` | Cooks' to-do lists | The line check |
+| `[paths.shared] trail` | The decision trail's folder, in the plans, by the [path rule](plans.md#where-paths-resolve) | Every agent |
+| `[paths.shared] faults` | The fault log, in the plans, by the [path rule](plans.md#where-paths-resolve) | Fault rows, Detective Chip, the kitchen display |
+| `[paths.shared] todos` | Cooks' to-do lists. Never in a bound kitchen's plans. | The line check |
 | `[paths] private` | Paths that never leave the machine | Git's gates |
 | `[tests] command` | The kitchen's own check, the first gate | Gate run |
 | `[team] cook`, `cook_env`, `cook_agent` | The harness command that runs a cook on another runtime, the variables it gets, and the canvas agent that starts it | Today's `open-cook` |
