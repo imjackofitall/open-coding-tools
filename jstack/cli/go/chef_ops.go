@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -53,6 +54,9 @@ type chefRoute struct {
 	Prepare func(e chefEnvelopeSigned, signed json.RawMessage, committed bool) (chefPrepared, error)
 	// Result is the reply's result, worked out once every effect is done, so a recovery answers it too.
 	Result func(rec opRecord) any
+	// Redo lets a recovery that finds nothing done prepare the effects again at what it reads now, as the Plans
+	// writer does at a moved tip, instead of ending refused because they changed.
+	Redo bool
 }
 
 // The reply every managed route gives, as api-contract.md "The CLI" sets out.
@@ -60,7 +64,7 @@ type opReply struct {
 	Operation string  `json:"operation"`
 	ID        string  `json:"id"`
 	Status    string  `json:"status"`
-	Result    any     `json:"result,omitempty"`
+	Result    json.RawMessage `json:"result,omitempty"`
 	Code      string  `json:"code,omitempty"`
 	Reason    string  `json:"reason,omitempty"`
 	Next      string  `json:"next,omitempty"`
@@ -204,8 +208,14 @@ func chefApply(r chefRoute, log *eventLog, rec *opRecord, op string, p chefPrepa
 		}
 	}
 	crashPoint("chef-receipt")
-	reply := opReply{Operation: op, ID: rec.ID, Status: "done", Result: r.Result(*rec), Events: chefEvents(log, rec.ID)}
+	reply := opReply{Operation: op, ID: rec.ID, Status: "done", Result: chefResult(r, *rec), Events: chefEvents(log, rec.ID)}
 	return chefFinish(r, rec, reply, false)
+}
+
+// The route's result as bytes, so the receipt a repeat answers is byte for byte the first.
+func chefResult(r chefRoute, rec opRecord) json.RawMessage {
+	data, _ := json.Marshal(r.Result(rec))
+	return data
 }
 
 // The events the log holds for an operation, as its reply names them.
@@ -259,18 +269,17 @@ func chefRecover(r chefRoute, log *eventLog, rec *opRecord, now time.Time) (opRe
 	}
 	e := wire.Envelope
 	e.Request = rec.Request
-	// A record whose effects are all files already done needs nothing built again: its effects stand, whatever the
-	// authority is now.
+	// A record whose effects all happened needs nothing built again: its effects stand, whatever the authority is now.
 	done := true
 	for _, eff := range rec.Effects {
-		got, err := fileDigest(eff.Target)
+		happened, err := opEffectHappened(eff)
 		if err != nil {
 			return opReply{}, err
 		}
-		done = done && eff.Kind == "file" && got == eff.After
+		done = done && happened
 	}
 	if done {
-		reply := opReply{Operation: e.Operation, ID: rec.ID, Status: "done", Result: r.Result(*rec), Events: chefEvents(log, rec.ID)}
+		reply := opReply{Operation: e.Operation, ID: rec.ID, Status: "done", Result: chefResult(r, *rec), Events: chefEvents(log, rec.ID)}
 		return chefFinish(r, rec, reply, false)
 	}
 	// Otherwise the commit effect's target says whether the commit point passed. Past it, the effects left are
@@ -298,13 +307,44 @@ func chefRecover(r chefRoute, log *eventLog, rec *opRecord, now time.Time) (opRe
 		for i := 0; same && i < len(p.Effects); i++ {
 			same = p.Effects[i].Target == rec.Effects[i].Target && p.Effects[i].After == rec.Effects[i].After
 		}
-		if !same {
+		switch {
+		case !same && r.Redo:
+			// The route prepares again at what it reads now, and the record says so before any effect.
+			rec.Effects = nil
+			for i, eff := range p.Effects {
+				before, err := eff.State()
+				if err != nil {
+					return opReply{}, err
+				}
+				rec.Effects = append(rec.Effects, opEffect{Step: i + 1, Kind: eff.Evidence.Kind, Target: eff.Target, Before: before, After: eff.After})
+			}
+			if err := opReplace(r.Records, *rec); err != nil {
+				return opReply{}, err
+			}
+		case !same:
 			return chefFinish(r, rec, chefRefusedReply(e.Operation, rec.ID, refusal{"changed",
 				"What this operation would write changed since it was recorded, and nothing of it was done",
 				"Sign the request again under a new operation ID."}), false)
 		}
 	}
 	return chefApply(r, log, rec, e.Operation, p, now)
+}
+
+// Whether a recorded effect happened, read from its target alone: a file by its content's digest, a commit by its
+// branch holding it. Other kinds need their route to read them.
+func opEffectHappened(eff opEffect) (bool, error) {
+	switch eff.Kind {
+	case "file":
+		got, err := fileDigest(eff.Target)
+		return got == eff.After, err
+	case "commit":
+		at := strings.LastIndex(eff.Target, "#refs/")
+		if at < 0 {
+			return false, fmt.Errorf("commit effect target %q names no ref", eff.Target)
+		}
+		return eventHappened(eventEvidence{Kind: "commit", Target: eff.Target[:at], Name: eff.Target[at+1:], After: eff.After})
+	}
+	return false, nil
 }
 
 // Replaces a record file durably, or removes it, as "what durable means" sets out.

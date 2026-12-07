@@ -1176,7 +1176,7 @@ const synopsis = (name: string, v: Verb) => {
   const or = (g: string[]) => g.map((o, n) => (n ? `[--${o} ...]` : `--${o} ...`)).join(" ");
   return `usage: jstack ${name} ${[...opts, "[--json]", ...(v.args ?? []), ...(v.optional ? [`[${v.optional}]`] : []), ...(v.rest ? [v.or ? `{${[words, ...v.or.map(or)].join(" | ")}}` : words] : [])].join(" ")}`;
 };
-const NATIVE = ["init", "launch", "sync", "check", "hooks", "orders", "trail", "formal", "results", "mascot", "integrate"];
+const NATIVE = ["init", "launch", "sync", "check", "hooks", "orders", "trail", "formal", "results", "mascot", "integrate", "binding", "approve", "destinations", "events", "sign", "plans", "actor"];
 const GROUPS = ["card", "station", "canvas", "commit", "doc"];
 const topUsage = (group?: string) => {
   const verbs = Object.entries(VERBS).filter(([k]) => !group || k.startsWith(`${group} `));

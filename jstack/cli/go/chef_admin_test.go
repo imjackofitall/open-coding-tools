@@ -25,7 +25,7 @@ type chefFixture struct {
 
 func newChefFixture(t *testing.T) *chefFixture {
 	t.Helper()
-	code, key := chefTestKitchen(t)
+	code, _ := chefTestKitchen(t)
 	plansRoot := filepath.Join(filepath.Dir(code.Root), "plans")
 	chefTestGit(t, "init", "-q", "--template=", "-b", "plans", plansRoot)
 	chefTestGit(t, "-C", plansRoot, "commit", "-qm", "plans", "--allow-empty")
@@ -36,12 +36,16 @@ func newChefFixture(t *testing.T) *chefFixture {
 	os.MkdirAll(filepath.Join(plans.Common, "jstack"), 0700)
 	pub, _ := os.ReadFile(filepath.Join(code.Common, "jstack", "owner.pub"))
 	os.WriteFile(filepath.Join(plans.Common, "jstack", "owner.pub"), pub, 0600)
-	account := t.TempDir()
+	return newChefFixtureAt(t, code, plans, t.TempDir())
+}
+
+// The fixture over an existing code checkout, plans checkout and owner account, as a crash test's child host opens it.
+func newChefFixtureAt(t *testing.T, code, plans initCheckout, account string) *chefFixture {
 	was := eventAccount
 	eventAccount = func() (string, error) { return account, nil }
 	t.Cleanup(func() { eventAccount = was })
-	return &chefFixture{t: t, place: chefPlace{context.Background(), code, account}, plans: plans, key: key,
-		now: time.Unix(1_800_000_000, 0), ns: "demo"}
+	return &chefFixture{t: t, place: chefPlace{context.Background(), code, account}, plans: plans,
+		key: ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)), now: time.Unix(1_800_000_000, 0), ns: "demo"}
 }
 
 // Signs request for verb under op and runs it through route, as the CLI does.

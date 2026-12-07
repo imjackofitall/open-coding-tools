@@ -228,14 +228,13 @@ func chefCheckNamespace(ctx context.Context, host initHost, dest chefDestination
 	return nil
 }
 
-// jstack actor grant --public-key HEX --owner ACCOUNT, jstack actor revoke --owner ACCOUNT, and jstack plans adopt
-// COMMIT --owner ACCOUNT.
+// jstack actor grant --public-key HEX --owner ACCOUNT and jstack actor revoke --owner ACCOUNT. jstack plans adopt is
+// the chef's signed operation in plans_cli.go.
 func runChefCLI(args []string) int {
 	grant := len(args) == 6 && args[0] == "actor" && args[1] == "grant" && args[2] == "--public-key" && args[4] == "--owner"
 	revoke := len(args) == 4 && args[0] == "actor" && args[1] == "revoke" && args[2] == "--owner"
-	adopt := len(args) == 5 && args[0] == "plans" && args[1] == "adopt" && args[3] == "--owner"
-	if (!grant && !revoke && !adopt) || !initKeychainAccount.MatchString(args[len(args)-1]) {
-		fmt.Fprintln(os.Stderr, "usage: jstack actor grant --public-key HEX --owner ACCOUNT | jstack actor revoke --owner ACCOUNT | jstack plans adopt COMMIT --owner ACCOUNT")
+	if (!grant && !revoke) || !initKeychainAccount.MatchString(args[len(args)-1]) {
+		fmt.Fprintln(os.Stderr, "usage: jstack actor grant --public-key HEX --owner ACCOUNT | jstack actor revoke --owner ACCOUNT")
 		return 2
 	}
 	refuse := func(err error) int {
@@ -264,13 +263,6 @@ func runChefCLI(args []string) int {
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer stop()
-	if adopt {
-		if err := chefAdopt(ctx, host, cwd, args[2], sign); err != nil {
-			return refuse(err)
-		}
-		fmt.Printf("Adopted %s as the plans writer's tip.\n", args[2])
-		return 0
-	}
 	public := ""
 	if grant {
 		public = args[3]

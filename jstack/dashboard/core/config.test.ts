@@ -1,5 +1,7 @@
 // Read [paths.shared] alongside other tables, comments, multi-line arrays and inline tables.
 // Then reject files that cannot be read in full.
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { readShared, sharedPaths } from "./config";
@@ -58,4 +60,27 @@ test("DASH-53 reads [paths.shared] from a whole kitchen.config and fails one it 
   const fixtures = path.join(import.meta.dirname, "../fixtures/kitchen");
   expect(readShared(fixtures)).toMatchObject({ ok: true, value: { trail: "work/trail", faults: "work/faults.tsv" } });
   expect(readShared(path.join(fixtures, "work"))).toEqual({ ok: false, file: "kitchen.config", why: "missing" });
+});
+
+test("R-PLANS-2 refuses a bad plans path in [paths.shared], naming the key and the fix", () => {
+  for (const [key, bad, why] of [
+    ["trail", "/tmp/trail", "is absolute"],
+    ["trail", ".plans/../trail", "holds .."],
+    ["faults", ".plans", "leaves .plans/"],
+    ["faults", ".plans/./faults.tsv", "leaves .plans/"],
+    ["trail", ".plans/menus/trail", "names the reserved path menus"],
+    ["faults", ".plans/cutover.json", "names the reserved path cutover.json"],
+  ]) {
+    const read = sharedPaths(`[paths.shared]\n${key} = "${bad}"\n`);
+    expect(read).toMatchObject({ ok: false, file: "kitchen.config", why: expect.stringContaining(`[paths.shared] ${key} = "${bad}" ${why}: `) });
+  }
+  // A good plans key and a key that is not a plans key read as written.
+  expect(sharedPaths('[paths.shared]\ntrail = ".plans/trail/"\ntodos = "../todos"\n')).toMatchObject({ ok: true, value: { trail: ".plans/trail/", todos: "../todos" } });
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "plans-"));
+  fs.mkdirSync(path.join(root, ".plans"));
+  fs.symlinkSync(os.tmpdir(), path.join(root, ".plans", "linked"));
+  fs.writeFileSync(path.join(root, "kitchen.config"), '[paths.shared]\nfaults = ".plans/linked/faults.tsv"\n');
+  expect(readShared(root)).toMatchObject({ ok: false, why: expect.stringContaining('faults = ".plans/linked/faults.tsv" passes through the symbolic link') });
+  fs.rmSync(root, { recursive: true });
 });

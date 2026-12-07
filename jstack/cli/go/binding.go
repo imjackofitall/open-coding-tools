@@ -100,9 +100,10 @@ func bindingRead(code initCheckout) (*bindingFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Which old source the live step retired is jstack's finding, not part of a request; it comes with live alone.
-	if (b.Retired != nil) != (want.State == bindingLive) {
-		return nil, errors.New("the binding record names a retired source without being live, or is live without one")
+	// Which old source the live step retired is jstack's finding, not part of a request: a live binding has one, and a
+	// binding revoked after going live keeps it.
+	if (want.State == bindingLive && b.Retired == nil) || (b.Retired != nil && want.State != bindingLive && want.State != bindingRevoked) {
+		return nil, errors.New("the binding record's retired source does not match its state")
 	}
 	want.Retired = b.Retired
 	have, _ := bindingMarshal(b)

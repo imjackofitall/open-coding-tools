@@ -43,7 +43,7 @@ func TestInitVMCurrentProvider(t *testing.T) {
 	write(filepath.Join(c.Common, "jstack", "owner.pub"), hex.EncodeToString(key.Public().(ed25519.PublicKey)))
 	host := initHost{Home: account.HomeDir, OMP: omp, Grants: t.TempDir(), Owner: uint32(os.Getuid())}
 	const program = "fixture launcher"
-	if err := initApprove(c, host.Grants, image, "fixture-cook", model, "", host.Owner, program, func(_ ed25519.PublicKey, payload []byte) ([]byte, error) {
+	if err := initApprove(c, host.Grants, hex.EncodeToString(make([]byte, 32)), image, "fixture-cook", model, "", host.Owner, program, func(_ ed25519.PublicKey, payload []byte) ([]byte, error) {
 		return ed25519.Sign(key, payload), nil
 	}); err != nil {
 		t.Fatal(err)

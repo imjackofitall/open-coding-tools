@@ -309,25 +309,30 @@ export async function create(root: string, input: NewCard, who: Actor, options: 
   });
 }
 
-type NewCard = { area: string; title: string; kind?: Card["kind"]; body?: string; from?: string; owner?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } };
+export type NewCard = { area: string; title: string; kind?: Card["kind"]; body?: string; from?: string; owner?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } };
 
 /** Prepares a new Idea without writing it. The managed writer reserves the number under the plans lock. */
 export async function prepareCard(root: string, input: NewCard, who: Actor, { dir = DIR, now = () => new Date() }: Options = {}): Promise<Card> {
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(input.area)) throw new Refused(`${input.area} is not an area`);
   const readme = await fs.readFile(path.join(root, dir, input.area, "README.md"), "utf8").catch(() => "");
-  const front = /^---\n([\s\S]*?)\n---/.exec(readme)?.[1];
-  const prefix = (front ? (parseYaml(front) as { prefix?: unknown } | null)?.prefix : undefined) ?? null;
-  if (typeof prefix !== "string" || !/^[A-Z][A-Z0-9]*$/.test(prefix)) throw new Refused(`${dir}/${input.area}/README.md names no prefix (like prefix: PS)`);
-  const cardsDir = path.join(root, dir, input.area, "cards");
-  const names = await fs.readdir(cardsDir).catch((error: NodeJS.ErrnoException) => {
+  const names = await fs.readdir(path.join(root, dir, input.area, "cards")).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
+  return newCard(input, who, { dir, readme, names, at: stamp(now()) });
+}
+
+/** A new Idea in `input.area`, from that area's README and the names of its card files: its ID takes the next free
+ *  number after the README's `prefix`. Pure, so the Plans writer prepares one from the plans branch alone. */
+export function newCard(input: NewCard, who: Actor, { dir, readme, names, at }: { dir: string; readme: string; names: readonly string[]; at: string }): Card {
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(input.area)) throw new Refused(`${input.area} is not an area`);
+  const front = /^---\n([\s\S]*?)\n---/.exec(readme)?.[1];
+  const prefix = (front ? (parseYaml(front) as { prefix?: unknown } | null)?.prefix : undefined) ?? null;
+  if (typeof prefix !== "string" || !/^[A-Z][A-Z0-9]*$/.test(prefix)) throw new Refused(`${dir}/${input.area}/README.md names no prefix (like prefix: PS)`);
   const numbered = new RegExp(`^${prefix}-(\\d+)\\.md$`);
   let last = 0;
   for (const name of names) last = Math.max(last, Number(numbered.exec(name)?.[1] ?? 0));
   const id = `${prefix}-${last + 1}`;
-  const at = stamp(now());
   const estimate = input.estimate ? estimateBy(input.estimate, who, at) : null;
   return {
     id,

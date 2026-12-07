@@ -170,8 +170,18 @@ func initCookRuntime(runtime string) bool {
 	return runtime == "" || runtime == "omp" || runtime == "chipolata"
 }
 
-func initApprove(c initCheckout, dir, image, cookAgent, model, cookRuntime string, owner uint32, program string, sign func(ed25519.PublicKey, []byte) ([]byte, error)) error {
-	if c.Worktree != c.Root || !initImageID.MatchString(image) || !initAgentID.MatchString(cookAgent) || !initModelID.MatchString(model) || !initCookRuntime(cookRuntime) {
+// A fresh installation ID for an approval. The marker that holds it in the Git directory is never part of an archive
+// or clone.
+func initNewInstallation() (string, error) {
+	var nonce [32]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(nonce[:]), nil
+}
+
+func initApprove(c initCheckout, dir, id, image, cookAgent, model, cookRuntime string, owner uint32, program string, sign func(ed25519.PublicKey, []byte) ([]byte, error)) error {
+	if c.Worktree != c.Root || !initInstallationID.MatchString(id) || !initImageID.MatchString(image) || !initAgentID.MatchString(cookAgent) || !initModelID.MatchString(model) || !initCookRuntime(cookRuntime) {
 		return errors.New("approval requires the main checkout, a local sha256 image ID, a Nodeterm cook profile and an exact provider/model")
 	}
 	lock, err := initCheckoutLock(c, syscall.LOCK_EX)
@@ -194,12 +204,6 @@ func initApprove(c initCheckout, dir, image, cookAgent, model, cookRuntime strin
 	if err != nil {
 		return err
 	}
-	// The marker in the Git directory is never part of an archive or clone.
-	var nonce [32]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return err
-	}
-	id := hex.EncodeToString(nonce[:])
 	g := initGrant{c.Root, c.Common, c.Device, c.Inode, owner, id, image, program, cookAgent, model, cookRuntime}
 	payload := initGrantPayload(g)
 	sig, err := sign(key, payload)
@@ -267,7 +271,16 @@ func initRevoke(c initCheckout, dir string) error {
 			return err
 		}
 	}
-	if id, err := initReadMarkerAt(repo, initRemovalMarker); err == nil && id == g.Installation {
+	if err := initRemovalRestore(c, repo, g.Installation); err != nil {
+		return err
+	}
+	return os.Remove(path)
+}
+
+// Past a removal's commit point, the rename of the installation marker: restores what the adoption journal names, then
+// removes the removal marker. It checks no authority, so a removal stopped after its commit point finishes from here.
+func initRemovalRestore(c initCheckout, repo *os.Root, installation string) error {
+	if id, err := initReadMarkerAt(repo, initRemovalMarker); err == nil && id == installation {
 		j, err := initOpenAdoption(c, id)
 		if err != nil {
 			return err
@@ -279,13 +292,11 @@ func initRevoke(c initCheckout, dir string) error {
 		if err := j.restore(); err != nil {
 			return err
 		}
-		if err := repo.Remove(initRemovalMarker); err != nil {
-			return err
-		}
+		return repo.Remove(initRemovalMarker)
 	} else if _, err := repo.Lstat(initAdoptionFile); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("cannot restore adoption changes without the matching installation marker")
 	}
-	return os.Remove(path)
+	return nil
 }
 
 func initProgramID(exe string) (string, error) {
@@ -370,12 +381,34 @@ func initOpenApprovedAdoption(dir string) (*adoptionJournal, error) {
 }
 
 func runInitCLI(args []string) int {
-	const usage = "usage: jstack init --status | --cook-profile | --image sha256:IMAGE_ID --cook-agent AGENT_ID --model PROVIDER/MODEL --owner ACCOUNT [--cook-runtime omp|chipolata] | --remove"
+	const usage = "usage: jstack init --status | --cook-profile | --image sha256:IMAGE_ID --cook-agent AGENT_ID --model PROVIDER/MODEL --owner ACCOUNT [--cook-runtime omp|chipolata] | --remove\n" +
+		"       in a bound kitchen: jstack init --image sha256:IMAGE_ID --cook-agent AGENT_ID --model PROVIDER/MODEL --owner ACCOUNT --operation ID [--json]\n" +
+		"                           jstack init --remove --operation ID (--owner ACCOUNT | --signed FILE) [--json]"
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println(usage)
 		fmt.Println("  --adoption-status checks approval for Prep and native adoption writes")
 		return 0
 	}
+	// In a bound kitchen --image and --remove are the chef's signed operations, which take these options too.
+	var chef chefCLIArgs
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--json":
+			chef.asJSON = true
+		case args[i] == "--operation" && i+1 < len(args):
+			chef.operation, i = args[i+1], i+1
+		case args[i] == "--signed" && i+1 < len(args):
+			chef.signed, i = args[i+1], i+1
+		default:
+			rest = append(rest, args[i])
+		}
+	}
+	args = rest
+	if len(args) == 3 && args[0] == "--remove" && args[1] == "--owner" && initKeychainAccount.MatchString(args[2]) {
+		chef.owner, args = args[2], args[:1]
+	}
+	signing := chef.operation != "" || chef.signed != "" || chef.owner != "" || chef.asJSON
 	cookRuntime := ""
 	if len(args) == 10 && args[8] == "--cook-runtime" && args[9] != "" && initCookRuntime(args[9]) {
 		cookRuntime = args[9]
@@ -417,6 +450,24 @@ func runInitCLI(args []string) int {
 	if !readOnly && c.Worktree != c.Root {
 		return refuse(errors.New("change approval from the main checkout, not a station"))
 	}
+	if approve || remove {
+		bound, err := chefCLIBound(c.Common, "jstack init")
+		if err != nil {
+			return refuse(err)
+		}
+		if bound {
+			chef.verb = "init remove"
+			if approve {
+				chef.verb, chef.owner = "init image", args[7]
+				chef.opts = []chefCLIOpt{{"image", args[1]}, {"cook-agent", args[3]}, {"model", args[5]}}
+			}
+			return chefInitCLI(host, c, owner, chef, cookRuntime)
+		}
+	}
+	if signing {
+		fmt.Fprintln(os.Stderr, usage+"\njstack init: --operation, --signed, --json and --remove --owner sign jstack init in a bound kitchen only")
+		return 2
+	}
 	if adoption {
 		at, err := filepath.EvalSymlinks(cwd)
 		if err != nil || at != c.Root {
@@ -449,7 +500,11 @@ func runInitCLI(args []string) int {
 				displayRuntime = "omp"
 			}
 			fmt.Fprintf(os.Stderr, "Approve local jstack for %s\nImage: %s\nCook profile: %s\nModel: %s\nCook runtime: %s\n", c.Root, args[1], args[3], args[5], displayRuntime)
-			err = initApprove(c, dir, args[1], args[3], args[5], cookRuntime, owner, digest, func(key ed25519.PublicKey, grant []byte) ([]byte, error) {
+			id, idErr := initNewInstallation()
+			if idErr != nil {
+				return refuse(idErr)
+			}
+			err = initApprove(c, dir, id, args[1], args[3], args[5], cookRuntime, owner, digest, func(key ed25519.PublicKey, grant []byte) ([]byte, error) {
 				return host.ownerSign(args[7], key, grant)
 			})
 		} else {

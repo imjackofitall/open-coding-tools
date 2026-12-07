@@ -10,6 +10,7 @@ import { OWNER_HEADER } from "../dashboard/core/writes.ts";
 import { admitManaged, managedProject } from "../executive-chef/spec-card-admission.ts";
 import { legacyLandingRefusal, managedDestinationStatus } from "./legacy-destination.ts";
 import { planManagedPublication, proveManagedPublication } from "../executive-chef/spec-card-publish.ts";
+import { applyCall } from "./plans-apply.ts";
 
 type Checkout = { code: string; issuer: string };
 type Routes = { selected: Checkout; installed: Checkout[] };
@@ -105,6 +106,8 @@ try {
   else if (verb === "publish-input" && args.length === 0) console.log(JSON.stringify(readJSON(65536)));
   else if (verb === "publish-admit" || verb === "publish-plan" || verb === "publish-prove") {
     await publication(verb, args[0]!, args[1]!, args[2], args[3]);
+  } else if (verb === "plans-apply" && args.length === 0) {
+    console.log(JSON.stringify(applyCall(readJSON(8 << 20))));
   } else if (verb === "orders-yaml" && args.length === 0) {
     try { console.log(JSON.stringify({ value: parseYaml(readJSON(128 << 10)) })); }
     catch (error) { console.log(JSON.stringify({ error: error instanceof Error ? error.message : "Invalid front matter" })); }
