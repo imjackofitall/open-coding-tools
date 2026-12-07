@@ -36,7 +36,7 @@ import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let cards: { binding: typeof BindingModule; rules: typeof RulesModule } | undefined;
 /** The binding rules, loaded on the first append, so show runs where the card library is absent. */
-function cardLibrary() {
+function cardLibrary(): { binding: typeof BindingModule; rules: typeof RulesModule } {
   const dir = [path.join(HERE, "../dashboard/core/cards"), path.join(HERE, "../../dashboard/core/cards")].find((d) => fs.existsSync(path.join(d, "binding.ts")));
   if (!dir) throw new Error(`the card library is in neither ../dashboard/core/cards nor ../../dashboard/core/cards from ${HERE}; run the kitchen's sync`);
   const load = createRequire(import.meta.url);
