@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
@@ -72,11 +73,10 @@ func (w plansWriter) adopt(signed []byte, now time.Time) (opReply, error) {
 
 // The plans journal's folder in the owner account, as initProjectPublishJournal names it.
 func plansJournalDir(host initHost, plans initCheckout) string {
-	key := sha256Hex(fmt.Sprintf("%s\x00%d\x00%d", plans.Root, plans.Device, plans.Inode))
+	key := contentDigest(fmt.Appendf(nil, "%s\x00%d\x00%d", plans.Root, plans.Device, plans.Inode))
 	return filepath.Join(host.Grants, "plans-commits", key)
 }
 
-func sha256Hex(s string) string { return contentDigest([]byte(s)) }
 
 func runPlansCLI(args []string) int {
 	if len(args) == 0 {
@@ -212,7 +212,7 @@ func plansAnswer(verb string, asJSON bool, reply opReply, err error) int {
 	exit := 0
 	var r refusal
 	switch {
-	case err != nil && asRefusalAs(err, &r):
+	case err != nil && errors.As(asRefusal(err), &r):
 		exit, problems = 3, []problem{{r.Code, r.Message, r.Fix}}
 	case err != nil:
 		exit, problems = 2, []problem{{"could-not-run", err.Error(), "Fix what the message names, then repeat the same command with the same operation ID."}}
@@ -230,12 +230,4 @@ func plansAnswer(verb string, asJSON bool, reply opReply, err error) int {
 		fmt.Fprintf(os.Stderr, "jstack %s: %s: %s\nNext: %s\n", verb, problems[0].Code, problems[0].Message, problems[0].Fix)
 	}
 	return exit
-}
-
-func asRefusalAs(err error, r *refusal) bool {
-	if x, ok := asRefusal(err).(refusal); ok {
-		*r = x
-		return true
-	}
-	return false
 }

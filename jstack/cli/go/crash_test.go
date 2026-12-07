@@ -131,6 +131,51 @@ func crashRoutes() []crashRoute {
 			},
 		},
 		{
+			name: "plans cutover copy",
+			prepare: func(f *chefFixture) {
+				f.oldBoard()
+				f.bind("fixture")
+				f.must(f.writer().adopt(f.sign("plans adopt", "adopt-1", map[string]string{"commit": f.plansTip()}), f.now))
+			},
+			run: func(f *chefFixture, op string) (opReply, error) {
+				rev := strings.TrimSpace(chefTestGit(f.t, "-C", f.place.code.Root, "log", "-1", "--format=%H", "--", ".plans"))
+				return f.writer().cutover(f.sign("plans cutover", op, cutoverRequest{"copy", rev}), f.now)
+			},
+			changed: func(f *chefFixture, op string) (opReply, error) {
+				return f.writer().cutover(f.sign("plans cutover", op, cutoverRequest{"copy", strings.Repeat("1", 40)}), f.now)
+			},
+			check: func(t *testing.T, f *chefFixture, r opReply) {
+				commits := chefTestGit(t, "-C", f.plans.Root, "log", "--format=%H", "--grep=Plans-Operation: "+r.ID, "refs/heads/plans")
+				if n := len(strings.Fields(commits)); n != 1 {
+					t.Fatalf("the plans branch holds %d copies, want 1", n)
+				}
+			},
+		},
+		{
+			name: "plans adopt",
+			prepare: func(f *chefFixture) {
+				f.bind("fixture")
+				chefTestGit(f.t, "-C", f.plans.Root, "commit", "-qm", "by hand", "--allow-empty")
+			},
+			run: func(f *chefFixture, op string) (opReply, error) {
+				return f.writer().adopt(f.sign("plans adopt", op, map[string]string{"commit": f.plansTip()}), f.now)
+			},
+			changed: func(f *chefFixture, op string) (opReply, error) {
+				return f.writer().adopt(f.sign("plans adopt", op, map[string]string{"commit": strings.Repeat("2", 40)}), f.now)
+			},
+			check: func(t *testing.T, f *chefFixture, r opReply) {
+				w := f.writer()
+				var recorded string
+				w.locked(func(b *bindingFile, plans initCheckout, journal *os.Root) (opReply, error) {
+					recorded, _ = initReadWriterTip(journal, b.Binding.PlansBranch)
+					return opReply{}, nil
+				})
+				if recorded != f.plansTip() {
+					t.Fatalf("the writer's tip is %q, want the adopted %s", recorded, f.plansTip())
+				}
+			},
+		},
+		{
 			name:    "events reset",
 			prepare: func(f *chefFixture) { f.bind("fixture") },
 			run: func(f *chefFixture, op string) (opReply, error) {
