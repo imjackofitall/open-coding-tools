@@ -11,11 +11,17 @@ import (
 	"unicode/utf8"
 )
 
-var trailFields = [...]string{"ts", "phase", "decision", "why", "evidence", "result", "slice"}
+var trailFields = [...]string{"ts", "phase", "decision", "why", "evidence", "result", "slice", "operation"}
 
+// Each of slice and operation came last in its turn: files started under the older headers still read and take
+// new rows, whose cells are read by position.
 const trailOldHeader = "ts\tphase\tdecision\twhy\tevidence\tresult"
-const trailHeader = trailOldHeader + "\tslice"
-const trailUsage = `usage: trail.ts append <file> --phase P --decision D --why W --evidence E --result R [--slice S]
+const trailSliceHeader = trailOldHeader + "\tslice"
+const trailHeader = trailSliceHeader + "\toperation"
+
+// The broker's rows for Chiperus add each row's own request ID, which this CLI never writes.
+const trailRequestHeader = trailHeader + "\trequest"
+const trailUsage = `usage: trail.ts append <file> --phase P --decision D --why W --evidence E --result R [--slice S] [--operation O]
        trail.ts show <file> [--json]`
 
 var trailEscape = strings.NewReplacer(`\`, `\\`, "\t", `\t`, "\n", `\n`, "\r", `\r`)
@@ -23,13 +29,15 @@ var trailUnescape = strings.NewReplacer(`\\`, `\`, `\t`, "\t", `\n`, "\n", `\r`,
 var trailZone = regexp.MustCompile(`(?:[+-][0-9]{2}:[0-9]{2}|Z)$`)
 
 type trailRow struct {
-	TS       *string `json:"ts,omitempty"`
-	Phase    *string `json:"phase,omitempty"`
-	Decision *string `json:"decision,omitempty"`
-	Why      *string `json:"why,omitempty"`
-	Evidence *string `json:"evidence,omitempty"`
-	Result   *string `json:"result,omitempty"`
-	Slice    *string `json:"slice,omitempty"`
+	TS        *string `json:"ts,omitempty"`
+	Phase     *string `json:"phase,omitempty"`
+	Decision  *string `json:"decision,omitempty"`
+	Why       *string `json:"why,omitempty"`
+	Evidence  *string `json:"evidence,omitempty"`
+	Result    *string `json:"result,omitempty"`
+	Slice     *string `json:"slice,omitempty"`
+	Operation *string `json:"operation,omitempty"`
+	Request   *string `json:"request,omitempty"`
 }
 
 func runTrail(args []string) int {
@@ -64,7 +72,7 @@ func runTrail(args []string) int {
 	return 0
 }
 
-func trailArgs(args []string) (cmd, file string, fields [7]string, json bool, err error) {
+func trailArgs(args []string) (cmd, file string, fields [8]string, json bool, err error) {
 	if len(args) == 0 || args[0] == "" {
 		err = errors.New("say append or show")
 		return
@@ -74,7 +82,7 @@ func trailArgs(args []string) (cmd, file string, fields [7]string, json bool, er
 		err = fmt.Errorf("no command %s", cmd)
 		return
 	}
-	var seen [7]bool
+	var seen [8]bool
 	var positionals []string
 	literal := false
 	for i := 0; i < len(args); i++ {
@@ -135,7 +143,7 @@ func trailArgs(args []string) (cmd, file string, fields [7]string, json bool, er
 	file = positionals[0]
 	if cmd == "append" {
 		var missing []string
-		for i := 1; i < len(trailFields)-1; i++ {
+		for i := 1; i < len(trailFields)-2; i++ {
 			if !seen[i] {
 				missing = append(missing, "--"+trailFields[i])
 			}
@@ -152,10 +160,14 @@ func trailUnknownOption(name string) error {
 	return fmt.Errorf("Unknown option '%s'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- %s", name, quoted[:len(quoted)-1])
 }
 
-func trailAppend(file string, fields [7]string) error {
+func trailAppend(file string, fields [8]string) error {
 	fields[0] = time.Now().UTC().Format("2006-01-02T15:04:05+00:00")
+	cells := fields[:]
+	if fields[7] == "" {
+		cells = fields[:7]
+	}
 	var row strings.Builder
-	for i, field := range fields {
+	for i, field := range cells {
 		if i != 0 {
 			row.WriteByte('\t')
 		}
@@ -193,7 +205,7 @@ func trailShow(file string, json bool) (bool, error) {
 	}
 	text := strings.ToValidUTF8(string(data), "\uFFFD")
 	header, rest, _ := strings.Cut(text, "\n")
-	if header != trailHeader && header != trailOldHeader {
+	if header != trailRequestHeader && header != trailHeader && header != trailSliceHeader && header != trailOldHeader {
 		fmt.Fprintf(os.Stderr, "trail: %s has no trail header\n", file)
 		return false, nil
 	}
@@ -213,7 +225,7 @@ func trailShow(file string, json bool) (bool, error) {
 		}
 		if json && valid {
 			var row trailRow
-			fields := [...]**string{&row.TS, &row.Phase, &row.Decision, &row.Why, &row.Evidence, &row.Result, &row.Slice}
+			fields := [...]**string{&row.TS, &row.Phase, &row.Decision, &row.Why, &row.Evidence, &row.Result, &row.Slice, &row.Operation, &row.Request}
 			for i, field := range strings.SplitN(line, "\t", len(fields)+1) {
 				if i == len(fields) {
 					break
