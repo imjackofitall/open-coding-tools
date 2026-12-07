@@ -117,7 +117,7 @@ func dispatch(args []string) int {
 			return 2
 		}
 		return 0
-	case "chiperus", "plans":
+	case "actor", "plans":
 		return runChefCLI(args)
 	case "card", "station", "canvas", "commit", "doc", "line-check":
 		return runBunCLI(args)

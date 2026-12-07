@@ -18,6 +18,9 @@ var trailFields = [...]string{"ts", "phase", "decision", "why", "evidence", "res
 const trailOldHeader = "ts\tphase\tdecision\twhy\tevidence\tresult"
 const trailSliceHeader = trailOldHeader + "\tslice"
 const trailHeader = trailSliceHeader + "\toperation"
+
+// The broker's rows for Chiperus add each row's own request ID, which this CLI never writes.
+const trailRequestHeader = trailHeader + "\trequest"
 const trailUsage = `usage: trail.ts append <file> --phase P --decision D --why W --evidence E --result R [--slice S] [--operation O]
        trail.ts show <file> [--json]`
 
@@ -34,6 +37,7 @@ type trailRow struct {
 	Result    *string `json:"result,omitempty"`
 	Slice     *string `json:"slice,omitempty"`
 	Operation *string `json:"operation,omitempty"`
+	Request   *string `json:"request,omitempty"`
 }
 
 func runTrail(args []string) int {
@@ -191,7 +195,7 @@ func trailShow(file string, json bool) (bool, error) {
 	}
 	text := strings.ToValidUTF8(string(data), "\uFFFD")
 	header, rest, _ := strings.Cut(text, "\n")
-	if header != trailHeader && header != trailSliceHeader && header != trailOldHeader {
+	if header != trailRequestHeader && header != trailHeader && header != trailSliceHeader && header != trailOldHeader {
 		fmt.Fprintf(os.Stderr, "trail: %s has no trail header\n", file)
 		return false, nil
 	}
@@ -211,7 +215,7 @@ func trailShow(file string, json bool) (bool, error) {
 		}
 		if json && valid {
 			var row trailRow
-			fields := [...]**string{&row.TS, &row.Phase, &row.Decision, &row.Why, &row.Evidence, &row.Result, &row.Slice, &row.Operation}
+			fields := [...]**string{&row.TS, &row.Phase, &row.Decision, &row.Why, &row.Evidence, &row.Result, &row.Slice, &row.Operation, &row.Request}
 			for i, field := range strings.SplitN(line, "\t", len(fields)+1) {
 				if i == len(fields) {
 					break

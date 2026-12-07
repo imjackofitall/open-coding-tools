@@ -1,10 +1,8 @@
 // What Chiperus's level-1 routes read from a kitchen, for the installed broker only. The owner's installed `jstack`
 // (cli/go/project_chef.go) resolves the kitchen from its signed installation record, runs these through its bundled
 // adapter (cli/project-read.ts) with a controlled environment, and does every write itself under its locks. Nothing
-// here runs from a kitchen's checkout, and nothing here writes the plans.
-//
-// Until jstack's level 2 there is no kitchen switch and no parking, so every kitchen reports on with none parked,
-// and the report says that these are defaults, not records.
+// here runs from a kitchen's checkout, and nothing here writes the plans. The switch and the cook counts are the
+// broker's: at level 1 nothing is admitted, so it reports the switch off and no cooks.
 import fs from "node:fs";
 import path from "node:path";
 import { parse } from "../dashboard/core/config.ts";
@@ -17,12 +15,9 @@ export type Report = {
   grant: "approved" | "missing";
   plans: string | null;
   trail: string | null;
-  on: boolean;
   cookLimit: number | null;
   parkMinutes: number | null;
   cookModel: string | null;
-  cooks: { working: number; parked: number };
-  defaults: string[];
   problems: Problem[];
 };
 
@@ -36,10 +31,7 @@ export class Refused extends Error {
   }
 }
 
-/** How long a lease's heartbeat counts as a cook at work: the line check's quiet threshold. */
-const QUIET_MS = 30 * 60_000;
 const RESERVED = ["menus", "approvals", "proposals", "reports", "cutover.json"];
-const LEVEL_1_DEFAULTS = ["on: no kitchen switch before jstack level 2", "parked: no parking before jstack level 2"];
 
 const positive = (v: unknown) => (typeof v === "string" && /^[1-9][0-9]{0,5}$/.test(v) ? Number(v) : null);
 const table = (v: unknown) => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -68,30 +60,12 @@ export function plansPath(key: string, value: unknown, project: string): string 
   return `.plans/${project}/${rest}`;
 }
 
-/** Cooks at work: stations whose lease names a holder and whose heartbeat is younger than the quiet threshold. */
-function working(code: string, now: number): number {
-  const admin = path.join(code, ".git", "worktrees");
-  if (!fs.existsSync(admin)) return 0;
-  let count = 0;
-  for (const name of fs.readdirSync(admin)) {
-    const lease = path.join(admin, name, "jstack-lease.json");
-    const gitdir = path.join(admin, name, "gitdir");
-    const stat = fs.statSync(lease, { throwIfNoEntry: false });
-    if (!stat?.isFile() || !fs.existsSync(gitdir) || now - stat.mtimeMs > QUIET_MS) continue;
-    const station = path.dirname(fs.readFileSync(gitdir, "utf8").trim());
-    if (path.dirname(station) !== path.join(code, ".stations")) continue;
-    const held: unknown = JSON.parse(fs.readFileSync(lease, "utf8"));
-    if (held && typeof held === "object" && "holder" in held && typeof held.holder === "string" && held.holder) count++;
-  }
-  return count;
-}
-
-/** The kitchen Chiperus would run in: its binding (supplied by the broker's check), settings, trail and cooks, with
- *  each problem that stops it starting. Reads only. */
-export function kitchenReport(code: string, bind: (project: string) => Binding, now = Date.now()): Report {
+/** The kitchen Chiperus would run in: its binding (supplied by the broker's check), settings and trail, with each
+ *  problem that stops it starting. Reads only. */
+export function kitchenReport(code: string, bind: (project: string) => Binding): Report {
   const problems: Problem[] = [];
-  const report: Report = { kitchen: null, checkout: code, grant: "missing", plans: null, trail: null, on: true,
-    cookLimit: null, parkMinutes: null, cookModel: null, cooks: { working: 0, parked: 0 }, defaults: LEVEL_1_DEFAULTS, problems };
+  const report: Report = { kitchen: null, checkout: code, grant: "missing", plans: null, trail: null,
+    cookLimit: null, parkMinutes: null, cookModel: null, problems };
   const refused = (e: unknown) => {
     if (e instanceof Refused) problems.push({ code: e.code, reason: e.message, next: e.next });
     else problems.push({ code: "no-grant", reason: (e as Error).message, next: "Ask the chef to check this checkout's grant and binding." });
@@ -117,7 +91,6 @@ export function kitchenReport(code: string, bind: (project: string) => Binding, 
   } catch (e) {
     refused(e);
   }
-  report.cooks.working = working(code, now);
   return report;
 }
 

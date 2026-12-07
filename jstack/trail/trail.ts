@@ -32,6 +32,8 @@ export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result", "
 const REQUIRED = FIELDS.slice(1, -2);
 const HEADER = `${FIELDS.join("\t")}\n`;
 const OLD_HEADERS = [FIELDS.slice(0, -1), FIELDS.slice(0, -2)].map((f) => `${f.join("\t")}\n`);
+/** The columns a reader takes: the broker's rows for Chiperus add `request`, which this CLI never writes. */
+const READ = [...FIELDS, "request"];
 const ESC: Record<string, string> = { "\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r" };
 const UNESC: Record<string, string> = { "\\": "\\", t: "\t", n: "\n", r: "\r" };
 const USAGE = `usage: trail.ts append <file> --phase P --decision D --why W --evidence E --result R [--slice S] [--operation O]
@@ -63,10 +65,11 @@ export function append(file: string, values: string[]) {
 }
 
 /** The rows; an older row, written before the slice or operation column, has no `slice` or `operation` key. A row
+ *  jstack's broker wrote for Chiperus also has `request`, its own request ID, after the operation it is about. A row
  *  whose time has no zone exits 1, naming its line: readers order rows by time, and a local time beside UTC ones sorts wrong. */
 export function readRows(file: string): Record<string, string>[] {
   const lines = fs.readFileSync(file, "utf8").split("\n");
-  if (![HEADER, ...OLD_HEADERS].includes(`${lines[0]}\n`)) {
+  if (![`${READ.join("\t")}\n`, HEADER, ...OLD_HEADERS].includes(`${lines[0]}\n`)) {
     console.error(`trail: ${file} has no trail header`);
     process.exit(1);
   }
@@ -75,7 +78,7 @@ export function readRows(file: string): Record<string, string>[] {
     for (const n of zoneless) console.error(`trail: ${file} line ${n} has time ${lines[n - 1].split("\t")[0]} with no time zone; write it in UTC, as +00:00`);
     process.exit(1);
   }
-  return lines.slice(1).filter(Boolean).map((line) => Object.fromEntries(line.split("\t").slice(0, FIELDS.length).map((v, i) => [FIELDS[i], unescape(v)])));
+  return lines.slice(1).filter(Boolean).map((line) => Object.fromEntries(line.split("\t").slice(0, READ.length).map((v, i) => [READ[i], unescape(v)])));
 }
 
 function main(argv: string[]) {

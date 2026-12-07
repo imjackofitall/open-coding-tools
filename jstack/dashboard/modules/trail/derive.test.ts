@@ -49,8 +49,8 @@ test("TRAILS-1 shows every row grouped by order, newest first, and names a file 
       { order: "a", file: "t/a.tsv", rows: [] },
     ],
     problems: [
-      { file: "t/a.tsv:2", why: "has 5 fields, not 6 to 8" },
-      { file: "t/notes.tsv", why: "has no trail header (ts, phase, decision, why, evidence, result, slice, operation, or the first six or seven)" },
+      { file: "t/a.tsv:2", why: "has 5 fields, not 6 to 9" },
+      { file: "t/notes.tsv", why: "has no trail header (ts, phase, decision, why, evidence, result, slice, operation, request, or the first six to eight)" },
     ],
   });
   expect(mod.badge?.(odd)).toBe(2);

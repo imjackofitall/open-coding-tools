@@ -41,7 +41,8 @@ import type { CommandSpec, Ran, Read, SourceSpec } from "../../core/contract";
 import { defineModule } from "../../core/contract";
 
 /** A trail file's columns, as jstack/trail/trail.ts writes them. `slice` came last, so a file or row from before it
- *  has the other six: such a row's slice is "". The page does not show the eighth, `operation`, which came after. */
+ *  has the other six: such a row's slice is "". The page does not show the eighth and ninth, `operation` and
+ *  `request`, which came after: jstack's broker writes both for Chiperus's rows. */
 export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result", "slice"] as const;
 type CardLabel = { id: string; title: string };
 export type Row = Record<(typeof FIELDS)[number], string> & { line: number; card?: CardLabel };
@@ -55,7 +56,7 @@ export type Trail =
 /** The orders whose newest decision is BLOCKED: each waits on a human to unblock it. Pure. */
 export const blocked = (s: Extract<Trail, { ok: true }>) => s.orders.filter((o) => o.rows[0]?.result === "BLOCKED");
 
-const HEADERS = [[...FIELDS, "operation"].join("\t"), FIELDS.join("\t"), FIELDS.slice(0, -1).join("\t")];
+const HEADERS = [[...FIELDS, "operation", "request"].join("\t"), [...FIELDS, "operation"].join("\t"), FIELDS.join("\t"), FIELDS.slice(0, -1).join("\t")];
 const UNESC: Record<string, string> = { "\\": "\\", t: "\t", n: "\n", r: "\r" };
 const names = new Intl.Collator(undefined, { numeric: true });
 /** ms since the epoch; a ts that does not parse sorts oldest. */
@@ -93,15 +94,15 @@ export function read(dir: string, r: Ran, cards?: ReadonlyMap<string, CardLabel>
   const orders: Order[] = [];
   for (const [file, lines] of files) {
     if (!HEADERS.includes(lines[0] ?? "")) {
-      problems.push({ file, why: `has no trail header (${FIELDS.join(", ")}, operation, or the first six or seven)` });
+      problems.push({ file, why: `has no trail header (${FIELDS.join(", ")}, operation, request, or the first six to eight)` });
       continue;
     }
     const rows: Row[] = [];
     for (const [n, text] of lines.entries()) {
       if (n === 0 || !text) continue;
       const cells = text.split("\t");
-      if (cells.length < FIELDS.length - 1 || cells.length > FIELDS.length + 1) {
-        problems.push({ file: `${file}:${n + 1}`, why: `has ${cells.length} fields, not ${FIELDS.length - 1} to ${FIELDS.length + 1}` });
+      if (cells.length < FIELDS.length - 1 || cells.length > FIELDS.length + 2) {
+        problems.push({ file: `${file}:${n + 1}`, why: `has ${cells.length} fields, not ${FIELDS.length - 1} to ${FIELDS.length + 2}` });
         continue;
       }
       const [ts, phase, decision, why, evidence, result, slice = ""] = cells.map((v) => v.replace(/\\(.?)/gs, (_, c: string) => UNESC[c] ?? `\\${c}`)) as [string, string, string, string, string, string, string?];

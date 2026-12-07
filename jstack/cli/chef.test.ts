@@ -1,10 +1,10 @@
 // Chiperus's level-1 routes through a real installed broker: this file builds the broker as a test executable, the
-// installed Bun adapter from project-read.ts, and a disposable login installation with a signed kitchen, an actor
-// grant and a stand-in Keychain, then drives `__project-chef` as Chipolata does, one signed request on stdin. The
-// Keychain is a fake `security` first on PATH; the real one is never called. Needs Go 1.27.4 and Bun 1.4.5 on PATH.
+// installed Bun adapter from project-read.ts, and a disposable login installation with a signed kitchen and an actor
+// grant, then drives `__project-chef` as Chipolata does, one signed request on stdin. Chiperus's key is made here, as
+// Chipolata makes it, and only its public half reaches jstack. Needs Go 1.27.4 and Bun 1.4.5 on PATH.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { createHash, createPrivateKey, randomBytes, sign } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, createPrivateKey, createPublicKey, randomBytes, sign } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -36,35 +36,29 @@ function git(dir: string, ...args: string[]) {
   return r.stdout.trim();
 }
 
-/** A stand-in for macOS's `security`: add-generic-password and find-generic-password on files beside it. */
-const KEYCHAIN = `#!/bin/sh
-store="$(dirname "$0")/items"; mkdir -p "$store"
-verb=$1; shift; svc=; acct=; secret=
-while [ $# -gt 0 ]; do case $1 in -s) svc=$2; shift 2;; -a) acct=$2; shift 2;; -w) [ $# -gt 1 ] && secret=$2 && shift; shift;; *) shift;; esac; done
-key=$(printf '%s|%s' "$svc" "$acct" | /usr/bin/shasum -a 256 | /usr/bin/cut -c1-64)
-case $verb in
-add-generic-password) printf '%s\\n' "$secret" > "$store/$key";;
-find-generic-password) /bin/cat "$store/$key" 2>/dev/null || exit 44;;
-*) exit 2;;
-esac
-`;
-
 const CONFIG = '[paths.shared]\ntrail = ".plans/trail"\n\n[team]\ncook_limit = 2\npark_minutes = 10\n';
 const SAMPLE = fs.readFileSync(new URL("fixtures/kitchen/.plans/studio/cards/PS-13.md", import.meta.url), "utf8");
 const card = (id: string, area: string) => SAMPLE.replace(/^id: .*$/m, `id: ${id}`).replace(/^area: .*$/m, `area: ${area}`);
 
-type Actor = { generation: number; seed: string };
-type Kitchen = { root: string; installed: string; launcher: string; keychain: string; code: string; plans: string; issuer: string; actor: Actor };
+/** Chiperus's key as Chipolata keeps it: an Ed25519 seed, and the public key it names to the chef. */
+type Actor = { seed: string; key: string };
+type Kitchen = { root: string; installed: string; launcher: string; code: string; plans: string; issuer: string; actor: Actor; id: string };
+
+function newActor(): Actor {
+  const seed = randomBytes(32).toString("hex");
+  const der = createPublicKey(privateKey(seed)).export({ format: "der", type: "spki" });
+  return { seed, key: der.subarray(-32).toString("hex") };
+}
+const privateKey = (seed: string) =>
+  createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(seed, "hex")]), format: "der", type: "pkcs8" });
 
 function kitchen(t: TestContext, adopt = true): Kitchen {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "chef-kitchen-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const installed = path.join(root, "installed"), bin = path.join(installed, "bin"), keychain = path.join(root, "keychain");
+  const installed = path.join(root, "installed"), bin = path.join(installed, "bin");
   fs.mkdirSync(bin, { recursive: true, mode: 0o700 });
   fs.chmodSync(installed, 0o700);
   fs.mkdirSync(path.join(installed, "grants"));
-  fs.mkdirSync(keychain);
-  fs.writeFileSync(path.join(keychain, "security"), KEYCHAIN, { mode: 0o755 });
   const launcher = path.join(bin, "fixture-jstack");
   fs.copyFileSync(path.join(built, "fixture-jstack"), launcher);
   fs.copyFileSync(process.execPath, path.join(bin, "bun"));
@@ -109,66 +103,72 @@ function kitchen(t: TestContext, adopt = true): Kitchen {
     JSON.stringify({ payload: prepared.checkoutPayload, signature: signOwner(issuer, "spec-card-checkout", "", digest) }));
   const registered = spawnSync(launcher, ["__fixture-register", code], { input: issuer, env: gitEnv, encoding: "utf8", timeout: 10_000 });
   assert.equal(registered.status, 0, registered.stderr);
-  const k: Kitchen = { root, installed, launcher, keychain, code, plans, issuer, actor: { generation: 0, seed: "" } };
-  k.actor = grant(k);
+  const k: Kitchen = { root, installed, launcher, code, plans, issuer, actor: newActor(), id: "" };
+  grant(k, k.actor);
   if (adopt) {
     const adopted = chefCommand(k, "__fixture-plans-adopt", k.code, git(plans, "rev-parse", "HEAD"));
     assert.equal(adopted.status, 0, adopted.stdout + adopted.stderr);
   }
+  k.id = chef(k, "kitchen_status", {}).out.result.kitchen;
   return k;
 }
 
-/** Runs one of the chef's own commands in the fixture, signed as the fixture chef, with the fake Keychain first. */
+/** Runs one of the chef's own commands in the fixture, signed as the fixture chef. */
 function chefCommand(k: Kitchen, verb: string, ...args: string[]) {
-  return spawnSync(k.launcher, [verb, ...args], { input: k.issuer, env: { ...gitEnv, PATH: `${k.keychain}:/usr/bin:/bin` }, encoding: "utf8", timeout: 30_000 });
+  return spawnSync(k.launcher, [verb, ...args], { input: k.issuer, env: gitEnv, encoding: "utf8", timeout: 30_000 });
 }
 
-/** Grants the kitchen's Chiperus a fresh key, and reads it back from the fake Keychain as Chipolata does. */
-function grant(k: Kitchen): Actor {
-  const r = chefCommand(k, "__fixture-actor-grant", k.code);
+/** The chef grants Chiperus the public key it named, at the next generation. */
+function grant(k: Kitchen, actor: Actor): number {
+  const r = chefCommand(k, "__fixture-actor-grant", k.code, actor.key);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const found = spawnSync(path.join(k.keychain, "security"), ["find-generic-password", "-s", "jstack chiperus actor", "-a", k.code, "-w"], { encoding: "utf8" });
-  const [generation, seed] = found.stdout.trim().split(" ");
-  assert.equal(Number(generation), JSON.parse(r.stdout).generation);
-  return { generation: Number(generation), seed: seed! };
+  return JSON.parse(r.stdout).generation;
 }
 
 type Signing = { actor?: Actor; time?: number; route?: string; root?: string };
 function envelope(k: Kitchen, route: string, request: object, s: Signing = {}) {
   const actor = s.actor ?? k.actor;
-  const signed = JSON.stringify({ route: s.route ?? route, root: s.root ?? k.code, generation: actor.generation,
-    time: s.time ?? Math.floor(Date.now() / 1000), request });
-  const key = createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(actor.seed, "hex")]), format: "der", type: "pkcs8" });
-  const signature = sign(null, Buffer.concat([Buffer.from("jstack-chiperus-request-v1\0"), Buffer.from(signed)]), key).toString("base64");
+  const signed = JSON.stringify({ route: s.route ?? route, root: s.root ?? k.code, key: actor.key, time: s.time ?? Math.floor(Date.now() / 1000), request });
+  const signature = sign(null, Buffer.concat([Buffer.from("jstack-chiperus-request-v1\0"), Buffer.from(signed)]), privateKey(actor.seed)).toString("base64");
   return { signed, signature };
 }
 
-type Answer = { exit: number | null; out: Record<string, any> };
+type Answer = { exit: number | null; out: Record<string, any>; raw: string };
 function send(k: Kitchen, route: string, body: object): Answer {
   const r = spawnSync(k.launcher, ["__project-chef", route], { input: JSON.stringify(body), env: gitEnv, encoding: "utf8", timeout: 30_000 });
-  return { exit: r.status, out: JSON.parse(r.stdout || "{}") };
+  return { exit: r.status, out: JSON.parse(r.stdout || "{}"), raw: r.stdout };
 }
 const chef = (k: Kitchen, route: string, request: object, s?: Signing) => send(k, route, envelope(k, route, request, s));
 
-const row = (operation: string, result: string, why = "one slice is enough", trail = "PIL-1") =>
-  ({ operation, trail, phase: "plan", decision: "open one cook for PIL-1", why, evidence: "PIL-1's brief", result });
+/** A trail row: its own request ID, the operation it is about, and its phase. */
+const row = (request: string, operation: string, result = "", o: { why?: string; card?: string } = {}) => ({
+  request, operation, phase: result ? "result" : "planned", card: o.card ?? "PIL-1", decision: "open one cook for PIL-1",
+  why: o.why ?? "one slice is enough", evidence: "PIL-1's brief", result,
+});
 const commits = (k: Kitchen) => Number(git(k.plans, "rev-list", "--count", "HEAD"));
 const trailFile = (k: Kitchen, name = "PIL-1") => git(k.plans, "show", `HEAD:.plans/pilot/trail/${name}.tsv`).split("\n");
-const rows = (k: Kitchen) => trailFile(k).filter(Boolean).slice(1).map((r) => r.split("\t").slice(5));
 const records = (k: Kitchen) => path.join(k.code, ".git/jstack/operations");
-const recordFor = (k: Kitchen, id: string) => {
-  const installation = JSON.parse(fs.readFileSync(path.join(k.installed, "grants/actors", fs.readdirSync(path.join(k.installed, "grants/actors")).find((n) => n.endsWith(".json"))!), "utf8")).grant.installation;
-  return path.join(records(k), `${createHash("sha256").update(`chiperus/${installation}\0${installation}/pilot\0${id}`).digest("hex")}.json`);
+const recordFor = (k: Kitchen, id: string) => path.join(records(k), `${createHash("sha256").update(`${k.id}/chiperus/${id}`).digest("hex")}.json`);
+const readRecord = (k: Kitchen, id: string) => JSON.parse(fs.readFileSync(recordFor(k, id), "utf8"));
+const lookup = (k: Kitchen, operation: string) => chef(k, "lookup", { operation });
+const trail = (k: Kitchen, request: Partial<{ card: string; after: string; limit: number; unfinished: boolean }> = {}) =>
+  chef(k, "read_trail", { card: "", after: "", limit: 100, unfinished: false, ...request });
+type TrailRow = { request: string; operation: string; phase: string; card: string; result: string; commit: string };
+const rowsOf = (a: Answer) => a.out.result.rows as TrailRow[];
+const journal = (k: Kitchen) => {
+  const dir = path.join(k.installed, "grants/plans-commits");
+  return path.join(dir, fs.readdirSync(dir)[0]!);
 };
-const lookup = (k: Kitchen, operation: string) => chef(k, "lookup", { operation }).out;
 
-test("the installed kitchen route reports the bound kitchen to its signed Chiperus, and refuses a checkout with no installation", (t) => {
+test("the kitchen route reports the bound kitchen to its signed Chiperus, and refuses a checkout with no installation", (t) => {
   const k = kitchen(t);
   const { exit, out } = chef(k, "kitchen", {});
   assert.equal(exit, 0, JSON.stringify(out));
-  assert.equal(out.kitchen, "pilot");
-  assert.equal(out.trail, path.join(k.plans, ".plans/pilot/trail"));
-  assert.deepEqual([out.on, out.cooks, out.problems], [true, { working: 0, parked: 0 }, []]);
+  assert.equal(out.status, "done");
+  assert.equal(out.result.kitchen, "pilot");
+  assert.equal(out.result.trail, path.join(k.plans, ".plans/pilot/trail"));
+  assert.deepEqual(out.result.problems, []);
+  assert.equal("cooks" in out.result || "on" in out.result, false);
 
   const stranger = path.join(k.root, "stranger");
   fs.mkdirSync(stranger);
@@ -181,20 +181,43 @@ test("the installed kitchen route reports the bound kitchen to its signed Chiper
   }
 });
 
-test("R-JSTK-21 an unsigned request, another key's, an old generation's, a stale one or one for another route is refused and writes nothing; the granted actor's is done", (t) => {
+test("kitchen_status at level 1 reports the switch off and unrecorded, no cooks, the settings and the log's place", (t) => {
+  const k = kitchen(t);
+  // A held, fresh station lease is not a cook: level 1 admits nothing.
+  const admin = path.join(k.code, ".git/worktrees/PIL-1-S1");
+  fs.mkdirSync(admin, { recursive: true });
+  fs.writeFileSync(path.join(admin, "gitdir"), path.join(k.code, ".stations/PIL-1-S1/.git") + "\n");
+  fs.writeFileSync(path.join(admin, "jstack-lease.json"), JSON.stringify({ holder: "omp-cook" }));
+  const events = spawnSync(k.launcher, ["__fixture-events", k.code], { input: JSON.stringify([
+    { time: "2026-12-07T00:00:00Z", operation: `${k.id}/chef/c1`, kind: "card", subject: "PIL-1", outcome: "changed", record: "", step: 1, closes: "", final: true },
+  ]), env: gitEnv, encoding: "utf8" });
+  assert.equal(events.status, 0, events.stderr);
+  const { exit, out } = chef(k, "kitchen_status", {});
+  assert.equal(exit, 0, JSON.stringify(out));
+  const binding = createHash("sha256").update(fs.readFileSync(path.join(k.code, ".git/jstack/spec-card-checkout.json"))).digest("hex");
+  const epoch = fs.readFileSync(path.join(k.code, ".git/jstack/events/epoch"), "utf8").replaceAll('"', "");
+  assert.match(k.id, /^pilot\.[0-9a-f]{16}$/);
+  assert.deepEqual(out.result, {
+    kitchen: k.id, name: "pilot", binding, level: 1, switch: { state: "off", recorded: false, since: "" },
+    cooks: { working: 0, quiet: 0, parked: 0, stopped: 0 }, cook_limit: 2, park_minutes: 10, cook_model: null, epoch, seq: 1,
+  });
+});
+
+test("R-JSTK-21 an unsigned request, another key's, a retired key's, a stale one or one for another route is refused and writes nothing", (t) => {
   const k = kitchen(t);
   const before = commits(k);
   const old = k.actor;
-  k.actor = grant(k);
-  assert.equal(k.actor.generation, old.generation + 1);
-  const stranger: Actor = { generation: k.actor.generation, seed: randomBytes(32).toString("hex") };
+  k.actor = newActor();
+  assert.equal(grant(k, k.actor), 2);
+  const stranger = newActor();
+  const planned = row("r-1", "op-1");
   const cases: [string, Answer][] = [
-    ["unsigned", send(k, "trail", row("op-1", "planned"))],
-    ["unsigned", send(k, "trail", { signed: JSON.stringify({ route: "trail", root: k.code, generation: k.actor.generation, time: Math.floor(Date.now() / 1000), request: row("op-1", "planned") }), signature: "" })],
-    ["bad-signature", chef(k, "trail", row("op-1", "planned"), { actor: stranger })],
-    ["stale-grant", chef(k, "trail", row("op-1", "planned"), { actor: old })],
-    ["stale-request", chef(k, "trail", row("op-1", "planned"), { time: Math.floor(Date.now() / 1000) - 120 })],
-    ["unsigned", send(k, "trail", envelope(k, "trail", row("op-1", "planned"), { route: "kitchen" }))],
+    ["unsigned", send(k, "trail_append", planned)],
+    ["unsigned", send(k, "trail_append", { signed: JSON.stringify({ route: "trail_append", root: k.code, key: k.actor.key, time: Math.floor(Date.now() / 1000), request: planned }), signature: "" })],
+    ["bad-signature", send(k, "trail_append", { ...envelope(k, "trail_append", planned, { actor: stranger }), signed: envelope(k, "trail_append", planned).signed })],
+    ["stale-grant", chef(k, "trail_append", planned, { actor: old })],
+    ["stale-request", chef(k, "trail_append", planned, { time: Math.floor(Date.now() / 1000) - 120 })],
+    ["unsigned", send(k, "trail_append", envelope(k, "trail_append", planned, { route: "kitchen" }))],
   ];
   for (const [code, answer] of cases) {
     assert.equal(answer.exit, 3, JSON.stringify(answer.out));
@@ -202,150 +225,284 @@ test("R-JSTK-21 an unsigned request, another key's, an old generation's, a stale
   }
   assert.equal(commits(k), before);
   assert.equal(fs.existsSync(records(k)), false);
-  assert.equal(chef(k, "trail", row("op-1", "planned")).exit, 0);
+  assert.equal(chef(k, "trail_append", planned).exit, 0);
   assert.equal(commits(k), before + 1);
-  const record = JSON.parse(fs.readFileSync(recordFor(k, "op-1:planned"), "utf8"));
-  assert.deepEqual([record.actor.role, record.actor.kitchen, record.actor.generation], ["chiperus", "pilot", k.actor.generation]);
+  const record = readRecord(k, "r-1");
+  assert.deepEqual([record.id, record.caller, record.route, JSON.parse(JSON.stringify(record.authority)).generation], [`${k.id}/chiperus/r-1`, "chiperus", "trail_append", 2]);
   assert.match(git(k.plans, "log", "-1", "--format=%B"), /^Plans-Actor: chiperus\/\S+ generation 2$/m);
 });
 
-test("a kitchen with no actor grant refuses every request", (t) => {
+test("a kitchen with no actor grant, or a revoked one, refuses every request", (t) => {
   const k = kitchen(t);
+  const revoked = chefCommand(k, "__fixture-actor-revoke", k.code);
+  assert.equal(revoked.status, 0, revoked.stdout + revoked.stderr);
+  assert.deepEqual([JSON.parse(revoked.stdout).generation, JSON.parse(revoked.stdout).publicKey], [2, ""]);
+  assert.equal(chef(k, "kitchen", {}).out.code, "revoked");
   fs.rmSync(path.join(k.installed, "grants/actors"), { recursive: true });
   assert.equal(chef(k, "kitchen", {}).out.code, "no-actor-grant");
 });
 
-test("R-CAPI-5 a repeated operation returns the first reply and writes no second row", (t) => {
+test("R-CAPI-5 a repeated request returns its first reply byte for byte and writes no second row; the row's key is its subject and phase", (t) => {
   const k = kitchen(t);
   const start = commits(k), codeHead = git(k.code, "rev-parse", "HEAD");
-  const first = chef(k, "trail", row("op-1", "planned"));
-  assert.equal(first.exit, 0, JSON.stringify(first.out));
-  assert.equal(first.out.result.row, "planned");
+  const first = chef(k, "trail_append", row("r-1", "op-1"));
+  assert.equal(first.exit, 0, first.raw);
+  const commit = git(k.plans, "rev-parse", "HEAD");
+  assert.deepEqual(first.out, { operation: "r-1", id: `${k.id}/chiperus/r-1`, status: "done", result: { row: { operation: "op-1", phase: "planned" }, commit } });
+  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).raw, first.raw);
   assert.equal(commits(k), start + 1);
-  assert.deepEqual(chef(k, "trail", row("op-1", "planned")), first);
-  assert.equal(commits(k), start + 1);
-  assert.equal(chef(k, "trail", row("op-1", "opened PIL-1-S1")).out.result.row, "result");
+  assert.equal(chef(k, "trail_append", row("r-2", "op-1", "opened PIL-1-S1")).out.result.row.phase, "result");
   assert.equal(commits(k), start + 2);
   assert.equal(git(k.plans, "show", "--format=", "--name-only", "HEAD"), ".plans/pilot/trail/PIL-1.tsv");
-  assert.match(git(k.plans, "log", "-1", "--format=%B"), /^Plans-Operation: op-1:result$/m);
-  assert.equal(trailFile(k)[0], "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\toperation");
-  assert.deepEqual(rows(k), [["planned", "", "op-1"], ["opened PIL-1-S1", "", "op-1"]]);
+  assert.match(git(k.plans, "log", "-1", "--format=%B"), new RegExp(`^Plans-Operation: ${k.id}/chiperus/r-2$`, "m"));
+  assert.equal(trailFile(k)[0], "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\toperation\trequest");
+  assert.deepEqual(trailFile(k).slice(1).filter(Boolean).map((r) => r.split("\t").slice(5)), [["", "", "op-1", "r-1"], ["opened PIL-1-S1", "", "op-1", "r-2"]]);
   assert.equal(git(k.code, "rev-parse", "HEAD"), codeHead);
   assert.equal(git(k.plans, "status", "--porcelain"), "");
-});
 
-test("R-JSTK-11 a repeated operation with other words is refused as a conflict and changes nothing", (t) => {
-  const k = kitchen(t);
-  chef(k, "trail", row("op-1", "planned"));
-  const head = git(k.plans, "rev-parse", "HEAD"), record = fs.readFileSync(recordFor(k, "op-1:planned"), "utf8");
-  const conflict = chef(k, "trail", row("op-1", "planned", "a different reason"));
-  assert.equal(conflict.exit, 3);
-  assert.equal(conflict.out.code, "operation-conflict");
-  assert.equal(git(k.plans, "rev-parse", "HEAD"), head);
-  assert.equal(fs.readFileSync(recordFor(k, "op-1:planned"), "utf8"), record);
-});
-
-test("a row committed before a stop reads as planned, is never fenced, and its repeat finishes it from its record even after the authority changed", (t) => {
-  const k = kitchen(t);
-  const start = commits(k);
-  const first = chef(k, "trail", row("op-1", "planned")).out;
-  const file = recordFor(k, "op-1:planned");
-  const { reply: _reply, ...committed } = JSON.parse(fs.readFileSync(file, "utf8"));
-  fs.writeFileSync(file, JSON.stringify(committed));
-  // The kitchen loses the setting its binding needs, so a fresh write would be refused.
-  fs.writeFileSync(path.join(k.code, "kitchen.config"), '[paths.shared]\ntrail = ".plans/trail"\n');
-  assert.equal(chef(k, "trail", row("op-2", "planned")).out.code, "no-cook-limit");
-  assert.deepEqual(lookup(k, "op-1"), { operation: "op-1", status: "done", state: "planned" });
-  assert.deepEqual(chef(k, "trail", row("op-1", "planned")).out, first);
-  assert.equal(commits(k), start + 1);
-  // The fence the lookup left takes no new planned row, and the committed one still replays.
-  assert.deepEqual(chef(k, "trail", row("op-1", "planned")).out, first);
-});
-
-test("a row stopped after its record but before the branch moved is prepared again once, under current authority", (t) => {
-  const k = kitchen(t);
-  const start = commits(k);
-  const base = git(k.plans, "rev-parse", "HEAD");
-  chef(k, "trail", row("op-2", "planned"));
-  const file = recordFor(k, "op-2:planned");
-  const { reply: _r, ...begun } = JSON.parse(fs.readFileSync(file, "utf8"));
-  // As if the writer stopped before its ref update: the branch and the writer's recorded tip are at the base.
-  git(k.plans, "reset", "-q", "--hard", base);
-  const journals = path.join(k.installed, "grants/plans-commits");
-  for (const dir of fs.readdirSync(journals)) fs.writeFileSync(path.join(journals, dir, "writer-tip.json"), JSON.stringify({ ref: "refs/heads/main", commit: base }));
-  fs.writeFileSync(file, JSON.stringify(begun));
-  assert.equal(lookup(k, "op-3").state, "unknown");
-  const again = chef(k, "trail", row("op-2", "planned"));
-  assert.equal(again.exit, 0, JSON.stringify(again.out));
-  assert.equal(commits(k), start + 1);
-  assert.equal(trailFile(k).filter((r) => r.endsWith("\top-2")).length, 1);
-});
-
-test("a lookup that answers planned or unknown fences the key: a late planned row is refused as fenced, and a result row still closes the decision", (t) => {
-  const k = kitchen(t);
-  assert.deepEqual(lookup(k, "op-3"), { operation: "op-3", status: "done", state: "unknown" });
+  // Another request for a row key already written, or a request ID again with other words, is a conflict.
   const head = git(k.plans, "rev-parse", "HEAD");
-  const late = chef(k, "trail", row("op-3", "planned"));
-  assert.equal(late.exit, 3);
-  assert.equal(late.out.code, "fenced");
+  const again = chef(k, "trail_append", row("r-3", "op-1"));
+  assert.deepEqual([again.exit, again.out.code], [3, "conflict"]);
+  const other = chef(k, "trail_append", row("r-1", "op-1", "", { why: "a different reason" }));
+  assert.deepEqual([other.exit, other.out.code], [3, "conflict"]);
   assert.equal(git(k.plans, "rev-parse", "HEAD"), head);
-  assert.equal(chef(k, "trail", row("op-3", "never sent: fenced after a restart")).exit, 0);
-
-  const planned = chef(k, "trail", row("op-9", "planned"));
-  assert.deepEqual(lookup(k, "op-9"), { operation: "op-9", status: "done", state: "planned" });
-  assert.deepEqual(chef(k, "trail", row("op-9", "planned")), planned);
-  assert.equal(chef(k, "trail", row("op-9", "never sent: fenced after a restart")).exit, 0);
-  assert.deepEqual(rows(k), [["never sent: fenced after a restart", "", "op-3"], ["planned", "", "op-9"], ["never sent: fenced after a restart", "", "op-9"]]);
+  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).raw, first.raw);
 });
 
-test("R-PLANS-11 a commit the writer did not make is refused by name until the chef adopts it, and the next row writes on top of it", (t) => {
+test("read_trail reads the whole kitchen or one card at the tip, newest first by page, and unfinished decisions oldest first", (t) => {
+  const k = kitchen(t);
+  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).exit, 0);
+  assert.equal(chef(k, "trail_append", row("r-2", "op-2", "", { card: "" })).exit, 0);
+  assert.equal(chef(k, "trail_append", row("r-3", "op-1", "opened PIL-1-S1")).exit, 0);
+  assert.equal(chef(k, "trail_append", row("r-4", "op-4")).exit, 0);
+  const tip = git(k.plans, "rev-parse", "HEAD");
+  // The checked-out files are a view: an unsaved edit there changes nothing any route reads.
+  fs.appendFileSync(path.join(k.plans, ".plans/pilot/trail/PIL-1.tsv"), "garbage\n");
+
+  const first = trail(k, { limit: 3 });
+  assert.equal(first.exit, 0, first.raw);
+  assert.equal(first.out.result.tip, tip);
+  assert.deepEqual(rowsOf(first).map((r) => r.request), ["r-4", "r-3", "r-2"]);
+  assert.equal(first.out.result.next, `${tip}:3`);
+  const kitchenRow = first.out.result.rows[2];
+  assert.deepEqual(kitchenRow, { request: "r-2", operation: "op-2", phase: "planned", card: "", decision: "open one cook for PIL-1",
+    why: "one slice is enough", evidence: "PIL-1's brief", result: "", commit: git(k.plans, "rev-parse", "HEAD~2") });
+  assert.equal(git(k.plans, "show", "--format=", "--name-only", "HEAD~2"), ".plans/pilot/trail/kitchen.tsv");
+  // The next page reads the same tip, even after another row lands.
+  // The writer leaves a path with unsaved changes alone, so the chef's edit goes before the next row lands.
+  git(k.plans, "checkout", "--", ".plans/pilot/trail/PIL-1.tsv");
+  assert.equal(chef(k, "trail_append", row("r-5", "op-4", "parked")).exit, 0);
+  const second = trail(k, { limit: 3, after: first.out.result.next });
+  assert.deepEqual([rowsOf(second).map((r) => r.request), second.out.result.next, second.out.result.tip], [["r-1"], "", tip]);
+
+  assert.deepEqual(rowsOf(trail(k, { card: "PIL-1" })).map((r) => r.request), ["r-5", "r-4", "r-3", "r-1"]);
+  assert.deepEqual(rowsOf(trail(k, { unfinished: true })).map((r) => r.operation), ["op-2"]);
+  assert.equal(trail(k, { limit: 0 }).out.code, "bad-request");
+  assert.equal(trail(k, { after: "not-a-cursor" }).out.code, "bad-request");
+});
+
+test("lookup answers each state in the envelope, and fences only a planned or unknown key", (t) => {
+  const k = kitchen(t);
+  const id = (op: string) => `${k.id}/chiperus/${op}`;
+  // A planned row for op-1 with no request for op-1 yet: planned, fenced.
+  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).exit, 0);
+  const planned = lookup(k, "op-1");
+  assert.equal(planned.exit, 0, planned.raw);
+  assert.deepEqual(planned.out, { operation: "op-1", id: id("op-1"), status: "done", result: { state: "planned", id: id("op-1"), receipt: null, outcome: null, fenced: true } });
+  // Nothing at all: unknown, fenced. A second lookup finds the fence.
+  assert.deepEqual(lookup(k, "op-9").out.result, { state: "unknown", id: id("op-9"), receipt: null, outcome: null, fenced: true });
+  assert.deepEqual(lookup(k, "op-9").out.result, { state: "fenced", id: id("op-9"), receipt: "fenced", outcome: null, fenced: true });
+  // A request that finished: answered with its receipt and outcome, and not fenced.
+  const done = chef(k, "trail_append", row("r-2", "op-2"));
+  const answered = lookup(k, "r-2").out.result;
+  assert.deepEqual(answered, { state: "answered", id: id("r-2"), receipt: done.out, outcome: done.out, fenced: false });
+  assert.deepEqual(chef(k, "trail_append", row("r-2", "op-2")).out, done.out);
+  // A request still being carried: open.
+  const live = JSON.parse(fs.readFileSync(recordFor(k, "r-2"), "utf8"));
+  fs.writeFileSync(recordFor(k, "r-2"), JSON.stringify({ ...live, receipt: undefined, outcome: undefined, claim: { pid: process.pid, renewed: new Date().toISOString() } }));
+  assert.equal(lookup(k, "r-2").out.result.state, "open");
+  assert.deepEqual(chef(k, "trail_append", row("r-2", "op-2")).out, { operation: "r-2", id: id("r-2"), status: "open" });
+});
+
+test("R-JSTK-12 a request a lookup fenced is refused as fenced, and the result row closing it as never sent is accepted", (t) => {
+  const k = kitchen(t);
+  assert.equal(chef(k, "trail_append", row("r-1", "note-7")).exit, 0);
+  assert.equal(lookup(k, "note-7").out.result.state, "planned");
+  const head = git(k.plans, "rev-parse", "HEAD");
+  // The request the planned row was about arrives late, under its operation ID: fenced.
+  const late = chef(k, "trail_append", { ...row("note-7", "about-PIL-1"), card: "PIL-1" });
+  assert.deepEqual([late.exit, late.out.code, late.out.operation], [3, "fenced", "note-7"]);
+  assert.equal(git(k.plans, "rev-parse", "HEAD"), head);
+  assert.equal(chef(k, "trail_append", row("r-2", "note-7", "never sent: fenced after a restart")).exit, 0);
+  assert.deepEqual(trail(k, { unfinished: true }).out.result.rows, []);
+});
+
+test("R-JSTK-45 a lookup and the request it asks about, arriving together for a key with no record, never both win", async (t) => {
+  const k = kitchen(t);
+  const run = (route: string, request: object) => {
+    const { promise, resolve } = Promise.withResolvers<Answer["out"]>();
+    const child = spawn(k.launcher, ["__project-chef", route], { env: gitEnv });
+    let out = "";
+    child.stdout.on("data", (d) => { out += d; });
+    child.on("close", () => resolve(JSON.parse(out)));
+    child.stdin.end(JSON.stringify(envelope(k, route, request)));
+    return promise;
+  };
+  for (let i = 0; i < 6; i += 1) {
+    const op = `race-${i}`;
+    const [request, looked] = await Promise.all([run("trail_append", row(op, `about-${i}`, "", { card: "" })), run("lookup", { operation: op })]);
+    const ran = request.status === "done";
+    assert.equal(ran, !looked.result.fenced, JSON.stringify({ request, looked }));
+    assert.equal(request.code === "fenced", looked.result.fenced, JSON.stringify({ request, looked }));
+  }
+});
+
+test("a row committed before a stop finishes from its record even after the grant changed; one not committed is refused as revoked", (t) => {
+  const k = kitchen(t);
+  const start = commits(k);
+  const first = chef(k, "trail_append", row("r-1", "op-1"));
+  const { receipt: _r, outcome: _o, claim: _c, ...committed } = readRecord(k, "r-1");
+  fs.writeFileSync(recordFor(k, "r-1"), JSON.stringify(committed));
+  // A second request is recorded, then the host stops before the branch moves.
+  const begun = { ...committed, id: `${k.id}/chiperus/r-2`, request: row("r-2", "op-2"), effects: undefined, expects: undefined };
+  begun.digest = createHash("sha256").update(JSON.stringify(row("r-2", "op-2"))).digest("hex");
+  fs.writeFileSync(recordFor(k, "r-2"), JSON.stringify(begun));
+  // The chef rotates Chiperus's key. The same principal, under its new key, repeats both.
+  k.actor = newActor();
+  grant(k, k.actor);
+  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).raw, first.raw);
+  const refused = chef(k, "trail_append", row("r-2", "op-2"));
+  assert.deepEqual([refused.exit, refused.out.code], [3, "revoked"]);
+  assert.equal(commits(k), start + 1);
+  assert.deepEqual(lookup(k, "r-2").out.result.receipt, refused.out);
+});
+
+test("a row stopped after its record but before the branch moved is carried on once by its repeat", (t) => {
+  const k = kitchen(t);
+  const start = commits(k);
+  chef(k, "trail_append", row("r-0", "op-0"));
+  const { receipt: _r, outcome: _o, claim: _c, effects: _e, expects: _x, ...record } = readRecord(k, "r-0");
+  const begun = { ...record, id: `${k.id}/chiperus/r-2`, request: row("r-2", "op-2"), digest: createHash("sha256").update(JSON.stringify(row("r-2", "op-2"))).digest("hex") };
+  fs.writeFileSync(recordFor(k, "r-2"), JSON.stringify(begun));
+  const again = chef(k, "trail_append", row("r-2", "op-2"));
+  assert.equal(again.exit, 0, again.raw);
+  assert.equal(chef(k, "trail_append", row("r-2", "op-2")).raw, again.raw);
+  assert.equal(commits(k), start + 2);
+  assert.equal(trailFile(k).filter((r) => r.endsWith("\tr-2")).length, 1);
+});
+
+test("a Git inspection error is reported, never read as not committed, and nothing is fenced or written", (t) => {
+  const k = kitchen(t);
+  chef(k, "trail_append", row("r-1", "op-1"));
+  const { receipt: _r, outcome: _o, claim: _c, ...record } = readRecord(k, "r-1");
+  // The record names a prepared commit Git has no object for: merge-base cannot answer.
+  record.effects[0].after = "0".repeat(40);
+  fs.writeFileSync(recordFor(k, "r-1"), JSON.stringify(record));
+  const head = git(k.plans, "rev-parse", "HEAD"), saved = fs.readFileSync(recordFor(k, "r-1"), "utf8");
+  for (const answer of [lookup(k, "r-1"), chef(k, "trail_append", row("r-1", "op-1"))]) {
+    assert.equal(answer.exit, 2, answer.raw);
+    assert.equal(answer.out.status, "failed");
+  }
+  assert.equal(fs.readFileSync(recordFor(k, "r-1"), "utf8"), saved);
+  assert.equal(git(k.plans, "rev-parse", "HEAD"), head);
+});
+
+test("the writer's tip is recovered from an applied receipt alone, after a stop between the receipt and the tip", (t) => {
+  const k = kitchen(t);
+  const tipFile = path.join(journal(k), "writer-tip.json");
+  const before = fs.readFileSync(tipFile, "utf8"), stamp = fs.statSync(tipFile).mtime;
+  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).exit, 0);
+  // As if the host stopped after renaming the pending intent to its receipt, before recording the tip.
+  fs.writeFileSync(tipFile, before);
+  fs.utimesSync(tipFile, stamp, stamp);
+  const next = chef(k, "trail_append", row("r-2", "op-2"));
+  assert.equal(next.exit, 0, next.raw);
+  assert.equal(JSON.parse(fs.readFileSync(tipFile, "utf8")).commit, git(k.plans, "rev-parse", "HEAD"));
+});
+
+test("R-PLANS-11 a commit the writer did not make is refused by name until the chef adopts it whole, by the namespace's real layout", (t) => {
   const k = kitchen(t, false);
   const tip = git(k.plans, "rev-parse", "HEAD");
-  const unadopted = chef(k, "trail", row("op-1", "planned"));
+  const unadopted = chef(k, "trail_append", row("r-1", "op-1"));
   assert.equal(unadopted.out.code, "foreign-commit");
   assert.match(unadopted.out.reason, new RegExp(tip));
   assert.equal(chefCommand(k, "__fixture-plans-adopt", k.code, tip).status, 0);
-  assert.equal(chef(k, "trail", row("op-1", "planned")).exit, 0);
+  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).exit, 0);
 
-  // A direct commit that breaks a record: refused by name, and not adoptable until a commit fixes it.
+  // A direct commit with a card in an area that has no README: refused by name, and not adoptable until fixed.
   const loose = path.join(k.plans, ".plans/pilot/loose/cards");
   fs.mkdirSync(loose, { recursive: true });
   fs.writeFileSync(path.join(loose, "PIL-2.md"), card("PIL-2", "loose"));
   git(k.plans, "add", ".plans");
   git(k.plans, "commit", "-qm", "A direct commit");
   const broken = git(k.plans, "rev-parse", "HEAD"), before = commits(k);
-  const refused = chef(k, "trail", row("op-2", "planned"));
-  assert.equal(refused.exit, 3);
-  assert.equal(refused.out.code, "foreign-commit");
+  const refused = chef(k, "trail_append", row("r-2", "op-2"));
+  assert.deepEqual([refused.exit, refused.out.code], [3, "foreign-commit"]);
   assert.match(refused.out.reason, new RegExp(broken));
   assert.equal(commits(k), before);
-  const stale = chefCommand(k, "__fixture-plans-adopt", k.code, tip);
-  assert.equal(JSON.parse(stale.stdout).code, "not-the-tip");
+  assert.equal(JSON.parse(chefCommand(k, "__fixture-plans-adopt", k.code, tip).stdout).code, "not-the-tip");
   const unsound = chefCommand(k, "__fixture-plans-adopt", k.code, broken);
-  assert.equal(unsound.status, 3);
-  assert.equal(JSON.parse(unsound.stdout).code, "records-broken");
-  assert.equal(chef(k, "trail", row("op-2", "planned")).out.code, "foreign-commit");
+  assert.deepEqual([unsound.status, JSON.parse(unsound.stdout).code], [3, "records-broken"]);
   fs.writeFileSync(path.join(loose, "..", "README.md"), "---\ntitle: Loose\nprefix: PIL\nstatus: active\n---\n");
+  // A trail path that holds "/cards/" is not a card, and does not change the layout.
+  fs.mkdirSync(path.join(k.plans, ".plans/pilot/trail/cards"), { recursive: true });
+  fs.writeFileSync(path.join(k.plans, ".plans/pilot/trail/cards/notes.md"), "not a card\n");
   git(k.plans, "add", ".plans");
   git(k.plans, "commit", "-qm", "Fix the area");
   const fixed = git(k.plans, "rev-parse", "HEAD");
   assert.equal(chefCommand(k, "__fixture-plans-adopt", k.code, fixed).status, 0);
-  assert.equal(chef(k, "trail", row("op-2", "planned")).exit, 0);
+  assert.equal(chef(k, "trail_append", row("r-2", "op-2")).exit, 0);
   assert.equal(git(k.plans, "rev-parse", "HEAD~1"), fixed);
+
+  // Cards both directly in the namespace and in areas: refused.
+  fs.mkdirSync(path.join(k.plans, ".plans/pilot/cards"), { recursive: true });
+  fs.writeFileSync(path.join(k.plans, ".plans/pilot/cards/PIL-3.md"), card("PIL-3", "pilot"));
+  git(k.plans, "add", ".plans");
+  git(k.plans, "commit", "-qm", "Mixed layouts");
+  const mixed = chefCommand(k, "__fixture-plans-adopt", k.code, git(k.plans, "rev-parse", "HEAD"));
+  assert.equal(JSON.parse(mixed.stdout).code, "records-broken");
+  assert.match(JSON.parse(mixed.stdout).reason, /both directly and in areas/);
 });
 
-test("a well-formed card outside the kitchen's namespace, or a malformed request, is refused and writes nothing", (t) => {
+test("read_events reads after a place in one epoch, and names the new epoch after a reset", (t) => {
+  const k = kitchen(t);
+  const read = (epoch: string, after: number, limit = 10) => chef(k, "read_events", { epoch, after, limit });
+  const empty = read("", 0).out.result;
+  assert.deepEqual([empty.events, empty.next], [[], 0]);
+  assert.match(empty.epoch, /^[0-9a-f]{32}$/);
+  const event = (op: string) => ({ time: "2026-12-07T00:00:00Z", operation: `${k.id}/chef/${op}`, kind: "card", subject: "PIL-1", outcome: "changed", record: "", step: 1, closes: "", final: true });
+  const append = (...events: object[]) => assert.equal(spawnSync(k.launcher, ["__fixture-events", k.code], { input: JSON.stringify(events), env: gitEnv }).status, 0);
+  append(event("a"), event("b"), event("c"));
+  const all = read("", 0).out.result;
+  assert.equal(all.events.length, 3);
+  assert.equal(all.next, 3);
+  const page = read(all.epoch, 1, 1).out.result;
+  assert.deepEqual([(page.events as { seq: number; operation: string }[]).map((e) => [e.seq, e.operation]), page.next], [[[2, `${k.id}/chef/b`]], 2]);
+  assert.deepEqual(Object.keys(page.events[0]).sort(), ["closes", "epoch", "final", "kind", "operation", "outcome", "record", "seq", "step", "subject", "time"]);
+  assert.deepEqual(read(all.epoch, 3).out.result, { epoch: all.epoch, events: [], next: 3 });
+  assert.equal(spawnSync(k.launcher, ["__fixture-events", k.code, "reset"], { env: gitEnv }).status, 0);
+  const changed = read(all.epoch, 3);
+  assert.equal(changed.exit, 3);
+  assert.equal(changed.out.code, "epoch-changed");
+  assert.notEqual(changed.out.epoch, all.epoch);
+  assert.equal(read(changed.out.epoch, 0).out.result.events.length, 0);
+  assert.equal(read("", 5).out.code, "bad-request");
+});
+
+test("a card outside the kitchen's namespace is refused with only its own record written; a malformed request writes nothing", (t) => {
   const k = kitchen(t);
   const head = git(k.plans, "rev-parse", "HEAD");
-  for (const name of ["OTHER-9", "BET-1"]) {
-    const refused = chef(k, "trail", row("op-1", "planned", "w", name));
-    assert.equal(refused.exit, 3, JSON.stringify(refused.out));
-    assert.equal(refused.out.code, "outside-grant");
-  }
-  const { why: _why, ...missing } = row("op-2", "planned");
-  for (const bad of [missing, { ...row("op-2", "planned"), extra: "x" }, row("op-2", "planned", "w", "../../x")])
-    assert.equal(chef(k, "trail", bad).exit, 3);
+  const { why: _why, ...missing } = row("r-2", "op-2");
+  for (const bad of [missing, { ...row("r-2", "op-2"), extra: "x" }, row("r-2", "op-2", "", { card: "../../x" }), { ...row("r-2", "op-2"), result: "planned" },
+    { ...row("r-2", "op-2", "done"), phase: "planned" }, { ...row("r-2", "op-2"), phase: "plan" }])
+    assert.equal(chef(k, "trail_append", bad).exit, 3);
   assert.equal(chef(k, "kitchen", { extra: "x" }).exit, 3);
-  assert.equal(git(k.plans, "rev-parse", "HEAD"), head);
   assert.equal(fs.existsSync(records(k)), false);
+  for (const [i, name] of ["OTHER-9", "BET-1"].entries()) {
+    const refused = chef(k, "trail_append", row(`r-${i}`, "op-1", "", { card: name }));
+    assert.deepEqual([refused.exit, refused.out.code], [3, "outside-grant"], refused.raw);
+    assert.deepEqual(readRecord(k, `r-${i}`).receipt, refused.out);
+  }
+  assert.equal(git(k.plans, "rev-parse", "HEAD"), head);
 });

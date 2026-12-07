@@ -37,7 +37,7 @@ func checkProjectOrders(ctx context.Context, plans initCheckout, project, base, 
 		(kind == "menus" && projectPublishMenu.MatchString(name))) {
 		return fmt.Errorf("managed publish must stage exactly one new card or linked menu in %s", prefix)
 	}
-	data, err := checkProjectRecords(ctx, plans, prefix, tree, false, readYAML)
+	data, err := checkProjectRecords(ctx, plans, prefix, tree, nil, readYAML)
 	if err != nil {
 		return err
 	}
@@ -47,8 +47,9 @@ func checkProjectOrders(ctx context.Context, plans initCheckout, project, base, 
 	return nil
 }
 
-// Every record under prefix at tree, each checked whole by the Orders rules, as the Plans writer checks a call.
-func checkProjectRecords(ctx context.Context, plans initCheckout, prefix, tree string, areas bool, readYAML func(string) (any, error)) (ordersCheckData, error) {
+// Every record under prefix at tree, each checked whole by the Orders rules, as the Plans writer checks a call. With
+// no areas, prefix is one area; otherwise each folder areas names is an area of its own.
+func checkProjectRecords(ctx context.Context, plans initCheckout, prefix, tree string, areas map[string]bool, readYAML func(string) (any, error)) (ordersCheckData, error) {
 	var data ordersCheckData
 	entries, err := initLandingRefRead(ctx, plans, "ls-tree", "-r", "-z", "--full-tree", tree, "--", prefix)
 	if err != nil {
@@ -77,8 +78,8 @@ func checkProjectRecords(ctx context.Context, plans initCheckout, prefix, tree s
 }
 
 // Copies the Orders records under prefix into snapshot. In the pilot layout a namespace is one area, with cards/ and
-// README.md directly inside; with areas set, each folder inside it is an area of its own, copied as one.
-func copyProjectOrders(ctx context.Context, plans initCheckout, snapshot, prefix, entries string, areas bool) error {
+// README.md directly inside; with areas, each folder it names is an area of its own, copied as one.
+func copyProjectOrders(ctx context.Context, plans initCheckout, snapshot, prefix, entries string, areas map[string]bool) error {
 	cmd := initLandingRefGit(ctx, plans, "cat-file", "--batch")
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -109,9 +110,9 @@ func copyProjectOrders(ctx context.Context, plans initCheckout, snapshot, prefix
 			return fmt.Errorf("managed Orders expects regular tracked records: %q", path)
 		}
 		place := path
-		if areas {
+		if areas != nil {
 			area, inner, ok := strings.Cut(rel, "/")
-			if !ok {
+			if !ok || !areas[area] {
 				continue
 			}
 			place, rel = ".plans/"+area+"/"+inner, inner
