@@ -191,21 +191,45 @@ test("a repeat after a stop before the reply, or before the commit, finishes it 
   assert.equal(trailFile(k).filter((r) => r.endsWith("\top-2")).length, 1);
 });
 
-test("a lookup answers unknown, then planned once the planned row is written, open once its action begins, and answered with its reply", (t) => {
+test("a planned row with no result shows planned; its lookup answers planned and fences it, and a result row still closes it as never sent", (t) => {
   const k = kitchen(t);
   const lookup = () => chef(k, "lookup", { root: k.code, operation: "op-9" }).out;
-  assert.deepEqual(lookup(), { operation: "op-9", status: "done", state: "unknown" });
-  chef(k, "trail", row(k, "op-9", "planned"));
-  assert.deepEqual(trailFile(k).filter(Boolean).slice(1).map((r) => r.split("\t").slice(5)), [["planned", "", "op-9"]]);
+  const planned = chef(k, "trail", row(k, "op-9", "planned"));
+  const rows = () => trailFile(k).filter(Boolean).slice(1).map((r) => r.split("\t").slice(5));
+  assert.deepEqual(rows(), [["planned", "", "op-9"]]);
   assert.deepEqual(lookup(), { operation: "op-9", status: "done", state: "planned" });
+  assert.ok(fs.existsSync(recordFile(k, "op-9:fence")));
+  // The planned row itself replays; only new requests under the key are fenced.
+  assert.deepEqual(chef(k, "trail", row(k, "op-9", "planned")), planned);
+  assert.equal(chef(k, "trail", row(k, "op-9", "never sent: fenced after a restart")).exit, 0);
+  assert.deepEqual(rows(), [["planned", "", "op-9"], ["never sent: fenced after a restart", "", "op-9"]]);
+});
+
+test("a lookup that answers unknown fences the key, so a planned row arriving later is refused as fenced and writes nothing", (t) => {
+  const k = kitchen(t);
+  assert.deepEqual(chef(k, "lookup", { root: k.code, operation: "op-3" }).out, { operation: "op-3", status: "done", state: "unknown" });
+  const head = git(k.plans, "rev-parse", "HEAD");
+  const late = chef(k, "trail", row(k, "op-3", "planned"));
+  assert.equal(late.exit, 3);
+  assert.equal(late.out.code, "fenced");
+  assert.ok(late.out.reason && late.out.next);
+  assert.equal(git(k.plans, "rev-parse", "HEAD"), head);
+  assert.equal(fs.existsSync(recordFile(k, "op-3:planned")), false);
+});
+
+test("a lookup after the action's request arrived answers open, then answered with its reply", (t) => {
+  const k = kitchen(t);
+  const lookup = () => chef(k, "lookup", { root: k.code, operation: "op-7" }).out;
   // An action route, such as level 2's open_cook, writes its operation record before acting and its reply after.
-  const action = { id: "op-9", operation: "op-9", route: "open_cook", actor: "executive-chef", digest: "0".repeat(64) };
-  fs.writeFileSync(recordFile(k, "op-9"), JSON.stringify(action));
-  assert.deepEqual(lookup(), { operation: "op-9", status: "done", state: "open" });
-  fs.writeFileSync(recordFile(k, "op-9"), JSON.stringify({ ...action, reply: { operation: "op-9", status: "done", result: { station: "PIL-1-S1" } } }));
+  const action = { id: "op-7", operation: "op-7", route: "open_cook", actor: "executive-chef", digest: "0".repeat(64) };
+  fs.mkdirSync(path.dirname(recordFile(k, "op-7")), { recursive: true });
+  fs.writeFileSync(recordFile(k, "op-7"), JSON.stringify(action));
+  assert.deepEqual(lookup(), { operation: "op-7", status: "done", state: "open" });
+  fs.writeFileSync(recordFile(k, "op-7"), JSON.stringify({ ...action, reply: { operation: "op-7", status: "done", result: { station: "PIL-1-S1" } } }));
   const answered = lookup();
   assert.equal(answered.state, "answered");
   assert.deepEqual(answered.reply.result, { station: "PIL-1-S1" });
+  assert.equal(fs.existsSync(recordFile(k, "op-7:fence")), false);
 });
 
 test("get_record answers a trail row's or an action's record by ID, and says when none arrived", (t) => {

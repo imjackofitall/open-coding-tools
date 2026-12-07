@@ -366,6 +366,13 @@ func chefTrail(ctx context.Context, host initHost, code initCheckout, routes str
 	if record != nil && record.Reply != nil {
 		return record.Reply, nil
 	}
+	// A fenced key takes no new planned row, since its caller has decided afresh. Its result row still lands, so the
+	// trail can close the decision as never sent.
+	if record == nil && row == "planned" {
+		if err := chefUnfenced(code, op); err != nil {
+			return nil, err
+		}
+	}
 	tip, err := initLandingRefRead(ctx, plans, "show-ref", "--verify", "--hash", "--", d.Ref)
 	if err != nil {
 		return nil, err
@@ -463,11 +470,17 @@ func chefPrepareRow(ctx context.Context, plans initCheckout, tip string, scope c
 
 // What jstack knows of an operation, in the replay table's states: answered with its reply once its action has one,
 // open while its action's record has none, planned while only its planned trail row exists, and unknown when nothing
-// has that ID. The lookup does not yet fence a key it answers planned or unknown.
+// has that ID. Answering planned or unknown fences the key, under the event lock, so a request for it lost in
+// flight is refused when it arrives.
 func chefLookup(code initCheckout, op string) (any, error) {
 	if !chefOperation.MatchString(op) {
 		return nil, chefRefusal{"bad-operation", "An operation ID is 1 to 128 letters, digits, dots, dashes or underscores", "Look up an operation ID Chiperus chose."}
 	}
+	events, err := chefEventLock(code)
+	if err != nil {
+		return nil, err
+	}
+	defer events.Close()
 	answer := func(state string) map[string]any {
 		return map[string]any{"operation": op, "status": "done", "state": state}
 	}
@@ -487,10 +500,46 @@ func chefLookup(code initCheckout, op string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	state := "unknown"
 	if planned != nil && planned.Reply != nil {
-		return answer("planned"), nil
+		state = "planned"
 	}
-	return answer("unknown"), nil
+	fence := chefRecordFile{ID: op + ":fence", Operation: op, Route: "lookup", Actor: "executive-chef"}
+	if fenced, err := chefRead(code, fence.ID); err != nil || fenced != nil {
+		return answer(state), err
+	}
+	return answer(state), chefWrite(code, fence)
+}
+
+// Refuses an operation a lookup has fenced.
+func chefUnfenced(code initCheckout, op string) error {
+	fence, err := chefRead(code, op+":fence")
+	if err == nil && fence != nil {
+		err = chefRefusal{"fenced", "A lookup answered for operation " + op + " before this request arrived, so it is fenced",
+			"Decide afresh and use a new operation ID. A result row for " + op + " can still close it."}
+	}
+	return err
+}
+
+// Records an action's operation before it acts, the first step of every action route, under the event lock. A
+// repeat returns the existing record, whose reply the caller returns if it has one; other words under the same ID
+// are a conflict; a fenced key is refused.
+func chefBegin(code initCheckout, op, route, digest string) (*chefRecordFile, error) {
+	record, err := chefRead(code, op)
+	if err != nil {
+		return nil, err
+	}
+	if record != nil && record.Digest != digest {
+		return nil, chefRefusal{"operation-conflict", "Operation " + op + " already ran with other input", "Use a new operation ID for a different request."}
+	}
+	if record != nil {
+		return record, nil
+	}
+	if err := chefUnfenced(code, op); err != nil {
+		return nil, err
+	}
+	record = &chefRecordFile{ID: op, Operation: op, Route: route, Actor: "executive-chef", Digest: digest}
+	return record, chefWrite(code, *record)
 }
 
 // get_record: an operation record by its ID, an action's operation ID or a trail row's operation:planned or

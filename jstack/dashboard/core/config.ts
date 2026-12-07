@@ -12,7 +12,7 @@
 // Scenario: WHEN kitchen.config holds other tables, comments and multi-line arrays THEN [paths.shared] reads in full.
 // Scenario: WHEN a key repeats or a string never ends THEN the read fails, naming the line.
 // Relied on: DASH-53 reads [paths.shared] from a whole kitchen.config and fails one it cannot read
-import type { Read } from "./contract";
+import type { Read } from "./contract.ts";
 
 export const FILE = "kitchen.config";
 
