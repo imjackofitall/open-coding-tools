@@ -58,7 +58,7 @@ func TestMain(m *testing.M) {
 			done()
 			os.Exit(writeProjectChef(os.Stdout, reply, chefErr))
 		}
-	case "__fixture-actor-grant", "__fixture-actor-revoke", "__fixture-plans-adopt", "__fixture-bind", "__fixture-binding-scope":
+	case "__fixture-actor-grant", "__fixture-actor-revoke", "__fixture-plans-adopt", "__fixture-plans-write", "__fixture-bind", "__fixture-binding-scope":
 		// The chef's key is the fixture issuer on stdin; Chiperus's key is the public key the test names.
 		var key ed25519.PrivateKey
 		if key, err = fixtureOwnerKey(); err == nil {
@@ -76,6 +76,11 @@ func TestMain(m *testing.M) {
 				err = fixtureBind(ctx, host, os.Args[2], os.Args[3], os.Args[4], len(os.Args) == 5, key)
 			case os.Args[1] == "__fixture-plans-adopt" && len(os.Args) == 4:
 				err = fixtureAdopt(ctx, host, os.Args[2], os.Args[3], key)
+			case os.Args[1] == "__fixture-plans-write" && len(os.Args) == 4:
+				var reply opReply
+				if reply, err = fixturePlansWrite(ctx, host, os.Args[2], os.Args[3], key); err == nil {
+					err = json.NewEncoder(os.Stdout).Encode(reply)
+				}
 			case os.Args[1] == "__fixture-actor-grant" && len(os.Args) == 4, os.Args[1] == "__fixture-actor-revoke":
 				public := ""
 				if len(os.Args) == 4 {
@@ -242,6 +247,30 @@ func fixtureAdopt(ctx context.Context, host initHost, codeRoot, commit string, k
 		err = refusal{reply.Code, reply.Reason, reply.Next}
 	}
 	return err
+}
+
+// The chef's board edit, jstack plans write with the request JSON given, signed as the fixture chef, through the
+// installed card rules.
+func fixturePlansWrite(ctx context.Context, host initHost, codeRoot, request string, key ed25519.PrivateKey) (opReply, error) {
+	code, err := initIdentity(codeRoot)
+	if err != nil {
+		return opReply{}, err
+	}
+	b, err := bindingRead(code)
+	if err != nil || b == nil {
+		return opReply{}, fmt.Errorf("the fixture has no binding: %v", err)
+	}
+	now := time.Now()
+	signed, _, err := fixtureSign(code, key, "plans write", fmt.Sprintf("fixture-write-%d", now.UnixNano()), b.Binding.Kitchen, json.RawMessage(request), now)
+	if err != nil {
+		return opReply{}, err
+	}
+	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants)}, host: host, apply: installedPlansApply(host)}
+	reply, err := w.write(signed, now)
+	if err == nil && reply.Status != "done" {
+		err = refusal{reply.Code, reply.Reason, reply.Next}
+	}
+	return reply, err
 }
 
 // Signs a new managed scope for the binding, which raises its generation and leaves it live.

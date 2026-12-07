@@ -326,7 +326,8 @@ test("R-CAPI-5 a repeated request returns its first reply byte for byte and writ
   assert.equal(chef(k, "trail_append", row("r-1", "op-1")).raw, first.raw);
 });
 
-test("read_trail reads the whole kitchen or one card at the tip, newest first by page, and refuses a cursor it did not give", (t) => {
+// It runs a dozen broker processes, past the runner's default 5 s.
+test("read_trail reads the whole kitchen or one card at the tip, newest first by page, and refuses a cursor it did not give", { timeout: 30_000 }, (t) => {
   const k = kitchen(t);
   assert.equal(chef(k, "trail_append", row("r-1", "op-1")).exit, 0);
   assert.equal(chef(k, "trail_append", row("r-2", "op-2", "", { card: "" })).exit, 0);
@@ -521,6 +522,23 @@ test("a plans commit stopped after its writer tip and before its receipt finishe
   assert.equal(chef(k, "trail_append", row("r-4", "op-3")).exit, 0);
 });
 
+test("PLANS-1 the chef's board edit runs the card rules through the installed bundle, one plans commit beside a trail row", (t) => {
+  const k = kitchen(t);
+  const before = commits(k);
+  const version = git(k.plans, "rev-parse", "HEAD:.plans/pilot/work/cards/PIL-1.md");
+  const call = (priority: string) => JSON.stringify({ mutations: [{ kind: "card", card: "PIL-1", version, by: "Ben", actions: [{ do: "priority", priority }] }] });
+  const edited = chefCommand(k, "__fixture-plans-write", k.code, call("P1"));
+  assert.equal(edited.status, 0, edited.stdout + edited.stderr);
+  assert.equal(JSON.parse(edited.stdout).status, "done");
+  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).exit, 0);
+  assert.equal(commits(k), before + 2);
+  assert.match(git(k.plans, "show", "HEAD~1:.plans/pilot/work/cards/PIL-1.md"), /^priority: P1$/m);
+  // The version the edit read is no longer current.
+  const stale = chefCommand(k, "__fixture-plans-write", k.code, call("P2"));
+  assert.deepEqual([stale.status, JSON.parse(stale.stdout).code], [3, "conflict"]);
+  assert.equal(commits(k), before + 2);
+});
+
 test("R-PLANS-11 a commit the writer did not make is refused by name until the chef adopts it whole, by the namespace's real layout", (t) => {
   const k = kitchen(t, { adopt: false });
   const tip = git(k.plans, "rev-parse", "HEAD");
@@ -652,7 +670,8 @@ function chipolata(k: Kitchen, home: string, keychain: string, env: Record<strin
   });
 }
 
-test("R-CHEF-6 a restarted Chiperus closes what jstack carried out and what it fenced, does neither again, and reads on from its saved place or a new epoch", (t) => {
+// It restarts Chiperus several times against the real broker, past the runner's default 5 s.
+test("R-CHEF-6 a restarted Chiperus closes what jstack carried out and what it fenced, does neither again, and reads on from its saved place or a new epoch", { timeout: 60_000 }, (t) => {
   const cargo = spawnSync("cargo", ["build", "--offline", "--quiet"], { cwd: path.join(repoRoot, "chipolata/native"), encoding: "utf8", timeout: 600_000 });
   assert.equal(cargo.status, 0, cargo.stderr);
   const k = kitchen(t);

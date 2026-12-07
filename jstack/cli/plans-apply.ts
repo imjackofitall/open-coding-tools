@@ -74,4 +74,10 @@ function readStdin(limit: number): string {
   return data.toString("utf8", 0, size);
 }
 
-if (isMain(import.meta.url)) console.log(JSON.stringify(applyCall(JSON.parse(readStdin(8 << 20)))));
+// Requirement: PLANS-1 A board edit runs its card rules once, in the installed bundle too
+// This main SHALL run only when plans-apply.ts is the program. Bundled into the installed jstack-project-read.js,
+// this module's import.meta.url is the bundle's, so isMain alone would run it beside the bundle's own main, which
+// then finds stdin already read and fails every plans write.
+// Scenario: WHEN the chef's board edit runs through the installed bundle THEN it lands as one plans commit.
+// Relied on: PLANS-1 the chef's board edit runs the card rules through the installed bundle, one plans commit beside a trail row
+if (process.argv[1]?.endsWith("/plans-apply.ts") && isMain(import.meta.url)) console.log(JSON.stringify(applyCall(JSON.parse(readStdin(8 << 20)))));
