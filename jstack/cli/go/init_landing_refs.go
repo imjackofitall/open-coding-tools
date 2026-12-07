@@ -59,9 +59,11 @@ type initLandingRefReceipt struct {
 	State                               initLandingRefState
 }
 
+// Every ref write runs with Git's own syncs pinned, as "What durable means" sets out: objects and refs synced, by
+// fsync, whatever the user's config says.
 func initLandingRefGit(ctx context.Context, c initCheckout, args ...string) *exec.Cmd {
 	return initLaunchGit(ctx, c, append([]string{
-		"--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks", "-c", "core.fsync=all",
+		"--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks", "-c", "core.fsync=objects,reference", "-c", "core.fsyncMethod=fsync",
 		"-c", "submodule.recurse=false", "-c", "core.ignoreStat=false", "-c", "core.fileMode=true",
 	}, args...)...)
 }
@@ -571,6 +573,13 @@ func initSyncLandingRefsJournal(journal *os.Root) error {
 // Recovery never moves refs. It may undo a proven pre-ref checkout and retains
 // the typed result for retries independently of any plans publication.
 func initRecoverLandingRefs(ctx context.Context, c initCheckout, journal *os.Root, r initLandingRefsRequest) (initLandingRefReceipt, error) {
+	return initRecoverLandingRefsThen(ctx, c, journal, r, nil)
+}
+
+// Recovery, with then run once a pending landing is proven applied and its ref synced, before its receipt exists:
+// so whatever then records is durable whenever the receipt is. A stop inside then leaves the intent pending, and the
+// next recovery runs it again.
+func initRecoverLandingRefsThen(ctx context.Context, c initCheckout, journal *os.Root, r initLandingRefsRequest, then func() error) (initLandingRefReceipt, error) {
 	var zero initLandingRefReceipt
 	if !initLandingRefID.MatchString(r.Operation) {
 		return zero, errors.New("invalid landing operation ID")
@@ -607,6 +616,14 @@ func initRecoverLandingRefs(ctx context.Context, c initCheckout, journal *os.Roo
 		}
 		if state == initLandingRefApplied {
 			name = applied
+			if err := initSyncLandingRef(c, r.IntegrationRef); err != nil {
+				return zero, err
+			}
+			if then != nil {
+				if err := then(); err != nil {
+					return zero, err
+				}
+			}
 		} else {
 			name = aborted
 		}
@@ -622,6 +639,29 @@ func initRecoverLandingRefs(ctx context.Context, c initCheckout, journal *os.Roo
 		receipt.SHA = r.Candidate
 	}
 	return receipt, nil
+}
+
+// Syncs a moved ref as "What durable means" sets out, before its receipt: the ref's file, its reflog, and the folders
+// that hold them. Git's own syncs cover the objects and the ref; the reflog and the folders are jstack's to sync. A
+// ref Git keeps packed has no loose file to sync.
+func initSyncLandingRef(c initCheckout, ref string) error {
+	for _, file := range []string{filepath.Join(c.Common, ref), filepath.Join(c.Common, "logs", ref)} {
+		f, err := os.Open(file)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		err = errors.Join(fullSync(f), f.Close())
+		for dir := filepath.Dir(file); err == nil && dir != c.Common && strings.HasPrefix(dir, c.Common); dir = filepath.Dir(dir) {
+			err = syncDir(dir)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return syncDir(c.Common)
 }
 
 func initReconcileLandingCheckout(ctx context.Context, c initCheckout, intent initLandingRefsIntent) (initLandingRefState, error) {

@@ -52,6 +52,9 @@ var copyCommands = map[string]copyCommand{
 	"check": {"report drift in copied files and managed skill links", []copyOption{copyKitchenOption}},
 	"hooks": {"wire the copied gates into <kitchen>/.claude/settings.json, or git's into core.hooksPath", []copyOption{
 		copyKitchenOption, {"runtime", "{claude-code,git}", "the agent runtime, or git for every one of them", false}, copyDryOption,
+		{"operation", "ID", "the chef's operation ID, in a bound kitchen", true},
+		{"owner", "ACCOUNT", "the Keychain account that signs, in a bound kitchen", true},
+		{"signed", "FILE", "an envelope the chef signed, or - for stdin, in a bound kitchen", true},
 	}},
 }
 
@@ -161,7 +164,24 @@ func runCopyCLIWithApproval(args []string, requireCheckout func(string) (*adopti
 	var env envelope
 	var err error
 	var journal *adoptionJournal
-	if verb != "check" && !dry {
+	// In a bound kitchen git's hooks path is the chef's signed operation. claude-code and a dry run are unchanged.
+	chef := chefCLIArgs{verb: "hooks git", operation: values["operation"], owner: values["owner"], signed: values["signed"]}
+	bound := false
+	if c, idErr := initIdentity(kitchen); idErr == nil && verb == "hooks" && runtime == "git" && !dry {
+		if bound, err = chefCLIBound(c.Common, "jstack hooks --runtime git"); err != nil {
+			env, err = chefCLIFailed(verb, err), nil
+		}
+	}
+	switch {
+	case env.Exit != 0:
+	case bound && chefCLICheck(chef, nil) != nil:
+		env = chefCLIFailed(verb, refuse("unsigned", "In a bound kitchen jstack hooks --runtime git is the chef's signed operation, so it needs --operation and a signature; nothing changed",
+			"jstack hooks --kitchen "+shellQuote(kitchen)+" --runtime git --operation ID --owner ACCOUNT"))
+	case !bound && !dry && chef.operation+chef.owner+chef.signed != "":
+		fmt.Fprintln(os.Stderr, "jstack: error: --operation, --owner and --signed sign jstack hooks --runtime git in a bound kitchen only")
+		return 2
+	}
+	if verb != "check" && !dry && env.Exit == 0 {
 		if j, denied := requireCheckout(kitchen); denied != nil {
 			env = copyOneError(verb, 3, nil, "checkout-approval-required", denied.Error(), "run the local jstack init --help; approve "+shellQuote(kitchen)+" before writing")
 		} else {
@@ -182,7 +202,12 @@ func runCopyCLIWithApproval(args []string, requireCheckout func(string) (*adopti
 		case "hooks":
 			switch runtime {
 			case "git":
-				env, err = copyGitHooks(kitchen, dry, journal)
+				if bound {
+					env = chefHooksCLI(kitchen, journal, chef)
+					env.Verb = verb
+				} else {
+					env, err = copyGitHooks(kitchen, dry, journal)
+				}
 			case "claude-code":
 				env, err = copyClaudeHooks(kitchen, dry, journal)
 			}
@@ -949,6 +974,10 @@ func copyPrint(env envelope) {
 				version = "null"
 			}
 			fmt.Printf("jstack %v: %d copied files match %s\n", version, d.Files, copyLockName)
+		}
+	case opReply:
+		if env.Ok {
+			fmt.Printf("jstack %s: done, operation %s\n", env.Verb, d.ID)
 		}
 	case copyGitData:
 		state := "is already"

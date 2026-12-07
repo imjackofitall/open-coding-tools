@@ -32,6 +32,9 @@ pub struct Start {
     pub timeout: Option<Duration>,
 }
 
+/// How often Chiperus's pane sends waiting pushes and counts the cooks again while it is open.
+const TICK: Duration = Duration::from_secs(10);
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
     Opening,
@@ -86,6 +89,11 @@ struct App {
     completion: Option<crate::managed::Finished>,
     refused: bool,
     in_tool: bool,
+    // A question card on screen: its call, answered with the chef's next words, and its options in order.
+    asking: Option<(u64, Vec<String>)>,
+    // Chiperus: when the kitchen's status is next read and waiting pushes sent, and the last reason it could not be.
+    tick: Option<Instant>,
+    tick_problem: Option<String>,
 }
 
 pub fn run(start: Start) -> Result<i32> {
@@ -125,6 +133,9 @@ pub fn run(start: Start) -> Result<i32> {
         completion: None,
         refused: false,
         in_tool: false,
+        asking: None,
+        tick: (start.grant == Grant::Chef).then(|| Instant::now() + TICK),
+        tick_problem: None,
     };
     while !app.closing {
         let now = Instant::now();
@@ -136,7 +147,13 @@ pub fn run(start: Start) -> Result<i32> {
                 "Review the station before retrying.",
             );
         }
-        let deadline = app.screen.deadline().into_iter().chain(app.timeout).min();
+        let deadline = app
+            .screen
+            .deadline()
+            .into_iter()
+            .chain(app.timeout)
+            .chain(app.tick)
+            .min();
         let file = app.provider.as_ref().map_or(-1, Provider::wake_fd);
         let mut fds = [
             poll::fd(signals.fd(), libc::POLLIN),
@@ -204,6 +221,12 @@ pub fn run(start: Start) -> Result<i32> {
         }
         while let Some(input) = app.screen.take_input(now)? {
             app.input(input);
+        }
+        if let Some(err) = app.tick(now).err() {
+            app.failure(
+                &err.to_string(),
+                "Restart Chiperus if the pane stops answering.",
+            );
         }
         app.screen.render(now)?;
     }
@@ -307,6 +330,7 @@ impl App {
     fn failure_code(&mut self, code: &'static str, reason: &str, next: &str) {
         self.worker.cancel();
         self.task = None;
+        self.asking = None;
         if !self.provider.as_ref().is_some_and(Provider::signed_in) {
             self.screen.state.sign_in = if provider::has_saved_subscription(&self.home) {
                 "sign-in saved"
@@ -344,9 +368,65 @@ impl App {
         }
         self.worker.cancel();
         if let Some(provider) = &mut self.provider {
+            if let Some((call, _)) = self.asking.take() {
+                provider.reply(call, r#"{"kind":"refusal","code":"question-cancelled","reason":"The chef cancelled the question","next":"Ask again only if it is still the chef's to decide."}"#, false)?;
+            }
             provider.interrupt()?;
         }
         Ok(())
+    }
+    /// The chef's answer to the question card: an option's number or their own words, sent as the tool's result.
+    fn answer(&mut self, text: &str) -> Result<()> {
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        let (call, options) = self.asking.take().ok_or("No question is waiting")?;
+        self.append(Message::Prompt, &format!("{}\n", text.trim()));
+        if text == self.screen.draft() {
+            self.screen.clear_draft();
+        }
+        self.current()?
+            .reply(call, &crate::chef::answer(&options, text).to_string(), true)?;
+        self.in_tool = false;
+        self.screen.state.activity = Activity::Working;
+        Ok(())
+    }
+    fn reply_kind(&self) -> Message {
+        if self.grant == Grant::Chef {
+            Message::Chef
+        } else {
+            Message::Reply
+        }
+    }
+    /// A slash command typed while a question waits: it runs, or is held back with the reason, and the question
+    /// still waits either way.
+    fn waiting_command(&mut self, text: String) {
+        if text == self.screen.draft() {
+            self.screen.clear_draft();
+        }
+        let result = match waiting(&text) {
+            Waiting::Held(command) => {
+                Err(format!("{command} waits until the question is answered").into())
+            }
+            _ => self.submit(&text),
+        };
+        if let Err(e) = result {
+            self.append(
+                Message::Refusal,
+                &format!("{e}\nNext: Answer the question first, or press Ctrl+C to cancel it.\n"),
+            );
+        }
+    }
+    /// Chiperus, while its pane is open, turn or not: counts the cooks again. The worker runs the read after any tool
+    /// call it is running. The next tick is set when this one's answer arrives, so ticks never queue up.
+    fn tick(&mut self, now: Instant) -> Result<()> {
+        if self.tick.is_none_or(|at| now < at)
+            || matches!(self.phase, Phase::Opening | Phase::Stopping)
+        {
+            return Ok(());
+        }
+        self.tick = None;
+        self.worker.submit(Job::Tick)
     }
     fn connect(&mut self, interactive: bool) -> Result<()> {
         if self.workspace.is_none() {
@@ -365,6 +445,19 @@ impl App {
         self.current()?.login(interactive)
     }
     fn input(&mut self, input: Input) {
+        if let (Input::Submit(text) | Input::Steer(text), Some(_)) = (&input, &self.asking) {
+            if waiting(text) == Waiting::Answer {
+                if let Err(e) = self.answer(text) {
+                    self.failure(
+                        &e.to_string(),
+                        "Answer the question again, or press Ctrl+C to cancel it.",
+                    );
+                }
+            } else {
+                self.waiting_command(text.clone());
+            }
+            return;
+        }
         let result = match input {
             Input::Close => {
                 self.closing = true;
@@ -559,7 +652,10 @@ impl App {
                     self.begin(task)?;
                 }
             }
-            Output::Rules(project_rules, calls) => {
+            Output::Rules(project_rules, calls, status) => {
+                if let Some(status) = status {
+                    self.screen.kitchen(&status);
+                }
                 if self.task.is_none() {
                     return Ok(());
                 }
@@ -606,8 +702,16 @@ impl App {
                 if self.phase != Phase::Turning {
                     return Ok(());
                 }
-                if let Some(task) = &mut self.task {
-                    task.verification_current = verified;
+                let task = self.task.as_mut().ok_or("No active task")?;
+                task.verification_current = verified;
+                if let Some(question) = reply.ask {
+                    // The call stays open until the chef answers; the turn's clock waits with it.
+                    self.in_tool = true;
+                    self.append(Message::Question, &question.card);
+                    self.screen.reveal_latest();
+                    self.asking = Some((call, question.options));
+                    self.screen.state.activity = Activity::NeedsYou;
+                    return Ok(());
                 }
                 self.current()?.reply(call, &reply.text, reply.success)?;
                 for call in reply.calls {
@@ -624,6 +728,24 @@ impl App {
                         let next = value.get("next").and_then(Value::as_str).unwrap_or("");
                         self.append(Message::Refusal, &format!("{reason}\n{next}\n"));
                     }
+                }
+            }
+            Output::Status(status) => {
+                self.tick = Some(Instant::now() + TICK);
+                match status {
+                    Ok(status) => {
+                        self.screen.kitchen(&status);
+                        self.tick_problem = None;
+                    }
+                    // Said once, not every tick, until it changes or clears.
+                    Err(reason) if self.tick_problem.as_ref() != Some(&reason) => {
+                        self.append(
+                            Message::Refusal,
+                            &format!("The kitchen's status could not be read: {reason}\n"),
+                        );
+                        self.tick_problem = Some(reason);
+                    }
+                    Err(_) => (),
                 }
             }
             Output::Text(kind, text) => {
@@ -740,7 +862,7 @@ impl App {
                         shown.push_str(&task.claims.delta(&delta, task.verification_current));
                         task.remember(&shown);
                         if !shown.is_empty() {
-                            self.append(Message::Reply, &shown);
+                            self.append(self.reply_kind(), &shown);
                         }
                     }
                 }
@@ -816,7 +938,7 @@ impl App {
         let final_text = task.claims.finish(task.verification_current);
         task.remember(&final_text);
         if !final_text.is_empty() {
-            self.append(Message::Reply, &final_text);
+            self.append(self.reply_kind(), &final_text);
         }
         let task = self.task.as_mut().ok_or("No active task")?;
         let open = self
@@ -878,6 +1000,7 @@ impl App {
                     },
                 Grant::Proposal => "Proposal scope",
                 Grant::Managed => "Scoped",
+                Grant::Chef => "Executive chef",
             }
         );
         if let Some(workspace) = &self.workspace {
@@ -1069,4 +1192,37 @@ fn printable(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
         .collect()
+}
+
+/// What a line typed while a question waits does: it answers, or it is a slash command that runs, or one held back
+/// because it would start other work.
+#[derive(Debug, PartialEq, Eq)]
+enum Waiting<'a> {
+    Answer,
+    Command,
+    Held(&'a str),
+}
+fn waiting(text: &str) -> Waiting<'_> {
+    match text.split_whitespace().next() {
+        Some("/quit" | "/help" | "/status" | "/grant" | "/todo") => Waiting::Command,
+        Some(command) if command.starts_with('/') => Waiting::Held(command),
+        _ => Waiting::Answer,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn while_a_question_waits_slash_commands_still_work_and_everything_else_answers_it() {
+        for command in ["/status", " /quit", "/help", "/grant", "/todo"] {
+            assert_eq!(waiting(command), Waiting::Command, "{command}");
+        }
+        assert_eq!(waiting("/job plan PIL-2"), Waiting::Held("/job"));
+        assert_eq!(waiting("/auth"), Waiting::Held("/auth"));
+        for answer in ["2", "split it, but after PIL-2", "", "a/b"] {
+            assert_eq!(waiting(answer), Waiting::Answer, "{answer}");
+        }
+    }
 }

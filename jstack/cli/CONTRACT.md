@@ -115,7 +115,8 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   (`jstack/git-hooks` in jstack's own repo), so git runs jstack's gates on every commit, whoever makes it. The path it
   replaces goes in `git config jstack.hooks.chain`, and the hooks there still run after jstack's. `data` holds
   `runtime`, `hooksPath`, `was` (the old path or null), `chain`, `changed` and `dryRun`; a second run changes
-  nothing. It exits 2 with `no-git-hooks` before sync, or `not-a-repo` when the kitchen is not a repo's top.
+  nothing. It exits 2 with `no-git-hooks` before sync, or `not-a-repo` when the kitchen is not a repo's top. In a
+  kitchen whose binding is `live` it is the chef's signed write below; a `revoked` binding refuses it (exit 3, `revoked`).
 - `card <verb> [--kitchen <kitchen dir>]` is the agent's side of the board. A card is one file,
   `.plans/<area>/cards/<ID>.md`; `fixtures/README.md` gives its exact bytes and its lock. The verbs read and
   write cards through the display's card library, `dashboard/core/cards/` (beside `cli/` in jstack, beside
@@ -244,8 +245,66 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     the text, so `commit learn >> kitchen.config` adds it once checked.
   Missing input exits 2: `not-a-repo`, `no-kitchen-config`, `no-commit-config`, `bad-config`, `no-toml-reader`,
   `no-status`, `no-history`, `bad-plan` (a FILE that is not a plan).
-- `integrate <slice> --no-push` runs the landing checks, including independent review, but does not push main or its submodules.
-  The JSON result reports `pushed: false`. Without the flag, publishing is unchanged.
+- `integrate <slice>` runs the landing checks, including independent review, and lands locally: it pushes nothing
+  and makes no network call. `--push FILE` takes one chef envelope from `jstack sign push` (verb `integrate push`,
+  destination `unbound`, request `{remote, ref, commit, submodules}`). Before anything changes integrate checks it
+  against `.git/jstack/owner.pub` and the clock, that `remote` and `ref` are main's remote and `refs/heads/main`,
+  and that the landing fast-forwards main to exactly `commit`; anything else refuses (exit 3, `push-unsigned`,
+  `push-signature`, `push-remote`, `push-commit`, `push-submodule`) and lands nothing. After landing it runs
+  `git push REMOTE COMMIT:REF` and the same for each submodule the request names, and reports `push`
+  (`pushed`, `remote`, `ref`, `commit`, `operation`, `submodules`, `recordsLocal`); a records commit it makes after
+  landing stays local. A failed push is an issue, never retried. In a bound kitchen (binding `live` or `revoked`)
+  integrate refuses (exit 3, `bound` or `revoked`) before any effect, naming `land`, which jstack level 3 brings.
+- `jstack sign push --remote R --ref REF --commit SHA [--submodule PATH=REMOTE:REF:SHA ...] --operation ID
+  --owner ACCOUNT [--out FILE]` signs that envelope with the chef's Keychain key and writes it to FILE or stdout.
+- The chef's signed writes. Each is one chef envelope, `{operation, destination, verb, request, time}`, run as one
+  operation keyed `<destination>/chef/<ID>` (`specifications/jstack/api-contract.md`, "Protected writes"). Each runs
+  from the installed launcher (`launcher` otherwise) in the kitchen's main checkout (`station` in a station or linked
+  worktree), and takes `--operation ID`, which the chef chooses and repeats to retry, and one of `--owner ACCOUNT`
+  or `--signed FILE`. With `--owner`, jstack builds the request, working out every identity and the kitchen ID
+  itself, prints to stderr the exact canonical envelope it signs, and signs it with the Keychain key that matches
+  `.git/jstack/owner.pub`. `--signed FILE` (`-` reads stdin) takes an envelope signed elsewhere, as the display sends
+  it. `data` is the operation's reply: `operation`, `id` (the broker-wide ID), `status`, `result` and `events`. Exit 0
+  is `done`. Exit 3 is `refused`, with the reply's `code`, `reason` and `next` as the error. Exit 2 is `open`, another
+  run still carrying the operation (`fix`: repeat the same command), or could not run. A repeat of the ID answers
+  its first receipt; the same ID with another request refuses `conflict`. Every verb can refuse `unsigned`,
+  `bad-signature`, `stale-request` (signed more than a minute from jstack's clock), `wrong-verb`,
+  `wrong-destination`, `wrong-operation` (the envelope names another `--operation`), `bad-request`, `fenced` and
+  `changed`, and one that acts on a binding `not-a-kitchen`, `bad-binding` and `revoked`.
+  - `binding sign --namespace N --plans-root DIR --plans-branch refs/heads/B --integration-ref refs/heads/B --scope
+    planning-only|fixture`: destination the kitchen ID, request `{kitchen, namespace, code_root, code_identity,
+    integration_ref, plans_root, plans_identity, plans_branch, scope}`. It writes the binding, `pending`. `result` is
+    `{binding, kitchen, state, generation}`, as for every binding verb. It refuses `bad-binding`, `bad-plans`,
+    `no-destinations`, `plans-bound` and `bound`.
+  - `binding scope --path P [--path P ...] --action A [--action A ...] --check-revision SHA`: request `{binding,
+    paths, actions, check_revision}`, `binding` the current binding's digest. It raises the grant's generation, and
+    refuses `bad-scope`.
+  - `binding revoke`: request `{binding}`. It appends one `kitchen` event, `revoked`.
+  - `approve spec --spec PATH --revision SHA`: request `{spec, revision, requirements}`. jstack works out
+    `requirements`, the digest of the spec's requirement lines at that commit on the integration ref, and shows it
+    before signing. `result` is the request. It refuses `bad-spec` and `requirements-changed`. `approve requirement`
+    refuses `level`, naming jstack level 4, and changes nothing.
+  - `destinations set [--code ROOT=refs/heads/B ...] [--plans ROOT=refs/heads/B ...]`: destination `account`,
+    request `{destinations}`, each `{kind, root, branch, identity}` in the order given. It replaces the whole of
+    `managed-destinations.json`. `result` is `{destinations}`. It refuses `bad-destination`.
+  - `events reset`: request `{}`. It starts the kitchen's event log at its next epoch; `result` is `{epoch}`.
+  - `hooks --kitchen DIR --runtime git --operation ID (--owner ACCOUNT | --signed FILE)` in a `live` kitchen: verb
+    `hooks git`, request `{hooks_path}`. It records what it replaces in the adoption journal and keeps the replaced
+    path in `jstack.hooks.chain`, then sets `core.hooksPath`, its commit point. `result` is `{runtime, hooks_path,
+    was, chain}`. Without `--operation` and a signature it refuses `unsigned` before reading or writing anything.
+  - `init --image IMAGE --cook-agent AGENT --model PROVIDER/MODEL --owner ACCOUNT --operation ID [--json]` in a `live`
+    kitchen: verb `init image`, request `{image, cook_agent, cook_model, installation}`, `installation` a fresh
+    64-hex ID (a retry reuses the one its operation recorded). One Keychain read signs the envelope and the launch
+    approval. The approval is staged in the owner account's `grants/`, then the installation marker is created, the
+    commit point, then the approval is published. `result` is `{installation, approval}`. It refuses `installed` (a
+    marker holds another ID), `removing`, `approved` and `no-omp`; `--cook-runtime` refuses `bad-request`.
+  - `init --remove --operation ID (--owner ACCOUNT | --signed FILE) [--json]` in a `live` kitchen: verb `init remove`,
+    request `{installation}`. It renames the marker to the removal marker, the commit point, restores every file
+    and Git config entry the adoption journal names, removes the removal marker, then the approval. `result` is
+    `{installation, removed}`. It refuses `not-installed`, `removing`, `no-approval`, `bad-adoption` and
+    `prep-not-undone`. A path edited after adoption stops the restore after the commit point: restore the managed
+    version, then repeat the same command. Without `--operation` and a signature both `init` forms refuse
+    `unsigned`. In a kitchen that is not `live`, `init` is unchanged.
 - `bash jstack/test.sh [--at REF]` runs the installed `go-core test` gate. `--at` runs that commit's own
   test script in a detached checkout. `integrate` uses the same installed Core binary.
 

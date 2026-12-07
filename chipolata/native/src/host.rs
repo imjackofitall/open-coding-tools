@@ -4,7 +4,8 @@ mod files;
 mod worker;
 
 pub use command::{
-    CargoToolchain, check_uses_cargo, run_argv, run_check, run_check_stream, verify_argv,
+    CargoToolchain, check_uses_cargo, run_argv, run_check, run_check_stream, run_confined_shell,
+    verify_argv,
 };
 pub use files::{Edit, Excerpt, FileChange, LineRange, RangeEdit};
 pub use worker::{DirectoryEntry, DirectoryListing, file_worker};

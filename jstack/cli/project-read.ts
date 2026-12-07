@@ -111,6 +111,6 @@ try {
   } else if (verb === "serve" && args.length === 4) serve(args[0]!, args[1]!, args[2]!, args[3]!);
   else throw new Error("use the installed project launcher");
 } catch (error) {
-  console.error(verb?.startsWith("publish-") && error instanceof Error ? error.message : "jstack project read: owner approval or installed project routing could not be verified");
+  console.error(/^publish-/.test(verb ?? "") && error instanceof Error ? error.message : "jstack project read: owner approval or installed project routing could not be verified");
   process.exitCode = 3;
 }

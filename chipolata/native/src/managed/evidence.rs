@@ -53,7 +53,7 @@ fn log_text(bytes: &[u8], limit: usize) -> (std::borrow::Cow<'_, str>, bool) {
     (text.into(), false)
 }
 
-pub(super) fn uuid() -> Result<String> {
+pub(crate) fn uuid() -> Result<String> {
     let mut bytes = [0; 16];
     File::open("/dev/urandom")?.read_exact(&mut bytes)?;
     bytes[6] = (bytes[6] & 0xf) | 0x40;
@@ -108,7 +108,7 @@ fn private_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) struct Journal {
+pub(crate) struct Journal {
     directory: PathBuf,
     file: File,
     pub id: String,
@@ -119,32 +119,75 @@ pub(super) struct Journal {
     pending: Option<String>,
     turn: bool,
     verified: bool,
+    // An executive chef's journal: turns, tool calls and notification records, never a hand-in.
+    chef: bool,
 }
 
 impl Journal {
-    pub fn open(
+    pub(super) fn open(
         home: &Path,
         workspace: &Path,
         assignment: &Assignment,
         grant: &str,
     ) -> Result<Self> {
-        let directory = home.join(".chipolata-sessions");
-        if workspace.starts_with(&directory) || directory.starts_with(workspace) {
-            return Err("Managed evidence must be outside the station".into());
-        }
-        let uid = unsafe { libc::getuid() };
-        for parent in home.ancestors() {
-            let stat = parent.symlink_metadata()?;
-            if !stat.is_dir()
-                || ![uid, 0].contains(&stat.uid())
-                || (stat.mode() & 0o022 != 0 && !(stat.uid() == 0 && stat.mode() & 0o1000 != 0))
-            {
-                return Err("Managed session storage needs private, unlinked parents".into());
+        let directory = sessions(home, workspace)?;
+        refuse_unresolved(&directory, workspace, assignment)?;
+        Self::start(directory, workspace, grant, serde_json::to_value(assignment)?, false)
+    }
+
+    /// Chiperus's session journal: the same version-1 records, in the same private folder, as a cook's.
+    pub(crate) fn open_chef(home: &Path, kitchen: &Path, name: &str) -> Result<Self> {
+        let directory = sessions(home, kitchen)?;
+        Self::start(directory, kitchen, "executive-chef", json!({"kitchen":name}), true)
+    }
+
+    /// The event log place the kitchen's last executive chef session saved: the epoch and sequence number of the
+    /// last event it handled. Each session carries the place forward as its first record after `ready`, so the
+    /// newest session journal that holds a place has the current one.
+    pub(crate) fn chef_place(home: &Path, kitchen: &Path) -> Result<Option<(String, u64)>> {
+        let directory = sessions(home, kitchen)?;
+        let mut journals = Vec::new();
+        for entry in directory.read_dir()? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
+                journals.push((entry.metadata()?.modified()?, path));
             }
         }
-        ensure_dir(&directory)?;
-        private_dir(&directory)?;
-        refuse_unresolved(&directory, workspace, assignment)?;
+        journals.sort_by(|a, b| b.cmp(a));
+        for (_, path) in journals {
+            let mut lines = BufReader::new(private_file(&path)?).lines();
+            let Some(Ok(first)) = lines.next() else {
+                continue;
+            };
+            let ready: Value = serde_json::from_str(&first).unwrap_or_default();
+            if ready["grant"] != "executive-chef" || ready["workspace"] != json!(kitchen) {
+                continue;
+            }
+            let mut place = None;
+            for line in lines {
+                let record: Value = serde_json::from_str(&line?).unwrap_or_default();
+                if record["type"] == "place" {
+                    place = Some((
+                        record["epoch"].as_str().unwrap_or_default().to_owned(),
+                        record["last"].as_u64().unwrap_or_default(),
+                    ));
+                }
+            }
+            if place.is_some() {
+                return Ok(place);
+            }
+        }
+        Ok(None)
+    }
+
+    fn start(
+        directory: PathBuf,
+        workspace: &Path,
+        grant: &str,
+        assignment: Value,
+        chef: bool,
+    ) -> Result<Self> {
         let id = uuid()?;
         let file = OpenOptions::new()
             .append(true)
@@ -166,6 +209,7 @@ impl Journal {
             pending: None,
             turn: false,
             verified: false,
+            chef,
         };
         journal.record(
             json!({"type":"ready", "workspace":workspace, "grant":grant, "assignment":assignment}),
@@ -174,11 +218,20 @@ impl Journal {
         Ok(journal)
     }
 
+    #[cfg(test)]
+    pub(crate) fn directory(&self) -> &Path {
+        &self.directory
+    }
+
+    pub(crate) fn in_turn(&self) -> bool {
+        self.turn
+    }
+
     pub(super) fn verified(&self) -> bool {
         self.verified && !self.turn && self.pending.is_none()
     }
 
-    pub(super) fn record(&mut self, mut event: Value) -> Result<()> {
+    pub(crate) fn record(&mut self, mut event: Value) -> Result<()> {
         let kind = event["type"]
             .as_str()
             .ok_or("Journal event requires a type")?
@@ -186,7 +239,23 @@ impl Journal {
         let object = event
             .as_object_mut()
             .ok_or("Journal event must be an object")?;
-        let fields = match kind.as_str() {
+        let fields: &[&str] = if self.chef {
+            match kind.as_str() {
+                "ready" if self.seq == 0 => &["workspace", "grant", "assignment"],
+                "prompt" if !self.turn => &["text"],
+                "text" if self.turn => &["text"],
+                "tool" if self.turn => &["name", "success", "code", "reason", "next"],
+                "usage" if self.turn => &["contextTokens", "totalTokens", "apiPriceMicrousd"],
+                // jstack's push delivery sends each of these through the pane host by its delivery ID.
+                "notification" if self.turn => &["delivery", "kind", "card", "text"],
+                "outcome" if self.turn => &["status", "code"],
+                "termination" => &["status", "code"],
+                // The event log place Chiperus handled up to: the epoch and the last event's sequence number, saved
+                // after each event, in or out of a turn.
+                "place" => &["epoch", "last"],
+                _ => return Err(format!("Invalid executive chef journal transition: {kind}").into()),
+            }
+        } else { match kind.as_str() {
             "ready" if self.seq == 0 => &["workspace", "grant", "assignment"][..],
             "prompt" if !self.turn => &["text"],
             "text" if self.turn => &["text"],
@@ -214,7 +283,7 @@ impl Journal {
                 &["status", "code"]
             }
             _ => return Err(format!("Invalid managed journal transition: {kind}").into()),
-        };
+        } };
         if self.broken
             || self.terminated
             || object
@@ -354,9 +423,31 @@ impl Journal {
 impl Drop for Journal {
     fn drop(&mut self) {
         if !self.terminated && !self.broken {
-            let _ = self.record(json!({"type":"termination", "status":"blocked"}));
+            let status = if self.chef { "closed" } else { "blocked" };
+            let _ = self.record(json!({"type":"termination", "status":status}));
         }
     }
+}
+
+/// The private session folder under `home`, which must sit outside the workspace on private, unlinked parents.
+fn sessions(home: &Path, workspace: &Path) -> Result<PathBuf> {
+    let directory = home.join(".chipolata-sessions");
+    if workspace.starts_with(&directory) || directory.starts_with(workspace) {
+        return Err("Managed evidence must be outside the station".into());
+    }
+    let uid = unsafe { libc::getuid() };
+    for parent in home.ancestors() {
+        let stat = parent.symlink_metadata()?;
+        if !stat.is_dir()
+            || ![uid, 0].contains(&stat.uid())
+            || (stat.mode() & 0o022 != 0 && !(stat.uid() == 0 && stat.mode() & 0o1000 != 0))
+        {
+            return Err("Managed session storage needs private, unlinked parents".into());
+        }
+    }
+    ensure_dir(&directory)?;
+    private_dir(&directory)?;
+    Ok(directory)
 }
 
 // The launcher never replays a previous mutation, even if publication failed before a pass appeared.

@@ -1,0 +1,170 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const chefTestImage = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+func chefTestImageArgs(op string) chefCLIArgs {
+	return chefCLIArgs{verb: "init image", operation: op, owner: "chef",
+		opts: []chefCLIOpt{{"image", chefTestImage}, {"cook-agent", "cook"}, {"model", "openai/model"}}}
+}
+
+// A bound fixture approved by a signed jstack init --image, with its installation ID and its reply.
+func chefTestApproved(t *testing.T, f *chefFixture, grants string) (string, []byte) {
+	t.Helper()
+	env := chefInitImageExec(f.place, grants, uint32(os.Getuid()), "program", chefTestImageArgs("img-1"), f.now, chefTestSigner(f.key), io.Discard)
+	if env.Exit != 0 {
+		t.Fatalf("init --image = %+v", env)
+	}
+	var result struct{ Installation string }
+	json.Unmarshal(env.Data.(opReply).Result, &result)
+	reply, _ := json.Marshal(env.Data)
+	return result.Installation, reply
+}
+
+func TestChefInitImage(t *testing.T) {
+	f := newChefFixture(t)
+	f.bind("fixture")
+	f.live()
+	c, grants, owner := f.place.code, t.TempDir(), uint32(os.Getuid())
+	id, first := chefTestApproved(t, f, grants)
+	if marker, _ := os.ReadFile(filepath.Join(c.Common, initMarker)); string(marker) != id+"\n" {
+		t.Fatalf("marker %q, want %s", marker, id)
+	}
+	if g, err := initReadGrant(c, grants, owner, "program"); err != nil || g.Installation != id || g.Image != chefTestImage {
+		t.Fatalf("approval %+v: %v", g, err)
+	}
+	if _, err := os.Stat(initStagedGrant(grants, id)); !os.IsNotExist(err) {
+		t.Fatal("the staged approval was left behind")
+	}
+	// A repeat picks the recorded installation, so it is the same request and answers the same receipt.
+	approval, _ := os.ReadFile(initRecord(c, grants))
+	again := chefInitImageExec(f.place, grants, owner, "program", chefTestImageArgs("img-1"), f.now, chefTestSigner(f.key), io.Discard)
+	if reply, _ := json.Marshal(again.Data); again.Exit != 0 || string(reply) != string(first) {
+		t.Fatalf("repeat answered %s, want %s", reply, first)
+	}
+
+	// Another approval, while the marker holds this one's ID, is refused and writes nothing.
+	other := chefInitImageExec(f.place, grants, owner, "program", chefTestImageArgs("img-2"), f.now, chefTestSigner(f.key), io.Discard)
+	if other.Exit != 3 || other.Errors[0].Code != "installed" {
+		t.Fatalf("second approval = %+v, want refused installed", other)
+	}
+	staged, _ := filepath.Glob(filepath.Join(grants, ".staged-*"))
+	if now, _ := os.ReadFile(initRecord(c, grants)); string(now) != string(approval) || len(staged) != 0 {
+		t.Fatalf("a refused approval wrote the grants folder: staged %v", staged)
+	}
+}
+
+// A stop after the marker leaves the approval staged; a repeat once the claim is dead publishes it, signing nothing.
+func TestChefInitImageRecoversAfterMarker(t *testing.T) {
+	f := newChefFixture(t)
+	f.bind("fixture")
+	b := f.live()
+	c, grants, owner := f.place.code, t.TempDir(), uint32(os.Getuid())
+	id := strings.Repeat("d", 64)
+	g := initGrant{c.Root, c.Common, c.Device, c.Inode, owner, id, chefTestImage, "program", "cook", "openai/model", ""}
+	grant, _ := json.Marshal(initSignedGrant{g, ed25519.Sign(f.key, initGrantPayload(g))})
+	body, _ := json.Marshal(initImageRequest{chefTestImage, "cook", "openai/model", id})
+	signed := func(at time.Time) ([]byte, chefEnvelopeSigned) {
+		wire := chefTestSign(t, f.key, chefEnvelopeSigned{Operation: "img-stop", Destination: b.Binding.Kitchen, Verb: "init image", Request: body, Time: at.Unix()})
+		e, err := chefSigned(c, wire, "init image", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wire, e
+	}
+
+	route := f.place.initImage(b, grants, append(grant, '\n'))
+	stopped := route
+	stopped.Prepare = func(e chefEnvelopeSigned, s json.RawMessage, committed bool) (chefPrepared, error) {
+		p, err := route.Prepare(e, s, committed)
+		if err == nil {
+			p.Effects[p.Commit+1].Do = func() error { return errors.New("stopped") }
+		}
+		return p, err
+	}
+	wire, e := signed(f.now)
+	if _, err := chefRun(stopped, wire, e, f.now); err == nil {
+		t.Fatal("the stopped run finished")
+	}
+	if marker, _ := os.ReadFile(filepath.Join(c.Common, initMarker)); string(marker) != id+"\n" {
+		t.Fatalf("marker %q after the stop", marker)
+	}
+	if _, err := os.Stat(initRecord(c, grants)); !os.IsNotExist(err) {
+		t.Fatal("the approval was published before the stop")
+	}
+
+	later := f.now.Add(opClaimLife + time.Minute)
+	wire, e = signed(later)
+	reply, err := chefRun(f.place.initImage(b, grants, nil), wire, e, later)
+	if err != nil || reply.Status != "done" {
+		t.Fatalf("recovery = %+v, %v", reply, err)
+	}
+	if got, err := initReadGrant(c, grants, owner, "program"); err != nil || got.Installation != id {
+		t.Fatalf("published approval %+v: %v", got, err)
+	}
+	if _, err := os.Stat(initStagedGrant(grants, id)); !os.IsNotExist(err) {
+		t.Fatal("the staged approval was left behind")
+	}
+}
+
+func TestChefInitRemove(t *testing.T) {
+	f := newChefFixture(t)
+	f.bind("fixture")
+	f.live()
+	c, grants := f.place.code, t.TempDir()
+	id, _ := chefTestApproved(t, f, grants)
+	chefTestGit(t, "-C", c.Root, "config", "core.hooksPath", "owner-hooks")
+	writeSkillFixture(t, filepath.Join(c.Root, "kitchen", "git-hooks", "pre-commit"), "#!/bin/sh\n")
+	j, err := initOpenAdoption(c, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hooks := chefHooksExec(f.place, j, chefCLIArgs{verb: "hooks git", operation: "hooks-1", owner: "chef"}, f.now, chefTestSigner(f.key), nil, io.Discard)
+	j.close()
+	local := func(key string) string {
+		return strings.TrimSpace(chefTestGit(t, "-C", c.Root, "config", "--local", "--get", key))
+	}
+	if hooks.Exit != 0 || local("core.hooksPath") != "kitchen/git-hooks" {
+		t.Fatalf("hooks = %+v", hooks)
+	}
+
+	// Unsigned, it refuses before any effect.
+	if code := chefInitCLI(initHost{}, c, uint32(os.Getuid()), chefCLIArgs{verb: "init remove"}, ""); code != 3 {
+		t.Fatalf("unsigned remove exited %d, want 3", code)
+	}
+	if marker, _ := os.ReadFile(filepath.Join(c.Common, initMarker)); string(marker) != id+"\n" {
+		t.Fatal("an unsigned remove touched the marker")
+	}
+
+	body, _ := json.Marshal(initRemoveRequest{id})
+	file := filepath.Join(t.TempDir(), "remove.json")
+	os.WriteFile(file, chefTestSign(t, f.key, chefEnvelopeSigned{Operation: "rm-1", Destination: kitchenID(c, f.ns), Verb: "init remove", Request: body, Time: f.now.Unix()}), 0600)
+	a := chefCLIArgs{verb: "init remove", operation: "rm-1", signed: file}
+	env := chefInitRemoveExec(f.place, grants, a, f.now, nil, nil, io.Discard)
+	if env.Exit != 0 {
+		t.Fatalf("remove = %+v", env)
+	}
+	for _, path := range []string{filepath.Join(c.Common, initMarker), filepath.Join(c.Common, initRemovalMarker), filepath.Join(c.Common, initAdoptionFile), initRecord(c, grants)} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("remove left %s", path)
+		}
+	}
+	if local("core.hooksPath") != "owner-hooks" {
+		t.Fatalf("core.hooksPath %q, want owner-hooks restored", local("core.hooksPath"))
+	}
+	first, _ := json.Marshal(env.Data)
+	if again, _ := json.Marshal(chefInitRemoveExec(f.place, grants, a, f.now, nil, nil, io.Discard).Data); string(again) != string(first) {
+		t.Fatalf("repeat answered %s, want %s", again, first)
+	}
+}

@@ -26,7 +26,7 @@ test("a missing file gets the header once", () => {
   append("one");
   append("two");
   const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
-  assert.equal(lines[0], "ts\tphase\tdecision\twhy\tevidence\tresult\tslice");
+  assert.equal(lines[0], "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\toperation");
   assert.equal(lines.filter((l) => l === lines[0]).length, 1);
   assert.deepEqual(rows().map((r) => r.decision), ["one", "two"]);
 });
@@ -63,6 +63,17 @@ test("a file with the older six-column header still reads, its older rows withou
   assert.equal(old.decision, "AA1 gates");
   assert.equal("slice" in old, false);
   assert.equal(added.slice, "AA1");
+});
+
+test("a row keeps its operation ID, in a new file and in one started under the seven-column header", () => {
+  append("lane planned", { result: "planned", operation: "op-1" });
+  append("no operation");
+  assert.deepEqual(rows().map((r) => [r.decision, r.result, r.operation]), [["lane planned", "planned", "op-1"], ["no operation", "ok", undefined]]);
+  fs.writeFileSync(file, "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n");
+  append("acted", { slice: "AA1", operation: "op-2" });
+  const [row] = rows();
+  assert.equal(row.slice, "AA1");
+  assert.equal(row.operation, "op-2");
 });
 
 test("show refuses a file that is not a trail", () => {

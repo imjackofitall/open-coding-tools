@@ -154,6 +154,7 @@ fn command_profile(
     scratch: &Path,
     bun: Option<&Path>,
     cargo: Option<&CargoToolchain>,
+    witness: Option<&str>,
 ) -> Result<String> {
     let mut profile = base_profile(root)?;
     let writable = filter("subpath", scratch)?;
@@ -212,6 +213,14 @@ fn command_profile(
         profile.push_str(&format!("(allow file-read* {})\n", read.join(" ")));
     }
     protected_policy(&mut profile, root, &read)?;
+    if let Some(marker) = witness {
+        // Seatbelt logs each write it denies under the project, and each network connection, with this run's marker,
+        // which is the evidence the witness reads. The operation fails; the witness then stops the command.
+        profile.push_str(&format!(
+            "(deny file-write* (with message \"{marker}\") {})\n(deny network-outbound (with message \"{marker}\"))\n",
+            filter("subpath", root)?
+        ));
+    }
     Ok(profile)
 }
 
@@ -284,9 +293,22 @@ fn exited(pid: u32) -> io::Result<bool> {
 
 pub(super) fn capture(
     child: &mut Child,
+    input: &[u8],
+    limit: Duration,
+    cancel: &AtomicBool,
+    on_output: &mut dyn FnMut(OutputStream, &[u8]),
+) -> Result<CommandOutput> {
+    capture_until(child, input, limit, cancel, None, on_output)
+}
+
+/// capture, which also stops the command's group itself once `denied` is set: the sandbox witness only reports a
+/// denial, and the loop that owns the child is the one that kills its group.
+fn capture_until(
+    child: &mut Child,
     mut input: &[u8],
     limit: Duration,
     cancel: &AtomicBool,
+    denied: Option<&AtomicBool>,
     on_output: &mut dyn FnMut(OutputStream, &[u8]),
 ) -> Result<CommandOutput> {
     let start = Instant::now();
@@ -318,6 +340,9 @@ pub(super) fn capture(
                     "Confined command timed out",
                     "Narrow the command or split the check.",
                 )));
+            }
+            if denied.is_some_and(|d| d.load(Ordering::Acquire)) {
+                return Ok(Some(sandbox_denied()));
             }
             if input.is_empty() {
                 stdin = None;
@@ -816,12 +841,154 @@ pub fn verify_argv(argv: &[String], cargo: Option<&CargoToolchain>) -> Result<()
     resolve(argv, bun.as_deref(), cargo).map(|_| ())
 }
 
+/// Seatbelt's own record of a denial. A confined shell's deny rules carry a fresh marker; Seatbelt logs each operation
+/// it denies with that marker, and no other process can write a kernel Sandbox record. So a denial line in a stream of
+/// the log for the marker is confirmed evidence. The witness only reports it: the capture loop that owns the command
+/// sees the report on its next pass and stops the command's process group. Two probes bracket the command: a denied
+/// `mkdir` of a probe path before it, which shows the stream is live, and one after it, which shows the stream has
+/// read every denial the command caused. Both come from the same kernel source as any denial.
+struct Witness {
+    marker: String,
+    denied: std::sync::Arc<AtomicBool>,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    stream: Child,
+    reader: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Witness {
+    fn start() -> Result<Self> {
+        use std::io::BufRead;
+        use std::sync::{Arc, Mutex};
+        let mut nonce = [0u8; 16];
+        fs::File::open("/dev/urandom")
+            .and_then(|mut f| f.read_exact(&mut nonce))
+            .map_err(refused)?;
+        let marker = format!(
+            "chipolata-deny-{}",
+            nonce.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        );
+        let mut stream = Command::new("/usr/bin/log")
+            .args(["stream", "--style", "compact", "--predicate"])
+            .arg(format!("eventMessage CONTAINS \"{marker}\""))
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(refused)?;
+        let out = stream
+            .stdout
+            .take()
+            .ok_or_else(|| refused("no log stream"))?;
+        let denied = Arc::new(AtomicBool::new(false));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let probe = format!(".{marker}-probe-");
+        let reader = {
+            let (denied, seen) = (denied.clone(), seen.clone());
+            std::thread::spawn(move || {
+                for line in io::BufReader::new(out).lines().map_while(io::Result::ok) {
+                    if !(line.contains("Sandbox:") && line.contains(" deny(")) {
+                        continue;
+                    }
+                    if let Some(at) = line.find(&probe) {
+                        let name = line[at + probe.len()..].trim().to_owned();
+                        seen.lock().unwrap_or_else(|e| e.into_inner()).push(name);
+                        continue;
+                    }
+                    denied.store(true, Ordering::Release);
+                }
+            })
+        };
+        Ok(Self {
+            marker,
+            denied,
+            seen,
+            stream,
+            reader: Some(reader),
+        })
+    }
+
+    /// Has the sandbox deny one probe write under the project, and waits up to `wait` until the stream shows it.
+    fn probe(&self, cwd: &Path, profile: &str, name: &str, wait: Duration) -> Result<()> {
+        let path = cwd.join(format!(".{}-probe-{name}", self.marker));
+        let mut child = launch(
+            cwd,
+            profile,
+            Path::new("/bin/mkdir"),
+            &[path.as_os_str()],
+            None,
+        )?;
+        capture(
+            &mut child,
+            &[],
+            Duration::from_secs(5),
+            &NEVER_CANCEL,
+            &mut |_, _| {},
+        )?;
+        let deadline = Instant::now() + wait;
+        while Instant::now() < deadline {
+            if self
+                .seen
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|seen| seen == name)
+            {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err(Refusal::new(
+            "sandbox-witness",
+            "The sandbox's log did not show its own probe, so a denial could not be confirmed",
+            COMMAND_NEXT,
+        ))
+    }
+
+    /// Waits until the stream is live: a probe made once it may have connected shows in it.
+    fn ready(&self, cwd: &Path, profile: &str) -> Result<()> {
+        let mut tried = Ok(());
+        for attempt in 0..10 {
+            tried = self.probe(
+                cwd,
+                profile,
+                &format!("start-{attempt}"),
+                Duration::from_millis(500),
+            );
+            if tried.is_ok() {
+                break;
+            }
+        }
+        tried
+    }
+
+    /// Whether Seatbelt denied anything the command did, once the closing probe has been read.
+    fn finish(mut self, cwd: &Path, profile: &str) -> Result<bool> {
+        let closed = self.probe(cwd, profile, "end", Duration::from_secs(10));
+        let _ = self.stream.kill();
+        let _ = self.stream.wait();
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
+        }
+        closed.map(|()| self.denied.load(Ordering::Acquire))
+    }
+}
+
+impl Drop for Witness {
+    fn drop(&mut self) {
+        let _ = self.stream.kill();
+        let _ = self.stream.wait();
+    }
+}
+
 fn run(
     cwd: &Path,
     argv: &[String],
     cargo: Option<&CargoToolchain>,
     cancel: &AtomicBool,
     on_output: &mut dyn FnMut(OutputStream, &[u8]),
+    stop_on_denial: bool,
 ) -> crate::Result<CommandOutput> {
     if cancel.load(Ordering::Acquire) {
         return Err(cancelled().into());
@@ -831,7 +998,15 @@ fn run(
     let bun = installed_bun(&cwd);
     let executable = resolve(argv, bun.as_deref(), cargo)?;
     let scratch = scratch()?;
-    let profile = match command_profile(&cwd, &scratch, bun.as_deref(), cargo) {
+    let witness = match stop_on_denial.then(Witness::start).transpose() {
+        Ok(witness) => witness,
+        Err(err) => {
+            fs::remove_dir(&scratch)?;
+            return Err(err.into());
+        }
+    };
+    let marker = witness.as_ref().map(|w| w.marker.as_str());
+    let profile = match command_profile(&cwd, &scratch, bun.as_deref(), cargo, marker) {
         Ok(profile) => profile,
         Err(err) => {
             fs::remove_dir(&scratch)?;
@@ -843,16 +1018,21 @@ fn run(
         if cancel.load(Ordering::Acquire) {
             return Err(cancelled().into());
         }
+        if let Some(witness) = &witness {
+            witness.ready(&cwd, &profile)?;
+        }
         let mut child = launch(&cwd, &profile, &executable, &argv[1..], Some(&env))?;
         let timeout = if cargo.is_some() { 180 } else { 30 };
-        Ok(capture(
+        Ok(capture_until(
             &mut child,
             &[],
             Duration::from_secs(timeout),
             cancel,
+            witness.as_ref().map(|w| &*w.denied),
             on_output,
         )?)
     })();
+    let denied = witness.map(|w| w.finish(&cwd, &profile)).transpose();
     let clean = (|| -> Result<()> {
         match fs::remove_dir(&scratch) {
             Ok(()) => return Ok(()),
@@ -888,8 +1068,45 @@ fn run(
     if let Err(err) = clean {
         turn.status = None;
         turn.refusal = Some(err);
+    } else if denied? == Some(true) {
+        // Seatbelt itself logged a denial for this run: a write under the project or a network connection, by the
+        // command or any process it started, even one whose failure the command went on past.
+        turn.status = None;
+        turn.refusal = Some(sandbox_denied());
     }
     Ok(turn)
+}
+
+fn sandbox_denied() -> Refusal {
+    Refusal::new(
+        "sandbox-denied",
+        "The sandbox stopped the command at a write to the project or a network connection",
+        "Run a command that only reads the project, writes to scratch and opens no connection.",
+    )
+}
+
+/// Chiperus's confined shell: as a check's, and Seatbelt also denies a write under the project or a network
+/// connection. Seatbelt's own log of such a denial stops the command and answers as a sandbox-denied refusal rather
+/// than the command's own failure.
+pub fn run_confined_shell(
+    cwd: &Path,
+    command: &str,
+    cancel: &AtomicBool,
+) -> crate::Result<CommandOutput> {
+    run(
+        cwd,
+        &[
+            "/bin/bash".into(),
+            "--noprofile".into(),
+            "--norc".into(),
+            "-c".into(),
+            command.into(),
+        ],
+        None,
+        cancel,
+        &mut |_, _| {},
+        true,
+    )
 }
 
 pub fn run_check(cwd: &Path, command: &str, cancel: &AtomicBool) -> crate::Result<CommandOutput> {
@@ -914,6 +1131,7 @@ pub fn run_check_stream(
         None,
         cancel,
         on_output,
+        false,
     )
 }
 
@@ -923,7 +1141,7 @@ pub fn run_argv(
     cargo: Option<&CargoToolchain>,
     cancel: &AtomicBool,
 ) -> crate::Result<CommandOutput> {
-    run(cwd, argv, cargo, cancel, &mut |_, _| {})
+    run(cwd, argv, cargo, cancel, &mut |_, _| {}, false)
 }
 
 #[cfg(test)]

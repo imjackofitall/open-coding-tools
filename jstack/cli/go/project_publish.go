@@ -124,28 +124,49 @@ func (p projectPublisher) publish(ctx context.Context, code initCheckout, input 
 		if actual, err := initIdentity(scope.Plans); err != nil || actual != plans {
 			return errors.New("the protected plans checkout changed before publication")
 		}
-		return p.write(ctx, plans, destination.Ref, scope, proposal, hold, output)
+		// The writer's foreign-commit guard applies once the chef has bound the kitchen, as the Plans writer's
+		// guard does: from then the first trusted tip comes from jstack plans adopt or the cutover's own commit.
+		// An unbound kitchen keeps the settled publish route as it was, building on whatever tip it finds.
+		state, err := bindingStateAt(code.Common)
+		if err != nil {
+			return err
+		}
+		guarded := state != "" && state != bindingRevoked
+		return p.write(ctx, plans, destination.Ref, scope, proposal, hold, output, guarded)
 	})
 }
 
-func (p projectPublisher) write(ctx context.Context, plans initCheckout, ref string, scope projectPublishScope, proposal json.RawMessage, hold initCodeRefHold, output io.Writer) error {
-	journal, err := initProjectPublishJournal(p.host, plans)
+// The plans checkout's publication journal, with any unconfirmed commit finished or undone first, so every Plans
+// writer call starts from a confirmed branch tip.
+func initOpenProjectPublishJournal(ctx context.Context, host initHost, plans initCheckout, ref string) (*os.Root, error) {
+	journal, err := initProjectPublishJournal(host, plans)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer journal.Close()
 	pending, err := initReadSmall(journal, initLandingRefsPending)
 	if err == nil {
 		var previous initLandingRefsIntent
 		if json.Unmarshal(pending, &previous) != nil || previous.Checkout != plans || previous.Request.IntegrationRef != ref {
-			return errors.New("unconfirmed plans publication has a different protected destination")
+			err = errors.New("unconfirmed plans publication has a different protected destination")
+		} else {
+			err = initRecoverProjectPublication(ctx, plans, journal, previous.Request)
 		}
-		if _, err := initRecoverLandingRefs(ctx, plans, journal, previous.Request); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		journal.Close()
+		return nil, err
+	}
+	return journal, nil
+}
+
+func (p projectPublisher) write(ctx context.Context, plans initCheckout, ref string, scope projectPublishScope, proposal json.RawMessage, hold initCodeRefHold, output io.Writer, guarded bool) error {
+	journal, err := initOpenProjectPublishJournal(ctx, p.host, plans, ref)
+	if err != nil {
 		return err
 	}
+	defer journal.Close()
 
 	created := false
 	for records := 0; records <= 2; records++ {
@@ -154,6 +175,11 @@ func (p projectPublisher) write(ctx context.Context, plans initCheckout, ref str
 			return err
 		}
 		base := strings.TrimSpace(tip)
+		if guarded {
+			if err := initPlansWriterCheck(ctx, journal, plans, ref, base); err != nil {
+				return err
+			}
+		}
 		var prepared struct {
 			Scope projectPublishScope
 			Next  struct {
@@ -187,28 +213,7 @@ func (p projectPublisher) commit(ctx context.Context, plans initCheckout, ref, b
 	if err != nil {
 		return err
 	}
-	decode := func(text string) (any, error) {
-		data, err := json.Marshal(text)
-		if err != nil {
-			return nil, err
-		}
-		var response struct {
-			Value json.RawMessage
-			Error string
-		}
-		if err := p.run(ctx, "orders-yaml", bytes.NewReader(data), &response); err != nil {
-			return nil, err
-		}
-		if response.Error != "" {
-			return nil, ordersYAMLError(response.Error)
-		}
-		v, ok := ordersDecodeJSON(string(response.Value))
-		if !ok {
-			return nil, errors.New("installed front matter decoder returned invalid data")
-		}
-		return v, nil
-	}
-	if err := checkProjectOrders(ctx, plans, p.project, base, tree, decode); err != nil {
+	if err := checkProjectOrders(ctx, plans, p.project, base, tree, p.readYAML(ctx)); err != nil {
 		return err
 	}
 	data, err := json.Marshal(record)
@@ -306,6 +311,93 @@ func initCommitProjectPublication(ctx context.Context, plans initCheckout, ref, 
 	if err := tx.commit(); err != nil {
 		return err
 	}
-	_, err = initRecoverLandingRefs(ctx, plans, journal, request)
+	return initRecoverProjectPublication(ctx, plans, journal, request)
+}
+
+// Finishes or undoes one plans commit from its journal. Once it is proven applied, the writer's tip is recorded,
+// durably, before the receipt exists, so an applied receipt always has its tip: the next writer call tells its own
+// commits from a foreign one by the tip alone, with no receipt to chain. A stop before the receipt leaves the intent
+// pending, and the next call's recovery records the tip again.
+func initRecoverProjectPublication(ctx context.Context, plans initCheckout, journal *os.Root, request initLandingRefsRequest) error {
+	_, err := initRecoverLandingRefsThen(ctx, plans, journal, request, func() error {
+		if err := initRecordWriterTip(journal, request.IntegrationRef, request.Candidate); err != nil {
+			return err
+		}
+		crashPoint("plans-tip")
+		return nil
+	})
 	return err
+}
+
+// Refuses a write when the plans branch's tip is not the one the writer last recorded: someone else moved it. Every
+// Plans writer call checks this under the plans lock, before it prepares a commit.
+func initPlansWriterCheck(ctx context.Context, journal *os.Root, plans initCheckout, ref, tip string) error {
+	recorded, err := initReadWriterTip(journal, ref)
+	if err != nil || recorded == tip {
+		return err
+	}
+	foreign := []string{tip}
+	if recorded != "" {
+		listed, err := initLandingRefRead(ctx, plans, "rev-list", "--max-count=10", recorded+".."+tip, "--")
+		if err != nil {
+			return err
+		}
+		if fields := strings.Fields(listed); len(fields) > 0 {
+			foreign = fields
+		}
+	}
+	return chefRefusal{"foreign-commit", "The plans branch holds commits the Plans writer did not make: " + strings.Join(foreign, ", "),
+		"Move the plans branch back, or have the chef run jstack plans adopt " + tip + " in the kitchen's main checkout."}
+}
+
+const initWriterTip = "writer-tip.json"
+
+type initPlansWriterTip struct {
+	Ref    string `json:"ref"`
+	Commit string `json:"commit"`
+}
+
+func initRecordWriterTip(journal *os.Root, ref, commit string) error {
+	return durableWrite(journal.Name(), initWriterTip, initPlansWriterTip{ref, commit}, false)
+}
+
+// The commit the writer last recorded for ref, or "" when it has recorded none.
+func initReadWriterTip(journal *os.Root, ref string) (string, error) {
+	data, err := initReadSmall(journal, initWriterTip)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	var tip initPlansWriterTip
+	if err == nil && (json.Unmarshal(data, &tip) != nil || !initCommitID.MatchString(tip.Commit)) {
+		err = errors.New("the plans writer's recorded tip is unreadable")
+	}
+	if err != nil || tip.Ref != ref {
+		return "", err
+	}
+	return tip.Commit, nil
+}
+
+// The installed front matter decoder, for checking records whole.
+func (p projectPublisher) readYAML(ctx context.Context) func(string) (any, error) {
+	return func(text string) (any, error) {
+		data, err := json.Marshal(text)
+		if err != nil {
+			return nil, err
+		}
+		var response struct {
+			Value json.RawMessage
+			Error string
+		}
+		if err := p.run(ctx, "orders-yaml", bytes.NewReader(data), &response); err != nil {
+			return nil, err
+		}
+		if response.Error != "" {
+			return nil, ordersYAMLError(response.Error)
+		}
+		v, ok := ordersDecodeJSON(string(response.Value))
+		if !ok {
+			return nil, errors.New("installed front matter decoder returned invalid data")
+		}
+		return v, nil
+	}
 }

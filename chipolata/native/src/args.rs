@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use crate::Result;
 
-pub const HELP: &str = "Usage: chipolata [--workspace DIR] [--allow-write PATH ...] [--check [NAME=]COMMAND] [--task TEXT]\n       chipolata --resume ID\n       chipolata --validate-config [same workspace, grant and check options]\n       chipolata --version\n\nOpen Chipolata in an interactive terminal. Use /auth to connect your ChatGPT subscription.";
+pub const HELP: &str = "Usage: chipolata [--workspace DIR] [--allow-write PATH ...] [--check [NAME=]COMMAND] [--task TEXT]\n       chipolata --resume ID\n       chipolata --validate-config [same workspace, grant and check options]\n       chipolata --executive-chef [--validate-config]\n       chipolata --version\n\nOpen Chipolata in an interactive terminal. Use /auth to connect your ChatGPT subscription.\n--executive-chef opens Chiperus, the executive chef, from the root of a kitchen's main checkout.";
 
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     (

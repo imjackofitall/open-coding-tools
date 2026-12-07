@@ -34,6 +34,28 @@ pub struct Config {
     pub access: String,
     pub saved_sign_in: bool,
     pub card: Option<String>,
+    /// Chiperus's kitchen, for its header and status strip; none in any other mode.
+    pub kitchen: Option<Kitchen>,
+}
+
+/// What Chiperus's pane shows of its kitchen, exactly as `kitchen_status` reports it: its name, whether it is on or
+/// off, and how many cooks are working and parked.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Kitchen {
+    pub name: String,
+    pub switch: String,
+    pub working: usize,
+    pub parked: usize,
+}
+impl From<&crate::chef::Status> for Kitchen {
+    fn from(status: &crate::chef::Status) -> Self {
+        Self {
+            name: status.name.clone(),
+            switch: status.switch.state.clone(),
+            working: status.cooks.working,
+            parked: status.cooks.parked,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -66,6 +88,10 @@ impl Activity {
 pub enum Message {
     Prompt,
     Reply,
+    /// Chiperus's reply.
+    Chef,
+    /// A question card for the chef.
+    Question,
     Tool,
     Update,
     Diff,
@@ -82,6 +108,8 @@ impl Message {
         Some(match self {
             Self::Prompt => "You",
             Self::Reply => "Chipolata",
+            Self::Chef => "Chiperus",
+            Self::Question => "◆ Question for you",
             Self::Rule => "◆ Rule guard",
             Self::Lint => "◆ TypeScript",
             Self::Check => "◆ Verification",
@@ -498,6 +526,14 @@ impl Screen {
                     && review.seen == review.length
                     && self.transcript.span(review.block).is_some()
             })
+    }
+
+    /// Shows the kitchen as jstack last reported it.
+    pub fn kitchen(&mut self, status: &crate::chef::Status) {
+        if let Some(kitchen) = &mut self.config.kitchen {
+            *kitchen = Kitchen::from(status);
+            self.dirty = true;
+        }
     }
 
     pub fn reveal_latest(&mut self) {
@@ -968,6 +1004,10 @@ impl Screen {
         bound(&mut config.access, 128);
         if let Some(card) = &mut config.card {
             bound(card, 1024);
+        }
+        if let Some(kitchen) = &mut config.kitchen {
+            bound(&mut kitchen.name, 256);
+            bound(&mut kitchen.switch, 32);
         }
         let mut state = self.state.clone();
         bound(&mut state.sign_in, 128);

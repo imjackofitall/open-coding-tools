@@ -56,7 +56,12 @@ fn composer(text: &str, cursor: usize, columns: usize) -> (Vec<&str>, usize, usi
 
 fn header(rows: &mut [String], columns: usize, config: &Config, state: &State) {
     let managed = config.card.is_some();
-    rows[0] = format!("{} Chipolata{RESET}", paint(TEXT, true, PAPER));
+    let title = if config.kitchen.is_some() {
+        "Chiperus"
+    } else {
+        "Chipolata"
+    };
+    rows[0] = format!("{} {title}{RESET}", paint(TEXT, true, PAPER));
     let auth = one_line(&state.sign_in);
     let label = format!("ChatGPT: {auth}");
     let label = if managed && columns.saturating_sub(width(&label)) < 15 {
@@ -75,7 +80,22 @@ fn header(rows: &mut [String], columns: usize, config: &Config, state: &State) {
     if let Some(card) = &config.card {
         rows[1] = format!(" {space}", space = clip(&one_line(card), columns - 2));
     }
-    rows[if managed { 2 } else { 1 }] = format!(" {}", clip(&one_line(&config.path), columns - 2));
+    let line = if managed { 2 } else { 1 };
+    rows[line] = match &config.kitchen {
+        // Whether the kitchen is on or off comes first, so it survives the narrowest pane. It is jstack's word, from
+        // kitchen_status: at level 1 nothing can start, so it is off.
+        Some(kitchen) => {
+            let switch = format!("Kitchen {}", one_line(&kitchen.switch));
+            let rest = one_line(&format!(" · {} · {}", kitchen.name, config.path)).into_owned();
+            let colour = if kitchen.switch == "on" { MINT } else { QUIET };
+            format!(
+                " {}\x1b[1m{switch}{RESET}{}",
+                fg(colour),
+                clip(&rest, columns.saturating_sub(2 + width(&switch)))
+            )
+        }
+        None => format!(" {}", clip(&one_line(&config.path), columns - 2)),
+    };
 }
 
 pub(super) fn chrome(
@@ -439,6 +459,13 @@ fn footer(
         let _ = write!(lead, " · {scope}");
         used += 3 + width(scope);
     }
+    if let Some(kitchen) = &config.kitchen {
+        let cooks = format!("{} working · {} parked", kitchen.working, kitchen.parked);
+        if used + 3 + width(&cooks) + right_width <= columns {
+            let _ = write!(lead, " · {cooks}");
+            used += 3 + width(&cooks);
+        }
+    }
     if let Some(right) = right {
         spaces(&mut lead, columns - used - width(right));
         lead.push_str(right);
@@ -556,5 +583,50 @@ fn price(micros: u64) -> String {
     } else {
         let cents = micros / 10_000 + u64::from(micros % 10_000 >= 5_000);
         format!("${}.{:02}", cents / 100, cents % 100)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::Kitchen;
+
+    fn chef() -> Config {
+        Config {
+            path: "~/src/pilot".into(),
+            access: "Executive chef".into(),
+            saved_sign_in: false,
+            card: None,
+            kitchen: Some(Kitchen {
+                name: "pilot".into(),
+                switch: "off".into(),
+                working: 2,
+                parked: 1,
+            }),
+        }
+    }
+
+    #[test]
+    fn the_pane_shows_the_kitchen_s_switch_and_cooks_as_kitchen_status_reports_them() {
+        let state = State::default();
+        let mut config = chef();
+        let mut rows = vec![String::new(); 3];
+        header(&mut rows, 100, &config, &state);
+        assert!(rows[0].contains("Chiperus"));
+        assert!(rows[1].contains("Kitchen off"), "{}", rows[1]);
+        assert!(rows[1].contains(" · pilot · ~/src/pilot"), "{}", rows[1]);
+        assert!(!rows[1].contains("Kitchen on"), "{}", rows[1]);
+        let lead = &footer(&config, &state, 120, 2, None)[0];
+        assert!(
+            lead.contains("Executive chef · 2 working · 1 parked"),
+            "{lead}"
+        );
+        // The narrowest pane still says whether the kitchen is on or off.
+        let mut rows = vec![String::new(); 3];
+        header(&mut rows, 16, &config, &state);
+        assert!(rows[1].contains("Kitchen off"));
+        config.kitchen.as_mut().unwrap().switch = "on".into();
+        header(&mut rows, 100, &config, &state);
+        assert!(rows[1].contains("Kitchen on"), "{}", rows[1]);
     }
 }

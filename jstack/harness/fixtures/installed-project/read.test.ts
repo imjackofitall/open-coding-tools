@@ -451,4 +451,31 @@ test("managed publication requires current approval and resumes the scoped menu 
   approvals(["publish"], true);
   refused(/no longer covers this pinned requirement/);
   assert.equal(git(plans, "rev-parse", "HEAD"), reused);
+
+  // An unbound kitchen keeps the settled publish route: a commit someone else made is built on, with no writer tip.
+  requirementText(outcome);
+  approvals(["publish"], true);
+  writeFileSync(path.join(area("beta"), "README.md"), "---\ntitle: beta\nprefix: FIX\n---\nEdited outside the writer.\n");
+  git(plans, "add", ".plans");
+  git(plans, "commit", "-qm", "A direct commit");
+  const direct = git(plans, "rev-parse", "HEAD");
+  const unbound = call({ ...proposal, menu: "PUB004" });
+  assert.equal(unbound.status, 0, unbound.stderr);
+  assert.equal(git(plans, "rev-parse", "HEAD~1"), direct);
+
+  // Once the chef binds the kitchen, the writer's guard applies: a commit it did not make is refused by name and
+  // writes nothing, until the chef adopts the tip through jstack plans adopt, which records the first trusted tip.
+  const bound = spawnSync(launcher, ["__fixture-bind", code, plans, project], { input: issuer, env: gitEnv, encoding: "utf8", timeout: 30_000 });
+  assert.equal(bound.status, 0, bound.stdout + bound.stderr);
+  writeFileSync(path.join(area("beta"), "README.md"), "---\ntitle: beta\nprefix: FIX\n---\nEdited outside the writer again.\n");
+  git(plans, "add", ".plans");
+  git(plans, "commit", "-qm", "Another direct commit");
+  const foreign = git(plans, "rev-parse", "HEAD");
+  refused(new RegExp(`did not make: ${foreign}`), { ...proposal, menu: "PUB005" });
+  assert.equal(git(plans, "rev-parse", "HEAD"), foreign);
+  const adopted = spawnSync(launcher, ["__fixture-plans-adopt", code, foreign], { input: issuer, env: gitEnv, encoding: "utf8", timeout: 30_000 });
+  assert.equal(adopted.status, 0, adopted.stdout + adopted.stderr);
+  const trusted = call({ ...proposal, menu: "PUB005" });
+  assert.equal(trusted.status, 0, trusted.stderr);
+  assert.equal(git(plans, "rev-parse", "HEAD~1"), foreign);
 });

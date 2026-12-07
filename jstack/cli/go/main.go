@@ -72,7 +72,7 @@ func main() {
 }
 
 func dispatch(args []string) int {
-	const usage = "usage: jstack {init,launch,sync,check,hooks,orders,trail,formal,results,mascot,integrate,card,station,canvas,commit,doc,line-check} ..."
+	const usage = "usage: jstack {init,launch,sync,check,hooks,orders,trail,formal,results,mascot,integrate,card,station,canvas,commit,doc,line-check,chiperus,plans,binding,approve,destinations,events,sign} ..."
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -91,6 +91,8 @@ func dispatch(args []string) int {
 		return runProjectRequest(args[1:], "publish")
 	case "__project-display":
 		return runProjectDisplay(args[1:])
+	case "__project-chef":
+		return runProjectChef(args[1:])
 	case "__project-destination":
 		return runProjectDestination(args[1:])
 	case "__legacy-landing-destination":
@@ -115,6 +117,14 @@ func dispatch(args []string) int {
 			return 2
 		}
 		return 0
+	case "actor":
+		return runChefCLI(args)
+	case "plans":
+		return runPlansCLI(args[1:])
+	case "binding", "approve", "destinations", "events":
+		return runChefVerbCLI(args)
+	case "sign":
+		return runSignCLI(args[1:])
 	case "card", "station", "canvas", "commit", "doc", "line-check":
 		return runBunCLI(args)
 	default:

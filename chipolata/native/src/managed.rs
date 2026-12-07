@@ -1,6 +1,6 @@
 mod checkout;
 mod commit;
-mod evidence;
+pub(crate) mod evidence;
 pub(crate) mod process;
 
 use crate::Result;
@@ -618,7 +618,7 @@ fn oid(value: &str) -> bool {
 fn hex(b: u8) -> bool {
     b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
 }
-fn uuid_shape(id: &str) -> bool {
+pub(crate) fn uuid_shape(id: &str) -> bool {
     id.len() == 36
         && id.bytes().enumerate().all(|(i, b)| {
             if [8, 13, 18, 23].contains(&i) {

@@ -331,13 +331,7 @@ func copyNullable(s string) *string {
 
 func copyGitHooks(kitchen string, dry bool, journal *adoptionJournal) (envelope, error) {
 	sources := []source{copySource(kitchen)}
-	dir := ""
-	for _, candidate := range []string{"kitchen/git-hooks", "jstack/git-hooks"} {
-		if copyIsFile(filepath.Join(kitchen, candidate, "pre-commit")) {
-			dir = candidate
-			break
-		}
-	}
+	dir := copyGitHooksDir(kitchen)
 	if dir == "" {
 		return copyOneError("hooks", 2, sources, "no-git-hooks", kitchen+" has no kitchen/git-hooks/", copyMissingSync(kitchen)), nil
 	}
@@ -347,23 +341,10 @@ func copyGitHooks(kitchen string, dry bool, journal *adoptionJournal) (envelope,
 	if err != nil || topErr != nil || kitchenErr != nil || actual != want {
 		return copyOneError("hooks", 2, sources, "not-a-repo", kitchen+" is not the top of a git repo", "git -C "+shellQuote(kitchen)+" rev-parse --show-toplevel"), nil
 	}
-	was, _ := copyGit(kitchen, "config", "--get", "core.hooksPath")
-	was = copyTrim(was)
-	chain := was
-	changed := was != dir
-	if was == "" || !changed {
-		chain, _ = copyGit(kitchen, "config", "--get", "jstack.hooks.chain")
-		chain = copyTrim(chain)
-	}
+	was, chain, changed := copyGitHooksChain(kitchen, dir)
 	if changed && !dry {
-		if journal != nil {
-			config := map[string]adoptionStamp{"core.hooksPath": {Kind: "config", Value: dir}}
-			if was != "" {
-				config["jstack.hooks.chain"] = adoptionStamp{Kind: "config", Value: was}
-			}
-			if err := journal.record(nil, config); err != nil {
-				return envelope{}, err
-			}
+		if err := copyGitHooksJournal(journal, dir, was); err != nil {
+			return envelope{}, err
 		}
 		if was != "" {
 			if _, err := copyGit(kitchen, "config", "jstack.hooks.chain", was); err != nil {
@@ -375,4 +356,39 @@ func copyGitHooks(kitchen string, dry bool, journal *adoptionJournal) (envelope,
 		}
 	}
 	return respond("hooks", 0, copyGitData{"git", dir, copyNullable(was), copyNullable(chain), changed, dry}, nil, sources), nil
+}
+
+// The gate folder a kitchen ships, kitchen/git-hooks, or jstack/git-hooks in jstack's own repo; "" when it has none.
+func copyGitHooksDir(kitchen string) string {
+	for _, candidate := range []string{"kitchen/git-hooks", "jstack/git-hooks"} {
+		if copyIsFile(filepath.Join(kitchen, candidate, "pre-commit")) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// The hooks path dir replaces, and the chain that keeps the replaced hooks running after jstack's.
+func copyGitHooksChain(kitchen, dir string) (was, chain string, changed bool) {
+	was, _ = copyGit(kitchen, "config", "--get", "core.hooksPath")
+	was = copyTrim(was)
+	chain = was
+	changed = was != dir
+	if was == "" || !changed {
+		chain, _ = copyGit(kitchen, "config", "--get", "jstack.hooks.chain")
+		chain = copyTrim(chain)
+	}
+	return was, chain, changed
+}
+
+// Records in the adoption journal what wiring dir over was changes, so jstack init --remove can put it back.
+func copyGitHooksJournal(journal *adoptionJournal, dir, was string) error {
+	if journal == nil {
+		return nil
+	}
+	config := map[string]adoptionStamp{"core.hooksPath": {Kind: "config", Value: dir}}
+	if was != "" {
+		config["jstack.hooks.chain"] = adoptionStamp{Kind: "config", Value: was}
+	}
+	return journal.record(nil, config)
 }

@@ -143,6 +143,15 @@ func initLaunch(args []string) int {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
+	// A bound kitchen launches through the managed launch, so this route stops before any effect.
+	if cwd, err := os.Getwd(); err == nil {
+		if common := gitCommonDirOf(cwd); common != "" {
+			if err := legacyRouteRefusal(common, "jstack launch", "Use the managed launch, park, resume and reconcile, from jstack level 2."); err != nil {
+				fmt.Fprintf(os.Stderr, "jstack launch: %s: %s\n", err.(refusal).Code, err)
+				return 3
+			}
+		}
+	}
 	if err := initRunSession(args); err != nil {
 		fmt.Fprintln(os.Stderr, "jstack launch:", err)
 		var exit *exec.ExitError

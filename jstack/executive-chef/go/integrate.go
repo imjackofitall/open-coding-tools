@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,7 +20,10 @@ import (
 
 const integrationDisplay = "jstack/dashboard"
 const integrationNoTests = "kitchen.config has no [tests] command, so integrate has nothing to test a plate with before it lands"
-const integrationUsage = "usage: jstack integrate [--keep-open] [--no-rebuild] [--no-push] [--trail FILE] [--tell AGENT] [--dry-run] [--json] SLICE"
+const integrationUsage = "usage: jstack integrate [--keep-open] [--no-rebuild] [--push FILE] [--trail FILE] [--tell AGENT] [--dry-run] [--json] SLICE"
+
+// A bound kitchen lands through its managed route, and that route only arrives at level 3.
+const integrationBoundReplacement = "use land, from jstack level 3; a bound kitchen lands nothing before level 3"
 const integrationTries = 3
 
 var integrationSurfaces = []string{integrationDisplay + "/modules", integrationDisplay + "/app", integrationDisplay + "/core/ui", "app", "core/ui", "packages/design", "docs"}
@@ -57,9 +62,36 @@ func processes() ([]proc, error) {
 }
 
 type integrationArgs struct {
-	slice, trail, tell                              string
-	trailSet, tellSet                               bool
-	keepOpen, dryRun, noRebuild, noPush, json, help bool
+	slice, trail, tell, push                string
+	trailSet, tellSet                       bool
+	keepOpen, dryRun, noRebuild, json, help bool
+}
+
+type integrationPushSubmodule struct {
+	Path   string `json:"path"`
+	Remote string `json:"remote"`
+	Ref    string `json:"ref"`
+	Commit string `json:"commit"`
+}
+
+// The push the chef signed with jstack sign push. integrate pushes this and nothing else.
+type integrationPushRequest struct {
+	Remote     string                     `json:"remote"`
+	Ref        string                     `json:"ref"`
+	Commit     string                     `json:"commit"`
+	Submodules []integrationPushSubmodule `json:"submodules"`
+}
+
+// What integrate pushed. RecordsLocal says the records commit integrate made after landing stays local, since main's
+// pushed commit must be the one the chef signed.
+type integrationPushed struct {
+	Pushed       bool                       `json:"pushed"`
+	Remote       string                     `json:"remote"`
+	Ref          string                     `json:"ref"`
+	Commit       string                     `json:"commit"`
+	Operation    string                     `json:"operation"`
+	Submodules   []integrationPushSubmodule `json:"submodules"`
+	RecordsLocal bool                       `json:"recordsLocal"`
 }
 
 type integrationTests struct {
@@ -102,6 +134,7 @@ type integrationDone struct {
 	Land     integrationLand     `json:"land"`
 	Pushed   bool                `json:"pushed"`
 	Remote   string              `json:"remote"`
+	Push     *integrationPushed  `json:"push"`
 	Rebuilt  *integrationRebuild `json:"rebuilt"`
 	Closed   []string            `json:"closed"`
 	Done     bool                `json:"done"`
@@ -398,6 +431,11 @@ func integrateWithFence(args []string, fence func(root, slice string) (string, e
 	if err != nil {
 		return stop(2, "no-kitchen", err.Error(), "run from the kitchen", nil)
 	}
+	common := strings.TrimSpace(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout)
+	var refused refusal
+	if errors.As(legacyRouteRefusal(common, "integrate", integrationBoundReplacement), &refused) {
+		return stop(3, refused.Code, refused.Message, refused.Fix, nil)
+	}
 	var cfg kitchenConfig
 	if !a.dryRun {
 		refusal, err := fence(root, a.slice)
@@ -450,6 +488,14 @@ func integrateWithFence(args []string, fence func(root, slice string) (string, e
 	if trail == "" {
 		return stop(2, "no-trail", "kitchen.config's [paths.shared] trail folder has no .tsv", "jstack integrate "+a.slice+" --trail <file>", nil)
 	}
+	// The signed push is checked before anything changes, so a push the chef did not sign lands nothing.
+	var push *integrationPushed
+	if a.push != "" {
+		var e *issue
+		if push, e = integrationVerifyPush(root, common, a.push, s.Head, time.Now()); e != nil {
+			return integrationEmit(a, at, 3, nil, []issue{*e})
+		}
+	}
 	cardID := s.Card
 	if cardID == "" {
 		cardID = integrateCard(root, a.slice)
@@ -470,6 +516,9 @@ func integrateWithFence(args []string, fence func(root, slice string) (string, e
 		mainHead := strings.TrimSpace(git(root, "rev-parse", "main").stdout)
 		slicePaths := integrationPaths(root, mainHead+"..."+head)
 		if !integrationAncestor(root, mainHead, head) {
+			if push != nil {
+				return stop(3, "push-commit", fmt.Sprintf("main moved to %s, so landing %s needs a merge and main would not be the signed %s", integrationShort(mainHead), a.slice, integrationShort(push.Commit)), "jstack sign push for the new head once the cook merges main in", data())
+			}
 			dirty := len(integrationLines(git(dir, "status", "--porcelain").stdout, ""))
 			if dirty != 0 {
 				return stop(3, "station-dirty", fmt.Sprintf("main has moved and %s has %d uncommitted changes, so main can't be merged in", s.Path, dirty), "git -C "+s.Path+" status --short", nil)
@@ -608,7 +657,7 @@ func integrateWithFence(args []string, fence func(root, slice string) (string, e
 		integrationSay(fmt.Sprintf("main    moved to %s while %s was tested: merging it in again", main, a.slice))
 	}
 	d := integrationDone{Slice: a.slice, Merged: merged, Tries: tries, Tests: tests}
-	issues := integrationFinish(root, a, s, cardID, land, tests, cfg, reviewed, trail, tell, &d)
+	issues := integrationFinish(root, a, s, cardID, land, tests, cfg, reviewed, trail, tell, push, &d)
 	exit := 0
 	if len(issues) != 0 {
 		exit = 1
@@ -646,35 +695,73 @@ func integrationRemote(root string) string {
 	return integrationDefault(strings.TrimSpace(git(root, "config", "--get", "branch.main.remote").stdout), "origin")
 }
 
-func integrationPublish(root, remote string, issues *[]issue) bool {
-	before := len(*issues)
-	for _, entry := range paths(git(root, "ls-tree", "-r", "-z", "main").stdout) {
-		meta, path, found := strings.Cut(entry, "\t")
-		if !found || !strings.HasPrefix(meta, "160000 ") || !exists(filepath.Join(root, path, ".git")) {
-			continue
-		}
-		sub := filepath.Join(root, path)
-		if git(sub, "rev-parse", "--verify", "--quiet", "refs/heads/main").code != 0 {
-			continue
-		}
-		subRemote := integrationRemote(sub)
-		ahead := git(sub, "rev-list", "--count", "refs/remotes/"+subRemote+"/main..main")
-		if ahead.code == 0 && strings.TrimSpace(ahead.stdout) == "0" {
-			continue
-		}
-		integrationSay(fmt.Sprintf("push    %s: %s main", path, subRemote))
-		if r := git(sub, "push", subRemote, "main"); r.code != 0 {
-			*issues = append(*issues, issue{Code: "push-failed", Message: path + ": " + strings.TrimSpace(r.stderr), Fix: fmt.Sprintf("git -C %s push %s main", path, subRemote)})
+// Checks the chef's signed push before anything changes: signed by the key in the main checkout's
+// .git/jstack/owner.pub, for main's remote and refs/heads/main, and for the commit main holds once the slice's head
+// lands as a fast-forward. Each submodule it names must be the gitlink that commit records.
+func integrationVerifyPush(root, common, file, head string, now time.Time) (*integrationPushed, *issue) {
+	refused := func(code, message, fix string) (*integrationPushed, *issue) {
+		return nil, &issue{Code: code, Message: message + ", so integrate lands and pushes nothing", Fix: fix}
+	}
+	const resign = "jstack sign push --remote R --ref REF --commit SHA --operation ID --owner ACCOUNT --out FILE"
+	input, err := os.ReadFile(file)
+	if err != nil {
+		return refused("push-unsigned", "no signed push at "+file+": "+err.Error(), resign)
+	}
+	pub, err := os.ReadFile(filepath.Join(common, "jstack", "owner.pub"))
+	key, kerr := hex.DecodeString(strings.TrimSpace(string(pub)))
+	if err != nil || kerr != nil || len(key) != ed25519.PublicKeySize {
+		return refused("push-signature", "the kitchen has no readable chef key in .git/jstack/owner.pub", "provision the chef's key with jstack dash key")
+	}
+	e, err := chefVerify(ed25519.PublicKey(key), input, "integrate push", now)
+	var r refusal
+	if errors.As(err, &r) && r.Code == "unsigned" {
+		return refused("push-unsigned", file+" is not one signed chef envelope", resign)
+	} else if err != nil {
+		return refused("push-signature", err.Error(), resign)
+	}
+	if e.Destination != "unbound" {
+		return refused("push-signature", fmt.Sprintf("the push is signed for destination %q, not an unbound kitchen", e.Destination), resign)
+	}
+	var p integrationPushRequest
+	if err := strictDecode(e.Request, &p); err != nil {
+		return refused("push-signature", "the signed request is not {remote, ref, commit, submodules}: "+err.Error(), resign)
+	}
+	if remote := integrationRemote(root); p.Remote != remote || p.Ref != "refs/heads/main" {
+		return refused("push-remote", fmt.Sprintf("the push is signed for %s %s, but integrate publishes main to %s refs/heads/main", p.Remote, p.Ref, remote), resign)
+	}
+	main := strings.TrimSpace(git(root, "rev-parse", "main").stdout)
+	if p.Commit != head || !integrationAncestor(root, main, head) {
+		return refused("push-commit", fmt.Sprintf("the push is signed for %s, but landing makes main %s (a fast-forward only if main %s is its ancestor)", integrationShort(p.Commit), integrationShort(head), integrationShort(main)), resign+"  # for the slice's head, once main is its ancestor")
+	}
+	for _, sub := range p.Submodules {
+		meta, _, _ := strings.Cut(git(root, "ls-tree", p.Commit, "--", sub.Path).stdout, "\t")
+		if fields := strings.Fields(meta); len(fields) != 3 || fields[0] != "160000" || fields[2] != sub.Commit {
+			return refused("push-submodule", fmt.Sprintf("the push names %s at %s, which is not the gitlink %s records", sub.Path, integrationShort(sub.Commit), integrationShort(p.Commit)), resign)
 		}
 	}
-	fix := "git push " + remote + " main"
+	if p.Submodules == nil {
+		p.Submodules = []integrationPushSubmodule{}
+	}
+	return &integrationPushed{Remote: p.Remote, Ref: p.Ref, Commit: p.Commit, Operation: e.Operation, Submodules: p.Submodules}, nil
+}
+
+// Pushes exactly what the chef signed: each submodule it names, then main's commit, each as COMMIT:REF so no other
+// ref moves. A failed push is reported and never retried.
+func integrationPublish(root string, p *integrationPushed, issues *[]issue) bool {
+	before := len(*issues)
+	for _, sub := range p.Submodules {
+		integrationSay(fmt.Sprintf("push    %s: %s %s:%s", sub.Path, sub.Remote, integrationShort(sub.Commit), sub.Ref))
+		if r := git(filepath.Join(root, sub.Path), "push", sub.Remote, sub.Commit+":"+sub.Ref); r.code != 0 {
+			*issues = append(*issues, issue{Code: "push-failed", Message: sub.Path + ": " + strings.TrimSpace(r.stderr), Fix: fmt.Sprintf("git -C %s push %s %s:%s", sub.Path, sub.Remote, sub.Commit, sub.Ref)})
+		}
+	}
+	fix := "git push " + p.Remote + " " + p.Commit + ":" + p.Ref
 	if len(*issues) != before {
-		*issues = append(*issues, issue{Code: "push-skipped", Message: "main is not pushed: its gitlink names a submodule commit that is not pushed", Fix: fix + "  # once the submodule is pushed"})
+		*issues = append(*issues, issue{Code: "push-skipped", Message: "main is not pushed: a submodule the chef signed did not push", Fix: fix + "  # once the submodule is pushed"})
 		return false
 	}
-	r := git(root, "push", remote, "main")
-	integrationSay("push    " + remote + " main")
-	if r.code != 0 {
+	integrationSay(fmt.Sprintf("push    %s %s:%s", p.Remote, integrationShort(p.Commit), p.Ref))
+	if r := git(root, "push", p.Remote, p.Commit+":"+p.Ref); r.code != 0 {
 		*issues = append(*issues, issue{Code: "push-failed", Message: strings.TrimSpace(r.stderr), Fix: fix})
 		return false
 	}
@@ -697,7 +784,7 @@ func integrationCanvasIssue(err error, what string, issues *[]issue) {
 	*issues = append(*issues, issue{Code: code, Message: what + ": " + err.Error(), Fix: "run it again from a nodeterm agent node, or do it on the canvas"})
 }
 
-func integrationFinish(root string, a integrationArgs, s stationInfo, cardID string, land integrationLand, tests *integrationTests, cfg kitchenConfig, reviewed bool, trail string, tell any, data *integrationDone) []issue {
+func integrationFinish(root string, a integrationArgs, s stationInfo, cardID string, land integrationLand, tests *integrationTests, cfg kitchenConfig, reviewed bool, trail string, tell any, push *integrationPushed, data *integrationDone) []issue {
 	issues := []issue{}
 	addIssue := func(code, message, fix string) {
 		issues = append(issues, issue{Code: code, Message: message, Fix: fix})
@@ -730,10 +817,15 @@ func integrationFinish(root string, a integrationArgs, s stationInfo, cardID str
 	}
 	remote := integrationRemote(root)
 	pushed := false
-	if a.noPush {
-		integrationSay("push    skipped (--no-push): landing stays local")
-	} else {
-		pushed = integrationPublish(root, remote, &issues)
+	switch {
+	case push == nil:
+		integrationSay("push    none: no signed push (--push FILE), so the landing stays local")
+	case land.To != push.Commit:
+		addIssue("push-commit", fmt.Sprintf("main landed at %s, not the signed %s, so nothing is pushed", integrationShort(land.To), integrationShort(push.Commit)), "jstack sign push for "+land.To)
+	default:
+		remote = push.Remote
+		pushed = integrationPublish(root, push, &issues)
+		push.Pushed = pushed
 	}
 	var note any
 	if pushed {
@@ -821,20 +913,25 @@ func integrationFinish(root string, a integrationArgs, s stationInfo, cardID str
 	if err := integrationTrail(filepath.Join(root, trail), []string{"integrate", "landed", reason + " at " + integrationShort(tests.At), evidence, verdict, a.slice}); err != nil {
 		addIssue("trail-failed", err.Error(), "write the landing to "+trail)
 	}
-	records, local := integrationCommitRecords(root, a.slice, trail, cfg.private, pushed, remote, &issues)
+	records, local := integrationCommitRecords(root, a.slice, trail, cfg.private, &issues)
+	if push != nil && len(records) != 0 {
+		// The records commit moves main past the commit the chef signed, so it is never pushed.
+		push.RecordsLocal = true
+		integrationSay("records commit stays local: the chef signed only " + integrationShort(push.Commit))
+	}
 	const tidy = "tidying the canvas"
 	if !canvasAvailable() {
 		integrationCanvasIssue(&canvasError{code: "no-canvas"}, tidy, &issues)
 	} else {
 		integrationCanvasIssue(canvasTidyError(canvasTidy(root)), tidy, &issues)
 	}
-	data.Land, data.Pushed, data.Remote, data.Rebuilt = land, pushed, remote, rebuilt
+	data.Land, data.Pushed, data.Remote, data.Push, data.Rebuilt = land, pushed, remote, push, rebuilt
 	data.Closed, data.Done, data.KeptOpen, data.Trail = closed, done, a.keepOpen, trail
 	data.Records, data.Local, data.Tasted, data.Note, data.Tell = records, local, tasted, note, tell
 	return issues
 }
 
-func integrationCommitRecords(root, slice, trail string, private []string, pushed bool, remote string, issues *[]issue) ([]string, []string) {
+func integrationCommitRecords(root, slice, trail string, private []string, issues *[]issue) ([]string, []string) {
 	privates := make([]string, len(private))
 	for i, p := range private {
 		if strings.HasPrefix(p, "./") {
@@ -878,12 +975,6 @@ func integrationCommitRecords(root, slice, trail string, private []string, pushe
 		*issues = append(*issues, issue{Code: "records-not-committed", Message: strings.Join(records, ", ") + ": " + strings.TrimSpace(r.stderr), Fix: "git add -- " + args + ` && git commit -m "orders: ..." -- ` + args})
 		return []string{}, local
 	}
-	if pushed {
-		integrationSay("push    " + remote + " main")
-		if p := git(root, "push", remote, "main"); p.code != 0 {
-			*issues = append(*issues, issue{Code: "push-failed", Message: "the records commit: " + strings.TrimSpace(p.stderr), Fix: "git push " + remote + " main"})
-		}
-	}
 	return records, local
 }
 
@@ -893,11 +984,12 @@ func integrationSteps(a integrationArgs, test, trail, rebuild string) []string {
 	if test != "" {
 		check = "check   independent review (plus screenshots for visible changes), then accepted card commands and " + test + " from a clean copy of the station's head"
 	}
-	push := "push    each submodule whose main is ahead of its remote, git -C <it> push <its remote> main, then git push <main's remote> main, only once each submodule pushed"
-	publish := ", and push it"
-	if a.noPush {
-		push, publish = "push    skipped (--no-push): landing stays local", " locally"
+	push := "push    none without --push FILE: the landing stays local"
+	if a.push != "" {
+		push = "push    the chef's signed push in " + a.push + ", checked before anything lands: exactly its commit to its remote ref, and each submodule it names, nothing else"
 	}
+	// A records commit moves main past any commit the chef signed, so it is never pushed.
+	publish := " locally, never pushed"
 	build := "rebuild none: kitchen.config has no [display] rebuild"
 	if a.noRebuild {
 		build = "rebuild skipped (--no-rebuild)"
@@ -911,8 +1003,8 @@ func integrationSteps(a integrationArgs, test, trail, rebuild string) []string {
 	}
 	tell := "tell    no one (--tell <agent> writes the note for other kitchens)"
 	if a.tell != "" {
-		if a.noPush {
-			tell = "tell    skipped (--no-push): no published landing to send to " + a.tell
+		if a.push == "" {
+			tell = "tell    skipped (no --push): no published landing to send to " + a.tell
 		} else {
 			tell = "tell    " + a.tell + ": what landed in jstack and why (the landed commits' subjects), as the only standard output, and only once main is pushed"
 		}
@@ -1003,7 +1095,7 @@ func integrationPrint(a integrationArgs, data any) {
 func integrationParse(args []string) (integrationArgs, bool) {
 	var a integrationArgs
 	positionals := []string{}
-	bools := map[string]*bool{"--keep-open": &a.keepOpen, "--no-rebuild": &a.noRebuild, "--no-push": &a.noPush, "--dry-run": &a.dryRun, "--json": &a.json, "--help": &a.help, "-h": &a.help}
+	bools := map[string]*bool{"--keep-open": &a.keepOpen, "--no-rebuild": &a.noRebuild, "--dry-run": &a.dryRun, "--json": &a.json, "--help": &a.help, "-h": &a.help}
 	fail := func(why string) (integrationArgs, bool) {
 		integrationSay(integrationUsage + "\njstack: error: " + why)
 		return a, false
@@ -1020,7 +1112,7 @@ func integrationParse(args []string) (integrationArgs, bool) {
 				return fail("Option '" + key + "' does not take an argument")
 			}
 			*val = true
-		} else if key == "--trail" || key == "--tell" {
+		} else if key == "--trail" || key == "--tell" || key == "--push" {
 			if !inline {
 				if i+1 >= len(args) {
 					return fail("Option '" + key + " <value>' argument missing")
@@ -1031,10 +1123,13 @@ func integrationParse(args []string) (integrationArgs, bool) {
 					return fail("Option '" + key + "' argument is ambiguous.\nDid you forget to specify the option argument for '" + key + "'?\nTo specify an option argument starting with a dash use '" + key + "=" + value + "'.")
 				}
 			}
-			if key == "--trail" {
+			switch key {
+			case "--trail":
 				a.trail, a.trailSet = value, true
-			} else {
+			case "--tell":
 				a.tell, a.tellSet = value, true
+			default:
+				a.push = value
 			}
 		} else if strings.HasPrefix(arg, "-") && arg != "-" {
 			return fail("Unknown option '" + key + "'")
@@ -1045,13 +1140,13 @@ func integrationParse(args []string) (integrationArgs, bool) {
 	if a.help {
 		fmt.Println(integrationUsage + `
 
-land a finished plate: merge main in if it moved, test its head, station land (again if main moved meanwhile), push main, rebuild the chef's display, close the retired cook's window, station done, a trail row, commit the order's records, canvas tidy
+land a finished plate: merge main in if it moved, test its head, station land (again if main moved meanwhile), push only what the chef signed, rebuild the chef's display, close the retired cook's window, station done, a trail row, commit the order's records, canvas tidy
 
   --keep-open          land what is committed and keep the cook's window and station: for a cook still working
   --no-rebuild         skip kitchen.config's [display] rebuild after a landing that changes the display
-  --no-push            skip publishing main and its submodules; still run the landing checks
+  --push               a push the chef signed with jstack sign push: checked before anything lands, then exactly its commit is pushed to its remote ref; without it nothing is pushed
   --trail              the order's trail (default: the newest .tsv in kitchen.config's trail folder)
-  --tell               write a note for another kitchen's agent as the only standard output once main is pushed (no note with --no-push): run it as ` + "`> agent://AGENT`" + `
+  --tell               write a note for another kitchen's agent as the only standard output once main is pushed (no note without --push): run it as ` + "`> agent://AGENT`" + `
   --dry-run            print the steps and change nothing
   --json               print the envelope (CONTRACT.md)`)
 		return a, true
