@@ -98,17 +98,20 @@ It saves its place after each event, once that event is handled. An event that l
 
 If the epoch has changed, Chiperus first looks up every planned row that is still open. `answered` closes the row with its result. `planned` and `unknown` come back fenced, and close it as never sent. `accepted` leaves it open. Chiperus then reads the new log from the start, and closes each open row on its final event, matched by the broker-wide operation ID. Until every row open at the reset is closed, it looks each one up again on every wake. So a final event that the new log does not hold still closes its row, through `answered`.
 
+Chiperus's host, not its model, makes every routine request in the table below. It derives each one from the event and the records, under an operation ID built from the event's operation and step, so a replay sends the same request. It writes the planned and result trail rows from the request and jstack's reply. A stock brief is built from the card's and slice's pinned words. The model is woken only for what needs judgment: a correction's words after a failed gate or a verdict with issues, a scope request, a question for the chef, a report, the chef's own words and a direction from Chipwarden. So a slow or missing model never leaves a ready slice or a reviewed candidate waiting.
+
 | Event | From level | What it does |
 |---|---|---|
 | A cook hands in | 3 | Asks jstack to run the gates |
 | A gate result | 3 | For a pass, asks for a reviewing cook. For a failure, asks for a correction against its failure record. |
 | A verdict | 3 | Lands a pass. For issues, asks for a correction against its failure record. |
-| A launch | 2 | `confirmed` checks the line. `failed` picks what starts next. |
+| A launch | 2 | `confirmed` checks the line. `failed` picks what starts next. `stopped` waits for that station's reconcile result, then acts on it at once, without waiting for the line check: `released` resumes the slice with a fresh cook, `sealed` goes to the gates from level 3, and `parked` stays for the operation that asked for the park. |
+| A scope request | 2 | Settles it as [scope](#scope) sets out |
 | A landing | 3 | Checks the line. The check on main runs by itself. A landing of the card's last slice is followed by the card's move to Review. |
 | A card moved to Review | 3 | Calls `verify_card`, as [when a card is done](#when-a-card-is-done) sets out |
 | A check on main | 3 | `green` carries on. `hold` holds every landing but the fix, below. |
 | A check result, or `verify_card` answering `done` | 3 | When every command check on the card has passed at one commit and every look has the chef's pass, moves the card to Done |
-| A park result | 2 | Tells the chef about a dirty or unresolved station |
+| A park result | 2 | Tells the chef about a dirty or unresolved station, with the reason. It stays blocked and is never resumed until the chef settles it. |
 | A lease change | 2 | Checks the line |
 | A direction from Chipwarden | With Chipwarden | Acts on it in its next turn and answers it, below |
 | A new cook limit | With Chipwarden | Opens no cook above it. Running cooks finish. |
@@ -162,6 +165,7 @@ Chiperus reads the cards that could start with `read_board`. It gives each card'
 2. Cards by priority, P0 first. Equal priorities go oldest card first.
 3. Only a card whose `dependsOn` cards are all Done. A card naming a card that doesn't exist is blocked.
 4. Only a card that can be admitted. jstack refuses a cook on any other, naming the reasons.
+5. Only a slice whose owned paths are free. jstack [reserves](../jstack/architecture.md#path-reservations) each writing slice's paths and refuses a launch that would share one, naming the other card and slice. Each slice reserves its card's whole path set, so one card's slices run one after another. Code that two cards need goes first, as its own card that both name in `dependsOn`, and each consumer starts from a base that holds it once it has landed. That stops two cooks writing one file. It cannot stop two cards building the same logic in different files, which is the card writer's job.
 
 Room is the cook limit for the kitchen. It is the number in `kitchen.config`, or, once Chipwarden sets one, the one Chipwarden last set.
 
@@ -171,6 +175,24 @@ A direction from Chipwarden names a drift sign, its evidence, and what to do. It
 story: As the chef, I want every kitchen to answer Chipwarden, so that a drift is either fixed or brought to me.
 items:
   - { id: R-CHEF-11, when: "a direction from Chipwarden arrives in the kitchen's event log", then: "Chiperus answers it in its next turn with working, done or refused and a reason", status: planned }
+```
+
+## ==Scope==
+
+A cook that needs a path its card doesn't own asks with `suggest {paths, why}` on its card channel, and carries on with what it owns. jstack records it as a `scope` event, `requested`, for the slice. Chiperus's host settles it with no step from the chef when every path is inside the checkout grant:
+
+1. It parks the slice and waits for the park result. A card's owned paths never change under a live allocation. Since a slice reserves its card's whole path set, a card has at most one live slice, so this is the only one.
+2. It asks for `card_edit` with `scope`, adding the paths. Under the cook slots and plans locks, jstack checks them against the current grant and the [reservations](../jstack/architecture.md#path-reservations) at the card's version. Then, as one recoverable operation, it writes the new card version, refreshes the admission record to it, and adds the paths to the slice's reservation. A path another slice holds leaves the card as it is. The request waits, named, and the host tries again on that slice's landing or abandonment event, or after a restart from the open request.
+3. It resumes the slice. jstack writes a fresh brief with the card's new owned paths for the fresh allocation, and the station gate permits exactly those.
+
+A path outside the grant leaves the card as it is, and becomes one question for the chef, keyed to the scope request. Other work goes on while it waits. A replayed request settles once.
+
+```requirements
+story: As the chef, I want cooks that never wait on me for a path I already granted, and slices that never fight over files, so that no slice stalls on scope and parallel work never needs merging by hand.
+items:
+  - { id: R-CHEF-12, when: "a cook suggests a path inside the checkout grant that its card doesn't own, and Chiperus restarts while settling it", then: "with no step from the chef, the slice is parked, the card gains the path in one card edit, and a fresh allocation's station gate permits a commit to it. The replay makes no second edit", status: planned }
+  - { id: R-CHEF-13, when: "a cook suggests a path outside the checkout grant", then: "the card and allocation are unchanged, the chef gets one question keyed to the request, and another eligible card still starts", status: planned }
+  - { id: R-CHEF-14, when: "the model is unavailable after a slice's plan is recorded, while jstack and the reviewing cook run", then: "the host still takes a passing hand-in through gates, review, landing and verification, and resumes a stopped cook, from events alone. Only work that needs judgment, such as a correction's words, waits for the model. R-JSTK-39 proves it end to end", status: planned }
 ```
 
 No cook opens while the machine's one-minute load average is above its core count.

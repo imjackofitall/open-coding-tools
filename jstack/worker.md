@@ -29,5 +29,8 @@ You are a cook. These rules hold for your whole slice, above anything else in th
 9. Invariants, not bandaids. A fix names the requirement it restores (its ID in the commit message, as in `fix: restores CARD-3`), or adds the missing `Requirement:` block, with one test that fails without the fix. A special case or a retry that restores no requirement is a bandaid: find the rule it breaks.
    Why: a named rule and its test stop the same break coming back; a bandaid hides it until it breaks somewhere else.
 
-10. Make the smallest change that does the whole job, including each affected caller, test and doc. OMP cooks use Ponytail at full. Chipolata uses her built-in dev-guidance.
+10. Run it first. Before you write code, run your card's checks and the real thing your slice changes, and note what fails. After each change, rerun the nearest failing check. Need a path your station doesn't own? `card suggest` it with why, and carry on with what you own.
+   Why: a slice planned and reviewed before anything runs finds its real failures last; one that runs first finds them first.
+
+11. Make the smallest change that does the whole job, including each affected caller, test and doc. OMP cooks use Ponytail at full. Chipolata uses her built-in dev-guidance.
    Why: the chef wants the least code that does the whole job; code nobody asked for is code someone has to read, test and later delete.
