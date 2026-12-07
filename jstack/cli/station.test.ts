@@ -8,6 +8,7 @@ import { beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type IntegrateArgs, integrate, type Shell } from "../executive-chef/integrate.ts";
 import { station as stationVerb } from "./jstack.ts";
+import { bind } from "../dashboard/core/cards/binding.testkit.ts";
 
 const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -293,11 +294,11 @@ const onMain = (file: string) => {
   fs.mkdirSync(path.dirname(path.join(REPO, file)), { recursive: true });
   commit(REPO, file, `${file}\n`);
 };
-// Landed and pushed: main holds the slice's head, and the remote has main.
+// Landed and kept local: main holds the slice's head, and the remote has no ref, since integrate pushes nothing unsigned.
 function landed(r: { data: Record<string, any> | null }) {
   assert.equal(r.data!.land.to, git(A, "rev-parse", "HEAD"));
   git(REPO, "merge-base", "--is-ancestor", r.data!.land.to, "main");
-  assert.equal(git(REPO, "rev-parse", "main"), git(ORIGIN, "rev-parse", "main"));
+  assert.equal(git(ORIGIN, "for-each-ref"), "");
 }
 
 test("INTEGRATE-1 main moving during the suite is merged in and landed, re-tested only for code", () => {
@@ -407,21 +408,6 @@ test("TASTE-1 integrate records a landing untasted, and tasted when a PASS names
   assert.equal(trailRows().at(-1)![5], "done");
 });
 
-test("INTEGRATE-5 the landing note comes from a pushed landing's commits, and never from a failed one", () => {
-  kitchen("jstack/skill.md");
-  commit(A, "a.txt", "a\n");
-  let r = integrateA(shell().sh, { tell: "41700" });
-  assert.equal(r.exit, 0, JSON.stringify(r.errors));
-  // Only the commits that change jstack, by their subjects.
-  assert.equal(r.data!.note, `From repo's executive chef: landed in jstack, A, main ${r.data!.land.to.slice(0, 12)}, pushed to origin:\n- jstack/skill.md`);
-
-  // The push fails: main moved, but there is no note to claim it landed.
-  commit(A, "jstack/two.md", "2\n");
-  git(REPO, "remote", "set-url", "origin", path.join(path.dirname(REPO), "gone.git"));
-  r = integrateA(shell().sh, { tell: "41700" });
-  assert.deepEqual([r.data!.pushed, r.data!.note, r.errors[0].code], [false, null, "push-failed"]);
-});
-
 // --- a parent with a submodule, each with a bare remote, as a kitchen with submodules has. ---
 
 const SUBGIT = path.join(path.dirname(REPO), "sub.git");
@@ -450,41 +436,6 @@ function pushedElsewhere(file: string) {
   git(other, "push", "-q", "origin", "main");
   return git(other, "rev-parse", "HEAD");
 }
-/** Station `slice` moves the submodule by one commit. */
-function moveSub(slice: string, file: string) {
-  const dir = path.join(REPO, ".stations", slice);
-  station(REPO, "new", slice, "--holder", `cook-${slice}`);
-  commit(path.join(dir, "core", "sub"), file, `${file}\n`);
-  git(dir, "add", "core/sub");
-  git(dir, "commit", "-qm", `sub ${file}`);
-}
-const integrateSlice = (slice: string) => integrate({ slice, keepOpen: true, dryRun: false, noRebuild: false, trail: TRAIL, cwd: REPO }, stationVerb, () => {}, shell().sh);
-
-test("INTEGRATE-4 every submodule ahead of its remote is pushed before main, and a refused one holds main back", () => {
-  withSub();
-  // A plain station land moves the submodule and pushes nothing.
-  moveSub("A", "x.txt");
-  assert.equal(station(REPO, "land", "A").code, 0);
-  // B leaves the submodule alone, and its landing still pushes the submodule commit main names.
-  const B = path.join(REPO, ".stations", "B");
-  station(REPO, "new", "B", "--holder", "cook-b");
-  commit(B, "b.txt", "b\n");
-  let r = integrateSlice("B");
-  assert.equal(r.exit, 0, JSON.stringify(r.errors));
-  assert.deepEqual([git(SUBGIT, "rev-parse", "main"), git(ORIGIN, "rev-parse", "main")], [git(SUB, "rev-parse", "main"), git(REPO, "rev-parse", "main")]);
-  const clone = path.join(path.dirname(REPO), "clone");
-  git(path.dirname(REPO), "-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules", ORIGIN, clone);
-  assert.equal(fs.readFileSync(path.join(clone, "core", "sub", "x.txt"), "utf8"), "x.txt\n");
-
-  // The submodule's remote has moved on, so its push is refused: main stays unpushed.
-  pushedElsewhere("o.txt");
-  moveSub("C", "y.txt");
-  const pushed = git(ORIGIN, "rev-parse", "main");
-  r = integrateSlice("C");
-  assert.deepEqual([r.exit, r.errors.map((e) => e.code)], [1, ["push-failed", "push-skipped"]]);
-  assert.match(r.errors[0].message, /^core\/sub: /);
-  assert.equal(git(ORIGIN, "rev-parse", "main"), pushed);
-});
 
 test("STATION-5 a gitlink only the submodule's remote has is refused with a fix line that works", () => {
   withSub();
@@ -499,4 +450,29 @@ test("STATION-5 a gitlink only the submodule's remote has is refused with a fix 
   land = station(REPO, "land", "A");
   assert.equal(land.code, 0, JSON.stringify(land.env));
   assert.equal(git(SUB, "rev-parse", "main"), theirs);
+});
+
+test("R-JSTK-18 a bound kitchen refuses station new, lease, reclaim, done and land before any effect, naming what replaces each", () => {
+  station(REPO, "new", "A", "--holder", "cook-a");
+  commit(A, "a.txt", "a\n");
+  bind(REPO, "live");
+  const refs = () => git(REPO, "for-each-ref", "--format=%(refname) %(objectname)");
+  const lease = git(A, "rev-parse", "--path-format=absolute", "--git-path", "jstack-lease.json");
+  const before = [refs(), git(REPO, "worktree", "list", "--porcelain"), fs.readFileSync(lease, "utf8"), fs.statSync(lease).mtimeMs];
+  const launch = /managed launch, park, resume and reconcile, from jstack level 2/;
+  for (const [args, says] of [
+    [["new", "B", "--holder", "cook-b"], launch],
+    [["lease", "A", "--holder", "cook-a"], launch],
+    [["reclaim", "A"], launch],
+    [["done", "A"], launch],
+    [["land", "A"], /Use land, from jstack level 3; a bound kitchen lands nothing before level 3/],
+  ] as const) {
+    const r = station(REPO, ...args);
+    assert.deepEqual([r.code, r.env.errors[0].code], [3, "bound"], JSON.stringify(r.env));
+    assert.match(r.env.errors[0].message, says);
+  }
+  assert.deepEqual([refs(), git(REPO, "worktree", "list", "--porcelain"), fs.readFileSync(lease, "utf8"), fs.statSync(lease).mtimeMs], before);
+  assert.equal(fs.existsSync(path.join(REPO, ".stations", "B")), false);
+  bind(REPO, "pending");
+  assert.equal(station(A, "lease", "A", "--holder", "cook-a").code, 0);
 });

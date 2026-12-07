@@ -21,9 +21,24 @@
 // Scenario: WHEN line 3 reads 2026-12-02T07:34 THEN show names line 3 and exits 1.
 // Relied on: TRAIL-1 show names a row with no time zone by its line and exits 1
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { isMain } from "../cli/entry.ts";
+// Types only, erased at run time: the card library sits at ../dashboard in jstack and ../../dashboard in a kitchen.
+import type * as BindingModule from "../dashboard/core/cards/binding.ts";
+import type * as RulesModule from "../dashboard/core/cards/rules.ts";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+let cards: { binding: typeof BindingModule; rules: typeof RulesModule } | undefined;
+/** The binding rules, loaded on the first append, so show runs where the card library is absent. */
+function cardLibrary() {
+  const dir = [path.join(HERE, "../dashboard/core/cards"), path.join(HERE, "../../dashboard/core/cards")].find((d) => fs.existsSync(path.join(d, "binding.ts")));
+  if (!dir) throw new Error(`the card library is in neither ../dashboard/core/cards nor ../../dashboard/core/cards from ${HERE}; run the kitchen's sync`);
+  const load = createRequire(import.meta.url);
+  return (cards ??= { binding: load(path.join(dir, "binding.ts")), rules: load(path.join(dir, "rules.ts")) });
+}
 
 export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result", "slice"];
 const REQUIRED = FIELDS.slice(1, -1);
@@ -37,10 +52,24 @@ const USAGE = `usage: trail.ts append <file> --phase P --decision D --why W --ev
 export const escape = (value: string) => value.replace(/[\\\t\n\r]/g, (c) => ESC[c]);
 export const unescape = (value: string) => value.replace(/\\(.?)/gs, (_, c: string) => UNESC[c] ?? `\\${c}`);
 
-/** `values` are every column after ts, in FIELDS order; leave slice "" for a decision about no slice. */
+/** `values` are every column after ts, in FIELDS order; leave slice "" for a decision about no slice. A trail under
+ *  a checkout is the old source, so a bound kitchen refuses the row before any write. */
 export function append(file: string, values: string[]) {
   const ts = new Date().toISOString().replace(/\.\d+Z$/, "+00:00");
   const row = `${[ts, ...values].map(escape).join("\t")}\n`;
+  let at = path.dirname(path.resolve(file));
+  while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
+  const { holdOldSource, refuseBound } = cardLibrary().binding;
+  refuseBound(at, "trail append", "Trail rows come through Chiperus's trail_append, from jstack level 1; findings come through report filing and fault rows through jstack itself, from jstack level 4.");
+  const release = holdOldSource(at, "trail append");
+  try {
+    write(file, row);
+  } finally {
+    release();
+  }
+}
+
+function write(file: string, row: string) {
   fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   if (!fs.existsSync(file)) {
     // Linking fails when the name is taken, so only the first cook's header lands, and no row comes before it.
@@ -91,8 +120,15 @@ function main(argv: string[]) {
     process.exit(2);
   }
   const [file] = parsed.positionals;
-  if (cmd === "append") append(file, FIELDS.slice(1).map((f) => String(parsed.values[f] ?? "")));
-  else if (parsed.values.json) console.log(JSON.stringify(readRows(file), null, 2));
+  if (cmd === "append") {
+    try {
+      append(file, FIELDS.slice(1).map((f) => String(parsed.values[f] ?? "")));
+    } catch (e) {
+      if (!(e instanceof cardLibrary().rules.Refused)) throw e;
+      console.error(`${e.code}: ${e.message}`);
+      process.exit(3);
+    }
+  } else if (parsed.values.json) console.log(JSON.stringify(readRows(file), null, 2));
   else {
     readRows(file); // refuse a file that is not a trail
     process.stdout.write(fs.readFileSync(file, "utf8"));

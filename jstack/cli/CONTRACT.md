@@ -244,8 +244,18 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     the text, so `commit learn >> kitchen.config` adds it once checked.
   Missing input exits 2: `not-a-repo`, `no-kitchen-config`, `no-commit-config`, `bad-config`, `no-toml-reader`,
   `no-status`, `no-history`, `bad-plan` (a FILE that is not a plan).
-- `integrate <slice> --no-push` runs the landing checks, including independent review, but does not push main or its submodules.
-  The JSON result reports `pushed: false`. Without the flag, publishing is unchanged.
+- `integrate <slice>` runs the landing checks, including independent review, and lands locally: it pushes nothing
+  and makes no network call. `--push FILE` takes one chef envelope from `jstack sign push` (verb `integrate push`,
+  destination `unbound`, request `{remote, ref, commit, submodules}`). Before anything changes integrate checks it
+  against `.git/jstack/owner.pub` and the clock, that `remote` and `ref` are main's remote and `refs/heads/main`,
+  and that the landing fast-forwards main to exactly `commit`; anything else refuses (exit 3, `push-unsigned`,
+  `push-signature`, `push-remote`, `push-commit`, `push-submodule`) and lands nothing. After landing it runs
+  `git push REMOTE COMMIT:REF` and the same for each submodule the request names, and reports `push`
+  (`pushed`, `remote`, `ref`, `commit`, `operation`, `submodules`, `recordsLocal`); a records commit it makes after
+  landing stays local. A failed push is an issue, never retried. In a bound kitchen (binding `live` or `revoked`)
+  integrate refuses (exit 3, `bound` or `revoked`) before any effect, naming `land`, which jstack level 3 brings.
+- `jstack sign push --remote R --ref REF --commit SHA [--submodule PATH=REMOTE:REF:SHA ...] --operation ID
+  --owner ACCOUNT [--out FILE]` signs that envelope with the chef's Keychain key and writes it to FILE or stdout.
 - `bash jstack/test.sh [--at REF]` runs the installed `go-core test` gate. `--at` runs that commit's own
   test script in a detached checkout. `integrate` uses the same installed Core binary.
 

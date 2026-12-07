@@ -168,7 +168,7 @@ function installedGate() {
     [["A", "--bogus"], /Unknown option '--bogus'/],
     [["A", "--trail"], /argument missing/],
     [["A", "--tell", "--dry-run"], /argument is ambiguous/],
-    [["A", "--no-push=false"], /does not take an argument/],
+    [["A", "--keep-open=false"], /does not take an argument/],
   ] as const) {
     const result = f.run(bun, [syncedCLI, "integrate", ...args]);
     assert.deepEqual([result.status, result.stdout], [2, ""]);
@@ -375,7 +375,7 @@ function integration(runtime: Runtime) {
   assert.match(before[1], /refs\/heads\/main/);
   assert.equal(before[0], "");
   const results: unknown[] = [];
-  const opts = ["A", "--keep-open", "--no-rebuild", "--no-push"];
+  const opts = ["A", "--keep-open", "--no-rebuild"];
   const trail = "work/trail/gate.tsv";
   const atStation = (...args: string[]) => f.run(bun, [path.join(f.root, "kitchen/cli/jstack.ts"), "integrate", ...opts, ...args], { cwd: path.join(f.root, ".stations/A") });
   if (runtime === "Installed") {
@@ -443,7 +443,7 @@ function integration(runtime: Runtime) {
   } else {
     assert.deepEqual(green.r.stderr.match(/^PASS .*$/gm), ["PASS card", "PASS suite"]);
   }
-  assert.match(green.r.stderr, /skipped \(--no-push\): landing stays local/);
+  assert.match(green.r.stderr, /push {4}none: no signed push \(--push FILE\), so the landing stays local/);
   const trailBody = f.read(trail);
   assert.match(trailBody, /\tintegrate\tlanded\t.*\tdone\tA/);
   const landed = JSON.parse(f.read(`${orch}/landings.jsonl`));

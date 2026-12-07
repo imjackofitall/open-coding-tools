@@ -1,7 +1,10 @@
 // Landing a finished plate in one command, the steps playbooks/integrate.md walks through by hand: bring main
 // into the station if main has moved, test the station's head on a clean copy, land it (merging main in again
-// when it moved during the suite), push main, rebuild the chef's display, close the retired cook's window, remove
-// the station, write the trail row, commit the order's records and tidy the canvas.
+// when it moved during the suite), rebuild the chef's display, close the retired cook's window, remove the station,
+// write the trail row, commit the order's records and tidy the canvas.
+//
+// No route runs this copy: jstack integrate is go-core's integrate.go, and only tests import this one. It takes no
+// chef-signed push, so, as integrate.go does without --push FILE, it pushes nothing.
 //
 // The plan, the readers and the trail row are pure; `integrate` is the shell. A refusal stops before main
 // moves. Once main has moved, a later step that fails is an issue: it is reported, and the rest still run.
@@ -22,7 +25,7 @@
 //
 // Requirement: INTEGRATE-3 an order's records never pile up uncommitted
 // integrate SHALL commit, after the trail row, the uncommitted files under ORDERS and the trail it wrote to, by
-// explicit path in one `orders: ...` commit, and push it with main. It MUST NOT commit any other file, and MUST NOT
+// explicit path in one `orders: ...` commit, kept local. It MUST NOT commit any other file, and MUST NOT
 // commit a path git ignores or kitchen.config's [paths] private names: a kitchen whose records are git-ignored (a
 // public repo), or private while .gitignore misses them, keeps them local, and integrate says "records kept local",
 // naming them, so the pre-push gate never refuses main for them (GATE-11).
@@ -32,14 +35,10 @@
 // Relied on: INTEGRATE-3 git-ignored records are kept local, never forced into a commit
 // Relied on: INTEGRATE-3 records kitchen.config's [paths] private names are kept local, even when .gitignore misses them
 //
-// Requirement: INTEGRATE-4 main is pushed only when every submodule commit it names is on that submodule's remote
-// Unless noPush is set, integrate SHALL push, before main, every initialised submodule whose main is ahead of its
-// remote-tracking ref, not only those the landing moved. When any of those pushes fails it MUST NOT push main.
-// With noPush, integrate SHALL retain all landing gates and records but push neither main nor submodules.
-// Scenario: WHEN an earlier plain station land left a submodule unpushed THEN the next integrate of any slice pushes it before main, and a fresh clone with its submodules works.
-// Scenario: WHEN a submodule's push is refused THEN main is not pushed, and both are issues.
-// Scenario: WHEN noPush is set THEN a reviewed candidate with passing checks lands locally without moving any remote ref.
-// Relied on: INTEGRATE-4 every submodule ahead of its remote is pushed before main, and a refused one holds main back
+// Requirement: INTEGRATE-4 integrate pushes nothing the chef did not sign (R-JSTK-19)
+// Without a chef-signed push, integrate SHALL retain all landing gates and records but push neither main nor
+// submodules. This copy takes no signed push; integrate.go's --push FILE is the only route that publishes.
+// Scenario: WHEN no signed push is given THEN a reviewed candidate with passing checks lands locally without moving any remote ref.
 // Relied on: INTEGRATE-4 a local-only landing requires review and checks but leaves root and submodule remotes unchanged
 //
 // Requirement: INTEGRATE-6 a plate is tested with the kitchen's own tests, in any kitchen
@@ -79,7 +78,7 @@ import { cookOf, git, LANDINGS, LANES, launchCard, type Landing, mainRoot, NODES
 import { kitchenConfig } from "./measure.ts";
 
 /** `tell`: the agent the landing note is for; with it the note is the CLI's only standard output, and only once pushed. */
-export type IntegrateArgs = { slice: string; keepOpen: boolean; dryRun: boolean; noRebuild: boolean; noPush?: boolean; trail?: string; cwd?: string; tell?: string };
+export type IntegrateArgs = { slice: string; keepOpen: boolean; dryRun: boolean; noRebuild: boolean; trail?: string; cwd?: string; tell?: string };
 type Err = { code: string; message: string; fix: string };
 type Ran = { status: number | null; output: string };
 
@@ -97,21 +96,21 @@ const JSTACK = fileURLToPath(new URL("../cli/jstack.ts", import.meta.url));
 export const NO_TESTS = "kitchen.config has no [tests] command, so integrate has nothing to test a plate with before it lands";
 
 /** What integrate will do, in order, for --dry-run and for the chef reading along. */
-export function steps(slice: string, a: Pick<IntegrateArgs, "keepOpen" | "noRebuild" | "noPush" | "tell">, test: string | null, trail: string, rebuild: string | null): string[] {
+export function steps(slice: string, a: Pick<IntegrateArgs, "keepOpen" | "noRebuild" | "tell">, test: string | null, trail: string, rebuild: string | null): string[] {
   const st = `.stations/${slice}`;
   return [
     `merge   main into slice/${slice} in ${st}, if main has moved: refused if ${st} has uncommitted changes, or if the merge conflicts (aborted, the files named)`,
     test ? `check   independent review (plus screenshots for visible changes), then accepted card commands and ${test} from a clean copy of the station's head` : `test    none: ${NO_TESTS}, so it refuses`,
     `land    only the tested commit. If main moved, merge it in and require fresh evidence unless it brought only ${RECORDS.map((r) => `${r}/`).join(", ")} and none of the slice's files; ${TRIES} tries, then refused`,
-    a.noPush ? "push    skipped (--no-push): landing stays local" : "push    each submodule whose main is ahead of its remote, git -C <it> push <its remote> main, then git push <main's remote> main, only once each submodule pushed",
+    "push    none without --push FILE: the landing stays local",
     a.noRebuild ? "rebuild skipped (--no-rebuild)" : rebuild ? `rebuild if the landing changes ${DISPLAY}/: ${rebuild}` : "rebuild none: kitchen.config has no [display] rebuild",
     a.keepOpen ? "close   skipped (--keep-open)" : "close   the cook's canvas window, if its cook has retired: by its recorded node, or the slice in its title; its area's frame too, in the same call, when it was the last window there",
     a.keepOpen ? "done    skipped (--keep-open)" : `done    jstack station done ${slice}, if its cook has retired`,
     `trail   ${trail}: the review result and the landing, with its commits and test result`,
-    `records commit the uncommitted files in ${ORDERS}/ and ${trail}, by path, as one "orders: ..." commit${a.noPush ? " locally" : ", and push it"}; any of those git ignores or kitchen.config's [paths] private names is kept local, never forced in`,
+    `records commit the uncommitted files in ${ORDERS}/ and ${trail}, by path, as one "orders: ..." commit locally, never pushed; any of those git ignores or kitchen.config's [paths] private names is kept local, never forced in`,
     "tidy    jstack canvas tidy",
     `taste   the landing is recorded in ${LANDINGS}: line-check lists it until it has an accepted review or a taster's PASS`,
-    a.tell && a.noPush ? `tell    skipped (--no-push): no published landing to send to ${a.tell}` : a.tell ? `tell    ${a.tell}: what landed in jstack and why (the landed commits' subjects), as the only standard output, and only once main is pushed` : "tell    no one (--tell <agent> writes the note for other kitchens)",
+    a.tell ? `tell    skipped (no --push): no published landing to send to ${a.tell}` : "tell    no one (--tell <agent> writes the note for other kitchens)",
   ];
 }
 
@@ -142,18 +141,6 @@ export function trailRow(slice: string, land: { from: string; to: string; commit
     issues.length ? "ISSUES" : tasted ? "done" : "untasted",
     slice,
   ];
-}
-
-// Requirement: INTEGRATE-5 other kitchens hear what landed only from a landing that was pushed
-// integrate --tell <agent> SHALL write, as its only standard output, a note of what landed in jstack and why, made
-// from its own result: the subjects of the landed commits that change jstack. It MUST write nothing there when main
-// was not pushed, or when no landed commit changes jstack, so a note never claims a landing that failed (F34).
-// Scenario: WHEN a pushed landing changes jstack THEN the note names main's commit and each commit's subject; WHEN the push failed THEN there is no note.
-// Relied on: INTEGRATE-5 the landing note comes from a pushed landing's commits, and never from a failed one
-/** The note for other kitchens: what landed in jstack and why, from the landed commits' subjects. Null with none. */
-export function landingNote(repo: string, slice: string, to: string, remote: string, subjects: readonly string[]): string | null {
-  if (!subjects.length) return null;
-  return [`From ${repo}'s executive chef: landed in jstack, ${slice}, main ${to.slice(0, 12)}, pushed to ${remote}:`, ...subjects.map((s) => `- ${s}`)].join("\n");
 }
 
 // --- the shell -------------------------------------------------------------------------------------------
@@ -201,22 +188,6 @@ function currentTrail(root: string, dir: string | undefined): string | null {
   const tsv = fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith(".tsv"));
   const newest = tsv.map((f) => ({ f, t: fs.statSync(path.join(root, dir, f)).mtimeMs })).sort((a, b) => b.t - a.t || (a.f < b.f ? -1 : 1))[0];
   return newest ? path.join(dir, newest.f) : null;
-}
-
-/** Each initialised submodule main names whose main has commits its remote's tracking ref lacks, or that has no
- *  tracking ref: what must be pushed before main is. One with no main branch was never landed on, so it is not. */
-function unpushed(root: string): { path: string; remote: string }[] {
-  const out: { path: string; remote: string }[] = [];
-  for (const entry of git(root, "ls-tree", "-r", "-z", "main").stdout.split("\0")) {
-    const [meta, p] = entry.split("\t");
-    if (!meta?.startsWith("160000 ") || !fs.existsSync(path.join(root, p, ".git"))) continue;
-    const repo = path.join(root, p);
-    if (git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/main").status !== 0) continue;
-    const remote = git(repo, "config", "--get", "branch.main.remote").stdout.trim() || "origin";
-    const ahead = git(repo, "rev-list", "--count", `refs/remotes/${remote}/main..main`);
-    if (ahead.status !== 0 || ahead.stdout.trim() !== "0") out.push({ path: p, remote });
-  }
-  return out;
 }
 
 /** A canvas step that failed, as an issue; null, said as a note, when there is no canvas here at all. */
@@ -360,7 +331,7 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
       }
       if (!problem) return null;
       const retry = `bun ${q(JSTACK)} integrate ${q(a.slice)} --trail ${q(trail)}` +
-        (a.keepOpen ? " --keep-open" : "") + (a.noRebuild ? " --no-rebuild" : "") + (a.noPush ? " --no-push" : "") + (a.tell ? ` --tell ${q(a.tell)}` : "");
+        (a.keepOpen ? " --keep-open" : "") + (a.noRebuild ? " --no-rebuild" : "") + (a.tell ? ` --tell ${q(a.tell)}` : "");
       return stop(REFUSED, missing ? "surface-review" : "lane-evidence", `required review of ${head.slice(0, 12)}: ${problem}`,
         `Have a reviewer who never held ${a.slice}'s lease check ${head}${visible ? " on the affected screen (including Verify if affected)" : ""}.\n` +
         `From the kitchen root, run: mkdir -p ${q(reviewDir)} && "\${EDITOR:-vi}" ${q(reviewFile)}\n` +
@@ -432,25 +403,7 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
   const wasTasted = tasted(landing, landing.evidenced ? [] : passes(root));
   if (!wasTasted) say(`taste   no taster's PASS names ${land.to.slice(0, 12)} yet: untasted until one does`);
   const remote = git(root, "config", "--get", "branch.main.remote").stdout.trim() || "origin";
-  let pushed = false;
-  if (a.noPush) say("push    skipped (--no-push): landing stays local");
-  else {
-    // Every submodule ahead of its remote first, not only those this landing moved: an earlier landing may have left
-    // one unpushed, and a pushed gitlink to a commit its remote lacks breaks every fresh clone.
-    for (const m of unpushed(root)) {
-      say(`push    ${m.path}: ${m.remote} main`);
-      const p = git(path.join(root, m.path), "push", m.remote, "main");
-      if (p.status !== 0) issues.push({ code: "push-failed", message: `${m.path}: ${p.stderr.trim()}`, fix: `git -C ${m.path} push ${m.remote} main` });
-    }
-    const push = issues.length ? null : git(root, "push", remote, "main");
-    pushed = push?.status === 0;
-    if (push) say(`push    ${remote} main`);
-    if (!push) issues.push({ code: "push-skipped", message: `main is not pushed: its gitlink names a submodule commit that is not pushed`, fix: `git push ${remote} main  # once the submodule is pushed` });
-    else if (push.status !== 0) issues.push({ code: "push-failed", message: push.stderr.trim(), fix: `git push ${remote} main` });
-  }
-  // Written from the result: only a pushed landing has a note, and only its commits that change jstack go in it.
-  const note = pushed ? landingNote(path.basename(root), a.slice, land.to, remote,
-    git(root, "log", "--no-merges", "--reverse", "--format=%s", `${land.from}..${land.to}`, "--", path.basename(PARTS)).stdout.split("\n").filter(Boolean)) : null;
+  say("push    none: no signed push (--push FILE), so the landing stays local");
 
   // The chef's display runs main's code from its own checkout: a landing that changes it shows once it is rebuilt.
   let rebuilt: { command: string | null; result: "done" | "failed" | "skipped"; why: string } | null = null;
@@ -520,12 +473,6 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
     const c = add.status === 0 ? git(root, "commit", "-q", "--only", "-m", `orders: ${a.slice} landed, its records and trail row`, "--", ...records) : add;
     recorded = c.status === 0;
     if (!recorded) issues.push({ code: "records-not-committed", message: `${records.join(", ")}: ${c.stderr.trim()}`, fix: `git add -- ${records.join(" ")} && git commit -m "orders: ..." -- ${records.join(" ")}` });
-    // Only behind a pushed landing: pushing main alone would send a gitlink whose submodule commit is not pushed.
-    else if (pushed) {
-      say(`push    ${remote} main`);
-      const p = git(root, "push", remote, "main");
-      if (p.status !== 0) issues.push({ code: "push-failed", message: `the records commit: ${p.stderr.trim()}`, fix: `git push ${remote} main` });
-    }
   }
   try {
     sh.tidy();
@@ -533,6 +480,6 @@ export function integrate(a: IntegrateArgs, station: Station, say: (line: string
     const issue = canvasIssue(e, "tidying the canvas", say);
     if (issue) issues.push(issue);
   }
-  const data = { slice: a.slice, merged, tries, tests, land, pushed, remote, rebuilt, closed, done, keptOpen: a.keepOpen, trail, records: recorded ? records : [], local, tasted: wasTasted, note, tell: a.tell ?? null };
+  const data = { slice: a.slice, merged, tries, tests, land, pushed: false, remote, rebuilt, closed, done, keptOpen: a.keepOpen, trail, records: recorded ? records : [], local, tasted: wasTasted, note: null, tell: a.tell ?? null };
   return { exit: issues.length ? ISSUES : DONE, data, errors: issues, sources };
 }

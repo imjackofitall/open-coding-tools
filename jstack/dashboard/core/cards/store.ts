@@ -11,12 +11,28 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parse as parseYaml } from "yaml";
 import { type Card, type Confidence, ID, parseCard, serialiseCard } from "./card.ts";
+import { holdOldSource, refuseBound } from "./binding.ts";
 import { cardRepo, clean, commitCard, git } from "./proof.ts";
 import { type Action, type Actor, apply, type Check, checkSet, estimateBy, estimated, oneLine, partsChanged, Refused, revert, undoOf } from "./rules.ts";
 
 export const DIR = ".plans";
 const WAIT = 2_000;
 const LEFT_BEHIND = 30_000;
+// Every card write is a write of the old source, the in-repo board, so it holds the old source lock to its commit.
+// A bound kitchen is told first which route writes its cards instead.
+const ROUTE = "Writing a card on the in-repo board";
+function holdBoard(root: string): () => void {
+  refuseBound(root, ROUTE, "The chef writes cards on the kitchen display and Chiperus through its tools, from jstack level 1; a cook's claim, suggest and log go over its card channel from jstack level 2.");
+  return holdOldSource(root, ROUTE);
+}
+async function withBoard<T>(root: string, fn: () => Promise<T>): Promise<T> {
+  const release = holdBoard(root);
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
 
 /** `check`: called holding the lock with the card as read, before the change; it may throw to refuse. `made`: a new
  *  card this write made, its file not yet committed, to land in the same commit (a split's new card). */
@@ -138,43 +154,49 @@ export async function changeCards(
   if (new Set(ids).size !== ids.length) throw new Refused(`${ids.join(" and ")} name one card twice`);
   const files = await Promise.all(ids.map(async (id) => ({ id, rel: await locate(root, dir, id) })));
   const held = files.map((f) => ({ ...f, file: path.join(/* turbopackIgnore: true */ root, f.rel) }));
-  for (let attempt = 0; ; attempt++) {
-    const out = await lockedAll(held, async () => {
-      const read1 = await Promise.all(held.map((f) => read(root, f.rel)));
-      const cards = read1.map((r) => r.card);
-      if (seen !== undefined && cards[0]!.updated !== seen) return { stale: cards[0]!.updated };
-      check?.(cards[0]!);
-      const repo = cardRepo(root, dir, true);
-      const inRepo = (rel: string) => path.relative(repo, path.join(root, rel));
-      const untracked = held.map((f) => inRepo(f.rel)).filter((rel) => !clean(repo, rel));
-      const at = stamp(now());
-      const actions = plan(cards);
-      if (!actions.some((a) => a.length)) throw new Refused(`nothing to change on ${ids.join(", ")}`);
-      const next = cards.map((c, n) => (actions[n] ?? []).reduce((x, a) => apply(x, a, who, at), c));
-      const changed = held.map((f, n) => ({ ...f, was: read1[n]!.text, bytes: serialiseCard(next[n]!), card: next[n]!, said: next[n]!.log.slice(cards[n]!.log.length).map((l) => l.text).join("; ") })).filter((f) => f.said);
-      // Give an existing private card a before-image so its first edit can be undone.
-      if (repo !== root && untracked.length) await commitCard(repo, untracked, "cards: record existing cards", {}, root);
-      const done: typeof changed = [];
-      const undoSaves = () => Promise.all(done.map((f) => save(f.file, f.bytes, f.was)));
-      for (const f of changed) {
-        if (!(await save(f.file, f.was, f.bytes))) return (await undoSaves(), { stale: cards[0]!.updated });
-        done.push(f);
-      }
-      try {
-        // Cards that did the same, as each card an undo changes does, are named together: the subject says it once.
-        const alike = new Map<string, string[]>();
-        for (const f of changed) alike.set(f.said, [...(alike.get(f.said) ?? []), f.id]);
-        const said = [...[...alike].map(([s, ids]) => `${ids.join(", ")} ${s}`), ...(made ? [`${made.id} ${made.log[0]!.text}`] : [])];
-        await commitCard(repo, [...changed.map((f) => inRepo(f.rel)), ...(made ? [inRepo(made.file)] : [])], `card: ${said.join("; ")}`, signer(who, owner), root);
-      } catch (e) {
-        await undoSaves();
-        throw e;
-      }
-      return { cards: next };
-    });
-    if (out.cards) return out.cards;
-    if (attempt) throw new Refused(`${ids.join(", ")} changed while saving; reload and try again`, "card-changed");
-    seen = out.stale;
+  // Before the card locks, the first thing this write leaves on disk.
+  const release = holdBoard(root);
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const out = await lockedAll(held, async () => {
+        const read1 = await Promise.all(held.map((f) => read(root, f.rel)));
+        const cards = read1.map((r) => r.card);
+        if (seen !== undefined && cards[0]!.updated !== seen) return { stale: cards[0]!.updated };
+        check?.(cards[0]!);
+        const repo = cardRepo(root, dir, true);
+        const inRepo = (rel: string) => path.relative(repo, path.join(root, rel));
+        const untracked = held.map((f) => inRepo(f.rel)).filter((rel) => !clean(repo, rel));
+        const at = stamp(now());
+        const actions = plan(cards);
+        if (!actions.some((a) => a.length)) throw new Refused(`nothing to change on ${ids.join(", ")}`);
+        const next = cards.map((c, n) => (actions[n] ?? []).reduce((x, a) => apply(x, a, who, at), c));
+        const changed = held.map((f, n) => ({ ...f, was: read1[n]!.text, bytes: serialiseCard(next[n]!), card: next[n]!, said: next[n]!.log.slice(cards[n]!.log.length).map((l) => l.text).join("; ") })).filter((f) => f.said);
+        // Give an existing private card a before-image so its first edit can be undone.
+        if (repo !== root && untracked.length) await commitCard(repo, untracked, "cards: record existing cards", {}, root);
+        const done: typeof changed = [];
+        const undoSaves = () => Promise.all(done.map((f) => save(f.file, f.bytes, f.was)));
+        for (const f of changed) {
+          if (!(await save(f.file, f.was, f.bytes))) return (await undoSaves(), { stale: cards[0]!.updated });
+          done.push(f);
+        }
+        try {
+          // Cards that did the same, as each card an undo changes does, are named together: the subject says it once.
+          const alike = new Map<string, string[]>();
+          for (const f of changed) alike.set(f.said, [...(alike.get(f.said) ?? []), f.id]);
+          const said = [...[...alike].map(([s, ids]) => `${ids.join(", ")} ${s}`), ...(made ? [`${made.id} ${made.log[0]!.text}`] : [])];
+          await commitCard(repo, [...changed.map((f) => inRepo(f.rel)), ...(made ? [inRepo(made.file)] : [])], `card: ${said.join("; ")}`, signer(who, owner), root);
+        } catch (e) {
+          await undoSaves();
+          throw e;
+        }
+        return { cards: next };
+      });
+      if (out.cards) return out.cards;
+      if (attempt) throw new Refused(`${ids.join(", ")} changed while saving; reload and try again`, "card-changed");
+      seen = out.stale;
+    }
+  } finally {
+    release();
   }
 }
 
@@ -187,16 +209,19 @@ export const merge = (root: string, into: string, from: string, who: Actor, opti
  *  and `body` and says where it came from, and `id` keeps `keep.to` in place of its words (unchanged when no `keep`)
  *  and says where the rest went. Its undo puts `id` back and archives the new card. Returns both, `id` first. */
 export async function split(root: string, id: string, input: { title: string; body?: string; keep?: { was: string; to: string } }, who: Actor, options: Options = {}): Promise<Card[]> {
-  const { area, owner } = await loadCard(root, id, options.dir);
-  const made = await make(root, { area, title: input.title, body: input.body, from: id, owner }, who, options);
-  const kept: Action[] = input.keep ? [{ do: "edit", field: "body", was: input.keep.was, to: input.keep.to }] : [];
-  try {
-    const [was] = await changeCards(root, [id], () => [[...kept, { do: "log", text: `split into ${made.id}` }]], who, { ...options, made });
-    return [was!, made];
-  } catch (e) {
-    await fs.rm(path.join(root, made.file), { force: true });
-    throw e;
-  }
+  // Held across the new card and the commit that lands it, so a cutover never sees the new card alone.
+  return withBoard(root, async () => {
+    const { area, owner } = await loadCard(root, id, options.dir);
+    const made = await make(root, { area, title: input.title, body: input.body, from: id, owner }, who, options);
+    const kept: Action[] = input.keep ? [{ do: "edit", field: "body", was: input.keep.was, to: input.keep.to }] : [];
+    try {
+      const [was] = await changeCards(root, [id], () => [[...kept, { do: "log", text: `split into ${made.id}` }]], who, { ...options, made });
+      return [was!, made];
+    } catch (e) {
+      await fs.rm(path.join(root, made.file), { force: true });
+      throw e;
+    }
+  });
 }
 
 /** Undoes the card commit `sha`: each part of each card it changed (a field, an acceptance item, a suggestion) goes
@@ -270,16 +295,18 @@ export async function undo(root: string, sha: string, who: Actor, options: Optio
  *  reject; `estimate` is its maker's estimate of its size, logged. Its ID takes the next free number after the
  *  area's prefix (the `prefix` in `<dir>/<area>/README.md`'s front matter). */
 export async function create(root: string, input: NewCard, who: Actor, options: Options = {}): Promise<Card> {
-  const made = await make(root, input, who, options);
-  try {
-    const repo = cardRepo(root, options.dir ?? DIR, true);
-    const rel = path.relative(repo, path.join(root, made.file));
-    await commitCard(repo, rel, `card: ${made.id} ${made.log[0]!.text}`, signer(who, options.owner), root);
-  } catch (e) {
-    await fs.rm(path.join(root, made.file), { force: true });
-    throw e;
-  }
-  return made;
+  return withBoard(root, async () => {
+    const made = await make(root, input, who, options);
+    try {
+      const repo = cardRepo(root, options.dir ?? DIR, true);
+      const rel = path.relative(repo, path.join(root, made.file));
+      await commitCard(repo, rel, `card: ${made.id} ${made.log[0]!.text}`, signer(who, options.owner), root);
+    } catch (e) {
+      await fs.rm(path.join(root, made.file), { force: true });
+      throw e;
+    }
+    return made;
+  });
 }
 
 type NewCard = { area: string; title: string; kind?: Card["kind"]; body?: string; from?: string; owner?: string; checks?: Check[]; estimate?: { range: string; confidence?: Confidence | null; why?: string | null } };

@@ -10,6 +10,7 @@ import { checkSet } from "./rules.ts";
 import { change, create, loadCard, merge, split, undo } from "./store.ts";
 import { cardWrites } from "./writes.ts";
 import { historyCommand, pressOf, readHistory } from "../../modules/board/history.ts";
+import { bind, fence } from "./binding.testkit.ts";
 
 const root = fileURLToPath(new URL("../../../../.scratch/test/k1/", import.meta.url));
 const ben: Actor = { kind: "human", name: "Ben" };
@@ -526,5 +527,51 @@ describe("card writes", () => {
     // Past the page, git's gate still refuses a change to the archive that carries no owner signature.
     await expect(change(k, "PS-1", { do: "archive", archived: false }, ben)).rejects.toThrow(/brings the card back from the archive/);
     expect((await loadCard(k, "PS-1")).archived).not.toBeNull();
+  });
+});
+
+describe("a bound kitchen's in-repo board", () => {
+  const tracked = (k: string, git: (...a: string[]) => { stdout: string }) => ({ head: git("rev-parse", "HEAD").stdout, status: git("status", "--porcelain", "--untracked-files=all").stdout, card: fs.readFileSync(`${k}.plans/studio/cards/PS-1.md`, "utf8") });
+
+  it("R-JSTK-18 refuses every card write in a live kitchen before any effect, naming the display", async () => {
+    const { k, git } = gated("k1-bound");
+    await create(k, { area: "studio", title: "Before the binding" }, cook);
+    bind(k, "live");
+    const before = tracked(k, git);
+    const writes = [
+      () => create(k, { area: "studio", title: "After" }, ben),
+      () => change(k, "PS-1", { do: "priority", priority: "P1" }, ben),
+      () => split(k, "PS-1", { title: "Half" }, ben),
+      () => undo(k, before.head.trim(), ben),
+    ];
+    for (const w of writes) await expect(w()).rejects.toMatchObject({ code: "bound", message: expect.stringMatching(/kitchen display and Chiperus through its tools, from jstack level 1; a cook's claim, suggest and log go over its card channel from jstack level 2/) });
+    expect(tracked(k, git)).toEqual(before);
+    expect(fs.existsSync(`${k}.plans/studio/cards/PS-2.md`)).toBe(false);
+  });
+
+  it("R-PLANS-19 refuses a card write while the board is cut over", async () => {
+    const { k, git } = gated("k1-switching");
+    await create(k, { area: "studio", title: "Before the cutover" }, cook);
+    bind(k, "switching");
+    const before = tracked(k, git);
+    await expect(change(k, "PS-1", { do: "priority", priority: "P1" }, ben)).rejects.toMatchObject({ code: "cutover" });
+    await expect(create(k, { area: "studio", title: "After" }, ben)).rejects.toMatchObject({ code: "cutover" });
+    expect(tracked(k, git)).toEqual(before);
+  });
+
+  it("R-PLANS-20 a card write waits for the cutover's fence, then refuses", async () => {
+    const { k, git } = gated("k1-fence");
+    await create(k, { area: "studio", title: "Before the fence" }, cook);
+    const before = tracked(k, git);
+    await fence(k, "switching");
+    await expect(change(k, "PS-1", { do: "priority", priority: "P1" }, ben)).rejects.toMatchObject({ code: "cutover" });
+    expect(tracked(k, git)).toEqual(before);
+  });
+
+  it("a pending binding leaves card writes as they were", async () => {
+    const { k } = gated("k1-pending");
+    bind(k, "pending");
+    const { id } = await create(k, { area: "studio", title: "Still writes" }, cook);
+    expect((await change(k, id, { do: "log", text: "still here" }, cook)).log.at(-1)?.text).toBe("still here");
   });
 });

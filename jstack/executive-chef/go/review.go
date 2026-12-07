@@ -164,10 +164,13 @@ func integrationReview(root string, a integrationArgs, s stationInfo, head, trai
 	for _, flag := range []struct {
 		set  bool
 		name string
-	}{{a.keepOpen, "keep-open"}, {a.noRebuild, "no-rebuild"}, {a.noPush, "no-push"}} {
+	}{{a.keepOpen, "keep-open"}, {a.noRebuild, "no-rebuild"}} {
 		if flag.set {
 			retry += " --" + flag.name
 		}
+	}
+	if a.push != "" {
+		retry += " --push " + q(a.push)
 	}
 	if a.tell != "" {
 		retry += " --tell " + q(a.tell)

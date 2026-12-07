@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { bind, fence } from "../dashboard/core/cards/binding.testkit.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ORDERS = path.join(HERE, "orders.ts");
@@ -133,4 +134,25 @@ test("new refuses what only a human does, and input it cannot use, writing nothi
 test("ORDERS-1 new --help prints the usage and makes no card, whatever is on stdin", () => {
   const p = spawnSync(process.execPath, ["--no-install", "--no-env-file", ORDERS, "new", "--kitchen", K, "--help"], { input: "title: X\narea: studio\nowner: Ben\n", encoding: "utf8" });
   assert.deepEqual([p.status, p.stdout.split("\n")[0], fs.existsSync(path.join(K, ".plans/studio/cards"))], [0, "bun --no-install --no-env-file orders.ts <verb> [--kitchen DIR] [--json]", false]);
+});
+
+test("R-JSTK-18 new is refused in a bound kitchen before any write, naming the display and Chiperus's tools", () => {
+  spawnSync("git", ["-C", K, "init", "-q"]);
+  for (const [state, code, says] of [["live", "bound", /kitchen display and from Chiperus through its tools, from jstack level 1/], ["switching", "cutover", /being cut over/]] as const) {
+    bind(K, state);
+    const env = run(["new"], "title: Ship it\narea: studio\nowner: Ben\n");
+    assert.deepEqual([env.exit, env.errors[0]?.code], [3, code]);
+    assert.match(env.errors[0]!.message, says);
+    assert.equal(fs.existsSync(path.join(K, ".plans/studio/cards")), false);
+  }
+  bind(K, "pending");
+  assert.equal(run(["new"], "title: Ship it\narea: studio\nowner: Ben\n").exit, 0);
+});
+
+test("R-PLANS-20 new waits for the cutover's fence, then refuses", async () => {
+  spawnSync("git", ["-C", K, "init", "-q"]);
+  await fence(K, "switching");
+  const env = run(["new"], "title: Ship it\narea: studio\nowner: Ben\n");
+  assert.deepEqual([env.exit, env.errors[0]?.code], [3, "cutover"]);
+  assert.equal(fs.existsSync(path.join(K, ".plans/studio/cards")), false);
 });

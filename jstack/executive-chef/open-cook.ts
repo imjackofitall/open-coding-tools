@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { isMain, managedJstack, ownerJstack } from "../cli/entry.ts";
-import { station } from "../cli/jstack.ts";
+import { bindingLibrary, station } from "../cli/jstack.ts";
 import { q } from "../cli/quote.ts";
 import { leaseName } from "../cli/station-lock.ts";
 import { areaFrame, areaName, type Call, groupId, guard, keep, list, NodetermError, nextSlot, nodeId, nodeterm, ours, record, recorded, type Run, SHIM, tidy } from "./canvas.ts";
@@ -474,6 +474,14 @@ export function planManagedGate(root: string, station: string, source: string) {
 
 async function run({ slice, card, serves, brief, check, area, title, order, holder, cost, keepOpen, dryRun }: Args): Promise<number> {
   const root = mainRoot(process.cwd());
+  // A bound kitchen's cooks come through the managed launch, so nothing below runs there.
+  try {
+    bindingLibrary().refuseBound(root, "open-cook.ts", "Use the managed launch, park, resume and reconcile, from jstack level 2.");
+  } catch (e) {
+    const { code } = e as { code?: string };
+    console.error(`open-cook: ${code}: ${(e as Error).message}`);
+    return 3;
+  }
   if (cost !== undefined) throw new Error("set the spending limit in the owner-approved runner image, not the launch command");
   for (const f of [brief, check]) {
     const file = path.resolve(root, f);

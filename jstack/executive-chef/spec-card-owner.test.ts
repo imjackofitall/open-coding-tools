@@ -8,6 +8,7 @@ import test, { type TestContext } from "node:test";
 import { newSeed, publicOf, signOwner, writeOwnerPublic } from "../dashboard/core/cards/proof.ts";
 import { admit, admitManaged, managedProject, prepareSpecCard } from "./spec-card-admission.ts";
 import { approveSpecCard } from "./spec-card-owner.ts";
+import { bind } from "../dashboard/core/cards/binding.testkit.ts";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
@@ -99,6 +100,17 @@ test("cancellation and requirement changes cannot install signed approval record
     return sign(prepared);
   }), /digest|preview|stale|changed/i);
   assert.equal(changedDuringSigning, true);
+  assert.deepEqual(records.map(file => fs.existsSync(file)), [false, false]);
+});
+
+test("R-JSTK-18 approve writes no approval record in a bound kitchen and signs nothing, naming the chef's operations", t => {
+  const { request, records, sign } = fixture(t);
+  const preview = prepareSpecCard(request);
+  bind(request.code, "live");
+  let signed = false;
+  assert.throws(() => approveSpecCard(request, preview.digest, prepared => { signed = true; return sign(prepared); }), (e: { code?: string; message: string }) =>
+    e.code === "bound" && /jstack approve spec, sign the binding and its scope with jstack binding sign and jstack binding scope, and set protected destinations with jstack destinations set, from jstack level 1/.test(e.message));
+  assert.equal(signed, false);
   assert.deepEqual(records.map(file => fs.existsSync(file)), [false, false]);
 });
 

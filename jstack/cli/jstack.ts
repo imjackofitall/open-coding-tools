@@ -2,6 +2,7 @@
 // Native verbs run the installed jstack binary. This entry also hosts the named Bun commands.
 // CONTRACT.md holds each verb's arguments, envelope and exit codes.
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,6 +14,7 @@ import type { Card } from "../dashboard/core/cards/card.ts";
 import type * as RulesModule from "../dashboard/core/cards/rules.ts";
 import type { Action, Check } from "../dashboard/core/cards/rules.ts";
 import type * as StoreModule from "../dashboard/core/cards/store.ts";
+import type * as BindingModule from "../dashboard/core/cards/binding.ts";
 import { finishedCookNodes, NodetermError, nodeterm, tidy } from "../executive-chef/canvas.ts";
 import { LANES, landings, launchCard, mainRoot, ORCH, passes } from "../executive-chef/kitchen.ts";
 import { lineCheck, table } from "../executive-chef/line-check.ts";
@@ -94,6 +96,16 @@ async function cardLibrary(): Promise<Lib> {
     if (!(e instanceof Error && "code" in e && e.code === "ERR_MODULE_NOT_FOUND")) throw e;
     throw new CardError("no-card-library", `the card library cannot load: ${e.message.split("\n")[0]}`, `npm --prefix ${q(dash)} install`);
   }
+}
+
+// The station verbs and open-cook are synchronous at their check, so they load the binding rules with require from
+// wherever cardLibrary looks.
+let bindingLib: typeof BindingModule | undefined;
+export function bindingLibrary(): typeof BindingModule {
+  const top = path.dirname(path.dirname(HERE));
+  const dash = [path.join(top, "dashboard"), path.join(path.dirname(top), "dashboard")].find((d) => isFile(path.join(d, "core", "cards", "binding.ts")));
+  if (!dash) throw new StationError(COULD_NOT_RUN, "no-card-library", `no dashboard/core/cards/ beside ${top}`, `${SELF} sync --from <jstack dir> --to <kitchen dir>`);
+  return (bindingLib ??= createRequire(import.meta.url)(path.join(dash, "core", "cards", "binding.ts")));
 }
 
 const summary = (c: Card, rel: string) => ({
@@ -794,6 +806,16 @@ export function station(verb: string, a: StationArgs, fence: LegacyLandingFence 
     const root = repoRoot(cwd);
     sources.push({ source: `git -C ${root} worktree list`, readAt: now() });
     if (verb === "list") return envelope(name, DONE, { stations: stationsOf(root).filter((s) => !a.slice || s.slice === a.slice).map((s) => describe(root, s)) }, [], sources);
+    // A bound kitchen's stations are the managed launch's, so the older verbs stop before any effect.
+    try {
+      bindingLibrary().refuseBound(root, name, verb === "land"
+        ? "Use land, from jstack level 3; a bound kitchen lands nothing before level 3."
+        : "Use the managed launch, park, resume and reconcile, from jstack level 2, where a cook checks its lease over its card channel.");
+    } catch (e) {
+      const { code } = e as { code?: string };
+      if (!code || e instanceof StationError) throw e;
+      throw new StationError(REFUSED, code, (e as Error).message, verb === "land" ? "land from jstack level 3" : "launch through the managed launch from jstack level 2");
+    }
 
     const slice = a.slice ?? stationHere(root, cwd);
     if (!stationName.test(slice))
