@@ -295,6 +295,9 @@ test("managed publication requires current approval and resumes the scoped menu 
     { kind: "plans", root: plans, common, device: String(identity.dev), inode: String(identity.ino), ref },
   ] }), { mode: 0o600 });
   registerPlans();
+  // The fixture's plans commit came before the writer, so the writer records it as its own tip.
+  const recorded = spawnSync(launcher, ["__fixture-writer-tip", plans, ref], { env: gitEnv, encoding: "utf8", timeout: 10_000 });
+  assert.equal(recorded.status, 0, recorded.stderr);
   const outcome = "The public outline names its next section.";
   function requirementText(body: string) {
     writeFileSync(path.join(code, spec), `# Fixture\n\n## Outline\nRequirement: ${requirement}\n\n${body}\n`);
@@ -451,4 +454,14 @@ test("managed publication requires current approval and resumes the scoped menu 
   approvals(["publish"], true);
   refused(/no longer covers this pinned requirement/);
   assert.equal(git(plans, "rev-parse", "HEAD"), reused);
+
+  // A commit the writer did not make: publication is refused by name and writes nothing, as a trail row is.
+  requirementText(outcome);
+  approvals(["publish"], true);
+  writeFileSync(path.join(area("beta"), "README.md"), "---\ntitle: beta\nprefix: FIX\n---\nEdited outside the writer.\n");
+  git(plans, "add", ".plans");
+  git(plans, "commit", "-qm", "A direct commit");
+  const foreign = git(plans, "rev-parse", "HEAD");
+  refused(new RegExp(`did not make: ${foreign}`), { ...proposal, menu: "PUB004" });
+  assert.equal(git(plans, "rev-parse", "HEAD"), foreign);
 });
