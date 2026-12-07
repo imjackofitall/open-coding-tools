@@ -58,7 +58,7 @@ test("DASH-53 reads [paths.shared] from a whole kitchen.config and fails one it 
 
   // The sample kitchen's file, from disk; a folder with none says it is missing.
   const fixtures = path.join(import.meta.dirname, "../fixtures/kitchen");
-  expect(readShared(fixtures)).toMatchObject({ ok: true, value: { trail: "work/trail", faults: "work/faults.tsv" } });
+  expect(readShared(fixtures)).toMatchObject({ ok: true, value: { trail: ".plans/trail", faults: ".plans/faults.tsv" } });
   expect(readShared(path.join(fixtures, "work"))).toEqual({ ok: false, file: "kitchen.config", why: "missing" });
 });
 

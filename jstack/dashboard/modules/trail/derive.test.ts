@@ -21,8 +21,8 @@ test("TRAILS-1 shows every row grouped by order, newest first, and names a file 
   expect(s.problems).toEqual([]);
   // second-order's newest row is a day after sample-order's.
   expect(s.orders.map((o) => [o.order, o.file])).toEqual([
-    ["second-order", "work/trail/second-order.tsv"],
-    ["sample-order", "work/trail/sample-order.tsv"],
+    ["second-order", ".plans/trail/second-order.tsv"],
+    ["sample-order", ".plans/trail/sample-order.tsv"],
   ]);
   // Newest first; the two rows at 11:30 put the later line first.
   expect(s.orders[1]!.rows.map((r) => [r.line, r.result])).toEqual([[5, "PASS"], [4, "ISSUES"], [3, "PASS"], [2, "done"]]);
@@ -72,7 +72,7 @@ test("TRAILS-4 an order blocked at its newest decision waits on the chef", () =>
 test("TRAILS-2 a trail it cannot read shows as missing, naming the file", () => {
   const missing = (paths: Read<SharedPaths>) => trail(paths).module.derive({});
   expect(missing({ ok: false, file: "kitchen.config", why: "missing" })).toEqual({ ok: false, pending: false, file: "kitchen.config", why: "missing" });
-  expect(missing(shared({ faults: "work/faults.tsv" }))).toMatchObject({ file: "kitchen.config", why: "names no trail folder in [paths.shared]" });
+  expect(missing(shared({ faults: ".plans/faults.tsv" }))).toMatchObject({ file: "kitchen.config", why: "names no trail folder in [paths.shared]" });
   for (const bad of ["../elsewhere", "/tmp/trail", "-delete"]) {
     expect(trail(shared({ trail: bad })).commands).toEqual({});
     expect(missing(shared({ trail: bad }))).toMatchObject({ ok: false, why: `[paths.shared] trail must be a folder inside the repo, not "${bad}"` });

@@ -55,7 +55,7 @@ test("Board expands the selected card's look evidence without leaving the card",
   const card = page.getByRole("dialog", { name: "Task 1" });
   await expect(card.getByRole("heading", { name: "Done when" })).toBeVisible();
   await expect(card.getByText("0 of 1 checks passed")).toBeVisible();
-  const evidence = card.getByText("work/faults.tsv", { exact: true });
+  const evidence = card.getByText(".plans/faults.tsv", { exact: true });
   await expect(evidence).toBeHidden();
   await card.getByText("The same check", { exact: true }).click();
   await expect(evidence).toBeVisible();
@@ -197,7 +197,7 @@ test("Verify distinguishes a reported pass from an independent verdict without a
   await expect(records.getByText("The same check", { exact: true })).toBeVisible();
   await expect(records.getByText("No verdict recorded", { exact: true })).toBeVisible();
   await expect(records.getByText(/Reported pass by cook-1/)).toBeVisible();
-  await expect(records.getByText("work/faults.tsv", { exact: true })).toBeVisible();
+  await expect(records.getByText(".plans/faults.tsv", { exact: true })).toBeVisible();
   await expect(records.getByRole("link", { name: "Open card X-1" })).toHaveAttribute("href", "#board/X-1");
   await expect(page.getByRole("button", { name: /^(Pass|Fail)(?: |$)/ })).toHaveCount(0);
 });

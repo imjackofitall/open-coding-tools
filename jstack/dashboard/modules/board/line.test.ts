@@ -133,9 +133,9 @@ test("BOARD-3 one plate per slice: its verdict file, else its newest lane row, t
   const plates = sampleLine().plates;
   if (!plates.ok) throw new Error(plates.why);
   expect(plates.value.map((p) => [p.slice, p.verdict, p.commit, p.from])).toEqual([
-    ["S3", "BLOCKED", null, "work/trail/second-order.tsv:3"],
+    ["S3", "BLOCKED", null, ".plans/trail/second-order.tsv:3"],
     ["S2", "PASS", "3f2a1c9", "work/lanes/S2/verdict.md"],
-    ["S1", "PASS", null, "work/trail/sample-order.tsv:3"],
+    ["S1", "PASS", null, ".plans/trail/sample-order.tsv:3"],
   ]);
 });
 

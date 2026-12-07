@@ -13,7 +13,7 @@ const put = (rel: string, lines: string[]) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, lines.join("\n") + "\n");
 };
-put("kitchen.config", ["[paths.shared]", 'trail = "work/trail"', 'faults = "work/faults.tsv"', 'todos = "work/todos"']);
+put("kitchen.config", ["[paths.shared]", 'trail = ".plans/trail"', 'faults = ".plans/faults.tsv"', 'todos = "work/todos"']);
 const menu = [
   "---", "key: MEX001", "title: Share patches as files", "status: Approved",
   "approvals: { description: true, implementation: true }", "---", "",
@@ -33,7 +33,7 @@ put("work/todos/coordinator.json", [
   }),
 ]);
 // Wave 1 four days ago with two chef corrections, wave 2 two days ago with one.
-put("work/trail/order.tsv", [
+put(".plans/trail/order.tsv", [
   "ts\tphase\tdecision\twhy\tevidence\tresult\tslice",
   `${ts(4)}\tplan\tone slice, X1\tF1 and F2 corrected the plan\tplans/order.md\tdone\t`,
   `${ts(4, 14)}\tintegrate\tlanded\t\t\tdone\tX1`,
@@ -43,7 +43,7 @@ put("work/trail/order.tsv", [
   `${ts(2, 7)}\tintegrate\tlanded\t\t\tdone\tX3`,
   `${ts(2, 8)}\topen\tTry the task again\t\t\tdone\tX3`,
 ]);
-put("work/faults.tsv", [
+put(".plans/faults.tsv", [
   "id\tdate\tsource\tcause\tstation\tfault\tchange",
   ...["F1", "F2", "F3"].map((id) => `${id}\t2026-11-01\tchef\tguessed-the-chef\tX1\tguessed what the chef meant\t`),
 ]);
@@ -63,7 +63,7 @@ for (const [n, ready, updated] of [[1, ts(4, 2), ts(4, 14)], [2, ts(2, 1), ts(2,
     log: [{ at: ready, by: "Ben", text: "moved to ready" }],
     acceptance: n === 3 ? [] : [{
       id: "a1", text: "The same check", how: "look", command: null, verified: null,
-      claim: { at: updated, by: "cook-1", result: "pass", evidence: "work/faults.tsv", note: null },
+      claim: { at: updated, by: "cook-1", result: "pass", evidence: ".plans/faults.tsv", note: null },
     }],
   })]);
 }

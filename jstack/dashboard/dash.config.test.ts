@@ -21,9 +21,9 @@ const put = (rel: string, lines: string[]) => {
 
 test("DASH-54 this repo's display reads this repo's trail and faults and never says sample", async () => {
   // Folders and an order file no code names: the display finds them only through kitchen.config.
-  put("kitchen.config", ["[paths.shared]", 'trail = "records/decisions"', 'faults = "records/fault-log.tsv"']);
-  put("records/decisions/any-order-name.tsv", ["ts\tphase\tdecision\twhy\tevidence\tresult\tslice", "2026-11-01T10:00:00+00:00\tlane\tships the page\tits check passed\tchecks/X1.sh exit 0\tPASS\tX1"]);
-  put("records/fault-log.tsv", ["id\tdate\tsource\tcause\tstation\tfault\tchange", "F1\t2026-11-01\tlane\tskipped-check\tX1\ta check was skipped\t"]);
+  put("kitchen.config", ["[paths.shared]", 'trail = ".plans/decisions"', 'faults = ".plans/fault-log.tsv"']);
+  put(".plans/decisions/any-order-name.tsv", ["ts\tphase\tdecision\twhy\tevidence\tresult\tslice", "2026-11-01T10:00:00+00:00\tlane\tships the page\tits check passed\tchecks/X1.sh exit 0\tPASS\tX1"]);
+  put(".plans/fault-log.tsv", ["id\tdate\tsource\tcause\tstation\tfault\tchange", "F1\t2026-11-01\tlane\tskipped-check\tX1\ta check was skipped\t"]);
   vi.stubEnv("NEXT_PUBLIC_DASH_SAMPLE", undefined);
   vi.stubEnv("DASH_ROOT", root);
   // Imported here, not statically: the config reads DASH_ROOT and kitchen.config as it loads.
@@ -38,11 +38,11 @@ test("DASH-54 this repo's display reads this repo's trail and faults and never s
     return { done: true, code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr, at: 1 };
   };
   const trail = byId.get("trail")!.derive({ trail: run(commands.trail!.argv), cards: run(commands.cards!.argv) });
-  expect(trail).toMatchObject({ ok: true, dir: "records/decisions", problems: [] });
+  expect(trail).toMatchObject({ ok: true, dir: ".plans/decisions", problems: [] });
   expect(trail.orders).toMatchObject([{ order: "any-order-name", rows: [{ decision: "ships the page", result: "PASS", slice: "X1" }] }]);
   const log = byId.get("faults")!.sources.log as { path: string };
   const faults = byId.get("faults")!.derive({ log: readText(root, log.path) });
-  expect(faults).toMatchObject({ ok: true, file: "records/fault-log.tsv" });
+  expect(faults).toMatchObject({ ok: true, file: ".plans/fault-log.tsv" });
   expect(faults.causes.length).toBe(1);
 
   for (const [m, s] of [[byId.get("trail")!, trail], [byId.get("faults")!, faults]] as const) {

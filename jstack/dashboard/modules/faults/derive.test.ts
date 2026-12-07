@@ -15,7 +15,7 @@ const log = (...rows: string[]) => ({ ok: true as const, file: "f.tsv", value: [
 
 test("FAULTS-1 groups faults by cause with each cause's count and change, open causes first", () => {
   const mod = faults(readShared(root));
-  const s = mod.derive({ log: readText(root, "work/faults.tsv") });
+  const s = mod.derive({ log: readText(root, ".plans/faults.tsv") });
   if (!s.ok) throw new Error(s.why);
   const change = "every lane runs on a clean worktree of main (test.sh --at)";
   // The cause no change has removed comes first; then by count.
@@ -58,7 +58,7 @@ test("a quoted fault reads as written", () => {
 test("FAULTS-2 a fault log it cannot read shows as missing, naming the file", () => {
   const at = (paths: Read<SharedPaths>, source?: Read<string>) => faults(paths).derive(source ? { log: source } : {});
   expect(at({ ok: false, file: "kitchen.config", why: "missing" })).toEqual({ ok: false, file: "kitchen.config", why: "missing" });
-  expect(at(shared({ trail: "work/trail" }))).toEqual({ ok: false, file: "kitchen.config", why: "names no fault log in [paths.shared] (faults)" });
+  expect(at(shared({ trail: ".plans/trail" }))).toEqual({ ok: false, file: "kitchen.config", why: "names no fault log in [paths.shared] (faults)" });
   for (const bad of ["../faults.tsv", "/etc/faults.tsv"]) {
     expect(faults(shared({ faults: bad })).sources).toEqual({});
     expect(at(shared({ faults: bad }))).toMatchObject({ why: `[paths.shared] faults must be a file inside the repo, not "${bad}"` });
@@ -66,9 +66,9 @@ test("FAULTS-2 a fault log it cannot read shows as missing, naming the file", ()
   const gone = at(shared({ faults: "work/none.tsv" }), readText(root, "work/none.tsv"));
   expect(gone).toEqual({ ok: false, file: "work/none.tsv", why: "missing" });
   expect(faults(shared({ faults: "x" })).badge?.(gone)).toBe("missing");
-  expect(read({ ok: true, file: "work/trail/sample-order.tsv", value: "ts\tphase\n" })).toEqual({
+  expect(read({ ok: true, file: ".plans/trail/sample-order.tsv", value: "ts\tphase\n" })).toEqual({
     ok: false,
-    file: "work/trail/sample-order.tsv",
+    file: ".plans/trail/sample-order.tsv",
     why: "has no fault log header (id, date, source, cause, station, fault, change)",
   });
 });
@@ -97,13 +97,13 @@ test("FAULTS-4 a kitchen's fault log is checked against every trail row, both fo
   const off = (id: string, cause: string) => `${id}: cause "${cause}" is not one of ${Object.keys(CAUSES).join(", ")}`;
   const unnamed = (id: string) => `${id}: no trail row names it`;
   expect(check(s, trail).map((p) => `${p.file} ${p.why}`)).toEqual([
-    `work/faults.tsv:2 ${off("F1", "verified-in-dirty-checkout")}`,
-    `work/faults.tsv:2 ${unnamed("F1")}`,
-    `work/faults.tsv:3 ${unnamed("F2")}`,
-    `work/faults.tsv:4 ${off("F3", "verified-in-dirty-checkout")}`,
-    `work/faults.tsv:4 ${unnamed("F3")}`,
-    `work/faults.tsv:5 ${unnamed("F4")}`,
-    `work/faults.tsv:6 ${off("F5", "gated-command-stalls-cook")}`,
-    `work/faults.tsv:6 ${unnamed("F5")}`,
+    `.plans/faults.tsv:2 ${off("F1", "verified-in-dirty-checkout")}`,
+    `.plans/faults.tsv:2 ${unnamed("F1")}`,
+    `.plans/faults.tsv:3 ${unnamed("F2")}`,
+    `.plans/faults.tsv:4 ${off("F3", "verified-in-dirty-checkout")}`,
+    `.plans/faults.tsv:4 ${unnamed("F3")}`,
+    `.plans/faults.tsv:5 ${unnamed("F4")}`,
+    `.plans/faults.tsv:6 ${off("F5", "gated-command-stalls-cook")}`,
+    `.plans/faults.tsv:6 ${unnamed("F5")}`,
   ]);
 });

@@ -46,7 +46,7 @@ before the slice column has the header without `slice`, and its older rows six f
 
 ```toml
 [paths.shared]
-trail = "work/trail"
+trail = ".plans/trail"
 ```
 
 `dash.config.ts`, with `"trail"` in the config's `modules`:
@@ -67,5 +67,5 @@ the second argument to `trail`.
 
 ## Sample
 
-The sample kitchen's records are `fixtures/kitchen/work/trail/`: two made-up orders with every result. The
+The sample kitchen's records are `fixtures/kitchen/.plans/trail/`: two made-up orders with every result. The
 tests read them through the module's own command.

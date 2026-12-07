@@ -4,7 +4,7 @@
 // same, and `verify`, `trail` and `faults` after them. Its data is beside this file:
 // `leases/` and `stations/` for cooks and agents, `.plans/<area>/cards/` for board and verify, `work/lanes/`
 // for the board's lane verdicts, `work/slices/` for the briefs that name its cooks and plates in words, and
-// `kitchen.config`, whose [paths.shared] names `work/trail/`, `work/faults.tsv`
+// `kitchen.config`, whose [paths.shared] names `.plans/trail/`, `.plans/faults.tsv`
 // and `work/todos/` for trail, faults, agents and the board's cooks. git and dora read the repo this folder is in.
 // open-coding-tools' own dash.config.ts shows this kitchen when NEXT_PUBLIC_DASH_SAMPLE is 1; a kitchen's own
 // dash.config.ts is shaped the same way.
@@ -67,8 +67,8 @@ const others = [
   delivery.module,
   sample(health.module, "This lease is made up, read from fixtures/kitchen/leases/, to show a stuck agent as a kitchen sees one."),
   sample(checks.module, "These checks are made up, read from fixtures/kitchen/.plans/. Changes here write to those files."),
-  sample(decisions.module, "These decisions are made up, read from fixtures/kitchen/work/trail/. They are not this repo's trail."),
-  sample(faults(shared), "These faults are made up, read from fixtures/kitchen/work/faults.tsv. They are not this repo's fault log."),
+  sample(decisions.module, "These decisions are made up, read from fixtures/kitchen/.plans/trail/. They are not this repo's trail."),
+  sample(faults(shared), "These faults are made up, read from fixtures/kitchen/.plans/faults.tsv. They are not this repo's fault log."),
 ];
 
 export const modules = [firstScreen, overview(others), ...others.slice(1)];

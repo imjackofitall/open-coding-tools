@@ -44,7 +44,7 @@ kitchen change removes the cause.
 
 ```toml
 [paths.shared]
-faults = "work/faults.tsv"
+faults = ".plans/faults.tsv"
 ```
 
 `dash.config.ts`, with `"faults"` in the config's `modules`:
@@ -61,5 +61,5 @@ export const modules = [faults(shared) /* , ... */];
 
 ## Sample
 
-The sample kitchen's log is `fixtures/kitchen/work/faults.tsv`: three made-up causes, one not yet removed.
+The sample kitchen's log is `fixtures/kitchen/.plans/faults.tsv`: three made-up causes, one not yet removed.
 The tests read it from disk as the sampler does.
