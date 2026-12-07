@@ -45,7 +45,7 @@ She starts with the landed diff and its direct callers. She judges them against 
 
 ## From a finding to ==work==
 
-Every finding names its category, its impact, its smallest correction, the cards or fault rows it came from, and its evidence. Evidence is a line at the pinned commit, or an event, trail row or fault row, with what it shows. Where a finding goes depends on what it breaks.
+Every finding names its category, its impact, its smallest correction, the cards or fault rows it came from, and its evidence. Evidence is a line at the pinned commit, or an event, trail row or fault row. Each piece of evidence says what it shows. Where a finding goes depends on what it breaks.
 
 | The finding breaks | It becomes |
 |---|---|
@@ -65,7 +65,7 @@ Nothing is fixed one fault at a time, because a fix for each fault hides the cau
 3. a hook or a script
 4. a line in a skill
 
-A person reading the diff is not a rung. A correction the chef gives twice is filed as a change to the kitchen. It is never kept in a coding agent's memory files. A change to something jstack ships is filed as a proposal for the chef. That change lands in jstack first, so every kitchen gets it. With each fault review, jstack lists a sample of recent landings for the chef to look at closely.
+A person reading the diff is not on this list. A correction the chef gives twice is filed as a change to the kitchen. It is never kept in a coding agent's memory files. A change to something jstack ships is filed as a proposal for the chef. That change lands in jstack first, so every kitchen gets it. With each fault review, jstack lists a sample of recent landings for the chef to look at closely.
 
 ## Build ==levels==
 
@@ -73,7 +73,7 @@ Detective Chip is built in levels. Each level works on its own and is built on t
 
 | Level | What works | Needs | Requirements |
 |---|---|---|---|
-| 1. She investigates | The chef starts her in a read-only station at a pinned landing. She reads and measures, and hands in a report. jstack checks the report against that commit and accepts or refuses it whole. | jstack level 3's investigator launch and report check, and Chipolata's managed launch. | [R-DC-1](architecture.md#r-dc-1), [R-DC-2](architecture.md#r-dc-2), [R-DC-9](architecture.md#r-dc-9), [R-DCAPI-1](api-contract.md#r-dcapi-1), [R-DCAPI-2](api-contract.md#r-dcapi-2), [R-DCAPI-3](api-contract.md#r-dcapi-3), [R-DCAPI-4](api-contract.md#r-dcapi-4), [R-JSTK-9](../jstack/api-contract.md#r-jstk-9) |
+| 1. She investigates | The chef starts her in a read-only station at a pinned landing. She reads and measures, and hands in a report. jstack checks the report against that commit and accepts or refuses it whole. | jstack level 4's investigator launch and report check, and Chipolata's managed launch. | [R-DC-1](architecture.md#r-dc-1), [R-DC-2](architecture.md#r-dc-2), [R-DC-9](architecture.md#r-dc-9), [R-DCAPI-1](api-contract.md#r-dcapi-1), [R-DCAPI-2](api-contract.md#r-dcapi-2), [R-DCAPI-3](api-contract.md#r-dcapi-3), [R-DCAPI-4](api-contract.md#r-dcapi-4), [R-JSTK-9](../jstack/later-levels.md#r-jstk-9) |
 | 2. Her findings become work | jstack files covered findings as Ideas and the rest as proposals, each once. Her pane shows where each went. The chef adopts or dismisses proposals. Today's `detective-chip.ts`, both `draft` and `publish`, is deleted. In the same level, the shipped skill and its tests move to the new route. The skill asks for a whole investigation with `jstack detective feature MENU`. There is no path for a report prepared elsewhere. The board and the evidence menus stay where they are in the plans, and the Plans writer files into them. | The Plans writer, the approvals and Craft rules to check against, and Chiperus's `/adopt` and `/dismiss` commands. | [R-DC-3](architecture.md#r-dc-3), [R-DC-4](architecture.md#r-dc-4), [R-DC-5](architecture.md#r-dc-5), [R-DC-11](architecture.md#r-dc-11), [R-DC-14](architecture.md#r-dc-14), [R-DC-15](architecture.md#r-dc-15), [R-DC-16](architecture.md#r-dc-16), [R-DCDISP-1](display.md#r-dcdisp-1) |
 | 3. She reviews faults | jstack writes fault rows from events and from `/fault`. She gives each row its cause, groups the rows and files kitchen changes. The fault-review playbook and the executive chef skill's dispatch of it are deleted in the same level. So is the red-main playbook's line that says to log a fault, since jstack writes that row. | jstack level 4's fault rows, Chiperus level 3's gate, verdict and hand-in events, and its `/fault` command. | [R-DC-6](architecture.md#r-dc-6), [R-DC-7](architecture.md#r-dc-7), [R-DC-10](architecture.md#r-dc-10), [R-DC-12](architecture.md#r-dc-12), [R-DC-13](architecture.md#r-dc-13) |
-| 4. Chiperus sends her | Chiperus asks for her through `send_detective` when a marked menu is finished, and when a fault review falls due on the kitchen's schedule. | Chiperus's `send_detective`, which arrives at its level 3, and its level 4, which publishes menus marked `investigate`. Fault reviews also need jstack level 4. | [R-DC-8](architecture.md#r-dc-8) |
+| 4. Chiperus sends her | Chiperus asks for her through `send_detective` when a marked menu is finished, and when a fault review falls due on the kitchen's schedule. | Chiperus's level 4, which brings `send_detective` and publishes menus marked `investigate`. Both need jstack level 4. | [R-DC-8](architecture.md#r-dc-8) |

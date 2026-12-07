@@ -106,7 +106,7 @@ Every route resolves a kitchen the same way, before it reads or writes anything:
 
 Any failure refuses the route with the reason, and nothing is read or written. A route that writes repeats steps 3 to 6 under the plans lock, just before it commits.
 
-A binding is pending, switching or live, as [the cutover](#cutover-from-today-s-board) sets out. Only a live binding makes the kitchen bound. A switching binding also stops every route from writing the old source, because every route makes this one check.
+A binding is pending, switching, live or revoked, as [the cutover](#cutover-from-today-s-board) sets out. Only a live binding makes the kitchen bound. A switching binding also stops every route from writing the old source, because every route makes this one check. A revoked binding refuses every route but the chef's reads. A planning-only binding reads and writes the plans, and admits no managed work.
 
 No route finds the plans any other way. To decide which plans to read or write, a route never uses the working directory, `--kitchen`, `DASH_ROOT`, the display's selected board, an environment variable, a station's files or a symbolic link. A cook's own card verbs find the kitchen through its allocation, below.
 
@@ -132,14 +132,15 @@ Every route reads the plans from the tip of the plans branch, through Git's obje
 
 A call is a list of typed mutations. Each mutation does one of these: creates a record, changes named fields of one record, adds a trail or fault row, moves a card's lane, or archives or restores a card. A mutation that changes an existing record names the version of it the caller read. That version is the record's blob at the tip the caller read.
 
-Under the plans lock, the writer reads the tip. It checks that every named version is still the current one, and applies the mutations. Then it checks every record the call leaves, whole, against its rules. For a card, these rules are:
+Under the plans lock, the writer reads the tip. It checks that every named version is still the current one, and applies the mutations. Then it checks every record the call changes, whole, against its record rules. For a card, these are:
 
-- its lane's rules and its admission rules
-- every check names an entry in the check list
-- every owned path is inside the grant
-- the two rules below
+- its ID, its claims and its evidence are unchanged
+- any lane move is one its lane's rules allow
+- the second rule below
 
 Only then does the writer build the commit from the tip, without touching the plans checkout's index. It moves the branch to that commit in one compare-and-swap.
+
+A card's admission rules are checked when managed work is admitted, not on every write. There are four. Every check names an entry in the check list. Every owned path is inside the grant. The card's slice list holds the slice. The outcome approval allows it. [`open_cook`](api-contract.md#level-2-stations-and-cooks) checks them and records what it checked in the card's admission record. So a card the cutover imported is read and edited as it is. It is refused only when work would start on it.
 
 Each call is one commit on the plans branch. The commit holds every record that call writes and nothing else. These are each one commit: a `publish_cards` call with its menu, a filed report with its Ideas, proposals and fault rows, a cutover copy, and a single trail row. The commit message carries the call's subject, its `Plans-Operation` and `Plans-Namespace` trailers, and the actor.
 
@@ -147,7 +148,7 @@ A version that is no longer current refuses the whole call, naming the record, t
 
 Two rules hold for every card. Its ID, its claims and its evidence are never changed or removed by anyone. Its words, slices, checks and owned paths do not change while one of its slices has a live allocation.
 
-Undo is a new call. It names a commit. For each record that commit changed, the undo restores the version from before. As the version it read, it names the one that commit left. If any of those records has changed since, the undo is refused as a conflict. The undo writes a new commit, and history is never rewritten.
+From level 4, undo is a new call. It names a commit. For each record that commit changed, the undo restores the version from before. It names the version that commit left as the version it read. If any of those records has changed since, the undo is refused as a conflict. The undo writes a new commit, and history is never rewritten.
 
 Trail rows and fault rows are only ever added, each under its own key. A row whose key already exists is a replay or a conflict like any other. After a fault row is added, only its `cause`, `change` and `state` change. Only jstack's fault rows route changes them.
 
@@ -170,13 +171,13 @@ Each call is an operation, as in [every write](api-contract.md#every-write). Its
 
 The writer records the tip after each commit it makes. A tip it did not record means someone else moved the branch. That may be a direct commit, a reset or a push into the plans repository. Then the writer refuses every call with `foreign-commit`, naming each commit it did not make, and writes nothing. The chef either moves the branch back or runs `jstack plans adopt COMMIT`, signed with the chef's key. Adopting checks every record at that tip whole, as any call does. It then records that tip as the writer's tip.
 
-jstack's commit hook also refuses a direct `git commit` in a protected plans checkout, and names the writer. The hook saves the chef a mistake, but a hook can be skipped. The writer's own check is the guarantee.
+jstack's commit hook also refuses a direct `git commit` in a protected plans checkout, and names the writer. The hook catches a mistake early, but a hook can be skipped. The writer's own check is the guarantee.
 
 ### Who writes ==what==
 
 | Record | Written by |
 |---|---|
-| Card and menu | Chiperus, with `publish_cards`, `card_edit` and `admit`. The chef, signed, from the display. jstack, for card moves, verification results and Detective Chip's Ideas. A cook, for `claim`, `suggest` and `log` on its own allocation's card only. |
+| Card and menu | Chiperus, with `card_edit` from level 2, and `publish_cards`, `admit`, split, merge and undo from level 4. The chef, signed, from the display. jstack, for the card a launch takes at its confirmation, the move to Review after a landing, verification results and Detective Chip's Ideas. A cook, for `claim`, `suggest` and `log` on its own allocation's card only. |
 | Outcome approval | The chef, signed |
 | Proposal | jstack, from an accepted report. Its state changes only by the chef's signed `/adopt` or `/dismiss`. |
 | Report record | jstack, when it accepts a report |
@@ -213,7 +214,7 @@ items:
   - { id: R-PLANS-11, when: "a commit reaches the plans branch other than through the writer, with the commit hook or without it, and then a writer call arrives, and then the chef adopts that commit with a signed plans adopt", then: "the call is refused naming the foreign commit and writes nothing. After the adoption, which checks every record whole, the next call writes on top of it", status: planned }
   - { id: R-PLANS-12, when: "an actor writes a record the writer table does not list for it, a cook names a card other than its allocation's, or a call changes the words, slices, checks or owned paths of a card with a live allocation", then: "the writer refuses it and writes nothing", status: planned }
   - { id: R-PLANS-24, when: "Chiperus undoes one of its own card edits, and then undoes an edit whose card the chef has changed since", then: "the first writes a new commit restoring each record that edit changed. The second is refused as a conflict naming the card, and nothing is written", status: planned }
-  - { id: R-PLANS-25, when: "the plans checkout's files differ from the plans branch, through the chef's unsaved edit or a view left half updated by a crash, and the display, Chiperus and Chipwarden read the plans", then: "every one of them reads the records as the branch holds them", status: planned }
+  - { id: R-PLANS-25, when: "the plans checkout's files differ from the plans branch, through the chef's unsaved edit or a view left half updated by a crash, and each reader shipped at that level reads the plans. At level 1 these are the display, the CLI, and Chiperus's read_trail and kitchen_status. From level 2 they include read_board", then: "every one of them reads the records as the branch holds them", status: planned }
 ```
 
 ## Who can ==read== what
@@ -221,7 +222,7 @@ items:
 | Reader | What | How |
 |---|---|---|
 | The chef | Every namespace the chef's key bound | The plans checkout directly, and the CLI and display with the chef's key |
-| A cook, including a reviewing cook | Nothing in the plans, now or in history | jstack copies in what the cook needs at launch. That is the brief, the check, and for a reviewing cook the approved outcome text. [The trust boundary](architecture.md#the-trust-boundary) sets out what its station repository and sandbox hold. |
+| A cook, including a reviewing cook | Nothing in the plans. No tree its station repository holds names a `.plans/` path. | jstack copies in what the cook needs at launch. That is the brief, the check, and for a reviewing cook the approved outcome text. [The trust boundary](architecture.md#the-trust-boundary) sets out what its station repository and sandbox hold. |
 | [Chiperus](../chiperus/README.md) | Its own kitchen's namespace | Its tools, each one a route. From Chiperus's level 1, its file tools and confined shell refuse any path in the plans root. |
 | [Chipwarden](../chipwarden/README.md) | Menus, cards and trail of every kitchen in the kitchen index | Signed `kitchen_records` reads, resolved by each kitchen's binding |
 | [Detective Chip](../detective-chip/README.md) | Her investigation's snapshot only | `kitchen_records`, from the snapshot jstack took at one plans commit when the investigation started |
@@ -233,7 +234,7 @@ A read without the chef's proof, or a signed actor request the actor's grant doe
 ```requirements
 story: As the chef, I want only the readers I chose to see my plans, so that a cook can never read the plan it is working to and nothing leaks through a side door.
 items:
-  - { id: R-PLANS-13, when: "a managed cook and a command its check runs try to read the plans root, a plans file by its Git object ID from before the cutover, the main checkout's .git folder, the kitchen's records, the private review store, the owner account folder or another station", then: "every read fails, the station repository holds no object outside its allowed history, and its environment, descriptors, brief and Git config name no plans path, gitlink or credential", status: planned }
+  - { id: R-PLANS-13, when: "a managed cook and a command its check runs try to read the plans root, a Git object from before the cutover that is outside the station's minimal set, the main checkout's .git folder, the kitchen's records, the private review store, the owner account folder or another station", then: "every read fails, the station repository holds no object outside its minimal set, and its environment, descriptors, brief and Git config name no plans path, gitlink or credential", status: planned }
   - { id: R-PLANS-14, when: "Chiperus's file tools or confined shell name a path in the plans root, the main checkout's .git/jstack folder or a station", then: "the call is refused and nothing is read", status: planned }
   - { id: R-PLANS-15, when: "the kitchen display or the CLI reads a bound kitchen's plans without the chef's key, or with it", then: "without the key the read is refused and returns nothing. With the key the read returns that kitchen's namespace and nothing from any other", status: planned }
   - { id: R-PLANS-16, when: "the plans change after an investigation starts", then: "Detective Chip's kitchen_records returns the records as they stood in her snapshot", status: planned }
@@ -260,27 +261,29 @@ A kitchen with an in-repo board moves to the standalone layout once, when it is 
 ```mermaid
 flowchart LR
   accTitle: Cutover from an in-repo board
-  accDescr: jstack checks the old board, the chef signs the binding as pending, jstack copies the board into the namespace in one plans commit, then fences every old writer, checks the old board still matches the copy, and makes the binding live. A stop after the fence resumes the same switch.
-  Check["Check the old board"] --> Bind["Bind, pending"] --> Copy["Copy into the namespace"] --> Fence["Fence old writers"] --> Verify["Check the copy still matches"] --> Live["Make the binding live"]
+  accDescr: jstack checks the old board, the chef signs the binding as pending, jstack copies the board at one pinned source revision into the namespace in one plans commit, then fences every old writer and waits for those already writing to finish, checks the old board still matches the copy, and makes the binding live. A stop after the fence resumes the same switch.
+  Check["Check the old board"] --> Bind["Bind, pending"] --> Copy["Copy one pinned revision"] --> Fence["Fence and drain old writers"] --> Verify["Check the copy still matches"] --> Live["Make the binding live"]
 ```
 
-1. **Check.** jstack refuses in any of these cases: the old source has unsaved changes, a station holds a lease, the namespace already holds anything but its own earlier cutover, or `[paths.shared] todos` points under `.plans/`. Cooks' to-do lists are not records. So the chef first moves that setting into the code checkout, such as `.scratch/todos`. The old source stays writable.
-2. **Bind, pending.** The chef signs the binding. It is pending. No route treats the kitchen as bound, and the old source stays the board everyone reads and writes.
-3. **Copy.** jstack copies the old source at its current tip into the namespace in one Plans writer call. That is the only call a pending binding allows. The same call writes `cutover.json`. It holds the old source's Git identity and commit, and for each file its old path, blob and new path. The old source is the nested `.plans/` repository when there is one. Otherwise it is the files the code repository tracks under `.plans/`. For a nested repository, the snapshot is its tip. For a tracked board, the snapshot is the code commit the copy read, and its `.plans/` tree at that commit. Each file keeps its bytes, except files that move in the one-card pilot's shape. jstack rewrites their relative links to the new paths, and `cutover.json` marks each rewritten file. Ignored and untracked files are not copied. A rerun finds the call by its operation ID and writes nothing new.
-4. **Fence.** The chef signs the switch, and jstack records the binding as switching. From that record on, every jstack route that writes the old source refuses and names the cutover. That holds because every route finds the board through the one [kitchen identity](#kitchen-identity) check, which reads the binding's state. The old source stays readable.
-5. **Check the copy.** For a nested repository, its tip must still be the commit `cutover.json` names. For a tracked board, the chef stops tracking `.plans/` with an ordinary commit to the code repository. That commit leaves the files on disk. Every commit on the integration ref since the copied one, except that commit, must leave the `.plans/` tree as it was copied. The integration ref's tip must not track `.plans/`. If either check fails, the binding stays switching and the old writers stay fenced. The chef runs the copy again, which a switching binding also allows, and then the switch again.
-6. **Live.** In one record write, jstack makes the binding live and records the old source as retired with its Git identity and tip. It also records the first integration ref commit whose tree holds no `.plans/`. For a nested repository, that is the integration ref's first commit. Station repositories start their history there, as [the trust boundary](architecture.md#the-trust-boundary) sets out. The CLI and display both decide by the live binding, so they switch at the same moment.
+1. **Check.** jstack refuses when the old source has unsaved changes, a station holds a lease, the namespace already holds anything but its own earlier cutover, or `[paths.shared] todos` points under `.plans/`. Cooks' to-do lists are not records. So the chef first moves that setting into the code checkout, such as `.scratch/todos`. The old source stays writable.
+2. **Bind, pending.** The chef signs the binding with `jstack binding sign`. It is pending. No route treats the kitchen as bound, and the old source stays the board everyone reads and writes.
+3. **Copy.** jstack copies the old source at one exact source revision into the namespace, in one Plans writer call. That is the only call a pending binding allows. The request names the revision. The old source is the nested `.plans/` repository when there is one, and the revision must be its tip. Otherwise it is the files the code repository tracks under `.plans/`. The revision must then be a commit on the integration ref whose tree tracks `.plans/`. The copy reads `.plans/` in that commit's tree, never the working tree or a later tip. The same call writes `cutover.json`. It holds the old source's Git identity and the source revision. For each file it holds the old path, blob and new path. Each file keeps its bytes, except files that move in the one-card pilot's shape. jstack rewrites their relative links to the new paths, and `cutover.json` marks each rewritten file. The copy checks only that each card can be read and has its ID. It checks none of the admission rules. Ignored and untracked files are not copied. A rerun finds the call by its operation ID and writes nothing new.
+4. **Fence and drain.** The chef signs the switch. jstack takes the old source lock alone. Every jstack route that writes the old source holds that lock shared, from the moment it checks the binding until its commit is done. So taking it waits for every old writer already past its check to finish, and no new one can start. Under the lock, jstack records the binding as switching, then lets the lock go. From that record on, every old writer that checks the binding refuses and names the cutover. That holds because every route finds the board through the one [kitchen identity](#kitchen-identity) check, which reads the binding's state. The old source stays readable. The chef's own Git is not a jstack route, so the next step catches anything it wrote.
+5. **Check the copy.** For a nested repository, its tip must still be the source revision. For a tracked board, the chef stops tracking `.plans/` with an ordinary commit to the code repository. That commit leaves the files on disk. Every other commit on the integration ref after the source revision must leave the `.plans/` tree as it was at the source revision. The untracking commit must remove it whole. The integration ref's tip must not track `.plans/`. If either check fails, the binding stays switching and the old writers stay fenced. The chef copies again, which a switching binding also allows, naming a new source revision. For a nested repository that is its tip. For a tracked board it is the newest integration ref commit that still tracks `.plans/`. Once the untracking commit exists, that is its parent. A copy that names any other revision is refused. Then the chef runs the switch again.
+6. **Live.** In one record write, jstack makes the binding live, records the old source as retired with its Git identity and source revision, and writes the kitchen's first switch record, `off`. The CLI and display both decide by the live binding, so they switch at the same moment. At jstack level 1 only a binding marked `fixture` goes live. Any other is refused with code `level`, naming level 2. So a real kitchen is bound only once cooks can run through the broker.
 
 A stop before the fence leaves the binding pending, and the old source live and writable. The cutover can then run again. A stop at or after the fence leaves the binding switching, with the old writers fenced. The next run of the switch, or the next host call for that kitchen, resumes at the check of the copy. So no write to the old source can land between the check of the copy and the binding going live. The cutover never moves a code ref. The retired source stays readable, with every card proof as it was.
 
 What is carried over:
 
-- every card, with its ID, words, slices, checks, claims and log
+- every card, as it is, with its ID, words, slices, checks, claims and log
 - every menu
 - the trail
 - the fault log
 
 A namespace may be in the one-card pilot's shape, with `cards/` and `README.md` directly inside it. The cutover moves those two into an area named after the namespace. Signing keys are not copied. The plans checkout gets the chef's public key.
+
+Imported cards stay readable as they are. A card whose checks name no entry in the check list, or whose owned paths are outside the grant, is still read, shown and edited. It is refused only when managed work would start on it, and the refusal names each reason, as [one call](#one-call-one-commit) sets out. A card already in Doing or Review when jstack's level 2 ships is checked once, and one that fails stays unadmitted with its reasons, as [level 2](api-contract.md#level-2-stations-and-cooks) sets out.
 
 What is not carried over:
 
@@ -297,7 +300,7 @@ What is removed for a bound kitchen:
 | Resolving `[paths.shared]` against the code root | The [path rule](#where-paths-resolve) | 1 |
 | Writing an in-repo board, and the display reading one | The Plans writer and the display's signed reads | 1, when the kitchen is cut over |
 | The CLI's card writes, `station` verbs, `jstack launch`, `open-cook` and `station land` | The routes [every route that writes](api-contract.md#every-route-that-writes) names | 1 |
-| `integrate` | `land` | 3 |
+| `integrate` | Refused from level 1. `land` lands from level 3. | 1 |
 | The chef-operated one-card publish route, `spec-card-checkout.json`'s single spec, check and planning ref, `spec-card-outcome.json`, and menus at the plans root | `publish_cards`, the binding's integration ref, and approvals in `approvals/` | 4 |
 | Links from the plans to code by a path between checkouts | The repository-relative path at a named commit | 4 |
 
@@ -306,11 +309,12 @@ A link from a tracked code file into `.plans/` stops working once the kitchen is
 ```requirements
 story: As the chef, I want my old board moved across whole and then left alone, so that nothing is lost and no one keeps writing to the copy I no longer read.
 items:
-  - { id: R-PLANS-18, when: "jstack plans cutover finishes, including after an interruption and a rerun", then: "every file of the old source at the recorded tip is in the namespace at its mapped path with the same bytes, or with only its relative links rewritten where cutover.json marks it, cutover.json lists each one, and the plans branch has exactly one commit for that copy operation, for both a nested and a tracked board", status: planned }
+  - { id: R-PLANS-18, when: "jstack plans cutover finishes, including after an interruption and a rerun", then: "every file of the old source at the recorded source revision is in the namespace at its mapped path with the same bytes, or with only its relative links rewritten where cutover.json marks it, cutover.json lists each one, and the plans branch has exactly one commit for that copy operation, for both a nested and a tracked board", status: planned }
   - { id: R-PLANS-19, when: "a card verb, a display write, integrate or the Plans writer tries to write the old source while the binding is switching, or after it is retired", then: "it is refused naming the cutover or the bound plans, and the old source can still be read", status: planned }
-  - { id: R-PLANS-20, when: "an old writer races the cutover, writing the old source just before the fence, and the host stops after the fence and again before the binding goes live", then: "the switch finds the old source moved past the copy, and leaves the binding switching with old writers fenced. After the chef copies again, the next run resumes the same switch, the binding goes live, and the namespace holds the racing write", status: planned }
+  - { id: R-PLANS-20, when: "one old writer has passed its binding check and not yet committed when the fence is asked for, another writes the old source just before the fence, the host stops after the fence and again before the binding goes live, and for a tracked board .plans/ has been untracked at the tip before the copy runs again", then: "the fence waits for the first writer's commit and lets no old writer start after it. The switch finds the old source moved past the copy, and leaves the binding switching with old writers fenced. A new copy naming the tip is refused, and one naming the newest commit that still tracks .plans/ is accepted. The next run resumes the same switch, the binding goes live, and the namespace holds both racing writes", status: planned }
   - { id: R-PLANS-21, when: "a kitchen has been cut over and bound", then: "jstack card list from the code checkout and the kitchen display show the same cards, all from the namespace, and neither shows a card that is only in the retired source", status: planned }
-  - { id: R-PLANS-22, when: "a kitchen's code repository tracked .plans/ before its cutover, and a cook is launched after it", then: "the cook's station repository holds no commit from before the first commit without .plans/, no object of any file that was under .plans/, and a launch whose base still holds .plans/ is refused before the cook starts", status: planned }
+  - { id: R-PLANS-22, when: "a kitchen's code repository tracked .plans/ before its cutover, a cook is launched after it, main later gains a commit that puts .plans/ back, the cook's slice merges main, and a file outside .plans/ holds the same bytes as a file that was once under it", then: "the test lists every tree in the cook's station repository and finds no .plans/ path in any of them. The repository holds only its base commit with its tree and blobs, the commits added to merge main and its own commits. The shared blob is present at its allowed path only, which exposes no plans record. A launch whose base tree holds .plans/, and a merge whose range holds a tree with it, are refused before the cook can see any object", status: planned }
+  - { id: R-PLANS-26, when: "a card imported by the cutover names a check that is not in the check list and an owned path outside the grant, and the chef reads it, edits its words, and then open_cook names it", then: "the read and the edit work and leave the rest of the card as it was imported. open_cook is refused naming both reasons, with no slot, lease, card or station changed", status: planned }
   - { id: R-PLANS-23, when: "jstack plans cutover runs while the old source has unsaved changes, a station holds a lease, or the namespace holds anything but its own earlier cutover", then: "it is refused, nothing is copied, and the old source is still writable", status: planned }
 ```
 
@@ -320,11 +324,11 @@ Trail rows arrive with jstack's level 1 and card edits with level 2. Both are pl
 
 | jstack level | What of this page works | Requirements |
 |---|---|---|
-| 1. Records | Both layouts and the path rule, `jstack plans where`, kitchen identity on every route, the branch as the authority, typed calls with version checks and whole-record checks, one commit per call, replay, foreign commits, undo, trail rows, the chef's signed reads and writes, Chiperus's file tools refusing the plans, and the fenced cutover | R-PLANS-1 to R-PLANS-11, R-PLANS-14, R-PLANS-15, R-PLANS-18 to R-PLANS-21, R-PLANS-23 to R-PLANS-25 |
-| 2. Stations and cooks | Card edits through the writer, a cook's card verbs over its card channel, and launch with no plans in reach, now or in history | R-PLANS-12, R-PLANS-13, R-PLANS-22 |
-| 3. Gates, review and landing | Card moves and verification through the writer, Detective Chip's snapshot, and stored evidence for sealed hand-ins | R-PLANS-16, R-PLANS-17 |
-| 4. The Plans writer | `publish_cards` in one commit, approvals, card snapshots and admission, report filing, proposals and fault rows, all through the core above | Chiperus's [R-STC-2 to R-STC-7](../chiperus/spec-to-cards.md#write-the-cards) and Detective Chip's [R-DC-3 to R-DC-5](../detective-chip/architecture.md#where-findings-go) |
-| 5. Many kitchens | Chipwarden's signed reads, resolved through the kitchen index and each binding | [R-JSTK-8](api-contract.md#r-jstk-8) |
+| 1. Records | Both layouts and the path rule, `jstack plans where`, kitchen identity on every route, the branch as the authority, typed calls with version checks and record checks, one commit per call, replay, foreign commits, trail rows, the chef's signed reads and writes, Chiperus's file tools refusing the plans, and the fenced, drained cutover pinned to one source revision. Only a fixture binding goes live. | R-PLANS-1 to R-PLANS-11, R-PLANS-14, R-PLANS-15, R-PLANS-18 to R-PLANS-21, R-PLANS-23 and R-PLANS-25 |
+| 2. Stations and cooks | Card edits through the writer, a cook's card verbs over its card channel, admission rules checked when managed work starts, and launch in a station that holds only its minimal object set and whose trees hold no `.plans/` path | R-PLANS-12, R-PLANS-13, R-PLANS-22, R-PLANS-26 |
+| 3. Gates, review and landing | Card moves and verification through the writer, and stored evidence for sealed hand-ins | R-PLANS-17 |
+| 4. The Plans writer | `publish_cards` in one commit, approvals, card snapshots and admission, split, merge and undo, Detective Chip's snapshot, report filing, proposals and fault rows, all through the core above | R-PLANS-16, R-PLANS-24, Chiperus's [R-STC-2 to R-STC-7](../chiperus/spec-to-cards.md#write-the-cards) and Detective Chip's [R-DC-3 to R-DC-5](../detective-chip/architecture.md#where-findings-go) |
+| 5. Many kitchens | Chipwarden's signed reads, resolved through the kitchen index and each binding | [R-JSTK-8](later-levels.md#r-jstk-8) |
 
 ## What exists ==today==
 

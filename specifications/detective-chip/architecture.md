@@ -151,7 +151,7 @@ jstack writes every fault row, and a model never does. Each row comes from one d
 | `main` | Each time the kitchen's check fails on main after a landing, starting a red-main hold |
 | `chef` | Each `/fault` the chef enters in [Chiperus's pane](../chiperus/display.md#commands) |
 
-A verdict of `inconclusive` that Chiperus treats as issues, after a second one, counts as `review`. jstack can't tell a correction from conversation. So a correction the chef gives in ordinary chat is recorded only when the chef enters `/fault`. This table is the one list of fault sources. jstack's [fault rows route](../jstack/api-contract.md#level-4-the-plans-writer) and the overview link here.
+A verdict of `inconclusive` that Chiperus treats as issues, after a second one, counts as `review`. jstack can't tell a correction from conversation. So a correction the chef gives in ordinary chat is recorded only when the chef enters `/fault`. This table is the one list of fault sources. jstack's [fault rows route](../jstack/later-levels.md#level-4-the-plans-writer) and the overview link here.
 
 A repair follows a row that already exists, so it adds none. `/fault` takes the text, and may also take `--card ID` and `--cause NAME`. Chiperus's pane signs it with the chef's key under its own operation ID. So a repeat after a lost reply writes no second row. jstack writes the row from its record before it appends the event. Recovery writes any row whose record has no row yet. So replaying the log writes no second row and loses none.
 

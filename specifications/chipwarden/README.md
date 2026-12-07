@@ -36,12 +36,12 @@ It never moves cards, opens cooks, lands work or edits code. It never talks to a
 
 ## Drifting off ==plan==
 
-This table is the one definition of drift. jstack's `drift_check` works drift out from one kitchen's records. It is a pure reading, taken at one event sequence number and at the request's time, and it writes nothing. It checks each kitchen that is on for these signs:
+This table is the one definition of drift. jstack's `drift_check` works drift out from one kitchen's records. It only reads, and it writes nothing. It takes its reading at one event sequence number and at the request's time. It checks each kitchen that is on for these signs:
 
 | Sign | When it counts |
 |---|---|
 | Work off the plan | A live cook is working a card that is on no menu. |
-| Work not admitted | A live cook is working a card with no admission record. jstack writes an admission record whenever a card is admitted. It keeps the record when the card moves on to Doing. Until Chiperus level 4, a move to Ready on the board writes it. |
+| Work not admitted | A live cook is working a card with no admission record. jstack writes an admission record whenever a card is admitted. It keeps the record when the card moves on to Doing. Until Chiperus level 4, a card's first cook launch writes it. |
 | A broken menu | A menu names a card that doesn't exist. |
 | Spread too thin | More menus have cards in Doing than the kitchen's `menu_limit`. |
 | Nothing landing | For the whole of the last `landing_gap`, at least one cook was live and nothing landed in the kitchen. Any landing resets the clock. |
@@ -51,13 +51,13 @@ A card on several menus counts as on a menu. A kitchen missing `menu_limit` or `
 
 ## Build ==levels==
 
-Chipwarden is built in levels. Each level works on its own and builds on the one before. Every level needs jstack's level 5, which comes after the single-kitchen levels and brings all of Chipwarden's routes at once. Each level also names what it needs from Chiperus. Until those parts exist, its tests use fixture kitchens with those records already written.
+Chipwarden is built in levels. Each level works on its own and builds on the one before. Every level needs jstack's level 5. That level comes after the single-kitchen levels and brings all of Chipwarden's routes at once. Each level also names what it needs from Chiperus. Until those parts exist, its tests use fixture kitchens with those records already written.
 
 | Level | What works | Needs | Requirements |
 |---|---|---|---|
-| 1. It runs and talks | The supervisor mode starts once per owner account, proves who it is, finds every bound kitchen, reads each one's records, has its pane, and asks and tells the chef. | Managed-project bindings, and jstack level 5's actor grant, kitchen index and signed kitchen reads. A kitchen with no switch record yet shows as on. | [R-CW-1](architecture.md#r-cw-1), [R-CW-2](architecture.md#r-cw-2), [R-CWAPI-1](api-contract.md#r-cwapi-1), [R-CWAPI-2](api-contract.md#r-cwapi-2), [R-CWDISP-1](display.md#r-cwdisp-1), [R-CWDISP-2](display.md#r-cwdisp-2) |
+| 1. It runs and talks | The supervisor mode starts once per owner account, proves who it is, finds every bound kitchen, reads each one's records, has its pane, and asks and tells the chef. | Managed-project bindings, and jstack level 5's actor grant, kitchen index and signed kitchen reads. A kitchen's binding writes its first switch record, set to off, when it goes live, so every kitchen has one. | [R-CW-1](architecture.md#r-cw-1), [R-CW-2](architecture.md#r-cw-2), [R-CWAPI-1](api-contract.md#r-cwapi-1), [R-CWAPI-2](api-contract.md#r-cwapi-2), [R-CWDISP-1](display.md#r-cwdisp-1), [R-CWDISP-2](display.md#r-cwdisp-2) |
 | 2. It watches | It wakes on every kitchen's events, checks each kitchen for drift, reports it to the chef, and lets the chef switch kitchens from its pane. | Chiperus level 2: the event log with times and epochs, notice files, admission records, launch records, switch and park events. "Nothing landing" needs Chiperus level 3's landings and isn't checked before then. Cards already in Doing when admission records ship are given one as they ship. | [R-CW-3](architecture.md#r-cw-3), [R-CW-4](architecture.md#r-cw-4), [R-CWDISP-3](display.md#r-cwdisp-3), [R-CWDISP-4](display.md#r-cwdisp-4) |
-| 3. It directs | It gives directions to each kitchen's Chiperus and reads the answers. jstack withdraws them when a kitchen goes off or its binding is revoked. | Chiperus answering directions, [R-CHEF-11](../chiperus/architecture.md#r-chef-11). | [R-CW-5](architecture.md#r-cw-5), [R-CW-6](architecture.md#r-cw-6), [R-CWAPI-3](api-contract.md#r-cwapi-3), [R-JSTK-8](../jstack/api-contract.md#r-jstk-8) |
+| 3. It directs | It gives directions to each kitchen's Chiperus and reads the answers. jstack withdraws them when a kitchen goes off or its binding is revoked. | Chiperus answering directions, [R-CHEF-11](../chiperus/architecture.md#r-chef-11). | [R-CW-5](architecture.md#r-cw-5), [R-CW-6](architecture.md#r-cw-6), [R-CWAPI-3](api-contract.md#r-cwapi-3), [R-JSTK-8](../jstack/later-levels.md#r-jstk-8) |
 | 4. It shares cooks | It sets every kitchen's cook limit within the machine's limit, in the chef's order. | jstack's launch records from every launch route, cook slots checking both limits, and confirmed process stops. | [R-CW-7](architecture.md#r-cw-7), [R-CW-8](architecture.md#r-cw-8), [R-CW-9](architecture.md#r-cw-9), [R-CW-10](architecture.md#r-cw-10) |
 | Later | Dog Pen hosts it as a long-running session, and cards can depend on cards in another kitchen. | | |
 
