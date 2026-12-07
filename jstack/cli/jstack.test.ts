@@ -640,7 +640,7 @@ esac
 
 const TSC = path.join(ROOT, "node_modules/.bin/tsc");
 
-test("the real jstack synced into a throwaway repo, checked, then dash init, stop and a type check", { timeout: 30_000, skip: !fs.existsSync(TSC) && "needs bun run install:frozen at the repo root for tsc" }, async () => {
+test("SYNC-7 the real jstack synced into a throwaway repo, checked, then dash init, stop and a type check", { timeout: 30_000, skip: !fs.existsSync(TSC) && "needs bun run install:frozen at the repo root for tsc" }, async () => {
   const k = path.join(TMP, "real");
   fs.rmSync(k, { recursive: true, force: true });
   fs.mkdirSync(k, { recursive: true });

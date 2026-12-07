@@ -270,6 +270,12 @@ func copyAbs(path string) string {
 // Scenario: WHEN a kitchen with its own .githooks runs hooks --runtime git twice THEN core.hooksPath is kitchen/git-hooks and .githooks still runs.
 // Relied on: SYNC-6 wires git's hooks path once and keeps the kitchen's own hooks running
 //
+// Requirement: SYNC-7 The synced display loads from what sync copies
+// The display SHALL import only from dashboard/, which sync copies to the kitchen's dashboard/, never from another
+// part of jstack, which sync puts under kitchen/, so a kitchen's display finds every module it imports.
+// Scenario: WHEN the real jstack is synced into a throwaway repo THEN dash init loads its config and the type check passes.
+// Relied on: SYNC-7 the real jstack synced into a throwaway repo, checked, then dash init, stop and a type check
+//
 // Requirement: KT-5 A kitchen can use jstack's skills without losing its own
 // sync SHALL link shipped skills relatively, leave existing links and kitchen entries alone, and report collisions.
 // check MUST name managed links that are missing or stale.

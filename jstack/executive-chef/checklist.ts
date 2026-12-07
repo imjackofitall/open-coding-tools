@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { checklistRows, parseChecklist } from "./checklist-model.ts";
+import { checklistRows, parseChecklist } from "../dashboard/modules/board/checklist-model.ts";
 
 // Requirement: CHECKLIST-1 Render project evidence as text, not document markup.
 // Relied on: CHECKLIST-1 CHECKLIST-1 a card title and evidence are shown as text rather than embedded HTML

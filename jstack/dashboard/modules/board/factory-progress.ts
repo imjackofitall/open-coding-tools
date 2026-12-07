@@ -1,4 +1,4 @@
-import { CHECKLIST_PATH, checklistRows, parseChecklist } from "../../../executive-chef/checklist-model";
+import { CHECKLIST_PATH, checklistRows, parseChecklist } from "./checklist-model";
 import type { Read } from "../../core/contract";
 
 export const factorySource = { kind: "text", path: CHECKLIST_PATH, maxBytes: 64 * 1024 } as const;
