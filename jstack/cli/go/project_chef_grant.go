@@ -5,12 +5,10 @@ package main
 //	jstack actor grant --public-key HEX --owner ACCOUNT   issues this kitchen's Chiperus the public key it named, at
 //	                                                      the next generation, which retires every older key
 //	jstack actor revoke --owner ACCOUNT                   raises the generation with no key
-//	jstack plans adopt COMMIT --owner ACCOUNT             records a commit someone else put on the plans branch as
-//	                                                      the writer's tip, after checking the kitchen's records at
-//	                                                      it whole
 //
 // Each runs in the kitchen's main checkout, from the installed launcher. jstack never holds Chiperus's private key:
-// Chipolata makes it and keeps it in the Keychain, and names only its public half.
+// Chipolata makes it and keeps it in the Keychain, and names only its public half. The kitchen a grant names is the
+// namespace of the checkout's signed binding.
 
 import (
 	"context"
@@ -22,7 +20,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -79,7 +76,7 @@ func chefSetActor(ctx context.Context, host initHost, root, public string, sign 
 			return grant, chefRefusal{"bad-key", "The public key is not 64 lower-case hex digits", "Copy the public key Chiperus names when it refuses to start."}
 		}
 	}
-	code, routes, err := chefInstallation(host, root)
+	code, err := chefInstallation(host, root)
 	if err != nil {
 		return grant, err
 	}
@@ -103,22 +100,11 @@ func chefSetActor(ctx context.Context, host initHost, root, public string, sign 
 		return grant, chefRefusal{"no-actor-grant", "This kitchen has no actor grant to revoke", "Nothing to do."}
 	}
 	if public != "" {
-		var report struct {
-			Kitchen  *string
-			Problems []chefRefusal
-		}
-		if err := chefAdapter(ctx, host, "chef-kitchen", &report, routes); err != nil {
+		b, err := kitchenResolve(ctx, code, filepath.Dir(host.Grants))
+		if err != nil {
 			return grant, err
 		}
-		if report.Kitchen == nil {
-			for _, problem := range report.Problems {
-				if problem.Code == "no-grant" {
-					return grant, problem
-				}
-			}
-			return grant, errors.New("the kitchen's binding names no kitchen")
-		}
-		kitchen = *report.Kitchen
+		kitchen = b.Binding.Namespace
 	}
 	grant = chefActorGrant{"chiperus", installed.Grant.Installation, kitchen, generation, public}
 	signature, err := sign(owner, chefActorGrantPayload(grant))
@@ -131,99 +117,28 @@ func chefSetActor(ctx context.Context, host initHost, root, public string, sign 
 	return grant, durableWrite(chefActorGrants(host), grant.Installation+".json", chefSignedActorGrant{grant, signature}, false)
 }
 
-// Adopts the plans branch's tip as the writer's own, after the kitchen's records at it pass every whole-record check.
-func chefAdopt(ctx context.Context, host initHost, root, commit string, sign chefOwnerSign) error {
-	if !initCommitID.MatchString(commit) {
-		return chefRefusal{"bad-commit", commit + " is not a full commit ID", "Name the plans branch's tip by its full commit ID."}
-	}
-	code, routes, err := chefInstallation(host, root)
-	if err != nil {
-		return err
-	}
-	_, owner, err := chefOwner(host, code)
-	if err != nil {
-		return err
-	}
-	var report struct{ Kitchen *string }
-	if err := chefAdapter(ctx, host, "chef-kitchen", &report, routes); err != nil {
-		return err
-	}
-	if report.Kitchen == nil {
-		return chefRefusal{"no-grant", "The kitchen's binding does not verify", "Ask the chef to sign this checkout's binding again."}
-	}
-	dest, err := chefAdmit(ctx, host, code, routes, *report.Kitchen)
-	if err != nil {
-		return err
-	}
-	plans, err := initCheckoutLock(dest.Plans, syscall.LOCK_EX)
-	if err != nil {
-		return err
-	}
-	defer plans.Close()
-	journal, err := initOpenProjectPublishJournal(ctx, host, dest.Plans, dest.Ref)
-	if err != nil {
-		return err
-	}
-	defer journal.Close()
-	tip, err := chefTip(ctx, dest)
-	if err != nil {
-		return err
-	}
-	if tip != commit {
-		return chefRefusal{"not-the-tip", commit + " is not the plans branch's tip, " + tip, "Adopt the tip, or move the plans branch first."}
-	}
-	if err := chefCheckNamespace(ctx, host, dest, tip); err != nil {
-		return err
-	}
-	adoption, _ := json.Marshal(map[string]string{"plans": dest.Plans.Root, "ref": dest.Ref, "commit": tip, "time": time.Now().UTC().Format(time.RFC3339)})
-	payload := append([]byte("jstack-plans-adopt-v1\x00"), adoption...)
-	signature, err := sign(owner, payload)
-	if err != nil {
-		return err
-	}
-	if !ed25519.Verify(owner, payload, signature) {
-		return errors.New("the adoption is not signed by this kitchen's chef key")
-	}
-	record := map[string]any{"adoption": json.RawMessage(adoption), "signature": signature}
-	if err := durableWrite(filepath.Join(host.Grants, "plans-adoptions"), tip+".json", record, false); err != nil {
-		return err
-	}
-	return initRecordWriterTip(journal, dest.Ref, tip)
-}
-
-// Checks every card record in the namespace at tip whole, by the namespace's layout: either the namespace is one area,
-// with README.md and cards/ directly in it, or each folder with a README.md or cards/ that is not a reserved one or
-// the trail is an area. A namespace that mixes the two is refused.
+// Checks the kitchen's records at tip whole, as adoption needs them: the namespace's one layout, every card record
+// by it, and every trail file row by row.
 func chefCheckNamespace(ctx context.Context, host initHost, dest chefDestination, tip string) error {
-	listed, err := initLandingRefRead(ctx, dest.Plans, "ls-tree", "-r", "--name-only", tip, "--", dest.Namespace+"/")
+	layout, err := chefNamespaceLayout(ctx, dest, tip)
 	if err != nil {
 		return err
 	}
-	pilot, areas := false, map[string]bool{}
-	for name := range strings.SplitSeq(strings.TrimSpace(listed), "\n") {
-		rel, ok := strings.CutPrefix(name, dest.Namespace+"/")
-		first, rest, nested := strings.Cut(rel, "/")
-		switch {
-		case !ok || strings.HasPrefix(name, dest.Trail+"/"):
-		case rel == "README.md" || (nested && first == "cards"):
-			pilot = true
-		case nested && !chefReserved[first] && (rest == "README.md" || strings.HasPrefix(rest, "cards/")):
-			areas[first] = true
+	if _, err := chefTrailFiles(ctx, dest, tip); err != nil {
+		if r, ok := chefAsRefusal(err); ok {
+			return chefRecordsBroken(tip, r.Reason)
 		}
+		return err
 	}
-	broken := func(why string) error {
-		return chefRefusal{"records-broken", "The kitchen's records at " + tip + " do not pass: " + why, "Fix the records with a commit, then adopt that commit."}
-	}
+	areas := layout.Areas
 	switch {
-	case pilot && len(areas) > 0:
-		return broken("the namespace holds cards both directly and in areas")
-	case pilot:
+	case layout.Pilot:
 		areas = nil
 	case len(areas) == 0:
 		return nil
 	}
 	if _, err := checkProjectRecords(ctx, dest.Plans, dest.Namespace+"/", tip, areas, projectPublisher{host: host}.readYAML(ctx)); err != nil {
-		return broken(err.Error())
+		return chefRecordsBroken(tip, err.Error())
 	}
 	return nil
 }
@@ -238,8 +153,7 @@ func runChefCLI(args []string) int {
 		return 2
 	}
 	refuse := func(err error) int {
-		var refused chefRefusal
-		if errors.As(err, &refused) {
+		if refused, ok := chefAsRefusal(err); ok {
 			fmt.Fprintf(os.Stderr, "jstack %s %s: %s\nNext: %s\n", args[0], args[1], refused.Reason, refused.Next)
 		} else {
 			fmt.Fprintf(os.Stderr, "jstack %s %s: %v\n", args[0], args[1], err)

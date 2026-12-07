@@ -124,7 +124,15 @@ func (p projectPublisher) publish(ctx context.Context, code initCheckout, input 
 		if actual, err := initIdentity(scope.Plans); err != nil || actual != plans {
 			return errors.New("the protected plans checkout changed before publication")
 		}
-		return p.write(ctx, plans, destination.Ref, scope, proposal, hold, output)
+		// The writer's foreign-commit guard applies once the chef has bound the kitchen, as the Plans writer's
+		// guard does: from then the first trusted tip comes from jstack plans adopt or the cutover's own commit.
+		// An unbound kitchen keeps the settled publish route as it was, building on whatever tip it finds.
+		state, err := bindingStateAt(code.Common)
+		if err != nil {
+			return err
+		}
+		guarded := state != "" && state != bindingRevoked
+		return p.write(ctx, plans, destination.Ref, scope, proposal, hold, output, guarded)
 	})
 }
 
@@ -146,9 +154,6 @@ func initOpenProjectPublishJournal(ctx context.Context, host initHost, plans ini
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
-	if err == nil {
-		err = initRecoverWriterTip(journal, ref)
-	}
 	if err != nil {
 		journal.Close()
 		return nil, err
@@ -156,7 +161,7 @@ func initOpenProjectPublishJournal(ctx context.Context, host initHost, plans ini
 	return journal, nil
 }
 
-func (p projectPublisher) write(ctx context.Context, plans initCheckout, ref string, scope projectPublishScope, proposal json.RawMessage, hold initCodeRefHold, output io.Writer) error {
+func (p projectPublisher) write(ctx context.Context, plans initCheckout, ref string, scope projectPublishScope, proposal json.RawMessage, hold initCodeRefHold, output io.Writer, guarded bool) error {
 	journal, err := initOpenProjectPublishJournal(ctx, p.host, plans, ref)
 	if err != nil {
 		return err
@@ -170,8 +175,10 @@ func (p projectPublisher) write(ctx context.Context, plans initCheckout, ref str
 			return err
 		}
 		base := strings.TrimSpace(tip)
-		if err := initPlansWriterCheck(ctx, journal, plans, ref, base); err != nil {
-			return err
+		if guarded {
+			if err := initPlansWriterCheck(ctx, journal, plans, ref, base); err != nil {
+				return err
+			}
 		}
 		var prepared struct {
 			Scope projectPublishScope
@@ -307,70 +314,19 @@ func initCommitProjectPublication(ctx context.Context, plans initCheckout, ref, 
 	return initRecoverProjectPublication(ctx, plans, journal, request)
 }
 
-// Finishes or undoes one plans commit from its journal, and records the writer's tip when it was applied, so the
-// next writer call can tell its own commits from a foreign one.
+// Finishes or undoes one plans commit from its journal. Once it is proven applied, the writer's tip is recorded,
+// durably, before the receipt exists, so an applied receipt always has its tip: the next writer call tells its own
+// commits from a foreign one by the tip alone, with no receipt to chain. A stop before the receipt leaves the intent
+// pending, and the next call's recovery records the tip again.
 func initRecoverProjectPublication(ctx context.Context, plans initCheckout, journal *os.Root, request initLandingRefsRequest) error {
-	receipt, err := initRecoverLandingRefs(ctx, plans, journal, request)
-	if err != nil || receipt.State != initLandingRefApplied {
-		return err
-	}
-	return initRecordWriterTip(journal, request.IntegrationRef, request.Candidate)
-}
-
-// Brings the writer's recorded tip up to date from the applied receipts alone. A stop after a commit's receipt but
-// before its tip was recorded leaves a receipt whose base is the recorded tip: its commit is the writer's own, and so
-// is each one chained on from it. Only receipts written since the tip was recorded can extend it.
-func initRecoverWriterTip(journal *os.Root, ref string) error {
-	tip, err := initReadWriterTip(journal, ref)
-	if err != nil || tip == "" {
-		return err
-	}
-	recorded, err := journal.Stat(initWriterTip)
-	if err != nil {
-		return err
-	}
-	dir, err := journal.Open(".")
-	if err != nil {
-		return err
-	}
-	entries, err := dir.ReadDir(-1)
-	dir.Close()
-	if err != nil {
-		return err
-	}
-	next := map[string]string{}
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasPrefix(name, "ref-receipt-") || !strings.HasSuffix(name, ".json") {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
+	_, err := initRecoverLandingRefsThen(ctx, plans, journal, request, func() error {
+		if err := initRecordWriterTip(journal, request.IntegrationRef, request.Candidate); err != nil {
 			return err
 		}
-		if info.ModTime().Before(recorded.ModTime()) {
-			continue
-		}
-		data, err := initReadSmall(journal, name)
-		if err != nil {
-			return err
-		}
-		var intent initLandingRefsIntent
-		if err := json.Unmarshal(data, &intent); err != nil {
-			return fmt.Errorf("plans receipt %s is unreadable", name)
-		}
-		if intent.Request.IntegrationRef == ref {
-			next[intent.Request.Base] = intent.Request.Candidate
-		}
-	}
-	moved := tip
-	for seen := 0; next[moved] != "" && seen <= len(next); seen++ {
-		moved = next[moved]
-	}
-	if moved == tip {
+		crashPoint("plans-tip")
 		return nil
-	}
-	return initRecordWriterTip(journal, ref, moved)
+	})
+	return err
 }
 
 // Refuses a write when the plans branch's tip is not the one the writer last recorded: someone else moved it. Every
@@ -402,19 +358,7 @@ type initPlansWriterTip struct {
 }
 
 func initRecordWriterTip(journal *os.Root, ref, commit string) error {
-	data, err := json.Marshal(initPlansWriterTip{ref, commit})
-	if err != nil {
-		return err
-	}
-	f, err := journal.OpenFile(initWriterTip+".tmp", os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	return journal.Rename(initWriterTip+".tmp", initWriterTip)
+	return durableWrite(journal.Name(), initWriterTip, initPlansWriterTip{ref, commit}, false)
 }
 
 // The commit the writer last recorded for ref, or "" when it has recorded none.

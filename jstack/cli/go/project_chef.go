@@ -1,16 +1,18 @@
 package main
 
 // Chiperus's level-1 routes in the owner's installed broker (specifications/jstack/api-contract.md, "Level 1.
-// Records"). Chipolata's executive chef mode runs `jstack __project-chef ROUTE` from the installation with one signed
-// request on stdin:
+// Records"). Chipolata's executive chef mode runs `jstack __project-chef ROUTE ROOT` from the installation, ROOT being
+// the kitchen's main checkout, with one signed envelope on stdin:
 //
-//	{"signed": BODY, "signature": SIG}   BODY = {"route", "root", "key", "time", "request"}
+//	{"envelope": {operation, destination, verb, request, time}, "signature": HEX}
 //
-// SIG is Chiperus's actor key's signature over BODY's bytes, and `key` is that key's public half. The root is mapped
-// to its signed installation record by Git identity, so a kitchen's checkout never supplies the program that admits
-// it. jstack then checks the request against the kitchen's current actor grant, which the chef signed: its role, its
-// installation and kitchen, its key and a time within a minute. Every answer comes from the installation's own
-// adapter, under a controlled environment.
+// signed with Chiperus's actor key, Ed25519, over "jstack-chiperus-request-v1\x00" and the RFC 8785 canonical JSON of
+// the envelope ("Settled while building"). The verb is the route. The destination is the kitchen's ID, as its
+// binding names it. operation is the request's own ID for a write, the operation looked up for a lookup, and a fresh
+// ID for a read. ROOT is mapped to its signed installation record by Git identity, so a kitchen's checkout never
+// supplies the program that admits it, and the kitchen is resolved from its binding, .git/jstack/binding.json, as
+// every route resolves one. jstack then checks the envelope against the kitchen's current actor grant, which the chef
+// signed: its role, installation and kitchen, its key, and a time within a minute.
 //
 //	kitchen        {}                                          what stops Chiperus starting, for its launch
 //	kitchen_status {}                                          the kitchen's state, done
@@ -25,19 +27,19 @@ package main
 // same request ID finishes or reports it.
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -51,6 +53,9 @@ const chefClockSkew = time.Minute
 // The jstack level this broker provides.
 const chefLevel = 1
 
+// The domain tag Chiperus's actor signatures carry, so no other signer's bytes verify as its request.
+const chefActorDomain = "jstack-chiperus-request-v1\x00"
+
 var chefOperation = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 var chefCard = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[1-9][0-9]*$`)
 var chefReserved = map[string]bool{"menus": true, "approvals": true, "proposals": true, "reports": true}
@@ -63,6 +68,19 @@ type chefRefusal struct {
 
 func (r chefRefusal) Error() string { return r.Reason }
 
+// A refusal from either refusal type the broker's code uses, as these routes answer one.
+func chefAsRefusal(err error) (chefRefusal, bool) {
+	var ours chefRefusal
+	if errors.As(err, &ours) {
+		return ours, true
+	}
+	var theirs refusal
+	if errors.As(err, &theirs) {
+		return chefRefusal{theirs.Code, theirs.Message, theirs.Fix}, true
+	}
+	return chefRefusal{}, false
+}
+
 // A failure after a write may have begun: the caller repeats the request ID to finish or report it.
 type chefUnknown struct{ err error }
 
@@ -71,8 +89,8 @@ func (u chefUnknown) Error() string { return u.err.Error() }
 func runProjectChef(args []string) int {
 	host, err := initInstalled()
 	var reply json.RawMessage
-	if err == nil && len(args) != 1 {
-		err = chefRefusal{"bad-route", "Name one route", "Run jstack __project-chef ROUTE with one signed request on stdin."}
+	if err == nil && len(args) != 2 {
+		err = chefRefusal{"bad-route", "Name one route and the kitchen's main checkout", "Run jstack __project-chef ROUTE ROOT with one signed envelope on stdin."}
 	}
 	if err == nil {
 		var input []byte
@@ -82,7 +100,7 @@ func runProjectChef(args []string) int {
 		}
 		if err == nil {
 			ctx, stop := context.WithTimeout(context.Background(), projectChefTimeout)
-			reply, err = execProjectChef(ctx, host, args[0], input, time.Now())
+			reply, err = execProjectChef(ctx, host, args[0], args[1], input, time.Now())
 			stop()
 		}
 	}
@@ -90,16 +108,16 @@ func runProjectChef(args []string) int {
 }
 
 func writeProjectChef(out io.Writer, reply json.RawMessage, err error) int {
-	var refused chefRefusal
 	var unknown chefUnknown
 	code := 0
+	refused, isRefusal := chefAsRefusal(err)
 	switch {
 	case err == nil:
 		var shape struct{ Status string }
 		if json.Unmarshal(reply, &shape) == nil && shape.Status == "refused" {
 			code = 3
 		}
-	case errors.As(err, &refused):
+	case isRefusal:
 		reply, code = chefRefused("", "", refused), 3
 	case errors.As(err, &unknown):
 		reply, _ = json.Marshal(map[string]string{"status": "failed", "code": "outcome-unknown", "reason": unknown.Error(),
@@ -165,40 +183,38 @@ func chefFields(input []byte, out any, keys ...string) error {
 	return nil
 }
 
-type chefEnvelope struct {
-	Signed    string `json:"signed"`
-	Signature []byte `json:"signature"`
+// The bytes Chiperus's key signs: its domain tag and the envelope's canonical JSON.
+func chefActorPayload(e chefEnvelopeSigned) ([]byte, error) {
+	raw, err := json.Marshal(e)
+	if err != nil {
+		return nil, err
+	}
+	canonical, err := canonicalJSON(raw)
+	if err != nil {
+		return nil, err
+	}
+	return append([]byte(chefActorDomain), canonical...), nil
 }
 
-type chefBody struct {
-	Route   string          `json:"route"`
-	Root    string          `json:"root"`
-	Key     string          `json:"key"`
-	Time    int64           `json:"time"`
-	Request json.RawMessage `json:"request"`
-}
-
-func chefRequestPayload(signed string) []byte {
-	return append([]byte("jstack-chiperus-request-v1\x00"), signed...)
-}
-
-// A signed request, verified: the kitchen's checkout, its installed routes and the actor who signed it.
+// A signed request, verified: the kitchen's checkout and binding, the owner account, and the actor who signed it.
 type chefCall struct {
-	host   initHost
-	code   initCheckout
-	routes string
-	actor  chefActor
-	now    time.Time
+	host    initHost
+	code    initCheckout
+	account string
+	binding *bindingFile
+	actor   chefActor
+	op      string
+	now     time.Time
 }
 
-// The kitchen's ID, from the namespace the actor's grant names.
-func (c chefCall) kitchen() string { return kitchenID(c.code, c.actor.Kitchen) }
+// The kitchen's ID, as its binding names it.
+func (c chefCall) kitchen() string { return c.binding.Binding.Kitchen }
 
 // The broker-wide ID of one of Chiperus's operations in this kitchen. The caller part is the role, so a new grant
 // generation keeps every ID it had.
 func (c chefCall) key(id string) string { return operationKey(c.kitchen(), "chiperus", id) }
 
-func execProjectChef(ctx context.Context, host initHost, route string, input []byte, now time.Time) (json.RawMessage, error) {
+func execProjectChef(ctx context.Context, host initHost, route, root string, input []byte, now time.Time) (json.RawMessage, error) {
 	handle, ok := map[string]func(context.Context, chefCall, []byte) (json.RawMessage, error){
 		"kitchen":        chefKitchen,
 		"kitchen_status": chefKitchenStatus,
@@ -210,42 +226,50 @@ func execProjectChef(ctx context.Context, host initHost, route string, input []b
 	if !ok {
 		return nil, chefRefusal{"bad-route", "No route " + route, "Use kitchen, kitchen_status, trail_append, read_trail, lookup or read_events."}
 	}
-	var envelope chefEnvelope
-	var body chefBody
-	if chefDecode(input, &envelope) != nil || len(envelope.Signature) == 0 || chefDecode([]byte(envelope.Signed), &body) != nil || body.Route != route {
-		return nil, chefRefusal{"unsigned", "The request is not a signed request for the " + route + " route",
-			"Send the request as Chiperus does, signed with its actor key."}
+	var wire chefSignedWire
+	if strictDecode(input, &wire) != nil || wire.Signature == "" || wire.Envelope.Operation == "" || len(wire.Envelope.Request) == 0 || wire.Envelope.Verb != route {
+		return nil, chefRefusal{"unsigned", "The request is not one envelope signed for the " + route + " route",
+			"Send the request as Chiperus does: {envelope, signature}, signed with its actor key."}
 	}
-	code, routes, err := chefInstallation(host, body.Root)
+	code, err := chefInstallation(host, root)
 	if err != nil {
 		return nil, err
 	}
-	actor, err := chefAuthenticate(host, code, body, envelope, now)
+	account := filepath.Dir(host.Grants)
+	b, err := kitchenResolve(ctx, code, account)
 	if err != nil {
 		return nil, err
 	}
-	return handle(ctx, chefCall{host, code, routes, actor, now}, body.Request)
+	e := wire.Envelope
+	if e.Destination != b.Binding.Kitchen {
+		return nil, chefRefusal{"wrong-destination", "The envelope is signed for " + e.Destination + ", not this kitchen, " + b.Binding.Kitchen,
+			"Sign the request for the kitchen the checkout's binding names."}
+	}
+	actor, request, err := chefAuthenticate(host, code, b, wire, now)
+	if err != nil {
+		return nil, err
+	}
+	return handle(ctx, chefCall{host, code, account, b, actor, e.Operation, now}, request)
 }
 
 // The kitchen is the installation whose signed record names this exact main checkout. The path only finds it.
-func chefInstallation(host initHost, root string) (initCheckout, string, error) {
+func chefInstallation(host initHost, root string) (initCheckout, error) {
 	notKitchen := chefRefusal{"not-a-kitchen", root + " is not the root of an installed kitchen's main checkout",
 		"Open a pane at the root of the kitchen's main checkout, installed with jstack init, and run chipolata --executive-chef there."}
 	if !filepath.IsAbs(root) || filepath.Clean(root) != root {
-		return initCheckout{}, "", notKitchen
+		return initCheckout{}, notKitchen
 	}
 	c, err := initIdentity(root)
 	if err != nil || c.Root != root || c.Worktree != root {
-		return initCheckout{}, "", notKitchen
+		return initCheckout{}, notKitchen
 	}
 	id := strings.TrimSuffix(filepath.Base(initRecord(c, host.Grants)), ".json")
 	routes, err := installedProjectCheckouts(host, id)
 	if err != nil || routes.Selected.Code != root {
-		return initCheckout{}, "", chefRefusal{"no-installation", "This checkout has no current signed jstack installation",
+		return initCheckout{}, chefRefusal{"no-installation", "This checkout has no current signed jstack installation",
 			"Ask the chef to run jstack init in the kitchen's main checkout."}
 	}
-	data, err := json.Marshal(routes)
-	return c, string(data), err
+	return c, nil
 }
 
 // The installation's signed record and the chef's key that signed it, which also signs the actor grant.
@@ -266,13 +290,17 @@ func chefOwner(host initHost, c initCheckout) (initSignedGrant, ed25519.PublicKe
 	return installed, owner, nil
 }
 
-// The actor a request was verified as: Chiperus for one installation and kitchen, under one grant generation and key.
+// The actor a request was verified as: Chiperus for one installation and kitchen, under one grant generation and key,
+// and the binding it was verified against, by digest and generation, which every effect up to its commit point
+// checks again.
 type chefActor struct {
-	Role         string `json:"role"`
-	Installation string `json:"installation"`
-	Kitchen      string `json:"kitchen"`
-	Generation   uint64 `json:"generation"`
-	Key          string `json:"key"`
+	Role              string `json:"role"`
+	Installation      string `json:"installation"`
+	Kitchen           string `json:"kitchen"`
+	Generation        uint64 `json:"generation"`
+	Key               string `json:"key"`
+	Binding           string `json:"binding"`
+	BindingGeneration uint64 `json:"binding_generation"`
 }
 
 const chefGrantNext = "Ask the chef to run jstack actor grant with the public key Chiperus names, in the kitchen's main checkout, then start Chiperus again."
@@ -294,31 +322,41 @@ func chefCurrentGrant(host initHost, c initCheckout) (chefActorGrant, error) {
 	return grant, nil
 }
 
-func chefAuthenticate(host initHost, c initCheckout, body chefBody, envelope chefEnvelope, now time.Time) (chefActor, error) {
+// Checks the envelope against the current actor grant and answers the actor and the request, canonical.
+func chefAuthenticate(host initHost, c initCheckout, b *bindingFile, wire chefSignedWire, now time.Time) (chefActor, json.RawMessage, error) {
 	var actor chefActor
 	grant, err := chefCurrentGrant(host, c)
 	if err != nil {
-		return actor, err
+		return actor, nil, err
 	}
 	if grant.PublicKey == "" {
-		return actor, chefRefusal{"revoked", fmt.Sprintf("The chef revoked Chiperus's actor grant at generation %d", grant.Generation), chefGrantNext}
+		return actor, nil, chefRefusal{"revoked", fmt.Sprintf("The chef revoked Chiperus's actor grant at generation %d", grant.Generation), chefGrantNext}
 	}
-	if body.Key != grant.PublicKey {
-		return actor, chefRefusal{"stale-grant", fmt.Sprintf("The request is signed with a key the current grant, generation %d, does not name", grant.Generation), chefGrantNext}
+	if grant.Kitchen != b.Binding.Namespace {
+		return actor, nil, chefRefusal{"wrong-kitchen", "The actor grant names kitchen " + grant.Kitchen + ", not this checkout's binding, " + b.Binding.Namespace, chefGrantNext}
 	}
-	if skew := now.Sub(time.Unix(body.Time, 0)); skew > chefClockSkew || skew < -chefClockSkew {
-		return actor, chefRefusal{"stale-request", "The request's signed time is more than a minute from jstack's clock", "Check the Mac's clock, then send the request again."}
+	e := wire.Envelope
+	if skew := now.Sub(time.Unix(e.Time, 0)); skew > chefClockSkew || skew < -chefClockSkew {
+		return actor, nil, chefRefusal{"stale-request", "The request's signed time is more than a minute from jstack's clock", "Check the Mac's clock, then send the request again."}
 	}
-	public, err := hex.DecodeString(grant.PublicKey)
-	if err != nil || len(public) != ed25519.PublicKeySize || !ed25519.Verify(ed25519.PublicKey(public), chefRequestPayload(envelope.Signed), envelope.Signature) {
-		return actor, chefRefusal{"bad-signature", "The request is not signed by this kitchen's Chiperus", chefGrantNext}
+	canonical, err := canonicalJSON(e.Request)
+	if err != nil {
+		return actor, nil, chefRefusal{"bad-request", "The request has no canonical JSON form: " + err.Error(), "Send strings, integers, booleans, arrays and objects only."}
 	}
-	return chefActor{grant.Role, grant.Installation, grant.Kitchen, grant.Generation, grant.PublicKey}, nil
+	e.Request = canonical
+	payload, err := chefActorPayload(e)
+	public, kerr := hex.DecodeString(grant.PublicKey)
+	signature, serr := hex.DecodeString(wire.Signature)
+	if err != nil || kerr != nil || serr != nil || len(public) != ed25519.PublicKeySize || !ed25519.Verify(ed25519.PublicKey(public), payload, signature) {
+		return actor, nil, chefRefusal{"stale-grant", fmt.Sprintf("The request is not signed by the key the current grant, generation %d, names", grant.Generation), chefGrantNext}
+	}
+	return chefActor{grant.Role, grant.Installation, grant.Kitchen, grant.Generation, grant.PublicKey, b.Digest, b.Generation}, canonical, nil
 }
 
-// Checks again, under the event log lock that every grant write takes, that the grant an operation was admitted
-// under is still the current one. A grant issued or revoked since refuses the effect, code revoked.
-func chefGranted(c chefCall, admitted chefActor) error {
+// Checks again, under the event log lock that every grant write takes, that the actor grant and the binding an
+// operation was admitted under are still the current ones. A grant issued or revoked since, or a binding revoked,
+// replaced or rescoped since, refuses the effect, code revoked.
+func chefGranted(ctx context.Context, c chefCall, admitted chefActor) error {
 	grant, err := chefCurrentGrant(c.host, c.code)
 	if err != nil {
 		return err
@@ -326,61 +364,99 @@ func chefGranted(c chefCall, admitted chefActor) error {
 	if grant.Generation != admitted.Generation || grant.PublicKey != admitted.Key {
 		return chefRefusal{"revoked", fmt.Sprintf("The actor grant moved to generation %d after this request was verified", grant.Generation), chefGrantNext}
 	}
+	b, err := kitchenResolve(ctx, c.code, c.account)
+	if err != nil {
+		if r, ok := chefAsRefusal(err); ok {
+			return chefRefusal{"revoked", "The kitchen's binding no longer admits this request: " + r.Reason, r.Next}
+		}
+		return err
+	}
+	if b.Digest != admitted.Binding || b.Generation != admitted.BindingGeneration || b.State != bindingLive {
+		return chefRefusal{"revoked", "The kitchen's binding changed after this request was verified", "Send the request again under a new request ID."}
+	}
 	return nil
 }
 
-func chefAdapter(ctx context.Context, host initHost, verb string, out any, args ...string) error {
-	cmd, err := installedProjectCommand(ctx, host, append([]string{verb}, args...)...)
-	if err != nil {
-		return err
+// kitchen.config's [team] table, as plain key and value pairs. A value is a bare word or number, or a quoted string.
+func chefTeamRead(file string) (map[string]string, error) {
+	f, err := os.Open(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]string{}, nil
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	data, err := cmd.Output()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 3 {
-		var refused chefRefusal
-		if json.Unmarshal(data, &refused) == nil && refused.Code != "" {
-			return refused
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	team, in := map[string]string{}, false
+	pair := regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^#\s]+)\s*(?:#.*)?$`)
+	lines := bufio.NewScanner(f)
+	for lines.Scan() {
+		line := strings.TrimSpace(lines.Text())
+		if m := plansTableHeader.FindStringSubmatch(line); m != nil {
+			in = strings.ReplaceAll(m[1], " ", "") == "team"
+			continue
+		}
+		if m := pair.FindStringSubmatch(line); in && m != nil {
+			value := m[2]
+			if unquoted, err := strconv.Unquote(value); err == nil {
+				value = unquoted
+			} else {
+				value = strings.Trim(value, "'")
+			}
+			team[m[1]] = value
 		}
 	}
-	if err != nil {
-		return fmt.Errorf("installed adapter %s: %v %s", verb, err, strings.TrimSpace(stderr.String()))
-	}
-	return json.Unmarshal(data, out)
+	return team, lines.Err()
 }
 
-func chefWrongKitchen(actor chefActor) chefRefusal {
-	return chefRefusal{"wrong-kitchen", "The actor grant names kitchen " + actor.Kitchen + ", not this checkout's binding", chefGrantNext}
-}
-
-// The adapter's report on the kitchen: its binding, settings and each problem that stops Chiperus starting.
+// The kitchen's report: its binding and settings, with each problem that stops Chiperus starting.
 type chefReport struct {
-	Kitchen     *string         `json:"kitchen"`
-	Checkout    string          `json:"checkout"`
-	Grant       string          `json:"grant"`
-	Plans       *string         `json:"plans"`
-	Trail       *string         `json:"trail"`
-	CookLimit   *int            `json:"cookLimit"`
-	ParkMinutes *int            `json:"parkMinutes"`
-	CookModel   *string         `json:"cookModel"`
-	Problems    []chefRefusal   `json:"problems"`
-	Raw         json.RawMessage `json:"-"`
+	Kitchen     string        `json:"kitchen"`
+	Checkout    string        `json:"checkout"`
+	Binding     string        `json:"binding"`
+	Plans       string        `json:"plans"`
+	Trail       string        `json:"trail"`
+	CookLimit   *int          `json:"cookLimit"`
+	ParkMinutes *int          `json:"parkMinutes"`
+	CookModel   *string       `json:"cookModel"`
+	Problems    []chefRefusal `json:"problems"`
 }
 
 func chefReadReport(ctx context.Context, c chefCall) (chefReport, error) {
-	var raw json.RawMessage
-	var report chefReport
-	if err := chefAdapter(ctx, c.host, "chef-kitchen", &raw, c.routes); err != nil {
+	report := chefReport{Kitchen: c.binding.Binding.Namespace, Checkout: c.code.Root, Binding: c.binding.State, Plans: c.binding.Binding.PlansRoot, Problems: []chefRefusal{}}
+	team, err := chefTeamRead(filepath.Join(c.code.Root, plansConfigFile))
+	if err != nil {
 		return report, err
 	}
-	if err := json.Unmarshal(raw, &report); err != nil {
+	positive := func(key, fix string) *int {
+		if n, err := strconv.Atoi(team[key]); err == nil && n > 0 && n < 1_000_000 {
+			return &n
+		}
+		report.Problems = append(report.Problems, chefRefusal{"no-" + strings.ReplaceAll(key, "_", "-"), "kitchen.config sets no [team] " + key + ", a whole number", fix})
+		return nil
+	}
+	report.CookLimit = positive("cook_limit", "Add cook_limit = 2 (or the most cooks this kitchen may run at once) under [team] in kitchen.config.")
+	report.ParkMinutes = positive("park_minutes", "Add park_minutes = 10 (or how long a parked cook has to reach a safe point) under [team] in kitchen.config.")
+	if model := team["cook_model"]; model != "" {
+		report.CookModel = &model
+	}
+	if c.binding.State != bindingLive {
+		report.Problems = append(report.Problems, chefRefusal{"not-live", "The kitchen's binding is " + c.binding.State + ": its plans are not yet the kitchen's records",
+			"Finish the cutover with jstack plans cutover, then start Chiperus again."})
+		return report, nil
+	}
+	where, err := plansWhere(ctx, c.code, c.account)
+	if r, ok := chefAsRefusal(err); ok {
+		report.Problems = append(report.Problems, r)
+		return report, nil
+	}
+	if err != nil {
 		return report, err
 	}
-	if report.Kitchen != nil && *report.Kitchen != c.actor.Kitchen {
-		return report, chefWrongKitchen(c.actor)
+	if report.Trail = where.Shared["trail"]; report.Trail == "" {
+		report.Problems = append(report.Problems, chefRefusal{"no-trail", "kitchen.config sets no [paths.shared] trail",
+			"Add trail = \".plans/trail\" under [paths.shared] in kitchen.config."})
 	}
-	report.Raw = raw
 	return report, nil
 }
 
@@ -393,7 +469,7 @@ func chefKitchen(ctx context.Context, c chefCall, input []byte) (json.RawMessage
 	if err != nil {
 		return nil, err
 	}
-	return chefDone("", "", report.Raw), nil
+	return chefDone("", "", report), nil
 }
 
 type chefSwitch struct {
@@ -424,7 +500,7 @@ type chefStatus struct {
 }
 
 // The kitchen's state. At level 1 nothing can be admitted, so the switch is off with no record of it, and no cook
-// runs. The binding is named by the digest of its signed record.
+// runs. The binding is named by its ID, the digest of its signed request.
 func chefKitchenStatus(ctx context.Context, c chefCall, input []byte) (json.RawMessage, error) {
 	if err := chefFields(input, nil); err != nil {
 		return nil, err
@@ -436,17 +512,12 @@ func chefKitchenStatus(ctx context.Context, c chefCall, input []byte) (json.RawM
 	if len(report.Problems) > 0 {
 		return chefRefused("", "", report.Problems[0]), nil
 	}
-	binding, err := os.ReadFile(filepath.Join(c.code.Common, "jstack", "spec-card-checkout.json"))
-	if err != nil {
-		return nil, err
-	}
-	digest := sha256.Sum256(binding)
 	epoch, seq, err := eventPlace(c.code)
 	if err != nil {
 		return nil, err
 	}
 	return chefDone("", "", chefStatus{
-		Kitchen: c.kitchen(), Name: c.actor.Kitchen, Binding: hex.EncodeToString(digest[:]), Level: chefLevel,
+		Kitchen: c.kitchen(), Name: c.binding.Binding.Namespace, Binding: c.binding.Digest, Level: chefLevel,
 		Switch: chefSwitch{State: "off"}, CookLimit: report.CookLimit, ParkMinutes: report.ParkMinutes,
 		CookModel: report.CookModel, Epoch: epoch, Seq: seq,
 	}), nil

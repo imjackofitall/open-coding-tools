@@ -1,17 +1,17 @@
 // Chiperus's level-1 routes through a real installed broker: this file builds the broker as a test executable, the
-// installed Bun adapter from project-read.ts, and a disposable login installation with a signed kitchen and an actor
-// grant, then drives `__project-chef` as Chipolata does, one signed request on stdin. Chiperus's key is made here, as
-// Chipolata makes it, and only its public half reaches jstack. Needs Go 1.27.4 and Bun 1.4.5 on PATH.
+// installed Bun adapter from project-read.ts, and a disposable login installation with a kitchen the chef bound with a
+// signed binding, .git/jstack/binding.json, and an actor grant, then drives `__project-chef ROUTE ROOT` as Chipolata
+// does, one signed envelope on stdin. Chiperus's key is made here, as Chipolata makes it, and only its public half
+// reaches jstack. Needs Go 1.27.4 and Bun 1.4.5 on PATH.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, createPrivateKey, createPublicKey, randomBytes, sign } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, randomBytes, randomUUID, sign } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { newSeed, publicOf, signOwner, writeOwnerPublic } from "../dashboard/core/cards/proof.ts";
-import { prepareSpecCard } from "../executive-chef/spec-card-admission.ts";
+import { newSeed, publicOf, writeOwnerPublic } from "../dashboard/core/cards/proof.ts";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const gitEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", NODE_ENV: "test" };
@@ -44,15 +44,28 @@ const card = (id: string, area: string) => SAMPLE.replace(/^id: .*$/m, `id: ${id
 type Actor = { seed: string; key: string };
 type Kitchen = { root: string; installed: string; launcher: string; code: string; plans: string; issuer: string; actor: Actor; id: string };
 
-function newActor(): Actor {
-  const seed = randomBytes(32).toString("hex");
+const privateKey = (seed: string) =>
+  createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(seed, "hex")]), format: "der", type: "pkcs8" });
+function actorOf(seed: string): Actor {
   const der = createPublicKey(privateKey(seed)).export({ format: "der", type: "spki" });
   return { seed, key: der.subarray(-32).toString("hex") };
 }
-const privateKey = (seed: string) =>
-  createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(seed, "hex")]), format: "der", type: "pkcs8" });
+const newActor = () => actorOf(randomBytes(32).toString("hex"));
 
-function kitchen(t: TestContext, adopt = true): Kitchen {
+/** RFC 8785 canonical JSON, written here apart from the broker's and Chipolata's: keys sorted, JSON.stringify's strings. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+const DOMAIN = Buffer.from("jstack-chiperus-request-v1\0");
+
+/** The kitchen's binding, as the chef signed it. */
+const binding = (k: Kitchen) => JSON.parse(fs.readFileSync(path.join(k.code, ".git/jstack/binding.json"), "utf8"));
+
+function kitchen(t: TestContext, o: { adopt?: boolean; live?: boolean } = {}): Kitchen {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "chef-kitchen-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const installed = path.join(root, "installed"), bin = path.join(installed, "bin");
@@ -85,31 +98,24 @@ function kitchen(t: TestContext, adopt = true): Kitchen {
   }
   git(plans, "add", ".plans");
   git(plans, "commit", "-qm", "Two namespaces in one plans checkout");
-  const common = path.join(plans, ".git"), identity = fs.statSync(common, { bigint: true });
-  fs.writeFileSync(path.join(installed, "managed-destinations.json"), JSON.stringify({ version: 1, destinations: [
-    { kind: "plans", root: plans, common, device: String(identity.dev), inode: String(identity.ino), ref: "refs/heads/main" },
-  ] }), { mode: 0o600 });
 
   const code = repo("code");
   fs.writeFileSync(path.join(code, "spec.md"), "# Pilot\n\n## Work\nRequirement: REQ-PIL-01\n\nThe kitchen records its decisions.\n");
   git(code, "add", "spec.md");
   git(code, "commit", "-qm", "spec");
   fs.writeFileSync(path.join(code, "kitchen.config"), CONFIG);
-  const revision = git(code, "rev-parse", "HEAD"), ref = "refs/heads/main";
-  const prepared = prepareSpecCard({ code, plans, project: "pilot", ref, spec: "spec.md", check: "true", requirement: "REQ-PIL-01",
-    managed: { integrationRef: ref, paths: ["spec.md"], actions: ["assign"], checkRevision: revision } });
-  const digest = createHash("sha256").update(prepared.checkoutPayload).digest("hex");
-  fs.writeFileSync(path.join(prepared.directory, "spec-card-checkout.json"),
-    JSON.stringify({ payload: prepared.checkoutPayload, signature: signOwner(issuer, "spec-card-checkout", "", digest) }));
   const registered = spawnSync(launcher, ["__fixture-register", code], { input: issuer, env: gitEnv, encoding: "utf8", timeout: 10_000 });
   assert.equal(registered.status, 0, registered.stderr);
   const k: Kitchen = { root, installed, launcher, code, plans, issuer, actor: newActor(), id: "" };
+  // The chef protects both checkouts and signs the binding, then, for a live kitchen, its cutover's fence and live.
+  const bound = chefCommand(k, "__fixture-bind", code, plans, "pilot", ...(o.live === false ? ["pending"] : []));
+  assert.equal(bound.status, 0, bound.stdout + bound.stderr);
+  k.id = binding(k).binding.kitchen;
   grant(k, k.actor);
-  if (adopt) {
+  if (o.adopt !== false && o.live !== false) {
     const adopted = chefCommand(k, "__fixture-plans-adopt", k.code, git(plans, "rev-parse", "HEAD"));
     assert.equal(adopted.status, 0, adopted.stdout + adopted.stderr);
   }
-  k.id = chef(k, "kitchen_status", {}).out.result.kitchen;
   return k;
 }
 
@@ -125,20 +131,24 @@ function grant(k: Kitchen, actor: Actor): number {
   return JSON.parse(r.stdout).generation;
 }
 
-type Signing = { actor?: Actor; time?: number; route?: string; root?: string };
-function envelope(k: Kitchen, route: string, request: object, s: Signing = {}) {
-  const actor = s.actor ?? k.actor;
-  const signed = JSON.stringify({ route: s.route ?? route, root: s.root ?? k.code, key: actor.key, time: s.time ?? Math.floor(Date.now() / 1000), request });
-  const signature = sign(null, Buffer.concat([Buffer.from("jstack-chiperus-request-v1\0"), Buffer.from(signed)]), privateKey(actor.seed)).toString("base64");
-  return { signed, signature };
+/** The wire envelope Chiperus sends: {operation, destination, verb, request, time}, signed over its canonical bytes. */
+type Signing = { actor?: Actor; time?: number; verb?: string; destination?: string; operation?: string; root?: string };
+function envelope(k: Kitchen, route: string, request: Record<string, unknown>, s: Signing = {}) {
+  const operation = s.operation ?? (route === "trail_append" ? request.request : route === "lookup" ? request.operation : randomUUID());
+  const e = { operation, destination: s.destination ?? k.id, verb: s.verb ?? route, request, time: s.time ?? Math.floor(Date.now() / 1000) };
+  const signature = sign(null, Buffer.concat([DOMAIN, Buffer.from(canonical(e))]), privateKey((s.actor ?? k.actor).seed)).toString("hex");
+  return { envelope: e, signature };
 }
 
-type Answer = { exit: number | null; out: Record<string, any>; raw: string };
-function send(k: Kitchen, route: string, body: object): Answer {
-  const r = spawnSync(k.launcher, ["__project-chef", route], { input: JSON.stringify(body), env: gitEnv, encoding: "utf8", timeout: 30_000 });
-  return { exit: r.status, out: JSON.parse(r.stdout || "{}"), raw: r.stdout };
+type Answer = { exit: number | null; signal: NodeJS.Signals | null; out: Record<string, any>; raw: string };
+function send(k: Kitchen, route: string, body: object, root = k.code, env: Record<string, string> = {}): Answer {
+  const r = spawnSync(k.launcher, ["__project-chef", route, root], { input: JSON.stringify(body), env: { ...gitEnv, ...env }, encoding: "utf8", timeout: 30_000 });
+  return { exit: r.status, signal: r.signal, out: JSON.parse(r.stdout || "{}"), raw: r.stdout };
 }
-const chef = (k: Kitchen, route: string, request: object, s?: Signing) => send(k, route, envelope(k, route, request, s));
+const chef = (k: Kitchen, route: string, request: Record<string, unknown>, s: Signing = {}) => send(k, route, envelope(k, route, request, s), s.root);
+/** A request whose broker stops itself with SIGKILL at a named point of the write. */
+const crash = (k: Kitchen, point: string, route: string, request: Record<string, unknown>) =>
+  send(k, route, envelope(k, route, request), k.code, { JSTACK_CRASH_AT: point });
 
 /** A trail row: its own request ID, the operation it is about, and its phase. */
 const row = (request: string, operation: string, result = "", o: { why?: string; card?: string } = {}) => ({
@@ -150,6 +160,9 @@ const trailFile = (k: Kitchen, name = "PIL-1") => git(k.plans, "show", `HEAD:.pl
 const records = (k: Kitchen) => path.join(k.code, ".git/jstack/operations");
 const recordFor = (k: Kitchen, id: string) => path.join(records(k), `${createHash("sha256").update(`${k.id}/chiperus/${id}`).digest("hex")}.json`);
 const readRecord = (k: Kitchen, id: string) => JSON.parse(fs.readFileSync(recordFor(k, id), "utf8"));
+/** Chiperus's own operation records in the kitchen; the chef's binding and adoption keep theirs beside them. */
+const chiperusRecords = (k: Kitchen) => fs.existsSync(records(k))
+  ? fs.readdirSync(records(k)).filter((f) => JSON.parse(fs.readFileSync(path.join(records(k), f), "utf8")).caller === "chiperus").length : 0;
 const lookup = (k: Kitchen, operation: string) => chef(k, "lookup", { operation });
 const trail = (k: Kitchen, request: Partial<{ card: string; after: string; limit: number; unfinished: boolean }> = {}) =>
   chef(k, "read_trail", { card: "", after: "", limit: 100, unfinished: false, ...request });
@@ -159,13 +172,29 @@ const journal = (k: Kitchen) => {
   const dir = path.join(k.installed, "grants/plans-commits");
   return path.join(dir, fs.readdirSync(dir)[0]!);
 };
+const event = (k: Kitchen, op: string, o: Partial<{ caller: string; step: number; outcome: string }> = {}) => ({
+  time: "2026-12-07T00:00:00Z", operation: `${k.id}/${o.caller ?? "chef"}/${op}`, kind: "card", subject: "PIL-1", outcome: o.outcome ?? "changed",
+  record: "", step: o.step ?? 1, closes: "", final: true,
+});
+const append = (k: Kitchen, ...events: object[]) =>
+  assert.equal(spawnSync(k.launcher, ["__fixture-events", k.code], { input: JSON.stringify(events), env: gitEnv }).status, 0);
+
+test("R-CHEF-2 the actor's envelope is signed over its RFC 8785 bytes, as the fixed vector the broker and Chipolata assert", () => {
+  const actor = actorOf(Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)).toString("hex"));
+  assert.equal(actor.key, "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664");
+  const e = { verb: "trail_append", time: 1_800_000_000, operation: "r-1", destination: "pilot.0123456789abcdef",
+    request: { request: "r-1", operation: "op-1", phase: "planned", card: "PIL-1", decision: "open a slice", why: "ready \u001f", evidence: "card PIL-1 é \u2028", result: "" } };
+  assert.equal(Buffer.from(canonical(e)).toString("hex"), "7b2264657374696e6174696f6e223a2270696c6f742e30313233343536373839616263646566222c226f7065726174696f6e223a22722d31222c2272657175657374223a7b2263617264223a2250494c2d31222c226465636973696f6e223a226f70656e206120736c696365222c2265766964656e6365223a22636172642050494c2d3120c3a920e280a8222c226f7065726174696f6e223a226f702d31222c227068617365223a22706c616e6e6564222c2272657175657374223a22722d31222c22726573756c74223a22222c22776879223a227265616479205c7530303166227d2c2274696d65223a313830303030303030302c2276657262223a22747261696c5f617070656e64227d");
+  assert.equal(sign(null, Buffer.concat([DOMAIN, Buffer.from(canonical(e))]), privateKey(actor.seed)).toString("hex"),
+    "ef9502768d7df310099bf35fe930730b0c9abca7ac57346930ce0c943e52449be1829b510aa113f4147df425a8e5aaeae62ad001cf92533a1f8e27dc0eb58900");
+});
 
 test("the kitchen route reports the bound kitchen to its signed Chiperus, and refuses a checkout with no installation", (t) => {
   const k = kitchen(t);
   const { exit, out } = chef(k, "kitchen", {});
   assert.equal(exit, 0, JSON.stringify(out));
   assert.equal(out.status, "done");
-  assert.equal(out.result.kitchen, "pilot");
+  assert.deepEqual([out.result.kitchen, out.result.binding, out.result.plans], ["pilot", "live", k.plans]);
   assert.equal(out.result.trail, path.join(k.plans, ".plans/pilot/trail"));
   assert.deepEqual(out.result.problems, []);
   assert.equal("cooks" in out.result || "on" in out.result, false);
@@ -181,29 +210,49 @@ test("the kitchen route reports the bound kitchen to its signed Chiperus, and re
   }
 });
 
-test("kitchen_status at level 1 reports the switch off and unrecorded, no cooks, the settings and the log's place", (t) => {
+test("only the signed binding makes a kitchen: none refuses every route, and a pending one is reported and writes nothing", (t) => {
+  const k = kitchen(t);
+  const saved = fs.readFileSync(path.join(k.code, ".git/jstack/binding.json"));
+  fs.rmSync(path.join(k.code, ".git/jstack/binding.json"));
+  for (const [route, request] of [["kitchen", {}], ["read_events", { epoch: "", after: 0, limit: 10 }], ["trail_append", row("r-1", "op-1")]] as const) {
+    assert.deepEqual([chef(k, route, request).exit, chef(k, route, request).out.code], [3, "not-a-kitchen"], route);
+  }
+  // A binding edited by hand does not follow from the chef's signed envelopes.
+  fs.writeFileSync(path.join(k.code, ".git/jstack/binding.json"), saved.toString().replace('"live"', '"pending"'));
+  assert.equal(chef(k, "read_events", { epoch: "", after: 0, limit: 10 }).out.code, "bad-binding");
+
+  const p = kitchen(t, { live: false });
+  const report = chef(p, "kitchen", {});
+  assert.equal(report.exit, 0, report.raw);
+  assert.deepEqual([report.out.result.binding, report.out.result.problems.map((r: { code: string }) => r.code)], ["pending", ["not-live"]]);
+  const before = commits(p);
+  const refused = chef(p, "trail_append", row("r-1", "op-1"));
+  assert.deepEqual([refused.exit, refused.out.code], [3, "not-live"]);
+  assert.equal(chef(p, "kitchen_status", {}).out.code, "not-live");
+  assert.equal(commits(p), before);
+});
+
+test("kitchen_status at level 1 reports the switch off and unrecorded, no cooks, the settings, the binding's ID and the log's place", (t) => {
   const k = kitchen(t);
   // A held, fresh station lease is not a cook: level 1 admits nothing.
   const admin = path.join(k.code, ".git/worktrees/PIL-1-S1");
   fs.mkdirSync(admin, { recursive: true });
   fs.writeFileSync(path.join(admin, "gitdir"), path.join(k.code, ".stations/PIL-1-S1/.git") + "\n");
   fs.writeFileSync(path.join(admin, "jstack-lease.json"), JSON.stringify({ holder: "omp-cook" }));
-  const events = spawnSync(k.launcher, ["__fixture-events", k.code], { input: JSON.stringify([
-    { time: "2026-12-07T00:00:00Z", operation: `${k.id}/chef/c1`, kind: "card", subject: "PIL-1", outcome: "changed", record: "", step: 1, closes: "", final: true },
-  ]), env: gitEnv, encoding: "utf8" });
-  assert.equal(events.status, 0, events.stderr);
+  append(k, event(k, "c1"));
   const { exit, out } = chef(k, "kitchen_status", {});
   assert.equal(exit, 0, JSON.stringify(out));
-  const binding = createHash("sha256").update(fs.readFileSync(path.join(k.code, ".git/jstack/spec-card-checkout.json"))).digest("hex");
   const epoch = fs.readFileSync(path.join(k.code, ".git/jstack/events/epoch"), "utf8").replaceAll('"', "");
   assert.match(k.id, /^pilot\.[0-9a-f]{16}$/);
-  assert.deepEqual(out.result, {
-    kitchen: k.id, name: "pilot", binding, level: 1, switch: { state: "off", recorded: false, since: "" },
-    cooks: { working: 0, quiet: 0, parked: 0, stopped: 0 }, cook_limit: 2, park_minutes: 10, cook_model: null, epoch, seq: 1,
+  assert.match(binding(k).digest, /^[0-9a-f]{64}$/);
+  assert.equal(out.result.seq >= 1, true);
+  assert.deepEqual({ ...out.result, seq: 0 }, {
+    kitchen: k.id, name: "pilot", binding: binding(k).digest, level: 1, switch: { state: "off", recorded: false, since: "" },
+    cooks: { working: 0, quiet: 0, parked: 0, stopped: 0 }, cook_limit: 2, park_minutes: 10, cook_model: null, epoch, seq: 0,
   });
 });
 
-test("R-JSTK-21 an unsigned request, another key's, a retired key's, a stale one or one for another route is refused and writes nothing", (t) => {
+test("R-JSTK-21 an unsigned request, another key's, a retired key's, a stale one, one for another route or kitchen is refused and writes nothing", (t) => {
   const k = kitchen(t);
   const before = commits(k);
   const old = k.actor;
@@ -211,24 +260,31 @@ test("R-JSTK-21 an unsigned request, another key's, a retired key's, a stale one
   assert.equal(grant(k, k.actor), 2);
   const stranger = newActor();
   const planned = row("r-1", "op-1");
+  const good = envelope(k, "trail_append", planned);
   const cases: [string, Answer][] = [
     ["unsigned", send(k, "trail_append", planned)],
-    ["unsigned", send(k, "trail_append", { signed: JSON.stringify({ route: "trail_append", root: k.code, key: k.actor.key, time: Math.floor(Date.now() / 1000), request: planned }), signature: "" })],
-    ["bad-signature", send(k, "trail_append", { ...envelope(k, "trail_append", planned, { actor: stranger }), signed: envelope(k, "trail_append", planned).signed })],
+    ["unsigned", send(k, "trail_append", { ...good, signature: "" })],
+    ["unsigned", send(k, "trail_append", { ...good, key: k.actor.key })],
+    ["stale-grant", send(k, "trail_append", { ...good, signature: envelope(k, "trail_append", planned, { actor: stranger }).signature })],
+    ["stale-grant", send(k, "trail_append", { envelope: { ...good.envelope, request: { ...planned, why: "other words" } }, signature: good.signature })],
     ["stale-grant", chef(k, "trail_append", planned, { actor: old })],
     ["stale-request", chef(k, "trail_append", planned, { time: Math.floor(Date.now() / 1000) - 120 })],
-    ["unsigned", send(k, "trail_append", envelope(k, "trail_append", planned, { route: "kitchen" }))],
+    ["unsigned", chef(k, "trail_append", planned, { verb: "kitchen" })],
+    ["wrong-destination", chef(k, "trail_append", planned, { destination: "beta.0123456789abcdef" })],
+    ["bad-request", chef(k, "trail_append", planned, { operation: "r-9" })],
   ];
   for (const [code, answer] of cases) {
     assert.equal(answer.exit, 3, JSON.stringify(answer.out));
     assert.equal(answer.out.code, code);
   }
   assert.equal(commits(k), before);
-  assert.equal(fs.existsSync(records(k)), false);
+  assert.equal(chiperusRecords(k), 0);
   assert.equal(chef(k, "trail_append", planned).exit, 0);
   assert.equal(commits(k), before + 1);
   const record = readRecord(k, "r-1");
-  assert.deepEqual([record.id, record.caller, record.route, JSON.parse(JSON.stringify(record.authority)).generation], [`${k.id}/chiperus/r-1`, "chiperus", "trail_append", 2]);
+  assert.deepEqual([record.id, record.caller, record.route], [`${k.id}/chiperus/r-1`, "chiperus", "trail_append"]);
+  // The record pins the grant and the binding the request was admitted under.
+  assert.deepEqual([record.authority.generation, record.authority.binding, record.authority.binding_generation], [2, binding(k).digest, binding(k).generation]);
   assert.match(git(k.plans, "log", "-1", "--format=%B"), /^Plans-Actor: chiperus\/\S+ generation 2$/m);
 });
 
@@ -270,7 +326,7 @@ test("R-CAPI-5 a repeated request returns its first reply byte for byte and writ
   assert.equal(chef(k, "trail_append", row("r-1", "op-1")).raw, first.raw);
 });
 
-test("read_trail reads the whole kitchen or one card at the tip, newest first by page, and unfinished decisions oldest first", (t) => {
+test("read_trail reads the whole kitchen or one card at the tip, newest first by page, and refuses a cursor it did not give", (t) => {
   const k = kitchen(t);
   assert.equal(chef(k, "trail_append", row("r-1", "op-1")).exit, 0);
   assert.equal(chef(k, "trail_append", row("r-2", "op-2", "", { card: "" })).exit, 0);
@@ -284,7 +340,7 @@ test("read_trail reads the whole kitchen or one card at the tip, newest first by
   assert.equal(first.exit, 0, first.raw);
   assert.equal(first.out.result.tip, tip);
   assert.deepEqual(rowsOf(first).map((r) => r.request), ["r-4", "r-3", "r-2"]);
-  assert.equal(first.out.result.next, `${tip}:3`);
+  assert.equal(first.out.result.next, `${tip}:3:kitchen/all`);
   const kitchenRow = first.out.result.rows[2];
   assert.deepEqual(kitchenRow, { request: "r-2", operation: "op-2", phase: "planned", card: "", decision: "open one cook for PIL-1",
     why: "one slice is enough", evidence: "PIL-1's brief", result: "", commit: git(k.plans, "rev-parse", "HEAD~2") });
@@ -299,7 +355,17 @@ test("read_trail reads the whole kitchen or one card at the tip, newest first by
   assert.deepEqual(rowsOf(trail(k, { card: "PIL-1" })).map((r) => r.request), ["r-5", "r-4", "r-3", "r-1"]);
   assert.deepEqual(rowsOf(trail(k, { unfinished: true })).map((r) => r.operation), ["op-2"]);
   assert.equal(trail(k, { limit: 0 }).out.code, "bad-request");
-  assert.equal(trail(k, { after: "not-a-cursor" }).out.code, "bad-request");
+
+  // A cursor is only one read_trail gave for this read: a commit on the plans branch, an offset inside its rows, and
+  // the same card and filter. Anything else is refused, never read.
+  const elsewhere = git(k.plans, "commit-tree", `${tip}^{tree}`, "-m", "not on the branch");
+  for (const after of ["not-a-cursor", `${tip}:3`, `${elsewhere}:1:kitchen/all`, `${"0".repeat(40)}:1:kitchen/all`, `${tip}:0:kitchen/all`,
+    `${tip}:99:kitchen/all`, `${tip}:9223372036854775807:kitchen/all`, `${tip}:-1:kitchen/all`, `${tip}:1:PIL-1/all`]) {
+    const refused = trail(k, { after, limit: 100 });
+    assert.deepEqual([refused.exit, refused.out.code], [3, "bad-request"], after);
+  }
+  assert.equal(trail(k, { card: "PIL-1", after: first.out.result.next }).out.code, "bad-request");
+  assert.equal(trail(k, { unfinished: true, after: first.out.result.next }).out.code, "bad-request");
 });
 
 test("lookup answers each state in the envelope, and fences only a planned or unknown key", (t) => {
@@ -313,6 +379,8 @@ test("lookup answers each state in the envelope, and fences only a planned or un
   // Nothing at all: unknown, fenced. A second lookup finds the fence.
   assert.deepEqual(lookup(k, "op-9").out.result, { state: "unknown", id: id("op-9"), receipt: null, outcome: null, fenced: true });
   assert.deepEqual(lookup(k, "op-9").out.result, { state: "fenced", id: id("op-9"), receipt: "fenced", outcome: null, fenced: true });
+  // A lookup's envelope names the operation it looks up.
+  assert.equal(chef(k, "lookup", { operation: "op-9" }, { operation: "op-8" }).out.code, "bad-request");
   // A request that finished: answered with its receipt and outcome, and not fenced.
   const done = chef(k, "trail_append", row("r-2", "op-2"));
   const answered = lookup(k, "r-2").out.result;
@@ -340,9 +408,9 @@ test("R-JSTK-12 a request a lookup fenced is refused as fenced, and the result r
 
 test("R-JSTK-45 a lookup and the request it asks about, arriving together for a key with no record, never both win", async (t) => {
   const k = kitchen(t);
-  const run = (route: string, request: object) => {
+  const run = (route: string, request: Record<string, unknown>) => {
     const { promise, resolve } = Promise.withResolvers<Answer["out"]>();
-    const child = spawn(k.launcher, ["__project-chef", route], { env: gitEnv });
+    const child = spawn(k.launcher, ["__project-chef", route, k.code], { env: gitEnv });
     let out = "";
     child.stdout.on("data", (d) => { out += d; });
     child.on("close", () => resolve(JSON.parse(out)));
@@ -378,6 +446,25 @@ test("a row committed before a stop finishes from its record even after the gran
   assert.deepEqual(lookup(k, "r-2").out.result.receipt, refused.out);
 });
 
+test("a row admitted under one binding is refused as revoked when the binding changed before its effect", (t) => {
+  const k = kitchen(t);
+  const start = commits(k);
+  // The broker stops right after recording the request, before any effect.
+  const stopped = crash(k, "chiperus-recorded", "trail_append", row("r-1", "op-1"));
+  assert.equal(stopped.signal, "SIGKILL", stopped.raw);
+  assert.ok(fs.existsSync(recordFor(k, "r-1")));
+  const generation = binding(k).generation;
+  // The chef rescopes the binding: it stays live, under a new generation.
+  const rescoped = chefCommand(k, "__fixture-binding-scope", k.code);
+  assert.equal(rescoped.status, 0, rescoped.stdout + rescoped.stderr);
+  assert.deepEqual([binding(k).state, binding(k).generation], ["live", generation + 1]);
+  // The repeat passes the entry checks under the new binding, and the effect's own check under the lock refuses it.
+  const again = chef(k, "trail_append", row("r-1", "op-1"));
+  assert.deepEqual([again.exit, again.out.code], [3, "revoked"], again.raw);
+  assert.equal(commits(k), start);
+  assert.equal(chef(k, "trail_append", row("r-2", "op-2")).exit, 0);
+});
+
 test("a row stopped after its record but before the branch moved is carried on once by its repeat", (t) => {
   const k = kitchen(t);
   const start = commits(k);
@@ -408,21 +495,34 @@ test("a Git inspection error is reported, never read as not committed, and nothi
   assert.equal(git(k.plans, "rev-parse", "HEAD"), head);
 });
 
-test("the writer's tip is recovered from an applied receipt alone, after a stop between the receipt and the tip", (t) => {
+test("a plans commit stopped after its writer tip and before its receipt finishes on repeat; a lost tip is never trusted", (t) => {
   const k = kitchen(t);
   const tipFile = path.join(journal(k), "writer-tip.json");
-  const before = fs.readFileSync(tipFile, "utf8"), stamp = fs.statSync(tipFile).mtime;
-  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).exit, 0);
-  // As if the host stopped after renaming the pending intent to its receipt, before recording the tip.
-  fs.writeFileSync(tipFile, before);
-  fs.utimesSync(tipFile, stamp, stamp);
-  const next = chef(k, "trail_append", row("r-2", "op-2"));
-  assert.equal(next.exit, 0, next.raw);
-  assert.equal(JSON.parse(fs.readFileSync(tipFile, "utf8")).commit, git(k.plans, "rev-parse", "HEAD"));
+  const receipts = () => fs.readdirSync(journal(k)).filter((f) => f.startsWith("ref-receipt-")).length;
+  const before = receipts();
+  // The broker moves the branch, syncs the ref and its reflog, records the writer's tip, and stops before the receipt.
+  const stopped = crash(k, "plans-tip", "trail_append", row("r-1", "op-1"));
+  assert.equal(stopped.signal, "SIGKILL", stopped.raw);
+  const head = git(k.plans, "rev-parse", "HEAD");
+  assert.equal(JSON.parse(fs.readFileSync(tipFile, "utf8")).commit, head);
+  assert.ok(fs.existsSync(path.join(journal(k), "pending-ref-landing.json")));
+  assert.equal(receipts(), before);
+  // The repeat finishes the commit from the journal: one receipt, the same commit, and the next row is the writer's.
+  const again = chef(k, "trail_append", row("r-1", "op-1"));
+  assert.deepEqual([again.exit, again.out.result?.commit], [0, head], again.raw);
+  assert.equal(fs.existsSync(path.join(journal(k), "pending-ref-landing.json")), false);
+  assert.equal(receipts(), before + 1);
+  assert.equal(chef(k, "trail_append", row("r-2", "op-2")).exit, 0);
+  // With its tip file gone, the writer trusts no tip: the branch is foreign until the chef adopts it.
+  fs.rmSync(tipFile);
+  const refused = chef(k, "trail_append", row("r-3", "op-3"));
+  assert.deepEqual([refused.exit, refused.out.code], [3, "foreign-commit"]);
+  assert.equal(chefCommand(k, "__fixture-plans-adopt", k.code, git(k.plans, "rev-parse", "HEAD")).status, 0);
+  assert.equal(chef(k, "trail_append", row("r-4", "op-3")).exit, 0);
 });
 
 test("R-PLANS-11 a commit the writer did not make is refused by name until the chef adopts it whole, by the namespace's real layout", (t) => {
-  const k = kitchen(t, false);
+  const k = kitchen(t, { adopt: false });
   const tip = git(k.plans, "rev-parse", "HEAD");
   const unadopted = chef(k, "trail_append", row("r-1", "op-1"));
   assert.equal(unadopted.out.code, "foreign-commit");
@@ -465,24 +565,61 @@ test("R-PLANS-11 a commit the writer did not make is refused by name until the c
   assert.match(JSON.parse(mixed.stdout).reason, /both directly and in areas/);
 });
 
+test("adoption and trail_append read one layout: cards directly in the namespace are found, and every trail record is checked whole", (t) => {
+  const k = kitchen(t, { adopt: false });
+  // The namespace as one area: README.md and cards/ directly in it.
+  git(k.plans, "mv", ".plans/pilot/work/README.md", ".plans/pilot/README.md");
+  git(k.plans, "mv", ".plans/pilot/work/cards", ".plans/pilot/cards");
+  fs.writeFileSync(path.join(k.plans, ".plans/pilot/cards/PIL-1.md"), card("PIL-1", "pilot"));
+  git(k.plans, "add", ".plans");
+  git(k.plans, "commit", "-qm", "One area");
+  const adopted = chefCommand(k, "__fixture-plans-adopt", k.code, git(k.plans, "rev-parse", "HEAD"));
+  assert.equal(adopted.status, 0, adopted.stdout + adopted.stderr);
+  const first = chef(k, "trail_append", row("r-1", "op-1"));
+  assert.equal(first.exit, 0, first.raw);
+  assert.equal(chef(k, "trail_append", row("r-2", "op-2", "", { card: "PIL-9" })).out.code, "outside-grant");
+
+  // A trail row with a column missing, a time with no zone, an unknown escape or a broken row of the broker's own:
+  // each makes the records unadoptable, by file and line.
+  const header = "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\toperation\trequest";
+  const good = "2026-12-07T00:00:00+00:00\tplanned\tnote it\tbecause\tthe brief\t\t\top-7\tr-7";
+  for (const [bad, why] of [
+    ["2026-12-07T00:00:00+00:00\tplanned\tnote it\tbecause\tthe brief\t\top-7\tr-7", /columns/],
+    ["2026-12-07 00:00:00\tplanned\tnote it\tbecause\tthe brief\t\t\top-7\tr-7", /timestamp/],
+    ["2026-12-07T00:00:00+00:00\tplanned\tnote \\q it\tbecause\tthe brief\t\t\top-7\tr-7", /escape/],
+    ["2026-12-07T00:00:00+00:00\tdone\tnote it\tbecause\tthe brief\t\t\top-7\tr-7", /whole planned or result row/],
+  ] as const) {
+    fs.writeFileSync(path.join(k.plans, ".plans/pilot/trail/kitchen.tsv"), `${header}\n${good}\n${bad}\n`);
+    git(k.plans, "add", ".plans");
+    git(k.plans, "commit", "-qm", "A hand-written trail row");
+    const refused = chefCommand(k, "__fixture-plans-adopt", k.code, git(k.plans, "rev-parse", "HEAD"));
+    assert.deepEqual([refused.status, JSON.parse(refused.stdout).code], [3, "records-broken"], refused.stdout);
+    assert.match(JSON.parse(refused.stdout).reason, /kitchen\.tsv line 3/);
+    assert.match(JSON.parse(refused.stdout).reason, why);
+  }
+  fs.writeFileSync(path.join(k.plans, ".plans/pilot/trail/kitchen.tsv"), `${header}\n${good}\n`);
+  git(k.plans, "add", ".plans");
+  git(k.plans, "commit", "-qm", "Fix the trail");
+  assert.equal(chefCommand(k, "__fixture-plans-adopt", k.code, git(k.plans, "rev-parse", "HEAD")).status, 0);
+  assert.deepEqual(rowsOf(trail(k, { card: "" })).map((r) => r.request).sort(), ["r-1", "r-7"]);
+});
+
 test("read_events reads after a place in one epoch, and names the new epoch after a reset", (t) => {
   const k = kitchen(t);
   const read = (epoch: string, after: number, limit = 10) => chef(k, "read_events", { epoch, after, limit });
   const empty = read("", 0).out.result;
-  assert.deepEqual([empty.events, empty.next], [[], 0]);
+  const start = empty.next as number;
   assert.match(empty.epoch, /^[0-9a-f]{32}$/);
-  const event = (op: string) => ({ time: "2026-12-07T00:00:00Z", operation: `${k.id}/chef/${op}`, kind: "card", subject: "PIL-1", outcome: "changed", record: "", step: 1, closes: "", final: true });
-  const append = (...events: object[]) => assert.equal(spawnSync(k.launcher, ["__fixture-events", k.code], { input: JSON.stringify(events), env: gitEnv }).status, 0);
-  append(event("a"), event("b"), event("c"));
-  const all = read("", 0).out.result;
+  append(k, event(k, "a"), event(k, "b"), event(k, "c"));
+  const all = read(empty.epoch, start).out.result;
   assert.equal(all.events.length, 3);
-  assert.equal(all.next, 3);
-  const page = read(all.epoch, 1, 1).out.result;
-  assert.deepEqual([(page.events as { seq: number; operation: string }[]).map((e) => [e.seq, e.operation]), page.next], [[[2, `${k.id}/chef/b`]], 2]);
+  assert.equal(all.next, start + 3);
+  const page = read(all.epoch, start + 1, 1).out.result;
+  assert.deepEqual([(page.events as { seq: number; operation: string }[]).map((e) => [e.seq, e.operation]), page.next], [[[start + 2, `${k.id}/chef/b`]], start + 2]);
   assert.deepEqual(Object.keys(page.events[0]).sort(), ["closes", "epoch", "final", "kind", "operation", "outcome", "record", "seq", "step", "subject", "time"]);
-  assert.deepEqual(read(all.epoch, 3).out.result, { epoch: all.epoch, events: [], next: 3 });
+  assert.deepEqual(read(all.epoch, start + 3).out.result, { epoch: all.epoch, events: [], next: start + 3 });
   assert.equal(spawnSync(k.launcher, ["__fixture-events", k.code, "reset"], { env: gitEnv }).status, 0);
-  const changed = read(all.epoch, 3);
+  const changed = read(all.epoch, start + 3);
   assert.equal(changed.exit, 3);
   assert.equal(changed.out.code, "epoch-changed");
   assert.notEqual(changed.out.epoch, all.epoch);
@@ -498,7 +635,7 @@ test("a card outside the kitchen's namespace is refused with only its own record
     { ...row("r-2", "op-2", "done"), phase: "planned" }, { ...row("r-2", "op-2"), phase: "plan" }])
     assert.equal(chef(k, "trail_append", bad).exit, 3);
   assert.equal(chef(k, "kitchen", { extra: "x" }).exit, 3);
-  assert.equal(fs.existsSync(records(k)), false);
+  assert.equal(chiperusRecords(k), 0);
   for (const [i, name] of ["OTHER-9", "BET-1"].entries()) {
     const refused = chef(k, "trail_append", row(`r-${i}`, "op-1", "", { card: name }));
     assert.deepEqual([refused.exit, refused.out.code], [3, "outside-grant"], refused.raw);
@@ -509,9 +646,9 @@ test("a card outside the kitchen's namespace is refused with only its own record
 
 /** The real Chipolata, built for tests, started as the executive chef in the kitchen. It has no terminal here, so it
  *  opens its session, sorts out what a stop left from jstack's records, then stops before any pane or model. */
-function chipolata(k: Kitchen, home: string, keychain: string) {
+function chipolata(k: Kitchen, home: string, keychain: string, env: Record<string, string> = {}) {
   return spawnSync(path.join(repoRoot, "chipolata/native/target/debug/chipolata"), ["--executive-chef"], {
-    cwd: k.code, env: { HOME: home, PATH: "/usr/bin:/bin", CHIPOLATA_TEST_KEYCHAIN: keychain, NODE_ENV: "test" }, encoding: "utf8", timeout: 60_000,
+    cwd: k.code, env: { HOME: home, PATH: "/usr/bin:/bin", CHIPOLATA_TEST_KEYCHAIN: keychain, NODE_ENV: "test", ...env }, encoding: "utf8", timeout: 60_000,
   });
 }
 
@@ -538,18 +675,19 @@ test("R-CHEF-6 a restarted Chiperus closes what jstack carried out and what it f
   k.actor = { key: named, seed: item.split("\n")[1]! };
 
   // It planned a note about PIL-1 and jstack carried it out, then it stopped before writing the result row. A second
-  // decision was planned and its request was lost in flight.
+  // decision was planned and its request was lost in flight. A third was accepted, and jstack is still carrying it.
   assert.equal(chef(k, "trail_append", row("r-1", "note-1")).exit, 0);
   const carried = chef(k, "trail_append", { ...row("note-1", "about-PIL-1", "noted in the kitchen's trail"), card: "" });
   assert.equal(carried.exit, 0, carried.raw);
   assert.equal(chef(k, "trail_append", row("r-2", "lost-1")).exit, 0);
-  const event = (op: string) => ({ time: "2026-12-07T00:00:00Z", operation: `${k.id}/chef/${op}`, kind: "card", subject: "PIL-1", outcome: "changed", record: "", step: 1, closes: "", final: true });
-  const append = (...events: object[]) => assert.equal(spawnSync(k.launcher, ["__fixture-events", k.code], { input: JSON.stringify(events), env: gitEnv }).status, 0);
-  append(event("a"));
+  assert.equal(chef(k, "trail_append", row("r-3", "held-1")).exit, 0);
+  fs.writeFileSync(recordFor(k, "held-1"), JSON.stringify({ id: `${k.id}/chiperus/held-1`, caller: "chiperus", destination: k.id, route: "trail_append",
+    request: {}, digest: "0".repeat(64), receipt: { status: "accepted" } }));
+  append(k, event(k, "a"));
   const before = commits(k);
 
-  const restart = () => {
-    const r = chipolata(k, home, keychain);
+  const restart = (env: Record<string, string> = {}) => {
+    const r = chipolata(k, home, keychain, env);
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stderr, /interactive colour terminal/, "it stopped somewhere other than the pane");
     return r;
@@ -563,29 +701,57 @@ test("R-CHEF-6 a restarted Chiperus closes what jstack carried out and what it f
     return { epoch: last.epoch, last: last.last };
   };
   const epoch = () => fs.readFileSync(path.join(k.code, ".git/jstack/events/epoch"), "utf8").replaceAll('"', "");
+  const results = (operation: string) => rowsOf(trail(k)).filter((r) => r.phase === "result" && r.operation === operation);
+  const seq = () => chef(k, "read_events", { epoch: epoch(), after: 0, limit: 500 }).out.result.next as number;
 
   restart();
-  // Both decisions are closed: the carried one answered, the lost one never sent. Nothing was carried out again.
-  assert.deepEqual(rowsOf(trail(k, { unfinished: true })), []);
-  const results = rowsOf(trail(k)).filter((r) => r.phase === "result" && r.operation !== "about-PIL-1");
-  assert.deepEqual(results.map((r) => [r.operation, r.result.split(":")[0]]).sort(), [["lost-1", "never sent"], ["note-1", "answered"]]);
+  // The carried and the lost decisions are closed: the carried one answered, the lost one never sent. The held one
+  // stays open for its final event. Nothing was carried out again.
+  assert.deepEqual(rowsOf(trail(k, { unfinished: true })).map((r) => r.operation), ["held-1"]);
+  assert.deepEqual([results("note-1")[0]?.result.split(":")[0], results("lost-1")[0]?.result.split(":")[0]], ["answered", "never sent"]);
   assert.equal(rowsOf(trail(k)).filter((r) => r.operation === "about-PIL-1").length, 1);
   assert.equal(commits(k), before + 2);
   // The lost request, arriving late, is refused as fenced.
   assert.equal(chef(k, "trail_append", { ...row("lost-1", "about-PIL-2"), card: "" }).out.code, "fenced");
-  assert.deepEqual(place(), { epoch: epoch(), last: 1 });
+  assert.deepEqual(place(), { epoch: epoch(), last: seq() });
 
-  // It handles a second event, then stops before saving its place, and the log is reset to a new epoch with one event.
-  append(event("b"));
-  assert.equal(spawnSync(k.launcher, ["__fixture-events", k.code, "reset"], { env: gitEnv }).status, 0);
-  append(event("c"));
+  // The held operation's final event lands. Chiperus closes its row from the event, and stops after that write
+  // succeeded and before it saved its place past the event.
+  const saved = place();
+  append(k, event(k, "held-1", { caller: "chiperus", step: 3, outcome: "carried out" }));
   const settled = commits(k);
+  const stopped = chipolata(k, home, keychain, { CHIPOLATA_CRASH_AT: "chef-event-handled" });
+  assert.equal(stopped.signal, "SIGKILL", stopped.stderr);
+  assert.equal(commits(k), settled + 1);
+  assert.deepEqual(place(), saved);
+  const [closing] = fs.readdirSync(records(k)).map((f) => JSON.parse(fs.readFileSync(path.join(records(k), f), "utf8")))
+    .filter((r) => r.request?.operation === "held-1" && r.request?.phase === "result");
+  assert.equal(closing.request.result, "card: carried out");
+  assert.doesNotMatch(closing.request.evidence, new RegExp(`${epoch()}|seq`));
+  const receipt = closing.receipt;
+
+  // Restarted, it reads the event again: the row is closed, so it writes nothing, and saves its place past the event.
+  restart();
+  assert.equal(commits(k), settled + 1);
+  assert.deepEqual(place(), { epoch: epoch(), last: seq() });
+  assert.equal(results("held-1").length, 1);
+  // The same request again, signed afresh, answers its first receipt unchanged and writes no second row.
+  const again = chef(k, "trail_append", closing.request);
+  assert.deepEqual(again.out, receipt);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(records(k), fs.readdirSync(records(k)).find((f) =>
+    JSON.parse(fs.readFileSync(path.join(records(k), f), "utf8")).id === closing.id)!), "utf8")).receipt, receipt);
+  assert.equal(commits(k), settled + 1);
+  assert.equal(results("held-1").length, 1);
+
+  // It handles another event, then the log is reset to a new epoch with one event, and it reads on from there.
+  append(k, event(k, "b"));
+  assert.equal(spawnSync(k.launcher, ["__fixture-events", k.code, "reset"], { env: gitEnv }).status, 0);
+  append(k, event(k, "c"));
   restart();
   assert.deepEqual(place(), { epoch: epoch(), last: 1 });
-  // Handling it all again sends the same requests, which jstack answers as repeats: no new commit.
-  assert.equal(commits(k), settled);
+  assert.equal(commits(k), settled + 1);
   fs.rmSync(path.join(home, ".chipolata-sessions"), { recursive: true });
   restart();
-  assert.equal(commits(k), settled);
+  assert.equal(commits(k), settled + 1);
   assert.deepEqual(place(), { epoch: epoch(), last: 1 });
 });

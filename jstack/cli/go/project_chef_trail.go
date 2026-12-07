@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // Where a trail row goes: the protected plans checkout and branch, and the bound namespace and trail folder.
@@ -32,37 +33,33 @@ type chefDestination struct {
 	Trail     string       `json:"trail"`
 }
 
-// Resolves the binding as the kitchen identity check does: the binding names this code checkout and the actor's
-// kitchen, and its plans checkout is a registered, protected plans destination with its branch checked out.
-func chefAdmit(ctx context.Context, host initHost, code initCheckout, routes, kitchen string) (chefDestination, error) {
+// The kitchen's plans, as its live binding names them: the bound plans checkout, with its branch checked out, the
+// namespace's folder in it and the trail folder kitchen.config's [paths.shared] trail resolves to. The binding was
+// verified whole when the request was, by kitchenResolve; a binding not yet live leaves the old in-repo board the
+// kitchen's records, so Chiperus's routes refuse it.
+func chefPlans(ctx context.Context, c chefCall) (chefDestination, error) {
 	var none chefDestination
-	var scope struct{ Code, Plans, Project, Namespace, Trail string }
-	if err := chefAdapter(ctx, host, "chef-trail", &scope, routes); err != nil {
+	b := c.binding.Binding
+	if c.binding.State != bindingLive {
+		return none, chefRefusal{"not-live", "The kitchen's binding is " + c.binding.State + ": its plans are not yet the kitchen's records",
+			"Finish the cutover with jstack plans cutover, then start Chiperus again."}
+	}
+	where, err := plansWhere(ctx, c.code, c.account)
+	if err != nil {
 		return none, err
 	}
-	if scope.Code != code.Root {
-		return none, chefRefusal{"no-grant", "The binding names a different code checkout", "Ask the chef to sign this checkout's binding again."}
+	trail, err := filepath.Rel(b.PlansRoot, where.Shared["trail"])
+	if where.Shared["trail"] == "" || err != nil || !filepath.IsLocal(trail) {
+		return none, chefRefusal{"no-trail", "kitchen.config sets no [paths.shared] trail inside the plans checkout", "Add trail = \".plans/trail\" under [paths.shared] in kitchen.config."}
 	}
-	if scope.Project != kitchen {
-		return none, chefRefusal{"wrong-kitchen", "The binding names kitchen " + scope.Project + ", not " + kitchen, chefGrantNext}
+	plans, err := initIdentity(b.PlansRoot)
+	if err != nil || plans.Root != b.PlansRoot || plans.Worktree != plans.Root {
+		return none, chefRefusal{"no-plans", "The bound plans checkout is not the root of its own checkout", "Ask the chef to sign the binding again."}
 	}
-	var destination struct {
-		State       string
-		Destination struct{ Kind, Root, Common, Device, Inode, Ref string }
+	if err := initCheckLandingCheckoutBranch(ctx, plans, b.PlansBranch); err != nil {
+		return none, chefRefusal{"no-plans", "The plans checkout does not have its plans branch checked out", "Check out " + b.PlansBranch + " in the plans checkout."}
 	}
-	if err := chefAdapter(ctx, host, "destination", &destination, scope.Plans, filepath.Dir(host.Grants)); err != nil {
-		return none, err
-	}
-	d := destination.Destination
-	plans, err := initIdentity(scope.Plans)
-	if err != nil || destination.State != "protected" || d.Kind != "plans" || d.Root != scope.Plans || plans.Root != scope.Plans ||
-		plans.Worktree != plans.Root || d.Common != plans.Common || d.Device != fmt.Sprint(plans.Device) || d.Inode != fmt.Sprint(plans.Inode) {
-		return none, chefRefusal{"no-plans", "The bound plans checkout is not a registered, protected plans destination", "Ask the chef to register the plans checkout as a protected destination."}
-	}
-	if err := initCheckLandingCheckoutBranch(ctx, plans, d.Ref); err != nil {
-		return none, chefRefusal{"no-plans", "The plans checkout does not have its plans branch checked out", "Check out " + d.Ref + " in the plans checkout."}
-	}
-	return chefDestination{plans, d.Ref, scope.Project, scope.Namespace, scope.Trail}, nil
+	return chefDestination{plans, b.PlansBranch, b.Kitchen, ".plans/" + b.Namespace, filepath.ToSlash(trail)}, nil
 }
 
 // The plans lock, then the publication journal with any unconfirmed commit finished or undone, then the event log
@@ -157,6 +154,9 @@ func chefTrailAppend(ctx context.Context, c chefCall, input []byte) (json.RawMes
 	if err := chefCheckRow(row); err != nil {
 		return nil, err
 	}
+	if c.op != row.Request {
+		return nil, chefRefusal{"bad-request", "A trail_append's envelope names the row's request ID as its operation", "Sign the row with operation set to its request ID."}
+	}
 	key := c.key(row.Request)
 	request, _ := json.Marshal(row)
 	digest := opDigest(request)
@@ -181,7 +181,7 @@ func chefTrailAppend(ctx context.Context, c chefCall, input []byte) (json.RawMes
 	if reply, ok := answer(record); ok {
 		return reply, nil
 	}
-	dest, err := chefAdmit(ctx, c.host, c.code, c.routes, c.actor.Kitchen)
+	dest, err := chefPlans(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -197,9 +197,10 @@ func chefTrailAppend(ctx context.Context, c chefCall, input []byte) (json.RawMes
 		return reply, nil
 	}
 	if record == nil {
-		// A new request: admitted under the grant it was verified under, and recorded before any effect, in one
-		// exclusive create that a lookup's fence for the same key can't also win.
-		if err := chefGranted(c, c.actor); err != nil {
+		// A new request: admitted under the grant and binding it was verified under, and recorded before any
+		// effect, in one exclusive create that a lookup's fence for the same key can't also win. The record's
+		// authority pins both, so every later step checks them again.
+		if err := chefGranted(ctx, c, c.actor); err != nil {
 			return nil, err
 		}
 		authority, _ := json.Marshal(c.actor)
@@ -209,6 +210,7 @@ func chefTrailAppend(ctx context.Context, c chefCall, input []byte) (json.RawMes
 		if err != nil {
 			return nil, chefUnknown{err}
 		}
+		crashPoint("chiperus-recorded")
 		if !created {
 			if record, err = opRead(dir, key); err != nil {
 				return nil, err
@@ -237,13 +239,12 @@ func chefCarryRow(ctx context.Context, c chefCall, dir string, journal *os.Root,
 		return nil, fmt.Errorf("operation record %s is unreadable", record.ID)
 	}
 	end := func(err error) (json.RawMessage, error) {
-		var refused chefRefusal
-		if errors.As(err, &refused) {
+		if refused, ok := chefAsRefusal(err); ok {
 			return chefEndRow(dir, record, chefRefused(row.Request, record.ID, refused))
 		}
 		return nil, err
 	}
-	if err := chefGranted(c, admitted); err != nil {
+	if err := chefGranted(ctx, c, admitted); err != nil {
 		return end(err)
 	}
 	tip, err := chefTip(ctx, dest)
@@ -306,24 +307,16 @@ func chefFinishRow(ctx context.Context, c chefCall, dir string, record *opRecord
 }
 
 // The commit that adds one row to its trail file at the tip. It is refused when the card is not in the bound
-// namespace, the trail file is not a regular file, or another request already wrote the row's key.
+// namespace, by the namespace's one layout, the trail file is not a regular file, or another request already wrote
+// the row's key.
 func chefPrepareRow(ctx context.Context, c chefCall, dest chefDestination, tip string, row chefRow, actor chefActor) (string, error) {
 	plans := dest.Plans
 	if row.Card != "" {
-		listed, err := initLandingRefRead(ctx, plans, "ls-tree", "-r", "--name-only", tip, "--", dest.Namespace)
+		layout, err := chefNamespaceLayout(ctx, dest, tip)
 		if err != nil {
 			return "", err
 		}
-		found := false
-		for name := range strings.SplitSeq(listed, "\n") {
-			rest, ok := strings.CutPrefix(name, dest.Namespace+"/")
-			area, file, _ := strings.Cut(rest, "/")
-			if ok && !chefReserved[area] && file == "cards/"+row.Card+".md" {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !layout.Cards[row.Card] {
 			return "", chefRefusal{"outside-grant", row.Card + " is not a card in this kitchen's plans", "Name a card of this kitchen, or leave card empty for the kitchen's own trail."}
 		}
 	}
@@ -382,13 +375,109 @@ type chefTrailRow struct {
 	Evidence  string `json:"evidence"`
 	Result    string `json:"result"`
 	Commit    string `json:"commit"`
-	time      string
+	at        time.Time
+}
+
+// The trail's escapes, removed, so any backslash left is one no writer makes.
+var chefKnownEscapes = strings.NewReplacer(`\\`, "", `\t`, "", `\n`, "", `\r`, "")
+
+// The bound namespace's one layout at tip, which adoption checks and trail_append finds cards by: either the
+// namespace is one area, with README.md and cards/ directly in it, or each folder with a README.md or cards/ that is
+// not a reserved one or the trail is an area. A namespace that mixes the two is refused. Cards holds every card ID
+// the layout reaches.
+type chefLayout struct {
+	Pilot bool
+	Areas map[string]bool
+	Cards map[string]bool
+}
+
+func chefNamespaceLayout(ctx context.Context, dest chefDestination, tip string) (chefLayout, error) {
+	listed, err := initLandingRefRead(ctx, dest.Plans, "ls-tree", "-r", "-z", "--name-only", tip, "--", dest.Namespace+"/")
+	if err != nil {
+		return chefLayout{}, err
+	}
+	l := chefLayout{Areas: map[string]bool{}, Cards: map[string]bool{}}
+	direct, inAreas := map[string]bool{}, map[string]bool{}
+	for name := range strings.SplitSeq(strings.TrimSuffix(listed, "\x00"), "\x00") {
+		rel, ok := strings.CutPrefix(name, dest.Namespace+"/")
+		first, rest, nested := strings.Cut(rel, "/")
+		switch {
+		case !ok || strings.HasPrefix(name, dest.Trail+"/"):
+		case rel == "README.md" || (nested && first == "cards"):
+			l.Pilot = true
+			if card, ok := strings.CutSuffix(rest, ".md"); ok && first == "cards" && chefCard.MatchString(card) {
+				direct[card] = true
+			}
+		case nested && !chefReserved[first] && (rest == "README.md" || strings.HasPrefix(rest, "cards/")):
+			l.Areas[first] = true
+			if card, ok := strings.CutSuffix(strings.TrimPrefix(rest, "cards/"), ".md"); ok && rest != "README.md" && chefCard.MatchString(card) {
+				inAreas[card] = true
+			}
+		}
+	}
+	if l.Pilot && len(l.Areas) > 0 {
+		return l, chefRecordsBroken(tip, "the namespace holds cards both directly and in areas")
+	}
+	l.Cards = inAreas
+	if l.Pilot {
+		l.Cards = direct
+	}
+	return l, nil
+}
+
+func chefRecordsBroken(tip, why string) error {
+	return chefRefusal{"records-broken", "The kitchen's records at " + tip + " do not pass: " + why, "Fix the records with a commit, then adopt that commit."}
+}
+
+var chefTrailHeaders = map[string]int{trailOldHeader: 6, trailSliceHeader: 7, trailHeader: 8, trailRequestHeader: 9}
+
+// One trail file's rows, checked whole: a known header, then rows of exactly its columns, each escape a known one,
+// each time a full timestamp with its zone, and each row the broker wrote a planned or result row with a valid
+// operation and request.
+func chefParseTrail(name, card, text string) ([]chefTrailRow, error) {
+	broken := func(line int, why string) error {
+		return chefRefusal{"records-broken", fmt.Sprintf("%s line %d %s", name, line, why), "Fix the trail file with a commit, then adopt that commit."}
+	}
+	lines := strings.Split(text, "\n")
+	if lines[len(lines)-1] != "" {
+		return nil, broken(len(lines), "does not end with a newline")
+	}
+	columns, ok := chefTrailHeaders[lines[0]]
+	if !ok {
+		return nil, broken(1, "is not a trail header")
+	}
+	var rows []chefTrailRow
+	for i, line := range lines[1 : len(lines)-1] {
+		cells := strings.Split(line, "\t")
+		if len(cells) != columns {
+			return nil, broken(i+2, fmt.Sprintf("has %d columns, not %d", len(cells), columns))
+		}
+		for j, cell := range cells {
+			if strings.Contains(chefKnownEscapes.Replace(cell), `\`) {
+				return nil, broken(i+2, "has an unknown escape")
+			}
+			cells[j] = trailUnescape.Replace(cell)
+		}
+		at, err := time.Parse(time.RFC3339, cells[0])
+		if err != nil {
+			return nil, broken(i+2, "has no full timestamp with its zone")
+		}
+		for len(cells) < 9 {
+			cells = append(cells, "")
+		}
+		r := chefTrailRow{Request: cells[8], Operation: cells[7], Phase: cells[1], Card: card, Decision: cells[2],
+			Why: cells[3], Evidence: cells[4], Result: cells[5], at: at}
+		if r.Request != "" && chefCheckRow(chefRow{r.Request, r.Operation, r.Phase, card, r.Decision, r.Why, r.Evidence, r.Result}) != nil {
+			return nil, broken(i+2, "is not a whole planned or result row")
+		}
+		rows = append(rows, r)
+	}
+	return rows, nil
 }
 
 // Every row of the kitchen's trail at tip, read from Git's objects, never the checked-out files: each card's trail
-// and the kitchen's own, in the order they were written. A row's commit is the one whose Plans-Operation trailer
-// names its request.
-func chefTrailRows(ctx context.Context, c chefCall, dest chefDestination, tip string) ([]chefTrailRow, error) {
+// and the kitchen's own, checked whole, in the order they were written.
+func chefTrailFiles(ctx context.Context, dest chefDestination, tip string) ([]chefTrailRow, error) {
 	listed, err := initLandingRefRead(ctx, dest.Plans, "ls-tree", "-z", tip, "--", dest.Trail+"/")
 	if err != nil {
 		return nil, err
@@ -410,23 +499,25 @@ func chefTrailRows(ctx context.Context, c chefCall, dest chefDestination, tip st
 		if card == "kitchen" {
 			card = ""
 		}
-		lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-		for _, line := range lines[1:] {
-			cells := strings.Split(line, "\t")
-			for len(cells) < 9 {
-				cells = append(cells, "")
-			}
-			for i, cell := range cells {
-				cells[i] = trailUnescape.Replace(cell)
-			}
-			rows = append(rows, chefTrailRow{Request: cells[8], Operation: cells[7], Phase: cells[1], Card: card, Decision: cells[2],
-				Why: cells[3], Evidence: cells[4], Result: cells[5], time: cells[0]})
+		file, err := chefParseTrail(name, card, text)
+		if err != nil {
+			return nil, err
 		}
+		rows = append(rows, file...)
 	}
 	// The order rows were written in: by time, then by request, so two rows in one second keep one order.
 	slices.SortStableFunc(rows, func(a, b chefTrailRow) int {
-		return strings.Compare(a.time+"\x00"+a.Request, b.time+"\x00"+b.Request)
+		return cmp.Or(a.at.Compare(b.at), strings.Compare(a.Request, b.Request))
 	})
+	return rows, nil
+}
+
+// The kitchen's trail at tip, with each row's commit: the one whose Plans-Operation trailer names its request.
+func chefTrailRows(ctx context.Context, c chefCall, dest chefDestination, tip string) ([]chefTrailRow, error) {
+	rows, err := chefTrailFiles(ctx, dest, tip)
+	if err != nil {
+		return nil, err
+	}
 	log, err := initLandingRefRead(ctx, dest.Plans, "log", "--format=%H%x00%(trailers:key=Plans-Operation,valueonly,separator=%x2C)", tip, "--", dest.Trail+"/")
 	if err != nil {
 		return nil, err
@@ -447,8 +538,8 @@ func chefTrailRows(ctx context.Context, c chefCall, dest chefDestination, tip st
 }
 
 // The trail at the plans branch's tip, newest first, for one card or, with an empty card, the whole kitchen. With
-// unfinished, only the planned rows with no result row, oldest first. The cursor names the tip it read, so every
-// page comes from one tip.
+// unfinished, only the planned rows with no result row, oldest first. The cursor names the tip it read, the offset
+// into it and the read it pages, so every page comes from one tip of the bound branch and one read.
 func chefReadTrail(ctx context.Context, c chefCall, input []byte) (json.RawMessage, error) {
 	var req struct {
 		Card       string `json:"card"`
@@ -459,23 +550,43 @@ func chefReadTrail(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 	if err := chefFields(input, &req, "card", "after", "limit", "unfinished"); err != nil {
 		return nil, err
 	}
-	badCursor := chefRefusal{"bad-request", "after is empty or a cursor from next, and limit is 1 to 100", "Send after as read_trail gave it in next."}
+	badCursor := chefRefusal{"bad-request", "after is empty or a cursor from this read's next, and limit is 1 to 100", "Send after as read_trail gave it in next, with the same card and unfinished."}
 	if req.Limit < 1 || req.Limit > 100 || (req.Card != "" && !chefCard.MatchString(req.Card)) {
 		return nil, badCursor
 	}
-	dest, err := chefAdmit(ctx, c.host, c.code, c.routes, c.actor.Kitchen)
+	dest, err := chefPlans(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	tip, offset := "", 0
+	scope := cmp.Or(req.Card, "kitchen") + "/all"
+	if req.Unfinished {
+		scope = cmp.Or(req.Card, "kitchen") + "/unfinished"
+	}
+	tip, err := chefTip(ctx, dest)
+	if err != nil {
+		return nil, err
+	}
+	offset := 0
 	if req.After != "" {
-		at, n, ok := strings.Cut(req.After, ":")
-		if offset, err = strconv.Atoi(n); !ok || err != nil || offset < 0 || !initCommitID.MatchString(at) {
+		parts := strings.Split(req.After, ":")
+		if len(parts) != 3 || parts[2] != scope || !initCommitID.MatchString(parts[0]) {
 			return nil, badCursor
 		}
-		tip = at
-	} else if tip, err = chefTip(ctx, dest); err != nil {
-		return nil, err
+		if offset, err = strconv.Atoi(parts[1]); err != nil || offset < 1 {
+			return nil, badCursor
+		}
+		// The cursor's tip must be a commit of the bound plans branch, at its tip or behind it.
+		if _, err := initLandingRefRead(ctx, dest.Plans, "cat-file", "-e", parts[0]+"^{commit}"); err != nil {
+			return nil, badCursor
+		}
+		on, err := chefOnBranch(ctx, dest.Plans, parts[0], tip)
+		if err != nil {
+			return nil, err
+		}
+		if !on {
+			return nil, badCursor
+		}
+		tip = parts[0]
 	}
 	rows, err := chefTrailRows(ctx, c, dest, tip)
 	if err != nil {
@@ -492,10 +603,13 @@ func chefReadTrail(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 			picked = append(picked, r)
 		}
 	}
-	page := picked[min(offset, len(picked)):min(offset+req.Limit, len(picked))]
+	if offset > len(picked) {
+		return nil, badCursor
+	}
+	page := picked[offset : offset+min(req.Limit, len(picked)-offset)]
 	next := ""
-	if offset+len(page) < len(picked) {
-		next = tip + ":" + strconv.Itoa(offset+len(page))
+	if end := offset + len(page); end < len(picked) {
+		next = tip + ":" + strconv.Itoa(end) + ":" + scope
 	}
 	return chefDone("", "", map[string]any{"tip": tip, "rows": page, "next": next}), nil
 }
@@ -531,8 +645,11 @@ func chefLookup(ctx context.Context, c chefCall, input []byte) (json.RawMessage,
 	if !chefOperation.MatchString(req.Operation) {
 		return nil, chefRefusal{"bad-operation", "An operation ID is 1 to 128 letters, digits, dots, dashes or underscores", "Look up an operation ID Chiperus chose."}
 	}
+	if c.op != req.Operation {
+		return nil, chefRefusal{"bad-request", "A lookup's envelope names the operation it looks up", "Sign the lookup with operation set to the operation ID."}
+	}
 	key, dir := c.key(req.Operation), opKitchenDir(c.code)
-	dest, err := chefAdmit(ctx, c.host, c.code, c.routes, c.actor.Kitchen)
+	dest, err := chefPlans(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -558,7 +675,7 @@ func chefLookup(ctx context.Context, c chefCall, input []byte) (json.RawMessage,
 		return nil, err
 	}
 	defer unlock()
-	if err := chefGranted(c, c.actor); err != nil {
+	if err := chefGranted(ctx, c, c.actor); err != nil {
 		return nil, err
 	}
 	if record, err = opRead(dir, key); err != nil {

@@ -52,7 +52,7 @@ To upgrade, close Chipolata and run the installer again with `--upgrade` and the
 
 ## Run the executive chef
 
-Chiperus is Chipolata in its executive chef mode. It looks after one kitchen, and starts only at the root of that kitchen's main checkout, with an approved checkout grant and a cook limit and park time under `[team]` in `kitchen.config`. The kitchen must be installed with `jstack init`: every read and write goes through your installed jstack, never a copy in the checkout or on your `PATH`.
+Chiperus is Chipolata in its executive chef mode. It looks after one kitchen, and starts only at the root of that kitchen's main checkout, with a live binding and a cook limit and park time under `[team]` in `kitchen.config`. The binding is the chef's signed record that makes the project a kitchen, in `.git/jstack/binding.json`: you sign it with `jstack binding sign`, and it goes live once `jstack plans cutover` has moved the board into the bound plans checkout. The kitchen must be installed with `jstack init`: every read and write goes through your installed jstack, never a copy in the checkout or on your `PATH`.
 
 Chiperus signs every request to jstack with its own key, which it makes and keeps in your Keychain. Before the first start, run it once to have it name the key:
 
@@ -66,21 +66,21 @@ It exits 2 and prints the command that grants the key. Run that command in the k
 jstack actor grant --public-key KEY --owner ACCOUNT
 ```
 
-Each grant raises the grant's generation, and jstack then refuses requests signed with an older key. To change keys, revoke the grant with `jstack actor revoke --owner ACCOUNT`, start Chiperus to have it name a new key, and grant that one. If a grant stops halfway, Chiperus keeps using the key the current grant names.
+Each grant raises the grant's generation, and jstack then refuses requests signed with an older key. To change keys, revoke the grant with `jstack actor revoke --owner ACCOUNT`, start Chiperus to have it name a new key, and grant that one. If a grant stops halfway, Chiperus keeps using the key the current grant names. Chiperus removes a key only once jstack says the grant names another key, or none; if the grant is missing, it keeps its key and names it again.
 
 ```sh
 "$HOME/.chipolata/bin/chipolata" --executive-chef --validate-config
 "$HOME/.chipolata/bin/chipolata" --executive-chef
 ```
 
-The first line reports the kitchen, its grant and paths, and from jstack whether the kitchen is on or off, its cook limit, park time and cooks' model, and names anything missing, without opening a pane or signing in. The second opens the pane. If the checkout isn't approved, its Chiperus has no granted key, or another executive chef already runs for the kitchen, it exits 2 with the reason and the next step.
+The first line reports the kitchen, its binding and paths, and from jstack whether the kitchen is on or off, its cook limit, park time and cooks' model, and names anything missing, without opening a pane or signing in. The second opens the pane. If the checkout has no binding or its binding is not yet live, its Chiperus has no granted key, or another executive chef already runs for the kitchen, it exits 2 with the reason and the next step.
 
 Before the pane opens, Chiperus sorts out anything a stop left half done, from jstack's records alone. It closes each decision it planned but never recorded a result for: with jstack's answer if jstack carried it out, or as never sent if jstack never received it, which jstack then refuses for good. Then it reads the kitchen's event log from where it last stopped, or from the start after the log was reset. Starting it again repeats nothing.
 
 Chiperus writes each trail row as one commit on the plans branch. jstack refuses a row while the branch holds a commit it didn't make, such as a direct commit to the plans checkout, and names that commit. Check it, then adopt the branch's tip as the writer's own, in the kitchen's main checkout:
 
 ```sh
-jstack plans adopt COMMIT --owner ACCOUNT
+jstack plans adopt COMMIT --operation ID --owner ACCOUNT
 ```
 
 A new kitchen's plans branch needs the same adoption before its first row.
