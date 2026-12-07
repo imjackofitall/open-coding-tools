@@ -40,18 +40,23 @@ fn dir() -> Dir {
 const CONFIG: &str =
     "[paths.shared]\ntrail = \".plans/trail\"\n\n[team]\ncook_limit = 2\npark_minutes = 10\n";
 
-/// The installed jstack's routes as a stand-in: it logs each route, accepts only the key in $HOME/granted, and
-/// refuses with no-grant while $HOME/no-grant exists.
+/// The installed jstack's routes as a stand-in: it logs each route, accepts a request only once $HOME/granted exists
+/// and only when it is one signed envelope addressed to the kitchen, and reports the binding not live while
+/// $HOME/not-live exists. Which key signs is the unit tests' concern (src/chef.rs), which check each signature.
 const BROKER: &str = r#"#!/bin/sh
 input=$(cat)
 printf '%s\n' "$2" >> "$HOME/routes.log"
-if ! [ -f "$HOME/granted" ] || ! printf '%s' "$input" | grep -qF "$(cat "$HOME/granted")"; then
+if ! [ -f "$HOME/granted" ]; then
   echo '{"status":"refused","code":"no-actor-grant","reason":"This kitchen has no actor grant for this key","next":"Ask the chef."}'; exit 3
 fi
+case "$input" in
+  '{"envelope":{'*'"destination":"pilot.0123456789abcdef"'*'},"signature":"'*) ;;
+  *) echo '{"status":"refused","code":"unsigned","reason":"Not one signed envelope","next":"Sign it."}'; exit 3 ;;
+esac
 case "$2" in
 kitchen) problems='[]'
-  [ -f "$HOME/no-grant" ] && problems='[{"code":"no-grant","reason":"This checkout has no approved checkout grant","next":"Ask the chef to sign this checkout grant."}]'
-  printf '{"status":"done","result":{"kitchen":"pilot","checkout":"/k","grant":"approved","plans":null,"trail":null,"problems":%s}}\n' "$problems" ;;
+  [ -f "$HOME/not-live" ] && problems='[{"code":"not-live","reason":"The kitchen binding is pending: its plans are not yet the kitchen records","next":"Finish the cutover with jstack plans cutover."}]'
+  printf '{"status":"done","result":{"kitchen":"pilot","checkout":"/k","binding":"live","plans":"","trail":"","problems":%s}}\n' "$problems" ;;
 kitchen_status) echo '{"status":"done","result":{"kitchen":"pilot.0123456789abcdef","name":"pilot","binding":"b","level":1,"switch":{"state":"off","recorded":false,"since":""},"cooks":{"working":0,"quiet":0,"parked":0,"stopped":0},"cook_limit":2,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":0}}' ;;
 read_trail) echo '{"status":"done","result":{"tip":"t","rows":[],"next":""}}' ;;
 read_events) echo '{"status":"done","result":{"epoch":"e1","events":[],"next":0}}' ;;
@@ -63,7 +68,8 @@ fn keychain(home: &Path) -> PathBuf {
     home.parent().unwrap().join("keychain")
 }
 
-/// A home with the stand-in installed jstack, and a kitchen's main checkout: a .git folder and kitchen.config.
+/// A home with the stand-in installed jstack, and a kitchen's main checkout: a .git folder with the binding, and
+/// kitchen.config.
 fn setup(d: &Dir) -> (PathBuf, PathBuf) {
     let home = d.0.join("home");
     let program = home.join("Library/Application Support/jstack/bin/jstack");
@@ -71,7 +77,12 @@ fn setup(d: &Dir) -> (PathBuf, PathBuf) {
     fs::write(&program, BROKER).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
     let root = d.0.join("kitchen");
-    fs::create_dir_all(root.join(".git")).unwrap();
+    fs::create_dir_all(root.join(".git/jstack")).unwrap();
+    fs::write(
+        root.join(".git/jstack/binding.json"),
+        r#"{"state":"live","binding":{"kitchen":"pilot.0123456789abcdef"}}"#,
+    )
+    .unwrap();
     fs::write(root.join("kitchen.config"), CONFIG).unwrap();
     fs::create_dir(keychain(&home)).unwrap();
     (home, root)
@@ -155,10 +166,17 @@ fn starting_outside_an_approved_kitchen_exits_2_with_the_reason_and_next_step_be
     let public = grant(&root, &home);
     assert_eq!(public.len(), 64);
 
-    fs::write(home.join("no-grant"), "").unwrap();
+    fs::write(home.join("not-live"), "").unwrap();
     let out = run(&root, &home);
-    refused(&out, "no-grant");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("no approved checkout grant"));
+    refused(&out, "not-live");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not yet the kitchen records"));
+    fs::remove_file(home.join("not-live")).unwrap();
+
+    // A main checkout with no binding is no kitchen, and jstack is not asked.
+    fs::remove_file(root.join(".git/jstack/binding.json")).unwrap();
+    let _ = fs::remove_file(home.join("routes.log"));
+    refused(&run(&root, &home), "not-a-kitchen");
+    assert_eq!(routes(&home), "");
 
     let bare = d.0.join("bare-home");
     fs::create_dir(&bare).unwrap();

@@ -1,8 +1,12 @@
 //! Chiperus: Chipolata's executive chef mode (specifications/chiperus). It looks after one kitchen from the root of
 //! the kitchen's main checkout. Its model reads the kitchen, its trail and its events, looks around in the confined
 //! shell, records each decision in the trail, and asks and tells the chef. Every route goes to the owner's installed
-//! jstack (`jstack __project-chef`), which finds the kitchen from its signed installation record and checks the grant
-//! again on current records. Nothing in the kitchen's checkout is ever run.
+//! jstack (`jstack __project-chef ROUTE ROOT`), which finds the kitchen from its signed installation record and its
+//! signed binding, and checks the grant again on current records. Nothing in the kitchen's checkout is ever run.
+//!
+//! Each request is the frozen envelope, `{operation, destination, verb, request, time}`, signed with Chiperus's actor
+//! key over "jstack-chiperus-request-v1\0" and the envelope's RFC 8785 canonical JSON
+//! (specifications/jstack/api-contract.md, "Settled while building").
 //!
 //! On start, Chiperus first sorts out what a stop left half done, from jstack's records alone: it closes each planned
 //! decision jstack has answered or fenced, then reads the event log from the place it saved, or from the start of a
@@ -22,7 +26,6 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
-use base64::{Engine, engine::general_purpose::STANDARD};
 use ring::{rand::SecureRandom, signature::Ed25519KeyPair, signature::KeyPair};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -43,8 +46,13 @@ const SOMETHING_ELSE: &str = "Something else";
 const INSTALLED: &str = "Library/Application Support/jstack/bin/jstack";
 /// A report's sections, in the order the chef reads them (specifications/chiperus/display.md, "A report").
 pub const REPORT: [&str; 4] = ["Pictures", "Landed", "Unverified", "Waits on you"];
-/// jstack's refusals that mean this key is not the one the current actor grant names.
-const NOT_THIS_KEY: [&str; 4] = ["stale-grant", "revoked", "no-actor-grant", "bad-signature"];
+/// jstack's refusals that mean this key is not the one the current actor grant names: try the next stored key.
+const NOT_THIS_KEY: [&str; 3] = ["stale-grant", "revoked", "no-actor-grant"];
+/// Of those, the ones that confirm the key is retired: the current grant names another key, or none. Only these
+/// remove a granted key; a missing or unreadable grant may be put right, and the key kept for it.
+const RETIRED: [&str; 2] = ["stale-grant", "revoked"];
+/// The domain tag every actor request is signed under.
+const DOMAIN: &[u8] = b"jstack-chiperus-request-v1\0";
 
 /// A refusal in jstack's words: what stopped, and the next step. Nothing changed. `read_events` adds the new epoch
 /// when the log was reset.
@@ -119,15 +127,15 @@ pub struct Status {
     pub seq: u64,
 }
 
-/// jstack's kitchen route: the kitchen, its grant and paths, and each problem that stops Chiperus starting. The
-/// settings come from kitchen_status.
+/// jstack's kitchen route: the kitchen, its binding's state and paths, and each problem that stops Chiperus
+/// starting. The settings come from kitchen_status.
 #[derive(Debug, Deserialize)]
 pub struct Report {
-    pub kitchen: Option<String>,
+    pub kitchen: String,
     pub checkout: PathBuf,
-    pub grant: String,
-    pub plans: Option<PathBuf>,
-    pub trail: Option<PathBuf>,
+    pub binding: String,
+    pub plans: String,
+    pub trail: String,
     pub problems: Vec<Refused>,
 }
 
@@ -201,7 +209,72 @@ pub struct Jstack {
     root: PathBuf,
     home: PathBuf,
     program: PathBuf,
+    /// The kitchen's ID, as its binding names it: every envelope's destination. jstack checks it against the binding
+    /// it verifies, so reading it here unverified only addresses the request.
+    destination: String,
     key: ActorKey,
+}
+
+/// The kitchen ID the binding at `root/.git/jstack/binding.json` names.
+fn destination(root: &Path) -> std::result::Result<String, Refused> {
+    let unbound = || {
+        Refused::new(
+            "not-a-kitchen",
+            format!("{} has no binding naming a kitchen", root.display()),
+            "Ask the chef to bind the kitchen with jstack binding sign in its main checkout.",
+        )
+    };
+    let data = fs::read(root.join(".git/jstack/binding.json")).map_err(|_| unbound())?;
+    let binding: Value = serde_json::from_slice(&data).map_err(|_| unbound())?;
+    binding["binding"]["kitchen"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(unbound)
+}
+
+/// RFC 8785 canonical JSON: object keys sorted by their UTF-16 code units, no white space, strings as JSON.stringify
+/// writes them, and integers only.
+fn canonical(value: &Value, out: &mut String) -> Result<()> {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+            out.push('{');
+            for (i, key) in keys.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::to_string(key)?);
+                out.push(':');
+                canonical(&map[key], out)?;
+            }
+            out.push('}');
+        }
+        Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                canonical(item, out)?;
+            }
+            out.push(']');
+        }
+        Value::Number(n) if !n.is_f64() => out.push_str(&n.to_string()),
+        Value::Number(_) => return Err("A request holds a number that is not an integer".into()),
+        other => out.push_str(&serde_json::to_string(other)?),
+    }
+    Ok(())
+}
+
+/// The bytes the actor key signs for an envelope: the domain tag and the envelope's canonical JSON.
+fn signed_bytes(envelope: &Value) -> Result<Vec<u8>> {
+    let mut text = String::new();
+    canonical(envelope, &mut text)?;
+    let mut payload = DOMAIN.to_vec();
+    payload.extend_from_slice(text.as_bytes());
+    Ok(payload)
 }
 impl Jstack {
     fn program(home: &Path) -> std::result::Result<PathBuf, Refused> {
@@ -221,12 +294,13 @@ impl Jstack {
     }
 
     /// The jstack this kitchen's current grant admits, with its kitchen report: the stored key it accepts, found by
-    /// asking the kitchen route with each. A granted key jstack no longer accepts is retired, and removed. A pending
-    /// key it accepts becomes granted. With none accepted, Chiperus keeps one pending key, made here if there is
-    /// none, and names its public half for the chef's grant. So a rotation stopped before its grant was written
-    /// keeps the key in use.
+    /// asking the kitchen route with each. A granted key is removed only when jstack confirms it retired: the grant
+    /// names another key, or none. A pending key it accepts becomes granted. With none accepted, Chiperus names one
+    /// key it keeps for the chef's grant, made here if there is none. So a rotation stopped before its grant was
+    /// written keeps the key in use, and a grant that is missing for a while costs no key.
     pub fn find(root: &Path, home: &Path, credentials: &dyn Credentials) -> Result<(Self, Report)> {
         let program = Self::program(home)?;
+        let destination = destination(root)?;
         let mut retired: Vec<String> = Vec::new();
         let mut pending = None;
         let mut refusal = None;
@@ -240,6 +314,7 @@ impl Jstack {
                 root: root.to_owned(),
                 home: home.to_owned(),
                 program: program.clone(),
+                destination: destination.clone(),
                 key,
             };
             match jstack.call("kitchen", json!({})) {
@@ -259,9 +334,10 @@ impl Jstack {
                 }
                 Err(e) => match e.downcast::<Refused>() {
                     Ok(r) if NOT_THIS_KEY.contains(&r.code.as_str()) => {
-                        if granted {
+                        if granted && RETIRED.contains(&r.code.as_str()) {
                             retired.push(account);
                         } else if pending.is_none() {
+                            // Not confirmed retired: this key is the one to name for the chef's grant.
                             pending = Some(jstack.key.public.clone());
                         }
                         refusal = Some(r);
@@ -305,24 +381,29 @@ impl Jstack {
         )))
     }
 
-    /// The request as jstack verifies it: its body's bytes, and the actor key's signature over them.
+    /// The wire form jstack verifies: the envelope for `route`, and the actor key's signature over it, in hex. A
+    /// write's operation is its request ID, a lookup's the operation it looks up, and a read's a fresh ID.
     fn sign(&self, route: &str, request: Value) -> Result<Value> {
         let time = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_secs();
-        let signed = json!({"route":route,"root":self.root,"key":self.key.public,"time":time,"request":request})
-            .to_string();
-        let mut payload = b"jstack-chiperus-request-v1\0".to_vec();
-        payload.extend_from_slice(signed.as_bytes());
-        let signature = STANDARD.encode(self.key.pair.sign(&payload));
-        Ok(json!({"signed": signed, "signature": signature}))
+        let operation = match route {
+            "trail_append" => request["request"].as_str().unwrap_or_default().to_owned(),
+            "lookup" => request["operation"].as_str().unwrap_or_default().to_owned(),
+            _ => uuid()?,
+        };
+        let envelope = json!({"operation":operation,"destination":self.destination,"verb":route,"request":request,"time":time});
+        let signature = hex(self.key.pair.sign(&signed_bytes(&envelope)?).as_ref());
+        Ok(json!({"envelope": envelope, "signature": signature}))
     }
 
     /// jstack's reply: done or open. A refusal is a `Refused` and a failure a `Failed`.
     pub fn call(&self, route: &str, request: Value) -> Result<Value> {
         let envelope = self.sign(route, request)?;
         let mut child = Command::new(&self.program)
-            .args(["__project-chef", route])
+            .arg("__project-chef")
+            .arg(route)
+            .arg(&self.root)
             .env_clear()
             .env("HOME", &self.home)
             .env("PATH", "/usr/bin:/bin")
@@ -446,18 +527,18 @@ pub fn report(
     Ok((report, status))
 }
 
-/// `--validate-config`'s lines: the kitchen, its grant and paths, then from kitchen_status whether it is on or off,
+/// `--validate-config`'s lines: the kitchen, its binding and paths, then from kitchen_status whether it is on or off,
 /// its cook limit, park time and cooks' model, then each thing missing with its next step.
 pub fn describe(report: &Report, status: Option<&Status>) -> String {
     let or = |value: Option<String>, none: &str| value.unwrap_or_else(|| none.into());
-    let path = |p: &Option<PathBuf>| p.as_ref().map(|p| p.display().to_string());
+    let named = |text: &str| if text.is_empty() { "none" } else { text }.to_owned();
     let mut text = format!(
-        "Kitchen: {}\nCheckout: {}\nGrant: {}\nPlans: {}\nTrail: {}\n",
-        or(report.kitchen.clone(), "none"),
+        "Kitchen: {}\nCheckout: {}\nBinding: {}\nPlans: {}\nTrail: {}\n",
+        named(&report.kitchen),
         report.checkout.display(),
-        report.grant,
-        or(path(&report.plans), "none"),
-        or(path(&report.trail), "none"),
+        named(&report.binding),
+        named(&report.plans),
+        named(&report.trail),
     );
     if let Some(s) = status {
         text.push_str(&format!(
@@ -686,6 +767,18 @@ pub struct Place {
     pub seq: u64,
 }
 
+/// A debug build, which only tests run, stops here with SIGKILL when CHIPOLATA_CRASH_AT names the point, as a power
+/// cut would, so a test can restart Chiperus from the state a stop leaves. A release build never stops here.
+fn crash_point(name: &str) {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("CHIPOLATA_CRASH_AT").is_some_and(|at| at == name) {
+        // SAFETY: kill with this process's own pid and a constant signal has no memory effects.
+        unsafe { libc::kill(libc::getpid(), libc::SIGKILL) };
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = name;
+}
+
 /// A request ID Chiperus derives, so a restart sends the same ID for the same reaction and jstack answers it as a
 /// repeat: a digest of what it reacts to.
 fn derived(parts: &[&str]) -> String {
@@ -795,7 +888,9 @@ impl Session {
 
     /// Each planned row with no result row, looked up. `answered` closes it with its outcome; `planned` and
     /// `unknown` come back fenced, and close it as never sent, as does a key an earlier lookup fenced. `accepted` and
-    /// `open` stay open until their final event.
+    /// `open` stay open until their final event, as does a row whose close jstack is still carrying. Each close's
+    /// request ID and words come only from the row's operation and what the lookup settled, so a restart that
+    /// closes it again sends the same request, which jstack answers as a repeat.
     fn close_unfinished(&mut self) -> Result<()> {
         self.open.clear();
         let mut after = String::new();
@@ -810,22 +905,24 @@ impl Session {
                     .kitchen
                     .jstack
                     .done("lookup", json!({"operation": operation}))?;
-                let state = found["state"].as_str().unwrap_or_default().to_owned();
-                let result = match state.as_str() {
-                    "answered" => format!("answered: {}", outcome_line(&found["outcome"])),
-                    "planned" | "unknown" | "fenced" => {
-                        "never sent: jstack fenced it when Chiperus started".into()
-                    }
+                let id = found["id"].as_str().unwrap_or_default();
+                let (result, evidence) = match found["state"].as_str().unwrap_or_default() {
+                    "answered" => (
+                        format!("answered: {}", outcome_line(&found["outcome"])),
+                        format!("lookup of {id}: answered"),
+                    ),
+                    "planned" | "unknown" | "fenced" => (
+                        "never sent: jstack fenced it when Chiperus started".to_owned(),
+                        format!("lookup of {id}: fenced, never sent"),
+                    ),
                     _ => {
                         self.open.push(row);
                         continue;
                     }
                 };
-                let evidence = format!(
-                    "lookup of {} answered {state}",
-                    found["id"].as_str().unwrap_or_default()
-                );
-                self.close(&row, &derived(&["close", &operation]), &result, &evidence)?;
+                if !self.close(&row, &derived(&["close", &operation]), &result, &evidence)? {
+                    self.open.push(row);
+                }
             }
             after = page["next"].as_str().unwrap_or_default().to_owned();
             if after.is_empty() {
@@ -834,9 +931,11 @@ impl Session {
         }
     }
 
-    /// Writes a planned row's result row under a derived request ID. A row already closed answers conflict, and an
-    /// open answer is asked again on the next wake: neither stops Chiperus.
-    fn close(&mut self, row: &Value, request: &str, result: &str, evidence: &str) -> Result<()> {
+    /// Writes a planned row's result row under a derived request ID, and answers whether the row is closed. done
+    /// closes it. open means jstack is still carrying the write: the row stays open and the next wake asks again. A
+    /// conflict means another request already wrote a result row for the operation, or this request ID ran with
+    /// other words; the row counts as closed only once the trail shows its result row.
+    fn close(&mut self, row: &Value, request: &str, result: &str, evidence: &str) -> Result<bool> {
         let reply = self.kitchen.jstack.call(
             "trail_append",
             json!({"request":request,"operation":row["operation"],"phase":"result","card":row["card"],
@@ -844,12 +943,45 @@ impl Session {
                 "evidence":evidence,"result":result}),
         );
         match reply {
-            Ok(_) => Ok(()),
+            Ok(reply) => match reply["status"].as_str() {
+                Some("done") => Ok(true),
+                Some("open") => Ok(false),
+                _ => Err(format!("jstack answered a close with {}", reply["status"]).into()),
+            },
             Err(e) => match e.downcast::<Refused>() {
-                Ok(r) if r.code == "conflict" => Ok(()),
+                Ok(r) if r.code == "conflict" => {
+                    if self.closed(row)? {
+                        Ok(true)
+                    } else {
+                        Err(r)
+                    }
+                }
                 Ok(r) => Err(r),
                 Err(e) => Err(e),
             },
+        }
+    }
+
+    /// Whether the trail at the tip holds a result row for the row's operation, on the row's card.
+    fn closed(&mut self, row: &Value) -> Result<bool> {
+        let mut after = String::new();
+        loop {
+            let page = self.kitchen.jstack.done(
+                "read_trail",
+                json!({"card":row["card"],"after":after,"limit":100,"unfinished":false}),
+            )?;
+            let rows = page["rows"].as_array().cloned().unwrap_or_default();
+            if rows.iter().any(|r| {
+                r["phase"] == "result"
+                    && r["operation"] == row["operation"]
+                    && r["card"] == row["card"]
+            }) {
+                return Ok(true);
+            }
+            after = page["next"].as_str().unwrap_or_default().to_owned();
+            if after.is_empty() {
+                return Ok(false);
+            }
         }
     }
 
@@ -886,7 +1018,9 @@ impl Session {
                 return Ok(());
             }
             for event in events {
-                self.handle(&event)?;
+                if self.handle(&event)? {
+                    crash_point("chef-event-handled");
+                }
                 self.save(Place {
                     epoch: epoch.clone(),
                     seq: event["seq"].as_u64().unwrap_or_default(),
@@ -895,11 +1029,13 @@ impl Session {
         }
     }
 
-    /// One event. At level 1 Chiperus records and reports, and starts nothing: an operation's final event closes its
-    /// open planned row, matched by the broker-wide ID, under an ID taken from the event.
-    fn handle(&mut self, event: &Value) -> Result<()> {
+    /// One event, answering whether it wrote. At level 1 Chiperus records and reports, and starts nothing: an
+    /// operation's final event closes its open planned row, matched by the broker-wide ID. The request ID and words
+    /// come from the event's operation, step, kind and outcome, never its place in the log, so the same event read
+    /// again, in this epoch or after a reset, sends the same request.
+    fn handle(&mut self, event: &Value) -> Result<bool> {
         if event["final"] != true {
-            return Ok(());
+            return Ok(false);
         }
         let operation = event["operation"].as_str().unwrap_or_default();
         let mine = |row: &Value| {
@@ -910,19 +1046,20 @@ impl Session {
             ) == operation
         };
         let rows: Vec<Value> = self.open.iter().filter(|row| mine(row)).cloned().collect();
+        let mut wrote = false;
         for row in rows {
-            let request = derived(&[operation, &event["step"].to_string(), "close"]);
-            let result = format!(
-                "{}: {}",
-                event["kind"].as_str().unwrap_or_default(),
-                event["outcome"].as_str().unwrap_or_default()
-            );
-            let evidence = format!("event {} of epoch {}", event["seq"], event["epoch"]);
-            self.close(&row, &request, &result, &evidence)?;
-            self.open
-                .retain(|open| open["operation"] != row["operation"]);
+            let step = event["step"].to_string();
+            let request = derived(&[operation, &step, "close"]);
+            let kind = event["kind"].as_str().unwrap_or_default();
+            let result = format!("{kind}: {}", event["outcome"].as_str().unwrap_or_default());
+            let evidence = format!("final event of {operation}, step {step}, {kind}");
+            if self.close(&row, &request, &result, &evidence)? {
+                wrote = true;
+                self.open
+                    .retain(|open| open["operation"] != row["operation"]);
+            }
         }
-        Ok(())
+        Ok(wrote)
     }
 
     /// Whether a tool is the executive chef's own; any other is Chipolata's to answer.
@@ -1155,29 +1292,43 @@ mod tests {
         String::from_utf8(out.stdout).unwrap()
     }
 
-    /// A stand-in for the owner's installed jstack, at its installed path: it logs each route and its environment,
-    /// and answers as the broker does. It accepts only the key named in $HOME/granted. Its trail, lookups and log come
-    /// from files the test writes. These tests are about what Chipolata sends and how it acts on the answer; the
-    /// broker's own tests (jstack/cli/chef.test.ts) cover the routes.
+    /// A stand-in for the owner's installed jstack, at its installed path: it logs each route, its root argument and
+    /// its environment, and answers as the broker does. It accepts only requests the key named in $HOME/granted
+    /// signed, over the frozen envelope, as this test binary's verify_request checks them, and refuses every key with
+    /// no-actor-grant while $HOME/no-grant exists. Its trail, lookups and log come from files the test writes. These
+    /// tests are about what Chipolata sends and how it acts on the answer; the broker's own tests
+    /// (jstack/cli/chef.test.ts) cover the routes.
     const BROKER: &str = r#"#!/bin/sh
 input=$(cat)
 printf '%s %s\n' "$2" "$input" >> "$HOME/routes.log"
+printf '%s\n' "$3" >> "$HOME/roots.log"
 env | sort > "$HOME/env-$2.log"
 refuse() { printf '{"status":"refused","code":"%s","reason":"%s","next":"Ask the chef."%s}\n' "$1" "$2" "$3"; exit 3; }
-[ -f "$HOME/granted" ] && printf '%s' "$input" | grep -qF "$(cat "$HOME/granted")" || refuse stale-grant "The key is not the granted one"
+[ -f "$HOME/no-grant" ] && refuse no-actor-grant "This kitchen has no actor grant for Chiperus"
+printf '%s' "$input" > "$HOME/last-input"
+[ -f "$HOME/granted" ] && CHIPOLATA_VERIFY="$HOME" "$(cat "$HOME/verifier")" --exact chef::tests::verify_request --quiet >/dev/null 2>&1 || refuse stale-grant "The key is not the granted one"
 case "$2" in
-kitchen) echo '{"status":"done","result":{"kitchen":"pilot","checkout":"/k","grant":"approved","plans":null,"trail":null,"cookLimit":2,"parkMinutes":10,"cookModel":null,"problems":[]}}' ;;
+kitchen) echo '{"status":"done","result":{"kitchen":"pilot","checkout":"/k","binding":"live","plans":"","trail":"","cookLimit":2,"parkMinutes":10,"cookModel":null,"problems":[]}}' ;;
 kitchen_status) printf '{"status":"done","result":{"kitchen":"pilot.0123456789abcdef","name":"pilot","binding":"b","level":1,"switch":{"state":"off","recorded":false,"since":""},"cooks":{"working":%s,"quiet":0,"parked":0,"stopped":0},"cook_limit":2,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":0}}\n' "$(cat "$HOME/working" 2>/dev/null || echo 0)" ;;
-read_trail) printf '{"status":"done","result":{"tip":"t","rows":%s,"next":""}}\n' "$(cat "$HOME/unfinished.json" 2>/dev/null || echo '[]')" ;;
+read_trail) case "$input" in
+  *'"unfinished":true'*) rows=$(cat "$HOME/unfinished.json" 2>/dev/null || echo '[]') ;;
+  *) rows=$(cat "$HOME/trail.json" 2>/dev/null || echo '[]') ;;
+  esac
+  printf '{"status":"done","result":{"tip":"t","rows":%s,"next":""}}\n' "$rows" ;;
 lookup) printf '{"status":"done","result":%s}\n' "$(cat "$HOME/lookup.json" 2>/dev/null || echo '{"state":"unknown","id":"x","receipt":null,"outcome":null,"fenced":true}')" ;;
 read_events) epoch=$(cat "$HOME/epoch" 2>/dev/null || echo e1)
-  printf '%s' "$input" | grep -qF "\\\"epoch\\\":\\\"$epoch\\\"" || printf '%s' "$input" | grep -qF '\"epoch\":\"\"' || refuse epoch-changed "The log was reset" ",\"epoch\":\"$epoch\""
-  events='[]'; printf '%s' "$input" | grep -qF '\"after\":0' && events=$(cat "$HOME/events-$epoch.json" 2>/dev/null || echo '[]')
+  printf '%s' "$input" | grep -qF "\"epoch\":\"$epoch\"" || printf '%s' "$input" | grep -qF '"epoch":""' || refuse epoch-changed "The log was reset" ",\"epoch\":\"$epoch\""
+  events='[]'; printf '%s' "$input" | grep -qF '"after":0,' && events=$(cat "$HOME/events-$epoch.json" 2>/dev/null || echo '[]')
   printf '{"status":"done","result":{"epoch":"%s","events":%s,"next":0}}\n' "$epoch" "$events" ;;
 trail_append) case "$input" in
   *OTHER-9*) refuse outside-grant "OTHER-9 is not a card in this kitchen" ;;
   *STOPPED-1*) echo '{"status":"failed","code":"outcome-unknown","reason":"The plans commit stopped","next":"Repeat the call with the same request ID."}'; exit 2 ;;
   esac
+  if [ -f "$HOME/append" ]; then
+    reply=$(cat "$HOME/append"); echo "$reply"
+    case "$reply" in *'"refused"'*) exit 3 ;; esac
+    exit 0
+  fi
   echo '{"operation":"r-1","id":"pilot.0123456789abcdef/chiperus/r-1","status":"done","result":{"row":{"operation":"op-1","phase":"planned"},"commit":"c"}}' ;;
 esac
 "#;
@@ -1186,7 +1337,40 @@ esac
         fs::create_dir_all(program.parent().unwrap()).unwrap();
         fs::write(&program, BROKER).unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(
+            home.join("verifier"),
+            std::env::current_exe()
+                .unwrap()
+                .as_os_str()
+                .as_encoded_bytes(),
+        )
+        .unwrap();
         program
+    }
+
+    fn unhex(text: &str) -> Vec<u8> {
+        (0..text.len() / 2)
+            .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// The stand-in's signature check, run by the stand-in as this test binary: the request in
+    /// $CHIPOLATA_VERIFY/last-input must be one envelope for the kitchen, signed by the key in
+    /// $CHIPOLATA_VERIFY/granted over the domain tag and its canonical JSON. Run by cargo test on its own, it checks
+    /// nothing.
+    #[test]
+    fn verify_request() {
+        let Some(home) = std::env::var_os("CHIPOLATA_VERIFY").map(PathBuf::from) else {
+            return;
+        };
+        let wire: Value =
+            serde_json::from_slice(&fs::read(home.join("last-input")).unwrap()).unwrap();
+        let public = unhex(fs::read_to_string(home.join("granted")).unwrap().trim());
+        let signature = unhex(wire["signature"].as_str().unwrap());
+        assert_eq!(wire["envelope"]["destination"], "pilot.0123456789abcdef");
+        UnparsedPublicKey::new(&ED25519, &public)
+            .verify(&signed_bytes(&wire["envelope"]).unwrap(), &signature)
+            .unwrap();
     }
 
     const SEED: [u8; 32] = [7; 32];
@@ -1219,6 +1403,13 @@ esac
         fs::create_dir_all(&root).unwrap();
         broker(&home);
         git(&root, &["init", "-q", "-b", "main", "--template="]);
+        // The binding names the kitchen; the stand-in checks every envelope is addressed to it.
+        fs::create_dir_all(root.join(".git/jstack")).unwrap();
+        fs::write(
+            root.join(".git/jstack/binding.json"),
+            r#"{"state":"live","binding":{"kitchen":"pilot.0123456789abcdef"}}"#,
+        )
+        .unwrap();
         fs::write(
             root.join("kitchen.config"),
             "[team]\ncook_limit = 1\npark_minutes = 5\n",
@@ -1313,16 +1504,18 @@ esac
     }
     /// The requests sent on one route, as jstack received them.
     fn sent(home: &Path, route: &str) -> Vec<Value> {
+        envelopes(home, route)
+            .into_iter()
+            .map(|wire| wire["envelope"]["request"].clone())
+            .collect()
+    }
+    /// The wire envelopes sent on one route.
+    fn envelopes(home: &Path, route: &str) -> Vec<Value> {
         fs::read_to_string(home.join("routes.log"))
             .unwrap_or_default()
             .lines()
             .filter_map(|line| line.strip_prefix(&format!("{route} ")))
-            .map(|envelope| {
-                let envelope: Value = serde_json::from_str(envelope).unwrap();
-                let body: Value =
-                    serde_json::from_str(envelope["signed"].as_str().unwrap()).unwrap();
-                body["request"].clone()
-            })
+            .map(|wire| serde_json::from_str(wire).unwrap())
             .collect()
     }
     const STARTUP: [&str; 4] = ["kitchen", "kitchen_status", "read_trail", "read_events"];
@@ -1356,33 +1549,34 @@ esac
         let home = format!("HOME={}", f.home.display());
         assert_eq!(seen, [home.as_str(), "LC_ALL=C", "PATH=/usr/bin:/bin"]);
         assert_eq!(f.routes(), STARTUP);
-        // What jstack received verifies against the actor key's public half, over the exact signed bytes.
-        let log = fs::read_to_string(f.home.join("routes.log")).unwrap();
-        let first = log.lines().next().unwrap();
-        let envelope: Value = serde_json::from_str(first.split_once(' ').unwrap().1).unwrap();
-        let signed = envelope["signed"].as_str().unwrap();
-        let body: Value = serde_json::from_str(signed).unwrap();
-        let key = ActorKey::from_seed(&SEED).unwrap();
+        // jstack is told the kitchen's main checkout as its argument, and every envelope names the kitchen's binding.
+        let roots = fs::read_to_string(f.home.join("roots.log")).unwrap();
+        assert!(
+            roots.lines().all(|r| r == f.root.to_str().unwrap()),
+            "{roots}"
+        );
+        // What jstack received verifies against the actor key's public half, over the envelope's canonical bytes.
+        let wire = &envelopes(&f.home, "kitchen")[0];
+        let envelope = &wire["envelope"];
         assert_eq!(
             (
-                &body["route"],
-                &body["root"],
-                &body["key"],
-                &body["request"]
+                &envelope["verb"],
+                &envelope["destination"],
+                &envelope["request"]
             ),
             (
                 &json!("kitchen"),
-                &json!(f.root),
-                &json!(key.public),
+                &json!("pilot.0123456789abcdef"),
                 &json!({})
             )
         );
-        let mut payload = b"jstack-chiperus-request-v1\0".to_vec();
-        payload.extend_from_slice(signed.as_bytes());
-        let signature = STANDARD
-            .decode(envelope["signature"].as_str().unwrap())
-            .unwrap();
+        assert!(crate::managed::uuid_shape(
+            envelope["operation"].as_str().unwrap()
+        ));
+        let key = ActorKey::from_seed(&SEED).unwrap();
+        let signature = unhex(wire["signature"].as_str().unwrap());
         let public = key.pair.public_key().as_ref().to_vec();
+        let mut payload = signed_bytes(envelope).unwrap();
         assert!(
             UnparsedPublicKey::new(&ED25519, &public)
                 .verify(&payload, &signature)
@@ -1394,7 +1588,62 @@ esac
                 .verify(&payload, &signature)
                 .is_err()
         );
+        // A lookup's operation is the operation it looks up, and a row's is its own request ID.
+        let mut f = f;
+        f.call("lookup", json!({"operation":"op-7"}));
+        f.call("trail_append", decision());
+        assert_eq!(
+            envelopes(&f.home, "lookup")[0]["envelope"]["operation"],
+            "op-7"
+        );
+        assert_eq!(
+            envelopes(&f.home, "trail_append")[0]["envelope"]["operation"],
+            "r-1"
+        );
+        // A checkout with no binding is no kitchen: nothing is sent.
+        let (unbound_dir, unbound, unbound_home) = kitchen();
+        fs::remove_file(unbound.join(".git/jstack/binding.json")).unwrap();
+        let store = granted(&unbound_dir.0, &unbound, &unbound_home);
+        let refused = *Jstack::find(&unbound, &unbound_home, &store)
+            .map(|(j, _)| j)
+            .err()
+            .unwrap()
+            .downcast::<Refused>()
+            .unwrap();
+        assert_eq!(refused.code, "not-a-kitchen");
+        assert!(routes(&unbound_home).is_empty());
+    }
 
+    /// R-CHEF-2: the same fixed vector the broker (jstack/cli/go/project_chef_test.go) and the TypeScript test assert,
+    /// the seed 01..20 signing one trail_append envelope with a non-ASCII and a control character.
+    #[test]
+    fn the_actor_envelope_is_signed_over_its_canonical_bytes_as_the_broker_verifies_them() {
+        let seed: Vec<u8> = (1..=32).collect();
+        let key = ActorKey::from_seed(&seed).unwrap();
+        assert_eq!(
+            key.public,
+            "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664"
+        );
+        // Keys in an order other than the canonical one, as serde_json keeps them.
+        let envelope = json!({"verb":"trail_append","time":1_800_000_000u64,"operation":"r-1","destination":"pilot.0123456789abcdef",
+            "request":{"request":"r-1","operation":"op-1","phase":"planned","card":"PIL-1","decision":"open a slice","why":"ready \u{1f}","evidence":"card PIL-1 é \u{2028}","result":""}});
+        let mut want = DOMAIN.to_vec();
+        want.extend(unhex("7b2264657374696e6174696f6e223a2270696c6f742e30313233343536373839616263646566222c226f7065726174696f6e223a22722d31222c2272657175657374223a7b2263617264223a2250494c2d31222c226465636973696f6e223a226f70656e206120736c696365222c2265766964656e6365223a22636172642050494c2d3120c3a920e280a8222c226f7065726174696f6e223a226f702d31222c227068617365223a22706c616e6e6564222c2272657175657374223a22722d31222c22726573756c74223a22222c22776879223a227265616479205c7530303166227d2c2274696d65223a313830303030303030302c2276657262223a22747261696c5f617070656e64227d"));
+        let payload = signed_bytes(&envelope).unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&payload),
+            String::from_utf8_lossy(&want)
+        );
+        assert_eq!(
+            hex(key.pair.sign(&payload).as_ref()),
+            "ef9502768d7df310099bf35fe930730b0c9abca7ac57346930ce0c943e52449be1829b510aa113f4147df425a8e5aaeae62ad001cf92533a1f8e27dc0eb58900"
+        );
+        // A fraction has no canonical form here: it is refused, never signed.
+        assert!(signed_bytes(&json!({"time": 1.5})).is_err());
+    }
+
+    #[test]
+    fn the_installed_jstack_is_a_program_only_its_owner_can_change() {
         let d = dir();
         let program = broker(&d.0);
         fs::set_permissions(&program, fs::Permissions::from_mode(0o722)).unwrap();
@@ -1467,6 +1716,16 @@ esac
             accounts(),
             [format!("{} granted {}", root.display(), next.public)]
         );
+        // A missing grant is not a retirement: the granted key is kept, and named again for the chef's grant.
+        fs::write(home.join("no-grant"), "").unwrap();
+        let missing = refusal(&store);
+        assert_eq!(missing.code, "no-actor-grant");
+        assert!(missing.next.contains(&next.public), "{}", missing.next);
+        assert_eq!(
+            accounts(),
+            [format!("{} granted {}", root.display(), next.public)]
+        );
+        fs::remove_file(home.join("no-grant")).unwrap();
         // Revoked: the granted key is removed and a fresh pending one is named. The retired key is never offered again.
         fs::write(home.join("granted"), "nobody").unwrap();
         let revoked = refusal(&store);
@@ -1517,17 +1776,11 @@ esac
         );
         drop(session);
 
-        // A restart sends the same request for the same decision, and reads on from the saved place.
-        fs::write(home.join("lookup.json"), json!({"state":"unknown","id":"pilot.0123456789abcdef/chiperus/op-1","receipt":null,"outcome":null,"fenced":true}).to_string()).unwrap();
+        // A restart that finds the decision still unfinished sends the very same request, words and all, which jstack
+        // answers as a repeat; then it reads on from the saved place.
         let session = start();
         let closed = sent(&home, "trail_append");
-        assert_eq!(closed[1]["request"], closed[0]["request"]);
-        assert!(
-            closed[1]["result"]
-                .as_str()
-                .unwrap()
-                .starts_with("never sent")
-        );
+        assert_eq!(closed[1], closed[0]);
         let reads = sent(&home, "read_events");
         assert_eq!(
             reads.last().unwrap(),
@@ -1536,8 +1789,32 @@ esac
         );
         assert_eq!(session.place().seq, 2);
         drop(session);
+        // A decision jstack fenced closes as never sent, the same each time whether the lookup found it planned,
+        // unknown or already fenced.
+        fs::write(
+            home.join("unfinished.json"),
+            json!([row("op-2")]).to_string(),
+        )
+        .unwrap();
+        for state in ["unknown", "fenced"] {
+            fs::write(home.join("lookup.json"), json!({"state":state,"id":"pilot.0123456789abcdef/chiperus/op-2","receipt":null,"outcome":null,"fenced":true}).to_string()).unwrap();
+            drop(start());
+        }
+        let closed = sent(&home, "trail_append");
+        assert!(
+            closed[2]["result"]
+                .as_str()
+                .unwrap()
+                .starts_with("never sent")
+        );
+        assert_eq!(closed[3], closed[2]);
 
         // The log is reset: an accepted row stays open, and its final event in the new epoch closes it.
+        fs::write(
+            home.join("unfinished.json"),
+            json!([row("op-1")]).to_string(),
+        )
+        .unwrap();
         fs::write(home.join("lookup.json"), json!({"state":"accepted","id":"pilot.0123456789abcdef/chiperus/op-1","receipt":{},"outcome":null,"fenced":false}).to_string()).unwrap();
         fs::write(home.join("epoch"), "e2").unwrap();
         let mut last = event(1, "op-1");
@@ -1552,9 +1829,57 @@ esac
             }
         );
         let closed = sent(&home, "trail_append");
-        assert_eq!(closed.len(), 3);
-        assert_eq!(closed[2]["result"], "card: changed");
-        assert_ne!(closed[2]["request"], closed[0]["request"]);
+        assert_eq!(closed.len(), 5);
+        assert_eq!(closed[4]["result"], "card: changed");
+        assert_ne!(closed[4]["request"], closed[0]["request"]);
+        drop(session);
+        // The same final event read again at another place, after another reset, sends the same request: nothing in
+        // it comes from the event's epoch or sequence number.
+        fs::write(home.join("epoch"), "e3").unwrap();
+        let mut again = event(7, "op-1");
+        again["epoch"] = json!("e3");
+        fs::write(home.join("events-e3.json"), json!([again]).to_string()).unwrap();
+        drop(start());
+        let closed = sent(&home, "trail_append");
+        assert_eq!(closed[5], closed[4]);
+    }
+
+    /// A close jstack answers open is not done: the row stays open for its next wake. A conflict counts as closed
+    /// only when the trail shows the operation's result row; otherwise Chiperus stops and says so.
+    #[test]
+    fn a_close_is_done_only_when_jstack_says_done_or_the_trail_holds_its_result_row() {
+        let (dir, root, home) = kitchen();
+        let store = granted(&dir.0, &root, &home);
+        let row = json!({"request":"p-op-1","operation":"op-1","phase":"planned","card":"PIL-1","decision":"open one cook","why":"w","evidence":"e","result":"","commit":"c"});
+        fs::write(home.join("unfinished.json"), json!([row]).to_string()).unwrap();
+        fs::write(home.join("lookup.json"), json!({"state":"answered","id":"pilot.0123456789abcdef/chiperus/op-1","receipt":{},"outcome":{"status":"done"},"fenced":false}).to_string()).unwrap();
+        let start = || Session::open(open(root.clone(), &home, &store).unwrap(), &home);
+
+        fs::write(
+            home.join("append"),
+            r#"{"operation":"c","id":"x","status":"open"}"#,
+        )
+        .unwrap();
+        let session = start().unwrap();
+        assert_eq!(
+            session.open.len(),
+            1,
+            "a close jstack is still carrying keeps its row open"
+        );
+        drop(session);
+
+        fs::write(home.join("append"), r#"{"status":"refused","code":"conflict","reason":"Another request wrote it","next":"Use a new ID."}"#).unwrap();
+        let stopped = start()
+            .err()
+            .expect("a conflict with no result row is not a close");
+        assert_eq!(stopped.downcast::<Refused>().unwrap().code, "conflict");
+
+        let mut result = row.clone();
+        result["phase"] = json!("result");
+        result["result"] = json!("answered");
+        fs::write(home.join("trail.json"), json!([result]).to_string()).unwrap();
+        let session = start().unwrap();
+        assert!(session.open.is_empty());
     }
 
     #[test]
@@ -1684,12 +2009,38 @@ esac
             let refusal = f.refused("run_readonly", json!({ "command": command }));
             assert_eq!(refusal["code"], "sandbox-denied", "{command}");
         }
-        // A leader killed from outside, with no denial, is that command's own end: not a sandbox denial.
-        let reply = f.call("run_readonly", json!({"command":"kill -KILL $$"}));
+        // A leader killed by another process, with no denial, is that command's own end: stopped by a signal, never a
+        // sandbox denial.
+        let marker = format!("29.{}", std::process::id());
+        let killer = {
+            let pattern = format!("^/bin/sleep {marker}$");
+            std::thread::spawn(move || {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                while std::time::Instant::now() < deadline {
+                    let killed = Command::new("/usr/bin/pkill")
+                        .args(["-KILL", "-f", &pattern])
+                        .status()
+                        .is_ok_and(|s| s.success());
+                    if killed {
+                        return true;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                false
+            })
+        };
+        let reply = f.call(
+            "run_readonly",
+            json!({ "command": format!("exec /bin/sleep {marker}") }),
+        );
+        assert!(
+            killer.join().unwrap(),
+            "the other process found no command to stop"
+        );
         assert!(!reply.success);
-        assert_ne!(
+        assert_eq!(
             reply.refusal.as_ref().map(|r| r["code"].clone()),
-            Some(json!("sandbox-denied")),
+            Some(json!("command-stopped")),
             "{}",
             reply.text
         );
