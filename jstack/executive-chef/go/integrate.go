@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -70,13 +72,16 @@ type integrationArgs struct {
 type integrationPushSubmodule struct {
 	Path   string `json:"path"`
 	Remote string `json:"remote"`
+	URL    string `json:"url"`
 	Ref    string `json:"ref"`
 	Commit string `json:"commit"`
 }
 
-// The push the chef signed with jstack sign push. integrate pushes this and nothing else.
+// The push the chef signed with jstack sign push. integrate pushes this and nothing else: URL is the remote's one
+// push URL, which integrate pushes to, so the remote's configuration cannot widen it.
 type integrationPushRequest struct {
 	Remote     string                     `json:"remote"`
+	URL        string                     `json:"url"`
 	Ref        string                     `json:"ref"`
 	Commit     string                     `json:"commit"`
 	Submodules []integrationPushSubmodule `json:"submodules"`
@@ -87,11 +92,51 @@ type integrationPushRequest struct {
 type integrationPushed struct {
 	Pushed       bool                       `json:"pushed"`
 	Remote       string                     `json:"remote"`
+	URL          string                     `json:"url"`
 	Ref          string                     `json:"ref"`
 	Commit       string                     `json:"commit"`
 	Operation    string                     `json:"operation"`
 	Submodules   []integrationPushSubmodule `json:"submodules"`
 	RecordsLocal bool                       `json:"recordsLocal"`
+	// The push's operation record: its folder, its broker-wide ID and the signed envelope it holds.
+	records, id string
+	envelope    json.RawMessage
+}
+
+// The push's own operation record in .git/jstack/operations, one file per broker-wide ID `<destination>/chef/<op>`:
+// the signed envelope, and whether the push started, reached the remote (pushed) or may have been cut short
+// (interrupted). RemoteRef is what the remote's ref held when read back.
+type integrationPushRecord struct {
+	ID        string          `json:"id"`
+	Envelope  json.RawMessage `json:"envelope"`
+	State     string          `json:"state"`
+	RemoteRef string          `json:"remoteRef,omitempty"`
+}
+
+// The record's file name, as jstack names every operation record (opFile in jstack/cli/go/operation.go).
+func integrationPushRecordFile(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:]) + ".json"
+}
+
+// The destination jstack sign push signs for this checkout: `unbound.` and the first 16 hex of its code identity, as
+// kitchenID and codeIdentity in jstack/cli/go/operation.go work them out from the main checkout's .git folder.
+func integrationDestination(root string) (string, error) {
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	common := filepath.Join(real, ".git")
+	info, err := os.Lstat(common)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("%s is not a Git folder", common)
+	}
+	stat := info.Sys().(*syscall.Stat_t)
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%d", common, uint64(stat.Dev), uint64(stat.Ino)))
+	return "unbound." + hex.EncodeToString(sum[:])[:16], nil
 }
 
 type integrationTests struct {
@@ -436,6 +481,15 @@ func integrateWithFence(args []string, fence func(root, slice string) (string, e
 	if errors.As(legacyRouteRefusal(common, "integrate", integrationBoundReplacement), &refused) {
 		return stop(3, refused.Code, refused.Message, refused.Fix, nil)
 	}
+	// integrate writes the in-repo board's trail and records, so it holds the old source lock shared from here to its
+	// last effect: a switching kitchen refuses it (cutover), and the cutover's fence waits for it to finish.
+	release, err := oldSourceHold(common, "integrate")
+	if errors.As(err, &refused) {
+		return stop(3, refused.Code, refused.Message, refused.Fix, nil)
+	} else if err != nil {
+		return stop(2, "old-source-lock", err.Error(), "check "+filepath.Join(common, "jstack"), nil)
+	}
+	defer release()
 	var cfg kitchenConfig
 	if !a.dryRun {
 		refusal, err := fence(root, a.slice)
@@ -446,6 +500,20 @@ func integrateWithFence(args []string, fence func(root, slice string) (string, e
 			return stop(3, "managed-destination", refusal, "check the host destination registration", nil)
 		}
 		cfg = config(root)
+	}
+	// A push that may have started is never pushed again: a repeat of its operation answers from its record.
+	if a.push != "" && !a.dryRun {
+		record, e := integrationPushAnswer(root, common, a.push)
+		if e != nil {
+			return integrationEmit(a, at, 3, nil, []issue{*e})
+		}
+		if record != nil {
+			integrationSay("push    " + record.ID + " is " + record.State + " by its record, so nothing lands or pushes again")
+			if record.State != "pushed" {
+				return integrationEmit(a, at, 1, *record, []issue{{Code: "push-interrupted", Message: "the signed push " + record.ID + " started but the remote's ref holds " + integrationDefault(record.RemoteRef, "nothing") + ", not the signed commit; it is never pushed again", Fix: "jstack sign push with a new --operation ID once the chef has checked the remote"}})
+			}
+			return integrationEmit(a, at, 0, *record, nil)
+		}
 	}
 	sliceStation := func() (stationInfo, bool) {
 		for _, s := range stationList(root, a.slice) {
@@ -696,8 +764,9 @@ func integrationRemote(root string) string {
 }
 
 // Checks the chef's signed push before anything changes: signed by the key in the main checkout's
-// .git/jstack/owner.pub, for main's remote and refs/heads/main, and for the commit main holds once the slice's head
-// lands as a fast-forward. Each submodule it names must be the gitlink that commit records.
+// .git/jstack/owner.pub, for this checkout's destination, for main's remote, whose push URLs must be exactly the one
+// URL signed, and refs/heads/main, and for the commit main holds once the slice's head lands as a fast-forward. Each
+// submodule it names must be the gitlink that commit records, its remote likewise pushing to exactly its signed URL.
 func integrationVerifyPush(root, common, file, head string, now time.Time) (*integrationPushed, *issue) {
 	refused := func(code, message, fix string) (*integrationPushed, *issue) {
 		return nil, &issue{Code: code, Message: message + ", so integrate lands and pushes nothing", Fix: fix}
@@ -719,15 +788,22 @@ func integrationVerifyPush(root, common, file, head string, now time.Time) (*int
 	} else if err != nil {
 		return refused("push-signature", err.Error(), resign)
 	}
-	if e.Destination != "unbound" {
-		return refused("push-signature", fmt.Sprintf("the push is signed for destination %q, not an unbound kitchen", e.Destination), resign)
+	destination, err := integrationDestination(root)
+	if err != nil {
+		return refused("push-signature", "cannot identify this checkout: "+err.Error(), resign)
+	}
+	if e.Destination != destination {
+		return refused("push-signature", fmt.Sprintf("the push is signed for destination %q, not this checkout's %q", e.Destination, destination), resign+"  # in this checkout")
 	}
 	var p integrationPushRequest
 	if err := strictDecode(e.Request, &p); err != nil {
-		return refused("push-signature", "the signed request is not {remote, ref, commit, submodules}: "+err.Error(), resign)
+		return refused("push-signature", "the signed request is not {remote, url, ref, commit, submodules}: "+err.Error(), resign)
 	}
 	if remote := integrationRemote(root); p.Remote != remote || p.Ref != "refs/heads/main" {
 		return refused("push-remote", fmt.Sprintf("the push is signed for %s %s, but integrate publishes main to %s refs/heads/main", p.Remote, p.Ref, remote), resign)
+	}
+	if urls := integrationPushURLs(root, p.Remote); len(urls) != 1 || urls[0] != p.URL {
+		return refused("push-remote", fmt.Sprintf("the push is signed for %s's one push URL %s, but it pushes to %s", p.Remote, p.URL, integrationDefault(strings.Join(urls, ", "), "nothing")), "git remote set-url --push "+p.Remote+" URL, then "+resign)
 	}
 	main := strings.TrimSpace(git(root, "rev-parse", "main").stdout)
 	if p.Commit != head || !integrationAncestor(root, main, head) {
@@ -738,34 +814,126 @@ func integrationVerifyPush(root, common, file, head string, now time.Time) (*int
 		if fields := strings.Fields(meta); len(fields) != 3 || fields[0] != "160000" || fields[2] != sub.Commit {
 			return refused("push-submodule", fmt.Sprintf("the push names %s at %s, which is not the gitlink %s records", sub.Path, integrationShort(sub.Commit), integrationShort(p.Commit)), resign)
 		}
+		if urls := integrationPushURLs(filepath.Join(root, sub.Path), sub.Remote); len(urls) != 1 || urls[0] != sub.URL {
+			return refused("push-submodule", fmt.Sprintf("the push is signed for %s's %s at the one push URL %s, but it pushes to %s", sub.Path, sub.Remote, sub.URL, integrationDefault(strings.Join(urls, ", "), "nothing")), resign)
+		}
 	}
 	if p.Submodules == nil {
 		p.Submodules = []integrationPushSubmodule{}
 	}
-	return &integrationPushed{Remote: p.Remote, Ref: p.Ref, Commit: p.Commit, Operation: e.Operation, Submodules: p.Submodules}, nil
+	var envelope bytes.Buffer
+	if err := json.Compact(&envelope, input); err != nil {
+		return refused("push-unsigned", file+" is not one signed chef envelope", resign)
+	}
+	return &integrationPushed{Remote: p.Remote, URL: p.URL, Ref: p.Ref, Commit: p.Commit, Operation: e.Operation, Submodules: p.Submodules,
+		records: filepath.Join(common, "jstack", "operations"), id: destination + "/chef/" + e.Operation, envelope: envelope.Bytes()}, nil
 }
 
-// Pushes exactly what the chef signed: each submodule it names, then main's commit, each as COMMIT:REF so no other
-// ref moves. A failed push is reported and never retried.
-func integrationPublish(root string, p *integrationPushed, issues *[]issue) bool {
-	before := len(*issues)
-	for _, sub := range p.Submodules {
-		integrationSay(fmt.Sprintf("push    %s: %s %s:%s", sub.Path, sub.Remote, integrationShort(sub.Commit), sub.Ref))
-		if r := git(filepath.Join(root, sub.Path), "push", sub.Remote, sub.Commit+":"+sub.Ref); r.code != 0 {
-			*issues = append(*issues, issue{Code: "push-failed", Message: sub.Path + ": " + strings.TrimSpace(r.stderr), Fix: fmt.Sprintf("git -C %s push %s %s:%s", sub.Path, sub.Remote, sub.Commit, sub.Ref)})
+// Every URL a push to remote in dir would reach, after pushurl and insteadOf rewriting.
+func integrationPushURLs(dir, remote string) []string {
+	return integrationLines(git(dir, "remote", "get-url", "--push", "--all", remote).stdout, "")
+}
+
+// The commit ref holds at url, read back after a push, or "" when it holds none or cannot be read.
+func integrationRemoteRef(root, url, ref string) string {
+	for _, line := range integrationLines(git(root, "ls-remote", url, ref).stdout, "") {
+		if sha, name, _ := strings.Cut(line, "\t"); name == ref {
+			return sha
 		}
 	}
-	fix := "git push " + p.Remote + " " + p.Commit + ":" + p.Ref
+	return ""
+}
+
+// The record of the push file's operation, or nil when it has none (or the file is no envelope, which verifying
+// reports). A record holding another envelope is another request under the same ID and refuses. A record left
+// started, by an integrate that stopped mid-push, is settled once by reading the remote's ref back: pushed when it
+// holds the signed commit, interrupted otherwise. It is never pushed again.
+func integrationPushAnswer(root, common, file string) (*integrationPushRecord, *issue) {
+	input, err := os.ReadFile(file)
+	var wire struct {
+		Envelope struct {
+			Operation string          `json:"operation"`
+			Request   json.RawMessage `json:"request"`
+		} `json:"envelope"`
+	}
+	var envelope bytes.Buffer
+	if err != nil || json.Unmarshal(input, &wire) != nil || wire.Envelope.Operation == "" || json.Compact(&envelope, input) != nil {
+		return nil, nil
+	}
+	destination, err := integrationDestination(root)
+	if err != nil {
+		return nil, nil
+	}
+	id := destination + "/chef/" + wire.Envelope.Operation
+	dir := filepath.Join(common, "jstack", "operations")
+	name := integrationPushRecordFile(id)
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	var record integrationPushRecord
+	if err != nil || json.Unmarshal(data, &record) != nil || record.ID != id {
+		return nil, &issue{Code: "push-record", Message: "the record of the push " + id + " is unreadable, so integrate lands and pushes nothing", Fix: "inspect " + filepath.Join(dir, name)}
+	}
+	if string(record.Envelope) != envelope.String() {
+		return nil, &issue{Code: "push-conflict", Message: "the operation " + id + " already holds another signed push, so integrate lands and pushes nothing", Fix: "jstack sign push with a new --operation ID"}
+	}
+	if record.State == "started" {
+		var p integrationPushRequest
+		if err := json.Unmarshal(wire.Envelope.Request, &p); err != nil {
+			return nil, &issue{Code: "push-record", Message: "the push " + id + " names no remote ref to read back: " + err.Error(), Fix: "inspect " + filepath.Join(dir, name)}
+		}
+		record.RemoteRef = integrationRemoteRef(root, p.URL, p.Ref)
+		record.State = "interrupted"
+		if record.RemoteRef == p.Commit {
+			record.State = "pushed"
+		}
+		if err := durableWrite(dir, name, record, false); err != nil {
+			return nil, &issue{Code: "push-record", Message: "the push " + id + " is " + record.State + " but its record could not be updated: " + err.Error(), Fix: "check " + dir}
+		}
+	}
+	return &record, nil
+}
+
+// Pushes exactly what the chef signed: each submodule it names, then main's commit, each as COMMIT:REF to its signed
+// URL, so no remote configuration adds a URL or refspec, and with tags and submodule recursion off whatever the Git
+// configuration says. The push's record is made durable as started first, and once the pushes end it records what
+// the remote's ref holds: pushed, or interrupted. A failed push is reported and never retried.
+func integrationPublish(root string, p *integrationPushed, issues *[]issue) bool {
+	record := integrationPushRecord{ID: p.id, Envelope: p.envelope, State: "started"}
+	name := integrationPushRecordFile(p.id)
+	if err := durableWrite(p.records, name, record, true); err != nil {
+		*issues = append(*issues, issue{Code: "push-record", Message: "the push " + p.id + " has no record of its own, so nothing is pushed: " + err.Error(), Fix: "check " + p.records})
+		return false
+	}
+	push := func(dir, url, commit, ref string) result {
+		return git(dir, "push", "--no-follow-tags", "--no-recurse-submodules", url, commit+":"+ref)
+	}
+	before := len(*issues)
+	for _, sub := range p.Submodules {
+		integrationSay(fmt.Sprintf("push    %s: %s %s:%s", sub.Path, sub.URL, integrationShort(sub.Commit), sub.Ref))
+		if r := push(filepath.Join(root, sub.Path), sub.URL, sub.Commit, sub.Ref); r.code != 0 {
+			*issues = append(*issues, issue{Code: "push-failed", Message: sub.Path + ": " + strings.TrimSpace(r.stderr), Fix: fmt.Sprintf("git -C %s push --no-follow-tags --no-recurse-submodules %s %s:%s", sub.Path, sub.URL, sub.Commit, sub.Ref)})
+		}
+	}
+	fix := "git push --no-follow-tags --no-recurse-submodules " + p.URL + " " + p.Commit + ":" + p.Ref
 	if len(*issues) != before {
 		*issues = append(*issues, issue{Code: "push-skipped", Message: "main is not pushed: a submodule the chef signed did not push", Fix: fix + "  # once the submodule is pushed"})
-		return false
+	} else {
+		integrationSay(fmt.Sprintf("push    %s %s:%s", p.URL, integrationShort(p.Commit), p.Ref))
+		if r := push(root, p.URL, p.Commit, p.Ref); r.code != 0 {
+			*issues = append(*issues, issue{Code: "push-failed", Message: strings.TrimSpace(r.stderr), Fix: fix})
+		}
 	}
-	integrationSay(fmt.Sprintf("push    %s %s:%s", p.Remote, integrationShort(p.Commit), p.Ref))
-	if r := git(root, "push", p.Remote, p.Commit+":"+p.Ref); r.code != 0 {
-		*issues = append(*issues, issue{Code: "push-failed", Message: strings.TrimSpace(r.stderr), Fix: fix})
-		return false
+	record.RemoteRef = integrationRemoteRef(root, p.URL, p.Ref)
+	record.State = "interrupted"
+	if record.RemoteRef == p.Commit {
+		record.State = "pushed"
 	}
-	return true
+	if err := durableWrite(p.records, name, record, false); err != nil {
+		*issues = append(*issues, issue{Code: "push-record", Message: "the push " + p.id + " is " + record.State + " but its record could not be updated: " + err.Error(), Fix: "check " + p.records})
+	}
+	return record.State == "pushed" && len(*issues) == before
 }
 
 func integrationCanvasIssue(err error, what string, issues *[]issue) {

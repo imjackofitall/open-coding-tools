@@ -162,6 +162,51 @@ func TestCutoverTrackedBoard(t *testing.T) {
 	}
 }
 
+// The fence checks the whole copy at the writer's tip, not only cutover.json's revision: a namespace holding a file
+// the copy did not write is not this revision's copy, and the binding stays pending.
+func TestCutoverFenceChecksTheWholeCopy(t *testing.T) {
+	f := newChefFixture(t)
+	rev := f.oldBoard()
+	f.bind("fixture")
+	w := f.writer()
+	f.must(w.adopt(f.sign("plans adopt", "adopt-1", map[string]string{"commit": f.plansTip()}), f.now))
+	f.must(w.cutover(f.sign("plans cutover", "copy-1", cutoverRequest{"copy", rev}), f.now))
+	extra := filepath.Join(f.plans.Root, ".plans/demo/studio/cards/PS-9.md")
+	six, _ := os.ReadFile(filepath.Join(f.plans.Root, ".plans/demo/studio/cards/PS-6.md"))
+	os.WriteFile(extra, []byte(strings.ReplaceAll(string(six), "PS-6", "PS-9")), 0600)
+	chefTestGit(t, "-C", f.plans.Root, "add", ".plans")
+	chefTestGit(t, "-C", f.plans.Root, "commit", "-qm", "a card by hand")
+	if r := f.must(w.adopt(f.sign("plans adopt", "adopt-2", map[string]string{"commit": f.plansTip()}), f.now)); r.Status != "done" {
+		t.Fatalf("adopting the hand-made commit: %+v", r)
+	}
+	if r := f.must(w.cutover(f.sign("plans cutover", "fence-1", cutoverRequest{"fence", rev}), f.now)); r.Code != "not-copied" {
+		t.Fatalf("fence over a namespace with a file the copy did not write = %+v, want not-copied", r)
+	}
+	if state, _ := bindingStateAt(f.place.code.Common); state != bindingPending {
+		t.Fatalf("binding %s, want pending", state)
+	}
+}
+
+// A tracked board goes live only once a commit after the copied revision removes its .plans/ whole: an integration
+// ref moved back to before the board, which tracks no .plans/ either, keeps the binding switching.
+func TestCutoverLiveNeedsTheBoardRemoved(t *testing.T) {
+	f := newChefFixture(t)
+	rev := f.oldBoard()
+	f.bind("fixture")
+	w := f.writer()
+	f.must(w.adopt(f.sign("plans adopt", "adopt-1", map[string]string{"commit": f.plansTip()}), f.now))
+	f.must(w.cutover(f.sign("plans cutover", "copy-1", cutoverRequest{"copy", rev}), f.now))
+	f.must(w.cutover(f.sign("plans cutover", "fence-1", cutoverRequest{"fence", rev}), f.now))
+	chefTestGit(t, "-C", f.place.code.Root, "reset", "-q", "--hard", rev+"~1")
+	chefTestGit(t, "-C", f.place.code.Root, "commit", "-qm", "after the board, without it", "--allow-empty")
+	if r := f.must(w.cutover(f.sign("plans cutover", "live-1", cutoverRequest{"live", rev}), f.now)); r.Code != "source-moved" {
+		t.Fatalf("live with no commit removing the board = %+v, want source-moved", r)
+	}
+	if state, _ := bindingStateAt(f.place.code.Common); state != bindingSwitching {
+		t.Fatalf("binding %s, want switching", state)
+	}
+}
+
 // At jstack level 1 only a fixture binding goes live.
 func TestCutoverLiveOnlyForAFixture(t *testing.T) {
 	f := newChefFixture(t)

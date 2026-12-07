@@ -64,7 +64,7 @@ beforeEach(() => {
   git(SUB, "config", "core.hooksPath", "no-hooks");
   git(REPO, "push", "-q", "-u", "origin", "main");
   git(REPO, "config", "submodule.recurse", "true");
-  fs.writeFileSync(path.join(REPO, "kitchen.config"), '[tests]\ncommand = "the suite"\n\n[paths.shared]\ntodos = "work/todos"\ntrail = "work/trail"\n');
+  fs.writeFileSync(path.join(REPO, "kitchen.config"), '[tests]\ncommand = "the suite"\n\n[paths.shared]\ntodos = "work/todos"\ntrail = ".plans/trail"\n');
 });
 
 /** Station A moves the submodule by one commit, as a cook does. */
@@ -82,7 +82,7 @@ test("STATION-6 a station merge with submodule.recurse=true leaves the main chec
   // Main moves while the slice is cooked, so integrate merges main into the station before it lands.
   commit(REPO, "m.txt", "m\n");
   const sh = { test: () => ({ status: 0, output: "PASS stand-in suite\n" }), rebuild: () => ({ status: 0, output: "" }), tidy: () => {} };
-  const r = integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: true, trail: "work/trail/o.tsv", cwd: REPO }, stationVerb, () => {}, sh);
+  const r = integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: true, trail: ".plans/trail/o.tsv", cwd: REPO }, stationVerb, () => {}, sh);
   assert.equal(r.exit, 0, JSON.stringify(r.errors));
   assert.equal(r.data!.merged, true);
   // The main checkout's submodule still works, with no core.worktree to repoint, still on main (not detached), at the

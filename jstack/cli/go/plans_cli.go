@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -24,59 +25,61 @@ func (w plansWriter) adopt(signed []byte, now time.Time) (opReply, error) {
 	if err != nil {
 		return opReply{}, err
 	}
-	return w.locked(func(b *bindingFile, plans initCheckout, journal *os.Root) (opReply, error) {
-		ctx, ref := w.place.ctx, b.Binding.PlansBranch
-		target := filepath.Join(plansJournalDir(w.host, plans), initWriterTip)
-		r := w.place.kitchenRoute("plans adopt", b.Binding.Kitchen)
-		r.Result = func(rec opRecord) any {
-			var req struct{ Commit string }
-			json.Unmarshal(rec.Request, &req)
-			return map[string]string{"adopted": req.Commit, "branch": ref}
+	return w.locked(now, func(b *bindingFile, plans initCheckout, journal *os.Root) (opReply, error) {
+		return chefRun(w.adoptRoute(b, plans, journal), signed, e, now)
+	})
+}
+
+func (w plansWriter) adoptRoute(b *bindingFile, plans initCheckout, journal *os.Root) chefRoute {
+	ctx, ref := w.place.ctx, b.Binding.PlansBranch
+	target := filepath.Join(plansJournalDir(w.host, plans), initWriterTip)
+	r := w.place.kitchenRoute("plans adopt", b.Binding.Kitchen)
+	r.Result = func(rec opRecord) any {
+		var req struct{ Commit string }
+		json.Unmarshal(rec.Request, &req)
+		return map[string]string{"adopted": req.Commit, "branch": ref}
+	}
+	r.Prepare = func(e chefEnvelopeSigned, signed json.RawMessage, committed bool) (chefPrepared, error) {
+		var req struct {
+			Commit string `json:"commit"`
 		}
-		r.Prepare = func(e chefEnvelopeSigned, signed json.RawMessage, committed bool) (chefPrepared, error) {
-			var req struct {
-				Commit string `json:"commit"`
-			}
-			if strictDecode(e.Request, &req) != nil || !initCommitID.MatchString(req.Commit) {
-				return chefPrepared{}, refuse("bad-request", "An adoption is {commit}, a full commit ID", "Name the plans branch's tip by its full commit ID.")
-			}
-			content, _ := json.Marshal(initPlansWriterTip{ref, req.Commit})
-			effect := chefFileEffect(target, content)
-			effect.Do = func() error { return initRecordWriterTip(journal, ref, req.Commit) }
-			prepared := chefPrepared{Effects: []chefEffect{effect}}
-			if committed {
-				return prepared, nil
-			}
-			if _, err := kitchenResolve(ctx, w.place.code, w.place.account); err != nil {
-				return chefPrepared{}, err
-			}
-			tip, err := initLandingRefRead(ctx, plans, "rev-parse", "--verify", "-q", ref+"^{commit}")
-			if tip = strings.TrimSpace(tip); err != nil || tip != req.Commit {
-				return chefPrepared{}, refuse("not-the-tip", req.Commit+" is not the plans branch's tip, "+tip, "Adopt the tip, or move the plans branch first.")
-			}
-			trail := ".plans/" + b.Binding.Namespace + "/trail"
-			if where, err := plansWhere(ctx, w.place.code, w.place.account); err == nil && where.Layout == "standalone" {
-				if rel, err := filepath.Rel(plans.Root, where.Shared["trail"]); err == nil {
-					trail = rel
-				}
-			}
-			dest := chefDestination{Plans: plans, Ref: ref, Project: b.Binding.Kitchen, Namespace: ".plans/" + b.Binding.Namespace, Trail: trail}
-			if err := chefCheckNamespace(ctx, w.host, dest, tip); err != nil {
-				return chefPrepared{}, asRefusal(err)
-			}
+		if strictDecode(e.Request, &req) != nil || !initCommitID.MatchString(req.Commit) {
+			return chefPrepared{}, refuse("bad-request", "An adoption is {commit}, a full commit ID", "Name the plans branch's tip by its full commit ID.")
+		}
+		content, _ := json.Marshal(initPlansWriterTip{ref, req.Commit})
+		effect := chefFileEffect(target, content)
+		effect.Do = func() error { return initRecordWriterTip(journal, ref, req.Commit) }
+		prepared := chefPrepared{Effects: []chefEffect{effect}}
+		if committed {
 			return prepared, nil
 		}
-		return chefRun(r, signed, e, now)
-	})
+		if _, err := kitchenResolve(ctx, w.place.code, w.place.account); err != nil {
+			return chefPrepared{}, err
+		}
+		tip, err := initLandingRefRead(ctx, plans, "rev-parse", "--verify", "-q", ref+"^{commit}")
+		if tip = strings.TrimSpace(tip); err != nil || tip != req.Commit {
+			return chefPrepared{}, refuse("not-the-tip", req.Commit+" is not the plans branch's tip, "+tip, "Adopt the tip, or move the plans branch first.")
+		}
+		trail := ".plans/" + b.Binding.Namespace + "/trail"
+		if where, err := plansWhere(ctx, w.place.code, w.place.account); err == nil && where.Layout == "standalone" {
+			if rel, err := filepath.Rel(plans.Root, where.Shared["trail"]); err == nil {
+				trail = rel
+			}
+		}
+		dest := chefDestination{Plans: plans, Ref: ref, Project: b.Binding.Kitchen, Namespace: ".plans/" + b.Binding.Namespace, Trail: trail}
+		if err := chefCheckNamespace(ctx, w.host, dest, tip); err != nil {
+			return chefPrepared{}, asRefusal(err)
+		}
+		return prepared, nil
+	}
+	return r
 }
 
 // The plans journal's folder in the owner account, as initProjectPublishJournal names it.
 func plansJournalDir(host initHost, plans initCheckout) string {
-	key := sha256Hex(fmt.Sprintf("%s\x00%d\x00%d", plans.Root, plans.Device, plans.Inode))
+	key := contentDigest(fmt.Appendf(nil, "%s\x00%d\x00%d", plans.Root, plans.Device, plans.Inode))
 	return filepath.Join(host.Grants, "plans-commits", key)
 }
-
-func sha256Hex(s string) string { return contentDigest([]byte(s)) }
 
 func runPlansCLI(args []string) int {
 	if len(args) == 0 {
@@ -212,7 +215,7 @@ func plansAnswer(verb string, asJSON bool, reply opReply, err error) int {
 	exit := 0
 	var r refusal
 	switch {
-	case err != nil && asRefusalAs(err, &r):
+	case err != nil && errors.As(asRefusal(err), &r):
 		exit, problems = 3, []problem{{r.Code, r.Message, r.Fix}}
 	case err != nil:
 		exit, problems = 2, []problem{{"could-not-run", err.Error(), "Fix what the message names, then repeat the same command with the same operation ID."}}
@@ -230,12 +233,4 @@ func plansAnswer(verb string, asJSON bool, reply opReply, err error) int {
 		fmt.Fprintf(os.Stderr, "jstack %s: %s: %s\nNext: %s\n", verb, problems[0].Code, problems[0].Message, problems[0].Fix)
 	}
 	return exit
-}
-
-func asRefusalAs(err error, r *refusal) bool {
-	if x, ok := asRefusal(err).(refusal); ok {
-		*r = x
-		return true
-	}
-	return false
 }

@@ -93,25 +93,21 @@ func (w plansWriter) cutover(signed []byte, now time.Time) (opReply, error) {
 	}
 	switch req.Step {
 	case "copy":
-		return w.locked(func(b *bindingFile, plans initCheckout, journal *os.Root) (opReply, error) {
-			route := w.commitRoute("plans cutover", b, plans, journal, func(e chefEnvelopeSigned, tip string) ([]plansFile, error) {
-				return w.copyFiles(req, plans, tip)
-			})
-			return chefRun(route, signed, e, now)
+		return w.locked(now, func(b *bindingFile, plans initCheckout, journal *os.Root) (opReply, error) {
+			return chefRun(w.copyRoute(b, plans, journal, req), signed, e, now)
 		})
 	case "fence", "live":
-		// The old source lock comes first in the lock order. Taking it alone waits for every old writer that passed
-		// its binding check, and no new one can start until the binding record below is written.
+		// The lock order is the old source lock, the plans lock, the event log lock. Taking the old source lock alone
+		// waits for every old writer that passed its binding check, and no new one can start until the binding record
+		// below is written. The plans lock holds the copy still while it is checked.
 		hold, err := oldSourceExclusive(w.place.code.Common)
 		if err != nil {
 			return opReply{}, err
 		}
 		defer hold.Close()
-		b, err := bindingRead(w.place.code)
-		if err != nil || b == nil {
-			return opReply{}, refuse("not-a-kitchen", "This checkout has no readable binding", "Sign one with jstack binding sign.")
-		}
-		return chefRun(w.switchRoute(b, req), signed, e, now)
+		return w.locked(now, func(b *bindingFile, plans initCheckout, journal *os.Root) (opReply, error) {
+			return chefRun(w.switchRoute(b, req, plans, journal), signed, e, now)
+		})
 	}
 	return opReply{}, refuse("bad-request", req.Step+" is not a cutover step", "Use copy, fence or live.")
 }
@@ -132,9 +128,25 @@ func oldSourceExclusive(common string) (*os.File, error) {
 	return lock, nil
 }
 
-// The fence and live steps: one binding record write each, under the old source lock held alone.
-func (w plansWriter) switchRoute(b *bindingFile, req cutoverRequest) chefRoute {
+func (w plansWriter) copyRoute(b *bindingFile, plans initCheckout, journal *os.Root, req cutoverRequest) chefRoute {
+	return w.commitRoute("plans cutover", b, plans, journal, func(e chefEnvelopeSigned, tip string) ([]plansFile, error) {
+		return w.copyFiles(req, plans, tip)
+	})
+}
+
+// The fence and live steps: one binding record write each, under the old source lock held alone and the plans lock.
+// A fence or live step stranded earlier is recovered first, as only this call holds the locks it needs.
+func (w plansWriter) switchRoute(b *bindingFile, req cutoverRequest, plans initCheckout, journal *os.Root) chefRoute {
 	r := w.place.kitchenRoute("plans cutover", b.Binding.Kitchen)
+	r.Stranded = func(rec opRecord) (chefRoute, bool) {
+		var other cutoverRequest
+		if rec.Route == "plans cutover" && json.Unmarshal(rec.Request, &other) == nil && (other.Step == "fence" || other.Step == "live") {
+			stranded := w.switchRoute(b, other, plans, journal)
+			stranded.Stranded = nil
+			return stranded, stranded.Destination == rec.Destination
+		}
+		return w.place.stranded(rec)
+	}
 	r.Result = w.place.bindingResult
 	r.Prepare = func(e chefEnvelopeSigned, signed json.RawMessage, committed bool) (chefPrepared, error) {
 		ctx := w.place.ctx
@@ -146,7 +158,7 @@ func (w plansWriter) switchRoute(b *bindingFile, req cutoverRequest) chefRoute {
 			if _, err := kitchenResolve(ctx, w.place.code, w.place.account); err != nil {
 				return chefPrepared{}, err
 			}
-			if err := w.copied(ctx, current, req.SourceRevision); err != nil {
+			if err := w.copied(ctx, current, req.SourceRevision, plans, journal); err != nil {
 				return chefPrepared{}, err
 			}
 		}
@@ -175,16 +187,92 @@ func (w plansWriter) switchRoute(b *bindingFile, req cutoverRequest) chefRoute {
 	return r
 }
 
-// Refuses a fence or live step unless the plans branch holds this cutover's copy of revision.
-func (w plansWriter) copied(ctx context.Context, b *bindingFile, revision string) error {
-	plans, err := initIdentity(b.Binding.PlansRoot)
+// Refuses a fence or live step unless the plans branch, at the tip this writer recorded, holds exactly this cutover's
+// copy of revision: cutover.json names this source and revision, every file of the source at revision has its row
+// and its content at the row's path, and the namespace holds nothing else.
+func (w plansWriter) copied(ctx context.Context, b *bindingFile, revision string, plans initCheckout, journal *os.Root) error {
+	notCopied := func(why string) error {
+		return refuse("not-copied", "The namespace does not hold this cutover's copy of "+revision+": "+why,
+			"Copy that revision first with jstack plans cutover --step copy.")
+	}
+	ref, ns := b.Binding.PlansBranch, ".plans/"+b.Binding.Namespace
+	tip, err := initLandingRefRead(ctx, plans, "rev-parse", "--verify", "-q", ref+"^{commit}")
+	if err != nil {
+		return notCopied("the plans branch has no commit")
+	}
+	tip = strings.TrimSpace(tip)
+	if err := initPlansWriterCheck(ctx, journal, plans, ref, tip); err != nil {
+		return asRefusal(err)
+	}
+	text, err := initLandingRefRead(ctx, plans, "cat-file", "blob", tip+":"+ns+"/cutover.json")
+	var record cutoverRecord
+	if err != nil || json.Unmarshal([]byte(text), &record) != nil || record.SourceRevision != revision {
+		return notCopied("cutover.json names another revision, or none")
+	}
+	source, err := w.source(ctx)
 	if err != nil {
 		return err
 	}
-	text, err := initLandingRefRead(ctx, plans, "cat-file", "blob", b.Binding.PlansBranch+":.plans/"+b.Binding.Namespace+"/cutover.json")
-	var record cutoverRecord
-	if err != nil || json.Unmarshal([]byte(text), &record) != nil || record.SourceRevision != revision {
-		return refuse("not-copied", "The namespace does not hold this cutover's copy of "+revision, "Copy that revision first with jstack plans cutover --step copy.")
+	if record.Identity != source.Identity || record.Source != map[bool]string{true: "nested", false: "tracked"}[source.Nested] {
+		return notCopied("cutover.json names another old board")
+	}
+	listed, err := initLandingRefRead(ctx, source.Repo, "ls-tree", "-r", "-z", revision, "--", source.pathspec())
+	if err != nil {
+		return notCopied("the old board has no revision " + revision)
+	}
+	rows := map[string]cutoverRecordRow{}
+	for _, row := range record.Files {
+		rows[row.Old] = row
+	}
+	want := map[string]string{ns + "/cutover.json": ""}
+	for _, entry := range strings.Split(listed, "\x00") {
+		meta, name, ok := strings.Cut(entry, "\t")
+		if !ok {
+			continue
+		}
+		row, ok := rows[name]
+		fields := strings.Fields(meta)
+		if !ok || len(fields) != 3 || row.Blob != fields[2] {
+			return notCopied(name + " in the old board has no matching row")
+		}
+		delete(rows, name)
+		blob := row.Blob
+		if row.Rewritten {
+			// The copy rewrote its links one folder deeper; the plans repository hashes what that gives.
+			old, err := initLandingRefRead(ctx, source.Repo, "cat-file", "blob", row.Blob)
+			if err != nil {
+				return err
+			}
+			cmd := initLandingRefGit(ctx, plans, "hash-object", "--stdin")
+			cmd.Stdin = strings.NewReader(cutoverLink.ReplaceAllString(old, "](../$1)"))
+			out, err := cmd.Output()
+			if err != nil {
+				return err
+			}
+			blob = strings.TrimSpace(string(out))
+		}
+		want[row.New] = blob
+	}
+	if len(rows) > 0 {
+		return notCopied("cutover.json has rows for files the old board does not hold")
+	}
+	held, err := initLandingRefRead(ctx, plans, "ls-tree", "-r", "-z", tip, "--", ns)
+	if err != nil {
+		return err
+	}
+	for _, entry := range strings.Split(held, "\x00") {
+		meta, name, ok := strings.Cut(entry, "\t")
+		if !ok {
+			continue
+		}
+		blob, ok := want[name]
+		if fields := strings.Fields(meta); !ok || len(fields) != 3 || (blob != "" && fields[2] != blob) {
+			return notCopied(name + " in the namespace is not the copy's")
+		}
+		delete(want, name)
+	}
+	if len(want) > 0 {
+		return notCopied("the namespace lacks files the copy wrote")
 	}
 	return nil
 }
@@ -230,6 +318,9 @@ func (w plansWriter) unmoved(ctx context.Context, s cutoverSource, b *bindingFil
 				return moved(fields[0] + " changed .plans/ after " + revision)
 			}
 		}
+	}
+	if !removed {
+		return moved("no commit after " + revision + " removes its .plans/ whole")
 	}
 	return nil
 }
@@ -413,4 +504,3 @@ func (w plansWriter) checkSource(ctx context.Context, s cutoverSource, b *bindin
 	}
 	return nil
 }
-

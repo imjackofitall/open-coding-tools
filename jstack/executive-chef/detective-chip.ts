@@ -4,6 +4,7 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { renderPage } from "../../packages/design/kit/page.ts";
 import { type Card, ID, scalar } from "../dashboard/core/cards/card.ts";
+import { holdOldSource, refuseBound } from "../dashboard/core/cards/binding.ts";
 import { clean, git } from "../dashboard/core/cards/proof.ts";
 import { oneLine } from "../dashboard/core/cards/rules.ts";
 import { create, DIR, loadCards } from "../dashboard/core/cards/store.ts";
@@ -264,16 +265,25 @@ try {
   const scope = localBoard(root, input.area);
   if (mode === "draft") console.log(JSON.stringify(await report(mode, root, input, scope)));
   else {
-    const lock = path.join(scope.history, "jstack-detective.lock");
-    if (stat(lock)) throw new Error(`A Detective publication holds ${lock}; clear it only after confirming no writer is active`);
-    fs.mkdirSync(lock);
+    // Publishing writes the in-repo board, the old source: a bound kitchen files findings as reports instead.
+    const route = "detective-chip.ts publish";
+    refuseBound(root, route, "Findings come through report filing and fault rows through jstack itself, from jstack level 4.");
+    const release = holdOldSource(root, route);
     try {
-      console.log(JSON.stringify(await report(mode, root, input, scope)));
+      const lock = path.join(scope.history, "jstack-detective.lock");
+      if (stat(lock)) throw new Error(`A Detective publication holds ${lock}; clear it only after confirming no writer is active`);
+      fs.mkdirSync(lock);
+      try {
+        console.log(JSON.stringify(await report(mode, root, input, scope)));
+      } finally {
+        fs.rmdirSync(lock);
+      }
     } finally {
-      fs.rmdirSync(lock);
+      release();
     }
   }
 } catch (error) {
-  console.error(`Detective Chip: ${(error as Error).message}`);
+  const { code } = error as { code?: string };
+  console.error(`Detective Chip: ${code ? `${code}: ` : ""}${(error as Error).message}`);
   process.exitCode = 3;
 }

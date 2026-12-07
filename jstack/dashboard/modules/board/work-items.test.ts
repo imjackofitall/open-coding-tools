@@ -22,6 +22,8 @@ const card = (id: string, status: Status): Card => ({
   acceptance: [], suggestions: [], log: [], body: "", file: "",
 });
 
+// Outside Git: no binding, so the board reads its in-repo cards.
+const unbound = { done: true, code: 128, stdout: "", stderr: "", at: 1 } as const;
 // Exercise the actual allowlisted command against temporary kitchen files, not a hand-assembled stdout format.
 const sample = (root: string, { argv: [bin, ...args] }: CommandSpec = menuCommand("planning")) => {
   const result = spawnSync(bin!, args, { cwd: root, encoding: "utf8" });
@@ -69,7 +71,7 @@ test("the Board reads a menu's proposal, approval and child plan from Markdown, 
   put("MT005-generated.html", "an HTML-only export");
   put("archive/MT006-ignored.md", plan("MT006", "", implementation));
   const { module, commands } = board({ dir: "planning", chef: "Ben" });
-  const s = module.derive({ cards: { done: true, code: 0, stdout: "", stderr: "", at: 1 }, menus: sample(root, commands[MENU_COMMAND]!), history: { done: false }, verification: { ok: false, file: module.sources.verification.path, why: "missing" }, factory: { ok: false, file: module.sources.factory.path, why: "missing" }, now: 1 });
+  const s = module.derive({ cards: { done: true, code: 0, stdout: "", stderr: "", at: 1 }, binding: unbound, menus: sample(root, commands[MENU_COMMAND]!), history: { done: false }, verification: { ok: false, file: module.sources.verification.path, why: "missing" }, factory: { ok: false, file: module.sources.factory.path, why: "missing" }, now: 1 });
   expect(s.menuProblems).toEqual([]);
   expect(s.menus?.map((menu) => [menu.id, menu.described, menuLane(menu, [])])).toEqual([
     ["MT001", false, "idea"], ["MT002", false, "idea"], ["MT003", true, "idea"], ["MT004", true, "ready"],
@@ -82,7 +84,7 @@ test("an approved menu defers its own Idea cards without hiding an ordinary Idea
   put("MT001-approved.md", plan("MT001", approval + children, implementation));
   const { module, commands } = board({ dir: "planning", chef: "Ben" });
   const pipe = ["TK-1", "TK-4"].map((id) => `planning/example/cards/${id}.md\0${serialiseCard(card(id, "idea"))}\0`).join("");
-  const s = module.derive({ cards: { done: true, code: 0, stdout: pipe, stderr: "", at: 1 }, menus: sample(root, commands[MENU_COMMAND]!), history: { done: false }, verification: { ok: false, file: module.sources.verification.path, why: "missing" }, factory: { ok: false, file: module.sources.factory.path, why: "missing" }, now: 1 });
+  const s = module.derive({ cards: { done: true, code: 0, stdout: pipe, stderr: "", at: 1 }, binding: unbound, menus: sample(root, commands[MENU_COMMAND]!), history: { done: false }, verification: { ok: false, file: module.sources.verification.path, why: "missing" }, factory: { ok: false, file: module.sources.factory.path, why: "missing" }, now: 1 });
   const rows = module.text(s).filter((r) => r[0] === "needs executive chef" || r[0] === "deferred");
   expect(rows.map((r) => r.slice(0, 2))).toEqual([["needs executive chef", "TK-4"], ["deferred", "TK-1"]]);
 }));
@@ -159,7 +161,7 @@ test("progress keeps a cross-menu prerequisite out of Next until the source is D
   const progress = (prior: Status) => {
     const records = [card("TK-1", prior), card("TK-2", "ready"), card("TK-3", "ready")];
     const stdout = records.map(c => `planning/example/cards/${c.id}.md\0${serialiseCard(c)}\0`).join("");
-    const snapshot = boardProgress(module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 },
+    const snapshot = boardProgress(module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 }, binding: unbound,
       menus, history: { done: false }, verification: { ok: false, file: module.sources.verification.path, why: "missing" }, factory, now: 1 }));
     if (snapshot.status !== "available") throw new Error("Expected a readable board");
     return snapshot;

@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { bind } from "../dashboard/core/cards/binding.testkit.ts";
 import { groupId, nodeId, parseList } from "./canvas.ts";
 import { owns, parsePs } from "./kitchen.ts";
 import { kitchenConfig } from "./measure.ts";
@@ -220,6 +221,21 @@ test("the usage prints only for an argument the command line got wrong", () => {
   const later = openCook("ZZ9", "--brief", "no/such/brief.md", "--check", "no/such/check.ts", "--area", "Probe", "--title", "x", "--dry-run");
   assert.deepEqual([later.status, later.stderr.includes("usage:")], [1, false]);
   assert.match(later.stderr, /no\/such\/brief\.md is not a file/);
+});
+
+test("R-JSTK-18 open-cook is refused in a bound kitchen before any effect, naming the managed launch", () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-cook-bound-")));
+  spawnSync("git", ["-C", root, "init", "-q"]);
+  fs.writeFileSync(path.join(root, "b.md"), "# A slice\n");
+  fs.writeFileSync(path.join(root, "c.ts"), "");
+  bind(root, "live");
+  const files = () => spawnSync("find", [root, "-not", "-path", "*/.git/*"], { encoding: "utf8" }).stdout;
+  const before = files();
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL("open-cook.ts", import.meta.url)), "ZZ9", "--brief", "b.md", "--check", "c.ts", "--area", "Probe", "--title", "x"], { cwd: root, encoding: "utf8" });
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stderr, /^open-cook: bound: .*managed launch, park, resume and reconcile, from jstack level 2/);
+  assert.equal(files(), before);
+  assert.equal(spawnSync("git", ["-C", root, "worktree", "list"], { encoding: "utf8" }).stdout.trim().split("\n").length, 1);
 });
 
 test("CLI-1 open-cook answers when run through a symlinked folder, as /tmp is on macOS", () => {

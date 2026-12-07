@@ -2,6 +2,7 @@
 // work said wrongly, a typed id that goes nowhere, or the board not opening as the board. The sample kitchen's
 // cards are read with the real command, so the argv and the parser agree with what the page shows.
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, test } from "vitest";
 import { type Card, waiting } from "../../core/cards";
@@ -9,6 +10,7 @@ import own, { modules as ownModules } from "../../dash.config";
 import sampleConfig, { modules as sampleModules } from "../../fixtures/kitchen/dash.config";
 import { agentLine, asksOf, cardIdOf, DEFAULT_PREFS, forYou, latest, liveOf, plainLog, priorityOf, proposer, readPrefs, sortCards, todoOf, typedId, waitingOnYou } from "./face";
 import { type Change, newSince, pressOf, readHistory, refusal, said, stateOf, words } from "./history";
+import { livePlans } from "../../core/cards/plans.testkit";
 import { board } from "./index";
 
 const root = path.join(import.meta.dirname, "../../fixtures/kitchen");
@@ -17,7 +19,9 @@ const [cmd, ...args] = commands.cards!.argv;
 const stdout = execFileSync(cmd!, args, { cwd: root, encoding: "utf8" });
 const noRun = { ok: false, why: "missing", file: module.sources.verification.path } as const;
 const noFactory = { ok: false, why: "missing", file: module.sources.factory.path } as const;
-const s = module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 }, menus: { done: false }, history: { done: false }, now: 1, verification: noRun, factory: noFactory });
+// Outside Git: no binding, so the board reads its in-repo cards.
+const unbound = { done: true, code: 128, stdout: "", stderr: "", at: 1 } as const;
+const s = module.derive({ cards: { done: true, code: 0, stdout, stderr: "", at: 1 }, binding: unbound, menus: { done: false }, history: { done: false }, now: 1, verification: noRun, factory: noFactory });
 
 const card = (c: Partial<Card>): Card => ({
   id: "PS-9", title: "t", area: "studio", status: "doing", owner: "Ben", agent: "claude", estimate: null, priority: null, created: "", updated: "", archived: null,
@@ -188,9 +192,24 @@ describe("board derive", () => {
   });
 
   it("says a missing folder, never an empty board", () => {
-    const gone = module.derive({ cards: { done: true, code: 1, stdout: "", stderr: "find: .plans: No such file or directory\n", at: 1 }, menus: { done: false }, history: { done: false }, now: 1, verification: noRun, factory: noFactory });
+    const gone = module.derive({ cards: { done: true, code: 1, stdout: "", stderr: "find: .plans: No such file or directory\n", at: 1 }, binding: unbound, menus: { done: false }, history: { done: false }, now: 1, verification: noRun, factory: noFactory });
     expect(gone).toMatchObject({ ok: false, pending: false, why: "find: .plans: No such file or directory" });
     expect(module.badge?.(gone)).toBe("missing");
+  });
+
+  it("R-PLANS-25 draws no retired in-repo card in a bound kitchen: its cards come from the plans tip with the owner key", () => {
+    const { code } = livePlans(`${path.join(import.meta.dirname, "../../../../.scratch/test/board-bound")}/`, ["PS-3"], ["PS-5"]);
+    const ran = (stdout: string) => ({ done: true, code: 0, stdout, stderr: "", at: 1 }) as const;
+    const retired = execFileSync(cmd!, args, { cwd: code, encoding: "utf8" });
+    const [git, ...gitArgs] = commands["plans-binding"]!.argv;
+    const common = execFileSync(git!, gitArgs, { cwd: code, encoding: "utf8" });
+    const derive = () => module.derive({ cards: ran(retired), binding: ran(common), menus: { done: false }, history: { done: false }, now: 1, verification: noRun, factory: noFactory });
+    expect(derive()).toMatchObject({ ok: true, bound: true, cards: [] });
+    // Until the binding is read, the board is reading, never the in-repo cards.
+    expect(module.derive({ cards: ran(retired), binding: { done: false }, menus: { done: false }, history: { done: false }, now: 1, verification: noRun, factory: noFactory })).toMatchObject({ ok: false, pending: true });
+    fs.rmSync(path.join(code, ".git/jstack/binding.json"));
+    const unbound = derive();
+    expect(unbound.ok && unbound.cards.map((c) => c.id)).toEqual(["PS-5"]);
   });
 });
 

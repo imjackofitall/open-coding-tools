@@ -15,7 +15,7 @@ func TestChefEnvelopeFromTheDisplay(t *testing.T) {
 	client, _ := filepath.Abs("../../dashboard/core/cards/plans-client.ts")
 	script := `import { signEnvelope } from ` + "`" + client + "`" + `;
 process.stdout.write(signEnvelope("00".repeat(32), { time: 1800000000, verb: "plans write", operation: "op-é", destination: "demo.0123456789abcdef",
-  request: { mutations: [{ kind: "card", card: "PS-3", version: "abc", by: "Ben", actions: [{ do: "edit", field: "body", was: "a\u2028<b>", to: "c\u0001\"\\" }] }] } }));`
+  request: { "😁": 1, "\ufffd": 3, "😀": 2, mutations: [{ kind: "card", card: "PS-3", version: "abc", by: "Ben", actions: [{ do: "edit", field: "body", was: "a\u2028<b>", to: "c\u0001\"\\" }] }] } }));`
 	out, err := exec.Command("bun", "--no-install", "--no-env-file", "-e", script).Output()
 	if err != nil {
 		t.Fatalf("bun: %v", err)

@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { bind } from "../dashboard/core/cards/binding.testkit.ts";
 import { commit, type CommitConfig, type Entry, fits, fromText, learn, matches, plan, toToml } from "./commit.ts";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -232,4 +233,27 @@ test("learn reads the form, the types, each scope's folders and the records off 
   ]);
   // What learn writes reads back as the same [commit].
   assert.deepEqual(await fromText(toToml(c, "learnt")), c satisfies CommitConfig);
+});
+
+test("R-JSTK-18 apply is refused on a bound kitchen's integration ref and in a protected plans checkout, before git writes", async () => {
+  write("app/main.ts", "two\n");
+  write("app/new.ts", "new\n");
+  const state = () => [git("for-each-ref", "--format=%(refname) %(objectname)"), git("status", "--porcelain"), fs.readFileSync(path.join(REPO, ".git", "index"))];
+  bind(REPO, "live", "refs/heads/main");
+  const before = state();
+  const r = await commit("apply", { cwd: REPO });
+  assert.deepEqual([r.exit, r.errors[0]?.code], [3, "bound"]);
+  assert.match(r.errors[0]!.message, /refs\/heads\/main, the bound kitchen's integration ref.*from jstack level 3/);
+  assert.deepEqual(state(), before);
+
+  bind(REPO, "pending");
+  const plans = await commit("apply", { cwd: REPO }, () => ({ state: "protected", destination: { kind: "plans", root: REPO, ref: "refs/heads/main", common: path.join(REPO, ".git"), device: "1", inode: "1" } }));
+  assert.deepEqual([plans.exit, plans.errors[0]?.code], [3, "protected-destination"]);
+  assert.match(plans.errors[0]!.message, /jstack plans write, or the kitchen display, from jstack level 1/);
+  assert.deepEqual(state(), before);
+
+  // On any other branch a bound kitchen's checkout commits as before.
+  bind(REPO, "live", "refs/heads/main");
+  git("switch", "-q", "-c", "slice/x");
+  assert.equal((await commit("apply", { cwd: REPO })).exit, 0);
 });

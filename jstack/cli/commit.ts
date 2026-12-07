@@ -15,6 +15,9 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+// Types only, erased at run time: dashboard/core/ sits in a different place in jstack and in a kitchen.
+import type * as BindingModule from "../dashboard/core/cards/binding.ts";
+import { type ManagedDestinationStatus, managedDestinationStatus } from "./legacy-destination.ts";
 import { q } from "./quote.ts";
 
 export type Rule = { scope: string; paths: string[]; type?: string; form?: string };
@@ -360,13 +363,36 @@ function top(cwd: string): string {
   return r.stdout.trim();
 }
 
-/** The TOML reader the display uses: dashboard/core/ beside jstack's cli/, or in the kitchen's dashboard/. */
-export async function toml(): Promise<(s: string) => Record<string, unknown>> {
+/** A file in dashboard/core/: beside jstack's cli/, or in the kitchen's dashboard/. */
+function dashboardCore(rel: string, code: string): string {
   const at = path.dirname(path.dirname(HERE));
-  const file = [path.join(at, "dashboard"), path.join(path.dirname(at), "dashboard")].map((d) => path.join(d, "core", "config.ts")).find((f) => fs.existsSync(f));
-  if (!file) throw new Stop(2, "no-toml-reader", `no dashboard/core/config.ts beside ${at}`, `${SELF} sync --from <jstack dir> --to <kitchen dir>`);
+  const file = [path.join(at, "dashboard"), path.join(path.dirname(at), "dashboard")].map((d) => path.join(d, "core", rel)).find((f) => fs.existsSync(f));
+  if (!file) throw new Stop(2, code, `no dashboard/core/${rel} beside ${at}`, `${SELF} sync --from <jstack dir> --to <kitchen dir>`);
+  return file;
+}
+
+/** The TOML reader the display uses. */
+export async function toml(): Promise<(s: string) => Record<string, unknown>> {
   // Not a static import: the reader sits in a different place in jstack and in a kitchen.
-  return (await import(pathToFileURL(file).href)).parse;
+  return (await import(pathToFileURL(dashboardCore("config.ts", "no-toml-reader")).href)).parse;
+}
+
+/** Refuses apply where a bound kitchen keeps its history: on its integration ref, which only land moves, and in a
+ *  protected plans checkout, which only the Plans writer commits to. Any other branch commits as before. */
+async function refuseBoundApply(root: string, destination: (root: string) => ManagedDestinationStatus) {
+  const binding = (await import(pathToFileURL(dashboardCore("cards/binding.ts", "no-card-library")).href)) as typeof BindingModule;
+  let integration: string | null;
+  try {
+    integration = binding.boundIntegrationRef(root);
+  } catch (e) {
+    throw new Stop(3, "binding-unreadable", `commit apply cannot tell whether this kitchen is bound: ${(e as Error).message}`, "Repair .git/jstack/binding.json with jstack binding commands");
+  }
+  const head = git(root, "symbolic-ref", "-q", "HEAD").stdout.trim();
+  if (integration && head === integration)
+    throw new Stop(3, "bound", `commit apply is refused on ${head}, the bound kitchen's integration ref. Commit on a slice branch; land moves the integration ref, from jstack level 3.`, `git -C ${q(root)} switch -c slice/<name>`);
+  const d = destination(root);
+  if (d.state === "protected" && d.destination.kind === "plans")
+    throw new Stop(3, "protected-destination", `commit apply is refused in ${root}, a protected plans checkout. Write the bound plans with jstack plans write, or the kitchen display, from jstack level 1.`, "jstack plans write");
 }
 
 /** [commit] from kitchen.config's whole text, or null when it has none. Throws naming what is wrong. */
@@ -462,7 +488,7 @@ function make(root: string, todo: Planned[], entries: Entry[]) {
 
 export type CommitArgs = { cwd?: string; plan?: string };
 
-export async function commit(verb: string, a: CommitArgs = {}): Promise<Result> {
+export async function commit(verb: string, a: CommitArgs = {}, destination: (root: string) => ManagedDestinationStatus = managedDestinationStatus): Promise<Result> {
   const sources: Source[] = [];
   const cwd = path.resolve(a.cwd ?? ".");
   try {
@@ -476,6 +502,8 @@ export async function commit(verb: string, a: CommitArgs = {}): Promise<Result> 
       const from = `How commits are written here, read from the last ${log.length} by \`jstack commit learn\`; check it, then keep it.`;
       return { exit: 0, data: { commits: log.length, forms, commit: c, toml: toToml(c, from) }, errors: [], sources };
     }
+    // Before git status, which can refresh the index: apply writes nothing where a bound kitchen's history lives.
+    if (verb === "apply") await refuseBoundApply(root, destination);
     const c = await config(root, sources);
     const { entries, stats, hold } = changes(root, sources);
     const p = plan(entries, stats, c, hold);

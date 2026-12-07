@@ -9,6 +9,7 @@ import { change, create, loadCards } from "../dashboard/core/cards/store.ts";
 import { matches, wordsOf } from "../dashboard/modules/board/face.ts";
 import { parseMenu } from "../dashboard/modules/board/work-items.ts";
 import { LANDINGS } from "./kitchen.ts";
+import { bind, fence } from "../dashboard/core/cards/binding.testkit.ts";
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 const command = path.join(import.meta.dirname, "detective-chip.ts");
@@ -162,7 +163,8 @@ test("linked boards and managed checkouts refuse direct writes", async t => {
   assert.match(linked.stderr, /private directory without links/);
   fs.unlinkSync(k.plans);
   fs.renameSync(aside, k.plans);
-  fs.mkdirSync(path.join(k.root, ".git/jstack"));
+  // Card writes already made it, for the old source lock.
+  fs.mkdirSync(path.join(k.root, ".git/jstack"), { recursive: true });
   fs.writeFileSync(path.join(k.root, ".git/jstack/spec-card-checkout.json"), "{}");
   const managed = k.run("publish");
   assert.equal(managed.status, 3);
@@ -182,4 +184,30 @@ test("no findings records the private investigation without a remediation card",
   assert.deepEqual(menu.cards, []);
   assert.match(doc, /No evidenced findings/);
   assert.equal(k.head(), before);
+});
+
+test("R-JSTK-18 publish refuses in a bound kitchen before any effect, naming report filing", async t => {
+  for (const [state, code, says] of [["live", "bound", /report filing and fault rows through jstack itself, from jstack level 4/], ["switching", "cutover", /being cut over/]] as const) {
+    const k = await kitchen(t);
+    const before = k.head();
+    bind(k.root, state);
+    const refused = k.run("publish");
+    assert.equal(refused.status, 3, refused.stderr);
+    assert.match(refused.stderr, new RegExp(`^Detective Chip: ${code}: `));
+    assert.match(refused.stderr, says);
+    assert.equal(k.head(), before);
+    assert.equal(fs.existsSync(k.menu), false);
+    assert.equal((await k.deck()).length, 2);
+  }
+});
+
+test("R-PLANS-20 publish waits for the cutover's fence, then refuses", async t => {
+  const k = await kitchen(t);
+  const before = k.head();
+  await fence(k.root, "switching");
+  const refused = k.run("publish");
+  assert.equal(refused.status, 3, refused.stderr);
+  assert.match(refused.stderr, /^Detective Chip: cutover: /);
+  assert.equal(k.head(), before);
+  assert.equal(fs.existsSync(k.menu), false);
 });

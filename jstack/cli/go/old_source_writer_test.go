@@ -191,3 +191,48 @@ func TestInitLaunchRefusedInBoundKitchen(t *testing.T) {
 		t.Fatalf("a refused launch wrote %v", after)
 	}
 }
+
+// A nested .plans repository, ignored by the code repo, is the code checkout's board: its trail answers to the code
+// checkout's binding and old source lock, not the nested repository's.
+func TestTrailAppendNestedPlansWaitsForTheCodeFence(t *testing.T) {
+	dir := oldSourceKitchen(t, "")
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".plans/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chefTestGit(t, "-C", filepath.Join(dir, ".plans"), "init", "-q")
+	trail := filepath.Join(dir, ".plans", "trail", "order.tsv")
+	if exit, stderr := oldSourceTrail(t, dir); exit != 0 {
+		t.Fatalf("before the fence: exit %d, %s", exit, stderr)
+	}
+	before, _ := os.ReadFile(trail)
+	if err := os.MkdirAll(filepath.Join(dir, ".git", "jstack"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(filepath.Join(dir, ".git", "jstack", "old-source.lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan [2]any, 1)
+	go func() {
+		exit, stderr := oldSourceTrail(t, dir)
+		done <- [2]any{exit, stderr}
+	}()
+	select {
+	case r := <-done:
+		t.Fatalf("the append ran past the fence: %v", r)
+	case <-time.After(300 * time.Millisecond):
+	}
+	oldSourceBind(t, dir, bindingSwitching)
+	syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	r := <-done
+	if r[0] != 3 || !strings.HasPrefix(r[1].(string), "cutover:") {
+		t.Fatalf("after the fence: %v", r)
+	}
+	if after, _ := os.ReadFile(trail); string(after) != string(before) {
+		t.Fatalf("the fenced append wrote the trail:\n%s", after)
+	}
+}

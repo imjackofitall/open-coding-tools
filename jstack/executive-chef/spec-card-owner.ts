@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { refuseBound } from "../dashboard/core/cards/binding.ts";
 import { ownerSigned, signOwner } from "../dashboard/core/cards/proof.ts";
 import { prepareSpecCard, type PreparedSpecCard } from "./spec-card-admission.ts";
 type Signatures = { checkout: string; outcome: string };
@@ -60,6 +61,9 @@ function install(record: RecordFile, signature: string): Installed | null {
 
 export function approveSpecCard(request: unknown, digest: string, sign: (prepared: PreparedSpecCard) => Signatures): PreparedSpecCard {
   const prepared = Object.freeze(prepareSpecCard(request));
+  // A bound kitchen's approval and binding records are the chef's signed operations through the broker, so this
+  // script writes none there, and asks the Keychain for nothing.
+  refuseBound(prepared.code, "spec-card-owner.ts approve", "Approve the outcome with jstack approve spec, sign the binding and its scope with jstack binding sign and jstack binding scope, and set protected destinations with jstack destinations set, from jstack level 1.");
   if (digest !== prepared.digest) throw new Error("Approval digest does not match; rerun preview and review the current scope");
   const files = records(prepared);
   if (files.map(matching).every(Boolean)) return prepared;

@@ -8,11 +8,18 @@ import { z } from "zod";
 import type { Written, WriteSpec } from "../contract.ts";
 import { type Card, ID, PRIORITIES, STATUSES } from "./card.ts";
 import { type Action, type Actor, Refused } from "./rules.ts";
+import type { Binding, Broker, Mutation } from "./plans-client.ts";
+import type * as PlansClient from "./plans-client.ts";
 
-export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: string }): Record<string, WriteSpec> {
+/** The board's writes. In a kitchen whose binding is live, each goes to jstack's Plans writer as one signed typed call
+ *  through `broker` (the installed `jstack plans write` unless a test gives another); otherwise to the in-repo board. */
+export function cardWrites({ chef, dir = ".plans", broker }: { chef: string; dir?: string; broker?: Broker }): Record<string, WriteSpec> {
   const who: Actor = { kind: "human", name: chef };
   const line = z.string().max(300);
-  const card = { id: z.string().regex(ID, "not a card ID"), seen: z.string().optional() };
+  // `operation` is the ID the page chose for this press, kept when the press is sent again, so a resend is a repeat
+  // in a bound kitchen. `version` is the blob the page showed the card at there (Card.version).
+  const operation = z.string().max(128).optional();
+  const card = { id: z.string().regex(ID, "not a card ID"), seen: z.string().optional(), operation, version: z.string().regex(/^[0-9a-f]{40,64}$/, "not a blob").optional() };
   const item = z.string().regex(/^a\d+$/, "not an acceptance item");
   const how = z.enum(["command", "look"]);
   const command = line.nullable().optional();
@@ -44,14 +51,36 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
   // The import must also sit in a `typeof window` branch: Turbopack follows an import in any function body,
   // called or not, and fails the page's build on node:fs; it drops a branch that cannot run in the browser.
   const store = () => (typeof window === "undefined" ? import("./store.ts") : Promise.reject(new Error("cards: a write ran in the browser")));
+  const plans = () => (typeof window === "undefined" ? import("./plans-client.ts") : Promise.reject(new Error("cards: a write ran in the browser")));
+  /** Sends one typed call to a live binding's Plans writer, or null when the kitchen is not bound. */
+  const bound = async (root: string, owner: string, mutation: (p: typeof PlansClient, b: Binding) => Mutation, operation?: string) => {
+    const p = await plans();
+    const b = p.liveBinding(root);
+    return b ? p.plansWrite(root, owner, b, [mutation(p, b)], operation, broker) : null;
+  };
+  /** A bound kitchen splits and undoes cards from jstack level 4. */
+  const notYet = async (root: string, what: string) => {
+    if ((await plans()).liveBinding(root)) throw new Refused(`${what} arrives with jstack level 4 in a bound kitchen`, "level");
+  };
   /** A write that applies one action to a card, or several in turn as one commit. */
   const act = <S extends z.ZodRawShape>(shape: S, action: (input: z.infer<z.ZodObject<S & typeof card>>) => Action | Action[]) =>
     spec({
       input: z.object({ ...card, ...shape }),
       run: (input, { root, owner }) =>
         done(async () => {
+          const { id, seen, operation, version } = input as { id: string; seen?: string; operation?: string; version?: string };
+          const written = await bound(root, owner, (p, b) => {
+            const actions = [action(input)].flat();
+            // The blob the page showed: a resend is then the same request, which the broker answers with its first
+            // receipt. Checking it here against the tip would refuse a resend of a change already made.
+            if (version) return { kind: "card", card: id, version, by: chef, actions };
+            // A page without it sent the card's updated stamp; the writer checks the blob read at the same tip.
+            const { card: read, version: tip } = p.tipCard(b, id);
+            if (seen !== undefined && read.updated !== seen) throw new Refused(`${id} changed since you read it; reload and try again`, "card-changed");
+            return { kind: "card", card: id, version: tip, by: chef, actions };
+          }, operation);
+          if (written) return written;
           const { change } = await store();
-          const { id, seen } = input as { id: string; seen?: string };
           return change(root, id, action(input), who, { dir, seen, owner });
         }),
     });
@@ -59,16 +88,18 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
   return {
     create: spec({
       input: z.union([
-        z.object({ ...title, kind: z.literal("feature").optional(), body: z.string().max(100_000).optional() }),
-        z.object({ ...title, kind: z.enum(["bug", "security"]), issue: reportText, fix: reportText, screenshots: z.array(screenshot).max(8) }),
+        z.object({ ...title, operation, kind: z.literal("feature").optional(), body: z.string().max(100_000).optional() }),
+        z.object({ ...title, operation, kind: z.enum(["bug", "security"]), issue: reportText, fix: reportText, screenshots: z.array(screenshot).max(8) }),
       ]),
       run: (input, { root, owner }) =>
         done(async () => {
+          const { area, title, kind } = input;
+          const body = "issue" in input
+            ? `## Issue\n\n${input.issue}\n\n## Proposed fix\n\n${input.fix}${input.screenshots.length ? `\n\n## Screenshots\n\n${input.screenshots.map((link, index) => `![Screenshot ${index + 1}](<${new URL(link).href}>)`).join("\n\n")}` : ""}`
+            : input.body;
+          const written = await bound(root, owner, () => ({ kind: "create", by: chef, card: { area, title, kind, body } }), input.operation);
+          if (written) return written;
           const { create } = await store();
-          if (!("issue" in input)) return create(root, input, who, { dir, owner });
-          const { area, title, kind, issue, fix, screenshots } = input;
-          const images = screenshots.map((link, index) => `![Screenshot ${index + 1}](<${new URL(link).href}>)`);
-          const body = `## Issue\n\n${issue}\n\n## Proposed fix\n\n${fix}${images.length ? `\n\n## Screenshots\n\n${images.join("\n\n")}` : ""}`;
           return create(root, { area, title, kind, body }, who, { dir, owner });
         }),
     }),
@@ -77,6 +108,7 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
       input: z.object({ sha: z.string().regex(/^[0-9a-f]{7,40}$/, "not a commit") }),
       run: (input, { root, owner }) =>
         done(async () => {
+          await notYet(root, "Undo");
           const { undo } = await store();
           return undo(root, input.sha, who, { dir, owner });
         }),
@@ -90,6 +122,7 @@ export function cardWrites({ chef, dir = ".plans" }: { chef: string; dir?: strin
       input: z.object({ ...card, title: line, body: z.string().max(100_000).optional(), keep: words.optional() }),
       run: (input, { root, owner }) =>
         done(async () => {
+          await notYet(root, "Splitting a card");
           const { split } = await store();
           return split(root, input.id, input, who, { dir, seen: input.seen, owner });
         }),

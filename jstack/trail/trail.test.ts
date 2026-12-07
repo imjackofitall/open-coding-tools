@@ -1,12 +1,13 @@
 // Tests for the decision trail. Run from the repo root: bun test jstack/trail/
 // They write only under .scratch/test/j5-trail/.
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { bind, fence } from "../dashboard/core/cards/binding.testkit.ts";
 
 const SCRIPT = fileURLToPath(new URL("trail.ts", import.meta.url));
 const SCRATCH = fileURLToPath(new URL("../../.scratch/test/j5-trail/", import.meta.url));
@@ -92,4 +93,59 @@ test("TRAIL-1 show names a row with no time zone by its line and exits 1", () =>
     assert.match(e.stderr.toString(), /line 3 .*2026-12-02T07:34.* no time zone/);
     return true;
   });
+});
+
+/** A checkout of its own, bound in `state`, and its trail file. */
+function boundTrail(state?: "live" | "switching" | "pending") {
+  const dir = fs.mkdtempSync(path.join(SCRATCH, "bound-"));
+  execFileSync("git", ["-C", dir, "init", "-q"]);
+  if (state) bind(dir, state);
+  return path.join(dir, ".plans/trail/order.tsv");
+}
+const appendTo = (trail: string) => spawnSync(SCRIPT, ["append", trail, "--phase", "cook", "--decision", "d", "--why", "w", "--evidence", "e", "--result", "ok"], { encoding: "utf8" });
+
+test("R-JSTK-18 a bound kitchen refuses a trail row before any write, naming trail_append", () => {
+  for (const [state, says] of [["live", /^bound: .*trail_append, from jstack level 1/], ["switching", /^cutover: /]] as const) {
+    const trail = boundTrail(state);
+    const p = appendTo(trail);
+    assert.equal(p.status, 3, p.stderr);
+    assert.match(p.stderr, says);
+    assert.equal(fs.existsSync(path.dirname(path.dirname(trail))), false);
+  }
+  for (const state of [undefined, "pending"] as const) assert.equal(appendTo(boundTrail(state)).status, 0);
+});
+
+test("R-PLANS-20 a trail row waits for the cutover's fence, then refuses", async () => {
+  const trail = boundTrail();
+  await fence(path.dirname(path.dirname(path.dirname(trail))), "switching");
+  const p = appendTo(trail);
+  assert.equal(p.status, 3, p.stderr);
+  assert.match(p.stderr, /^cutover: /);
+  assert.equal(fs.existsSync(trail), false);
+});
+
+/** A code checkout, bound in `state`, whose `.plans` is a repository of its own that the code repo ignores. */
+function nestedTrail(state?: "live" | "switching") {
+  const dir = fs.mkdtempSync(path.join(SCRATCH, "nested-"));
+  execFileSync("git", ["-C", dir, "init", "-q"]);
+  fs.writeFileSync(path.join(dir, ".gitignore"), ".plans/\n");
+  execFileSync("git", ["init", "-q", path.join(dir, ".plans")]);
+  if (state) bind(dir, state);
+  return { dir, trail: path.join(dir, ".plans/trail/order.tsv") };
+}
+
+test("R-PLANS-20 a trail row in a nested .plans repository answers to the code checkout's binding and fence", async () => {
+  const bound = nestedTrail("live");
+  const p = appendTo(bound.trail);
+  assert.equal(p.status, 3, p.stderr);
+  assert.match(p.stderr, /^bound: /);
+  assert.equal(fs.existsSync(bound.trail), false);
+
+  const open = nestedTrail();
+  assert.equal(appendTo(open.trail).status, 0);
+  await fence(open.dir, "switching");
+  const q = appendTo(open.trail);
+  assert.equal(q.status, 3, q.stderr);
+  assert.match(q.stderr, /^cutover: /);
+  assert.equal(fs.readFileSync(open.trail, "utf8").split("\n").length, 3);
 });

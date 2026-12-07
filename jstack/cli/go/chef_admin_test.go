@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
@@ -207,6 +208,62 @@ func TestDestinationsSet(t *testing.T) {
 	bad[1].Identity = strings.Repeat("b", 64)
 	if r := f.run(f.place.destinationsSet(), "destinations set", "d2", destinationsSetRequest{bad}); r.Code != "bad-destination" {
 		t.Fatalf("a wrong identity = %+v, want bad-destination", r)
+	}
+}
+
+// lookup answers one of the chef's operations without repeating it, and fences a key nothing has, so a request for it
+// that arrives afterwards is refused fenced and changes nothing.
+func TestChefLookup(t *testing.T) {
+	f := newChefFixture(t)
+	b := f.bind("fixture")
+	lookup := func(op string) chefLookupResult {
+		t.Helper()
+		r := f.run(f.place.kitchenRoute("lookup", b.Binding.Kitchen), "lookup", "look-"+op, map[string]string{"operation": op})
+		var got chefLookupResult
+		if r.Status != "done" || json.Unmarshal(r.Result, &got) != nil {
+			t.Fatalf("lookup %s = %+v", op, r)
+		}
+		return got
+	}
+	revoke := f.run(f.place.bindingRevoke(b), "binding revoke", "revoke-1", bindingRevokeRequest{b.Digest})
+	receipt, _ := json.Marshal(revoke)
+	if got := lookup("revoke-1"); got.State != "answered" || got.Fenced || !bytes.Equal(got.Receipt, receipt) || !bytes.Equal(got.Outcome, receipt) {
+		t.Fatalf("lookup of a finished operation = %+v, want answered with its receipt", got)
+	}
+	if got := lookup("lost"); got.State != "unknown" || !got.Fenced {
+		t.Fatalf("lookup of a key nothing has = %+v, want unknown and fenced", got)
+	}
+	if r := f.run(f.place.eventsReset(b), "events reset", "lost", map[string]any{}); r.Code != "fenced" {
+		t.Fatalf("a request after its key was fenced = %+v, want refused fenced", r)
+	}
+	if got := lookup("lost"); got.State != "fenced" || !got.Fenced {
+		t.Fatalf("a second lookup = %+v, want fenced", got)
+	}
+}
+
+// The chef's key must own every checkout the list names, before and after: a valid checkout whose owner key is
+// another's can be neither added nor removed, and the inventory is left byte for byte.
+func TestDestinationsSetNeedsOwnership(t *testing.T) {
+	f := newChefFixture(t)
+	other, _ := chefTestKitchen(t)
+	own, _ := os.ReadFile(filepath.Join(f.place.code.Common, "jstack", "owner.pub"))
+	pub := filepath.Join(other.Common, "jstack", "owner.pub")
+	os.WriteFile(pub, own, 0600)
+	withOther := append(f.destinations(), destinationRequest{"code", other.Root, "refs/heads/main", codeIdentity(other)})
+	if r := f.run(f.place.destinationsSet(), "destinations set", "d1", destinationsSetRequest{withOther}); r.Status != "done" {
+		t.Fatalf("a list of owned checkouts = %+v", r)
+	}
+	inventory := filepath.Join(f.place.account, destinationsFile)
+	before, _ := os.ReadFile(inventory)
+	foreign := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize)).Public().(ed25519.PublicKey)
+	os.WriteFile(pub, []byte(hex.EncodeToString(foreign)+"\n"), 0600)
+	for name, list := range map[string][]destinationRequest{"adding it again": withOther, "removing it": f.destinations()} {
+		if r := f.run(f.place.destinationsSet(), "destinations set", "d-"+name, destinationsSetRequest{list}); r.Code != "not-owner" {
+			t.Fatalf("%s while another key owns it = %+v, want not-owner", name, r)
+		}
+		if after, _ := os.ReadFile(inventory); !bytes.Equal(after, before) {
+			t.Fatalf("%s changed the inventory:\n%s", name, after)
+		}
 	}
 }
 

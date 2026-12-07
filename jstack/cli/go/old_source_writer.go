@@ -13,10 +13,18 @@ const (
 	newCardReplacement   = "New cards come from the chef on the kitchen display and from Chiperus through its tools, from jstack level 1."
 )
 
-// The Git common folder of the checkout holding path, or "" when it is in none. path need not exist yet, as a
-// trail file's folder may not, so the nearest folder that does decides.
+// The Git common folder of the code checkout holding path, or "" when it is in none. path need not exist yet, as a
+// trail file's folder may not, so the nearest folder that does decides. A path inside a .plans folder belongs to the
+// checkout holding that folder, even when .plans is a repository of its own, so the board's writers take the code
+// checkout's binding and old source lock, which the cutover fences.
 func gitCommonDirOf(path string) string {
 	dir := path
+	for at := path; filepath.Dir(at) != at; at = filepath.Dir(at) {
+		if filepath.Base(at) == ".plans" {
+			dir = filepath.Dir(at)
+			break
+		}
+	}
 	for {
 		if info, err := os.Stat(dir); err == nil && info.IsDir() {
 			break

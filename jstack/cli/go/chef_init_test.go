@@ -70,7 +70,8 @@ func TestChefInitImageRecoversAfterMarker(t *testing.T) {
 	f := newChefFixture(t)
 	f.bind("fixture")
 	b := f.live()
-	c, grants, owner := f.place.code, t.TempDir(), uint32(os.Getuid())
+	// The owner account's grants folder, where the host keeps approvals and any later chef call finds a staged one.
+	c, grants, owner := f.place.code, filepath.Join(f.place.account, "grants"), uint32(os.Getuid())
 	id := strings.Repeat("d", 64)
 	g := initGrant{c.Root, c.Common, c.Device, c.Inode, owner, id, chefTestImage, "program", "cook", "openai/model", ""}
 	grant, _ := json.Marshal(initSignedGrant{g, ed25519.Sign(f.key, initGrantPayload(g))})
@@ -166,5 +167,38 @@ func TestChefInitRemove(t *testing.T) {
 	first, _ := json.Marshal(env.Data)
 	if again, _ := json.Marshal(chefInitRemoveExec(f.place, grants, a, f.now, nil, nil, io.Discard).Data); string(again) != string(first) {
 		t.Fatalf("repeat answered %s, want %s", again, first)
+	}
+}
+
+// Past its commit point a removal restores path by path: a path edited since adoption is someone else's, so it is left
+// as it is and named, and the removal still ends done.
+func TestChefInitRemoveLeavesAnEditedPath(t *testing.T) {
+	f := newChefFixture(t)
+	f.bind("fixture")
+	f.live()
+	c, grants := f.place.code, t.TempDir()
+	id, _ := chefTestApproved(t, f, grants)
+	writeSkillFixture(t, filepath.Join(c.Root, "kitchen", "git-hooks", "pre-commit"), "#!/bin/sh\n")
+	j, err := initOpenAdoption(c, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chefHooksExec(f.place, j, chefCLIArgs{verb: "hooks git", operation: "hooks-1", owner: "chef"}, f.now, chefTestSigner(f.key), nil, io.Discard)
+	j.close()
+	chefTestGit(t, "-C", c.Root, "config", "core.hooksPath", "the-chefs-own")
+
+	body, _ := json.Marshal(initRemoveRequest{id})
+	file := filepath.Join(t.TempDir(), "remove.json")
+	os.WriteFile(file, chefTestSign(t, f.key, chefEnvelopeSigned{Operation: "rm-1", Destination: kitchenID(c, f.ns), Verb: "init remove", Request: body, Time: f.now.Unix()}), 0600)
+	env := chefInitRemoveExec(f.place, grants, chefCLIArgs{verb: "init remove", operation: "rm-1", signed: file}, f.now, nil, nil, io.Discard)
+	data, _ := json.Marshal(env.Data)
+	if env.Exit != 0 || !strings.Contains(string(data), `"left":["core.hooksPath"]`) {
+		t.Fatalf("remove = %s, want done naming core.hooksPath as left", data)
+	}
+	if got := strings.TrimSpace(chefTestGit(t, "-C", c.Root, "config", "--local", "--get", "core.hooksPath")); got != "the-chefs-own" {
+		t.Fatalf("core.hooksPath %q, want the chef's edit left as it was", got)
+	}
+	if _, err := os.Lstat(filepath.Join(c.Common, initMarker)); !os.IsNotExist(err) {
+		t.Fatal("the marker is still there")
 	}
 }

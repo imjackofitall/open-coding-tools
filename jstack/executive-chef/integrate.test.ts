@@ -135,8 +135,8 @@ test("INTEGRATE-3 records kitchen.config's [paths] private names are kept local,
   }
 });
 
-function candidate(t: TestContext, options: { file?: string; check?: string | null; legacy?: "heading" | "--card" | "--serves"; noPush?: boolean } = {}) {
-  const { file = "a.txt", check = "grep -qx candidate a.txt && test ! -e private.txt && echo PASS card", legacy, noPush } = options;
+function candidate(t: TestContext, options: { file?: string; check?: string | null; legacy?: "heading" | "--card" | "--serves"; submodule?: boolean } = {}) {
+  const { file = "a.txt", check = "grep -qx candidate a.txt && test ! -e private.txt && echo PASS card", legacy, submodule } = options;
   const { root, git } = repo();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const save = (rel: string, body: string | Buffer) => {
@@ -156,7 +156,7 @@ function candidate(t: TestContext, options: { file?: string; check?: string | nu
   commit(".", "kitchen.config", config);
   git("init", "-q", "--bare", "-b", "main", ".scratch/origin.git");
   git("remote", "add", "origin", path.join(root, ".scratch/origin.git"));
-  if (noPush) {
+  if (submodule) {
     const base = git("rev-parse", "main");
     git("clone", "-q", "--bare", ".", ".scratch/sub-origin.git");
     git("clone", "-q", ".scratch/sub-origin.git", ".scratch/sub");
@@ -200,7 +200,7 @@ log: []
     save(rel, `${state} ${at}\nBy: ${by}\nCommand: inspect the candidate\n`);
   const said: string[] = [];
   const land = (advance?: () => void, beforeLand?: () => void) =>
-    integrate({ slice: "A", cwd: root, keepOpen: true, dryRun: false, noRebuild: true, noPush, trail: "work/trail/o.tsv" }, stationVerb, (s) => {
+    integrate({ slice: "A", cwd: root, keepOpen: true, dryRun: false, noRebuild: true, trail: "work/trail/o.tsv" }, stationVerb, (s) => {
       said.push(s);
       if (s.startsWith("land ")) beforeLand?.();
     }, {
@@ -332,7 +332,7 @@ test("LAND-EVIDENCE-4 the card command and suite pass on the clean candidate, an
 });
 
 test("INTEGRATE-4 a local-only landing requires review and checks but leaves root and submodule remotes unchanged", (t) => {
-  const c = candidate(t, { noPush: true });
+  const c = candidate(t, { submodule: true });
   const refs = (remote: string) => c.git("--git-dir", `.scratch/${remote}.git`, "for-each-ref");
   const before = [refs("origin"), refs("sub-origin")];
   assert.match(before[1], /refs\/heads\/main/);
@@ -345,7 +345,7 @@ test("INTEGRATE-4 a local-only landing requires review and checks but leaves roo
   assert.deepEqual([r.data?.land.to, r.data?.pushed, r.data?.note], [c.head, false, null]);
   assert.equal(c.git("show", "main:a.txt"), "candidate");
   assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite"]);
-  assert.match(c.said.join("\n"), /skipped \(--no-push\): landing stays local/);
+  assert.match(c.said.join("\n"), /push {4}none: no signed push \(--push FILE\), so the landing stays local/);
   assert.deepEqual([refs("origin"), refs("sub-origin")], before);
 });
 

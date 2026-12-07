@@ -8,7 +8,7 @@ import { SquareKanban } from "lucide-react";
 import { lazy } from "react";
 import type { CommandSpec, Ran, SourceSpec } from "../../core/contract";
 import { defineModule } from "../../core/contract";
-import { cardsCommand, type Deck, readDeck, sizeOf, STATUSES } from "../../core/cards";
+import { BINDING_COMMAND, boundBy, cardsCommand, type Deck, readDeck, sizeOf, STATUSES } from "../../core/cards";
 import { verificationSource } from "../../core/cards/verification";
 import { cardWrites } from "../../core/cards/writes";
 import { factoryProgress, factorySource, type FactoryProgressSource } from "./factory-progress";
@@ -48,9 +48,9 @@ function chefWork(s: Board & { ok: true }) {
 export function board({ dir, chef, legacyDoneWasForced, line: lineOptions = null }: BoardOptions) {
   const kitchen = lineOptions && line(lineOptions);
   const menuSource = menuCommand(dir);
-  const commands: Record<string, CommandSpec> = { cards: cardsCommand(dir), "board-history": historyCommand(dir), [MENU_COMMAND]: menuSource, ...kitchen?.commands };
+  const commands: Record<string, CommandSpec> = { cards: cardsCommand(dir), "plans-binding": BINDING_COMMAND, "board-history": historyCommand(dir), [MENU_COMMAND]: menuSource, ...kitchen?.commands };
   const sources = {
-    cards: { kind: "command", name: "cards" }, history: { kind: "command", name: "board-history" },
+    cards: { kind: "command", name: "cards" }, binding: { kind: "command", name: "plans-binding" }, history: { kind: "command", name: "board-history" },
     menus: { kind: "command", name: MENU_COMMAND }, ...kitchen?.sources, now: { kind: "clock" },
     verification: verificationSource,
     factory: factorySource,
@@ -67,7 +67,10 @@ export function board({ dir, chef, legacyDoneWasForced, line: lineOptions = null
       typeof window === "undefined"
         ? (s): Board => {
             const at = s.now as number;
-            const deck = readDeck(s.cards as never, dir);
+            // A bound kitchen's cards are its plans branch's, which the page reads with the owner key: the in-repo
+            // board is retired, and the stream, holding no key, carries none of them.
+            const bound = boundBy(s.binding as Ran);
+            const deck: Deck = bound === true ? { ok: true, cards: [], problems: [], bound } : bound === false ? readDeck(s.cards as never, dir) : bound;
             const ln = kitchen ? kitchen.derive(s as Record<string, unknown>, at) : null;
             const history = readHistory(s.history as never);
             const work = readMenus(s.menus as Ran, menuSource.argv[4]);

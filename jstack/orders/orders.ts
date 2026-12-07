@@ -51,6 +51,10 @@ type Store = {
   create(root: string, input: { area: string; title: string; body?: string }, who: { kind: string; name: string }): Promise<Card>;
   change(root: string, id: string, action: object, who: { kind: string; name: string }): Promise<Card>;
 };
+type Binding = {
+  refuseBound(root: string, route: string, replacement: string): void;
+  holdOldSource(root: string, route: string): () => void;
+};
 type Problem = { code: string; message: string; fix: string };
 type Entry = { path: string; card: Card | null; why: string | null };
 type Plan = { path: string; front: Record<string, string> | null };
@@ -319,6 +323,17 @@ async function newCard(k: Kitchen, text: string) {
   const body = (spec.body as string | undefined) ?? after;
   const who = { kind: "human", name: spec.owner as string };
   const store = (await import(pathToFileURL(path.join(LIB!, "store.ts")).href)) as Store;
+  const binding = (await import(pathToFileURL(path.join(LIB!, "binding.ts")).href)) as Binding;
+  // A new card is a write of the old source, held to its last commit so a cutover never sees it half made.
+  let release: () => void;
+  try {
+    binding.refuseBound(k.root, "orders new", "New cards come from the chef on the kitchen display and from Chiperus through its tools, from jstack level 1.");
+    release = binding.holdOldSource(k.root, "orders new");
+  } catch (e) {
+    const { code } = e as { code?: string };
+    if (!code) throw e;
+    throw new Failed(REFUSED, code, (e as Error).message, "write the card through the route the refusal names");
+  }
   let card: Card;
   try {
     card = await store.create(k.root, { area: spec.area as string, title: spec.title as string, body: body ? `${body}\n` : "" }, who);
@@ -326,6 +341,8 @@ async function newCard(k: Kitchen, text: string) {
       card = await store.change(k.root, card.id, { do: "addItem", text: i.text, how: i.how ?? (i.command ? "command" : "look"), command: i.command ?? null, why: typeof i.why === "string" ? i.why : null }, who);
   } catch (e) {
     throw new Failed(REFUSED, "refused", (e as Error).message, `fix the input and run ${k.orders("new")} again`);
+  } finally {
+    release();
   }
   return { id: card.id, path: card.file };
 }
