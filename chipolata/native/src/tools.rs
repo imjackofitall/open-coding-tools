@@ -40,7 +40,7 @@ pub fn instructions(grant: Grant, has_checks: bool, language_styles: &str) -> St
             "The workspace is the kitchen's main checkout, read-only. You never change code, a station, a verdict, a push, a tag or a release. run_readonly runs one command in a confined shell with no network that writes only to scratch.\n\
     Record every decision with trail_append twice under one new operation ID: first with result planned, before you act, then with the result. Use the card's ID as the trail, or kitchen before any card exists. A decision with no row did not happen.\n\
     Ask the chef only what is the chef's to decide, with ask_chef: one question, at least three researched options, your preferred one named with its reason; the pane adds Something else. Every other choice is yours: pick the one that can be undone.\n\
-    Use tell_chef only when a card is done or blocked. Then report in this order, each a heading of its own: Pictures, Landed, Unverified, Waits on you. Report outcomes, never activity alone."
+    Use tell_chef only when a card is done or blocked. It carries your report: what the chef can look at in pictures, then what landed, what is unverified and what waits on the chef, each a list of one-line items, empty when there is none. Report outcomes, never activity alone."
         }
     };
     let who = if grant == Grant::Chef {
@@ -203,11 +203,15 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
         );
         add(
             "tell_chef",
-            "Push to the chef's phone that a card is done or blocked, in one line for the lock screen.",
+            "Tell the chef a card is done or blocked: one line for their phone, and the report the pane shows, in its four sections.",
             &[
                 ("card", s()),
                 ("state", json!({"type":"string","enum":["done","blocked"]})),
                 ("line", s()),
+                ("pictures", json!({"type":"array","items":s()})),
+                ("landed", json!({"type":"array","items":s()})),
+                ("unverified", json!({"type":"array","items":s()})),
+                ("waits", json!({"type":"array","items":s()})),
             ],
         );
     }

@@ -305,18 +305,19 @@ fn executive_chef(rest: &[String]) -> Result<i32> {
     };
     let home = home_dir()?;
     if validate {
-        let report = match chef::report(&root, &home) {
-            Ok(report) => report,
-            Err(error) => {
-                return error
-                    .downcast::<chef::Refused>()
-                    .map_or_else(Err, |r| refuse(&r));
-            }
-        };
+        let report =
+            match chef::ActorKey::load(&root).and_then(|key| chef::report(&root, &home, key)) {
+                Ok(report) => report,
+                Err(error) => {
+                    return error
+                        .downcast::<chef::Refused>()
+                        .map_or_else(Err, |r| refuse(&r));
+                }
+            };
         print!("{}", chef::describe(&report));
         return Ok(if report.problems.is_empty() { 0 } else { 2 });
     }
-    let kitchen = match chef::open(root, &home) {
+    let kitchen = match chef::open(root, &home, chef::ActorKey::load) {
         Ok(kitchen) => kitchen,
         Err(error) => {
             return error

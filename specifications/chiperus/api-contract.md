@@ -197,7 +197,7 @@ Only `ask_chef`, including a sign-off, and `tell_chef` with `done` or `blocked` 
 ```requirements
 story: As the chef, I want my phone to buzz when I'm needed and only then, so that a buzz always means something and never goes missing.
 items:
-  - { id: R-CAPI-4, when: "Chiperus asks the chef something or tells them work is done or blocked", then: "a push with that record's delivery ID reaches the chef, after a restart too, and no other action sends one", test: "R-CAPI-4 each notification goes to the pane host with its delivery ID, counts as sent only on its acknowledgement, and goes again after a restart" }
+  - { id: R-CAPI-4, when: "Chiperus asks the chef something or tells them work is done or blocked", then: "a push with that record's delivery ID reaches the chef, after a restart too, and no other action sends one", status: planned }
 ```
 
 ## Still to ==decide==

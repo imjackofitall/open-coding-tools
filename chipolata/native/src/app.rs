@@ -57,8 +57,6 @@ struct Task {
     verification_current: bool,
     claims: crate::claims::Claims,
     item: Option<String>,
-    // Chiperus: the reply as the pane shows it, a report held until its sections can be shown in order.
-    shown: crate::chef::Shown,
 }
 impl Task {
     fn remember(&mut self, text: &str) {
@@ -419,19 +417,16 @@ impl App {
             );
         }
     }
-    /// Chiperus, while no turn runs or a question waits: sends waiting pushes and counts the cooks again. The next
-    /// tick is set when this one's answer arrives, so ticks never queue behind a slow reply.
+    /// Chiperus, while its pane is open, turn or not: counts the cooks again. The worker runs the read after any tool
+    /// call it is running. The next tick is set when this one's answer arrives, so ticks never queue up.
     fn tick(&mut self, now: Instant) -> Result<()> {
-        if self.tick.is_none_or(|at| now < at) {
+        if self.tick.is_none_or(|at| now < at)
+            || matches!(self.phase, Phase::Opening | Phase::Stopping)
+        {
             return Ok(());
         }
-        if self.phase == Phase::Ready || self.asking.is_some() {
-            self.tick = None;
-            self.worker.submit(Job::Tick)?;
-        } else {
-            self.tick = Some(now + TICK);
-        }
-        Ok(())
+        self.tick = None;
+        self.worker.submit(Job::Tick)
     }
     fn connect(&mut self, interactive: bool) -> Result<()> {
         if self.workspace.is_none() {
@@ -613,7 +608,6 @@ impl App {
             verification_current: false,
             claims: Default::default(),
             item: None,
-            shown: Default::default(),
         });
         if self.provider.as_ref().is_some_and(Provider::signed_in) {
             self.prepare_turn(TurnStart::Fresh)
@@ -860,17 +854,12 @@ impl App {
             Event::Text { delta, item_id } => {
                 if self.phase == Phase::Turning {
                     if let Some(task) = &mut self.task {
-                        let chef = self.grant == Grant::Chef;
                         let mut shown = String::new();
                         if task.item.as_deref() != Some(&item_id) {
                             shown = task.claims.finish(task.verification_current);
-                            if chef {
-                                shown = task.shown.push(&shown) + &task.shown.finish();
-                            }
                             task.item = Some(item_id);
                         }
-                        let delta = task.claims.delta(&delta, task.verification_current);
-                        shown.push_str(&if chef { task.shown.push(&delta) } else { delta });
+                        shown.push_str(&task.claims.delta(&delta, task.verification_current));
                         task.remember(&shown);
                         if !shown.is_empty() {
                             self.append(self.reply_kind(), &shown);
@@ -946,10 +935,7 @@ impl App {
                     .into(),
             );
         }
-        let mut final_text = task.claims.finish(task.verification_current);
-        if self.grant == Grant::Chef {
-            final_text = task.shown.push(&final_text) + &task.shown.finish();
-        }
+        let final_text = task.claims.finish(task.verification_current);
         task.remember(&final_text);
         if !final_text.is_empty() {
             self.append(self.reply_kind(), &final_text);

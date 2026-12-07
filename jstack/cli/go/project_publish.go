@@ -141,7 +141,7 @@ func initOpenProjectPublishJournal(ctx context.Context, host initHost, plans ini
 		if json.Unmarshal(pending, &previous) != nil || previous.Checkout != plans || previous.Request.IntegrationRef != ref {
 			err = errors.New("unconfirmed plans publication has a different protected destination")
 		} else {
-			_, err = initRecoverLandingRefs(ctx, plans, journal, previous.Request)
+			err = initRecoverProjectPublication(ctx, plans, journal, previous.Request)
 		}
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
@@ -200,28 +200,7 @@ func (p projectPublisher) commit(ctx context.Context, plans initCheckout, ref, b
 	if err != nil {
 		return err
 	}
-	decode := func(text string) (any, error) {
-		data, err := json.Marshal(text)
-		if err != nil {
-			return nil, err
-		}
-		var response struct {
-			Value json.RawMessage
-			Error string
-		}
-		if err := p.run(ctx, "orders-yaml", bytes.NewReader(data), &response); err != nil {
-			return nil, err
-		}
-		if response.Error != "" {
-			return nil, ordersYAMLError(response.Error)
-		}
-		v, ok := ordersDecodeJSON(string(response.Value))
-		if !ok {
-			return nil, errors.New("installed front matter decoder returned invalid data")
-		}
-		return v, nil
-	}
-	if err := checkProjectOrders(ctx, plans, p.project, base, tree, decode); err != nil {
+	if err := checkProjectOrders(ctx, plans, p.project, base, tree, p.readYAML(ctx)); err != nil {
 		return err
 	}
 	data, err := json.Marshal(record)
@@ -319,6 +298,79 @@ func initCommitProjectPublication(ctx context.Context, plans initCheckout, ref, 
 	if err := tx.commit(); err != nil {
 		return err
 	}
-	_, err = initRecoverLandingRefs(ctx, plans, journal, request)
-	return err
+	return initRecoverProjectPublication(ctx, plans, journal, request)
+}
+
+// Finishes or undoes one plans commit from its journal, and records the writer's tip when it was applied, so the
+// next writer call can tell its own commits from a foreign one.
+func initRecoverProjectPublication(ctx context.Context, plans initCheckout, journal *os.Root, request initLandingRefsRequest) error {
+	receipt, err := initRecoverLandingRefs(ctx, plans, journal, request)
+	if err != nil || receipt.State != initLandingRefApplied {
+		return err
+	}
+	return initRecordWriterTip(journal, request.IntegrationRef, request.Candidate)
+}
+
+const initWriterTip = "writer-tip.json"
+
+type initPlansWriterTip struct {
+	Ref    string `json:"ref"`
+	Commit string `json:"commit"`
+}
+
+func initRecordWriterTip(journal *os.Root, ref, commit string) error {
+	data, err := json.Marshal(initPlansWriterTip{ref, commit})
+	if err != nil {
+		return err
+	}
+	f, err := journal.OpenFile(initWriterTip+".tmp", os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	return journal.Rename(initWriterTip+".tmp", initWriterTip)
+}
+
+// The commit the writer last recorded for ref, or "" when it has recorded none.
+func initReadWriterTip(journal *os.Root, ref string) (string, error) {
+	data, err := initReadSmall(journal, initWriterTip)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	var tip initPlansWriterTip
+	if err == nil && (json.Unmarshal(data, &tip) != nil || !initCommitID.MatchString(tip.Commit)) {
+		err = errors.New("the plans writer's recorded tip is unreadable")
+	}
+	if err != nil || tip.Ref != ref {
+		return "", err
+	}
+	return tip.Commit, nil
+}
+
+// The installed front matter decoder, for checking records whole.
+func (p projectPublisher) readYAML(ctx context.Context) func(string) (any, error) {
+	return func(text string) (any, error) {
+		data, err := json.Marshal(text)
+		if err != nil {
+			return nil, err
+		}
+		var response struct {
+			Value json.RawMessage
+			Error string
+		}
+		if err := p.run(ctx, "orders-yaml", bytes.NewReader(data), &response); err != nil {
+			return nil, err
+		}
+		if response.Error != "" {
+			return nil, ordersYAMLError(response.Error)
+		}
+		v, ok := ordersDecodeJSON(string(response.Value))
+		if !ok {
+			return nil, errors.New("installed front matter decoder returned invalid data")
+		}
+		return v, nil
+	}
 }

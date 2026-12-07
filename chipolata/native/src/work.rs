@@ -72,7 +72,7 @@ pub enum Job {
     Stop {
         code: &'static str,
     },
-    /// Chiperus between turns, or with a question waiting: push what waits and count the cooks again.
+    /// Chiperus while its pane is open: count the cooks again.
     Tick,
 }
 pub enum Output {
@@ -442,7 +442,7 @@ impl Workspace {
                 self.chef
                     .as_ref()
                     .ok_or("Only an executive chef ticks")?
-                    .tick()
+                    .status()
                     .map_err(|e| e.to_string()),
             )),
         }

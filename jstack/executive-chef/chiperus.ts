@@ -8,7 +8,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parse } from "../dashboard/core/config.ts";
-import { makePoster } from "../runtimes/omp/nodeterm-status.ts";
 
 export type Problem = { code: string; reason: string; next: string };
 export type Binding = { code: string; project: string; plans: string };
@@ -132,67 +131,4 @@ export function trailScope(code: string, bind: (project: string) => Binding): Tr
   if (first) throw new Refused(first.code, first.reason, first.next);
   const project = report.kitchen!;
   return { code, plans: report.plans!, project, namespace: `.plans/${project}`, trail: path.relative(report.plans!, report.trail!) };
-}
-
-type Notice = { delivery: string; kind: "question" | "done" | "blocked"; card: string; text: string; session: string };
-const DELIVERY = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
-/** The notification records in this kitchen's executive chef journals, oldest journal first, in record order. */
-function notices(code: string, sessions: string): Notice[] {
-  const found: { at: number; items: Notice[] }[] = [];
-  if (!fs.existsSync(sessions)) return [];
-  for (const name of fs.readdirSync(sessions)) {
-    if (!name.endsWith(".jsonl")) continue;
-    const file = path.join(sessions, name);
-    const lines = fs.readFileSync(file, "utf8").split("\n");
-    lines.pop(); // a last line still being written has no newline yet
-    let ready: Record<string, unknown>;
-    try {
-      ready = JSON.parse(lines[0] ?? "");
-    } catch {
-      continue;
-    }
-    if (ready.type !== "ready" || ready.grant !== "executive-chef" || ready.workspace !== code) continue;
-    const items: Notice[] = [];
-    for (const line of lines.slice(1)) {
-      const r = JSON.parse(line) as Record<string, unknown>;
-      if (r.type !== "notification") continue;
-      if (typeof r.delivery !== "string" || !DELIVERY.test(r.delivery) || !["question", "done", "blocked"].includes(r.kind as string) ||
-          typeof r.card !== "string" || typeof r.text !== "string")
-        throw new Error(`${file}: notification ${r.seq} is malformed`);
-      items.push({ delivery: r.delivery, kind: r.kind as Notice["kind"], card: r.card, text: r.text, session: String(ready.sessionId) });
-    }
-    found.push({ at: fs.statSync(file).birthtimeMs, items });
-  }
-  return found.sort((a, b) => a.at - b.at).flatMap((f) => f.items);
-}
-
-/** The hook a notice becomes, in nodeterm's copilot dialect as the omp bridge speaks it: a question or a block is
- *  "needs you", done is a turn's stop with its line. It carries its delivery ID, though nodeterm's hook receiver
- *  today neither reads nor deduplicates it. */
-function hook({ delivery, kind, card, text, session }: Notice) {
-  const line = kind === "question" ? text : `${card} ${kind}: ${text}`;
-  const payload = kind === "done"
-    ? { hook_event_name: "Stop", session_id: session, last_assistant_message: line, delivery_id: delivery }
-    : { hook_event_name: "Notification", session_id: session, notification_type: "elicitation_dialog", message: line, delivery_id: delivery };
-  return { agent: "copilot" as const, payload };
-}
-
-/** Sends every notification the pane host has not acknowledged, oldest first. A delivery counts as sent only when
- *  nodeterm's hook receiver answers 2xx, its acknowledgement; a refusal, such as 403 for a forged node token, or no
- *  answer leaves it waiting for the next push. */
-export async function push(code: string, sessions: string) {
-  const sentDir = path.join(code, ".git", "jstack", "pushes");
-  fs.mkdirSync(sentDir, { recursive: true, mode: 0o700 });
-  const post = makePoster((ms) => AbortSignal.timeout(ms));
-  const sent: string[] = [], waiting: string[] = [];
-  for (const n of notices(code, sessions)) {
-    const mark = path.join(sentDir, n.delivery);
-    if (fs.existsSync(mark)) continue;
-    if (post && (await post(hook(n)))) {
-      fs.writeFileSync(mark, `${n.session}\n`);
-      sent.push(n.delivery);
-    } else waiting.push(n.delivery);
-  }
-  return { sent, waiting };
 }

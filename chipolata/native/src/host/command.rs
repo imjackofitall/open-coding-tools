@@ -41,6 +41,8 @@ pub struct CommandOutput {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub refusal: Option<Refusal>,
+    /// The signal that stopped the command's leader, when one did.
+    pub signal: Option<i32>,
 }
 
 fn refused(err: impl std::fmt::Display) -> Refusal {
@@ -154,6 +156,7 @@ fn command_profile(
     scratch: &Path,
     bun: Option<&Path>,
     cargo: Option<&CargoToolchain>,
+    stop_on_denial: bool,
 ) -> Result<String> {
     let mut profile = base_profile(root)?;
     let writable = filter("subpath", scratch)?;
@@ -212,6 +215,14 @@ fn command_profile(
         profile.push_str(&format!("(allow file-read* {})\n", read.join(" ")));
     }
     protected_policy(&mut profile, root, &read)?;
+    if stop_on_denial {
+        // Seatbelt kills a process at a write under the project or a network connection, so the runner can tell the
+        // sandbox's denial from the command's own failure. SIGKILL is the only signal Seatbelt sends.
+        profile.push_str(&format!(
+            "(deny file-write* (with send-signal SIGKILL) {})\n(deny network-outbound (with send-signal SIGKILL))\n",
+            filter("subpath", root)?
+        ));
+    }
     Ok(profile)
 }
 
@@ -464,6 +475,7 @@ pub(super) fn capture(
         stdout: out,
         stderr: err,
         refusal,
+        signal: status.signal(),
     })
 }
 
@@ -822,6 +834,7 @@ fn run(
     cargo: Option<&CargoToolchain>,
     cancel: &AtomicBool,
     on_output: &mut dyn FnMut(OutputStream, &[u8]),
+    stop_on_denial: bool,
 ) -> crate::Result<CommandOutput> {
     if cancel.load(Ordering::Acquire) {
         return Err(cancelled().into());
@@ -831,7 +844,7 @@ fn run(
     let bun = installed_bun(&cwd);
     let executable = resolve(argv, bun.as_deref(), cargo)?;
     let scratch = scratch()?;
-    let profile = match command_profile(&cwd, &scratch, bun.as_deref(), cargo) {
+    let profile = match command_profile(&cwd, &scratch, bun.as_deref(), cargo, stop_on_denial) {
         Ok(profile) => profile,
         Err(err) => {
             fs::remove_dir(&scratch)?;
@@ -888,8 +901,44 @@ fn run(
     if let Err(err) = clean {
         turn.status = None;
         turn.refusal = Some(err);
+    } else if stop_on_denial
+        && turn.signal == Some(libc::SIGKILL)
+        && turn
+            .refusal
+            .as_ref()
+            .is_some_and(|r| r.code == "command-stopped")
+    {
+        // The runner sends no SIGKILL before the leader exits, so this one came from the sandbox's denial rule.
+        turn.refusal = Some(Refusal::new(
+            "sandbox-denied",
+            "The sandbox stopped the command at a write to the project or a network connection",
+            "Run a command that only reads the project, writes to scratch and opens no connection.",
+        ));
     }
     Ok(turn)
+}
+
+/// Chiperus's confined shell: as a check's, and Seatbelt also stops the command at a write under the project or a
+/// network connection, which answers as a sandbox-denied refusal rather than the command's own failure.
+pub fn run_confined_shell(
+    cwd: &Path,
+    command: &str,
+    cancel: &AtomicBool,
+) -> crate::Result<CommandOutput> {
+    run(
+        cwd,
+        &[
+            "/bin/bash".into(),
+            "--noprofile".into(),
+            "--norc".into(),
+            "-c".into(),
+            command.into(),
+        ],
+        None,
+        cancel,
+        &mut |_, _| {},
+        true,
+    )
 }
 
 pub fn run_check(cwd: &Path, command: &str, cancel: &AtomicBool) -> crate::Result<CommandOutput> {
@@ -914,6 +963,7 @@ pub fn run_check_stream(
         None,
         cancel,
         on_output,
+        false,
     )
 }
 
@@ -923,7 +973,7 @@ pub fn run_argv(
     cargo: Option<&CargoToolchain>,
     cancel: &AtomicBool,
 ) -> crate::Result<CommandOutput> {
-    run(cwd, argv, cargo, cancel, &mut |_, _| {})
+    run(cwd, argv, cargo, cancel, &mut |_, _| {}, false)
 }
 
 #[cfg(test)]

@@ -72,7 +72,7 @@ func main() {
 }
 
 func dispatch(args []string) int {
-	const usage = "usage: jstack {init,launch,sync,check,hooks,orders,trail,formal,results,mascot,integrate,card,station,canvas,commit,doc,line-check} ..."
+	const usage = "usage: jstack {init,launch,sync,check,hooks,orders,trail,formal,results,mascot,integrate,card,station,canvas,commit,doc,line-check,chiperus,plans} ..."
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -117,6 +117,8 @@ func dispatch(args []string) int {
 			return 2
 		}
 		return 0
+	case "chiperus", "plans":
+		return runChefCLI(args)
 	case "card", "station", "canvas", "commit", "doc", "line-check":
 		return runBunCLI(args)
 	default:

@@ -53,7 +53,7 @@ When work is done or blocked, Chiperus reports in this order: pictures first, th
 ```requirements
 story: As the chef, I want reports that start with what I can see, so that I know what changed without reading a log.
 items:
-  - { id: R-CDISP-3, when: "Chiperus reports finished or blocked work", then: "the report lists pictures, then what landed, then what is unverified, then what waits on the chef", test: a_report_is_shown_pictures_landed_unverified_then_what_waits_on_the_chef_whatever_order_it_was_written_in }
+  - { id: R-CDISP-3, when: "Chiperus reports finished or blocked work", then: "the report lists pictures, then what landed, then what is unverified, then what waits on the chef", test: a_report_is_shown_once_pictures_landed_unverified_then_what_waits_on_the_chef }
 ```
 
 ## ==Commands==

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -48,9 +49,28 @@ func TestMain(m *testing.M) {
 		var input []byte
 		if input, err = io.ReadAll(io.LimitReader(os.Stdin, projectChefInput)); err == nil {
 			ctx, done := context.WithTimeout(context.Background(), projectChefTimeout)
-			reply, chefErr := execProjectChef(ctx, host, os.Args[2], input)
+			reply, chefErr := execProjectChef(ctx, host, os.Args[2], input, time.Now())
 			done()
 			os.Exit(writeProjectChef(os.Stdout, reply, chefErr))
+		}
+	case "__fixture-actor-grant", "__fixture-plans-adopt":
+		// The Keychain is the fake security the test puts first on PATH, never the real one.
+		chefSecurity = "security"
+		var sign chefOwnerSign
+		if sign, err = fixtureOwnerSigner(); err == nil {
+			ctx, done := context.WithTimeout(context.Background(), projectChefTimeout)
+			if os.Args[1] == "__fixture-plans-adopt" && len(os.Args) == 4 {
+				err = chefAdopt(ctx, host, os.Args[2], os.Args[3], sign)
+			} else {
+				var grant chefActorGrant
+				if grant, err = chefGrantActor(ctx, host, os.Args[2], sign, chefKeychainStore); err == nil {
+					err = json.NewEncoder(os.Stdout).Encode(grant)
+				}
+			}
+			done()
+		}
+		if err != nil {
+			os.Exit(writeProjectChef(os.Stdout, nil, err))
 		}
 	case "__project-destination":
 		err = classifyInstalledProject(host, os.Args[2], os.Stdout)
@@ -62,6 +82,25 @@ func TestMain(m *testing.M) {
 		os.Exit(3)
 	}
 	os.Exit(0)
+}
+
+// Signs as the fixture owner, whose seed the test passes on stdin.
+func fixtureOwnerSigner() (chefOwnerSign, error) {
+	input, err := io.ReadAll(io.LimitReader(os.Stdin, 65))
+	if err != nil {
+		return nil, err
+	}
+	seed, err := hex.DecodeString(strings.TrimSpace(string(input)))
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return nil, fmt.Errorf("expected the fixture owner's seed")
+	}
+	key := ed25519.NewKeyFromSeed(seed)
+	return func(pub ed25519.PublicKey, data []byte) ([]byte, error) {
+		if !key.Public().(ed25519.PublicKey).Equal(pub) {
+			return nil, fmt.Errorf("wrong fixture owner")
+		}
+		return ed25519.Sign(key, data), nil
+	}, nil
 }
 
 func fixtureProjectRegistration(host initHost, root string) error {

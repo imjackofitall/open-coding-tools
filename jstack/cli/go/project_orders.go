@@ -37,36 +37,48 @@ func checkProjectOrders(ctx context.Context, plans initCheckout, project, base, 
 		(kind == "menus" && projectPublishMenu.MatchString(name))) {
 		return fmt.Errorf("managed publish must stage exactly one new card or linked menu in %s", prefix)
 	}
-	entries, err := initLandingRefRead(ctx, plans, "ls-tree", "-r", "-z", "--full-tree", tree, "--", prefix)
+	data, err := checkProjectRecords(ctx, plans, prefix, tree, false, readYAML)
 	if err != nil {
 		return err
 	}
-	if !strings.HasSuffix(entries, "\x00") {
-		return fmt.Errorf("no staged records in %s", prefix)
-	}
-	snapshot, err := os.MkdirTemp("", "jstack-orders-*.noindex")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(snapshot)
-	if err := copyProjectOrders(ctx, plans, snapshot, prefix, entries); err != nil {
-		return err
-	}
-	k, err := (ordersKitchen{root: snapshot, self: "jstack orders", readYAML: readYAML}).read()
-	if err != nil {
-		return err
-	}
-	data, breaches := k.check()
 	if data.Areas != 1 || data.Cards == 0 {
 		return fmt.Errorf("managed Orders requires a staged area and card in %s", prefix)
-	}
-	if len(breaches) > 0 {
-		return fmt.Errorf("managed Orders: %s", breaches[0].Message)
 	}
 	return nil
 }
 
-func copyProjectOrders(ctx context.Context, plans initCheckout, snapshot, prefix, entries string) error {
+// Every record under prefix at tree, each checked whole by the Orders rules, as the Plans writer checks a call.
+func checkProjectRecords(ctx context.Context, plans initCheckout, prefix, tree string, areas bool, readYAML func(string) (any, error)) (ordersCheckData, error) {
+	var data ordersCheckData
+	entries, err := initLandingRefRead(ctx, plans, "ls-tree", "-r", "-z", "--full-tree", tree, "--", prefix)
+	if err != nil {
+		return data, err
+	}
+	if !strings.HasSuffix(entries, "\x00") {
+		return data, fmt.Errorf("no staged records in %s", prefix)
+	}
+	snapshot, err := os.MkdirTemp("", "jstack-orders-*.noindex")
+	if err != nil {
+		return data, err
+	}
+	defer os.RemoveAll(snapshot)
+	if err := copyProjectOrders(ctx, plans, snapshot, prefix, entries, areas); err != nil {
+		return data, err
+	}
+	k, err := (ordersKitchen{root: snapshot, self: "jstack orders", readYAML: readYAML}).read()
+	if err != nil {
+		return data, err
+	}
+	data, breaches := k.check()
+	if len(breaches) > 0 {
+		return data, fmt.Errorf("managed Orders: %s", breaches[0].Message)
+	}
+	return data, nil
+}
+
+// Copies the Orders records under prefix into snapshot. In the pilot layout a namespace is one area, with cards/ and
+// README.md directly inside; with areas set, each folder inside it is an area of its own, copied as one.
+func copyProjectOrders(ctx context.Context, plans initCheckout, snapshot, prefix, entries string, areas bool) error {
 	cmd := initLandingRefGit(ctx, plans, "cat-file", "--batch")
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -96,6 +108,14 @@ func copyProjectOrders(ctx context.Context, plans initCheckout, snapshot, prefix
 		if !ok || !inScope || !fs.ValidPath(rel) || len(cols) != 3 || cols[0] != "100644" || cols[1] != "blob" || !initCommitID.MatchString(cols[2]) {
 			return fmt.Errorf("managed Orders expects regular tracked records: %q", path)
 		}
+		place := path
+		if areas {
+			area, inner, ok := strings.Cut(rel, "/")
+			if !ok {
+				continue
+			}
+			place, rel = ".plans/"+area+"/"+inner, inner
+		}
 		kind, leaf, nested := strings.Cut(rel, "/")
 		if rel != "README.md" && !(nested && (kind == "cards" || kind == "plans") && !strings.Contains(leaf, "/") && strings.HasSuffix(leaf, ".md")) {
 			continue
@@ -115,7 +135,7 @@ func copyProjectOrders(ctx context.Context, plans initCheckout, snapshot, prefix
 		if err != nil || size < 0 {
 			return fmt.Errorf("managed Orders received an invalid staged record size: %q", path)
 		}
-		file := filepath.Join(snapshot, path)
+		file := filepath.Join(snapshot, place)
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			return err
 		}

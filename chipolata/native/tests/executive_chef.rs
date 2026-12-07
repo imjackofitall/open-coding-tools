@@ -48,9 +48,20 @@ case "$2" in
 kitchen) problems='[]'
   [ -f "$HOME/no-grant" ] && problems='[{"code":"no-grant","reason":"This checkout has no approved checkout grant","next":"Ask the chef to sign this checkout grant."}]'
   printf '{"kitchen":"pilot","checkout":"/k","grant":"approved","plans":null,"trail":null,"on":true,"cookLimit":2,"parkMinutes":10,"cookModel":null,"cooks":{"working":0,"parked":0},"defaults":[],"problems":%s}\n' "$problems" ;;
-push) echo '{"sent":[],"waiting":[]}' ;;
 esac
 "#;
+
+/// A stand-in for macOS's `security`, first on PATH so the real Keychain is never asked: it holds one Chiperus key,
+/// generation 1, until $HOME/no-key exists.
+const KEYCHAIN: &str = "#!/bin/sh\n[ -f \"$HOME/no-key\" ] && exit 44\necho '1 0707070707070707070707070707070707070707070707070707070707070707'\n";
+
+/// The folder holding the stand-in Keychain, beside each test's home.
+fn keychain(home: &Path) -> PathBuf {
+    home.parent().unwrap().join("keychain")
+}
+fn path(home: &Path) -> String {
+    format!("{}:/usr/bin:/bin", keychain(home).display())
+}
 
 /// A home with the stand-in installed jstack, and a kitchen's main checkout: a .git folder and kitchen.config.
 fn setup(d: &Dir) -> (PathBuf, PathBuf) {
@@ -62,6 +73,10 @@ fn setup(d: &Dir) -> (PathBuf, PathBuf) {
     let root = d.0.join("kitchen");
     fs::create_dir_all(root.join(".git")).unwrap();
     fs::write(root.join("kitchen.config"), CONFIG).unwrap();
+    let keychain = d.0.join("keychain");
+    fs::create_dir(&keychain).unwrap();
+    fs::write(keychain.join("security"), KEYCHAIN).unwrap();
+    fs::set_permissions(keychain.join("security"), fs::Permissions::from_mode(0o755)).unwrap();
     (home, root)
 }
 
@@ -75,7 +90,8 @@ fn chiperus(cwd: &Path, home: &Path) -> Command {
     command
         .arg("--executive-chef")
         .current_dir(cwd)
-        .env("HOME", home);
+        .env("HOME", home)
+        .env("PATH", path(home));
     command
 }
 fn run(cwd: &Path, home: &Path) -> Output {
@@ -130,6 +146,10 @@ fn starting_outside_an_approved_kitchen_exits_2_with_the_reason_and_next_step_be
     fs::create_dir(&bare).unwrap();
     refused(&run(&root, &bare), "no-jstack");
 
+    fs::remove_file(home.join("no-grant")).unwrap();
+    fs::write(home.join("no-key"), "").unwrap();
+    refused(&run(&root, &home), "no-actor-key");
+
     for state in [".chipolata-sessions", ".chipolata-codex", ".codex"] {
         assert!(!home.join(state).exists(), "{state} was written");
     }
@@ -165,7 +185,14 @@ fn the_kitchen_checkout_and_path_never_choose_what_answers_for_jstack() {
     }
     let out = chiperus(&root, &home)
         .arg("--validate-config")
-        .env("PATH", format!("{}:/usr/bin:/bin", path.display()))
+        .env(
+            "PATH",
+            format!(
+                "{}:{}:/usr/bin:/bin",
+                keychain(&home).display(),
+                path.display()
+            ),
+        )
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -246,7 +273,7 @@ fn the_kitchen_lock_is_held_from_a_real_launch_until_quit_and_then_free() {
         .current_dir(&root)
         .env_clear()
         .env("HOME", &home)
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", path(&home))
         .env("TERM", "xterm-ghostty")
         .stdin(Stdio::from(slave.try_clone().unwrap()))
         .stdout(Stdio::from(slave.try_clone().unwrap()))
@@ -276,7 +303,7 @@ fn the_kitchen_lock_is_held_from_a_real_launch_until_quit_and_then_free() {
     });
     let mut output = String::new();
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !(output.contains("Chiperus") && routes(&home).contains("push")) {
+    while !(output.contains("Chiperus") && output.contains("Kitchen on")) {
         assert!(
             Instant::now() < deadline,
             "the first pane never opened: {output:?}"

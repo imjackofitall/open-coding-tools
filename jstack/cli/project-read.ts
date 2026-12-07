@@ -10,7 +10,7 @@ import { OWNER_HEADER } from "../dashboard/core/writes.ts";
 import { admitManaged, managedProject } from "../executive-chef/spec-card-admission.ts";
 import { legacyLandingRefusal, managedDestinationStatus } from "./legacy-destination.ts";
 import { planManagedPublication, proveManagedPublication } from "../executive-chef/spec-card-publish.ts";
-import { kitchenReport, push, Refused, trailScope } from "../executive-chef/chiperus.ts";
+import { kitchenReport, Refused, trailScope } from "../executive-chef/chiperus.ts";
 
 type Checkout = { code: string; issuer: string };
 type Routes = { selected: Checkout; installed: Checkout[] };
@@ -95,17 +95,12 @@ function serve(registration: string, project: string, port: string, launcher: st
 }
 
 /** Chiperus's reads for the broker's __project-chef routes: one JSON answer, or a refusal with its next step. */
-async function chef(verb: string, raw: string, sessions?: string) {
+function chef(verb: "chef-kitchen" | "chef-trail", raw: string) {
   const routes: Routes = JSON.parse(raw);
   const code = routes.selected.code;
   const bind = (project: string) => installedBinding(project, routes);
   try {
-    const answer = verb === "chef-kitchen" ? kitchenReport(code, bind)
-      : verb === "chef-trail" ? trailScope(code, bind)
-      : verb === "chef-push" && sessions ? await push(code, sessions)
-      : null;
-    if (!answer) throw new Error("Missing installed chef state");
-    console.log(JSON.stringify(answer));
+    console.log(JSON.stringify(verb === "chef-kitchen" ? kitchenReport(code, bind) : trailScope(code, bind)));
   } catch (e) {
     if (!(e instanceof Refused)) throw e;
     console.log(JSON.stringify({ status: "refused", code: e.code, reason: e.message, next: e.next }));
@@ -125,7 +120,7 @@ try {
   else if (verb === "publish-input" && args.length === 0) console.log(JSON.stringify(readJSON(65536)));
   else if (verb === "publish-admit" || verb === "publish-plan" || verb === "publish-prove") {
     await publication(verb, args[0]!, args[1]!, args[2], args[3]);
-  } else if (verb?.startsWith("chef-") && (args.length === 1 || args.length === 2)) await chef(verb, args[0]!, args[1]);
+  } else if ((verb === "chef-kitchen" || verb === "chef-trail") && args.length === 1) chef(verb, args[0]!);
   else if (verb === "orders-yaml" && args.length === 0) {
     try { console.log(JSON.stringify({ value: parseYaml(readJSON(128 << 10)) })); }
     catch (error) { console.log(JSON.stringify({ error: error instanceof Error ? error.message : "Invalid front matter" })); }

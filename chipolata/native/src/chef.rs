@@ -18,6 +18,8 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
+use base64::{Engine, engine::general_purpose::STANDARD};
+use ring::signature::Ed25519KeyPair;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -33,6 +35,8 @@ const ROOT_NEXT: &str = "Open a pane at the root of the kitchen's main checkout,
 const SOMETHING_ELSE: &str = "Something else";
 /// The owner's installed jstack, under their home folder.
 const INSTALLED: &str = "Library/Application Support/jstack/bin/jstack";
+/// The Keychain service that holds each kitchen's Chiperus key, by its main checkout root.
+const KEYCHAIN: &str = "jstack chiperus actor";
 /// A report's sections, in the order the chef reads them (specifications/chiperus/display.md, "A report").
 pub const REPORT: [&str; 4] = ["Pictures", "Landed", "Unverified", "Waits on you"];
 
@@ -104,15 +108,58 @@ pub struct Report {
     pub defaults: Vec<String>,
 }
 
-/// The owner's installed jstack: one JSON request in, one JSON reply out. It runs with a cleared environment, from
-/// `/`, so nothing in the kitchen's checkout, PATH or shell settings chooses what answers.
+/// Chiperus's actor key, loaded from the Keychain at launch and never shown to the model. The chef's
+/// `jstack chiperus grant` stores it there as "GENERATION SEEDHEX", under the kitchen's main checkout root, and
+/// signs the grant that names its public key. Every request to jstack carries its signature.
+pub struct ActorKey {
+    generation: u64,
+    pair: Ed25519KeyPair,
+}
+impl ActorKey {
+    /// The key the Keychain holds for the kitchen at `root`, through `security` on PATH.
+    pub fn load(root: &Path) -> Result<Self> {
+        let missing = || {
+            Refused::new(
+                "no-actor-key",
+                "The Keychain holds no Chiperus key for this kitchen",
+                "Run jstack chiperus grant --owner ACCOUNT in the kitchen's main checkout, then start Chiperus again.",
+            )
+        };
+        let out = Command::new("security")
+            .args(["find-generic-password", "-s", KEYCHAIN, "-a"])
+            .arg(root)
+            .arg("-w")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("The Keychain could not be read ({e})"))?;
+        let text = String::from_utf8(out.stdout).map_err(|_| missing())?;
+        let (generation, seed) = text.trim().split_once(' ').ok_or_else(missing)?;
+        if !out.status.success() || seed.len() != 64 {
+            return Err(Box::new(missing()));
+        }
+        let mut bytes = [0u8; 32];
+        for (i, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&seed[2 * i..2 * i + 2], 16).map_err(|_| missing())?;
+        }
+        Self::from_seed(generation.parse().map_err(|_| missing())?, &bytes)
+    }
+    fn from_seed(generation: u64, seed: &[u8; 32]) -> Result<Self> {
+        let pair = Ed25519KeyPair::from_seed_unchecked(seed)
+            .map_err(|_| "The Chiperus key is not an Ed25519 seed")?;
+        Ok(Self { generation, pair })
+    }
+}
+
+/// The owner's installed jstack: one signed JSON request in, one JSON reply out. It runs with a cleared environment,
+/// from `/`, so nothing in the kitchen's checkout, PATH or shell settings chooses what answers.
 struct Jstack {
     root: PathBuf,
     home: PathBuf,
     program: PathBuf,
+    key: ActorKey,
 }
 impl Jstack {
-    fn find(root: &Path, home: &Path) -> std::result::Result<Self, Refused> {
+    fn find(root: &Path, home: &Path, key: ActorKey) -> std::result::Result<Self, Refused> {
         // The home folder may be reached through a symlink; nothing inside the installation may be.
         let program = home
             .canonicalize()
@@ -129,26 +176,30 @@ impl Jstack {
             root: root.to_owned(),
             home: home.to_owned(),
             program,
+            key,
         })
     }
+    /// The request as jstack verifies it: its body's bytes, and the actor key's signature over them.
+    fn sign(&self, route: &str, request: Value) -> Result<Value> {
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs();
+        let signed = json!({"route":route,"root":self.root,"generation":self.key.generation,"time":time,"request":request})
+            .to_string();
+        let mut payload = b"jstack-chiperus-request-v1\0".to_vec();
+        payload.extend_from_slice(signed.as_bytes());
+        let signature = STANDARD.encode(self.key.pair.sign(&payload));
+        Ok(json!({"signed": signed, "signature": signature}))
+    }
     fn call(&self, route: &str, request: Value) -> Result<Value> {
-        let mut command = Command::new(&self.program);
-        command
+        let envelope = self.sign(route, request)?;
+        let mut child = Command::new(&self.program)
             .args(["__project-chef", route])
             .env_clear()
             .env("HOME", &self.home)
             .env("PATH", "/usr/bin:/bin")
             .env("LC_ALL", "C")
-            .current_dir("/");
-        if route == "push" {
-            // Only a push needs the pane host's coordinates.
-            for (name, value) in std::env::vars_os() {
-                if name.to_string_lossy().starts_with("NODETERM_") {
-                    command.env(name, value);
-                }
-            }
-        }
-        let mut child = command
+            .current_dir("/")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -158,7 +209,7 @@ impl Jstack {
             .stdin
             .take()
             .ok_or("jstack has no input")?
-            .write_all(&serde_json::to_vec(&request)?)?;
+            .write_all(&serde_json::to_vec(&envelope)?)?;
         let out = child.wait_with_output()?;
         let reply: Value = serde_json::from_slice(&out.stdout).map_err(|_| {
             format!(
@@ -173,9 +224,7 @@ impl Jstack {
         }
     }
     fn report(&self) -> Result<Report> {
-        Ok(serde_json::from_value(
-            self.call("kitchen", json!({"root": self.root}))?,
-        )?)
+        Ok(serde_json::from_value(self.call("kitchen", json!({}))?)?)
     }
 }
 
@@ -243,8 +292,8 @@ pub fn lock(root: &Path) -> std::result::Result<File, Refused> {
 }
 
 /// jstack's report on the kitchen at `root`, read for --validate-config: it takes no lock and starts nothing.
-pub fn report(root: &Path, home: &Path) -> Result<Report> {
-    Jstack::find(root, home)?.report()
+pub fn report(root: &Path, home: &Path, key: ActorKey) -> Result<Report> {
+    Jstack::find(root, home, key)?.report()
 }
 
 /// `--validate-config`'s lines: the kitchen, its grant, paths, switch, cook limit, park time and cooks' model, then
@@ -294,10 +343,14 @@ pub struct Kitchen {
 }
 
 /// Opens the kitchen at `root` for this process, before any pane or model connection. The lock comes first, so a
-/// second executive chef is refused before it reads anything, and the first is untouched.
-pub fn open(root: PathBuf, home: &Path) -> Result<Kitchen> {
+/// second executive chef is refused before it reads anything, and the first is untouched. Then the actor key.
+pub fn open(
+    root: PathBuf,
+    home: &Path,
+    key: impl FnOnce(&Path) -> Result<ActorKey>,
+) -> Result<Kitchen> {
     let lock = lock(&root)?;
-    let jstack = Jstack::find(&root, home)?;
+    let jstack = Jstack::find(&root, home, key(&root)?)?;
     let report = jstack.report()?;
     if let Some(problem) = report.problems.into_iter().next() {
         return Err(Box::new(problem));
@@ -348,6 +401,10 @@ struct Tell {
     card: String,
     state: String,
     line: String,
+    pictures: Vec<String>,
+    landed: Vec<String>,
+    unverified: Vec<String>,
+    waits: Vec<String>,
 }
 
 /// A question card as the pane shows it, and its options in that order, Something else last.
@@ -448,62 +505,6 @@ pub fn answer(options: &[String], text: &str) -> Value {
     }
 }
 
-/// A reply as the pane shows it. Text shows line by line until a line that is one of a report's section headings;
-/// from there the report is held and shown whole when the reply ends, its sections in the chef's order and each one
-/// it lacks marked none. So a report is never on screen out of order.
-#[derive(Default)]
-pub struct Shown {
-    line: String,
-    report: Option<(usize, [String; 4])>,
-}
-impl Shown {
-    /// The text to show now for this part of the reply.
-    pub fn push(&mut self, delta: &str) -> String {
-        let mut out = String::new();
-        for part in delta.split_inclusive('\n') {
-            self.line.push_str(part);
-            if part.ends_with('\n') {
-                let line = std::mem::take(&mut self.line);
-                self.place(line, &mut out);
-            }
-        }
-        out
-    }
-    /// The rest of the reply when it ends, with any report in order.
-    pub fn finish(&mut self) -> String {
-        let mut out = String::new();
-        let line = std::mem::take(&mut self.line);
-        if !line.is_empty() {
-            self.place(line + "\n", &mut out);
-        }
-        if let Some((_, sections)) = self.report.take() {
-            for (name, body) in REPORT.iter().zip(sections) {
-                let body = body.trim_matches('\n');
-                let body = if body.trim().is_empty() {
-                    "None."
-                } else {
-                    body
-                };
-                out.push_str(&format!("## {name}\n{body}\n\n"));
-            }
-        }
-        out
-    }
-    fn place(&mut self, line: String, out: &mut String) {
-        let heading = line
-            .trim()
-            .trim_start_matches(['#', '*', ' '])
-            .trim_end_matches([':', '*', ' ']);
-        if let Some(n) = REPORT.iter().position(|s| s.eq_ignore_ascii_case(heading)) {
-            self.report.get_or_insert_with(Default::default).0 = n;
-        } else if let Some((n, sections)) = &mut self.report {
-            sections[*n].push_str(&line);
-        } else {
-            out.push_str(&line);
-        }
-    }
-}
-
 fn tail(bytes: &[u8]) -> String {
     String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(10_000)..]).into_owned()
 }
@@ -516,20 +517,10 @@ pub struct Session {
 impl Session {
     pub fn open(kitchen: Kitchen, home: &Path) -> Result<Self> {
         let journal = Journal::open_chef(home, &kitchen.root, &kitchen.name)?;
-        let session = Self { kitchen, journal };
-        // A restart sends every notification the pane host never acknowledged.
-        session.push();
-        Ok(session)
-    }
-    /// Sends the journal's unacknowledged notifications. One that is not acknowledged waits for the next push.
-    fn push(&self) -> bool {
-        self.kitchen
-            .jstack
-            .call("push", json!({"root": self.kitchen.root}))
-            .is_ok_and(|reply| reply["waiting"].as_array().is_some_and(Vec::is_empty))
+        Ok(Self { kitchen, journal })
     }
     /// The kitchen as jstack reports it now, refused if the grant no longer holds.
-    fn status(&self) -> Result<Status> {
+    pub fn status(&self) -> Result<Status> {
         let report = self.kitchen.jstack.report()?;
         if let Some(problem) = report.problems.into_iter().next() {
             return Err(Box::new(problem));
@@ -537,12 +528,6 @@ impl Session {
         Ok(Status {
             working: report.cooks.working,
         })
-    }
-    /// While the pane is open between turns or with a question waiting: sends what the pane host has not yet
-    /// acknowledged, and reads the cooks again.
-    pub fn tick(&self) -> Result<Status> {
-        self.push();
-        self.status()
     }
     /// Starts a turn: jstack checks the grant again on current records and counts the cooks.
     pub fn start(&mut self, prompt: &str) -> Result<Status> {
@@ -603,7 +588,7 @@ impl Session {
                 "Name one command to run, such as git log -5.",
             )));
         }
-        let r = host::run_check_stream(&self.kitchen.root, &command, cancelled, &mut |_, _| {})?;
+        let r = host::run_confined_shell(&self.kitchen.root, &command, cancelled)?;
         if let Some(refusal) = r.refusal {
             return Err(refusal.into());
         }
@@ -621,8 +606,7 @@ impl Session {
     }
     fn trail(&mut self, args: Value) -> Result<Reply> {
         let d: Decision = tools::decode(args)?;
-        let mut request = serde_json::to_value(&d)?;
-        request["root"] = json!(self.kitchen.root);
+        let request = serde_json::to_value(&d)?;
         // A write that did not happen answers in the contract's shape for its operation: a refusal shows as
         // Chipolata's refusal card, and an unknown outcome says to repeat the same operation ID.
         let value = match self.kitchen.jstack.call("trail", request) {
@@ -661,43 +645,71 @@ impl Session {
         Ok(reply)
     }
     fn tell(&mut self, args: Value) -> Result<Reply> {
-        let Tell { card, state, line } = tools::decode(args)?;
+        let Tell {
+            card,
+            state,
+            line,
+            pictures,
+            landed,
+            unverified,
+            waits,
+        } = tools::decode(args)?;
+        let sections = [pictures, landed, unverified, waits];
         if !matches!(state.as_str(), "done" | "blocked")
             || !card_id(&card)
             || !one_line(&line)
             || line.chars().count() > 160
+            || sections.iter().flatten().any(|item| !one_line(item))
         {
             return Err(Box::new(Refused::new(
                 "tell-refused",
-                "Tell the chef only that a card is done or blocked, in one line of up to 160 characters",
-                "Name the card's ID, done or blocked, and one plain line for the lock screen.",
+                "Tell the chef only that a card is done or blocked, in one line of up to 160 characters, with a report whose items are each one line",
+                "Name the card's ID, done or blocked, one plain line for the lock screen, and each report section as a list of one-line items.",
             )));
         }
-        let (delivery, pushed) = self.notify(&state, &card, line.trim())?;
+        let delivery = self.notify(&state, &card, line.trim())?;
         let mut reply = Reply::value(
-            json!({"status":"done","result":{"delivery":delivery,"pushed":pushed}}),
+            json!({"status":"done","result":{"delivery":delivery}}),
             true,
         )?;
         reply.messages.push((
-            Message::Tool,
-            format!("Told the chef · {card} {state}: {}\n", line.trim()),
+            Message::Chef,
+            render_report(&card, &state, &line, &sections),
         ));
         Ok(reply)
     }
-    /// The only writes that reach the chef's phone: one notification record each, then a push.
-    fn notify(&mut self, kind: &str, card: &str, text: &str) -> Result<(String, bool)> {
+    /// The only writes meant for the chef's phone: one notification record each in the session journal, which the
+    /// pane host sends and acknowledges.
+    fn notify(&mut self, kind: &str, card: &str, text: &str) -> Result<String> {
         let delivery = uuid()?;
         self.journal.record(
             json!({"type":"notification","delivery":delivery,"kind":kind,"card":card,"text":text}),
         )?;
-        Ok((delivery, self.push()))
+        Ok(delivery)
     }
+}
+
+/// A report as the pane shows it, once: the card and its line, then its four sections in the chef's order, each the
+/// items Chiperus gave, or none when it gave none.
+pub fn render_report(card: &str, state: &str, line: &str, sections: &[Vec<String>; 4]) -> String {
+    let mut text = format!("{card} {state}: {}\n", line.trim());
+    for (name, items) in REPORT.iter().zip(sections) {
+        text.push_str(&format!("\n## {name}\n"));
+        if items.is_empty() {
+            text.push_str("None.\n");
+        }
+        for item in items {
+            text.push_str(&format!("- {}\n", item.trim()));
+        }
+    }
+    text
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tools::{Grant, TurnTools};
+    use ring::signature::{ED25519, KeyPair, UnparsedPublicKey};
     use std::{
         net::TcpListener,
         os::unix::fs::PermissionsExt,
@@ -746,7 +758,6 @@ printf '%s %s\n' "$2" "$input" >> "$HOME/routes.log"
 env | sort > "$HOME/env-$2.log"
 case "$2" in
 kitchen) printf '{"kitchen":"pilot","checkout":"/k","grant":"approved","plans":null,"trail":null,"on":true,"cookLimit":2,"parkMinutes":10,"cookModel":null,"cooks":{"working":%s,"parked":0},"defaults":["on: no kitchen switch before jstack level 2","parked: no parking before jstack level 2"],"problems":[]}\n' "$(cat "$HOME/working" 2>/dev/null || echo 0)" ;;
-push) echo '{"sent":[],"waiting":[]}' ;;
 trail) case "$input" in
   *OTHER-9*) echo '{"status":"refused","code":"outside-grant","reason":"OTHER-9 is not a card in this kitchen","next":"Name a card of this kitchen."}'; exit 3 ;;
   *STOPPED-1*) echo '{"status":"failed","code":"outcome-unknown","reason":"The plans commit stopped","next":"Repeat the call with the same operation ID."}'; exit 2 ;;
@@ -795,7 +806,7 @@ esac
                 "start",
             ],
         );
-        let kitchen = open(root.clone(), &home).unwrap();
+        let kitchen = open(root.clone(), &home, |_| test_key()).unwrap();
         let mut session = Session::open(kitchen, &home).unwrap();
         session
             .journal
@@ -860,6 +871,12 @@ esac
             (status, reply.success, reply)
         }
     }
+    fn test_key() -> Result<ActorKey> {
+        ActorKey::from_seed(4, &[7; 32])
+    }
+    fn tell(card: &str, state: &str, line: &str) -> Value {
+        json!({"card":card,"state":state,"line":line,"pictures":[],"landed":["PIL-1 merged"],"unverified":[],"waits":["Your sign-off on PIL-2"]})
+    }
     fn decision() -> Value {
         json!({"operation":"op-1","trail":"PIL-1","phase":"plan","decision":"open one cook","why":"one slice","evidence":"the brief","result":"planned"})
     }
@@ -871,49 +888,71 @@ esac
     }
 
     #[test]
-    fn only_the_installed_jstack_answers_with_a_cleared_environment_and_never_a_copy_others_can_change()
+    fn every_request_is_signed_by_the_actor_key_and_goes_only_to_the_installed_jstack_with_a_cleared_environment()
      {
         let f = fixture();
-        // A shell sets PWD, SHLVL and _ itself; only a push also carries the pane host's NODETERM_ coordinates.
+        // A shell sets PWD, SHLVL and _ itself.
+        let env = fs::read_to_string(f.home.join("env-kitchen.log")).unwrap();
+        let seen: Vec<&str> = env
+            .lines()
+            .filter(|l| {
+                !["PWD=", "SHLVL=", "_=", "OLDPWD="]
+                    .iter()
+                    .any(|p| l.starts_with(p))
+            })
+            .collect();
         let home = format!("HOME={}", f.home.display());
-        for route in ["kitchen", "push"] {
-            let env = fs::read_to_string(f.home.join(format!("env-{route}.log"))).unwrap();
-            let seen: Vec<&str> = env
-                .lines()
-                .filter(|l| {
-                    !["PWD=", "SHLVL=", "_=", "OLDPWD="]
-                        .iter()
-                        .any(|p| l.starts_with(p))
-                })
-                .filter(|l| route == "kitchen" || !l.starts_with("NODETERM_"))
-                .collect();
-            assert_eq!(
-                seen,
-                [home.as_str(), "LC_ALL=C", "PATH=/usr/bin:/bin"],
-                "{route}"
-            );
-        }
-        assert_eq!(f.routes(), ["kitchen", "push"]);
+        assert_eq!(seen, [home.as_str(), "LC_ALL=C", "PATH=/usr/bin:/bin"]);
+        assert_eq!(f.routes(), ["kitchen"]);
+        // What jstack received verifies against the actor key's public half, over the exact signed bytes.
+        let log = fs::read_to_string(f.home.join("routes.log")).unwrap();
+        let envelope: Value = serde_json::from_str(log.split_once(' ').unwrap().1.trim()).unwrap();
+        let signed = envelope["signed"].as_str().unwrap();
+        let body: Value = serde_json::from_str(signed).unwrap();
+        assert_eq!(
+            (
+                &body["route"],
+                &body["root"],
+                &body["generation"],
+                &body["request"]
+            ),
+            (&json!("kitchen"), &json!(f.root), &json!(4), &json!({}))
+        );
+        let mut payload = b"jstack-chiperus-request-v1\0".to_vec();
+        payload.extend_from_slice(signed.as_bytes());
+        let signature = STANDARD
+            .decode(envelope["signature"].as_str().unwrap())
+            .unwrap();
+        let public = test_key().unwrap().pair.public_key().as_ref().to_vec();
+        assert!(
+            UnparsedPublicKey::new(&ED25519, &public)
+                .verify(&payload, &signature)
+                .is_ok()
+        );
+        payload.push(b' ');
+        assert!(
+            UnparsedPublicKey::new(&ED25519, &public)
+                .verify(&payload, &signature)
+                .is_err()
+        );
 
         let d = dir();
         let program = broker(&d.0);
         fs::set_permissions(&program, fs::Permissions::from_mode(0o722)).unwrap();
-        assert_eq!(Jstack::find(&f.root, &d.0).err().unwrap().code, "no-jstack");
+        let find = |home: &Path| Jstack::find(&f.root, home, test_key().unwrap()).err();
+        assert_eq!(find(&d.0).unwrap().code, "no-jstack");
         fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
         let bin = program.parent().unwrap();
         fs::set_permissions(bin, fs::Permissions::from_mode(0o777)).unwrap();
-        assert_eq!(Jstack::find(&f.root, &d.0).err().unwrap().code, "no-jstack");
+        assert_eq!(find(&d.0).unwrap().code, "no-jstack");
         fs::set_permissions(bin, fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(Jstack::find(&f.root, &d.0).is_ok());
+        assert!(find(&d.0).is_none());
         // A symlink to a program elsewhere is not the installation.
         let linked = dir();
         let link = linked.0.join(INSTALLED);
         fs::create_dir_all(link.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&program, &link).unwrap();
-        assert_eq!(
-            Jstack::find(&f.root, &linked.0).err().unwrap().code,
-            "no-jstack"
-        );
+        assert_eq!(find(&linked.0).unwrap().code, "no-jstack");
     }
 
     #[test]
@@ -929,14 +968,17 @@ esac
             ("trail_append", extra),
             ("trail_append", missing),
             ("ask_chef", option),
-            ("tell_chef", json!({"card":"PIL-1","state":"done"})),
+            (
+                "tell_chef",
+                json!({"card":"PIL-1","state":"done","line":"landed"}),
+            ),
             ("run_readonly", json!({"command":"touch ran","cwd":"/"})),
         ] {
             f.refused(name, args);
         }
         assert_eq!(
             f.routes(),
-            ["kitchen", "push"],
+            ["kitchen"],
             "nothing after the start reached jstack"
         );
         assert!(!f.root.join("ran").exists());
@@ -973,7 +1015,7 @@ esac
             assert!(!declared.iter().any(|d| d == name), "{name} is declared");
             assert_eq!(f.refused(name, json!({}))["code"], "tool-not-granted");
         }
-        assert_eq!(f.routes(), ["kitchen", "push", "trail"]);
+        assert_eq!(f.routes(), ["kitchen", "trail"]);
         assert_eq!(
             git(&f.root, &["status", "--porcelain", "--ignored"]),
             before
@@ -1020,6 +1062,26 @@ esac
     }
 
     #[test]
+    fn a_sandbox_denial_is_a_refusal_even_when_the_command_would_exit_0_and_apart_from_its_own_failure()
+     {
+        let mut f = fixture();
+        for command in [
+            "echo x > written.txt",
+            "echo x > written.txt 2>/dev/null; exit 0",
+            "/usr/bin/nc -z -w 2 127.0.0.1 9",
+        ] {
+            let refusal = f.refused("run_readonly", json!({ "command": command }));
+            assert_eq!(refusal["code"], "sandbox-denied", "{command}");
+        }
+        let (status, success, reply) = f.ran("/usr/bin/false");
+        assert_eq!((status, success), (1, false));
+        assert!(reply.refusal.is_none());
+        let (status, success, _) = f.ran("echo x > \"$TMPDIR/scratch\" && cat \"$TMPDIR/scratch\"");
+        assert_eq!((status, success), (0, true), "scratch stays writable");
+        assert!(!f.root.join("written.txt").exists());
+    }
+
+    #[test]
     fn the_confined_shell_stops_writes_to_the_project_plans_and_stations_and_network() {
         let mut f = fixture();
         fs::create_dir_all(f.root.join(".stations/S1")).unwrap();
@@ -1035,8 +1097,8 @@ esac
             format!("/usr/bin/curl -s --max-time 2 http://127.0.0.1:{port}/"),
             format!("/usr/bin/nc -z -w 2 127.0.0.1 {port}"),
         ] {
-            let (status, success, _) = f.ran(&command);
-            assert!(status != 0 && !success, "{command} ran unchecked");
+            let reply = f.call("run_readonly", json!({ "command": command }));
+            assert!(!reply.success, "{command} ran unchecked");
         }
         assert!(
             listener
@@ -1074,8 +1136,8 @@ esac
             "git update-ref refs/heads/main HEAD",
             "git reset --hard HEAD",
         ] {
-            let (status, success, _) = f.ran(command);
-            assert!(status != 0 && !success, "{command} succeeded");
+            let reply = f.call("run_readonly", json!({ "command": command }));
+            assert!(!reply.success, "{command} succeeded");
         }
         assert_eq!(refs(), before);
     }
@@ -1126,18 +1188,9 @@ esac
         f.call("trail_append", decision());
         f.call("run_readonly", json!({"command":"echo hi"}));
         f.call("ask_chef", ask());
-        f.call(
-            "tell_chef",
-            json!({"card":"PIL-1","state":"done","line":"landed and checked"}),
-        );
-        f.call(
-            "tell_chef",
-            json!({"card":"PIL-2","state":"blocked","line":"needs your sign-off"}),
-        );
-        f.refused(
-            "tell_chef",
-            json!({"card":"PIL-3","state":"working","line":"still going"}),
-        );
+        f.call("tell_chef", tell("PIL-1", "done", "landed and checked"));
+        f.call("tell_chef", tell("PIL-2", "blocked", "needs your sign-off"));
+        f.refused("tell_chef", tell("PIL-3", "working", "still going"));
         let notices: Vec<_> = f
             .journal()
             .into_iter()
@@ -1155,45 +1208,40 @@ esac
                 .as_str()
                 .is_some_and(crate::managed::uuid_shape)
         }));
-        // Each notification is pushed as it is written, after the start's push of any left from before.
-        assert_eq!(
-            f.routes(),
-            ["kitchen", "push", "trail", "push", "push", "push"]
-        );
+        // Chipolata only journals them; the pane host sends them. jstack sees no push.
+        assert_eq!(f.routes(), ["kitchen", "trail"]);
     }
 
     #[test]
-    fn while_the_pane_is_open_each_tick_pushes_what_waits_and_counts_the_cooks_again() {
+    fn the_pane_counts_the_cooks_again_each_time_it_asks() {
         let f = fixture();
-        assert_eq!(f.session.tick().unwrap(), Status { working: 0 });
+        assert_eq!(f.session.status().unwrap(), Status { working: 0 });
         fs::write(f.home.join("working"), "3").unwrap();
-        assert_eq!(f.session.tick().unwrap(), Status { working: 3 });
-        assert_eq!(
-            f.routes(),
-            ["kitchen", "push", "push", "kitchen", "push", "kitchen"]
-        );
+        assert_eq!(f.session.status().unwrap(), Status { working: 3 });
+        assert_eq!(f.routes(), ["kitchen", "kitchen", "kitchen"]);
     }
 
     #[test]
-    fn a_report_is_shown_pictures_landed_unverified_then_what_waits_on_the_chef_whatever_order_it_was_written_in()
-     {
-        let mut shown = Shown::default();
-        let mut out = String::new();
-        for delta in [
-            "Done with PIL-1.\n## Land",
-            "ed\nPIL-1 merged\n**Waits on you:**\nYour sign-off on PIL-2.\n## Pictures\n![board](shot.png)\n",
-        ] {
-            out.push_str(&shown.push(delta));
-        }
-        // Text before the report streams; the report itself waits for the end.
-        assert_eq!(out, "Done with PIL-1.\n");
-        out.push_str(&shown.finish());
+    fn a_report_is_shown_once_pictures_landed_unverified_then_what_waits_on_the_chef() {
+        let mut f = fixture();
+        let report = json!({"card":"PIL-1","state":"done","line":"landed and checked",
+            "waits":["Your sign-off on PIL-2"],"unverified":["The phone push"],"landed":["PIL-1 merged"],"pictures":[]});
+        let reply = f.call("tell_chef", report);
+        assert!(reply.success);
+        let shown: Vec<_> = reply
+            .messages
+            .iter()
+            .filter(|(kind, _)| *kind == Message::Chef)
+            .map(|(_, text)| text.as_str())
+            .collect();
         assert_eq!(
-            out,
-            "Done with PIL-1.\n## Pictures\n![board](shot.png)\n\n## Landed\nPIL-1 merged\n\n## Unverified\nNone.\n\n## Waits on you\nYour sign-off on PIL-2.\n\n"
+            shown,
+            [
+                "PIL-1 done: landed and checked\n\n## Pictures\nNone.\n\n## Landed\n- PIL-1 merged\n\n## Unverified\n- The phone push\n\n## Waits on you\n- Your sign-off on PIL-2\n"
+            ]
         );
-        let mut plain = Shown::default();
-        let streamed = plain.push("Landed PIL-1 and it works.\nNo report") + &plain.finish();
-        assert_eq!(streamed, "Landed PIL-1 and it works.\nNo report\n");
+        let mut split = tell("PIL-1", "done", "landed");
+        split["landed"] = json!(["two\nlines"]);
+        assert_eq!(f.refused("tell_chef", split)["code"], "tell-refused");
     }
 }
