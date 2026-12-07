@@ -11,13 +11,17 @@ You need macOS, Node 24 or later, and a checkout of open-coding-tools beside you
 git clone https://github.com/imjackofitall/open-coding-tools ../open-coding-tools
 (cd ../open-coding-tools && bun run install:frozen)
 (cd ../open-coding-tools && bash jstack/harness/go/install.sh "$OLDPWD")
-# Install and approve the current local launcher for this checkout before running Prep.
+(cd ../open-coding-tools && bash jstack/harness/go/install-account.sh "$PWD/.scratch/jstack-bin/jstack" "$(command -v bun)")
+# Approve the installed launcher for this checkout before running Prep.
 ../open-coding-tools/jstack/prep/prep
 ```
 
 Use the pinned Bun and Go versions in the source checkout. The installer builds the native tools once
 and puts them in the source checkout and your kitchen under `.scratch/jstack-bin`. Run it again after
 upgrading the source. Prep uses those installed tools; it does not compile them or remove them on undo.
+`install-account.sh` installs jstack as your account's launcher in `~/Library/Application Support/jstack`, which
+only you may read or change. The Git gate refuses an installation another user could change. Run it again after
+each upgrade too, so the launcher knows every route the gate asks it.
 Prep and the manual `sync` and `hooks` writes require [local launcher approval](/jstack/orchestrator/). Run them from the approved main checkout root, not a station.
 
 That's Prep. It checks your machine and both repos, then asks a few things: the kitchen's name, who the chef is, whether to add the commit style it read off your history, the display's port and modules ([the board](/jstack/board/) first, so the display opens on it), and whether to start the display at login. Then it runs every step below, showing each command as it goes. It copies jstack in with `sync` and `check`, wires the gates with `hooks --runtime git`, and sets up the display with `dash init`, `dash install` and `dash start`, which puts your key in your macOS Keychain. Once you say yes, it commits what it wrote. `--yes` takes every default, so it commits too. `--plain` is for a screen reader, and `--dry-run` writes nothing.

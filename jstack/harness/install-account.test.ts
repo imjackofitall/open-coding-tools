@@ -1,0 +1,49 @@
+// install-account.sh against a throwaway home, never the login one: the owner account's jstack folder, its bin/ and
+// its grants/ end up the owner's alone, as the Git gate requires of an installation it will run.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const SCRIPT = fileURLToPath(new URL("go/install-account.sh", import.meta.url));
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "install-account-")));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+// A stand-in launcher: the installer only copies it.
+const launcher = path.join(tmp, "jstack");
+fs.writeFileSync(launcher, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+const mode = (p: string) => fs.statSync(p).mode & 0o777;
+
+function install(home: string) {
+  const r = spawnSync("bash", [SCRIPT, launcher, process.execPath], { env: { HOME: home, PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 60_000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  return path.join(home, "Library/Application Support/jstack");
+}
+
+test("the installer makes the account's jstack folder, bin/ and grants/ the owner's alone, and installs the launcher", { timeout: 60_000 }, () => {
+  const account = install(path.join(tmp, "fresh"));
+  assert.deepEqual([account, `${account}/bin`, `${account}/grants`].map(mode), [0o700, 0o700, 0o700]);
+  assert.deepEqual(fs.readdirSync(`${account}/bin`).sort(), ["bun", "jstack", "jstack-project-read.js"]);
+  assert.equal(fs.readFileSync(`${account}/bin/jstack`, "utf8"), fs.readFileSync(launcher, "utf8"));
+  // The gate reads the protected destinations of an installation, and refuses one it cannot read: a new one has none.
+  assert.deepEqual(JSON.parse(fs.readFileSync(`${account}/managed-destinations.json`, "utf8")), { version: 1, destinations: [] });
+  assert.equal(mode(`${account}/managed-destinations.json`), 0o600);
+  // Installing again keeps the list as it is.
+  const before = fs.statSync(`${account}/managed-destinations.json`).mtimeMs;
+  install(path.join(tmp, "fresh"));
+  assert.equal(fs.statSync(`${account}/managed-destinations.json`).mtimeMs, before);
+});
+
+test("the installer takes back a folder another user could read or change, keeping the grants", { timeout: 60_000 }, () => {
+  const home = path.join(tmp, "loose");
+  const loose = path.join(home, "Library/Application Support/jstack");
+  fs.mkdirSync(path.join(loose, "grants"), { recursive: true, mode: 0o755 });
+  fs.chmodSync(loose, 0o755);
+  fs.writeFileSync(path.join(loose, "grants/kept"), "a grant\n");
+  install(home);
+  assert.deepEqual([loose, `${loose}/bin`, `${loose}/grants`].map(mode), [0o700, 0o700, 0o700]);
+  assert.equal(fs.readFileSync(path.join(loose, "grants/kept"), "utf8"), "a grant\n");
+});
