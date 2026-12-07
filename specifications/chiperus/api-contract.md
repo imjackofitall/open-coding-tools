@@ -35,8 +35,8 @@ chipolata --executive-chef --validate-config
 ```requirements
 story: As the chef, I want my executive chef to start only in a kitchen I approved, so that it can never run against the wrong checkout.
 items:
-  - { id: R-CAPI-1, when: "the executive chef mode starts outside an approved kitchen checkout", then: "it exits 2 with the reason and next step, before any model connection", test: starting_outside_an_approved_kitchen_exits_2_with_the_reason_and_next_step_before_any_model }
-  - { id: R-CAPI-2, when: "a second executive chef starts for a kitchen that already has one running", then: "the second is refused and the first is untouched", test: a_second_executive_chef_for_a_running_kitchen_is_refused_and_the_first_is_untouched }
+  - { id: R-CAPI-1, when: "the executive chef mode starts outside an approved kitchen checkout", then: "it exits 2 with the reason and next step, before any model connection", status: planned }
+  - { id: R-CAPI-2, when: "a second executive chef starts for a kitchen that already has one running", then: "the second is refused and the first is untouched", status: planned }
 ```
 
 ## What a tool ==returns==
@@ -94,8 +94,8 @@ Any kind can also end `interrupted`. jstack reports `interrupted` only after it 
 ```requirements
 story: As the chef, I want the model's requests checked before anything runs, so that a malformed or repeated call can never do half a job or a job twice.
 items:
-  - { id: R-CAPI-3, when: "a tool call has a missing or unknown field", then: "the call is refused and nothing runs", test: a_tool_call_with_a_missing_or_unknown_field_is_refused_and_nothing_runs }
-  - { id: R-CAPI-5, when: "a tool call repeats an operation ID that already ran", then: "jstack returns the first result and changes nothing", test: "R-CAPI-5 a repeated operation returns the first reply and writes no second row" }
+  - { id: R-CAPI-3, when: "a tool call has a missing or unknown field", then: "the call is refused and nothing runs", status: planned }
+  - { id: R-CAPI-5, when: "a tool call repeats an operation ID that already ran", then: "jstack returns the first result and changes nothing", status: planned }
   - { id: R-CAPI-6, when: "a landing stops after touching refs, the index or the worktree", then: "no other landing on those refs runs until jstack has reconciled it, and it is reported interrupted only if nothing changed", status: planned }
 ```
 
