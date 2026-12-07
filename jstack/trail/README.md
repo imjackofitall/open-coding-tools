@@ -5,12 +5,14 @@ The executive chef's step 6: one row per decision, one TSV per card. The chef, t
 Header (the first line of every trail):
 
 ```
-ts	phase	decision	why	evidence	result	slice
+ts	phase	decision	why	evidence	result	slice	operation
 ```
 
 `ts` is an ISO 8601 UTC timestamp the script adds. `slice` names the slice the decision is about (`--slice`, the code the cook was opened with), so a reader such as `measure.ts` reads it from the column, never from the decision's words. Leave it out for a decision about no slice: the cell stays blank. The other columns are free text: write the decision as a plain sentence the chef can read.
 
-`slice` came last, so a file started before it, under the six-column header `ts phase decision why evidence result`, still reads and takes new rows. Its older rows have six cells and no slice: `show --json` gives them no `slice` key.
+`operation` (`--operation`) is the operation ID an agent acts under. Chiperus writes each decision twice under one ID: a row with result `planned` before it acts, and a row with the result after. Leave it out for a decision with no operation ID: the row then ends at `slice`.
+
+Each of `slice` and `operation` came last in its turn, so a file started before them, under the six-column header `ts phase decision why evidence result` or the seven-column one ending `slice`, still reads and takes new rows. Readers take a row's cells by position: an older row has no `slice` or no `operation` key in `show --json`, and a row with an operation has its eighth cell whatever header its file started with.
 
 ## Use
 

@@ -6,11 +6,14 @@
 // the same file at once, so a new file appears already holding its header (written aside, then linked into
 // place), and each row goes on in one append-mode write.
 //
-//   trail.ts append <file> --phase P --decision D --why W --evidence E --result R [--slice S]
+//   trail.ts append <file> --phase P --decision D --why W --evidence E --result R [--slice S] [--operation O]
 //   trail.ts show <file> [--json]
 //
-// `slice` is the last column and may be empty: a decision about no slice leaves it blank. It came last, so a file
-// started with the older six-column header still reads, and its older rows (six cells) have no slice at all.
+// `slice` may be empty: a decision about no slice leaves it blank. `operation` came after it: the operation ID an
+// agent's decision is acted on under, so a planned row and its result row share it (jstack's api-contract,
+// "Every write"). Each column came last in its turn, so a file started under an older header (six or seven
+// columns) still reads and takes new rows, and readers take a row's cells by position: an older row has no slice
+// or no operation at all, and a row with an operation has its eighth cell whatever header its file started with.
 //
 // Values are escaped so a row is always one line: backslash, tab, newline and carriage return become
 // \\, \t, \n and \r. `show --json` undoes that.
@@ -25,22 +28,24 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { isMain } from "../cli/entry.ts";
 
-export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result", "slice"];
-const REQUIRED = FIELDS.slice(1, -1);
+export const FIELDS = ["ts", "phase", "decision", "why", "evidence", "result", "slice", "operation"];
+const REQUIRED = FIELDS.slice(1, -2);
 const HEADER = `${FIELDS.join("\t")}\n`;
-const OLD_HEADER = `${FIELDS.slice(0, -1).join("\t")}\n`;
+const OLD_HEADERS = [FIELDS.slice(0, -1), FIELDS.slice(0, -2)].map((f) => `${f.join("\t")}\n`);
 const ESC: Record<string, string> = { "\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r" };
 const UNESC: Record<string, string> = { "\\": "\\", t: "\t", n: "\n", r: "\r" };
-const USAGE = `usage: trail.ts append <file> --phase P --decision D --why W --evidence E --result R [--slice S]
+const USAGE = `usage: trail.ts append <file> --phase P --decision D --why W --evidence E --result R [--slice S] [--operation O]
        trail.ts show <file> [--json]`;
 
 export const escape = (value: string) => value.replace(/[\\\t\n\r]/g, (c) => ESC[c]);
 export const unescape = (value: string) => value.replace(/\\(.?)/gs, (_, c: string) => UNESC[c] ?? `\\${c}`);
 
-/** `values` are every column after ts, in FIELDS order; leave slice "" for a decision about no slice. */
+/** `values` are every column after ts, in FIELDS order; leave slice "" for a decision about no slice, and leave
+ *  operation out (or "") for a decision acted on under no operation ID: its row then ends at slice, as before. */
 export function append(file: string, values: string[]) {
   const ts = new Date().toISOString().replace(/\.\d+Z$/, "+00:00");
-  const row = `${[ts, ...values].map(escape).join("\t")}\n`;
+  const cells = values[6] ? values.slice(0, 7) : values.slice(0, 6);
+  const row = `${[ts, ...cells].map(escape).join("\t")}\n`;
   fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   if (!fs.existsSync(file)) {
     // Linking fails when the name is taken, so only the first cook's header lands, and no row comes before it.
@@ -57,11 +62,11 @@ export function append(file: string, values: string[]) {
   fs.appendFileSync(file, row);
 }
 
-/** The rows; an older row, written before the slice column, has no `slice` key. A row whose time has no zone
- *  exits 1, naming its line: readers order rows by time, and a local time beside UTC ones sorts wrong. */
+/** The rows; an older row, written before the slice or operation column, has no `slice` or `operation` key. A row
+ *  whose time has no zone exits 1, naming its line: readers order rows by time, and a local time beside UTC ones sorts wrong. */
 export function readRows(file: string): Record<string, string>[] {
   const lines = fs.readFileSync(file, "utf8").split("\n");
-  if (`${lines[0]}\n` !== HEADER && `${lines[0]}\n` !== OLD_HEADER) {
+  if (![HEADER, ...OLD_HEADERS].includes(`${lines[0]}\n`)) {
     console.error(`trail: ${file} has no trail header`);
     process.exit(1);
   }

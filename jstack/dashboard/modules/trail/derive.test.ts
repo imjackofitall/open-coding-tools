@@ -36,8 +36,8 @@ test("TRAILS-1 shows every row grouped by order, newest first, and names a file 
     `t/a.tsv\0${header}`,
     "t/a.tsv\0" + "2026-11-01T00:00:00+00:00\tlane\tonly five\tfields\tPASS",
     "t/notes.tsv\0id\tnote",
-    `t/sub/b.tsv\0${header}\tslice`,
-    "t/sub/b.tsv\0" + "2026-11-01T00:00:00+00:00\tlane\ta plain sentence\tw\te\tPASS\tS9",
+    `t/sub/b.tsv\0${header}\tslice\toperation`,
+    "t/sub/b.tsv\0" + "2026-11-01T00:00:00+00:00\tlane\ta plain sentence\tw\te\tPASS\tS9\top-1",
     "",
   ].join("\n");
   const odd = read("t", { done: true, code: 0, stdout: out, stderr: "", at: 1 });
@@ -49,8 +49,8 @@ test("TRAILS-1 shows every row grouped by order, newest first, and names a file 
       { order: "a", file: "t/a.tsv", rows: [] },
     ],
     problems: [
-      { file: "t/a.tsv:2", why: "has 5 fields, not 6 or 7" },
-      { file: "t/notes.tsv", why: "has no trail header (ts, phase, decision, why, evidence, result, slice, or the first six)" },
+      { file: "t/a.tsv:2", why: "has 5 fields, not 6 to 8" },
+      { file: "t/notes.tsv", why: "has no trail header (ts, phase, decision, why, evidence, result, slice, operation, or the first six or seven)" },
     ],
   });
   expect(mod.badge?.(odd)).toBe(2);

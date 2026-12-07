@@ -1,5 +1,6 @@
 mod app;
 mod args;
+mod chef;
 mod claims;
 mod host;
 mod language_styles;
@@ -117,6 +118,7 @@ fn run(argv: Vec<String>) -> Result<i32> {
                 access: "Scoped".into(),
                 saved_sign_in: provider::has_saved_subscription(&home),
                 card: Some(managed.card.clone()),
+                kitchen: None,
             };
             let workspace = Some(managed.workspace.clone());
             let task = Some(managed.brief.clone());
@@ -138,6 +140,7 @@ fn run(argv: Vec<String>) -> Result<i32> {
             });
         }
         [role, values @ ..] if role == "--activate-install" => return activate_install(values),
+        [role, rest @ ..] if role == "--executive-chef" => return executive_chef(rest),
         _ => (),
     }
     let options = args::parse(argv)?;
@@ -167,6 +170,7 @@ fn run(argv: Vec<String>) -> Result<i32> {
                 access: "Review".into(),
                 saved_sign_in,
                 card: None,
+                kitchen: None,
             },
             task: None,
             model: None,
@@ -231,6 +235,7 @@ fn run(argv: Vec<String>) -> Result<i32> {
         },
         saved_sign_in,
         card: None,
+        kitchen: None,
     };
     let grant = if scope.is_empty() {
         tools::Grant::Read
@@ -281,4 +286,61 @@ fn main() -> ExitCode {
             ExitCode::from(if managed { 3 } else { 2 })
         }
     }
+}
+
+/// Chiperus. Every refusal comes before any pane opens or model connects: it exits 2 with the reason and next step.
+fn executive_chef(rest: &[String]) -> Result<i32> {
+    let validate = match rest {
+        [] => false,
+        [flag] if flag == "--validate-config" => true,
+        _ => return Err("chipolata --executive-chef takes only --validate-config".into()),
+    };
+    let refuse = |r: &chef::Refused| {
+        eprintln!("Refused [{}]: {}\nNext: {}", r.code, r.reason, r.next);
+        Ok(2)
+    };
+    let root = match chef::root(&std::env::current_dir()?) {
+        Ok(root) => root,
+        Err(refused) => return refuse(&refused),
+    };
+    if validate {
+        let report = chef::report(&root)?;
+        print!("{}", chef::describe(&report));
+        return Ok(if report.problems.is_empty() { 0 } else { 2 });
+    }
+    let kitchen = match chef::open(root) {
+        Ok(kitchen) => kitchen,
+        Err(error) => return error.downcast::<chef::Refused>().map_or_else(Err, |r| refuse(&r)),
+    };
+    tty(false)?;
+    let home = home_dir()?;
+    let screen = ui::Config {
+        path: display_path(&kitchen.root, &home),
+        access: "Executive chef".into(),
+        saved_sign_in: provider::has_saved_subscription(&home),
+        card: None,
+        kitchen: Some(ui::Kitchen {
+            name: kitchen.name.clone(),
+            on: kitchen.status.on,
+            working: kitchen.status.cooks.working,
+            parked: kitchen.status.cooks.parked,
+        }),
+    };
+    let workspace = Some(kitchen.root.clone());
+    app::run(app::Start {
+        open: work::Open::Chef {
+            kitchen,
+            home: home.clone(),
+        },
+        screen,
+        grant: tools::Grant::Chef,
+        workspace,
+        home,
+        libexec: local_libexec()?,
+        task: None,
+        model: None,
+        scope: Vec::new(),
+        checks: BTreeMap::new(),
+        timeout: None,
+    })
 }

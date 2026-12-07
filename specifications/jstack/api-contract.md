@@ -52,8 +52,8 @@ Each write that changes a record appends its events to the kitchen's [event log]
 ```requirements
 story: As the chef, I want every write done once however often it is asked, so that a retry can never do a job twice.
 items:
-  - { id: R-JSTK-10, when: "a managed write is repeated with the same operation ID and input", then: "jstack returns the first reply and changes nothing", status: planned }
-  - { id: R-JSTK-11, when: "a managed write is repeated with the same operation ID and different input", then: "jstack refuses it as a conflict and changes nothing", status: planned }
+  - { id: R-JSTK-10, when: "a managed write is repeated with the same operation ID and input", then: "jstack returns the first reply and changes nothing", test: "R-CAPI-5 R-JSTK-10 a repeated operation returns the first reply and writes no second row" }
+  - { id: R-JSTK-11, when: "a managed write is repeated with the same operation ID and different input", then: "jstack refuses it as a conflict and changes nothing", test: "R-JSTK-11 a repeated operation with other words is refused as a conflict and changes nothing" }
   - { id: R-JSTK-3, when: "the host stops after writing a hand-in, gate result, verdict, landing or lease change but before its event, or partway through appending it", then: "on the next start the log holds that event exactly once, with its sequence number, operation ID and step", status: planned }
 ```
 
@@ -74,7 +74,7 @@ Each row is one route. **For** names the agent level that needs it. A level of j
 ```requirements
 story: As the chef, I want every decision written before and after it is acted on, so that I can always tell what was meant from what happened.
 items:
-  - { id: R-JSTK-12, when: "an agent writes a planned trail row and then stops before its result row", then: "the trail shows the operation planned with no result, and a lookup of that operation ID reports it open", status: planned }
+  - { id: R-JSTK-12, when: "an agent writes a planned trail row and then stops before its result row", then: "the trail shows the operation planned with no result, and a lookup of that operation ID reports it open", test: "R-JSTK-12 a planned row with no result shows planned in the trail and open in a lookup" }
   - { id: R-JSTK-14, when: "jstack stops after the pane host showed a push but before writing it sent, and sends it again on restart", then: "the pane host shows it once", status: planned }
 ```
 

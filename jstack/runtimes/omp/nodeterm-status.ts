@@ -209,7 +209,8 @@ function parseEndpointEnv(text: string): Record<string, string> {
 	return env;
 }
 
-type Poster = (p: Post) => Promise<void>;
+// Resolves true only when nodeterm accepted the post (a 2xx), the acknowledgement push delivery records as sent.
+type Poster = (p: Post) => Promise<boolean>;
 // The signal that ends one post after `ms`. Injected so a test fires it itself rather than racing the wall clock.
 type Timeout = (ms: number) => AbortSignal;
 type Run = (file: string, args: string[], options: { timeout: number; killSignal: "SIGKILL" }) => Promise<unknown>;
@@ -217,7 +218,9 @@ type Run = (file: string, args: string[], options: { timeout: number; killSignal
 // How long one hook post may take. nodeterm answers on localhost in milliseconds; a stuck one must not hold omp up.
 export const HOOK_TIMEOUT_MS = 500;
 
-function makePoster(timeout: Timeout): Poster | null {
+/** Posts hook events to the nodeterm pane this process runs in, or null outside one. Chiperus's push delivery
+ *  (executive-chef/chiperus.ts) sends through it too, so there is one way to reach the pane host. */
+export function makePoster(timeout: Timeout): Poster | null {
 	const nodeId = process.env.NODETERM_NODE_ID;
 	if (!nodeId) return null;
 
@@ -258,7 +261,7 @@ function makePoster(timeout: Timeout): Poster | null {
 	return async ({ agent, payload }) => {
 		try {
 			const { port, sock, token, version, tokenDir } = live();
-			if (!token || (!sock && !port)) return;
+			if (!token || (!sock && !port)) return false;
 			const headers = {
 				"content-type": "application/x-www-form-urlencoded",
 				"x-nodeterm-hook-token": token,
@@ -271,8 +274,11 @@ function makePoster(timeout: Timeout): Poster | null {
 			const signal = timeout(HOOK_TIMEOUT_MS);
 			// Bun's fetch takes a unix socket; omp runs extensions in Bun.
 			const origin = sock ? "http://localhost" : `http://127.0.0.1:${port}`;
-			await fetch(`${origin}/hook/${agent}`, { method: "POST", headers, body, signal, ...(sock ? { unix: sock } : {}) });
-		} catch {}
+			const res = await fetch(`${origin}/hook/${agent}`, { method: "POST", headers, body, signal, ...(sock ? { unix: sock } : {}) });
+			return res.ok;
+		} catch {
+			return false;
+		}
 	};
 }
 

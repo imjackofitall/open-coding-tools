@@ -34,6 +34,17 @@ pub struct Config {
     pub access: String,
     pub saved_sign_in: bool,
     pub card: Option<String>,
+    /// Chiperus's kitchen, for its header and status strip; none in any other mode.
+    pub kitchen: Option<Kitchen>,
+}
+
+/// What Chiperus's pane shows of its kitchen: its name, whether it is on, and its cooks.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Kitchen {
+    pub name: String,
+    pub on: bool,
+    pub working: usize,
+    pub parked: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -66,6 +77,10 @@ impl Activity {
 pub enum Message {
     Prompt,
     Reply,
+    /// Chiperus's reply.
+    Chef,
+    /// A question card for the chef.
+    Question,
     Tool,
     Update,
     Diff,
@@ -82,6 +97,8 @@ impl Message {
         Some(match self {
             Self::Prompt => "You",
             Self::Reply => "Chipolata",
+            Self::Chef => "Chiperus",
+            Self::Question => "◆ Question for you",
             Self::Rule => "◆ Rule guard",
             Self::Lint => "◆ TypeScript",
             Self::Check => "◆ Verification",
@@ -498,6 +515,14 @@ impl Screen {
                     && review.seen == review.length
                     && self.transcript.span(review.block).is_some()
             })
+    }
+
+    /// Shows the kitchen as jstack last reported it: whether it is on, and its working and parked cooks.
+    pub fn kitchen(&mut self, on: bool, working: usize, parked: usize) {
+        if let Some(kitchen) = &mut self.config.kitchen {
+            (kitchen.on, kitchen.working, kitchen.parked) = (on, working, parked);
+            self.dirty = true;
+        }
     }
 
     pub fn reveal_latest(&mut self) {
@@ -968,6 +993,9 @@ impl Screen {
         bound(&mut config.access, 128);
         if let Some(card) = &mut config.card {
             bound(card, 1024);
+        }
+        if let Some(kitchen) = &mut config.kitchen {
+            bound(&mut kitchen.name, 256);
         }
         let mut state = self.state.clone();
         bound(&mut state.sign_in, 128);

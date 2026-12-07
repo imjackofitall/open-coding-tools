@@ -54,6 +54,10 @@ struct Task {
     verification_current: bool,
     claims: crate::claims::Claims,
     item: Option<String>,
+    // Chiperus: a tell_chef call is out, the turn told the chef, and the report reminder was sent.
+    telling: bool,
+    told: bool,
+    report_note: bool,
 }
 impl Task {
     fn remember(&mut self, text: &str) {
@@ -86,6 +90,8 @@ struct App {
     completion: Option<crate::managed::Finished>,
     refused: bool,
     in_tool: bool,
+    // A question card on screen: its call, answered with the chef's next words, and its options in order.
+    asking: Option<(u64, Vec<String>)>,
 }
 
 pub fn run(start: Start) -> Result<i32> {
@@ -125,6 +131,7 @@ pub fn run(start: Start) -> Result<i32> {
         completion: None,
         refused: false,
         in_tool: false,
+        asking: None,
     };
     while !app.closing {
         let now = Instant::now();
@@ -307,6 +314,7 @@ impl App {
     fn failure_code(&mut self, code: &'static str, reason: &str, next: &str) {
         self.worker.cancel();
         self.task = None;
+        self.asking = None;
         if !self.provider.as_ref().is_some_and(Provider::signed_in) {
             self.screen.state.sign_in = if provider::has_saved_subscription(&self.home) {
                 "sign-in saved"
@@ -344,9 +352,35 @@ impl App {
         }
         self.worker.cancel();
         if let Some(provider) = &mut self.provider {
+            if let Some((call, _)) = self.asking.take() {
+                provider.reply(call, r#"{"kind":"refusal","code":"question-cancelled","reason":"The chef cancelled the question","next":"Ask again only if it is still the chef's to decide."}"#, false)?;
+            }
             provider.interrupt()?;
         }
         Ok(())
+    }
+    /// The chef's answer to the question card: an option's number or their own words, sent as the tool's result.
+    fn answer(&mut self, text: &str) -> Result<()> {
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        let (call, options) = self.asking.take().ok_or("No question is waiting")?;
+        self.append(Message::Prompt, &format!("{}\n", text.trim()));
+        if text == self.screen.draft() {
+            self.screen.clear_draft();
+        }
+        self.current()?
+            .reply(call, &crate::chef::answer(&options, text).to_string(), true)?;
+        self.in_tool = false;
+        self.screen.state.activity = Activity::Working;
+        Ok(())
+    }
+    fn reply_kind(&self) -> Message {
+        if self.grant == Grant::Chef {
+            Message::Chef
+        } else {
+            Message::Reply
+        }
     }
     fn connect(&mut self, interactive: bool) -> Result<()> {
         if self.workspace.is_none() {
@@ -365,6 +399,12 @@ impl App {
         self.current()?.login(interactive)
     }
     fn input(&mut self, input: Input) {
+        if let (Input::Submit(text) | Input::Steer(text), Some(_)) = (&input, &self.asking) {
+            if let Err(e) = self.answer(text) {
+                self.failure(&e.to_string(), "Answer the question again, or press Ctrl+C to cancel it.");
+            }
+            return;
+        }
         let result = match input {
             Input::Close => {
                 self.closing = true;
@@ -515,6 +555,9 @@ impl App {
             verification_current: false,
             claims: Default::default(),
             item: None,
+            telling: false,
+            told: false,
+            report_note: false,
         });
         if self.provider.as_ref().is_some_and(Provider::signed_in) {
             self.prepare_turn(TurnStart::Fresh)
@@ -559,7 +602,11 @@ impl App {
                     self.begin(task)?;
                 }
             }
-            Output::Rules(project_rules, calls) => {
+            Output::Rules(project_rules, calls, status) => {
+                if let Some(status) = status {
+                    self.screen
+                        .kitchen(status.on, status.cooks.working, status.cooks.parked);
+                }
                 if self.task.is_none() {
                     return Ok(());
                 }
@@ -570,6 +617,9 @@ impl App {
                 let mut prompt = task.prompt.clone();
                 if task.reminded {
                     prompt.push_str("\n\nContinue the original task without repeating confirmed writes. Review any open checklist items; if blocked, say what still needs to happen.");
+                    if task.report_note {
+                        prompt.push_str("\n\nRewrite your report for the chef under four headings, in this order: Pictures, Landed, Unverified, Waits on you.");
+                    }
                     if let Some(steering) = &task.steering {
                         prompt.push_str("\n\nLatest accepted instruction from the operator (takes precedence over earlier task text):\n");
                         prompt.push_str(steering);
@@ -606,8 +656,17 @@ impl App {
                 if self.phase != Phase::Turning {
                     return Ok(());
                 }
-                if let Some(task) = &mut self.task {
-                    task.verification_current = verified;
+                let task = self.task.as_mut().ok_or("No active task")?;
+                task.verification_current = verified;
+                task.told |= std::mem::take(&mut task.telling) && reply.success;
+                if let Some(question) = reply.ask {
+                    // The call stays open until the chef answers; the turn's clock waits with it.
+                    self.in_tool = true;
+                    self.append(Message::Question, &question.card);
+                    self.screen.reveal_latest();
+                    self.asking = Some((call, question.options));
+                    self.screen.state.activity = Activity::NeedsYou;
+                    return Ok(());
                 }
                 self.current()?.reply(call, &reply.text, reply.success)?;
                 for call in reply.calls {
@@ -740,7 +799,7 @@ impl App {
                         shown.push_str(&task.claims.delta(&delta, task.verification_current));
                         task.remember(&shown);
                         if !shown.is_empty() {
-                            self.append(Message::Reply, &shown);
+                            self.append(self.reply_kind(), &shown);
                         }
                     }
                 }
@@ -768,6 +827,7 @@ impl App {
                 ) {
                     task.verification_current = false;
                 }
+                task.telling = name == "tell_chef";
                 self.worker.submit(Job::Tool {
                     call,
                     name,
@@ -816,7 +876,17 @@ impl App {
         let final_text = task.claims.finish(task.verification_current);
         task.remember(&final_text);
         if !final_text.is_empty() {
-            self.append(Message::Reply, &final_text);
+            self.append(self.reply_kind(), &final_text);
+        }
+        let task = self.task.as_mut().ok_or("No active task")?;
+        if task.told && !task.report_note && !crate::chef::report_in_order(&task.response) {
+            task.report_note = true;
+            task.reminded = true;
+            self.append(
+                Message::Tool,
+                "Report reminder: pictures, then what landed, what is unverified and what waits on the chef.\n",
+            );
+            return self.prepare_turn(TurnStart::Reminder);
         }
         let task = self.task.as_mut().ok_or("No active task")?;
         let open = self
@@ -878,6 +948,7 @@ impl App {
                     },
                 Grant::Proposal => "Proposal scope",
                 Grant::Managed => "Scoped",
+                Grant::Chef => "Executive chef",
             }
         );
         if let Some(workspace) = &self.workspace {

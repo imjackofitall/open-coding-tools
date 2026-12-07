@@ -18,7 +18,7 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::{
-    Result, args,
+    Result, args, chef,
     host::{self, Host},
     managed::{Finished, Managed},
     poll,
@@ -39,6 +39,11 @@ pub enum Open {
         id: String,
     },
     Managed(Managed),
+    /// Chiperus: the kitchen it opened, and the home holding its session journal.
+    Chef {
+        kitchen: chef::Kitchen,
+        home: PathBuf,
+    },
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TurnStart {
@@ -70,7 +75,8 @@ pub enum Job {
 }
 pub enum Output {
     Ready(Option<Review>),
-    Rules(Vec<Value>, Vec<FileCall>),
+    /// The turn's project rules, and for an executive chef the kitchen as jstack reported it for this turn.
+    Rules(Vec<Value>, Vec<FileCall>, Option<chef::Status>),
     Tool(u64, Reply, bool),
     Text(Message, String),
     Chunk(Message, String),
@@ -178,6 +184,7 @@ struct Workspace {
     checks: BTreeMap<String, String>,
     grant: Grant,
     managed: Option<Managed>,
+    chef: Option<chef::Session>,
     tools: TurnTools,
     verified: Option<String>,
 }
@@ -191,6 +198,7 @@ impl Workspace {
             checks: BTreeMap::new(),
             grant: Grant::Read,
             managed: None,
+            chef: None,
             tools: TurnTools::default(),
             verified: None,
         };
@@ -231,6 +239,12 @@ impl Workspace {
                 state.managed = Some(managed);
                 state.grant = Grant::Managed;
             }
+            Open::Chef { kitchen, home } => {
+                state.host = Some(Host::read_only(&kitchen.root)?);
+                state.workspace = Some(kitchen.root.clone());
+                state.chef = Some(chef::Session::open(kitchen, &home)?);
+                state.grant = Grant::Chef;
+            }
         }
         Ok((state, review))
     }
@@ -243,11 +257,15 @@ impl Workspace {
         match job {
             Job::Command(command, arg) => self.command(&command, &arg, cancelled, chunk),
             Job::Start { prompt, kind } => {
+                let mut status = None;
                 if kind == TurnStart::Fresh {
                     self.tools = TurnTools::default();
                     self.verified = None;
                     if let Some(managed) = &mut self.managed {
                         managed.record(json!({"type":"prompt","text":prompt}))?;
+                    }
+                    if let Some(chef) = &mut self.chef {
+                        status = Some(chef.start(&prompt)?);
                     }
                 }
                 let (rules, calls) = self.tools.rules(
@@ -256,7 +274,7 @@ impl Workspace {
                         .ok_or("Reopen a workspace to start a task")?,
                     None,
                 )?;
-                Ok(Output::Rules(rules, calls))
+                Ok(Output::Rules(rules, calls, status))
             }
             Job::Tool {
                 call,
@@ -337,12 +355,19 @@ impl Workspace {
                         managed.record(event)?;
                     }
                 }
+                if let Some(chef) = &mut self.chef {
+                    chef.record_tool(&name, &reply)?;
+                }
                 Ok(Output::Tool(call, reply, self.verified.is_some()))
             }
             Job::Complete { text, meter } => {
                 if cancelled.load(Ordering::Acquire) {
                     self.tools.abort_turn();
                     return Err("Turn cancelled".into());
+                }
+                if let Some(chef) = &mut self.chef {
+                    chef.finish(&text, meter)?;
+                    return Ok(Output::Done);
                 }
                 if let Some(mut managed) = self.managed.take() {
                     if !text.is_empty() {
@@ -422,6 +447,11 @@ impl Workspace {
             return Err("Turn cancelled; completed edits were not undone".into());
         }
         let host = self.host.as_mut().ok_or("Workspace unavailable")?;
+        if let Some(chef) = &mut self.chef {
+            if chef::Session::owns(name) {
+                return chef.call(name, arguments, cancelled);
+            }
+        }
         if let Some(managed) = &mut self.managed {
             if name == "read_check_log" {
                 let log: tools::LogArgs = tools::decode(arguments)?;

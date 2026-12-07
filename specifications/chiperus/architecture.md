@@ -40,9 +40,9 @@ Chiperus never edits code or a station, never records a verdict, and never pushe
 ```requirements
 story: As the chef, I want my executive chef to act only inside what I approved, so that a wrong turn can never reach code or records it was not allowed to touch.
 items:
-  - { id: R-CHEF-1, when: "the model asks for an action outside the checkout grant or an approved outcome", then: "the call is refused with its reason and next step, and nothing is written", status: planned }
-  - { id: R-CHEF-2, when: "the confined shell runs a command that writes to the project, the plans or a station, or opens a network connection", then: "the command is stopped and the write or connection does not happen", status: planned }
-  - { id: R-CHEF-3, when: "the model asks to push, tag, release or rewrite history", then: "the call is refused; landing stays on the chef's machine", status: planned }
+  - { id: R-CHEF-1, when: "the model asks for an action outside the checkout grant or an approved outcome", then: "the call is refused with its reason and next step, and nothing is written", test: outside_the_grant_the_executive_chef_is_refused_and_nothing_is_written }
+  - { id: R-CHEF-2, when: "the confined shell runs a command that writes to the project, the plans or a station, or opens a network connection", then: "the command is stopped and the write or connection does not happen", test: the_confined_shell_stops_writes_to_the_project_plans_and_stations_and_network }
+  - { id: R-CHEF-3, when: "the model asks to push, tag, release or rewrite history", then: "the call is refused; landing stays on the chef's machine", test: the_executive_chef_cannot_push_tag_release_or_rewrite_history }
 ```
 
 ## Who it ==talks== to

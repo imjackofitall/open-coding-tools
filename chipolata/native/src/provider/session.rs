@@ -1080,7 +1080,8 @@ impl Session {
                         // Requirement: CHIPCHECK-1 A bounded managed check does not consume model time.
                         // Relied on: a_managed_check_can_complete_after_the_original_turn_deadline
                         // Admit it only while there is model time left to resume after its reply.
-                        let remaining = if managed && name == "run_check" {
+                        // The chef's answer to ask_chef takes as long as the chef takes, so it pauses the clock too.
+                        let remaining = if (managed && name == "run_check") || name == "ask_chef" {
                             let Some(remaining) = self
                                 .clock
                                 .and_then(|deadline| deadline.checked_duration_since(Instant::now()))

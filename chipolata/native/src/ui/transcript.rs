@@ -44,7 +44,7 @@ impl Transcript {
         if let Some(block) = self
             .blocks
             .last_mut()
-            .filter(|b| b.kind == kind && matches!(kind, Message::Reply | Message::Output))
+            .filter(|b| b.kind == kind && matches!(kind, Message::Reply | Message::Chef | Message::Output))
         {
             block.text.push_str(text);
             if self.rendered == count {
@@ -261,7 +261,12 @@ fn layout_block(rows: &mut Vec<String>, columns: usize, block: &Block, previous:
     let text = clean(block.text.trim_end_matches('\n'));
     if matches!(
         kind,
-        Message::Prompt | Message::Rule | Message::Lint | Message::Check | Message::Refusal
+        Message::Prompt
+            | Message::Question
+            | Message::Rule
+            | Message::Lint
+            | Message::Check
+            | Message::Refusal
     ) {
         bubble(rows, columns, kind, &text, None);
         return;
@@ -273,7 +278,7 @@ fn layout_block(rows: &mut Vec<String>, columns: usize, block: &Block, previous:
         file_label(file)
     } else {
         match kind {
-            Message::Reply => markdown(&text),
+            Message::Reply | Message::Chef => markdown(&text),
             Message::Tool => format!("{}· {text}{RESET}", fg(QUIET)),
             Message::Diff | Message::Review => text
                 .split('\n')
@@ -346,6 +351,8 @@ fn bubble(
         if error { ROSE } else { LILAC }
     } else if prompt {
         SKY
+    } else if kind == Message::Question {
+        LILAC
     } else {
         ROSE
     };
