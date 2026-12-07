@@ -70,6 +70,17 @@ class Failed extends Error {
   }
 }
 
+/** Runs one of the card library's binding checks, its refusal becoming orders' own. */
+function asOrders<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (e) {
+    const { code } = e as { code?: string };
+    if (!code) throw e;
+    throw new Failed(REFUSED, code, (e as Error).message, "write the card through the route the refusal names");
+  }
+}
+
 const stamp = (d: Date) => d.toISOString().replace(/\.\d+Z$/, "Z");
 const q = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 const SELF = `bun --no-install --no-env-file ${q(path.join(HERE, "orders.ts"))}`;
@@ -324,16 +335,9 @@ async function newCard(k: Kitchen, text: string) {
   const who = { kind: "human", name: spec.owner as string };
   const store = (await import(pathToFileURL(path.join(LIB!, "store.ts")).href)) as Store;
   const binding = (await import(pathToFileURL(path.join(LIB!, "binding.ts")).href)) as Binding;
-  // A new card is a write of the old source, held to its last commit so a cutover never sees it half made.
-  let release: () => void;
-  try {
-    binding.refuseBound(k.root, "orders new", "New cards come from the chef on the kitchen display and from Chiperus through its tools, from jstack level 1.");
-    release = binding.holdOldSource(k.root, "orders new");
-  } catch (e) {
-    const { code } = e as { code?: string };
-    if (!code) throw e;
-    throw new Failed(REFUSED, code, (e as Error).message, "write the card through the route the refusal names");
-  }
+  // A new card is a write of the old source, held to its last commit so a cutover never sees it half made. main has
+  // refused a bound kitchen already; the hold checks the binding again under the lock.
+  const release = asOrders(() => binding.holdOldSource(k.root, "orders new"));
   let card: Card;
   try {
     card = await store.create(k.root, { area: spec.area as string, title: spec.title as string, body: body ? `${body}\n` : "" }, who);
@@ -398,6 +402,16 @@ async function main(argv: string[]): Promise<number> {
     json = a.json;
     if (!LIB) throw new Failed(COULD_NOT_RUN, "no-cards-lib", `the card library is in neither ../dashboard/core/cards nor ../../dashboard/core/cards from ${HERE}`, "run the kitchen's sync, which copies the display's core/");
     lib = (await import(pathToFileURL(path.join(LIB, "index.ts")).href)) as Lib;
+    // Requirement: ORDERS-2 A new card in a bound kitchen is refused for its binding
+    // orders new SHALL refuse a bound kitchen by its binding before it looks for the old board, since the cutover
+    // takes the old .plans/ away, and MUST NOT send the writer looking for a .plans/ folder. jstack orders new does
+    // the same in Go.
+    // Scenario: WHEN a live kitchen has no .plans/ folder and new runs THEN it is refused as bound.
+    // Relied on: ORDERS-2 after the cutover took the old board away, new names the binding, not the missing .plans/
+    if (verb === "new") {
+      const binding = (await import(pathToFileURL(path.join(LIB, "binding.ts")).href)) as Binding;
+      asOrders(() => binding.refuseBound(path.resolve(a.kitchen ?? "."), "orders new", "New cards come from the chef on the kitchen display and from Chiperus through its tools, from jstack level 1."));
+    }
     const k = findKitchen(a.kitchen);
     sources = [{ source: k.dir, readAt: stamp(new Date()) }];
     if (verb === "check") {

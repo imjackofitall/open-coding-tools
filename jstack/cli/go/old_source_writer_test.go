@@ -178,6 +178,20 @@ func TestOrdersNewRefusedInBoundKitchen(t *testing.T) {
 	}
 }
 
+// After the cutover a bound kitchen's old board is gone: orders new names the binding, not the missing .plans/.
+func TestOrdersNewNamesTheBindingWhenTheOldBoardIsGone(t *testing.T) {
+	dir := oldSourceKitchen(t, bindingLive)
+	if err := os.RemoveAll(filepath.Join(dir, ".plans")); err != nil {
+		t.Fatal(err)
+	}
+	exit, stdout, _ := oldSourceRun(t, "title: Ship it\narea: studio\nowner: Ben\n", func() int {
+		return runOrders([]string{"new", "--kitchen", dir, "--json"})
+	})
+	if exit != 3 || !strings.Contains(stdout, `"code": "bound"`) || strings.Contains(stdout, "no-plans") {
+		t.Fatalf("exit %d, %s", exit, stdout)
+	}
+}
+
 func TestInitLaunchRefusedInBoundKitchen(t *testing.T) {
 	dir := oldSourceKitchen(t, bindingLive)
 	before := oldSourceFiles(t, dir)

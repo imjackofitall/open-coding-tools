@@ -603,6 +603,15 @@ func runOrders(args []string) int {
 	if err == nil {
 		var k ordersKitchen
 		k, err = ordersReadKitchen(cwd, entry, self, kitchen)
+		// A bound kitchen's old board left with its cutover, so a new card there is refused for the binding, never
+		// sent looking for a .plans/ folder.
+		if f, ok := err.(*ordersFailure); ok && verb == "new" && f.problem.Code == "no-plans" && k.root != "" {
+			if common := gitCommonDirOf(k.root); common != "" {
+				if r, ok := legacyRouteRefusal(common, "orders new", newCardReplacement).(refusal); ok {
+					err = ordersFail(3, r.Code, r.Message, r.Fix)
+				}
+			}
+		}
 		if err == nil {
 			now := time.Now()
 			sources = []source{{Source: k.dir, ReadAt: ordersStamp(now)}}

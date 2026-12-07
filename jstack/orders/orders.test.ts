@@ -149,6 +149,14 @@ test("R-JSTK-18 new is refused in a bound kitchen before any write, naming the d
   assert.equal(run(["new"], "title: Ship it\narea: studio\nowner: Ben\n").exit, 0);
 });
 
+test("ORDERS-2 after the cutover took the old board away, new names the binding, not the missing .plans/", () => {
+  spawnSync("git", ["-C", K, "init", "-q"]);
+  bind(K, "live");
+  fs.rmSync(path.join(K, ".plans"), { recursive: true, force: true });
+  const env = run(["new"], "title: Ship it\narea: studio\nowner: Ben\n");
+  assert.deepEqual([env.exit, env.errors[0]?.code], [3, "bound"]);
+});
+
 test("R-PLANS-20 new waits for the cutover's fence, then refuses", async () => {
   spawnSync("git", ["-C", K, "init", "-q"]);
   await fence(K, "switching");
