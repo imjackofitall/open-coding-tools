@@ -148,10 +148,7 @@ function kitchen(t: TestContext) {
   write(".scratch/brief.md", `Owns: ${ANSWER}\nReader: the loop test\nChef: "answer cooked"\n`);
   write(SLICE_CHECK, `if (await Bun.file(${JSON.stringify(ANSWER)}).text() !== "cooked\\n") process.exit(1);\n`);
   const launcher = path.join(home, "Library/Application Support/jstack/bin/jstack");
-  // The stand-in installation is private, with no protected destinations, as install-account.sh leaves one: landing
-  // refuses an installation it cannot read.
-  fs.mkdirSync(path.dirname(launcher), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(home, "Library/Application Support/jstack/managed-destinations.json"), '{"version":1,"destinations":[]}\n', { mode: 0o600 });
+  fs.mkdirSync(path.dirname(launcher), { recursive: true });
   fs.writeFileSync(launcher, broker(k, home), { mode: 0o700 });
   fs.writeFileSync(path.join(home, "launch"), COOK);
   const shim = path.join(home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");

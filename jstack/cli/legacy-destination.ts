@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { userInfo } from "node:os";
 import path from "node:path";
 import { stationName } from "./station-lock.ts";
@@ -19,8 +20,32 @@ const branch = (value: unknown): value is string => typeof value === "string" &&
 const inventoryName = "managed-destinations.json";
 const inventoryLimit = 1 << 20;
 
+// Requirement: DEST-1 The destination check reads the login account's installation, whatever $HOME says
+// The protected destinations a landing and the commit hook trust SHALL come from the installation in the login
+// account's home as the system's user record names it, as Go's user.LookupId reads it. Bun's os.userInfo() takes
+// $HOME, which any caller sets, so it MUST NOT choose the folder.
+// Scenario: WHEN a process with HOME set to a folder whose installation protects a checkout checks that checkout THEN
+// the check does not report it protected from that folder.
+// Relied on: DEST-1 a HOME of the caller's choosing never supplies the destinations a landing trusts
 function installedHostDir() {
-  return path.join(userInfo().homedir, "Library", "Application Support", "jstack");
+  return path.join(accountHome(), "Library", "Application Support", "jstack");
+}
+
+// struct passwd on Darwin: pw_name, pw_passwd, pw_uid and pw_gid, pw_change, pw_class, pw_gecos, then pw_dir.
+const PW_DIR = 48;
+
+/** The login account's home from its user record, by getpwuid. */
+function accountHome(): string {
+  // createRequire keeps bundlers from resolving bun:ffi, as binding.ts does.
+  const { dlopen, FFIType, CString, read } = createRequire(import.meta.url)("bun:ffi");
+  const libc = dlopen("libc.dylib", { getuid: { args: [], returns: FFIType.u32 }, getpwuid: { args: [FFIType.u32], returns: FFIType.ptr } });
+  try {
+    const record = libc.symbols.getpwuid(libc.symbols.getuid());
+    if (!record) throw new Error("the login account has no user record");
+    return new CString(read.ptr(record, PW_DIR)).toString();
+  } finally {
+    libc.close();
+  }
 }
 
 function hostPresent(dir: string, owner: number): boolean {
