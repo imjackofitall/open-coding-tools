@@ -94,8 +94,10 @@ func crashRoutes() []crashRoute {
 			},
 		},
 		{
-			name:    "binding sign",
-			prepare: func(f *chefFixture) { f.run(f.place.destinationsSet(), "destinations set", "dest-1", destinationsSetRequest{f.destinations()}) },
+			name: "binding sign",
+			prepare: func(f *chefFixture) {
+				f.run(f.place.destinationsSet(), "destinations set", "dest-1", destinationsSetRequest{f.destinations()})
+			},
 			run: func(f *chefFixture, op string) (opReply, error) {
 				return f.runSigned(f.place.bindingSign(f.ns), "binding sign", op, f.bindingRequest("fixture"))
 			},
@@ -335,4 +337,3 @@ func reopenChefFixture(t *testing.T, p crashPlaces) *chefFixture {
 	f := newChefFixtureAt(t, code, plans, p.Account)
 	return f
 }
-

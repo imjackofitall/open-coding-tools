@@ -85,6 +85,7 @@ func (c chefPlace) bindingWrite(b *bindingFile, e chefEnvelopeSigned, signed jso
 	}
 	return chefPrepared{Effects: []chefEffect{chefFileEffect(bindingRecordPath(c.code.Common), data)}}, nil
 }
+
 // jstack binding scope: the checkout grant, as the binding's managed scope, raising its generation.
 func (c chefPlace) bindingScope(b *bindingFile) chefRoute {
 	r := c.kitchenRoute("binding scope", b.Binding.Kitchen)
@@ -113,7 +114,9 @@ var managedActions = []string{"open", "gates", "review", "land", "publish", "rep
 // A managed scope's paths are repository paths, its actions are the managed actions, and its check revision is a
 // full commit on the integration ref.
 func (c chefPlace) checkScope(b *bindingFile, req bindingScopeRequest) error {
-	bad := func(why string) error { return refuse("bad-scope", why, "Name repository paths, actions from "+strings.Join(managedActions, ", ")+", and a full commit on the integration ref.") }
+	bad := func(why string) error {
+		return refuse("bad-scope", why, "Name repository paths, actions from "+strings.Join(managedActions, ", ")+", and a full commit on the integration ref.")
+	}
 	if len(req.Paths) == 0 || len(req.Actions) == 0 {
 		return bad("A managed scope needs at least one path and one action")
 	}
@@ -169,7 +172,9 @@ type approvalRequest struct {
 	Requirements string `json:"requirements"`
 }
 
-func approvalRecordPath(code initCheckout) string { return filepath.Join(code.Common, "jstack", "outcome-approval.json") }
+func approvalRecordPath(code initCheckout) string {
+	return filepath.Join(code.Common, "jstack", "outcome-approval.json")
+}
 
 // jstack approve spec: one spec's requirement lines at one revision on the integration ref.
 func (c chefPlace) approveSpec(b *bindingFile) chefRoute {

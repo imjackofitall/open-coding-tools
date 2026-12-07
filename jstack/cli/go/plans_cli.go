@@ -6,10 +6,10 @@ package main
 
 import (
 	"context"
-	"errors"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -76,7 +76,6 @@ func plansJournalDir(host initHost, plans initCheckout) string {
 	key := contentDigest(fmt.Appendf(nil, "%s\x00%d\x00%d", plans.Root, plans.Device, plans.Inode))
 	return filepath.Join(host.Grants, "plans-commits", key)
 }
-
 
 func runPlansCLI(args []string) int {
 	if len(args) == 0 {

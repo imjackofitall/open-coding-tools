@@ -149,7 +149,9 @@ func (w plansWriter) commitRoute(verb string, b *bindingFile, plans initCheckout
 		}
 		effect := chefEffect{Target: plans.Root + "#" + ref, After: candidate,
 			State: func() (string, error) { return plansHolds(ctx, plans, ref, candidate) },
-			Do:    func() error { return initCommitProjectPublication(ctx, plans, ref, tip, candidate, journal, initCodeRefHold{}) },
+			Do: func() error {
+				return initCommitProjectPublication(ctx, plans, ref, tip, candidate, journal, initCodeRefHold{})
+			},
 			Evidence: eventEvidence{Kind: "commit", Target: plans.Root, Name: ref, After: candidate}}
 		var events []event
 		for _, f := range files {

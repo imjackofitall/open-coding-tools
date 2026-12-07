@@ -61,14 +61,14 @@ type chefRoute struct {
 
 // The reply every managed route gives, as api-contract.md "The CLI" sets out.
 type opReply struct {
-	Operation string  `json:"operation"`
-	ID        string  `json:"id"`
-	Status    string  `json:"status"`
+	Operation string          `json:"operation"`
+	ID        string          `json:"id"`
+	Status    string          `json:"status"`
 	Result    json.RawMessage `json:"result,omitempty"`
-	Code      string  `json:"code,omitempty"`
-	Reason    string  `json:"reason,omitempty"`
-	Next      string  `json:"next,omitempty"`
-	Events    []event `json:"events,omitempty"`
+	Code      string          `json:"code,omitempty"`
+	Reason    string          `json:"reason,omitempty"`
+	Next      string          `json:"next,omitempty"`
+	Events    []event         `json:"events,omitempty"`
 }
 
 func chefRefusedReply(op, id string, r refusal) opReply {

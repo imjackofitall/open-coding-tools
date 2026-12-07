@@ -413,4 +413,3 @@ func (w plansWriter) checkSource(ctx context.Context, s cutoverSource, b *bindin
 	}
 	return nil
 }
-

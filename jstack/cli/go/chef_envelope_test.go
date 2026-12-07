@@ -60,8 +60,8 @@ func chefTestSign(t *testing.T, key ed25519.PrivateKey, e chefEnvelopeSigned) []
 
 func TestChefCanonicalJSON(t *testing.T) {
 	cases := map[string]string{
-		`{"b":1,"a":[true,null,"x"]}`:            `{"a":[true,null,"x"],"b":1}`,
-		`{ "s": "\u2028<&>é\u001f\n\"\\/" }`:      `{"s":"` + "\u2028<&>é" + `\u001f\n\"\\/"}`,
+		`{"b":1,"a":[true,null,"x"]}`:                 `{"a":[true,null,"x"],"b":1}`,
+		`{ "s": "\u2028<&>é\u001f\n\"\\/" }`:          `{"s":"` + "\u2028<&>é" + `\u001f\n\"\\/"}`,
 		`{"n":-9007199254740991,"z":{"y":{},"x":[]}}`: `{"n":-9007199254740991,"z":{"x":[],"y":{}}}`,
 	}
 	for in, want := range cases {
