@@ -300,11 +300,41 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     marker holds another ID), `removing`, `approved` and `no-omp`; `--cook-runtime` refuses `bad-request`.
   - `init --remove --operation ID (--owner ACCOUNT | --signed FILE) [--json]` in a `live` kitchen: verb `init remove`,
     request `{installation}`. It renames the marker to the removal marker, the commit point, restores every file
-    and Git config entry the adoption journal names, removes the removal marker, then the approval. `result` is
-    `{installation, removed}`. It refuses `not-installed`, `removing`, `no-approval`, `bad-adoption` and
-    `prep-not-undone`. A path edited after adoption stops the restore after the commit point: restore the managed
-    version, then repeat the same command. Without `--operation` and a signature both `init` forms refuse
+    and Git config entry the adoption journal names path by path, removes the removal marker, then the approval.
+    `result` is `{installation, removed, left}`, `left` naming each path edited since adoption, which it leaves as it
+    is. It refuses `not-installed`, `removing`, `no-approval`, `bad-adoption` and `prep-not-undone`. Without
+    `--operation` and a signature both `init` forms refuse
     `unsigned`. In a kitchen that is not `live`, `init` is unchanged.
+- `jstack plans where [--json]` reads only. In any checkout of the kitchen it reports `{layout, plans_folder,
+  plans_git_root, namespace, shared}`: the in-repo layout, `.plans/` in the code checkout, until the binding is `live`,
+  then the standalone layout, `.plans/<namespace>/` in the bound plans checkout, with every `[paths.shared]` key
+  resolved by the path rule (`specifications/jstack/plans.md`, "Where paths resolve"). A bad plans path refuses
+  (exit 3, `bad-plans-path`), naming the key and its fix.
+- The Plans writer's calls, the chef's signed writes as above, each one commit on the bound plans branch under the
+  plans lock. Each refuses `foreign-commit` while the branch tip is a commit the writer did not make, naming it, until
+  `plans adopt` accepts it; `bad-plans-path` for a path outside the namespace, ignored, a symbolic link or not a
+  regular file; and `unsaved` for a path with unsaved changes in the plans checkout. Their commit carries
+  `Plans-Operation: <broker-wide ID>` and `Plans-Namespace: <namespace>`, and `result` is `{commit, branch}`.
+  - `plans write --signed FILE|- [--json]`: verb `plans write`, request `{mutations}`, from the kitchen display or a
+    signed file. Only a `live` binding takes it (`not-live`). Each mutation is one of
+    `{kind: "card", card: ID, version: BLOB, by: NAME, actions: [ACTION, ...]}`, the display's actions on one card in
+    turn (`dashboard/core/cards/rules.ts` `Action`: `edit`, `estimate`, `priority`, `addItem`, `editItem`,
+    `removeItem`, `move`, `approve`, `decide`, `verify`, `archive`, `log`), where `version` is the card's blob at the
+    tip the caller read; or `{kind: "create", by: NAME, card: {area, title, kind, body}}`, a new Idea taking its
+    area's next ID. `split`, `merge` and `undo` refuse `level`, naming jstack level 4. A version that is no longer
+    current refuses the whole call `conflict`, naming the card and both versions; a card its rules refuse refuses it
+    with their code. It appends one `card` event per card, `changed` or `created`.
+  - `plans adopt COMMIT --operation ID (--owner ACCOUNT | --signed FILE|-) [--json]`: request `{commit}`, the plans
+    branch's tip (`not-the-tip` otherwise). It checks the namespace's records at it whole (`records-broken`), then
+    records it as the writer's tip.
+  - `plans cutover --step copy|fence|live --source-revision SHA --operation ID (--owner ACCOUNT | --signed FILE|-)
+    [--json]`: request `{step, source_revision}`. `copy` writes the old board at that revision, the nested `.plans`
+    repository's tip or a commit on the integration ref that tracks `.plans/`, into the namespace with `cutover.json`,
+    while the binding is `pending` or `switching`; it refuses `source-unsaved`, `station-lease`, `todos-in-plans`,
+    `namespace-in-use`, `bad-revision` and `bad-card`. `fence` takes the old source lock alone, waiting for every old
+    writer, and records the binding `switching` (`not-copied` without this revision's copy). `live` refuses
+    `source-moved` while the old board differs from the copy, leaving the binding `switching`, and otherwise makes it
+    `live` with the old source retired; at jstack level 1 only a `fixture` binding (`level` otherwise).
 - `bash jstack/test.sh [--at REF]` runs the installed `go-core test` gate. `--at` runs that commit's own
   test script in a detached checkout. `integrate` uses the same installed Core binary.
 

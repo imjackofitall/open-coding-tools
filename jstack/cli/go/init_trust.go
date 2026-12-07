@@ -271,7 +271,7 @@ func initRevoke(c initCheckout, dir string) error {
 			return err
 		}
 	}
-	if err := initRemovalRestore(c, repo, g.Installation); err != nil {
+	if _, err := initRemovalRestore(c, repo, g.Installation, false); err != nil {
 		return err
 	}
 	return os.Remove(path)
@@ -279,24 +279,32 @@ func initRevoke(c initCheckout, dir string) error {
 
 // Past a removal's commit point, the rename of the installation marker: restores what the adoption journal names, then
 // removes the removal marker. It checks no authority, so a removal stopped after its commit point finishes from here.
-func initRemovalRestore(c initCheckout, repo *os.Root, installation string) error {
+// With leave, a path edited since adoption is left as it is and named in the answer, as the chef's signed removal does.
+func initRemovalRestore(c initCheckout, repo *os.Root, installation string, leave bool) ([]string, error) {
 	if id, err := initReadMarkerAt(repo, initRemovalMarker); err == nil && id == installation {
 		j, err := initOpenAdoption(c, id)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer j.close()
 		if err := initCheckPrepUndone(j.checkout, id); err != nil {
-			return err
+			return nil, err
 		}
-		if err := j.restore(); err != nil {
-			return err
+		left, err := j.restore(leave)
+		if err != nil {
+			return nil, err
 		}
-		return repo.Remove(initRemovalMarker)
+		if leave {
+			// The journal is gone now, so the paths left are kept for the operation's reply.
+			if err := durableWrite(filepath.Join(c.Common, "jstack"), "removal-left-"+installation+".json", left, false); err != nil {
+				return nil, err
+			}
+		}
+		return left, repo.Remove(initRemovalMarker)
 	} else if _, err := repo.Lstat(initAdoptionFile); !errors.Is(err, os.ErrNotExist) {
-		return errors.New("cannot restore adoption changes without the matching installation marker")
+		return nil, errors.New("cannot restore adoption changes without the matching installation marker")
 	}
-	return nil
+	return nil, nil
 }
 
 func initProgramID(exe string) (string, error) {

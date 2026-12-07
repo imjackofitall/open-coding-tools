@@ -304,7 +304,11 @@ func (c chefPlace) initRemove(b *bindingFile, grants string) chefRoute {
 	r.Result = func(rec opRecord) any {
 		var req initRemoveRequest
 		json.Unmarshal(rec.Request, &req)
-		return map[string]string{"installation": req.Installation, "removed": record}
+		// A path edited after adoption is someone else's: the removal leaves it and names it.
+		var left []string
+		data, _ := os.ReadFile(filepath.Join(c.code.Common, "jstack", "removal-left-"+req.Installation+".json"))
+		json.Unmarshal(data, &left)
+		return map[string]any{"installation": req.Installation, "removed": record, "left": left}
 	}
 	r.Prepare = func(e chefEnvelopeSigned, signed json.RawMessage, committed bool) (chefPrepared, error) {
 		var req initRemoveRequest
@@ -361,7 +365,10 @@ func (c chefPlace) initRemove(b *bindingFile, grants string) chefRoute {
 				}},
 			{Target: removal, After: "restored", State: restored, Evidence: eventEvidence{Kind: "journal", Target: removal, After: "restored"},
 				Do: func() error {
-					return withRepo(func(repo *os.Root) error { return initRemovalRestore(c.code, repo, req.Installation) })
+					return withRepo(func(repo *os.Root) error {
+						_, err := initRemovalRestore(c.code, repo, req.Installation, true)
+						return err
+					})
 				}},
 			chefFileEffect(record, nil),
 		}, Commit: 0}, nil

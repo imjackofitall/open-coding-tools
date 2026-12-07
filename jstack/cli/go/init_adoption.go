@@ -289,45 +289,52 @@ func (j *adoptionJournal) config(key string) (adoptionStamp, error) {
 	return adoptionStamp{Kind: "config", Value: string(out[:len(out)-1])}, nil
 }
 
-func (j *adoptionJournal) restore() error {
+// Restores every file and Git config entry the journal names. A path edited since adoption is someone else's: without
+// leave, the restore refuses before changing anything; with leave, as a removal past its commit point does, it leaves
+// that path as it is, names it, and restores the rest.
+func (j *adoptionJournal) restore(leave bool) ([]string, error) {
 	files := copyKeys(j.state.Files)
 	keys := copyKeys(j.state.Config)
-	var restoreFiles, restoreConfig []string
+	var restoreFiles, restoreConfig, left []string
 	for _, rel := range files {
 		if !adoptionPath(rel) {
-			return fmt.Errorf("unsafe adoption path %q", rel)
+			return nil, fmt.Errorf("unsafe adoption path %q", rel)
 		}
 		if err := j.parents(rel, false); err != nil {
-			return err
+			return nil, err
 		}
 		current, _, err := j.current(rel, false)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		change := j.state.Files[rel]
-		if !adoptionKnown(change, current) {
-			return adoptionEdited(rel)
-		}
-		if current != change.Before {
+		switch {
+		case !adoptionKnown(change, current) && leave:
+			left = append(left, rel)
+		case !adoptionKnown(change, current):
+			return nil, adoptionEdited(rel)
+		case current != change.Before:
 			restoreFiles = append(restoreFiles, rel)
 		}
 	}
 	for _, key := range keys {
 		current, err := j.config(key)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		change := j.state.Config[key]
-		if !adoptionKnown(change, current) {
-			return adoptionEdited(key)
-		}
-		if current != change.Before {
+		switch {
+		case !adoptionKnown(change, current) && leave:
+			left = append(left, key)
+		case !adoptionKnown(change, current):
+			return nil, adoptionEdited(key)
+		case current != change.Before:
 			restoreConfig = append(restoreConfig, key)
 		}
 	}
 	for _, rel := range restoreFiles {
 		if err := j.restoreFile(rel, j.state.Files[rel]); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for _, key := range restoreConfig {
@@ -341,7 +348,7 @@ func (j *adoptionJournal) restore() error {
 			err = cmd.Run()
 		}
 		if err != nil {
-			return fmt.Errorf("restore Git config %s: %w", key, err)
+			return nil, fmt.Errorf("restore Git config %s: %w", key, err)
 		}
 	}
 	// Only remove empty parents of paths we managed. Do not recursively delete
@@ -362,13 +369,13 @@ func (j *adoptionJournal) restore() error {
 			err = j.checkout.Remove(dir)
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTEMPTY) && !errors.Is(err, syscall.EEXIST) {
-			return err
+			return nil, err
 		}
 	}
 	if err := j.git.Remove(initAdoptionFile); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return nil, err
 	}
-	return nil
+	return left, nil
 }
 
 func (j *adoptionJournal) restoreFile(rel string, change adoptionChange) error {
