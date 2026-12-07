@@ -123,3 +123,29 @@ test("R-PLANS-20 a trail row waits for the cutover's fence, then refuses", async
   assert.match(p.stderr, /^cutover: /);
   assert.equal(fs.existsSync(trail), false);
 });
+
+/** A code checkout, bound in `state`, whose `.plans` is a repository of its own that the code repo ignores. */
+function nestedTrail(state?: "live" | "switching") {
+  const dir = fs.mkdtempSync(path.join(SCRATCH, "nested-"));
+  execFileSync("git", ["-C", dir, "init", "-q"]);
+  fs.writeFileSync(path.join(dir, ".gitignore"), ".plans/\n");
+  execFileSync("git", ["init", "-q", path.join(dir, ".plans")]);
+  if (state) bind(dir, state);
+  return { dir, trail: path.join(dir, ".plans/trail/order.tsv") };
+}
+
+test("R-PLANS-20 a trail row in a nested .plans repository answers to the code checkout's binding and fence", async () => {
+  const bound = nestedTrail("live");
+  const p = appendTo(bound.trail);
+  assert.equal(p.status, 3, p.stderr);
+  assert.match(p.stderr, /^bound: /);
+  assert.equal(fs.existsSync(bound.trail), false);
+
+  const open = nestedTrail();
+  assert.equal(appendTo(open.trail).status, 0);
+  await fence(open.dir, "switching");
+  const q = appendTo(open.trail);
+  assert.equal(q.status, 3, q.stderr);
+  assert.match(q.stderr, /^cutover: /);
+  assert.equal(fs.readFileSync(open.trail, "utf8").split("\n").length, 3);
+});

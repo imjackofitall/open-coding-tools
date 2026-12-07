@@ -13,10 +13,19 @@ import { Refused } from "./rules.ts";
 
 export type BindingState = "pending" | "switching" | "live" | "revoked";
 
+/** <git common dir>/jstack of the code checkout holding `at`, or null when it is in no repo. A path inside a .plans
+ *  folder belongs to the checkout holding that folder, even when .plans is a repository of its own, so the board's
+ *  writers take the code checkout's binding and old source lock, which the cutover fences. */
+function bindingDir(at: string): string | null {
+  for (let dir = path.resolve(at); path.dirname(dir) !== dir; dir = path.dirname(dir))
+    if (path.basename(dir) === ".plans") return keyDir(path.dirname(dir));
+  return keyDir(at);
+}
+
 /** The binding record, or null when the checkout has no binding (or is in no repo). Throws when unreadable. Its
  *  `binding` holds the request the chef signed with jstack binding sign. */
 function bindingRecord(root: string): { state: BindingState; integrationRef: string | null } | null {
-  const dir = keyDir(root);
+  const dir = bindingDir(root);
   if (!dir) return null;
   let text: string;
   try {
@@ -67,7 +76,7 @@ const flock = (): Flock =>
 /** Takes the old source lock shared for an older writer of the in-repo board, and checks the binding still lets it
  *  write there. Returns the release, which the writer calls once its commit is done. Outside Git there is no lock. */
 export function holdOldSource(root: string, route: string): () => void {
-  const dir = keyDir(root);
+  const dir = bindingDir(root);
   if (!dir) return () => {};
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const fd = fs.openSync(path.join(dir, "old-source.lock"), fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);

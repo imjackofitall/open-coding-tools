@@ -18,24 +18,27 @@ import (
 
 const signPushUsage = "usage: jstack sign push --remote R --ref REF --commit SHA [--submodule PATH=REMOTE:REF:SHA ...] --operation ID --owner ACCOUNT [--out FILE]"
 
-// The request integrate checks: exactly what it may push, and where.
+// The request integrate checks: exactly what it may push, and where. url is the remote's one push URL, which
+// integrate pushes to, so no remote configuration can widen the push.
 type signPushSubmodule struct {
 	Path   string `json:"path"`
 	Remote string `json:"remote"`
+	URL    string `json:"url"`
 	Ref    string `json:"ref"`
 	Commit string `json:"commit"`
 }
 
 type signPushRequest struct {
 	Remote     string              `json:"remote"`
+	URL        string              `json:"url"`
 	Ref        string              `json:"ref"`
 	Commit     string              `json:"commit"`
 	Submodules []signPushSubmodule `json:"submodules"`
 }
 
 type signPushArgs struct {
-	request               signPushRequest
-	operation, owner, out string
+	request                            signPushRequest
+	operation, owner, out, destination string
 }
 
 func runSignCLI(args []string) int {
@@ -48,6 +51,16 @@ func runSignCLI(args []string) int {
 		fmt.Fprintln(os.Stderr, signPushUsage+"\njstack: error: "+err.Error())
 		return 2
 	}
+	cwd, err := os.Getwd()
+	if err == nil {
+		err = signPushResolve(cwd, &a)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "jstack: error: "+err.Error())
+		return 1
+	}
+	shown, _ := json.MarshalIndent(a.request, "", "  ")
+	fmt.Fprintf(os.Stderr, "jstack sign push: signing operation %s for %s:\n%s\n", a.operation, a.destination, shown)
 	public, err := signPushOwnerKey()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "jstack: error: "+err.Error())
@@ -78,14 +91,44 @@ func runSignCLI(args []string) int {
 	return 0
 }
 
-// The envelope integrate verifies: verb "integrate push", destination "unbound", since only an unbound kitchen pushes
-// this way.
+// Works out what the request leaves to jstack: the destination, this code checkout's unbound kitchen ID, so a push
+// signed for one checkout cannot be landed by another, and each remote's one push URL.
+func signPushResolve(dir string, a *signPushArgs) error {
+	code, err := initIdentity(dir)
+	if err != nil {
+		return errors.New("run jstack sign push inside the kitchen's checkout: " + err.Error())
+	}
+	a.destination = kitchenID(code, "unbound")
+	if a.request.URL, err = signPushURL(code.Root, a.request.Remote); err != nil {
+		return err
+	}
+	for i := range a.request.Submodules {
+		sub := &a.request.Submodules[i]
+		if sub.URL, err = signPushURL(filepath.Join(code.Root, sub.Path), sub.Remote); err != nil {
+			return fmt.Errorf("%s: %w", sub.Path, err)
+		}
+	}
+	return nil
+}
+
+// The one URL a push to remote in dir reaches. A remote with several push URLs would publish more widely than one
+// signed push says, so it is refused.
+func signPushURL(dir, remote string) (string, error) {
+	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "--push", "--all", remote).Output()
+	urls := strings.FieldsFunc(string(out), func(r rune) bool { return r == '\n' })
+	if err != nil || len(urls) != 1 {
+		return "", fmt.Errorf("remote %s must have exactly one push URL, not %d; set it with git remote set-url --push", remote, len(urls))
+	}
+	return urls[0], nil
+}
+
+// The envelope integrate verifies: verb "integrate push", for this checkout's unbound kitchen.
 func signPush(a signPushArgs, now time.Time, sign func([]byte) ([]byte, error)) ([]byte, error) {
 	request, err := json.Marshal(a.request)
 	if err != nil {
 		return nil, err
 	}
-	return chefSign(chefEnvelopeSigned{Operation: a.operation, Destination: "unbound", Verb: "integrate push", Request: request, Time: now.Unix()}, sign)
+	return chefSign(chefEnvelopeSigned{Operation: a.operation, Destination: a.destination, Verb: "integrate push", Request: request, Time: now.Unix()}, sign)
 }
 
 // The chef's public key from the main checkout's .git/jstack/owner.pub, which the Keychain key must match.
@@ -123,7 +166,7 @@ func signPushParse(args []string) (signPushArgs, error) {
 			if !ok || path == "" || len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
 				return a, fmt.Errorf("--submodule takes PATH=REMOTE:REF:SHA, not %q", value)
 			}
-			a.request.Submodules = append(a.request.Submodules, signPushSubmodule{path, parts[0], parts[1], parts[2]})
+			a.request.Submodules = append(a.request.Submodules, signPushSubmodule{Path: path, Remote: parts[0], Ref: parts[1], Commit: parts[2]})
 			continue
 		}
 		target, ok := values[key]
