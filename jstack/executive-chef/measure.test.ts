@@ -67,14 +67,14 @@ const records: Records = {
   ],
   commits: [
     { sha: "abc1234aaaa", at: at("10:11"), subject: "AA1's plate", files: ["jstack/a.ts"], removed: [] },
-    { sha: "3333333ffff", at: at("10:20"), subject: "config and a fault", files: ["kitchen.config", "work/faults.tsv"], removed: [] },
+    { sha: "3333333ffff", at: at("10:20"), subject: "config and a fault", files: ["kitchen.config", ".plans/faults.tsv"], removed: [] },
     { sha: "def5678bbbb", at: at("10:31"), subject: "fixtures", files: ["jstack/b.ts", "plans/p.md"], removed: [] },
     { sha: "9876543cccc", at: at("10:33"), subject: "lane base", files: ["prep/x.js"], removed: [] },
     { sha: "1111111dddd", at: at("10:34"), subject: "plans only", files: ["plans/p.md", "work/t.tsv", ".scratch/s.md"], removed: [] },
-    { sha: "4444444gggg", at: at("10:35"), subject: "both sides", files: ["jstack/d.ts", "work/trail/o.tsv"], removed: [] },
+    { sha: "4444444gggg", at: at("10:35"), subject: "both sides", files: ["jstack/d.ts", ".plans/trail/o.tsv"], removed: [] },
     { sha: "2222222eeee", at: at("09:00"), subject: "before the trail", files: ["jstack/c.ts"], removed: [] },
   ],
-  ledgers: ["work/trail", "work/faults.tsv"],
+  ledgers: [".plans/trail", ".plans/faults.tsv"],
 };
 
 const report = measure(records, LATER);
@@ -150,14 +150,14 @@ test("faults count by cause and source; a wave holds those the trail first names
 });
 
 test("parsers read kitchen.config's shared paths, the fault log and git log, and refuse what they can't", () => {
-  assert.deepEqual(kitchenConfig('# k\n[team]\ncook = "x"\n[paths.shared]\ntrail = "work/trail" # rows\nfaults = "work/faults.tsv"\n[budgets]\n').paths.shared, {
-    trail: "work/trail",
-    faults: "work/faults.tsv",
+  assert.deepEqual(kitchenConfig('# k\n[team]\ncook = "x"\n[paths.shared]\ntrail = ".plans/trail" # rows\nfaults = ".plans/faults.tsv"\n[budgets]\n').paths.shared, {
+    trail: ".plans/trail",
+    faults: ".plans/faults.tsv",
   });
-  assert.throws(() => kitchenConfig('[paths.shared]\ntrail = "work/trail\n'), /^Error: kitchen.config line 2: a string that never ends/);
-  assert.throws(() => kitchenConfig('[paths.shared]\ntrail = ["work/trail"]\n'), /^Error: kitchen.config: \[paths.shared\] trail is not a string/);
+  assert.throws(() => kitchenConfig('[paths.shared]\ntrail = ".plans/trail\n'), /^Error: kitchen.config line 2: a string that never ends/);
+  assert.throws(() => kitchenConfig('[paths.shared]\ntrail = [".plans/trail"]\n'), /^Error: kitchen.config: \[paths.shared\] trail is not a string/);
   assert.deepEqual(parseFaults("id\tdate\tsource\tcause\nF1\td\tchef\tc\n", "f"), { faults: [{ id: "F1", source: "chef", cause: "c" }], broken: [] });
-  assert.throws(() => parseFaults("id\tdate\n", "work/faults.tsv"), /work\/faults.tsv: the header has no source column/);
+  assert.throws(() => parseFaults("id\tdate\n", ".plans/faults.tsv"), /\.plans\/faults\.tsv: the header has no source column/);
   assert.deepEqual(parseLog("\x1eaaa\t2026-01-01T10:00:00+10:00\tsubj\n\nM\tplans/a.md\nD\tjstack/b.test.ts\nR100\tjstack/c.ts\tjstack/d.ts\n"), [
     { sha: "aaa", at: Date.parse("2026-01-01T00:00:00Z"), subject: "subj", files: ["plans/a.md", "jstack/b.test.ts", "jstack/d.ts"], removed: ["jstack/b.test.ts"] },
   ]);
@@ -196,8 +196,8 @@ const twoWaves: Records = {
     { id: "F2", source: "chef", cause: "two-on-one-thing" },
     { id: "F3", source: "chef", cause: "check-missed-it" },
   ],
-  commits: [{ sha: "5555555aaaa", at: at("10:41"), subject: "F3 and its fix", files: ["jstack/a.ts", "work/faults.tsv"], removed: [] }],
-  ledgers: ["work/faults.tsv"],
+  commits: [{ sha: "5555555aaaa", at: at("10:41"), subject: "F3 and its fix", files: ["jstack/a.ts", ".plans/faults.tsv"], removed: [] }],
+  ledgers: [".plans/faults.tsv"],
 };
 
 test("MEASURE-1 on a two-wave kitchen each hypothesis's by_wave is that wave's own, H6 falling from 2 to 1", () => {
@@ -365,18 +365,18 @@ function kitchen(faults: string | null = FAULTS) {
   git("commit", "-qm", "the coordinator's fix");
   const sha = git("rev-parse", "--short=7", "HEAD");
 
-  fs.writeFileSync(path.join(SCRATCH, "kitchen.config"), '[paths.shared]\ntrail = "work/trail"\nfaults = "work/faults.tsv"\n');
-  fs.mkdirSync(path.join(SCRATCH, "work/trail"), { recursive: true });
+  fs.writeFileSync(path.join(SCRATCH, "kitchen.config"), '[paths.shared]\ntrail = ".plans/trail"\nfaults = ".plans/faults.tsv"\n');
+  fs.mkdirSync(path.join(SCRATCH, ".plans/trail"), { recursive: true });
   const tsv = [
     ["ts", "phase", "decision", "why", "evidence", "result"],
     ["2026-01-01T10:00:00+00:00", "open", "AA1 cook opened", "wave 1 of the order", "", "waiting"],
     ["2026-01-01T10:20:00+00:00", "integrate", `fix (${sha})`, "", "", "done"],
     ["2026-01-01T10:30:00+00:00", "lane", "AA1 review", "", "F1", "ISSUES"],
   ];
-  fs.writeFileSync(path.join(SCRATCH, "work/trail/order.tsv"), tsv.map((r) => `${r.join("\t")}\n`).join(""));
-  if (faults !== null) fs.writeFileSync(path.join(SCRATCH, "work/faults.tsv"), faults);
+  fs.writeFileSync(path.join(SCRATCH, ".plans/trail/order.tsv"), tsv.map((r) => `${r.join("\t")}\n`).join(""));
+  if (faults !== null) fs.writeFileSync(path.join(SCRATCH, ".plans/faults.tsv"), faults);
   fs.writeFileSync(path.join(SCRATCH, "jstack/y.ts"), "2\n");
-  git("add", "jstack/y.ts", ...(faults === null ? [] : ["work/faults.tsv"]));
+  git("add", "jstack/y.ts", ...(faults === null ? [] : [".plans/faults.tsv"]));
   git("commit", "-qm", "a fault and its fix");
   const logged = git("rev-parse", "--short=7", "HEAD");
   const events = path.join(SCRATCH, "elsewhere/events");
@@ -393,17 +393,17 @@ test("MEASURE-4 a fault row with too few columns is named by file and line, not 
   const { events } = kitchen("id\tdate\tsource\tcause\nF1\t2026-01-01\tchef\tcheck-missed-it\nF2 no tabs\n");
   const json = JSON.parse(runIn(events, "--json"));
   assert.deepEqual(
-    [json.counts.faults, json.broken, runIn(events).includes("\nNot counted: work/faults.tsv:3 has 1 column, not 4.\n")],
-    [1, ["work/faults.tsv:3 has 1 column, not 4"], true],
+    [json.counts.faults, json.broken, runIn(events).includes("\nNot counted: .plans/faults.tsv:3 has 1 column, not 4.\n")],
+    [1, [".plans/faults.tsv:3 has 1 column, not 4"], true],
   );
 });
 
 test("a configured measurement stays on its order when another order starts, unless --order overrides it", () => {
   const { events } = kitchen();
-  fs.copyFileSync(path.join(SCRATCH, "work/trail/order.tsv"), path.join(SCRATCH, "work/trail/next.tsv"));
+  fs.copyFileSync(path.join(SCRATCH, ".plans/trail/order.tsv"), path.join(SCRATCH, ".plans/trail/next.tsv"));
   fs.appendFileSync(path.join(SCRATCH, "kitchen.config"), '\n[display]\nmeasure_order = "order"\n');
-  assert.equal(JSON.parse(runIn(events, "--json")).source, "work/trail/order.tsv");
-  assert.equal(JSON.parse(runIn(events, "--json", "--order", "next")).source, "work/trail/next.tsv");
+  assert.equal(JSON.parse(runIn(events, "--json")).source, ".plans/trail/order.tsv");
+  assert.equal(JSON.parse(runIn(events, "--json", "--order", "next")).source, ".plans/trail/next.tsv");
 });
 
 test("MEASURE-5 a kitchen with no fault log reports H2, H5 and H6 as 0 and says no faults are logged", () => {
@@ -416,8 +416,8 @@ test("MEASURE-5 a kitchen with no fault log reports H2, H5 and H6 as 0 and says 
 test("MEASURE-1 --json reports all six hypotheses, each with its number and the records it read", () => {
   const { events } = kitchen();
   const out = JSON.parse(execFileSync(process.execPath, [SCRIPT, "--json", "--events", events], { cwd: SCRATCH, encoding: "utf8" }));
-  const trail = "trail 3 work/trail/order.tsv";
-  const faults = "faults 3 work/faults.tsv";
+  const trail = "trail 3 .plans/trail/order.tsv";
+  const faults = "faults 3 .plans/faults.tsv";
   const evs = "events 1 elsewhere/events";
   assert.deepEqual(
     out.hypotheses.map((h: { id: string; number: number | null; text: string; read: { record: string; count: number; from: string }[] }) => [
@@ -448,7 +448,7 @@ test("MEASURE-1 --json reports all six hypotheses, each with its number and the 
 test("the CLI measures a kitchen from its files, events (relative or absolute) and git", () => {
   const { sha, logged, events } = kitchen();
   const out = JSON.parse(execFileSync(process.execPath, [SCRIPT, "--json", "--events", events], { cwd: SCRATCH, encoding: "utf8" }));
-  assert.equal(out.source, "work/trail/order.tsv");
+  assert.equal(out.source, ".plans/trail/order.tsv");
   assert.deepEqual(out.metrics.lane_escapes, { escapes: 1, plates: 1, escaped: ["AA1"], unlaned: [], no_event: [], unnamed: 0 });
   assert.deepEqual(out.metrics.wake_minutes, { median: 15, max: 15, answered: 1, unanswered: [] });
   // The second commit is named by no row; it writes the fault log, which only the coordinator writes.

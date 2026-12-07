@@ -46,20 +46,20 @@ test("the trail row says landed, the commits and the test result, and an issue m
 });
 
 test("--keep-open leaves the window and the station", () => {
-  const kept = steps("KX1", { keepOpen: true, noRebuild: false }, "jstack/test.sh", "work/trail/o.tsv", null);
+  const kept = steps("KX1", { keepOpen: true, noRebuild: false }, "jstack/test.sh", ".plans/trail/o.tsv", null);
   assert.match(kept[5], /^close +skipped/);
   assert.match(kept[6], /^done +skipped/);
-  assert.doesNotMatch(steps("KX1", { keepOpen: false, noRebuild: false }, "jstack/test.sh", "work/trail/o.tsv", null)[6], /skipped/);
+  assert.doesNotMatch(steps("KX1", { keepOpen: false, noRebuild: false }, "jstack/test.sh", ".plans/trail/o.tsv", null)[6], /skipped/);
 });
 
 test("a passed suite holds across main's records, but not across code, .omp or the slice's own files", () => {
   const slice = ["jstack/cli/jstack.ts", "work/handover/x.md"];
-  assert.deepEqual(staleBy(["work/trail/o.tsv", "plans/p.md", ".plans/a/cards/A-1.md"], slice), []);
-  assert.deepEqual(staleBy(["work/trail/o.tsv", "jstack/test.sh", ".omp/cook.yml", "work/handover/x.md", "workshop.md"], slice), ["jstack/test.sh", ".omp/cook.yml", "work/handover/x.md", "workshop.md"]);
+  assert.deepEqual(staleBy([".plans/trail/o.tsv", "plans/p.md", ".plans/a/cards/A-1.md"], slice), []);
+  assert.deepEqual(staleBy([".plans/trail/o.tsv", "jstack/test.sh", ".omp/cook.yml", "work/handover/x.md", "workshop.md"], slice), ["jstack/test.sh", ".omp/cook.yml", "work/handover/x.md", "workshop.md"]);
 });
 
 test("the display's rebuild is kitchen.config's [display] rebuild, and none is named when it has none", () => {
-  const config = '[paths.shared]\ntrail = "work/trail"\n\n[display] # the chef\'s\nrebuild = "cd ~/d && bin/dash start"\n[budgets]\nx = []\n';
+  const config = '[paths.shared]\ntrail = ".plans/trail"\n\n[display] # the chef\'s\nrebuild = "cd ~/d && bin/dash start"\n[budgets]\nx = []\n';
   assert.equal(kitchenConfig(config).display.rebuild, "cd ~/d && bin/dash start");
   assert.equal(kitchenConfig('[team]\ncook = "omp"\n').display.rebuild, undefined);
   assert.match(steps("KX1", { keepOpen: false, noRebuild: false }, "t", "o.tsv", "cd ~/d && bin/dash start")[4], /^rebuild if the landing changes .*dashboard\/: cd ~\/d/);
@@ -83,11 +83,11 @@ test("INTEGRATE-6 a kitchen with no [tests] command is refused before anything m
   assert.match(steps("KX1", { keepOpen: false, noRebuild: false }, null, "o.tsv", null)[1], /^test +none: kitchen\.config has no \[tests\] command/);
   const { root, head, git } = repo();
   try {
-    fs.writeFileSync(path.join(root, "kitchen.config"), '[paths.shared]\ntrail = "work/trail"\n\n[team]\ncook = "omp"\n');
+    fs.writeFileSync(path.join(root, "kitchen.config"), '[paths.shared]\ntrail = ".plans/trail"\n\n[team]\ncook = "omp"\n');
     const station = (verb: string): Envelope => ({ verb, exit: 0, ok: true, data: { stations: [{ slice: "A", path: ".stations/A", head, branch: "slice/A" }] } as never, errors: [], sources: [] });
     const ran: string[] = [];
     const sh = { test: () => (ran.push("test"), { status: 0, output: "" }), rebuild: () => (ran.push("rebuild"), { status: 0, output: "" }), tidy: () => void ran.push("tidy") };
-    const r = integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: false, trail: "work/trail/o.tsv", cwd: root }, station, () => {}, sh);
+    const r = integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: false, trail: ".plans/trail/o.tsv", cwd: root }, station, () => {}, sh);
     assert.equal(r.exit, 2);
     assert.equal(r.errors[0].code, "no-tests");
     assert.equal(r.errors[0].message, NO_TESTS);
@@ -114,21 +114,21 @@ test("INTEGRATE-6 the tests run on a clean copy of the head, not the root's work
 });
 
 test("INTEGRATE-3 records kitchen.config's [paths] private names are kept local, even when .gitignore misses them", () => {
-  // A kitchen owner who lists work/ private but forgets .gitignore: the pre-push gate would refuse a records commit.
+  // A kitchen owner who lists work/ and .plans/ private but forgets .gitignore: the pre-push gate would refuse a records commit.
   const { root, head, git } = repo();
   const origin = `${root}.git`;
   try {
     spawnSync("git", ["init", "-q", "--bare", origin]);
     git("remote", "add", "origin", origin);
     git("branch", "slice/A");
-    fs.writeFileSync(path.join(root, "kitchen.config"), '[tests]\ncommand = "true"\n\n[paths]\nprivate = ["work/"]\n');
+    fs.writeFileSync(path.join(root, "kitchen.config"), '[tests]\ncommand = "true"\n\n[paths]\nprivate = ["work/", ".plans/"]\n');
     fs.mkdirSync(path.join(root, ORDERS), { recursive: true });
     fs.writeFileSync(path.join(root, ORDERS, "A.md"), "the brief\n");
     const data = (verb: string) => (verb === "list" ? { stations: [{ slice: "A", path: ".", head, branch: "slice/A" }] } : { from: head, to: head, commits: 0 });
     const station = (verb: string): Envelope => ({ verb, exit: 0, ok: true, data: data(verb) as never, errors: [], sources: [] });
     const sh = { test: () => ({ status: 0, output: "" }), rebuild: () => ({ status: 0, output: "" }), tidy: () => {} };
-    const r = integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: false, trail: "work/trail/o.tsv", cwd: root }, station, () => {}, sh);
-    assert.deepEqual([r.exit, r.data!.records, r.data!.local, git("rev-parse", "main")], [0, [], [ORDERS, "work/trail/o.tsv"], head]);
+    const r = integrate({ slice: "A", keepOpen: true, dryRun: false, noRebuild: false, trail: ".plans/trail/o.tsv", cwd: root }, station, () => {}, sh);
+    assert.deepEqual([r.exit, r.data!.records, r.data!.local, git("rev-parse", "main")], [0, [], [ORDERS, ".plans/trail/o.tsv"], head]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(origin, { recursive: true, force: true });
@@ -200,7 +200,7 @@ log: []
     save(rel, `${state} ${at}\nBy: ${by}\nCommand: inspect the candidate\n`);
   const said: string[] = [];
   const land = (advance?: () => void, beforeLand?: () => void) =>
-    integrate({ slice: "A", cwd: root, keepOpen: true, dryRun: false, noRebuild: true, trail: "work/trail/o.tsv" }, stationVerb, (s) => {
+    integrate({ slice: "A", cwd: root, keepOpen: true, dryRun: false, noRebuild: true, trail: ".plans/trail/o.tsv" }, stationVerb, (s) => {
       said.push(s);
       if (s.startsWith("land ")) beforeLand?.();
     }, {
@@ -256,7 +256,7 @@ test("LAND-EVIDENCE-2 missing, self-authored and inconclusive reviews hold main 
   refused(/says BLOCKED/);
   c.verdict("ISSUES");
   refused(/says ISSUES/);
-  const rows = readRows(path.join(c.root, "work/trail/o.tsv"));
+  const rows = readRows(path.join(c.root, ".plans/trail/o.tsv"));
   assert.deepEqual(rows.slice(-2).map(({ phase, result, slice }) => [phase, result, slice]), [["lane", "BLOCKED", "A"], ["lane", "ISSUES", "A"]]);
   assert.match(rows.at(-1)!.evidence, new RegExp(`${c.head}.*inspect the candidate`));
 
@@ -327,7 +327,7 @@ test("LAND-EVIDENCE-4 the card command and suite pass on the clean candidate, an
   assert.equal(r.data?.tasted, true);
   assert.equal(c.git("show", "main:a.txt"), "candidate");
   assert.deepEqual(c.said.filter((line) => line.startsWith("PASS ")), ["PASS card", "PASS suite"]);
-  const rows = readRows(path.join(c.root, "work/trail/o.tsv"));
+  const rows = readRows(path.join(c.root, ".plans/trail/o.tsv"));
   assert.deepEqual(rows.map(({ phase, result, slice }) => [phase, result, slice]), [["lane", "PASS", "A"], ["integrate", "done", "A"]]);
 });
 

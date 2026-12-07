@@ -275,13 +275,13 @@ test("GATE-10 the gate copies the commit into a folder Spotlight never indexes",
 });
 
 /** A bare remote, inside .git so it is never in the tree, holding main as it is now; and a kitchen.config, never
- *  committed, that keeps work/ and itself private. Commits made here skip the commit gates: only the push is tested. */
+ *  committed, that keeps .plans/, work/ and itself private. Commits made here skip the commit gates: only the push is tested. */
 function remote(): string {
   const bare = path.join(k, ".git", "remote.git");
   spawnSync("git", ["init", "-q", "--bare", bare]);
   git("remote", "add", "origin", bare);
   git("push", "-q", "--no-verify", "origin", "main");
-  fs.writeFileSync(path.join(k, "kitchen.config"), '[paths.shared]\ntrail = "work/trail"\n\n[paths]\nprivate = ["work/", "kitchen.config"]\n');
+  fs.writeFileSync(path.join(k, "kitchen.config"), '[paths.shared]\ntrail = ".plans/trail"\n\n[paths]\nprivate = [".plans/", "work/", "kitchen.config"]\n');
   fs.appendFileSync(path.join(k, ".git/info/exclude"), "kitchen.config\n");
   return bare;
 }
@@ -295,8 +295,8 @@ const remoteMain = (bare: string) => spawnSync("git", ["-C", bare, "rev-parse", 
 test("GATE-11 a push that adds a private path is refused, naming the path and the commit", () => {
   const bare = remote();
   const before = remoteMain(bare);
-  fs.mkdirSync(path.join(k, "work/trail"), { recursive: true });
-  fs.writeFileSync(path.join(k, "work/trail/o.tsv"), "a row\n");
+  fs.mkdirSync(path.join(k, ".plans/trail"), { recursive: true });
+  fs.writeFileSync(path.join(k, ".plans/trail/o.tsv"), "a row\n");
   fs.writeFileSync(path.join(k, "notes.md"), "public\n");
   commitAll("the trail");
   const trail = short();
@@ -310,7 +310,7 @@ test("GATE-11 a push that adds a private path is refused, naming the path and th
   const r = git("push", "origin", "main");
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /Push refused by jstack's pre-push gate/);
-  assert.match(r.stderr, new RegExp(`work/trail/o\\.tsv, added by ${trail} the trail`));
+  assert.match(r.stderr, new RegExp(`\\.plans/trail/o\\.tsv, added by ${trail} the trail`));
   assert.match(r.stderr, new RegExp(`kitchen\\.config, added by ${config} the config`));
   assert.doesNotMatch(r.stderr, /notes\.md|workshop/);
   assert.equal(remoteMain(bare), before);
@@ -337,7 +337,7 @@ test("GATE-11 a push that deletes a private path or touches none goes through", 
 
 test("GATE-11 a push from a station or worktree is checked against the main checkout's kitchen.config", () => {
   // The worktree's own kitchen.config is tracked and older: it predates [paths] private.
-  fs.writeFileSync(path.join(k, "kitchen.config"), '[paths.shared]\ntrail = "work/trail"\n');
+  fs.writeFileSync(path.join(k, "kitchen.config"), '[paths.shared]\ntrail = ".plans/trail"\n');
   commitAll("the old config");
   const bare = remote();
   const before = remoteMain(bare);

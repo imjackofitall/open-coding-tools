@@ -143,8 +143,8 @@ function kitchen(t: TestContext) {
   };
   // .plans, work, .scratch and kitchen.config are git-ignored here, as in this kitchen: none of them is committed.
   write(".plans/loop/README.md", "---\ntitle: Loop\nprefix: LP\nstatus: active\n---\n");
-  write("kitchen.config", `[paths.shared]\ntrail = "work/trail"\ntodos = "work/todos"\n\n[tests]\ncommand = "${CHECK}"\n\n[team]\ncook = "omp"\n`);
-  write("work/trail/loop.tsv", "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n");
+  write("kitchen.config", `[paths.shared]\ntrail = ".plans/trail"\ntodos = "work/todos"\n\n[tests]\ncommand = "${CHECK}"\n\n[team]\ncook = "omp"\n`);
+  write(".plans/trail/loop.tsv", "ts\tphase\tdecision\twhy\tevidence\tresult\tslice\n");
   write(".scratch/brief.md", `Owns: ${ANSWER}\nReader: the loop test\nChef: "answer cooked"\n`);
   write(SLICE_CHECK, `if (await Bun.file(${JSON.stringify(ANSWER)}).text() !== "cooked\\n") process.exit(1);\n`);
   const launcher = path.join(home, "Library/Application Support/jstack/bin/jstack");
@@ -234,7 +234,7 @@ test("OCT-E2E-1 a Ready card goes through cook, pass, review, land and verify to
   assert.equal(K.git(K.remote, "rev-parse", "main"), sliceHead, "main is pushed to the remote at the cook's commit");
   assert.ok(!fs.existsSync(station), "the station is removed");
   assert.doesNotMatch(K.canvas(), /\[terminal\]/, "the cook's window is closed");
-  assert.match(fs.readFileSync(path.join(K.k, "work/trail/loop.tsv"), "utf8"), new RegExp(`\\tintegrate\\tlanded\\t.*\\tdone\\t${SLICE}\\n$`));
+  assert.match(fs.readFileSync(path.join(K.k, ".plans/trail/loop.tsv"), "utf8"), new RegExp(`\\tintegrate\\tlanded\\t.*\\tdone\\t${SLICE}\\n$`));
 
   const verified = K.jstack("card", "verify", K.card, "--agent", "taster-1");
   assert.equal(verified.exit, 0, JSON.stringify(verified.errors));
