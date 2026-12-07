@@ -44,6 +44,14 @@ func TestMain(m *testing.M) {
 		}
 	case "__project-display":
 		err = startInstalledProjectDisplay(host, os.Args[2:])
+	case "__project-chef":
+		var input []byte
+		if input, err = io.ReadAll(io.LimitReader(os.Stdin, projectChefInput)); err == nil {
+			ctx, done := context.WithTimeout(context.Background(), projectChefTimeout)
+			reply, chefErr := execProjectChef(ctx, host, os.Args[2], input)
+			done()
+			os.Exit(writeProjectChef(os.Stdout, reply, chefErr))
+		}
 	case "__project-destination":
 		err = classifyInstalledProject(host, os.Args[2], os.Stdout)
 	default:

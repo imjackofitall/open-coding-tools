@@ -303,17 +303,28 @@ fn executive_chef(rest: &[String]) -> Result<i32> {
         Ok(root) => root,
         Err(refused) => return refuse(&refused),
     };
+    let home = home_dir()?;
     if validate {
-        let report = chef::report(&root)?;
+        let report = match chef::report(&root, &home) {
+            Ok(report) => report,
+            Err(error) => {
+                return error
+                    .downcast::<chef::Refused>()
+                    .map_or_else(Err, |r| refuse(&r));
+            }
+        };
         print!("{}", chef::describe(&report));
         return Ok(if report.problems.is_empty() { 0 } else { 2 });
     }
-    let kitchen = match chef::open(root) {
+    let kitchen = match chef::open(root, &home) {
         Ok(kitchen) => kitchen,
-        Err(error) => return error.downcast::<chef::Refused>().map_or_else(Err, |r| refuse(&r)),
+        Err(error) => {
+            return error
+                .downcast::<chef::Refused>()
+                .map_or_else(Err, |r| refuse(&r));
+        }
     };
     tty(false)?;
-    let home = home_dir()?;
     let screen = ui::Config {
         path: display_path(&kitchen.root, &home),
         access: "Executive chef".into(),
@@ -321,9 +332,7 @@ fn executive_chef(rest: &[String]) -> Result<i32> {
         card: None,
         kitchen: Some(ui::Kitchen {
             name: kitchen.name.clone(),
-            on: kitchen.status.on,
-            working: kitchen.status.cooks.working,
-            parked: kitchen.status.cooks.parked,
+            working: kitchen.status.working,
         }),
     };
     let workspace = Some(kitchen.root.clone());

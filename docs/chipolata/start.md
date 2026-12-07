@@ -52,7 +52,7 @@ To upgrade, close Chipolata and run the installer again with `--upgrade` and the
 
 ## Run the executive chef
 
-Chiperus is Chipolata in its executive chef mode. It looks after one kitchen, and starts only at the root of that kitchen's main checkout, with an approved checkout grant and a cook limit and park time under `[team]` in `kitchen.config`. Bun 1.4.5 must be on your `PATH`: every write goes through the kitchen's jstack.
+Chiperus is Chipolata in its executive chef mode. It looks after one kitchen, and starts only at the root of that kitchen's main checkout, with an approved checkout grant and a cook limit and park time under `[team]` in `kitchen.config`. The kitchen must be installed with `jstack init`: every read and write goes through your installed jstack, never a copy in the checkout or on your `PATH`.
 
 ```sh
 "$HOME/.chipolata/bin/chipolata" --executive-chef --validate-config
@@ -61,4 +61,4 @@ Chiperus is Chipolata in its executive chef mode. It looks after one kitchen, an
 
 The first line reports the kitchen, its grant, paths, cook limit and park time, and names anything missing, without opening a pane or signing in. The second opens the pane. If the checkout isn't approved, or another executive chef already runs for the kitchen, it exits 2 with the reason and the next step.
 
-The header says whether the kitchen is on, and the status strip shows how many cooks are working and parked. Chiperus reads the checkout, runs commands in a confined shell with no network, records each decision in the kitchen's trail before and after it acts, asks you questions in a card you answer with a number or your own words, and pushes to your phone only for a question or a card done or blocked. It doesn't open cooks yet.
+The header says the kitchen is on, and the status strip shows how many cooks are working and that none are parked. Until jstack can switch a kitchen off or park cooks, both are marked as not yet there. The counts refresh every 10 seconds while the pane is open. Chiperus reads the checkout, runs commands in a confined shell with no network, records each decision in the kitchen's trail before and after it acts, asks you questions in a card you answer with a number or your own words, and pushes to your phone only for a question or a card done or blocked. A push that Nodeterm hasn't taken is sent again on the next refresh. While a question waits, `/status`, `/help`, `/grant`, `/todo` and `/quit` still work. A report always shows pictures first, then what landed, what is unverified and what waits on you. It doesn't open cooks yet.

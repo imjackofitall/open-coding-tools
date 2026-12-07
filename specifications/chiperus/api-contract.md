@@ -95,7 +95,7 @@ Any kind can also end `interrupted`. jstack reports `interrupted` only after it 
 story: As the chef, I want the model's requests checked before anything runs, so that a malformed or repeated call can never do half a job or a job twice.
 items:
   - { id: R-CAPI-3, when: "a tool call has a missing or unknown field", then: "the call is refused and nothing runs", test: a_tool_call_with_a_missing_or_unknown_field_is_refused_and_nothing_runs }
-  - { id: R-CAPI-5, when: "a tool call repeats an operation ID that already ran", then: "jstack returns the first result and changes nothing", test: "R-CAPI-5 R-JSTK-10 a repeated operation returns the first reply and writes no second row" }
+  - { id: R-CAPI-5, when: "a tool call repeats an operation ID that already ran", then: "jstack returns the first result and changes nothing", test: "R-CAPI-5 a repeated operation returns the first reply and writes no second row" }
   - { id: R-CAPI-6, when: "a landing stops after touching refs, the index or the worktree", then: "no other landing on those refs runs until jstack has reconciled it, and it is reported interrupted only if nothing changed", status: planned }
 ```
 
@@ -197,7 +197,7 @@ Only `ask_chef`, including a sign-off, and `tell_chef` with `done` or `blocked` 
 ```requirements
 story: As the chef, I want my phone to buzz when I'm needed and only then, so that a buzz always means something and never goes missing.
 items:
-  - { id: R-CAPI-4, when: "Chiperus asks the chef something or tells them work is done or blocked", then: "a push with that record's delivery ID reaches the chef, after a restart too, and no other action sends one", test: "R-CAPI-4 each notification reaches the pane host with its delivery ID, again after a restart, and nothing else pushes" }
+  - { id: R-CAPI-4, when: "Chiperus asks the chef something or tells them work is done or blocked", then: "a push with that record's delivery ID reaches the chef, after a restart too, and no other action sends one", test: "R-CAPI-4 each notification goes to the pane host with its delivery ID, counts as sent only on its acknowledgement, and goes again after a restart" }
 ```
 
 ## Still to ==decide==

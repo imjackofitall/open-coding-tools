@@ -10,6 +10,7 @@ import { OWNER_HEADER } from "../dashboard/core/writes.ts";
 import { admitManaged, managedProject } from "../executive-chef/spec-card-admission.ts";
 import { legacyLandingRefusal, managedDestinationStatus } from "./legacy-destination.ts";
 import { planManagedPublication, proveManagedPublication } from "../executive-chef/spec-card-publish.ts";
+import { kitchenReport, push, Refused, trailScope } from "../executive-chef/chiperus.ts";
 
 type Checkout = { code: string; issuer: string };
 type Routes = { selected: Checkout; installed: Checkout[] };
@@ -93,6 +94,25 @@ function serve(registration: string, project: string, port: string, launcher: st
   server.listen(Number(port), "127.0.0.1", () => console.log(JSON.stringify(server.address())));
 }
 
+/** Chiperus's reads for the broker's __project-chef routes: one JSON answer, or a refusal with its next step. */
+async function chef(verb: string, raw: string, sessions?: string) {
+  const routes: Routes = JSON.parse(raw);
+  const code = routes.selected.code;
+  const bind = (project: string) => installedBinding(project, routes);
+  try {
+    const answer = verb === "chef-kitchen" ? kitchenReport(code, bind)
+      : verb === "chef-trail" ? trailScope(code, bind)
+      : verb === "chef-push" && sessions ? await push(code, sessions)
+      : null;
+    if (!answer) throw new Error("Missing installed chef state");
+    console.log(JSON.stringify(answer));
+  } catch (e) {
+    if (!(e instanceof Refused)) throw e;
+    console.log(JSON.stringify({ status: "refused", code: e.code, reason: e.message, next: e.next }));
+    process.exitCode = 3;
+  }
+}
+
 const [verb, ...args] = process.argv.slice(2);
 try {
   if (verb === "read" && args.length === 2) read(args[0]!, args[1]!);
@@ -105,12 +125,13 @@ try {
   else if (verb === "publish-input" && args.length === 0) console.log(JSON.stringify(readJSON(65536)));
   else if (verb === "publish-admit" || verb === "publish-plan" || verb === "publish-prove") {
     await publication(verb, args[0]!, args[1]!, args[2], args[3]);
-  } else if (verb === "orders-yaml" && args.length === 0) {
+  } else if (verb?.startsWith("chef-") && (args.length === 1 || args.length === 2)) await chef(verb, args[0]!, args[1]);
+  else if (verb === "orders-yaml" && args.length === 0) {
     try { console.log(JSON.stringify({ value: parseYaml(readJSON(128 << 10)) })); }
     catch (error) { console.log(JSON.stringify({ error: error instanceof Error ? error.message : "Invalid front matter" })); }
   } else if (verb === "serve" && args.length === 4) serve(args[0]!, args[1]!, args[2]!, args[3]!);
   else throw new Error("use the installed project launcher");
 } catch (error) {
-  console.error(verb?.startsWith("publish-") && error instanceof Error ? error.message : "jstack project read: owner approval or installed project routing could not be verified");
+  console.error(/^(publish|chef)-/.test(verb ?? "") && error instanceof Error ? error.message : "jstack project read: owner approval or installed project routing could not be verified");
   process.exitCode = 3;
 }

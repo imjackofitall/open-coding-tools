@@ -178,6 +178,7 @@ impl Journal {
         Ok(journal)
     }
 
+    #[cfg(test)]
     pub(crate) fn directory(&self) -> &Path {
         &self.directory
     }

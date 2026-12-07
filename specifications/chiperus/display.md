@@ -33,7 +33,7 @@ author:
 ```requirements
 story: As the chef, I want to see at a glance whether my kitchen is moving, so that I only read on when something needs me.
 items:
-  - { id: R-CDISP-1, when: "the pane is open", then: "the header says whether the kitchen is on or off, and the status strip shows how many cooks are working and how many are parked", test: the_pane_says_whether_the_kitchen_is_on_and_how_many_cooks_work_and_are_parked }
+  - { id: R-CDISP-1, when: "the pane is open", then: "the header says whether the kitchen is on or off, and the status strip shows how many cooks are working and how many are parked", test: the_pane_says_the_kitchen_is_on_and_none_parked_as_level_1_defaults_and_counts_working_cooks }
 ```
 
 ## A ==question==
@@ -53,7 +53,7 @@ When work is done or blocked, Chiperus reports in this order: pictures first, th
 ```requirements
 story: As the chef, I want reports that start with what I can see, so that I know what changed without reading a log.
 items:
-  - { id: R-CDISP-3, when: "Chiperus reports finished or blocked work", then: "the report lists pictures, then what landed, then what is unverified, then what waits on the chef", test: a_report_lists_pictures_landed_unverified_then_what_waits_on_the_chef }
+  - { id: R-CDISP-3, when: "Chiperus reports finished or blocked work", then: "the report lists pictures, then what landed, then what is unverified, then what waits on the chef", test: a_report_is_shown_pictures_landed_unverified_then_what_waits_on_the_chef_whatever_order_it_was_written_in }
 ```
 
 ## ==Commands==

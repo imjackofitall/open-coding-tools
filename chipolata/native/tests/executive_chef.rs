@@ -1,12 +1,22 @@
-//! Chiperus's launch, through the real binary with no terminal: every refusal must come before a pane opens or a
-//! model connects, so none of these runs reaches the terminal check, writes a session journal or starts Codex.
+//! Chiperus's launch, through the real binary. Every refusal must come before a pane opens or a model connects, so
+//! the refusal tests never reach the terminal check, write a session journal or start Codex. The owner's installed
+//! jstack is a stand-in at its installed path; jstack's own tests (jstack/cli/chef.test.ts) cover the real broker.
 
 use std::{
     fs,
-    os::fd::AsRawFd,
+    io::{Read, Write},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::fs::PermissionsExt,
+    },
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
 };
 
 struct Dir(PathBuf);
@@ -29,15 +39,33 @@ fn dir() -> Dir {
 const CONFIG: &str =
     "[paths.shared]\ntrail = \".plans/trail\"\n\n[team]\ncook_limit = 2\npark_minutes = 10\n";
 
-/// A kitchen's main checkout: a .git folder and kitchen.config, with this repository's jstack as its copy.
-fn kitchen(root: &Path) {
+/// The installed jstack's kitchen route as a stand-in: it logs each route, and refuses with no-grant while
+/// $HOME/no-grant exists.
+const BROKER: &str = r#"#!/bin/sh
+cat > /dev/null
+printf '%s\n' "$2" >> "$HOME/routes.log"
+case "$2" in
+kitchen) problems='[]'
+  [ -f "$HOME/no-grant" ] && problems='[{"code":"no-grant","reason":"This checkout has no approved checkout grant","next":"Ask the chef to sign this checkout grant."}]'
+  printf '{"kitchen":"pilot","checkout":"/k","grant":"approved","plans":null,"trail":null,"on":true,"cookLimit":2,"parkMinutes":10,"cookModel":null,"cooks":{"working":0,"parked":0},"defaults":[],"problems":%s}\n' "$problems" ;;
+push) echo '{"sent":[],"waiting":[]}' ;;
+esac
+"#;
+
+/// A home with the stand-in installed jstack, and a kitchen's main checkout: a .git folder and kitchen.config.
+fn setup(d: &Dir) -> (PathBuf, PathBuf) {
+    let home = d.0.join("home");
+    let program = home.join("Library/Application Support/jstack/bin/jstack");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::write(&program, BROKER).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    let root = d.0.join("kitchen");
     fs::create_dir_all(root.join(".git")).unwrap();
     fs::write(root.join("kitchen.config"), CONFIG).unwrap();
-    let jstack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../jstack");
-    std::os::unix::fs::symlink(jstack.canonicalize().unwrap(), root.join("jstack")).unwrap();
+    (home, root)
 }
 
-fn chiperus(cwd: &Path, home: &Path) -> Output {
+fn chiperus(cwd: &Path, home: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_chipolata"));
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("NODETERM_") {
@@ -47,10 +75,11 @@ fn chiperus(cwd: &Path, home: &Path) -> Output {
     command
         .arg("--executive-chef")
         .current_dir(cwd)
-        .env("HOME", home)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap()
+        .env("HOME", home);
+    command
+}
+fn run(cwd: &Path, home: &Path) -> Output {
+    chiperus(cwd, home).stdin(Stdio::null()).output().unwrap()
 }
 
 fn refused(out: &Output, code: &str) {
@@ -66,44 +95,95 @@ fn refused(out: &Output, code: &str) {
         "it reached the pane: {stderr}"
     );
 }
+fn routes(home: &Path) -> String {
+    fs::read_to_string(home.join("routes.log")).unwrap_or_default()
+}
 
 #[test]
 fn starting_outside_an_approved_kitchen_exits_2_with_the_reason_and_next_step_before_any_model() {
     let d = dir();
-    let home = d.0.join("home");
-    fs::create_dir(&home).unwrap();
+    let (home, root) = setup(&d);
 
     let plain = d.0.join("plain");
     fs::create_dir(&plain).unwrap();
     fs::write(plain.join("kitchen.config"), CONFIG).unwrap();
-    refused(&chiperus(&plain, &home), "not-a-kitchen");
+    refused(&run(&plain, &home), "not-a-kitchen");
 
     // A station's .git is a file: Chiperus runs only at the main checkout's root.
     let station = d.0.join("station");
     fs::create_dir(&station).unwrap();
     fs::write(station.join(".git"), "gitdir: elsewhere\n").unwrap();
     fs::write(station.join("kitchen.config"), CONFIG).unwrap();
-    refused(&chiperus(&station, &home), "not-a-kitchen");
+    refused(&run(&station, &home), "not-a-kitchen");
+    assert_eq!(
+        routes(&home),
+        "",
+        "jstack was asked before the root was checked"
+    );
 
-    let ungranted = d.0.join("kitchen");
-    kitchen(&ungranted);
-    let out = chiperus(&ungranted, &home);
+    fs::write(home.join("no-grant"), "").unwrap();
+    let out = run(&root, &home);
     refused(&out, "no-grant");
     assert!(String::from_utf8_lossy(&out.stderr).contains("no approved checkout grant"));
 
-    // Bun may keep its transpiler cache in the home folder; Chipolata starts no session and no model sign-in.
+    let bare = d.0.join("bare-home");
+    fs::create_dir(&bare).unwrap();
+    refused(&run(&root, &bare), "no-jstack");
+
     for state in [".chipolata-sessions", ".chipolata-codex", ".codex"] {
         assert!(!home.join(state).exists(), "{state} was written");
     }
 }
 
 #[test]
+fn the_kitchen_checkout_and_path_never_choose_what_answers_for_jstack() {
+    let d = dir();
+    let (home, root) = setup(&d);
+    let marker = d.0.join("ran");
+    // The old bridge ran the checkout's own chiperus.ts with whatever bun came first on PATH. Neither may run now.
+    let script = format!(
+        "require('fs').writeFileSync({:?}, 'checkout');\n",
+        marker.display().to_string()
+    );
+    for copy in ["jstack", "kitchen"] {
+        let routes = root.join(copy).join("executive-chef");
+        fs::create_dir_all(&routes).unwrap();
+        fs::write(routes.join("chiperus.ts"), &script).unwrap();
+    }
+    let path = d.0.join("path");
+    fs::create_dir(&path).unwrap();
+    for name in ["bun", "jstack"] {
+        fs::write(
+            path.join(name),
+            format!(
+                "#!/bin/sh\necho path > {:?}\n",
+                marker.display().to_string()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(path.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let out = chiperus(&root, &home)
+        .arg("--validate-config")
+        .env("PATH", format!("{}:/usr/bin:/bin", path.display()))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Kitchen: pilot"));
+    assert_eq!(routes(&home), "kitchen\n");
+    assert!(!marker.exists(), "something in the checkout or on PATH ran");
+}
+
+#[test]
 fn a_second_executive_chef_for_a_running_kitchen_is_refused_and_the_first_is_untouched() {
     let d = dir();
-    let home = d.0.join("home");
-    fs::create_dir(&home).unwrap();
-    let root = d.0.join("kitchen");
-    kitchen(&root);
+    let (home, root) = setup(&d);
     // The first executive chef holds the kitchen's lock for as long as it runs.
     fs::create_dir_all(root.join(".git/jstack")).unwrap();
     let lock = root.join(".git/jstack/chiperus.lock");
@@ -118,7 +198,7 @@ fn a_second_executive_chef_for_a_running_kitchen_is_refused_and_the_first_is_unt
         .map(|e| e.unwrap().file_name())
         .collect();
 
-    refused(&chiperus(&root, &home), "kitchen-busy");
+    refused(&run(&root, &home), "kitchen-busy");
 
     let probe = fs::File::open(&lock).unwrap();
     assert_ne!(
@@ -132,5 +212,98 @@ fn a_second_executive_chef_for_a_running_kitchen_is_refused_and_the_first_is_unt
         .collect();
     assert_eq!(after, before);
     assert_eq!(fs::read(&lock).unwrap(), b"");
+    assert_eq!(routes(&home), "", "a refused second chef asked jstack");
     assert!(!home.join(".chipolata-sessions").exists());
+}
+
+#[test]
+fn the_kitchen_lock_is_held_from_a_real_launch_until_quit_and_then_free() {
+    let d = dir();
+    let (home, root) = setup(&d);
+    // The first executive chef runs in a real 40 by 120 terminal, so it opens its pane.
+    let (mut master, mut slave) = (0, 0);
+    let size = libc::winsize {
+        ws_row: 40,
+        ws_col: 120,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    let opened = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &size as *const _ as *mut _,
+        )
+    };
+    assert_eq!(opened, 0);
+    let mut terminal = unsafe { fs::File::from_raw_fd(master) };
+    let slave = unsafe { OwnedFd::from_raw_fd(slave) };
+    let mut command = Command::new(env!("CARGO_BIN_EXE_chipolata"));
+    command
+        .arg("--executive-chef")
+        .current_dir(&root)
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("TERM", "xterm-ghostty")
+        .stdin(Stdio::from(slave.try_clone().unwrap()))
+        .stdout(Stdio::from(slave.try_clone().unwrap()))
+        .stderr(Stdio::from(slave));
+    // As a terminal would: a session of its own, with the terminal as its controlling terminal.
+    unsafe {
+        std::os::unix::process::CommandExt::pre_exec(&mut command, || {
+            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut first = command.spawn().unwrap();
+    let mut screen = terminal.try_clone().unwrap();
+    let (seen, shown) = mpsc::channel();
+    thread::spawn(move || {
+        let mut buf = [0; 4096];
+        while let Ok(n @ 1..) = screen.read(&mut buf) {
+            if seen
+                .send(String::from_utf8_lossy(&buf[..n]).into_owned())
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    let mut output = String::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !(output.contains("Chiperus") && routes(&home).contains("push")) {
+        assert!(
+            Instant::now() < deadline,
+            "the first pane never opened: {output:?}"
+        );
+        thread::sleep(Duration::from_millis(50));
+        output.extend(shown.try_iter());
+    }
+
+    refused(&run(&root, &home), "kitchen-busy");
+
+    terminal.write_all(b"/quit\r").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = first.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = first.kill();
+            panic!("the first executive chef did not quit: {output}");
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    assert!(status.success(), "{status}");
+
+    // A third launch gets past the lock and jstack, and stops only because this test gives it no terminal.
+    let third = run(&root, &home);
+    let stderr = String::from_utf8_lossy(&third.stderr);
+    assert!(!stderr.contains("kitchen-busy"), "{stderr}");
+    assert!(stderr.contains("interactive colour terminal"), "{stderr}");
 }

@@ -38,13 +38,12 @@ pub struct Config {
     pub kitchen: Option<Kitchen>,
 }
 
-/// What Chiperus's pane shows of its kitchen: its name, whether it is on, and its cooks.
+/// What Chiperus's pane shows of its kitchen: its name and working cooks. Until jstack's level 2 there is no kitchen
+/// switch and no parking: the pane shows the kitchen on with none parked, each marked as not yet there.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Kitchen {
     pub name: String,
-    pub on: bool,
     pub working: usize,
-    pub parked: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -517,10 +516,10 @@ impl Screen {
             })
     }
 
-    /// Shows the kitchen as jstack last reported it: whether it is on, and its working and parked cooks.
-    pub fn kitchen(&mut self, on: bool, working: usize, parked: usize) {
+    /// Shows the working cooks as jstack last counted them.
+    pub fn kitchen(&mut self, working: usize) {
         if let Some(kitchen) = &mut self.config.kitchen {
-            (kitchen.on, kitchen.working, kitchen.parked) = (on, working, parked);
+            kitchen.working = working;
             self.dirty = true;
         }
     }

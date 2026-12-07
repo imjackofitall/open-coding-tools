@@ -56,7 +56,11 @@ fn composer(text: &str, cursor: usize, columns: usize) -> (Vec<&str>, usize, usi
 
 fn header(rows: &mut [String], columns: usize, config: &Config, state: &State) {
     let managed = config.card.is_some();
-    let title = if config.kitchen.is_some() { "Chiperus" } else { "Chipolata" };
+    let title = if config.kitchen.is_some() {
+        "Chiperus"
+    } else {
+        "Chipolata"
+    };
     rows[0] = format!("{} {title}{RESET}", paint(TEXT, true, PAPER));
     let auth = one_line(&state.sign_in);
     let label = format!("ChatGPT: {auth}");
@@ -78,13 +82,18 @@ fn header(rows: &mut [String], columns: usize, config: &Config, state: &State) {
     }
     let line = if managed { 2 } else { 1 };
     rows[line] = match &config.kitchen {
-        // Whether the kitchen is on comes first, so it survives the narrowest pane.
+        // Whether the kitchen is on comes first, so it survives the narrowest pane. There is no switch before
+        // jstack's level 2, so on is a default, and the pane says so.
         Some(kitchen) => {
-            let switch = if kitchen.on { "Kitchen on" } else { "Kitchen off" };
-            let rest = one_line(&format!(" · {} · {}", kitchen.name, config.path)).into_owned();
+            let switch = "Kitchen on";
+            let rest = one_line(&format!(
+                " (no switch yet) · {} · {}",
+                kitchen.name, config.path
+            ))
+            .into_owned();
             format!(
                 " {}\x1b[1m{switch}{RESET}{}",
-                fg(if kitchen.on { MINT } else { ROSE }),
+                fg(MINT),
                 clip(&rest, columns.saturating_sub(2 + width(switch)))
             )
         }
@@ -454,7 +463,7 @@ fn footer(
         used += 3 + width(scope);
     }
     if let Some(kitchen) = &config.kitchen {
-        let cooks = format!("{} working · {} parked", kitchen.working, kitchen.parked);
+        let cooks = format!("{} working · 0 parked (no parking yet)", kitchen.working);
         if used + 3 + width(&cooks) + right_width <= columns {
             let _ = write!(lead, " · {cooks}");
             used += 3 + width(&cooks);
@@ -585,7 +594,7 @@ mod tests {
     use super::*;
     use crate::ui::Kitchen;
 
-    fn chef(on: bool) -> Config {
+    fn chef() -> Config {
         Config {
             path: "~/src/pilot".into(),
             access: "Executive chef".into(),
@@ -593,29 +602,29 @@ mod tests {
             card: None,
             kitchen: Some(Kitchen {
                 name: "pilot".into(),
-                on,
                 working: 2,
-                parked: 1,
             }),
         }
     }
 
     #[test]
-    fn the_pane_says_whether_the_kitchen_is_on_and_how_many_cooks_work_and_are_parked() {
+    fn the_pane_says_the_kitchen_is_on_and_none_parked_as_level_1_defaults_and_counts_working_cooks()
+     {
         let state = State::default();
-        for on in [true, false] {
-            let config = chef(on);
-            let mut rows = vec![String::new(); 3];
-            header(&mut rows, 100, &config, &state);
-            assert!(rows[0].contains("Chiperus"));
-            assert!(rows[1].contains(if on { "Kitchen on" } else { "Kitchen off" }));
-            assert!(rows[1].contains("pilot"));
-            let lead = &footer(&config, &state, 100, 2, None)[0];
-            assert!(lead.contains("Executive chef · 2 working · 1 parked"), "{lead}");
-        }
+        let config = chef();
+        let mut rows = vec![String::new(); 3];
+        header(&mut rows, 100, &config, &state);
+        assert!(rows[0].contains("Chiperus"));
+        assert!(rows[1].contains("Kitchen on"), "{}", rows[1]);
+        assert!(rows[1].contains("(no switch yet) · pilot"), "{}", rows[1]);
+        let lead = &footer(&config, &state, 120, 2, None)[0];
+        assert!(
+            lead.contains("Executive chef · 2 working · 0 parked (no parking yet)"),
+            "{lead}"
+        );
         // The narrowest pane still says whether the kitchen is on.
         let mut rows = vec![String::new(); 3];
-        header(&mut rows, 16, &chef(false), &state);
-        assert!(rows[1].contains("Kitchen off"));
+        header(&mut rows, 16, &config, &state);
+        assert!(rows[1].contains("Kitchen on"));
     }
 }

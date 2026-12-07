@@ -128,24 +128,37 @@ func (p projectPublisher) publish(ctx context.Context, code initCheckout, input 
 	})
 }
 
-func (p projectPublisher) write(ctx context.Context, plans initCheckout, ref string, scope projectPublishScope, proposal json.RawMessage, hold initCodeRefHold, output io.Writer) error {
-	journal, err := initProjectPublishJournal(p.host, plans)
+// The plans checkout's publication journal, with any unconfirmed commit finished or undone first, so every Plans
+// writer call starts from a confirmed branch tip.
+func initOpenProjectPublishJournal(ctx context.Context, host initHost, plans initCheckout, ref string) (*os.Root, error) {
+	journal, err := initProjectPublishJournal(host, plans)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer journal.Close()
 	pending, err := initReadSmall(journal, initLandingRefsPending)
 	if err == nil {
 		var previous initLandingRefsIntent
 		if json.Unmarshal(pending, &previous) != nil || previous.Checkout != plans || previous.Request.IntegrationRef != ref {
-			return errors.New("unconfirmed plans publication has a different protected destination")
+			err = errors.New("unconfirmed plans publication has a different protected destination")
+		} else {
+			_, err = initRecoverLandingRefs(ctx, plans, journal, previous.Request)
 		}
-		if _, err := initRecoverLandingRefs(ctx, plans, journal, previous.Request); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		journal.Close()
+		return nil, err
+	}
+	return journal, nil
+}
+
+func (p projectPublisher) write(ctx context.Context, plans initCheckout, ref string, scope projectPublishScope, proposal json.RawMessage, hold initCodeRefHold, output io.Writer) error {
+	journal, err := initOpenProjectPublishJournal(ctx, p.host, plans, ref)
+	if err != nil {
 		return err
 	}
+	defer journal.Close()
 
 	created := false
 	for records := 0; records <= 2; records++ {

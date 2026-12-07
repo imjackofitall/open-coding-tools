@@ -91,6 +91,8 @@ func dispatch(args []string) int {
 		return runProjectRequest(args[1:], "publish")
 	case "__project-display":
 		return runProjectDisplay(args[1:])
+	case "__project-chef":
+		return runProjectChef(args[1:])
 	case "__project-destination":
 		return runProjectDestination(args[1:])
 	case "__legacy-landing-destination":

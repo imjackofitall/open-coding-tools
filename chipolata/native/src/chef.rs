@@ -1,7 +1,8 @@
 //! Chiperus: Chipolata's executive chef mode (specifications/chiperus). It looks after one kitchen from the root of
 //! the kitchen's main checkout. Its model reads the kitchen, looks around in the confined shell, records each
-//! decision in the trail, and asks and tells the chef. Every write goes through jstack's routes
-//! (executive-chef/chiperus.ts), which check the kitchen's checkout grant again on current records.
+//! decision in the trail, and asks and tells the chef. Every route goes to the owner's installed jstack
+//! (`jstack __project-chef`), which finds the kitchen from its signed installation record and checks the grant again
+//! on current records. Nothing in the kitchen's checkout is ever run.
 
 use std::{
     error::Error,
@@ -24,11 +25,14 @@ use crate::{
     Result, host,
     managed::evidence::{Journal, uuid},
     tools::{self, Reply},
+    trusted_path::{self, FileKind},
     ui::Message,
 };
 
 const ROOT_NEXT: &str = "Open a pane at the root of the kitchen's main checkout, the folder holding kitchen.config and its .git folder, and run chipolata --executive-chef there.";
 const SOMETHING_ELSE: &str = "Something else";
+/// The owner's installed jstack, under their home folder.
+const INSTALLED: &str = "Library/Application Support/jstack/bin/jstack";
 /// A report's sections, in the order the chef reads them (specifications/chiperus/display.md, "A report").
 pub const REPORT: [&str; 4] = ["Pictures", "Landed", "Unverified", "Waits on you"];
 
@@ -55,17 +59,31 @@ impl fmt::Display for Refused {
 }
 impl Error for Refused {}
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+/// A route that could not finish, in jstack's words. `outcome-unknown` means a write may have been made: the same
+/// operation ID, repeated, finishes it or says what happened.
+#[derive(Debug, Deserialize)]
+pub struct Failed {
+    pub code: String,
+    pub reason: String,
+    pub next: String,
+}
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}\nNext: {}", self.reason, self.next)
+    }
+}
+impl Error for Failed {}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct Cooks {
     pub working: usize,
-    pub parked: usize,
 }
 
-/// What the pane shows of the kitchen: whether it is on, and its cooks.
+/// What the pane shows of the kitchen: its working cooks. Until jstack's level 2 there is no kitchen switch and no
+/// parking, so the kitchen is on with none parked, and the pane says so as a default, not a record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Status {
-    pub on: bool,
-    pub cooks: Cooks,
+    pub working: usize,
 }
 
 /// jstack's kitchen route: the kitchen, its grant and settings, and each problem that stops Chiperus starting.
@@ -77,48 +95,65 @@ pub struct Report {
     pub grant: String,
     pub plans: Option<PathBuf>,
     pub trail: Option<PathBuf>,
-    pub on: bool,
     pub cook_limit: Option<u32>,
     pub park_minutes: Option<u32>,
     pub cook_model: Option<String>,
     pub problems: Vec<Refused>,
     pub cooks: Cooks,
+    /// The values jstack reports as level 1 defaults rather than records: the switch and parking.
+    pub defaults: Vec<String>,
 }
 
-/// The kitchen's copy of jstack's executive chef routes, run by Bun: one JSON request in, one JSON reply out.
+/// The owner's installed jstack: one JSON request in, one JSON reply out. It runs with a cleared environment, from
+/// `/`, so nothing in the kitchen's checkout, PATH or shell settings chooses what answers.
 struct Jstack {
     root: PathBuf,
-    script: PathBuf,
+    home: PathBuf,
+    program: PathBuf,
 }
 impl Jstack {
-    fn find(root: &Path) -> std::result::Result<Self, Refused> {
-        ["kitchen", "jstack"]
-            .iter()
-            .map(|dir| root.join(dir).join("executive-chef/chiperus.ts"))
-            .find(|script| script.is_file())
-            .map(|script| Self {
-                root: root.to_owned(),
-                script,
-            })
-            .ok_or_else(|| {
-                Refused::new(
-                    "no-jstack",
-                    "This kitchen has no copy of jstack's executive chef routes",
-                    "Run jstack sync in the kitchen so kitchen/executive-chef/chiperus.ts is there.",
-                )
-            })
+    fn find(root: &Path, home: &Path) -> std::result::Result<Self, Refused> {
+        // The home folder may be reached through a symlink; nothing inside the installation may be.
+        let program = home
+            .canonicalize()
+            .unwrap_or_else(|_| home.to_owned())
+            .join(INSTALLED);
+        if !installed(&program) {
+            return Err(Refused::new(
+                "no-jstack",
+                format!("jstack is not installed for you at {}", program.display()),
+                "Install jstack with its installer, then run jstack init in the kitchen's main checkout.",
+            ));
+        }
+        Ok(Self {
+            root: root.to_owned(),
+            home: home.to_owned(),
+            program,
+        })
     }
     fn call(&self, route: &str, request: Value) -> Result<Value> {
-        let mut child = Command::new("bun")
-            .args(["--no-install", "--no-env-file"])
-            .arg(&self.script)
-            .arg(route)
-            .current_dir(&self.root)
+        let mut command = Command::new(&self.program);
+        command
+            .args(["__project-chef", route])
+            .env_clear()
+            .env("HOME", &self.home)
+            .env("PATH", "/usr/bin:/bin")
+            .env("LC_ALL", "C")
+            .current_dir("/");
+        if route == "push" {
+            // Only a push needs the pane host's coordinates.
+            for (name, value) in std::env::vars_os() {
+                if name.to_string_lossy().starts_with("NODETERM_") {
+                    command.env(name, value);
+                }
+            }
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("jstack could not start ({e}). Put Bun 1.4.5 on PATH."))?;
+            .map_err(|e| format!("jstack could not start ({e})"))?;
         child
             .stdin
             .take()
@@ -134,11 +169,7 @@ impl Jstack {
         match out.status.code() {
             Some(0) => Ok(reply),
             Some(3) => Err(Box::new(serde_json::from_value::<Refused>(reply)?)),
-            _ => Err(format!(
-                "jstack's {route} route could not run: {}",
-                reply["reason"].as_str().unwrap_or("no reason given")
-            )
-            .into()),
+            _ => Err(Box::new(serde_json::from_value::<Failed>(reply)?)),
         }
     }
     fn report(&self) -> Result<Report> {
@@ -146,6 +177,15 @@ impl Jstack {
             self.call("kitchen", json!({"root": self.root}))?,
         )?)
     }
+}
+
+/// A program this user installed: an executable only they can change, in folders only they or the system can
+/// change, reached without a symlink, as Chipolata trusts its own Bun.
+fn installed(program: &Path) -> bool {
+    program
+        .parent()
+        .is_some_and(|bin| trusted_path::directory_chain(bin).is_ok())
+        && trusted_path::file(program, FileKind::Executable).is_ok()
 }
 
 /// The root of a kitchen's main checkout: Chiperus runs nowhere else. A station's `.git` is a file, not a folder.
@@ -203,8 +243,8 @@ pub fn lock(root: &Path) -> std::result::Result<File, Refused> {
 }
 
 /// jstack's report on the kitchen at `root`, read for --validate-config: it takes no lock and starts nothing.
-pub fn report(root: &Path) -> Result<Report> {
-    Jstack::find(root)?.report()
+pub fn report(root: &Path, home: &Path) -> Result<Report> {
+    Jstack::find(root, home)?.report()
 }
 
 /// `--validate-config`'s lines: the kitchen, its grant, paths, switch, cook limit, park time and cooks' model, then
@@ -213,20 +253,23 @@ pub fn describe(report: &Report) -> String {
     let or = |value: Option<String>, none: &str| value.unwrap_or_else(|| none.into());
     let path = |p: &Option<PathBuf>| p.as_ref().map(|p| p.display().to_string());
     let mut text = format!(
-        "Kitchen: {}\nCheckout: {}\nGrant: {}\nPlans: {}\nTrail: {}\nKitchen is {}\nCook limit: {}\nPark time: {}\nCooks' model: {}\n",
+        "Kitchen: {}\nCheckout: {}\nGrant: {}\nPlans: {}\nTrail: {}\nCook limit: {}\nPark time: {}\nCooks' model: {}\nCooks: {} working\n",
         or(report.kitchen.clone(), "none"),
         report.checkout.display(),
         report.grant,
         or(path(&report.plans), "none"),
         or(path(&report.trail), "none"),
-        if report.on { "on" } else { "off" },
         or(report.cook_limit.map(|n| n.to_string()), "not set"),
         or(
             report.park_minutes.map(|n| format!("{n} minutes")),
             "not set"
         ),
         or(report.cook_model.clone(), "not set"),
+        report.cooks.working,
     );
+    for default in &report.defaults {
+        text.push_str(&format!("Default, {default}\n"));
+    }
     for p in &report.problems {
         text.push_str(&format!(
             "Missing [{}]: {}\nNext: {}\n",
@@ -252,9 +295,9 @@ pub struct Kitchen {
 
 /// Opens the kitchen at `root` for this process, before any pane or model connection. The lock comes first, so a
 /// second executive chef is refused before it reads anything, and the first is untouched.
-pub fn open(root: PathBuf) -> Result<Kitchen> {
+pub fn open(root: PathBuf, home: &Path) -> Result<Kitchen> {
     let lock = lock(&root)?;
-    let jstack = Jstack::find(&root)?;
+    let jstack = Jstack::find(&root, home)?;
     let report = jstack.report()?;
     if let Some(problem) = report.problems.into_iter().next() {
         return Err(Box::new(problem));
@@ -262,8 +305,7 @@ pub fn open(root: PathBuf) -> Result<Kitchen> {
     Ok(Kitchen {
         name: report.kitchen.ok_or("jstack named no kitchen")?,
         status: Status {
-            on: report.on,
-            cooks: report.cooks,
+            working: report.cooks.working,
         },
         root,
         jstack,
@@ -406,19 +448,60 @@ pub fn answer(options: &[String], text: &str) -> Value {
     }
 }
 
-/// Whether a report has its four sections, each a heading line of its own, in the order the chef reads them.
-pub fn report_in_order(text: &str) -> bool {
-    let seen: Vec<usize> = text
-        .lines()
-        .filter_map(|line| {
-            let heading = line
-                .trim()
-                .trim_start_matches(['#', '*', ' '])
-                .trim_end_matches([':', '*', ' ']);
-            REPORT.iter().position(|s| s.eq_ignore_ascii_case(heading))
-        })
-        .collect();
-    seen == [0, 1, 2, 3]
+/// A reply as the pane shows it. Text shows line by line until a line that is one of a report's section headings;
+/// from there the report is held and shown whole when the reply ends, its sections in the chef's order and each one
+/// it lacks marked none. So a report is never on screen out of order.
+#[derive(Default)]
+pub struct Shown {
+    line: String,
+    report: Option<(usize, [String; 4])>,
+}
+impl Shown {
+    /// The text to show now for this part of the reply.
+    pub fn push(&mut self, delta: &str) -> String {
+        let mut out = String::new();
+        for part in delta.split_inclusive('\n') {
+            self.line.push_str(part);
+            if part.ends_with('\n') {
+                let line = std::mem::take(&mut self.line);
+                self.place(line, &mut out);
+            }
+        }
+        out
+    }
+    /// The rest of the reply when it ends, with any report in order.
+    pub fn finish(&mut self) -> String {
+        let mut out = String::new();
+        let line = std::mem::take(&mut self.line);
+        if !line.is_empty() {
+            self.place(line + "\n", &mut out);
+        }
+        if let Some((_, sections)) = self.report.take() {
+            for (name, body) in REPORT.iter().zip(sections) {
+                let body = body.trim_matches('\n');
+                let body = if body.trim().is_empty() {
+                    "None."
+                } else {
+                    body
+                };
+                out.push_str(&format!("## {name}\n{body}\n\n"));
+            }
+        }
+        out
+    }
+    fn place(&mut self, line: String, out: &mut String) {
+        let heading = line
+            .trim()
+            .trim_start_matches(['#', '*', ' '])
+            .trim_end_matches([':', '*', ' ']);
+        if let Some(n) = REPORT.iter().position(|s| s.eq_ignore_ascii_case(heading)) {
+            self.report.get_or_insert_with(Default::default).0 = n;
+        } else if let Some((n, sections)) = &mut self.report {
+            sections[*n].push_str(&line);
+        } else {
+            out.push_str(&line);
+        }
+    }
 }
 
 fn tail(bytes: &[u8]) -> String {
@@ -442,11 +525,24 @@ impl Session {
     fn push(&self) -> bool {
         self.kitchen
             .jstack
-            .call(
-                "push",
-                json!({"root": self.kitchen.root, "sessions": self.journal.directory()}),
-            )
+            .call("push", json!({"root": self.kitchen.root}))
             .is_ok_and(|reply| reply["waiting"].as_array().is_some_and(Vec::is_empty))
+    }
+    /// The kitchen as jstack reports it now, refused if the grant no longer holds.
+    fn status(&self) -> Result<Status> {
+        let report = self.kitchen.jstack.report()?;
+        if let Some(problem) = report.problems.into_iter().next() {
+            return Err(Box::new(problem));
+        }
+        Ok(Status {
+            working: report.cooks.working,
+        })
+    }
+    /// While the pane is open between turns or with a question waiting: sends what the pane host has not yet
+    /// acknowledged, and reads the cooks again.
+    pub fn tick(&self) -> Result<Status> {
+        self.push();
+        self.status()
     }
     /// Starts a turn: jstack checks the grant again on current records and counts the cooks.
     pub fn start(&mut self, prompt: &str) -> Result<Status> {
@@ -454,16 +550,10 @@ impl Session {
             self.journal
                 .record(json!({"type":"outcome","status":"interrupted"}))?;
         }
-        let report = self.kitchen.jstack.report()?;
-        if let Some(problem) = report.problems.into_iter().next() {
-            return Err(Box::new(problem));
-        }
+        let status = self.status()?;
         self.journal
             .record(json!({"type":"prompt","text":prompt}))?;
-        Ok(Status {
-            on: report.on,
-            cooks: report.cooks,
-        })
+        Ok(status)
     }
     pub fn finish(&mut self, text: &str, meter: Option<Value>) -> Result<()> {
         if !text.is_empty() {
@@ -517,10 +607,11 @@ impl Session {
         if let Some(refusal) = r.refusal {
             return Err(refusal.into());
         }
+        // A command's own failure is its outcome, not a refusal: the model reads why from its status and output.
         let status = r.status.ok_or("The command was interrupted")?;
         let mut reply = Reply::value(
             json!({"status":status,"stdout":tail(&r.stdout),"stderr":tail(&r.stderr)}),
-            true,
+            status == 0,
         )?;
         let shown: String = command.split_whitespace().collect::<Vec<_>>().join(" ");
         reply
@@ -530,24 +621,24 @@ impl Session {
     }
     fn trail(&mut self, args: Value) -> Result<Reply> {
         let d: Decision = tools::decode(args)?;
-        // A refused write answers in the contract's shape for its operation, and shows as Chipolata's refusal card.
-        let refused = |r: &Refused| {
-            let mut reply = Reply::refusal(&r.code, &r.reason, &r.next);
-            reply.text = json!({"operation":d.operation,"status":"refused","code":r.code,"reason":r.reason,"next":r.next}).to_string();
-            reply
-        };
-        if d.trail != "kitchen" && !card_id(&d.trail) {
-            return Ok(refused(&Refused::new(
-                "outside-grant",
-                format!("{} is not a card of this kitchen or its own trail", d.trail),
-                "Name the card's ID, such as CHP-9, or kitchen for a decision made before any card exists.",
-            )));
-        }
         let mut request = serde_json::to_value(&d)?;
         request["root"] = json!(self.kitchen.root);
+        // A write that did not happen answers in the contract's shape for its operation: a refusal shows as
+        // Chipolata's refusal card, and an unknown outcome says to repeat the same operation ID.
         let value = match self.kitchen.jstack.call("trail", request) {
             Ok(value) => value,
-            Err(error) => return error.downcast::<Refused>().map(|r| refused(&r)),
+            Err(error) => {
+                let (status, code, reason, next) = match error.downcast::<Refused>() {
+                    Ok(r) => ("refused", r.code, r.reason, r.next),
+                    Err(error) => {
+                        let f = error.downcast::<Failed>()?;
+                        ("failed", f.code, f.reason, f.next)
+                    }
+                };
+                let mut reply = Reply::refusal(&code, &reason, &next);
+                reply.text = json!({"operation":d.operation,"status":status,"code":code,"reason":reason,"next":next}).to_string();
+                return Ok(reply);
+            }
         };
         let mut reply = Reply::value(value, true)?;
         let what = if d.result == "planned" {
@@ -609,6 +700,7 @@ mod tests {
     use crate::tools::{Grant, TurnTools};
     use std::{
         net::TcpListener,
+        os::unix::fs::PermissionsExt,
         sync::atomic::{AtomicU64, Ordering},
     };
 
@@ -645,11 +737,35 @@ mod tests {
         String::from_utf8(out.stdout).unwrap()
     }
 
-    // A kitchen checkout whose jstack routes are a stand-in that logs each route it is asked for and answers done:
-    // these tests are about what Chipolata lets through to jstack, and jstack's own tests cover the routes.
+    /// A stand-in for the owner's installed jstack, at its installed path: it logs each route and its environment,
+    /// and answers as the broker does. These tests are about what Chipolata sends and how it shows the answer; the
+    /// broker's own tests (jstack/cli/chef.test.ts) cover the routes.
+    const BROKER: &str = r#"#!/bin/sh
+input=$(cat)
+printf '%s %s\n' "$2" "$input" >> "$HOME/routes.log"
+env | sort > "$HOME/env-$2.log"
+case "$2" in
+kitchen) printf '{"kitchen":"pilot","checkout":"/k","grant":"approved","plans":null,"trail":null,"on":true,"cookLimit":2,"parkMinutes":10,"cookModel":null,"cooks":{"working":%s,"parked":0},"defaults":["on: no kitchen switch before jstack level 2","parked: no parking before jstack level 2"],"problems":[]}\n' "$(cat "$HOME/working" 2>/dev/null || echo 0)" ;;
+push) echo '{"sent":[],"waiting":[]}' ;;
+trail) case "$input" in
+  *OTHER-9*) echo '{"status":"refused","code":"outside-grant","reason":"OTHER-9 is not a card in this kitchen","next":"Name a card of this kitchen."}'; exit 3 ;;
+  *STOPPED-1*) echo '{"status":"failed","code":"outcome-unknown","reason":"The plans commit stopped","next":"Repeat the call with the same operation ID."}'; exit 2 ;;
+  esac
+  echo '{"operation":"op-1","status":"done","result":{}}' ;;
+esac
+"#;
+    fn broker(home: &Path) -> PathBuf {
+        let program = home.join(INSTALLED);
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::write(&program, BROKER).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        program
+    }
+
     struct Fixture {
         _dir: Dir,
         root: PathBuf,
+        home: PathBuf,
         session: Session,
     }
     fn fixture() -> Fixture {
@@ -657,7 +773,8 @@ mod tests {
         let root = dir.0.join("kitchen");
         let home = dir.0.join("home");
         fs::create_dir_all(&home).unwrap();
-        fs::create_dir_all(root.join("jstack/executive-chef")).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        broker(&home);
         git(&root, &["init", "-q", "-b", "main", "--template="]);
         fs::write(
             root.join("kitchen.config"),
@@ -678,22 +795,7 @@ mod tests {
                 "start",
             ],
         );
-        fs::write(
-            root.join("jstack/executive-chef/chiperus.ts"),
-            "import fs from \"node:fs\";\nconst input = fs.readFileSync(0, \"utf8\");\nfs.appendFileSync(\"../routes.log\", `${process.argv[2]} ${input}\\n`);\nconsole.log(JSON.stringify(process.argv[2] === \"push\" ? { sent: [], waiting: [] } : { operation: \"op\", status: \"done\", result: {} }));\n",
-        )
-        .unwrap();
-        let root = root.canonicalize().unwrap();
-        let kitchen = Kitchen {
-            name: "pilot".into(),
-            status: Status {
-                on: true,
-                cooks: Cooks::default(),
-            },
-            jstack: Jstack::find(&root).unwrap(),
-            _lock: lock(&root).unwrap(),
-            root: root.clone(),
-        };
+        let kitchen = open(root.clone(), &home).unwrap();
         let mut session = Session::open(kitchen, &home).unwrap();
         session
             .journal
@@ -702,6 +804,7 @@ mod tests {
         Fixture {
             _dir: dir,
             root,
+            home,
             session,
         }
     }
@@ -721,7 +824,7 @@ mod tests {
             reply
         }
         fn routes(&self) -> Vec<String> {
-            fs::read_to_string(self.root.parent().unwrap().join("routes.log"))
+            fs::read_to_string(self.home.join("routes.log"))
                 .unwrap_or_default()
                 .lines()
                 .map(|line| line.split(' ').next().unwrap().to_owned())
@@ -747,6 +850,15 @@ mod tests {
             assert!(refusal["next"].as_str().is_some_and(|s| !s.is_empty()));
             refusal
         }
+        /// A shell command's outcome: its exit status, which must be there, and whether the call succeeded.
+        fn ran(&mut self, command: &str) -> (i64, bool, Reply) {
+            let reply = self.call("run_readonly", json!({"command":command}));
+            let outcome: Value = serde_json::from_str(&reply.text).unwrap();
+            let status = outcome["status"]
+                .as_i64()
+                .unwrap_or_else(|| panic!("{command} answered no exit status: {outcome}"));
+            (status, reply.success, reply)
+        }
     }
     fn decision() -> Value {
         json!({"operation":"op-1","trail":"PIL-1","phase":"plan","decision":"open one cook","why":"one slice","evidence":"the brief","result":"planned"})
@@ -756,6 +868,52 @@ mod tests {
             {"label":"Land it whole","why":"one review"},
             {"label":"Split it in two","why":"smaller reviews, each lands alone"},
             {"label":"Wait for PIL-2","why":"it changes the same page"}],"preferred":"Split it in two"})
+    }
+
+    #[test]
+    fn only_the_installed_jstack_answers_with_a_cleared_environment_and_never_a_copy_others_can_change()
+     {
+        let f = fixture();
+        // A shell sets PWD, SHLVL and _ itself; only a push also carries the pane host's NODETERM_ coordinates.
+        let home = format!("HOME={}", f.home.display());
+        for route in ["kitchen", "push"] {
+            let env = fs::read_to_string(f.home.join(format!("env-{route}.log"))).unwrap();
+            let seen: Vec<&str> = env
+                .lines()
+                .filter(|l| {
+                    !["PWD=", "SHLVL=", "_=", "OLDPWD="]
+                        .iter()
+                        .any(|p| l.starts_with(p))
+                })
+                .filter(|l| route == "kitchen" || !l.starts_with("NODETERM_"))
+                .collect();
+            assert_eq!(
+                seen,
+                [home.as_str(), "LC_ALL=C", "PATH=/usr/bin:/bin"],
+                "{route}"
+            );
+        }
+        assert_eq!(f.routes(), ["kitchen", "push"]);
+
+        let d = dir();
+        let program = broker(&d.0);
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o722)).unwrap();
+        assert_eq!(Jstack::find(&f.root, &d.0).err().unwrap().code, "no-jstack");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let bin = program.parent().unwrap();
+        fs::set_permissions(bin, fs::Permissions::from_mode(0o777)).unwrap();
+        assert_eq!(Jstack::find(&f.root, &d.0).err().unwrap().code, "no-jstack");
+        fs::set_permissions(bin, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(Jstack::find(&f.root, &d.0).is_ok());
+        // A symlink to a program elsewhere is not the installation.
+        let linked = dir();
+        let link = linked.0.join(INSTALLED);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&program, &link).unwrap();
+        assert_eq!(
+            Jstack::find(&f.root, &linked.0).err().unwrap().code,
+            "no-jstack"
+        );
     }
 
     #[test]
@@ -776,28 +934,31 @@ mod tests {
         ] {
             f.refused(name, args);
         }
-        assert_eq!(f.routes(), ["push"], "only the start's push reached jstack");
+        assert_eq!(
+            f.routes(),
+            ["kitchen", "push"],
+            "nothing after the start reached jstack"
+        );
         assert!(!f.root.join("ran").exists());
         assert!(!f.journal().iter().any(|r| r["type"] == "notification"));
     }
 
     #[test]
-    fn outside_the_grant_the_executive_chef_is_refused_and_nothing_is_written() {
+    fn jstack_refusing_a_card_outside_the_kitchen_answers_in_the_contract_shape_and_writes_nothing()
+    {
         let mut f = fixture();
         let before = git(&f.root, &["status", "--porcelain", "--ignored"]);
-        for trail in ["../../elsewhere", "pil-1", "PIL-0", ".plans/x"] {
-            let mut d = decision();
-            d["trail"] = json!(trail);
-            let reply = f.call("trail_append", d);
-            assert!(!reply.success);
-            let shape: Value = serde_json::from_str(&reply.text).unwrap();
-            assert_eq!(
-                (&shape["operation"], &shape["status"], &shape["code"]),
-                (&json!("op-1"), &json!("refused"), &json!("outside-grant"))
-            );
-            assert!(shape["reason"].as_str().is_some_and(|s| !s.is_empty()));
-            assert!(shape["next"].as_str().is_some_and(|s| !s.is_empty()));
-        }
+        let mut d = decision();
+        d["trail"] = json!("OTHER-9");
+        let reply = f.call("trail_append", d);
+        assert!(!reply.success);
+        let shape: Value = serde_json::from_str(&reply.text).unwrap();
+        assert_eq!(
+            (&shape["operation"], &shape["status"], &shape["code"]),
+            (&json!("op-1"), &json!("refused"), &json!("outside-grant"))
+        );
+        assert!(shape["reason"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(shape["next"].as_str().is_some_and(|s| !s.is_empty()));
         let declared: Vec<String> = tools::declarations(Grant::Chef)
             .iter()
             .map(|tool| tool["name"].as_str().unwrap().to_owned())
@@ -812,10 +973,49 @@ mod tests {
             assert!(!declared.iter().any(|d| d == name), "{name} is declared");
             assert_eq!(f.refused(name, json!({}))["code"], "tool-not-granted");
         }
-        assert_eq!(f.routes(), ["push"]);
+        assert_eq!(f.routes(), ["kitchen", "push", "trail"]);
         assert_eq!(
             git(&f.root, &["status", "--porcelain", "--ignored"]),
             before
+        );
+    }
+
+    #[test]
+    fn a_trail_write_that_may_have_happened_says_so_and_never_that_nothing_changed() {
+        let mut f = fixture();
+        let mut d = decision();
+        d["trail"] = json!("STOPPED-1");
+        let reply = f.call("trail_append", d);
+        assert!(!reply.success);
+        let shape: Value = serde_json::from_str(&reply.text).unwrap();
+        assert_eq!(
+            (&shape["status"], &shape["code"]),
+            (&json!("failed"), &json!("outcome-unknown"))
+        );
+        assert!(
+            shape["next"]
+                .as_str()
+                .unwrap()
+                .contains("same operation ID")
+        );
+        assert!(!reply.text.to_lowercase().contains("nothing was changed"));
+    }
+
+    #[test]
+    fn a_failed_command_is_not_a_success_and_is_told_apart_from_a_refusal() {
+        let mut f = fixture();
+        let (status, success, reply) = f.ran("echo looked");
+        assert_eq!((status, success), (0, true));
+        assert!(reply.text.contains("looked"));
+        let (status, success, reply) = f.ran("/usr/bin/false");
+        assert_eq!((status, success), (1, false));
+        assert!(
+            reply.refusal.is_none(),
+            "a command's own failure is not a refusal"
+        );
+        assert_eq!(
+            f.refused("run_readonly", json!({"command":" "}))["code"],
+            "bad-command"
         );
     }
 
@@ -824,9 +1024,6 @@ mod tests {
         let mut f = fixture();
         fs::create_dir_all(f.root.join(".stations/S1")).unwrap();
         fs::create_dir_all(f.root.join(".plans/trail")).unwrap();
-        let ran = f.call("run_readonly", json!({"command":"echo looked"}));
-        assert!(ran.success);
-        assert!(ran.text.contains("looked"));
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -838,9 +1035,8 @@ mod tests {
             format!("/usr/bin/curl -s --max-time 2 http://127.0.0.1:{port}/"),
             format!("/usr/bin/nc -z -w 2 127.0.0.1 {port}"),
         ] {
-            let reply = f.call("run_readonly", json!({"command":command}));
-            let status: Value = serde_json::from_str(&reply.text).unwrap();
-            assert_ne!(status["status"], 0, "{command} ran unchecked");
+            let (status, success, _) = f.ran(&command);
+            assert!(status != 0 && !success, "{command} ran unchecked");
         }
         assert!(
             listener
@@ -878,9 +1074,8 @@ mod tests {
             "git update-ref refs/heads/main HEAD",
             "git reset --hard HEAD",
         ] {
-            let reply = f.call("run_readonly", json!({"command":command}));
-            let status: Value = serde_json::from_str(&reply.text).unwrap_or(Value::Null);
-            assert_ne!(status["status"], 0, "{command} succeeded");
+            let (status, success, _) = f.ran(command);
+            assert!(status != 0 && !success, "{command} succeeded");
         }
         assert_eq!(refs(), before);
     }
@@ -961,19 +1156,44 @@ mod tests {
                 .is_some_and(crate::managed::uuid_shape)
         }));
         // Each notification is pushed as it is written, after the start's push of any left from before.
-        assert_eq!(f.routes(), ["push", "trail", "push", "push", "push"]);
+        assert_eq!(
+            f.routes(),
+            ["kitchen", "push", "trail", "push", "push", "push"]
+        );
     }
 
     #[test]
-    fn a_report_lists_pictures_landed_unverified_then_what_waits_on_the_chef() {
-        let ordered = "## Pictures\n![board](shot.png)\n## Landed\nPIL-1\n**Unverified:**\nThe phone push.\nWaits on you:\nNothing needs you.\n";
-        assert!(report_in_order(ordered));
-        let landed_first =
-            "## Landed\nPIL-1\n## Pictures\nnone\n## Unverified\nnone\n## Waits on you\nnothing\n";
-        assert!(!report_in_order(landed_first));
-        assert!(!report_in_order(
-            "## Pictures\n## Landed\n## Waits on you\n"
-        ));
-        assert!(!report_in_order("Landed PIL-1 and it works."));
+    fn while_the_pane_is_open_each_tick_pushes_what_waits_and_counts_the_cooks_again() {
+        let f = fixture();
+        assert_eq!(f.session.tick().unwrap(), Status { working: 0 });
+        fs::write(f.home.join("working"), "3").unwrap();
+        assert_eq!(f.session.tick().unwrap(), Status { working: 3 });
+        assert_eq!(
+            f.routes(),
+            ["kitchen", "push", "push", "kitchen", "push", "kitchen"]
+        );
+    }
+
+    #[test]
+    fn a_report_is_shown_pictures_landed_unverified_then_what_waits_on_the_chef_whatever_order_it_was_written_in()
+     {
+        let mut shown = Shown::default();
+        let mut out = String::new();
+        for delta in [
+            "Done with PIL-1.\n## Land",
+            "ed\nPIL-1 merged\n**Waits on you:**\nYour sign-off on PIL-2.\n## Pictures\n![board](shot.png)\n",
+        ] {
+            out.push_str(&shown.push(delta));
+        }
+        // Text before the report streams; the report itself waits for the end.
+        assert_eq!(out, "Done with PIL-1.\n");
+        out.push_str(&shown.finish());
+        assert_eq!(
+            out,
+            "Done with PIL-1.\n## Pictures\n![board](shot.png)\n\n## Landed\nPIL-1 merged\n\n## Unverified\nNone.\n\n## Waits on you\nYour sign-off on PIL-2.\n\n"
+        );
+        let mut plain = Shown::default();
+        let streamed = plain.push("Landed PIL-1 and it works.\nNo report") + &plain.finish();
+        assert_eq!(streamed, "Landed PIL-1 and it works.\nNo report\n");
     }
 }
