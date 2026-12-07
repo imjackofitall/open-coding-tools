@@ -45,7 +45,7 @@ func newChefFixture(t *testing.T) *chefFixture {
 }
 
 // Signs request for verb under op and runs it through route, as the CLI does.
-func (f *chefFixture) run(route chefRoute, verb, op string, request any) chefReply {
+func (f *chefFixture) run(route chefRoute, verb, op string, request any) opReply {
 	f.t.Helper()
 	body, _ := json.Marshal(request)
 	signed := chefTestSign(f.t, f.key, chefEnvelopeSigned{Operation: op, Destination: route.Destination, Verb: verb, Request: body, Time: f.now.Unix()})

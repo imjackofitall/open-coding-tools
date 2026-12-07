@@ -56,7 +56,7 @@ type chefRoute struct {
 }
 
 // The reply every managed route gives, as api-contract.md "The CLI" sets out.
-type chefReply struct {
+type opReply struct {
 	Operation string  `json:"operation"`
 	ID        string  `json:"id"`
 	Status    string  `json:"status"`
@@ -67,8 +67,8 @@ type chefReply struct {
 	Events    []event `json:"events,omitempty"`
 }
 
-func chefRefusedReply(op, id string, r refusal) chefReply {
-	return chefReply{Operation: op, ID: id, Status: "refused", Code: r.Code, Reason: r.Message, Next: r.Fix}
+func chefRefusedReply(op, id string, r refusal) opReply {
+	return opReply{Operation: op, ID: id, Status: "refused", Code: r.Code, Reason: r.Message, Next: r.Fix}
 }
 
 // A file record effect: replace path with content, or remove it when content is nil.
@@ -87,27 +87,27 @@ func contentDigest(content []byte) string {
 }
 
 // Runs a verified chef envelope, and the signed wire form it came in, through its route.
-func chefRun(r chefRoute, signed []byte, e chefEnvelopeSigned, now time.Time) (chefReply, error) {
+func chefRun(r chefRoute, signed []byte, e chefEnvelopeSigned, now time.Time) (opReply, error) {
 	id := operationKey(r.Destination, "chef", e.Operation)
 	if e.Destination != r.Destination {
 		return chefRefusedReply(e.Operation, id, refusal{"wrong-destination", "The envelope is signed for " + e.Destination + ", not " + r.Destination,
 			"Sign the request for this kitchen, as jstack does when you run the verb in its main checkout."}), nil
 	}
-	unlock, log, err := chefLock(r)
+	unlock, log, err := opRouteLock(r)
 	if err != nil {
-		return chefReply{}, err
+		return opReply{}, err
 	}
 	defer unlock()
 	rec, err := opRead(r.Records, id)
 	if err != nil {
-		return chefReply{}, err
+		return opReply{}, err
 	}
 	switch opReplay(rec, opDigest(e.Request), now) {
 	case opAnswered:
-		var reply chefReply
+		var reply opReply
 		return reply, json.Unmarshal(rec.Receipt, &reply)
 	case opOpen:
-		return chefReply{Operation: e.Operation, ID: id, Status: "open"}, nil
+		return opReply{Operation: e.Operation, ID: id, Status: "open"}, nil
 	case opFenced:
 		return chefRefusedReply(e.Operation, id, refusal{"fenced", "A lookup fenced operation " + e.Operation + " before this request arrived",
 			"Decide afresh and sign the request under a new operation ID."}), nil
@@ -120,7 +120,7 @@ func chefRun(r chefRoute, signed []byte, e chefEnvelopeSigned, now time.Time) (c
 
 	authority, err := compactJSON(signed)
 	if err != nil {
-		return chefReply{}, err
+		return opReply{}, err
 	}
 	rec = &opRecord{ID: id, Caller: "chef", Destination: r.Destination, Route: r.Verb, Request: e.Request,
 		Digest: opDigest(e.Request), Claim: opClaimNow(now), Authority: authority}
@@ -130,12 +130,12 @@ func chefRun(r chefRoute, signed []byte, e chefEnvelopeSigned, now time.Time) (c
 		return chefFinish(r, rec, chefRefusedReply(e.Operation, id, refused), true)
 	}
 	if err != nil {
-		return chefReply{}, err
+		return opReply{}, err
 	}
 	for i, eff := range p.Effects {
 		before, err := eff.State()
 		if err != nil {
-			return chefReply{}, err
+			return opReply{}, err
 		}
 		rec.Effects = append(rec.Effects, opEffect{Step: i + 1, Kind: eff.Evidence.Kind, Target: eff.Target, Before: before, After: eff.After})
 	}
@@ -144,10 +144,10 @@ func chefRun(r chefRoute, signed []byte, e chefEnvelopeSigned, now time.Time) (c
 	}
 	won, err := opCreate(r.Records, *rec)
 	if err != nil {
-		return chefReply{}, err
+		return opReply{}, err
 	}
 	if !won {
-		return chefReply{}, errors.New("operation " + id + " was created by another request meanwhile; repeat it")
+		return opReply{}, errors.New("operation " + id + " was created by another request meanwhile; repeat it")
 	}
 	crashPoint("chef-recorded")
 	return chefApply(r, log, rec, e.Operation, p, now)
@@ -161,7 +161,7 @@ func compactJSON(data []byte) (json.RawMessage, error) {
 
 // Takes the lock a route's records live under: the kitchen's event log lock, which drains its pending marker, or the
 // owner account's operations lock.
-func chefLock(r chefRoute) (func(), *eventLog, error) {
+func opRouteLock(r chefRoute) (func(), *eventLog, error) {
 	if r.Kitchen != nil {
 		log, err := eventLockOpen(*r.Kitchen)
 		if err != nil {
@@ -184,10 +184,10 @@ func chefLock(r chefRoute) (func(), *eventLog, error) {
 }
 
 // Passes each effect not yet done, in order, then writes the receipt.
-func chefApply(r chefRoute, log *eventLog, rec *opRecord, op string, p chefPrepared, now time.Time) (chefReply, error) {
+func chefApply(r chefRoute, log *eventLog, rec *opRecord, op string, p chefPrepared, now time.Time) (opReply, error) {
 	for i, eff := range p.Effects {
 		if got, err := eff.State(); err != nil {
-			return chefReply{}, err
+			return opReply{}, err
 		} else if got == eff.After {
 			continue
 		}
@@ -200,11 +200,11 @@ func chefApply(r chefRoute, log *eventLog, rec *opRecord, op string, p chefPrepa
 			err = eff.Do()
 		}
 		if err != nil {
-			return chefReply{}, err
+			return opReply{}, err
 		}
 	}
 	crashPoint("chef-receipt")
-	reply := chefReply{Operation: op, ID: rec.ID, Status: "done", Result: r.Result(*rec), Events: chefEvents(log, rec.ID)}
+	reply := opReply{Operation: op, ID: rec.ID, Status: "done", Result: r.Result(*rec), Events: chefEvents(log, rec.ID)}
 	return chefFinish(r, rec, reply, false)
 }
 
@@ -227,10 +227,10 @@ func chefEvents(log *eventLog, id string) []event {
 }
 
 // Writes the receipt, which is also the outcome of a route that answers done or refused, and ends the claim.
-func chefFinish(r chefRoute, rec *opRecord, reply chefReply, create bool) (chefReply, error) {
+func chefFinish(r chefRoute, rec *opRecord, reply opReply, create bool) (opReply, error) {
 	data, err := json.Marshal(reply)
 	if err != nil {
-		return chefReply{}, err
+		return opReply{}, err
 	}
 	rec.Receipt, rec.Outcome, rec.Claim = data, data, nil
 	if create {
@@ -241,21 +241,21 @@ func chefFinish(r chefRoute, rec *opRecord, reply chefReply, create bool) (chefR
 		return reply, err
 	}
 	if err := opReplace(r.Records, *rec); err != nil {
-		return chefReply{}, err
+		return opReply{}, err
 	}
 	crashPoint("chef-reply")
 	return reply, nil
 }
 
 // Recovers an operation with no receipt and no live claim, from its record and the authority it was admitted with.
-func chefRecover(r chefRoute, log *eventLog, rec *opRecord, now time.Time) (chefReply, error) {
+func chefRecover(r chefRoute, log *eventLog, rec *opRecord, now time.Time) (opReply, error) {
 	rec.Claim = opClaimNow(now)
 	if err := opReplace(r.Records, *rec); err != nil {
-		return chefReply{}, err
+		return opReply{}, err
 	}
 	var wire chefSignedWire
 	if err := json.Unmarshal(rec.Authority, &wire); err != nil {
-		return chefReply{}, fmt.Errorf("operation %s's authority is unreadable: %w", rec.ID, err)
+		return opReply{}, fmt.Errorf("operation %s's authority is unreadable: %w", rec.ID, err)
 	}
 	e := wire.Envelope
 	e.Request = rec.Request
@@ -265,12 +265,12 @@ func chefRecover(r chefRoute, log *eventLog, rec *opRecord, now time.Time) (chef
 	for _, eff := range rec.Effects {
 		got, err := fileDigest(eff.Target)
 		if err != nil {
-			return chefReply{}, err
+			return opReply{}, err
 		}
 		done = done && eff.Kind == "file" && got == eff.After
 	}
 	if done {
-		reply := chefReply{Operation: e.Operation, ID: rec.ID, Status: "done", Result: r.Result(*rec), Events: chefEvents(log, rec.ID)}
+		reply := opReply{Operation: e.Operation, ID: rec.ID, Status: "done", Result: r.Result(*rec), Events: chefEvents(log, rec.ID)}
 		return chefFinish(r, rec, reply, false)
 	}
 	// Otherwise the commit effect's target says whether the commit point passed. Past it, the effects left are
@@ -280,7 +280,7 @@ func chefRecover(r chefRoute, log *eventLog, rec *opRecord, now time.Time) (chef
 	if committed {
 		state, err := p.Effects[p.Commit].State()
 		if err != nil {
-			return chefReply{}, err
+			return opReply{}, err
 		}
 		committed = state == rec.Effects[p.Commit].After
 	}
@@ -292,7 +292,7 @@ func chefRecover(r chefRoute, log *eventLog, rec *opRecord, now time.Time) (chef
 			return chefFinish(r, rec, chefRefusedReply(e.Operation, rec.ID, refused), false)
 		}
 		if err != nil {
-			return chefReply{}, err
+			return opReply{}, err
 		}
 		same := len(p.Effects) == len(rec.Effects)
 		for i := 0; same && i < len(p.Effects); i++ {
