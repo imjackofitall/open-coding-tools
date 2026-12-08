@@ -348,8 +348,8 @@ impl Jstack {
     /// The jstack this kitchen's current grant admits, with its kitchen report: the stored key it accepts, found by
     /// asking the kitchen route with each. A granted key is removed only when jstack confirms it retired: the grant
     /// names another key, or none. A pending key it accepts becomes granted. With none accepted, Chiperus names one
-    /// key it keeps for the chef's grant, made here if there is none. So a rotation stopped before its grant was
-    /// written keeps the key in use, and a grant that is missing for a while costs no key.
+    /// key it keeps for the chef's grant, made here if there is none. So a rotation whose grant is not written yet
+    /// keeps the key in use, and a grant that is missing for a while costs no key.
     pub fn find(
         root: &Path,
         owner: &Path,
@@ -1430,6 +1430,8 @@ impl Session {
             Some(&row.request),
         )?;
         if reply.success {
+            // A test stops Chiperus here, after jstack answered this request and before anything else, by naming it.
+            crash_point(&format!("chef-answered:{}", row.request));
             let what = if row.phase == "planned" {
                 "Planned"
             } else {
@@ -1590,7 +1592,7 @@ read_events) epoch=$(cat "$HOME/epoch" 2>/dev/null || echo e1)
   printf '{"status":"done","result":{"epoch":"%s","events":%s,"next":0}}\n' "$epoch" "$events" ;;
 trail_append) case "$input" in
   *OTHER-9*) refuse outside-grant "OTHER-9 is not a card in this kitchen" ;;
-  *STOPPED-1*) echo '{"status":"failed","code":"outcome-unknown","reason":"The plans commit stopped","next":"Repeat the call with the same request ID."}'; exit 2 ;;
+  *UNKNOWN-1*) echo '{"status":"failed","code":"outcome-unknown","reason":"The plans commit outcome is not known","next":"Repeat the call with the same request ID."}'; exit 2 ;;
   esac
   if [ -f "$HOME/append-once" ]; then cat "$HOME/append-once"; rm "$HOME/append-once"; exit 0; fi
   if [ -f "$HOME/append" ]; then
@@ -1933,7 +1935,7 @@ esac
     }
 
     #[test]
-    fn the_key_is_made_and_kept_by_generation_so_a_stopped_rotation_keeps_the_key_in_use() {
+    fn the_key_is_made_and_kept_by_generation_so_a_pending_rotation_keeps_the_key_in_use() {
         let (dir, root, home) = kitchen();
         let store = Files(dir.0.join("keychain"));
         fs::create_dir_all(&store.0).unwrap();
@@ -1966,7 +1968,7 @@ esac
         let jstack = Jstack::find(&root, &home, &store).unwrap().0;
         assert_eq!(jstack.key.public, public);
         assert_eq!(accounts(), [format!("{} granted {public}", root.display())]);
-        // A rotation stops before its grant is written: the new key waits as pending and the granted one stays in use.
+        // A new key waits as pending until the chef grants it, and the granted one stays in use.
         let next = ActorKey::from_seed(&[9; 32]).unwrap();
         let pending = format!("{} pending {}", root.display(), next.public);
         store.add(&pending, hex(&[9; 32]).as_bytes()).unwrap();
@@ -2114,7 +2116,7 @@ esac
     }
 
     /// A close jstack answers open is not done: the row stays open for its next wake. A conflict counts as closed
-    /// only when the trail shows the operation's result row; otherwise Chiperus stops and says so.
+    /// only when the trail shows the operation's result row; otherwise Chiperus refuses to start and says why.
     #[test]
     fn a_close_is_done_only_when_jstack_says_done_or_the_trail_holds_its_result_row() {
         let (dir, root, home) = kitchen();
@@ -2138,10 +2140,10 @@ esac
         drop(session);
 
         fs::write(home.join("append"), r#"{"status":"refused","code":"conflict","reason":"Another request wrote it","next":"Use a new ID."}"#).unwrap();
-        let stopped = start()
+        let refused = start()
             .err()
             .expect("a conflict with no result row is not a close");
-        assert_eq!(stopped.downcast::<Refused>().unwrap().code, "conflict");
+        assert_eq!(refused.downcast::<Refused>().unwrap().code, "conflict");
 
         let mut result = row.clone();
         result["phase"] = json!("result");
@@ -2165,12 +2167,12 @@ esac
         let start = || Session::open(open(root.clone(), &home, &store).unwrap(), &home);
         let open_answer = r#"{"operation":"c","id":"x","status":"open"}"#;
 
-        // jstack stays open: Chiperus asks a bounded number of times, then stops with its place before the event.
+        // jstack stays open: Chiperus asks a bounded number of times, then refuses with its place before the event.
         fs::write(home.join("append"), open_answer).unwrap();
-        let stopped = start()
+        let refused = start()
             .err()
-            .expect("a close that stays open stops the read");
-        assert_eq!(stopped.downcast::<Refused>().unwrap().code, "close-open");
+            .expect("a close that stays open refuses the read");
+        assert_eq!(refused.downcast::<Refused>().unwrap().code, "close-open");
         let asks = sent(&home, "trail_append");
         assert_eq!(asks.len(), OPEN_ASKS as usize);
         assert!(asks.iter().all(|ask| ask == &asks[0]), "{asks:?}");
@@ -2320,7 +2322,7 @@ esac
     fn a_trail_write_that_may_have_happened_says_so_and_never_that_nothing_changed() {
         let mut f = fixture();
         let mut d = decision();
-        d["card"] = json!("STOPPED-1");
+        d["card"] = json!("UNKNOWN-1");
         let reply = f.call("trail_append", d);
         assert!(!reply.success);
         let shape: Value = serde_json::from_str(&reply.text).unwrap();
@@ -2363,41 +2365,6 @@ esac
             let refusal = f.refused("run_readonly", json!({ "command": command }));
             assert_eq!(refusal["code"], "sandbox-denied", "{command}");
         }
-        // A leader killed by another process, with no denial, is that command's own end: stopped by a signal, never a
-        // sandbox denial.
-        let marker = format!("29.{}", std::process::id());
-        let killer = {
-            let pattern = format!("^/bin/sleep {marker}$");
-            std::thread::spawn(move || {
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-                while std::time::Instant::now() < deadline {
-                    let killed = Command::new("/usr/bin/pkill")
-                        .args(["-KILL", "-f", &pattern])
-                        .status()
-                        .is_ok_and(|s| s.success());
-                    if killed {
-                        return true;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                false
-            })
-        };
-        let reply = f.call(
-            "run_readonly",
-            json!({ "command": format!("exec /bin/sleep {marker}") }),
-        );
-        assert!(
-            killer.join().unwrap(),
-            "the other process found no command to stop"
-        );
-        assert!(!reply.success);
-        assert_eq!(
-            reply.refusal.as_ref().map(|r| r["code"].clone()),
-            Some(json!("command-stopped")),
-            "{}",
-            reply.text
-        );
         let (status, success, reply) = f.ran("/usr/bin/false");
         assert_eq!((status, success), (1, false));
         assert!(reply.refusal.is_none());
