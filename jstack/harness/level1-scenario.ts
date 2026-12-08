@@ -257,7 +257,13 @@ const closesOf = (list: Call[], op: string) => list.filter((c) => c.route === "t
 
 // --- The model: a scripted Codex app server, as Chipolata's own provider tests script it. On the chef's prompt it
 // asks for a planned row for ans-2, then for operation ans-2 itself. Chiperus is killed by its own crash point after
-// jstack answers ans-2 and before anything else, so before its result row.
+// jstack answers ans-2 and before anything else, so before its result row. If the model ever hears back about ans-2,
+// or hears anything it has no script for, Chiperus did not die at its point: the model says so on a pipe this script
+// holds and ends its turn, so the script fails at once instead of waiting.
+const report = path.join(chip, "libexec/report");
+if (spawnSync("/usr/bin/mkfifo", ["-m", "600", report]).status !== 0) throw new Error(`mkfifo ${report}`);
+const missed = Promise.withResolvers<string>();
+fs.createReadStream(report, { encoding: "utf8" }).on("data", (d) => missed.resolve(String(d).trim()));
 const toolCall = (id: string, args: object) => `${JSON.stringify({ id, method: "item/tool/call", params: { threadId: "thread-1", turnId: "turn-1", callId: id, namespace: null, tool: "trail_append", arguments: args } })}\n`;
 fs.writeFileSync(path.join(chip, "libexec/call-c1"), toolCall("c1", row("r-ans2", "ans-2")));
 fs.writeFileSync(path.join(chip, "libexec/call-c2"), toolCall("c2", { ...row("ans-2", "about-PIL-1", "noted in the kitchen's trail"), card: "" }));
@@ -286,7 +292,9 @@ while IFS= read -r line; do
         *'"method":"thread/start"'*) reply "{\"thread\":{\"id\":\"thread-1\",\"ephemeral\":true,\"environments\":[]},\"cwd\":\"$PWD\",\"approvalPolicy\":\"never\",\"sandbox\":{\"type\":\"readOnly\",\"networkAccess\":false},\"modelProvider\":\"openai\",\"model\":\"gpt-6.2-sol\",\"runtimeWorkspaceRoots\":[],\"instructionSources\":[],\"serviceTier\":null,\"reasoningEffort\":null}" ;;
         *'"method":"turn/start"'*) reply "{\"turn\":$(turn inProgress)}"; raw response-1 "$(tokens 12 10 2)"; cat "$bin/call-c1" ;;
         *'"id":"c1"'*'"result":'*) cat "$bin/call-c2" ;;
-        *) printf 'unexpected\n' >> "$bin/wire.log"; exit 1 ;;
+        *'"id":"c2"'*'"result":'*) printf 'missed: jstack answered ans-2 and Chiperus lived to send its reply to the model\n' > "$bin/report"
+            notify turn/completed "{\"threadId\":\"thread-1\",\"turn\":$(turn completed)}" ;;
+        *) printf 'unexpected: %s\n' "$line" | /usr/bin/cut -c1-200 > "$bin/report"; exit 1 ;;
     esac
 done
 `, { mode: 0o700 });
@@ -322,9 +330,16 @@ note("the accepted operations stay open", JSON.stringify(rowsAt("", true).map((x
 
 let mark = calls().length;
 if (up) pane.stdin.write("Record the pilot's next step in the trail\n");
-const paneCode = await paneExit.promise;
+const outcome = await Promise.race([paneExit.promise.then((code) => ({ code, missed: "" })), missed.promise.then((why) => ({ code: null, missed: why }))]);
+// A missed point is no crash: the script stops the pane it owns, by its PID, and fails the step without counting it.
+if (outcome.missed) {
+  const child = Number(/CHILD (\d+)/.exec(paneErr)?.[1]);
+  if (child > 0) process.kill(child, "SIGTERM");
+  await paneExit.promise;
+}
 const fromPane = calls().slice(mark);
-note("Chiperus is killed by SIGKILL at its own crash point, after jstack answered its operation", paneCode === 0 && /CHILDKILLED SIGKILL/.test(paneErr), `${paneErr}\n${shown()}`);
+note("Chiperus is killed by SIGKILL at its own crash point, after jstack answered its operation", !outcome.missed && outcome.code === 0 && /CHILDKILLED SIGKILL/.test(paneErr),
+  `${outcome.missed ? `the model reported ${outcome.missed}: Chiperus never reached chef-answered:ans-2\n` : ""}${paneErr}\n${shown()}`);
 note("before it died it sent the planned row and then the operation, each once, and jstack answered both",
   JSON.stringify(fromPane.filter((c) => c.route === "trail_append").map((c) => [c.operation, c.exit])) === '[["r-ans2",0],["ans-2",0]]', JSON.stringify(fromPane));
 note("the operation has no result row yet", resultRows("ans-2").length === 0, JSON.stringify(resultRows("ans-2")));
