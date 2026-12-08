@@ -136,7 +136,7 @@ try {
   note("outside the sandbox the same reads succeed, so the denials are the sandbox's", control.status === 0, control.stderr);
   note("R-PLANS-13: the cook's check passed in its sandbox, so the plans root, the main .git, the records, the review store, the owner account folder, another station and an outside Git object were unreadable", readJSON(path.join(k.records, `review/${cook2?.allocation}/handin.json`)).candidate === sealed.subject);
   note("the real hand-in sealed once, its baseline recorded before the cook's first commit", k.events().filter((e) => e.kind === "hand-in" && e.outcome === "sealed" && e.subject === sealed.subject).length === 1 &&
-    Number(git(cook2.station, "log", "-1", "--format=%ct", `${cook2.base}..HEAD`, "--reverse")) * 1000 >= Math.floor(Date.parse(cook1.baseline.at) / 1000) * 1000);
+    Number(git(cook2.station, "log", "--reverse", "--format=%ct", `${cook2.base}..HEAD`).split("\n")[0]) * 1000 >= Math.floor(Date.parse(cook1.baseline.at) / 1000) * 1000);
   const notes = fs.readdirSync(path.join(k.home, ".chipolata-sessions")).filter((f) => f.endsWith(".jsonl")).flatMap((f) => jsonLines(path.join(k.home, ".chipolata-sessions", f))).filter((r) => r.type === "notification");
   const outside = k.events().find((e) => e.kind === "scope" && readJSON(path.join(k.records, `${e.record}.json`)).paths?.includes("src/elsewhere.md"));
   note("the outside path became one question for the chef, keyed to its request, and the card does not own it", notes.filter((n) => n.key === outside?.record).length === 1 && !/src\/elsewhere/.test(cardOnBranch("PIL-1")), JSON.stringify(notes));
@@ -148,7 +148,7 @@ try {
   const near4 = await waitFor("PIL-4's fresh cook handed in", () => handInOf(ofCard("PIL-4")[1]), 300_000);
   const [cook4] = ofCard("PIL-4");
   note("a cook above 80 per cent of its context is parked at its next write by the line check, and a fresh cook resumes the slice and hands in", trail("PIL-4").some((r) => r.decision === "park near its limit") &&
-    event("park", "parked", "PIL-4") !== undefined && /^wip: park/.test(git(cook4.station, "log", "-1", "--format=%s", `${cook4.base}..${near4.candidate}`, "--reverse")) &&
+    event("park", "parked", "PIL-4") !== undefined && /^wip: park/.test(git(cook4.station, "log", "--reverse", "--format=%s", `${cook4.base}..${near4.candidate}`).split("\n")[0]) &&
     trail("PIL-4").some((r) => r.decision === "resume a cook" && /neared its limit/.test(r.why)), JSON.stringify(trail("PIL-4")));
   await waitFor("PIL-5's fresh cook handed in", () => handInOf(ofCard("PIL-5")[1]), 300_000);
   const [cook5, fresh5] = ofCard("PIL-5");
