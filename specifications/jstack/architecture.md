@@ -263,7 +263,7 @@ jstack seals the authenticated [hand-in](../chipolata/managed-hand-in.md) before
 
 ## Review and ==land==
 
-When a cook hands in, jstack runs the gates on a clean copy of the candidate. The gates are the kitchen's own check and its invariants. When they pass, the executive chef asks jstack for a reviewing cook, a [Chipolata](../chipolata/README.md) that did not write the candidate. jstack binds its verdict to the candidate before anything lands.
+When a cook's hand-in is sealed, Chiperus asks jstack to run the gates with `run_gates`, and jstack runs them on a clean copy of the candidate. The gates are the kitchen's own check and its invariants. When they pass, the executive chef asks jstack for a reviewing cook, a [Chipolata](../chipolata/README.md) that did not write the candidate. jstack binds its verdict to the candidate before anything lands.
 
 | Host operation | Contract |
 |---|---|

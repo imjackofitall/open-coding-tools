@@ -55,49 +55,7 @@ The method borrows from The Lean Startup (Ries, 2011): build, measure, learn, an
 
 ## Where milestones ==fit==
 
-```sequence
-title: An outcome in Play Pen, from spec to met
-desc: The chef approves an outcome once. Chiperus writes the menu with its milestone cards, builds the cards each milestone depends on, runs each milestone card's check end to end, and asks the chef to sign the MLP's look check.
-cast:
-  - { id: C, name: Chef, look: chef }
-  - { id: D, name: Play Pen, look: screen }
-  - { id: E, name: Chiperus, look: executive-chef }
-  - { id: J, name: jstack, look: audit }
-  - { id: K, name: Cook, look: cook }
-  - { id: R, name: Reviewer, look: session }
-bands:
-  - title: "1. The chef approves the outcome"
-    layer: 1
-    steps:
-      - { from: C, to: D, say: Approve outcome and grant }
-      - { from: D, to: J, say: Record the signed approval }
-  - title: "2. Chiperus writes the menu"
-    layer: 2
-    steps:
-      - { from: E, to: J, say: Cards, with MVP and MLP milestone cards }
-      - { from: E, to: D, say: "Dependency view, 0 of N milestones", reply: true }
-  - title: "3. Chiperus builds the cards a milestone depends on"
-    layer: 3
-    steps:
-      - { from: E, to: J, say: Launch a cook on a card }
-      - { from: K, to: J, say: Sealed hand-in, reply: true }
-      - { from: R, to: J, say: Verdict, reply: true }
-      - { from: E, to: J, say: Land it, card to Done }
-  - title: "4. Chiperus runs the milestone card's check"
-    layer: 4
-    steps:
-      - { from: E, to: J, say: Run the whole path end to end }
-      - { from: J, to: E, say: Check passed, reply: true }
-      - { from: E, to: D, say: "1 of N milestones", reply: true }
-  - title: "5. The MLP's look check"
-    layer: 1
-    steps:
-      - { from: C, to: D, say: Use it for real work }
-      - { from: C, to: D, say: Sign the verdict }
-      - { from: E, to: D, say: "N of N, outcome met", reply: true }
-```
-
-Parts 3 and 4 repeat for each milestone card. A failed run in part 4 becomes a new card that the milestone card depends on, and part 3 builds it.
+Milestone cards are written in part 3 of the [lifecycle](../lifecycle/README.md#the-cycle), run in part 6, and the MLP is signed in part 7. A failed milestone run becomes a new card that goes back through parts 4 and 5.
 
 ## ==Why==
 

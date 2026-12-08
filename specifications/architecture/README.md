@@ -20,7 +20,7 @@ author:
 
 {% drawing "play-pen-architecture.svg" %}
 
-The [specifications](../README.md) say what each part owns. After a large feature lands, [Detective Chip](../detective-chip/README.md) investigates it and files what it finds: Ideas for Chiperus, or proposed requirements for the chef.
+The [specifications](../README.md) say what each part owns. The [lifecycle](../lifecycle/README.md) shows how work moves through the parts over time. After a large feature lands, [Detective Chip](../detective-chip/README.md) investigates it and files what it finds: Ideas for Chiperus, or proposed requirements for the chef.
 
 ## Three terminal coding ==agents==
 

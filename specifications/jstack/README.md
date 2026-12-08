@@ -14,7 +14,7 @@ related:
   - ../dashboard/README.md
   - ../craft/README.md
   - ../chiperus/README.md
-updated: "2026-12-07"
+updated: "2026-12-08"
 author:
   by: Claude
   model: anthropic/claude-opus-5-5
@@ -25,6 +25,63 @@ author:
 jstack is the toolkit every kitchen is built from. It owns the kitchen's rules, records, stations and leases, the checks that verify work, and the landing that puts work on main. It is not an agent or a process orchestrator. It decides nothing that Chiperus, Chipwarden, Detective Chip or a cook should decide. It refuses anything its rules don't allow.
 
 Every change to a bound kitchen goes through jstack's broker, as one operation that is done once and recovers from a crash. [Chiperus](../chiperus/README.md) opens cooks, runs gates and lands through it. [Chipwarden](../chipwarden/README.md) reads kitchens and gives directions through it. [Detective Chip](../detective-chip/README.md) hands in her report through it. A cook checks its lease with it before every edit. The chef switches kitchens, approves outcomes and grants checkouts with it. Only the chef's key, a granted actor key, or a reviewer identity jstack issued authorises a write. The [architecture](architecture.md) says how, and the [API contract](api-contract.md) lists every route of levels 1 to 3. [Later levels](later-levels.md) holds the routes and rules of levels 4 to 6.
+
+## Its part of the ==lifecycle==
+
+jstack does the work inside parts 4 and 5 of [the lifecycle](../lifecycle/README.md), where a cook builds a slice and another cook reviews it before it lands. This diagram starts and ends with the lifecycle's hand-offs, in the same words.
+
+```sequence
+title: From opening a cook to a green main
+desc: Chiperus asks jstack to open a cook. jstack records the operation, admits the launch with its path reservation, and its launcher runs the slice's check before it says go. The cook hands in, and jstack seals the candidate. Chiperus asks for the gates. jstack runs them, issues a reviewer identity, and binds the signed verdict to the candidate. It lands by evidence keys with one compare-and-swap, then runs the check on main.
+cast:
+  - { id: E, name: Chiperus, look: executive-chef }
+  - { id: J, name: jstack's broker, look: audit }
+  - { id: L, name: Launcher and watcher, look: mac }
+  - { id: K, name: Writing cook, look: cook }
+  - { id: R, name: Reviewing cook, look: session }
+  - { id: P, name: Plans and main, look: board }
+bands:
+  - title: "4. A cook builds a slice"
+    layer: 4
+    steps:
+      - { from: E, to: J, say: Open a cook on a slice }
+      - { from: J, to: J, say: Record the operation before any effect }
+      - { from: J, to: J, say: "Admitted, slice's paths reserved" }
+      - { from: J, to: J, say: "Prepared: station, lease, brief, check" }
+      - { from: J, to: L, say: Start launcher for the allocation }
+      - { from: L, to: L, say: "Spawned: record process, open latch" }
+      - { from: L, to: K, say: Brief and launch }
+      - { from: K, to: L, say: Ready, reply: true }
+      - { from: L, to: P, say: "Confirmed: card moves to Doing" }
+      - { from: L, to: L, say: "Run the slice's check at base" }
+      - { from: L, to: K, say: Baseline and go }
+      - { from: K, to: L, say: Hand-in, reply: true }
+      - { from: L, to: L, say: "Record finalise decision: yes" }
+      - { from: J, to: J, say: "Seal, then give back lease" }
+      - { from: J, to: E, say: Hand-in sealed, reply: true }
+  - title: An overlapping launch is refused
+    layer: 2
+    steps:
+      - { from: E, to: J, say: Open a slice on held paths, refused: true }
+      - { from: J, to: E, say: "Refused, naming the holding slice", reply: true }
+  - title: "5. The gates, another cook's review, and landing"
+    layer: 1
+    steps:
+      - { from: E, to: J, say: Run the gates }
+      - { from: J, to: J, say: Gates run on a clean copy }
+      - { from: J, to: E, say: Gates passed, reply: true }
+      - { from: E, to: J, say: Review this candidate }
+      - { from: J, to: J, say: Issue reviewer identity outside lineage }
+      - { from: J, to: R, say: Candidate to review }
+      - { from: R, to: J, say: Signed verdict, reply: true }
+      - { from: J, to: J, say: Bind verdict to the candidate }
+      - { from: E, to: J, say: Land it }
+      - { from: J, to: J, say: Recheck every evidence key }
+      - { from: J, to: P, say: "Compare-and-swap main, check pending" }
+      - { from: J, to: E, say: Landed, reply: true }
+      - { from: J, to: J, say: Check on main passes }
+      - { from: J, to: E, say: Main is green, reply: true }
+```
 
 ## What it ==owns==
 
