@@ -147,7 +147,7 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 const DOMAIN = Buffer.from("jstack-chiperus-request-v1\0");
-type Answer = { exit: number | null; json: any; raw: string };
+type Answer = { exit: number | null; signal: NodeJS.Signals | null; json: any; raw: string };
 function route(name: string, request: Record<string, unknown>, extra: Record<string, string> = {}): Answer {
   const operation = name === "trail_append" ? request.request : name === "lookup" ? request.operation : randomUUID();
   const envelope = { operation, destination: kitchenId, verb: name, request, time: Math.floor(Date.now() / 1000) };
@@ -155,7 +155,7 @@ function route(name: string, request: Record<string, unknown>, extra: Record<str
   const out = spawnSync(path.join(bin, "jstack"), ["__project-chef", name, code], { input: JSON.stringify({ envelope, signature }), env: { HOME: home, PATH: "/usr/bin:/bin", LC_ALL: "C", ...extra }, cwd: "/", encoding: "utf8", timeout: 60_000 });
   let json: any = {};
   try { json = JSON.parse(out.stdout); } catch {}
-  return { exit: out.status, json, raw: `exit ${out.status} signal ${out.signal}\n${out.stdout}${out.stderr}` };
+  return { exit: out.status, signal: out.signal, json, raw: `exit ${out.status} signal ${out.signal}\n${out.stdout}${out.stderr}` };
 }
 const commits = () => Number(git(plans, "rev-list", "--count", "HEAD"));
 const row = (request: string, operation: string, result = "") =>
@@ -186,15 +186,16 @@ note("the same request again answers its first reply byte for byte", repeat.raw 
 const stale = spawnSync(launcher, ["__fixture-plans-write", code, JSON.stringify({ mutations: [{ kind: "card", card: "PIL-1", version, by: "Ben", actions: [{ do: "priority", priority: "P2" }] }] })], { input: issuer, env: gitEnv, encoding: "utf8" });
 note("a board edit at the old version refuses conflict", /conflict/.test(stale.stdout + stale.stderr) && stale.status !== 0, show(stale));
 
-// A trail write's reply is lost: the broker dies before the plans commit (chiperus-recorded) or after it and its writer
-// tip, before the receipt (plans-tip). The same request ID finishes it, one commit, and answers the same bytes again.
+// A trail write's reply is lost because the broker is killed by SIGKILL at its own crash point: before the plans
+// commit (chiperus-recorded), or after it and its writer tip, before the receipt (plans-tip). The same request ID
+// finishes it, one commit, and answers the same bytes again.
 for (const point of ["chiperus-recorded", "plans-tip"]) {
   const before = commits();
   const id = `smoke-lost-${point}`;
   const lost = route("trail_append", row(id, `op-${point}`), { JSTACK_CRASH_AT: point });
   const again = route("trail_append", row(id, `op-${point}`));
   const twice = route("trail_append", row(id, `op-${point}`));
-  note(`reply lost at ${point}: the repeat answers done, one commit, and repeats byte for byte`, lost.json.status !== "done" && again.json.status === "done" && commits() === before + 1 && twice.raw === again.raw, `lost: ${lost.raw}\nrepeat: ${again.raw}\ncommits ${before} -> ${commits()}`);
+  note(`reply lost at ${point}: the broker died by SIGKILL; the repeat answers done, one commit, and repeats byte for byte`, lost.signal === "SIGKILL" && again.json.status === "done" && commits() === before + 1 && twice.raw === again.raw, `lost: ${lost.raw}\nrepeat: ${again.raw}\ncommits ${before} -> ${commits()}`);
 }
 
 // A delayed request arrives after a lookup fenced its key: refused as fenced; its result row is accepted.
@@ -303,7 +304,7 @@ expect {
   -i $chip eof { puts stderr "WAIT [wait -i $chip]"; exit 0 }
 }`;
 const strip = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\x1b[()][0-9A-Za-z]/g, "").replace(/\r/g, "");
-const pane = spawn("/usr/bin/expect", ["-c", expectScript], { cwd: code, env: { ...chiperusEnv, CHIPOLATA_CRASH_AT: "chef-answered:ans-2" } as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] });
+const pane = spawn("/usr/bin/expect", ["-c", expectScript], { cwd: code, env: { ...chiperusEnv, ...({ CHIPOLATA_CRASH_AT: "chef-answered:ans-2" } as Record<string, string>) }, stdio: ["pipe", "pipe", "pipe"] });
 let paneOut = "", paneErr = "";
 const ready = Promise.withResolvers<boolean>();
 pane.stdout.on("data", (d: Buffer) => { paneOut += d; if (/Kitchen off/.test(strip(paneOut))) ready.resolve(true); });
