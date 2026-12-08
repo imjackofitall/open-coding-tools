@@ -1,6 +1,6 @@
 # Set up omp in Nodeterm on a new Mac
 
-For the agent setting up a new Mac, such as Claude Code. When you finish, one omp session in Nodeterm works as the spec lead: it keeps the milestones, writes briefs, opens omp cooks in Nodeterm windows, watches them, has a second agent review the work, and lands it. omp cooks build. Follow the steps in order and check each one before the next.
+For the agent setting up a new Mac, such as Claude Code. When you finish, one omp session in Nodeterm works as the spec lead: it keeps the milestones, writes briefs, opens omp cooks in Nodeterm windows, watches them, has a second agent review the work, and lands it. omp cooks build. Follow the steps in order. Each one checks first and acts only on what is missing or wrong.
 
 Read `AGENTS.md`, `jstack/craft.md` and `.agents/skills/milestones/SKILL.md` first.
 
@@ -14,28 +14,50 @@ Read `AGENTS.md`, `jstack/craft.md` and `.agents/skills/milestones/SKILL.md` fir
 | The jstack install and signing key | Made fresh on this Mac. This checkout is its own kitchen. |
 | The Nodeterm canvas | Made fresh by opening windows as below |
 
+## Check before you act
+
+Every step below starts with a check. Act only when the check shows something missing or wrong, and say what you found either way. Never reinstall a tool that is already at the right version, log in again when a login already works, re-clone a repository that is there, or overwrite a file without comparing it first. When a file differs, show the difference and keep the newer intent; ask the chef if it is unclear which.
+
 ## 1. Install the tools
 
-Pin the versions this repository is built with: Bun 1.4.5, Go 1.27.4, Rust with cargo, omp 19.4.8 and Nodeterm. Install by downloading a pinned release and running it, never by piping a download into a shell. omp also ships through Homebrew as `can1357/tap/omp`. Check with `omp --version`, `bun --version` and `go version`.
+Check each version first:
+
+```sh
+bun --version     # 1.4.5
+go version        # go1.27.4
+cargo --version
+omp --version     # omp/19.4.8
+```
+
+Install or upgrade only a tool that is missing or at another version. Install by downloading a pinned release and running it, never by piping a download into a shell. omp also ships through Homebrew as `can1357/tap/omp`. Check Nodeterm is installed: `ls "$HOME/Library/Application Support/Nodeterm Ghostty/canvas-control/nodeterm.sh"`.
 
 ## 2. Clone the code and the plans
 
-Follow "Set up another Mac" in `AGENTS.md`, steps 2 and 3. That clones both repositories, copies `kitchen.config`, installs dependencies, and builds and installs jstack. Check: `stat -f %Lp ~/Library/Application\ Support/jstack` prints `700`.
+Check first: `git -C ~/src/open-coding-tools remote -v` and `git -C ~/src/open-coding-tools/.plans remote -v`. If both are there, `git pull` each instead of cloning. Otherwise follow "Set up another Mac" in `AGENTS.md`, step 2. Before copying `kitchen.config`, compare it with `diff .plans/machine/kitchen.config kitchen.config` if one is already there.
 
-## 3. Log omp in
+Then check the jstack install before building it: `ls -la ~/Library/Application\ Support/jstack/bin/` and `stat -f %Lp ~/Library/Application\ Support/jstack`. Build and install, as `AGENTS.md` step 3 says, when the launcher is missing, older than main's build, or the folder is not `700`. Check after: the folder prints `700`, and `.scratch/jstack-bin/git-gate` exists.
 
-Ask the chef to run these themselves, with `! ` in front if you are Claude Code, because each opens a browser:
+## 3. Check omp's logins
+
+Check first: `omp auth-broker list`. It must show Anthropic, which runs every role, and OpenAI's Codex, the second reviewer. Only for a provider that is missing, ask the chef to run its login themselves, with `! ` in front if you are Claude Code, because each opens a browser:
 
 ```sh
 omp login anthropic
 omp login openai-codex
 ```
 
-Anthropic runs every role. OpenAI's Codex is the second reviewer. Check: `omp auth-broker list` shows both.
+Check again after.
 
 ## 4. Set omp up for this account
 
-Copy the chef's account-wide omp files from the plans. They hold no secrets:
+The chef's account-wide omp files are in the plans. They hold no secrets. Check what is already there before copying:
+
+```sh
+for f in config.yml RULES.md AGENTS.md; do diff -q ".plans/machine/omp-agent/$f" "$HOME/.omp/agent/$f"; done
+ls -la ~/.omp/agent/extensions/nodeterm-status.ts
+```
+
+Copy a file only when it is missing, or when it differs and the plans' copy is what the chef wants. Make the link only when it is missing or points somewhere else:
 
 ```sh
 mkdir -p ~/.omp/agent/extensions
@@ -49,13 +71,20 @@ ln -s "$PWD/jstack/runtimes/omp/nodeterm-status.ts" ~/.omp/agent/extensions/node
 
 ## 5. Set omp up for this repository
 
-omp reads project settings and extensions from `.omp/` in the checkout. That folder is never committed. Make it from the plans:
+omp reads project settings and extensions from `.omp/` in the checkout. That folder is never committed. Check it first:
+
+```sh
+diff -rq .plans/machine/omp-project .omp
+ls -la .omp/skills
+```
+
+Copy only what is missing or differs, and link only the skills that are missing:
 
 ```sh
 mkdir -p .omp/extensions .omp/skills
 cp .plans/machine/omp-project/config.yml .plans/machine/omp-project/cook.yml .plans/machine/omp-project/omp.d.ts .plans/machine/omp-project/tsconfig.json .omp/
 cp .plans/machine/omp-project/extensions/*.ts .omp/extensions/
-for s in .agents/skills/*/; do ln -s "../../$s" ".omp/skills/$(basename "$s")"; done
+for s in .agents/skills/*/; do [ -e ".omp/skills/$(basename "$s")" ] || ln -s "../../$s" ".omp/skills/$(basename "$s")"; done
 ```
 
 - `config.yml` publishes every session's to-do list to `.plans/todos/`. The spec lead's list is `coordinator.json`, which the display's Health tab reads.
@@ -63,15 +92,15 @@ for s in .agents/skills/*/; do ln -s "../../$s" ".omp/skills/$(basename "$s")"; 
 - `extensions/house-rules.ts` blocks Python and Keychain reads in every session. `pass.ts` keeps a cook working until its check passes. `todos.ts` publishes to-do lists.
 - The skill links let omp find the skills in `.agents/skills/`.
 
-Check: start `omp` in the repository and run `/skills`. It lists milestones, review-plan, review-work and unslop.
+Check after: start `omp` in the repository and run `/skills`. It lists milestones, review-plan, review-work and unslop.
 
 ## 6. Set Nodeterm up
 
-1. Open the repository as a Nodeterm project.
-2. In Nodeterm's Settings, Agents, add a custom agent named "jstack cook" that runs the installed launcher, `'<home>/Library/Application Support/jstack/bin/jstack' launch cook`. Put its new ID in `kitchen.config` as `[team] cook_agent`, replacing the old Mac's ID.
+1. Check the repository is open as a Nodeterm project, and open it if not.
+2. Check Nodeterm's Settings, Agents, for a custom agent named "jstack cook" that runs the installed launcher, `'<home>/Library/Application Support/jstack/bin/jstack' launch cook`. Only if it is missing, ask the chef to add it. Check that `kitchen.config`'s `[team] cook_agent` holds this Mac's ID for it, not the old Mac's, and fix it if not.
 3. The canvas command line is `sh "$HOME/Library/Application Support/Nodeterm Ghostty/canvas-control/nodeterm.sh"`. Run it with `help` to list its verbs.
 
-Check: `nodeterm.sh list` lists the open windows.
+Check after: `nodeterm.sh list` lists the open windows.
 
 ## 7. Start the spec lead
 
