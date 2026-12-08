@@ -373,6 +373,10 @@ func launchPrepare(ctx context.Context, host initHost, code initCheckout, b *bin
 		fail(err.Error())
 		return
 	}
+	if err := stationGate(l.Station, l.Allocation, briefOwns(l.Brief)); err != nil {
+		fail("the station gate could not be written: " + err.Error())
+		return
+	}
 	if err := launchMove(code, &l, "prepared", 2); err != nil {
 		fail(err.Error())
 		return
@@ -460,6 +464,9 @@ func stationExclude(code initCheckout) error {
 // The trust boundary a station repository must meet before a cook sees any object: standalone, with no remote,
 // alternates or included configuration, and no tree holding a .plans/ path.
 func stationBoundary(ctx context.Context, station string) error {
+	if cfg, _ := stationRun(ctx, station, "config", "--local", "--name-only", "--get-regexp", `^(include|includeif)\.|^core\.hookspath$`); cfg != "" {
+		return errors.New("the station's Git configuration includes other files or points its hooks elsewhere: " + cfg)
+	}
 	gitDir := filepath.Join(station, ".git")
 	if info, err := os.Lstat(gitDir); err != nil || !info.IsDir() {
 		return errors.New("the station is not a standalone repository")
@@ -489,6 +496,117 @@ func stationBoundary(ctx context.Context, station string) error {
 		}
 	}
 	return nil
+}
+
+// The trust boundary's sandbox check, made before any process of the launch starts. The installed cook prints the
+// Seatbelt profile its check runs get, for a probe folder, and jstack runs /bin/ls under that profile against each
+// place a cook must never read: the plans root, the main checkout's .git, the kitchen's records, the private review
+// store, the owner account folder, every other station and the chef's home folder. Each must fail, and a file in the
+// probe folder must still read, so a profile that denies everything cannot pass by accident.
+func cookSandbox(ctx context.Context, host initHost, code initCheckout, l launchRecord, cook string) error {
+	b, err := bindingRead(code)
+	if err != nil || b == nil {
+		return errors.New("the binding cannot be read")
+	}
+	probe, err := os.MkdirTemp("/private/tmp", "jstack-probe-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(probe)
+	work, scratch := filepath.Join(probe, "work"), filepath.Join(probe, "scratch")
+	for _, dir := range []string{work, scratch} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "probe"), []byte("probe\n"), 0600); err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, filepath.Join(cook, "bin/chipolata"), "--managed-profile", work, scratch)
+	cmd.Env, cmd.Dir = []string{"HOME=" + host.Home, "PATH=/usr/bin:/bin", "LC_ALL=C"}, work
+	profile, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("the cook did not give its sandbox profile: %v", err)
+	}
+	reads := func(path string) bool {
+		cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", "-p", string(profile), "/bin/ls", path)
+		cmd.Env, cmd.Dir = []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}, work
+		return cmd.Run() == nil
+	}
+	if !reads(filepath.Join(work, "probe")) {
+		return errors.New("the cook's sandbox profile does not let a check read its own folder")
+	}
+	denied := [][2]string{
+		{"the plans root", b.Binding.PlansRoot},
+		{"the main checkout's .git", code.Common},
+		{"the kitchen's records", cookRecords(code)},
+		{"the private review store", filepath.Join(cookRecords(code), "review")},
+		{"the owner account folder", filepath.Dir(host.Grants)},
+		{"the chef's home folder", host.Home},
+	}
+	others, _ := os.ReadDir(filepath.Join(code.Root, ".stations"))
+	for _, o := range others {
+		if at := filepath.Join(code.Root, ".stations", o.Name()); at != l.Station {
+			denied = append(denied, [2]string{"another station", at})
+		}
+	}
+	for _, d := range denied {
+		if _, err := os.Stat(d[1]); err == nil && reads(d[1]) {
+			return fmt.Errorf("the cook's sandbox profile lets a check read %s, %s", d[0], d[1])
+		}
+	}
+	return nil
+}
+
+// The station's Git gate: jstack's pre-commit hook in the station's own .git/hooks, written fresh for each allocation
+// from its brief. It refuses a commit that stages a path outside the allocation's owned paths (a folder owns everything
+// under it) or under .plans/. The cook's Git runs it on every commit, and Chipolata refuses a station without it. The
+// cook cannot change it: its sandbox writes only its owned paths, and only its Git writes .git.
+func stationGate(station, allocation string, owns []string) error {
+	patterns := make([]string, 0, len(owns))
+	for _, o := range owns {
+		patterns = append(patterns, shellQuote(o)+"|"+shellQuote(o)+"/*")
+	}
+	allowed := "'')"
+	if len(patterns) > 0 {
+		allowed = strings.Join(patterns, "|") + ")"
+	}
+	script := "#!/bin/sh\n" +
+		"# jstack's station gate for allocation " + allocation + ". jstack writes it; do not edit.\n" +
+		"set -o pipefail\n" +
+		"git diff --cached --name-only --no-renames | while IFS= read -r p; do\n" +
+		"  case $p in\n" +
+		"    .plans|.plans/*) ;;\n" +
+		"    " + allowed + " continue ;;\n" +
+		"  esac\n" +
+		"  echo \"jstack station gate: $p is outside the slice's owned paths\" >&2\n" +
+		"  exit 1\n" +
+		"done\n"
+	hooks := filepath.Join(station, ".git", "hooks")
+	if err := os.MkdirAll(hooks, 0755); err != nil {
+		return err
+	}
+	tmp := filepath.Join(hooks, ".pre-commit."+allocation)
+	if err := os.WriteFile(tmp, []byte(script), 0755); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(hooks, "pre-commit"))
+}
+
+// The owned paths jstack wrote into a brief's last Owns line.
+func briefOwns(brief string) []string {
+	var owns []string
+	for _, line := range strings.Split(brief, "\n") {
+		if v, ok := strings.CutPrefix(line, "Owns: "); ok {
+			owns = owns[:0]
+			for _, p := range strings.Split(v, ",") {
+				if p = strings.TrimSpace(p); p != "" {
+					owns = append(owns, p)
+				}
+			}
+		}
+	}
+	return owns
 }
 
 // Runs the compensations of a launch that failed before it was spawned, in reverse, each only while its precondition

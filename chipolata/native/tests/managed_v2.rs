@@ -192,6 +192,11 @@ fn kitchen(calls: &[&str]) -> Kitchen {
         &["checkout", "--quiet", "-b", &format!("slice/{SLICE}")],
     );
     assert!(station.join(".git/shallow").is_file());
+    // jstack's station gate stand-in: it records each commit it judged and refuses while `.git/gate-refuse` exists.
+    executable(
+        &station.join(".git/hooks/pre-commit"),
+        "#!/bin/sh\ngit diff --cached --name-only >> .git/gate.log || exit 1\n[ ! -e .git/gate-refuse ] || { echo 'jstack station gate: refused' >&2; exit 1; }\n",
+    );
     let base = git(&station, &["rev-parse", "HEAD"]);
     Kitchen {
         dir,
@@ -460,6 +465,11 @@ fn go_then_a_suggestion_one_owned_write_and_a_passing_check_hands_in_one_commit_
         "Chipolata cook <cook@jstack.invalid>|Chipolata cook <cook@jstack.invalid>|CARD-1 slice-a: hand-in"
     );
     assert_eq!(git(&k.station, &["status", "--porcelain"]), "");
+    // The hand-in went through the station's own gate, which judged exactly the committed path.
+    assert_eq!(
+        fs::read_to_string(k.station.join(".git/gate.log")).unwrap(),
+        "notes/hello.txt\n"
+    );
 
     let records = journal(&k, completion["sessionId"].as_str().unwrap());
     let kinds: Vec<_> = records
@@ -507,6 +517,38 @@ fn stop_ends_the_cook_before_any_model_turn_and_leaves_the_station_alone() {
     assert!(ran.completion.is_none());
     assert!(!k.home.join(".chipolata-sessions").exists());
     assert_untouched(&k);
+}
+
+#[test]
+fn a_station_gate_that_refuses_stops_the_hand_in_and_the_branch_stays_on_base() {
+    let k = kitchen(&[HELLO, CHECKED]);
+    fs::write(k.station.join(".git/gate-refuse"), "").unwrap();
+    let ran = launch(&k, |request| Some(go(request)));
+    assert_eq!(ran.code, Some(3), "{}", ran.stderr);
+    assert!(
+        ran.stderr.contains("jstack station gate: refused"),
+        "the gate's words were lost: {}",
+        ran.stderr
+    );
+    assert_eq!(git(&k.station, &["rev-parse", "HEAD"]), k.base);
+    assert_eq!(ran.completion.as_deref(), Some(&b""[..]));
+}
+
+#[test]
+fn a_station_without_its_gate_or_with_hooks_pointed_away_is_refused_before_the_model() {
+    for unset in [true, false] {
+        let k = kitchen(&[HELLO, CHECKED]);
+        if unset {
+            fs::remove_file(k.station.join(".git/hooks/pre-commit")).unwrap();
+        } else {
+            git(&k.station, &["config", "core.hooksPath", "/dev/null"]);
+        }
+        let ran = launch(&k, |request| Some(go(request)));
+        assert_ne!(ran.code, Some(0));
+        assert!(ran.stderr.contains("gate"), "{}", ran.stderr);
+        assert!(!model_log(&k).contains("turn/start"));
+        assert_untouched(&k);
+    }
 }
 
 #[test]

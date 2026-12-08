@@ -11,11 +11,18 @@
 //   {"finalise": true}                  ask to finalise; on yes commit everything, write the journal, hand in
 //   {"exit": N}                         exit with N
 // Every request and answer goes to home/cook-log/<allocation>.jsonl, and the cook's start to home/cook-started.
+// Asked for its sandbox profile (--managed-profile ROOT SCRATCH), it prints home/cook-profile when a case wrote one,
+// else the real Chipolata's, from the build named in __REAL_CHIPOLATA__.
 export const FAKE_COOK = `
 const fs = require("node:fs");
 const { spawnSync } = require("node:child_process");
 const { createHash, randomUUID } = require("node:crypto");
 const home = process.env.HOME;
+if (process.argv[2] === "--managed-profile") {
+  if (fs.existsSync(home + "/cook-profile")) process.stdout.write(fs.readFileSync(home + "/cook-profile"));
+  else process.stdout.write(spawnSync("__REAL_CHIPOLATA__", process.argv.slice(2), { encoding: "utf8" }).stdout);
+  process.exit(0);
+}
 const req = JSON.parse(fs.readFileSync(0, "utf8"));
 fs.appendFileSync(home + "/cook-started", req.AllocationID + "\\n");
 const plan = JSON.parse(fs.readFileSync(home + "/cook-plans/" + req.Card + ".json", "utf8"));
@@ -39,7 +46,8 @@ const ask = (body) => {
   log({ sent: m, got: a });
   return a;
 };
-const git = (...args) => spawnSync("/usr/bin/git", ["-c", "user.name=Cook", "-c", "user.email=cook@jstack.invalid", "-c", "core.hooksPath=/dev/null", ...args], { cwd: req.Station, encoding: "utf8" });
+// Like the real cook, its commits run the station's gate.
+const git = (...args) => spawnSync("/usr/bin/git", ["-c", "user.name=Cook", "-c", "user.email=cook@jstack.invalid", ...args], { cwd: req.Station, encoding: "utf8" });
 const park = () => {
   git("add", "-A");
   git("commit", "-qm", "wip: park " + req.Slice);
@@ -66,7 +74,8 @@ for (const step of plan) {
     log({ finalise: got === 1 ? answer[0] : null });
     if (got !== 1 || answer[0] !== 1) process.exit(3);
     git("add", "-A");
-    git("commit", "-qm", req.Card + " " + req.Slice + ": hand-in");
+    const made = git("commit", "-qm", req.Card + " " + req.Slice + ": hand-in");
+    log({ commit: made.status, stderr: made.stderr });
     const commit = git("rev-parse", "HEAD").stdout.trim();
     const session = randomUUID(), logId = randomUUID(), fin = randomUUID();
     const dir = home + "/.chipolata-sessions";

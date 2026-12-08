@@ -131,6 +131,10 @@ func runLaunchCook(host initHost, root, allocation string) int {
 			return err
 		}
 		r.base, r.git = base, git
+		if err := cookSandbox(r.ctx, host, code, *l, base); err != nil {
+			launchUndo(r.ctx, code, l, "the trust boundary refused the launch: "+err.Error())
+			return err
+		}
 		watcher = exec.Command("/bin/sh", "-c", watcherScript)
 		watcher.Stdin, watcher.Env = latchR, []string{"PATH=/usr/bin:/bin"}
 		watcher.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

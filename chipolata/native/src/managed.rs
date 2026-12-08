@@ -431,6 +431,7 @@ impl Managed {
             &req.base,
             &AtomicBool::new(false),
         )?;
+        station::gated(&path)?;
         let language_styles = commit::scoped_styles(&path, &path, &git, &req.base, &scope)?;
         let grant = digest(&serde_json::to_vec(
             &json!([{"root": path, "mode":"station-write", "assignment": station.assignment, "brief":req.brief, "paths":scope, "check":check, "checkInputs":check_inputs}, identity[0].0, identity[0].1]),

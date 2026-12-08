@@ -199,8 +199,14 @@ pub(super) fn unchanged(path: &Path, identity: [(u64, u64); 2]) -> Result<()> {
 }
 
 /// Git with a cleared environment, confined to executing itself, reading the station, and writing `scratch` and
-/// `writes`: a station's own filters or helpers cannot run.
-fn confined(git: &Path, station: &Path, scratch: &Path, writes: &[&Path]) -> Result<(Env, String)> {
+/// `writes`: a station's own filters or helpers cannot run. `execs` adds what else may run, the station gate alone.
+fn confined(
+    git: &Path,
+    station: &Path,
+    scratch: &Path,
+    writes: &[&Path],
+    execs: &[String],
+) -> Result<(Env, String)> {
     let developer = git
         .parent()
         .and_then(Path::parent)
@@ -209,10 +215,33 @@ fn confined(git: &Path, station: &Path, scratch: &Path, writes: &[&Path]) -> Res
     reads.extend_from_slice(writes);
     let mut written = vec![scratch];
     written.extend_from_slice(writes);
+    let mut executables = vec![literal(git)?];
+    executables.extend_from_slice(execs);
     Ok((
         env(git, scratch, scratch, None)?,
-        profile(&reads, &written, &[literal(git)?])?,
+        profile(&reads, &written, &executables)?,
     ))
+}
+
+/// jstack's station gate is the station's own pre-commit hook, which jstack writes for each allocation, and no Git
+/// configuration may point the hooks elsewhere. A station without it is refused, so no cook commit skips the gate.
+pub(super) fn gated(station: &Path) -> Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let hook = station.join(".git/hooks/pre-commit");
+    let meta = fs::symlink_metadata(&hook)
+        .map_err(|_| "The station has no jstack gate at .git/hooks/pre-commit")?;
+    if !meta.file_type().is_file() || meta.permissions().mode() & 0o111 == 0 {
+        return Err("The station's jstack gate is not an executable file".into());
+    }
+    if String::from_utf8_lossy(&plain(&station.join(".git/config"))?)
+        .to_ascii_lowercase()
+        .contains("hookspath")
+    {
+        return Err(
+            "The station's Git configuration points its hooks away from jstack's gate".into(),
+        );
+    }
+    Ok(hook)
 }
 
 fn head(runner: &Runner<'_>, git: &Path, station: &Path) -> Result<String> {
@@ -245,7 +274,7 @@ pub(super) fn verify_head(
 ) -> Result<()> {
     on_branch(station, branch)?;
     let scratch = Temp::new(Path::new("/private/tmp"), "chipolata-station-")?;
-    let (vars, profile) = confined(git, station, &scratch.0, &[])?;
+    let (vars, profile) = confined(git, station, &scratch.0, &[], &[])?;
     let runner = Runner {
         sandbox: Some(&profile),
         env: &vars,
@@ -265,9 +294,10 @@ impl Drop for Remove {
 }
 
 /// The standalone gate: on the slice branch at `base`, with no merge, rebase or cherry-pick under way, every change
-/// (modified, deleted and untracked, honouring .gitignore) is committed on `base` as the fixed cook author. With
-/// `owns`, a change outside the brief's owned paths (a folder owns everything under it) refuses the commit. Returns
-/// None when nothing changed. The station's index changes only once the branch has the commit.
+/// (modified, deleted and untracked, honouring .gitignore) is committed on `base` as the fixed cook author, by a
+/// plain `git commit` that runs the station's jstack gate. With `owns`, a change outside the brief's owned paths (a
+/// folder owns everything under it) refuses the commit first. Returns None when nothing changed. The station's index
+/// changes only once the branch has the commit.
 pub(super) fn commit(
     git: &Path,
     station: &Path,
@@ -280,6 +310,7 @@ pub(super) fn commit(
     active(cancelled)?;
     on_branch(station, branch)?;
     let admin = station.join(".git");
+    let hook = gated(station)?;
     for file in [
         "MERGE_HEAD",
         "CHERRY_PICK_HEAD",
@@ -293,7 +324,14 @@ pub(super) fn commit(
         }
     }
     let scratch = Temp::new(Path::new("/private/tmp"), "chipolata-station-")?;
-    let (mut vars, profile) = confined(git, station, &scratch.0, &[&admin])?;
+    // The gate runs under the same sandbox, so it may run the shell and Git and nothing the station supplies.
+    let execs = [
+        literal(&hook)?,
+        literal(Path::new("/bin/sh"))?,
+        literal(Path::new("/bin/bash"))?,
+        literal(Path::new("/bin/dash"))?,
+    ];
+    let (mut vars, profile) = confined(git, station, &scratch.0, &[&admin], &execs)?;
     let index = admin.join(format!("chipolata-index-{}", super::evidence::uuid()?));
     let _index = Remove(index.clone());
     if exists(&admin.join("index"))? {
@@ -348,35 +386,33 @@ pub(super) fn commit(
             .into());
         }
     }
-    let tree = runner.git(station, git, &["write-tree"], None)?;
-    let tree = trim_text(&tree)?;
-    let made = runner.git(
-        station,
-        git,
-        &[
-            "-c",
-            "commit.gpgSign=false",
-            "commit-tree",
-            tree,
-            "-p",
-            base,
-            "-m",
-            message,
-        ],
-        None,
-    )?;
-    let made = trim_text(&made)?;
-    if !oid(made) {
-        return Err("Git did not report the new commit".into());
+    // Every other Git call here runs with hooks off; this one turns them on at the station's gate, the later setting.
+    let hooks = format!("core.hooksPath={}", git_path(&admin.join("hooks"))?);
+    runner
+        .git(
+            station,
+            git,
+            &[
+                "-c",
+                &hooks,
+                "-c",
+                "commit.gpgSign=false",
+                "commit",
+                "--quiet",
+                "--no-edit",
+                "-m",
+                message,
+            ],
+            None,
+        )
+        .map_err(|e| format!("The station gate refused the commit: {e}"))?;
+    let made = head(&runner, git, station)?;
+    let parent = runner.git(station, git, &["rev-parse", &format!("{made}^")], None)?;
+    if trim_text(&parent)? != base {
+        return Err("The station commit is not on the approved commit".into());
     }
-    runner.git(
-        station,
-        git,
-        &["update-ref", "-m", message, branch, made, base],
-        None,
-    )?;
     fs::rename(&index, admin.join("index"))?;
-    Ok(Some(made.to_owned()))
+    Ok(Some(made))
 }
 
 /// A clean exact checkout of `commit` in a fresh temporary directory, read from the station's own object store with
@@ -389,7 +425,7 @@ pub(super) fn exact(
 ) -> Result<Temp> {
     let checkout = Temp::new(Path::new("/private/tmp"), "chipolata-plate-")?;
     let scratch = Temp::new(Path::new("/private/tmp"), "chipolata-objects-")?;
-    let (mut vars, profile) = confined(git, station, &scratch.0, &[&checkout.0])?;
+    let (mut vars, profile) = confined(git, station, &scratch.0, &[&checkout.0], &[])?;
     vars.insert(
         "GIT_INDEX_FILE".into(),
         scratch.0.join("index").into_os_string(),

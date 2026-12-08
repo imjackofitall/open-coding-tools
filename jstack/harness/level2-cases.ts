@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { FAKE_COOK } from "./level2-fake-cook.ts";
-import { buildBroker, type CardSpec, git, jsonLines, type Kitchen, readJSON, stageKitchen } from "./level2-kitchen.ts";
+import { buildBroker, type CardSpec, debugChipolata, git, jsonLines, type Kitchen, readJSON, stageKitchen } from "./level2-kitchen.ts";
 
 const results: { step: string; ok: boolean }[] = [];
 const note = (step: string, ok: boolean, detail = "") => {
@@ -29,7 +29,7 @@ const stages: Kitchen[] = [];
 function stage(name: string, cards: CardSpec[], extra: { checks?: unknown[]; cookLimit?: number } = {}): Kitchen {
   const k = stageKitchen({
     name: `level2-${name}`, built, cards, checks: extra.checks ?? CHECKS, grant: ["docs/level2"], cookLimit: extra.cookLimit,
-    installCook: (home) => fs.writeFileSync(path.join(home, ".chipolata/bin/chipolata"), `#!${path.join(home, ".chipolata/libexec/bun")}\n${FAKE_COOK}`, { mode: 0o700 }),
+    installCook: (home) => fs.writeFileSync(path.join(home, ".chipolata/bin/chipolata"), `#!${path.join(home, ".chipolata/libexec/bun")}\n${FAKE_COOK.replace("__REAL_CHIPOLATA__", debugChipolata)}`, { mode: 0o700 }),
   });
   fs.mkdirSync(path.join(k.home, "cook-plans"));
   stages.push(k);
@@ -370,6 +370,37 @@ const cases: Record<string, () => Promise<void>> = {
     const resumed = allocationOf(k.route("resume_cook", { operation: randomUUID(), slice: "PIL-1", holder: "cook-PIL-1", reason: "resume" }));
     note("R-CHEF-12 the fresh allocation's brief owns the new path", /Owns: docs\/level2\/extra\.md, docs\/level2\/greeting\.md/.test(launch(k, resumed).brief ?? ""), launch(k, resumed).brief);
     void first;
+  },
+
+  // A station's Git gate: the cook commits with jstack's gate on, and the gate refuses a path the slice does not own,
+  // so nothing seals.
+  async gate() {
+    const k = stage("gate", [{ id: "PIL-1", owns: ["docs/level2/a.md"], check: "always" }]);
+    plan(k, "PIL-1", [{ ready: true }, { lease: true }, { write: "docs/level2/a.md", text: "a\n" }, { write: "docs/level2/stray.md", text: "stray\n" }, { finalise: true }]);
+    on(k);
+    const alloc = allocationOf(open(k, "PIL-1"));
+    await waitFor("stopped and reconciled", () => k.events().find((e) => (e.kind === "park" || e.kind === "hand-in") && (e.subject === "PIL-1" || e.subject === alloc)));
+    const l = launch(k, alloc), made = cookLog(k, alloc).find((x) => x.commit !== undefined);
+    note("station gate: the cook's commit ran jstack's gate, which refused the path the slice does not own, and nothing sealed", made?.commit !== 0 &&
+      /docs\/level2\/stray\.md is outside/.test(made?.stderr) && git(l.station, "rev-parse", "HEAD") === l.base && !event(k, "hand-in", "sealed"), JSON.stringify(made));
+  },
+
+  // The trust boundary's sandbox check: a cook whose check sandbox could read the plans root, the records or another
+  // station is refused before any process starts, and its steps are undone. The real cook's profile passes.
+  async boundary() {
+    const k = stage("boundary", [{ id: "PIL-1", owns: ["docs/level2/p.md"], check: "always" }, { id: "PIL-2", owns: ["docs/level2/q.md"], check: "always" }]);
+    plan(k, "PIL-2", [{ ready: true }, { leaseLoop: true }]);
+    fs.writeFileSync(path.join(k.home, "cook-profile"), "(version 1)\n(allow default)\n");
+    on(k);
+    const refused = allocationOf(open(k, "PIL-1"));
+    await waitFor("the launch undone", () => launch(k, refused).state === "undone");
+    const record = JSON.stringify(launch(k, refused));
+    note("trust boundary: a sandbox profile that lets a check read the plans root refuses the launch before any process starts, its station undone", /trust boundary refused the launch: .*the plans root/.test(record) &&
+      !fs.existsSync(path.join(k.home, "cook-started")) && !fs.existsSync(path.join(k.code, ".stations/PIL-1")) && /status: ready/.test(cardOnBranch(k, "PIL-1")), record);
+    fs.rmSync(path.join(k.home, "cook-profile"));
+    const passed = allocationOf(open(k, "PIL-2"));
+    await waitFor("the cook confirmed", () => event(k, "launch", "confirmed", passed));
+    note("trust boundary: the real cook's profile denies every place a cook must not read, and the cook starts", launch(k, passed).history.some((h: { state: string }) => h.state === "confirmed"));
   },
 };
 
