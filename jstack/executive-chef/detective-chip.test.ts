@@ -201,6 +201,15 @@ test("R-JSTK-18 publish refuses in a bound kitchen before any effect, naming rep
   }
 });
 
+test("DETECTIVE-1 after the cutover took the old board away, publish names the binding before it reads the report", async t => {
+  const k = await kitchen(t);
+  bind(k.root, "live");
+  fs.rmSync(path.join(k.root, ".plans"), { recursive: true, force: true });
+  const refused = k.run("publish", {});
+  assert.equal(refused.status, 3, refused.stderr);
+  assert.match(refused.stderr, /^Detective Chip: bound: .*from jstack level 4/);
+});
+
 test("R-PLANS-20 publish waits for the cutover's fence, then refuses", async t => {
   const k = await kitchen(t);
   const before = k.head();

@@ -261,13 +261,18 @@ try {
   if ((mode !== "draft" && mode !== "publish") || !kitchen || extra !== undefined)
     throw new Error("Usage: bun jstack/executive-chef/detective-chip.ts draft|publish KITCHEN < private-report.json");
   const root = fs.realpathSync(kitchen);
+  // Publishing writes the in-repo board, the old source: a bound kitchen files findings as reports instead.
+  const route = "detective-chip.ts publish";
+  // Requirement: DETECTIVE-1 Publishing in a bound kitchen is refused for its binding
+  // publish SHALL refuse a bound kitchen by its binding before it reads the report or looks for the old board, since
+  // the cutover takes the old .plans/ away, and MUST NOT send the writer to fix a report it cannot publish.
+  // Scenario: WHEN a live kitchen has no .plans/ folder and publish runs THEN it is refused as bound.
+  // Relied on: DETECTIVE-1 after the cutover took the old board away, publish names the binding before it reads the report
+  if (mode === "publish") refuseBound(root, route, "Findings come through report filing and fault rows through jstack itself, from jstack level 4.");
   const input = reportOf(JSON.parse(fs.readFileSync(0, "utf8")));
   const scope = localBoard(root, input.area);
   if (mode === "draft") console.log(JSON.stringify(await report(mode, root, input, scope)));
   else {
-    // Publishing writes the in-repo board, the old source: a bound kitchen files findings as reports instead.
-    const route = "detective-chip.ts publish";
-    refuseBound(root, route, "Findings come through report filing and fault rows through jstack itself, from jstack level 4.");
     const release = holdOldSource(root, route);
     try {
       const lock = path.join(scope.history, "jstack-detective.lock");
