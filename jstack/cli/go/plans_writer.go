@@ -136,6 +136,8 @@ func (w plansWriter) plansRoute(rec opRecord, b *bindingFile, plans initCheckout
 			return chefRoute{}, false
 		}
 		r = w.copyRoute(b, plans, journal, req)
+	case "plans publish":
+		r = w.publishRoute(b, plans, journal, nil)
 	default:
 		return chefRoute{}, false
 	}
@@ -151,6 +153,25 @@ func (w plansWriter) write(signed []byte, now time.Time) (opReply, error) {
 	}
 	return w.locked(now, func(b *bindingFile, plans initCheckout, journal *os.Root) (opReply, error) {
 		return chefRun(w.writeRoute(b, plans, journal), signed, e, now)
+	})
+}
+
+// __project-publish in a live kitchen: one Plans writer call that commits a publication's card and menu, its files
+// worked out by the installed planner at the tip. A recovery before its commit point has no planner, so it ends
+// refused, with nothing written, and the chef publishes again.
+//
+// Requirement: PLANS-4 A live kitchen's publication is one Plans writer call
+// __project-publish in a kitchen whose binding is live SHALL write through the one Plans writer, from level 1: one
+// operation, one commit of the card and its menu, the writer's tip and trailers, and a card or menu event for each
+// record. An unbound kitchen keeps the settled two-commit route until level 4.
+// Scenario: WHEN a live kitchen publishes a menu THEN its commit carries Plans-Operation and the log holds its event.
+// Relied on: PLANS-4 managed publication requires current approval, resumes the scoped menu after abrupt exit, and is one Plans writer call once live
+func (w plansWriter) publishRoute(b *bindingFile, plans initCheckout, journal *os.Root, files func(tip string) ([]plansFile, error)) chefRoute {
+	return w.commitRoute("plans publish", b, plans, journal, func(e chefEnvelopeSigned, tip string) ([]plansFile, error) {
+		if files == nil {
+			return nil, refuse("publish-stopped", "A publication stopped before its commit, and nothing of it was written", "Run the publication again.")
+		}
+		return files(tip)
 	})
 }
 

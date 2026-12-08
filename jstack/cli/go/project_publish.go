@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 type projectPublishScope struct {
@@ -124,12 +125,16 @@ func (p projectPublisher) publish(ctx context.Context, code initCheckout, input 
 		if actual, err := initIdentity(scope.Plans); err != nil || actual != plans {
 			return errors.New("the protected plans checkout changed before publication")
 		}
-		// The writer's foreign-commit guard applies once the chef has bound the kitchen, as the Plans writer's
-		// guard does: from then the first trusted tip comes from jstack plans adopt or the cutover's own commit.
+		// A live kitchen publishes through the one Plans writer: one call, one commit of the card and its menu, with
+		// its operation record and events. The writer's foreign-commit guard applies once the chef has bound the
+		// kitchen at all: from then the first trusted tip comes from jstack plans adopt or the cutover's own commit.
 		// An unbound kitchen keeps the settled publish route as it was, building on whatever tip it finds.
 		state, err := bindingStateAt(code.Common)
 		if err != nil {
 			return err
+		}
+		if state == bindingLive {
+			return p.writeBound(ctx, code, plans, destination.Ref, scope, proposal, output, time.Now())
 		}
 		guarded := state != "" && state != bindingRevoked
 		return p.write(ctx, plans, destination.Ref, scope, proposal, hold, output, guarded)
@@ -180,18 +185,9 @@ func (p projectPublisher) write(ctx context.Context, plans initCheckout, ref str
 				return err
 			}
 		}
-		var prepared struct {
-			Scope projectPublishScope
-			Next  struct {
-				projectPublication
-				Record *projectPublishRecord
-			}
-		}
-		if err := p.run(ctx, "publish-plan", bytes.NewReader(proposal), &prepared, base); err != nil {
+		prepared, err := p.plan(ctx, scope, proposal, base)
+		if err != nil {
 			return err
-		}
-		if prepared.Scope != scope {
-			return errors.New("the admitted project changed while preparing publication")
 		}
 		if prepared.Next.Record == nil {
 			prepared.Next.Created = created
@@ -206,6 +202,145 @@ func (p projectPublisher) write(ctx context.Context, plans initCheckout, ref str
 		created = created || prepared.Next.Created
 	}
 	return errors.New("the prepared publication did not complete")
+}
+
+// What publish-plan answers at a base: the publication, and the next record to commit, with `then`, the menu of a
+// card it creates, for a writer that commits both at once.
+type projectPublishPlan struct {
+	Scope projectPublishScope
+	Next  struct {
+		projectPublication
+		Record *projectPublishRecord
+		Then   *projectPublishRecord
+	}
+}
+
+func (p projectPublisher) plan(ctx context.Context, scope projectPublishScope, proposal json.RawMessage, base string) (projectPublishPlan, error) {
+	var prepared projectPublishPlan
+	if err := p.run(ctx, "publish-plan", bytes.NewReader(proposal), &prepared, base); err != nil {
+		return prepared, err
+	}
+	if prepared.Scope != scope {
+		return prepared, errors.New("the admitted project changed while preparing publication")
+	}
+	return prepared, nil
+}
+
+// A live kitchen's publication: one Plans writer call, under the plans lock the caller holds, that commits the card
+// and its menu at once, with its operation record, its writer tip and a card or menu event for each. Its operation ID
+// follows from the tip and the proposal, so a repeat at the same tip answers the first receipt.
+func (p projectPublisher) writeBound(ctx context.Context, code, plans initCheckout, ref string, scope projectPublishScope, proposal json.RawMessage, output io.Writer, now time.Time) error {
+	b, err := bindingRead(code)
+	if err != nil || b == nil {
+		return errors.Join(errors.New("the kitchen's binding is unreadable"), err)
+	}
+	if b.Binding.PlansRoot != plans.Root || b.Binding.PlansBranch != ref {
+		return errors.New("the bound plans are not the publication's protected plans destination")
+	}
+	journal, err := initOpenProjectPublishJournal(ctx, p.host, plans, ref)
+	if err != nil {
+		return err
+	}
+	defer journal.Close()
+	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(p.host.Grants)}, host: p.host, apply: installedPlansApply(p.host)}
+	log, err := eventLockOpen(code)
+	if err != nil {
+		return err
+	}
+	err = w.recoverStranded(b, plans, journal, log, now)
+	log.Close()
+	if err != nil {
+		return err
+	}
+	tip, err := initLandingRefRead(ctx, plans, "show-ref", "--verify", "--hash", "--", ref)
+	if err != nil {
+		return err
+	}
+	tip = strings.TrimSpace(tip)
+	// A foreign tip is refused before any operation is recorded, so the same publication runs once the chef adopts it.
+	if err := initPlansWriterCheck(ctx, journal, plans, ref, tip); err != nil {
+		return err
+	}
+	first, err := p.plan(ctx, scope, proposal, tip)
+	if err != nil || first.Next.Record == nil {
+		if err == nil {
+			err = json.NewEncoder(output).Encode(first.Next.projectPublication)
+		}
+		return err
+	}
+	sum := sha256.Sum256([]byte(tip + "\x00" + string(proposal)))
+	e := chefEnvelopeSigned{Operation: "publish-" + hex.EncodeToString(sum[:16]), Destination: b.Binding.Kitchen, Verb: "plans publish", Request: proposal, Time: now.Unix()}
+	// The authority is the installed admission this call was checked under, with the envelope a recovery reads back.
+	authority, err := json.Marshal(map[string]any{"envelope": e, "admission": scope})
+	if err != nil {
+		return err
+	}
+	route := w.publishRoute(b, plans, journal, func(base string) ([]plansFile, error) { return p.files(ctx, plans, scope, proposal, base) })
+	reply, err := chefRun(route, authority, e, now)
+	if err != nil {
+		return err
+	}
+	if reply.Status != "done" {
+		return refusal{reply.Code, reply.Reason, reply.Next}
+	}
+	first.Next.Record, first.Next.Then = nil, nil
+	return json.NewEncoder(output).Encode(first.Next.projectPublication)
+}
+
+// The records a publication writes at base, the card and its menu or the menu alone, each proved by the installed
+// planner against the tree they make together, and the whole tree checked as the kitchen's orders.
+func (p projectPublisher) files(ctx context.Context, plans initCheckout, scope projectPublishScope, proposal json.RawMessage, base string) ([]plansFile, error) {
+	planned, err := p.plan(ctx, scope, proposal, base)
+	if err != nil {
+		return nil, err
+	}
+	var records []projectPublishRecord
+	for _, r := range []*projectPublishRecord{planned.Next.Record, planned.Next.Then} {
+		if r != nil {
+			records = append(records, *r)
+		}
+	}
+	if len(records) == 0 {
+		return nil, refuse("published", "The publication is already in the plans", "Nothing to do.")
+	}
+	var files []plansFile
+	for _, r := range records {
+		kind, subject := "menu", strings.TrimSuffix(filepath.Base(r.Path), ".md")
+		if r.Path == r.Card {
+			kind = "card"
+		}
+		outcome := "changed"
+		if out, _ := initLandingRefRead(ctx, plans, "ls-tree", base, "--", r.Path); out == "" {
+			outcome = "created"
+		}
+		files = append(files, plansFile{Path: r.Path, Text: r.Text, Kind: kind, Subject: subject, Outcome: outcome})
+	}
+	trial, err := plansCommit(ctx, plans, base, files, "publication trial", time.Unix(1_000_000_000, 0))
+	if err != nil {
+		return nil, err
+	}
+	tree, err := initLandingRefRead(ctx, plans, "rev-parse", trial+"^{tree}")
+	if err != nil {
+		return nil, err
+	}
+	tree = strings.TrimSpace(tree)
+	if err := checkProjectOrders(ctx, plans, p.project, base, tree, p.readYAML(ctx)); err != nil {
+		return nil, err
+	}
+	for _, r := range records {
+		data, err := json.Marshal(r)
+		if err != nil {
+			return nil, err
+		}
+		var proved struct{ Scope projectPublishScope }
+		if err := p.run(ctx, "publish-prove", bytes.NewReader(data), &proved, base, tree); err != nil {
+			return nil, err
+		}
+		if proved.Scope != scope {
+			return nil, errors.New("admission changed before the publication's commit")
+		}
+	}
+	return files, nil
 }
 
 func (p projectPublisher) commit(ctx context.Context, plans initCheckout, ref, base string, scope projectPublishScope, record projectPublishRecord, journal *os.Root, hold initCodeRefHold) error {

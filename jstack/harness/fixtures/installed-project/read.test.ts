@@ -269,7 +269,7 @@ test("installed project reads require the plans key and expose only the private 
   assert.equal(existsSync(marker), false);
 });
 
-test("managed publication requires current approval and resumes the scoped menu after abrupt exit", async (t) => {
+test("PLANS-4 managed publication requires current approval, resumes the scoped menu after abrupt exit, and is one Plans writer call once live", async (t) => {
   const { root, bin, issuer, launcher, repo } = installedFixture(t);
   const code = repo("code"), plans = repo("plans");
   const area = (project: string) => path.join(plans, ".plans", project);
@@ -478,4 +478,11 @@ test("managed publication requires current approval and resumes the scoped menu 
   const trusted = call({ ...proposal, menu: "PUB005" });
   assert.equal(trusted.status, 0, trusted.stderr);
   assert.equal(git(plans, "rev-parse", "HEAD~1"), foreign);
+  // Live, the publication is one Plans writer call: its commit carries the writer's trailers, its operation is
+  // recorded, and the kitchen's event log holds its menu event.
+  const kitchenID = JSON.parse(readFileSync(path.join(code, ".git/jstack/binding.json"), "utf8")).binding.kitchen;
+  assert.match(git(plans, "log", "-1", "--format=%B"), new RegExp(`^Plans-Operation: ${kitchenID.replace(".", "\\.")}/chef/publish-[0-9a-f]{32}$`, "m"));
+  assert.match(git(plans, "log", "-1", "--format=%B"), new RegExp(`^Plans-Namespace: ${project}$`, "m"));
+  const logged = readFileSync(path.join(code, ".git/jstack/events/log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  assert.deepEqual(logged.filter((e) => e.kind === "menu").map((e) => [e.subject, e.outcome]), [["PUB005-spec-card", "created"]]);
 });

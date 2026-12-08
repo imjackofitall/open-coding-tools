@@ -133,7 +133,9 @@ export function proveManagedPublication(scope: ManagedAdmission, base: string, t
   if (record.path !== record.card && !menu) throw new Error("Publication menu is outside the admitted project");
   const staged = read(tree, record.path);
   if (staged.text !== record.text) throw new Error("Staged publication bytes do not match the prepared record");
-  const parsed = parseCard(menu ? read(base, record.card).text : staged.text, record.card);
+  // The menu's card is read from the staged tree, which holds it whether it was committed before (the settled route)
+  // or is committed with the menu (a bound kitchen's one Plans writer commit).
+  const parsed = parseCard(menu ? read(tree, record.card).text : staged.text, record.card);
   const pinned = marker(requirementTag, { requirement: scope.requirement, digest: scope.requirementDigest });
   if (!parsed.ok || parsed.card.id !== id || parsed.card.area !== scope.project || parsed.card.archived || !hasMarker(parsed.card, pinned)) {
     throw new Error("Publication does not cover the admitted requirement with an in-scope committed card");
@@ -225,6 +227,9 @@ async function applyPublication(code: string, project: string, current: () => Sc
       return `[Requirement ${requirement}](${url}) at \`${revision}\`.`;
     };
     const created = !card;
+    const title = (c: Card) => scalar(managed ? input.title : c.title);
+    const menuText = (c: Card) => `---\nkey: ${input.menu}\ntitle: ${title(c)}\ncards:\n  - id: ${c.id}\n    title: ${title(c)}\n    slices: []\n---\n\n${origin}\n${pinned}\n\n${reference(menus)}\n\n${policy ? `${policy}\n\n` : ""}[Open ${c.id}](${path.relative(menus, path.join(plans, c.file))}).\n`;
+    const menuRecord = (c: Card) => ({ path: menu, text: menuText(c), subject: `plans: link ${path.basename(menu, ".md")}`, card: c.file });
     if (!card) {
       const checkLine = policy ? `Focused check: ${input.checkText}\n\n${policy}` : `Focused check: ${input.checkText}\n\n    ${"check" in initial ? initial.check.replaceAll("\n", "\n    ") : ""}`;
       recheck();
@@ -237,7 +242,9 @@ async function applyPublication(code: string, project: string, current: () => Sc
       if (base) {
         const card = await prepareCard(plans, draft, actor);
         recheck();
-        return { card: card.id, menu, created, record: { path: card.file, text: serialiseCard(card), subject: `card: ${card.id} ${card.log[0]!.text}`, card: card.file } };
+        // `then` is the menu linking the new card, for a writer that commits both at once (a bound kitchen's Plans
+        // writer). The settled route commits the card first and plans the menu again at the new tip.
+        return { card: card.id, menu, created, record: { path: card.file, text: serialiseCard(card), subject: `card: ${card.id} ${card.log[0]!.text}`, card: card.file }, then: menuRecord(card) };
       }
       card = await create(plans, draft, actor);
       if (git(plans, ["check-ignore", "-q", "--", card.file]).status === 0) {
@@ -250,9 +257,7 @@ async function applyPublication(code: string, project: string, current: () => Sc
     if (!stat(path.join(plans, card.file))?.isFile()) throw new Error(`${card.id} is not a regular card file`);
     committed(plans, card, base);
 
-    const title = scalar(managed ? input.title : card.title);
-    const cardLink = path.relative(menus, path.join(plans, card.file));
-    const text = `---\nkey: ${input.menu}\ntitle: ${title}\ncards:\n  - id: ${card.id}\n    title: ${title}\n    slices: []\n---\n\n${origin}\n${pinned}\n\n${reference(menus)}\n\n${policy ? `${policy}\n\n` : ""}[Open ${card.id}](${cardLink}).\n`;
+    const text = menuText(card);
     if (managed) recheck();
     if (base) {
       const saved = git(plans, ["--no-replace-objects", "show", `${base}:${menu}`]);
@@ -261,7 +266,7 @@ async function applyPublication(code: string, project: string, current: () => Sc
         return { card: card.id, menu, created };
       }
       if (stat(destination)) throw new Error(`Menu conflict at ${menu}; the card is already saved`);
-      return { card: card.id, menu, created, record: { path: menu, text, subject: `plans: link ${path.basename(menu, ".md")}`, card: card.file } };
+      return { card: card.id, menu, created, record: menuRecord(card) };
     }
     if (!stat(menus)) fs.mkdirSync(menus);
     linkMenu(destination, text);
