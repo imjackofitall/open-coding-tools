@@ -12,6 +12,7 @@ import { after, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { copyFixture } from "../prep/test/helpers.js";
 import { publicOf } from "../dashboard/core/cards/proof.ts";
+import { bind } from "../dashboard/core/cards/binding.testkit.ts";
 import { nativeTool } from "./entry.ts";
 import { q } from "./quote.ts";
 
@@ -62,6 +63,16 @@ test("CLI-1 jstack's scripts run through a symlinked path", () => {
   } finally {
     fs.rmSync(link, { force: true });
   }
+});
+
+test("CARD-10 after the cutover took the old board away, card move names the binding, not a missing card", () => {
+  const k = path.join(TMP, "card-10");
+  fs.mkdirSync(k, { recursive: true });
+  spawnSync("git", ["-C", k, "init", "-q"]);
+  bind(k, "live");
+  const { code, env } = run("card", "move", "PS-1", "doing", "--chef", "Ben", "--kitchen", k);
+  assert.deepEqual([code, env.errors[0]?.code], [2, "bound"]);
+  assert.match(env.errors[0].message, /kitchen display and Chiperus through its tools/);
 });
 
 test("FIX-1 every refusal's fix line is a command that would succeed, never the refused one", () => {

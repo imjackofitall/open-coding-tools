@@ -229,6 +229,12 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
       const warnings = check ? lint(c) : [];
       return envelope(name, DONE, { ...summary(c, c.file), did, ...(warnings.length ? { lint: warnings } : {}) }, [], sources);
     };
+    // Requirement: CARD-10 A card write in a bound kitchen is refused for its binding
+    // Every card verb that writes SHALL refuse a bound kitchen by its binding before it looks for the card, since the
+    // cutover takes the old .plans/ away, and MUST NOT tell the writer the card is missing.
+    // Scenario: WHEN a live kitchen has no .plans/ folder and card move runs THEN it is refused as bound.
+    // Relied on: CARD-10 after the cutover took the old board away, card move names the binding, not a missing card
+    if (!["list", "lint", "show"].includes(verb)) lib.store.refuseBoardWrite(root);
     // A bound kitchen's cards are its plans branch's, read as the chef with his owner key, the display's reader
     // (R-PLANS-21): its in-repo board is retired.
     if (verb === "list" && lib.plans.liveBinding(root)) {

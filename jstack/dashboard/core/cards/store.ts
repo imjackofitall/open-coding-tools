@@ -21,8 +21,12 @@ const LEFT_BEHIND = 30_000;
 // Every card write is a write of the old source, the in-repo board, so it holds the old source lock to its commit.
 // A bound kitchen is told first which route writes its cards instead.
 const ROUTE = "Writing a card on the in-repo board";
-function holdBoard(root: string): () => void {
+/** Refuses a card write in a bound kitchen, naming the route that writes its cards instead. */
+export function refuseBoardWrite(root: string): void {
   refuseBound(root, ROUTE, "The chef writes cards on the kitchen display and Chiperus through its tools, from jstack level 1; a cook's claim, suggest and log go over its card channel from jstack level 2.");
+}
+function holdBoard(root: string): () => void {
+  refuseBoardWrite(root);
   return holdOldSource(root, ROUTE);
 }
 async function withBoard<T>(root: string, fn: () => Promise<T>): Promise<T> {
