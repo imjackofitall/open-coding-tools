@@ -14,6 +14,7 @@
 // Relied on: DEST-1 the CLI's installed launcher is the login account's, whatever HOME says
 // Relied on: DEST-1 the display's broker is the login account's installed launcher, whatever HOME says
 // Relied on: DEST-1 the installer installs into the login account's folder, whatever HOME says
+// Relied on: DEST-1 the_installed_jstack_comes_from_the_account_record_and_never_from_home
 import { createRequire } from "node:module";
 import path from "node:path";
 

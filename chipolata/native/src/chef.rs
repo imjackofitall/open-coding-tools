@@ -14,12 +14,16 @@
 
 use std::{
     error::Error,
+    ffi::{CStr, OsStr},
     fmt,
     fs::{self, File, OpenOptions},
     io::Write,
     os::{
         fd::AsRawFd,
-        unix::fs::{DirBuilderExt, OpenOptionsExt},
+        unix::{
+            ffi::OsStrExt,
+            fs::{DirBuilderExt, OpenOptionsExt},
+        },
     },
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -42,7 +46,7 @@ use crate::{
 
 const ROOT_NEXT: &str = "Open a pane at the root of the kitchen's main checkout, the folder holding kitchen.config and its .git folder, and run chipolata --executive-chef there.";
 const SOMETHING_ELSE: &str = "Something else";
-/// The owner's installed jstack, under their home folder.
+/// The owner's installed jstack, under their account folder.
 const INSTALLED: &str = "Library/Application Support/jstack/bin/jstack";
 /// A report's sections, in the order the chef reads them (specifications/chiperus/display.md, "A report").
 pub const REPORT: [&str; 4] = ["Pictures", "Landed", "Unverified", "Waits on you"];
@@ -207,12 +211,55 @@ fn stored(root: &Path, credentials: &dyn Credentials) -> Result<Vec<Stored>> {
 /// from `/`, so nothing in the kitchen's checkout, PATH or shell settings chooses what answers.
 pub struct Jstack {
     root: PathBuf,
-    home: PathBuf,
+    /// The owner's account folder, from the system's account record: the broker's HOME.
+    account: PathBuf,
     program: PathBuf,
     /// The kitchen's ID, as its binding names it: every envelope's destination. jstack checks it against the binding
     /// it verifies, so reading it here unverified only addresses the request.
     destination: String,
     key: ActorKey,
+}
+
+/// This user's account folder, from the system's account record, as jstack finds its own: never $HOME, so a
+/// caller's environment cannot choose which jstack answers. A debug build, which only tests run, takes a fixture
+/// account from CHIPOLATA_TEST_ACCOUNT_HOME instead, so a test never reaches the real one. A release build never
+/// reads it.
+pub fn account_home() -> Result<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(home) = std::env::var_os("CHIPOLATA_TEST_ACCOUNT_HOME") {
+        return Ok(home.into());
+    }
+    // SAFETY: getpwuid_r writes only into the record and the buffer it is given, whose length it is told.
+    let mut record: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut found = std::ptr::null_mut();
+    let mut buffer = vec![0 as libc::c_char; 4096];
+    loop {
+        let code = unsafe {
+            libc::getpwuid_r(
+                libc::getuid(),
+                &mut record,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                &mut found,
+            )
+        };
+        if code == libc::ERANGE && buffer.len() < 1 << 20 {
+            buffer.resize(buffer.len() * 2, 0);
+            continue;
+        }
+        if code != 0 || found.is_null() || record.pw_dir.is_null() {
+            return Err("This user has no account record naming a home folder".into());
+        }
+        break;
+    }
+    // SAFETY: pw_dir points into the buffer, as a C string getpwuid_r ended.
+    let home = PathBuf::from(OsStr::from_bytes(
+        unsafe { CStr::from_ptr(record.pw_dir) }.to_bytes(),
+    ));
+    if !home.is_absolute() {
+        return Err("This user's account record names no absolute home folder".into());
+    }
+    Ok(home)
 }
 
 /// The kitchen ID the binding at `root/.git/jstack/binding.json` names.
@@ -277,11 +324,11 @@ fn signed_bytes(envelope: &Value) -> Result<Vec<u8>> {
     Ok(payload)
 }
 impl Jstack {
-    fn program(home: &Path) -> std::result::Result<PathBuf, Refused> {
-        // The home folder may be reached through a symlink; nothing inside the installation may be.
-        let program = home
+    fn program(account: &Path) -> std::result::Result<PathBuf, Refused> {
+        // The account folder may be reached through a symlink; nothing inside the installation may be.
+        let program = account
             .canonicalize()
-            .unwrap_or_else(|_| home.to_owned())
+            .unwrap_or_else(|_| account.to_owned())
             .join(INSTALLED);
         if !installed(&program) {
             return Err(Refused::new(
@@ -298,8 +345,12 @@ impl Jstack {
     /// names another key, or none. A pending key it accepts becomes granted. With none accepted, Chiperus names one
     /// key it keeps for the chef's grant, made here if there is none. So a rotation stopped before its grant was
     /// written keeps the key in use, and a grant that is missing for a while costs no key.
-    pub fn find(root: &Path, home: &Path, credentials: &dyn Credentials) -> Result<(Self, Report)> {
-        let program = Self::program(home)?;
+    pub fn find(
+        root: &Path,
+        owner: &Path,
+        credentials: &dyn Credentials,
+    ) -> Result<(Self, Report)> {
+        let program = Self::program(owner)?;
         let destination = destination(root)?;
         let mut retired: Vec<String> = Vec::new();
         let mut pending = None;
@@ -312,7 +363,7 @@ impl Jstack {
         {
             let jstack = Self {
                 root: root.to_owned(),
-                home: home.to_owned(),
+                account: owner.to_owned(),
                 program: program.clone(),
                 destination: destination.clone(),
                 key,
@@ -405,7 +456,7 @@ impl Jstack {
             .arg(route)
             .arg(&self.root)
             .env_clear()
-            .env("HOME", &self.home)
+            .env("HOME", &self.account)
             .env("PATH", "/usr/bin:/bin")
             .env("LC_ALL", "C")
             .current_dir("/")
@@ -516,10 +567,10 @@ pub fn lock(root: &Path) -> std::result::Result<File, Refused> {
 /// takes no lock and starts nothing.
 pub fn report(
     root: &Path,
-    home: &Path,
+    account: &Path,
     credentials: &dyn Credentials,
 ) -> Result<(Report, Option<Status>)> {
-    let (jstack, report) = Jstack::find(root, home, credentials)?;
+    let (jstack, report) = Jstack::find(root, account, credentials)?;
     let status = match report.problems.is_empty() {
         true => Some(jstack.status()?),
         false => None,
@@ -577,10 +628,11 @@ pub struct Kitchen {
 }
 
 /// Opens the kitchen at `root` for this process, before any pane or model connection. The lock comes first, so a
-/// second executive chef is refused before it reads anything, and the first is untouched. Then the actor key.
-pub fn open(root: PathBuf, home: &Path, credentials: &dyn Credentials) -> Result<Kitchen> {
+/// second executive chef is refused before it reads anything, and the first is untouched. Then the actor key, and
+/// jstack, both from the owner's account folder.
+pub fn open(root: PathBuf, account: &Path, credentials: &dyn Credentials) -> Result<Kitchen> {
     let lock = lock(&root)?;
-    let (jstack, report) = Jstack::find(&root, home, credentials)?;
+    let (jstack, report) = Jstack::find(&root, account, credentials)?;
     if let Some(problem) = report.problems.into_iter().next() {
         return Err(Box::new(problem));
     }

@@ -1,7 +1,9 @@
 //! Chiperus's launch, through the real binary. Every refusal must come before a pane opens or a model connects, so
 //! the refusal tests never reach the terminal check, write a session journal or start Codex. The owner's installed
-//! jstack is a stand-in at its installed path; jstack's own tests (jstack/cli/chef.test.ts) cover the real broker.
-//! The Keychain is a test store the debug build takes from CHIPOLATA_TEST_KEYCHAIN; the real one is never asked.
+//! jstack is a stand-in at its installed path in a fixture account, which the debug build takes from
+//! CHIPOLATA_TEST_ACCOUNT_HOME in place of the system's account record; jstack's own tests (jstack/cli/chef.test.ts)
+//! cover the real broker. The Keychain is a test store the debug build takes from CHIPOLATA_TEST_KEYCHAIN; the real
+//! one is never asked.
 
 use std::{
     fs,
@@ -99,6 +101,7 @@ fn chiperus(cwd: &Path, home: &Path) -> Command {
         .arg("--executive-chef")
         .current_dir(cwd)
         .env("HOME", home)
+        .env("CHIPOLATA_TEST_ACCOUNT_HOME", home)
         .env("PATH", "/usr/bin:/bin")
         .env("CHIPOLATA_TEST_KEYCHAIN", keychain(home));
     command
@@ -301,6 +304,7 @@ fn the_kitchen_lock_is_held_from_a_real_launch_until_quit_and_then_free() {
         .current_dir(&root)
         .env_clear()
         .env("HOME", &home)
+        .env("CHIPOLATA_TEST_ACCOUNT_HOME", &home)
         .env("PATH", "/usr/bin:/bin")
         .env("CHIPOLATA_TEST_KEYCHAIN", keychain(&home))
         .env("TERM", "xterm-ghostty")
@@ -362,4 +366,41 @@ fn the_kitchen_lock_is_held_from_a_real_launch_until_quit_and_then_free() {
     let stderr = String::from_utf8_lossy(&third.stderr);
     assert!(!stderr.contains("kitchen-busy"), "{stderr}");
     assert!(stderr.contains("interactive colour terminal"), "{stderr}");
+}
+
+#[test]
+fn the_installed_jstack_comes_from_the_account_record_and_never_from_home() {
+    let d = dir();
+    let (home, root) = setup(&d);
+    grant(&root, &home);
+    // HOME holds a jstack, but the account record names a folder with none: HOME's is never run.
+    let account = d.0.join("account");
+    fs::create_dir(&account).unwrap();
+    let validate = |home: &Path, account: &Path| {
+        chiperus(&root, home)
+            .arg("--validate-config")
+            .env("CHIPOLATA_TEST_ACCOUNT_HOME", account)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let out = validate(&home, &account);
+    refused(&out, "no-jstack");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains(account.to_str().unwrap()),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(routes(&home), "", "HOME's jstack answered");
+    // The account's jstack answers, whatever HOME names.
+    let elsewhere = d.0.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let out = validate(&elsewhere, &home);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(routes(&home), "kitchen\nkitchen_status\n");
 }

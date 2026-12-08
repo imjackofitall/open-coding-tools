@@ -304,6 +304,8 @@ fn executive_chef(rest: &[String]) -> Result<i32> {
         Ok(root) => root,
         Err(refused) => return refuse(&refused),
     };
+    // The installed jstack comes from the system's account record, never $HOME; Chipolata's own state stays in $HOME.
+    let account = chef::account_home()?;
     let home = home_dir()?;
     let credentials = keychain::backend();
     let refused = |error: Box<dyn std::error::Error + Send + Sync>| {
@@ -312,7 +314,7 @@ fn executive_chef(rest: &[String]) -> Result<i32> {
             .map_or_else(Err, |r| refuse(&r))
     };
     if validate {
-        let (report, status) = match chef::report(&root, &home, credentials.as_ref()) {
+        let (report, status) = match chef::report(&root, &account, credentials.as_ref()) {
             Ok(found) => found,
             Err(error) => return refused(error),
         };
@@ -320,7 +322,7 @@ fn executive_chef(rest: &[String]) -> Result<i32> {
         return Ok(if report.problems.is_empty() { 0 } else { 2 });
     }
     // What a stop left half done is sorted out before the pane opens or any model connects.
-    let session = match chef::open(root, &home, credentials.as_ref())
+    let session = match chef::open(root, &account, credentials.as_ref())
         .and_then(|kitchen| chef::Session::open(kitchen, &home))
     {
         Ok(session) => session,

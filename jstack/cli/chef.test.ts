@@ -684,10 +684,11 @@ test("a card outside the kitchen's namespace is refused with only its own record
 });
 
 /** The real Chipolata, built for tests, started as the executive chef in the kitchen. It has no terminal here, so it
- *  opens its session, sorts out what a stop left from jstack's records, then stops before any pane or model. */
+ *  opens its session, sorts out what a stop left from jstack's records, then stops before any pane or model. Its debug
+ *  build takes the fixture account from CHIPOLATA_TEST_ACCOUNT_HOME, in place of the system's account record. */
 function chipolata(k: Kitchen, home: string, keychain: string, env: Record<string, string> = {}) {
   return spawnSync(path.join(repoRoot, "chipolata/native/target/debug/chipolata"), ["--executive-chef"], {
-    cwd: k.code, env: { HOME: home, PATH: "/usr/bin:/bin", CHIPOLATA_TEST_KEYCHAIN: keychain, NODE_ENV: "test", ...env }, encoding: "utf8", timeout: 60_000,
+    cwd: k.code, env: { HOME: home, CHIPOLATA_TEST_ACCOUNT_HOME: home, PATH: "/usr/bin:/bin", CHIPOLATA_TEST_KEYCHAIN: keychain, NODE_ENV: "test", ...env }, encoding: "utf8", timeout: 60_000,
   });
 }
 
