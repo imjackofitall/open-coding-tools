@@ -6,12 +6,14 @@
 // Requirement: DEST-1 jstack finds the login account's installation, whatever $HOME says
 // The installation's folder and its launcher SHALL come from the login account's home as the system's user record
 // names it, as Go's user.LookupId reads it. Bun's os.userInfo() and os.homedir() take $HOME, which any caller sets,
-// so they MUST NOT choose the destinations a landing trusts or the launcher jstack runs.
+// so they MUST NOT choose the destinations a landing trusts, the launcher jstack runs or where it is installed.
 // Scenario: WHEN a process runs with HOME set to a folder holding an installation THEN the destination check, the
-// CLI's launcher and the display's broker all name the login account's installation, never that folder's.
+// CLI's launcher, the display's broker and the installer all name the login account's installation, never that
+// folder's.
 // Relied on: DEST-1 a HOME of the caller's choosing never supplies the destinations a landing trusts
 // Relied on: DEST-1 the CLI's installed launcher is the login account's, whatever HOME says
 // Relied on: DEST-1 the display's broker is the login account's installed launcher, whatever HOME says
+// Relied on: DEST-1 the installer installs into the login account's folder, whatever HOME says
 import { createRequire } from "node:module";
 import path from "node:path";
 

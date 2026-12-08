@@ -1,5 +1,7 @@
-// install-account.sh against a throwaway home, never the login one: the owner account's jstack folder, its bin/ and
-// its grants/ end up the owner's alone, as the Git gate requires of an installation it will run.
+// install-account.sh against a stand-in login account, never the real one: the account's jstack folder, its bin/ and
+// its grants/ end up the owner's alone, as the Git gate requires of an installation it will run. The installer reads
+// the account from its user record, so a wrapper Bun preloads the stand-in account (dashboard/core/account.testkit.ts)
+// into the installer's own Bun calls; HOME names a decoy that must stay untouched.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -9,16 +11,22 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("go/install-account.sh", import.meta.url));
+const ACCOUNT = fileURLToPath(new URL("../dashboard/core/account.testkit.ts", import.meta.url));
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "install-account-")));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 // A stand-in launcher: the installer only copies it.
 const launcher = path.join(tmp, "jstack");
 fs.writeFileSync(launcher, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+// The Bun the installer runs: the real one, with the stand-in account preloaded whenever the test names one.
+const bun = path.join(tmp, "bun");
+fs.writeFileSync(bun, `#!/bin/sh\n[ -n "$JSTACK_ACCOUNT_STAND_IN" ] && exec ${JSON.stringify(process.execPath)} --preload ${JSON.stringify(ACCOUNT)} "$@"\nexec ${JSON.stringify(process.execPath)} "$@"\n`, { mode: 0o755 });
 const mode = (p: string) => fs.statSync(p).mode & 0o777;
+const decoy = path.join(tmp, "decoy");
+fs.mkdirSync(decoy);
 
 function install(home: string) {
-  const r = spawnSync("bash", [SCRIPT, launcher, process.execPath], { env: { HOME: home, PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 60_000 });
+  const r = spawnSync("bash", [SCRIPT, launcher, bun], { env: { HOME: decoy, JSTACK_ACCOUNT_STAND_IN: home, PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 60_000 });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return path.join(home, "Library/Application Support/jstack");
 }
@@ -46,4 +54,11 @@ test("the installer takes back a folder another user could read or change, keepi
   install(home);
   assert.deepEqual([loose, `${loose}/bin`, `${loose}/grants`].map(mode), [0o700, 0o700, 0o700]);
   assert.equal(fs.readFileSync(path.join(loose, "grants/kept"), "utf8"), "a grant\n");
+});
+
+test("DEST-1 the installer installs into the login account's folder, whatever HOME says", { timeout: 60_000 }, () => {
+  const account = install(path.join(tmp, "account"));
+  assert.ok(fs.existsSync(`${account}/bin/jstack`));
+  // Bun keeps its own cache under HOME; no installation lands there.
+  assert.equal(fs.existsSync(path.join(decoy, "Library/Application Support/jstack")), false);
 });
