@@ -302,7 +302,9 @@ type reservations struct {
 	Slices map[string]reservation `json:"slices"`
 }
 
-func reservationsFile(code initCheckout) string { return filepath.Join(cookRecords(code), "reservations.json") }
+func reservationsFile(code initCheckout) string {
+	return filepath.Join(cookRecords(code), "reservations.json")
+}
 
 func reservationsRead(code initCheckout) (reservations, error) {
 	r := reservations{Slices: map[string]reservation{}}

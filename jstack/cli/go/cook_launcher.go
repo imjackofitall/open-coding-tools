@@ -169,9 +169,9 @@ func runLaunchCook(host initHost, root, allocation string) int {
 			return r.finish(latchW)
 		}
 	}
-	handIn, handInW := pipes[0][0], pipes[0][1] // 3: the cook writes its finalise byte and completion
-	answerR, answer := pipes[1][0], pipes[1][1]  // 4: jstack answers the finalise
-	cardIn, cardInW := pipes[2][0], pipes[2][1]  // 5: the cook's card requests
+	handIn, handInW := pipes[0][0], pipes[0][1]   // 3: the cook writes its finalise byte and completion
+	answerR, answer := pipes[1][0], pipes[1][1]   // 4: jstack answers the finalise
+	cardIn, cardInW := pipes[2][0], pipes[2][1]   // 5: the cook's card requests
 	cardOutR, cardOut := pipes[3][0], pipes[3][1] // 6: jstack's card answers
 	cook := exec.Command(filepath.Join(r.base, "bin/chipolata"), "--managed-cook")
 	cook.Dir = l.Station
@@ -370,7 +370,10 @@ func (r *launcher) confirm() map[string]any {
 		return nil
 	})
 	if err != nil {
-		r.update(func(l *launchRecord) error { l.Reason = err.Error(); return recordCommit(r.code, l.Operation, 0, launchFile(r.code, l.Allocation), l) })
+		r.update(func(l *launchRecord) error {
+			l.Reason = err.Error()
+			return recordCommit(r.code, l.Operation, 0, launchFile(r.code, l.Allocation), l)
+		})
 		return stop(err.Error())
 	}
 	crashPoint("launch-confirmed")

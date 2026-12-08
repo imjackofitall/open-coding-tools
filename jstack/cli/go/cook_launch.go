@@ -44,7 +44,9 @@ func sliceKey(card, slice string) string {
 	return card + "." + slice
 }
 
-func stationPath(code initCheckout, key string) string { return filepath.Join(code.Root, ".stations", key) }
+func stationPath(code initCheckout, key string) string {
+	return filepath.Join(code.Root, ".stations", key)
+}
 
 func nowText() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
