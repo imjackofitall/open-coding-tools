@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { constants, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { constants, chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
@@ -355,31 +355,28 @@ test("PLANS-4 managed publication requires current approval, resumes the scoped 
 
   const adapter = path.join(bin, "jstack-project-read.js");
   const bundle = readFileSync(adapter, "utf8");
-  const checkpoint = path.join(root, "card-written");
-  const gate = path.join(root, "pause-publisher");
-  assert.equal(spawnSync("/usr/bin/mkfifo", [gate]).status, 0);
-  // Stop only the owner process and its paused reader, not the Git holder
-  // that must receive EOF and release the verified code ref pins.
+  // The named point is publish-plan at a base past the card's commit: the card is committed and the menu is not.
+  // There the installed reader reports its PID on a pipe the test holds, then blocks on a FIFO nobody writes, so
+  // the test SIGKILLs the publisher at exactly that point. It kills only the owner process and that paused reader,
+  // not the Git holder, which must receive EOF and release the verified code ref pins.
+  const reached = path.join(root, "card-written"), gate = path.join(root, "pause-publisher");
+  for (const fifo of [reached, gate]) assert.equal(spawnSync("/usr/bin/mkfifo", [fifo]).status, 0);
   writeFileSync(adapter, `if (process.argv[2] === "publish-plan" && process.argv[5] !== ${JSON.stringify(before)}) {
     const fs = await import("node:fs");
-    fs.writeFileSync(${JSON.stringify(checkpoint)}, String(process.pid));
+    fs.writeFileSync(${JSON.stringify(reached)}, \`reached \${process.pid}\\n\`);
     fs.readFileSync(${JSON.stringify(gate)});
   }\n${bundle}`);
+  const report = createInterface({ input: createReadStream(reached) });
+  t.after(() => report.close());
   const child = spawn(launcher, argv, { env: gitEnv, detached: true, stdio: ["pipe", "pipe", "pipe"] });
   t.after(() => { if (child.exitCode === null && child.signalCode === null && child.pid) process.kill(-child.pid, "SIGKILL"); });
   const closed = once(child, "close", { signal: AbortSignal.timeout(12_000) });
   let diagnostic = "";
   child.stderr.setEncoding("utf8").on("data", (text) => { diagnostic += text; });
-  const marked = Promise.withResolvers<void>();
-  const watcher = watch(path.dirname(checkpoint), (_event, name) => {
-    if (name === "card-written" && existsSync(checkpoint)) marked.resolve();
-  });
-  try {
-    child.stdin.end(JSON.stringify(proposal));
-    await Promise.race([marked.promise, closed.then(() => { throw new Error(`Publisher exited before the card was committed: ${diagnostic}`); })]);
-  } finally {
-    watcher.close();
-  }
+  child.stdin.end(JSON.stringify(proposal));
+  const [line] = await Promise.race([once(report, "line"), closed.then(() => { throw new Error(`Publisher exited before the card was committed: ${diagnostic}`); })]);
+  const paused = /^reached ([1-9][0-9]*)$/.exec(line);
+  assert.ok(paused, `unexpected report: ${line}`);
   const cardHead = git(plans, "rev-parse", "HEAD");
   assert.notEqual(cardHead, before);
   assert.equal(git(plans, "show", "--format=", "--name-only", cardHead), card);
@@ -387,7 +384,7 @@ test("PLANS-4 managed publication requires current approval, resumes the scoped 
   assert.equal(existsSync(path.join(plans, menu)), false);
   refused(/publication is active/);
   child.kill("SIGKILL");
-  process.kill(Number(readFileSync(checkpoint, "utf8")), "SIGKILL");
+  process.kill(Number(paused[1]), "SIGKILL");
   const [, signal] = await closed;
   assert.equal(signal, "SIGKILL");
   writeFileSync(adapter, bundle);
