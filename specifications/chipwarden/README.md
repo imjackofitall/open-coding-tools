@@ -24,6 +24,52 @@ author:
 
 Chipwarden is [Chipolata](../chipolata/README.md) run in its outer-loop supervisor mode. There is one per owner account on the machine. It looks after every kitchen the chef has bound. It talks only to each kitchen's [Chiperus](../chiperus/README.md), and it approves nothing. The [architecture](architecture.md) covers how it runs, how it proves who it is, and how it reaches each kitchen.
 
+## Its part of the ==lifecycle==
+
+Chipwarden owns part 2 of [the lifecycle](../lifecycle/README.md), across every kitchen. This is that part in detail, for two kitchens, A and B.
+
+```sequence
+title: Chipwarden shares the cooks
+desc: Chipwarden reads each kitchen's events through jstack and checks it for drift. It directs a kitchen's Chiperus to fix a sign through jstack, and tells the chef when the fix doesn't hold. It shares the machine's cooks by writing every kitchen's cook limit as one record. A lowered limit stops no cook, so a cook moves only when its slice is done.
+cast:
+  - { id: W, name: Chipwarden, look: board }
+  - { id: J, name: jstack, look: audit }
+  - { id: A, name: Kitchen A's Chiperus, look: executive-chef }
+  - { id: B, name: Kitchen B's Chiperus, look: executive-chef }
+  - { id: C, name: Chef, look: chef }
+bands:
+  - title: It reads each kitchen
+    layer: 1
+    steps:
+      - { from: W, to: J, say: Kitchen A's events since last read }
+      - { from: J, to: W, say: New events, reply: true }
+      - { from: W, to: J, say: Drift check for kitchen A }
+      - { from: J, to: W, say: "Nothing landing, with evidence", reply: true }
+  - title: It directs, and the fix fails
+    layer: 2
+    steps:
+      - { from: W, to: J, say: Direct A to fix it }
+      - { from: J, to: A, say: Fix nothing landing, refused: true }
+      - { from: A, to: J, say: "Refused, with a reason", reply: true }
+      - { from: J, to: W, say: Direction refused, reply: true }
+      - { from: W, to: C, say: "Sign, direction and answer" }
+  - title: It shares the cooks
+    layer: 3
+    steps:
+      - { from: W, to: J, say: What each kitchen can use }
+      - { from: J, to: W, say: Live cooks and waiting work, reply: true }
+      - { from: W, to: W, say: Share in the chef's order }
+      - { from: W, to: J, say: Drift check for kitchen B }
+      - { from: J, to: W, say: "Spread too thin, with evidence", reply: true }
+  - title: It hands on through jstack
+    layer: 4
+    steps:
+      - { from: W, to: J, say: Cook limits and a direction }
+      - { from: J, to: J, say: "A's cooks finish, no new slot" }
+      - { from: J, to: B, say: Direction }
+      - { from: B, to: J, say: Working on it, reply: true }
+```
+
 ## Its ==job==
 
 Chipwarden's job is to get each kitchen's plan done. It does three things:

@@ -28,6 +28,51 @@ She has two jobs:
 1. **After a feature lands**, if Chiperus marked its menu for investigation, she investigates the finished work against the [Craft](../craft/README.md) rules and the kitchen's specs at that commit.
 2. **When a fault review is due**, she reviews the kitchen's fault log, groups faults by cause, and files the change that stops a shared cause coming back.
 
+## Her part of the ==lifecycle==
+
+She owns part 8 of [the lifecycle](../lifecycle/README.md), where her findings start the next turn. Her part starts and ends with the lifecycle's hand-offs, in the same words.
+
+```sequence
+title: Detective Chip's part, step by step
+desc: Chiperus asks jstack to investigate what landed, and jstack starts her on that landing. She reads the code at the pinned commit and the kitchen's records, read-only, and hands in one report, which can be empty. jstack refuses a report whose patch touches a test path. It runs each covered finding's check in a scratch worktree, which must fail before her patch and pass after. jstack files covered findings as Ideas for Chiperus and the rest as proposed requirements for the chef.
+cast:
+  - { id: E, name: Chiperus, look: executive-chef }
+  - { id: D, name: Detective Chip, look: session }
+  - { id: J, name: jstack, look: audit }
+  - { id: S, name: Scratch worktree, look: mac }
+  - { id: C, name: Chef, look: chef }
+bands:
+  - title: "Chiperus asks, jstack starts her"
+    layer: 1
+    steps:
+      - { from: E, to: J, say: Investigate what landed }
+      - { from: J, to: D, say: Start her on the landing }
+  - title: "She reads, read-only"
+    layer: 2
+    steps:
+      - { from: D, to: J, say: "Read events, trail, fault rows" }
+      - { from: J, to: D, say: "Snapshot rows, read-only", reply: true }
+      - { from: D, to: D, say: Read code at pinned commit }
+      - { from: D, to: D, say: "Name check, write her patch" }
+      - { from: D, to: D, say: Mark each covered or proposed }
+  - title: "jstack checks her report"
+    layer: 3
+    steps:
+      - { from: D, to: J, say: Patch touches test paths, refused: true }
+      - { from: J, to: D, say: "Refused whole, with reasons", reply: true }
+      - { from: D, to: J, say: Report with findings, reply: true }
+      - { from: J, to: S, say: "Run check, pinned commit" }
+      - { from: S, to: J, say: Fails before her patch, reply: true }
+      - { from: J, to: S, say: Run again with her patch }
+      - { from: S, to: J, say: Passes after her patch, reply: true }
+  - title: "jstack files her findings"
+    layer: 4
+    steps:
+      - { from: J, to: J, say: "Covered become Ideas, rest proposals" }
+      - { from: J, to: E, say: Ideas on the board, reply: true }
+      - { from: J, to: C, say: Proposed requirements, reply: true }
+```
+
 ## What she ==investigates==
 
 | Category | What to look for |
