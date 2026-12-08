@@ -4,6 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
+import { SYSTEM_LIBC } from "../account.ts";
 import type { BindingState } from "./binding.ts";
 
 const commonDir = (root: string) => spawnSync("git", ["-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).stdout.trim();
@@ -22,7 +23,7 @@ export async function fence(root: string, then: BindingState, ms = 400): Promise
   fs.mkdirSync(dir, { recursive: true });
   // A Bun child takes the same BSD lock jstack takes, so it stands in for the cutover.
   const script = `const { dlopen, FFIType } = require("bun:ffi"); const fs = require("node:fs");
-const { flock } = dlopen("libc.dylib", { flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } }).symbols;
+const { flock } = dlopen(${JSON.stringify(SYSTEM_LIBC)}, { flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } }).symbols;
 const fd = fs.openSync(process.env.LOCK, "a"); if (flock(fd, 2) !== 0) process.exit(9);
 process.stdout.write("held\\n");
 setTimeout(() => { fs.writeFileSync(process.env.BINDING, process.env.RECORD); fs.closeSync(fd); }, Number(process.env.MS));`;

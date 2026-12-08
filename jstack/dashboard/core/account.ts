@@ -18,6 +18,15 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 
+// Requirement: LIBC-1 jstack's TypeScript loads libc only from the system
+// Every jstack TypeScript call into libc SHALL open it by its absolute system path, /usr/lib/libSystem.B.dylib. Bun
+// runs with DYLD variables allowed and library validation off, so a bare "libc.dylib" is also searched for in the
+// working directory, and a kitchen holding one would answer jstack's account lookup and its locks with its own code.
+// Scenario: WHEN a process runs in a folder holding a libc.dylib of its own THEN the account's home and the old
+// source lock are still the system's.
+// Relied on: LIBC-1 a libc.dylib in the working directory never answers the account lookup or the old source lock
+export const SYSTEM_LIBC = "/usr/lib/libSystem.B.dylib";
+
 // struct passwd on Darwin: pw_name, pw_passwd, pw_uid and pw_gid, pw_change, pw_class, pw_gecos, then pw_dir.
 const PW_DIR = 48;
 
@@ -25,7 +34,7 @@ const PW_DIR = 48;
 export function accountHome(): string {
   // Bun runs every jstack TypeScript entry point. createRequire keeps bundlers from resolving bun:ffi.
   const { dlopen, FFIType, CString, read } = createRequire(import.meta.url)("bun:ffi");
-  const libc = dlopen("libc.dylib", { getuid: { args: [], returns: FFIType.u32 }, getpwuid: { args: [FFIType.u32], returns: FFIType.ptr } });
+  const libc = dlopen(SYSTEM_LIBC, { getuid: { args: [], returns: FFIType.u32 }, getpwuid: { args: [FFIType.u32], returns: FFIType.ptr } });
   try {
     const record = libc.symbols.getpwuid(libc.symbols.getuid());
     if (!record) throw new Error("the login account has no user record");

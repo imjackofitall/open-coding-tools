@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { SYSTEM_LIBC } from "../account.ts";
 import { keyDir } from "./proof.ts";
 import { Refused } from "./rules.ts";
 
@@ -70,7 +71,7 @@ let flockFn: Flock | undefined;
 const flock = (): Flock =>
   (flockFn ??= (() => {
     const { dlopen, FFIType } = createRequire(import.meta.url)("bun:ffi");
-    return dlopen("libc.dylib", { flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } }).symbols.flock as Flock;
+    return dlopen(SYSTEM_LIBC, { flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } }).symbols.flock as Flock;
   })());
 
 /** Takes the old source lock shared for an older writer of the in-repo board, and checks the binding still lets it
