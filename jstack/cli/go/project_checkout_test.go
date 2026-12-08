@@ -15,19 +15,43 @@ import (
 	"time"
 )
 
+// The verbs bin/jstack answers: the broker's routes Chipolata and the display call, and the chef's CLI verbs.
+var fixtureInstalledVerbs = map[string]bool{"__project-chef": true, "__project-read": true, "__project-publish": true,
+	"__project-destination": true, "init": true, "hooks": true, "plans": true}
+
 // The test executable is copied into a disposable login installation. Only
 // locating that login is replaced; request handling uses the shipped functions.
+// Installed as bin/jstack, it is the account's own launcher: the broker's routes
+// and the CLI verbs a chef runs there reach their real entry points.
 func TestMain(m *testing.M) {
 	exe, err := os.Executable()
-	if err != nil || len(os.Args) < 3 || !strings.HasPrefix(os.Args[1], "__") ||
-		(filepath.Base(exe) != "fixture-jstack" && !(filepath.Base(exe) == "jstack" && os.Args[1] == "__project-destination")) {
+	name := ""
+	if err == nil {
+		name = filepath.Base(exe)
+	}
+	switch {
+	case name == "jstack" && len(os.Args) >= 3 && fixtureInstalledVerbs[os.Args[1]]:
+	case name == "jstack" && len(os.Args) >= 2 && !strings.HasPrefix(os.Args[1], "-test."):
+		// The installed name runs no test: anything else asked of it is refused, as a verb it does not have.
+		fmt.Fprintln(os.Stderr, "fixture: the installed launcher refuses", os.Args[1])
+		os.Exit(2)
+	case name != "fixture-jstack" || len(os.Args) < 3 || !strings.HasPrefix(os.Args[1], "__"):
 		os.Exit(m.Run())
 	}
 	home := filepath.Dir(filepath.Dir(exe))
 	host := initHost{Home: home, Executable: exe, Grants: filepath.Join(home, "grants"), Owner: uint32(os.Getuid())}
 	// The wake notice goes to the fixture's owner account, never the real one.
 	eventAccount = func() (string, error) { return home, nil }
+	// The login account is the one whose installation holds this executable, so initInstalled finds it here. No
+	// fixture run reads the real Keychain: every owner signature (ownerSignAll) reads it through this, which refuses.
+	initAccountHome = func() (string, error) { return filepath.Dir(filepath.Dir(filepath.Dir(home))), nil }
+	initKeychainSecret = func(context.Context, string, string) ([]byte, error) {
+		return nil, errors.New("fixture: the Keychain is never read")
+	}
 	switch os.Args[1] {
+	case "init", "hooks", "plans":
+		// The CLI verbs, through the shipped dispatcher, as the chef runs them from the installed launcher.
+		os.Exit(dispatch(os.Args[1:]))
 	case "__fixture-register":
 		err = fixtureProjectRegistration(host, os.Args[2])
 	case "__project-read", "__fixture-short-read", "__project-publish":

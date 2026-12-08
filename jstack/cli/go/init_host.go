@@ -27,17 +27,36 @@ type initHost struct {
 	Owner                         uint32
 }
 
+// The login account's home folder, from its account record. A variable so the fixture broker
+// (project_checkout_test.go) can point it at its throwaway account, as eventAccount is.
+var initAccountHome = func() (string, error) {
+	account, err := user.Current()
+	if err != nil {
+		return "", err
+	}
+	return account.HomeDir, nil
+}
+
+// Reads the owner key's secret from the login Keychain. A variable so the fixture broker can refuse it outright:
+// no fixture run may reach the real Keychain, whatever route it takes.
+var initKeychainSecret = func(ctx context.Context, home, account string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "/usr/bin/security", "find-generic-password", "-s", initKeychainService, "-a", account, "-w")
+	cmd.Dir = home
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "LC_ALL=C"}
+	return cmd.Output()
+}
+
 func initHostPaths() (initHost, error) {
 	var h initHost
 	if runtime.GOOS != "darwin" || os.Getuid() == 0 || os.Geteuid() != os.Getuid() {
 		return h, errors.New("use jstack as your normal login user on the Mac, never with sudo")
 	}
-	account, err := user.Current()
+	home, err := initAccountHome()
 	if err != nil {
 		return h, err
 	}
-	base := filepath.Join(account.HomeDir, initLocalHome)
-	return initHost{account.HomeDir, filepath.Join(base, "bin", "jstack"), filepath.Join(base, "bin", "omp"), filepath.Join(base, "grants"), uint32(os.Getuid())}, nil
+	base := filepath.Join(home, initLocalHome)
+	return initHost{home, filepath.Join(base, "bin", "jstack"), filepath.Join(base, "bin", "omp"), filepath.Join(base, "grants"), uint32(os.Getuid())}, nil
 }
 
 // This rejects checkout-relative paths, symlinks and files writable by another
@@ -117,10 +136,7 @@ func (h initHost) ownerSign(account string, public ed25519.PublicKey, grant []by
 func (h initHost) ownerSignAll(account string, public ed25519.PublicKey, payloads ...[]byte) ([][]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/security", "find-generic-password", "-s", initKeychainService, "-a", account, "-w")
-	cmd.Dir = h.Home
-	cmd.Env = []string{"HOME=" + h.Home, "PATH=/usr/bin:/bin", "LC_ALL=C"}
-	secret, err := cmd.Output()
+	secret, err := initKeychainSecret(ctx, h.Home, account)
 	defer clear(secret)
 	if err != nil || len(secret) != 2*ed25519.SeedSize+1 || secret[len(secret)-1] != '\n' {
 		return nil, errors.New("owner key unavailable: approve the macOS Keychain prompt with Allow, not Always Allow")
