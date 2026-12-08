@@ -97,13 +97,29 @@ func (w plansWriter) locked(now time.Time, fn func(b *bindingFile, plans initChe
 	if err != nil {
 		return opReply{}, err
 	}
-	probe := chefRoute{Records: opKitchenDir(w.place.code), Stranded: func(rec opRecord) (chefRoute, bool) { return w.plansRoute(rec, b, plans, journal) }}
-	err = chefRecoverStranded(probe, log, now)
+	err = w.recoverStranded(b, plans, journal, log, now)
 	log.Close()
 	if err != nil {
 		return opReply{}, err
 	}
 	return fn(b, plans, journal)
+}
+
+// Recovers every stranded Plans writer operation of the kitchen, under the plans lock with the journal open and the
+// event log lock held. Every writer of the plans branch, the chef's and Chiperus's trail, runs it before it checks the
+// writer's tip, so a chef call stopped after its compare-and-swap and before its tip was recorded is finished, never
+// taken for a foreign commit.
+//
+// Requirement: PLANS-2 Every plans writer finishes a stopped chef call before it checks the writer's tip
+// The chef's writer and Chiperus's trail SHALL each recover the kitchen's stranded Plans writer operations under the
+// plans lock before they compare the branch tip with the writer's recorded tip, so a chef call that moved the branch
+// and stopped is finished by whichever writer comes next, and MUST NOT be refused as a foreign commit.
+// Scenario: WHEN the chef's writer dies after its compare-and-swap and trail_append is the next call THEN the chef's
+// call is finished from its record and the trail row lands on top of it.
+// Relied on: PLANS-2 trail_append, first after the chef's writer died past its compare-and-swap, finishes that call and writes its row
+func (w plansWriter) recoverStranded(b *bindingFile, plans initCheckout, journal *os.Root, log *eventLog, now time.Time) error {
+	probe := chefRoute{Records: opKitchenDir(w.place.code), Stranded: func(rec opRecord) (chefRoute, bool) { return w.plansRoute(rec, b, plans, journal) }}
+	return chefRecoverStranded(probe, log, now)
 }
 
 // The route of a stranded Plans writer operation, built from its record under the plans lock.

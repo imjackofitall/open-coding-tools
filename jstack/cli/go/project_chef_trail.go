@@ -63,24 +63,31 @@ func chefPlans(ctx context.Context, c chefCall) (chefDestination, error) {
 }
 
 // The plans lock, then the publication journal with any unconfirmed commit finished or undone, then the event log
-// lock: the architecture's order. The returned function releases all three.
-func chefLock(ctx context.Context, host initHost, code initCheckout, dest chefDestination) (*os.Root, func(), error) {
+// lock: the architecture's order. Then every stranded Plans writer operation is recovered, as the chef's writer does,
+// before the trail checks the writer's tip. The returned function releases all three locks.
+func chefLock(ctx context.Context, c chefCall, dest chefDestination) (*os.Root, func(), error) {
 	plans, err := initCheckoutLock(dest.Plans, syscall.LOCK_EX)
 	if err != nil {
 		return nil, nil, err
 	}
-	journal, err := initOpenProjectPublishJournal(ctx, host, dest.Plans, dest.Ref)
+	journal, err := initOpenProjectPublishJournal(ctx, c.host, dest.Plans, dest.Ref)
 	if err != nil {
 		plans.Close()
 		return nil, nil, err
 	}
-	events, err := eventLockOpen(code)
+	events, err := eventLockOpen(c.code)
 	if err != nil {
 		journal.Close()
 		plans.Close()
 		return nil, nil, err
 	}
-	return journal, func() { events.Close(); journal.Close(); plans.Close() }, nil
+	unlock := func() { events.Close(); journal.Close(); plans.Close() }
+	w := plansWriter{place: chefPlace{ctx, c.code, c.account}, host: c.host, apply: installedPlansApply(c.host)}
+	if err := w.recoverStranded(c.binding, dest.Plans, journal, events, c.now); err != nil {
+		unlock()
+		return nil, nil, err
+	}
+	return journal, unlock, nil
 }
 
 func chefTip(ctx context.Context, dest chefDestination) (string, error) {
@@ -185,7 +192,7 @@ func chefTrailAppend(ctx context.Context, c chefCall, input []byte) (json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	journal, unlock, err := chefLock(ctx, c.host, c.code, dest)
+	journal, unlock, err := chefLock(ctx, c, dest)
 	if err != nil {
 		return nil, err
 	}
@@ -664,7 +671,7 @@ func chefLookup(ctx context.Context, c chefCall, input []byte) (json.RawMessage,
 	var journal *os.Root
 	if stranded(record) {
 		// Recovery takes the locks the operation needs, so it takes the plans lock first.
-		journal, unlock, err = chefLock(ctx, c.host, c.code, dest)
+		journal, unlock, err = chefLock(ctx, c, dest)
 	} else {
 		var events *eventLog
 		if events, err = eventLockOpen(c.code); err == nil {

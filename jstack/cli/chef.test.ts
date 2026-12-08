@@ -120,8 +120,10 @@ function kitchen(t: TestContext, o: { adopt?: boolean; live?: boolean } = {}): K
 }
 
 /** Runs one of the chef's own commands in the fixture, signed as the fixture chef. */
-function chefCommand(k: Kitchen, verb: string, ...args: string[]) {
-  return spawnSync(k.launcher, [verb, ...args], { input: k.issuer, env: gitEnv, encoding: "utf8", timeout: 30_000 });
+function chefCommand(k: Kitchen, verb: string, ...rest: (string | Record<string, string>)[]) {
+  const env = rest.find((a): a is Record<string, string> => typeof a !== "string") ?? {};
+  const args = rest.filter((a): a is string => typeof a === "string");
+  return spawnSync(k.launcher, [verb, ...args], { input: k.issuer, env: { ...gitEnv, ...env }, encoding: "utf8", timeout: 30_000 });
 }
 
 /** The chef grants Chiperus the public key it named, at the next generation. */
@@ -537,6 +539,25 @@ test("PLANS-1 the chef's board edit runs the card rules through the installed bu
   const stale = chefCommand(k, "__fixture-plans-write", k.code, call("P2"));
   assert.deepEqual([stale.status, JSON.parse(stale.stdout).code], [3, "conflict"]);
   assert.equal(commits(k), before + 2);
+});
+
+test("PLANS-2 trail_append, first after the chef's writer died past its compare-and-swap, finishes that call and writes its row", (t) => {
+  const k = kitchen(t);
+  const before = commits(k);
+  const version = git(k.plans, "rev-parse", "HEAD:.plans/pilot/work/cards/PIL-1.md");
+  const call = JSON.stringify({ mutations: [{ kind: "card", card: "PIL-1", version, by: "Ben", actions: [{ do: "priority", priority: "P1" }] }] });
+  // The chef's writer moves the branch and syncs it, then dies before it records its tip.
+  const killed = chefCommand(k, "__fixture-plans-write", k.code, call, { JSTACK_CRASH_AT: "chef-effect-3" });
+  assert.equal(killed.signal, "SIGKILL", killed.stdout + killed.stderr);
+  assert.equal(commits(k), before + 1);
+  const appended = chef(k, "trail_append", row("r-1", "op-1"));
+  assert.equal(appended.exit, 0, appended.raw);
+  assert.equal(commits(k), before + 2);
+  // The chef's call was finished from its record: its receipt is written, and its commit is under the trail row.
+  const chefOps = fs.readdirSync(records(k)).map((f) => JSON.parse(fs.readFileSync(path.join(records(k), f), "utf8")))
+    .filter((r) => r.caller === "chef" && r.route === "plans write");
+  assert.deepEqual(chefOps.map((r) => r.receipt?.status), ["done"]);
+  assert.match(git(k.plans, "show", "HEAD~1:.plans/pilot/work/cards/PIL-1.md"), /^priority: P1$/m);
 });
 
 test("R-PLANS-11 a commit the writer did not make is refused by name until the chef adopts it whole, by the namespace's real layout", (t) => {
