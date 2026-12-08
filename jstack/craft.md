@@ -56,7 +56,7 @@ Never ask a question tools can answer. Spend tokens like they're yours. Never ru
 
 - `sudo`; piping a download into a shell (`curl … | sh`, `wget … | sh`)
 - force pushes, `git reset --hard`, `rm -r` on `/`, `~` or `$HOME`
-- the macOS `security` CLI (test Keychain code with a stub `security` on `PATH`), anything under `~/.ssh`, `~/.aws` or `~/.gnupg`
+- the macOS `security` CLI (test Keychain code through an injected credential seam; a stub on `PATH` misses a call by absolute path, such as `/usr/bin/security`), anything under `~/.ssh`, `~/.aws` or `~/.gnupg`
 - `dd` to a device, `diskutil erase`
 - deleting a GitHub repo or release; publishing a package (`npm`, `pnpm`, `bun`, `yarn publish`); Vercel production deploys, promotes, rollbacks and removals
 

@@ -83,6 +83,7 @@ An accepted operation produces one or more events in the kitchen's event log. Ea
 | `verdict` | the candidate | `started`, `passed`, `issues`, `inconclusive`, `withdrawn`, `refused`, or `failed` when no decision was recorded |
 | `launch` | the allocation | `started`, `confirmed`, `failed`, `stopped` |
 | `park` | the slice | `parked`, `dirty`, `unresolved` |
+| `scope` | the slice, with the paths and why | `requested`, from a cook's `suggest {paths, why}`. From level 2. |
 | `repair` | the slice or card | `started`, `failed`, `refused`. Diagnosis comes after the freeze. |
 | `check` | the card and check ID, at a commit | A run's outcome, `passed`, `failed`, `timed-out`, `stopped` or `interrupted`. A look check's event is `passed` or `failed`, from the chef's signed pass. |
 | `lease` | the station | `taken`, `released`, `reclaimed`, `expired` |
@@ -123,7 +124,7 @@ items:
 | 1 | `trail_append {request, operation, phase, card, decision, why, evidence, result}`, where `phase` is `planned` or `result`, and `result` is empty in a planned row | done: `{row: {operation, phase}, commit}`. The same row written again answers the same. Another row under the same key is refused, code `conflict`. |
 | 1 | `lookup {operation}` | done: `{state, id, receipt, outcome, fenced}`, as jstack's [replay](../jstack/api-contract.md#replay) sets out |
 | 1 | `read_events {epoch, after, limit}` | done: `{epoch, events, next}`, or `epoch-changed` with the new `epoch` |
-| 1 | `ask_chef {question, options: [{label, why}], preferred}`, with at least three options. The pane adds Something else. | the chef's answer, given in the pane |
+| 1 | `ask_chef {question, reason, key, options: [{label, why}], preferred}`, with at least three options. The pane adds Something else. `reason` names the decision only the chef holds: `outcome`, `grant`, `scope`, `publish`, `switch`, or `stuck` for a station jstack cannot settle. `key` is the ID of the record that needs the decision: the scope request, the station's reconcile record, or the approval asked for. A question whose key names no such record is refused, so a fact the records hold is read, never asked. Its notification record holds the key, so a second question with the same key, before or after a restart, is answered with the first's record. `reason` and `key` arrive at level 2, when the host keeps routine work moving while a question waits. At level 1 the call is `ask_chef {question, options, preferred}`. | the chef's answer, given in the pane |
 | 1 | `tell_chef {card, state, line, pictures, landed, unverified, waits}`, where `state` is `done` or `blocked`, and each of the last four is a list of lines | done. The pane renders the report once, in the order Pictures, Landed, Unverified, Waits on you, showing None. for an empty list. |
 | With Chipwarden | `answer_direction {operation, direction, outcome, why}`, where `outcome` is `working`, `done` or `refused` | done |
 | 2 | `read_board {lanes}`, where `lanes` lists `ready`, `doing` and, from level 3, `review` | done: `{tip, cards}`. Each card is `{id, version, title, words, lane, priority, created, depends_on: [{card, lane}], slices: [{id, title, words, state, allocation}], checks: [{id, slice}], owned_paths, admission, admissible, reasons}`. `words` is the card's or the slice's text as the plans hold it, and Chiperus writes a brief from it. |
@@ -145,7 +146,7 @@ items:
 | 4 | `admit {operation, card}` | done. Refused if the snapshot no longer holds. |
 | 5 | `prepare_release {operation, version, commit}` | accepted, then `check` events and one `release` event |
 
-`open_cook` takes the brief as text. It takes `check` as an ID from the kitchen's check list, set out below. jstack writes the brief into the station. It builds the cook's check from that entry at the commit the grant names, and admits the cook's allocation. The card moves to Doing only when the cook confirms its start. Chiperus never writes a check or a file in a station. Each cook's model comes from `kitchen.config`.
+`open_cook` takes the brief as text. For a routine launch, Chiperus's host builds it from the card's and slice's pinned words, as [what wakes it](architecture.md#what-wakes-it) sets out. It takes `check` as an ID from the kitchen's check list, set out below. jstack writes the brief into the station. It builds the cook's check from that entry at the commit the grant names, and admits the cook's allocation. The card moves to Doing only when the cook confirms its start. Chiperus never writes a check or a file in a station. Each cook's model comes from `kitchen.config`.
 
 `resume_cook` with `merge-main` opens a fresh cook in the station of a slice whose landing was refused because main moved. The cook merges main into the slice branch, resolves any conflicts and hands in again. jstack marks the old candidate superseded once the new one is sealed. A superseded candidate can never land.
 
@@ -178,6 +179,7 @@ Each edit is signed as the executive chef, never as the chef, and shows in the b
 | `merge` | the card to merge into | archives the merged card. From level 4. |
 | `priority` | `P0` to `P3` or `none` | |
 | `size` | a range, a confidence and a reason | |
+| `scope` | paths to add to the card's owned paths | From level 2. Only while every allocation of the card is stopped, each path inside the grant and reserved by no other slice, as [scope](architecture.md#scope) sets out |
 | `archive` | `archive` or `back` | |
 | `move` | `doing`, `review` or `done` | From level 3. Ready only through `admit`. Done only when every command check has a passed `check` event at a commit holding all the card's slices, and every look check has the chef's signed pass, as jstack's [evidence keys](../jstack/architecture.md#evidence-keys) set out. |
 | `undo` | the commit to undo | the executive chef's own edits. From level 4. |
