@@ -9,7 +9,7 @@ related:
   - ../jstack/README.md
   - ../chiperus/authority.md
   - ../documentation/README.md
-updated: "2026-12-07"
+updated: "2026-12-08"
 author:
   by: Claude
   model: anthropic/claude-opus-5-5
@@ -37,6 +37,7 @@ If one unknown could change the plan, test it first, in the smallest way, agains
 - `C-CODE-3` Check input where it enters. When a request is refused, say what would let it through.
 - `C-CODE-4` Prefer one clear path, plain names and early returns. Add a helper only when it names a rule or keeps several callers the same. Comments say why, not what.
 - `C-CODE-5` Add no copies, subprocesses, polling or dependencies the work does not need. Measure before you optimise.
+- `C-CODE-6` Never simulate a crash. A crash test runs the real program to a named crash point and kills that process with SIGKILL there, then restarts the real program. The point is reached deterministically: the program kills itself when an environment variable names the point, or it reports reaching the point on a pipe the test holds and waits until the test kills that exact process. Never sleep and then kill, kill on a timer, or kill by name.
 
 Each language has its own [style rules](languages.md). Every rule has an ID, such as `C-CODE-1` or `C-TS-2`, that never changes, so a finding can name the rule it breaks. A rule that is removed keeps its ID retired, never reused.
 
