@@ -51,7 +51,9 @@ addEventListener("DOMContentLoaded", () => {
 
   // A link into a closed fold, such as a requirement, opens the fold so the target shows.
   const openTarget = () => {
-    const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    // An address with no `#` gives "", which is not null: `?.` would then call "".closest and
+    // throw, stopping everything below it, including the sidebar marker.
+    const target = location.hash ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
     const fold = target?.closest("details");
     if (fold && !fold.open) { fold.open = true; target.scrollIntoView({ block: "center" }); }
   };
