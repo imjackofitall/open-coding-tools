@@ -513,7 +513,7 @@ test("STATION-GATE-4 new and changed dependencies require declared name exceptio
   });
 });
 
-test("STATION-GATE-5 changed prose is checked, not existing prose or quoted commands", () => {
+test("STATION-GATE-5 a touched prose file is checked whole, except quotes and commands", () => {
   const rel = "notes.md";
   const existing = "Old behavior — keep this line.\n";
   fs.writeFileSync(path.join(k, rel), existing);
@@ -529,13 +529,16 @@ test("STATION-GATE-5 changed prose is checked, not existing prose or quoted comm
   assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:2.*YAML.*front matter/);
   assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:2.*em dash/);
   assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:2.*color.*colour/);
-  assert.doesNotMatch(rejected.stderr, /notes\.md:1:/);
+  // The line that was already there is refused too: touching the file means fixing it (the scout rule).
+  assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:1.*behavior.*behaviour/);
+  assert.match(rejected.stderr, /STATION-GATE-5.*notes\.md:1.*em dash/);
   assert.equal(cookTip(), before);
 
   const literal = `\n> ${phrase}\n\nRun \`echo "${phrase}"\`.\n\nThe tool printed “${phrase}”.\n\n~~~sh\necho "${phrase}"\n~~~\n`;
-  fs.writeFileSync(notes, existing + literal);
+  const fixed = "Old behaviour, keep this line.\n";
+  fs.writeFileSync(notes, fixed + literal);
   assert.equal(cookGit(dir, "add", "--", rel).status, 0);
-  const allowed = cookGit(dir, "commit", "-qm", "quote the command");
+  const allowed = cookGit(dir, "commit", "-qm", "fix the old line and quote the command");
   assert.equal(allowed.status, 0, allowed.stderr);
-  assert.equal(cookGit(dir, "show", `HEAD:${rel}`).stdout, existing + literal);
+  assert.equal(cookGit(dir, "show", `HEAD:${rel}`).stdout, fixed + literal);
 });

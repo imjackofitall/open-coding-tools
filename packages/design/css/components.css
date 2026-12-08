@@ -455,3 +455,124 @@ figure.prototype {
 :root[data-scheme="sketchbook"] .req-id[data-status="missing"] i { background: var(--rose); border-color: var(--ink); }
 .req-proof { color: var(--secondary); font-size: .82rem; }
 @media (max-width: 560px) { :root .reqs-table tr td { border: 0; } }
+
+/* Play Pen screens spec (specifications/play-pen/screens.md): the view tree, the kitchen plan and the crew states. */
+  .play-pen-tree { --branch: 1rem; --guide: var(--ink-faint); padding: .7rem .9rem; border: 1px solid var(--ink); border-radius: .7rem; background: var(--paper); }
+  .play-pen-tree ul { list-style: none; margin: 0; padding: 0; }
+  .play-pen-tree li { position: relative; margin: 0; }
+  .play-pen-tree li > ul { margin-inline-start: var(--branch); }
+  .play-pen-tree li > ul > li::before, .play-pen-tree li > ul > li::after { content: ""; position: absolute; inset-inline-start: -.65rem; }
+  .play-pen-tree li > ul > li::before { inset-block: 0; border-inline-start: 1px solid var(--guide); }
+  .play-pen-tree li > ul > li:last-child::before { inset-block-end: auto; block-size: .95rem; }
+  .play-pen-tree li > ul > li::after { inset-block-start: .95rem; inline-size: .5rem; border-block-start: 1px solid var(--guide); }
+  .play-pen-tree .tree-row { --d: 0; display: grid; grid-template-columns: calc(17rem - var(--d) * var(--branch)) 4.75rem minmax(0, 1fr); gap: .75rem; align-items: baseline; padding: .3rem .15rem; font: .92rem/1.45 var(--body); }
+  .play-pen-tree ul ul .tree-row { --d: 1; }
+  .play-pen-tree ul ul ul .tree-row { --d: 2; }
+  .play-pen-tree ul ul ul ul .tree-row { --d: 3; }
+  .play-pen-tree ul ul ul ul ul .tree-row { --d: 4; }
+  .play-pen-tree ul ul ul ul ul ul .tree-row { --d: 5; }
+  .play-pen-tree ul ul ul ul ul ul ul .tree-row { --d: 6; }
+  .play-pen-tree .tree-root { font: 800 1.15rem var(--display); }
+  .play-pen-tree .tree-location { padding: .05rem 0; border: 1px solid var(--ink-faint); border-radius: .3rem; background: var(--paper-shade); font: 700 .68rem/1.4 var(--mono); letter-spacing: .04em; text-align: center; text-transform: uppercase; }
+  .play-pen-tree .tree-location.title { border-color: var(--ink); background: var(--paper); }
+  .play-pen-tree .tree-location.sidebar { background: color-mix(in srgb, var(--lilac) 55%, var(--paper)); }
+  :is(.play-pen-tree, .tree-legend) .tree-location.terminal { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+  .play-pen-tree .tree-note { color: var(--ink-soft); }
+  .tree-legend-box { margin: 0 0 .9rem; }
+  .tree-legend-box summary { width: fit-content; cursor: pointer; color: var(--ink-soft); font-size: .9rem; font-weight: 700; }
+  .tree-legend-box summary:hover { color: var(--ink); }
+  .tree-legend-box[open] summary { margin-bottom: .6rem; }
+  .tree-legend { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: 0 0 .9rem; }
+  .tree-legend > div { display: flex; align-items: baseline; gap: .55rem; }
+  .tree-legend dt, .tree-legend dd { margin: 0; }
+  .tree-legend dd { color: var(--ink-soft); font-size: .9rem; }
+  .tree-legend .tree-location { display: inline-block; width: 4.75rem; padding: .05rem 0; border: 1px solid var(--ink-faint); border-radius: .3rem; background: var(--paper-shade); font: 700 .68rem/1.4 var(--mono); letter-spacing: .04em; text-align: center; text-transform: uppercase; }
+  .tree-legend .tree-location.title { border-color: var(--ink); background: var(--paper); }
+  .tree-legend .tree-location.sidebar { background: color-mix(in srgb, var(--lilac) 55%, var(--paper)); }
+  @media (max-width: 760px) {
+    .play-pen-tree { --branch: .8rem; padding-inline: .7rem; }
+    .play-pen-tree .tree-row { grid-template-columns: minmax(0, 1fr) 4.75rem; gap: 0 .4rem; }
+    .play-pen-tree .tree-note { grid-column: 1 / -1; }
+  }
+  .dp-shot-main.overview-pane { grid-template-rows: repeat(3, auto) 1fr; }
+  .dp-shot-main.project-overview { grid-template-rows: repeat(3, auto) 1fr; }
+  .kitchen-plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; align-items: stretch; }
+  .kitchen-plan { align-content: start; }
+  .kitchen-plan { display: grid; gap: .6rem; padding: .8rem; border: 1px solid var(--shot-edge); border-radius: .65rem; background: var(--paper); }
+  .kitchen-plan header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  .kitchen-plan .chef-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .1rem .5rem; padding-inline: .35rem; }
+  .kitchen-plan .chef-line .cook-side { display: contents; }
+  .kitchen-plan .chef-line .crew-state { grid-row: 1; justify-self: start; box-sizing: border-box; height: 1.2625rem; padding-block: 0; }
+  .kitchen-plan .chef-line .agent { grid-row: 1; grid-column: 2; justify-self: end; }
+  .kitchen-plan .chef-line small { grid-row: 2; grid-column: 2; justify-self: end; }
+  .kitchen-plan .cooks { display: grid; gap: .1rem; margin: 0; padding: .45rem 0; border-block: 1px dashed var(--shot-edge); list-style: none; }
+  .kitchen-plan .cooks li { display: grid; grid-template-columns: .9rem minmax(0, 1fr) auto; align-items: center; gap: .55rem; margin: 0; padding: .3rem .35rem; border-radius: .4rem; }
+  .kitchen-plan .cooks li > i { width: .9rem; height: .6rem; border: 1px solid var(--ink-faint); border-radius: 2px; }
+  .kitchen-plan .cook-text { display: grid; min-width: 0; }
+  .kitchen-plan .cook-card { overflow: hidden; font-size: .82rem; text-overflow: ellipsis; white-space: nowrap; }
+  .kitchen-plan .cook-card b { font: 700 .72rem var(--mono); }
+  .kitchen-plan .cook-meta { overflow: hidden; color: var(--ink-soft); font: .7rem var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+  .kitchen-plan .cooks li.parked .cook-card { color: var(--ink-soft); }
+  .kitchen-plan .cook-side { display: grid; justify-items: end; gap: .1rem; }
+  .kitchen-plan .cook-side small { color: var(--ink-soft); font-size: .7rem; white-space: nowrap; }
+  .kitchen-plan .cook-side .agent { transform: scale(.85); transform-origin: right center; }
+  :is(.kitchen-plan .cooks li, .kitchen-plan .menus) i.doing, .kitchen-plan .cooks li > i.doing { background: var(--apricot); }
+  :is(.kitchen-plan .cooks li) > i.done { background: var(--mint); }
+  :is(.kitchen-plan .cooks li) > i.review { background: var(--lilac); }
+  :is(.kitchen-plan .cooks li) > i.ready { background: var(--sky); }
+  :is(.kitchen-plan .card-strip, .dp-shot-main .legend) i.held { box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .kitchen-plan .cooks li.tied { background: color-mix(in srgb, var(--lilac) 45%, transparent); }
+  .kitchen-plan .card-strip i.tied { outline: 2px solid var(--lilac); outline-offset: 1px; }
+  .crew-state { display: inline-flex; align-items: center; padding: .05rem .55rem; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--paper); color: var(--ink); font-size: .74rem; font-weight: 700; white-space: nowrap; }
+  .crew-state.running { background: var(--mint); }
+  .crew-state.paused { background: var(--lemon); }
+  .crew-state.stopping { background: var(--apricot); }
+  .crew-state.shut-down { background: var(--paper-shade); }
+  .crew-state.not-started { border-style: dashed; }
+  .crew-state.unknown { background: var(--rose); }
+  .kitchen-plan :is(li, p) { max-width: none; }
+  .kitchen-plan .menus { display: grid; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+  .kitchen-plan .menus li { display: grid; grid-template-columns: 3.4rem minmax(0, 1.3fr) minmax(7.6rem, 1fr) 2.2rem; align-items: center; gap: .5rem; margin: 0; color: var(--ink-soft); font-size: .8rem; }
+  .kitchen-plan .menus li.busy { color: var(--ink); }
+  .kitchen-plan .menu-key { font: 700 .7rem var(--mono); }
+  .kitchen-plan .menu-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kitchen-plan .menu-name small { margin-inline-start: .35rem; color: var(--ink-soft); }
+  .kitchen-plan .menu-count { font-variant-numeric: tabular-nums; text-align: end; }
+  .kitchen-plan .card-strip { display: flex; gap: 2px; height: .7rem; }
+  .kitchen-plan .card-strip:empty { border: 1px dashed var(--ink-faint); border-radius: 2px; }
+  .kitchen-plan .menus .card-strip i { flex: 1 1 0; }
+  :is(.kitchen-plan .card-strip, .dp-shot-main .legend) i { flex: 1; min-width: 3px; border: 1px solid var(--ink-faint); border-radius: 2px; background: transparent; }
+  :is(.kitchen-plan .card-strip, .dp-shot-main .legend) i.done { background: var(--mint); }
+  :is(.kitchen-plan .card-strip, .dp-shot-main .legend) i.review { background: var(--lilac); }
+  :is(.kitchen-plan .card-strip, .dp-shot-main .legend) i.doing { background: var(--apricot); }
+  :is(.kitchen-plan .card-strip, .dp-shot-main .legend) i.ready { background: var(--sky); }
+  :is(.kitchen-plan .card-strip, .dp-shot-main .legend) i.missing { border: 1px dashed #a52b47; background: color-mix(in srgb, var(--rose) 45%, transparent); }
+  .dp-shot-main .legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; color: var(--ink-soft); font-size: .75rem; }
+  .dp-shot-main .legend span { display: inline-flex; align-items: center; gap: .3rem; }
+  .dp-shot-main .legend i { display: inline-block; flex: none; width: .9rem; height: .6rem; }
+  .dp-shot-main .legend i.no-cards { border-style: dashed; }
+  .dev-toggle { --w: 2.75rem; --h: 1.5rem; --gap: 3px; appearance: none; display: inline-flex; flex: none; align-items: center; width: var(--w); height: var(--h); min-height: 0; margin: 0; padding: 0 var(--gap); border: 1px solid var(--ink); border-radius: 999px; background: var(--paper-shade); cursor: pointer; }
+  .dev-toggle span { width: calc(var(--h) - 2px - 2 * var(--gap)); height: calc(var(--h) - 2px - 2 * var(--gap)); border: 1px solid var(--ink); border-radius: 50%; background: var(--paper); transition: transform .15s; }
+  .dev-toggle[aria-checked="true"] { background: var(--mint); }
+  .dev-toggle[aria-checked="true"] span { transform: translateX(calc(var(--w) - var(--h))); }
+  .dev-toggle:focus-visible { outline: 2px dashed var(--ink); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .dev-toggle span { transition: none; } }
+  #screen-01 .kitchen-plan:has([role="switch"][aria-checked="false"]) .menus { opacity: .4; }
+  @media (max-width: 1180px) { .kitchen-plans { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 760px) {
+    .kitchen-plan .menus li { grid-template-columns: 3.4rem minmax(0, 1fr) 2.2rem; }
+    .kitchen-plan .menus .card-strip { grid-column: 1 / -1; grid-row: 2; }
+  }
+  .annot-dim { opacity: .5; }
+  .annot { position: absolute; top: 0; left: 0; z-index: 20; overflow: visible; pointer-events: none; }
+  .annot rect, .annot path { fill: none; stroke: var(--lilac); stroke-width: 2; }
+  .annot rect { stroke-dasharray: 4 3; }
+  .annot circle { fill: var(--lilac); }
+  :root[data-scheme] .sk.table tbody tr.annot-on td { background: color-mix(in srgb, var(--lilac) 45%, transparent); }
+  .annotated { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 2rem; width: min(84rem, calc(100vw - 3rem)); margin-block: 1.5rem 1.75rem; margin-inline: calc((100% - min(84rem, calc(100vw - 3rem))) / 2); }
+  .annotated { width: auto; margin-inline: 0; grid-template-columns: minmax(0, 1fr); }
+  .annotated-card { --shot-edge: var(--ink-faint); display: grid; }
+  :root[data-scheme] .annotated .sk.table { margin: 0; }
+  @media (max-width: 1000px) {
+    .annotated { grid-template-columns: minmax(0, 1fr); width: auto; margin-inline: 0; }
+  }

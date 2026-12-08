@@ -76,10 +76,11 @@ package main
 // Relied on: STATION-GATE-4 new and changed dependencies require declared name exceptions
 // Relied on: a kitchen can commit dependencies and imported prose outside a station
 //
-// Requirement: STATION-GATE-5 Changed prose follows the kitchen's writing rules
-// Newly written prose in station commits MUST use Australian spellings and front matter, without em dashes.
-// Leave literal commands and quotations alone, and do not make an edit wait on wording that was already there.
-// Relied on: STATION-GATE-5 changed prose is checked, not existing prose or quoted commands
+// Requirement: STATION-GATE-5 A touched prose file follows the kitchen's writing rules
+// Every prose file a station commit touches MUST use Australian spellings and front matter, without em dashes, in
+// every line, including wording that was already there: touching a file means leaving it clean (the scout rule).
+// Literal commands and quotations are left alone.
+// Relied on: STATION-GATE-5 a touched prose file is checked whole, except quotes and commands
 // Relied on: a kitchen can commit dependencies and imported prose outside a station
 import (
 	"bytes"

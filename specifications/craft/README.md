@@ -28,8 +28,9 @@ If one unknown could change the plan, test it first, in the smallest way, agains
 |---|---|---|
 | `C-CHANGE-1` | Something that should work does not | Fix the first thing that broke. Keep the check that caught it. |
 | `C-CHANGE-2` | The current code stands in the way of the work | Restructure only what blocks it, without changing behaviour. Check that move on its own. |
-| `C-CHANGE-3` | Nothing is broken and nothing is in the way | Leave it. Do not mix tidying into other work. |
+| `C-CHANGE-3` | You touch a file | Leave it better than you found it: fix every break of these rules in it, in the same change, whoever wrote it. This is the scout rule. Never drop the quality bar, and never treat a known problem as if it were not there. |
 | `C-CHANGE-4` | You replace a part | Move everything that used the old one, then delete it. Do not leave the old path behind as a fallback. |
+| `C-CHANGE-5` | A check refuses your work, or work it carries in | The check is right until shown wrong. Fix the work. Never weaken, skip or exempt a check to get past it. |
 
 ## Code ==style==
 

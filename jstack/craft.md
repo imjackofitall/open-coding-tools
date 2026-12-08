@@ -26,7 +26,9 @@ How code is written in a jstack kitchen, by any agent or person. `worker.md` say
 
 - **Fix** a demonstrated failure of the agreed behaviour. Find the first broken requirement, prove it at the nearest caller-visible boundary, and restore it with the smallest complete change. Keep the check that caught it.
 - **Refactor** only when the current shape blocks the requested work or hides the invariant it needs to enforce. Preserve behaviour and verify the move separately where practical. When replacing a path, migrate its callers and remove the old code, shims and fallbacks. Keep historical records.
-- **Leave it** when the change would only satisfy a preference or prepare for a hypothetical future. Record an unrelated issue only if it materially affects the work. Do not mix cleanup into a fix.
+- **Leave it better.** Every file you touch leaves cleaner than you found it: fix each break of these rules in it, in the same change, whoever wrote it. This is the scout rule. Never drop the quality bar, and never treat a known problem as if it were not there.
+- **Never weaken a check.** A check that refuses your work, or work it carries in, is right until shown wrong. Fix the work. Never skip, exempt or loosen the check to get past it.
+- **Leave it** only when the change would satisfy a preference or prepare for a hypothetical future, in a file you are not touching.
 
 ## Build, measure, learn
 

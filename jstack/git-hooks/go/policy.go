@@ -170,15 +170,11 @@ func proseLines(text string, visit func(int, string)) {
 	}
 }
 
-func proseProblems(rel, before, after string) []string {
-	old := map[string]int{}
-	proseLines(before, func(_ int, line string) { old[line]++ })
+// Every prose line of a touched file is checked, including lines that were already there: touching a file means
+// leaving it clean (the scout rule, C-CHANGE-3). Quotes and commands are skipped by proseLines.
+func proseProblems(rel, after string) []string {
 	var out []string
 	proseLines(after, func(n int, line string) {
-		if old[line] > 0 {
-			old[line]--
-			return
-		}
 		for _, at := range proseWords.FindAllStringIndex(line, -1) {
 			word := line[at[0]:at[1]]
 			key := strings.ToLower(word)
@@ -257,7 +253,7 @@ func materialProblems(rows []row, rules rules, station bool) ([]string, error) {
 			if manifest {
 				out = append(out, dependencyProblems(r.rel, before, after, rules.dependencyExceptions)...)
 			} else {
-				out = append(out, proseProblems(r.rel, before, after)...)
+				out = append(out, proseProblems(r.rel, after)...)
 			}
 		}
 	}
