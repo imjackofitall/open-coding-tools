@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,8 +16,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
-	"time"
 )
 
 type initLandingVMFixture struct {
@@ -25,34 +28,42 @@ type initLandingVMFixture struct {
 }
 
 // The fixture's local Tart manager. It exercises real processes and storage and replaces only the unavailable Tart
-// and guest boundary; installed jstack never selects it. A VM's name is always the last argument.
+// and guest boundary; installed jstack never selects it. A VM's name is always the last argument. A step the test
+// must see reports on fd 5, and a blocked clone waits on fd 6: pipes the test hands the broker, which every Tart
+// child inherits (initStartLandingVMBroker). The guest answers ready but never names the approved runner, so a check
+// that runs on past the boot fails at once.
 const initLandingVMFixtureTart = `#!/bin/sh
 set -eu
 eval "vm=\${$#}"
+d="$TART_HOME/vms/$vm"
 case "$1" in
   clone)
     [ "$TART_CLONE_PRUNE_LIMIT" = 0 ] && [ "$TART_NO_AUTO_PRUNE" = 1 ]
     if [ -e "$TART_HOME/block-clone" ]; then
-      : > "$TART_HOME/clone-started"
-      while [ -d "$TART_HOME" ] && [ ! -e "$TART_HOME/resume-clone" ]; do /bin/sleep .02; done
+      echo landing-vm-clone >&5
+      read -r _ <&6 || :
     fi
-    /bin/mkdir "$TART_HOME/vms/$vm"
+    /bin/mkdir "$d"
     if [ -e "$TART_HOME/fail-clone" ]; then exit 23; fi ;;
   run)
-    : > "$TART_HOME/vms/$vm/running"
-    while [ -d "$TART_HOME/vms/$vm" ] && [ ! -e "$TART_HOME/vms/$vm/stopped" ]; do /bin/sleep .02; done
-    /bin/rm "$TART_HOME/vms/$vm/running" "$TART_HOME/vms/$vm/stopped" ;;
+    /usr/bin/mkfifo "$d/control"
+    : > "$d/running"
+    echo landing-vm-run >&5
+    read -r _ < "$d/control" || :
+    /bin/rm "$d/running" "$d/control" ;;
+  exec)
+    if [ "$4" = ready ]; then printf '%s' '` + initLandingReady + `'; fi ;;
   get)
     [ "$2" = --format ] && [ "$3" = json ]
-    [ -f "$TART_HOME/vms/$vm/running" ]
+    [ -f "$d/running" ]
     printf '{"State":"running"}\n' ;;
   stop)
     [ "$2" = --timeout ] && [ "$3" = 2 ]
-    [ -f "$TART_HOME/vms/$vm/running" ]
-    : > "$TART_HOME/vms/$vm/stopped" ;;
+    [ -f "$d/running" ]
+    echo stop > "$d/control" ;;
   delete)
-    [ ! -e "$TART_HOME/vms/$vm/running" ]
-    if [ ! -e "$TART_HOME/keep-clone" ]; then /bin/rmdir "$TART_HOME/vms/$vm"; fi
+    [ ! -e "$d/running" ]
+    if [ ! -e "$TART_HOME/keep-clone" ]; then /bin/rmdir "$d"; fi
     printf '%s\n' "$vm" >> "$TART_HOME/deleted" ;;
   *) exit 64 ;;
 esac
@@ -196,8 +207,9 @@ type initLandingVMProcessInput struct {
 	Restart bool
 }
 
-// The broker in a process of its own. Killed, it runs one landing check, which JSTACK_CRASH_AT kills by SIGKILL once
-// its clone or boot has started. Started again, it recovers the journal the killed check left.
+// The broker in a process of its own. Killed, it runs one landing check, which the test kills by SIGKILL once its
+// clone has reported, or which JSTACK_CRASH_AT kills once its boot has started. Started again, it recovers the journal
+// the killed check left.
 func TestLandingVMDisposalProcess(t *testing.T) {
 	var in initLandingVMProcessInput
 	if !crashInput(t, &in) {
@@ -216,7 +228,46 @@ func TestLandingVMDisposalProcess(t *testing.T) {
 	}
 	request := initLandingRequest{initLandingBinding: initLandingBinding{Project: f.Project}}
 	_, err := initRunLandingChecks(context.Background(), f.Code, f.Host, initLandingVMFixtureTools(), in.Scratch, request, io.Discard)
-	t.Fatalf("the landing check outlived its crash point: %v", err)
+	t.Fatalf("the landing check was not killed: %v", err)
+}
+
+// A broker the test started, with the test's ends of the pipes the fake Tart uses.
+type initLandingVMBroker struct {
+	cmd    *exec.Cmd
+	out    bytes.Buffer
+	report *bufio.Reader
+	resume *os.File
+}
+
+// Starts a broker running one landing check, killed at point if one is named. The broker gets the report pipe's
+// write end as fd 5 and the resume pipe's read end as fd 6; the Tart children it starts set their own fds 0 to 4, so
+// they inherit 5 and 6. The test closes its copy of the write end, so the report pipe reaches EOF only once the broker
+// and every Tart child it started have exited.
+func initStartLandingVMBroker(t *testing.T, f initLandingVMFixture, point string) *initLandingVMBroker {
+	t.Helper()
+	reportR, reportW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumeR, resumeW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, _ := json.Marshal(initLandingVMProcessInput{Fixture: f, Scratch: t.TempDir()})
+	b := &initLandingVMBroker{report: bufio.NewReader(reportR), resume: resumeW}
+	b.cmd = exec.Command(os.Args[0], "-test.run=^TestLandingVMDisposalProcess$", "-test.count=1")
+	b.cmd.Env = append(os.Environ(), crashInputEnv+"="+string(input), "JSTACK_CRASH_AT="+point)
+	b.cmd.ExtraFiles = []*os.File{nil, nil, reportW, resumeR}
+	b.cmd.Stdout, b.cmd.Stderr = &b.out, &b.out
+	err = b.cmd.Start()
+	reportW.Close()
+	resumeR.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Lets a clone still blocked finish, so a failed test leaves no Tart child waiting.
+	t.Cleanup(func() { resumeW.Close(); reportR.Close() })
+	return b
 }
 
 // A broker killed while its Tart clone or boot runs closes its own lock, but not the worker lock that Tart child
@@ -227,15 +278,40 @@ func TestLandingVMDisposalKilledBroker(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			f := initMakeLandingVMFixture(t)
 			f.Project = phase
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
+			// Lets a blocked clone finish. EOF on the report pipe then means it and the dead broker are both gone, so
+			// the worker lock is free.
+			release := func() {}
 			if phase == "clone" {
 				if err := os.WriteFile(filepath.Join(f.Store, "block-clone"), nil, 0600); err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(func() { _ = os.WriteFile(filepath.Join(f.Store, "resume-clone"), nil, 0600) })
+				b := initStartLandingVMBroker(t, f, "")
+				if line, err := b.report.ReadString('\n'); line != "landing-vm-clone\n" {
+					b.resume.Close()
+					t.Fatalf("the clone never reported landing-vm-clone (read %q, %v); the broker ended with %v\n%s", line, err, b.cmd.Wait(), b.out.String())
+				}
+				// The clone is blocked at its checkpoint, so the broker is at a fixed point: blocked in clone.Wait.
+				if err := b.cmd.Process.Signal(syscall.SIGKILL); err != nil {
+					t.Fatal(err)
+				}
+				if err := b.cmd.Wait(); !crashKilled(err) {
+					t.Fatalf("the broker did not die by SIGKILL at landing-vm-clone: %v\n%s", err, b.out.String())
+				}
+				release = func() {
+					b.resume.Close()
+					if rest, err := io.ReadAll(b.report); err != nil || len(rest) != 0 {
+						t.Fatalf("the clone ended with %q, %v", rest, err)
+					}
+				}
+			} else {
+				b := initStartLandingVMBroker(t, f, "landing-vm-boot")
+				if err := b.cmd.Wait(); !crashKilled(err) {
+					t.Fatalf("the broker did not die at landing-vm-boot by SIGKILL: %v\n%s", err, b.out.String())
+				}
+				if line, err := b.report.ReadString('\n'); line != "landing-vm-run\n" {
+					t.Fatalf("the VM never reported it runs: %q, %v", line, err)
+				}
 			}
-			crashProcess(t, "TestLandingVMDisposalProcess", "landing-vm-"+phase, initLandingVMProcessInput{Fixture: f, Scratch: t.TempDir()}, nil)
 			restart := func() string {
 				t.Helper()
 				var result string
@@ -258,9 +334,7 @@ func TestLandingVMDisposalKilledBroker(t *testing.T) {
 				}
 				name = j.name(intent)
 			})
-			vm := filepath.Join(f.Store, "vms", name)
 			if phase == "clone" {
-				initWaitLandingVMPath(t, ctx, filepath.Join(f.Store, "clone-started"))
 				inspect(func(j *initLandingVMJournal) {
 					if present, err := j.present(name); err != nil || present {
 						t.Fatalf("the clone made its VM before it was let go: %v", err)
@@ -270,27 +344,8 @@ func TestLandingVMDisposalKilledBroker(t *testing.T) {
 					t.Fatalf("the restart took the VM as absent while the clone held the worker lock: %q", err)
 				}
 				inspect(func(j *initLandingVMJournal) { initLandingVMAssertRetained(t, j, intent.Binding.Nonce, false) })
-				if err := os.WriteFile(filepath.Join(f.Store, "resume-clone"), nil, 0600); err != nil {
-					t.Fatal(err)
-				}
-				initWaitLandingVMPath(t, ctx, vm)
-				inspect(func(j *initLandingVMJournal) {
-					for {
-						guard, err := initLandingVMLock(j.root, "worker.lock")
-						if err == nil {
-							guard.Close()
-							return
-						}
-						select {
-						case <-ctx.Done():
-							t.Fatal(err)
-						case <-time.After(10 * time.Millisecond):
-						}
-					}
-				})
-			} else {
-				initWaitLandingVMPath(t, ctx, filepath.Join(vm, "running"))
 			}
+			release()
 			if err := restart(); err != "" {
 				t.Fatal(err)
 			}
@@ -299,22 +354,6 @@ func TestLandingVMDisposalKilledBroker(t *testing.T) {
 				t.Fatalf("the restart did not delete just the owned VM: %q %v", data, err)
 			}
 		})
-	}
-}
-
-func initWaitLandingVMPath(t *testing.T, ctx context.Context, path string) {
-	t.Helper()
-	for {
-		if _, err := os.Lstat(path); err == nil {
-			return
-		} else if !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("fixture did not materialise %s: %v", path, ctx.Err())
-		case <-time.After(10 * time.Millisecond):
-		}
 	}
 }
 
