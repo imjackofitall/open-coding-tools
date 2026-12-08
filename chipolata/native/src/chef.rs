@@ -1490,6 +1490,8 @@ impl Session {
                 return Ok(());
             }
         }
+        // Killed here, a restart reads the parked event again, finds the paths owned and only resumes.
+        crash_point("chef-scope-edited");
         let card = card.id.clone();
         self.resume(
             &derived(&[operation, "resume"]),

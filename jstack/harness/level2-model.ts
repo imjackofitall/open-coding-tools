@@ -1,14 +1,16 @@
 // The real cook for the level 2 runs: the debug Chipolata installed under home/.chipolata as jstack finds it, with a
 // scripted Codex app-server standing in for its model. The model answers the handshake, then plays its steps as tool
-// calls, one after each result, reporting priced usage for each response as Codex does, and completes the turn. Every
-// message it receives goes to the log file. With no steps file it never answers a turn, as an unavailable model.
+// calls, one after each result, reporting priced usage for each response as Codex does, and completes the turn. Steps
+// are one list for every cook, or by card, one list per cook that card gets in turn, found by the card ID the turn's
+// brief starts with. A step may wait delayMs first. A cook given no list never has its turn answered, as when the
+// model is unavailable. Every message the model receives goes to the log file.
 import fs from "node:fs";
 import path from "node:path";
 import { debugChipolata } from "./level2-kitchen.ts";
 
-export type ModelStep = { tool: string; arguments: Record<string, unknown> };
+export type ModelStep = { tool: string; arguments: Record<string, unknown>; delayMs?: number };
 
-export function installChipolataCook(home: string, log: string, steps: ModelStep[] | null, text = "Done, and the check passes.") {
+export function installChipolataCook(home: string, log: string, steps: ModelStep[] | Record<string, (ModelStep[] | "exit" | null)[]> | null, text = "Done, and the check passes.") {
   const cook = path.join(home, ".chipolata");
   fs.copyFileSync(debugChipolata, path.join(cook, "bin/chipolata"));
   fs.chmodSync(path.join(cook, "bin/chipolata"), 0o700);
@@ -20,6 +22,16 @@ export function installChipolataCook(home: string, log: string, steps: ModelStep
 const fs = require("node:fs");
 if (process.argv[2] === "--version") { console.log("codex-cli 0.172.0"); process.exit(0); }
 const plan = fs.existsSync(__dirname + "/model.json") ? JSON.parse(fs.readFileSync(__dirname + "/model.json", "utf8")) : null;
+let steps = Array.isArray(plan?.steps) ? plan.steps : null;
+// The steps of this card's next cook: the card is the brief's first line, and a counter file per card names the cook.
+const forTurn = (input) => {
+  if (!plan || Array.isArray(plan.steps)) return;
+  const card = /# ([A-Z][A-Z0-9]*-[0-9]+)/.exec(JSON.stringify(input))?.[1];
+  const counter = __dirname + "/cooks-" + card;
+  const n = fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0;
+  fs.writeFileSync(counter, String(n + 1));
+  steps = (plan.steps[card] ?? [])[n] ?? null;
+};
 const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
 const log = (m) => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(m) + "\\n");
 const turn = (status) => ({ id: "turn-1", status, items: [], itemsView: "notLoaded", rootTurnId: null, error: null, startedAt: null, completedAt: null, durationMs: null });
@@ -32,9 +44,13 @@ const respond = (id) => {
   out({ method: "thread/tokenUsage/updated", params: { threadId: "thread-1", turnId: "turn-1", tokenUsage: { total: tokens(responses), last: tokens(1), modelContextWindow: 32768 } } });
 };
 const step = (i) => {
-  if (i < plan.steps.length) {
-    respond("response-" + i);
-    out({ id: "step-" + i, method: "item/tool/call", params: { threadId: "thread-1", turnId: "turn-1", callId: "step-" + i, namespace: null, tool: plan.steps[i].tool, arguments: plan.steps[i].arguments } });
+  if (i < steps.length) {
+    const call = () => {
+      respond("response-" + i);
+      out({ id: "step-" + i, method: "item/tool/call", params: { threadId: "thread-1", turnId: "turn-1", callId: "step-" + i, namespace: null, tool: steps[i].tool, arguments: steps[i].arguments } });
+    };
+    if (steps[i].delayMs) setTimeout(call, steps[i].delayMs);
+    else call();
     return;
   }
   out({ method: "item/agentMessage/delta", params: { threadId: "thread-1", turnId: "turn-1", itemId: "message-1", delta: plan.text } });
@@ -58,7 +74,13 @@ process.stdin.on("data", (chunk) => {
       case "model/list": reply({ data: [{ id: "gpt-6.2-sol", model: "gpt-6.2-sol", hidden: false, displayName: "GPT", description: "", supportedReasoningEfforts: [], defaultReasoningEffort: "medium", isDefault: true }], nextCursor: null }); break;
       case "config/read": reply({ config: { mcp_servers: {} }, origins: {}, layers: null }); break;
       case "thread/start": reply({ thread: { id: "thread-1", ephemeral: true, environments: [] }, cwd: process.cwd(), approvalPolicy: "never", sandbox: { type: "readOnly", networkAccess: false }, modelProvider: "openai", model: "gpt-6.2-sol", runtimeWorkspaceRoots: [], instructionSources: [], serviceTier: null, reasoningEffort: null }); break;
-      case "turn/start": reply({ turn: turn("inProgress") }); if (plan) step(0); break;
+      case "turn/start":
+        reply({ turn: turn("inProgress") });
+        forTurn(m.params?.input);
+        // "exit" is a model that goes away mid-turn, so its cook ends with no word.
+        if (steps === "exit") process.exit(1);
+        if (steps) step(0);
+        break;
       case "turn/interrupt": reply({}); out({ method: "turn/completed", params: { threadId: "thread-1", turn: turn("interrupted") } }); break;
       case "thread/unsubscribe": reply({}); break;
       default:

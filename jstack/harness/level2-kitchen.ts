@@ -81,7 +81,8 @@ export type StageOptions = {
   name: string;
   built: string;
   cards: CardSpec[];
-  checks: unknown[];
+  /** The card check list, or a function of the kitchen's checkouts for checks that name them. */
+  checks: unknown[] | ((at: { code: string; plans: string }) => unknown[]);
   grant: string[];
   cookLimit?: number;
   /** Writes the cook under home/.chipolata: its bin/chipolata and libexec. */
@@ -147,7 +148,8 @@ echo "{\\"id\\":\\"pane-$id\\"}"
   git(code, "config", "commit.gpgSign", "false");
   writeOwnerPublic(code, publicOf(issuer)!);
   fs.writeFileSync(path.join(code, "kitchen.config"), `[paths.shared]\ntrail = ".plans/trail"\n\n[team]\ncook_limit = ${o.cookLimit ?? 4}\npark_minutes = 1\ncook_model = "gpt-6.2-sol"\n`);
-  fs.writeFileSync(path.join(code, "jstack-card-checks.json"), JSON.stringify({ checks: o.checks }, null, 2) + "\n");
+  const checks = typeof o.checks === "function" ? o.checks({ code, plans }) : o.checks;
+  fs.writeFileSync(path.join(code, "jstack-card-checks.json"), JSON.stringify({ checks }, null, 2) + "\n");
   fs.mkdirSync(path.join(code, "docs/level2"), { recursive: true });
   fs.writeFileSync(path.join(code, "docs/level2/spec.md"), "# Greeting\n\n```requirements\n  - { id: R-L2-1, when: \"a cook greets\", then: \"the greeting says hello\" }\n```\n");
   git(code, "add", "jstack-card-checks.json", "docs/level2/spec.md");
