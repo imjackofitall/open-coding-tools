@@ -78,7 +78,9 @@ class CardError extends Error {
     this.fix = fix;
   }
 }
-const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "self-verify", "not-landed", "untasted", "refused", "owner-needed", "not-owner"];
+// A bound kitchen's refusals are refusals too: a CLI refusal exits 3 (api-contract.md, the CLI envelope).
+const BINDING_REFUSALS = ["bound", "revoked", "cutover", "binding-unreadable"];
+const REFUSALS = ["not-ready", "not-taken", "not-yours", "verified", "unclaimed", "not-doing", "archived", "card-locked", "card-changed", "card-dirty", "commit-refused", "self-verify", "not-landed", "untasted", "refused", "owner-needed", "not-owner", ...BINDING_REFUSALS];
 
 type Lib = { card: typeof CardModule; rules: typeof RulesModule; store: typeof StoreModule; plans: typeof PlansModule };
 let lib: Lib;
@@ -431,7 +433,9 @@ export async function card(verb: string, kitchen: string, a: CardArgs): Promise<
           ? CHEF_VERBS.includes(verb) ? fix(`card archive ${q(a.id ?? "")} --back --chef ${q(a.chef?.trim() ?? "")}`) : fix("card list --ready")
           : c === "card-dirty" || c === "bad-card"
             ? `git${kitchen === "." ? "" : ` -C ${q(kitchen)}`} diff -- ${q(file ?? ".plans")}`
-            : file ? fix(`card show ${q(a.id ?? "")}`) : fix("card list");
+            : BINDING_REFUSALS.includes(c)
+              ? fix("card list --owner <ACCOUNT>")
+              : file ? fix(`card show ${q(a.id ?? "")}`) : fix("card list");
       const f = given || (refused || c === "bad-card" ? next : `${SELF} card ${verb} --help`);
       return envelope(name, refused ? REFUSED : COULD_NOT_RUN, null, [err(c, e.message, f)], sources);
     }

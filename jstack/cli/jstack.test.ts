@@ -71,7 +71,7 @@ test("CARD-10 after the cutover took the old board away, card move names the bin
   spawnSync("git", ["-C", k, "init", "-q"]);
   bind(k, "live");
   const { code, env } = run("card", "move", "PS-1", "doing", "--chef", "Ben", "--kitchen", k);
-  assert.deepEqual([code, env.errors[0]?.code], [2, "bound"]);
+  assert.deepEqual([code, env.errors[0]?.code], [3, "bound"]);
   assert.match(env.errors[0].message, /kitchen display and Chiperus through its tools/);
 });
 
