@@ -432,17 +432,19 @@ test("R-JSTK-45 a lookup and the request it asks about, arriving together for a 
 test("a row committed before a stop finishes from its record even after the grant changed; one not committed is refused as revoked", (t) => {
   const k = kitchen(t);
   const start = commits(k);
-  const first = chef(k, "trail_append", row("r-1", "op-1"));
-  const { receipt: _r, outcome: _o, claim: _c, ...committed } = readRecord(k, "r-1");
-  fs.writeFileSync(recordFor(k, "r-1"), JSON.stringify(committed));
-  // A second request is recorded, then the host stops before the branch moves.
-  const begun = { ...committed, id: `${k.id}/chiperus/r-2`, request: row("r-2", "op-2"), effects: undefined, expects: undefined };
-  begun.digest = createHash("sha256").update(JSON.stringify(row("r-2", "op-2"))).digest("hex");
-  fs.writeFileSync(recordFor(k, "r-2"), JSON.stringify(begun));
+  // r-1's broker moves the branch, records the writer's tip, and is killed before the receipt.
+  const committed = crash(k, "plans-tip", "trail_append", row("r-1", "op-1"));
+  assert.equal(committed.signal, "SIGKILL", committed.raw);
+  const head = git(k.plans, "rev-parse", "HEAD");
+  // r-2's broker records the request, then is killed before the branch moves.
+  const begun = crash(k, "chiperus-recorded", "trail_append", row("r-2", "op-2"));
+  assert.equal(begun.signal, "SIGKILL", begun.raw);
   // The chef rotates Chiperus's key. The same principal, under its new key, repeats both.
   k.actor = newActor();
   grant(k, k.actor);
-  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).raw, first.raw);
+  const finished = chef(k, "trail_append", row("r-1", "op-1"));
+  assert.deepEqual([finished.exit, finished.out.result?.commit], [0, head], finished.raw);
+  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).raw, finished.raw);
   const refused = chef(k, "trail_append", row("r-2", "op-2"));
   assert.deepEqual([refused.exit, refused.out.code], [3, "revoked"]);
   assert.equal(commits(k), start + 1);
@@ -471,15 +473,15 @@ test("a row admitted under one binding is refused as revoked when the binding ch
 test("a row stopped after its record but before the branch moved is carried on once by its repeat", (t) => {
   const k = kitchen(t);
   const start = commits(k);
-  chef(k, "trail_append", row("r-0", "op-0"));
-  const { receipt: _r, outcome: _o, claim: _c, effects: _e, expects: _x, ...record } = readRecord(k, "r-0");
-  const begun = { ...record, id: `${k.id}/chiperus/r-2`, request: row("r-2", "op-2"), digest: createHash("sha256").update(JSON.stringify(row("r-2", "op-2"))).digest("hex") };
-  fs.writeFileSync(recordFor(k, "r-2"), JSON.stringify(begun));
-  const again = chef(k, "trail_append", row("r-2", "op-2"));
+  const stopped = crash(k, "chiperus-recorded", "trail_append", row("r-1", "op-1"));
+  assert.equal(stopped.signal, "SIGKILL", stopped.raw);
+  assert.ok(fs.existsSync(recordFor(k, "r-1")));
+  assert.equal(commits(k), start);
+  const again = chef(k, "trail_append", row("r-1", "op-1"));
   assert.equal(again.exit, 0, again.raw);
-  assert.equal(chef(k, "trail_append", row("r-2", "op-2")).raw, again.raw);
-  assert.equal(commits(k), start + 2);
-  assert.equal(trailFile(k).filter((r) => r.endsWith("\tr-2")).length, 1);
+  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).raw, again.raw);
+  assert.equal(commits(k), start + 1);
+  assert.equal(trailFile(k).filter((r) => r.endsWith("\tr-1")).length, 1);
 });
 
 test("a Git inspection error is reported, never read as not committed, and nothing is fenced or written", (t) => {
@@ -711,16 +713,16 @@ test("R-CHEF-6 a restarted Chiperus closes what jstack carried out and what it f
   const named = /--public-key ([0-9a-f]{64})/.exec(first.stderr)?.[1];
   assert.ok(named, first.stderr);
   assert.equal(grant(k, { seed: "", key: named }), 2);
-  // Sign as Chiperus with the key it keeps, to set up the moment it stopped.
+  // Sign as Chiperus with the key it keeps, to write the rows it finds open when it starts.
   const item = fs.readdirSync(keychain).map((f) => fs.readFileSync(path.join(keychain, f), "utf8")).find((t) => t.includes(named))!;
   k.actor = { key: named, seed: item.split("\n")[1]! };
 
-  // It planned a note about PIL-1 and jstack carried it out, then it stopped before writing the result row. A second
-  // decision was planned and its request was lost in flight. A third was accepted, and jstack is still carrying it.
+  // Open rows written here under Chiperus's key, for it to find when it starts: a note about PIL-1 that jstack carried
+  // out, with no result row; a decision whose request was never sent to jstack; one jstack accepted and still carries.
   assert.equal(chef(k, "trail_append", row("r-1", "note-1")).exit, 0);
   const carried = chef(k, "trail_append", { ...row("note-1", "about-PIL-1", "noted in the kitchen's trail"), card: "" });
   assert.equal(carried.exit, 0, carried.raw);
-  assert.equal(chef(k, "trail_append", row("r-2", "lost-1")).exit, 0);
+  assert.equal(chef(k, "trail_append", row("r-2", "unsent-1")).exit, 0);
   assert.equal(chef(k, "trail_append", row("r-3", "held-1")).exit, 0);
   fs.writeFileSync(recordFor(k, "held-1"), JSON.stringify({ id: `${k.id}/chiperus/held-1`, caller: "chiperus", destination: k.id, route: "trail_append",
     request: {}, digest: "0".repeat(64), receipt: { status: "accepted" } }));
@@ -730,7 +732,7 @@ test("R-CHEF-6 a restarted Chiperus closes what jstack carried out and what it f
   const restart = (env: Record<string, string> = {}) => {
     const r = chipolata(k, home, keychain, env);
     assert.equal(r.status, 2, r.stderr);
-    assert.match(r.stderr, /interactive colour terminal/, "it stopped somewhere other than the pane");
+    assert.match(r.stderr, /interactive colour terminal/, "it exited somewhere other than the pane");
     return r;
   };
   type Place = { epoch: string; last: number };
@@ -746,14 +748,14 @@ test("R-CHEF-6 a restarted Chiperus closes what jstack carried out and what it f
   const seq = () => chef(k, "read_events", { epoch: epoch(), after: 0, limit: 500 }).out.result.next as number;
 
   restart();
-  // The carried and the lost decisions are closed: the carried one answered, the lost one never sent. The held one
-  // stays open for its final event. Nothing was carried out again.
+  // The carried and the unsent decisions are closed: the carried one answered, the unsent one never sent. The held
+  // one stays open for its final event. Nothing was carried out again.
   assert.deepEqual(rowsOf(trail(k, { unfinished: true })).map((r) => r.operation), ["held-1"]);
-  assert.deepEqual([results("note-1")[0]?.result.split(":")[0], results("lost-1")[0]?.result.split(":")[0]], ["answered", "never sent"]);
+  assert.deepEqual([results("note-1")[0]?.result.split(":")[0], results("unsent-1")[0]?.result.split(":")[0]], ["answered", "never sent"]);
   assert.equal(rowsOf(trail(k)).filter((r) => r.operation === "about-PIL-1").length, 1);
   assert.equal(commits(k), before + 2);
-  // The lost request, arriving late, is refused as fenced.
-  assert.equal(chef(k, "trail_append", { ...row("lost-1", "about-PIL-2"), card: "" }).out.code, "fenced");
+  // The unsent request, sent now, is refused as fenced.
+  assert.equal(chef(k, "trail_append", { ...row("unsent-1", "about-PIL-2"), card: "" }).out.code, "fenced");
   assert.deepEqual(place(), { epoch: epoch(), last: seq() });
 
   // The held operation's final event lands. Chiperus closes its row from the event, and stops after that write

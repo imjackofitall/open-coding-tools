@@ -110,7 +110,7 @@ test("draft validates without writing; publish makes searchable Ideas and a priv
   assert.match(html, /\{% drawing/);
 
   const saved = k.head();
-  // Cards and either document can survive an interruption. The missing sibling is restored.
+  // A replay restores a missing menu or HTML sibling, and adds no card.
   for (const missing of [k.menu, k.html, null]) {
     if (missing) fs.unlinkSync(missing);
     const replay = k.run("publish");

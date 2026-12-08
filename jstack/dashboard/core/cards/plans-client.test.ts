@@ -104,7 +104,7 @@ function replaying() {
 }
 
 describe("a press the display sends again", () => {
-  // The page lost the first reply, so it sends the same payload again: same operation, same blob.
+  // The display sends a press it already sent: same operation, same blob.
   it("sends an edit's identical request, and the broker's first receipt answers it", async () => {
     const broker = replaying();
     const { sent, post } = display(broker.answer);

@@ -39,7 +39,7 @@ test("points older than 90 days are dropped from the file", () => {
   expect(createHistory(dir).read(["a.n"], 1000, T0 + 92 * DAY)["a.n"]!.map((p) => p.v)).toEqual([2, 3]);
 });
 
-test("a crash mid-write loses only the partial last line, and later writes still read back", () => {
+test("a partial last line is skipped, and later writes still read back", () => {
   const dir = fresh();
   createHistory(dir).record({ "a.n": 1 }, T0);
   createHistory(dir).record({ "a.n": 2 }, T0 + 20 * MIN);

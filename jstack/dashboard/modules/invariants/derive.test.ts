@@ -46,10 +46,10 @@ test("INV-3 a check that prints no envelope or no requirements shows as failed, 
   expect(at({ done: false })).toMatchObject({ ok: false, pending: true });
   expect(mod.badge?.(at({ done: false }))).toBeNull();
 
-  const crash = at(ran("", 1, "cannot read the baseline\n"));
-  expect(crash).toEqual({ ok: false, pending: false, file: cmd, why: "printed no JSON (exit 1): cannot read the baseline" });
-  expect(mod.badge?.(crash)).toBe("failed");
-  expect(mod.tile?.(crash)).toMatchObject({ value: "failed", tone: "bad" });
+  const silent = at(ran("", 1, "cannot read the baseline\n"));
+  expect(silent).toEqual({ ok: false, pending: false, file: cmd, why: "printed no JSON (exit 1): cannot read the baseline" });
+  expect(mod.badge?.(silent)).toBe("failed");
+  expect(mod.tile?.(silent)).toMatchObject({ value: "failed", tone: "bad" });
 
   const refused = JSON.stringify({ verb: "invariants", exit: 2, ok: false, data: null, errors: [{ code: "no-repo", message: "Not in a git repo.", fix: "cd <kitchen>" }], sources: [] });
   expect(at(ran(refused, 2))).toMatchObject({ ok: false, pending: false, why: "Not in a git repo. Fix: cd <kitchen>" });
