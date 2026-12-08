@@ -5,7 +5,7 @@ summary: Read-only verification results for completed work, including recorded v
 
 # Verify
 
-Dog Pen supervises the independent verification crew. Verify reports what is proved and what is not. It does not ask the reader to pass or fail a check.
+Play Pen supervises the independent verification crew. Verify reports what is proved and what is not. It does not ask the reader to pass or fail a check.
 
 - **Completed cards** are cards in Done. A completed card is verified only when every acceptance check has a recorded pass. The evidence lists the checker, date and recorded note. A Done lane or a producer’s claim alone is not verification.
 - **Open cards with check records** appear separately and never count towards completed totals. Where a runner record matches the current command, the page shows its state and exact revision separately from the verdict.

@@ -70,9 +70,9 @@ Every Chipwarden route arrives at this level. Chipwarden's levels 1 to 4 each ne
 | `direct`, `withdraw` | Chipwarden's actor | Chipwarden's [directions and answers](../chipwarden/api-contract.md#directions-and-answers) | `accepted` with the direction ID, or `done`. `direction` events. | Chipwarden 3 | Gives or withdraws one direction. Refuses a `direct` for a kitchen that is off, and any write after a final one. |
 | `answer_direction` | Chiperus's actor | Chiperus's [model tools](../chiperus/api-contract.md#model-tools) | `done`. One `direction` event. | Chiperus with Chipwarden | Answers `working`, `done` or `refused`. The first `done`, `refused` or `withdrawn` is final and closes the `direct` operation. |
 | `set_cook_limits` | Chipwarden's actor | Chipwarden's [model tools](../chipwarden/api-contract.md#model-tools) | `done`. One `cook-limit` event per kitchen. | Chipwarden 4 | Records every kitchen's limit as one record in the account folder, within the machine limit. |
-| `__project-allocation` | Dog Pen, holding the installed broker's executable fence | Three arguments, the installation ID, the project and the allocation ID | One JSON object of at most 8 KB, with `allocation`, `state` and `station`. `state` is `held` and `station` is an absolute path. | Dog Pen | Reads a held allocation. |
-| `__project-launch-cook` | Dog Pen, holding the fence | The same three arguments | The cook's own terminal | Dog Pen | The launcher, on the [one launch](architecture.md#allocations), with the fence handed over as it sets out. |
-| `station reconcile`, from Dog Pen | Dog Pen, with its evidence of the exit | [Station recovery](architecture.md#station-recovery) | As at level 2 | Dog Pen | As at level 2. jstack proves the stop itself. |
+| `__project-allocation` | Play Pen, holding the installed broker's executable fence | Three arguments, the installation ID, the project and the allocation ID | One JSON object of at most 8 KB, with `allocation`, `state` and `station`. `state` is `held` and `station` is an absolute path. | Play Pen | Reads a held allocation. |
+| `__project-launch-cook` | Play Pen, holding the fence | The same three arguments | The cook's own terminal | Play Pen | The launcher, on the [one launch](architecture.md#allocations), with the fence handed over as it sets out. |
+| `station reconcile`, from Play Pen | Play Pen, with its evidence of the exit | [Station recovery](architecture.md#station-recovery) | As at level 2 | Play Pen | As at level 2. jstack proves the stop itself. |
 
 The kitchen index has an entry for every live managed-project binding, written when the chef signs it. jstack refuses a name already in use. When this level ships, it adds an entry for each live binding signed before. Planning-only and pending bindings get none. `kitchens` lists each with its ID, name, checkout, whether it is on, its cook limit, and how many cooks are working, quiet, parked and stopped. Chipwarden's own journal records when it last read each kitchen in full. Chipwarden watches each kitchen's [wake notice](architecture.md#the-event-log), the same file Chiperus watches.
 
@@ -83,7 +83,7 @@ story: As the chef, I want only Chipwarden to steer kitchens and only each kitch
 items:
   - { id: R-JSTK-8, when: "a read, direction, answer or cook limit is signed by an actor without a current grant, for the wrong role or kitchen, under an old grant generation, or with a time more than a minute out", then: "jstack refuses it and reads or writes nothing", status: planned }
   - { id: R-JSTK-16, when: "the kitchen is switched off or its limit lowered while a launch holds a reservation, or a reservation reaches two minutes while its process runs", then: "whichever takes the cook slots lock first wins. Either the launch starts within the old state, or it is refused and no process starts. A slot whose process runs is never freed by expiry", status: planned }
-  - { id: R-JSTK-28, when: "Dog Pen launches a cook through __project-launch-cook, and the same cook is launched through open_cook", then: "both write the same launch record states and charge the same slot, the cook's descriptors 3 to 6 are jstack's channels in both, and Dog Pen's fence never reaches the cook", status: planned }
+  - { id: R-JSTK-28, when: "Play Pen launches a cook through __project-launch-cook, and the same cook is launched through open_cook", then: "both write the same launch record states and charge the same slot, the cook's descriptors 3 to 6 are jstack's channels in both, and Play Pen's fence never reaches the cook", status: planned }
 ```
 
 ## Level 6. ==Releases==
@@ -116,7 +116,7 @@ items:
 
 ## Who else ==runs==
 
-Level 4 brings the investigator, and level 5 brings Chipwarden and Dog Pen's launch. Each reaches only what this table gives it, by the rule of [the trust boundary](architecture.md#the-trust-boundary). Checks in the protected runner also run her findings from level 4, and release checks from level 6, by that rule.
+Level 4 brings the investigator, and level 5 brings Chipwarden and Play Pen's launch. Each reaches only what this table gives it, by the rule of [the trust boundary](architecture.md#the-trust-boundary). Checks in the protected runner also run her findings from level 4, and release checks from level 6, by that rule.
 
 | Process | Git objects and metadata | Files | Inherited descriptors | Credentials | Network |
 |---|---|---|---|---|---|
@@ -129,7 +129,7 @@ An investigator's allocation needs no card, brief, check or outcome approval, be
 
 From level 4, an investigator is stopped by switch-off like a parked cook, and the stop is not counted. The switch decides at the plans commit whether her report is filed or refused, as [where findings go](../detective-chip/architecture.md#where-findings-go) sets out.
 
-Dog Pen's descriptor 3 is not the cook's. Dog Pen passes `__project-launch-cook` its executable fence on descriptor 3. Before the launcher makes any channel, it moves the fence above descriptor 6 and marks it close-on-exec. It holds the fence until the cook's group is proved gone. So the fence never reaches the cook, and the cook's descriptor 3 is always its hand-in channel.
+Play Pen's descriptor 3 is not the cook's. Play Pen passes `__project-launch-cook` its executable fence on descriptor 3. Before the launcher makes any channel, it moves the fence above descriptor 6 and marks it close-on-exec. It holds the fence until the cook's group is proved gone. So the fence never reaches the cook, and the cook's descriptor 3 is always its hand-in channel.
 
 ## Release ==evidence==
 
@@ -165,4 +165,4 @@ These settings are added to a kitchen when the level that reads them ships, as [
 | Part | Starting point in the code |
 |---|---|
 | Investigations | `detective-chip.ts draft` checks a report's fields, origins and lines. The faults module reads rows a playbook writes. |
-| Dog Pen launch | Dog Pen's [`cook`](../../dog-pen/cook.go) calls `__project-allocation` and `__project-launch-cook`, which jstack does not have yet. |
+| Play Pen launch | Play Pen's [`cook`](../../play-pen/cook.go) calls `__project-allocation` and `__project-launch-cook`, which jstack does not have yet. |

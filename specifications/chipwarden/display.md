@@ -4,14 +4,14 @@ summary: Chipwarden's pane, where the chef talks to it about every kitchen. Chip
 swipe: Display
 type: contract
 status: specified
-availability: Specified, not built. In Dog Pen this pane is Chipwarden's Chat; the Overview reads the kitchens' records directly.
+availability: Specified, not built. In Play Pen this pane is Chipwarden's Chat; the Overview reads the kitchens' records directly.
 order: 32
 related:
   - README.md
   - architecture.md
   - api-contract.md
   - ../chiperus/display.md
-  - ../dog-pen/screens.md
+  - ../play-pen/screens.md
 updated: "2026-12-07"
 author:
   by: Claude
@@ -20,7 +20,7 @@ author:
 
 ## The ==pane==
 
-[Chipwarden](README.md) uses [Chipolata's pane](../chipolata/display.md), with the same keys and colours, and Chiperus's [question cards and reports](../chiperus/display.md#a-question). Only the parts below differ. In [Dog Pen](../dog-pen/screens.md#chipwarden-chat) the pane is Chipwarden's Chat.
+[Chipwarden](README.md) uses [Chipolata's pane](../chipolata/display.md), with the same keys and colours, and Chiperus's [question cards and reports](../chiperus/display.md#a-question). Only the parts below differ. In [Play Pen](../play-pen/screens.md#chipwarden-chat) the pane is Chipwarden's Chat.
 
 | Part | What it shows |
 |---|---|

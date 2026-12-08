@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dog Pen</title>
+<title>Play Pen</title>
 <style>
 :root{
   /* paper */
@@ -62,27 +62,27 @@ button { font: inherit; color: inherit; }
 code { padding: 0 .3rem; border: 1px solid var(--ink); border-radius: .35rem; background: var(--paper); font: .85em var(--mono); }
 </style>
 <style>
-.dog-pen-tree { --branch: 1rem; --guide: var(--ink-faint); padding: .7rem .9rem; border: 1px solid var(--ink); border-radius: .7rem; background: var(--paper); }
-  .dog-pen-tree ul { list-style: none; margin: 0; padding: 0; }
-  .dog-pen-tree li { position: relative; margin: 0; }
-  .dog-pen-tree li > ul { margin-inline-start: var(--branch); }
-  .dog-pen-tree li > ul > li::before, .dog-pen-tree li > ul > li::after { content: ""; position: absolute; inset-inline-start: -.65rem; }
-  .dog-pen-tree li > ul > li::before { inset-block: 0; border-inline-start: 1px solid var(--guide); }
-  .dog-pen-tree li > ul > li:last-child::before { inset-block-end: auto; block-size: .95rem; }
-  .dog-pen-tree li > ul > li::after { inset-block-start: .95rem; inline-size: .5rem; border-block-start: 1px solid var(--guide); }
-  .dog-pen-tree .tree-row { --d: 0; display: grid; grid-template-columns: calc(17rem - var(--d) * var(--branch)) 4.75rem minmax(0, 1fr); gap: .75rem; align-items: baseline; padding: .3rem .15rem; font: .92rem/1.45 var(--body); }
-  .dog-pen-tree ul ul .tree-row { --d: 1; }
-  .dog-pen-tree ul ul ul .tree-row { --d: 2; }
-  .dog-pen-tree ul ul ul ul .tree-row { --d: 3; }
-  .dog-pen-tree ul ul ul ul ul .tree-row { --d: 4; }
-  .dog-pen-tree ul ul ul ul ul ul .tree-row { --d: 5; }
-  .dog-pen-tree ul ul ul ul ul ul ul .tree-row { --d: 6; }
-  .dog-pen-tree .tree-root { font: 800 1.15rem var(--display); }
-  .dog-pen-tree .tree-location { padding: .05rem 0; border: 1px solid var(--ink-faint); border-radius: .3rem; background: var(--paper-shade); font: 700 .68rem/1.4 var(--mono); letter-spacing: .04em; text-align: center; text-transform: uppercase; }
-  .dog-pen-tree .tree-location.title { border-color: var(--ink); background: var(--paper); }
-  .dog-pen-tree .tree-location.sidebar { background: color-mix(in srgb, var(--lilac) 55%, var(--paper)); }
-  :is(.dog-pen-tree, .tree-legend) .tree-location.terminal { border-color: var(--ink); background: var(--ink); color: var(--paper); }
-  .dog-pen-tree .tree-note { color: var(--ink-soft); }
+.play-pen-tree { --branch: 1rem; --guide: var(--ink-faint); padding: .7rem .9rem; border: 1px solid var(--ink); border-radius: .7rem; background: var(--paper); }
+  .play-pen-tree ul { list-style: none; margin: 0; padding: 0; }
+  .play-pen-tree li { position: relative; margin: 0; }
+  .play-pen-tree li > ul { margin-inline-start: var(--branch); }
+  .play-pen-tree li > ul > li::before, .play-pen-tree li > ul > li::after { content: ""; position: absolute; inset-inline-start: -.65rem; }
+  .play-pen-tree li > ul > li::before { inset-block: 0; border-inline-start: 1px solid var(--guide); }
+  .play-pen-tree li > ul > li:last-child::before { inset-block-end: auto; block-size: .95rem; }
+  .play-pen-tree li > ul > li::after { inset-block-start: .95rem; inline-size: .5rem; border-block-start: 1px solid var(--guide); }
+  .play-pen-tree .tree-row { --d: 0; display: grid; grid-template-columns: calc(17rem - var(--d) * var(--branch)) 4.75rem minmax(0, 1fr); gap: .75rem; align-items: baseline; padding: .3rem .15rem; font: .92rem/1.45 var(--body); }
+  .play-pen-tree ul ul .tree-row { --d: 1; }
+  .play-pen-tree ul ul ul .tree-row { --d: 2; }
+  .play-pen-tree ul ul ul ul .tree-row { --d: 3; }
+  .play-pen-tree ul ul ul ul ul .tree-row { --d: 4; }
+  .play-pen-tree ul ul ul ul ul ul .tree-row { --d: 5; }
+  .play-pen-tree ul ul ul ul ul ul ul .tree-row { --d: 6; }
+  .play-pen-tree .tree-root { font: 800 1.15rem var(--display); }
+  .play-pen-tree .tree-location { padding: .05rem 0; border: 1px solid var(--ink-faint); border-radius: .3rem; background: var(--paper-shade); font: 700 .68rem/1.4 var(--mono); letter-spacing: .04em; text-align: center; text-transform: uppercase; }
+  .play-pen-tree .tree-location.title { border-color: var(--ink); background: var(--paper); }
+  .play-pen-tree .tree-location.sidebar { background: color-mix(in srgb, var(--lilac) 55%, var(--paper)); }
+  :is(.play-pen-tree, .tree-legend) .tree-location.terminal { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+  .play-pen-tree .tree-note { color: var(--ink-soft); }
   .tree-legend-box { margin: 0 0 .9rem; }
   .tree-legend-box summary { width: fit-content; cursor: pointer; color: var(--ink-soft); font-size: .9rem; font-weight: 700; }
   .tree-legend-box summary:hover { color: var(--ink); }
@@ -95,29 +95,29 @@ code { padding: 0 .3rem; border: 1px solid var(--ink); border-radius: .35rem; ba
   .tree-legend .tree-location.title { border-color: var(--ink); background: var(--paper); }
   .tree-legend .tree-location.sidebar { background: color-mix(in srgb, var(--lilac) 55%, var(--paper)); }
   @media (max-width: 760px) {
-    .dog-pen-tree { --branch: .8rem; padding-inline: .7rem; }
-    .dog-pen-tree .tree-row { grid-template-columns: minmax(0, 1fr) 4.75rem; gap: 0 .4rem; }
-    .dog-pen-tree .tree-note { grid-column: 1 / -1; }
+    .play-pen-tree { --branch: .8rem; padding-inline: .7rem; }
+    .play-pen-tree .tree-row { grid-template-columns: minmax(0, 1fr) 4.75rem; gap: 0 .4rem; }
+    .play-pen-tree .tree-note { grid-column: 1 / -1; }
   }
 
-.dog-pen-window, .dog-pen-window-labels { display: grid; grid-template-columns: min(13.5rem, 72%) minmax(0, 1fr); inline-size: min(90rem, calc(100vw - 3rem)); margin-inline: calc((100% - min(90rem, calc(100vw - 3rem))) / 2); }
-  .dog-pen-window { box-sizing: border-box; aspect-ratio: 16 / 9; grid-template-rows: minmax(0, 1fr); border: 1px solid var(--ink); border-radius: .7rem; overflow: hidden; background: var(--paper-shade); }
-  .dog-pen-window-labels span { padding: .3rem .85rem; color: var(--ink-soft); font: 700 .75rem var(--mono); }
-  .dog-pen-sidebar { min-width: 0; overflow: auto; padding: .85rem; border-inline-end: 1px solid var(--ink-faint); background: var(--paper); color: var(--ink); font: .9rem/1.4 var(--body); }
-  .dog-pen-sidebar .brand { padding: .25rem .45rem .8rem; font: 800 1.2rem var(--display); }
-  .dog-pen-sidebar .row { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .38rem .45rem; }
-  .dog-pen-sidebar .selected { border: 1px solid var(--ink); border-radius: .45rem; background: var(--lilac); }
-  .dog-pen-sidebar .group { margin: .85rem .45rem .25rem; color: var(--ink-soft); font: 700 .7rem var(--mono); letter-spacing: .08em; text-transform: uppercase; }
-  .dog-pen-sidebar .nest { margin-inline-start: .6rem; padding-inline-start: .45rem; border-inline-start: 1px solid var(--ink-faint); }
-  .dog-pen-sidebar .nest .nest .row { display: grid; gap: .1rem; }
-  .dog-pen-sidebar small { color: var(--ink-soft); }
-  .dog-pen-sidebar .selected small { color: inherit; }
-  .dog-pen-sidebar .row:has(.hand) { align-items: center; }
-  .dog-pen-sidebar .run-dot { flex: none; width: .65rem; height: .65rem; border: 1.5px solid #32664A; border-radius: 50%; background: #5FB57E; }
-  .dog-pen-sidebar .row:has(.run-dot) { align-items: center; }
-  .dog-pen-sidebar .hand { display: inline-grid; place-items: center; flex: none; width: 1.35rem; height: 1.35rem; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--sky); }
-  .dog-pen-sidebar .hand svg { width: .85rem; height: .85rem; fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-  .dog-pen-sidebar .selected .hand { display: none; }
+.play-pen-window, .play-pen-window-labels { display: grid; grid-template-columns: min(13.5rem, 72%) minmax(0, 1fr); inline-size: min(90rem, calc(100vw - 3rem)); margin-inline: calc((100% - min(90rem, calc(100vw - 3rem))) / 2); }
+  .play-pen-window { box-sizing: border-box; aspect-ratio: 16 / 9; grid-template-rows: minmax(0, 1fr); border: 1px solid var(--ink); border-radius: .7rem; overflow: hidden; background: var(--paper-shade); }
+  .play-pen-window-labels span { padding: .3rem .85rem; color: var(--ink-soft); font: 700 .75rem var(--mono); }
+  .play-pen-sidebar { min-width: 0; overflow: auto; padding: .85rem; border-inline-end: 1px solid var(--ink-faint); background: var(--paper); color: var(--ink); font: .9rem/1.4 var(--body); }
+  .play-pen-sidebar .brand { padding: .25rem .45rem .8rem; font: 800 1.2rem var(--display); }
+  .play-pen-sidebar .row { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .38rem .45rem; }
+  .play-pen-sidebar .selected { border: 1px solid var(--ink); border-radius: .45rem; background: var(--lilac); }
+  .play-pen-sidebar .group { margin: .85rem .45rem .25rem; color: var(--ink-soft); font: 700 .7rem var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+  .play-pen-sidebar .nest { margin-inline-start: .6rem; padding-inline-start: .45rem; border-inline-start: 1px solid var(--ink-faint); }
+  .play-pen-sidebar .nest .nest .row { display: grid; gap: .1rem; }
+  .play-pen-sidebar small { color: var(--ink-soft); }
+  .play-pen-sidebar .selected small { color: inherit; }
+  .play-pen-sidebar .row:has(.hand) { align-items: center; }
+  .play-pen-sidebar .run-dot { flex: none; width: .65rem; height: .65rem; border: 1.5px solid #32664A; border-radius: 50%; background: #5FB57E; }
+  .play-pen-sidebar .row:has(.run-dot) { align-items: center; }
+  .play-pen-sidebar .hand { display: inline-grid; place-items: center; flex: none; width: 1.35rem; height: 1.35rem; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--sky); }
+  .play-pen-sidebar .hand svg { width: .85rem; height: .85rem; fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .play-pen-sidebar .selected .hand { display: none; }
 
 .dp-shot { --shot-edge: var(--ink-faint); margin-block: 1rem; }
   .dp-shot .row.selected small { color: var(--ink); }
@@ -130,7 +130,7 @@ code { padding: 0 .3rem; border: 1px solid var(--ink); border-radius: .35rem; ba
   .dp-drawer { position: absolute; inset: 0; z-index: 5; visibility: hidden; }
   .dp-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--ink) 45%, transparent); opacity: 0; transition: opacity .2s; }
   .dp-drawer-panel { position: absolute; inset-block: 0; inset-inline-start: 0; width: min(85%, 20rem); overflow: auto; background: var(--paper); box-shadow: 4px 0 18px color-mix(in srgb, var(--ink) 25%, transparent); transform: translateX(-100%); transition: transform .22s ease-out; }
-  .dp-drawer-panel .dog-pen-sidebar { border-inline-end: 0; }
+  .dp-drawer-panel .play-pen-sidebar { border-inline-end: 0; }
   .dp-shot.drawer-open .dp-drawer { visibility: visible; }
   .dp-shot.drawer-open .dp-scrim { opacity: 1; }
   .dp-shot.drawer-open .dp-drawer-panel { transform: none; }
@@ -176,7 +176,7 @@ code { padding: 0 .3rem; border: 1px solid var(--ink); border-radius: .35rem; ba
   @media (max-width: 760px) {
     .dp-shot, .dp-shot-main .pair, .dp-shot-main .dependency { grid-template-columns: minmax(0, 1fr); }
     .dp-shot { grid-template-rows: auto minmax(0, 1fr); }
-    .dp-shot > .dog-pen-sidebar { display: none; }
+    .dp-shot > .play-pen-sidebar { display: none; }
     .dp-shot { position: relative; }
     .dp-shot .dp-topbar { display: flex; }
     .dp-shot .dp-drawer { display: block; }
@@ -355,8 +355,8 @@ code { padding: 0 .3rem; border: 1px solid var(--ink); border-radius: .35rem; ba
   .deep-side .bcard-cook { display: flex; align-items: center; gap: .35rem; font-family: var(--mono); font-size: .8rem; }
   .deep-side code { font-size: .78rem; }
   @media (max-width: 1180px) { .deep { grid-template-columns: minmax(0, 1fr); } }
-  .dog-pen-sidebar .cook-sub { display: none; }
-  .dp-shot:is([data-shot="cook-overview"], [data-shot="cook-chat"]) .dog-pen-sidebar .cook-sub { display: block; }
+  .play-pen-sidebar .cook-sub { display: none; }
+  .dp-shot:is([data-shot="cook-overview"], [data-shot="cook-chat"]) .play-pen-sidebar .cook-sub { display: block; }
   .cook-facts { display: grid; gap: 0; margin: 0; border: 1px solid var(--shot-edge); border-radius: .65rem; background: var(--paper); }
   .cook-facts > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: baseline; gap: 1rem; padding: .7rem 1rem; border-bottom: 1px dashed var(--shot-edge); }
   .cook-facts > div:last-child { border-bottom: 0; }
@@ -409,15 +409,15 @@ code { padding: 0 .3rem; border: 1px solid var(--ink); border-radius: .35rem; ba
   }
 </style>
 <style>
-body .dog-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-ratio: auto; margin: 0; border: 0; border-radius: 0; }
-#sidebar-window, .dog-pen-window-labels { display: none !important; }
+body .play-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-ratio: auto; margin: 0; border: 0; border-radius: 0; }
+#sidebar-window, .play-pen-window-labels { display: none !important; }
 .dp-shot[hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<section class="dog-pen-window" id="sidebar-window" aria-label="Dog Pen window mockup with the sidebar on the left and empty content on the right">
-  <div class="dog-pen-sidebar">
-    <div class="brand">Dog Pen</div>
+<section class="play-pen-window" id="sidebar-window" aria-label="Play Pen window mockup with the sidebar on the left and empty content on the right">
+  <div class="play-pen-sidebar">
+    <div class="brand">Play Pen</div>
     <div class="row" data-entry="chipwarden"><strong>Chipwarden</strong></div>
     <div class="nest">
       <div class="row selected" data-entry="overview"><a href="#screen-01">Overview</a></div>
@@ -450,7 +450,7 @@ body .dog-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-rat
   </div>
   <div aria-hidden="true"></div>
 </section>
-<section class="dog-pen-window dp-shot" id="screen-01" data-shot="overview" aria-label="Chipwarden Overview full-window sketch">
+<section class="play-pen-window dp-shot" id="screen-01" data-shot="overview" aria-label="Chipwarden Overview full-window sketch">
   <div class="dp-shot-main overview-pane">
     <p class="title">Chipwarden</p>
     <nav class="chipwarden-tabs" aria-label="Chipwarden views"><a href="#screen-01" aria-current="location">Overview</a><a href="#screen-02">Chat</a></nav>
@@ -471,7 +471,7 @@ body .dog-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-rat
     </div>
   </div>
 </section>
-<section class="dog-pen-window dp-shot" id="screen-02" data-shot="chat" aria-label="Chipwarden Chat full-window sketch">
+<section class="play-pen-window dp-shot" id="screen-02" data-shot="chat" aria-label="Chipwarden Chat full-window sketch">
   <div class="dp-shot-main chat-pane">
     <p class="title">Chipwarden</p>
     <nav class="chipwarden-tabs" aria-label="Chipwarden views"><a href="#screen-01">Overview</a><a href="#screen-02" aria-current="location">Chat</a></nav>
@@ -488,7 +488,7 @@ body .dog-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-rat
     </div>
   </div>
 </section>
-<section class="dog-pen-window dp-shot" id="screen-03" data-shot="ps-overview" aria-label="Plugin Studio Overview full-window sketch">
+<section class="play-pen-window dp-shot" id="screen-03" data-shot="ps-overview" aria-label="Plugin Studio Overview full-window sketch">
   <div class="dp-shot-main project-overview">
     <p class="scope">Plugin Studio</p><p class="title">Overview</p>
     <p class="legend" aria-hidden="true"><span><i class="idea"></i>Idea</span><span><i class="ready"></i>Ready</span><span><i class="doing held"></i>Doing</span><span><i class="review"></i>Review</span><span><i class="done"></i>Done</span><span><i class="missing"></i>Missing card</span><span><i class="no-cards"></i>No cards</span></p>
@@ -500,7 +500,7 @@ body .dog-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-rat
       </div>
   </div>
 </section>
-<section class="dog-pen-window dp-shot" id="screen-04" data-shot="ps-board" aria-label="Board Kanban full-window sketch">
+<section class="play-pen-window dp-shot" id="screen-04" data-shot="ps-board" aria-label="Board Kanban full-window sketch">
   <div class="dp-shot-main board-pane">
     <div class="board-bar"><p class="title">Board</p><span class="board-search"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Search board<kbd>/</kbd></span><span class="board-btn"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"/></svg>Filters</span><details class="board-view"><summary class="board-btn"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="6" cy="4.5" r="1.6"/><circle cx="10" cy="11.5" r="1.6"/></svg>View</summary><div class="board-menu"><strong>Kanban</strong><a href="#screen-05">List</a><a href="#screen-06">Dependency map</a></div></details><span class="tag narrow-lane">Lane: Doing ▾</span><button type="button" class="board-btn on done-toggle" aria-pressed="true"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="1.8"/></svg>Done<b>11</b></button><span class="board-rule" aria-hidden="true"></span><span class="board-btn"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.5 2.5V5H5"/><path d="M8 5v3l2 1.5"/></svg>History<b>48</b></span><span class="board-btn new"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New card</span></div>
     <div class="lanes board-lanes">
@@ -512,7 +512,7 @@ body .dog-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-rat
     </div>
   </div>
 </section>
-<section class="dog-pen-window dp-shot" id="screen-05" data-shot="ps-board" aria-label="Board List full-window sketch">
+<section class="play-pen-window dp-shot" id="screen-05" data-shot="ps-board" aria-label="Board List full-window sketch">
   <div class="dp-shot-main board-pane">
     <div class="board-bar"><p class="title">Board</p><span class="board-search"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Search board<kbd>/</kbd></span><span class="board-btn"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"/></svg>Filters</span><details class="board-view"><summary class="board-btn"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="6" cy="4.5" r="1.6"/><circle cx="10" cy="11.5" r="1.6"/></svg>View</summary><div class="board-menu"><a href="#screen-04">Kanban</a><strong>List</strong><a href="#screen-06">Dependency map</a></div></details><button type="button" class="board-btn on done-toggle" aria-pressed="true"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="1.8"/></svg>Done<b>11</b></button><span class="board-rule" aria-hidden="true"></span><span class="board-btn"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.5 2.5V5H5"/><path d="M8 5v3l2 1.5"/></svg>History<b>48</b></span><span class="board-btn new"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New card</span></div>
     <div class="blist-groups">
@@ -527,7 +527,7 @@ body .dog-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-rat
     </div>
   </div>
 </section>
-<section class="dog-pen-window dp-shot" id="screen-06" data-shot="ps-board" aria-label="Board Dependency map full-window sketch">
+<section class="play-pen-window dp-shot" id="screen-06" data-shot="ps-board" aria-label="Board Dependency map full-window sketch">
   <div class="dp-shot-main board-pane">
     <div class="board-bar"><p class="title">Board</p><span class="board-search"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Search board<kbd>/</kbd></span><span class="board-btn"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"/></svg>Filters</span><details class="board-view"><summary class="board-btn"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="6" cy="4.5" r="1.6"/><circle cx="10" cy="11.5" r="1.6"/></svg>View</summary><div class="board-menu"><a href="#screen-04">Kanban</a><a href="#screen-05">List</a><strong>Dependency map</strong></div></details><details class="board-view"><summary class="board-btn">Plan: <span class="plan-current">All menus</span> ▾</summary><div class="board-menu plan-menu"><button type="button" data-plan="" aria-pressed="true">All menus</button><button type="button" data-plan="MRF002">MRF002 · Pick, type and edit values on the faceplate</button><button type="button" data-plan="MRF003">MRF003 · Find and recall the right sound every time</button><button type="button" data-plan="MRF004">MRF004 · Make one faceplate button do the whole job</button><button type="button" data-plan="MRF009">MRF009 · Export instruments users can install and play</button><button type="button" data-plan="MRF005">MRF005 · Finish larger instruments without hitting silent limits</button><button type="button" data-plan="MRF001">MRF001 · Make your own visuals for a synth</button><button type="button" data-plan="MRF006">MRF006 · Build custom processing without losing real-time headroom</button></div></details><button type="button" class="board-btn on done-toggle" aria-pressed="true"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="1.8"/></svg>Done<b>11</b></button><span class="board-rule" aria-hidden="true"></span><span class="board-btn"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.5 2.5V5H5"/><path d="M8 5v3l2 1.5"/></svg>History<b>48</b></span><span class="board-btn new"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New card</span></div>
     <div class="dep-map">
@@ -536,7 +536,7 @@ body .dog-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-rat
     </div>
   </div>
 </section>
-<section class="dog-pen-window dp-shot" id="screen-07" data-shot="ps-chat" aria-label="Plugin Studio Chat full-window sketch">
+<section class="play-pen-window dp-shot" id="screen-07" data-shot="ps-chat" aria-label="Plugin Studio Chat full-window sketch">
   <div class="dp-shot-main chat-pane">
     <p class="scope">Plugin Studio</p><p class="title">Chat</p>
     <div class="chat">
@@ -552,7 +552,7 @@ body .dog-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-rat
     </div>
   </div>
 </section>
-<section class="dog-pen-window dp-shot" id="screen-08" data-shot="cook-overview" aria-label="Cook Overview full-window sketch">
+<section class="play-pen-window dp-shot" id="screen-08" data-shot="cook-overview" aria-label="Cook Overview full-window sketch">
   <div class="dp-shot-main">
     <p class="scope">Plugin Studio · Cooks · STU-20-S1</p>
     <div class="deep">
@@ -580,7 +580,7 @@ body .dog-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-rat
     </div>
   </div>
 </section>
-<section class="dog-pen-window dp-shot" id="screen-09" data-shot="cook-chat" aria-label="Cook Chat full-window sketch">
+<section class="play-pen-window dp-shot" id="screen-09" data-shot="cook-chat" aria-label="Cook Chat full-window sketch">
   <div class="dp-shot-main chat-pane">
     <p class="scope">Plugin Studio · Cooks</p><p class="title">STU-20-S1</p>
     <div class="chat">
@@ -683,7 +683,7 @@ for (const map of document.querySelectorAll('.dep-map')) {
 </script>
 <script>
 {
-    const sidebar = document.querySelector('#sidebar-window .dog-pen-sidebar');
+    const sidebar = document.querySelector('#sidebar-window .play-pen-sidebar');
     for (const shot of document.querySelectorAll('.dp-shot')) {
       const rail = sidebar.cloneNode(true);
       rail.querySelector('.selected').classList.remove('selected');
@@ -696,7 +696,7 @@ for (const map of document.querySelectorAll('.dep-map')) {
       bar.querySelector('.dp-topbar-title').textContent = (shot.getAttribute('aria-label') ?? '').replace(/ full-window sketch$/, '');
       const drawer = document.createElement('div');
       drawer.className = 'dp-drawer';
-      drawer.innerHTML = '<div class="dp-scrim"></div><nav class="dp-drawer-panel" aria-label="Dog Pen navigation"></nav>';
+      drawer.innerHTML = '<div class="dp-scrim"></div><nav class="dp-drawer-panel" aria-label="Play Pen navigation"></nav>';
       drawer.querySelector('nav').append(rail.cloneNode(true));
       const burger = bar.querySelector('.dp-burger');
       const open = on => { shot.classList.toggle('drawer-open', on); burger.setAttribute('aria-expanded', String(on)); if (on) drawer.querySelector('a')?.focus(); };

@@ -1,10 +1,10 @@
-<svg class="art dog-pen-map" viewBox="0 0 420 764" xmlns="http://www.w3.org/2000/svg">
-<title>Dog Pen supervises every agent process directly</title>
-<desc>Dog Pen is the native macOS workbench for coding agents, worktrees and spec-driven work. It schedules, launches and supervises agent processes. Chipwarden, a grey-bearded dachshund meditating in a purple robe, directs each kitchen's Chiperus and shares capacity across kitchens. Each Chiperus, a purple-collared three-headed dachshund, plans and delegates within one kitchen. Chipolata cooks run the coding sessions, shown as dachshunds inside terminals. jstack supplies the rules and tools for deterministic engineering operations. The two kitchens and two cooks each are examples.</desc>
+<svg class="art play-pen-map" viewBox="0 0 420 764" xmlns="http://www.w3.org/2000/svg">
+<title>Play Pen supervises every agent process directly</title>
+<desc>Play Pen is the native macOS workbench for coding agents, worktrees and spec-driven work. It schedules, launches and supervises agent processes. Chipwarden, a grey-bearded dachshund meditating in a purple robe, directs each kitchen's Chiperus and shares capacity across kitchens. Each Chiperus, a purple-collared three-headed dachshund, plans and delegates within one kitchen. Chipolata cooks run the coding sessions, shown as dachshunds inside terminals. jstack supplies the rules and tools for deterministic engineering operations. The two kitchens and two cooks each are examples.</desc>
 <style>
-  .dog-pen-map .role-badge { font: 600 12px var(--mono, var(--font-mono, monospace)); letter-spacing: .05em; }
-  .dog-pen-map .role { font-size: 16px; }
-  .dog-pen-map .detail { font-size: 14px; font-weight: 500; }
+  .play-pen-map .role-badge { font: 600 12px var(--mono, var(--font-mono, monospace)); letter-spacing: .05em; }
+  .play-pen-map .role { font-size: 16px; }
+  .play-pen-map .detail { font-size: 14px; font-weight: 500; }
 </style>
 <g class="lift">
   <rect class="ln f-metal" x="40" y="21" width="61" height="43" rx="6"/>
@@ -12,7 +12,7 @@
   <path class="ln" d="M63,64 L61,72 H79 L77,64 M67,58 H73"/>
   <path class="ln soft" d="M52,45 L59,38 L65,42 L76,34 L88,38"/>
 </g>
-<text class="big" x="121" y="37">Dog Pen</text>
+<text class="big" x="121" y="37">Play Pen</text>
 <rect class="ln f-paper" x="217" y="21" width="93" height="20" rx="10"/>
 <text class="role-badge" x="263.5" y="35" text-anchor="middle">NATIVE APP</text>
 <text class="lbl role" x="121" y="57">macOS agent workbench</text>
@@ -25,7 +25,7 @@
 <text class="hand" x="92" y="117">Launches and supervises</text>
 <text class="hand" x="92" y="141">every agent process directly</text>
 
-<!-- Dog Pen's arrow targets the whole group, not Chipwarden alone. -->
+<!-- Play Pen's arrow targets the whole group, not Chipwarden alone. -->
 <path class="ln soft" stroke-dasharray="5 5" d="M17,161 H401 Q411,161 411,171 V614 Q411,625 399,625 H19 Q9,625 9,615 V171 Q9,161 17,161 Z"/>
 <g class="wob chipwarden-guru" transform="translate(60,224)" aria-hidden="true">
   <ellipse class="f-shade" cx="0" cy="43" rx="37" ry="3"/>
@@ -239,6 +239,6 @@
 <text class="role-badge on" x="227.5" y="660" text-anchor="middle">SCRIPT</text>
 <text class="lbl role" x="122" y="683">Shared toolkit</text>
 <text class="lbl detail" x="122" y="706">Engineering: Chiperus and Chipolata</text>
-<text class="lbl detail" x="122" y="725">Deterministic operations: Dog Pen</text>
+<text class="lbl detail" x="122" y="725">Deterministic operations: Play Pen</text>
 <text class="lbl detail" x="122" y="744">Not an agent or orchestrator</text>
 </svg>

@@ -13,7 +13,7 @@ related:
   - decisions/0001-no-menu-approval.md
   - ../jstack/README.md
   - ../chipwarden/README.md
-  - ../dog-pen/README.md
+  - ../play-pen/README.md
 mascot: chiperus.svg
 updated: "2026-12-07"
 author:
@@ -59,7 +59,7 @@ Chiperus is built in levels. Each level works on its own and is built on the one
 | 4. It turns specs into cards | It compares a spec, writes cards and admits them to Ready. It splits, merges and undoes cards, and sends Detective Chip. | [R-STC-1](spec-to-cards.md#r-stc-1), [R-STC-2](spec-to-cards.md#r-stc-2), [R-STC-3](spec-to-cards.md#r-stc-3), [R-STC-4](spec-to-cards.md#r-stc-4), [R-STC-5](spec-to-cards.md#r-stc-5), [R-STC-6](spec-to-cards.md#r-stc-6), [R-STC-7](spec-to-cards.md#r-stc-7) |
 | 5. It prepares releases | It checks a release, walks its checklist, drafts the notes and asks the chef to publish. | [R-CREL-1](api-contract.md#r-crel-1), [R-CREL-2](api-contract.md#r-crel-2), [R-CREL-3](api-contract.md#r-crel-3) |
 | With Chipwarden | It answers Chipwarden's directions, once jstack's level 5 carries them. | [R-CHEF-11](architecture.md#r-chef-11) |
-| Later | It wakes when a spec changes, and Dog Pen takes over starting it. Its questions and reports reach the chef's phone. A failed repair gets a diagnosis and a trial. | [R-CAPI-4](api-contract.md#r-capi-4) |
+| Later | It wakes when a spec changes, and Play Pen takes over starting it. Its questions and reports reach the chef's phone. A failed repair gets a diagnosis and a trial. | [R-CAPI-4](api-contract.md#r-capi-4) |
 
 Until level 4, cards come from the board as they do today, copied as they are by jstack's cutover. jstack admits a card when its first cook starts, and checks then that all of these hold:
 
@@ -80,6 +80,6 @@ Once phone delivery ships, after the freeze, the chef's phone buzzes only for a 
 
 ## Its ==boundary==
 
-Chiperus talks only to its own cooks. It takes direction from Chipwarden and the chef. It does not set priorities across kitchens, run operating-system processes or change stations itself. Those jobs belong to [Chipwarden](../chipwarden/README.md), [Dog Pen](../dog-pen/README.md) and [jstack](../jstack/README.md). Only the chef can widen its authority or change an outcome.
+Chiperus talks only to its own cooks. It takes direction from Chipwarden and the chef. It does not set priorities across kitchens, run operating-system processes or change stations itself. Those jobs belong to [Chipwarden](../chipwarden/README.md), [Play Pen](../play-pen/README.md) and [jstack](../jstack/README.md). Only the chef can widen its authority or change an outcome.
 
 The [executive chef skill](../../jstack/executive-chef/SKILL.md) and [How work moves](../../docs/jstack/executive-chef.md) describe how the executive chef works today.

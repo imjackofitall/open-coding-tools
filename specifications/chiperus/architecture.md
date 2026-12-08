@@ -27,9 +27,9 @@ Chiperus is not a separate program. It is [Chipolata](../chipolata/README.md) st
 |---|---|---|---|
 | On your own | The chef | The chef's project | Read, and propose a patch |
 | Cook | [jstack](../jstack/README.md), for Chiperus | One slice | Write inside one station |
-| Executive chef | The chef, or Dog Pen | One kitchen | The kitchen's checkout grant and outcome approvals |
+| Executive chef | The chef, or Play Pen | One kitchen | The kitchen's checkout grant and outcome approvals |
 
-Until [Dog Pen](../dog-pen/README.md) is built, Chiperus and its cooks run in Nodeterm panes. Chiperus's pane is its Chat. Cooks need Nodeterm, because jstack opens a managed Chipolata only there. When Dog Pen arrives, it starts the same programs and wraps the same panes.
+Until [Play Pen](../play-pen/README.md) is built, Chiperus and its cooks run in Nodeterm panes. Chiperus's pane is its Chat. Cooks need Nodeterm, because jstack opens a managed Chipolata only there. When Play Pen arrives, it starts the same programs and wraps the same panes.
 
 ## Every tool call is ==checked==
 
@@ -215,7 +215,7 @@ items:
 
 ## When the kitchen is ==off==
 
-Only the chef switches a kitchen on or off. Today the chef types `/kitchen off` or `/kitchen on` in Chiperus's pane. Later the switch is in Dog Pen. The switch is a record signed with the chef's key. So macOS asks the chef before it is written, and Chiperus cannot write it. A newly bound kitchen starts off. jstack reads the switch when it admits each gate run, review, landing and cook launch. Once the kitchen goes off, jstack refuses each one admitted afterwards. One already admitted finishes. A launch already admitted carries on until it is confirmed or fails. Then:
+Only the chef switches a kitchen on or off. Today the chef types `/kitchen off` or `/kitchen on` in Chiperus's pane. Later the switch is in Play Pen. The switch is a record signed with the chef's key. So macOS asks the chef before it is written, and Chiperus cannot write it. A newly bound kitchen starts off. jstack reads the switch when it admits each gate run, review, landing and cook launch. Once the kitchen goes off, jstack refuses each one admitted afterwards. One already admitted finishes. A launch already admitted carries on until it is confirmed or fails. Then:
 
 1. Chiperus asks jstack to park each cook. Each park ends one of three ways:
    - **Parked.** The cook stopped at its next safe point and committed its work on its slice branch as `wip:`. Its process stopped.

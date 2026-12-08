@@ -58,7 +58,7 @@ The executive chef can mark a menu for investigation, and sends [Detective Chip]
 
 ## A quiet cook
 
-Only the cook holding a station's lease may edit it. When a cook goes quiet, the executive chef takes the lease back and opens a fresh cook there with the same brief, but only once Dog Pen confirms the old cook's process has stopped. Without that, it leaves the station alone and tells you it's stuck. The danger is the old cook waking up.
+Only the cook holding a station's lease may edit it. When a cook goes quiet, the executive chef takes the lease back and opens a fresh cook there with the same brief, but only once Play Pen confirms the old cook's process has stopped. Without that, it leaves the station alone and tells you it's stuck. The danger is the old cook waking up.
 
 {% drawing "drawings/jstack/quiet-station.svg", "", 1 %}
 

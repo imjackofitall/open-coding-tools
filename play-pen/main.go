@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const usage = `dog-pen <command> <owner-state-directory> ...
+const usage = `play-pen <command> <owner-state-directory> ...
   register PROJECT ROLE DIRECTORY EXECUTABLE [ARG ...]
   register-planning PROJECT DIRECTORY REF EXECUTABLE [ARG ...]
   observe PROJECT
@@ -28,7 +28,7 @@ const usage = `dog-pen <command> <owner-state-directory> ...
 Owner host only. Keep state on a private local filesystem outside agent access.
 Register trusted Chipwarden or Chiperus launchers that keep all work in their
 inherited process group. Registration does not authorise plans writes or cooks.
-Pass immutable operation data with INPUT; the launcher receives DOG_PEN_INPUT.
+Pass immutable operation data with INPUT; the launcher receives PLAY_PEN_INPUT.
 The foreground cook command consumes an existing exact jstack allocation in a real terminal.
 Planning registration records a baseline. Observe and reconcile admit only comparisons
 against the current committed revision; they never approve work or launch a cook.`
@@ -164,7 +164,7 @@ func (s store) startGuardian(r *run, slave *os.File) (*exec.Cmd, error) {
 	} else {
 		attachPTY(cmd, slave)
 	}
-	cmd.Env = dogPenEnv(slave != nil)
+	cmd.Env = playPenEnv(slave != nil)
 	cmd.ExtraFiles = []*os.File{read}
 	r.Phase, r.ClaimBoot = "spawn-intent", s.boot
 	if err := s.saveRun(*r); err != nil {
@@ -472,7 +472,7 @@ func main() {
 		err = json.NewEncoder(os.Stdout).Encode(v)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "dog-pen:", err)
+		fmt.Fprintln(os.Stderr, "play-pen:", err)
 		os.Exit(1)
 	}
 }

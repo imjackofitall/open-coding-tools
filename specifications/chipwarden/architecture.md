@@ -12,7 +12,7 @@ related:
   - display.md
   - ../chiperus/architecture.md
   - ../jstack/README.md
-  - ../dog-pen/README.md
+  - ../play-pen/README.md
 updated: "2026-12-07"
 author:
   by: Claude
@@ -28,13 +28,13 @@ Chipwarden is [Chipolata](../chipolata/README.md) run in its outer-loop supervis
 | Executive chef | One kitchen | The kitchen's checkout grant and outcome approvals |
 | Outer-loop supervisor | Every kitchen the chef has bound, on this owner account | Read every kitchen's records, and write only directions and cook limits to them |
 
-There is one Chipwarden per owner account on the machine. It keeps its state in `~/Library/Application Support/jstack/chipwarden/`. Its state is its journal, its trail, its settings and the chef's kitchen order. While it runs, it holds an exclusive lock on that folder. A second start is refused. Until [Dog Pen](../dog-pen/README.md) can host a long-running session, the chef starts it in a Nodeterm pane, and that pane is its Chat. Dog Pen's `submit` isn't used to start it. `submit` admits one run per operation and serialises only Chiperus runs. So it would not keep Chipwarden running, and would not stop a second one.
+There is one Chipwarden per owner account on the machine. It keeps its state in `~/Library/Application Support/jstack/chipwarden/`. Its state is its journal, its trail, its settings and the chef's kitchen order. While it runs, it holds an exclusive lock on that folder. A second start is refused. Until [Play Pen](../play-pen/README.md) can host a long-running session, the chef starts it in a Nodeterm pane, and that pane is its Chat. Play Pen's `submit` isn't used to start it. `submit` admits one run per operation and serialises only Chiperus runs. So it would not keep Chipwarden running, and would not stop a second one.
 
 When Chipwarden is stopped, the cook limits it last wrote stay in force, and every kitchen keeps working within them.
 
 ## Which kitchens it ==looks after==
 
-A kitchen is a project with a signed managed-project binding. The binding is the chef's record that ties a code checkout to its private plans, its namespace and its integration ref. A kitchen's ID is its binding's code identity and namespace. Its name is its namespace. jstack refuses a second binding with a name already in use, so names are unique. jstack's launcher approval only says where a checkout is. Dog Pen's registration only says how to start a process. Neither makes a checkout a kitchen. A project registered only for planning has no cooks, so Chipwarden doesn't look after it.
+A kitchen is a project with a signed managed-project binding. The binding is the chef's record that ties a code checkout to its private plans, its namespace and its integration ref. A kitchen's ID is its binding's code identity and namespace. Its name is its namespace. jstack refuses a second binding with a name already in use, so names are unique. jstack's launcher approval only says where a checkout is. Play Pen's registration only says how to start a process. Neither makes a checkout a kitchen. A project registered only for planning has no cooks, so Chipwarden doesn't look after it.
 
 When the chef signs a binding, jstack also writes an entry for it in the account's kitchen index, `~/Library/Application Support/jstack/kitchens/`. The entry points at the signed record in the checkout. jstack enforces unique names in that write, and the index is the one list of kitchens. Chipwarden watches the index, so it picks up a new kitchen as soon as it is bound. When the chef revokes a binding, jstack writes the revocation to the index. In the same write, it closes that kitchen's open directions as `withdrawn`. jstack refuses any Chipwarden read or write that it receives after the revocation is written. A read already answered, or a write already made, stands.
 
@@ -124,7 +124,7 @@ items:
 
 The machine limit is one number per owner account, in Chipwarden's settings. jstack keeps the account's cook slots in one file under `~/Library/Application Support/jstack/`. The cook slots are the account's live cooks and open reservations. jstack changes that file only under the cook slots lock.
 
-**A live cook** is any cook with a launch record in a kitchen of this account whose process isn't confirmed stopped. It counts whatever its runtime, whether it is starting, working or quiet, whether it still holds its lease, and whether its kitchen is on, off or revoked. Every route that starts a cook writes its launch record: Dog Pen's `cook`, `open-cook` and jstack's `launch`.
+**A live cook** is any cook with a launch record in a kitchen of this account whose process isn't confirmed stopped. It counts whatever its runtime, whether it is starting, working or quiet, whether it still holds its lease, and whether its kitchen is on, off or revoked. Every route that starts a cook writes its launch record: Play Pen's `cook`, `open-cook` and jstack's `launch`.
 
 **What a kitchen can use** is its live cooks, plus one for each:
 
@@ -140,7 +140,7 @@ The machine limit is one number per owner account, in Chipwarden's settings. jst
 
 This is a fixed rule. The same order, machine limit and use always give the same limits. Chipwarden writes the limits for every kitchen that is on as one record. When a kitchen is switched off, jstack itself sets its limit to zero as part of the switch, whether Chipwarden is running or not. When a kitchen is switched back on, jstack sets its limit to the number in its `kitchen.config`, as part of the switch. That number holds until Chipwarden next shares the cooks, which the switch triggers. The machine limit still applies.
 
-**Launching.** A launch first reserves a slot, then starts the cook. Under the cook slots lock, jstack reserves a slot only if the reservation keeps both the kitchen and the account within their limits. It counts every live cook and every open reservation. The slot becomes the live cook once its process is confirmed started. A launch that fails gives its slot back. jstack releases a reservation that is not confirmed started within two minutes. jstack retires a reservation whose launch didn't survive a reboot, and starts no cook for it. Dog Pen retires an unconfirmed spawn the same way. A reservation can't be confirmed once its kitchen is off or revoked, or once the live count is over either limit. jstack releases it instead. Lowering a limit stops no cook. Running cooks finish their slices. jstack reserves no new slot until the live count is under both limits.
+**Launching.** A launch first reserves a slot, then starts the cook. Under the cook slots lock, jstack reserves a slot only if the reservation keeps both the kitchen and the account within their limits. It counts every live cook and every open reservation. The slot becomes the live cook once its process is confirmed started. A launch that fails gives its slot back. jstack releases a reservation that is not confirmed started within two minutes. jstack retires a reservation whose launch didn't survive a reboot, and starts no cook for it. Play Pen retires an unconfirmed spawn the same way. A reservation can't be confirmed once its kitchen is off or revoked, or once the live count is over either limit. jstack releases it instead. Lowering a limit stops no cook. Running cooks finish their slices. jstack reserves no new slot until the live count is under both limits.
 
 ```requirements
 story: As the chef, I want the machine's cooks to go where they matter most, so that my most important kitchen moves fastest without overloading the Mac.

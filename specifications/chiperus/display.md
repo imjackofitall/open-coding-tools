@@ -4,14 +4,14 @@ summary: The executive chef's pane, where the chef talks to Chiperus. Chipolata'
 swipe: Display
 type: contract
 status: specified
-availability: Specified, not built. In Dog Pen this pane is a kitchen's Chat.
+availability: Specified, not built. In Play Pen this pane is a kitchen's Chat.
 order: 42
 related:
   - README.md
   - architecture.md
   - api-contract.md
   - ../chipolata/display.md
-  - ../dog-pen/screens.md
+  - ../play-pen/screens.md
 updated: "2026-12-07"
 author:
   by: Claude
@@ -20,7 +20,7 @@ author:
 
 ## The ==pane==
 
-[Chiperus](README.md) uses [Chipolata's pane](../chipolata/display.md): the same header, chat, composer, status strip and Chip, the same keys and the same colours. Only the parts below differ. In [Dog Pen](../dog-pen/screens.md#kitchen-chat) the pane is the kitchen's Chat.
+[Chiperus](README.md) uses [Chipolata's pane](../chipolata/display.md): the same header, chat, composer, status strip and Chip, the same keys and the same colours. Only the parts below differ. In [Play Pen](../play-pen/screens.md#kitchen-chat) the pane is the kitchen's Chat.
 
 | Part | What it shows |
 |---|---|

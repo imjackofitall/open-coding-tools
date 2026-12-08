@@ -31,7 +31,7 @@ A role is the job. Who does it is the person or tool that does the job. Name the
 | **Project** | The code being built: a repository, a monorepo, or wherever the work lives. | repo, codebase, app |
 | **Kitchen** | How development happens on a project: its menus, cards, cooks and checks. A project has one kitchen. | workspace, team, pipeline |
 | **[jstack](../jstack/README.md)** | The shared toolkit every kitchen runs on. It keeps the records for cards, stations, checks and landing. It is not an agent or an orchestrator. | harness |
-| **[Dog Pen](../dog-pen/README.md)** | The macOS app the chef directs every kitchen from. It launches and supervises every agent process. | IDE, dashboard |
+| **[Play Pen](../play-pen/README.md)** | The macOS app the chef directs every kitchen from. It launches and supervises every agent process. | IDE, dashboard |
 | **Owner account** | The macOS account the chef runs every kitchen under. jstack keeps the actor grants, the kitchen index, cook limits and cook slots in its folder there, `~/Library/Application Support/jstack/`. There is one Chipwarden per owner account. | user account |
 | **[Kitchen display](../dashboard/README.md)** | The local page that shows one kitchen's board, cooks, decisions and evidence. | dashboard |
 | **Sandbox** | What a cook's station may read, write and reach. The kitchen writes it, and no cook relaxes it. | jail, container |

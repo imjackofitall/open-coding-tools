@@ -10,7 +10,7 @@ I have a strong dislike of being the meat proxy, the person carrying results bet
 
 It's built from Lauren Tan's [pstack](/pstack/), and borrows her restaurant kitchen and its words. You're the chef. Three terminal coding agents do the rest, each with its own scope. The executive chef, Chiperus, runs one kitchen and cooks nothing. The cooks, each a [Chipolata](/chipolata/), cook one slice each. Chipwarden keeps every kitchen on plan. Why I built it: [About](/about/).
 
-jstack itself isn't an agent. It's the rules and the records every kitchen runs on: cards, stations, checks and landing. [Dog Pen](/jstack/orchestrator/) is the app you watch and talk to the agents in.
+jstack itself isn't an agent. It's the rules and the records every kitchen runs on: cards, stations, checks and landing. [Play Pen](/jstack/orchestrator/) is the app you watch and talk to the agents in.
 
 {% drawing "../jstack/mascot/svg/sitting.svg", "Chipolata, Chip for short, the kitchen's sausage dog, waits where cooks hand in their finished work." %}
 

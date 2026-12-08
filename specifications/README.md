@@ -19,7 +19,7 @@ Every thing has one name. The [glossary](glossary/README.md) lists them.
 | Part | What it does |
 |---|---|
 | [Architecture](architecture/README.md) | Shows how the parts work together. |
-| [Dog Pen](dog-pen/README.md) | The macOS app for directing coding agents across projects. |
+| [Play Pen](play-pen/README.md) | The macOS app for directing coding agents across projects. |
 | [Chipwarden](chipwarden/README.md) | Keeps every kitchen on plan and shares the machine's cooks between kitchens. |
 | [Chiperus](chiperus/README.md) | Plans one project's work and hands each slice to a cook. |
 | [Chipolata](chipolata/README.md) | A cook. Runs one coding session on one slice. |

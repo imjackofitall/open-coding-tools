@@ -9,7 +9,7 @@ order: 44
 related:
   - spec-to-cards.md
   - ../jstack/README.md
-  - ../dog-pen/README.md
+  - ../play-pen/README.md
   - ../chipwarden/README.md
 updated: "2026-12-07"
 author:
@@ -44,4 +44,4 @@ Chiperus asks for these actions. It has no direct write access to protected stat
 
 ## What stays with the ==chef==
 
-A new outcome, wider permissions or check authority, and publishing stay with the chef. Chiperus may archive cards, and from level 4 merge them. Each such change shows in the board's History. From level 4 the chef can undo it. Chiperus chooses the implementation and checks within the grant. It cannot widen either decision. [Dog Pen](../dog-pen/README.md) runs processes. [Chipwarden](../chipwarden/README.md) sets priorities across kitchens. Neither gives the chef's approval.
+A new outcome, wider permissions or check authority, and publishing stay with the chef. Chiperus may archive cards, and from level 4 merge them. Each such change shows in the board's History. From level 4 the chef can undo it. Chiperus chooses the implementation and checks within the grant. It cannot widen either decision. [Play Pen](../play-pen/README.md) runs processes. [Chipwarden](../chipwarden/README.md) sets priorities across kitchens. Neither gives the chef's approval.

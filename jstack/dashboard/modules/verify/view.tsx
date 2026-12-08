@@ -69,7 +69,7 @@ export default function VerifyView({ section: s }: ViewProps<Verify>) {
   return <div className="verify-page">
     <header>
       <h2>{card && open.length ? "Open card verification" : `${passed} of ${completed.length} completed cards verified`}</h2>
-      <p>Dog Pen’s crew verifies cards. Nothing to sign off here.</p>
+      <p>Play Pen’s crew verifies cards. Nothing to sign off here.</p>
       {s.managed && <p><strong>{installed ? "Installed workflow verified" : "Installed workflow not verified end to end"}</strong>.
         {review?.state === "fixture" && " Independent review was proven in a fixture, not on the installed path."}
         {review?.reason && ` ${review.reason}`}</p>}
