@@ -57,9 +57,12 @@ A role is the job. Who does it is the person or tool that does the job. Name the
 | **Plan** | What will be built to meet an outcome, and in what order. The idea, however it is written down. | roadmap, strategy |
 | **Menu** | How a kitchen writes a plan down: one document holding the cards that deliver one outcome. | epic, plan document |
 | **Card** | One result on a menu, with its own checks. | story, ticket, item, task |
+| **Milestone** | A card whose check runs the whole path end to end, depending on the cards that must be done first. See [milestones](../chiperus/milestones.md). | checkpoint, phase, deadline |
+| **MVP**, **MLP** | The first milestone card, minimum viable product, which proves the work can be done; and the last, minimum lovable product, which its users choose over how they work today. | prototype, beta, v1 |
 | **Slice** | One cook's part of a card, built in its own station. A card has one or more. | sub-task, task, assignment |
 | **Ideas**, **Ready**, **Doing**, **Review**, **Done** | The five lanes a card or menu moves through. | backlog, to do, in progress |
 | **Depends on** | A card names the cards it waits for. Sharing a menu never makes one card wait for another. | prerequisite, link |
+| **Stable ID** | A record's ID, such as `MUD001` or `UD-14`, which never changes. Always written after the short title, as in From approved spec to landed software (MUD001). See [stable IDs](../craft/stable-ids.md). | number, key |
 | **Blocked** | A card that depends on a card that is not done yet. | waiting, stuck |
 
 ## Cooks at ==work==
