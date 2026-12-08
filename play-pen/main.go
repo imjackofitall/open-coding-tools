@@ -164,7 +164,7 @@ func (s store) startGuardian(r *run, slave *os.File) (*exec.Cmd, error) {
 	} else {
 		attachPTY(cmd, slave)
 	}
-	cmd.Env = playPenEnv(slave != nil)
+	cmd.Env = append(playPenEnv(slave != nil), crashEnv()...)
 	cmd.ExtraFiles = []*os.File{read}
 	r.Phase, r.ClaimBoot = "spawn-intent", s.boot
 	if err := s.saveRun(*r); err != nil {
@@ -266,6 +266,8 @@ func (s store) startWork(id string) (run, *exec.Cmd, error) {
 		r.refuse("workload not spawned: " + err.Error())
 		return r, nil, s.saveRun(r)
 	}
+	// The workload is alive but its identity is not yet saved: the ambiguous spawn a crash can leave.
+	crashPoint("workload-started")
 	if r.Request.Role == "chipolata" {
 		r.Broker = observeBroker(anchor, cmd.Process.Pid)
 	}

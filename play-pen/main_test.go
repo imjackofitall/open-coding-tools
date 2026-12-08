@@ -258,44 +258,38 @@ func TestRestartResumesStopAndWaitsForOrphan(t *testing.T) {
 
 func TestUnknownIdentityHoldsOnlyItsOwnSlot(t *testing.T) {
 	f := newFixture(t)
-	f.plan("one", `echo one >> starts; while [ ! -f release ]; do /bin/sleep 0.03; done`)
+	f.plan("one", `echo one >> starts; echo $$ > workload; while [ ! -f release ]; do /bin/sleep 0.03; done`)
 	f.plan("other", `echo other >> starts`)
 	t.Cleanup(func() { f.mark("release") })
 	first := f.run("submit", "one", "chiperus", "first", "")
-	f.do("reconcile")
-	live := f.state(first.ID, "running")
-	f.until(func() bool { return f.text("starts") == "one\n" }, "first workload did not start")
-	if err := syscall.Kill(live.Anchor.PID, syscall.SIGKILL); err != nil {
+	// The guardian kills itself once the workload runs and before its identity is saved.
+	crash := f.cmd("reconcile")
+	crash.Env = append(os.Environ(), crashAt+"=workload-started")
+	if out, err := crash.CombinedOutput(); err != nil {
+		t.Fatalf("reconcile: %v\n%s", err, out)
+	}
+	var workload int
+	f.until(func() bool {
+		text := f.text("workload")
+		_, err := fmt.Sscan(text, &workload)
+		return strings.HasSuffix(text, "\n") && err == nil
+	}, "first workload did not start")
+	// The workload stays in the guardian's group, so its group ID names the guardian.
+	guardian, err := syscall.Getpgid(workload)
+	if err != nil {
 		t.Fatal(err)
 	}
-	f.state(first.ID, "unknown")
-	standIn := exec.Command("/bin/sleep", "8")
-	standIn.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := standIn.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = standIn.Process.Kill(); _ = standIn.Wait() })
+	f.until(func() bool { return syscall.Kill(guardian, 0) == syscall.ESRCH }, "guardian %d survived its crash point", guardian)
 	s, err := openStore(f.root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Model a recycled numeric PID: a real different session leader, stale saved birth time.
-	stale := live.run
-	stale.Anchor.PID = standIn.Process.Pid
-	if err := s.saveRun(stale); err != nil {
-		t.Fatal(err)
+	if cut, err := s.readRun(first.ID); err != nil || cut.Phase != "spawn-intent" || cut.Anchor != nil || cut.ClaimBoot != s.boot || cut.Stop {
+		t.Fatalf("crash did not leave an unanchored spawn claim: %+v %v", cut, err)
 	}
 	if v := f.run("stop", first.ID); v.State != "unknown" || !v.Stop {
-		t.Fatalf("unverified anchor accepted: %+v", v)
+		t.Fatalf("unanchored spawn was not kept unknown: %+v", v)
 	}
-	if _, ok := observeAnchor(s.boot, standIn.Process.Pid); !ok {
-		t.Fatal("stop targeted the unrelated session leader")
-	}
-	stale.Phase, stale.Anchor, stale.Stop = "spawn-intent", nil, true
-	if err := s.saveRun(stale); err != nil {
-		t.Fatal(err)
-	}
-	// Model the persisted spawn/identity crash cut with the original workload still alive.
 	if v := f.run("submit", "one", "chiperus", "first", ""); v.ID != first.ID || v.State != "unknown" || !v.Stop {
 		t.Fatalf("ambiguous spawn was not replayed as unknown: %+v", v)
 	}
@@ -309,8 +303,9 @@ func TestUnknownIdentityHoldsOnlyItsOwnSlot(t *testing.T) {
 	if starts := f.text("starts"); starts != "one\nother\n" {
 		t.Fatalf("unknown run was relaunched or unrelated project stalled: %q", starts)
 	}
-	if err := standIn.Process.Signal(syscall.Signal(0)); err != nil {
-		t.Fatal(fmt.Errorf("unrelated session did not survive: %w", err))
+	// Without a saved identity Play Pen has nothing it may signal, so the orphan must still run.
+	if err := syscall.Kill(workload, 0); err != nil {
+		t.Fatal(fmt.Errorf("orphaned workload did not survive: %w", err))
 	}
 }
 
