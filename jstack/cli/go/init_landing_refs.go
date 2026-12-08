@@ -641,6 +641,10 @@ func initRecoverLandingRefsThen(ctx context.Context, c initCheckout, journal *os
 	return receipt, nil
 }
 
+// The ref sync the Plans writer's commit effect and the event log's drain run. A test replaces it to see when it runs
+// against the events it guards.
+var syncLandingRef = initSyncLandingRef
+
 // Syncs a moved ref as "What durable means" sets out, before its receipt: the ref's file, its reflog, and the folders
 // that hold them. Git's own syncs cover the objects and the ref; the reflog and the folders are jstack's to sync. A
 // ref Git keeps packed has no loose file to sync.

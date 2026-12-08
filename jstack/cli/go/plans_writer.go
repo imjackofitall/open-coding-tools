@@ -245,6 +245,14 @@ func (w plansWriter) commitRoute(verb string, b *bindingFile, plans initCheckout
 }
 
 // The effects of one plans commit from tip to candidate, as commitRoute sets them out.
+//
+// Requirement: PLANS-3 A plans commit's events are never durable before its ref move is synced
+// The commit effect SHALL sync the ref and its reflog inside the effect the event log's pending marker covers, so its
+// events are appended only after the move they record is durable, and a drain that finds the move made MUST sync it
+// before it appends the events the marker names.
+// Scenario: WHEN a plans write commits, or a drain finds a marked commit made THEN the ref is synced while the log
+// does not yet hold its events.
+// Relied on: PLANS-3 TestPLANS_3SyncsTheRefBeforeItsEventsAreDurable
 func (w plansWriter) commitEffects(plans initCheckout, ref string, journal *os.Root, tip, candidate string, views []opEffect) chefPrepared {
 	ctx := w.place.ctx
 	tipRecord, _ := json.Marshal(initPlansWriterTip{ref, candidate})
@@ -254,13 +262,19 @@ func (w plansWriter) commitEffects(plans initCheckout, ref string, journal *os.R
 			State: func() (string, error) { return plansHolds(ctx, plans, ref, candidate) },
 			Do: func() error {
 				// The reflog message names the operation's commit, so a move by someone else to the same commit is told apart.
-				return initLandingRefGit(ctx, plans, "update-ref", "-m", "jstack plans "+candidate, ref, candidate, tip).Run()
+				if err := initLandingRefGit(ctx, plans, "update-ref", "-m", "jstack plans "+candidate, ref, candidate, tip).Run(); err != nil {
+					return err
+				}
+				// The ref and its reflog are synced inside the effect the pending marker covers, so the commit's events
+				// are never durable before the move they record.
+				return syncLandingRef(plans, ref)
 			},
 			Evidence: eventEvidence{Kind: "commit", Target: plans.Root, Name: ref, After: candidate}},
-		// The record keeps the tip the commit was made on as this effect's state before, for a recovery to read.
+		// The record keeps the tip the commit was made on as this effect's state before, for a recovery to read. Its
+		// sync repeats the commit effect's, for a recovery that finds the commit already made.
 		{Target: plans.Root + "#sync#" + ref, Before: tip, After: "synced",
 			State:    func() (string, error) { return "", nil },
-			Do:       func() error { return initSyncLandingRef(plans, ref) },
+			Do:       func() error { return syncLandingRef(plans, ref) },
 			Evidence: eventEvidence{Kind: "sync"}},
 		{Target: tipFile, After: contentDigest(tipRecord),
 			State:    func() (string, error) { return fileDigest(tipFile) },

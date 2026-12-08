@@ -160,6 +160,17 @@ func eventDrain(l *eventLog, code initCheckout) error {
 			return err
 		}
 		if happened {
+			// A ref move found made may not have been synced before the stop: sync it, as its effect would have, before
+			// its events become durable.
+			if m.Evidence.Kind == "commit" {
+				c, err := initIdentity(m.Evidence.Target)
+				if err == nil {
+					err = syncLandingRef(c, m.Evidence.Name)
+				}
+				if err != nil {
+					return err
+				}
+			}
 			_, logged, err := eventReadLocked(l)
 			if err != nil {
 				return err

@@ -281,6 +281,53 @@ func TestPlansWrite(t *testing.T) {
 	}
 }
 
+// The lines of the kitchen's event log now.
+func plansLogLines(f *chefFixture) int {
+	data, _ := os.ReadFile(filepath.Join(eventDir(f.place.code), "log.jsonl"))
+	return strings.Count(string(data), "\n")
+}
+
+func TestPLANS_3SyncsTheRefBeforeItsEventsAreDurable(t *testing.T) {
+	f := newChefFixture(t)
+	w, _ := f.cutOver()
+	// Each sync notes how many events the log held when it ran.
+	var seen []int
+	was := syncLandingRef
+	syncLandingRef = func(c initCheckout, ref string) error { seen = append(seen, plansLogLines(f)); return was(c, ref) }
+	t.Cleanup(func() { syncLandingRef = was })
+
+	before := plansLogLines(f)
+	tip := f.plansTip()
+	version := strings.TrimSpace(chefTestGit(t, "-C", f.plans.Root, "rev-parse", tip+":.plans/demo/studio/cards/PS-3.md"))
+	call := plansWriteRequest{[]plansMutation{{Kind: "card", Card: json.RawMessage(`"PS-3"`), Version: version, By: "Ben",
+		Actions: []json.RawMessage{json.RawMessage(`{"do":"priority","priority":"P1"}`)}}}}
+	if r := f.must(w.write(f.sign("plans write", "write-1", call), f.now)); r.Status != "done" || plansLogLines(f) != before+1 {
+		t.Fatalf("plans write = %+v, log %d lines, want done with one event", r, plansLogLines(f))
+	}
+	if len(seen) == 0 || seen[0] != before {
+		t.Fatalf("the ref was first synced with %v events logged, want %d: its event was durable before the move it records", seen, before)
+	}
+
+	// A stop after the move and before its events: the drain syncs the ref before it publishes them.
+	after := f.plansTip()
+	ev := event{Kind: "card", Subject: "PS-3", Outcome: "changed", Final: true}
+	marker := eventMarker{Operation: "demo/chef/stopped", Step: 1, Time: f.now.UTC().Format(time.RFC3339),
+		Evidence: eventEvidence{Kind: "commit", Target: f.plans.Root, Name: "refs/heads/plans", After: after}, Events: []event{ev}}
+	marker.Events[0].Operation, marker.Events[0].Step, marker.Events[0].Time = marker.Operation, marker.Step, marker.Time
+	if err := durableWrite(eventDir(f.place.code), eventMarkerName, marker, false); err != nil {
+		t.Fatal(err)
+	}
+	seen, before = nil, plansLogLines(f)
+	log, err := eventLockOpen(f.place.code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log.Close()
+	if len(seen) != 1 || seen[0] != before || plansLogLines(f) != before+1 {
+		t.Fatalf("the drain synced with %v events logged and left %d, want one sync at %d then %d", seen, plansLogLines(f), before, before+1)
+	}
+}
+
 // R-PLANS-20: an old writer past its binding check when the fence is asked for finishes first, and none starts after.
 func TestCutoverFenceDrainsOldWriters(t *testing.T) {
 	f := newChefFixture(t)
