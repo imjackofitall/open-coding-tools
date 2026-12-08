@@ -529,7 +529,7 @@ Questions the cooks raised while building level 1, answered by the spec lead, an
 
 | Question | Answer |
 |---|---|
-| Where the signed binding lives | Its own record, `.git/jstack/binding.json`. Today's `spec-card-checkout.json` and its publish route stay as they are until level 4. Every bound-kitchen and old-writer check reads only the new record. |
+| Where the signed binding lives | Its own record, `.git/jstack/binding.json`. Today's `spec-card-checkout.json` and its publish route stay registered until level 4, but from level 1 the route writes through the one Plans writer, as the route table says. Every bound-kitchen and old-writer check reads only the new record. |
 | How a chef-signed push reaches `integrate` | `jstack sign push --remote R --ref REF --commit SHA --owner ACCOUNT` writes one chef envelope, verb `integrate push`. `integrate SLICE --push FILE` checks it against the chef's public key and the exact commit it lands. A landing that would change the commit refuses the push. |
 | The `plans write` mutation schema | One object per mutation, `{kind, card, version, ...fields}`, set out in the [CLI contract](../../jstack/cli/CONTRACT.md), with each display action mapped to one call |
 | What a chef or actor signature covers | The RFC 8785 canonical JSON of `{operation, destination, verb, request, time}`, prefixed by a domain tag ending in a zero byte: `jstack-chef-request-v1` for the chef, with the actor's own tag for actor requests. Ed25519. |
