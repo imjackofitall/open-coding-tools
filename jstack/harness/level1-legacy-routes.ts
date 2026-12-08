@@ -9,16 +9,17 @@
 //  - Processes and network: each probe runs under sandbox-exec with a profile that allows everything, reports every
 //    process-exec and process-fork with the probe's tag, and denies with a report any outbound network connection
 //    (TCP, UDP and Unix sockets alike), any read or write of the real login account's jstack folder, and any exec of
-//    /usr/bin/security. `log show` reads the reports back, unprivileged. A sentinel probe that execs and connects runs
-//    last, so its reports prove the log was read past every probe's. Not covered: what Git was asked to do (an exec
-//    report names only the program; the file and ref snapshots catch any Git write), and a fork that never execs,
-//    which runs the forking interpreter itself.
+//    /usr/bin/security. `log stream`, unprivileged, carries the reports. Every fork must start a program; one that
+//    runs none fails its probe. A sentinel probe that execs, forks a process that runs nothing and connects runs last,
+//    so its reports prove the stream holds every probe's and that a bare fork shows. Not covered: what Git was asked
+//    to do (an exec report names only the program; the file and ref snapshots catch any Git write), and a report
+//    the kernel or logd drops, which no reader can tell from one never made.
 //  - The account: jstack's TypeScript finds the login account from its user record (DEST-1), never $HOME. The
 //    probes insert a library (DYLD_INSERT_LIBRARIES; Bun allows it) that interposes getpwuid with one naming the
 //    fixture account's home, so account.ts still asks the system's libc and every route reads the fixture's
 //    installation and inventory, never the real one, as the Go fixture does through its seam. Git, being a system
 //    binary, drops the variable; the Go routes read the account with getpwuid_r, which it leaves alone.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -136,8 +137,19 @@ __attribute__((used, section("__DATA,__interpose"))) static struct { const void 
 (deny file-read* file-write* (subpath ${JSON.stringify(realAccount)}) (with message "${tag}"))
 (deny process-exec (literal "/usr/bin/security") (with message "${tag}"))
 `;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const since = (d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`)(new Date(Date.now() - 2_000));
+  // The reports arrive through `log stream`, this harness's own child, from before the first probe. A waiter that
+  // watches its output file blocks until a pattern is there, so nothing waits on a clock.
+  const reportsFile = path.join(S, "sandbox-reports.ndjson"), waiter = path.join(S, "wait-for.ts");
+  fs.writeFileSync(waiter, `import fs from "node:fs";
+const [file, pattern] = process.argv.slice(2);
+const check = () => { if (new RegExp(pattern!).test(fs.readFileSync(file!, "utf8"))) process.exit(0); };
+fs.watch(file!, check);
+check();
+`);
+  const waitFor = (pattern: string) => spawnSync(process.execPath, ["--no-install", "--no-env-file", waiter, reportsFile, pattern], { timeout: 60_000 }).status === 0;
+  const stream = spawn("/usr/bin/log", ["stream", "--style", "ndjson", "--predicate", `sender == "Sandbox" AND eventMessage CONTAINS "${run}-"`],
+    { stdio: ["ignore", fs.openSync(reportsFile, "w"), "ignore"] });
+  if (!waitFor("^Filtering")) throw new Error("log stream did not start");
   const developer = spawnSync("/usr/bin/xcode-select", ["-p"], { encoding: "utf8" }).stdout.trim();
   // Git as the system runs it: the /usr/bin trampoline, the developer folder's git and its helpers, and the xcodebuild
   // the trampoline runs to find that folder when its cache is cold.
@@ -270,32 +282,54 @@ console.log(answer.status, await answer.text());
   ];
   for (const p of table) probe(p);
 
-  // The sentinel: it starts a process and connects, so its reports in the log prove the reports were read in full.
-  const sentinel: Probe = { name: "sentinel", argv: ["/bin/bash", "-c", "/usr/bin/true; exec 3<>/dev/tcp/127.0.0.1/9; true"], exit: 0, says: /^/ };
+  // The sentinel starts a program, forks a process that runs none, and connects. Once its connection is in the
+  // stream, every earlier probe's reports are too, and its forks prove a fork that never execs is seen.
+  const sentinel: Probe = { name: "sentinel", argv: ["/bin/bash", "-c", "(:); /usr/bin/true; exec 3<>/dev/tcp/127.0.0.1/9; true"], exit: 0, says: /^/ };
   probe(sentinel);
   const sentinelTag = runs.at(-1)!.tag;
-  type Report = { tag: string; kind: "exec" | "fork" | "network" | "account" | "denied-exec"; by: string; what: string };
-  let reports: Report[] = [];
-  for (let tries = 0; tries < 20; tries++) {
-    const log = spawnSync("/usr/bin/log", ["show", "--start", since, "--style", "ndjson", "--predicate", `sender == "Sandbox" AND eventMessage CONTAINS "${run}-"`], { encoding: "utf8", maxBuffer: 256 << 20, timeout: 120_000 });
-    reports = log.stdout.split("\n").flatMap((line) => {
-      let message: string | undefined;
-      try { message = JSON.parse(line).eventMessage; } catch { return []; }
-      if (!message) return [];
-      const lines = message.split("\n");
-      const tag = lines.at(-1)!.trim(), report = lines[0]!.replace(/^\d+ duplicate reports? for /, "");
-      const m = /^Sandbox: (\S+)\(\d+\) (allow|deny\(\d+\)) (\S+) ?(.*)$/.exec(report);
-      if (!m) return [];
-      const [, by, verdict, op, what] = m;
-      const kind = op === "process-fork" ? "fork" : op!.startsWith("process-exec") ? (verdict === "allow" ? "exec" : "denied-exec") : op === "network-outbound" ? "network" : "account";
-      return [{ tag, kind, by: by!, what: what ?? "" } satisfies Report];
-    });
-    if (reports.some((r) => r.tag === sentinelTag && r.kind === "network") && reports.some((r) => r.tag === sentinelTag && r.what === "/usr/bin/true")) break;
-    spawnSync("/bin/sleep", ["1"]);
-  }
+  const complete = waitFor(`network-outbound[^"]*\\\\n${sentinelTag}"`);
+  stream.kill();
+  // One report per line of the stream; the kernel folds a run of identical reports into "N duplicate reports for".
+  type Report = { tag: string; kind: "exec" | "fork" | "network" | "account" | "denied-exec"; by: string; pid: number; count: number; what: string };
+  const reports = fs.readFileSync(reportsFile, "utf8").split("\n").flatMap((line) => {
+    let message: string | undefined;
+    try { message = JSON.parse(line).eventMessage; } catch { return []; }
+    if (!message) return [];
+    const lines = message.split("\n");
+    const folded = /^(\d+) duplicate reports? for (.*)$/.exec(lines[0]!);
+    const m = /^Sandbox: (\S+)\((\d+)\) (allow|deny\(\d+\)) (\S+) ?(.*)$/.exec(folded ? folded[2]! : lines[0]!);
+    if (!m) return [];
+    const [, by, pid, verdict, op, what] = m;
+    const kind = op === "process-fork" ? "fork" : op!.startsWith("process-exec") ? (verdict === "allow" ? "exec" : "denied-exec") : op === "network-outbound" ? "network" : "account";
+    return [{ tag: lines.at(-1)!.trim(), kind, by: by!, pid: Number(pid), count: folded ? Number(folded[1]) : 1, what: what ?? "" } satisfies Report];
+  });
   const seen = (tag: string) => reports.filter((r) => r.tag === tag);
-  const watched = seen(sentinelTag).some((r) => r.kind === "network") && seen(sentinelTag).some((r) => r.what === "/usr/bin/true");
-  note("legacy: the sandbox reports each probe's process starts and network attempts (the sentinel's are read back)", watched, JSON.stringify(seen(sentinelTag)));
+  // Each fork must start a program. A posix_spawn reports its fork and the program's exec under the parent's pid; a
+  // fork then exec reports the exec under the child's new pid, with the parent's name. A fork left over ran no
+  // program: the process is the forking one, running on its own.
+  const forksWithoutExec = (mine: Report[]) => {
+    const pending = new Map<number, { by: string; n: number }>();
+    const known = new Set<number>();
+    for (const r of mine) {
+      if (r.kind === "fork") {
+        const f = pending.get(r.pid) ?? { by: r.by, n: 0 };
+        f.n += r.count;
+        pending.set(r.pid, f);
+        known.add(r.pid);
+      } else if (r.kind === "exec") {
+        for (let i = 0; i < r.count; i++) {
+          const parent = !known.has(r.pid) ? [...pending.values()].find((f) => f.by === r.by && f.n > 0) : pending.get(r.pid);
+          if (parent && parent.n > 0) parent.n -= 1;
+          known.add(r.pid);
+        }
+      }
+    }
+    return [...pending.values()].reduce((sum, f) => sum + f.n, 0);
+  };
+  const mineOf = seen(sentinelTag);
+  const watched = complete && mineOf.some((r) => r.kind === "network") && mineOf.some((r) => r.what === "/usr/bin/true") && forksWithoutExec(mineOf) === 1;
+  note("legacy: the sandbox reports each probe's process starts, forks and network attempts (the sentinel's program, its fork that runs none and its connection are read back)",
+    watched, JSON.stringify(mineOf));
   runs.pop();
 
   for (const r of runs) {
@@ -303,6 +337,8 @@ console.log(answer.status, await answer.text());
     const own = new Set(["/usr/bin/env", p.argv[0]!, fs.realpathSync(p.argv[0]!), ...(p.starts ?? []).flatMap((s) => [s, fs.realpathSync(s)])]);
     const mine = seen(r.tag);
     const execs = mine.filter((x) => x.kind === "exec");
+    const forks = mine.filter((x) => x.kind === "fork").reduce((sum, x) => sum + x.count, 0);
+    const unexecuted = forksWithoutExec(mine);
     const starts = execs.map((x) => x.what);
     const stray = execs.filter((x) => !own.has(x.what) && !isGit(x.what, x.by)).map((x) => `${x.what} (from ${x.by})`);
     const network = mine.filter((x) => x.kind === "network").map((x) => x.what);
@@ -314,12 +350,13 @@ console.log(answer.status, await answer.text());
       !p.says.test(r.text) ? `does not say ${p.says}` : "",
       r.changed.length ? `changed ${r.changed.slice(0, 8).join(", ")}${r.changed.length > 8 ? ` and ${r.changed.length - 8} more` : ""}` : "",
       watched && !starts.length ? "no process start was reported" : "",
+      unexecuted ? `${unexecuted} of ${forks} forks ran no program` : "",
       stray.length ? `started ${[...new Set(stray)].join(", ")}` : "",
       network.length ? `tried the network: ${[...new Set(network)].join(", ")}` : "",
       reached.length ? `reached ${[...new Set(reached)].join(", ")}` : "",
     ].filter(Boolean);
     note(`legacy ${p.name}: refused${p.code ? ` (${p.code})` : ""} before any effect, starting only its own process and Git, with no network`, watched && failures.length === 0,
-      `${failures.join("; ")}${failures.length ? "\n" : ""}starts: ${[...new Set(starts)].join(", ")}\n${r.text.slice(0, 600)}`);
+      `${failures.join("; ")}${failures.length ? "\n" : ""}starts: ${[...new Set(starts)].join(", ")}; forks: ${forks}\n${r.text.slice(0, 600)}`);
   }
 
   // The Git gate is not a route: run with nothing staged, it may write only its own logs.
