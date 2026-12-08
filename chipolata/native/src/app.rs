@@ -20,6 +20,8 @@ use crate::{
 
 pub struct Start {
     pub open: Open,
+    /// Chiperus's wake notice, watched here in the host process, which its model's tools never reach.
+    pub notice: Option<crate::chef::Notice>,
     pub screen: Config,
     pub grant: Grant,
     pub workspace: Option<PathBuf>,
@@ -94,6 +96,10 @@ struct App {
     // Chiperus: when the kitchen's status is next read and waiting pushes sent, and the last reason it could not be.
     tick: Option<Instant>,
     tick_problem: Option<String>,
+    // Chiperus: its wake notice, whether it changed since the log was last read, and whether a read is running.
+    notice: Option<crate::chef::Notice>,
+    wake: bool,
+    waking: bool,
 }
 
 pub fn run(start: Start) -> Result<i32> {
@@ -136,6 +142,9 @@ pub fn run(start: Start) -> Result<i32> {
         asking: None,
         tick: (start.grant == Grant::Chef).then(|| Instant::now() + TICK),
         tick_problem: None,
+        notice: start.notice,
+        wake: false,
+        waking: false,
     };
     while !app.closing {
         let now = Instant::now();
@@ -155,6 +164,7 @@ pub fn run(start: Start) -> Result<i32> {
             .chain(app.tick)
             .min();
         let file = app.provider.as_ref().map_or(-1, Provider::wake_fd);
+        let notice = app.notice.as_ref().map_or(-1, crate::chef::Notice::fd);
         let mut fds = [
             poll::fd(signals.fd(), libc::POLLIN),
             poll::fd(app.screen.input_fd(), libc::POLLIN),
@@ -168,6 +178,7 @@ pub fn run(start: Start) -> Result<i32> {
             ),
             poll::fd(app.worker.fd(), libc::POLLIN),
             poll::fd(file, libc::POLLIN),
+            poll::fd(notice, libc::POLLIN),
         ];
         poll::wait(&mut fds, deadline)?;
         let flags = signals.take();
@@ -199,6 +210,20 @@ pub fn run(start: Start) -> Result<i32> {
                 }
             }
         }
+        if fds[5].revents != 0 {
+            match app.notice.as_mut().map(crate::chef::Notice::changed) {
+                Some(Ok(changed)) => app.wake |= changed,
+                Some(Err(e)) => {
+                    // Said once: the watch stops, and each prompt still reads the log first.
+                    app.notice = None;
+                    app.append(
+                        Message::Refusal,
+                        &format!("The kitchen's wake notice cannot be watched: {e}\nNext: Restart Chiperus; until then it reads the kitchen's events only when you prompt it.\n"),
+                    );
+                }
+                None => (),
+            }
+        }
         if fds[3].revents != 0 {
             for output in app.worker.drain() {
                 match output.and_then(|output| app.output(output)) {
@@ -222,6 +247,7 @@ pub fn run(start: Start) -> Result<i32> {
         while let Some(input) = app.screen.take_input(now)? {
             app.input(input);
         }
+        app.wake();
         if let Some(err) = app.tick(now).err() {
             app.failure(
                 &err.to_string(),
@@ -427,6 +453,18 @@ impl App {
         }
         self.tick = None;
         self.worker.submit(Job::Tick)
+    }
+    /// Chiperus, once its wake notice changed: the worker reads the log from the saved place and handles each event,
+    /// turn or not, without waking the model. One read runs at a time; a change while it runs asks for one more. A
+    /// worker too busy to take it now is asked again when its next answer wakes this loop.
+    fn wake(&mut self) {
+        if !self.wake || self.waking || matches!(self.phase, Phase::Opening | Phase::Stopping) {
+            return;
+        }
+        if self.worker.submit(Job::Wake).is_ok() {
+            self.wake = false;
+            self.waking = true;
+        }
     }
     fn connect(&mut self, interactive: bool) -> Result<()> {
         if self.workspace.is_none() {
@@ -746,6 +784,15 @@ impl App {
                         self.tick_problem = Some(reason);
                     }
                     Err(_) => (),
+                }
+            }
+            Output::Woke(read) => {
+                self.waking = false;
+                if let Err(reason) = read {
+                    self.append(
+                        Message::Refusal,
+                        &format!("The kitchen's events could not be handled: {reason}\n"),
+                    );
                 }
             }
             Output::Text(kind, text) => {

@@ -71,6 +71,8 @@ pub enum Job {
     },
     /// Chiperus while its pane is open: count the cooks again.
     Tick,
+    /// Chiperus, once its wake notice changed: read the kitchen's events on from the saved place.
+    Wake,
 }
 pub enum Output {
     Ready(Option<Review>),
@@ -78,6 +80,8 @@ pub enum Output {
     Rules(Vec<Value>, Vec<FileCall>, Option<chef::Status>),
     /// The kitchen as jstack reported it on a tick, or why it could not.
     Status(std::result::Result<chef::Status, String>),
+    /// The events a wake read were handled, or why they could not be.
+    Woke(std::result::Result<(), String>),
     Tool(u64, Reply, bool),
     Text(Message, String),
     Chunk(Message, String),
@@ -440,6 +444,13 @@ impl Workspace {
                     .as_ref()
                     .ok_or("Only an executive chef ticks")?
                     .status()
+                    .map_err(|e| e.to_string()),
+            )),
+            Job::Wake => Ok(Output::Woke(
+                self.chef
+                    .as_mut()
+                    .ok_or("Only an executive chef wakes")?
+                    .catch_up()
                     .map_err(|e| e.to_string()),
             )),
         }

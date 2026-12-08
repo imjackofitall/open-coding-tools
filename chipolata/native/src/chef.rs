@@ -14,12 +14,12 @@
 
 use std::{
     error::Error,
-    ffi::{CStr, OsStr},
+    ffi::{CStr, CString, OsStr},
     fmt,
     fs::{self, File, OpenOptions},
     io::Write,
     os::{
-        fd::AsRawFd,
+        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
         unix::{
             ffi::OsStrExt,
             fs::{DirBuilderExt, OpenOptionsExt},
@@ -856,6 +856,134 @@ fn outcome_line(outcome: &Value) -> String {
     }
 }
 
+/// The kitchen's wake notice, which jstack rewrites in the owner account after each event it appends
+/// (`kitchens/<kitchen ID>/notice`). Chiperus's host watches its folder with kqueue, so it reads the log only when
+/// the notice changes. While the folder is missing it watches the nearest folder above that exists, and moves down
+/// as they appear; it creates nothing.
+pub struct Notice {
+    path: PathBuf,
+    queue: OwnedFd,
+    watched: Option<(PathBuf, OwnedFd)>,
+    /// The notice as last read, so a write that left it unchanged, or a change only to a folder above, wakes nothing.
+    seen: Option<Vec<u8>>,
+}
+impl Notice {
+    fn new(path: PathBuf) -> Result<Self> {
+        // SAFETY: kqueue takes no arguments; its result is checked before use.
+        let fd = unsafe { libc::kqueue() };
+        if fd == -1 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let queue = unsafe { OwnedFd::from_raw_fd(fd) };
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let mut notice = Self {
+            path,
+            queue,
+            watched: None,
+            seen: None,
+        };
+        notice.arm()?;
+        notice.seen = fs::read(&notice.path).ok();
+        Ok(notice)
+    }
+    /// Readable when a watched folder changed.
+    pub fn fd(&self) -> RawFd {
+        self.queue.as_raw_fd()
+    }
+    /// Watches the deepest folder on the notice's path that exists, unless it is already watched. Replacing a watch
+    /// closes the old folder, which drops its registration.
+    fn arm(&mut self) -> Result<()> {
+        let folder = self.path.parent().ok_or("The wake notice has no folder")?;
+        // A folder made below a new watch before it was registered sent no event, so look again after each new watch
+        // until the deepest folder that exists is the one watched.
+        'look: loop {
+            for dir in folder.ancestors() {
+                if self.watched.as_ref().is_some_and(|(at, _)| at == dir) {
+                    return Ok(());
+                }
+                let name = CString::new(dir.as_os_str().as_bytes())?;
+                // SAFETY: open with a C string this function owns; the result is checked. O_EVTONLY watches without
+                // holding the folder open for reading.
+                let fd = unsafe {
+                    libc::open(
+                        name.as_ptr(),
+                        libc::O_EVTONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                    )
+                };
+                if fd == -1 {
+                    continue;
+                }
+                let handle = unsafe { OwnedFd::from_raw_fd(fd) };
+                let event = libc::kevent {
+                    ident: fd as _,
+                    filter: libc::EVFILT_VNODE,
+                    flags: libc::EV_ADD | libc::EV_CLEAR,
+                    fflags: libc::NOTE_WRITE
+                        | libc::NOTE_DELETE
+                        | libc::NOTE_RENAME
+                        | libc::NOTE_REVOKE,
+                    data: 0,
+                    udata: std::ptr::null_mut(),
+                };
+                let queue = self.queue.as_raw_fd();
+                if unsafe {
+                    libc::kevent(queue, &event, 1, std::ptr::null_mut(), 0, std::ptr::null())
+                } == -1
+                {
+                    return Err(std::io::Error::last_os_error().into());
+                }
+                self.watched = Some((dir.to_owned(), handle));
+                continue 'look;
+            }
+            return Err(format!("No folder above {} exists to watch", self.path.display()).into());
+        }
+    }
+    /// Whether the notice changed since it was last read: takes what the queue holds, watches again where a folder
+    /// appeared or went, then reads the notice.
+    pub fn changed(&mut self) -> Result<bool> {
+        // SAFETY: an all-zero kevent is a valid empty event for the kernel to overwrite.
+        let mut events: [libc::kevent; 4] = unsafe { std::mem::zeroed() };
+        let now = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        let queue = self.queue.as_raw_fd();
+        let n = unsafe {
+            libc::kevent(
+                queue,
+                std::ptr::null(),
+                0,
+                events.as_mut_ptr(),
+                events.len() as _,
+                &now,
+            )
+        };
+        if n == -1 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(error.into());
+            }
+        }
+        let gone = libc::NOTE_DELETE | libc::NOTE_RENAME | libc::NOTE_REVOKE;
+        if events[..n.max(0) as usize]
+            .iter()
+            .any(|e| e.fflags & gone != 0)
+        {
+            // The watched folder itself went: one at the same path later is another folder.
+            self.watched = None;
+        }
+        self.arm()?;
+        let notice = fs::read(&self.path).ok();
+        if notice == self.seen {
+            return Ok(false);
+        }
+        self.seen = notice;
+        Ok(true)
+    }
+}
+
 /// The executive chef's working session: its kitchen, its journal and its place in the event log, on the worker
 /// thread.
 pub struct Session {
@@ -881,6 +1009,32 @@ impl Session {
         }
         session.catch_up()?;
         Ok(session)
+    }
+    /// Starts watching the kitchen's wake notice, then reads once more, so an event written between the first read
+    /// and the watch is not missed. jstack's installation holds the account's kitchens folder.
+    pub fn watch(&mut self) -> Result<Notice> {
+        let jstack = self
+            .kitchen
+            .jstack
+            .program
+            .parent()
+            .and_then(Path::parent)
+            .ok_or("jstack's installation has no folder")?;
+        // Requirement: CHEFWAKE-1 Chiperus handles each event when the kitchen's wake notice changes, prompt or not
+        // Chiperus's host SHALL watch the kitchen's wake notice and, on each change, read the event log on from its
+        // saved place without waking the model. On start it MUST read, then watch, then read once more, so nothing
+        // written in between is missed.
+        // Scenario: WHEN an event is appended and the notice rewritten while the pane waits with no prompt THEN
+        // Chiperus handles the event and saves its place past it.
+        // Relied on: CHEFWAKE-1 an_event_appended_while_the_pane_waits_is_handled_when_the_wake_notice_changes_with_no_prompt
+        let notice = Notice::new(
+            jstack
+                .join("kitchens")
+                .join(&self.kitchen.status.kitchen)
+                .join("notice"),
+        )?;
+        self.catch_up()?;
+        Ok(notice)
     }
     /// Closes each planned decision jstack has answered or fenced, then reads the events after the saved place.
     pub fn catch_up(&mut self) -> Result<()> {

@@ -127,6 +127,7 @@ fn run(argv: Vec<String>) -> Result<i32> {
             let scope = managed.scope.clone();
             let timeout = Some(managed.timeout);
             return app::run(app::Start {
+                notice: None,
                 open: work::Open::Managed(managed),
                 screen,
                 grant: tools::Grant::Managed,
@@ -158,6 +159,7 @@ fn run(argv: Vec<String>) -> Result<i32> {
     if let Some(id) = options.resume {
         tty(false)?;
         return app::run(app::Start {
+            notice: None,
             open: work::Open::Resume {
                 home: home.clone(),
                 id,
@@ -244,6 +246,7 @@ fn run(argv: Vec<String>) -> Result<i32> {
         tools::Grant::Proposal
     };
     app::run(app::Start {
+        notice: None,
         open: work::Open::Workspace {
             root: path.clone(),
             scope: scope.clone(),
@@ -321,11 +324,15 @@ fn executive_chef(rest: &[String]) -> Result<i32> {
         print!("{}", chef::describe(&report, status.as_ref()));
         return Ok(if report.problems.is_empty() { 0 } else { 2 });
     }
-    // What a stop left half done is sorted out before the pane opens or any model connects.
-    let session = match chef::open(root, &account, credentials.as_ref())
+    // What a stop left half done is sorted out before the pane opens or any model connects. Then the wake notice is
+    // watched, and the log read once more, so nothing appended in between waits for a prompt.
+    let (session, notice) = match chef::open(root, &account, credentials.as_ref())
         .and_then(|kitchen| chef::Session::open(kitchen, &home))
-    {
-        Ok(session) => session,
+        .and_then(|mut session| {
+            let notice = session.watch()?;
+            Ok((session, notice))
+        }) {
+        Ok(opened) => opened,
         Err(error) => return refused(error),
     };
     tty(false)?;
@@ -340,6 +347,7 @@ fn executive_chef(rest: &[String]) -> Result<i32> {
     let workspace = Some(session.root().to_owned());
     app::run(app::Start {
         open: work::Open::Chef(Box::new(session)),
+        notice: Some(notice),
         screen,
         grant: tools::Grant::Chef,
         workspace,
