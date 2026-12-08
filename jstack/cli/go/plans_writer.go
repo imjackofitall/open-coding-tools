@@ -48,11 +48,13 @@ type plansFile struct {
 }
 
 // A kitchen's plans as a writer reaches them: the place the verb runs, the host whose owner account holds the plans
-// journal, and the card rules, which run in TypeScript (jstack/cli/plans-apply.ts).
+// journal, and the card rules, which run in TypeScript (jstack/cli/plans-apply.ts). actor is who the card rules act
+// as: empty for the chef's signed writes, or jstack, chef (Chiperus) or agent (a cook) for the broker's own writes.
 type plansWriter struct {
 	place chefPlace
 	host  initHost
 	apply func(ctx context.Context, call []byte) ([]byte, error)
+	actor string
 }
 
 // The installed card rules, run by the installed Bun under a controlled environment.
@@ -477,7 +479,11 @@ func (w plansWriter) cards(e chefEnvelopeSigned, plans initCheckout, b *bindingF
 				return nil, err
 			}
 			records[byID[id]] = text
-			mutations = append(mutations, map[string]any{"kind": "card", "card": id, "version": m.Version, "by": m.By, "actions": m.Actions})
+			mutation := map[string]any{"kind": "card", "card": id, "version": m.Version, "by": m.By, "actions": m.Actions}
+			if w.actor != "" {
+				mutation["actor"] = w.actor
+			}
+			mutations = append(mutations, mutation)
 		case "create":
 			var card struct{ Area string }
 			if json.Unmarshal(m.Card, &card) != nil {

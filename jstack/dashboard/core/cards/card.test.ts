@@ -64,12 +64,16 @@ function anyCard(n: number, rand: () => number, text: () => string): Card {
     created: text(),
     updated: text(),
     archived: or(text),
+    ...(rand() < 0.3 ? { owns: some(3, (k) => `src/${k}/${text()}`) } : {}),
+    ...(rand() < 0.3 ? { dependsOn: some(2, (k) => `PS-${k + 1}`) } : {}),
+    ...(rand() < 0.3 ? { slices: some(2, (k) => ({ id: `x${k}`, title: text(), words: `Words${lines()}`, state: pick(["open", "taken"] as const), allocation: or(text) })) } : {}),
     acceptance: some(3, (k) => ({
       id: `a${k + 1}`,
       text: text(),
       how: pick(hows),
       command: or(text),
       ...(rand() < 0.5 ? { why: text() } : {}),
+      ...(rand() < 0.3 ? { check: text() } : {}),
       claim: or(() => ({ result: pick(results), evidence: text(), by: text(), at: text(), note: or(text) })),
       verified: or(() => ({ result: pick(results), by: text(), at: text(), note: or(text) })),
     })),
@@ -124,6 +128,33 @@ describe("card format", () => {
     expect(parseCard(text.replace("status: idea", "status: started"), "x/PS-1.md")).toMatchObject({ ok: false });
     expect(parseCard(text, "x/PS-2.md")).toMatchObject({ ok: false, why: "id PS-1 does not match the file name" });
     expect(parseCard("no front matter", "x/PS-1.md")).toMatchObject({ ok: false });
+  });
+
+  it("reads and writes a card's owned paths, the cards it waits on, its slices and its named checks", () => {
+    const sliced = card({
+      status: "ready",
+      owns: ["jstack/cli/plans-board.ts", "jstack/dashboard"],
+      dependsOn: ["PS-2"],
+      slices: [{ id: "board", title: "Read the board", words: "Read every card.\nKeep a bad one.\n", state: "open", allocation: null }],
+      acceptance: [{ id: "a1", text: "It reads", how: "command", command: "bun test", check: "plans-board", slice: "board", claim: null, verified: null }],
+    });
+    const text = serialiseCard(sliced);
+    expect(text).toContain("archived: null\nowns:\n  - jstack/cli/plans-board.ts\n  - jstack/dashboard\ndependsOn:\n  - PS-2\nslices:\n  - id: board\n");
+    expect(text).toContain("    check: plans-board\n    slice: board\n");
+    expect(parseCard(text, sliced.file)).toEqual({ ok: true, card: sliced });
+    // Absent fields stay absent: today's cards carry none of them.
+    expect(serialiseCard(card())).not.toMatch(/owns|dependsOn|slices|check:|slice:/);
+    const bad = (from: string, to: string) => parseCard(text.replace(from, to), sliced.file);
+    expect(bad("  - jstack/dashboard\n", "  - ../x\n")).toMatchObject({ ok: false, why: expect.stringContaining("owns.1") });
+    expect(bad("  - jstack/dashboard\n", "  - /etc\n")).toMatchObject({ ok: false });
+    expect(bad("  - jstack/dashboard\n", '  - ""\n')).toMatchObject({ ok: false });
+    expect(bad("  - PS-2\n", "  - two\n")).toMatchObject({ ok: false, why: expect.stringContaining("dependsOn.0") });
+    expect(bad("  - id: board\n", "  - id: -board\n")).toMatchObject({ ok: false });
+    expect(bad("    state: open\n", "    state: done\n")).toMatchObject({ ok: false });
+    expect(bad("    slice: board\n", "    slice: other\n")).toMatchObject({ ok: false, why: expect.stringContaining("a1 names slice other") });
+    // A card without slices has one, named by its ID.
+    const plain = card({ acceptance: [{ id: "a1", text: "It reads", how: "command", command: "bun test", slice: "PS-1", claim: null, verified: null }] });
+    expect(parseCard(serialiseCard(plain), plain.file)).toEqual({ ok: true, card: plain });
   });
 
   it("reads a card from before estimates, sized S, M or L by the chef, as not estimated, and writes no size back", () => {

@@ -77,6 +77,8 @@ struct App {
     scope: Vec<String>,
     checks: BTreeMap<String, String>,
     grant: Grant,
+    /// A version 2 cook: jstack's card channel carries its suggestions.
+    card_channel: bool,
     instructions: String,
     initial: Option<String>,
     review: Option<Review>,
@@ -106,6 +108,7 @@ pub fn run(start: Start) -> Result<i32> {
         }
     };
     let instructions = tools::instructions(start.grant, !start.checks.is_empty(), guidelines);
+    let card_channel = matches!(&start.open, Open::Managed(cook) if cook.card_channel());
     let mut signals = Signals::new()?;
     let mut screen = Screen::open(start.screen)?;
     screen.state.activity = Activity::Running;
@@ -119,6 +122,7 @@ pub fn run(start: Start) -> Result<i32> {
         libexec: start.libexec,
         model: start.model,
         grant: start.grant,
+        card_channel,
         instructions,
         scope: start.scope,
         checks: start.checks,
@@ -687,12 +691,16 @@ impl App {
                             .join(",")
                     )
                 });
+                let mut tools = tools::declarations(self.grant);
+                if self.card_channel {
+                    tools.push(tools::suggest());
+                }
                 let request = TurnRequest {
                     prompt,
                     instructions: self.instructions.clone(),
                     history,
                     project_rules,
-                    tools: tools::declarations(self.grant),
+                    tools,
                 };
                 self.current()?.turn(request)?;
                 self.activity(Phase::Turning, Activity::Working);
@@ -800,6 +808,18 @@ impl App {
                 );
                 self.screen.state.activity = Activity::Done;
                 self.completion = Some(finished);
+                self.closing = true;
+            }
+            Output::Parked(commit) => {
+                self.refused = false;
+                self.notice(
+                    "Cook parked",
+                    format!("Commit: {commit}"),
+                    "jstack resumes the slice from this commit.",
+                    Tone::Success,
+                    None,
+                );
+                self.screen.state.activity = Activity::Done;
                 self.closing = true;
             }
             Output::Done => self.ready(),

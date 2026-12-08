@@ -122,7 +122,7 @@ fn run(argv: Vec<String>) -> Result<i32> {
                 kitchen: None,
             };
             let workspace = Some(managed.workspace.clone());
-            let task = Some(managed.brief.clone());
+            let task = Some(managed.task.clone());
             let model = Some(managed.model.clone());
             let scope = managed.scope.clone();
             let timeout = Some(managed.timeout);

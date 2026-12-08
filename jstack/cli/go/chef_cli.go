@@ -73,6 +73,8 @@ var chefCLIVerbs = map[string]chefCLIVerb{
 	"approve spec":     {single: []string{"spec", "revision"}, required: []string{"spec", "revision"}, usage: "--spec PATH --revision SHA"},
 	"destinations set": {repeat: []string{"code", "plans"}, usage: "[--code ROOT=refs/heads/B ...] [--plans ROOT=refs/heads/B ...]"},
 	"events reset":     {},
+	"kitchen on":       {},
+	"kitchen off":      {},
 	"lookup":           {single: []string{"in"}, usage: "[--in kitchen|account]"},
 }
 
@@ -179,6 +181,17 @@ func runChefVerbCLI(args []string) int {
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer stop()
 	place := chefPlace{ctx, code, filepath.Dir(host.Grants)}
+	if args[0] == "kitchen" || verb == "binding revoke" {
+		// The switch and a revocation are written under the cook slots lock, so each admission is ordered before or after it.
+		unlock, err := cookSlotsLock(code)
+		if err != nil {
+			return chefCLIPrint(chefCLIFailed(verb, err), a.asJSON)
+		}
+		defer unlock()
+		if verb == "binding revoke" {
+			defer allocationsEnd(code, "the chef revoked the binding")
+		}
+	}
 	return chefCLIPrint(chefCLIExec(place, a, chefNow(), chefCLIKeychain(host, code, a.owner), os.Stdin, os.Stderr), a.asJSON)
 }
 
@@ -436,6 +449,10 @@ func chefCLIRoute(place chefPlace, verb, namespace string) (chefRoute, *bindingF
 		return place.approveSpec(b), b, nil
 	case "events reset":
 		return place.eventsReset(b), b, nil
+	case "kitchen on":
+		return place.kitchenSwitch(b, "on"), b, nil
+	case "kitchen off":
+		return place.kitchenSwitch(b, "off"), b, nil
 	}
 	return chefRoute{}, nil, fmt.Errorf("no route for %s", verb)
 }
@@ -479,6 +496,8 @@ func chefCLIRequest(place chefPlace, a chefCLIArgs, b *bindingFile) (any, error)
 		return req, nil
 	case "events reset":
 		return struct{}{}, nil
+	case "kitchen on", "kitchen off":
+		return map[string]string{"state": strings.TrimPrefix(a.verb, "kitchen ")}, nil
 	}
 	return nil, fmt.Errorf("no request for %s", a.verb)
 }

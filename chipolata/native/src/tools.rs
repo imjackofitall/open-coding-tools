@@ -39,7 +39,8 @@ pub fn instructions(grant: Grant, has_checks: bool, language_styles: &str) -> St
         Grant::Chef => {
             "The workspace is the kitchen's main checkout, read-only. You never change code, a station, a verdict, a push, a tag or a release. run_readonly runs one command in a confined shell with no network that writes only to scratch.\n\
     Record every decision with trail_append twice, each row under its own new request ID and both naming one new operation ID: first phase planned, with an empty result, before you act, then phase result, with the result. Name the card's ID, or leave card empty for the kitchen's own trail. A decision with no row did not happen. kitchen_status, read_trail, lookup and read_events read the kitchen, its trail, one of your operations and its event log.\n\
-    Ask the chef only what is the chef's to decide, with ask_chef: one question, at least three researched options, your preferred one named with its reason; the pane adds Something else. Every other choice is yours: pick the one that can be undone.\n\
+    From level 2 your host opens, parks and resumes cooks and settles scope requests inside the grant on its own, from the events and the line check. read_board, get_record, line_check, open_cook, park_cook, resume_cook and card_edit are yours for what needs judgment; each change takes the card's version from read_board.\n\
+    Ask the chef only what is the chef's to decide, with ask_chef: one question, its reason, the key of the record that needs the decision, at least three researched options, your preferred one named with its reason; the pane adds Something else. Every other choice is yours: pick the one that can be undone.\n\
     Use tell_chef only when a card is done or blocked. It carries your report: what the chef can look at in pictures, then what landed, what is unverified and what waits on the chef, each a list of one-line items, empty when there is none. Report outcomes, never activity alone."
         }
     };
@@ -220,14 +221,84 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
         );
         add(
             "ask_chef",
-            "Ask the chef one question only the chef can decide, with three to six researched options and your preferred option's label. Returns the chef's answer.",
+            "Ask the chef one question only the chef can decide, with three to six researched options and your preferred option's label. reason names the chef's decision; key is the ID of the record that needs it, and a second question with the same key returns the first's notification. Returns the chef's answer.",
             &[
                 ("question", s()),
+                (
+                    "reason",
+                    json!({"type":"string","enum":["outcome","grant","scope","publish","switch","stuck"]}),
+                ),
+                ("key", s()),
                 (
                     "options",
                     json!({"type":"array","minItems":3,"maxItems":6,"items":object(&[("label",s()),("why",s())])}),
                 ),
                 ("preferred", s()),
+            ],
+        );
+        let lane = || json!({"type":"string","enum":["ready","doing","review"]});
+        add(
+            "read_board",
+            "Read the cards in the named lanes with their version, words, priority, age, dependencies, slices, checks, owned paths and whether each can be admitted.",
+            &[("lanes", array(lane()))],
+        );
+        add(
+            "get_record",
+            "Read the full jstack record an event or another record names.",
+            &[("record", s())],
+        );
+        add(
+            "open_cook",
+            "Open a cook on one slice of a card at its version from read_board, with the brief, the check's ID from the kitchen's check list and the cook's holder name.",
+            &[
+                ("operation", s()),
+                ("card", s()),
+                ("version", s()),
+                ("slice", s()),
+                ("title", s()),
+                ("brief", s()),
+                ("check", s()),
+                ("holder", s()),
+            ],
+        );
+        add(
+            "park_cook",
+            "Park a slice's cook at its next safe point. One park event follows.",
+            &[("operation", s()), ("slice", s())],
+        );
+        add(
+            "resume_cook",
+            "Open a fresh cook on a stopped slice, with its brief and last commit. Refused unless the old cook's process is confirmed stopped.",
+            &[
+                ("operation", s()),
+                ("slice", s()),
+                ("holder", s()),
+                (
+                    "reason",
+                    json!({"type":"string","enum":["resume","replace","merge-main"]}),
+                ),
+            ],
+        );
+        add(
+            "line_check",
+            "Check the line: each station's cook, commits, ages, running command, context, to-dos, spend and reconcile state.",
+            &[],
+        );
+        add(
+            "card_edit",
+            "Edit a card at its version from read_board, signed as the executive chef: reword (new words), priority (P0 to P3 or none), size ({range, confidence, why}), scope (paths to add) or archive (archive or back).",
+            &[
+                ("operation", s()),
+                ("card", s()),
+                ("version", s()),
+                (
+                    "action",
+                    json!({"type":"string","enum":["reword","priority","size","scope","archive"]}),
+                ),
+                (
+                    "value",
+                    json!({"anyOf":[s(),array(s()),object(&[("range",s()),("confidence",i()),("why",s())])]}),
+                ),
             ],
         );
         add(
@@ -245,6 +316,13 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
         );
     }
     tools
+}
+
+/// A version 2 cook's `suggest`, declared only when jstack's card channel reaches it.
+pub fn suggest() -> Value {
+    json!({"type":"function","name":"suggest",
+        "description":"Suggest a change to your card for the chef, such as a path your brief does not own (paths may be empty). jstack records it and answers; carry on with what you own.",
+        "inputSchema":object(&[("text", primitive("string")), ("paths", array(primitive("string")))])})
 }
 
 pub struct Reply {
@@ -351,6 +429,12 @@ pub struct LogArgs {
     pub stream: String,
     pub first: usize,
     pub last: usize,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuggestArgs {
+    pub text: String,
+    pub paths: Vec<String>,
 }
 
 pub fn decode<T: DeserializeOwned>(value: Value) -> Result<T> {

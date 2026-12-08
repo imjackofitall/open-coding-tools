@@ -86,19 +86,22 @@ const plan = JSON.parse(fs.readFileSync(__dirname + "/model.json", "utf8"));
 const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
 const log = (m) => fs.appendFileSync(plan.log, JSON.stringify(m) + "\\n");
 const turn = (status) => ({ id: "turn-1", status, items: [], itemsView: "notLoaded", rootTurnId: null, error: null, startedAt: null, completedAt: null, durationMs: null });
-const tokens = { totalTokens: 12, inputTokens: 10, outputTokens: 2, cachedInputTokens: 0, cacheWriteInputTokens: 0, reasoningOutputTokens: 0 };
-const raw = (id) => out({ method: "rawResponse/completed", params: { threadId: "thread-1", turnId: "turn-1", responseId: id, usage: tokens, usageMetadata: null } });
-const usage = () => out({ method: "thread/tokenUsage/updated", params: { threadId: "thread-1", turnId: "turn-1", tokenUsage: { total: tokens, last: tokens, modelContextWindow: 32768 } } });
+const tokens = (n) => ({ totalTokens: 12 * n, inputTokens: 10 * n, outputTokens: 2 * n, cachedInputTokens: 0, cacheWriteInputTokens: 0, reasoningOutputTokens: 0 });
+// Each response's usage, then the thread's running total, as Codex reports a priced turn.
+let responses = 0;
+const respond = (id) => {
+  responses++;
+  out({ method: "rawResponse/completed", params: { threadId: "thread-1", turnId: "turn-1", responseId: id, usage: tokens(1), usageMetadata: null } });
+  out({ method: "thread/tokenUsage/updated", params: { threadId: "thread-1", turnId: "turn-1", tokenUsage: { total: tokens(responses), last: tokens(1), modelContextWindow: 32768 } } });
+};
 const step = (i) => {
   if (i < plan.steps.length) {
-    raw("response-" + i);
+    respond("response-" + i);
     out({ id: "step-" + i, method: "item/tool/call", params: { threadId: "thread-1", turnId: "turn-1", callId: "step-" + i, namespace: null, tool: plan.steps[i].tool, arguments: plan.steps[i].arguments } });
     return;
   }
-  usage();
   out({ method: "item/agentMessage/delta", params: { threadId: "thread-1", turnId: "turn-1", itemId: "message-1", delta: plan.text } });
-  raw("response-end");
-  usage();
+  respond("response-end");
   out({ method: "turn/completed", params: { threadId: "thread-1", turn: turn("completed") } });
 };
 let buffer = "";
@@ -280,9 +283,11 @@ let paneOut = "";
 pane.stdout.on("data", (d) => (paneOut += d));
 pane.stderr.on("data", (d) => (paneOut += d));
 const deadline = Date.now() + 240_000;
-const sealed = () => lines(eventLog).find((e) => e.kind === "hand-in" && e.outcome === "sealed");
 const stopped = () => lines(eventLog).find((e) => e.kind === "launch" && e.outcome === "stopped");
-while (Date.now() < deadline && !(sealed() && stopped())) await sleep(1000);
+let paneExited = false;
+pane.on("exit", () => (paneExited = true));
+while (Date.now() < deadline && !paneExited && !stopped()) await sleep(1000);
+note("Chiperus kept its pane up while the cook ran", !paneExited, paneOut.slice(-800));
 spawnSync("/usr/bin/pkill", ["-f", `${debugChipolata} --executive-chef`]);
 const events = lines(eventLog);
 const kinds = events.map((e) => `${e.kind} ${e.outcome}`);

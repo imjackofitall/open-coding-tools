@@ -93,6 +93,13 @@ func dispatch(args []string) int {
 		return runProjectDisplay(args[1:])
 	case "__project-chef":
 		return runProjectChef(args[1:])
+	case "__launch-cook":
+		host, err := initInstalled()
+		if err != nil || len(args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: jstack __launch-cook ROOT ALLOCATION, from the installed launcher:", err)
+			return 2
+		}
+		return runLaunchCook(host, args[1], args[2])
 	case "__project-destination":
 		return runProjectDestination(args[1:])
 	case "__legacy-landing-destination":
@@ -123,7 +130,7 @@ func dispatch(args []string) int {
 		return runChefCLI(args)
 	case "plans":
 		return runPlansCLI(args[1:])
-	case "binding", "approve", "destinations", "events":
+	case "binding", "approve", "destinations", "events", "kitchen":
 		return runChefVerbCLI(args)
 	case "sign":
 		return runSignCLI(args[1:])

@@ -8,17 +8,19 @@
 // Out: { files: [{path, text, kind, subject, outcome}] }, or { refused: {code, message} }.
 //
 // A mutation is one of (jstack/cli/CONTRACT.md, "plans write"):
-//   { kind: "card", card, version, by, actions: [Action, ...] }   the display's actions on one card, in turn
-//   { kind: "create", by, card: {area, title, kind?, body?} }     a new Idea in an area
+//   { kind: "card", card, version, by, actor?, actions: [Action, ...] }   the display's actions on one card, in turn
+//   { kind: "create", by, actor?, card: {area, title, kind?, body?} }      a new Idea in an area
+// actor is the kind of Actor `by` names: human (the default), chef, agent or jstack.
 import { readSync } from "node:fs";
 import { parseCard, serialiseCard, type Card } from "../dashboard/core/cards/card.ts";
 import { apply, Refused, type Action, type Actor } from "../dashboard/core/cards/rules.ts";
 import { newCard, type NewCard } from "../dashboard/core/cards/store.ts";
 import { isMain } from "./entry.ts";
 
+type Kind = Actor["kind"];
 export type Mutation =
-  | { kind: "card"; card: string; version: string; by: string; actions: Action[] }
-  | { kind: "create"; by: string; card: NewCard };
+  | { kind: "card"; card: string; version: string; by: string; actor?: Kind; actions: Action[] }
+  | { kind: "create"; by: string; actor?: Kind; card: NewCard };
 export type Call = { dir: string; at: string; mutations: Mutation[]; records: Record<string, string>; areas: Record<string, { readme: string; names: string[] }> };
 export type Written = { path: string; text: string; kind: "card"; subject: string; outcome: "changed" | "created" };
 
@@ -28,8 +30,11 @@ export function applyCall(call: Call): { files: Written[] } | { refused: { code:
   const names = new Map(Object.entries(call.areas).map(([area, a]) => [area, [...a.names]]));
   try {
     for (const m of call.mutations) {
-      // The chef signs every display write, so each acts as the human the display names.
-      const who: Actor = { kind: "human", name: m.by };
+      // The chef signs every display write, so each acts as the human the display names unless it names its actor:
+      // the executive chef's edits, a cook's claims and jstack's takes go through the same rules.
+      const kind = m.actor ?? "human";
+      if (!["human", "chef", "agent", "jstack"].includes(kind)) throw new Refused(`${kind} is not an actor`, "bad-actor");
+      const who: Actor = { kind, name: m.by };
       if (m.kind === "create") {
         const area = call.areas[m.card.area];
         if (!area) throw new Refused(`${m.card.area} is not an area of this kitchen's plans`, "no-area");
@@ -66,7 +71,7 @@ export function applyCall(call: Call): { files: Written[] } | { refused: { code:
   return { files };
 }
 
-function readStdin(limit: number): string {
+export function readStdin(limit: number): string {
   const data = Buffer.alloc(limit + 1);
   let size = 0;
   for (let n; size < data.length && (n = readSync(0, data, size, data.length - size, null)) > 0; ) size += n;

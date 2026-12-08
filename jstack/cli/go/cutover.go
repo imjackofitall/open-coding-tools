@@ -182,7 +182,14 @@ func (w plansWriter) switchRoute(b *bindingFile, req cutoverRequest, plans initC
 		if err != nil {
 			return chefPrepared{}, err
 		}
-		return chefPrepared{Effects: []chefEffect{chefFileEffect(bindingRecordPath(w.place.code.Common), data)}}, nil
+		bindingEffect := chefFileEffect(bindingRecordPath(w.place.code.Common), data)
+		if req.Step != "live" {
+			return chefPrepared{Effects: []chefEffect{bindingEffect}}, nil
+		}
+		// Going live writes the kitchen's first switch record, off, so a kitchen starts off until the chef switches
+		// it on. It comes before the binding's write, the commit point, and is harmless to write again.
+		off, _ := json.Marshal(kitchenSwitch{"off", time.Unix(e.Time, 0).UTC().Format(time.RFC3339), e.Operation, signed})
+		return chefPrepared{Effects: []chefEffect{chefFileEffect(switchFile(w.place.code), off), bindingEffect}, Commit: 1}, nil
 	}
 	return r
 }

@@ -51,7 +51,7 @@ const projectChefTimeout = 30 * time.Second
 const chefClockSkew = time.Minute
 
 // The jstack level this broker provides.
-const chefLevel = 1
+const chefLevel = jstackLevel
 
 // The domain tag Chiperus's actor signatures carry, so no other signer's bytes verify as its request.
 const chefActorDomain = "jstack-chiperus-request-v1\x00"
@@ -222,9 +222,16 @@ func execProjectChef(ctx context.Context, host initHost, route, root string, inp
 		"read_trail":     chefReadTrail,
 		"lookup":         chefLookup,
 		"read_events":    chefReadEvents,
+		"read_board":     chefReadBoard,
+		"get_record":     chefGetRecord,
+		"open_cook":      chefOpenCook,
+		"park_cook":      chefParkCook,
+		"resume_cook":    chefResumeCook,
+		"line_check":     chefLineCheck,
+		"card_edit":      chefCardEdit,
 	}[route]
 	if !ok {
-		return nil, chefRefusal{"bad-route", "No route " + route, "Use kitchen, kitchen_status, trail_append, read_trail, lookup or read_events."}
+		return nil, chefRefusal{"bad-route", "No route " + route, "Use a route of jstack's level 2 manifest."}
 	}
 	var wire chefSignedWire
 	if strictDecode(input, &wire) != nil || wire.Signature == "" || wire.Envelope.Operation == "" || len(wire.Envelope.Request) == 0 || wire.Envelope.Verb != route {
@@ -497,10 +504,18 @@ type chefStatus struct {
 	CookModel   *string    `json:"cook_model"`
 	Epoch       string     `json:"epoch"`
 	Seq         uint64     `json:"seq"`
+	Grant       chefGrant  `json:"grant"`
 }
 
-// The kitchen's state. At level 1 nothing can be admitted, so the switch is off with no record of it, and no cook
-// runs. The binding is named by its ID, the digest of its signed request.
+// The checkout grant, as the binding's managed scope holds it.
+type chefGrant struct {
+	Paths         []string `json:"paths"`
+	Actions       []string `json:"actions"`
+	CheckRevision string   `json:"check_revision"`
+}
+
+// The kitchen's state: the chef's switch, recorded once the chef first switches it, the cooks the kitchen's records
+// hold by state, and the checkout grant. The binding is named by its ID, the digest of its signed request.
 func chefKitchenStatus(ctx context.Context, c chefCall, input []byte) (json.RawMessage, error) {
 	if err := chefFields(input, nil); err != nil {
 		return nil, err
@@ -516,11 +531,58 @@ func chefKitchenStatus(ctx context.Context, c chefCall, input []byte) (json.RawM
 	if err != nil {
 		return nil, err
 	}
+	s, recorded, err := switchRead(c.code)
+	if err != nil {
+		return nil, err
+	}
+	cooks, err := cookCounts(c.code)
+	if err != nil {
+		return nil, err
+	}
+	grant := chefGrant{Paths: []string{}, Actions: []string{}}
+	if m := c.binding.Managed; m != nil {
+		grant = chefGrant{m.Paths, m.Actions, m.CheckRevision}
+	}
 	return chefDone("", "", chefStatus{
 		Kitchen: c.kitchen(), Name: c.binding.Binding.Namespace, Binding: c.binding.Digest, Level: chefLevel,
-		Switch: chefSwitch{State: "off"}, CookLimit: report.CookLimit, ParkMinutes: report.ParkMinutes,
-		CookModel: report.CookModel, Epoch: epoch, Seq: seq,
+		Switch: chefSwitch{State: s.State, Recorded: recorded, Since: s.Since}, Cooks: cooks, CookLimit: report.CookLimit,
+		ParkMinutes: report.ParkMinutes, CookModel: report.CookModel, Epoch: epoch, Seq: seq, Grant: grant,
 	}), nil
+}
+
+// The kitchen's cooks by state: working while a launch holds its slot, quiet once its heartbeat is 30 minutes old,
+// and parked or stopped by its station's last reconcile.
+func cookCounts(code initCheckout) (chefCooks, error) {
+	var n chefCooks
+	launches, err := launchAll(code)
+	if err != nil {
+		return n, err
+	}
+	live := map[string]bool{}
+	for _, l := range launches {
+		if !l.live() {
+			continue
+		}
+		key := sliceKey(l.Card, l.Slice)
+		live[key] = true
+		st, _, _ := stationRead(code, key)
+		if beat, err := time.Parse(time.RFC3339Nano, st.Heartbeat); err == nil && time.Since(beat) > 30*time.Minute {
+			n.Quiet++
+		} else {
+			n.Working++
+		}
+	}
+	stations, err := stationAll(code)
+	for _, st := range stations {
+		switch {
+		case live[st.Slice]:
+		case st.State == "parked":
+			n.Parked++
+		case st.State != "":
+			n.Stopped++
+		}
+	}
+	return n, err
 }
 
 // The kitchen's events after a place in one epoch. An epoch that is no longer the log's is refused, code

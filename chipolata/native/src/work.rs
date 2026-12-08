@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::{
     Result, args, chef,
     host::{self, Host},
-    managed::{Finished, Managed},
+    managed::{Finished, Lease, Managed},
     poll,
     proposal::{Candidate, CheckOutput, Receipt, Review, ReviewStore},
     tools::{self, Grant, Reply, TurnTools},
@@ -84,6 +84,8 @@ pub enum Output {
     Review(Review),
     Receipt(Receipt),
     Finished(Finished),
+    /// A version 2 cook parked at jstack's request: the commit it named.
+    Parked(String),
     Done,
     Stopped,
 }
@@ -282,6 +284,19 @@ impl Workspace {
                 name,
                 arguments,
             } => {
+                // A version 2 cook asks jstack before every write: a lost lease ends the cook unwritten, and a park
+                // stops it here, at a safe point between writes.
+                if let Some(managed) = &mut self.managed {
+                    if matches!(name.as_str(), "edit_file" | "edit_ranges" | "create_file") {
+                        match managed.lease(cancelled)? {
+                            Lease::Held => (),
+                            Lease::Lost => {
+                                return Err("jstack no longer holds this station's lease; the write was refused and the cook stops".into());
+                            }
+                            Lease::Park => return Ok(Output::Parked(managed.park(cancelled)?)),
+                        }
+                    }
+                }
                 let write_id = match (
                     &mut self.managed,
                     arguments.get("path").and_then(Value::as_str),
@@ -435,11 +450,12 @@ impl Workspace {
                 }
                 Ok(Output::Stopped)
             }
+            // Each tick is a wake: Chiperus reads the kitchen, handles new events and checks the line.
             Job::Tick => Ok(Output::Status(
                 self.chef
-                    .as_ref()
+                    .as_mut()
                     .ok_or("Only an executive chef ticks")?
-                    .status()
+                    .wake()
                     .map_err(|e| e.to_string()),
             )),
         }
@@ -467,6 +483,12 @@ impl Workspace {
                     managed.read_log(&log.id, &log.stream, log.first, log.last)?,
                     true,
                 );
+            }
+            if name == "suggest" {
+                let args: tools::SuggestArgs = tools::decode(arguments)?;
+                let answer = managed.suggest(&args.text, &args.paths, cancelled)?;
+                let done = answer["status"] == "done";
+                return Reply::value(answer, done);
             }
             if name == "run_check" {
                 let tools::Empty {} = tools::decode(arguments)?;

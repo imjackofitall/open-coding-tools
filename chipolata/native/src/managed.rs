@@ -1,5 +1,6 @@
 mod checkout;
 mod commit;
+mod station;
 pub(crate) mod evidence;
 pub(crate) mod process;
 
@@ -53,6 +54,31 @@ struct Request {
     head: String,
     git: PathBuf,
     native_dir: PathBuf,
+}
+
+/// The launch request's version, read before its fields: each version denies the other's.
+#[derive(Deserialize)]
+struct Version {
+    #[serde(rename = "Version")]
+    version: u32,
+}
+
+/// Version 2: a standalone station repository. The brief and check come here; the lease goes over the card channel.
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase", deny_unknown_fields)]
+struct StationRequest {
+    version: u32,
+    station: PathBuf,
+    slice: String,
+    holder: String,
+    card: String,
+    #[serde(rename = "AllocationID")]
+    allocation_id: String,
+    brief: String,
+    check: String,
+    model: String,
+    base: String,
+    git: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -187,21 +213,40 @@ pub struct Managed {
     pub check: Vec<String>,
     pub check_inputs: Vec<String>,
     pub brief: String,
+    /// The model's task: the brief, and for a version 2 launch the baseline jstack ran before it.
+    pub task: String,
     pub language_styles: String,
     pub model: String,
     pub card: String,
     pub timeout: Duration,
     pub session_id: String,
     pub cargo: Option<CargoToolchain>,
-    authority: Arc<Authority>,
+    hold: Hold,
     home: PathBuf,
     git: PathBuf,
-    native_dir: PathBuf,
-    trusted: PathBuf,
     head: String,
     journal: evidence::Journal,
     request: File,
     ack: File,
+}
+
+/// What holds the station for this cook: a version 1 kitchen's lease file and gate, or a version 2 card channel.
+enum Hold {
+    Kitchen(Kitchen),
+    Station(station::Station),
+}
+
+struct Kitchen {
+    authority: Arc<Authority>,
+    native_dir: PathBuf,
+    trusted: PathBuf,
+}
+
+/// jstack's answer to a lease check before a write.
+pub enum Lease {
+    Held,
+    Lost,
+    Park,
 }
 
 pub struct Finished {
@@ -224,21 +269,20 @@ impl Managed {
         if input.len() > 1 << 20 {
             return Err("Managed launch request exceeds 1 MiB".into());
         }
+        if serde_json::from_slice::<Version>(&input)?.version == 2 {
+            return Self::load_station(&input, request, ack);
+        }
         let req: Request = serde_json::from_slice(&input)?;
-        let slice = req.slice.as_bytes();
         if req.version != 1
-            || !slice.first().is_some_and(u8::is_ascii_alphanumeric)
-            || !slice
-                .iter()
-                .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(c))
-            || req.holder.trim().is_empty()
-            || req.card.trim().is_empty()
-            || req.model.trim().is_empty()
-            || !uuid_shape(&req.allocation_id)
-            || !oid(&req.head)
-            || req.check.trim().is_empty()
-            || req.check.len() > 16 << 10
-            || req.check.contains('\0')
+            || !assigned(
+                &req.slice,
+                &req.holder,
+                &req.card,
+                &req.model,
+                &req.allocation_id,
+                &req.head,
+                &req.check,
+            )
         {
             return Err("Invalid jstack managed launch request".into());
         }
@@ -274,29 +318,8 @@ impl Managed {
         authority.require_no_pass()?;
         let home = PathBuf::from(std::env::var_os("HOME").ok_or("A local owner HOME is required")?)
             .canonicalize()?;
-        let exe = std::env::current_exe()?.canonicalize()?;
-        let install = exe
-            .parent()
-            .filter(|bin| bin.file_name().is_some_and(|name| name == "bin"))
-            .and_then(Path::parent)
-            .ok_or("Chipolata is not installed")?;
-        if install.starts_with(&authority.root) {
-            return Err("Install trusted jstack tools outside the approved checkout".into());
-        }
-        trusted_path::directory_chain(install)?;
-        trusted_path::directory(&install.join("bin"))?;
-        trusted_path::file(&exe, FileKind::Executable)?;
-        let libexec = install.join("libexec");
-        trusted_path::directory(&libexec)?;
-        let bun = libexec.join("bun");
-        trusted_path::file(&bun, FileKind::Executable)?;
-        let git = executable(&req.git, &authority.root)?;
-        if git.file_name() != Some(std::ffi::OsStr::new("git")) || git == Path::new("/usr/bin/git")
-        {
-            return Err(
-                "Use the native installed Git binary rather than the system launcher".into(),
-            );
-        }
+        let (install, bun) = installed(&authority.root)?;
+        let git = native_git(&req.git, &authority.root)?;
         if !req.native_dir.is_absolute() {
             return Err("Installed tools must use absolute paths".into());
         }
@@ -308,23 +331,17 @@ impl Managed {
         for name in ["git-gate", "invariants", "jstack"] {
             trusted_path::file(&native_dir.join(name), FileKind::Executable)?;
         }
-        let trusted = managed_gate(install)?;
+        let trusted = managed_gate(&install)?;
         let (scope, check_inputs) = brief_fields(&req.brief)?;
         let cargo = host::check_uses_cargo(&req.brief)?
             .then(|| CargoToolchain::discover(&authority.root))
             .transpose()?;
         let timeout = Duration::from_secs(if cargo.is_some() { 420 } else { 60 });
-        let check = vec![
-            bun.to_str().ok_or("Bun path is not UTF-8")?.to_owned(),
-            "--config=/dev/null".into(),
-            "--no-install".into(),
-            "--no-env-file".into(),
-            "-e".into(),
-            req.check,
-        ];
+        let check = check_argv(&bun, req.check)?;
         host::verify_argv(&check, cargo.as_ref())?;
         commit::verify_head(&authority, &git, &req.head, &AtomicBool::new(false), false)?;
-        let language_styles = commit::scoped_styles(&authority, &git, &req.head, &scope)?;
+        let language_styles =
+            commit::scoped_styles(&authority.root, &workspace, &git, &req.head, &scope)?;
         let grant = digest(&serde_json::to_vec(
             &json!([{"root": authority.root, "mode":"station-write", "assignment": authority.assignment, "brief":req.brief, "paths":scope, "check":check, "checkInputs":check_inputs}, identity[1].0, identity[1].1]),
         )?);
@@ -335,6 +352,7 @@ impl Managed {
             scope,
             check,
             check_inputs,
+            task: req.brief.clone(),
             brief: req.brief,
             language_styles,
             model: req.model,
@@ -342,11 +360,13 @@ impl Managed {
             timeout,
             session_id,
             cargo,
-            authority,
+            hold: Hold::Kitchen(Kitchen {
+                authority,
+                native_dir,
+                trusted,
+            }),
             home,
             git,
-            native_dir,
-            trusted,
             head: req.head,
             journal,
             request,
@@ -354,9 +374,171 @@ impl Managed {
         })
     }
 
-    pub fn authorise(&self) -> impl Fn() -> Result<Box<dyn Send>> + Send + Sync + 'static {
-        let authority = Arc::clone(&self.authority);
-        move || Ok(Box::new(authority.hold()?))
+    /// Version 2: a standalone station repository whose `.git` is a directory, launched by jstack's level-2 launcher
+    /// with the card channel on descriptors 5 and 6. No main checkout, lease file or orchestration file is read.
+    fn load_station(input: &[u8], request: File, ack: File) -> Result<Self> {
+        pipe(5, libc::O_WRONLY)?;
+        pipe(6, libc::O_RDONLY)?;
+        let channel = unsafe { station::Channel::new(File::from_raw_fd(5), File::from_raw_fd(6)) };
+        let req: StationRequest = serde_json::from_slice(input)?;
+        if req.version != 2
+            || !req.station.is_absolute()
+            || !assigned(
+                &req.slice,
+                &req.holder,
+                &req.card,
+                &req.model,
+                &req.allocation_id,
+                &req.base,
+                &req.check,
+            )
+        {
+            return Err("Invalid jstack managed launch request".into());
+        }
+        let path = req.station;
+        if path == Path::new("/") || std::env::current_dir()? != path {
+            return Err("Launch a cook in its approved station".into());
+        }
+        let identity = [directory_id(&path)?, directory_id(&path.join(".git"))?];
+        let home = PathBuf::from(std::env::var_os("HOME").ok_or("A local owner HOME is required")?)
+            .canonicalize()?;
+        let (_, bun) = installed(&path)?;
+        let git = native_git(&req.git, &path)?;
+        let (scope, check_inputs) = brief_fields(&req.brief)?;
+        let cargo = host::check_uses_cargo(&req.brief)?
+            .then(|| CargoToolchain::discover(&path))
+            .transpose()?;
+        let timeout = Duration::from_secs(if cargo.is_some() { 420 } else { 60 });
+        let check = check_argv(&bun, req.check)?;
+        host::verify_argv(&check, cargo.as_ref())?;
+        let mut station = station::Station {
+            path: path.clone(),
+            identity,
+            assignment: Assignment {
+                slice: req.slice,
+                holder: req.holder,
+                card: req.card.clone(),
+                allocation_id: req.allocation_id,
+            },
+            channel,
+        };
+        // jstack confirms the launch on `ready`: no station file is read and no model reached before its `go`.
+        let baseline = station.ready()?;
+        station::verify_head(
+            &git,
+            &path,
+            &station.branch(),
+            &req.base,
+            &AtomicBool::new(false),
+        )?;
+        let language_styles = commit::scoped_styles(&path, &path, &git, &req.base, &scope)?;
+        let grant = digest(&serde_json::to_vec(
+            &json!([{"root": path, "mode":"station-write", "assignment": station.assignment, "brief":req.brief, "paths":scope, "check":check, "checkInputs":check_inputs}, identity[0].0, identity[0].1]),
+        )?);
+        let journal = evidence::Journal::open(&home, &path, &station.assignment, &grant)?;
+        let session_id = journal.id.clone();
+        Ok(Self {
+            workspace: path,
+            scope,
+            check,
+            check_inputs,
+            task: format!("{}\n\n{baseline}", req.brief.trim_end()),
+            brief: req.brief,
+            language_styles,
+            model: req.model,
+            card: req.card,
+            timeout,
+            session_id,
+            cargo,
+            hold: Hold::Station(station),
+            home,
+            git,
+            head: req.base,
+            journal,
+            request,
+            ack,
+        })
+    }
+
+    pub fn authorise(&self) -> Box<dyn Fn() -> Result<Box<dyn Send>> + Send + Sync> {
+        match &self.hold {
+            Hold::Kitchen(kitchen) => {
+                let authority = Arc::clone(&kitchen.authority);
+                Box::new(move || Ok(Box::new(authority.hold()?) as Box<dyn Send>))
+            }
+            // A station has no lock file: jstack answers a lease check before each write. Here the station must
+            // still be the directory and repository the cook was launched in.
+            Hold::Station(station) => {
+                let (path, identity) = (station.path.clone(), station.identity);
+                Box::new(move || {
+                    station::unchanged(&path, identity)?;
+                    Ok(Box::new(()) as Box<dyn Send>)
+                })
+            }
+        }
+    }
+
+    /// Whether jstack's card channel reaches this cook: a version 2 launch.
+    pub fn card_channel(&self) -> bool {
+        matches!(self.hold, Hold::Station(_))
+    }
+
+    fn assignment(&self) -> &Assignment {
+        match &self.hold {
+            Hold::Kitchen(kitchen) => &kitchen.authority.assignment,
+            Hold::Station(station) => &station.assignment,
+        }
+    }
+
+    /// Asks jstack whether the lease still holds, before a write. A version 1 lease is checked by `authorise`.
+    pub fn lease(&mut self, cancelled: &AtomicBool) -> Result<Lease> {
+        match &mut self.hold {
+            Hold::Kitchen(_) => Ok(Lease::Held),
+            Hold::Station(station) => station.lease(cancelled),
+        }
+    }
+
+    /// The model's suggestion, sent to jstack for the card; jstack's answer goes back to the model.
+    pub fn suggest(
+        &mut self,
+        text: &str,
+        paths: &[String],
+        cancelled: &AtomicBool,
+    ) -> Result<serde_json::Value> {
+        match &mut self.hold {
+            Hold::Kitchen(_) => Err("This launch has no card channel for suggestions".into()),
+            Hold::Station(station) => station.suggest(text, paths, cancelled),
+        }
+    }
+
+    /// jstack asked for a park: at this safe point, commit the station's work as `wip:`, tell jstack the commit
+    /// (HEAD when there was nothing to commit) and end the session.
+    pub fn park(&mut self, cancelled: &AtomicBool) -> Result<String> {
+        let Hold::Station(station) = &mut self.hold else {
+            return Err("Only a level-2 cook parks".into());
+        };
+        let slice = station.assignment.slice.clone();
+        let id = evidence::uuid()?;
+        self.journal.record(
+            json!({"type":"mutation-start", "id":id, "name":"station-park", "path":slice}),
+        )?;
+        let saved = station::commit(
+            &self.git,
+            &self.workspace,
+            &station.branch(),
+            &self.head,
+            None,
+            &format!("wip: park {slice}"),
+            cancelled,
+        );
+        let status = if saved.is_ok() { "completed" } else { "failed" };
+        self.journal
+            .record(json!({"type":"mutation-end", "id":id, "status":status}))?;
+        let commit = saved?.unwrap_or_else(|| self.head.clone());
+        station.parked(&commit, cancelled)?;
+        self.journal
+            .record(json!({"type":"termination", "status":"parked", "code":"lease-park"}))?;
+        Ok(commit)
     }
 
     pub fn record(&mut self, event: serde_json::Value) -> Result<()> {
@@ -400,15 +582,29 @@ impl Managed {
             return Err("Managed work has no completed, verified turn".into());
         }
         admit(&mut self.request, &mut self.ack, cancelled)?;
-        let lock = self.authority.hold()?;
-        self.authority.require_no_pass()?;
+        let lock = match &self.hold {
+            Hold::Kitchen(kitchen) => {
+                let lock = kitchen.authority.hold()?;
+                kitchen.authority.require_no_pass()?;
+                Some(lock)
+            }
+            Hold::Station(station) => {
+                station::unchanged(&station.path, station.identity)?;
+                None
+            }
+        };
         if host.check_snapshot_locked(&self.check_inputs)? != snapshot {
             return Err("The station no longer matches the inputs of its approved check".into());
         }
         active(cancelled)?;
         let id = evidence::uuid()?;
-        self.journal.record(json!({"type":"mutation-start", "id":id, "name":"station-finalize", "path":self.authority.assignment.slice}))?;
-        let result = self.finish_locked(cancelled, &id, host, snapshot);
+        let slice = self.assignment().slice.clone();
+        self.journal.record(json!({"type":"mutation-start", "id":id, "name":"station-finalize", "path":slice}))?;
+        let result = if lock.is_some() {
+            self.finish_locked(cancelled, &id, host, snapshot)
+        } else {
+            self.finish_station(cancelled, &id)
+        };
         drop(lock);
         let commit = result.map_err(|error| format!("Station finalisation unresolved (session {}): {error}. Inspect the station and jstack evidence before retrying; nothing will be replayed.", self.session_id))?;
         Ok(Finished {
@@ -431,8 +627,11 @@ impl Managed {
             }
             active(cancelled)
         })?;
-        let authority = &self.authority;
-        commit::verify_head(authority, &self.git, &commit, cancelled, true)?;
+        let Hold::Kitchen(kitchen) = &self.hold else {
+            return Err("A level-1 hand-in needs its kitchen authority".into());
+        };
+        let authority = Arc::clone(&kitchen.authority);
+        commit::verify_head(&authority, &self.git, &commit, cancelled, true)?;
         let checkout = checkout::exact(
             &self.git,
             &authority.common,
@@ -441,6 +640,57 @@ impl Managed {
             &commit,
             cancelled,
         )?;
+        let log = self.check_exact(checkout, cancelled)?;
+        let hash = digest(&serde_json::to_vec(&self.check)?);
+        let events = authority.pass_path();
+        let orch = authority.root.join(ORCH);
+        for dir in [
+            authority.root.join(".scratch"),
+            orch.clone(),
+            orch.join("events"),
+        ] {
+            evidence::ensure_dir(&dir)?;
+        }
+        let assignment = &authority.assignment;
+        let pass = json!({"key": assignment.slice, "result":"pass", "holder":assignment.holder, "card":assignment.card,
+            "allocationId":assignment.allocation_id, "commit":commit, "check":hash, "fails":0, "status":0,
+            "log":{"sessionId":self.session_id, "id":log.id, "bytes":log.bytes}});
+        authority.current()?;
+        commit::verify_head(&authority, &self.git, &commit, cancelled, true)?;
+        evidence::publish(&events, &pass, || active(cancelled))?;
+        self.hand_in(assignment, &commit, &log, id, cancelled)?;
+        Ok(commit)
+    }
+
+    /// Version 2's finalise: the standalone gate's commit, the check on a clean exact checkout of it, then the
+    /// journal's evidence. No pass file is published: there is no main checkout to hold one.
+    fn finish_station(&mut self, cancelled: &AtomicBool, id: &str) -> Result<String> {
+        let Hold::Station(station) = &self.hold else {
+            return Err("A level-2 hand-in needs its station".into());
+        };
+        let (branch, assignment) = (station.branch(), station.assignment.clone());
+        let message = format!("{} {}: hand-in", self.card, assignment.slice);
+        let commit = station::commit(
+            &self.git,
+            &self.workspace,
+            &branch,
+            &self.head,
+            Some(&self.scope),
+            &message,
+            cancelled,
+        )?
+        .ok_or("The station has no changes to hand in")?;
+        station::verify_head(&self.git, &self.workspace, &branch, &commit, cancelled)?;
+        let checkout = station::exact(&self.git, &self.workspace, &commit, cancelled)?;
+        let log = self.check_exact(checkout, cancelled)?;
+        station::verify_head(&self.git, &self.workspace, &branch, &commit, cancelled)?;
+        self.hand_in(&assignment, &commit, &log, id, cancelled)?;
+        Ok(commit)
+    }
+
+    /// Runs the approved check in the exact checkout, then removes it. Returns the private log once the check passed
+    /// with its whole output; otherwise the journal records the failed check and finalising stops.
+    fn check_exact(&mut self, checkout: process::Temp, cancelled: &AtomicBool) -> Result<LogRef> {
         let result = host::run_argv(&checkout.0, &self.check, self.cargo.as_ref(), cancelled)?;
         drop(checkout);
         let log = self.journal.spill(&result.stdout, &result.stderr)?;
@@ -466,23 +716,19 @@ impl Managed {
                 "status":result.status.unwrap_or(1), "check":"default", "log":log}))?;
             return Err(format!("{reason}; see private check log {}", log.id).into());
         }
+        Ok(log)
+    }
+
+    /// The hand-in's evidence, in order: plate_ready, the finalise mutation's end and the session's termination.
+    fn hand_in(
+        &mut self,
+        assignment: &Assignment,
+        commit: &str,
+        log: &LogRef,
+        id: &str,
+        cancelled: &AtomicBool,
+    ) -> Result<()> {
         let hash = digest(&serde_json::to_vec(&self.check)?);
-        let events = authority.pass_path();
-        let orch = authority.root.join(ORCH);
-        for dir in [
-            authority.root.join(".scratch"),
-            orch.clone(),
-            orch.join("events"),
-        ] {
-            evidence::ensure_dir(&dir)?;
-        }
-        let assignment = &authority.assignment;
-        let pass = json!({"key": assignment.slice, "result":"pass", "holder":assignment.holder, "card":assignment.card,
-            "allocationId":assignment.allocation_id, "commit":commit, "check":hash, "fails":0, "status":0,
-            "log":{"sessionId":self.session_id, "id":log.id, "bytes":log.bytes}});
-        authority.current()?;
-        commit::verify_head(authority, &self.git, &commit, cancelled, true)?;
-        evidence::publish(&events, &pass, || active(cancelled))?;
         active(cancelled)?;
         self.journal.record(
             json!({"type":"plate_ready", "assignment":assignment, "commit":commit,
@@ -493,8 +739,7 @@ impl Managed {
             .record(json!({"type":"mutation-end", "id":id, "status":"completed"}))?;
         active(cancelled)?;
         self.journal
-            .record(json!({"type":"termination", "status":"completed"}))?;
-        Ok(commit)
+            .record(json!({"type":"termination", "status":"completed"}))
     }
 }
 
@@ -534,6 +779,72 @@ fn admit(request: &mut File, ack: &mut File, cancelled: &AtomicBool) -> Result<(
             return Err("jstack did not admit finalisation; approval or lease changed".into());
         }
     }
+}
+
+/// The assignment fields both launch versions carry, each in its approved shape.
+fn assigned(
+    slice: &str,
+    holder: &str,
+    card: &str,
+    model: &str,
+    allocation: &str,
+    head: &str,
+    check: &str,
+) -> bool {
+    let bytes = slice.as_bytes();
+    bytes.first().is_some_and(u8::is_ascii_alphanumeric)
+        && bytes
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(c))
+        && !holder.trim().is_empty()
+        && !card.trim().is_empty()
+        && !model.trim().is_empty()
+        && uuid_shape(allocation)
+        && oid(head)
+        && !check.trim().is_empty()
+        && check.len() <= 16 << 10
+        && !check.contains('\0')
+}
+
+/// The trusted install around this binary, outside `checkout`: its prefix and its Bun.
+fn installed(checkout: &Path) -> Result<(PathBuf, PathBuf)> {
+    let exe = std::env::current_exe()?.canonicalize()?;
+    let install = exe
+        .parent()
+        .filter(|bin| bin.file_name().is_some_and(|name| name == "bin"))
+        .and_then(Path::parent)
+        .ok_or("Chipolata is not installed")?;
+    if install.starts_with(checkout) {
+        return Err("Install trusted jstack tools outside the approved checkout".into());
+    }
+    trusted_path::directory_chain(install)?;
+    trusted_path::directory(&install.join("bin"))?;
+    trusted_path::file(&exe, FileKind::Executable)?;
+    let libexec = install.join("libexec");
+    trusted_path::directory(&libexec)?;
+    let bun = libexec.join("bun");
+    trusted_path::file(&bun, FileKind::Executable)?;
+    Ok((install.to_owned(), bun))
+}
+
+fn native_git(git: &Path, checkout: &Path) -> Result<PathBuf> {
+    let git = executable(git, checkout)?;
+    if git.file_name() != Some(std::ffi::OsStr::new("git")) || git == Path::new("/usr/bin/git") {
+        return Err("Use the native installed Git binary rather than the system launcher".into());
+    }
+    Ok(git)
+}
+
+/// The approved check: its TypeScript source, run by the installed Bun with no config, install or env file.
+fn check_argv(bun: &Path, source: String) -> Result<Vec<String>> {
+    Ok(vec![
+        bun.to_str().ok_or("Bun path is not UTF-8")?.to_owned(),
+        "--config=/dev/null".into(),
+        "--no-install".into(),
+        "--no-env-file".into(),
+        "-e".into(),
+        source,
+    ])
 }
 
 fn brief_fields(brief: &str) -> Result<(Vec<String>, Vec<String>)> {

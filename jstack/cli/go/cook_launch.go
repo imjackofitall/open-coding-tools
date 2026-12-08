@@ -1,0 +1,628 @@
+package main
+
+// open_cook's host call (specifications/jstack/architecture.md, "Allocations", steps 1 and 2): admission under the
+// cook slots lock, the launch record with its reservation and slot, then the station repository, the lease and the
+// cook's check, and the pane host's request to start jstack's launcher. Every host call that takes the cook slots lock
+// first settles the launches no live launcher carries, by their state, as "Allocations" sets out.
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+var cookHolder = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// How long a launch may sit admitted, prepared or unconfirmed before jstack undoes or stops it.
+const launchPatience = 2 * time.Minute
+
+func newAllocation() string {
+	var b [16]byte
+	rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	h := hex.EncodeToString(b[:])
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+}
+
+// A station's name: the slice's ID for a card's one implicit slice, else the card and the slice.
+func sliceKey(card, slice string) string {
+	if slice == card {
+		return card
+	}
+	return card + "." + slice
+}
+
+func stationPath(code initCheckout, key string) string { return filepath.Join(code.Root, ".stations", key) }
+
+func nowText() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+
+// Runs one of Chiperus's writes that the cook slots lock admits. A repeat of its operation ID answers the first
+// receipt, open while a live process carries it, or refused as a conflict or a fence. A new request is recorded,
+// exclusively, before any effect; admit then decides it, and after, when it is not nil, runs once its receipt is
+// durable, still under the lock.
+func chefSlotWrite(ctx context.Context, c chefCall, route string, input []byte, admit func(rec *opRecord) (json.RawMessage, func(), error)) (json.RawMessage, error) {
+	key, dir := c.key(c.op), opKitchenDir(c.code)
+	digest := opDigest(input)
+	unlock, err := cookSlotsLock(c.code)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if err := cookSettle(ctx, c.host, c.code); err != nil {
+		return nil, err
+	}
+	rec, err := opRead(dir, key)
+	if err != nil {
+		return nil, err
+	}
+	switch opReplay(rec, digest, c.now) {
+	case opAnswered:
+		return rec.Receipt, nil
+	case opOpen:
+		return chefReply(c.op, key, "open", map[string]any{}), nil
+	case opFenced:
+		return chefRefused(c.op, key, chefRefusal{"fenced", "A lookup fenced operation " + c.op + " before it arrived", "Decide afresh under a new operation ID."}), nil
+	case opConflict:
+		return chefRefused(c.op, key, chefRefusal{"conflict", "Operation " + c.op + " already ran with other input", "Use a new operation ID for a different request."}), nil
+	case opRecover:
+		// Stopped before its receipt: a launch record it wrote means it was admitted, and the settle above carries
+		// that launch on. With none, nothing happened.
+		if l := launchOfOperation(c.code, key); l != nil {
+			reply := chefReply(c.op, key, "accepted", map[string]any{"receipt": map[string]string{"allocation": l.Allocation, "station": l.Station, "holder": l.Holder}})
+			rec.Receipt, rec.Claim = reply, nil
+			return reply, opReplace(dir, *rec)
+		}
+		reply := chefRefused(c.op, key, chefRefusal{"interrupted", "The request stopped before it was admitted, and changed nothing", "Send it again under a new operation ID."})
+		rec.Receipt, rec.Outcome, rec.Claim = reply, reply, nil
+		return reply, opReplace(dir, *rec)
+	}
+	if err := chefGranted(ctx, c, c.actor); err != nil {
+		return nil, err
+	}
+	authority, _ := json.Marshal(c.actor)
+	rec = &opRecord{ID: key, Caller: "chiperus", Destination: c.kitchen(), Route: route, Request: input, Digest: digest, Authority: authority, Claim: opClaimNow(c.now)}
+	created, err := opCreate(dir, *rec)
+	if err != nil {
+		return nil, chefUnknown{err}
+	}
+	if !created {
+		return nil, chefUnknown{errors.New("operation " + key + " was created by another request meanwhile; repeat it")}
+	}
+	reply, after, err := admit(rec)
+	if r, ok := chefAsRefusal(err); ok {
+		reply, err = chefRefused(c.op, key, r), nil
+		rec.Outcome = reply
+	}
+	if err != nil {
+		return nil, chefUnknown{err}
+	}
+	var shape struct{ Status string }
+	if json.Unmarshal(reply, &shape) == nil && shape.Status == "done" {
+		rec.Outcome = reply
+	}
+	rec.Receipt, rec.Claim = reply, nil
+	if err := opReplace(dir, *rec); err != nil {
+		return nil, chefUnknown{err}
+	}
+	if after != nil {
+		after()
+	}
+	return reply, nil
+}
+
+// The launch an operation admitted, if any.
+func launchOfOperation(code initCheckout, key string) *launchRecord {
+	all, _ := launchAll(code)
+	for i := range all {
+		if all[i].Operation == key {
+			return &all[i]
+		}
+	}
+	return nil
+}
+
+// Writes the final outcome of the operation that began a launch.
+func launchOutcome(code initCheckout, l launchRecord, outcome string) {
+	dir := opKitchenDir(code)
+	rec, err := opRead(dir, l.Operation)
+	if err != nil || rec == nil || rec.Outcome != nil {
+		return
+	}
+	rec.Outcome, _ = json.Marshal(map[string]string{"launch": outcome, "allocation": l.Allocation, "reason": l.Reason})
+	opReplace(dir, *rec)
+}
+
+type openRequest struct {
+	Operation string `json:"operation"`
+	Card      string `json:"card"`
+	Version   string `json:"version"`
+	Slice     string `json:"slice"`
+	Title     string `json:"title"`
+	Brief     string `json:"brief"`
+	Check     string `json:"check"`
+	Holder    string `json:"holder"`
+}
+
+// open_cook: one writing cook through the one launch.
+func chefOpenCook(ctx context.Context, c chefCall, input []byte) (json.RawMessage, error) {
+	var req openRequest
+	if err := chefFields(input, &req, "operation", "card", "version", "slice", "title", "brief", "check", "holder"); err != nil {
+		return nil, err
+	}
+	if req.Operation != c.op || !chefCard.MatchString(req.Card) || !initStationName.MatchString(req.Slice) || !cookHolder.MatchString(req.Holder) || strings.TrimSpace(req.Brief) == "" {
+		return nil, chefRefusal{"bad-request", "open_cook names its operation as the envelope does, a card, a slice, a holder name and a brief", "Send the card and slice as read_board gives them."}
+	}
+	return chefSlotWrite(ctx, c, "open_cook", input, func(rec *opRecord) (json.RawMessage, func(), error) {
+		l, err := launchAdmit(ctx, c, rec.ID, req, "")
+		if err != nil {
+			return nil, nil, err
+		}
+		reply := chefReply(c.op, rec.ID, "accepted", map[string]any{"receipt": map[string]string{"allocation": l.Allocation, "station": l.Station, "holder": l.Holder}})
+		return reply, func() { launchPrepare(ctx, c.host, c.code, c.binding, l) }, nil
+	})
+}
+
+// Step 1, under the cook slots lock: the signer, grant and binding (checked by the caller), the switch, the limit, the
+// card's admission at the version named, the check, and the slice's reservation. It writes the reservation and the
+// launch record, and appends launch started. resumeOf names the allocation a resume carries on from.
+func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, resumeOf string) (launchRecord, error) {
+	report, err := chefReadReport(ctx, c)
+	if err != nil {
+		return launchRecord{}, err
+	}
+	if len(report.Problems) > 0 {
+		return launchRecord{}, report.Problems[0]
+	}
+	if s, _, err := switchRead(c.code); err != nil {
+		return launchRecord{}, err
+	} else if s.State != "on" {
+		return launchRecord{}, chefRefusal{"kitchen-off", "The kitchen is off, so no cook is admitted", "Ask the chef to switch the kitchen on."}
+	}
+	all, err := launchAll(c.code)
+	if err != nil {
+		return launchRecord{}, err
+	}
+	live := 0
+	for _, l := range all {
+		if l.live() {
+			live++
+		}
+	}
+	if live >= *report.CookLimit {
+		return launchRecord{}, chefRefusal{"cook-limit", fmt.Sprintf("The kitchen runs %d cooks, its limit", live), "Wait for a cook to stop."}
+	}
+	dest, err := chefPlans(ctx, c)
+	if err != nil {
+		return launchRecord{}, err
+	}
+	tip, err := chefTip(ctx, dest)
+	if err != nil {
+		return launchRecord{}, err
+	}
+	cards, err := boardCards(ctx, c.host, dest.Plans, c.binding.Binding.Namespace, tip)
+	if err != nil {
+		return launchRecord{}, err
+	}
+	i := slices.IndexFunc(cards, func(x boardCard) bool { return x.ID == req.Card })
+	if i < 0 {
+		return launchRecord{}, chefRefusal{"no-card", req.Card + " is not a card in this kitchen's plans", "Read the board again."}
+	}
+	card := cards[i]
+	if card.Version != req.Version {
+		return launchRecord{}, chefRefusal{"conflict", fmt.Sprintf("%s changed: you read version %s and it is now %s", card.ID, req.Version, card.Version), "Read the board again."}
+	}
+	basis := admissionBasisRead(ctx, c, cards)
+	if resumeOf != "" && card.Lane == "doing" {
+		// A resume carries on its own admission.
+		basis.admitted[card.ID] = admission{ExecutiveChef: basis.chef}
+	}
+	if why := basis.reasons(card, req.Slice); len(why) > 0 {
+		return launchRecord{}, chefRefusal{"not-admissible", req.Card + " cannot be admitted: " + strings.Join(why, "; "), "Fix what each reason names, then read the board again."}
+	}
+	if !slices.ContainsFunc(card.Checks, func(ch boardCheck) bool { return ch.ID == req.Check && (ch.Slice == req.Slice || ch.Slice == "") }) {
+		return launchRecord{}, chefRefusal{"bad-check", req.Check + " is not a check on " + req.Card + " for slice " + req.Slice, "Name a check the card holds for that slice."}
+	}
+	entry, ok := basis.checks.Valid[req.Check]
+	if !ok || len(entry.Run) == 0 {
+		return launchRecord{}, chefRefusal{"bad-check", "Check list entry " + req.Check + " is not a command check: " + basis.checks.Invalid[req.Check], "Name an entry with run."}
+	}
+	key := sliceKey(req.Card, req.Slice)
+	res, err := reservationsRead(c.code)
+	if err != nil {
+		return launchRecord{}, err
+	}
+	if other, held := res.holder(key, card.OwnedPaths); other != "" {
+		return launchRecord{}, chefRefusal{"reserved", "Card " + held.Card + " slice " + other + " holds a path " + req.Card + " owns", "Wait for " + held.Card + " to land or be archived."}
+	}
+	for _, l := range all {
+		if l.live() && sliceKey(l.Card, l.Slice) == key {
+			return launchRecord{}, chefRefusal{"busy", "Slice " + key + " already has a cook launching or running", "Park it first."}
+		}
+	}
+	if st, found, _ := stationRead(c.code, key); found && resumeOf == "" && st.State != "" {
+		return launchRecord{}, chefRefusal{"station-exists", "Slice " + key + " already has a station, " + st.State, "Resume it with resume_cook."}
+	}
+	brief, err := launchBrief(req.Brief, card.OwnedPaths, entry.Inputs)
+	if err != nil {
+		return launchRecord{}, err
+	}
+	base, err := initLandingRefRead(ctx, c.code, "rev-parse", "--verify", "-q", c.binding.Binding.IntegrationRef+"^{commit}")
+	if err != nil {
+		return launchRecord{}, err
+	}
+	model := ""
+	if report.CookModel != nil {
+		model = *report.CookModel
+	}
+	l := launchRecord{Allocation: newAllocation(), Operation: op, Kitchen: c.kitchen(), Card: req.Card, Version: req.Version, Slice: req.Slice,
+		Holder: req.Holder, Station: stationPath(c.code, key), Base: strings.TrimSpace(base), Brief: brief, Paths: card.OwnedPaths, Actor: c.actor,
+		Model: model, ResumeOf: resumeOf, Check: launchCheck{ID: entry.ID, Run: entry.Run, Proves: entry.Proves, Report: entry.Report,
+			Inputs: entry.Inputs, Source: checkSource(entry), Revision: c.binding.Managed.CheckRevision}}
+	if len(l.Check.Inputs) == 0 {
+		l.Check.Inputs = []string{"."}
+	}
+	if resumeOf != "" {
+		st, _, _ := stationRead(c.code, key)
+		l.Base = st.Base
+	}
+	res.Slices[key] = reservation{req.Card, card.OwnedPaths, l.Allocation}
+	if err := recordCommit(c.code, op, 0, reservationsFile(c.code), res); err != nil {
+		return launchRecord{}, err
+	}
+	if card.Lane == "ready" {
+		a := admission{card.ID, card.Version, sliceIDs(card), card.OwnedPaths, checkIDs(card), basis.approval, basis.chef}
+		if err := recordCommit(c.code, op, 0, admissionFile(c.code, card.ID), a); err != nil {
+			return launchRecord{}, err
+		}
+	}
+	return l, launchMove(c.code, &l, "admitted", 1, event{Kind: "launch", Subject: l.Allocation, Outcome: "started", Record: "launches/" + l.Allocation})
+}
+
+func sliceIDs(card boardCard) []string {
+	var ids []string
+	for _, s := range card.Slices {
+		ids = append(ids, s.ID)
+	}
+	return ids
+}
+
+func checkIDs(card boardCard) []string {
+	var ids []string
+	for _, ch := range card.Checks {
+		ids = append(ids, ch.ID)
+	}
+	return ids
+}
+
+// The brief jstack writes into the station: Chiperus's words, then the card's owned paths and the check's inputs. A
+// brief that already declares other ones is refused.
+func launchBrief(words string, owns, inputs []string) (string, error) {
+	if len(inputs) == 0 {
+		inputs = []string{"."}
+	}
+	lines := map[string]string{"Owns:": strings.Join(owns, ", "), "Check inputs:": strings.Join(inputs, ", ")}
+	for _, line := range strings.Split(words, "\n") {
+		t := strings.TrimSpace(line)
+		for label, want := range lines {
+			if v, ok := strings.CutPrefix(t, label); ok && strings.TrimSpace(v) != want {
+				return "", chefRefusal{"bad-brief", "The brief declares " + label + " " + strings.TrimSpace(v) + ", not the card's " + want, "Leave the Owns and Check inputs lines to jstack."}
+			}
+		}
+	}
+	return strings.TrimRight(words, "\n") + "\n\nOwns: " + lines["Owns:"] + "\nCheck inputs: " + lines["Check inputs:"] + "\n", nil
+}
+
+// The cook's self-contained TypeScript check, built from its check list entry. It runs the entry's run and, with
+// proves, passes only when the fresh JUnit report holds exactly one passing, unskipped test of that exact name. A
+// command that cannot start exits 125, which the launcher records as blocked.
+func checkSource(e checkEntry) string {
+	run, _ := json.Marshal(e.Run)
+	proves, _ := json.Marshal(e.Proves)
+	report, _ := json.Marshal(e.Report)
+	return `const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const run = ` + string(run) + `, proves = ` + string(proves) + `, report = ` + string(report) + `;
+if (report) fs.rmSync(report, { force: true });
+const r = spawnSync(run[0], run.slice(1), { stdio: "inherit" });
+if (r.error) { console.error("jstack check: could not run " + run[0] + ": " + r.error.message); process.exit(125); }
+if (r.status !== 0) process.exit(r.status ?? 1);
+if (proves) {
+  let xml = "";
+  try { xml = fs.readFileSync(report, "utf8"); } catch { console.error("jstack check: no report at " + report); process.exit(1); }
+  const unescape = (s) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const named = [...xml.matchAll(/<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g)].filter((m) => unescape((/\bname="([^"]*)"/.exec(m[1]) || [])[1] || "") === proves);
+  if (named.length !== 1) { console.error("jstack check: the report holds " + named.length + " tests named " + proves); process.exit(1); }
+  if (/<(failure|error|skipped)\b/.test(named[0][3] || "")) { console.error("jstack check: " + proves + " did not pass"); process.exit(1); }
+}
+process.exit(0);
+`
+}
+
+// Step 2: the station repository and its lease, the trust boundary checks, then the pane host's request to start the
+// launcher. A failure runs the compensations in reverse and ends the launch undone.
+func launchPrepare(ctx context.Context, host initHost, code initCheckout, b *bindingFile, l launchRecord) {
+	key := sliceKey(l.Card, l.Slice)
+	fail := func(why string) { launchUndo(ctx, code, &l, why) }
+	made, err := stationMake(ctx, code, l, b.Binding.IntegrationRef)
+	l.Made = made
+	if err != nil {
+		fail("the station could not be prepared: " + err.Error())
+		return
+	}
+	st, _, _ := stationRead(code, key)
+	st.Slice, st.Card, st.Path, st.Base, st.Branch = key, l.Card, l.Station, l.Base, "refs/heads/slice/"+key
+	st.Holder, st.Allocation, st.Since, st.Heartbeat, st.State, st.Reason = l.Holder, l.Allocation, nowText(), "", "live", ""
+	st.History = append(st.History, l.Holder)
+	if err := recordCommit(code, l.Operation, 2, stationFile(code, key), st); err != nil {
+		fail(err.Error())
+		return
+	}
+	if err := stationBoundary(ctx, l.Station); err != nil {
+		fail(err.Error())
+		return
+	}
+	if err := launchMove(code, &l, "prepared", 2); err != nil {
+		fail(err.Error())
+		return
+	}
+	shim := filepath.Join(host.Home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh")
+	command := shellQuote(host.Executable) + " __launch-cook " + shellQuote(code.Root) + " " + l.Allocation
+	cmd := exec.CommandContext(ctx, "/bin/sh", shim, "open-terminal", "--cmd="+command, "--cwd="+l.Station, "--request-id="+l.Allocation, "--run-now")
+	cmd.Env = []string{"HOME=" + host.Home, "PATH=/usr/bin:/bin", "LC_ALL=C"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		fail(fmt.Sprintf("the pane host could not open the cook's pane: %v %s", err, strings.TrimSpace(string(out))))
+	}
+}
+
+// The station git, run in the station repository with a fixed environment.
+func stationGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "/usr/bin/git", append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C", dir}, args...)...)
+	cmd.Env = []string{"LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "HOME=/nonexistent"}
+	return cmd
+}
+
+func stationRun(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := stationGit(ctx, dir, args...).Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		err = fmt.Errorf("git %s: %s", args[0], strings.TrimSpace(string(exit.Stderr)))
+	}
+	return strings.TrimSpace(string(out)), err
+}
+
+// Makes the slice's standalone station repository at its base, or reuses the one a resume carries on: no linked
+// worktree, no remote, no alternates, its one ref the slice branch, and only the base commit with its tree and blobs,
+// recorded as a shallow boundary. It answers whether this launch made it.
+func stationMake(ctx context.Context, code initCheckout, l launchRecord, integration string) (bool, error) {
+	key := sliceKey(l.Card, l.Slice)
+	if _, err := os.Stat(filepath.Join(l.Station, ".git")); err == nil {
+		head, err := stationRun(ctx, l.Station, "symbolic-ref", "HEAD")
+		if err != nil || head != "refs/heads/slice/"+key {
+			return false, errors.New("the existing station is not on its slice branch")
+		}
+		return false, nil
+	}
+	if err := stationExclude(code); err != nil {
+		return false, err
+	}
+	if err := os.MkdirAll(l.Station, 0700); err != nil {
+		return false, err
+	}
+	branch := "refs/heads/slice/" + key
+	steps := [][]string{
+		{"init", "-q", "--template=", "--initial-branch=slice/" + key},
+		{"fetch", "-q", "--no-tags", "--no-recurse-submodules", "--update-head-ok", "--depth=1", "file://" + code.Common, integration + ":" + branch},
+		{"reset", "-q", "--hard", branch},
+	}
+	for _, args := range steps {
+		if _, err := stationRun(ctx, l.Station, args...); err != nil {
+			return true, err
+		}
+	}
+	os.Remove(filepath.Join(l.Station, ".git", "FETCH_HEAD"))
+	head, err := stationRun(ctx, l.Station, "rev-parse", "HEAD")
+	if err != nil || head != l.Base {
+		return true, fmt.Errorf("the integration ref moved from %s while the station was made", l.Base)
+	}
+	return true, nil
+}
+
+// .stations/ is the kitchen's, never tracked.
+func stationExclude(code initCheckout) error {
+	file := filepath.Join(code.Common, "info", "exclude")
+	data, _ := os.ReadFile(file)
+	if slices.Contains(strings.Split(string(data), "\n"), "/.stations/") {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString("/.stations/\n")
+	return errors.Join(err, f.Close())
+}
+
+// The trust boundary a station repository must meet before a cook sees any object: standalone, with no remote,
+// alternates or included configuration, and no tree holding a .plans/ path.
+func stationBoundary(ctx context.Context, station string) error {
+	gitDir := filepath.Join(station, ".git")
+	if info, err := os.Lstat(gitDir); err != nil || !info.IsDir() {
+		return errors.New("the station is not a standalone repository")
+	}
+	if _, err := os.Stat(filepath.Join(gitDir, "objects", "info", "alternates")); err == nil {
+		return errors.New("the station has alternates")
+	}
+	if remotes, _ := stationRun(ctx, station, "remote"); remotes != "" {
+		return errors.New("the station has a remote")
+	}
+	if refs, _ := stationRun(ctx, station, "for-each-ref", "--format=%(refname)"); strings.Count(refs, "\n") > 0 || !strings.HasPrefix(refs, "refs/heads/slice/") {
+		return errors.New("the station holds refs besides its slice branch: " + refs)
+	}
+	commits, err := stationRun(ctx, station, "rev-list", "--all")
+	if err != nil {
+		return err
+	}
+	for _, commit := range strings.Fields(commits) {
+		names, err := stationRun(ctx, station, "ls-tree", "-r", "-t", "--name-only", commit)
+		if err != nil {
+			return err
+		}
+		for _, name := range strings.Split(names, "\n") {
+			if name == ".plans" || strings.HasPrefix(name, ".plans/") {
+				return errors.New("commit " + commit + " holds a .plans/ tree, which no station may expose")
+			}
+		}
+	}
+	return nil
+}
+
+// Runs the compensations of a launch that failed before it was spawned, in reverse, each only while its precondition
+// holds, then records it undone with a final launch failed.
+func launchUndo(ctx context.Context, code initCheckout, l *launchRecord, why string) {
+	key := sliceKey(l.Card, l.Slice)
+	if st, found, _ := stationRead(code, key); found && st.Allocation == l.Allocation {
+		clean := false
+		if l.Made {
+			head, _ := stationRun(ctx, l.Station, "rev-parse", "HEAD")
+			status, err := stationRun(ctx, l.Station, "status", "--porcelain")
+			clean = err == nil && head == l.Base && status == ""
+		}
+		if clean || (l.Made && !stationExists(l.Station)) {
+			os.RemoveAll(l.Station)
+			chefWriteFile(stationFile(code, key), nil)
+		} else {
+			st.Holder, st.Allocation, st.State = "", "", "released"
+			recordCommit(code, l.Operation, 0, stationFile(code, key), st)
+		}
+	}
+	if l.ResumeOf == "" {
+		if res, err := reservationsRead(code); err == nil && res.Slices[key].Allocation == l.Allocation {
+			delete(res.Slices, key)
+			recordCommit(code, l.Operation, 0, reservationsFile(code), res)
+		}
+	}
+	l.Reason = why
+	launchMove(code, l, "undone", 9, event{Kind: "launch", Subject: l.Allocation, Outcome: "failed", Record: "launches/" + l.Allocation, Final: true})
+	launchOutcome(code, *l, "failed")
+}
+
+func stationExists(station string) bool {
+	_, err := os.Stat(filepath.Join(station, ".git"))
+	return err == nil
+}
+
+// The boot session, so a restart proves every process of an earlier boot gone.
+func bootSession() string {
+	s, _ := syscall.Sysctl("kern.bootsessionuuid")
+	return s
+}
+
+// A process's start time, which tells a reused process ID apart.
+func procStart(pid int) string {
+	out, _ := exec.Command("/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid)).Output()
+	return strings.TrimSpace(string(out))
+}
+
+// Whether a launch's group is proved gone: another boot, or no live process in it.
+func groupGone(id *launchIdentity) bool {
+	if id == nil || id.PGID <= 1 {
+		return true
+	}
+	if id.Boot != bootSession() {
+		return true
+	}
+	return errors.Is(syscall.Kill(-id.PGID, 0), syscall.ESRCH)
+}
+
+// Whether the launcher that carries a launch still runs.
+func launcherAlive(id *launchIdentity) bool {
+	return id != nil && id.Boot == bootSession() && syscall.Kill(id.LauncherPID, 0) == nil && procStart(id.LauncherPID) == id.LauncherStart
+}
+
+// Settles every launch no live launcher carries, by its state, as "Allocations" sets out. The caller holds the cook
+// slots lock.
+func cookSettle(ctx context.Context, host initHost, code initCheckout) error {
+	all, err := launchAll(code)
+	if err != nil {
+		return err
+	}
+	for i := range all {
+		l := &all[i]
+		if !l.live() || launcherAlive(l.Identity) {
+			continue
+		}
+		since, _ := time.Parse(time.RFC3339Nano, l.History[len(l.History)-1].At)
+		old := time.Since(since) > launchPatience
+		switch l.State {
+		case "admitted", "prepared":
+			if old {
+				launchUndo(ctx, code, l, "no launcher started within two minutes")
+			}
+			continue
+		case "spawned", "started":
+			if l.Identity == nil {
+				launchUndo(ctx, code, l, "the launcher stopped before it recorded the process identity")
+				continue
+			}
+			if committed := launchCardCommitted(ctx, code, *l); committed {
+				launchMove(code, l, "confirmed", 6, event{Kind: "launch", Subject: l.Allocation, Outcome: "confirmed", Record: "launches/" + l.Allocation, Final: true})
+				launchOutcome(code, *l, "confirmed")
+			} else if !groupGone(l.Identity) {
+				if old {
+					syscall.Kill(-l.Identity.PGID, syscall.SIGKILL)
+				}
+				continue
+			}
+		}
+		if groupGone(l.Identity) {
+			launchStopped(ctx, host, code, l)
+		}
+	}
+	return nil
+}
+
+// Whether the plans branch holds the commit that took the card for this launch.
+func launchCardCommitted(ctx context.Context, code initCheckout, l launchRecord) bool {
+	b, err := bindingRead(code)
+	if err != nil || b == nil {
+		return false
+	}
+	plans, err := initIdentity(b.Binding.PlansRoot)
+	if err != nil {
+		return false
+	}
+	found, _ := plansFindCommit(ctx, plans, b.Binding.PlansBranch, l.Operation, 5)
+	return found != ""
+}
+
+// Records a launch whose group is proved gone as stopped, with launch stopped once it was confirmed and launch failed
+// otherwise, then reconciles its station and gives back the slot. The stop is jstack's own operation.
+func launchStopped(ctx context.Context, host initHost, code initCheckout, l *launchRecord) {
+	outcome := "failed"
+	if slices.ContainsFunc(l.History, func(s launchStep) bool { return s.State == "confirmed" }) {
+		outcome = "stopped"
+	}
+	stop := operationKey(l.Kitchen, "jstack", "stop-"+l.Allocation)
+	l.State = "stopped"
+	l.History = append(l.History, launchStep{"stopped", nowText()})
+	recordCommit(code, stop, 1, launchFile(code, l.Allocation), l, event{Kind: "launch", Subject: l.Allocation, Outcome: outcome, Record: "launches/" + l.Allocation, Final: true})
+	if outcome == "failed" {
+		launchOutcome(code, *l, "failed")
+	}
+	stationReconcile(ctx, host, code, *l, stop)
+}
