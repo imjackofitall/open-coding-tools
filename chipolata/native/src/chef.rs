@@ -28,6 +28,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::AtomicBool,
+    time::Duration,
 };
 
 use ring::{rand::SecureRandom, signature::Ed25519KeyPair, signature::KeyPair};
@@ -48,6 +49,10 @@ const ROOT_NEXT: &str = "Open a pane at the root of the kitchen's main checkout,
 const SOMETHING_ELSE: &str = "Something else";
 /// The owner's installed jstack, under their account folder.
 const INSTALLED: &str = "Library/Application Support/jstack/bin/jstack";
+/// How many times Chiperus asks for a result row jstack answers `open`, and the first pause between asks, doubled
+/// each time: jstack is still admitting the write, which seldom takes long.
+const OPEN_ASKS: u32 = 5;
+const OPEN_PAUSE: Duration = Duration::from_millis(50);
 /// A report's sections, in the order the chef reads them (specifications/chiperus/display.md, "A report").
 pub const REPORT: [&str; 4] = ["Pictures", "Landed", "Unverified", "Waits on you"];
 /// jstack's refusals that mean this key is not the one the current actor grant names: try the next stored key.
@@ -984,9 +989,9 @@ impl Session {
     }
 
     /// Writes a planned row's result row under a derived request ID, and answers whether the row is closed. done
-    /// closes it. open means jstack is still carrying the write: the row stays open and the next wake asks again. A
-    /// conflict means another request already wrote a result row for the operation, or this request ID ran with
-    /// other words; the row counts as closed only once the trail shows its result row.
+    /// closes it. open means jstack is still carrying the write, so the row is not closed yet. A conflict means another
+    /// request already wrote a result row for the operation, or this request ID ran with other words; the row counts
+    /// as closed only once the trail shows its result row.
     fn close(&mut self, row: &Value, request: &str, result: &str, evidence: &str) -> Result<bool> {
         let reply = self.kitchen.jstack.call(
             "trail_append",
@@ -1105,11 +1110,31 @@ impl Session {
             let kind = event["kind"].as_str().unwrap_or_default();
             let result = format!("{kind}: {}", event["outcome"].as_str().unwrap_or_default());
             let evidence = format!("final event of {operation}, step {step}, {kind}");
-            if self.close(&row, &request, &result, &evidence)? {
-                wrote = true;
-                self.open
-                    .retain(|open| open["operation"] != row["operation"]);
+            // Requirement: CHEFPLACE-1 Chiperus's saved place never passes the final event of a row still open
+            // An `open` answer to a row's close on its final event SHALL be asked again, a bounded number of times,
+            // before the place is saved past that event. While jstack still answers open, the read MUST stop with
+            // the place before the event, so the next wake or start asks again with the same request.
+            // Scenario: WHEN jstack answers open to the close and done to the repeat THEN the place passes the event
+            // only after the done; WHEN it stays open THEN the read stops and the place stays before the event.
+            // Relied on: CHEFPLACE-1 an_open_close_is_asked_again_and_the_place_stays_before_its_final_event_until_done
+            let mut asks = 1;
+            while !self.close(&row, &request, &result, &evidence)? {
+                if asks == OPEN_ASKS {
+                    let operation = row["operation"].as_str().unwrap_or_default();
+                    return Err(Box::new(Refused::new(
+                        "close-open",
+                        format!(
+                            "jstack is still writing the result row for {operation}, so Chiperus kept its place before that operation's final event"
+                        ),
+                        "Chiperus asks again from the same place on its next wake or start, and jstack answers with the same result row.",
+                    )));
+                }
+                std::thread::sleep(OPEN_PAUSE * (1 << (asks - 1)));
+                asks += 1;
             }
+            wrote = true;
+            self.open
+                .retain(|open| open["operation"] != row["operation"]);
         }
         Ok(wrote)
     }
@@ -1347,9 +1372,9 @@ mod tests {
     /// A stand-in for the owner's installed jstack, at its installed path: it logs each route, its root argument and
     /// its environment, and answers as the broker does. It accepts only requests the key named in $HOME/granted
     /// signed, over the frozen envelope, as this test binary's verify_request checks them, and refuses every key with
-    /// no-actor-grant while $HOME/no-grant exists. Its trail, lookups and log come from files the test writes. These
-    /// tests are about what Chipolata sends and how it acts on the answer; the broker's own tests
-    /// (jstack/cli/chef.test.ts) cover the routes.
+    /// no-actor-grant while $HOME/no-grant exists. Its trail, lookups and log come from files the test writes; a
+    /// trail write answers $HOME/append-once once, then $HOME/append. These tests are about what Chipolata sends and
+    /// how it acts on the answer; the broker's own tests (jstack/cli/chef.test.ts) cover the routes.
     const BROKER: &str = r#"#!/bin/sh
 input=$(cat)
 printf '%s %s\n' "$2" "$input" >> "$HOME/routes.log"
@@ -1376,6 +1401,7 @@ trail_append) case "$input" in
   *OTHER-9*) refuse outside-grant "OTHER-9 is not a card in this kitchen" ;;
   *STOPPED-1*) echo '{"status":"failed","code":"outcome-unknown","reason":"The plans commit stopped","next":"Repeat the call with the same request ID."}'; exit 2 ;;
   esac
+  if [ -f "$HOME/append-once" ]; then cat "$HOME/append-once"; rm "$HOME/append-once"; exit 0; fi
   if [ -f "$HOME/append" ]; then
     reply=$(cat "$HOME/append"); echo "$reply"
     case "$reply" in *'"refused"'*) exit 3 ;; esac
@@ -1932,6 +1958,48 @@ esac
         fs::write(home.join("trail.json"), json!([result]).to_string()).unwrap();
         let session = start().unwrap();
         assert!(session.open.is_empty());
+    }
+
+    /// An `open` answer to a row's close on its final event is asked again before the place is saved, so the saved
+    /// place never passes the final event of a row whose result row jstack is still writing.
+    #[test]
+    fn an_open_close_is_asked_again_and_the_place_stays_before_its_final_event_until_done() {
+        let (dir, root, home) = kitchen();
+        let store = granted(&dir.0, &root, &home);
+        let row = json!({"request":"p-op-1","operation":"op-1","phase":"planned","card":"PIL-1","decision":"open one cook","why":"w","evidence":"e","result":"","commit":"c"});
+        fs::write(home.join("unfinished.json"), json!([row]).to_string()).unwrap();
+        fs::write(home.join("lookup.json"), json!({"state":"accepted","id":"pilot.0123456789abcdef/chiperus/op-1","receipt":{},"outcome":null,"fenced":false}).to_string()).unwrap();
+        let last = json!({"seq":1,"epoch":"e1","time":"t","operation":"pilot.0123456789abcdef/chiperus/op-1","kind":"card","subject":"PIL-1","outcome":"changed","record":"","step":1,"closes":"","final":true});
+        fs::write(home.join("events-e1.json"), json!([last]).to_string()).unwrap();
+        let start = || Session::open(open(root.clone(), &home, &store).unwrap(), &home);
+        let open_answer = r#"{"operation":"c","id":"x","status":"open"}"#;
+
+        // jstack stays open: Chiperus asks a bounded number of times, then stops with its place before the event.
+        fs::write(home.join("append"), open_answer).unwrap();
+        let stopped = start()
+            .err()
+            .expect("a close that stays open stops the read");
+        assert_eq!(stopped.downcast::<Refused>().unwrap().code, "close-open");
+        let asks = sent(&home, "trail_append");
+        assert_eq!(asks.len(), OPEN_ASKS as usize);
+        assert!(asks.iter().all(|ask| ask == &asks[0]), "{asks:?}");
+        assert_eq!(Journal::chef_place(&home, &root).unwrap(), None);
+
+        // The first close answers open and the repeat done: only then does the place pass the event.
+        fs::remove_file(home.join("append")).unwrap();
+        fs::write(home.join("append-once"), open_answer).unwrap();
+        let session = start().unwrap();
+        let closes = sent(&home, "trail_append");
+        assert_eq!(closes.len(), asks.len() + 2);
+        assert!(closes.iter().all(|close| close == &asks[0]));
+        assert!(session.open.is_empty());
+        assert_eq!(
+            session.place(),
+            &Place {
+                epoch: "e1".into(),
+                seq: 1
+            }
+        );
     }
 
     #[test]
