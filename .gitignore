@@ -25,8 +25,6 @@ node_modules
 # nodeterm canvas state
 .nodeterm/
 
-# LLM
-.agents/
 __pycache__/
 # Card locks, held for a moment while a card is written
 *.md.lock
@@ -42,4 +40,5 @@ HANDOVER-diagrams.md
 skills/
 !/jstack/skills/
 !/chipolata/skills/
+!/.agents/skills/
 .stations/
