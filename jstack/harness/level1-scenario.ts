@@ -33,7 +33,15 @@ const inst = path.join(home, "Library/Application Support/jstack");
 const bin = path.join(inst, "bin");
 const launcher = path.join(bin, "fixture-jstack");
 const keychain = path.join(S, "keychain");
-const chipolata = path.join(repo, "chipolata/native/target/debug/chipolata");
+// Chipolata as it is installed, in a prefix of its own: its Codex is the one in ../libexec, so the scenario's Codex is a
+// scripted model server (below). The model is the only stand-in; Chipolata, jstack and their records are real.
+const chip = path.join(S, "chip");
+const chipolata = path.join(chip, "bin/chipolata");
+fs.mkdirSync(path.join(chip, "bin"), { recursive: true, mode: 0o700 });
+fs.mkdirSync(path.join(chip, "libexec"), { mode: 0o700 });
+fs.chmodSync(chip, 0o700);
+fs.copyFileSync(path.join(repo, "chipolata/native/target/debug/chipolata"), chipolata);
+fs.chmodSync(chipolata, 0o700);
 fs.mkdirSync(bin, { recursive: true, mode: 0o700 });
 fs.chmodSync(inst, 0o700);
 fs.mkdirSync(path.join(inst, "grants"), { mode: 0o700 });
@@ -204,24 +212,21 @@ note("read_trail unfinished shows the planned row", read.exit === 0 && read.json
 const events = route("read_events", { epoch: "", after: 0, limit: 100 });
 note("read_events answers an epoch", events.exit === 0 && typeof events.json.result?.epoch === "string", events.raw);
 
-// --- What a stop leaves for Chiperus's restart, made as Chipolata makes its requests:
-//  smoke-op1  planned, its request never sent (above);
-//  ans-1      planned, and jstack answered the operation (a row under request ans-1), then Chiperus was killed before
-//             its result row;
-//  held-1     planned, and jstack accepted it and is still carrying it, so it stays open for its final event.
-note("planned row for an operation jstack then answers", route("trail_append", row("r-ans", "ans-1")).json.status === "done");
-const answered = route("trail_append", { ...row("ans-1", "about-PIL-1", "noted in the kitchen's trail"), card: "" });
-note("jstack answers the operation, and Chiperus is killed before its result row", answered.json.status === "done", answered.raw);
-note("planned row for an operation jstack accepted", route("trail_append", row("r-held", "held-1")).json.status === "done");
+// --- What a stop leaves for Chiperus's restart, besides smoke-op1, planned with its request never sent (above):
+// held-1, held-2 and held-3 are planned, and jstack accepted each and is still carrying it, so each stays open until
+// its final event.
+for (const op of ["held-1", "held-2", "held-3"])
+  note(`planned row for ${op}, an operation jstack accepted`, route("trail_append", row(`r-${op}`, op)).json.status === "done");
 const operations = path.join(code, ".git/jstack/operations");
 const recordFile = (op: string) => path.join(operations, `${createHash("sha256").update(`${kitchenId}/chiperus/${op}`).digest("hex")}.json`);
-// Level 1 has no route that answers accepted, so the fixture records one, as jstack would.
-fs.writeFileSync(recordFile("held-1"), JSON.stringify({ id: `${kitchenId}/chiperus/held-1`, caller: "chiperus", destination: kitchenId, route: "trail_append",
-  request: {}, digest: "0".repeat(64), receipt: { status: "accepted" } }));
-const ansRecord = fs.readFileSync(recordFile("ans-1"), "utf8");
+// Level 1 has no route that answers accepted, so the fixture records each one, as jstack would.
+for (const op of ["held-1", "held-2", "held-3"])
+  fs.writeFileSync(recordFile(op), JSON.stringify({ id: `${kitchenId}/chiperus/${op}`, caller: "chiperus", destination: kitchenId, route: "trail_append",
+    request: {}, digest: "0".repeat(64), receipt: { status: "accepted" } }));
 
 // --- Chiperus on real processes, each one this script's own child. With no terminal it opens its session, sorts out
 // what a stop left and reads the log, then exits 2 at the terminal check: a checkpoint, with no timer and no pkill.
+// Every crash is Chiperus reaching a point CHIPOLATA_CRASH_AT names and sending itself SIGKILL there.
 const chiperus = (extra: Record<string, string> = {}) => spawnSync(chipolata, ["--executive-chef"], { cwd: code, env: { ...chiperusEnv, ...extra }, encoding: "utf8", timeout: 120_000 });
 const checkpoint = (r: ReturnType<typeof spawnSync>) => r.status === 2 && /interactive colour terminal/.test(String(r.stderr));
 const sessionsDir = path.join(home, ".chipolata-sessions");
@@ -234,7 +239,7 @@ const place = (): Place | undefined => {
   return last && { epoch: last.epoch, last: last.last };
 };
 const epoch = () => fs.readFileSync(path.join(code, ".git/jstack/events/epoch"), "utf8").replaceAll('"', "").trim();
-const lastSeq = () => route("read_events", { epoch: epoch(), after: 0, limit: 500 }).json.result?.next as number;
+const lastSeq = () => route("read_events", { epoch: epoch(), after: 0, limit: 100 }).json.result?.next as number;
 const rowsAt = (card: string, unfinished = false) => {
   const rows: any[] = [];
   for (let after = ""; ; ) {
@@ -245,69 +250,142 @@ const rowsAt = (card: string, unfinished = false) => {
   }
 };
 const resultRows = (op: string) => rowsAt("").filter((x) => x.operation === op && x.phase === "result");
+// What reached the broker, as the fixture broker records each chef call: this script's own calls and Chiperus's.
+type Call = { route: string; operation: string; request: any; exit: number };
+const calls = (): Call[] => fs.readFileSync(path.join(inst, "chef-calls.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const closesOf = (list: Call[], op: string) => list.filter((c) => c.route === "trail_append" && c.request?.operation === op && c.request?.phase === "result");
 
-// The pane, once: a terminal from expect, this script's own child, which prints the Chipolata process it started.
-// Ready is the drawn screen naming the kitchen off; the script then refuses a second instance and stops the first by
-// its PID. The pane draws its words between escape sequences, so the script reads them with the escapes taken out.
-const expectScript = `set timeout 120; spawn -noecho ${chipolata} --executive-chef; stty rows 40 columns 120 < $spawn_out(slave,name)
+// --- The model: a scripted Codex app server, as Chipolata's own provider tests script it. On the chef's prompt it
+// asks for a planned row for ans-2, then for operation ans-2 itself. Chiperus is killed by its own crash point after
+// jstack answers ans-2 and before anything else, so before its result row.
+const toolCall = (id: string, args: object) => `${JSON.stringify({ id, method: "item/tool/call", params: { threadId: "thread-1", turnId: "turn-1", callId: id, namespace: null, tool: "trail_append", arguments: args } })}\n`;
+fs.writeFileSync(path.join(chip, "libexec/call-c1"), toolCall("c1", row("r-ans2", "ans-2")));
+fs.writeFileSync(path.join(chip, "libexec/call-c2"), toolCall("c2", { ...row("ans-2", "about-PIL-1", "noted in the kitchen's trail"), card: "" }));
+fs.writeFileSync(path.join(chip, "libexec/codex-code-mode-host"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+// A saved sign-in, so the pane connects to its model on start, as it does for a chef who signed in once.
+fs.mkdirSync(path.join(home, ".chipolata-codex"), { mode: 0o700 });
+fs.writeFileSync(path.join(home, ".chipolata-codex/auth.json"), "{}", { mode: 0o600 });
+fs.writeFileSync(path.join(chip, "libexec/codex"), String.raw`#!/bin/sh
+if [ "$1" = --version ]; then printf 'codex-cli 0.172.0\n'; exit; fi
+bin=$(/usr/bin/dirname "$0")
+reply() { printf '{"id":%s,"result":%s}\n' "$id" "$1"; }
+notify() { printf '{"method":"%s","params":%s}\n' "$1" "$2"; }
+tokens() { printf '{"totalTokens":%s,"inputTokens":%s,"outputTokens":%s,"cachedInputTokens":0,"cacheWriteInputTokens":0,"reasoningOutputTokens":0}' "$1" "$2" "$3"; }
+raw() { notify rawResponse/completed "{\"threadId\":\"thread-1\",\"turnId\":\"turn-1\",\"responseId\":\"$1\",\"usage\":$2,\"usageMetadata\":null}"; }
+turn() { printf '{"id":"turn-1","status":"%s","items":[],"itemsView":"notLoaded","rootTurnId":null,"error":null,"startedAt":null,"completedAt":null,"durationMs":null}' "$1"; }
+while IFS= read -r line; do
+    printf '%s\n' "$line" >> "$bin/wire.log"
+    id=$(printf '%s' "$line" | /usr/bin/sed -n 's/^{"id":\([^,}]*\).*/\1/p')
+    case "$line" in
+        *'"method":"initialize"'*) reply '{"userAgent":"fixture","codexHome":"fixture","platformFamily":"unix","platformOs":"macos"}' ;;
+        *'"method":"initialized"'*) : ;;
+        *'"method":"account/read"'*) reply '{"requiresOpenaiAuth":true,"userId":null,"workspaceRouting":null,"account":{"type":"chatgpt","email":null,"planType":"plus","workspaceName":null}}' ;;
+        *'"method":"account/rateLimits/read"'*) reply '{"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"codex","rateLimitReachedType":null},"rateLimitsByLimitId":null,"accountId":null,"rateLimitResetCredits":null,"rateLimitUpsell":null}' ;;
+        *'"method":"model/list"'*) reply '{"data":[{"id":"gpt-6.2-sol","model":"gpt-6.2-sol","hidden":false,"displayName":"GPT","description":"","supportedReasoningEfforts":[],"defaultReasoningEffort":"medium","isDefault":true}],"nextCursor":null}' ;;
+        *'"method":"config/read"'*) reply '{"config":{"mcp_servers":{}},"origins":{},"layers":null}' ;;
+        *'"method":"thread/start"'*) reply "{\"thread\":{\"id\":\"thread-1\",\"ephemeral\":true,\"environments\":[]},\"cwd\":\"$PWD\",\"approvalPolicy\":\"never\",\"sandbox\":{\"type\":\"readOnly\",\"networkAccess\":false},\"modelProvider\":\"openai\",\"model\":\"gpt-6.2-sol\",\"runtimeWorkspaceRoots\":[],\"instructionSources\":[],\"serviceTier\":null,\"reasoningEffort\":null}" ;;
+        *'"method":"turn/start"'*) reply "{\"turn\":$(turn inProgress)}"; raw response-1 "$(tokens 12 10 2)"; cat "$bin/call-c1" ;;
+        *'"id":"c1"'*'"result":'*) cat "$bin/call-c2" ;;
+        *) printf 'unexpected\n' >> "$bin/wire.log"; exit 1 ;;
+    esac
+done
+`, { mode: 0o700 });
+
+// The pane: a terminal from expect, this script's own child. It prints the Chipolata process it started, types each
+// line the script writes to it, and on Chipolata's exit prints how it ended. The pane draws its words between escape
+// sequences, so the script reads them with the escapes taken out.
+const expectScript = String.raw`log_user 1; set timeout -1
+spawn -noecho ${chipolata} --executive-chef
+stty rows 40 columns 120 < $spawn_out(slave,name)
 puts stderr "CHILD [exp_pid]"
-expect { eof { exit 0 } timeout { exit 8 } }`;
+set chip $spawn_id
+expect {
+  -i $user_spawn_id -re {([^\n]*)\n} { send -i $chip -- "$expect_out(1,string)\r"; exp_continue }
+  -i $chip eof { puts stderr "WAIT [wait -i $chip]"; exit 0 }
+}`;
 const strip = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\x1b[()][0-9A-Za-z]/g, "").replace(/\r/g, "");
-const pane = spawn("/usr/bin/expect", ["-c", expectScript], { cwd: code, env: chiperusEnv, stdio: ["ignore", "pipe", "pipe"] });
+const pane = spawn("/usr/bin/expect", ["-c", expectScript], { cwd: code, env: { ...chiperusEnv, CHIPOLATA_CRASH_AT: "chef-answered:ans-2" } as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] });
 let paneOut = "", paneErr = "";
 const ready = Promise.withResolvers<boolean>();
 pane.stdout.on("data", (d: Buffer) => { paneOut += d; if (/Kitchen off/.test(strip(paneOut))) ready.resolve(true); });
 pane.stderr.on("data", (d: Buffer) => (paneErr += d));
 const paneExit = Promise.withResolvers<number | null>();
 pane.on("exit", (c: number | null) => { ready.resolve(false); paneExit.resolve(c); });
+const shown = () => strip(paneOut).replace(/[▀▄]+/g, " ").slice(-1200);
 const up = await ready.promise;
-const child = Number(/CHILD (\d+)/.exec(paneErr)?.[1]);
-note("Chiperus starts its pane in the bound kitchen, showing the kitchen off", up, `${paneErr}\n${strip(paneOut).replace(/[▀▄]+/g, " ").slice(0, 400)}`);
+note("Chiperus starts its pane in the bound kitchen, showing the kitchen off", up, `${paneErr}\n${shown()}`);
 const second = chiperus();
 note("a second instance is refused before any model (kitchen-busy)", second.status === 2 && /Refused \[kitchen-busy\]/.test(second.stderr), show(second));
-if (up && child > 0) process.kill(child, "SIGTERM");
-note("the pane stops when its own process is stopped", (await paneExit.promise) === 0, paneErr);
-
-// What the start sorted out: each open row looked up and closed once, the answered one with its outcome, and nothing
-// carried out again.
+// The start sorted out what an earlier stop left: the never-sent operation is closed once, and the accepted ones stay open.
 note("the never-sent operation was closed once, as never sent", resultRows("smoke-op1").length === 1 && /never sent/.test(resultRows("smoke-op1")[0]?.result ?? ""), JSON.stringify(resultRows("smoke-op1")));
-note("the answered operation was closed once, with its outcome", resultRows("ans-1").length === 1 && /^answered/.test(resultRows("ans-1")[0]?.result ?? ""), JSON.stringify(resultRows("ans-1")));
-const look = route("lookup", { operation: "ans-1" });
-note("lookup of the answered operation returns its outcome", look.json.result?.state === "answered" && look.json.result?.outcome?.status === "done", look.raw);
-note("the answered operation was never sent again", rowsAt("").filter((x) => x.operation === "about-PIL-1").length === 1 && fs.readFileSync(recordFile("ans-1"), "utf8") === ansRecord, "");
-note("only the accepted row stays open", JSON.stringify(rowsAt("", true).map((x) => x.operation)) === '["held-1"]', JSON.stringify(rowsAt("", true)));
-const settled = commits();
+note("the accepted operations stay open", JSON.stringify(rowsAt("", true).map((x) => x.operation)) === '["held-1","held-2","held-3"]', JSON.stringify(rowsAt("", true)));
+
+let mark = calls().length;
+if (up) pane.stdin.write("Record the pilot's next step in the trail\n");
+const paneCode = await paneExit.promise;
+const fromPane = calls().slice(mark);
+note("Chiperus is killed by SIGKILL at its own crash point, after jstack answered its operation", paneCode === 0 && /CHILDKILLED SIGKILL/.test(paneErr), `${paneErr}\n${shown()}`);
+note("before it died it sent the planned row and then the operation, each once, and jstack answered both",
+  JSON.stringify(fromPane.filter((c) => c.route === "trail_append").map((c) => [c.operation, c.exit])) === '[["r-ans2",0],["ans-2",0]]', JSON.stringify(fromPane));
+note("the operation has no result row yet", resultRows("ans-2").length === 0, JSON.stringify(resultRows("ans-2")));
+
+mark = calls().length;
 let r2 = chiperus();
-note("a restart sends nothing again", checkpoint(r2) && commits() === settled && resultRows("ans-1").length === 1 && resultRows("smoke-op1").length === 1, `${show(r2)}\ncommits ${settled} -> ${commits()}`);
+let since = calls().slice(mark);
+note("restarted, it finds the answered operation through read_trail and lookup", checkpoint(r2) && since.some((c) => c.route === "read_trail" && c.request?.unfinished === true) && since.some((c) => c.route === "lookup" && c.request?.operation === "ans-2"), `${show(r2)}\n${JSON.stringify(since.map((c) => [c.route, c.operation]))}`);
+note("it records the operation's result once, with its outcome", resultRows("ans-2").length === 1 && /^answered/.test(resultRows("ans-2")[0]?.result ?? "") && closesOf(since, "ans-2").length === 1, JSON.stringify(resultRows("ans-2")));
+note("it never sends the operation again", calls().filter((c) => c.route === "trail_append" && c.operation === "ans-2").length === 1, JSON.stringify(calls().filter((c) => c.operation === "ans-2")));
+const settled = commits();
+mark = calls().length;
+r2 = chiperus();
+since = calls().slice(mark);
+note("a second restart sends no write", checkpoint(r2) && commits() === settled && since.every((c) => c.route !== "trail_append"), `${show(r2)}\n${JSON.stringify(since.map((c) => [c.route, c.operation]))}`);
 note("the place is the end of the log", JSON.stringify(place()) === JSON.stringify({ epoch: epoch(), last: lastSeq() }), `${JSON.stringify(place())} vs ${epoch()} ${lastSeq()}`);
 
-// --- Killed after handling a matching event and before saving its place. The held operation's final event lands;
-// Chiperus writes its result row from it and is killed there, by its own crash point, before it saves its place.
+// --- Killed after handling a matching event and before saving its place, then started again: the event is read
+// again from the saved place, and Chiperus itself sends the same close, which jstack answers as a repeat.
 const appendEvents = (list: object[]) => spawnSync(launcher, ["__fixture-events", code], { input: JSON.stringify(list), env: gitEnv, encoding: "utf8" });
-const savedBefore = place();
-note("the held operation's final event is appended", appendEvents([{ time: "2026-12-08T00:00:00Z", operation: `${kitchenId}/chiperus/held-1`, kind: "card", subject: "PIL-1",
-  outcome: "carried out", record: "", step: 3, closes: "", final: true }]).status === 0);
+const finalEvent = (op: string, time: string) => ({ time, operation: `${kitchenId}/chiperus/${op}`, kind: "card", subject: "PIL-1", outcome: "carried out", record: "", step: 3, closes: "", final: true });
+let savedBefore = place();
+note("held-1's final event is appended", appendEvents([finalEvent("held-1", "2026-12-08T00:00:00Z")]).status === 0);
 const eventSeq = lastSeq();
-const killed = chiperus({ CHIPOLATA_CRASH_AT: "chef-event-handled" });
-note("Chiperus is killed after handling the event", killed.signal === "SIGKILL", show(killed));
-note("its result row was written once", commits() === settled + 1 && resultRows("held-1").length === 1 && resultRows("held-1")[0]?.result === "card: carried out", JSON.stringify(resultRows("held-1")));
+mark = calls().length;
+let killed = chiperus({ CHIPOLATA_CRASH_AT: "chef-event-handled" });
+const firstClose = closesOf(calls().slice(mark), "held-1");
+note("Chiperus is killed by SIGKILL after handling held-1's event", killed.signal === "SIGKILL", show(killed));
+note("it wrote held-1's result row once before it died", firstClose.length === 1 && firstClose[0]!.exit === 0 && commits() === settled + 1 && resultRows("held-1").length === 1 && resultRows("held-1")[0]?.result === "card: carried out", JSON.stringify(firstClose));
 note("its saved place is still before the event", JSON.stringify(place()) === JSON.stringify(savedBefore), `${JSON.stringify(place())} vs ${JSON.stringify(savedBefore)}`);
-const opRecords = () => fs.readdirSync(operations).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(operations, f), "utf8")));
-const closeRecord = opRecords().find((x) => x.request?.operation === "held-1" && x.request?.phase === "result");
+const heldRecord = () => fs.readdirSync(operations).map((f) => fs.readFileSync(path.join(operations, f), "utf8")).find((t) => JSON.parse(t).id === `${kitchenId}/chiperus/${firstClose[0]?.operation}`);
+const recordBefore = heldRecord();
+mark = calls().length;
 r2 = chiperus();
-note("restarted, it reads the event again from its saved place and saves its place past it", checkpoint(r2) && JSON.stringify(place()) === JSON.stringify({ epoch: epoch(), last: eventSeq }), `${show(r2)}\n${JSON.stringify(place())}`);
-const closeAgain = opRecords().filter((x) => x.request?.operation === "held-1" && x.request?.phase === "result");
-note("the event handled twice sent the same request ID, and jstack answered it as a repeat",
-  !!closeRecord && closeAgain.length === 1 && closeAgain[0].id === closeRecord.id && JSON.stringify(closeAgain[0].receipt) === JSON.stringify(closeRecord.receipt) && commits() === settled + 1 && resultRows("held-1").length === 1,
-  closeRecord?.id ?? "no close record");
-const repeatClose = route("trail_append", closeRecord?.request ?? {});
-note("the close, signed afresh, answers its first receipt", JSON.stringify(repeatClose.json) === JSON.stringify(closeRecord?.receipt), repeatClose.raw);
+const againClose = closesOf(calls().slice(mark), "held-1");
+note("restarted, it reads the event again and saves its place past it", checkpoint(r2) && JSON.stringify(place()) === JSON.stringify({ epoch: epoch(), last: eventSeq }), `${show(r2)}\n${JSON.stringify(place())}`);
+note("Chiperus itself sent the same close again, with the same request ID and words",
+  againClose.length === 1 && againClose[0]!.operation === firstClose[0]?.operation && JSON.stringify(againClose[0]!.request) === JSON.stringify(firstClose[0]?.request), JSON.stringify(againClose));
+note("jstack answered it as a repeat: no second commit, the same record and one result row",
+  againClose[0]?.exit === 0 && commits() === settled + 1 && !!recordBefore && heldRecord() === recordBefore && resultRows("held-1").length === 1, `commits ${commits()}`);
 
-// --- The log's epoch is reset while Chiperus is down, with one event in the new epoch; it reads it from the start.
-note("reset the log's epoch while Chiperus is down", spawnSync(launcher, ["__fixture-events", code, "reset"], { input: "", env: gitEnv, encoding: "utf8" }).status === 0);
-note("one event lands in the new epoch", appendEvents([{ time: "2026-12-08T00:01:00Z", operation: `${kitchenId}/chef/after-reset`, kind: "card", subject: "PIL-1", outcome: "changed", record: "", step: 1, closes: "", final: true }]).status === 0);
+// --- Killed again after handling an event and before saving its place. The log's epoch is reset while Chiperus is
+// down, with held-3's final event in the new epoch. Started again, it reads the new epoch from its start.
+savedBefore = place();
+note("held-2's final event is appended", appendEvents([finalEvent("held-2", "2026-12-08T00:01:00Z")]).status === 0);
+killed = chiperus({ CHIPOLATA_CRASH_AT: "chef-event-handled" });
+note("Chiperus is killed by SIGKILL after handling held-2's event", killed.signal === "SIGKILL" && resultRows("held-2").length === 1 && JSON.stringify(place()) === JSON.stringify(savedBefore), `${show(killed)}\n${JSON.stringify(place())}`);
+const oldEpoch = epoch();
+note("the log's epoch is reset while Chiperus is down", spawnSync(launcher, ["__fixture-events", code, "reset"], { input: "", env: gitEnv, encoding: "utf8" }).status === 0 && epoch() !== oldEpoch);
+note("two events land in the new epoch, the second held-3's final event", appendEvents([
+  { time: "2026-12-08T00:02:00Z", operation: `${kitchenId}/chef/after-reset`, kind: "card", subject: "PIL-1", outcome: "changed", record: "", step: 1, closes: "", final: true },
+  finalEvent("held-3", "2026-12-08T00:03:00Z"),
+]).status === 0);
+mark = calls().length;
 r2 = chiperus();
-note("restarted after the reset, it consumes the new epoch from its start", checkpoint(r2) && JSON.stringify(place()) === JSON.stringify({ epoch: epoch(), last: 1 }) && commits() === settled + 1, `${show(r2)}\n${JSON.stringify(place())}`);
+since = calls().slice(mark);
+const reads = since.filter((c) => c.route === "read_events").map((c) => [c.request?.epoch, c.request?.after, c.exit]);
+note("restarted, its read from the saved place is refused for the reset, and it reads the new epoch from its start",
+  checkpoint(r2) && JSON.stringify(reads.slice(0, 2)) === JSON.stringify([[oldEpoch, savedBefore?.last, 3], [epoch(), 0, 0]]), `${show(r2)}\n${JSON.stringify(reads)}`);
+note("it closes held-3 from the new epoch, once, and nothing else", closesOf(since, "held-3").length === 1 && since.filter((c) => c.route === "trail_append").length === 1 && resultRows("held-3").length === 1 && resultRows("held-2").length === 1, JSON.stringify(since.map((c) => [c.route, c.operation])));
+note("its place is the new epoch's end", JSON.stringify(place()) === JSON.stringify({ epoch: epoch(), last: 2 }) && rowsAt("", true).length === 0, JSON.stringify(place()));
 
 // --- Every legacy route of the route table, run against the bound kitchen from the clone.
 legacyRoutes({ repo, S, code, plans, home, inst, remote, launcher, issuer, kitchenId, gitEnv, git, note });
