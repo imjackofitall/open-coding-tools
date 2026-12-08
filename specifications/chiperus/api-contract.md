@@ -18,7 +18,7 @@ author:
   model: anthropic/claude-opus-5-5
 ---
 
-This contract records what [Chiperus](README.md) keeps stable for the chef, [Dog Pen](../dog-pen/README.md), [jstack](../jstack/README.md) and the model. Anything not listed here, such as the pane, keys and refusal cards, follows [Chipolata's contract](../chipolata/api-contract.md) unchanged.
+This contract records what [Chiperus](README.md) keeps stable for the chef, [Play Pen](../play-pen/README.md), [jstack](../jstack/README.md) and the model. Anything not listed here, such as the pane, keys and refusal cards, follows [Chipolata's contract](../chipolata/api-contract.md) unchanged.
 
 ## Command ==line==
 
@@ -33,7 +33,7 @@ chipolata --executive-chef --validate-config
   - the card check list, in `jstack-card-checks.json`
 - It refuses to start in four cases: without an approved checkout grant for this checkout, without a current actor grant for this kitchen, without a cook limit or park time in `kitchen.config`, or while another Chiperus runs for the same kitchen. A refused launch returns `2`, with the reason and the next step. It connects to no model.
 - `--validate-config` reports the kitchen, its grant and its paths, and from `kitchen_status` whether it is on or off, its cook limit, its park time and its cooks' model. It names anything missing, then exits. It connects to no model and opens no pane.
-- Until Dog Pen exists, the chef starts it in a Nodeterm pane. Dog Pen will start the same command.
+- Until Play Pen exists, the chef starts it in a Nodeterm pane. Play Pen will start the same command.
 
 ```requirements
 story: As the chef, I want my executive chef to start only in a kitchen I approved, so that it can never run against the wrong checkout.
@@ -214,7 +214,7 @@ items:
 | Its session | Chipolata's version-1 session journal, with the epoch and sequence number of the last event it handled |
 | Phone pushes | A notification record in its journal, with a delivery ID. After the freeze. |
 
-Only two tools write a notification record, one record for each call. They are `ask_chef`, including an approval request, and `tell_chef` with `done` or `blocked`. The pane host sends each record with its delivery ID, then writes back that it sent it. The pane host is Nodeterm today and Dog Pen later. After a restart, it sends the records that have no acknowledgement. If the host stopped between sending and writing back, the push repeats, and every repeat carries the same delivery ID. Phone delivery comes after the freeze of levels 1 to 3. Until it ships, both tools show only in the pane, and R-CAPI-4 is outside the freeze gate.
+Only two tools write a notification record, one record for each call. They are `ask_chef`, including an approval request, and `tell_chef` with `done` or `blocked`. The pane host sends each record with its delivery ID, then writes back that it sent it. The pane host is Nodeterm today and Play Pen later. After a restart, it sends the records that have no acknowledgement. If the host stopped between sending and writing back, the push repeats, and every repeat carries the same delivery ID. Phone delivery comes after the freeze of levels 1 to 3. Until it ships, both tools show only in the pane, and R-CAPI-4 is outside the freeze gate.
 
 ```requirements
 story: As the chef, I want my phone to buzz when I'm needed and only then, so that a buzz always means something and never goes missing.

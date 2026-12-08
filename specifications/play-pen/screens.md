@@ -16,33 +16,33 @@ The whole app with sample data. Choose a window size, and use the sidebar to mov
 
 ```prototype
 src: prototypes/app.html
-title: Dog Pen
+title: Play Pen
 ```
 
 ## View ==tree==
 
 <style>
-  .dog-pen-tree { --branch: 1rem; --guide: var(--ink-faint); padding: .7rem .9rem; border: 1px solid var(--ink); border-radius: .7rem; background: var(--paper); }
-  .dog-pen-tree ul { list-style: none; margin: 0; padding: 0; }
-  .dog-pen-tree li { position: relative; margin: 0; }
-  .dog-pen-tree li > ul { margin-inline-start: var(--branch); }
-  .dog-pen-tree li > ul > li::before, .dog-pen-tree li > ul > li::after { content: ""; position: absolute; inset-inline-start: -.65rem; }
-  .dog-pen-tree li > ul > li::before { inset-block: 0; border-inline-start: 1px solid var(--guide); }
-  .dog-pen-tree li > ul > li:last-child::before { inset-block-end: auto; block-size: .95rem; }
-  .dog-pen-tree li > ul > li::after { inset-block-start: .95rem; inline-size: .5rem; border-block-start: 1px solid var(--guide); }
-  .dog-pen-tree .tree-row { --d: 0; display: grid; grid-template-columns: calc(17rem - var(--d) * var(--branch)) 4.75rem minmax(0, 1fr); gap: .75rem; align-items: baseline; padding: .3rem .15rem; font: .92rem/1.45 var(--body); }
-  .dog-pen-tree ul ul .tree-row { --d: 1; }
-  .dog-pen-tree ul ul ul .tree-row { --d: 2; }
-  .dog-pen-tree ul ul ul ul .tree-row { --d: 3; }
-  .dog-pen-tree ul ul ul ul ul .tree-row { --d: 4; }
-  .dog-pen-tree ul ul ul ul ul ul .tree-row { --d: 5; }
-  .dog-pen-tree ul ul ul ul ul ul ul .tree-row { --d: 6; }
-  .dog-pen-tree .tree-root { font: 800 1.15rem var(--display); }
-  .dog-pen-tree .tree-location { padding: .05rem 0; border: 1px solid var(--ink-faint); border-radius: .3rem; background: var(--paper-shade); font: 700 .68rem/1.4 var(--mono); letter-spacing: .04em; text-align: center; text-transform: uppercase; }
-  .dog-pen-tree .tree-location.title { border-color: var(--ink); background: var(--paper); }
-  .dog-pen-tree .tree-location.sidebar { background: color-mix(in srgb, var(--lilac) 55%, var(--paper)); }
-  :is(.dog-pen-tree, .tree-legend) .tree-location.terminal { border-color: var(--ink); background: var(--ink); color: var(--paper); }
-  .dog-pen-tree .tree-note { color: var(--ink-soft); }
+  .play-pen-tree { --branch: 1rem; --guide: var(--ink-faint); padding: .7rem .9rem; border: 1px solid var(--ink); border-radius: .7rem; background: var(--paper); }
+  .play-pen-tree ul { list-style: none; margin: 0; padding: 0; }
+  .play-pen-tree li { position: relative; margin: 0; }
+  .play-pen-tree li > ul { margin-inline-start: var(--branch); }
+  .play-pen-tree li > ul > li::before, .play-pen-tree li > ul > li::after { content: ""; position: absolute; inset-inline-start: -.65rem; }
+  .play-pen-tree li > ul > li::before { inset-block: 0; border-inline-start: 1px solid var(--guide); }
+  .play-pen-tree li > ul > li:last-child::before { inset-block-end: auto; block-size: .95rem; }
+  .play-pen-tree li > ul > li::after { inset-block-start: .95rem; inline-size: .5rem; border-block-start: 1px solid var(--guide); }
+  .play-pen-tree .tree-row { --d: 0; display: grid; grid-template-columns: calc(17rem - var(--d) * var(--branch)) 4.75rem minmax(0, 1fr); gap: .75rem; align-items: baseline; padding: .3rem .15rem; font: .92rem/1.45 var(--body); }
+  .play-pen-tree ul ul .tree-row { --d: 1; }
+  .play-pen-tree ul ul ul .tree-row { --d: 2; }
+  .play-pen-tree ul ul ul ul .tree-row { --d: 3; }
+  .play-pen-tree ul ul ul ul ul .tree-row { --d: 4; }
+  .play-pen-tree ul ul ul ul ul ul .tree-row { --d: 5; }
+  .play-pen-tree ul ul ul ul ul ul ul .tree-row { --d: 6; }
+  .play-pen-tree .tree-root { font: 800 1.15rem var(--display); }
+  .play-pen-tree .tree-location { padding: .05rem 0; border: 1px solid var(--ink-faint); border-radius: .3rem; background: var(--paper-shade); font: 700 .68rem/1.4 var(--mono); letter-spacing: .04em; text-align: center; text-transform: uppercase; }
+  .play-pen-tree .tree-location.title { border-color: var(--ink); background: var(--paper); }
+  .play-pen-tree .tree-location.sidebar { background: color-mix(in srgb, var(--lilac) 55%, var(--paper)); }
+  :is(.play-pen-tree, .tree-legend) .tree-location.terminal { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+  .play-pen-tree .tree-note { color: var(--ink-soft); }
   .tree-legend-box { margin: 0 0 .9rem; }
   .tree-legend-box summary { width: fit-content; cursor: pointer; color: var(--ink-soft); font-size: .9rem; font-weight: 700; }
   .tree-legend-box summary:hover { color: var(--ink); }
@@ -55,9 +55,9 @@ title: Dog Pen
   .tree-legend .tree-location.title { border-color: var(--ink); background: var(--paper); }
   .tree-legend .tree-location.sidebar { background: color-mix(in srgb, var(--lilac) 55%, var(--paper)); }
   @media (max-width: 760px) {
-    .dog-pen-tree { --branch: .8rem; padding-inline: .7rem; }
-    .dog-pen-tree .tree-row { grid-template-columns: minmax(0, 1fr) 4.75rem; gap: 0 .4rem; }
-    .dog-pen-tree .tree-note { grid-column: 1 / -1; }
+    .play-pen-tree { --branch: .8rem; padding-inline: .7rem; }
+    .play-pen-tree .tree-row { grid-template-columns: minmax(0, 1fr) 4.75rem; gap: 0 .4rem; }
+    .play-pen-tree .tree-note { grid-column: 1 / -1; }
   }
 </style>
 
@@ -70,9 +70,9 @@ title: Dog Pen
 </dl>
 </details>
 
-<section class="dog-pen-tree" id="view-tree-diagram" aria-label="Dog Pen navigation arranged as a file tree">
+<section class="play-pen-tree" id="view-tree-diagram" aria-label="Play Pen navigation arranged as a file tree">
   <ul role="list"><li>
-    <div class="tree-row"><strong>Dog Pen</strong><small class="tree-location title">Title</small></div>
+    <div class="tree-row"><strong>Play Pen</strong><small class="tree-location title">Title</small></div>
     <ul role="list">
       <li>
         <div class="tree-row"><strong>Chipwarden</strong><small class="tree-location sidebar">Sidebar</small></div>
@@ -119,7 +119,7 @@ title: Dog Pen
 
 ```prototype
 src: prototypes/sidebar.html
-title: Dog Pen sidebar
+title: Play Pen sidebar
 ```
 
 
@@ -302,7 +302,7 @@ title: Chipwarden Overview
   });
 </script>
 
-Dog Pen opens on the Overview. It answers one question for each kitchen: is the executive chef, Chiperus, working to the kitchen's plan? Each kitchen has one card. The card's header names the kitchen and holds its switch. The map below shows the plan.
+Play Pen opens on the Overview. It answers one question for each kitchen: is the executive chef, Chiperus, working to the kitchen's plan? Each kitchen has one card. The card's header names the kitchen and holds its switch. The map below shows the plan.
 
 #### Reading a kitchen ==card==
 
@@ -335,16 +335,16 @@ Two segment styles mark problems in the records rather than progress. **Missing 
 
 #### Chiperus ==states==
 
-The badge shows one of six states. Paused is set when you switch a kitchen off. Dog Pen reports the other five from the Chiperus process, as defined in Dog Pen's process lifecycle.
+The badge shows one of six states. Paused is set when you switch a kitchen off. Play Pen reports the other five from the Chiperus process, as defined in Play Pen's process lifecycle.
 
 | Badge | Chiperus is |
 |---|---|
 | <span class="crew-state running">Running</span> | Verified live and working the plan. |
 | <span class="crew-state paused">Paused</span> | Holding its work because you switched the kitchen off. |
-| <span class="crew-state stopping">Stopping</span> | Asked to shut down. Dog Pen has not yet confirmed the process is gone. |
+| <span class="crew-state stopping">Stopping</span> | Asked to shut down. Play Pen has not yet confirmed the process is gone. |
 | <span class="crew-state shut-down">Shut down</span> | Confirmed gone. |
-| <span class="crew-state not-started">Not started</span> | Not running, because its launch was refused or failed. Dog Pen has proof no process was created. |
-| <span class="crew-state unknown">Unknown</span> | In a state Dog Pen cannot establish. It may still be alive, so Dog Pen holds its place. |
+| <span class="crew-state not-started">Not started</span> | Not running, because its launch was refused or failed. Play Pen has proof no process was created. |
+| <span class="crew-state unknown">Unknown</span> | In a state Play Pen cannot establish. It may still be alive, so Play Pen holds its place. |
 
 
 ### Chipwarden ==Chat==

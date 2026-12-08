@@ -148,7 +148,7 @@ func (f fixture) concurrent(n int, command string, args ...string) [][]byte {
 
 func TestPEN_5ExclusiveClaimAndQueuedDispatchAfterExit(t *testing.T) {
 	f := newFixture(t)
-	f.plan("one", `echo "$DOG_PEN_INPUT" >> starts; while [ ! -f release ]; do /bin/sleep 0.02; done`)
+	f.plan("one", `echo "$PLAY_PEN_INPUT" >> starts; while [ ! -f release ]; do /bin/sleep 0.02; done`)
 	t.Cleanup(func() { f.mark("release") })
 	results := f.concurrent(6, "submit", "one", "chiperus", "refs/heads/main:one", "first")
 	id := decodeRun(t, results[0]).ID
@@ -385,7 +385,7 @@ func TestPEN_1ExecutesOnlyTheReadOnlySystemBinInPlace(t *testing.T) {
 
 func TestPEN_2PriorBootClaimReleasesSlotWithoutInventingExit(t *testing.T) {
 	f := newFixture(t)
-	f.plan("one", `echo "$DOG_PEN_INPUT" >> starts`)
+	f.plan("one", `echo "$PLAY_PEN_INPUT" >> starts`)
 	r := f.run("submit", "one", "chiperus", "first", "first")
 	s, err := openStore(f.root)
 	if err != nil {

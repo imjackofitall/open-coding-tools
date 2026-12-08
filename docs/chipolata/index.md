@@ -18,6 +18,6 @@ Chipolata reads and searches code from your terminal. You can inspect a project 
 4. [Sessions and jobs](/chipolata/sessions/): run a supervised task and view current usage.
 5. [See how it works](/chipolata/how-it-works/): follow a tool call, see what uses tokens and where project guidance comes from.
 
-Standalone Chipolata opens in an interactive terminal. In an approved jstack station, the cook hands in a checked commit for review. She never pushes or lands it. See [Dog Pen and the agents](/jstack/orchestrator/).
+Standalone Chipolata opens in an interactive terminal. In an approved jstack station, the cook hands in a checked commit for review. She never pushes or lands it. See [Play Pen and the agents](/jstack/orchestrator/).
 
 For contributors: [terminal design](/chipolata/terminal-design/) covers the colour tokens and components.

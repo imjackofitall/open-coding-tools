@@ -18,7 +18,7 @@ author:
   model: anthropic/claude-opus-5-5
 ---
 
-This contract records what [Chipwarden](README.md) keeps stable for the chef, Dog Pen, jstack and the model. Anything not listed here is [Chiperus's contract](../chiperus/api-contract.md) unchanged: the shapes a tool returns, the event fields, operation IDs, the trail's planned and result rows, and how phone pushes are recorded and sent.
+This contract records what [Chipwarden](README.md) keeps stable for the chef, Play Pen, jstack and the model. Anything not listed here is [Chiperus's contract](../chiperus/api-contract.md) unchanged: the shapes a tool returns, the event fields, operation IDs, the trail's planned and result rows, and how phone pushes are recorded and sent.
 
 ## Command ==line==
 

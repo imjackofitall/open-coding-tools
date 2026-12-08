@@ -16,7 +16,7 @@ import (
 
 var cookAllocationID = regexp.MustCompile(`^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
-func dogPenEnv(terminal bool) []string {
+func playPenEnv(terminal bool) []string {
 	env := []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
 	if terminal {
 		for _, name := range []string{"TERM", "TERM_PROGRAM", "COLORTERM", "REDUCE_MOTION", "NODETERM_NODE_ID"} {
@@ -69,14 +69,14 @@ func installedCookBroker() (string, *os.File, error) {
 	broker := filepath.Join(root, "bin", "jstack")
 	if !protectedExecutable(broker, os.Geteuid()) {
 		fence.Close()
-		return "", nil, errors.New("install the owner jstack broker before launching a Dog Pen cook")
+		return "", nil, errors.New("install the owner jstack broker before launching a Play Pen cook")
 	}
 	return broker, fence, nil
 }
 
 func cookBrokerCommand(cmd *exec.Cmd, broker string) *exec.Cmd {
 	cmd.Dir = filepath.Dir(broker)
-	cmd.Env = dogPenEnv(true)
+	cmd.Env = playPenEnv(true)
 	return cmd
 }
 
@@ -163,7 +163,7 @@ func cookObservation(result observed) (observed, error) {
 			return result, nil
 		}
 	}
-	return result, fmt.Errorf("cook %s is %s; inspect Dog Pen run and jstack hand-in evidence (%s)", result.ID, result.State, result.Evidence)
+	return result, fmt.Errorf("cook %s is %s; inspect Play Pen run and jstack hand-in evidence (%s)", result.ID, result.State, result.Evidence)
 }
 
 func (s store) pendingCook(req request) (run, bool, error) {
@@ -265,6 +265,6 @@ func (s store) workCommand(r run) (*exec.Cmd, error) {
 	}
 	cmd := exec.Command(program, g.Command[1:]...)
 	cmd.Args[0] = g.Command[0]
-	cmd.Env = append(dogPenEnv(false), "DOG_PEN_RUN="+r.ID, "DOG_PEN_PROJECT="+r.Request.Project, "DOG_PEN_INPUT="+r.Request.Input)
+	cmd.Env = append(playPenEnv(false), "PLAY_PEN_RUN="+r.ID, "PLAY_PEN_PROJECT="+r.Request.Project, "PLAY_PEN_INPUT="+r.Request.Input)
 	return cmd, nil
 }

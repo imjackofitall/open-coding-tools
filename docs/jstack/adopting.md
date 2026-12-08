@@ -96,9 +96,9 @@ private = ["work/"]
 
 Run `dashboard/bin/dash open`. macOS asks for your key: say Allow, not Always Allow. The display opens on the board.
 
-Write a spec for what you want: what that part of your project must do. In [Dog Pen](/jstack/orchestrator/), switch the kitchen on. The executive chef compares the spec with the code, shows you the outcome and what the work will touch, and once you approve both, writes the menu and cards and runs the work: [how work moves](/jstack/executive-chef/). Look over the checks it chose on the board, and cut or reword any that are junk.
+Write a spec for what you want: what that part of your project must do. In [Play Pen](/jstack/orchestrator/), switch the kitchen on. The executive chef compares the spec with the code, shows you the outcome and what the work will touch, and once you approve both, writes the menu and cards and runs the work: [how work moves](/jstack/executive-chef/). Look over the checks it chose on the board, and cut or reword any that are junk.
 
-Each cook is a [Chipolata](/chipolata/) in its own station, listed under the kitchen's Cooks in Dog Pen.
+Each cook is a [Chipolata](/chipolata/) in its own station, listed under the kitchen's Cooks in Play Pen.
 
 ## From first spec to nights away
 

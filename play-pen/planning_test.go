@@ -39,12 +39,12 @@ func TestPEN_4PlanningWakeRecoversOnceAcrossControllers(t *testing.T) {
 	f := newFixture(t)
 	f.initPlanning()
 	f.planningCommit()
-	f.do("register-planning", "studio", f.cwd, "refs/heads/main", "/bin/sh", "-c", `printf '%s\n' "$DOG_PEN_INPUT" >> comparisons`)
+	f.do("register-planning", "studio", f.cwd, "refs/heads/main", "/bin/sh", "-c", `printf '%s\n' "$PLAY_PEN_INPUT" >> comparisons`)
 	if out := strings.TrimSpace(string(f.do("reconcile"))); out != "[]" {
 		t.Fatalf("registration baseline enqueued work: %s", out)
 	}
 
-	revision := f.planningCommit() // No live notification reaches Dog Pen.
+	revision := f.planningCommit() // No live notification reaches Play Pen.
 	f.concurrent(4, "reconcile")
 	replay := f.run("observe", "studio")
 	f.state(replay.ID, "exited")
@@ -113,7 +113,7 @@ func TestPlanningObservationRefusesSupersededQueuedRevision(t *testing.T) {
 	f := newFixture(t)
 	f.initPlanning()
 	f.planningCommit()
-	f.do("register-planning", "studio", f.cwd, "refs/heads/main", "/bin/sh", "-c", `printf '%s\n' "$DOG_PEN_INPUT" >> comparisons`)
+	f.do("register-planning", "studio", f.cwd, "refs/heads/main", "/bin/sh", "-c", `printf '%s\n' "$PLAY_PEN_INPUT" >> comparisons`)
 	f.planningCommit()
 	old := f.run("observe", "studio")
 	newRevision := f.planningCommit()

@@ -3,7 +3,7 @@
      binder every agent reads; under it the orchestrator, a purple frame; inside the frame three
      agent harnesses, each a box with one cook in it. Drawn before the two setups. -->
 <title>Three layers under every kitchen</title>
-<desc>Three layers. On top, the kitchen: jstack's files in your repo, a binder every agent reads. Under it, Dog Pen, which opens, wakes and shows each agent. Inside it, three terminal coding agents, Chipwarden, Chiperus and Chipolata, each wrapping a model.</desc>
+<desc>Three layers. On top, the kitchen: jstack's files in your repo, a binder every agent reads. Under it, Play Pen, which opens, wakes and shows each agent. Inside it, three terminal coding agents, Chipwarden, Chiperus and Chipolata, each wrapping a model.</desc>
 <style>
   .art-layers .fine { stroke-width: 1.2px; }
 </style>
@@ -12,7 +12,7 @@
 <g class="lift">
   <rect class="ln f-coord" x="24" y="146" width="592" height="238" rx="12"/>
 </g>
-<text class="lbl on" x="320" y="370" text-anchor="middle">Dog Pen</text>
+<text class="lbl on" x="320" y="370" text-anchor="middle">Play Pen</text>
 
 <!-- Three agent harnesses, a box each, one cook in each -->
 <g class="wob">

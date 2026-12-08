@@ -227,7 +227,7 @@ items:
 | [Chipwarden](../chipwarden/README.md) | Menus, cards and trail of every kitchen in the kitchen index | Signed `kitchen_records` reads, resolved by each kitchen's binding |
 | [Detective Chip](../detective-chip/README.md) | Her investigation's snapshot only | `kitchen_records`, from the snapshot jstack took at one plans commit when the investigation started |
 | The [kitchen display](../dashboard/README.md) | As the chef, one namespace | Each request carries the chef's proof. It writes only through the writer, as the chef. |
-| [Dog Pen](../dog-pen/README.md) | Nothing in the plans | |
+| [Play Pen](../play-pen/README.md) | Nothing in the plans | |
 
 A read without the chef's proof, or a signed actor request the actor's grant does not cover, returns nothing.
 

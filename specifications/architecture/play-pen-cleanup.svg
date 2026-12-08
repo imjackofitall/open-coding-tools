@@ -1,13 +1,13 @@
 <svg class="art" viewBox="0 0 420 404" xmlns="http://www.w3.org/2000/svg">
-<title>Dog Pen triggers cleanup; jstack decides what can go</title>
-<desc>When a worker exits or Dog Pen starts up and recovers session state, Dog Pen asks jstack to reconcile. jstack checks ownership, processes, leases and Git. It removes the worktree only when the checks show it is safe. Otherwise it keeps the worktree and reports anything needing attention.</desc>
+<title>Play Pen triggers cleanup; jstack decides what can go</title>
+<desc>When a worker exits or Play Pen starts up and recovers session state, Play Pen asks jstack to reconcile. jstack checks ownership, processes, leases and Git. It removes the worktree only when the checks show it is safe. Otherwise it keeps the worktree and reports anything needing attention.</desc>
 <g class="wob" transform="translate(47,19)">
   <rect class="ln f-metal" x="0" y="0" width="62" height="44" rx="5"/>
   <rect class="ln f-paper" x="6" y="6" width="50" height="25" rx="2"/>
   <path class="ln" d="M22,44 L20,51 H42 L40,44 M28,37 H34"/>
   <path class="ln soft" d="M13,23 H23 L28,14 L34,26 L39,20 H49"/>
 </g>
-<text class="big" x="130" y="39">Dog Pen detects an event</text>
+<text class="big" x="130" y="39">Play Pen detects an event</text>
 <text class="lbl" x="130" y="62">Worker exits or the app starts up</text>
 <g class="wob">
   <path class="edge" d="M77,77 C75,90 80,101 78,112"/>

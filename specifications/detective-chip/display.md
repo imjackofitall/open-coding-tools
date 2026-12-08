@@ -4,7 +4,7 @@ summary: Detective Chip's pane. A cook's pane, read-only, with her investigation
 swipe: Display
 type: contract
 status: specified
-availability: Specified, not built. In Dog Pen she appears with the kitchen's cooks while she runs.
+availability: Specified, not built. In Play Pen she appears with the kitchen's cooks while she runs.
 order: 57
 related:
   - README.md

@@ -1,18 +1,18 @@
 ---
-title: Dog Pen and the agents
-nav: Dog Pen
-summary: Dog Pen is the Mac app you run every kitchen from. It starts three kinds of terminal coding agent, shows you what each is doing, and lets you talk to any of them.
+title: Play Pen and the agents
+nav: Play Pen
+summary: Play Pen is the Mac app you run every kitchen from. It starts three kinds of terminal coding agent, shows you what each is doing, and lets you talk to any of them.
 order: 7
 dog: sitting
 ---
 
-Birgitta Böckeler says "an agent is a model plus a harness". Here there are three kinds, all terminal coding agents: each wraps a model, gives it a fixed set of tools, and checks every tool call against what it's allowed to do. They differ in how much they look after, who they talk to, and what they may approve. Dog Pen, a Mac app, starts every one of them and shows them all to you. jstack sits underneath, keeping the rules and the records.
+Birgitta Böckeler says "an agent is a model plus a harness". Here there are three kinds, all terminal coding agents: each wraps a model, gives it a fixed set of tools, and checks every tool call against what it's allowed to do. They differ in how much they look after, who they talk to, and what they may approve. Play Pen, a Mac app, starts every one of them and shows them all to you. jstack sits underneath, keeping the rules and the records.
 
 ## Three layers
 
 {% drawing "drawings/jstack/layers.svg" %}
 
-At the bottom, a model in its terminal coding agent. In the middle, Dog Pen, which starts each agent in the right place, wakes it when its input is ready, and shows you its state. On top, the kitchen: one project's rules, skills, gates and checks, in files every agent reads.
+At the bottom, a model in its terminal coding agent. In the middle, Play Pen, which starts each agent in the right place, wakes it when its input is ready, and shows you its state. On top, the kitchen: one project's rules, skills, gates and checks, in files every agent reads.
 
 {% drawing "drawings/jstack/orchestrator-lauren.svg" %}
 
@@ -30,7 +30,7 @@ Each talks only to the level it looks after, so no agent polls another and you n
 
 ## What you see
 
-Dog Pen opens on Chipwarden's **Overview**: every kitchen's plan, its executive chef's state, and how many cooks are working or parked. A cook is working when it has sent a heartbeat in the last 10 minutes; a parked cook still holds its card and station but has gone quiet. You switch a kitchen on or off from its card here. Only you do; Chipwarden never pauses a kitchen.
+Play Pen opens on Chipwarden's **Overview**: every kitchen's plan, its executive chef's state, and how many cooks are working or parked. A cook is working when it has sent a heartbeat in the last 10 minutes; a parked cook still holds its card and station but has gone quiet. You switch a kitchen on or off from its card here. Only you do; Chipwarden never pauses a kitchen.
 
 The sidebar lists Chipwarden, then each kitchen. Each has an **Overview** and a **Chat**. A kitchen also has its **Board**, and its **Cooks**, each named after the slice it's working, such as `STU-20-S1`. A cook's Overview shows its brief, what it's doing, its changes and how much disk its station holds. Chat is a terminal to that agent, wrapped so you can read it.
 

@@ -45,7 +45,7 @@ The model tools of Chiperus, Chipwarden and Detective Chip reach jstack as manag
 | `{operation, id, status: "open"}` | The operation is recorded and is still being admitted or recovered. Nothing is decided yet. Ask again, or wait for its events. |
 | `{operation, id, status: "refused", code, reason, next}` | It ended without its effect. Nothing it would have changed has changed. Only its own operation record is written. |
 
-A read answers `done` or `refused` and writes nothing, except a lookup that fences, as [replay](#replay) sets out. Dog Pen's two broker verbs answer with one bare JSON object, as [level 5](later-levels.md#level-5-many-kitchens) sets out.
+A read answers `done` or `refused` and writes nothing, except a lookup that fences, as [replay](#replay) sets out. Play Pen's two broker verbs answer with one bare JSON object, as [level 5](later-levels.md#level-5-many-kitchens) sets out.
 
 ## Every ==write==
 
@@ -230,7 +230,7 @@ So a bound kitchen runs no cooks at level 1. Today's launch routes refuse there,
 | `integrate SLICE`, from `jstack.ts` or the executive chef's Go binary | CLI verb and binary | Today none. It pushes unless given `--no-push`. | Merge, records commit, push | Refused at every level, before any effect. It names `land`, and before level 3 says that a bound kitchen lands nothing yet. In an unbound project, from level 1, it pushes nothing unless the chef signs the push, as below. |
 | `station land` | CLI verb | None | Ref update and checkout | Refused from level 1, naming `land` and the level that brings it |
 | `station new`, `station reclaim`, `station done`, `station lease`, `jstack launch`, `open-cook.ts` | CLI verbs, binary and script | A holder name | Worktree, lease file and canvas records | Refused from level 1, before any effect. At level 2 the managed launch, park, resume and reconcile replace them, and a lease check is a card-channel action. |
-| `__project-allocation`, `__project-launch-cook` | Broker verbs Dog Pen calls | Dog Pen's installed executable fence | The allocation | Absent until level 5. Dog Pen's call fails before any effect, with no process created. Level 5 brings them on the [one launch](architecture.md#allocations). |
+| `__project-allocation`, `__project-launch-cook` | Broker verbs Play Pen calls | Play Pen's installed executable fence | The allocation | Absent until level 5. Play Pen's call fails before any effect, with no process created. Level 5 brings them on the [one launch](architecture.md#allocations). |
 | The plans found from the working directory, `--kitchen`, `DASH_ROOT`, the code repository, or a new nested `.plans/` repository. Also `[paths.shared]` resolved against the code root. | Fallbacks in the card library and display | None | Whatever path they find | Removed at level 1. Every route finds the plans through the binding, or refuses, as in [kitchen identity](plans.md#kitchen-identity). |
 | Tool hooks and Git hooks, when they run | Hooks | None | They write only their own logs in `.scratch/hooks/` | Not a route. They refuse things, but the broker never relies on them. |
 | `commit apply` | CLI verb | None | Git commits in the checkout it runs in | Refused before any commit when the checkout has the integration ref checked out, or is a protected plans checkout. On any other branch it is unchanged. |
@@ -410,7 +410,7 @@ Some writes in the contracts of Chiperus, Chipwarden and Detective Chip never re
 
 | Write | Owner | Why it is not a route |
 |---|---|---|
-| `ask_chef` and `tell_chef`, and the phone push each one makes | The pane host, Nodeterm today and Dog Pen later, as [Chiperus's records](../chiperus/api-contract.md#what-it-records) set out | A notification is a record in the caller's own session journal. The pane host holds the outbox and does every retry. |
+| `ask_chef` and `tell_chef`, and the phone push each one makes | The pane host, Nodeterm today and Play Pen later, as [Chiperus's records](../chiperus/api-contract.md#what-it-records) set out | A notification is a record in the caller's own session journal. The pane host holds the outbox and does every retry. |
 | Chipwarden's trail, journal, settings and `/order` | Chipwarden's own process, in its folder in the owner account | They are Chipwarden's own state, outside every kitchen. `/order` is the chef's command in Chipwarden's pane, and the model has no tool for it. |
 | Chiperus's session journal | Its own Chipolata process | It is Chiperus's own state. |
 | Saving a draft menu, in [Chiperus's authority](../chiperus/authority.md#what-chiperus-can-request) | None yet | No Chiperus level uses it. The level that does adds its route to this manifest. |
@@ -519,7 +519,7 @@ Each kitchen's `kitchen.config` holds the settings that jstack, Chiperus, Chipwa
 | Reviewer verifier | [`init_managed_review.go`](../../jstack/cli/go/init_managed_review.go) accepts a decision only from a reviewer registration in `grants/reviewers/` that the installed checkout owner signed. Level 3 changes this code. The verifier takes the reviewer's public key from the reviewing allocation's record, which jstack wrote when it issued the identity, and checks the candidate and the contributor lineage recorded there. It refuses an owner-signed registration in a bound kitchen. The launcher changes too, to make the key pair and pass the private key on descriptor 0. |
 | Launch approval | [`init_trust.go`](../../jstack/cli/go/init_trust.go) has `init --image` create the installation marker, `jstack-installation`, in the Git folder, then link the signed approval into `grants/`. `init --remove` renames the marker to `jstack-removal-pending`, restores the adoption journal, removes that marker, then removes the approval. Level 1 runs both as the chef's operations, each committing at its marker. |
 | Card verification | `card verify` uses a matching receipt or runs the command in a clean worktree, without the check list, events or repair failures. The Verify page signs look passes. |
-| Station recovery | Dog Pen's `reconcile` observes its own runs. Cleanup of jstack's stations is manual. |
+| Station recovery | Play Pen's `reconcile` observes its own runs. Cleanup of jstack's stations is manual. |
 | Finalise handshake | Native Chipolata's [managed finalisation](../../chipolata/native/src/managed.rs) asks on descriptor 3 and commits after jstack's byte on descriptor 4. Level 2 adds the durable finalise decision before that byte. |
 | Cook launch | Today's [launcher](../../jstack/cli/go/init_launch.go) takes the cook's command from `[team] cook`, which in this kitchen runs omp. The managed launch runs only Chipolata, and takes no command from `kitchen.config`. |
 
