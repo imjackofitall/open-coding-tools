@@ -1161,3 +1161,60 @@ fn an_exited_leader_does_not_wait_for_inherited_pipes() -> crate::Result<()> {
     assert_eq!(result.stdout, b"last output");
     Ok(())
 }
+
+/// A leader another process kills, with no denial, is the command's own end: stopped by a signal, never a sandbox
+/// denial. The command says its PID on the stdout pipe the host reads, then blocks in sleep until this test sends
+/// SIGKILL to that PID, so the kill lands on the leader at a known point and on no other process.
+#[cfg(test)]
+#[test]
+fn a_leader_killed_by_another_process_is_stopped_by_its_signal_not_denied() -> crate::Result<()> {
+    let root = std::env::temp_dir().join(format!("chipolata-killed-{}", std::process::id()));
+    fs::create_dir(&root)?;
+    let mut said = Vec::new();
+    let mut killed = None;
+    let argv = [
+        "/bin/bash",
+        "--noprofile",
+        "--norc",
+        "-c",
+        "echo $$; exec /bin/sleep 600",
+    ]
+    .map(String::from);
+    let result = run(
+        &root,
+        &argv,
+        None,
+        &NEVER_CANCEL,
+        &mut |stream, bytes| {
+            if killed.is_some() || !matches!(stream, OutputStream::Stdout) {
+                return;
+            }
+            said.extend_from_slice(bytes);
+            if let Some(end) = said.iter().position(|&b| b == b'\n') {
+                let pid: libc::pid_t = std::str::from_utf8(&said[..end]).unwrap().parse().unwrap();
+                assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+                killed = Some(pid);
+            }
+        },
+        true,
+    );
+    fs::remove_dir_all(&root)?;
+    let result = result?;
+    assert!(
+        killed.is_some(),
+        "the command never said its PID: {result:?}"
+    );
+    assert_eq!(
+        result.refusal.as_ref().map(|r| r.code),
+        Some("command-stopped"),
+        "{result:?}"
+    );
+    assert!(
+        result
+            .refusal
+            .unwrap()
+            .reason
+            .ends_with(&format!("signal {}", libc::SIGKILL))
+    );
+    Ok(())
+}

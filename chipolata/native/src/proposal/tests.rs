@@ -213,7 +213,7 @@ fn exact_checked_bundle_never_touches_the_live_checkout() {
 }
 
 #[test]
-fn retry_completes_interrupted_consent_without_regenerating() {
+fn retry_completes_a_recorded_consent_without_regenerating() {
     let fixture = TempDir::new(Path::new("/private/tmp"), "chipolata-native-consent-").unwrap();
     let workspace = fixture.0.join("project");
     let home = fixture.0.join("home");
