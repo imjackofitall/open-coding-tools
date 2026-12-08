@@ -4,7 +4,6 @@
 // check, each naming its requirement, and exits 1 on any failure.
 // Needs: Go 1.27.4, Bun 1.4.5, /usr/bin/expect, `cargo build --offline` in chipolata/native (for Chiperus's key).
 // Run: bun jstack/harness/level2-cases.ts [case ...]
-import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -26,12 +25,14 @@ const CHECKS = [
   { id: "broken", run: ["/nonexistent/jstack-check"] },
 ];
 
+const stages: Kitchen[] = [];
 function stage(name: string, cards: CardSpec[], extra: { checks?: unknown[]; cookLimit?: number } = {}): Kitchen {
   const k = stageKitchen({
     name: `level2-${name}`, built, cards, checks: extra.checks ?? CHECKS, grant: ["docs/level2"], cookLimit: extra.cookLimit,
     installCook: (home) => fs.writeFileSync(path.join(home, ".chipolata/bin/chipolata"), `#!${path.join(home, ".chipolata/libexec/bun")}\n${FAKE_COOK}`, { mode: 0o700 }),
   });
   fs.mkdirSync(path.join(k.home, "cook-plans"));
+  stages.push(k);
   return k;
 }
 const plan = (k: Kitchen, card: string, steps: unknown[]) => fs.writeFileSync(path.join(k.home, "cook-plans", `${card}.json`), JSON.stringify(steps));
@@ -115,7 +116,8 @@ const cases: Record<string, () => Promise<void>> = {
     note("R-JSTK-48 a check that fails at the base records a failed baseline, carried in go", l1.baseline?.outcome === "failed" && go?.verb === "go" && go?.baseline?.outcome === "failed", JSON.stringify({ baseline: l1.baseline, go }));
     note("R-JSTK-48 the cook changed nothing before the baseline record", written >= Date.parse(l1.baseline?.at), `${written} vs ${l1.baseline?.at}`);
     const second = allocationOf(open(k, "PIL-2"));
-    await waitFor("PIL-2 stopped", () => k.events().find((e) => e.kind === "launch" && ["stopped", "failed"].includes(e.outcome) && e.subject === second));
+    // The station's reconcile result follows the stop.
+    await waitFor("PIL-2 stopped and reconciled", () => k.events().find((e) => e.kind === "park" && e.subject === "PIL-2"));
     const l2 = launch(k, second), stop = cookLog(k, second).find((x) => x.sent?.verb === "ready")?.got;
     note("R-JSTK-48 a check that cannot run records blocked and answers stop", l2.baseline?.outcome === "blocked" && stop?.verb === "stop", JSON.stringify({ baseline: l2.baseline, stop }));
     note("R-JSTK-48 after stop no edit is made", !fs.existsSync(path.join(l2.station, "docs/level2/c.md")) && station(k, "PIL-2").state === "released", JSON.stringify(station(k, "PIL-2")));
@@ -251,13 +253,13 @@ const cases: Record<string, () => Promise<void>> = {
     plan(k, "PIL-1", [{ ready: true }, { leaseLoop: true }]);
     plan(k, "PIL-2", [{ ready: true }, { leaseLoop: true }]);
     on(k);
+    fs.writeFileSync(path.join(k.home, "crash-at"), "launch-lease");
     const first = allocationOf(open(k, "PIL-1"));
-    await waitFor("confirmed", () => event(k, "launch", "confirmed", first));
-    const id = launch(k, first).identity;
-    process.kill(id.launcher_pid, "SIGKILL");
-    const killedAt = Date.now();
+    await waitFor("the launcher killed at launch-lease", () => launch(k, first).identity && !processAlive(launch(k, first).identity.launcher_pid));
+    const killedAt = Date.now(), id = launch(k, first).identity;
+    fs.rmSync(path.join(k.home, "crash-at"));
     await waitFor("the group gone", () => groupGone(id.pgid), 10_000);
-    note("R-JSTK-32 the launcher killed: the watcher ends the whole group within five seconds", Date.now() - killedAt < 5000, `${Date.now() - killedAt} ms`);
+    note("R-JSTK-32 the launcher killed at a running cook's lease answer: the watcher ends the whole group within five seconds", Date.now() - killedAt < 5000, `${Date.now() - killedAt} ms`);
     k.route("line_check", {});
     note("R-JSTK-32 the launch is then recorded stopped", event(k, "launch", "stopped", first) !== undefined);
     fs.writeFileSync(path.join(k.home, "crash-at"), "launch-spawned");
@@ -380,8 +382,15 @@ for (const name of chosen) {
     note(`${name} ran to its end`, false, String((e as Error).stack ?? e));
   }
 }
-// Every launcher, watcher and cook the cases started lives under a level2- stage.
-spawnSync("/usr/bin/pkill", ["-KILL", "-f", "/T/level2-"]);
+// Every launch the cases left running: its launcher and its group, each killed by its own recorded process ID.
+for (const k of stages) {
+  for (const file of fs.existsSync(path.join(k.records, "launches")) ? fs.readdirSync(path.join(k.records, "launches")) : []) {
+    const l = readJSON(path.join(k.records, "launches", file));
+    for (const target of l.identity && !["stopped", "undone"].includes(l.state) ? [l.identity.launcher_pid, -l.identity.pgid] : []) {
+      try { process.kill(target, "SIGKILL"); } catch {}
+    }
+  }
+}
 const failed = results.filter((x) => !x.ok);
 console.log(`\n${results.length - failed.length} passed, ${failed.length} failed.`);
 process.exit(failed.length ? 1 : 0);

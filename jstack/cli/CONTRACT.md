@@ -292,7 +292,8 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   - `binding scope --path P [--path P ...] --action A [--action A ...] --check-revision SHA`: request `{binding,
     paths, actions, check_revision}`, `binding` the current binding's digest. It raises the grant's generation, and
     refuses `bad-scope`.
-  - `binding revoke`: request `{binding}`. It appends one `kitchen` event, `revoked`.
+  - `binding revoke`: request `{binding}`. It appends one `kitchen` event, `revoked`, and ends every live
+    allocation, so each cook's later requests refuse and its launcher stops its process group.
   - `approve spec --spec PATH --revision SHA`: request `{spec, revision, requirements}`. jstack works out
     `requirements`, the digest of the spec's requirement lines at that commit on the integration ref, and shows it
     before signing. `result` is the request. It refuses `bad-spec` and `requirements-changed`. `approve requirement`
@@ -302,6 +303,9 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     `managed-destinations.json`. `result` is `{destinations}`. It refuses `bad-destination`, and `not-owner` unless the
     checkout's owner key is the owner key of every checkout in the current list and the new one.
   - `events reset`: request `{}`. It starts the kitchen's event log at its next epoch; `result` is `{epoch}`.
+  - `kitchen on` and `kitchen off`: request `{state}`, `on` or `off`, written under the cook slots lock, so a launch
+    admitted before a switch-off carries on and one asked for after it is refused `kitchen-off`. It appends one
+    `kitchen` event, `on` or `off`; `result` is `{state}`. A binding going live writes the first record, `off`.
   - `lookup --operation ID [--in kitchen|account]`: request `{operation}`, signed with the chef's key, for one of the
     chef's operations in the kitchen's records or, with `--in account`, the owner account's. It first recovers any
     stopped operation it can, then answers `{state, id, receipt, outcome, fenced}`, `state` one of `unknown`, `open`,

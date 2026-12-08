@@ -321,6 +321,8 @@ func (r *launcher) cardChannel(in, out *os.File, ready chan struct{}) {
 			close(ready)
 		case req.Verb == "lease":
 			send(r.lease(req))
+			// A running cook's launcher, killed with its cook mid-work, for the watcher's test.
+			crashPoint("launch-lease")
 		case req.Verb == "claim" || req.Verb == "suggest" || req.Verb == "log":
 			send(r.cardWrite(req))
 		case req.Verb == "parked":

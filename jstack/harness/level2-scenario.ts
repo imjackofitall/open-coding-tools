@@ -47,7 +47,8 @@ pane.on("exit", () => (paneExited = true));
 const stopped = () => k.events().find((e) => e.kind === "launch" && e.outcome === "stopped");
 for (const deadline = Date.now() + 240_000; Date.now() < deadline && !paneExited && !stopped(); ) await sleep(1000);
 note("Chiperus kept its pane up while the cook ran", !paneExited, paneOut.slice(-800));
-spawnSync("/usr/bin/pkill", ["-f", `${debugChipolata} --executive-chef`]);
+// Chiperus is the pane's one child: stop exactly that process.
+for (const pid of spawnSync("/usr/bin/pgrep", ["-P", String(pane.pid)], { encoding: "utf8" }).stdout.split("\n").filter(Boolean)) process.kill(Number(pid), "SIGTERM");
 const events = k.events();
 const kinds = events.map((e) => `${e.kind} ${e.outcome}`);
 note("the launch's events, in order: started, card changed, confirmed, hand-in sealed, stopped",
