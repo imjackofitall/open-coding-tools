@@ -166,6 +166,7 @@ func (w plansWriter) write(signed []byte, now time.Time) (opReply, error) {
 // record. An unbound kitchen keeps the settled two-commit route until level 4.
 // Scenario: WHEN a live kitchen publishes a menu THEN its commit carries Plans-Operation and the log holds its event.
 // Relied on: PLANS-4 managed publication requires current approval, resumes the scoped menu after abrupt exit, and is one Plans writer call once live
+// Relied on: PLANS-4 a live kitchen publishes a new card and its menu as one Plans writer commit, operation and event pair
 func (w plansWriter) publishRoute(b *bindingFile, plans initCheckout, journal *os.Root, files func(tip string) ([]plansFile, error)) chefRoute {
 	return w.commitRoute("plans publish", b, plans, journal, func(e chefEnvelopeSigned, tip string) ([]plansFile, error) {
 		if files == nil {

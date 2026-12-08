@@ -288,7 +288,7 @@ func (p projectPublisher) writeBound(ctx context.Context, code, plans initChecko
 }
 
 // The records a publication writes at base, the card and its menu or the menu alone, each proved by the installed
-// planner against the tree they make together, and the whole tree checked as the kitchen's orders.
+// planner against the tree they make together, and each checked as the kitchen's orders on the tree before it.
 func (p projectPublisher) files(ctx context.Context, plans initCheckout, scope projectPublishScope, proposal json.RawMessage, base string) ([]plansFile, error) {
 	planned, err := p.plan(ctx, scope, proposal, base)
 	if err != nil {
@@ -315,17 +315,23 @@ func (p projectPublisher) files(ctx context.Context, plans initCheckout, scope p
 		}
 		files = append(files, plansFile{Path: r.Path, Text: r.Text, Kind: kind, Subject: subject, Outcome: outcome})
 	}
-	trial, err := plansCommit(ctx, plans, base, files, "publication trial", time.Unix(1_000_000_000, 0))
-	if err != nil {
-		return nil, err
-	}
-	tree, err := initLandingRefRead(ctx, plans, "rev-parse", trial+"^{tree}")
-	if err != nil {
-		return nil, err
-	}
-	tree = strings.TrimSpace(tree)
-	if err := checkProjectOrders(ctx, plans, p.project, base, tree, p.readYAML(ctx)); err != nil {
-		return nil, err
+	// The Orders check admits exactly one new record against its base, as each settled commit holds one. A live
+	// kitchen commits the card and its menu at once, so each record is checked as its own step on the one before:
+	// the card on base, then its menu on the card. Together the steps admit exactly the card and its menu.
+	parent, tree := base, ""
+	for _, f := range files {
+		trial, err := plansCommit(ctx, plans, parent, []plansFile{f}, "publication trial", time.Unix(1_000_000_000, 0))
+		if err != nil {
+			return nil, err
+		}
+		if tree, err = initLandingRefRead(ctx, plans, "rev-parse", trial+"^{tree}"); err != nil {
+			return nil, err
+		}
+		tree = strings.TrimSpace(tree)
+		if err := checkProjectOrders(ctx, plans, p.project, parent, tree, p.readYAML(ctx)); err != nil {
+			return nil, err
+		}
+		parent = trial
 	}
 	for _, r := range records {
 		data, err := json.Marshal(r)

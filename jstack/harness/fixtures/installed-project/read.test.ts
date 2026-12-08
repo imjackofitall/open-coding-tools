@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { constants, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { constants, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
@@ -485,4 +485,73 @@ test("PLANS-4 managed publication requires current approval, resumes the scoped 
   assert.match(git(plans, "log", "-1", "--format=%B"), new RegExp(`^Plans-Namespace: ${project}$`, "m"));
   const logged = readFileSync(path.join(code, ".git/jstack/events/log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   assert.deepEqual(logged.filter((e) => e.kind === "menu").map((e) => [e.subject, e.outcome]), [["PUB005-spec-card", "created"]]);
+});
+
+test("PLANS-4 a live kitchen publishes a new card and its menu as one Plans writer commit, operation and event pair", (t) => {
+  const { bin, issuer, launcher, repo } = installedFixture(t);
+  const code = repo("code"), plans = repo("plans");
+  const project = "alpha", ref = "refs/heads/main", spec = "spec.md", requirement = "REQ-PUB-02";
+  const card = ".plans/alpha/cards/FIX-1.md", menu = ".plans/alpha/menus/PUB001-spec-card.md";
+  mkdirSync(path.join(plans, ".plans/alpha/menus"), { recursive: true });
+  writeFileSync(path.join(plans, ".plans/alpha/README.md"), "---\ntitle: alpha\nprefix: FIX\n---\n");
+  git(plans, "add", ".plans");
+  git(plans, "commit", "-qm", "Register the fixture namespace");
+  const common = path.join(plans, ".git"), identity = statSync(common, { bigint: true });
+  writeFileSync(path.join(path.dirname(bin), "managed-destinations.json"), JSON.stringify({ version: 1, destinations: [
+    { kind: "plans", root: plans, common, device: String(identity.dev), inode: String(identity.ino), ref },
+  ] }), { mode: 0o600 });
+  writeFileSync(path.join(code, spec), `# Fixture\n\n## Outline\nRequirement: ${requirement}\n\nThe outline names its next section.\n`);
+  mkdirSync(path.join(code, "acceptance"));
+  writeFileSync(path.join(code, "acceptance/check"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  writeFileSync(path.join(code, "jstack-checks.json"), '{"bundle":"acceptance","checks":[["check"]],"frozen":"none"}\n');
+  git(code, "add", spec, "acceptance", "jstack-checks.json");
+  git(code, "commit", "-qm", "Record the requirement and its accepted policy");
+  const { directory, checkoutPayload, outcomePayload } = prepareSpecCard({ code, plans, project, ref, spec, requirement, check: "false", managed: {
+    integrationRef: ref, paths: ["outline.md"], actions: ["publish"], checkRevision: git(code, "rev-parse", "HEAD"),
+  } });
+  for (const [name, payload] of [["spec-card-checkout", checkoutPayload], ["spec-card-outcome", outcomePayload]]) {
+    const digest = createHash("sha256").update(payload).digest("hex");
+    writeFileSync(path.join(directory, `${name}.json`), JSON.stringify({ payload, signature: signOwner(issuer, name, "", digest) }));
+  }
+  const fixture = (...args: string[]) => {
+    const result = spawnSync(launcher, args, { input: issuer, env: gitEnv, encoding: "utf8", timeout: 30_000 });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return result.stdout.trim();
+  };
+  const registration = fixture("__fixture-register", code);
+  fixture("__fixture-bind", code, plans, project);
+  // The namespace's own commit predates the writer, so the chef adopts it as the first trusted tip.
+  const before = git(plans, "rev-parse", "HEAD");
+  fixture("__fixture-plans-adopt", code, before);
+  const records = path.join(code, ".git/jstack/operations");
+  const publications = () => (existsSync(records) ? readdirSync(records) : []).filter((name) => name.endsWith(".json"))
+    .map((name) => ({ name, record: JSON.parse(readFileSync(path.join(records, name), "utf8")) }))
+    .filter(({ record }) => record.route === "plans publish");
+  assert.deepEqual(publications(), []);
+
+  const proposal = { menu: "PUB001", item: "outline", title: "Show the next section", words: "Update the outline.", checkText: "The signed check covers the outline." };
+  const published = spawnSync(launcher, ["__project-publish", registration, project], { input: JSON.stringify(proposal), env: gitEnv, encoding: "utf8", timeout: 12_000 });
+  assert.equal(published.status, 0, published.stderr);
+  assert.deepEqual(JSON.parse(published.stdout), { card: "FIX-1", menu, created: true });
+
+  // One commit on the adopted tip, adding the card and the menu together.
+  assert.equal(git(plans, "rev-list", "--count", `${before}..HEAD`), "1");
+  assert.equal(git(plans, "rev-parse", "HEAD~1"), before);
+  assert.deepEqual(git(plans, "diff-tree", "--no-commit-id", "--name-status", "-r", "HEAD").split("\n").sort(), [`A\t${card}`, `A\t${menu}`]);
+  const kitchen: string = JSON.parse(readFileSync(path.join(code, ".git/jstack/binding.json"), "utf8")).binding.kitchen;
+  const operation = git(plans, "log", "-1", "--format=%(trailers:key=Plans-Operation,valueonly)");
+  assert.match(operation, new RegExp(`^${kitchen.replaceAll(".", "\\.")}/chef/publish-[0-9a-f]{32}$`));
+  assert.equal(git(plans, "log", "-1", "--format=%(trailers:key=Plans-Namespace,valueonly)"), project);
+
+  // One operation record, filed under the broker-wide ID the commit names, with its receipt.
+  const [only, ...others] = publications();
+  assert.deepEqual(others, []);
+  assert.equal(only.name, `${createHash("sha256").update(operation).digest("hex")}.json`);
+  assert.equal(only.record.id, operation);
+  assert.ok(only.record.receipt, "the publication's operation has no receipt");
+
+  // The kitchen's log holds the card's and the menu's created events, once each.
+  const logged = readFileSync(path.join(code, ".git/jstack/events/log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  assert.deepEqual(logged.filter((e) => e.kind === "card" || e.kind === "menu").map((e) => [e.kind, e.subject, e.outcome]).sort(),
+    [["card", "FIX-1", "created"], ["menu", "PUB001-spec-card", "created"]]);
 });
