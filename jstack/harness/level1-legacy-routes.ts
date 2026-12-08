@@ -14,8 +14,10 @@
 //    report names only the program; the file and ref snapshots catch any Git write), and a fork that never execs,
 //    which runs the forking interpreter itself.
 //  - The account: jstack's TypeScript finds the login account from its user record (DEST-1), never $HOME. The
-//    probes load a libc shim through DYLD_LIBRARY_PATH whose getpwuid names the fixture account's home, so every route
-//    reads the fixture's installation and inventory, never the real one, as the Go fixture does through its seam.
+//    probes insert a library (DYLD_INSERT_LIBRARIES; Bun allows it) that interposes getpwuid with one naming the
+//    fixture account's home, so account.ts still asks the system's libc and every route reads the fixture's
+//    installation and inventory, never the real one, as the Go fixture does through its seam. Git, being a system
+//    binary, drops the variable; the Go routes read the account with getpwuid_r, which it leaves alone.
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -101,13 +103,13 @@ export function legacyRoutes(st: Stage): void {
   const took = Math.round(performance.now() - timed);
   note("legacy: a whole-content snapshot of the kitchen takes under a second", took < 1_000, `${sizes} entries in ${took} ms`);
 
-  // --- The account the TypeScript routes see: a libc whose getpwuid names the fixture home, and nothing else differs.
+  // --- The account the TypeScript routes see: getpwuid interposed to name the fixture home, and nothing else differs.
   const shim = path.join(S, "account-shim");
   fs.mkdirSync(shim);
-  fs.writeFileSync(path.join(shim, "shim.c"), `#include <pwd.h>
+  fs.writeFileSync(path.join(shim, "account.c"), `#include <pwd.h>
 #include <stdlib.h>
 #include <unistd.h>
-struct passwd *getpwuid(uid_t uid) {
+static struct passwd *account(uid_t uid) {
   static struct passwd p;
   static char buf[4096];
   struct passwd *found = NULL;
@@ -116,10 +118,12 @@ struct passwd *getpwuid(uid_t uid) {
   p.pw_dir = (char *)home;
   return &p;
 }
+__attribute__((used, section("__DATA,__interpose"))) static struct { const void *with, *instead; } interposed[] = { { (const void *)account, (const void *)getpwuid } };
 `);
-  const cc = spawnSync("/usr/bin/xcrun", ["clang", "-dynamiclib", "-O2", "-o", path.join(shim, "libc.dylib"), path.join(shim, "shim.c"), "-Wl,-reexport-lSystem"], { encoding: "utf8" });
+  const shimLibrary = path.join(shim, "account.dylib");
+  const cc = spawnSync("/usr/bin/xcrun", ["clang", "-dynamiclib", "-O2", "-o", shimLibrary, path.join(shim, "account.c")], { encoding: "utf8" });
   if (cc.status !== 0) throw new Error(`the account shim did not build: ${cc.stderr}`);
-  const env: Record<string, string> = { ...gitEnv, HOME: home, USER: "fixture", JSTACK_NATIVE_DIR: native, DYLD_LIBRARY_PATH: shim, LEVEL1_ACCOUNT_HOME: home };
+  const env: Record<string, string> = { ...gitEnv, HOME: home, USER: "fixture", JSTACK_NATIVE_DIR: native, DYLD_INSERT_LIBRARIES: shimLibrary, LEVEL1_ACCOUNT_HOME: home };
 
   // --- Observation: one sandbox profile per probe, each report tagged with the probe's tag.
   const realAccount = path.join(accountHome(), "Library/Application Support/jstack");
@@ -223,9 +227,8 @@ console.log(answer.status, await answer.text());
   const orders = "title: X\narea: work\nowner: Ben\n";
   const trailArgs = [path.join(code, ".plans/trail/x.tsv"), "--phase", "p", "--decision", "d", "--why", "w", "--evidence", "e", "--result", "r"];
   const table: Probe[] = [
-    // The card CLI answers a bound kitchen's refusal as "could not run" (exit 2), as CARD-10 pins, not exit 3.
-    { name: "card propose (CLI)", argv: bunTs("jstack/cli/jstack.ts", "card", "propose", "work", "--title", "A legacy card", "--agent", "smoke", "--json"), exit: 2, code: "bound", says: /kitchen display/ },
-    { name: "card move (CLI)", argv: bunTs("jstack/cli/jstack.ts", "card", "move", "PIL-1", "doing", "--chef", "smoke", "--json"), exit: 2, code: "bound", says: /kitchen display/ },
+    { name: "card propose (CLI)", argv: bunTs("jstack/cli/jstack.ts", "card", "propose", "work", "--title", "A legacy card", "--agent", "smoke", "--json"), exit: 3, code: "bound", says: /kitchen display/ },
+    { name: "card move (CLI)", argv: bunTs("jstack/cli/jstack.ts", "card", "move", "PIL-1", "doing", "--chef", "smoke", "--json"), exit: 3, code: "bound", says: /kitchen display/ },
     { name: "orders new (Go)", argv: [path.join(native, "jstack"), "orders", "new", "--kitchen", code], input: () => orders, exit: 3, says: bound },
     { name: "orders new (TypeScript)", argv: bunTs("jstack/orders/orders.ts", "new", "--kitchen", code), input: () => orders, exit: 3, says: bound },
     { name: "trail append (Go)", argv: [path.join(native, "jstack"), "trail", "append", ...trailArgs], exit: 3, says: bound },
