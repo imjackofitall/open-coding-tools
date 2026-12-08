@@ -55,13 +55,12 @@ if (bundle.status !== 0) throw new Error(bundle.stderr);
 fs.copyFileSync(process.execPath, path.join(bin, "bun"));
 fs.chmodSync(path.join(bin, "bun"), 0o700);
 fs.chmodSync(launcher, 0o700);
-// The installed name Chipolata runs. It passes only the broker's own routes to the fixture build, whose TestMain
-// locates the login installation from its own path; any other argument would run the Go test suite.
-fs.writeFileSync(path.join(bin, "jstack"), `#!/bin/sh
-case "$1" in __project-chef|__project-read|__project-publish|__project-destination) exec "\${0%/*}/fixture-jstack" "$@" ;; esac
-echo "level1-scenario: refused $1" >&2
-exit 2
-`, { mode: 0o700 });
+// The installed name Chipolata and the chef run: a copy of the fixture build, the same bytes, so the launcher is the
+// account's own executable and jstack init finds it installed (a hard link is not a trusted installed file). Its
+// TestMain answers only the broker's routes and the chef's init, hooks and plans verbs, refuses any other, and never
+// reads the Keychain.
+fs.copyFileSync(launcher, path.join(bin, "jstack"));
+fs.chmodSync(path.join(bin, "jstack"), 0o700);
 
 // --- Kitchen: a clone of this repo as the code checkout, and a plans checkout, both under the fixture chef's key.
 const issuer = newSeed();
