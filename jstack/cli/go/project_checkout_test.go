@@ -56,7 +56,9 @@ func TestMain(m *testing.M) {
 			ctx, done := context.WithTimeout(context.Background(), projectChefTimeout)
 			reply, chefErr := execProjectChef(ctx, host, os.Args[2], os.Args[3], input, time.Now())
 			done()
-			os.Exit(writeProjectChef(os.Stdout, reply, chefErr))
+			code := writeProjectChef(os.Stdout, reply, chefErr)
+			fixtureRecordCall(home, os.Args[2], input, code)
+			os.Exit(code)
 		}
 	case "__fixture-actor-grant", "__fixture-actor-revoke", "__fixture-plans-adopt", "__fixture-plans-write", "__fixture-bind", "__fixture-binding-scope":
 		// The chef's key is the fixture issuer on stdin; Chiperus's key is the public key the test names.
@@ -138,6 +140,25 @@ func fixtureOwnerKey() (ed25519.PrivateKey, error) {
 		return nil, fmt.Errorf("expected the fixture owner's seed")
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+// Appends one line per chef call to chef-calls.jsonl in the fixture's account: the route, the envelope's operation
+// and request, and the exit code. A scenario reads it to see what its Chiperus sent, across restarts.
+func fixtureRecordCall(home, route string, input []byte, code int) {
+	var wire struct {
+		Envelope struct {
+			Operation string          `json:"operation"`
+			Request   json.RawMessage `json:"request"`
+		} `json:"envelope"`
+	}
+	_ = json.Unmarshal(input, &wire)
+	line, _ := json.Marshal(map[string]any{"route": route, "operation": wire.Envelope.Operation, "request": wire.Envelope.Request, "exit": code})
+	f, err := os.OpenFile(filepath.Join(home, "chef-calls.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(append(line, '\n'))
+	_ = f.Close()
 }
 
 // A chef envelope for verb, signed with the fixture owner's key, and its verified form.
