@@ -181,11 +181,11 @@ console.log(JSON.stringify(admitManaged(` + quote(main.Root) + `,` + quote(proje
 		}
 		return verifyLease()
 	}); err == nil || !strings.Contains(err.Error(), "after candidate seal") || !verifyLease() {
-		t.Fatalf("interrupted retirement did not retain the lease: %v", err)
+		t.Fatalf("a cancelled retirement did not retain the lease: %v", err)
 	}
 	entries, err := os.ReadDir(sealedRoot)
 	if err != nil || len(entries) != 1 {
-		t.Fatalf("expected one inspectable seal after interruption: %v %v", entries, err)
+		t.Fatalf("expected one inspectable seal after the cancellation: %v %v", entries, err)
 	}
 	path := filepath.Join(sealedRoot, entries[0].Name())
 	sealed, diff, err := initManagedReadCandidate(path, host.Owner)

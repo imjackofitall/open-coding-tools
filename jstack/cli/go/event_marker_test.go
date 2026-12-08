@@ -45,45 +45,69 @@ func eventTestAll(t *testing.T, code initCheckout) []event {
 	return events
 }
 
-// R-JSTK-3: a stop at each step of a point of no return leaves the log holding the effect's event exactly once
-// before any later event, and nothing for an effect that never happened.
-func TestEventMarkerDrain(t *testing.T) {
-	stops := map[string]struct {
-		effect, appendLine, partial bool
-		want                        int
-	}{
-		"before the effect":                  {want: 0},
-		"after the effect, before its event": {effect: true, want: 1},
-		"partway through appending":          {effect: true, partial: true, want: 1},
-		"after appending, before clearing":   {effect: true, appendLine: true, want: 1},
+// What a holder of the event log is handed: the kitchen, the owner account its notice lives in, and the record its
+// effect writes. Reset runs a reset instead of a point of no return.
+type eventTestProcessInput struct {
+	Code, Account, Target string
+	Reset                 bool
+}
+
+// A holder of the event log in a process of its own: one point of no return, or one reset, killed by SIGKILL at
+// JSTACK_CRASH_AT.
+func TestEventMarkerProcess(t *testing.T) {
+	var in eventTestProcessInput
+	if !crashInput(t, &in) {
+		t.Skip("run by the event log kill tests")
 	}
-	for name, stop := range stops {
+	eventAccount = func() (string, error) { return in.Account, nil }
+	log, err := eventLockOpen(initIdentityTestGet(t, in.Code))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.Reset {
+		err = eventReset(log)
+	} else {
+		err = eventPass(log, eventTestMarker(in.Target), func() error { return os.WriteFile(in.Target, []byte("after"), 0600) })
+	}
+	t.Fatalf("the holder outlived its crash point: %v", err)
+}
+
+// Kills a holder of code's event log by SIGKILL at point. notice is the kitchen's wake notice, inside the owner
+// account at kitchens/<kitchen>/notice.
+func eventTestKill(t *testing.T, code initCheckout, notice, target, point string, reset bool) {
+	t.Helper()
+	account := filepath.Dir(filepath.Dir(filepath.Dir(notice)))
+	crashProcess(t, "TestEventMarkerProcess", point, eventTestProcessInput{code.Root, account, target, reset}, nil)
+}
+
+// R-JSTK-3: a holder killed by SIGKILL at each step of a point of no return leaves the log holding the effect's event
+// exactly once before any later event, and nothing for an effect that never happened.
+func TestEventMarkerDrain(t *testing.T) {
+	kills := map[string]struct {
+		point string
+		torn  bool
+		want  int
+	}{
+		"before the effect":                       {point: "event-marker", want: 0},
+		"after the effect, before its event":      {point: "event-effect", want: 1},
+		"after the effect, with a torn last line": {point: "event-effect", torn: true, want: 1},
+		"after appending, before clearing":        {point: "event-append", want: 1},
+	}
+	for name, kill := range kills {
 		t.Run(name, func(t *testing.T) {
-			code, _ := eventTestKitchen(t)
+			code, notice := eventTestKitchen(t)
 			target := filepath.Join(t.TempDir(), "record")
 			m := eventTestMarker(target)
-			log, err := eventLockOpen(code)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := durableWrite(log.Dir, eventMarkerName, m, false); err != nil {
-				t.Fatal(err)
-			}
-			if stop.effect {
-				os.WriteFile(target, []byte("after"), 0600)
-			}
-			if stop.appendLine {
-				eventAppendLocked(log, m.Events)
-			}
-			if stop.partial {
-				f, _ := os.OpenFile(filepath.Join(log.Dir, "log.jsonl"), os.O_APPEND|os.O_WRONLY, 0600)
+			eventTestKill(t, code, notice, target, kill.point, false)
+			if kill.torn {
+				// A torn last line as well, written here by hand: the drain drops it and still adds the effect's event once.
+				f, _ := os.OpenFile(filepath.Join(eventDir(code), "log.jsonl"), os.O_APPEND|os.O_WRONLY, 0600)
 				f.WriteString(`{"seq":1,"epoch":"`)
 				f.Close()
 			}
-			log.Close()
 
-			// The next holder drains first, then appends a later event.
-			log, err = eventLockOpen(code)
+			// The next holder, in this process, drains first, then appends a later event.
+			log, err := eventLockOpen(code)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,15 +117,15 @@ func TestEventMarkerDrain(t *testing.T) {
 			}
 			log.Close()
 			events := eventTestAll(t, code)
-			if len(events) != stop.want+1 {
-				t.Fatalf("log holds %+v, want %d of op-1 then op-2", events, stop.want)
+			if len(events) != kill.want+1 {
+				t.Fatalf("log holds %+v, want %d of op-1 then op-2", events, kill.want)
 			}
 			for i, e := range events {
 				if e.Seq != uint64(i+1) {
 					t.Fatalf("event %d has seq %d", i, e.Seq)
 				}
 			}
-			if stop.want == 1 && (events[0].Operation != "k/chef/op-1" || events[0].Time != m.Time || events[0].Step != 1) {
+			if kill.want == 1 && (events[0].Operation != "k/chef/op-1" || events[0].Time != m.Time || events[0].Step != 1) {
 				t.Fatalf("the committed effect's event is %+v, want op-1 step 1 at the marker's time", events[0])
 			}
 			if _, err := os.Stat(filepath.Join(eventDir(code), eventMarkerName)); !os.IsNotExist(err) {
@@ -173,17 +197,20 @@ func TestEventReset(t *testing.T) {
 		t.Fatalf("notice %s does not name the new epoch", data)
 	}
 
-	// A reset that stopped after setting the log aside is finished by the next holder, in a new epoch.
+	// A holder killed by SIGKILL after a reset set the log aside: the next holder finishes the reset, in a new epoch.
 	log, _ = eventLockOpen(code)
 	current := log.Epoch
-	os.Rename(filepath.Join(log.Dir, "log.jsonl"), filepath.Join(log.Dir, "log-"+current+".jsonl"))
 	log.Close()
+	eventTestKill(t, code, notice, "", "reset-archived", true)
+	if _, err := os.Stat(filepath.Join(eventDir(code), "log-"+current+".jsonl")); err != nil {
+		t.Fatalf("the killed reset did not set the log aside: %v", err)
+	}
 	log, err = eventLockOpen(code)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer log.Close()
 	if log.Epoch == current || log.Seq != 0 {
-		t.Fatalf("after an interrupted reset the log is epoch %s seq %d, want a new epoch from 0", log.Epoch, log.Seq)
+		t.Fatalf("after a killed reset the log is epoch %s seq %d, want a new epoch from 0", log.Epoch, log.Seq)
 	}
 }

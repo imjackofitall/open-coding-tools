@@ -148,6 +148,7 @@ func initRunLandingChecks(ctx context.Context, c initCheckout, host initHost, to
 	if err := journal.start(clone); err != nil {
 		return empty, fmt.Errorf("start offline clone of the approved landing image: %w", err)
 	}
+	crashPoint("landing-vm-clone")
 	if err := clone.Wait(); err != nil {
 		return empty, fmt.Errorf("clone the approved cached image offline: %w", err)
 	}
@@ -175,6 +176,7 @@ func initRunLandingChecks(ctx context.Context, c initCheckout, host initHost, to
 	if err != nil {
 		return empty, fmt.Errorf("start the isolated landing VM: %w", err)
 	}
+	crashPoint("landing-vm-boot")
 	defer func() { stopBoot(); _ = boot.Wait() }()
 	go func() { _, _ = io.Copy(io.Discard, discard) }()
 

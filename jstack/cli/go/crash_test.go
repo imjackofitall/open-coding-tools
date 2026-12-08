@@ -498,9 +498,76 @@ func crashChild(t *testing.T, f *chefFixture, route string, point string) {
 	child := exec.Command(os.Args[0], "-test.run=^TestCrashChild$", "-test.count=1")
 	child.Env = append(os.Environ(), "JSTACK_CRASH_CHILD="+route, "JSTACK_CRASH_AT="+point, "JSTACK_CRASH_PLACES="+string(places))
 	out, err := child.CombinedOutput()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+	if !crashKilled(err) {
 		t.Fatalf("the child did not die at %s by SIGKILL: %v\n%s", point, err, out)
+	}
+}
+
+// Whether a child's wait ended with the child killed by SIGKILL, the only end a crash test accepts.
+func crashKilled(err error) bool {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return false
+	}
+	status := exit.Sys().(syscall.WaitStatus)
+	return status.Signaled() && status.Signal() == syscall.SIGKILL
+}
+
+// Where a child run by crashProcess finds its input and leaves its result.
+const crashInputEnv, crashOutputEnv = "JSTACK_CRASH_INPUT", "JSTACK_CRASH_OUTPUT"
+
+// Runs the test named test in a fresh copy of the test binary, handing it input. With point named, the child must die
+// there by SIGKILL. With none, it is the program started again after a kill: it must finish, and its result is read
+// into output.
+func crashProcess(t *testing.T, test, point string, input, output any) {
+	t.Helper()
+	data, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := filepath.Join(t.TempDir(), "result.json")
+	child := exec.Command(os.Args[0], "-test.run=^"+test+"$", "-test.count=1")
+	child.Env = append(os.Environ(), crashInputEnv+"="+string(data), crashOutputEnv+"="+result, "JSTACK_CRASH_AT="+point)
+	out, err := child.CombinedOutput()
+	if point != "" {
+		if !crashKilled(err) {
+			t.Fatalf("%s did not die at %s by SIGKILL: %v\n%s", test, point, err, out)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("%s started again and failed: %v\n%s", test, err, out)
+	}
+	if output != nil {
+		data, err := os.ReadFile(result)
+		if err != nil || json.Unmarshal(data, output) != nil {
+			t.Fatalf("%s left no result: %v\n%s", test, err, out)
+		}
+	}
+}
+
+// In a child run by crashProcess, reads its input and reports true. In the suite's own run there is none: false.
+func crashInput(t *testing.T, input any) bool {
+	t.Helper()
+	data := os.Getenv(crashInputEnv)
+	if data == "" {
+		return false
+	}
+	if err := json.Unmarshal([]byte(data), input); err != nil {
+		t.Fatal(err)
+	}
+	return true
+}
+
+// Leaves a child's result for crashProcess to read.
+func crashOutput(t *testing.T, output any) {
+	t.Helper()
+	data, err := json.Marshal(output)
+	if err == nil {
+		err = os.WriteFile(os.Getenv(crashOutputEnv), data, 0600)
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

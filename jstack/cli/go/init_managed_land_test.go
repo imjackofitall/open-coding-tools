@@ -117,50 +117,39 @@ func TestManagedLandingRecoversOnlyTheAdmittedOperation(t *testing.T) {
 		t.Fatalf("refused attempt created a journal: %v", err)
 	}
 
-	// Set up an interrupted checkout with the existing ref primitive. This is
-	// a recovery fault fixture, not an authorised fresh mutation: it never
-	// commits the ref transaction, signs a disposition or mints a VM receipt.
+	// Kill a landing of this operation by SIGKILL once its checkout is written and before its ref moves. The landing
+	// runs initApplyLandingRefs directly: this fixture cannot pass fresh admission, so it never signs a disposition or
+	// mints a VM receipt.
 	journal, err := initOpenManagedLandJournal(c, host, sealed.Authority.Plans, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer journal.Close()
-	prepare := func() error {
-		checkout, err := initCheckoutLock(c, syscall.LOCK_EX|syscall.LOCK_NB)
-		if err != nil {
-			return err
-		}
-		defer checkout.Close()
-		allocation, err := access.LockAllocation(ctx, c, sealed)
-		if err != nil {
-			return err
-		}
-		defer allocation.Close()
-		tx, err := initPrepareLandingRefs(context.WithoutCancel(ctx), c, journal, req)
-		if err != nil {
-			return err
-		}
-		return errors.Join(tx.checkout(ctx), tx.close())
-	}
-	if err := prepare(); err != nil {
-		t.Fatal(err)
-	}
+	initRefTestKill(t, c, journal, req.Operation, sealed, "landing-checkout")
+	journal.Close()
 	touched := filepath.Join(c.Root, "touched")
 	if initRefTestRead(t, touched) != "candidate\n" {
-		t.Fatal("fault did not reach the prepared checkout")
+		t.Fatal("the killed landing did not reach the prepared checkout")
 	}
-	access.AdmitLand = func(context.Context, initCheckout, initManagedCandidate) (initManagedReviewState, error) {
-		t.Fatal("recovery must not rerun fresh landing admission")
-		return initManagedReviewState{}, errors.New("unexpected admission")
+	// The broker starts again in a new process, where fresh admission refuses, so recovery must not run it.
+	restart := func(request initManagedLandOperation) (initManagedLandResult, error) {
+		t.Helper()
+		var result initManagedLandProcessResult
+		crashProcess(t, "TestManagedLandingProcess", "", initManagedLandProcessInput{c.Root, host, request}, &result)
+		if result.Err != "" {
+			return result.Result, errors.New(result.Err)
+		}
+		return result.Result, nil
 	}
 	changedApproval := operation
 	changedApproval.Disposition = strings.Repeat("e", 64)
-	refuse(changedApproval, "different operation or request")
+	if _, err := restart(changedApproval); err == nil || !strings.Contains(err.Error(), "different operation or request") {
+		t.Fatalf("want landing refusal for a changed disposition: %v", err)
+	}
 	if initRefTestRead(t, touched) != "candidate\n" {
 		t.Fatal("the wrong disposition was allowed to recover another operation")
 	}
 	for range 2 {
-		result, err := initLandManagedCandidate(ctx, c, host, operation, access)
+		result, err := restart(operation)
 		if err != nil || result.State != initLandingRefAborted || result.Operation != req.Operation || result.SHA != "" || result.Disposition != operation.Disposition {
 			t.Fatalf("exact abort receipt mismatch: %+v %v", result, err)
 		}
@@ -168,4 +157,33 @@ func TestManagedLandingRecoversOnlyTheAdmittedOperation(t *testing.T) {
 			t.Fatal("recovery did not restore the checkout without moving the ref")
 		}
 	}
+}
+
+type initManagedLandProcessInput struct {
+	Code      string
+	Host      initHost
+	Operation initManagedLandOperation
+}
+
+type initManagedLandProcessResult struct {
+	Result initManagedLandResult
+	Err    string
+}
+
+// The broker started again after a landing was killed: one initLandManagedCandidate call in a process of its own.
+func TestManagedLandingProcess(t *testing.T) {
+	var in initManagedLandProcessInput
+	if !crashInput(t, &in) {
+		t.Skip("run by TestManagedLandingRecoversOnlyTheAdmittedOperation")
+	}
+	access := initManagedLandAccess{LockAllocation: initManagedLandTestLock(in.Host),
+		AdmitLand: func(context.Context, initCheckout, initManagedCandidate) (initManagedReviewState, error) {
+			return initManagedReviewState{}, errors.New("recovery must not rerun fresh landing admission")
+		}}
+	result, err := initLandManagedCandidate(context.Background(), initIdentityTestGet(t, in.Code), in.Host, in.Operation, access)
+	out := initManagedLandProcessResult{Result: result}
+	if err != nil {
+		out.Err = err.Error()
+	}
+	crashOutput(t, out)
 }

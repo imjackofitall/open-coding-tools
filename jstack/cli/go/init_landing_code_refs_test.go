@@ -86,10 +86,12 @@ func TestCodeRefsRejectStaleSymbolicAndConflictingPins(t *testing.T) {
 	}
 }
 
-func TestCodeRefsBrokerExitProcess(t *testing.T) {
+// The broker in a process of its own: it holds the code pins, starts a real Plans Git writer that inherits the hold,
+// then is killed by SIGKILL at JSTACK_CRASH_AT.
+func TestCodeRefsBrokerProcess(t *testing.T) {
 	root := os.Getenv("JSTACK_CODE_PIN_TEST_ROOT")
 	if root == "" {
-		return
+		t.Skip("run by TestCodeRefsStayLockedAfterBrokerKillUntilPlansGitFinishes")
 	}
 	var pins initCodeRefPins
 	if err := json.Unmarshal([]byte(os.Getenv("JSTACK_CODE_PIN_TEST_REFS")), &pins); err != nil {
@@ -99,20 +101,23 @@ func TestCodeRefsBrokerExitProcess(t *testing.T) {
 	plans := initIdentityTestGet(t, os.Getenv("JSTACK_CODE_PIN_TEST_PLANS"))
 	input, reply := os.NewFile(3, "Plans stdin"), os.NewFile(4, "Plans stdout")
 	err := initWithCodeRefsLocked(t.Context(), c, pins, func(hold initCodeRefHold) error {
-		// The fixture controls the real Plans Git writer after the broker exits.
+		// The test drives the real Plans Git writer through these pipes once the broker is dead.
 		cmd := initLandingRefGit(t.Context(), plans, "update-ref", "--no-deref", "--stdin")
 		cmd.Stdin, cmd.Stdout = input, reply
 		hold.inherit(cmd)
 		if err := cmd.Start(); err != nil {
 			return err
 		}
-		os.Exit(81)
+		crashPoint("code-refs-writer-started")
+		// Still alive: fail at once. Returning would wait on a writer the test drives only once this process is dead.
+		fmt.Fprintln(os.Stderr, "the broker outlived its crash point")
+		os.Exit(1)
 		return nil
 	})
-	t.Fatalf("broker did not reach the exit cut: %v", err)
+	t.Fatalf("the broker returned from its code pins: %v", err)
 }
 
-func TestCodeRefsStayLockedAfterBrokerExitUntilPlansGitFinishes(t *testing.T) {
+func TestCodeRefsStayLockedAfterBrokerKillUntilPlansGitFinishes(t *testing.T) {
 	c, pins := initTestCodePins(t)
 	plans := initIdentityTestGet(t, initIdentityTestRepo(t, filepath.Join(t.TempDir(), "plans")))
 	planBase := strings.TrimSpace(initRefTestGit(t, plans, "rev-parse", "HEAD"))
@@ -144,8 +149,9 @@ func TestCodeRefsStayLockedAfterBrokerExitUntilPlansGitFinishes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker := exec.CommandContext(t.Context(), self, "-test.run=^TestCodeRefsBrokerExitProcess$")
-	broker.Env = []string{"JSTACK_CODE_PIN_TEST_ROOT=" + c.Root, "JSTACK_CODE_PIN_TEST_PLANS=" + plans.Root, "JSTACK_CODE_PIN_TEST_REFS=" + string(data)}
+	broker := exec.CommandContext(t.Context(), self, "-test.run=^TestCodeRefsBrokerProcess$", "-test.count=1")
+	broker.Env = []string{"JSTACK_CODE_PIN_TEST_ROOT=" + c.Root, "JSTACK_CODE_PIN_TEST_PLANS=" + plans.Root, "JSTACK_CODE_PIN_TEST_REFS=" + string(data),
+		"JSTACK_CRASH_AT=code-refs-writer-started"}
 	broker.ExtraFiles = []*os.File{input, reply}
 	var log bytes.Buffer
 	broker.Stdout, broker.Stderr = &log, &log
@@ -154,9 +160,8 @@ func TestCodeRefsStayLockedAfterBrokerExitUntilPlansGitFinishes(t *testing.T) {
 	}
 	input.Close()
 	reply.Close()
-	var cut *exec.ExitError
-	if err := broker.Wait(); !errors.As(err, &cut) || cut.ExitCode() != 81 {
-		t.Fatalf("broker did not abruptly exit with a live writer: %v\n%s", err, log.String())
+	if err := broker.Wait(); !crashKilled(err) {
+		t.Fatalf("the broker did not die by SIGKILL with a live writer: %v\n%s", err, log.String())
 	}
 
 	if _, err := fmt.Fprintf(send, "start\nupdate %s %s %s\nprepare\n", planRef, planHead, planBase); err != nil {

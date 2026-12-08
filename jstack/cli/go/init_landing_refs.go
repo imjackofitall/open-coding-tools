@@ -181,12 +181,15 @@ func initApplyLandingRefs(ctx context.Context, c initCheckout, journal *os.Root,
 		return initLandingRefReceipt{}, err
 	}
 	defer tx.close()
+	crashPoint("landing-prepared")
 	if err := tx.checkout(ctx); err != nil {
 		return initLandingRefReceipt{}, err
 	}
+	crashPoint("landing-checkout")
 	if err := tx.commit(); err != nil {
 		return initLandingRefReceipt{}, err
 	}
+	crashPoint("landing-ref")
 	return initRecoverLandingRefs(ctx, c, journal, req)
 }
 

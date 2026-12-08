@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -223,68 +222,72 @@ func TestLandingRefsPreservesUnrelatedCheckout(t *testing.T) {
 	}
 }
 
-func TestLandingRefsInterruptedProcess(t *testing.T) {
-	mode, code, path := os.Getenv("JSTACK_REF_TEST_CUT"), os.Getenv("JSTACK_REF_TEST_CODE"), os.Getenv("JSTACK_REF_TEST_STATE")
-	if mode == "" {
-		return
-	}
-	c := initIdentityTestGet(t, code)
-	journal, err := os.OpenRoot(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	req, _ := initRefTestRequest(t, c)
-	tx, err := initPrepareLandingRefs(ctx, c, journal, req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mode != "before-checkout" {
-		if err := tx.checkout(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if mode == "after-ref" {
-		if err := tx.commit(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	os.Exit(81) // Process exits with no recovery or cleanup of its prepared state.
+// What a landing process is handed: the checkout, the journal outside it, and the operation with its seal.
+type initRefTestProcessInput struct {
+	Code, Journal, Operation string
+	Seal                     initManagedCandidate
 }
 
-func initRefTestInterrupt(t *testing.T, c initCheckout, journal *os.Root, mode string) {
-	t.Helper()
-	self, err := os.Executable()
+type initRefTestProcessResult struct {
+	Receipt initLandingRefReceipt
+	Err     string
+}
+
+// The landing in a process of its own: one initApplyLandingRefs call, which JSTACK_CRASH_AT may kill at a named
+// point. Started again with no point, it is the restart that recovers what a killed landing left.
+func TestLandingRefsProcess(t *testing.T) {
+	var in initRefTestProcessInput
+	if !crashInput(t, &in) {
+		t.Skip("run by the landing kill tests")
+	}
+	journal, err := os.OpenRoot(in.Journal)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), self, "-test.run=^TestLandingRefsInterruptedProcess$")
-	cmd.Env = []string{"JSTACK_REF_TEST_CUT=" + mode, "JSTACK_REF_TEST_CODE=" + c.Root, "JSTACK_REF_TEST_STATE=" + journal.Name()}
-	out, err := cmd.CombinedOutput()
-	var cut *exec.ExitError
-	if !errors.As(err, &cut) || cut.ExitCode() != 81 {
-		t.Fatalf("child did not reach interruption cut: %v\n%s", err, out)
+	defer journal.Close()
+	receipt, err := initApplyLandingRefs(context.Background(), initIdentityTestGet(t, in.Code), journal, in.Operation, in.Seal)
+	result := initRefTestProcessResult{Receipt: receipt}
+	if err != nil {
+		result.Err = err.Error()
 	}
+	crashOutput(t, result)
+}
+
+// Kills a landing of seal by SIGKILL at point, in a process of its own.
+func initRefTestKill(t *testing.T, c initCheckout, journal *os.Root, operation string, seal initManagedCandidate, point string) {
+	t.Helper()
+	crashProcess(t, "TestLandingRefsProcess", point, initRefTestProcessInput{c.Root, journal.Name(), operation, seal}, nil)
+}
+
+// Starts the landing again for the same operation, in a new process, as the broker would after a kill.
+func initRefTestRestart(t *testing.T, c initCheckout, journal *os.Root, operation string, seal initManagedCandidate) (initLandingRefReceipt, error) {
+	t.Helper()
+	var result initRefTestProcessResult
+	crashProcess(t, "TestLandingRefsProcess", "", initRefTestProcessInput{c.Root, journal.Name(), operation, seal}, &result)
+	if result.Err != "" {
+		return result.Receipt, errors.New(result.Err)
+	}
+	return result.Receipt, nil
 }
 
 func TestLandingRefsAbortsProvenPreRefCuts(t *testing.T) {
-	for _, mode := range []string{"before-checkout", "before-ref"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, point := range []string{"landing-prepared", "landing-checkout"} {
+		t.Run(point, func(t *testing.T) {
 			c, journal, req, seal := initRefTestFixture(t)
 			initRefTestWrite(t, c, "staged", "keep staged\n")
 			initRefTestGit(t, c, "add", "--", "staged")
 			initRefTestWrite(t, c, "staged", "keep unstaged half\n")
 			initRefTestWrite(t, c, "ignored-local", "keep ignored file\n")
 			prev := initRefTestGit(t, c, "reflog", "show", "--format=%gs", req.IntegrationRef)
-			initRefTestInterrupt(t, c, journal, mode)
-			if mode == "before-ref" && (initRefTestGit(t, c, "show", ":touched") != "candidate\n" ||
+			initRefTestKill(t, c, journal, req.Operation, seal, point)
+			if point == "landing-checkout" && (initRefTestGit(t, c, "show", ":touched") != "candidate\n" ||
 				initRefTestRead(t, filepath.Join(c.Root, "touched")) != "candidate\n") {
-				t.Fatal("interrupted before the candidate reached index and files")
+				t.Fatal("killed before the candidate reached index and files")
 			}
 			if initRefTestGit(t, c, "rev-parse", "HEAD") != req.Base+"\n" {
-				t.Fatal("pre-ref cut changed the branch tip")
+				t.Fatal("a kill before the ref moved changed the branch tip")
 			}
-			got, err := initRecoverLandingRefs(t.Context(), c, journal, req)
+			got, err := initRefTestRestart(t, c, journal, req.Operation, seal)
 			if want := (initLandingRefReceipt{req.Operation, req.SealID, req.IntegrationRef, req.Base, "", initLandingRefAborted}); err != nil || got != want {
 				t.Fatalf("recovered %+v, err %v; want %+v", got, err, want)
 			}
@@ -307,7 +310,7 @@ func TestLandingRefsAbortsProvenPreRefCuts(t *testing.T) {
 			if initRefTestGit(t, c, "reflog", "show", "--format=%gs", req.IntegrationRef) != prev {
 				t.Fatal("abort or replay wrote a transition")
 			}
-			if mode == "before-ref" {
+			if point == "landing-checkout" {
 				next := strings.Repeat("d", 32)
 				if moved, err := initApplyLandingRefs(t.Context(), c, journal, next, seal); err != nil || moved.SHA != req.Candidate || moved.State != initLandingRefApplied {
 					t.Fatalf("abort did not release the pending slot: %+v %v", moved, err)
@@ -321,7 +324,7 @@ func TestLandingRefsRetainsAmbiguousPreRefCuts(t *testing.T) {
 	for _, mode := range []string{"mixed", "unrelated reflog transition to the same SHA", "branch returned to base"} {
 		t.Run(mode, func(t *testing.T) {
 			c, journal, req, seal := initRefTestFixture(t)
-			initRefTestInterrupt(t, c, journal, "before-ref")
+			initRefTestKill(t, c, journal, req.Operation, seal, "landing-checkout")
 			if mode == "mixed" {
 				initRefTestGit(t, c, "restore", "--source="+req.Base, "--staged", "--worktree", "--", "touched")
 			} else {
@@ -331,7 +334,7 @@ func TestLandingRefsRetainsAmbiguousPreRefCuts(t *testing.T) {
 				}
 			}
 			before := initRefTestGit(t, c, "status", "--porcelain", "--ignored")
-			if _, err := initRecoverLandingRefs(t.Context(), c, journal, req); err == nil || !strings.Contains(err.Error(), "unconfirmed") {
+			if _, err := initRefTestRestart(t, c, journal, req.Operation, seal); err == nil || !strings.Contains(err.Error(), "unconfirmed") {
 				t.Fatalf("recorded an outcome without a provable cut: %v", err)
 			}
 			if initRefTestGit(t, c, "status", "--porcelain", "--ignored") != before {
@@ -347,31 +350,31 @@ func TestLandingRefsRetainsAmbiguousPreRefCuts(t *testing.T) {
 
 func TestLandingRefsRecoversPostRefOnlyWithExactCheckout(t *testing.T) {
 	c, journal, req, seal := initRefTestFixture(t)
-	initRefTestWrite(t, c, "unstaged", "keep through interruption\n")
-	initRefTestInterrupt(t, c, journal, "after-ref")
+	initRefTestWrite(t, c, "unstaged", "keep through the kill\n")
+	initRefTestKill(t, c, journal, req.Operation, seal, "landing-ref")
 	if initRefTestGit(t, c, "rev-parse", "HEAD") != req.Candidate+"\n" {
-		t.Fatal("child did not commit the reviewed ref before interruption")
+		t.Fatal("the landing did not commit the reviewed ref before it was killed")
 	}
 	initRefTestWrite(t, c, "touched", "new local edit\n")
-	if _, err := initRecoverLandingRefs(t.Context(), c, journal, req); err == nil || !strings.Contains(err.Error(), "unconfirmed") {
+	if _, err := initRefTestRestart(t, c, journal, req.Operation, seal); err == nil || !strings.Contains(err.Error(), "unconfirmed") {
 		t.Fatalf("recovery ignored touched worktree bytes: %v", err)
 	}
 	initRefTestWrite(t, c, "touched", "candidate\r\n")
-	if _, err := initRecoverLandingRefs(t.Context(), c, journal, req); err == nil || !strings.Contains(err.Error(), "exact worktree bytes") {
+	if _, err := initRefTestRestart(t, c, journal, req.Operation, seal); err == nil || !strings.Contains(err.Error(), "exact worktree bytes") {
 		t.Fatalf("recovery accepted locally changed bytes that Git normalises: %v", err)
 	}
 	initRefTestWrite(t, c, "touched", "candidate\n")
 	initRefTestWrite(t, c, "candidate-deleted", "local staged data\n")
 	initRefTestGit(t, c, "add", "--", "candidate-deleted")
-	if _, err := initRecoverLandingRefs(t.Context(), c, journal, req); err == nil || !strings.Contains(err.Error(), "unconfirmed") {
+	if _, err := initRefTestRestart(t, c, journal, req.Operation, seal); err == nil || !strings.Contains(err.Error(), "unconfirmed") {
 		t.Fatalf("recovery ignored touched staged bytes: %v", err)
 	}
 	initRefTestGit(t, c, "restore", "--source="+req.Candidate, "--staged", "--worktree", "--", "candidate-deleted")
-	got, err := initRecoverLandingRefs(t.Context(), c, journal, req)
+	got, err := initRefTestRestart(t, c, journal, req.Operation, seal)
 	if want := (initLandingRefReceipt{req.Operation, req.SealID, req.IntegrationRef, req.Base, req.Candidate, initLandingRefApplied}); err != nil || got != want {
 		t.Fatalf("recovered %+v, err %v; want %+v", got, err, want)
 	}
-	if initRefTestRead(t, filepath.Join(c.Root, "unstaged")) != "keep through interruption\n" {
+	if initRefTestRead(t, filepath.Join(c.Root, "unstaged")) != "keep through the kill\n" {
 		t.Fatal("recovery changed unrelated local work")
 	}
 	if replay, err := initApplyLandingRefs(t.Context(), c, journal, req.Operation, seal); err != nil || replay != got {

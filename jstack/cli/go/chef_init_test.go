@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/ed25519"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -65,48 +64,62 @@ func TestChefInitImage(t *testing.T) {
 	}
 }
 
-// A stop after the marker leaves the approval staged; a repeat once the claim is dead publishes it, signing nothing.
+// The installation the marker test approves, the same in the killed host and in the parent.
+var chefMarkerTestID = strings.Repeat("d", 64)
+
+// The approval and the signed request of the marker test at a time, the same in the killed host and in its repeat.
+func chefMarkerTestCall(t *testing.T, f *chefFixture, b *bindingFile, at time.Time) (grant, wire []byte, e chefEnvelopeSigned) {
+	t.Helper()
+	c := f.place.code
+	g := initGrant{c.Root, c.Common, c.Device, c.Inode, uint32(os.Getuid()), chefMarkerTestID, chefTestImage, "program", "cook", "openai/model", ""}
+	grant, _ = json.Marshal(initSignedGrant{g, ed25519.Sign(f.key, initGrantPayload(g))})
+	body, _ := json.Marshal(initImageRequest{chefTestImage, "cook", "openai/model", chefMarkerTestID})
+	wire = chefTestSign(t, f.key, chefEnvelopeSigned{Operation: "img-stop", Destination: b.Binding.Kitchen, Verb: "init image", Request: body, Time: at.Unix()})
+	e, err := chefSigned(c, wire, "init image", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append(grant, '\n'), wire, e
+}
+
+// The host in a process of its own: one init image call, killed by SIGKILL at JSTACK_CRASH_AT.
+func TestChefInitImageMarkerProcess(t *testing.T) {
+	var places crashPlaces
+	if !crashInput(t, &places) {
+		t.Skip("run by TestChefInitImageRecoversAfterMarker")
+	}
+	f := reopenChefFixture(t, places)
+	b, err := bindingRead(f.place.code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, wire, e := chefMarkerTestCall(t, f, b, f.now)
+	_, err = chefRun(f.place.initImage(b, filepath.Join(f.place.account, "grants"), grant), wire, e, f.now)
+	t.Fatalf("the host outlived its crash point: %v", err)
+}
+
+// A host killed after the marker, before it publishes, leaves the approval staged; a repeat once the claim is dead
+// publishes it, signing nothing.
 func TestChefInitImageRecoversAfterMarker(t *testing.T) {
 	f := newChefFixture(t)
 	f.bind("fixture")
 	b := f.live()
 	// The owner account's grants folder, where the host keeps approvals and any later chef call finds a staged one.
-	c, grants, owner := f.place.code, filepath.Join(f.place.account, "grants"), uint32(os.Getuid())
-	id := strings.Repeat("d", 64)
-	g := initGrant{c.Root, c.Common, c.Device, c.Inode, owner, id, chefTestImage, "program", "cook", "openai/model", ""}
-	grant, _ := json.Marshal(initSignedGrant{g, ed25519.Sign(f.key, initGrantPayload(g))})
-	body, _ := json.Marshal(initImageRequest{chefTestImage, "cook", "openai/model", id})
-	signed := func(at time.Time) ([]byte, chefEnvelopeSigned) {
-		wire := chefTestSign(t, f.key, chefEnvelopeSigned{Operation: "img-stop", Destination: b.Binding.Kitchen, Verb: "init image", Request: body, Time: at.Unix()})
-		e, err := chefSigned(c, wire, "init image", at)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return wire, e
-	}
-
-	route := f.place.initImage(b, grants, append(grant, '\n'))
-	stopped := route
-	stopped.Prepare = func(e chefEnvelopeSigned, s json.RawMessage, committed bool) (chefPrepared, error) {
-		p, err := route.Prepare(e, s, committed)
-		if err == nil {
-			p.Effects[p.Commit+1].Do = func() error { return errors.New("stopped") }
-		}
-		return p, err
-	}
-	wire, e := signed(f.now)
-	if _, err := chefRun(stopped, wire, e, f.now); err == nil {
-		t.Fatal("the stopped run finished")
-	}
+	c, grants, owner, id := f.place.code, filepath.Join(f.place.account, "grants"), uint32(os.Getuid()), chefMarkerTestID
+	// The route's effects are staging, the marker, then publishing; the kill comes before the third.
+	crashProcess(t, "TestChefInitImageMarkerProcess", "chef-effect-3", crashPlaces{c.Root, f.plans.Root, f.place.account}, nil)
 	if marker, _ := os.ReadFile(filepath.Join(c.Common, initMarker)); string(marker) != id+"\n" {
-		t.Fatalf("marker %q after the stop", marker)
+		t.Fatalf("marker %q after the kill", marker)
 	}
 	if _, err := os.Stat(initRecord(c, grants)); !os.IsNotExist(err) {
-		t.Fatal("the approval was published before the stop")
+		t.Fatal("the approval was published before the kill")
+	}
+	if _, err := os.Stat(initStagedGrant(grants, id)); err != nil {
+		t.Fatalf("the killed host left no staged approval: %v", err)
 	}
 
 	later := f.now.Add(opClaimLife + time.Minute)
-	wire, e = signed(later)
+	_, wire, e := chefMarkerTestCall(t, f, b, later)
 	reply, err := chefRun(f.place.initImage(b, grants, nil), wire, e, later)
 	if err != nil || reply.Status != "done" {
 		t.Fatalf("recovery = %+v, %v", reply, err)

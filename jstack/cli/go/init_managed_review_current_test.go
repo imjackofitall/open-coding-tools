@@ -51,11 +51,12 @@ func TestManagedLandingCurrentDisposition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A stage folder with an unfinished decision, written here by hand: reading the history must skip it.
 	stage, err := os.MkdirTemp(path, ".review-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(stage, "decision.json"), []byte("interrupted stage"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(stage, "decision.json"), []byte("unfinished stage"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var previous initManagedDisposition

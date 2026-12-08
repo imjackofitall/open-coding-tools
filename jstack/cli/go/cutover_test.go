@@ -308,15 +308,11 @@ func TestPLANS_3SyncsTheRefBeforeItsEventsAreDurable(t *testing.T) {
 		t.Fatalf("the ref was first synced with %v events logged, want %d: its event was durable before the move it records", seen, before)
 	}
 
-	// A stop after the move and before its events: the drain syncs the ref before it publishes them.
-	after := f.plansTip()
-	ev := event{Kind: "card", Subject: "PS-3", Outcome: "changed", Final: true}
-	marker := eventMarker{Operation: "demo/chef/stopped", Step: 1, Time: f.now.UTC().Format(time.RFC3339),
-		Evidence: eventEvidence{Kind: "commit", Target: f.plans.Root, Name: "refs/heads/plans", After: after}, Events: []event{ev}}
-	marker.Events[0].Operation, marker.Events[0].Step, marker.Events[0].Time = marker.Operation, marker.Step, marker.Time
-	if err := durableWrite(eventDir(f.place.code), eventMarkerName, marker, false); err != nil {
-		t.Fatal(err)
-	}
+	// A host killed by SIGKILL after the move and before its events, in a kitchen of its own: the next holder of the
+	// event log's lock drains the marker, and syncs the ref before it publishes the events.
+	f = newChefFixture(t)
+	f.cutOver()
+	crashChild(t, f, "plans write", "event-effect")
 	seen, before = nil, plansLogLines(f)
 	log, err := eventLockOpen(f.place.code)
 	if err != nil {
