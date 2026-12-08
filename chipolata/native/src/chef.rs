@@ -1249,14 +1249,27 @@ impl Session {
             return Ok(false);
         }
         let operation = event["operation"].as_str().unwrap_or_default();
-        let mine = |row: &Value| {
-            format!(
-                "{}/chiperus/{}",
-                self.kitchen.status.kitchen,
-                row["operation"].as_str().unwrap_or_default()
-            ) == operation
+        let Some(own) =
+            operation.strip_prefix(&format!("{}/chiperus/", self.kitchen.status.kitchen))
+        else {
+            return Ok(false);
         };
-        let rows: Vec<Value> = self.open.iter().filter(|row| mine(row)).cloned().collect();
+        let mut rows: Vec<Value> = self
+            .open
+            .iter()
+            .filter(|row| row["operation"] == own)
+            .cloned()
+            .collect();
+        // Requirement: CHEFREPLAY-1 An event Chiperus handles twice sends the same close again
+        // A final event of Chiperus's own operation whose planned row is no longer open SHALL still send that row's
+        // close, with the same request ID and words, so an event read again after a stop before its place was saved
+        // reaches jstack as a repeat, answered with its first receipt. A row another close already wrote MUST stay
+        // closed: jstack refuses the second close as a conflict, and the trail shows the result row.
+        // Scenario: WHEN a final event is read again after its row was closed THEN the same close request is sent.
+        // Relied on: CHEFREPLAY-1 a_final_event_read_again_sends_the_same_close_which_jstack_answers_as_a_repeat
+        if rows.is_empty() {
+            rows = self.planned(own)?;
+        }
         let mut wrote = false;
         for row in rows {
             let step = event["step"].to_string();
@@ -1291,6 +1304,30 @@ impl Session {
                 .retain(|open| open["operation"] != row["operation"]);
         }
         Ok(wrote)
+    }
+
+    /// The planned rows of one of Chiperus's operations, open or closed, read from the whole trail.
+    fn planned(&mut self, operation: &str) -> Result<Vec<Value>> {
+        let mut found = Vec::new();
+        let mut after = String::new();
+        loop {
+            let page = self.kitchen.jstack.done(
+                "read_trail",
+                json!({"card":"","after":after,"limit":100,"unfinished":false}),
+            )?;
+            found.extend(
+                page["rows"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|row| row["phase"] == "planned" && row["operation"] == operation)
+                    .cloned(),
+            );
+            after = page["next"].as_str().unwrap_or_default().to_owned();
+            if after.is_empty() {
+                return Ok(found);
+            }
+        }
     }
 
     /// Whether a tool is the executive chef's own; any other is Chipolata's to answer.
@@ -2151,6 +2188,49 @@ esac
             session.place(),
             &Place {
                 epoch: "e1".into(),
+                seq: 1
+            }
+        );
+    }
+
+    /// A final event read again after its row was closed, here from the start of a new epoch, sends the row's close
+    /// again with the same request ID and words, which jstack answers as a repeat.
+    #[test]
+    fn a_final_event_read_again_sends_the_same_close_which_jstack_answers_as_a_repeat() {
+        let (dir, root, home) = kitchen();
+        let store = granted(&dir.0, &root, &home);
+        let row = json!({"request":"p-op-1","operation":"op-1","phase":"planned","card":"PIL-1","decision":"open one cook","why":"w","evidence":"e","result":"","commit":"c"});
+        fs::write(home.join("unfinished.json"), json!([row]).to_string()).unwrap();
+        fs::write(home.join("lookup.json"), json!({"state":"accepted","id":"pilot.0123456789abcdef/chiperus/op-1","receipt":{},"outcome":null,"fenced":false}).to_string()).unwrap();
+        let last = json!({"seq":1,"epoch":"e1","time":"t","operation":"pilot.0123456789abcdef/chiperus/op-1","kind":"card","subject":"PIL-1","outcome":"changed","record":"","step":1,"closes":"","final":true});
+        fs::write(home.join("events-e1.json"), json!([last]).to_string()).unwrap();
+        let start = || Session::open(open(root.clone(), &home, &store).unwrap(), &home).unwrap();
+        drop(start());
+        let first = sent(&home, "trail_append");
+        assert_eq!(first.len(), 1, "the final event closes the open row");
+
+        // The row is closed now: the trail holds its result row and nothing is unfinished.
+        let mut result = row.clone();
+        result["phase"] = json!("result");
+        result["result"] = json!("card: changed");
+        fs::write(home.join("unfinished.json"), "[]").unwrap();
+        fs::write(home.join("trail.json"), json!([row, result]).to_string()).unwrap();
+        fs::write(home.join("epoch"), "e2").unwrap();
+        let mut again = last.clone();
+        again["epoch"] = json!("e2");
+        fs::write(home.join("events-e2.json"), json!([again]).to_string()).unwrap();
+        let session = start();
+        let closes = sent(&home, "trail_append");
+        assert_eq!(
+            closes.len(),
+            2,
+            "the event read again sends its close again"
+        );
+        assert_eq!(closes[1], closes[0]);
+        assert_eq!(
+            session.place(),
+            &Place {
+                epoch: "e2".into(),
                 seq: 1
             }
         );
