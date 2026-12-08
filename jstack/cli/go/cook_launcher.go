@@ -619,7 +619,8 @@ func stationSeal(ctx context.Context, host initHost, code initCheckout, l launch
 	err := stationEvidence(ctx, host, l, d, session, commit)
 	if err != nil {
 		st.State, st.Reason = "unresolved", err.Error()
-		return recordCommit(code, op, 1, stationFile(code, key), st, event{Kind: "hand-in", Subject: key, Outcome: "refused", Record: "stations/" + key, Final: true})
+		// The station is unresolved, its result as station reconcile reports one, so the chef is told of it.
+		return recordCommit(code, op, 1, stationFile(code, key), st, event{Kind: "park", Subject: key, Outcome: "unresolved", Record: "stations/" + key, Final: true})
 	}
 	os.MkdirAll(dir, 0700)
 	patch, _ := stationGit(ctx, l.Station, "diff", "--binary", d.Base, commit).Output()
