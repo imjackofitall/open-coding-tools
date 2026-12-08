@@ -5,7 +5,7 @@
 // the debug Chipolata's test keychain. Two outside boundaries are stood in for: Nodeterm's pane opener, by a shim that
 // runs the command in a pseudo-terminal of its own, and the cook's model or the cook itself, as each caller installs.
 import { spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { createPrivateKey, randomUUID, sign } from "node:crypto";
+import { createPrivateKey, type KeyObject, randomUUID, sign } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +26,11 @@ export function git(dir: string, ...args: string[]): string {
 export const show = (r: SpawnSyncReturns<string>) => `exit ${r.status}\n${r.stdout}${r.stderr}`;
 export const readJSON = (file: string) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
 export const jsonLines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+/** The launch records under records/launches, leaving out a write still in progress. */
+export const launchRecords = (records: string): Record<string, any>[] => {
+  const dir = path.join(records, "launches");
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => readJSON(path.join(dir, f))) : [];
+};
 
 /** Builds the broker and the reader bundle once, for every kitchen a run stages. */
 export function buildBroker(dir: string): string {
@@ -58,7 +63,7 @@ title: Card ${c.id}
 area: work
 status: ${c.status ?? "ready"}
 owner: Ben
-agent: null
+agent: ${c.status === "doing" || c.status === "review" ? `cook-${c.id}` : "null"}
 estimate: null
 priority: ${c.priority ?? "P1"}
 created: "2026-12-08T00:00:00Z"
@@ -85,6 +90,8 @@ export type StageOptions = {
   checks: unknown[] | ((at: { code: string; plans: string }) => unknown[]);
   grant: string[];
   cookLimit?: number;
+  /** Extra [team] lines for kitchen.config, such as cook_spend_usd. */
+  team?: string;
   /** Writes the cook under home/.chipolata: its bin/chipolata and libexec. */
   installCook: (home: string) => void;
 };
@@ -147,7 +154,7 @@ echo "{\\"id\\":\\"pane-$id\\"}"
   git(code, "config", "user.email", "chef@example.test");
   git(code, "config", "commit.gpgSign", "false");
   writeOwnerPublic(code, publicOf(issuer)!);
-  fs.writeFileSync(path.join(code, "kitchen.config"), `[paths.shared]\ntrail = ".plans/trail"\n\n[team]\ncook_limit = ${o.cookLimit ?? 4}\npark_minutes = 1\ncook_model = "gpt-6.2-sol"\n`);
+  fs.writeFileSync(path.join(code, "kitchen.config"), `[paths.shared]\ntrail = ".plans/trail"\n\n[team]\ncook_limit = ${o.cookLimit ?? 4}\npark_minutes = 1\ncook_model = "gpt-6.2-sol"\n${o.team ?? ""}`);
   const checks = typeof o.checks === "function" ? o.checks({ code, plans }) : o.checks;
   fs.writeFileSync(path.join(code, "jstack-card-checks.json"), JSON.stringify({ checks }, null, 2) + "\n");
   fs.mkdirSync(path.join(code, "docs/level2"), { recursive: true });
@@ -199,10 +206,10 @@ echo "{\\"id\\":\\"pane-$id\\"}"
     if (value && typeof value === "object") return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`).join(",")}}`;
     return JSON.stringify(value);
   };
-  const signed = (name: string, request: Record<string, unknown>) => {
+  const signed = (name: string, request: Record<string, unknown>, by = key) => {
     const operation = typeof request.operation === "string" ? request.operation : randomUUID();
     const envelope = { operation, destination: kitchenId, verb: name, request, time: Math.floor(Date.now() / 1000) };
-    const signature = sign(null, Buffer.concat([Buffer.from("jstack-chiperus-request-v1\0"), Buffer.from(canonical(envelope))]), key).toString("hex");
+    const signature = sign(null, Buffer.concat([Buffer.from("jstack-chiperus-request-v1\0"), Buffer.from(canonical(envelope))]), by).toString("hex");
     return JSON.stringify({ envelope, signature });
   };
   const answer = (status: number | null, stdout: string, stderr: string): Answer => {
@@ -211,9 +218,9 @@ echo "{\\"id\\":\\"pane-$id\\"}"
     return { exit: status, json: parsed, raw: `exit ${status}\n${stdout}${stderr}` };
   };
   const env = { HOME: home, PATH: "/usr/bin:/bin", LC_ALL: "C" };
-  /** One of Chiperus's routes, signed as Chipolata signs it. */
-  const route = (name: string, request: Record<string, unknown>): Answer => {
-    const out = spawnSync(path.join(bin, "jstack"), ["__project-chef", name, code], { input: signed(name, request), env, cwd: "/", encoding: "utf8", timeout: 60_000 });
+  /** One of Chiperus's routes, signed as Chipolata signs it, or by another key; extra names variables for the host. */
+  const route = (name: string, request: Record<string, unknown>, o: { by?: KeyObject; env?: Record<string, string> } = {}): Answer => {
+    const out = spawnSync(path.join(bin, "jstack"), ["__project-chef", name, code], { input: signed(name, request, o.by), env: { ...env, ...o.env }, cwd: "/", encoding: "utf8", timeout: 60_000 });
     return answer(out.status, out.stdout, out.stderr);
   };
   /** The same, started now and answered later, so two requests can race. */

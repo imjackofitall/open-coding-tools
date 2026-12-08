@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -232,6 +233,37 @@ func (basis admissionBasis) reasons(card boardCard, slice string) []string {
 	case card.Lane != "ready":
 		why = append(why, "the card is in "+card.Lane+", not Ready")
 	}
+	return append(why, basis.rules(card, slice)...)
+}
+
+// The check a card in Doing or Review gets in place, without moving its lane: once when level 2 ships, and again when
+// the chef re-admits it. Every admission rule but the lane's, for each slice in its slice list.
+func (basis admissionBasis) inPlace(card boardCard) []string {
+	if card.Unreadable != "" {
+		return []string{"the card cannot be read: " + card.Unreadable}
+	}
+	var why []string
+	if card.Archived != nil {
+		why = append(why, "the card is archived")
+	}
+	ids := []string{""}
+	for _, s := range card.Slices {
+		ids = append(ids, s.ID)
+	}
+	for _, id := range ids {
+		for _, r := range basis.rules(card, id) {
+			if !slices.Contains(why, r) {
+				why = append(why, r)
+			}
+		}
+	}
+	return why
+}
+
+// The admission rules besides the lane: the grant, the approval, the check list, owned paths, the slice and the
+// card's dependencies.
+func (basis admissionBasis) rules(card boardCard, slice string) []string {
+	var why []string
 	if basis.grant == nil || !slices.Contains(basis.grant.Actions, "open") {
 		why = append(why, "the checkout grant does not allow open")
 	}
@@ -307,6 +339,9 @@ func chefReadBoard(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 		return nil, err
 	}
 	basis := admissionBasisRead(ctx, c, cards)
+	if err := admitInPlaceLocked(c, cards, basis); err != nil {
+		return nil, err
+	}
 	out := []map[string]any{}
 	for _, card := range cards {
 		if !slices.Contains(req.Lanes, card.Lane) || card.Archived != nil {
@@ -338,4 +373,116 @@ func nonNil[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+// The kitchen's record that the in-place check of level 2's shipping was made.
+func inPlaceMarker(code initCheckout) string {
+	return filepath.Join(cookRecords(code), "admissions", "level2.json")
+}
+
+// When level 2 ships (specifications/jstack/api-contract.md, "Level 2. Stations and cooks"), every card already in
+// Doing or Review is checked once, in place: one that passes gets an admission record naming the kitchen's one
+// Chiperus actor; one that fails gets none, and stays unadmitted in its lane, read_board naming each reason, until the
+// chef re-admits it. A marker in the kitchen's records says the check was made. The caller holds the cook slots lock.
+func admitInPlace(c chefCall, cards []boardCard, basis admissionBasis) error {
+	if _, err := os.Stat(inPlaceMarker(c.code)); err == nil {
+		return nil
+	}
+	checked := map[string][]string{}
+	for _, card := range cards {
+		if card.Lane != "doing" && card.Lane != "review" {
+			continue
+		}
+		if _, ok := basis.admitted[card.ID]; ok {
+			continue
+		}
+		why := basis.inPlace(card)
+		checked[card.ID] = nonNil(why)
+		if len(why) > 0 {
+			continue
+		}
+		a := admission{card.ID, card.Version, sliceIDs(card), card.OwnedPaths, checkIDs(card), basis.approval, basis.chef}
+		if err := recordCommit(c.code, "level2-in-place", 0, admissionFile(c.code, card.ID), a); err != nil {
+			return err
+		}
+		basis.admitted[card.ID] = a
+	}
+	return recordCommit(c.code, "level2-in-place", 0, inPlaceMarker(c.code), map[string]any{"checked": checked})
+}
+
+// admitInPlace from a read that does not hold the cook slots lock: it takes the lock only while the check is unmade.
+func admitInPlaceLocked(c chefCall, cards []boardCard, basis admissionBasis) error {
+	if _, err := os.Stat(inPlaceMarker(c.code)); err == nil {
+		return nil
+	}
+	unlock, err := cookSlotsLock(c.code)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return admitInPlace(c, cards, basis)
+}
+
+// jstack admit card --card ID: the chef re-admits a card in Doing or Review in place, without moving its lane, once
+// what its reasons named is fixed. Under the cook slots lock, which the caller holds, jstack checks it again at its
+// version on the plans branch and writes its admission record, naming the kitchen's Chiperus actor, or refuses naming
+// each reason left.
+func (c chefPlace) admitCard(b *bindingFile) chefRoute {
+	r := c.kitchenRoute("admit card", b.Binding.Kitchen)
+	r.Stranded = nil
+	r.Result = func(rec opRecord) any {
+		var req struct {
+			Card string `json:"card"`
+		}
+		json.Unmarshal(rec.Request, &req)
+		return map[string]string{"card": req.Card}
+	}
+	r.Prepare = func(e chefEnvelopeSigned, signed json.RawMessage, committed bool) (chefPrepared, error) {
+		var req struct {
+			Card string `json:"card"`
+		}
+		if err := strictDecode(e.Request, &req); err != nil || !chefCard.MatchString(req.Card) {
+			return chefPrepared{}, refuse("bad-request", "admit card is {card}, a card ID", "Run jstack admit card --card ID.")
+		}
+		asRefusal := func(err error) error {
+			if r, ok := chefAsRefusal(err); ok {
+				return refuse(r.Code, r.Reason, r.Next)
+			}
+			return err
+		}
+		grant, err := chefCurrentGrant(c.host, c.code)
+		if err != nil {
+			return chefPrepared{}, asRefusal(err)
+		}
+		call := chefCall{host: c.host, code: c.code, account: c.account, binding: b, actor: chefActor{Installation: grant.Installation}}
+		dest, err := chefPlans(c.ctx, call)
+		if err != nil {
+			return chefPrepared{}, asRefusal(err)
+		}
+		tip, err := chefTip(c.ctx, dest)
+		if err != nil {
+			return chefPrepared{}, err
+		}
+		cards, err := boardCards(c.ctx, c.host, dest.Plans, b.Binding.Namespace, tip)
+		if err != nil {
+			return chefPrepared{}, asRefusal(err)
+		}
+		i := slices.IndexFunc(cards, func(x boardCard) bool { return x.ID == req.Card })
+		if i < 0 {
+			return chefPrepared{}, refuse("no-card", req.Card+" is not a card in this kitchen's plans", "Name a card on the board.")
+		}
+		card := cards[i]
+		if card.Lane != "doing" && card.Lane != "review" {
+			return chefPrepared{}, refuse("not-in-place", req.Card+" is in "+card.Lane+": only a card in Doing or Review is admitted in place",
+				"A Ready card is admitted when Chiperus opens a cook on it.")
+		}
+		basis := admissionBasisRead(c.ctx, call, cards)
+		if why := basis.inPlace(card); len(why) > 0 {
+			return chefPrepared{}, refuse("not-admissible", req.Card+" cannot be admitted: "+strings.Join(why, "; "), "Fix what each reason names, then admit it again.")
+		}
+		data, _ := json.Marshal(admission{card.ID, card.Version, sliceIDs(card), card.OwnedPaths, checkIDs(card), basis.approval, basis.chef})
+		return chefPrepared{Effects: []chefEffect{chefFileEffect(admissionFile(c.code, card.ID), data)},
+			Events: []event{{Kind: "card", Subject: card.ID, Outcome: "admitted", Record: "admissions/" + card.ID, Final: true}}}, nil
+	}
+	return r
 }

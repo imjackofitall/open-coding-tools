@@ -130,7 +130,7 @@ func dispatch(args []string) int {
 		return runChefCLI(args)
 	case "plans":
 		return runPlansCLI(args[1:])
-	case "binding", "approve", "destinations", "events", "kitchen":
+	case "binding", "approve", "destinations", "events", "kitchen", "admit":
 		return runChefVerbCLI(args)
 	case "sign":
 		return runSignCLI(args[1:])

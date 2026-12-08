@@ -426,6 +426,7 @@ type chefReport struct {
 	CookLimit   *int          `json:"cookLimit"`
 	ParkMinutes *int          `json:"parkMinutes"`
 	CookModel   *string       `json:"cookModel"`
+	CookSpend   *float64      `json:"cookSpendUsd"`
 	Problems    []chefRefusal `json:"problems"`
 }
 
@@ -446,6 +447,10 @@ func chefReadReport(ctx context.Context, c chefCall) (chefReport, error) {
 	report.ParkMinutes = positive("park_minutes", "Add park_minutes = 10 (or how long a parked cook has to reach a safe point) under [team] in kitchen.config.")
 	if model := team["cook_model"]; model != "" {
 		report.CookModel = &model
+	}
+	// Optional: without it, the line check reports no spend fraction and judges a cook by its context alone.
+	if usd, err := strconv.ParseFloat(team["cook_spend_usd"], 64); err == nil && usd > 0 {
+		report.CookSpend = &usd
 	}
 	if c.binding.State != bindingLive {
 		report.Problems = append(report.Problems, chefRefusal{"not-live", "The kitchen's binding is " + c.binding.State + ": its plans are not yet the kitchen's records",

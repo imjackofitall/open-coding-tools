@@ -264,7 +264,7 @@ impl Journal {
                 "prompt" if !self.turn => &["text"],
                 "text" if self.turn => &["text"],
                 "tool" if self.turn => &["name", "success", "code", "reason", "next"],
-                "usage" if self.turn => &["contextTokens", "totalTokens", "apiPriceMicrousd"],
+                "usage" if self.turn => &["contextTokens", "totalTokens", "contextWindow", "apiPriceMicrousd"],
                 // jstack's push delivery sends each of these through the pane host by its delivery ID. The host
                 // writes them between turns too, keyed to the record they are about.
                 "notification" => &["delivery", "kind", "card", "text", "key"],
@@ -282,7 +282,8 @@ impl Journal {
             "tool" if self.turn || self.pending.is_some() => &[
                 "name", "path", "success", "status", "code", "check", "log", "reason", "next",
             ],
-            "usage" if self.turn => &["contextTokens", "totalTokens", "apiPriceMicrousd"],
+            "usage" if self.turn => &["contextTokens", "totalTokens", "contextWindow", "apiPriceMicrousd"],
+            "command-start" if self.turn => &["name"],
             "outcome" if self.turn && self.pending.is_none() => &["status", "code", "verification"],
             "mutation-start" if self.pending.is_none() && (self.turn || self.verified) => {
                 &["id", "name", "path"]

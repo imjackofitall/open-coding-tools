@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { buildBroker, debugChipolata, git, jsonLines, readJSON, stageKitchen } from "./level2-kitchen.ts";
+import { buildBroker, debugChipolata, git, jsonLines, launchRecords, readJSON, stageKitchen } from "./level2-kitchen.ts";
 import { installChipolataCook } from "./level2-model.ts";
 
 const results: { step: string; ok: boolean }[] = [];
@@ -55,7 +55,7 @@ note("the launch's events, in order: started, card changed, confirmed, hand-in s
   ["launch started", "card changed", "launch confirmed", "hand-in sealed", "launch stopped"].every((x, i, all) => kinds.indexOf(x) >= 0 && (i === 0 || kinds.indexOf(x) > kinds.indexOf(all[i - 1]!))),
   `${kinds.join("\n")}\n--- pane\n${paneOut.slice(-1500)}\n--- cook panes\n${fs.readdirSync(k.panes).map((f) => `${f}:\n${fs.readFileSync(path.join(k.panes, f), "utf8").slice(-1500)}`).join("\n")}`);
 
-const launches = fs.existsSync(path.join(k.records, "launches")) ? fs.readdirSync(path.join(k.records, "launches")).map((f) => readJSON(path.join(k.records, "launches", f))) : [];
+const launches = launchRecords(k.records);
 note("one launch, on PIL-1's slice, by Chiperus's host", launches.length === 1 && launches[0]?.card === "PIL-1" && launches[0]?.slice === "PIL-1", JSON.stringify(launches, null, 1).slice(0, 2000));
 const launch = launches[0] ?? {};
 const station: string = launch.station ?? "";

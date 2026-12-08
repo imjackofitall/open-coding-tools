@@ -25,8 +25,9 @@ import (
 
 var cookHolder = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
-// How long a launch may sit admitted, prepared or unconfirmed before jstack undoes or stops it.
-const launchPatience = 2 * time.Minute
+// How long a launch may sit admitted, prepared or unconfirmed before jstack undoes or stops it. Only the fixture
+// binary changes it, so a test on real processes need not wait two minutes.
+var launchPatience = 2 * time.Minute
 
 func newAllocation() string {
 	var b [16]byte
@@ -79,15 +80,16 @@ func chefSlotWrite(ctx context.Context, c chefCall, route string, input []byte, 
 	case opConflict:
 		return chefRefused(c.op, key, chefRefusal{"conflict", "Operation " + c.op + " already ran with other input", "Use a new operation ID for a different request."}), nil
 	case opRecover:
-		// Stopped before its receipt: a launch record it wrote means it was admitted, and the settle above carries
-		// that launch on. With none, nothing happened.
-		if l := launchOfOperation(c.code, key); l != nil {
-			reply := chefReply(c.op, key, "accepted", map[string]any{"receipt": map[string]string{"allocation": l.Allocation, "station": l.Station, "holder": l.Holder}})
-			rec.Receipt, rec.Claim = reply, nil
-			return reply, opReplace(dir, *rec)
+		// Stopped before its receipt: what its effects show it did answers it, and with no effect nothing happened.
+		reply, err := slotRecovered(ctx, c, route, key, rec)
+		if err != nil {
+			return nil, err
 		}
-		reply := chefRefused(c.op, key, chefRefusal{"interrupted", "The request stopped before it was admitted, and changed nothing", "Send it again under a new operation ID."})
-		rec.Receipt, rec.Outcome, rec.Claim = reply, reply, nil
+		if reply == nil {
+			reply = chefRefused(c.op, key, chefRefusal{"interrupted", "The request stopped before it was admitted, and changed nothing", "Send it again under a new operation ID."})
+			rec.Outcome = reply
+		}
+		rec.Receipt, rec.Claim = reply, nil
 		return reply, opReplace(dir, *rec)
 	}
 	if err := chefGranted(ctx, c, c.actor); err != nil {
@@ -102,6 +104,7 @@ func chefSlotWrite(ctx context.Context, c chefCall, route string, input []byte, 
 	if !created {
 		return nil, chefUnknown{errors.New("operation " + key + " was created by another request meanwhile; repeat it")}
 	}
+	crashPoint("slot-recorded")
 	reply, after, err := admit(rec)
 	if r, ok := chefAsRefusal(err); ok {
 		reply, err = chefRefused(c.op, key, r), nil
@@ -115,9 +118,11 @@ func chefSlotWrite(ctx context.Context, c chefCall, route string, input []byte, 
 		rec.Outcome = reply
 	}
 	rec.Receipt, rec.Claim = reply, nil
+	crashPoint("slot-admitted")
 	if err := opReplace(dir, *rec); err != nil {
 		return nil, chefUnknown{err}
 	}
+	crashPoint("slot-receipt")
 	if after != nil {
 		after()
 	}
@@ -133,6 +138,69 @@ func launchOfOperation(code initCheckout, key string) *launchRecord {
 		}
 	}
 	return nil
+}
+
+// What a Chiperus write stopped before its receipt did, read from its effects: the launch it admitted (open_cook and
+// resume_cook), the park it asked for (park_cook), or its plans commit (card_edit), whose scope or archive records it
+// then finishes. Nil when it did nothing.
+func slotRecovered(ctx context.Context, c chefCall, route, key string, rec *opRecord) (json.RawMessage, error) {
+	switch route {
+	case "open_cook", "resume_cook":
+		if l := launchOfOperation(c.code, key); l != nil {
+			return chefReply(c.op, key, "accepted", map[string]any{"receipt": map[string]string{"allocation": l.Allocation, "station": l.Station, "holder": l.Holder}}), nil
+		}
+	case "park_cook":
+		all, err := launchAll(c.code)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range all {
+			if l.Park != nil && l.Park.Operation == key {
+				return chefReply(c.op, key, "accepted", map[string]any{"receipt": map[string]string{"slice": sliceKey(l.Card, l.Slice), "allocation": l.Allocation, "deadline": l.Park.Deadline}}), nil
+			}
+		}
+	case "card_edit":
+		dest, err := chefPlans(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		commit, err := plansFindCommit(ctx, dest.Plans, dest.Ref, key, 1)
+		if err != nil || commit == "" {
+			return nil, err
+		}
+		var req struct {
+			Card   string          `json:"card"`
+			Action string          `json:"action"`
+			Value  json.RawMessage `json:"value"`
+		}
+		json.Unmarshal(rec.Request, &req)
+		var value any
+		json.Unmarshal(req.Value, &value)
+		switch {
+		case req.Action == "scope":
+			var paths []string
+			json.Unmarshal(req.Value, &paths)
+			tip, err := chefTip(ctx, dest)
+			if err != nil {
+				return nil, err
+			}
+			cards, err := boardCards(ctx, c.host, dest.Plans, c.binding.Binding.Namespace, tip)
+			if err != nil {
+				return nil, err
+			}
+			if i := slices.IndexFunc(cards, func(x boardCard) bool { return x.ID == req.Card }); i >= 0 {
+				if err := scopeRecord(ctx, c, cards[i], paths, key); err != nil {
+					return nil, err
+				}
+			}
+		case req.Action == "archive" && value == "archive":
+			archiveRelease(ctx, c.code, req.Card, key)
+		}
+		reply := chefDone(c.op, key, map[string]string{"commit": commit})
+		rec.Outcome = reply
+		return reply, nil
+	}
+	return nil, nil
 }
 
 // Writes the final outcome of the operation that began a launch.
@@ -226,6 +294,9 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 		return launchRecord{}, chefRefusal{"conflict", fmt.Sprintf("%s changed: you read version %s and it is now %s", card.ID, req.Version, card.Version), "Read the board again."}
 	}
 	basis := admissionBasisRead(ctx, c, cards)
+	if err := admitInPlace(c, cards, basis); err != nil {
+		return launchRecord{}, err
+	}
 	if resumeOf != "" && card.Lane == "doing" {
 		// A resume carries on its own admission.
 		basis.admitted[card.ID] = admission{ExecutiveChef: basis.chef}
@@ -271,7 +342,7 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 	l := launchRecord{Allocation: newAllocation(), Operation: op, Kitchen: c.kitchen(), Card: req.Card, Version: req.Version, Slice: req.Slice,
 		Holder: req.Holder, Station: stationPath(c.code, key), Base: strings.TrimSpace(base), Brief: brief, Paths: card.OwnedPaths, Actor: c.actor,
 		Model: model, ResumeOf: resumeOf, Check: launchCheck{ID: entry.ID, Run: entry.Run, Proves: entry.Proves, Report: entry.Report,
-			Inputs: entry.Inputs, Source: checkSource(entry), Revision: c.binding.Managed.CheckRevision}}
+			Inputs: entry.Inputs, Source: checkSource(entry), Revision: c.binding.Managed.CheckRevision}, SpendLimit: report.CookSpend}
 	if len(l.Check.Inputs) == 0 {
 		l.Check.Inputs = []string{"."}
 	}
@@ -375,14 +446,18 @@ func launchPrepare(ctx context.Context, host initHost, code initCheckout, b *bin
 		fail(err.Error())
 		return
 	}
-	if err := stationGate(l.Station, l.Allocation, briefOwns(l.Brief)); err != nil {
+	if err := stationGate(l.Station, l.Allocation, l.Paths); err != nil {
 		fail("the station gate could not be written: " + err.Error())
 		return
 	}
+	// The host killed here leaves an admitted launch with its station made, which the line check undoes.
+	crashPoint("prepare-made")
 	if err := launchMove(code, &l, "prepared", 2); err != nil {
 		fail(err.Error())
 		return
 	}
+	// The host killed here leaves a prepared launch whose pane never opened, which the line check undoes.
+	crashPoint("prepare-prepared")
 	shim := filepath.Join(host.Home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh")
 	command := shellQuote(host.Executable) + " __launch-cook " + shellQuote(code.Root) + " " + l.Allocation
 	cmd := exec.CommandContext(ctx, "/bin/sh", shim, "open-terminal", "--cmd="+command, "--cwd="+l.Station, "--request-id="+l.Allocation, "--run-now")
@@ -561,7 +636,7 @@ func cookSandbox(ctx context.Context, host initHost, code initCheckout, l launch
 }
 
 // The station's Git gate: jstack's pre-commit hook in the station's own .git/hooks, written fresh for each allocation
-// from its brief. It refuses a commit that stages a path outside the allocation's owned paths (a folder owns everything
+// from its owned paths. It refuses a commit that stages a path outside them (a folder owns everything
 // under it) or under .plans/. The cook's Git runs it on every commit, and Chipolata refuses a station without it. The
 // cook cannot change it: its sandbox writes only its owned paths, and only its Git writes .git.
 func stationGate(station, allocation string, owns []string) error {
@@ -595,34 +670,21 @@ func stationGate(station, allocation string, owns []string) error {
 	return os.Rename(tmp, filepath.Join(hooks, "pre-commit"))
 }
 
-// The owned paths jstack wrote into a brief's last Owns line.
-func briefOwns(brief string) []string {
-	var owns []string
-	for _, line := range strings.Split(brief, "\n") {
-		if v, ok := strings.CutPrefix(line, "Owns: "); ok {
-			owns = owns[:0]
-			for _, p := range strings.Split(v, ",") {
-				if p = strings.TrimSpace(p); p != "" {
-					owns = append(owns, p)
-				}
-			}
-		}
-	}
-	return owns
-}
-
 // Runs the compensations of a launch that failed before it was spawned, in reverse, each only while its precondition
 // holds, then records it undone with a final launch failed.
 func launchUndo(ctx context.Context, code initCheckout, l *launchRecord, why string) {
 	key := sliceKey(l.Card, l.Slice)
 	if st, found, _ := stationRead(code, key); found && st.Allocation == l.Allocation {
+		// A fresh launch is admitted only where no station exists, so its station is its own to remove, even when the
+		// host died before recording that it made it.
+		made := l.Made || l.ResumeOf == ""
 		clean := false
-		if l.Made {
+		if made {
 			head, _ := stationRun(ctx, l.Station, "rev-parse", "HEAD")
 			status, err := stationRun(ctx, l.Station, "status", "--porcelain")
 			clean = err == nil && head == l.Base && status == ""
 		}
-		if clean || (l.Made && !stationExists(l.Station)) {
+		if clean || (made && !stationExists(l.Station)) {
 			os.RemoveAll(l.Station)
 			chefWriteFile(stationFile(code, key), nil)
 		} else {
@@ -691,7 +753,7 @@ func cookSettle(ctx context.Context, host initHost, code initCheckout) error {
 		switch l.State {
 		case "admitted", "prepared":
 			if old {
-				launchUndo(ctx, code, l, "no launcher started within two minutes")
+				launchUndo(ctx, code, l, "no launcher started within the launch patience")
 			}
 			continue
 		case "spawned", "started":

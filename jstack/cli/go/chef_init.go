@@ -61,7 +61,7 @@ func chefInitCLI(host initHost, c initCheckout, owner uint32, a chefCLIArgs, coo
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer stop()
-	place := chefPlace{ctx, c, filepath.Dir(host.Grants)}
+	place := chefPlace{ctx, c, filepath.Dir(host.Grants), host}
 	sign := chefCLIKeychain(host, c, a.owner)
 	if !image {
 		return answer(chefInitRemoveExec(place, host.Grants, a, chefNow(), sign, os.Stdin, os.Stderr))

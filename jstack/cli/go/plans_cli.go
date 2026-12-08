@@ -147,7 +147,7 @@ func runPlansCLI(args []string) int {
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer stop()
-	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants)}, host: host, apply: installedPlansApply(host)}
+	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants), host}, host: host, apply: installedPlansApply(host)}
 	now := time.Now()
 	var signed []byte
 	if signedFile != "" {

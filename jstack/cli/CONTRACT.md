@@ -306,6 +306,12 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   - `kitchen on` and `kitchen off`: request `{state}`, `on` or `off`, written under the cook slots lock, so a launch
     admitted before a switch-off carries on and one asked for after it is refused `kitchen-off`. It appends one
     `kitchen` event, `on` or `off`; `result` is `{state}`. A binding going live writes the first record, `off`.
+  - `admit card --card ID`: request `{card}`. Under the cook slots lock, jstack checks a card in Doing or Review
+    in place, without moving its lane, against every admission rule but the lane's, for each slice in its slice list,
+    at its version on the plans branch. It writes the card's admission record, naming the kitchen's Chiperus actor,
+    and appends one `card` event, `admitted`; `result` is `{card}`. It refuses `not-in-place` for a card in another
+    lane, `no-card`, and `not-admissible` naming each reason left. When level 2 ships, jstack makes this check once
+    for every card already in Doing or Review, at the first `read_board` or `open_cook`.
   - `lookup --operation ID [--in kitchen|account]`: request `{operation}`, signed with the chef's key, for one of the
     chef's operations in the kitchen's records or, with `--in account`, the owner account's. It first recovers any
     stopped operation it can, then answers `{state, id, receipt, outcome, fenced}`, `state` one of `unknown`, `open`,

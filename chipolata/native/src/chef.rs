@@ -873,6 +873,10 @@ fn outcome_line(outcome: &Value) -> String {
 /// The decision a scope settle's park is planned under: its final `parked` event goes on to the card edit and the
 /// resume, and its row's evidence is the scope request's record ID.
 const SCOPE_PARK: &str = "park for scope";
+/// The decisions the line check parks a cook under. Each park's final event goes on to a fresh cook on the slice:
+/// a resume near the limit, a replacement for a cook quiet too long.
+const NEAR_LIMIT_PARK: &str = "park near its limit";
+const QUIET_PARK: &str = "park quiet too long";
 /// With no event, the line is checked this often (specifications/chiperus/architecture.md, "What wakes it").
 const QUIET: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
@@ -932,6 +936,51 @@ struct Station {
     card: String,
     #[serde(default)]
     state: String,
+    #[serde(default)]
+    allocation: String,
+    #[serde(default)]
+    parking: bool,
+    #[serde(default)]
+    running: bool,
+    #[serde(default)]
+    last_commit_age: Option<f64>,
+    #[serde(default)]
+    output_age: Option<f64>,
+    #[serde(default)]
+    heartbeat_age: Option<f64>,
+    #[serde(default)]
+    context: Option<f64>,
+    #[serde(default)]
+    spend: Option<f64>,
+}
+
+/// Why the line check parks a live cook (specifications/chiperus/architecture.md, "Checking the line"), or None.
+/// Above 80 per cent of its context or spend, it parks and a fresh cook resumes its slice. Quiet too long, with no
+/// new commit, no new output and no command running for `quiet` seconds, it parks, so its launcher stops its group
+/// by the park's deadline, and is then replaced. A cook already parking, or with no output yet, is left as it is.
+fn judged(station: &Station, quiet: f64) -> Option<&'static str> {
+    if station.state != "live" || station.parking || station.allocation.is_empty() {
+        return None;
+    }
+    if station.context.is_some_and(|c| c > 0.8) || station.spend.is_some_and(|s| s > 0.8) {
+        return Some(NEAR_LIMIT_PARK);
+    }
+    let output = station.output_age.or(station.heartbeat_age)?;
+    let commit = station.last_commit_age.unwrap_or(f64::INFINITY);
+    (!station.running && output >= quiet && commit >= quiet).then_some(QUIET_PARK)
+}
+
+/// How long a cook may stay quiet: 30 minutes. A debug build reads CHIPOLATA_QUIET_SECONDS instead, so a test on
+/// real processes need not wait half an hour.
+fn quiet_seconds() -> f64 {
+    #[cfg(debug_assertions)]
+    if let Some(seconds) = std::env::var("CHIPOLATA_QUIET_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    {
+        return seconds;
+    }
+    QUIET.as_secs_f64()
 }
 /// A cook's scope request, as `get_record` gives it for a `scope requested` event.
 #[derive(Deserialize)]
@@ -1329,8 +1378,18 @@ impl Session {
         let kind = event["kind"].as_str().unwrap_or_default();
         let outcome = event["outcome"].as_str().unwrap_or_default();
         for row in rows {
-            if row["decision"] == SCOPE_PARK && kind == "park" && outcome == "parked" {
+            if row["decision"] == SCOPE_PARK
+                && kind == "park"
+                && matches!(outcome, "parked" | "released")
+            {
                 self.settle(&row, event["subject"].as_str().unwrap_or_default())?;
+                wrote = true;
+            }
+            if matches!(row["decision"].as_str(), Some(NEAR_LIMIT_PARK | QUIET_PARK))
+                && kind == "park"
+                && matches!(outcome, "parked" | "released")
+            {
+                self.renew(&row, event["subject"].as_str().unwrap_or_default())?;
                 wrote = true;
             }
             let step = event["step"].to_string();
@@ -1368,14 +1427,17 @@ impl Session {
         );
         let step = event["step"].to_string();
         let id = |action: &str, slice: &str| derived(&[&operation, &step, action, slice]);
+        // A park Chiperus asked for goes on from its open row in `handle`, or not at all once that row is closed.
+        let own = operation.starts_with(&format!("{}/chiperus/", self.kitchen.status.kitchen));
         match (kind.as_str(), outcome.as_str()) {
-            // The reconcile released a stopped cook's station: a fresh cook resumes the slice.
-            ("park", "released") => {
+            // The reconcile released the station of a cook that stopped by itself: a fresh cook resumes the slice.
+            ("park", "released") if !own => {
                 let card = self.card_of(&subject)?;
                 self.resume(
                     &id("resume", &subject),
                     &subject,
                     &card,
+                    "resume",
                     "its station was released",
                 )?;
             }
@@ -1415,6 +1477,7 @@ impl Session {
                             &id("resume", &station.slice),
                             &station.slice,
                             &station.card,
+                            "resume",
                             "the chef switched the kitchen back on",
                         )?;
                     }
@@ -1497,21 +1560,58 @@ impl Session {
             &derived(&[operation, "resume"]),
             slice,
             &card,
+            "resume",
             "its scope was added",
-        )
+        )?;
+        Ok(())
     }
 
-    /// A fresh cook on a stopped slice, with the same brief and its last commit.
-    fn resume(&mut self, operation: &str, slice: &str, card: &str, why: &str) -> Result<()> {
+    /// The rest of a line check's park, once its final event says the old cook's group is gone: a fresh cook on the
+    /// slice with the same brief, a replacement for a cook quiet too long, else a resume. A replacement jstack refuses
+    /// because the old group is not proved gone leaves the station alone, and the chef hears the cook is stuck.
+    fn renew(&mut self, park: &Value, slice: &str) -> Result<()> {
+        let operation = park["operation"].as_str().unwrap_or_default().to_owned();
+        let card = park["card"].as_str().unwrap_or_default().to_owned();
+        let (reason, why) = if park["decision"] == QUIET_PARK {
+            ("replace", "was quiet too long")
+        } else {
+            ("resume", "neared its limit")
+        };
+        let reply = self.resume(
+            &derived(&[&operation, "resume"]),
+            slice,
+            &card,
+            reason,
+            &format!("its cook {why}"),
+        )?;
+        if reply["code"] == "not-stopped" {
+            self.notify_once(
+                &derived(&[&operation, "stuck"]),
+                "blocked",
+                &card,
+                &format!("The cook on {slice} {why}, but jstack has not proved its process gone, so its station is left as it is."),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// A fresh cook on a stopped slice, with the same brief and its last commit, answering jstack's reply.
+    fn resume(
+        &mut self,
+        operation: &str,
+        slice: &str,
+        card: &str,
+        reason: &str,
+        why: &str,
+    ) -> Result<Value> {
         self.act(
             "resume_cook",
-            json!({"operation":operation,"slice":slice,"holder":holder(slice),"reason":"resume"}),
+            json!({"operation":operation,"slice":slice,"holder":holder(slice),"reason":reason}),
             card,
             "resume a cook",
             &format!("Resume {slice}: {why}"),
             slice,
-        )?;
-        Ok(())
+        )
     }
 
     /// The card a station's slice belongs to, from the line check, or the kitchen's own trail when no station names it.
@@ -1548,7 +1648,19 @@ impl Session {
         }
         let mut working = status.cooks.working;
         let limit = status.cook_limit.unwrap_or(0) as usize;
-        self.stations()?;
+        let quiet = quiet_seconds();
+        for station in self.stations()? {
+            if let Some(decision) = judged(&station, quiet) {
+                self.act(
+                    "park_cook",
+                    json!({"operation":derived(&[decision, &station.allocation]),"slice":station.slice}),
+                    &station.card,
+                    decision,
+                    &format!("{}: {decision}", station.slice),
+                    &station.allocation,
+                )?;
+            }
+        }
         let board = self.board()?;
         let mut opened: Vec<&str> = Vec::new();
         for Opening { card, slice, check } in next(&board.cards) {
@@ -1934,7 +2046,8 @@ line_check) printf '{"status":"done","result":{"stations":%s}}\n' "$(cat "$HOME/
 get_record) id=$(printf '%s' "$input" | sed -n 's/.*"record":"\([^"]*\)".*/\1/p')
   [ -f "$HOME/record-$id.json" ] || refuse not-found "No record $id"
   printf '{"status":"done","result":%s}\n' "$(cat "$HOME/record-$id.json")" ;;
-open_cook|park_cook|resume_cook) op=$(printf '%s' "$input" | sed -n 's/.*"operation":"\([^"]*\)".*/\1/p')
+open_cook|park_cook|resume_cook) [ "$2" = resume_cook ] && [ -f "$HOME/not-stopped" ] && refuse not-stopped "The old cook is not proved stopped"
+  op=$(printf '%s' "$input" | sed -n 's/.*"operation":"\([^"]*\)".*/\1/p')
   printf '{"operation":"%s","id":"pilot.0123456789abcdef/chiperus/%s","status":"accepted","receipt":{}}\n' "$op" "$op" ;;
 card_edit) echo '{"status":"done","result":{"commit":"c"}}' ;;
 read_trail) case "$input" in
@@ -3296,5 +3409,104 @@ esac
             (&json!("blocked"), &json!("rec-d"))
         );
         assert!(changes(&home).is_empty());
+    }
+
+    /// PIL-1's live cook as the line check reports it, with its context and the age of its last output.
+    fn live(home: &Path, context: Option<f64>, output_age: f64, running: bool) {
+        fs::write(
+            home.join("stations.json"),
+            json!([{"slice":"PIL-1","card":"PIL-1","state":"live","allocation":"alloc-1","parking":false,
+                "running":running,"last_commit_age":4000.0,"output_age":output_age,"heartbeat_age":output_age,
+                "context":context,"spend":null}])
+            .to_string(),
+        )
+        .unwrap();
+    }
+    fn parked(home: &Path, park: &str, outcome: &str) {
+        fs::write(
+            home.join("events-e1.json"),
+            json!([event(
+                1,
+                &format!("{KITCHEN}/chiperus/{park}"),
+                4,
+                "park",
+                "PIL-1",
+                outcome,
+                ""
+            )])
+            .to_string(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_cook_above_80_per_cent_of_its_context_parks_and_its_park_resumes_the_slice() {
+        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+        live(&home, Some(0.8), 5.0, false);
+        session.line().unwrap();
+        assert!(changes(&home).is_empty(), "80 per cent is not above it");
+        live(&home, Some(0.85), 5.0, false);
+        session.line().unwrap();
+        let park = derived(&[NEAR_LIMIT_PARK, "alloc-1"]);
+        assert_eq!(changes(&home), ["park_cook"]);
+        assert_eq!(
+            sent(&home, "park_cook")[0],
+            json!({"operation":park,"slice":"PIL-1"})
+        );
+        parked(&home, &park, "parked");
+        replay(&mut session);
+        assert_eq!(changes(&home), ["park_cook", "resume_cook"]);
+        assert_eq!(
+            sent(&home, "resume_cook")[0],
+            json!({"operation":derived(&[&park, "resume"]),"slice":"PIL-1","holder":"cook-PIL-1","reason":"resume"})
+        );
+    }
+
+    #[test]
+    fn a_cook_quiet_too_long_is_parked_then_replaced_and_a_working_one_is_left_alone() {
+        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+        live(&home, None, 1799.0, false);
+        session.line().unwrap();
+        live(&home, None, 4000.0, true);
+        session.line().unwrap();
+        assert!(
+            changes(&home).is_empty(),
+            "a recent output or a running command is working"
+        );
+        live(&home, None, 4000.0, false);
+        session.line().unwrap();
+        let park = derived(&[QUIET_PARK, "alloc-1"]);
+        assert_eq!(
+            sent(&home, "park_cook"),
+            [json!({"operation":park,"slice":"PIL-1"})]
+        );
+        // Its group stopped at the park's deadline and the station was released: one replacement, no plain resume.
+        parked(&home, &park, "released");
+        replay(&mut session);
+        assert_eq!(
+            sent(&home, "resume_cook"),
+            [
+                json!({"operation":derived(&[&park, "resume"]),"slice":"PIL-1","holder":"cook-PIL-1","reason":"replace"})
+            ]
+        );
+    }
+
+    #[test]
+    fn a_replacement_jstack_refuses_leaves_the_station_alone_and_tells_the_chef_the_cook_is_stuck()
+    {
+        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+        live(&home, None, 4000.0, false);
+        session.line().unwrap();
+        let park = derived(&[QUIET_PARK, "alloc-1"]);
+        fs::write(home.join("not-stopped"), "").unwrap();
+        parked(&home, &park, "released");
+        replay(&mut session);
+        replay(&mut session);
+        let notices = notices(&session);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(
+            (&notices[0]["kind"], &notices[0]["key"]),
+            (&json!("blocked"), &json!(derived(&[&park, "stuck"])))
+        );
     }
 }

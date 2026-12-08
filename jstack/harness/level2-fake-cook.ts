@@ -10,7 +10,9 @@
 //   {"wait": FILE}                      wait until FILE exists under home
 //   {"finalise": true}                  ask to finalise; on yes commit everything, write the journal, hand in
 //   {"exit": N}                         exit with N
-// Every request and answer goes to home/cook-log/<allocation>.jsonl, and the cook's start to home/cook-started.
+//   {"journal": [RECORD, ...]}          start its journal with the ready record and these records
+// Every request and answer goes to home/cook-log/<allocation>.jsonl, the cook's start to home/cook-started, and its
+// environment to home/cook-env/<allocation>.json.
 // Asked for its sandbox profile (--managed-profile ROOT SCRATCH), it prints home/cook-profile when a case wrote one,
 // else the real Chipolata's, from the build named in __REAL_CHIPOLATA__.
 export const FAKE_COOK = `
@@ -25,6 +27,8 @@ if (process.argv[2] === "--managed-profile") {
 }
 const req = JSON.parse(fs.readFileSync(0, "utf8"));
 fs.appendFileSync(home + "/cook-started", req.AllocationID + "\\n");
+fs.mkdirSync(home + "/cook-env", { recursive: true });
+fs.writeFileSync(home + "/cook-env/" + req.AllocationID + ".json", JSON.stringify(process.env));
 const plan = JSON.parse(fs.readFileSync(home + "/cook-plans/" + req.Card + ".json", "utf8"));
 fs.mkdirSync(home + "/cook-log", { recursive: true });
 const log = (m) => fs.appendFileSync(home + "/cook-log/" + req.AllocationID + ".jsonl", JSON.stringify(m) + "\\n");
@@ -66,6 +70,13 @@ for (const step of plan) {
   if (step.write) { fs.mkdirSync(require("node:path").dirname(req.Station + "/" + step.write), { recursive: true }); fs.writeFileSync(req.Station + "/" + step.write, step.text); }
   if (step.send) ask(step.send);
   if (step.wait) while (!fs.existsSync(home + "/" + step.wait)) spawnSync("/bin/sleep", ["0.1"]);
+  if (step.journal) {
+    const dir = home + "/.chipolata-sessions";
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const assignment = { slice: req.Slice, holder: req.Holder, card: req.Card, allocationId: req.AllocationID };
+    const records = [{ type: "ready", workspace: req.Station, assignment }, ...step.journal];
+    fs.writeFileSync(dir + "/" + randomUUID() + ".jsonl", records.map((r, i) => JSON.stringify({ version: 1, seq: i + 1, ...r }) + "\\n").join(""), { mode: 0o600 });
+  }
   if (step.exit !== undefined) process.exit(step.exit);
   if (step.finalise) {
     fs.writeSync(3, Buffer.from([1]));

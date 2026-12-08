@@ -75,6 +75,7 @@ var chefCLIVerbs = map[string]chefCLIVerb{
 	"events reset":     {},
 	"kitchen on":       {},
 	"kitchen off":      {},
+	"admit card":       {single: []string{"card"}, required: []string{"card"}, usage: "--card ID"},
 	"lookup":           {single: []string{"in"}, usage: "[--in kitchen|account]"},
 }
 
@@ -180,9 +181,10 @@ func runChefVerbCLI(args []string) int {
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer stop()
-	place := chefPlace{ctx, code, filepath.Dir(host.Grants)}
-	if args[0] == "kitchen" || verb == "binding revoke" {
-		// The switch and a revocation are written under the cook slots lock, so each admission is ordered before or after it.
+	place := chefPlace{ctx, code, filepath.Dir(host.Grants), host}
+	if args[0] == "kitchen" || args[0] == "admit" || verb == "binding revoke" {
+		// The switch, an admission and a revocation are written under the cook slots lock, so each launch's admission
+		// is ordered before or after it.
 		unlock, err := cookSlotsLock(code)
 		if err != nil {
 			return chefCLIPrint(chefCLIFailed(verb, err), a.asJSON)
@@ -214,7 +216,7 @@ func runChefLookupCLI(args []string) int {
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer stop()
-	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants)}, host: host, apply: installedPlansApply(host)}
+	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants), host}, host: host, apply: installedPlansApply(host)}
 	return chefCLIPrint(chefLookupExec(w, a, chefNow(), chefCLIKeychain(host, code, a.owner), os.Stdin, os.Stderr), a.asJSON)
 }
 
@@ -453,6 +455,8 @@ func chefCLIRoute(place chefPlace, verb, namespace string) (chefRoute, *bindingF
 		return place.kitchenSwitch(b, "on"), b, nil
 	case "kitchen off":
 		return place.kitchenSwitch(b, "off"), b, nil
+	case "admit card":
+		return place.admitCard(b), b, nil
 	}
 	return chefRoute{}, nil, fmt.Errorf("no route for %s", verb)
 }
@@ -498,6 +502,8 @@ func chefCLIRequest(place chefPlace, a chefCLIArgs, b *bindingFile) (any, error)
 		return struct{}{}, nil
 	case "kitchen on", "kitchen off":
 		return map[string]string{"state": strings.TrimPrefix(a.verb, "kitchen ")}, nil
+	case "admit card":
+		return map[string]string{"card": a.get("card")}, nil
 	}
 	return nil, fmt.Errorf("no request for %s", a.verb)
 }
@@ -602,7 +608,7 @@ func chefHooksCLI(kitchen string, journal *adoptionJournal, a chefCLIArgs) envel
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer stop()
-	place := chefPlace{ctx, code, filepath.Dir(host.Grants)}
+	place := chefPlace{ctx, code, filepath.Dir(host.Grants), host}
 	return chefHooksExec(place, journal, a, chefNow(), chefCLIKeychain(host, code, a.owner), os.Stdin, os.Stderr)
 }
 

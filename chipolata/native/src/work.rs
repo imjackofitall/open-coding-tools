@@ -57,6 +57,8 @@ pub enum Job {
         call: u64,
         name: String,
         arguments: Value,
+        /// A managed cook's usage so far, recorded in its journal before the tool runs.
+        meter: Option<Value>,
     },
     Complete {
         text: String,
@@ -283,10 +285,15 @@ impl Workspace {
                 call,
                 name,
                 arguments,
+                meter,
             } => {
                 // A version 2 cook asks jstack before every write: a lost lease ends the cook unwritten, and a park
                 // stops it here, at a safe point between writes.
                 if let Some(managed) = &mut self.managed {
+                    // The model's usage so far, so jstack's line check reads context and spend from the journal.
+                    if let Some(meter) = meter {
+                        managed.record(meter)?;
+                    }
                     if matches!(name.as_str(), "edit_file" | "edit_ranges" | "create_file") {
                         match managed.lease(cancelled)? {
                             Lease::Held => (),
@@ -496,6 +503,8 @@ impl Workspace {
                 let _lease = (managed.authorise())()?;
                 let before = host.check_snapshot_locked(&managed.check_inputs)?;
                 chunk(Message::Check, "Starting the assigned check.\n".into());
+                // jstack's line check reads a command as running until this check's tool record follows.
+                managed.record(json!({"type":"command-start","name":"run_check"}))?;
                 let began = Instant::now();
                 let r = host::run_argv(
                     &managed.workspace,

@@ -194,6 +194,8 @@ type launchRecord struct {
 	Park       *launchPark     `json:"park"`
 	Ended      string          `json:"ended"`
 	Made       bool            `json:"made_station"`
+	// The allocation's spend limit in US dollars, from [team] cook_spend_usd when the kitchen sets one.
+	SpendLimit *float64 `json:"spend_limit_usd"`
 }
 
 func launchFile(code initCheckout, allocation string) string {

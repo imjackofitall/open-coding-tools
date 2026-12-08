@@ -910,10 +910,14 @@ impl App {
                 ) {
                     task.verification_current = false;
                 }
+                let meter = (self.grant == Grant::Managed)
+                    .then(|| self.screen.state.meter.as_ref().map(usage_record))
+                    .flatten();
                 self.worker.submit(Job::Tool {
                     call,
                     name,
                     arguments,
+                    meter,
                 })?;
                 self.in_tool = true;
             }
@@ -996,11 +1000,7 @@ impl App {
                 self.history.push_back(record);
             }
         }
-        let meter=self.screen.state.meter.as_ref().map(|m|{
-            let mut value=json!({"type":"usage","contextTokens":m.context_tokens,"totalTokens":m.total_tokens});
-            if let Some(price)=m.api_price_microusd{value["apiPriceMicrousd"]=json!(price);}
-            value
-        });
+        let meter = self.screen.state.meter.as_ref().map(usage_record);
         self.worker.submit(Job::Complete {
             text: task.response,
             meter,
@@ -1199,6 +1199,19 @@ impl App {
         self.append(Message::Tool, &text);
         Ok(())
     }
+}
+
+/// A journal usage record from the meter: context used, its window and spend so far, which jstack's line check reads.
+fn usage_record(m: &Meter) -> Value {
+    let mut value =
+        json!({"type":"usage","contextTokens":m.context_tokens,"totalTokens":m.total_tokens});
+    if let Some(window) = m.model_context_window {
+        value["contextWindow"] = json!(window);
+    }
+    if let Some(price) = m.api_price_microusd {
+        value["apiPriceMicrousd"] = json!(price);
+    }
+    value
 }
 
 fn check_status(status: Option<i32>, why: Option<&str>) -> String {

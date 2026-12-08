@@ -4,13 +4,14 @@
 // check, each naming its requirement, and exits 1 on any failure.
 // Needs: Go 1.27.4, Bun 1.4.5, /usr/bin/expect, `cargo build --offline` in chipolata/native (for Chiperus's key).
 // Run: bun jstack/harness/level2-cases.ts [case ...]
-import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { FAKE_COOK } from "./level2-fake-cook.ts";
-import { buildBroker, type CardSpec, debugChipolata, git, jsonLines, type Kitchen, readJSON, stageKitchen } from "./level2-kitchen.ts";
+import { buildBroker, type CardSpec, debugChipolata, git, jsonLines, type Kitchen, launchRecords, readJSON, stageKitchen } from "./level2-kitchen.ts";
 
 const results: { step: string; ok: boolean }[] = [];
 const note = (step: string, ok: boolean, detail = "") => {
@@ -26,9 +27,9 @@ const CHECKS = [
 ];
 
 const stages: Kitchen[] = [];
-function stage(name: string, cards: CardSpec[], extra: { checks?: unknown[]; cookLimit?: number } = {}): Kitchen {
+function stage(name: string, cards: CardSpec[], extra: { checks?: unknown[]; cookLimit?: number; team?: string } = {}): Kitchen {
   const k = stageKitchen({
-    name: `level2-${name}`, built, cards, checks: extra.checks ?? CHECKS, grant: ["docs/level2"], cookLimit: extra.cookLimit,
+    name: `level2-${name}`, built, cards, checks: extra.checks ?? CHECKS, grant: ["docs/level2"], cookLimit: extra.cookLimit, team: extra.team,
     installCook: (home) => fs.writeFileSync(path.join(home, ".chipolata/bin/chipolata"), `#!${path.join(home, ".chipolata/libexec/bun")}\n${FAKE_COOK.replace("__REAL_CHIPOLATA__", debugChipolata)}`, { mode: 0o700 }),
   });
   fs.mkdirSync(path.join(k.home, "cook-plans"));
@@ -82,7 +83,7 @@ const cases: Record<string, () => Promise<void>> = {
     const lost = winner === "PIL-1" ? b : a;
     note("R-JSTK-47 two racing launches on overlapping paths: one admitted, the other refused naming the holder", [a, b].filter((x) => x.json.status === "accepted").length === 1 &&
       lost.json.code === "reserved" && lost.json.reason.includes(winner), `${a.raw}\n${b.raw}`);
-    note("R-JSTK-47 the refused launch changed nothing: no launch record of its own", fs.readdirSync(path.join(k.records, "launches")).length === 1);
+    note("R-JSTK-47 the refused launch changed nothing: no launch record of its own", launchRecords(k.records).length === 1);
     const s1 = open(k, "PIL-3", "s1");
     await waitFor("s1 confirmed", () => event(k, "launch", "confirmed", allocationOf(s1)));
     const s2 = open(k, "PIL-3", "s2");
@@ -176,7 +177,7 @@ const cases: Record<string, () => Promise<void>> = {
     note("R-JSTK-4 the resume starts a fresh cook in the same station on the same base", second !== first && launch(k, second).station === launch(k, first).station && launch(k, second).base === launch(k, first).base, resumed.raw);
     const replace = k.route("resume_cook", { operation: randomUUID(), slice: "PIL-1", holder: "cook-PIL-1c", reason: "replace" });
     note("R-CHEF-10 a replacement while the old group lives is refused, with a replace refused event, and no cook opens", replace.json.code === "not-stopped" && event(k, "replace", "refused", "PIL-1") !== undefined &&
-      fs.readdirSync(path.join(k.records, "launches")).length === 2, replace.raw);
+      launchRecords(k.records).length === 2, replace.raw);
     const loose = allocationOf(open(k, "PIL-2"));
     await waitFor("PIL-2 dirty", () => event(k, "park", "dirty", "PIL-2"));
     const refused = k.route("resume_cook", { operation: randomUUID(), slice: "PIL-2", holder: "cook-PIL-2b", reason: "resume" });
@@ -200,7 +201,7 @@ const cases: Record<string, () => Promise<void>> = {
     const off = open(k, "PIL-2");
     await sleep(500);
     note("R-JSTK-6 after the switch-off a launch is refused as kitchen-off and no process starts", off.json.code === "kitchen-off" && fs.readFileSync(path.join(k.home, "cook-started"), "utf8") === started &&
-      fs.readdirSync(path.join(k.records, "launches")).length === 1, off.raw);
+      launchRecords(k.records).length === 1, off.raw);
     const status = k.route("kitchen_status", {}).json.result;
     note("R-JSTK-6 the switch record verifies against the chef's key", status?.switch?.state === "off" && status?.switch?.recorded === true, JSON.stringify(status?.switch));
     touch(k, "go-finalise");
@@ -312,7 +313,7 @@ const cases: Record<string, () => Promise<void>> = {
     on(k);
     const first = open(k, "PIL-1"), second = open(k, "PIL-2");
     note("R-JSTK-13 a launch above the cook limit is refused, with no launch, station or reservation", first.json.status === "accepted" && second.json.code === "cook-limit" &&
-      fs.readdirSync(path.join(k.records, "launches")).length === 1 && !("PIL-2" in readJSON(path.join(k.records, "reservations.json")).slices), second.raw);
+      launchRecords(k.records).length === 1 && !("PIL-2" in readJSON(path.join(k.records, "reservations.json")).slices), `${first.raw}\n${second.raw}`);
   },
 
   // R-JSTK-5 and R-PLANS-26: an invalid check list entry and an imported card outside the grant are refused naming
@@ -402,6 +403,265 @@ const cases: Record<string, () => Promise<void>> = {
     await waitFor("the cook confirmed", () => event(k, "launch", "confirmed", passed));
     note("trust boundary: the real cook's profile denies every place a cook must not read, and the cook starts", launch(k, passed).history.some((h: { state: string }) => h.state === "confirmed"));
   },
+
+  // The line check's view of a live cook, which Chiperus judges it by: from the allocation's journal the age of its
+  // last output, a command running, and context and spend as fractions of the window and the kitchen's
+  // cook_spend_usd; and a park once asked.
+  async line() {
+    const k = stage("line", [{ id: "PIL-1", owns: ["docs/level2/r.md"], check: "always" }], { team: "cook_spend_usd = 2\n" });
+    // The cook never checks its lease again, so the park it is asked for stays pending.
+    plan(k, "PIL-1", [{ ready: true }, { journal: [{ type: "usage", contextTokens: 900, totalTokens: 1000, contextWindow: 1000, apiPriceMicrousd: 1_000_000 }, { type: "command-start", name: "run_check" }] }, { wait: "never" }]);
+    on(k);
+    const alloc = allocationOf(open(k, "PIL-1"));
+    await waitFor("confirmed", () => event(k, "launch", "confirmed", alloc));
+    const row = () => (k.route("line_check", {}).json.result?.stations ?? []).find((s: { slice: string }) => s.slice === "PIL-1");
+    const seen = await waitFor("the journal read", () => (row()?.context != null ? row() : null));
+    note("line check: context and spend are the journal's last usage over the window and cook_spend_usd, the running check shows, and the output age is the journal's", Math.abs(seen.context - 0.9) < 1e-9 && Math.abs(seen.spend - 0.5) < 1e-9 &&
+      seen.running === true && seen.output_age < 60 && seen.parking === false && seen.allocation === alloc, JSON.stringify(seen));
+    k.route("park_cook", { operation: randomUUID(), slice: "PIL-1" });
+    note("line check: a park asked shows as parking", row()?.parking === true, JSON.stringify(row()));
+  },
+
+  // When level 2 ships, cards already in Doing or Review are checked once, in place: one that passes is admitted
+  // naming Chiperus; one that fails stays unadmitted in its lane with its reasons, no cook opens on it, and the chef
+  // re-admits it in place once its reasons are fixed.
+  async inPlace() {
+    const k = stage("in-place", [
+      { id: "PIL-1", status: "doing", owns: ["docs/level2/t.md"], check: "always" },
+      { id: "PIL-2", status: "doing", owns: ["src/outside.md"], check: "always" },
+      { id: "PIL-3", status: "review", owns: ["docs/level2/u.md"], check: "missing" },
+    ]);
+    plan(k, "PIL-1", [{ ready: true }, { leaseLoop: true }]);
+    on(k);
+    const cards = board(k), one = cards.find((c) => c.id === "PIL-1"), two = cards.find((c) => c.id === "PIL-2");
+    const marker = readJSON(path.join(k.records, "admissions/level2.json"));
+    note("in place: a Doing card that meets the rules is admitted naming Chiperus, in its lane", one?.admissible === true && one?.lane === "doing" && one?.admission?.executive_chef !== undefined, JSON.stringify(one));
+    note("in place: a Doing card that fails stays unadmitted in Doing, read_board naming each reason", two?.admissible === false && two?.lane === "doing" && two?.reasons.join().includes("src/outside.md") && two?.admission === null, JSON.stringify(two));
+    note("in place: a Review card that fails gets no admission, its reasons recorded once", !fs.existsSync(path.join(k.records, "admissions/PIL-3.json")) && marker?.checked?.["PIL-3"]?.join().includes("missing"), JSON.stringify(marker));
+    const refused = open(k, "PIL-2");
+    note("in place: no cook opens on the unadmitted card", refused.json.code === "not-admissible" && !fs.existsSync(path.join(k.records, "launches")), refused.raw);
+    const opened = open(k, "PIL-1");
+    note("in place: the admitted Doing card's slice opens", opened.json.status === "accepted", opened.raw);
+    const early = k.chef("__fixture-admit", k.code, "PIL-2");
+    note("in place: re-admitting before the reason is fixed is refused naming it, and writes nothing", early.status !== 0 && /outside/.test(early.stderr + early.stdout) && !fs.existsSync(path.join(k.records, "admissions/PIL-2.json")), early.stderr + early.stdout);
+    k.must("grant src", k.chef("__fixture-binding-scope", k.code, k.checkRevision, "docs/level2", "src"));
+    k.must("re-admit", k.chef("__fixture-admit", k.code, "PIL-2"));
+    const again = board(k).find((c) => c.id === "PIL-2");
+    note("in place: once fixed, the chef re-admits it in place: admitted, still in Doing, with an admitted event", again?.admissible === true && again?.lane === "doing" && event(k, "card", "admitted", "PIL-2") !== undefined &&
+      /status: doing/.test(cardOnBranch(k, "PIL-2")), JSON.stringify(again));
+  },
+
+  // R-JSTK-7: a check with proves that exits 0 fails unless its fresh report holds exactly one passing test of that
+  // exact name. Each card's baseline runs its check once, at the base.
+  async proves() {
+    const report = (body: string) => ["/bin/sh", "-c", `printf '%s' '<testsuite>${body}</testsuite>' > junit.xml`];
+    const test = (name: string, inner = "") => (inner ? `<testcase name="${name}">${inner}</testcase>` : `<testcase name="${name}"/>`);
+    const checks = [
+      { id: "passes", run: report(test("greets") + test("other")), proves: "greets", report: "junit.xml" },
+      { id: "absent", run: report(test("greets later")), proves: "greets", report: "junit.xml" },
+      { id: "skipped", run: report(test("greets", "<skipped/>")), proves: "greets", report: "junit.xml" },
+      { id: "twice", run: report(test("greets") + test("greets")), proves: "greets", report: "junit.xml" },
+    ];
+    const k = stage("proves", checks.map((c, i) => ({ id: `PIL-${i + 1}`, owns: [`docs/level2/proves-${i}.md`], check: c.id })), { checks });
+    on(k);
+    const outcome: Record<string, string> = {};
+    for (const [i, c] of checks.entries()) {
+      plan(k, `PIL-${i + 1}`, [{ ready: true }, { exit: 0 }]);
+      const alloc = allocationOf(open(k, `PIL-${i + 1}`));
+      outcome[c.id] = await waitFor(`${c.id}'s baseline`, () => launch(k, alloc).baseline?.outcome);
+    }
+    note("R-JSTK-7 a check with proves passes when its fresh report holds one passing test of that exact name", outcome.passes === "passed", JSON.stringify(outcome));
+    note("R-JSTK-7 it fails when the report lacks that name, has it skipped, or has it twice, though the command exits 0", outcome.absent === "failed" && outcome.skipped === "failed" && outcome.twice === "failed", JSON.stringify(outcome));
+  },
+
+  // R-JSTK-17: a launch whose process starts but never sends ready is stopped, its whole group, and its slot and station
+  // are given back only once no member of the group is alive.
+  async readyWait() {
+    const k = stage("ready", [{ id: "PIL-1", owns: ["docs/level2/v.md"], check: "always" }]);
+    fs.writeFileSync(path.join(k.home, "fixture-patience"), "4s");
+    plan(k, "PIL-1", [{ wait: "never" }]);
+    on(k);
+    const alloc = allocationOf(open(k, "PIL-1"));
+    const id = await waitFor("the cook started", () => (fs.existsSync(path.join(k.home, "cook-started")) ? launch(k, alloc).identity : null));
+    // The station's reconcile result follows the launch's own stop.
+    const stopped = await waitFor("the launch stopped and reconciled", () => k.events().find((e) => e.kind === "launch" && ["stopped", "failed"].includes(e.outcome) && e.subject === alloc) &&
+      k.events().find((e) => e.kind === "park" && e.subject === "PIL-1"));
+    const gone = groupGone(id.pgid), slots = k.route("kitchen_status", {}).json.result?.cooks?.working;
+    const st = fs.existsSync(path.join(k.records, "stations/PIL-1.json")) ? station(k, "PIL-1") : null;
+    note("R-JSTK-17 a cook that never sends ready: jstack stops its group, then gives back the slot and the station's lease", gone && slots === 0 && (!st || (st.state !== "live" && !st.holder)) &&
+      !cookLog(k, alloc).some((x) => x.sent?.verb === "ready") && /status: ready/.test(cardOnBranch(k, "PIL-1")), JSON.stringify({ stopped, gone, slots, st }));
+  },
+
+  // R-JSTK-2: a cook that stops checking its lease shows as quiet with the true age of its last check; a process in its
+  // sandbox cannot write or touch the lease or any host record; only a lease check over the card channel renews it.
+  async lease() {
+    const k = stage("lease", [{ id: "PIL-1", owns: ["docs/level2/w.md"], check: "always" }]);
+    plan(k, "PIL-1", [{ ready: true }, { lease: true }, { wait: "again" }, { lease: true }, { wait: "never" }]);
+    on(k);
+    const alloc = allocationOf(open(k, "PIL-1"));
+    const beat = await waitFor("the first heartbeat", () => station(k, "PIL-1").heartbeat);
+    await sleep(3000);
+    const row = (k.route("line_check", {}).json.result?.stations ?? []).find((s: { slice: string }) => s.slice === "PIL-1");
+    note("R-JSTK-2 a cook that stops checking its lease shows in the line check with the true age of its last check", row?.heartbeat_age >= 3 && row?.heartbeat_age < 30, JSON.stringify(row));
+    const l = launch(k, alloc), scratch = fs.mkdtempSync(path.join("/private/tmp", "lease-probe-"));
+    const profile = spawnSync(debugChipolata, ["--managed-profile", l.station, scratch], { encoding: "utf8" }).stdout;
+    const records = [path.join(k.records, "stations/PIL-1.json"), path.join(k.records, `launches/${alloc}.json`), path.join(k.records, "reservations.json")];
+    const before = records.map((f) => fs.statSync(f).mtimeMs);
+    const tries = records.flatMap((f) => [["/usr/bin/touch", f], ["/bin/sh", "-c", `printf '{}' > '${f}'`]]).map((argv) => spawnSync("/usr/bin/sandbox-exec", ["-p", profile, ...argv], { cwd: l.station, encoding: "utf8" }).status);
+    fs.rmSync(scratch, { recursive: true });
+    note("R-JSTK-2 a process in the cook's sandbox cannot write or touch the lease or a host record, and the heartbeat stays", profile.includes("(deny default)") && tries.every((s) => s !== 0) &&
+      records.every((f, i) => fs.statSync(f).mtimeMs === before[i]) && station(k, "PIL-1").heartbeat === beat, JSON.stringify(tries));
+    touch(k, "again");
+    const renewed = await waitFor("the second lease check", () => (station(k, "PIL-1").heartbeat !== beat ? station(k, "PIL-1").heartbeat : null));
+    note("R-JSTK-2 only the lease check over the card channel renews the heartbeat", Date.parse(renewed) > Date.parse(beat) && cookLog(k, alloc).filter((x) => x.sent?.verb === "lease").length === 2, `${beat} -> ${renewed}`);
+  },
+
+  // R-JSTK-1 and R-PLANS-12: a slice of a Doing card Chiperus admitted opens in its own station; a request from any
+  // other actor is refused; the writer refuses a cook naming another card, a verb a cook may not write, and a change
+  // to a card's words under a live allocation, writing nothing.
+  async writer() {
+    const k = stage("writer", [{ id: "PIL-1", status: "doing", owns: ["docs/level2/x.md"], check: "always", slices: ["s1", "s2"] }, { id: "PIL-2", owns: ["docs/level2/x2.md"], check: "always" }]);
+    const other = { request: "c1", verb: "log", card: "PIL-2", text: "a note on another card" };
+    plan(k, "PIL-1", [{ ready: true }, { send: other }, { send: { request: "c2", verb: "verify", item: "a1" } }, { leaseLoop: true }]);
+    on(k);
+    const stranger = generateKeyPairSync("ed25519").privateKey;
+    const foreign = k.route("open_cook", openRequest(k, "PIL-1", "s1"), { by: stranger });
+    note("R-JSTK-1 a request signed by any actor but the kitchen's Chiperus is refused, and nothing opens", foreign.json.status === "refused" && !fs.existsSync(path.join(k.records, "launches")), foreign.raw);
+    const alloc = allocationOf(open(k, "PIL-1", "s1"));
+    await waitFor("s1 confirmed", () => event(k, "launch", "confirmed", alloc));
+    const l = launch(k, alloc);
+    note("R-JSTK-1 a slice of a card admitted in Doing opens in its own station, a standalone repository on its own branch", l.station === path.join(k.code, ".stations/PIL-1.s1") &&
+      git(l.station, "symbolic-ref", "HEAD") === "refs/heads/slice/PIL-1.s1" && fs.statSync(path.join(l.station, ".git")).isDirectory() && !fs.existsSync(path.join(l.station, ".git/objects/info/alternates")), l.station);
+    const commits = Number(git(k.plans, "rev-list", "--count", "HEAD"));
+    const sent = () => cookLog(k, alloc).filter((x) => /^c\d$/.test(x.sent?.request ?? "")).map((x) => x.got);
+    const answers = (await waitFor("both answers", () => (sent().length === 2 ? sent() : null)))!;
+    note("R-PLANS-12 a cook naming another card than its allocation's is refused", answers[0]?.code === "wrong-card", JSON.stringify(answers[0]));
+    note("R-PLANS-12 a write the writer table does not give a cook is refused", answers[1]?.status === "refused" && answers[1]?.code === "bad-verb", JSON.stringify(answers[1]));
+    const reword = k.route("card_edit", { operation: randomUUID(), card: "PIL-1", version: board(k).find((c) => c.id === "PIL-1")?.version, action: "reword", value: "New words." });
+    note("R-PLANS-12 a change to a card's words under a live allocation is refused, and none of these wrote anything", reword.json.code === "allocation-live" && Number(git(k.plans, "rev-list", "--count", "HEAD")) === commits &&
+      !/a note on another card/.test(cardOnBranch(k, "PIL-2")), reword.raw);
+  },
+
+  // R-PLANS-22 and R-PLANS-13 (jstack's part): the code repository once tracked .plans/, and a file outside it now
+  // holds the same bytes as one under it. A station holds only its base commit, tree and blobs, with no .plans/ path
+  // in any tree, and names no plans path, gitlink or credential to its cook. A launch whose base tree holds .plans/
+  // is refused before a cook sees any object.
+  async objects() {
+    const k = stage("objects", [{ id: "PIL-1", owns: ["docs/level2/y.md"], check: "always" }, { id: "PIL-2", owns: ["docs/level2/y2.md"], check: "always" }]);
+    const shared = "the same bytes, once a plans record\n";
+    fs.mkdirSync(path.join(k.code, ".plans/old"), { recursive: true });
+    fs.writeFileSync(path.join(k.code, ".plans/old/note.md"), shared);
+    git(k.code, "add", "-f", ".plans/old/note.md");
+    git(k.code, "commit", "-qm", "the code repository tracks .plans/");
+    git(k.code, "rm", "-rq", ".plans/old");
+    fs.writeFileSync(path.join(k.code, "docs/level2/shared.md"), shared);
+    git(k.code, "add", "docs/level2/shared.md");
+    git(k.code, "commit", "-qm", "the plans moved out, a file keeps the same bytes");
+    for (const c of ["PIL-1", "PIL-2"]) plan(k, c, [{ ready: true }, { leaseLoop: true }]);
+    on(k);
+    const alloc = allocationOf(open(k, "PIL-1"));
+    await waitFor("confirmed", () => event(k, "launch", "confirmed", alloc));
+    const l = launch(k, alloc), st = l.station;
+    const reachable = new Set(git(st, "rev-list", "--objects", "--all").split("\n").map((x) => x.split(" ")[0]));
+    const all = git(st, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)").split("\n");
+    const commits = git(st, "rev-list", "--all").split("\n");
+    const names = commits.flatMap((c) => git(st, "ls-tree", "-r", "-t", "--name-only", c).split("\n"));
+    const blob = git(k.code, "rev-parse", "HEAD:docs/level2/shared.md");
+    const holding = git(st, "ls-tree", "-r", "HEAD").split("\n").filter((x) => x.includes(blob));
+    note("R-PLANS-22 the station holds only its base commit with its tree and blobs, the base a shallow boundary, and no .plans/ path in any tree", all.every((o) => reachable.has(o)) &&
+      commits.length === 1 && commits[0] === l.base && fs.readFileSync(path.join(st, ".git/shallow"), "utf8").trim() === l.base && !names.some((n) => n === ".plans" || n.startsWith(".plans/")), JSON.stringify({ commits, objects: all.length }));
+    note("R-PLANS-22 the blob that once sat under .plans/ is present at its allowed path only", holding.length === 1 && holding[0].endsWith("\tdocs/level2/shared.md"), holding.join("\n"));
+    const env = fs.readFileSync(path.join(k.home, `cook-env/${alloc}.json`), "utf8"), config = fs.readFileSync(path.join(st, ".git/config"), "utf8");
+    note("R-PLANS-13 the cook's environment, brief and station Git configuration name no plans path, gitlink or credential", ![env, config, l.brief].some((t) => t.includes(k.plans) || /\.plans|credential|askpass|submodule|url\s*=/i.test(t)) &&
+      !/TOKEN|SSH_AUTH_SOCK|PASSWORD|SECRET/.test(Object.keys(JSON.parse(env)).join(" ")), `${Object.keys(JSON.parse(env)).join(" ")}\n${config}`);
+    fs.mkdirSync(path.join(k.code, ".plans"), { recursive: true });
+    fs.writeFileSync(path.join(k.code, ".plans/back.md"), "back\n");
+    git(k.code, "add", "-f", ".plans/back.md");
+    git(k.code, "commit", "-qm", "main puts .plans/ back");
+    const back = allocationOf(open(k, "PIL-2"));
+    await waitFor("the launch undone", () => launch(k, back).state === "undone");
+    note("R-PLANS-22 a launch whose base tree holds .plans/ is refused before any cook sees an object", /\.plans/.test(launch(k, back).reason) && !fs.readFileSync(path.join(k.home, "cook-started"), "utf8").includes(back!) &&
+      !fs.existsSync(path.join(k.code, ".stations/PIL-2")), launch(k, back).reason);
+  },
+
+  // A host killed during open_cook's prepare, after the station is made and after the launch is prepared: the route
+  // process dies at the named point by its own SIGKILL; once the launch patience passes, the line check undoes the
+  // launch, removes the station, gives back the reservation, and the slice opens again.
+  async prepare() {
+    const k = stage("prepare", [{ id: "PIL-1", owns: ["docs/level2/z.md"], check: "always" }, { id: "PIL-2", owns: ["docs/level2/z2.md"], check: "always" }]);
+    fs.writeFileSync(path.join(k.home, "fixture-patience"), "3s");
+    on(k);
+    for (const [card, point, state] of [["PIL-1", "prepare-made", "admitted"], ["PIL-2", "prepare-prepared", "prepared"]]) {
+      plan(k, card, [{ ready: true }, { leaseLoop: true }]);
+      const killed = k.route("open_cook", openRequest(k, card), { env: { JSTACK_CRASH_AT: point } });
+      const left = launchRecords(k.records).find((l) => l.card === card);
+      note(`host killed at ${point}: the route process died there, leaving the launch ${state} with its station`, killed.exit === null && left?.state === state && fs.existsSync(path.join(k.code, ".stations", card)), killed.raw);
+      await sleep(3500);
+      k.route("line_check", {});
+      const after = launch(k, left?.allocation);
+      note(`host killed at ${point}: after the patience the line check undoes it, its station removed, its paths given back, the card still Ready, no cook started`, after.state === "undone" && !fs.existsSync(path.join(k.code, ".stations", card)) &&
+        !(card in readJSON(path.join(k.records, "reservations.json")).slices) && /status: ready/.test(cardOnBranch(k, card)) && !(fs.existsSync(path.join(k.home, "cook-started")) && fs.readFileSync(path.join(k.home, "cook-started"), "utf8").includes(after.allocation)), JSON.stringify(after));
+      const again = allocationOf(open(k, card));
+      await waitFor(`${card} reopened`, () => event(k, "launch", "confirmed", again));
+      note(`host killed at ${point}: the slice then opens again`, again !== left?.allocation);
+    }
+  },
+
+  // R-JSTK-40 for Chiperus's level 2 writes: each route's host is killed by its own SIGKILL at a named point, then the
+  // request is repeated under the same operation ID. The repeat answers what the last point passed says, a further
+  // repeat answers the same bytes, other input under the ID is a conflict, and each effect happened once.
+  async slotCrash() {
+    const k = stage("slot-crash", [1, 2, 3, 4].map((n) => ({ id: `PIL-${n}`, owns: [`docs/level2/c${n}.md`], check: "always" })));
+    fs.writeFileSync(path.join(k.home, "fixture-patience"), "3s");
+    for (const n of [1, 2, 3, 4]) plan(k, `PIL-${n}`, [{ ready: true }, { leaseLoop: true }]);
+    on(k);
+    const crashed = (name: string, request: Record<string, unknown>, point: string) => k.route(name, request, { env: { JSTACK_CRASH_AT: point } }).exit === null;
+    const replay = (name: string, request: Record<string, unknown>, changed: Record<string, unknown>) => {
+      const first = k.route(name, request), second = k.route(name, request), other = k.route(name, { ...request, ...changed });
+      return { first: first.json, ok: first.raw === second.raw && other.json.code === "conflict", raw: `${first.raw}\n${second.raw}\n${other.raw}` };
+    };
+    const all = () => launchRecords(k.records);
+    const held = () => (readJSON(path.join(k.records, "reservations.json"))?.slices ?? {}) as Record<string, { paths: string[] }>;
+    const version = (card: string) => board(k).find((c) => c.id === card)?.version;
+
+    const o1 = openRequest(k, "PIL-1"), k1 = crashed("open_cook", o1, "slot-recorded"), r1 = replay("open_cook", o1, { holder: "cook-other" });
+    note("R-JSTK-40 open_cook killed after its record, before admission: the repeat answers interrupted, and nothing was admitted", k1 && r1.first.code === "interrupted" && r1.ok &&
+      !all().some((l) => l.card === "PIL-1") && !("PIL-1" in held()), r1.raw);
+
+    const o2 = openRequest(k, "PIL-2"), k2 = crashed("open_cook", o2, "slot-admitted"), r2 = replay("open_cook", o2, { holder: "cook-other" });
+    const l2 = all().filter((l) => l.card === "PIL-2");
+    note("R-JSTK-40 open_cook killed after admission, before its receipt: the repeat answers the one launch it admitted", k2 && r2.first.status === "accepted" && l2.length === 1 &&
+      r2.first.receipt?.allocation === l2[0].allocation && r2.ok, r2.raw);
+    await sleep(3500);
+    k.route("line_check", {});
+    note("R-JSTK-40 that launch, never prepared, is undone once the launch patience passes", launch(k, l2[0]?.allocation).state === "undone");
+
+    const live = allocationOf(open(k, "PIL-3"));
+    await waitFor("PIL-3 confirmed", () => event(k, "launch", "confirmed", live));
+    const p3 = { operation: randomUUID(), slice: "PIL-3" }, k3 = crashed("park_cook", p3, "slot-admitted"), r3 = replay("park_cook", p3, { slice: "PIL-4" });
+    note("R-JSTK-40 park_cook killed after asking the park, before its receipt: the repeat answers the park as recorded", k3 && r3.first.status === "accepted" &&
+      r3.first.receipt?.deadline === launch(k, live).park?.deadline && r3.ok, r3.raw);
+    await waitFor("PIL-3 parked", () => event(k, "park", "parked", "PIL-3"));
+    note("R-JSTK-40 the cook parks once", k.events().filter((e) => e.kind === "park" && e.subject === "PIL-3").length === 1);
+
+    const extra = "docs/level2/c3-extra.md";
+    const e3 = { operation: randomUUID(), card: "PIL-3", version: version("PIL-3"), action: "scope", value: [extra] };
+    const k4 = crashed("card_edit", e3, "card-edit-committed"), before = held()["PIL-3"]?.paths ?? [];
+    const r4 = replay("card_edit", e3, { value: ["docs/level2/c3-other.md"] });
+    note("R-JSTK-40 card_edit killed after its plans commit: the repeat answers done with that one commit and finishes the reservation", k4 && !before.includes(extra) && r4.first.status === "done" &&
+      plansCommits(k, `chiperus/${e3.operation}`) === 1 && held()["PIL-3"]?.paths.includes(extra) && r4.ok, r4.raw);
+
+    const s3 = { operation: randomUUID(), slice: "PIL-3", holder: "cook-PIL-3", reason: "resume" };
+    const k5 = crashed("resume_cook", s3, "slot-admitted"), r5 = replay("resume_cook", s3, { holder: "cook-other" });
+    const fresh = all().filter((l) => l.resume_of === live);
+    note("R-JSTK-40 resume_cook killed after admission: the repeat answers the one fresh launch it admitted", k5 && r5.first.status === "accepted" && fresh.length === 1 &&
+      r5.first.receipt?.allocation === fresh[0].allocation && r5.ok, r5.raw);
+
+    const e4 = { operation: randomUUID(), card: "PIL-4", version: version("PIL-4"), action: "reword", value: "Other words." };
+    const k6 = crashed("card_edit", e4, "slot-recorded"), r6 = replay("card_edit", e4, { value: "Third words." });
+    note("R-JSTK-40 card_edit killed before its commit: the repeat answers interrupted and the card is unchanged", k6 && r6.first.code === "interrupted" &&
+      plansCommits(k, `chiperus/${e4.operation}`) === 0 && !/Other words/.test(cardOnBranch(k, "PIL-4")) && r6.ok, r6.raw);
+  },
 };
 
 const chosen = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(cases);
@@ -415,8 +675,7 @@ for (const name of chosen) {
 }
 // Every launch the cases left running: its launcher and its group, each killed by its own recorded process ID.
 for (const k of stages) {
-  for (const file of fs.existsSync(path.join(k.records, "launches")) ? fs.readdirSync(path.join(k.records, "launches")) : []) {
-    const l = readJSON(path.join(k.records, "launches", file));
+  for (const l of launchRecords(k.records)) {
     for (const target of l.identity && !["stopped", "undone"].includes(l.state) ? [l.identity.launcher_pid, -l.identity.pgid] : []) {
       try { process.kill(target, "SIGKILL"); } catch {}
     }

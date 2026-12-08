@@ -133,7 +133,9 @@ func launchWords(brief string) string {
 }
 
 // line_check {}: each station's heartbeat and its age as the host recorded them, its commits ahead of its base and
-// uncommitted files, the age of its cook's last output, and its state from the broker's last reconcile.
+// uncommitted files, and its state from the broker's last reconcile. For its live cook, from the allocation's journal:
+// the age of its last output, whether a command is running, and the context and spend its last usage record shows,
+// each a fraction of its limit; and whether a park is asked.
 func chefLineCheck(ctx context.Context, c chefCall, input []byte) (json.RawMessage, error) {
 	if err := chefFields(input, nil); err != nil {
 		return nil, err
@@ -172,17 +174,61 @@ func chefLineCheck(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 				lastCommit = int(time.Since(time.Unix(sec, 0)).Seconds())
 			}
 		}
-		var output any
-		if session := stationSession(c.host, st.Allocation); session != "" {
-			if info, err := os.Stat(filepath.Join(c.host.Home, ".chipolata-sessions", session+".jsonl")); err == nil {
-				output = int(time.Since(info.ModTime()).Seconds())
+		var output, used, spent any
+		running, parking := false, false
+		if l, found, _ := launchRead(c.code, st.Allocation); found && l.live() {
+			parking = l.Park != nil
+			if session := stationSession(c.host, st.Allocation); session != "" {
+				journal := filepath.Join(c.host.Home, ".chipolata-sessions", session+".jsonl")
+				if info, err := os.Stat(journal); err == nil {
+					output = int(time.Since(info.ModTime()).Seconds())
+				}
+				used, spent, running = journalView(journal, l.SpendLimit)
 			}
 		}
-		out = append(out, map[string]any{"slice": st.Slice, "card": st.Card, "holder": st.Holder, "state": st.State, "candidate": st.Candidate,
+		out = append(out, map[string]any{"slice": st.Slice, "card": st.Card, "holder": st.Holder, "allocation": st.Allocation, "state": st.State, "candidate": st.Candidate,
 			"commits_ahead": ahead, "uncommitted": uncommitted, "last_commit_age": lastCommit, "heartbeat_age": age(st.Heartbeat),
-			"output_age": output, "running": false, "context": 0, "todos": []string{}, "spend": 0, "reason": st.Reason})
+			"output_age": output, "running": running, "parking": parking, "context": used, "todos": []string{}, "spend": spent, "reason": st.Reason})
 	}
 	return chefDone("", "", map[string]any{"stations": out}), nil
+}
+
+// What a cook's journal shows: the context and spend of its last usage record, each a fraction of its limit or nil
+// when unknown, and whether a command is running, its last record a command or write begun and not yet ended.
+func journalView(journal string, spendLimit *float64) (any, any, bool) {
+	data, err := os.ReadFile(journal)
+	if err != nil {
+		return nil, nil, false
+	}
+	type record struct {
+		Type          string   `json:"type"`
+		ContextTokens float64  `json:"contextTokens"`
+		ContextWindow float64  `json:"contextWindow"`
+		Price         *float64 `json:"apiPriceMicrousd"`
+	}
+	var last *record
+	running := false
+	for _, line := range strings.Split(string(data), "\n") {
+		var r record
+		if json.Unmarshal([]byte(line), &r) != nil {
+			continue
+		}
+		running = r.Type == "command-start" || r.Type == "mutation-start"
+		if r.Type == "usage" {
+			last = &r
+		}
+	}
+	if last == nil {
+		return nil, nil, running
+	}
+	var used, spent any
+	if last.ContextWindow > 0 {
+		used = last.ContextTokens / last.ContextWindow
+	}
+	if spendLimit != nil && last.Price != nil {
+		spent = *last.Price / 1e6 / *spendLimit
+	}
+	return used, spent, running
 }
 
 // card_edit {operation, card, version, action, value}: one Plans writer call on one card, as the executive chef, at
@@ -229,6 +275,10 @@ func chefCardEdit(ctx context.Context, c chefCall, input []byte) (json.RawMessag
 			var words string
 			if json.Unmarshal(req.Value, &words) != nil {
 				return nil, nil, bad
+			}
+			// A card's words never change under a live allocation, as its owned paths do not.
+			if err := cardIdle(c.code, card.ID); err != nil {
+				return nil, nil, err
 			}
 			action = map[string]any{"do": "edit", "field": "body", "was": card.Words, "to": words}
 		case "priority":
@@ -277,6 +327,8 @@ func chefCardEdit(ctx context.Context, c chefCall, input []byte) (json.RawMessag
 		if err != nil {
 			return nil, nil, err
 		}
+		// Killed here, a repeat finds the commit by its operation and finishes the scope and archive records.
+		crashPoint("card-edit-committed")
 		if paths != nil {
 			if err := scopeRecord(ctx, c, card, paths, rec.ID); err != nil {
 				return nil, nil, chefUnknown{err}
@@ -289,17 +341,25 @@ func chefCardEdit(ctx context.Context, c chefCall, input []byte) (json.RawMessag
 	})
 }
 
-// A scope edit's admission: every allocation of the card stopped, and each path inside the grant and held by no
-// other slice.
-func scopeAdmit(c chefCall, card boardCard, paths []string) error {
-	all, err := launchAll(c.code)
+// A card whose words, slices, checks or owned paths change has every allocation stopped first.
+func cardIdle(code initCheckout, card string) error {
+	all, err := launchAll(code)
 	if err != nil {
 		return err
 	}
 	for _, l := range all {
-		if l.Card == card.ID && l.live() {
-			return chefRefusal{"allocation-live", card.ID + " has a live allocation, " + l.Allocation, "Park the slice and wait for its park result."}
+		if l.Card == card && l.live() {
+			return chefRefusal{"allocation-live", card + " has a live allocation, " + l.Allocation, "Park the slice and wait for its park result."}
 		}
+	}
+	return nil
+}
+
+// A scope edit's admission: every allocation of the card stopped, and each path inside the grant and held by no
+// other slice.
+func scopeAdmit(c chefCall, card boardCard, paths []string) error {
+	if err := cardIdle(c.code, card.ID); err != nil {
+		return err
 	}
 	for _, p := range paths {
 		if !repoPath(p) || c.binding.Managed == nil || !grantHolds(c.binding.Managed.Paths, p) {

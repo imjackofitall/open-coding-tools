@@ -81,7 +81,7 @@ func plansBrokerWrite(ctx context.Context, host initHost, code initCheckout, b *
 			return "", err
 		}
 	}
-	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants)}, host: host, apply: installedPlansApply(host), actor: actor}
+	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants), host}, host: host, apply: installedPlansApply(host), actor: actor}
 	request, _ := json.Marshal(map[string]any{"mutations": []any{map[string]any{"kind": "card", "card": card, "version": version, "by": by, "actions": actions}}})
 	files, err := w.cards(chefEnvelopeSigned{Operation: op, Request: request, Time: at.Unix()}, plans, b, tip)
 	if err != nil {

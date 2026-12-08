@@ -159,9 +159,18 @@ func runLaunchCook(host initHost, root, allocation string) int {
 		say("the latch could not open: %v", err)
 	}
 
-	// Step 4, started: Chipolata in the group, with only descriptors 0 to 6.
+	// Step 4, started: Chipolata in the group, with only descriptors 0 to 6. It builds on the station's head: the base,
+	// or a parked cook's wip commit on it, which a resume carries on from. The seal still measures from the base.
+	head, err := stationRun(r.ctx, l.Station, "rev-parse", "--verify", "HEAD^{commit}")
+	if err == nil {
+		_, err = stationRun(r.ctx, l.Station, "merge-base", "--is-ancestor", l.Base, head)
+	}
+	if err != nil {
+		say("the station's head does not carry on from its base %s: %v", l.Base, err)
+		return r.finish(latchW)
+	}
 	request, _ := json.Marshal(map[string]any{"Version": 2, "Station": l.Station, "Slice": sliceKey(l.Card, l.Slice), "Holder": l.Holder, "Card": l.Card,
-		"AllocationID": l.Allocation, "Brief": l.Brief, "Check": l.Check.Source, "Model": l.Model, "Base": l.Base, "Git": r.git})
+		"AllocationID": l.Allocation, "Brief": l.Brief, "Check": l.Check.Source, "Model": l.Model, "Base": head, "Git": r.git})
 	pipes := [4][2]*os.File{}
 	for i := range pipes {
 		if pipes[i][0], pipes[i][1], err = os.Pipe(); err != nil {
@@ -276,8 +285,10 @@ func (r *launcher) finish(latch *os.File) int {
 
 // One line on the card channel.
 type cardRequest struct {
-	Request    string   `json:"request"`
-	Verb       string   `json:"verb"`
+	Request string `json:"request"`
+	Verb    string `json:"verb"`
+	// A cook may name its card; any other card is refused, since a cook writes only its allocation's card.
+	Card       string   `json:"card"`
 	Allocation string   `json:"allocation"`
 	Item       string   `json:"item"`
 	Result     string   `json:"result"`
@@ -493,6 +504,10 @@ func (r *launcher) cardWrite(req cardRequest) map[string]any {
 		}
 		if l.Ended != "" || l.State != "confirmed" {
 			reply = refused("ended", "the allocation has ended")
+			return nil
+		}
+		if req.Card != "" && req.Card != l.Card {
+			reply = refused("wrong-card", "this allocation writes only "+l.Card+", not "+req.Card)
 			return nil
 		}
 		if rec == nil {
