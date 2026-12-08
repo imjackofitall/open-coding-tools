@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -258,28 +260,59 @@ func TestRestartResumesStopAndWaitsForOrphan(t *testing.T) {
 
 func TestUnknownIdentityHoldsOnlyItsOwnSlot(t *testing.T) {
 	f := newFixture(t)
-	f.plan("one", `echo one >> starts; echo $$ > workload; while [ ! -f release ]; do /bin/sleep 0.03; done`)
+	// The workload reports its PID on fd 4, then closes its copy so the pipe tracks only the guardian.
+	f.plan("one", `echo one >> starts; echo $$ >&4; exec 4>&-; while [ ! -f release ]; do /bin/sleep 0.03; done`)
 	f.plan("other", `echo other >> starts`)
 	t.Cleanup(func() { f.mark("release") })
 	first := f.run("submit", "one", "chiperus", "first", "")
-	// The guardian kills itself once the workload runs and before its identity is saved.
+	held, report, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	// Fd 3 carries the guardian's launch claim, so the test's pipe rides on fd 4.
+	// Play Pen's children inherit it like any open descriptor, so EOF means every holder has died.
 	crash := f.cmd("reconcile")
 	crash.Env = append(os.Environ(), crashAt+"=workload-started")
-	if out, err := crash.CombinedOutput(); err != nil {
+	crash.ExtraFiles = []*os.File{nil, report}
+	out, err := crash.CombinedOutput()
+	report.Close()
+	if err != nil {
 		t.Fatalf("reconcile: %v\n%s", err, out)
 	}
+	reported, gone := make(chan int, 1), make(chan error, 1)
+	go func() {
+		in := bufio.NewReader(held)
+		var pid int
+		line, err := in.ReadString('\n')
+		if _, scan := fmt.Sscan(line, &pid); err == nil && scan == nil {
+			reported <- pid
+		}
+		_, err = io.Copy(io.Discard, in)
+		gone <- err
+	}()
+	// The watchdog only fails the test. The guardian must die by its own crash point.
+	deadline := time.After(3 * time.Second)
 	var workload int
-	f.until(func() bool {
-		text := f.text("workload")
-		_, err := fmt.Sscan(text, &workload)
-		return strings.HasSuffix(text, "\n") && err == nil
-	}, "first workload did not start")
+	select {
+	case workload = <-reported:
+	case <-deadline:
+		t.Fatal("first workload did not report its PID")
+	}
 	// The workload stays in the guardian's group, so its group ID names the guardian.
 	guardian, err := syscall.Getpgid(workload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.until(func() bool { return syscall.Kill(guardian, 0) == syscall.ESRCH }, "guardian %d survived its crash point", guardian)
+	t.Cleanup(func() { _ = syscall.Kill(-guardian, syscall.SIGKILL) })
+	select {
+	case err := <-gone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-deadline:
+		t.Fatalf("guardian %d survived its crash point", guardian)
+	}
 	s, err := openStore(f.root)
 	if err != nil {
 		t.Fatal(err)
@@ -306,6 +339,52 @@ func TestUnknownIdentityHoldsOnlyItsOwnSlot(t *testing.T) {
 	// Without a saved identity Play Pen has nothing it may signal, so the orphan must still run.
 	if err := syscall.Kill(workload, 0); err != nil {
 		t.Fatal(fmt.Errorf("orphaned workload did not survive: %w", err))
+	}
+}
+
+func TestRecycledPIDIsNotSignalled(t *testing.T) {
+	f := newFixture(t)
+	f.plan("one", `echo one >> starts`)
+	first := f.run("submit", "one", "chiperus", "first", "")
+	stranger := exec.Command("/bin/sleep", "30")
+	stranger.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := stranger.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stranger.Process.Kill(); _ = stranger.Wait() })
+	s, err := openStore(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, ok := observeAnchor(s.boot, stranger.Process.Pid)
+	if !ok {
+		t.Fatal("unrelated process is not a session leader")
+	}
+	// Hand-written record of a recycled PID, not a crash: the saved guardian started a second
+	// before the unrelated session leader that now holds its PID.
+	saved := now
+	saved.Started--
+	r, err := s.readRun(first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Phase, r.ClaimBoot, r.Anchor, r.Evidence = "running", s.boot, &saved, "Darwin session leader corroborated"
+	if err := s.saveRun(r); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.run("stop", first.ID); v.State != "unknown" || !v.Stop {
+		t.Fatalf("unverified anchor accepted: %+v", v)
+	}
+	next := f.run("submit", "one", "chiperus", "next", "")
+	f.do("reconcile")
+	if v := f.run("status", next.ID); v.State != "queued" {
+		t.Fatalf("unverified run released its slot: %+v", v)
+	}
+	if starts := f.text("starts"); starts != "" {
+		t.Fatalf("a run started while the unverified run held the slot: %q", starts)
+	}
+	if after, ok := observeAnchor(s.boot, stranger.Process.Pid); !ok || after != now {
+		t.Fatal("stop signalled the unrelated process that now holds the saved PID")
 	}
 }
 
