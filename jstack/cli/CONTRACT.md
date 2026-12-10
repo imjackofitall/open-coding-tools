@@ -380,8 +380,8 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
   `dash.config.ts` with these values in place of its guesses. `--modules` picks, in sidebar order, from the
   modules `init` can wire without an adapter. `--dry-run` prints the config and writes nothing.
 - `config --json` reads the loaded config and prints the envelope: `data` has `kitchen`, `chef`, `port`,
-  `modules`, `root` (the repo root, absolute), `label` (the launchd agent's) and `keychain` (the owner key's
-  Keychain `service` and `account`). It exits 2 with `no-config` when there is no `dash.config.ts`.
+  `modules`, `root` (the repo root, absolute), `label` (the launchd agent's) and `ownerKey` (the `account` the owner
+  key is kept under). It exits 2 with `no-config` when there is no `dash.config.ts`.
 
-`dash key` makes the owner key when there is none (`dash install` runs it), and `dash open` reads it, which macOS
-asks the human about, and opens the page holding it.
+`dash key` makes the owner key when there is none (`dash install` runs it), and `dash open` reads it, which asks the
+human for a fingerprint, and opens the page holding it. Both go through jstack's owner-key helper.

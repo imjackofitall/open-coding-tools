@@ -22,7 +22,7 @@ import { lineCheck, table } from "../executive-chef/line-check.ts";
 import { lintCard } from "./card-lint.ts";
 import { commit } from "./commit.ts";
 import { docCheck, docRender, docShow } from "./doc.ts";
-import { isMain, nativeInstall, nativeTool } from "./entry.ts";
+import { isMain, nativeInstall, nativeTool, ownerSeed } from "./entry.ts";
 import { legacyLandingRefusal, type LegacyLandingFence } from "./legacy-destination.ts";
 import { q } from "./quote.ts";
 import { leaseName, stationName, tryStationLock } from "./station-lock.ts";
@@ -101,13 +101,15 @@ async function cardLibrary(): Promise<Lib> {
   }
 }
 
-/** The executive chef's owner key seed, from the Keychain item `jstack dash owner` of `account`, which dash open reads
- *  too. An object, so a test replaces `read` and never runs the real security. */
+/** The executive chef's owner key seed, from jstack's owner-key helper, which asks the chef for his fingerprint.
+ *  An object, so a test replaces `read` and never reaches the chef's key. */
 export const ownerKeychain = {
   read(account: string): string {
-    const r = spawnSync("/usr/bin/security", ["find-generic-password", "-s", "jstack dash owner", "-a", account, "-w"], { encoding: "utf8" });
-    if (r.status !== 0) throw new CardError("no-owner-key", `the Keychain did not release the owner key of ${account}: check the account and allow access to its 'jstack dash owner' item`);
-    return r.stdout.trim();
+    try {
+      return ownerSeed(account);
+    } catch (e) {
+      throw new CardError("no-owner-key", `no owner key for ${account}, so the plans were not read: ${(e as Error).message}`);
+    }
   },
 };
 

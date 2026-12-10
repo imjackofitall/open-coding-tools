@@ -14,6 +14,7 @@ export type BoardInput = { dir: string; records: Record<string, { text: string; 
 export type BoardCard =
   | {
       id: string;
+      area: string;
       version: string;
       title: string;
       words: string;
@@ -24,8 +25,12 @@ export type BoardCard =
       agent: string | null;
       depends_on: string[];
       slices: Slice[];
+      /** Whether the card lists its slices, rather than being one slice by its ID. */
+      slices_declared: boolean;
       checks: { id: string; slice: string | null; item: string }[];
       unnamed_checks: string[];
+      /** Every acceptance item, command or look, that names no check-list entry. */
+      unchecked_items: string[];
       owned_paths: string[];
     }
   | { id: string; version: string; unreadable: string };
@@ -44,6 +49,7 @@ export function readBoard(input: BoardInput): { cards: BoardCard[] } | { refused
     const only = slices.length === 1 ? slices[0]!.id : null;
     return {
       id: c.id,
+      area: c.area,
       version: blob,
       title: c.title,
       words: c.body,
@@ -54,8 +60,10 @@ export function readBoard(input: BoardInput): { cards: BoardCard[] } | { refused
       agent: c.agent,
       depends_on: c.dependsOn ?? [],
       slices,
+      slices_declared: c.slices !== undefined,
       checks: c.acceptance.flatMap((i) => (i.check ? [{ id: i.check, slice: i.slice ?? only, item: i.id }] : [])),
       unnamed_checks: c.acceptance.filter((i) => i.how === "command" && !i.check).map((i) => i.id),
+      unchecked_items: c.acceptance.filter((i) => !i.check).map((i) => i.id),
       owned_paths: c.owns ?? [],
     };
   });

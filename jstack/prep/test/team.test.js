@@ -1,8 +1,8 @@
 // The team (step 5) and the board (step 6): a run writes kitchen.config's [paths.shared] and [team] from prep's own
 // sample, never the checkout's, and seeds the board with one idea card through the card library; a re-run skips both
 // and leaves the chef's files alone; undo takes both back out, the board's commits included, unless someone built on them.
-// The display steps are off (mac false), and security and launchctl are stubs on the PATH, so the real Keychain and
-// launchd are never touched.
+// The display steps are off (mac false), and security, owner-key and launchctl are stubs on the PATH, so the chef's
+// key and launchd are never touched.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -18,6 +18,7 @@ const SKIP = [".git", ".scratch/prep"];
 const bin = path.join(parent, "stub-bin");
 fs.mkdirSync(bin);
 fs.writeFileSync(path.join(bin, "security"), "#!/bin/sh\nexit 44\n", { mode: 0o755 });
+fs.writeFileSync(path.join(bin, "owner-key"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 fs.writeFileSync(path.join(bin, "launchctl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
 const PATH = process.env.PATH;
 process.env.PATH = `${bin}:${PATH}`;

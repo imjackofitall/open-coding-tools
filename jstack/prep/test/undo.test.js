@@ -297,15 +297,17 @@ test("off a terminal without --yes, prep names the command that was run", async 
   assert.match(r.err, /^prep: not a terminal: run prep undo --dry-run --plain --yes, or run it in a terminal$/m);
 });
 
-test("undo deletes the Keychain item only when the run made it", async () => {
-  // security is a stub on the PATH that logs each call; the real Keychain is never touched. The display steps are
-  // off here, so each manifest gets what step 9 records.
+test("undo deletes the owner key only when the run made it", async () => {
+  // security and jstack's owner-key helper are stubs that log each call; the chef's key is never touched. The
+  // display steps are off here, so each manifest gets what step 9 records.
   const bin = path.join(parent, "stub-bin");
   const calls = path.join(parent, "security.log");
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, "security"), `#!/bin/sh\necho "$*" >> "${calls}"\nexit 0\n`, { mode: 0o755 });
-  const PATH = process.env.PATH;
+  fs.writeFileSync(path.join(bin, "owner-key"), `#!/bin/sh\necho "owner-key $*" >> "${calls}"\nexit 0\n`, { mode: 0o755 });
+  const [PATH, helper] = [process.env.PATH, process.env.DASH_OWNER_KEY];
   process.env.PATH = `${bin}:${PATH}`;
+  process.env.DASH_OWNER_KEY = path.join(bin, "owner-key");
   try {
     for (const existed of [false, true]) {
       const dir = kitchen(parent, `undo-keychain-${existed}`);
@@ -317,11 +319,12 @@ test("undo deletes the Keychain item only when the run made it", async () => {
       fs.rmSync(calls, { force: true });
       assert.equal(await undo({ repo: dir }, scripted().events, null), 0);
       const log = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8") : "";
-      const deletes = log.split("\n").filter((l) => l.startsWith("delete-generic-password"));
-      assert.deepEqual(deletes, existed ? [] : [`delete-generic-password -s jstack dash owner -a ${m.kitchen}`]);
+      const deletes = log.split("\n").filter((l) => l.startsWith("owner-key remove"));
+      assert.deepEqual(deletes, existed ? [] : [`owner-key remove --account ${m.kitchen}`]);
     }
   } finally {
     process.env.PATH = PATH;
+    process.env.DASH_OWNER_KEY = helper;
   }
 });
 

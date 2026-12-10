@@ -230,9 +230,11 @@ func initRunChipolata(ctx context.Context, c initCheckout, host initHost, base s
 	return record.View, nil
 }
 
+// The cook's terminal: Chipolata refuses to run without a colour terminal, and in Play Pen's tmux panes it knows its
+// terminal by TMUX and TMUX_PANE.
 func initChipolataEnv(host initHost, path string) []string {
 	env := []string{"HOME=" + host.Home, "PATH=" + path + ":/usr/bin:/bin", "LC_ALL=C"}
-	for _, key := range []string{"TERM", "COLORTERM", "TERM_PROGRAM", "REDUCE_MOTION", "NODETERM_NODE_ID"} {
+	for _, key := range []string{"TERM", "COLORTERM", "TERM_PROGRAM", "REDUCE_MOTION", "NODETERM_NODE_ID", "TMUX", "TMUX_PANE"} {
 		if value, ok := os.LookupEnv(key); ok {
 			env = append(env, key+"="+value)
 		}

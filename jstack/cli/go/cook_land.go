@@ -713,7 +713,7 @@ func reviewAdmit(ctx context.Context, c chefCall, op, candidate, card, replaces 
 	if report.CookModel != nil {
 		model = *report.CookModel
 	}
-	l := launchRecord{Allocation: allocation, Operation: op, Kitchen: c.kitchen(), Card: card, Holder: "reviewer-" + strings.ToLower(card),
+	l := launchRecord{Allocation: allocation, Operation: op, Kitchen: c.kitchen(), Card: card, Title: "Review " + card, Holder: "reviewer-" + strings.ToLower(card),
 		Station: stationPath(c.code, "review-"+allocation), Base: candidate, Brief: brief, Actor: c.actor, Model: model, Role: "review",
 		Review: &launchReview{Candidate: candidate, Base: fmt.Sprint(h["base"]), Receipt: fmt.Sprint(gate["receipt"]), CheckRevision: fmt.Sprint(gate["check_revision"]),
 			Slice: fmt.Sprint(h["slice"]), Lineage: lineage, Follows: replaces}}
@@ -846,11 +846,11 @@ func landed(ctx context.Context, c chefCall, op string, h, gate, review map[stri
 	return reply, func() { mainCheckStart(c, op, id, candidate) }, nil
 }
 
-// A landing that stopped before its receipt (R-JSTK-26, R-CAPI-6). Only its reflog entry proves its compare-and-swap
+// A landing that stopped before its receipt (R-JSTK-26). Only its reflog entry proves its compare-and-swap
 // ran. Without one, nothing is written: main still at the candidate's base means nothing changed, and main anywhere
 // else, even at the candidate by the chef's own Git, is main-moved. With one, each touched path whose file still holds
 // main's old content, or already the candidate's, follows the candidate; an edited one is left as it is and named.
-// No other landing on main runs meanwhile, because each waits on the cook slots lock this holds.
+// Recovery holds the cook slots lock, so another landing cannot run while recovery is in progress.
 func landRecovered(ctx context.Context, c chefCall, op string, rec *opRecord) (json.RawMessage, func(), error) {
 	var req struct{ Candidate string }
 	if err := json.Unmarshal(rec.Request, &req); err != nil {

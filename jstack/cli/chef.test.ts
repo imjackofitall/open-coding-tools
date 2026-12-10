@@ -181,7 +181,7 @@ const event = (k: Kitchen, op: string, o: Partial<{ caller: string; step: number
 const append = (k: Kitchen, ...events: object[]) =>
   assert.equal(spawnSync(k.launcher, ["__fixture-events", k.code], { input: JSON.stringify(events), env: gitEnv }).status, 0);
 
-test("R-CHEF-2 the actor's envelope is signed over its RFC 8785 bytes, as the fixed vector the broker and Chipolata assert", () => {
+test("R-JSTK-21 the actor's envelope is signed over its RFC 8785 bytes, as the fixed vector the broker and Chipolata assert", () => {
   const actor = actorOf(Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)).toString("hex"));
   assert.equal(actor.key, "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664");
   const e = { verb: "trail_append", time: 1_800_000_000, operation: "r-1", destination: "pilot.0123456789abcdef",
@@ -301,7 +301,7 @@ test("a kitchen with no actor grant, or a revoked one, refuses every request", (
   assert.equal(chef(k, "kitchen", {}).out.code, "no-actor-grant");
 });
 
-test("R-CAPI-5 a repeated request returns its first reply byte for byte and writes no second row; the row's key is its subject and phase", (t) => {
+test("R-JSTK-11 a repeated trail request returns its first reply and a changed request is refused as a conflict", (t) => {
   const k = kitchen(t);
   const start = commits(k), codeHead = git(k.code, "rev-parse", "HEAD");
   const first = chef(k, "trail_append", row("r-1", "op-1"));
@@ -644,6 +644,20 @@ test("adoption and trail_append read one layout: cards directly in the namespace
   git(k.plans, "commit", "-qm", "Fix the trail");
   assert.equal(chefCommand(k, "__fixture-plans-adopt", k.code, git(k.plans, "rev-parse", "HEAD")).status, 0);
   assert.deepEqual(rowsOf(trail(k, { card: "" })).map((r) => r.request).sort(), ["r-1", "r-7"]);
+});
+
+test("trail_append on a card whose trail predates the request column keeps the trail readable", (t) => {
+  const k = kitchen(t, { adopt: false });
+  const old = "ts\tphase\tdecision\twhy\tevidence\tresult\tslice";
+  fs.mkdirSync(path.join(k.plans, ".plans/pilot/trail"), { recursive: true });
+  fs.writeFileSync(path.join(k.plans, ".plans/pilot/trail/PIL-1.tsv"), `${old}\n2026-12-07T00:00:00+00:00\tsplit\tadopt the work\tbegun by hand\tcard list\tdone\tPIL-1-S1\n`);
+  git(k.plans, "add", ".plans");
+  git(k.plans, "commit", "-qm", "A trail from before the request column");
+  assert.equal(chefCommand(k, "__fixture-plans-adopt", k.code, git(k.plans, "rev-parse", "HEAD")).status, 0);
+  assert.equal(chef(k, "trail_append", row("r-1", "op-1")).exit, 0);
+  const read = trail(k, { card: "PIL-1" });
+  assert.equal(read.exit, 0, read.raw);
+  assert.deepEqual(rowsOf(read).map((r) => r.phase).sort(), ["planned", "split"]);
 });
 
 test("read_events reads after a place in one epoch, and names the new epoch after a reset", (t) => {

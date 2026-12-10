@@ -11,6 +11,10 @@ const SRC = path.join(REPO, "jstack", "prep", "src");
 
 export const tmp = (name = "prep-test-") => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), name)));
 
+// jstack's owner-key helper is found on the PATH, as an owner-key stub each test puts there, never the account's
+// own: no prep test reaches the chef's key. With no stub, the probe finds no key.
+process.env.DASH_OWNER_KEY = "owner-key";
+
 export function git(cwd, ...args) {
   return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
@@ -105,6 +109,7 @@ export function checkout(parent = tmp(), { stub, installed = true, approved = fa
   const bin = path.join(parent, "fixture-bin");
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, "security"), "#!/bin/sh\nexit 44\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "owner-key"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "launchctl"), "#!/bin/sh\nexit 127\n", { mode: 0o755 });
   if (approved) {
     const approval = path.join(oct, "jstack", "prep", "src", "approval.js");

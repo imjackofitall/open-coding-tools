@@ -166,7 +166,7 @@ func (r *launcher) decide(request, decision, signature string, public ed25519.Pu
 	var answer map[string]any
 	_, err = r.update(func(l *launchRecord) error {
 		rv := l.Review
-		// R-CHEF-4: no allocation that contributed to the candidate counts as its reviewer.
+		// R-JSTK-44: no allocation that contributed to the candidate counts as its reviewer.
 		if slices.Contains(rv.Lineage, d.Allocation) || slices.Contains(rv.Lineage, l.Allocation) {
 			answer = refused("in-lineage", "the decision is by an allocation in the candidate's contributor lineage")
 			return nil

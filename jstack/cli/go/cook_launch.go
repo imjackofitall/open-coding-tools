@@ -6,6 +6,7 @@ package main
 // first settles the launches no live launcher carries, by their state, as "Allocations" sets out.
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -263,6 +265,28 @@ func slotRecovered(ctx context.Context, c chefCall, route, key string, rec *opRe
 		reply := chefDone(c.op, key, map[string]string{"commit": commit})
 		rec.Outcome = reply
 		return reply, nil
+	case "publish_cards", "admit_card":
+		dest, err := chefPlans(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		commit, err := plansFindCommit(ctx, dest.Plans, dest.Ref, key, 1)
+		if err != nil || commit == "" {
+			return nil, err
+		}
+		reply := chefDone(c.op, key, map[string]string{"commit": commit})
+		if route == "publish_cards" {
+			var req struct {
+				Menu  string    `json:"menu"`
+				Cards []stcCard `json:"cards"`
+			}
+			json.Unmarshal(rec.Request, &req)
+			if reply, err = stcPublished(ctx, c, dest, commit, req.Menu, req.Cards, key); err != nil {
+				return nil, err
+			}
+		}
+		rec.Outcome = reply
+		return reply, nil
 	}
 	return nil, nil
 }
@@ -417,7 +441,7 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 	if report.CookModel != nil {
 		model = *report.CookModel
 	}
-	l := launchRecord{Allocation: newAllocation(), Operation: op, Kitchen: c.kitchen(), Card: req.Card, Version: req.Version, Slice: req.Slice,
+	l := launchRecord{Allocation: newAllocation(), Operation: op, Kitchen: c.kitchen(), Card: req.Card, Version: req.Version, Slice: req.Slice, Title: card.Title,
 		Holder: req.Holder, Station: stationPath(c.code, key), Base: strings.TrimSpace(base), Brief: brief, Paths: card.OwnedPaths, Actor: c.actor,
 		Model: model, ResumeOf: resumeOf, Was: launchWas(card, req.Slice, resumeOf), Check: launchCheck{ID: entry.ID, Run: entry.Run, Proves: entry.Proves, Report: entry.Report,
 			Inputs: entry.Inputs, Source: checkSource(entry), Revision: c.binding.Managed.CheckRevision}, SpendLimit: report.CookSpend}
@@ -560,15 +584,70 @@ func launchPrepare(ctx context.Context, host initHost, code initCheckout, b *bin
 	}
 }
 
-// The cook's pane, opened by the pane host with the launcher as its command, in the station. The shim acts for the
-// Nodeterm pane Chiperus runs in, so it gets that pane's NODETERM_ session variables and nothing else of the caller's.
+// The cook's pane, opened by the pane host with the launcher as its command, in the station. In Play Pen, whose MCP
+// address Chiperus passes on as PLAY_PEN_MCP, Play Pen's open_pane opens it. Otherwise Nodeterm's shim does, acting for
+// the Nodeterm pane Chiperus runs in, so it gets that pane's NODETERM_ session variables and nothing else of the caller's.
 func launchPane(ctx context.Context, host initHost, code initCheckout, l launchRecord) error {
-	shim := filepath.Join(host.Home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh")
 	command := shellQuote(host.Executable) + " __launch-cook " + shellQuote(code.Root) + " " + l.Allocation
+	if mcp := os.Getenv("PLAY_PEN_MCP"); mcp != "" {
+		return playPenOpen(ctx, mcp, l, command)
+	}
+	shim := filepath.Join(host.Home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh")
 	cmd := exec.CommandContext(ctx, "/bin/sh", shim, "open-terminal", "--cmd="+command, "--cwd="+l.Station, "--request-id="+l.Allocation, "--run-now")
 	cmd.Env = append([]string{"HOME=" + host.Home, "PATH=/usr/bin:/bin", "LC_ALL=C"}, nodetermSession()...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("the pane host could not open the cook's pane: %v %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// One open_pane call to Play Pen at mcp, answered within 10 seconds. show is false so the pane the chef is looking at
+// stays shown. The kitchen sets no cook effort, so none is sent and Play Pen records none.
+func playPenOpen(ctx context.Context, mcp string, l launchRecord, command string) error {
+	args := map[string]any{"id": l.Allocation, "command": command, "cwd": l.Station, "model": l.Model, "show": false}
+	if l.Title != "" {
+		args["title"] = l.Title
+	}
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "open_pane", "arguments": args}})
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	fail := func(why string) error {
+		return errors.New("the pane host could not open the cook's pane: Play Pen " + why)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, mcp, bytes.NewReader(body))
+	if err != nil {
+		return fail(err.Error())
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fail(err.Error())
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fail("answered " + res.Status)
+	}
+	var reply struct {
+		Error  *struct{ Message string } `json:"error"`
+		Result *struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&reply); err != nil {
+		return fail("answered no JSON-RPC: " + err.Error())
+	}
+	if reply.Error != nil {
+		return fail("refused: " + reply.Error.Message)
+	}
+	if reply.Result == nil || reply.Result.IsError {
+		why := "refused"
+		if reply.Result != nil && len(reply.Result.Content) > 0 {
+			why += ": " + reply.Result.Content[0].Text
+		}
+		return fail(why)
 	}
 	return nil
 }

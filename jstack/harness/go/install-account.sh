@@ -3,6 +3,7 @@
 # routes, its Git gate and Chiperus run. The folder, its bin/ and its grants/ are made, or made again, the owner's
 # alone (mode 700): the gate refuses an installation another user could change. A new installation also starts its
 # list of protected destinations empty, as the gate reads it; after that only jstack destinations set changes it.
+# It also builds owner-key, the helper that keeps the chef's key sealed to the Secure Enclave (R-JSTK-51), into bin/.
 # The account's home comes from its user record, as every reader of the installation finds it, never from $HOME.
 # Run it as your login user.
 set -euo pipefail
@@ -26,12 +27,27 @@ install -d -m 0700 "$account" "$account/bin" "$account/grants"
 stage=$account/.install.$$
 trap 'rm -rf -- "$stage"' EXIT
 bash "$(dirname -- "${BASH_SOURCE[0]}")/stage-installed-project.sh" "$1" "$2" "$stage" >/dev/null
-for file in jstack bun jstack-project-read.js; do
+# The Secure Enclave, not the signature, guards the key, so no rebuild asks the chef anything, and an ad hoc signature
+# keeps installs off the Mac's signing key. Signed with the hardened runtime, so no other code is loaded into it.
+# swiftc's scratch files go in the stage, the one folder a sandboxed check may write.
+keychain=$root/jstack/keychain/Sources
+mkdir "$stage/tmp"
+TMPDIR=$stage/tmp swiftc -O -module-name OwnerKey -o "$stage/bin/owner-key" "$keychain"/OwnerKeyCore/*.swift "$keychain/owner-key/main.swift"
+codesign --force --options runtime --identifier dev.opencodingtools.owner-key --sign - "$stage/bin/owner-key"
+for file in jstack bun jstack-project-read.js owner-key; do
   mv -f "$stage/bin/$file" "$account/bin/$file"
 done
 inventory=$account/managed-destinations.json
 if [[ ! -e $inventory && ! -e $inventory.initialised ]]; then
   "$2" --no-install --no-env-file -e 'const [file, dir] = process.argv.slice(1);
 (await import(file)).provisionManagedDestinations(dir, "initialise", []);' "$root/jstack/cli/legacy-destination.ts" "$account"
+fi
+# macOS ships a Java tool also called jstack in /usr/bin, which asks for a Java runtime. A launcher in ~/.local/bin,
+# which comes before /usr/bin on the PATH, makes a bare `jstack` run this one. Never replaces a file it didn't write.
+launcher=$HOME/.local/bin/jstack
+if [[ ! -e $launcher ]] || grep -q 'jstack launcher, written by install-account.sh' "$launcher" 2>/dev/null; then
+  mkdir -p "${launcher%/*}"
+  printf '#!/bin/sh\n# jstack launcher, written by install-account.sh\nexec "%s/bin/jstack" "$@"\n' "$account" >"$launcher"
+  chmod 755 "$launcher"
 fi
 printf 'Installed jstack at %s\n' "$account"

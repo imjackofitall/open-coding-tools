@@ -23,26 +23,32 @@ import (
 )
 
 // One typed mutation, as jstack/cli/CONTRACT.md "plans write" sets out. card is a card ID for kind card, and the new
-// card's {area, title, kind, body} for kind create.
+// card's {area, title, kind, body} for kind create. Kind plan is publish_cards' own, never the chef's: key, plan, and
+// card's ID with its version, or the area of a new card.
 type plansMutation struct {
 	Kind    string            `json:"kind"`
-	Card    json.RawMessage   `json:"card"`
+	Card    json.RawMessage   `json:"card,omitempty"`
 	Version string            `json:"version,omitempty"`
 	By      string            `json:"by"`
 	Actions []json.RawMessage `json:"actions,omitempty"`
+	Key     string            `json:"key,omitempty"`
+	Area    string            `json:"area,omitempty"`
+	Plan    map[string]any    `json:"plan"`
 }
 
 type plansWriteRequest struct {
 	Mutations []plansMutation `json:"mutations"`
 }
 
-// One record a call writes, as a path in the plans repository and its new bytes.
+// One record a call writes, as a path in the plans repository and its new bytes. Key is the publish_cards key of a
+// card a plan wrote.
 type plansFile struct {
 	Path    string `json:"path"`
 	Text    string `json:"text"`
 	Kind    string `json:"kind"`
 	Subject string `json:"subject"`
 	Outcome string `json:"outcome"`
+	Key     string `json:"key,omitempty"`
 	// Delete removes the record: a cutover copy again replaces its earlier copy whole.
 	Delete bool `json:"-"`
 }
@@ -510,6 +516,33 @@ func (w plansWriter) cards(e chefEnvelopeSigned, plans initCheckout, b *bindingF
 	records := map[string]string{}
 	call := map[string]any{"dir": dir, "at": time.Unix(e.Time, 0).UTC().Format("2006-01-02T15:04:05Z"), "records": records}
 	areaInfo := map[string]any{}
+	// A named card, read from the tip at the version the call names.
+	load := func(raw json.RawMessage, version string) (string, error) {
+		var id string
+		if json.Unmarshal(raw, &id) != nil || byID[id] == "" {
+			return "", refuse("no-card", string(raw)+" is not a card in this kitchen's plans", "Read the board again and name one of its cards.")
+		}
+		current, err := initLandingRefRead(ctx, plans, "rev-parse", tip+":"+byID[id])
+		if err != nil {
+			return "", err
+		}
+		if current = strings.TrimSpace(current); current != version {
+			return "", refuse("conflict", fmt.Sprintf("%s changed: you read version %s and it is now %s", id, version, current),
+				"Read the card again and send a new call.")
+		}
+		text, err := initLandingRefRead(ctx, plans, "cat-file", "blob", current)
+		records[byID[id]] = text
+		return id, err
+	}
+	// An area a new card goes in, with the names its cards take.
+	area := func(name string) error {
+		readme, err := initLandingRefRead(ctx, plans, "cat-file", "blob", tip+":"+dir+"/"+name+"/README.md")
+		if err != nil {
+			return refuse("no-area", name+" is not an area of this kitchen's plans", "Name an area that has a README.md with its prefix.")
+		}
+		areaInfo[name] = map[string]any{"readme": readme, "names": append([]string{}, areas[name]...)}
+		return nil
+	}
 	var mutations []map[string]any
 	for _, m := range req.Mutations {
 		if strings.TrimSpace(m.By) == "" {
@@ -517,23 +550,10 @@ func (w plansWriter) cards(e chefEnvelopeSigned, plans initCheckout, b *bindingF
 		}
 		switch m.Kind {
 		case "card":
-			var id string
-			if json.Unmarshal(m.Card, &id) != nil || byID[id] == "" {
-				return nil, refuse("no-card", string(m.Card)+" is not a card in this kitchen's plans", "Read the board again and name one of its cards.")
-			}
-			current, err := initLandingRefRead(ctx, plans, "rev-parse", tip+":"+byID[id])
+			id, err := load(m.Card, m.Version)
 			if err != nil {
 				return nil, err
 			}
-			if current = strings.TrimSpace(current); current != m.Version {
-				return nil, refuse("conflict", fmt.Sprintf("%s changed: you read version %s and it is now %s", id, m.Version, current),
-					"Read the card again and send a new call.")
-			}
-			text, err := initLandingRefRead(ctx, plans, "cat-file", "blob", current)
-			if err != nil {
-				return nil, err
-			}
-			records[byID[id]] = text
 			if err := inlineEvidence(m.Actions); err != nil {
 				return nil, err
 			}
@@ -547,12 +567,28 @@ func (w plansWriter) cards(e chefEnvelopeSigned, plans initCheckout, b *bindingF
 			if json.Unmarshal(m.Card, &card) != nil {
 				return nil, refuse("bad-request", "A create names {area, title, kind, body}", "See jstack/cli/CONTRACT.md, plans write.")
 			}
-			readme, err := initLandingRefRead(ctx, plans, "cat-file", "blob", tip+":"+dir+"/"+card.Area+"/README.md")
-			if err != nil {
-				return nil, refuse("no-area", card.Area+" is not an area of this kitchen's plans", "Name an area that has a README.md with its prefix.")
+			if err := area(card.Area); err != nil {
+				return nil, err
 			}
-			areaInfo[card.Area] = map[string]any{"readme": readme, "names": append([]string{}, areas[card.Area]...)}
 			mutations = append(mutations, map[string]any{"kind": "create", "by": m.By, "card": m.Card})
+		case "plan":
+			if w.actor != "chef" {
+				return nil, refuse("bad-request", "A plan is Chiperus's publish_cards, not a plans write", "Use card or create.")
+			}
+			mutation := map[string]any{"kind": "plan", "by": m.By, "actor": w.actor, "key": m.Key, "plan": m.Plan}
+			if m.Card != nil {
+				id, err := load(m.Card, m.Version)
+				if err != nil {
+					return nil, err
+				}
+				mutation["card"] = id
+			} else {
+				if err := area(m.Area); err != nil {
+					return nil, err
+				}
+				mutation["area"] = m.Area
+			}
+			mutations = append(mutations, mutation)
 		case "split", "merge", "undo":
 			return nil, refuse("level", m.Kind+" arrives with jstack level 4", "Wait for jstack level 4.")
 		default:

@@ -34,3 +34,6 @@ You are a cook. These rules hold for your whole slice, above anything else in th
 
 11. Make the smallest change that does the whole job, including each affected caller, test and doc. OMP cooks use Ponytail at full. Chipolata uses her built-in dev-guidance.
    Why: the chef wants the least code that does the whole job; code nobody asked for is code someone has to read, test and later delete.
+
+12. Test by the testing skill (`.agents/skills/testing/SKILL.md`). Name the seam and what it misses, then write one failing test and watch it fail for the missing behaviour before you build it. Take expected results from the spec, never recomputed. Add no production method only for tests, and mock only at system boundaries.
+   Why: the chef asked for it. A test written after the code, or one that mocks the thing it tests, passes whether the code works or not.

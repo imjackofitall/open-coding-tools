@@ -1,7 +1,7 @@
 // Test 4, the fence: a full run in a temp kitchen, with HOME and the npm cache in temp dirs and the service on,
 // changes files only under the kitchen, $HOME/Library/LaunchAgents/ and the npm cache. It runs a real npm install
-// and next build, so it's on demand: PREP_FENCE=1 npm test. security and launchctl are stubs on the PATH, so the
-// real Keychain and launchd are never touched.
+// and next build, so it's on demand: PREP_FENCE=1 npm test. security, owner-key and launchctl are stubs on the PATH,
+// so the chef's key and launchd are never touched.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -22,13 +22,15 @@ test("a full run writes only the kitchen, the LaunchAgent and the npm cache", { 
   const home = tmp("prep-home-");
   const bin = path.join(home, "stub-bin");
   fs.mkdirSync(bin);
+  // The sealed key is this file; security finds no old owner token.
   const keys = path.join(parent, "keychain");
-  fs.writeFileSync(path.join(bin, "security"), `#!/bin/sh
+  fs.writeFileSync(path.join(bin, "security"), "#!/bin/sh\nexit 44\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "owner-key"), `#!/bin/sh
 case "$1" in
-  find-generic-password) [ -f "${keys}" ] || exit 44; case "$*" in *" -w") echo stub-token ;; esac ;;
-  add-generic-password) : > "${keys}" ;;
+  has) [ -f "${keys}" ] ;;
+  make) [ -f "${keys}" ] && exit 3; : > "${keys}"; echo ${"ab".repeat(32)} ;;
+  *) exit 2 ;;
 esac
-exit 0
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "launchctl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   Object.assign(process.env, { HOME: home, PATH: `${bin}:${process.env.PATH}`, npm_config_cache: path.join(home, ".npm") });

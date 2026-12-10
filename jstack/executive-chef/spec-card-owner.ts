@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { ownerSeed } from "../dashboard/core/account.ts";
 import { refuseBound } from "../dashboard/core/cards/binding.ts";
 import { ownerSigned, signOwner } from "../dashboard/core/cards/proof.ts";
 import { prepareSpecCard, type PreparedSpecCard } from "./spec-card-admission.ts";
@@ -107,12 +107,12 @@ function show(prepared: PreparedSpecCard) {
 }
 
 function keychainSign(account: string, prepared: PreparedSpecCard): Signatures {
-  const result = spawnSync("/usr/bin/security", ["find-generic-password", "-s", "jstack dash owner", "-a", account, "-w"], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 120_000, maxBuffer: 1024,
-  });
-  if (result.status !== 0) throw new Error("Keychain did not release the owner key; check the account and allow access to its 'jstack dash owner' item");
-  const seed = result.stdout.trim();
-  if (!/^[0-9a-f]{64}$/.test(seed)) throw new Error("The Keychain item is not a valid jstack owner key; use the account from the code checkout's initialisation");
+  let seed: string;
+  try {
+    seed = ownerSeed(account);
+  } catch (e) {
+    throw new Error(`Nothing was signed, as the chef's key was not given: ${(e as Error).message}`);
+  }
   return {
     checkout: signOwner(seed, domain("checkout"), "", sha(prepared.checkoutPayload)),
     outcome: signOwner(seed, domain("outcome"), "", sha(prepared.outcomePayload)),

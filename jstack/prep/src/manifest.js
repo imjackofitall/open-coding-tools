@@ -285,7 +285,7 @@ export async function undo(flags, events, which) {
   // The plan.
   const say = (text, level = "info") => events.emit({ type: "note", n: 1, level, text });
   const c = commands({ j: ".", card: { name: m.kitchen } });
-  // Outside the tree: the LaunchAgent and the Keychain item, only when this run made them (absent before steps 11 and 9).
+  // Outside the tree: the LaunchAgent and the sealed owner key, only when this run made them (absent before steps 11 and 9).
   const act = {
     service: m.loginExisted === false && (m.serviceInstalled || fs.existsSync(plist(m.kitchen))),
     stop: m.displayStarted && !m.displayRunning,
@@ -336,7 +336,7 @@ export async function undo(flags, events, which) {
   }
   if (act.service) say(`run ${shq(c.serviceRemove)}: it removes ${plist(m.kitchen)}, which the run made`);
   if (act.stop) say(`run ${shq(c.stop)}`);
-  if (act.keychain) say(`run ${shq(c.keychainDelete)}: the run made that Keychain item`);
+  if (act.keychain) say(`run ${shq(c.keychainDelete)}: the run made that owner key`);
   for (const { key, argv } of act.hooksPath) say(`run ${shq(argv)}: the run set git's ${key}`);
   for (const argv of act.board) say(`run ${shq(argv)}: the run committed the board`);
   for (const [p, what] of act.keys) say(`delete ${p}, ${what} the run made`);
@@ -386,7 +386,7 @@ export async function undo(flags, events, which) {
   }
   if (act.service && (await sh(c.serviceRemove))) took.push("the LaunchAgent");
   if (act.stop && (await sh(c.stop))) took.push("the display it started");
-  if (act.keychain && (await sh(c.keychainDelete))) took.push("the Keychain item");
+  if (act.keychain && (await sh(c.keychainDelete))) took.push("the owner key");
   for (const { key, after, argv } of act.hooksPath) {
     if (await localConfig(repo, key) !== after) act.kept.push(key);
     else if (await sh(argv)) took.push(`git's ${key}`);

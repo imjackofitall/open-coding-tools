@@ -440,7 +440,7 @@ function notes(cells, r, v) {
   finish(cells, v, [
     ...(url ? [[url]] : []),
     [finishedLine(ran, skipped, m.end?.at ?? v.elapsed), P.inkSoft, 0],
-    ...(keyMade ? [["", 0, 0], ["npm filled its cache in ~/.npm, and the first dash start added a Keychain item. Both are yours.", P.inkQuiet, 0]] : []),
+    ...(keyMade ? [["", 0, 0], ["npm filled its cache in ~/.npm, and the first dash start sealed your owner key. Both are yours.", P.inkQuiet, 0]] : []),
   ], [["o", "open the display"], ...(m.end?.run ? [["u", "undo this run"]] : []), ["a", "about"], ["q", "quit"]]);
 }
 

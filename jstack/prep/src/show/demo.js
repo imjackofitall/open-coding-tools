@@ -69,7 +69,7 @@ emit({ type: "sheet", repo: "/Users/ben/src/makersketch", version: "sha256:1a2b3
   { n: 5, name: "gates", title: "gates", state: "todo", cmds: ["bun run --no-install --no-env-file kitchen/cli/jstack.ts hooks --kitchen . --runtime claude-code --json"], writes: ".claude/settings.json" },
   { n: 6, name: "card", title: "card", state: "todo", cmds: ["dashboard/bin/dash init --kitchen makersketch --chef Ben --port 3333 --modules overview,git,machine"], writes: "2 files, 1 line" },
   { n: 7, name: "build", title: "build", state: "todo", cmds: ["dashboard/bin/dash install"], writes: "node_modules, .next", network: true },
-  { n: 8, name: "key", title: "key", state: "todo", cmds: ["dashboard/bin/dash start"], writes: "a Keychain item" },
+  { n: 8, name: "key", title: "key", state: "todo", cmds: ["dashboard/bin/dash start"], writes: "a sealed owner key" },
   { n: 9, name: "login", title: "login", state: "todo", cmds: ["dashboard/bin/dash service install"], writes: "a LaunchAgent" },
   { n: 10, name: "plate", title: "plate", state: "todo", cmds: ["on a key, at the end"], writes: "a commit" }] });
 await events.ask({ id: "fire", text: "Fire the run sheet?", choices: [{ value: "fire", label: "fire", key: "enter" }, { value: "d", label: "dry run" }], default: "fire" });
@@ -111,7 +111,7 @@ if (failAt === 7) {
   await events.ask({ id: "start", n: 8, text: "Start the display? Its first start makes the owner key.", choices: [{ value: true, label: "start", key: "enter" }, { value: false, label: "skip" }], default: true });
   await run(8, "dashboard/bin/dash start", ["starting the display on 127.0.0.1:3333", "the display answers on http://127.0.0.1:3333"], { gap: 1200 });
   await run(8, "dashboard/bin/dash status", ["running, pid 51234, http://127.0.0.1:3333"]);
-  emit({ type: "note", n: 8, level: "info", text: "key made and kept in your login Keychain. Prep never saw it" });
+  emit({ type: "note", n: 8, level: "info", text: "key made and sealed to this Mac's Secure Enclave. Prep never saw it" });
   emit({ type: "done", n: 8, ms: 2600, summary: "the display answers on http://127.0.0.1:3333" });
   await sleep(2500);
   emit({ type: "step", n: 9, name: "login", title: "login" });

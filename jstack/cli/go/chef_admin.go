@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -276,7 +277,17 @@ func specRequirements(ctx context.Context, code initCheckout, ref, spec, revisio
 	if err != nil {
 		return bad(spec + " is not a file at " + revision)
 	}
-	var lines []string
+	lines := slices.Concat(specBlocks(text)...)
+	if len(lines) == 0 {
+		return bad(spec + " has no requirements block at " + revision)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// The lines inside each requirements block of a spec's text, block by block.
+func specBlocks(text string) [][]string {
+	var blocks [][]string
 	fence, inside := "", false
 	scan := bufio.NewScanner(strings.NewReader(text))
 	scan.Buffer(make([]byte, 0, 64<<10), 1<<20)
@@ -286,17 +297,16 @@ func specRequirements(ctx context.Context, code initCheckout, ref, spec, revisio
 		switch {
 		case fence == "" && m != nil:
 			fence, inside = m[1], m[2] == "requirements"
+			if inside {
+				blocks = append(blocks, []string{})
+			}
 		case fence != "" && m != nil && strings.HasPrefix(m[1], fence[:1]) && len(m[1]) >= len(fence) && m[2] == "":
 			fence, inside = "", false
 		case inside:
-			lines = append(lines, line)
+			blocks[len(blocks)-1] = append(blocks[len(blocks)-1], line)
 		}
 	}
-	if len(lines) == 0 {
-		return bad(spec + " has no requirements block at " + revision)
-	}
-	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
-	return hex.EncodeToString(sum[:]), nil
+	return blocks
 }
 
 // jstack destinations set: the whole list of protected checkouts in the owner account.

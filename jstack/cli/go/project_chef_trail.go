@@ -350,6 +350,7 @@ func chefPrepareRow(ctx context.Context, c chefCall, dest chefDestination, tip s
 		if text, err = initLandingRefRead(ctx, plans, "cat-file", "blob", tip+":"+file); err != nil {
 			return "", err
 		}
+		text = chefTrailUpgrade(text)
 	}
 	cells := []string{c.now.UTC().Format("2006-01-02T15:04:05+00:00"), row.Phase, row.Decision, row.Why, row.Evidence, row.Result, "", row.Operation, row.Request}
 	for i, cell := range cells {
@@ -437,6 +438,24 @@ func chefRecordsBroken(tip, why string) error {
 }
 
 var chefTrailHeaders = map[string]int{trailOldHeader: 6, trailSliceHeader: 7, trailHeader: 8, trailRequestHeader: 9}
+
+// A trail file under an older header, its rows already checked, gains the request header, each row padded with
+// empty cells, so a new nine-column row matches the header it sits under.
+func chefTrailUpgrade(text string) string {
+	header, rest, _ := strings.Cut(text, "\n")
+	pad := chefTrailHeaders[trailRequestHeader] - chefTrailHeaders[header]
+	if pad == 0 {
+		return text
+	}
+	var b strings.Builder
+	b.WriteString(trailRequestHeader + "\n")
+	for line := range strings.SplitSeq(rest, "\n") {
+		if line != "" {
+			b.WriteString(line + strings.Repeat("\t", pad) + "\n")
+		}
+	}
+	return b.String()
+}
 
 // One trail file's rows, checked whole: a known header, then rows of exactly its columns, each escape a known one,
 // each time a full timestamp with its zone, and each row the broker wrote a planned or result row with a valid

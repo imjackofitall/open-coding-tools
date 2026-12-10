@@ -48,7 +48,7 @@ After a hand-in, the cook's pane keeps the checked result in view. In Ghostty, C
 
 ## Your go-ahead
 
-You approve a kitchen's outcome and checkout grant once, signed with your key. Allow the Keychain request once; never choose Always Allow. Revoking the grant stops new writes and landing. Removing a kitchen's approval cancels its sessions and takes back the unchanged files and hooks it wrote; it never overwrites your later edits or rewrites history.
+You approve a kitchen's outcome and checkout grant once, signed with your key. macOS asks for your fingerprint each time, naming the program asking. Revoking the grant stops new writes and landing. Removing a kitchen's approval cancels its sessions and takes back the unchanged files and hooks it wrote; it never overwrites your later edits or rewrites history.
 
 ## Phone pushes
 

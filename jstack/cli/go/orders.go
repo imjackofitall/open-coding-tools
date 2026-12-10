@@ -330,9 +330,13 @@ func (k ordersKitchen) check() (ordersCheckData, []problem) {
 					breach("self-verified", rel, i.id+" was verified by "+i.verifiedBy+", who did the work; agents never verify", "a human, not "+i.verifiedBy+", verifies "+i.id+" on the board")
 				}
 			}
-			for _, l := range c.log {
-				if (l.text == "moved to ready" || l.text == "moved to done") && workers[l.by] {
-					breach("agent-moved", rel, l.by+", who did the work, moved "+c.id+" to "+strings.TrimPrefix(l.text, "moved to ")+" at "+l.at+"; only a human does", "a human moves "+c.id+" on the board")
+			// A worker's move to ready or done stands until a human, anyone not a worker, later moves or archives the
+			// card: the remedy the breach names.
+			for n, l := range c.log {
+				if (l.text == "moved to ready" || l.text == "moved to done") && workers[l.by] && !slices.ContainsFunc(c.log[n+1:], func(h ordersLog) bool {
+					return !workers[h.by] && (h.text == "archived" || strings.HasPrefix(h.text, "moved to "))
+				}) {
+					breach("agent-moved", rel, l.by+", who did the work, moved "+c.id+" to "+strings.TrimPrefix(l.text, "moved to ")+" at "+l.at+"; only a human does", "a human moves or archives "+c.id+" on the board")
 				}
 			}
 		}

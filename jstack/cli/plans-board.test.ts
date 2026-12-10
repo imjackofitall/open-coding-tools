@@ -58,6 +58,7 @@ describe("plans-board", () => {
     assert.deepEqual(board.cards.map((c) => c.id), ["PI-1", "PI-2", "PI-10"]);
     assert.deepEqual(board.cards[0], {
       id: "PI-1",
+      area: "pilot",
       version: "b1",
       title: "Read the board",
       words: "Every card, in one read.\n",
@@ -68,12 +69,15 @@ describe("plans-board", () => {
       agent: null,
       depends_on: [],
       slices: [{ id: "PI-1", title: "Read the board", words: "Every card, in one read.\n", state: "open", allocation: null }],
+      slices_declared: false,
       checks: [{ id: "board-reads", slice: "PI-1", item: "a1" }],
       unnamed_checks: ["a2"],
+      unchecked_items: ["a2", "a3"],
       owned_paths: [],
     });
     assert.deepEqual(board.cards[1], {
       id: "PI-2",
+      area: "pilot",
       version: "b2",
       title: "Read the board",
       words: "Every card, in one read.\n",
@@ -84,8 +88,10 @@ describe("plans-board", () => {
       agent: "cook-1",
       depends_on: ["PI-1"],
       slices: two.slices,
+      slices_declared: true,
       checks: [{ id: "right-reads", slice: "right", item: "a1" }],
       unnamed_checks: [],
+      unchecked_items: [],
       owned_paths: ["jstack/cli"],
     });
     assert.deepEqual(board.cards[2], { id: "PI-10", version: "b10", unreadable: "does not start with a --- line" });

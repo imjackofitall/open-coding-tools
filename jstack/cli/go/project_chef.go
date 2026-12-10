@@ -226,6 +226,8 @@ func execProjectChef(ctx context.Context, host initHost, route, root string, inp
 		"resume_cook":    chefResumeCook,
 		"line_check":     chefLineCheck,
 		"card_edit":      chefCardEdit,
+		"publish_cards":  chefPublishCards,
+		"admit_card":     chefAdmitCardRoute,
 	}[route]
 	if !ok && jstackLevel >= 3 {
 		handle, ok = chefLevel3Routes[route]

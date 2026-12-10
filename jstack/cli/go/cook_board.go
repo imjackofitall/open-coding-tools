@@ -125,21 +125,26 @@ type boardCheck struct {
 }
 
 type boardCard struct {
-	ID         string       `json:"id"`
-	Version    string       `json:"version"`
-	Title      string       `json:"title"`
-	Words      string       `json:"words"`
-	Lane       string       `json:"lane"`
-	Priority   *string      `json:"priority"`
-	Created    string       `json:"created"`
-	Archived   *string      `json:"archived"`
-	Agent      *string      `json:"agent"`
-	DependsOn  []string     `json:"depends_on"`
-	Slices     []boardSlice `json:"slices"`
-	Checks     []boardCheck `json:"checks"`
-	Unnamed    []string     `json:"unnamed_checks"`
-	OwnedPaths []string     `json:"owned_paths"`
-	Unreadable string       `json:"unreadable,omitempty"`
+	ID        string       `json:"id"`
+	Area      string       `json:"area"`
+	Version   string       `json:"version"`
+	Title     string       `json:"title"`
+	Words     string       `json:"words"`
+	Lane      string       `json:"lane"`
+	Priority  *string      `json:"priority"`
+	Created   string       `json:"created"`
+	Archived  *string      `json:"archived"`
+	Agent     *string      `json:"agent"`
+	DependsOn []string     `json:"depends_on"`
+	Slices    []boardSlice `json:"slices"`
+	// SlicesDeclared: the card lists its slices, rather than being one slice by its ID.
+	SlicesDeclared bool         `json:"slices_declared"`
+	Checks         []boardCheck `json:"checks"`
+	Unnamed        []string     `json:"unnamed_checks"`
+	// Unchecked: every acceptance item, command or look, that names no check-list entry.
+	Unchecked  []string `json:"unchecked_items"`
+	OwnedPaths []string `json:"owned_paths"`
+	Unreadable string   `json:"unreadable,omitempty"`
 }
 
 // Every card of the kitchen's namespace at tip, read with the card library's own reader.
@@ -165,6 +170,11 @@ func boardCards(ctx context.Context, host initHost, plans initCheckout, namespac
 		}
 		records[name] = map[string]string{"text": text, "blob": fields[2]}
 	}
+	return boardRead(ctx, host, dir, records)
+}
+
+// The cards of records, each {text, blob} by its path under dir, read with the card library's own reader.
+func boardRead(ctx context.Context, host initHost, dir string, records map[string]map[string]string) ([]boardCard, error) {
 	input, _ := json.Marshal(map[string]any{"dir": dir, "records": records})
 	cmd, err := installedProjectCommand(ctx, host, "plans-board")
 	if err != nil {

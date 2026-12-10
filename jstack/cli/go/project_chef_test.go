@@ -18,7 +18,7 @@ const (
 	chefVectorSignature = "ef9502768d7df310099bf35fe930730b0c9abca7ac57346930ce0c943e52449be1829b510aa113f4147df425a8e5aaeae62ad001cf92533a1f8e27dc0eb58900"
 )
 
-// R-CHEF-2: the broker verifies Chiperus's request over the frozen envelope, byte for byte as the other side signs it.
+// R-JSTK-21: the broker verifies Chiperus's request over the frozen envelope, byte for byte as the other side signs it.
 func TestChiperusActorEnvelopeVector(t *testing.T) {
 	seed, _ := hex.DecodeString(chefVectorSeed)
 	key := ed25519.NewKeyFromSeed(seed)

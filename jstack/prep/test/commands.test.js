@@ -36,9 +36,6 @@ for (const card of cards) {
     const c = commands({ j: "../open-coding-tools/jstack", card, version: "sha256:1a2b3c4d5e6f" });
     const docsOnes = ["sync", "syncDry", "check", "hooks", "hooksDry", "init", "initDry", "install", "start", "stop", "serviceInstall"];
     for (const k of docsOnes) assert.ok(blocks.has(bare(c[k])), `${k}: ${bare(c[k])} is in no code block of adopting.md or dashboard.md`);
-    // The Keychain probe reads only the exit code, never the key: no -w.
-    assert.deepEqual(c.keychain, ["security", "find-generic-password", "-s", "jstack dash owner", "-a", card.name]);
-    assert.deepEqual(c.keychainDelete, ["security", "delete-generic-password", "-s", "jstack dash owner", "-a", card.name]);
     // The git gates: the docs' hooks line with git as the runtime.
     const git = (argv) => bare(argv).replace("--runtime git", "--runtime claude-code");
     assert.ok(blocks.has(git(c.gitHooks)), `gitHooks: ${bare(c.gitHooks)}`);
@@ -50,6 +47,28 @@ for (const card of cards) {
     assert.deepEqual(c.init.slice(2), ["--kitchen", card.name, "--chef", card.chef, "--port", String(card.port), "--modules", card.modules]);
   });
 }
+
+/** The commands with jstack's own owner-key lookup, not the stand-in helpers.js names for every other test. */
+function withRealHelper(read) {
+  const standIn = process.env.DASH_OWNER_KEY;
+  delete process.env.DASH_OWNER_KEY;
+  try {
+    return read(commands({ j: "../open-coding-tools/jstack", card: { name: "plate" } }));
+  } finally {
+    process.env.DASH_OWNER_KEY = standIn;
+  }
+}
+const HELPER = "/Library/Application Support/jstack/bin/owner-key";
+
+test("prep finds the owner key with the account's helper, which asks nobody", () => {
+  const [helper, ...args] = withRealHelper((c) => c.keychain);
+  assert.deepEqual([helper.endsWith(HELPER), args], [true, ["has", "--account", "plate"]]);
+});
+
+test("prep's undo removes the owner key it made with the account's helper", () => {
+  const [helper, ...args] = withRealHelper((c) => c.keychainDelete);
+  assert.deepEqual([helper.endsWith(HELPER), args], [true, ["remove", "--account", "plate"]]);
+});
 
 test("the ignore lines: both, or only the one the repo lacks", () => {
   assert.equal(ignoreLine(false).show, "printf '.scratch/\\n*.md.lock\\n' >> .gitignore");

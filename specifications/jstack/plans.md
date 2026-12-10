@@ -40,6 +40,7 @@ A namespace holds exactly what an in-repo `.plans/` folder holds, and these too:
 |---|---|
 | `<area>/README.md`, `<area>/cards/<ID>.md` | An area and its cards |
 | `menus/` | Menus |
+| `menus/ready/<card>.json` | A card's ready-to-build record, as [admit to Ready](../chiperus/spec-to-cards.md#admit-to-ready) sets out |
 | `approvals/<requirement>.json` | One outcome approval per requirement, signed with the chef's key |
 | `proposals/<proposal>.md` | Detective Chip's proposed requirements and their state |
 | `reports/<investigation>.json` | Accepted investigation reports |
@@ -177,7 +178,7 @@ jstack's commit hook also refuses a direct `git commit` in a protected plans che
 
 | Record | Written by |
 |---|---|
-| Card and menu | Chiperus, with `card_edit` from level 2, and `publish_cards`, `admit`, split, merge and undo from level 4. The chef, signed, from the display. jstack, for the card a launch takes at its confirmation, the move to Review after a landing, verification results and Detective Chip's Ideas. A cook, for `claim`, `suggest` and `log` on its own allocation's card only. |
+| Card and menu | Chiperus, with `card_edit`, `publish_cards` and `admit_card` from level 2, and split, merge and undo from level 4. The chef, signed, from the display. jstack, for the card a launch takes at its confirmation, the move to Review after a landing, verification results and Detective Chip's Ideas. A cook, for `claim`, `suggest` and `log` on its own allocation's card only. |
 | Outcome approval | The chef, signed |
 | Proposal | jstack, from an accepted report. Its state changes only by the chef's signed `/adopt` or `/dismiss`. |
 | Report record | jstack, when it accepts a report |
@@ -325,9 +326,9 @@ Trail rows arrive with jstack's level 1 and card edits with level 2. Both are pl
 | jstack level | What of this page works | Requirements |
 |---|---|---|
 | 1. Records | Both layouts and the path rule, `jstack plans where`, kitchen identity on every route, the branch as the authority, typed calls with version checks and record checks, one commit per call, replay, foreign commits, trail rows, the chef's signed reads and writes, Chiperus's file tools refusing the plans, and the fenced, drained cutover pinned to one source revision. Only a fixture binding goes live. | R-PLANS-1 to R-PLANS-11, R-PLANS-14, R-PLANS-15, R-PLANS-18 to R-PLANS-21, R-PLANS-23 and R-PLANS-25 |
-| 2. Stations and cooks | Card edits through the writer, a cook's card verbs over its card channel, admission rules checked when managed work starts, and launch in a station that holds only its minimal object set and whose trees hold no `.plans/` path | R-PLANS-12, R-PLANS-13, R-PLANS-22, R-PLANS-26 |
+| 2. Stations and cooks | Card edits through the writer, a cook's card verbs over its card channel, admission rules checked when managed work starts, launch in a station that holds only its minimal object set and whose trees hold no `.plans/` path, and `publish_cards` and `admit_card` under today's one-spec approval | R-PLANS-12, R-PLANS-13, R-PLANS-22, R-PLANS-26, and Chiperus's [R-STC-2 and R-STC-4 to R-STC-8](../chiperus/spec-to-cards.md#write-the-cards) |
 | 3. Gates, review and landing | Card moves and verification through the writer, and stored evidence for sealed hand-ins | R-PLANS-17 |
-| 4. The Plans writer | `publish_cards` in one commit, approvals, card snapshots and admission, split, merge and undo, Detective Chip's snapshot, report filing, proposals and fault rows, all through the core above | R-PLANS-16, R-PLANS-24, Chiperus's [R-STC-2 to R-STC-7](../chiperus/spec-to-cards.md#write-the-cards) and Detective Chip's [R-DC-3 to R-DC-5](../detective-chip/architecture.md#where-findings-go) |
+| 4. The Plans writer | Per-requirement approvals, split, merge and undo, Detective Chip's snapshot, report filing, proposals and fault rows, all through the core above | R-PLANS-16, R-PLANS-24, Chiperus's [R-STC-3](../chiperus/spec-to-cards.md#approve-the-outcome) and Detective Chip's [R-DC-3 to R-DC-5](../detective-chip/architecture.md#where-findings-go) |
 | 5. Many kitchens | Chipwarden's signed reads, resolved through the kitchen index and each binding | [R-JSTK-8](later-levels.md#r-jstk-8) |
 
 ## What exists ==today==

@@ -92,6 +92,12 @@ test("check names every breach with its fix", () => {
   assert.equal(env.data?.breaches, env.errors.length);
 });
 
+test("an agent's move to ready stops breaching once a human archives the card", () => {
+  card("studio", "PS-1", { status: "review", agent: "claude", size: "S", archived: T, acceptance: [item("a1", { claim: claim("claude") })],
+    log: [{ at: T, by: "claude", text: "moved to ready" }, { at: T, by: "Ben", text: "archived" }] });
+  assert.deepEqual(run(["check"]).errors.map((e) => e.code), []);
+});
+
 test("stale finds doing and review cards untouched past the limit, and nothing else", () => {
   card("studio", "PS-1", { status: "doing", agent: "claude", agentModel: "anthropic/claude-sonnet-4-6", agentRuntime: "omp", size: "S", acceptance: [item("a1")], created: at(20 * day), updated: at(10 * day) });
   card("studio", "PS-2", { status: "doing", agent: "claude", size: "S", acceptance: [item("a1")], created: at(20 * day), updated: at(day) });

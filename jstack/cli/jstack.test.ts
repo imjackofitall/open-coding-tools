@@ -461,7 +461,7 @@ describe("bin/dash init and config, in a throwaway repo with the real display sy
       modules: ["machine", "overview"],
       root: fs.realpathSync(k),
       label: "com.jstack.dash.plate",
-      keychain: { service: "jstack dash owner", account: "plate" },
+      ownerKey: { account: "plate" },
     });
     assert.equal(env.sources[0].source, fs.realpathSync(config));
   });
@@ -486,50 +486,62 @@ describe("bin/dash init and config, in a throwaway repo with the real display sy
     assert.deepEqual([data.kitchen, data.chef, data.port, data.modules], ["plate", "Ann Lee", 4100, ["plate"]]);
   });
 
-  test("key makes the owner key once, readable only with the human's say-so, and drops the old token", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {
-    // A stand-in for security(1) first on PATH: an item is a file named <service>.<account>, and each call is logged.
+  /** dash key against stand-ins first on PATH for security(1), which finds and deletes only the old owner token, and
+   *  in DASH_OWNER_KEY for the helper, which makes a key once, printing a fixed public half, and refuses a second with
+   *  exit 3. Items are files in `items`. A run of dash key each call. */
+  const PUB = "c".repeat(64);
+  function keyStandIns() {
     const bin = path.join(FIXTURE, "h1/bin");
     const items = path.join(FIXTURE, "h1/keychain");
     fs.rmSync(path.dirname(bin), { recursive: true, force: true });
+    fs.rmSync(path.join(k, ".git/jstack/owner.pub"), { force: true });
     write(bin, {
       security: `#!/bin/sh
-echo "$*" >> "$STUB_KEYCHAIN/calls"
-cmd=$1; shift; s=; a=; w=
+cmd=$1; shift; s=; a=
 while [ $# -gt 0 ]; do
-  case $1 in -s) s=$2; shift ;; -a) a=$2; shift ;; -l|-T) shift ;;
-    -w) if [ $# -gt 1 ]; then w=$2; shift; else w=READ; fi ;; esac
+  case $1 in -s) s=$2; shift ;; -a) a=$2; shift ;; esac
   shift
 done
 item="$STUB_KEYCHAIN/$s.$a"
 case $cmd in
-  find-generic-password) [ -f "$item" ] || exit 44; [ "$w" = READ ] && cat "$item"; exit 0 ;;
-  add-generic-password) [ -f "$item" ] && exit 45; printf %s "$w" > "$item" ;;
+  find-generic-password) [ -f "$item" ] || exit 44 ;;
   delete-generic-password) [ -f "$item" ] || exit 44; rm "$item" ;;
+  *) exit 47 ;;
 esac
+`,
+      "owner-key": `#!/bin/sh
+item="$STUB_KEYCHAIN/sealed.$3"
+[ "$1 $2" = "make --account" ] || exit 2
+[ -f "$item" ] && { echo "owner-key: there is already a key for $3" >&2; exit 3; }
+: > "$item"
+echo ${PUB}
 `,
       [`../keychain/jstack dash.plate`]: "an old token anyone could read",
     });
     fs.chmodSync(path.join(bin, "security"), 0o755);
+    fs.chmodSync(path.join(bin, "owner-key"), 0o755);
     dash(k, "init", ...FLAGS);
-    const env = { ...process.env };
-    env.PATH = `${bin}:${process.env.PATH}`;
-    env.STUB_KEYCHAIN = items;
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, STUB_KEYCHAIN: items, DASH_OWNER_KEY: path.join(bin, "owner-key") };
     delete env.DASH_PORT;
     delete env.DASH_ROOT;
-    const key = () => spawnSync(path.join(k, "dashboard/bin/dash"), ["key"], { encoding: "utf8", timeout: 60_000, env });
-    let p = key();
-    assert.equal(p.status, 0, p.stdout + p.stderr);
-    const seed = read(path.join(items, "jstack dash owner.plate"));
+    return { items, key: () => spawnSync(path.join(k, "dashboard/bin/dash"), ["key"], { encoding: "utf8", timeout: 60_000, env }) };
+  }
+
+  test("key writes the public half owner-key gives as this clone's owner.pub", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {
+    keyStandIns().key();
+    assert.equal(read(path.join(k, ".git/jstack/owner.pub")), `${PUB}\n`);
+  });
+
+  test("key keeps the key an account already has", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {
+    const { key } = keyStandIns();
+    key();
+    assert.match(key().stdout, /^owner key: kept for plate \(there is already a key for plate\)$/m);
+  });
+
+  test("key drops the old owner token anyone could read", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {
+    const { items, key } = keyStandIns();
+    key();
     assert.ok(!fs.existsSync(path.join(items, "jstack dash.plate")));
-    assert.equal(read(path.join(k, ".git/jstack/owner.pub")).trim(), publicOf(seed));
-    // Made with an empty trust list, so every read of the seed asks the human; nothing read it with -w.
-    const calls = read(path.join(items, "calls"));
-    assert.ok(calls.includes(`add-generic-password -s jstack dash owner -a plate -l jstack dash owner -T  -w ${seed}`), calls);
-    assert.ok(!/find-generic-password .* -w/.test(calls), calls);
-    p = key();
-    assert.equal(p.status, 0, p.stdout + p.stderr);
-    assert.equal(read(path.join(items, "calls")).match(/^add-generic-password/gm)?.length, 1);
-    fs.rmSync(path.dirname(bin), { recursive: true, force: true });
   });
 
   /** The kitchen's LaunchAgent as `dash service install` writes it: the display's port and root. */
@@ -544,7 +556,7 @@ esac
     fs.rmSync(scratch, { recursive: true, force: true });
     const seed = "ab".repeat(32);
     write(scratch, {
-      "bin/security": '#!/bin/sh\necho "$*" >> "$STUB/security-calls"\n[ "$1" = find-generic-password ] && printf %s ' + seed + "\n",
+      "bin/owner-key": '#!/bin/sh\necho "$*" >> "$STUB/owner-key-calls"\n[ "$1" = read ] && echo ' + seed + "\n",
       nodeterm:
         '#!/bin/sh\necho "$*" >> "$STUB/calls"\ncase $1 in\n  list) cat "$STUB/list" ;;\n' +
         '  open-browser) echo "web-new [browser] Board · plate @ 0,0 800×600" >> "$STUB/list" ;;\n' +
@@ -559,7 +571,7 @@ esac
         "",
       ].join("\n"),
     });
-    fs.chmodSync(path.join(scratch, "bin/security"), 0o755);
+    fs.chmodSync(path.join(scratch, "bin/owner-key"), 0o755);
     // A stand-in display: it gives a one-time code for the owner key, and the address carries only that.
     const CODE = "c0de".repeat(8);
     let given = "";
@@ -582,7 +594,7 @@ esac
     });
     dash(k, "init", "--kitchen", "plate", "--chef", "Ann Lee", "--port", "9", "--modules", "machine,overview");
     try {
-      const env: Record<string, string | undefined> = { ...process.env, HOME: path.join(scratch, "home"), PATH: `${path.join(scratch, "bin")}:${process.env.PATH}`, STUB: scratch, DASH_NODETERM: path.join(scratch, "nodeterm") };
+      const env: Record<string, string | undefined> = { ...process.env, HOME: path.join(scratch, "home"), PATH: `${path.join(scratch, "bin")}:${process.env.PATH}`, STUB: scratch, DASH_NODETERM: path.join(scratch, "nodeterm"), DASH_OWNER_KEY: path.join(scratch, "bin/owner-key") };
       delete env.DASH_PORT;
       delete env.DASH_ROOT;
       delete env.NODETERM_NODE_ID;

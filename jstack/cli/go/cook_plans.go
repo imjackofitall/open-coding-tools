@@ -50,6 +50,23 @@ func plansCardAt(ctx context.Context, plans initCheckout, namespace, tip, card s
 // One card write as actor, at version, or at the card's current version when version is empty. It answers the commit
 // that holds it.
 func plansBrokerWrite(ctx context.Context, host initHost, code initCheckout, b *bindingFile, op string, step int, actor, by, card, version string, actions []any, at time.Time) (string, error) {
+	return plansBrokerCommit(ctx, host, code, b, op, step, actor, by, at, func(w plansWriter, plans initCheckout, tip string) ([]plansFile, error) {
+		if version == "" {
+			var err error
+			if _, version, err = plansCardAt(ctx, plans, b.Binding.Namespace, tip, card); err != nil {
+				return nil, err
+			}
+		}
+		request, _ := json.Marshal(map[string]any{"mutations": []any{map[string]any{"kind": "card", "card": card, "version": version, "by": by, "actions": actions}}})
+		return w.cards(chefEnvelopeSigned{Operation: op, Request: request, Time: at.Unix()}, plans, b, tip)
+	})
+}
+
+// One broker commit of the files build works out at the tip, with the card rules acting as actor, under the plans
+// lock. A repeat finds the commit by op and step instead of writing it twice. It answers the commit that holds the
+// files, or the tip when build has nothing to write.
+func plansBrokerCommit(ctx context.Context, host initHost, code initCheckout, b *bindingFile, op string, step int, actor, by string, at time.Time,
+	build func(w plansWriter, plans initCheckout, tip string) ([]plansFile, error)) (string, error) {
 	plans, err := initIdentity(b.Binding.PlansRoot)
 	if err != nil || plans.Root != b.Binding.PlansRoot || codeIdentity(plans) != b.Binding.PlansIdentity {
 		return "", refuse("bad-plans", "The bound plans checkout is not the one the binding names", "Restore the plans checkout, or sign a new binding.")
@@ -76,16 +93,13 @@ func plansBrokerWrite(ctx context.Context, host initHost, code initCheckout, b *
 	if err := initPlansWriterCheck(ctx, journal, plans, ref, tip); err != nil {
 		return "", asRefusal(err)
 	}
-	if version == "" {
-		if _, version, err = plansCardAt(ctx, plans, b.Binding.Namespace, tip, card); err != nil {
-			return "", err
-		}
-	}
 	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants), host}, host: host, apply: installedPlansApply(host), actor: actor}
-	request, _ := json.Marshal(map[string]any{"mutations": []any{map[string]any{"kind": "card", "card": card, "version": version, "by": by, "actions": actions}}})
-	files, err := w.cards(chefEnvelopeSigned{Operation: op, Request: request, Time: at.Unix()}, plans, b, tip)
+	files, err := build(w, plans, tip)
 	if err != nil {
 		return "", err
+	}
+	if len(files) == 0 {
+		return tip, nil
 	}
 	if err := plansCheckPaths(ctx, plans, b.Binding.Namespace, tip, files); err != nil {
 		return "", err

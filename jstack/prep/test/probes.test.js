@@ -97,10 +97,12 @@ test("built on macOS: build done, the display to start; built before a sync upda
   assert.equal(s.build.state, "update");
 });
 
-// security is a stub on the PATH for the mac probes: the real Keychain is never asked. Exit 0: the owner key is there.
+// security and owner-key are stubs on the PATH for the mac probes: the chef's key is never asked for. owner-key exits
+// 0: the owner key is there.
 const bin = path.join(parent, "stub-bin");
 fs.mkdirSync(bin, { recursive: true });
 fs.writeFileSync(path.join(bin, "security"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+fs.writeFileSync(path.join(bin, "owner-key"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
 process.env.PATH = `${bin}:${process.env.PATH}`;
 
 test.after(() => fs.rmSync(parent, { recursive: true, force: true }));

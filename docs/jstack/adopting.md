@@ -20,11 +20,11 @@ Use the pinned Bun and Go versions in the source checkout. The installer builds 
 and puts them in the source checkout and your kitchen under `.scratch/jstack-bin`. Run it again after
 upgrading the source. Prep uses those installed tools; it does not compile them or remove them on undo.
 `install-account.sh` installs jstack as your account's launcher in `~/Library/Application Support/jstack`, which
-only you may read or change. The Git gate refuses an installation another user could change. Run it again after
-each upgrade too, so the launcher knows every route the gate asks it.
+only you may read or change, and builds the small helper that keeps your key. The Git gate refuses an installation
+another user could change. Run it again after each upgrade too, so the launcher knows every route the gate asks it.
 Prep and the manual `sync` and `hooks` writes require [local launcher approval](/jstack/orchestrator/). Run them from the approved main checkout root, not a station.
 
-That's Prep. It checks your machine and both repos, then asks a few things: the kitchen's name, who the chef is, whether to add the commit style it read off your history, the display's port and modules ([the board](/jstack/board/) first, so the display opens on it), and whether to start the display at login. Then it runs every step below, showing each command as it goes. It copies jstack in with `sync` and `check`, wires the gates with `hooks --runtime git`, and sets up the display with `dash init`, `dash install` and `dash start`, which puts your key in your macOS Keychain. Once you say yes, it commits what it wrote. `--yes` takes every default, so it commits too. `--plain` is for a screen reader, and `--dry-run` writes nothing.
+That's Prep. It checks your machine and both repos, then asks a few things: the kitchen's name, who the chef is, whether to add the commit style it read off your history, the display's port and modules ([the board](/jstack/board/) first, so the display opens on it), and whether to start the display at login. Then it runs every step below, showing each command as it goes. It copies jstack in with `sync` and `check`, wires the gates with `hooks --runtime git`, and sets up the display with `dash init`, `dash install` and `dash start`, which seals your key to your Mac's Secure Enclave. Once you say yes, it commits what it wrote. `--yes` takes every default, so it commits too. `--plain` is for a screen reader, and `--dry-run` writes nothing.
 Prep leaves a running display and any existing login service in place. Stop the display yourself before asking Prep to rebuild it.
 
 `../open-coding-tools/jstack/prep/prep undo` takes the last run back, committed or not: its commits, the display it started and its LaunchAgent, the gates it wired into git, the keys it made and every file it wrote. It ends by saying what it took back. It won't take back commits once you've committed on top of them, so it never touches your work. `prep undo --dry-run` shows what it would do.
@@ -90,11 +90,11 @@ private = ["work/"]
 
 `hooks` points git's `core.hooksPath` at `kitchen/git-hooks/`. Your own git hooks still run after. Add `.scratch/` and `*.md.lock` to `.gitignore`.
 
-`dash init` writes `dashboard/dash.config.ts`, the board first among its modules. `dash install` builds the display and makes the key every write from its page needs. The key lives in your login Keychain with an empty trust list, so macOS asks every time anything reads it, and git's gates check card writes against its public half. The display runs on `127.0.0.1`, port 3333 by default. `dash status` says whether it runs and answers (exit 0), and `dashboard/bin/dash config` prints the kitchen, port and modules it loaded (`--json` for an agent). `dash service install` writes one launchd agent, the only file outside your repo, and `dashboard/bin/dash service remove` takes it out again.
+`dash init` writes `dashboard/dash.config.ts`, the board first among its modules. `dash install` builds the display and makes the key every write from its page needs. The key is kept only sealed to your Mac's Secure Enclave, which opens it only with your fingerprint, or your login password, whichever program asks. Git's gates check card writes against its public half. The display runs on `127.0.0.1`, port 3333 by default. `dash status` says whether it runs and answers (exit 0), and `dashboard/bin/dash config` prints the kitchen, port and modules it loaded (`--json` for an agent). `dash service install` writes one launchd agent, the only file outside your repo, and `dashboard/bin/dash service remove` takes it out again.
 
 ## Your first spec
 
-Run `dashboard/bin/dash open`. macOS asks for your key: say Allow, not Always Allow. The display opens on the board.
+Run `dashboard/bin/dash open`. macOS asks for your fingerprint, or your login password when Touch ID can't be used, and names the program asking. The display opens on the board.
 
 Write a spec for what you want: what that part of your project must do. In [Play Pen](/jstack/orchestrator/), switch the kitchen on. The executive chef compares the spec with the code, shows you the outcome and what the work will touch, and once you approve both, writes the menu and cards and runs the work: [how work moves](/jstack/executive-chef/). Look over the checks it chose on the board, and cut or reword any that are junk.
 

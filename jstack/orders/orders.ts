@@ -212,10 +212,13 @@ function checkCard(k: Kitchen, a: Area, e: Entry, breach: Breach, unique: (id: s
   for (const i of c.acceptance)
     if (i.verified && workers.has(i.verified.by))
       breach("self-verified", e.path, `${i.id} was verified by ${i.verified.by}, who did the work; agents never verify`, `a human, not ${i.verified.by}, verifies ${i.id} on the board`);
-  for (const l of c.log) {
+  // A worker's move to ready or done stands until a human, anyone not a worker, later moves or archives the card:
+  // the remedy the breach names.
+  c.log.forEach((l, n) => {
     const to = /^moved to (ready|done)$/.exec(l.text)?.[1];
-    if (to && workers.has(l.by)) breach("agent-moved", e.path, `${l.by}, who did the work, moved ${c.id} to ${to} at ${l.at}; only a human does`, `a human moves ${c.id} on the board`);
-  }
+    const cleared = c.log.slice(n + 1).some((h) => !workers.has(h.by) && (h.text === "archived" || h.text.startsWith("moved to ")));
+    if (to && workers.has(l.by) && !cleared) breach("agent-moved", e.path, `${l.by}, who did the work, moved ${c.id} to ${to} at ${l.at}; only a human does`, `a human moves or archives ${c.id} on the board`);
+  });
 }
 
 function checkPlan(k: Kitchen, a: Area, p: Plan, breach: Breach, unique: (id: string, file: string) => void) {

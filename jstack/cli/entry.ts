@@ -56,6 +56,9 @@ function account(): typeof Account {
 export const installationDir = (): string => account().installationDir();
 export const managedJstack = (): string => account().installedLauncher();
 
+/** The chef's key for `kitchen`, once he approves with his fingerprint (R-JSTK-51); dashboard/core/account.ts. */
+export const ownerSeed = (kitchen: string): string => account().ownerSeed(kitchen);
+
 /** The installed launcher is outside the checkout and runs as the login user. */
 export function ownerJstack(): string {
   if (process.platform !== "darwin") throw new Error("the managed launcher requires Docker Desktop on the Mac");

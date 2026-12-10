@@ -327,7 +327,7 @@ export class Run {
     if (!f.hasConfig) {
       const chef = (await capture(["git", "-C", repo, "config", "user.name"])).out.trim() || "the chef";
       this.card = {
-        name: await this.events.ask({ id: "name", n: 8, text: "Kitchen name (it also names the LaunchAgent and the Keychain account)", default: path.basename(repo) }),
+        name: await this.events.ask({ id: "name", n: 8, text: "Kitchen name (it also names the LaunchAgent and the owner key's account)", default: path.basename(repo) }),
         chef: await this.events.ask({ id: "chef", n: 8, text: "Chef", default: chef }),
         port: Number(await this.events.ask({ id: "port", n: 8, text: "Port on 127.0.0.1", default: await P.freePort(3333) })),
         modules: await this.events.ask({ id: "modules", n: 8, text: "Modules (the others, such as cooks, need an adapter first: see dashboard/modules/<id>/README.md)", default: MODULES }),
@@ -551,7 +551,7 @@ export class Run {
         throw new Fail(1, { exit: 0, cmd: r.cmd, message: "dash install exited 0 but there is no dashboard/.next/BUILD_ID", fix: shq(c().install) });
       }
       writeState(repo, { buildMs: r.ms });
-      await this.#done(`built in ${Math.round(r.ms / 1000)} s; the owner key is in your login Keychain`);
+      await this.#done(`built in ${Math.round(r.ms / 1000)} s; the owner key is sealed to this Mac's Secure Enclave`);
     }
 
     // 10: start the display.

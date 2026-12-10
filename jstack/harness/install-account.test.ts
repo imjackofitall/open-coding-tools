@@ -25,16 +25,17 @@ const mode = (p: string) => fs.statSync(p).mode & 0o777;
 const decoy = path.join(tmp, "decoy");
 fs.mkdirSync(decoy);
 
+// Each install compiles owner-key, which takes about half a minute with a cold compiler.
 function install(home: string) {
-  const r = spawnSync("bash", [SCRIPT, launcher, bun], { env: { HOME: decoy, JSTACK_ACCOUNT_STAND_IN: home, PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 60_000 });
+  const r = spawnSync("bash", [SCRIPT, launcher, bun], { env: { HOME: decoy, JSTACK_ACCOUNT_STAND_IN: home, PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 180_000 });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return path.join(home, "Library/Application Support/jstack");
 }
 
-test("the installer makes the account's jstack folder, bin/ and grants/ the owner's alone, and installs the launcher", { timeout: 60_000 }, () => {
+test("the installer makes the account's jstack folder, bin/ and grants/ the owner's alone, and installs the launcher", { timeout: 360_000 }, () => {
   const account = install(path.join(tmp, "fresh"));
   assert.deepEqual([account, `${account}/bin`, `${account}/grants`].map(mode), [0o700, 0o700, 0o700]);
-  assert.deepEqual(fs.readdirSync(`${account}/bin`).sort(), ["bun", "jstack", "jstack-project-read.js"]);
+  assert.deepEqual(fs.readdirSync(`${account}/bin`).sort(), ["bun", "jstack", "jstack-project-read.js", "owner-key"]);
   assert.equal(fs.readFileSync(`${account}/bin/jstack`, "utf8"), fs.readFileSync(launcher, "utf8"));
   // The gate reads the protected destinations of an installation, and refuses one it cannot read: a new one has none.
   assert.deepEqual(JSON.parse(fs.readFileSync(`${account}/managed-destinations.json`, "utf8")), { version: 1, destinations: [] });
@@ -45,7 +46,7 @@ test("the installer makes the account's jstack folder, bin/ and grants/ the owne
   assert.equal(fs.statSync(`${account}/managed-destinations.json`).mtimeMs, before);
 });
 
-test("the installer takes back a folder another user could read or change, keeping the grants", { timeout: 60_000 }, () => {
+test("the installer takes back a folder another user could read or change, keeping the grants", { timeout: 180_000 }, () => {
   const home = path.join(tmp, "loose");
   const loose = path.join(home, "Library/Application Support/jstack");
   fs.mkdirSync(path.join(loose, "grants"), { recursive: true, mode: 0o755 });
@@ -56,9 +57,21 @@ test("the installer takes back a folder another user could read or change, keepi
   assert.equal(fs.readFileSync(path.join(loose, "grants/kept"), "utf8"), "a grant\n");
 });
 
-test("DEST-1 the installer installs into the login account's folder, whatever HOME says", { timeout: 60_000 }, () => {
+test("DEST-1 the installer installs into the login account's folder, whatever HOME says", { timeout: 180_000 }, () => {
   const account = install(path.join(tmp, "account"));
   assert.ok(fs.existsSync(`${account}/bin/jstack`));
   // Bun keeps its own cache under HOME; no installation lands there.
   assert.equal(fs.existsSync(path.join(decoy, "Library/Application Support/jstack")), false);
+});
+
+/** owner-key as one install built it, shared by the tests of the build. */
+let built: string | undefined;
+const ownerKey = () => (built ??= path.join(install(path.join(tmp, "built")), "bin/owner-key"));
+
+test("the installer signs owner-key with the hardened runtime, so no other code loads into it", { timeout: 180_000 }, () => {
+  assert.match(spawnSync("codesign", ["-dv", ownerKey()], { encoding: "utf8" }).stderr, /Identifier=dev\.opencodingtools\.owner-key\n[\s\S]*flags=0x\w+\([^)]*runtime\)/);
+});
+
+test("the installed owner-key runs, answering a bad command with its usage", { timeout: 180_000 }, () => {
+  assert.equal(spawnSync(ownerKey(), ["read"], { encoding: "utf8" }).status, 2);
 });

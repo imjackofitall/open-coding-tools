@@ -25,6 +25,9 @@ var fixtureInstalledVerbs = map[string]bool{"__project-chef": true, "__project-r
 // Installed as bin/jstack, it is the account's own launcher: the broker's routes
 // and the CLI verbs a chef runs there reach their real entry points.
 func TestMain(m *testing.M) {
+	// Run from a Play Pen pane, the tests and the fixture launcher they start must never open a pane in the real
+	// Play Pen. A test that wants one sets PLAY_PEN_MCP to its own server.
+	os.Unsetenv("PLAY_PEN_MCP")
 	exe, err := os.Executable()
 	name := ""
 	if err == nil {
@@ -67,9 +70,9 @@ func TestMain(m *testing.M) {
 		os.Setenv("JSTACK_CRASH_AT", strings.TrimSpace(string(text)))
 	}
 	// The login account is the one whose installation holds this executable, so initInstalled finds it here. No
-	// fixture run reads the real Keychain: every owner signature (ownerSignAll) reads it through this, which refuses.
+	// fixture run reads the chef's key: every owner signature (ownerSignAll) reads it through this, which refuses.
 	initAccountHome = func() (string, error) { return filepath.Dir(filepath.Dir(filepath.Dir(home))), nil }
-	initKeychainSecret = func(context.Context, string, string) ([]byte, error) {
+	initKeychainSecret = func(context.Context, initHost, string) ([]byte, error) {
 		return nil, errors.New("fixture: the Keychain is never read")
 	}
 	switch os.Args[1] {
@@ -364,8 +367,8 @@ func fixturePlansWrite(ctx context.Context, host initHost, codeRoot, request str
 	return reply, err
 }
 
-// Signs a new managed scope for the binding, which raises its generation and leaves it live: open on paths at
-// revision, or at the integration ref's tip when revision is empty.
+// Signs a new managed scope for the binding, which raises its generation and leaves it live: open and publish on
+// paths at revision, or at the integration ref's tip when revision is empty.
 func fixtureRescope(ctx context.Context, host initHost, codeRoot string, key ed25519.PrivateKey, revision string, paths []string) error {
 	code, err := initIdentity(codeRoot)
 	if err != nil {
@@ -391,7 +394,7 @@ func fixtureRescope(ctx context.Context, host initHost, codeRoot string, key ed2
 	defer unlock()
 	route := place.bindingScope(b)
 	signed, e, err := fixtureSign(code, key, "binding scope", fmt.Sprintf("fixture-scope-%d", now.UnixNano()), route.Destination,
-		bindingScopeRequest{b.Digest, paths, []string{"open"}, revision}, now)
+		bindingScopeRequest{b.Digest, paths, []string{"open", "publish"}, revision}, now)
 	if err != nil {
 		return err
 	}

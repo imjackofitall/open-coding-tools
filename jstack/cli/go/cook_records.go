@@ -204,6 +204,7 @@ type launchRecord struct {
 	Card       string          `json:"card"`
 	Version    string          `json:"version"`
 	Slice      string          `json:"slice"`
+	Title      string          `json:"title,omitempty"`
 	Holder     string          `json:"holder"`
 	Station    string          `json:"station"`
 	Base       string          `json:"base"`

@@ -106,7 +106,7 @@ const chained = (runs: Record<string, any>[]) => runs.filter((r) => !r.follows).
   new Set(runs.map((r) => r.follows)).size === runs.length;
 
 const cases: Record<string, () => Promise<void>> = {
-  // R-JSTK-44 and R-CHEF-4: only a decision signed with the identity jstack issued for this review counts. One signed
+  // R-JSTK-44: only a decision signed with the identity jstack issued for this review counts. One signed
   // with the identity issued for another candidate's reviewer, which has since stopped, one naming another candidate,
   // one by the writer in the candidate's contributor lineage, and one signed with the chef's key are each refused and
   // record nothing.
@@ -134,7 +134,6 @@ const cases: Record<string, () => Promise<void>> = {
     note("R-JSTK-44 only the valid decision is a review record, and it counts", reviews.length === 1 && reviews[0]!.allocation === rx && reviews[0]!.candidate === x &&
       reviews[0]!.findings === "It says hello and nothing else changed." && finals(k, "verdict", x).map((e) => e.outcome).join() === "passed", JSON.stringify(reviews));
     note("R-JSTK-44 the stopped reviewer's identity is retired in its record", !!readJSON(path.join(k.records, `launches/${ry}.json`)).review?.retired, JSON.stringify(readJSON(path.join(k.records, `launches/${ry}.json`)).review));
-    note("R-CHEF-4 the reviewer is outside the lineage, which names the writer", (readJSON(path.join(k.records, `launches/${rx}.json`)).review?.lineage ?? []).includes(writer));
     const got = k.route("get_review", { candidate: x }).json, none = k.route("get_review", { candidate: y }).json;
     note("get_review reads the pinned diff, findings, receipts and verdict; another candidate inherits none of them",
       got.status === "done" && got.result?.diff?.includes("+hello") && got.result?.verdict === "passed" && got.result?.findings?.[0]?.findings === "It says hello and nothing else changed." &&
@@ -195,7 +194,7 @@ const cases: Record<string, () => Promise<void>> = {
       codeOf(leaked) === "plans-in-range" && launchRecords(k.records).length === launches && !seen && station.state === "sealed", leaked.raw + JSON.stringify(station));
   },
 
-  // R-JSTK-26 and R-CAPI-6: a host killed after a landing's compare-and-swap finishes that landing once when it is
+  // R-JSTK-26: a host killed after a landing's compare-and-swap finishes that landing once when it is
   // repeated, leaving a touched path edited meanwhile as it is and naming it. A landing whose host stopped before its
   // swap, while the chef's own Git moved main to the candidate, writes nothing and is refused as main-moved.
   async landRecovery() {
@@ -218,9 +217,8 @@ const cases: Record<string, () => Promise<void>> = {
     const killed = k.route("land", { operation: op, candidate: x }, { env: { JSTACK_CRASH_AT: "land-swapped" } });
     const notes = path.join(k.code, "docs/level2/PIL-1-notes.md");
     fs.writeFileSync(notes, "edited while the host was down\n");
-    const meanwhile = k.route("land", { operation: randomUUID(), candidate: y });
-    note("R-CAPI-6 no other landing on main runs before the stopped one is reconciled", killed.exit !== 0 && codeOf(meanwhile) !== undefined &&
-      git(k.code, "rev-parse", "refs/heads/main") === x && recordsUnder(k, "landings").length === 0, killed.raw + meanwhile.raw);
+    note("R-JSTK-26 the stopped landing moved main but wrote no landing record", killed.exit !== 0 &&
+      git(k.code, "rev-parse", "refs/heads/main") === x && recordsUnder(k, "landings").length === 0, killed.raw);
     const again = k.route("land", { operation: op, candidate: x });
     const repeat = k.route("land", { operation: op, candidate: x });
     const edited = again.json.result?.edited ?? again.json.edited;

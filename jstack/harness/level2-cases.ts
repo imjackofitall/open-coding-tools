@@ -972,6 +972,22 @@ const cases: Record<string, () => Promise<void>> = {
     note("R-JSTK-40 card_edit killed before its commit: the repeat answers interrupted and the card is unchanged", k6 && r6.first.code === "interrupted" &&
       plansCommits(k, `chiperus/${e4.operation}`) === 0 && !/Other words/.test(cardOnBranch(k, "PIL-4")) && r6.ok, r6.raw);
 
+    // publish_cards and admit_card: killed before the plans commit nothing is written; killed after it, the repeat
+    // answers that one commit.
+    const planned = (key: string) => ({ key, title: `Card ${key}`, words: `Write ${key}.`, requirements: ["R-L2-1"], slices: [], depends_on: [],
+      owned_paths: [`docs/level2/${key}.md`], checks: [{ id: "always", requirement: "R-L2-1", slice: "" }] });
+    const publish = (key: string) => ({ operation: randomUUID(), area: "work", menu: "MCR1", cards: [planned(key)] });
+    const q1 = publish("crash-one"), kq1 = crashed("publish_cards", q1, "slot-recorded"), rq1 = replay("publish_cards", q1, { menu: "MCR2" });
+    note("R-JSTK-40 publish_cards killed before its commit: the repeat answers interrupted and no card was written", kq1 && rq1.first.code === "interrupted" &&
+      plansCommits(k, `chiperus/${q1.operation}`) === 0 && rq1.ok, rq1.raw);
+    const q2 = publish("crash-two"), kq2 = crashed("publish_cards", q2, "slot-admitted"), rq2 = replay("publish_cards", q2, { menu: "MCR2" });
+    note("R-JSTK-40 publish_cards killed after its commit: the repeat answers done with that one commit and its one card", kq2 && rq2.first.status === "done" &&
+      rq2.first.result?.cards?.length === 1 && plansCommits(k, `chiperus/${q2.operation}`) === 1 && rq2.ok, rq2.raw);
+    const written = rq2.first.result?.cards?.[0] ?? {};
+    const a1 = { operation: randomUUID(), card: written.id, version: written.version }, ka1 = crashed("admit_card", a1, "slot-admitted"), ra1 = replay("admit_card", a1, { version: "0".repeat(40) });
+    note("R-JSTK-40 admit_card killed after its commit: the repeat answers done with that one commit, and the card is in Ready", ka1 && ra1.first.status === "done" &&
+      plansCommits(k, `chiperus/${a1.operation}`) === 1 && /status: ready/.test(cardOnBranch(k, written.id)) && ra1.ok, ra1.raw);
+
     // That resume lost its host before it could prepare. The line check, not fixture cleanup, undoes it.
     await waitFor("the interrupted resume to be undone", () => {
       k.route("line_check", {});

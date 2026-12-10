@@ -103,7 +103,6 @@ try {
     /saying hello/.test(board.find((c: { id: string }) => c.id === "PIL-1")?.words));
 
   // First run: Chiperus is killed at its named point, once it has added the inside path and before it resumes.
-  await waitFor("load at or below the core count before opening cooks", () => os.loadavg()[0] <= os.cpus().length, 1_800_000);
   const first = chef = await k.chiperus({ CHIPOLATA_CRASH_AT: "chef-scope-edited" });
   await waitFor("Chiperus killed at chef-scope-edited", () => first.exited());
   chef = undefined;
@@ -113,7 +112,6 @@ try {
   note("another eligible card starts while the question waits", ofCard("PIL-3").length >= 1);
   const chefEdits = () => git(k.plans, "log", "--format=%H", "-F", "--grep", "Plans-Actor: chef Chiperus", "--", ".plans/pilot/work/cards/PIL-1.md").split("\n").filter(Boolean).length;
 
-  // A load wait here would consume the time the running cooks have left before they can be parked.
   // Use a 20-second quiet threshold rather than waiting half an hour.
   chef = await k.chiperus({ CHIPOLATA_QUIET_SECONDS: "20" });
   const sealed = { subject: (await waitFor("PIL-1's hand-in sealed", () => handInOf(ofCard("PIL-1")[1])))!.candidate as string };
@@ -150,7 +148,8 @@ try {
   const records = sessions.flat();
   const notes = records.filter((r) => r.type === "notification");
   const outside = k.events().find((e) => e.kind === "scope" && readJSON(path.join(k.records, `${e.record}.json`)).paths?.includes("src/elsewhere.md"));
-  note("the outside path became one question for the chef, keyed to its request, and the card does not own it", notes.filter((n) => n.key === outside?.record).length === 1 && !/src\/elsewhere/.test(cardOnBranch("PIL-1")), JSON.stringify(notes));
+  note("R-JSTK-38 the outside path stays out of the card, and the journal records one question keyed to its request", notes.filter((n) => n.kind === "question" && n.key === outside?.record).length === 1 &&
+    !/src\/elsewhere/.test(cardOnBranch("PIL-1")), JSON.stringify(notes));
   const [first3] = ofCard("PIL-3");
   note("the cook whose model went away exited with no word, and the host alone reconciled and resumed it", event("launch", "stopped", first3?.allocation) !== undefined && event("park", "released", "PIL-3") !== undefined &&
     resumed3.allocation !== first3?.allocation);

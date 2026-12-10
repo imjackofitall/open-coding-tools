@@ -1,6 +1,7 @@
 // The step table: what each step writes and the commands it runs. Prep runs the jstack scripts under Bun;
 // dashboard/bin/dash remains an external command.
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
@@ -15,7 +16,7 @@ export const KITCHEN = [
   { n: 6, name: "board", title: "the board", writes: ".plans/kitchen/ and its first card, each its own commit; .git/jstack/card.key" },
   { n: 7, name: "gates", title: "the gates", writes: ".claude/settings.json, git's core.hooksPath" },
   { n: 8, name: "card", title: "the kitchen's card", writes: "dashboard/dash.config.ts, dashboard/.gitignore, .gitignore" },
-  { n: 9, name: "build", title: "the build", writes: "dashboard/node_modules/, dashboard/.next/, a Keychain item, .git/jstack/owner.pub", network: true, mac: true },
+  { n: 9, name: "build", title: "the build", writes: "dashboard/node_modules/, dashboard/.next/, a sealed owner key, .git/jstack/owner.pub", network: true, mac: true },
   { n: 10, name: "key", title: "start the display", writes: ".scratch/dash/", mac: true },
   { n: 11, name: "login", title: "start at login", writes: "~/Library/LaunchAgents/", mac: true },
   { n: 12, name: "plate", title: "plate it", writes: "a commit" },
@@ -75,8 +76,11 @@ export const SHARED = [
 // Relied on: PREP-2 a run with every default, as --yes takes them, writes the team, seeds the board and commits
 /** The display's modules: the board first, so it opens on the board as the docs say. */
 export const MODULES = "board,overview,git,machine";
-export const KEYCHAIN = "jstack dash owner";
 const DASH = "dashboard/bin/dash";
+/** jstack's owner-key helper, beside the account's launcher, which keeps the owner key sealed (R-JSTK-51), found from
+ *  the account's user record (dashboard/core/account.ts). Loaded only when asked, as prep runs from a checkout's own
+ *  src/. DASH_OWNER_KEY names a stand-in, for tests, as it does for dash. */
+const ownerKey = () => process.env.DASH_OWNER_KEY ?? createRequire(import.meta.url)("../../dashboard/core/account.ts").ownerKeyHelper();
 
 /** The LaunchAgent dash writes for a kitchen (bin/dash's label()). */
 export function plist(kitchen) {
@@ -133,8 +137,9 @@ export function commands({ j, card = {}, version = "", plate = WRITES }) {
     status: [DASH, "status"],
     serviceInstall: [DASH, "service", "install"],
     serviceRemove: [DASH, "service", "remove"],
-    keychain: ["security", "find-generic-password", "-s", KEYCHAIN, "-a", String(card.name)],
-    keychainDelete: ["security", "delete-generic-password", "-s", KEYCHAIN, "-a", String(card.name)],
+    // Looked up only when run: the lookup loads macOS's libSystem, which prep's other commands never need.
+    get keychain() { return [ownerKey(), "has", "--account", String(card.name)]; },
+    get keychainDelete() { return [ownerKey(), "remove", "--account", String(card.name)]; },
     plateStatus: ["git", "--literal-pathspecs", "status", "--short", "--", ...plate],
     add: ["git", "--literal-pathspecs", "add", "--", ...plate],
     commit: ["git", "--literal-pathspecs", "commit", "--only", "-m", `Build the kitchen from jstack ${version}`, "--", ...plate],
