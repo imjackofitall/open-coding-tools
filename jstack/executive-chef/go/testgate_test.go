@@ -174,10 +174,10 @@ func TestGateLockIgnoresAFolderLeftByAnEndedGate(t *testing.T) {
 
 // A run's private TMPDIR must not split the core count: every gate this account starts meets on the same slots.
 func TestGateSlotsIgnoreTMPDIR(t *testing.T) {
-	plain := accountTemp()
+	plain := accountSlots()
 	private := t.TempDir()
 	t.Setenv("TMPDIR", private)
-	moved := accountTemp()
+	moved := accountSlots()
 	if moved != plain {
 		t.Fatalf("the slots moved with TMPDIR: %s, then %s", plain, moved)
 	}

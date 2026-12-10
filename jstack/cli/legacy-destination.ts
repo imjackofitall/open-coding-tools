@@ -63,8 +63,23 @@ function inventory(dir = installationDir()): Destination[] {
   return hostPresent(dir, owner) ? readInventory(path.join(dir, inventoryName), owner) : [];
 }
 
+let gitPath: string | undefined;
+function trustedGit(): string {
+  if (process.platform !== "darwin") return "/usr/bin/git";
+  if (gitPath) return gitPath;
+  // Resolve the active developer directory once; the Git shim can start Xcode on every call.
+  const result = spawnSync("/usr/bin/xcode-select", ["-p"], {
+    env: { PATH: "/usr/bin:/bin", LC_ALL: "C", NODE_ENV: "production" }, encoding: "utf8", timeout: 3000,
+  });
+  const directory = result.stdout?.trim();
+  if (result.status !== 0 || !absolute(directory) || directory === "/") {
+    throw new Error("could not locate trusted Git in Xcode or the Command Line Tools");
+  }
+  return gitPath = path.join(directory, "usr/bin/git");
+}
+
 function git(root: string, args: string[], missing = false): string {
-  const result = spawnSync("/usr/bin/git", ["--no-optional-locks", "--no-replace-objects", "--no-lazy-fetch", "-c", "core.hooksPath=/dev/null", "-C", root, ...args], {
+  const result = spawnSync(trustedGit(), ["--no-optional-locks", "--no-replace-objects", "--no-lazy-fetch", "-c", "core.hooksPath=/dev/null", "-C", root, ...args], {
     env: { NODE_ENV: "production", LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_ALLOW_PROTOCOL: "" },
     encoding: "utf8", timeout: 3000, maxBuffer: 8 << 20,
   });

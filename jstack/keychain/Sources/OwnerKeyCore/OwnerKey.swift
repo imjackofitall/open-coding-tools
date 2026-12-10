@@ -183,12 +183,13 @@ public struct Kit {
 }
 
 private let usage = "usage: owner-key read|make|has|migrate|remove --account ACCOUNT"
+private enum Verb: String { case read, make, has, migrate, remove }
 private func validAccount(_ name: String) -> Bool { name.wholeMatch(of: #/[A-Za-z0-9][A-Za-z0-9_. -]{0,127}/#) != nil }
 
 private func isSeed(_ data: Data) -> Bool { data.count == 64 && data.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) } }
 
 /// Runs one command; prints to `out` and `err`, and returns the exit code.
-public func run(_ args: [String], _ kit: Kit, out: (String) -> Void, err: (String) -> Void) -> Int32 {
+public func run(_ args: [String], _ kit: @autoclosure () throws -> Kit, out: (String) -> Void, err: (String) -> Void) -> Int32 {
     do {
         try command(args, kit, out)
         return 0
@@ -201,18 +202,21 @@ public func run(_ args: [String], _ kit: Kit, out: (String) -> Void, err: (Strin
     }
 }
 
-private func command(_ args: [String], _ kit: Kit, _ out: (String) -> Void) throws {
-    guard args.count == 3, args[1] == "--account", validAccount(args[2]) else { throw Failure(usage, code: 2) }
-    let (verb, account, old) = (args[0], args[2], kit.old)
+private func command(_ args: [String], _ makeKit: () throws -> Kit, _ out: (String) -> Void) throws {
+    guard args.count == 3, args[1] == "--account", validAccount(args[2]), let verb = Verb(rawValue: args[0]) else {
+        throw Failure(usage, code: 2)
+    }
+    let kit = try makeKit()
+    let (account, old) = (args[2], kit.old)
     let reason = "unlock your jstack key for \(account), asked by \(kit.program)"
     switch verb {
-    case "read":
+    case .read:
         guard let sealed = try kit.store.load(account) else {
             if try old.exists(account) { throw Failure("the key for \(account) is still in its old Keychain item; move it with owner-key migrate --account \(account)") }
             throw Failure("there is no key for \(account); make one with dash key")
         }
         out(String(decoding: try opened(sealed, kit, reason, account), as: UTF8.self))
-    case "make":
+    case .make:
         let exists = "there is already a key for \(account); if it no longer opens on this Mac, delete it with owner-key remove --account \(account)"
         if try kit.store.load(account) != nil { throw Failure(exists, code: 3) }
         if try old.exists(account) { throw Failure("there is already a key for \(account), in its old Keychain item; move it with owner-key migrate --account \(account)", code: 3) }
@@ -221,17 +225,15 @@ private func command(_ args: [String], _ kit: Kit, _ out: (String) -> Void) thro
         let sealed = try seal(Data(bytes.map { String(format: "%02x", $0) }.joined().utf8), for: account, with: kit.keys, checked: true)
         guard try kit.store.create(sealed, account) else { throw Failure(exists, code: 3) }
         out(sealed.owner)
-    case "has":
+    case .has:
         if try kit.store.load(account) != nil { return out("sealed") }
         if try old.exists(account) { return out("old Keychain item") }
         throw Failure("there is no key for \(account)")
-    case "remove":
+    case .remove:
         guard try kit.store.remove(account) else { throw Failure("there is no sealed key for \(account)") }
         out("owner-key: deleted the sealed key for \(account)")
-    case "migrate":
+    case .migrate:
         try migrate(account, kit, reason, out)
-    default:
-        throw Failure(usage, code: 2)
     }
 }
 
