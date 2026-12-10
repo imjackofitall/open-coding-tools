@@ -105,7 +105,6 @@ fn needs_you_matches_tmux_capture() {
 }
 
 #[test]
-#[ignore = "Scoped panes do not yet reserve the Narrow meter row before the first model call"]
 fn scoped_matches_tmux_capture() {
     capture_scene("check", "scoped");
 }

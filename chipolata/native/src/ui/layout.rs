@@ -1,9 +1,11 @@
 use super::{Activity, Config, Meter, Notice, State, Todo, Tone, sprite, style::*, transcript};
 use crate::args::COMMANDS;
-use std::fmt::Write;
+use std::{borrow::Cow, fmt::Write};
 use unicode_segmentation::UnicodeSegmentation;
 
 const WELCOME: &str = include_str!("../../../../jstack/mascot/term/sitting.ans");
+/// A busy pane's spinner. Its still frame, under reduced motion or in a replay, is the ⠹ every figure shows.
+const SPINNER: [&str; 10] = ["⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "⠋", "⠙"];
 
 pub(super) fn matches(
     text: &str,
@@ -105,7 +107,8 @@ pub(super) fn chrome(
     state: &State,
     text: &str,
     cursor: usize,
-    progress: Option<&str>,
+    step: Option<&str>,
+    tick: usize,
 ) -> Layout {
     let managed = config.card.is_some();
     header(rows, columns, config, state);
@@ -122,8 +125,9 @@ pub(super) fn chrome(
     } else {
         ""
     };
+    // A cook keeps a third strip row on Narrow for its meter, so Chip stays put when usage appears.
     let footer_rows = if managed {
-        2
+        if columns < 60 { 3 } else { 2 }
     } else {
         height.saturating_sub(8).clamp(2, 3)
     };
@@ -221,9 +225,18 @@ pub(super) fn chrome(
     let status = row;
     let sprite_edge = columns - sprite::SPACE + 1;
     let available = columns - 2 - sprite::SPACE;
-    let lines = footer(config, state, available, footer_rows, progress);
+    let lines = footer(config, state, available, footer_rows, step, tick);
     for (i, line) in lines.into_iter().enumerate() {
-        rows[row] = format!("{BASE} {line}{RESET}");
+        // The meter row is quiet; the status and hint rows are in text ink, out to Chip's edge or the pane's.
+        let ink = if i == 1 {
+            BASE.into()
+        } else {
+            paint(TEXT, false, PAPER)
+        };
+        let end = if i < 2 { sprite_edge - 2 } else { columns - 1 };
+        rows[row] = format!("{ink} {line}{ink}");
+        spaces(&mut rows[row], end.saturating_sub(cells(&line)));
+        rows[row].push_str(RESET);
         if i < 2 {
             let _ = write!(
                 rows[row],
@@ -414,35 +427,43 @@ fn blocked(config: &Config, state: &State) -> bool {
             .is_some_and(|notice| notice.tone == Tone::Danger)
 }
 
-/// The strip's first segment in plain words.
-fn label(config: &Config, state: &State) -> &'static str {
+/// The strip's first segment in plain words. A working cook has no hint row, so it names its step here.
+fn label<'a>(config: &Config, state: &State, step: Option<&'a str>) -> &'a str {
     if blocked(config, state) {
-        "Blocked"
-    } else {
-        state.activity.marked().split_once(' ').unwrap().1
+        return "Blocked";
+    }
+    match step {
+        Some(step)
+            if config.card.is_some() && state.activity == Activity::Working && !step.is_empty() =>
+        {
+            step
+        }
+        _ => state.activity.marked().split_once(' ').unwrap().1,
     }
 }
 
 /// The strip's first segment as Play Pen reads it from the terminal title (R-PPUI-6): the status glyph and the label.
 /// A busy pane leads with a braille spinner frame. Ready has no glyph, so it has no title.
-pub(super) fn title(
+pub(super) fn title<'a>(
     config: &Config,
     state: &State,
     tick: usize,
-) -> Option<(&'static str, &'static str)> {
-    const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+    step: Option<&'a str>,
+) -> Option<(&'static str, &'a str)> {
     let glyph = if blocked(config, state) {
         "✗"
     } else {
         match state.activity {
             Activity::Ready => return None,
             // Signing in is busy, as the strip paints it; a person is needed only once the sign-in asks (NeedsYou).
-            Activity::Running | Activity::SigningIn | Activity::Working => SPINNER[tick % SPINNER.len()],
+            Activity::Running | Activity::SigningIn | Activity::Working => {
+                SPINNER[tick % SPINNER.len()]
+            }
             Activity::NeedsYou => "?",
             Activity::Done => "✓",
         }
     };
-    Some((glyph, label(config, state)))
+    Some((glyph, label(config, state, step)))
 }
 
 fn footer(
@@ -451,18 +472,27 @@ fn footer(
     columns: usize,
     rows: usize,
     progress: Option<&str>,
+    tick: usize,
 ) -> Vec<String> {
     let managed = config.card.is_some();
     let active = state.activity;
     let blocked = blocked(config, state);
-    let label = clip(label(config, state), columns);
+    let step = progress.map(one_line);
+    let label = label(config, state, step.as_deref());
+    let label = if managed && active == Activity::Working {
+        Cow::Owned(format!("{} {label}", SPINNER[tick % SPINNER.len()]))
+    } else {
+        Cow::Borrowed(label)
+    };
+    let label = clip(&label, columns);
     let label_width = width(label);
     let act = if blocked || active == Activity::NeedsYou {
         paint(ON_ACCENT, true, ROSE)
     } else {
         paint(if !active.busy() { MINT } else { LILAC }, true, PAPER)
     };
-    let mut lead = format!("{act}{label}{BASE}");
+    let ink = paint(TEXT, false, PAPER);
+    let mut lead = format!("{act}{label}{ink}");
     let meter = state.meter.as_ref();
     let tokens = meter
         .filter(|m| m.total_tokens > 0)
@@ -501,7 +531,7 @@ fn footer(
     }
     if let Some(right) = right {
         spaces(&mut lead, columns - used - width(right));
-        lead.push_str(right);
+        let _ = write!(lead, "{}{right}", fg(QUIET));
     }
 
     let mut lines = Vec::with_capacity(rows);
@@ -659,7 +689,7 @@ mod tests {
         assert!(rows[1].contains("Kitchen off"), "{}", rows[1]);
         assert!(rows[1].contains(" · pilot · ~/src/pilot"), "{}", rows[1]);
         assert!(!rows[1].contains("Kitchen on"), "{}", rows[1]);
-        let lead = &footer(&config, &state, 120, 2, None)[0];
+        let lead = &footer(&config, &state, 120, 2, None, 0)[0];
         assert!(
             lead.contains("Executive chef · 2 working · 1 parked"),
             "{lead}"

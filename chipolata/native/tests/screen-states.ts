@@ -68,7 +68,7 @@ export const stateScenes = [
     config: { access: "Scoped", card: "Index the refusal notes", kitchen: null, path: "~/handbook" },
     // The worker loads project rules before it sends the first model turn.
     blocks: [{ kind: "Tool", text: "", file: { action: "Loaded", path: "AGENTS.md", tail: " for this workspace", delta: null } }],
-    state: { activity: "Working" },
+    state: { activity: "Working", progress: "Loading AGENTS.md" },
     markers: ["Index the refusal notes", "Loaded AGENTS.md for this workspace"],
   },
   {

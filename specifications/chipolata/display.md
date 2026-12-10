@@ -461,7 +461,7 @@ sizes:
 ```requirements
 title: Scoped pane rules
 items:
-  - { id: R-DISP-28, when: "a scoped cook opens its pane", then: "the strip shows Scoped and there is no composer. Narrow reserves the meter row before the first model call so Chip stays in place when usage appears", status: planned, test: scoped_matches_tmux_capture }
+  - { id: R-DISP-28, when: "a scoped cook opens its pane", then: "the strip shows Scoped and there is no composer. Narrow reserves the meter row before the first model call so Chip stays in place when usage appears", test: scoped_matches_tmux_capture }
 ```
 
 </details>

@@ -2,6 +2,7 @@ use std::{
     env,
     ffi::OsString,
     os::unix::ffi::{OsStrExt, OsStringExt},
+    path::PathBuf,
     process::Command,
     time::{Duration, Instant},
 };
@@ -9,6 +10,7 @@ use std::{
 const CHECK: Duration = Duration::from_secs(3);
 
 pub(super) struct Tmux {
+    program: PathBuf,
     socket: OsString,
     pane: String,
     session: String,
@@ -26,13 +28,16 @@ enum Restore {
 impl Tmux {
     pub(super) fn detect() -> Option<Self> {
         let tmux = env::var_os("TMUX")?;
-        let socket = tmux.as_bytes().rsplitn(3, |byte| *byte == b',').nth(2)?;
+        let mut fields = tmux.as_bytes().rsplitn(3, |byte| *byte == b',').skip(1);
+        let server = std::str::from_utf8(fields.next()?).ok()?.parse().ok()?;
+        let socket = fields.next()?;
         let pane = env::var("TMUX_PANE").ok()?;
         let id = pane.strip_prefix('%')?;
         if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_digit()) {
             return None;
         }
         let mut tmux = Self {
+            program: program(server)?,
             socket: OsString::from_vec(socket.to_vec()),
             pane,
             session: String::new(),
@@ -55,7 +60,7 @@ impl Tmux {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new("tmux");
+        let mut command = Command::new(&self.program);
         command.arg("-S").arg(&self.socket);
         command
     }
@@ -183,6 +188,15 @@ impl Tmux {
         };
         let _ = command.output();
     }
+}
+
+/// The tmux the pane's server runs, found from the server's process ID in TMUX. A cook's PATH has no tmux, and one on
+/// PATH could be another version that cannot talk to this server.
+fn program(server: libc::pid_t) -> Option<PathBuf> {
+    let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let length = unsafe { libc::proc_pidpath(server, path.as_mut_ptr().cast(), path.len() as u32) };
+    path.truncate(usize::try_from(length).ok().filter(|&length| length > 0)?);
+    Some(OsString::from_vec(path).into())
 }
 
 impl Drop for Tmux {

@@ -157,7 +157,10 @@ impl FileAction {
     }
     /// Rows whose badge and target are lilac rather than grey.
     fn lilac(self) -> bool {
-        matches!(self, Self::Read | Self::Planned | Self::Recorded | Self::Ran)
+        matches!(
+            self,
+            Self::Read | Self::Planned | Self::Recorded | Self::Ran
+        )
     }
     fn prefix(self) -> String {
         format!("{} ", self.name())
@@ -315,7 +318,7 @@ pub struct Screen {
     trail_tick: u128,
     frame: String,
     /// The status last written as the terminal title, so a frame writes it only when it changes.
-    title: Option<(&'static str, &'static str)>,
+    title: Option<(&'static str, String)>,
     sent: usize,
     credit: Option<Credit>,
 }
@@ -775,11 +778,7 @@ impl Screen {
                 self.trail_index = (self.trail_index + 1) % TRAIL.len();
             }
         }
-        let trail = if !self.small()
-            && self.config.card.is_none()
-            && self.state.activity == Activity::Working
-            && self.state.progress.is_none()
-        {
+        let trail = if !self.small() && self.state.activity == Activity::Working {
             self.trail_start.map(|start| {
                 let elapsed = now.saturating_duration_since(start).as_millis();
                 let tick = if self.reduce_motion {
@@ -796,9 +795,26 @@ impl Screen {
         } else {
             None
         };
-        if trail.is_some_and(|(tick, _)| tick != self.trail_tick) {
+        let tick = trail.map_or(0, |(tick, _)| tick);
+        if trail.is_some() && tick != self.trail_tick {
+            self.trail_tick = tick;
             self.dirty = true;
         }
+        // The moving line: the step when it is known, else the trail. Owned, as painting borrows the screen.
+        let step = match (&self.state.progress, trail) {
+            (Some(progress), _) => Some(one_line(progress).into_owned()),
+            (None, Some(_)) => Some(format!(
+                "{}{}",
+                TRAIL
+                    [(self.trail_index + (tick / 12 % TRAIL.len() as u128) as usize) % TRAIL.len()],
+                if self.reduce_motion {
+                    "..."
+                } else {
+                    [".", "..", "..."][(tick % 3) as usize]
+                }
+            )),
+            (None, None) => None,
+        };
         let reset = self.reset;
         let repaint = self.dirty || changed;
         if repaint {
@@ -828,22 +844,6 @@ impl Screen {
                     self.selection = None;
                     self.history_end = None;
                 }
-                let progress = self.state.progress.as_deref();
-                let default = if let Some((tick, _)) = trail {
-                    self.trail_tick = tick;
-                    format!(
-                        "{}{}",
-                        TRAIL[(self.trail_index + (tick / 12 % TRAIL.len() as u128) as usize)
-                            % TRAIL.len()],
-                        if self.reduce_motion {
-                            "..."
-                        } else {
-                            [".", "..", "..."][(tick % 3) as usize]
-                        }
-                    )
-                } else {
-                    String::new()
-                };
                 let scene = layout::chrome(
                     &mut self.desired,
                     columns,
@@ -851,7 +851,8 @@ impl Screen {
                     &self.state,
                     &self.composer.text,
                     self.composer.cursor,
-                    progress.or((!default.is_empty()).then_some(default.as_str())),
+                    step.as_deref(),
+                    tick as usize,
                 );
                 if before
                     .as_ref()
@@ -886,15 +887,19 @@ impl Screen {
                         .max(page.min(count))
                         .min(count);
                     let first = end.saturating_sub(page);
-                    let padding = page - (end - first);
+                    // The chat starts at the top, a row under the header while it has room.
+                    let padding = usize::from(end - first < page);
                     if self.selection.is_none() {
                         self.view.resize_with(page, String::new);
-                        for row in &mut self.view[..padding] {
-                            row.clear();
-                        }
                         let lines = self.transcript.rows();
-                        for (row, line) in self.view[padding..].iter_mut().zip(&lines[first..end]) {
-                            row.clone_from(line);
+                        for (i, row) in self.view.iter_mut().enumerate() {
+                            match i
+                                .checked_sub(padding)
+                                .and_then(|i| lines[first..end].get(i))
+                            {
+                                Some(line) => row.clone_from(line),
+                                None => row.clear(),
+                            }
                         }
                         if let Some(review) = &self.review {
                             if let Some(span) = self.transcript.span(review.block) {
@@ -975,11 +980,7 @@ impl Screen {
                 self.frame.push_str("\x1b[?2026l");
             }
         }
-        let title = layout::title(
-            &self.config,
-            &self.state,
-            trail.map_or(0, |(tick, _)| tick as usize),
-        );
+        let title = layout::title(&self.config, &self.state, tick as usize, step.as_deref());
         retitle(&mut self.frame, &mut self.title, title);
         self.flush()
     }
@@ -1103,13 +1104,17 @@ impl Drop for Screen {
 /// an empty title, which Play Pen reads as no status.
 fn retitle(
     frame: &mut String,
-    shown: &mut Option<(&'static str, &'static str)>,
-    title: Option<(&'static str, &'static str)>,
+    shown: &mut Option<(&'static str, String)>,
+    title: Option<(&'static str, &str)>,
 ) {
-    if *shown == title {
+    if shown
+        .as_ref()
+        .map(|(glyph, label)| (*glyph, label.as_str()))
+        == title
+    {
         return;
     }
-    *shown = title;
+    *shown = title.map(|(glyph, label)| (glyph, label.to_owned()));
     match title {
         Some((glyph, label)) => {
             let _ = write!(frame, "\x1b]2;{glyph} {label}\x07");
@@ -1223,7 +1228,7 @@ mod tests {
             kitchen: None,
         };
         let mut desired = vec![String::new(); 18];
-        let scene = layout::chrome(&mut desired, 80, &config, &State::default(), "", 0, None);
+        let scene = layout::chrome(&mut desired, 80, &config, &State::default(), "", 0, None, 0);
         desired[3] = format!(" a{RESET}b");
         let mut frame = String::new();
         paint_rows(
@@ -1267,33 +1272,49 @@ mod tests {
         for config in [&cook, &chef] {
             let mut frame = String::new();
             let mut shown = None;
-            let mut show = |activity, tick| {
+            let mut show = |activity, tick, step| {
                 frame.clear();
                 let state = State {
                     activity,
                     ..State::default()
                 };
-                retitle(&mut frame, &mut shown, layout::title(config, &state, tick));
+                retitle(
+                    &mut frame,
+                    &mut shown,
+                    layout::title(config, &state, tick, step),
+                );
                 frame.clone()
             };
-            assert_eq!(show(Activity::Working, 0), "\x1b]2;⠋ Working\x07");
+            assert_eq!(show(Activity::Working, 0, None), "\x1b]2;⠹ Working\x07");
             assert_eq!(
-                show(Activity::Working, 0),
+                show(Activity::Working, 0, None),
                 "",
                 "an unchanged status writes no title"
             );
-            assert_eq!(show(Activity::Working, 2), "\x1b]2;⠹ Working\x07");
+            assert_eq!(show(Activity::Working, 2, None), "\x1b]2;⠼ Working\x07");
             // Signing in is busy, not a call for the chef.
-            assert_eq!(show(Activity::SigningIn, 2), "\x1b]2;⠹ Signing in\x07");
-            assert_eq!(show(Activity::NeedsYou, 2), "\x1b]2;? Needs you\x07");
-            assert_eq!(show(Activity::Done, 2), "\x1b]2;✓ Done\x07");
-            assert_eq!(show(Activity::Ready, 2), "\x1b]2;\x07");
             assert_eq!(
-                show(Activity::Ready, 3),
+                show(Activity::SigningIn, 2, None),
+                "\x1b]2;⠼ Signing in\x07"
+            );
+            assert_eq!(show(Activity::NeedsYou, 2, None), "\x1b]2;? Needs you\x07");
+            assert_eq!(show(Activity::Done, 2, None), "\x1b]2;✓ Done\x07");
+            assert_eq!(show(Activity::Ready, 2, None), "\x1b]2;\x07");
+            assert_eq!(
+                show(Activity::Ready, 3, None),
                 "",
                 "an unchanged status writes no title"
             );
         }
+        // A working cook's strip leads with its step, so its title does too.
+        let working = State {
+            activity: Activity::Working,
+            ..State::default()
+        };
+        assert_eq!(
+            layout::title(&cook, &working, 0, Some("Loading AGENTS.md")),
+            Some(("⠹", "Loading AGENTS.md"))
+        );
         let blocked = State {
             activity: Activity::Done,
             notice: Some(Notice {
@@ -1305,6 +1326,9 @@ mod tests {
             }),
             ..State::default()
         };
-        assert_eq!(layout::title(&cook, &blocked, 0), Some(("✗", "Blocked")));
+        assert_eq!(
+            layout::title(&cook, &blocked, 0, Some("Loading AGENTS.md")),
+            Some(("✗", "Blocked"))
+        );
     }
 }

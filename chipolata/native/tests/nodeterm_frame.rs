@@ -28,7 +28,7 @@ fn nodeterm_frame_reserves_an_empty_mascot_slot() -> io::Result<()> {
     tmux.new_session("other")?;
     let _other_ghostty = tmux.attach("other", "xterm-ghostty")?;
     let _canvas = tmux.attach("proof", "xterm-256color")?;
-    tmux.start("proof:", true)?;
+    tmux.start("proof:", "TERM_PROGRAM=ghostty ")?;
     let frame = tmux.pane_output(first_paint)?;
     assert!(frame.contains("Working") && frame.contains('│'));
     assert!(!frame.contains("\x1b_G"), "Nodeterm emitted a Kitty image");
@@ -50,7 +50,7 @@ fn nodeterm_frame_reserves_an_empty_mascot_slot() -> io::Result<()> {
 fn attached_ghostty_gets_tmux_wrapped_chip_frames() -> io::Result<()> {
     let tmux = Tmux::new()?;
     let _canvas = tmux.attach("proof", "xterm-256color")?;
-    tmux.start("proof:", false)?;
+    tmux.start("proof:", "")?;
     tmux.pane_output(first_paint)?;
     let ghostty = tmux.attach("proof", "xterm-ghostty")?;
     let upload = "\x1b\x1b_Ga=T,f=32,o=z,s=256,v=144,i=";
@@ -90,13 +90,24 @@ fn attached_ghostty_gets_tmux_wrapped_chip_frames() -> io::Result<()> {
     Ok(())
 }
 
+/// jstack starts a cook with a PATH that has no tmux (`initChipolataEnv`). Chip still reaches the pane, through the
+/// tmux that serves it.
+#[test]
+fn a_cook_without_tmux_on_its_path_still_draws_chip() -> io::Result<()> {
+    let tmux = Tmux::new()?;
+    let _ghostty = tmux.attach("proof", "xterm-ghostty")?;
+    tmux.start("proof:", "PATH=/usr/bin:/bin ")?;
+    tmux.pane_output(|bytes| bytes.contains("\x1b\x1b_Ga=T,"))?;
+    Ok(())
+}
+
 #[test]
 fn cropped_ghostty_clears_chip_without_drawing_in_the_wrong_slot() -> io::Result<()> {
     let tmux = Tmux::new()?;
     let _ghostty = tmux.attach_ghostty_pty()?;
     tmux.run(&["resize-window", "-t", "proof", "-x", "80", "-y", "19"])?;
     tmux.wait_for_crop("0")?;
-    tmux.start("proof:", false)?;
+    tmux.start("proof:", "")?;
     let before = tmux.pane_output(first_paint)?;
     assert!(before.contains("\x1b\x1b_Ga=T,"));
     tmux.run(&["resize-window", "-t", "proof", "-x", "100", "-y", "30"])?;
@@ -150,7 +161,7 @@ fn ghostty_places_chip_in_a_split_below_the_top_status_line() -> io::Result<()> 
         "/bin/sh",
     ])?;
     tmux.wait_for_pane_size(right, (36, 15))?;
-    tmux.start(right, false)?;
+    tmux.start(right, "")?;
     let frame = tmux.pane_output(first_paint)?;
     // The slot is row 14, column 21 in the 36x15 pane at (5, 44), plus the top status row.
     let position = frame
@@ -175,7 +186,7 @@ fn quitting_restores_only_passthrough_this_process_changed() -> io::Result<()> {
                 before,
             ])?;
         }
-        tmux.start("proof:", false)?;
+        tmux.start("proof:", "")?;
         let frame = tmux.pane_output(first_paint)?;
         assert!(frame.contains("\x1b\x1b_Ga=T,"));
         let option = ["show-options", "-pqv", "-t", "proof:", "allow-passthrough"];
@@ -512,18 +523,14 @@ impl Tmux {
         Ok(())
     }
 
-    fn start(&self, target: &str, inherited_ghostty: bool) -> io::Result<()> {
+    /// Starts Chipolata in `target`, with `env` (shell assignments, each followed by a space) before it.
+    fn start(&self, target: &str, env: &str) -> io::Result<()> {
         fs::write(self.0.join("view"), VIEW)?;
         let bin = env!("CARGO_BIN_EXE_chipolata");
-        let term_program = if inherited_ghostty {
-            "TERM_PROGRAM=ghostty "
-        } else {
-            ""
-        };
         fs::write(self.0.join("pane"), [])?;
         self.run(&["pipe-pane", "-O", "-t", target, "cat >> pane"])?;
         let line = format!(
-            "{term_program}NODETERM_NODE_ID=proof '{}' --managed-idle < view; printf '\\036chipolata-exit=%s\\037' \"$?\"",
+            "{env}NODETERM_NODE_ID=proof '{}' --managed-idle < view; printf '\\036chipolata-exit=%s\\037' \"$?\"",
             bin.replace('\'', "'\\''")
         );
         self.run(&["send-keys", "-t", target, "-l", &line])?;
