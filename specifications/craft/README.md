@@ -83,6 +83,25 @@ So a kind of defect is caught once by a reviewer, and after that by the cook bef
 
 A cook's own check is not independent review. The [candidate review contract](../jstack/architecture.md#review-and-land) ties checks and landing to the exact candidate, so a changed candidate needs new evidence.
 
+## Ready to ==build==
+
+Anything the chef will look at, a screen, a page, a figure in a spec or a mockup, is built only once it is ready. These rules stop a miss he has already named from reaching him again.
+
+- `C-READY-1` Requirements come first. Before a cook starts, its brief lists every requirement for what the chef will see, in his words. Each requirement names the check that proves it.
+- `C-READY-2` An independent reviewer reads that list before the cook starts. They confirm each requirement can be tested, and that every standing rule below that applies is on the list.
+- `C-READY-3` Standing rules for what the chef sees:
+  - Real content only, true word for word. Each actor does only its real job.
+  - Nothing hidden: every action names its target.
+  - One form per kind of thing, at one height unless the content needs more.
+  - A status is a glyph and the step in plain words. A bare state word, such as "Working", never stands alone.
+  - A spec shows only the design, each thing once or grouped, for a reader who did not build it.
+  - Plain words: no tooling narration, no internal names.
+  - A terminal screen matches a real Ghostty capture in cell size, Chip's size and place, and colour.
+
+  A script checks each rule that a script can check, before anyone opens the work for the chef. A fresh reader scores the rest with the first-look questions.
+- `C-READY-4` Every correction the chef makes becomes one of the standing rules (C-READY-3) the same day, with its check, so the same miss cannot reach him twice.
+- `C-READY-5` One round is the target. Work the chef has sent back twice stops. Its requirements are rewritten and reviewed again before any more is built.
+
 ## Who ==decides==
 
 The chef decides the outcome and what agents may touch; agents choose how to build it. [Delegated authority](../chiperus/authority.md) sets out the details. Give each slice one cook and a result that can be checked, and start the next unblocked slice without waiting for routine approval. Report the evidence and anything still blocked, and never push or publish without the chef's approval.

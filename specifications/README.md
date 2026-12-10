@@ -38,6 +38,10 @@ Each part has a folder. Its `README.md` says what the part owns and links to eve
 
 Keep drawings and prototypes in the folder of the page that uses them. Link with relative Markdown links, such as `[station leases](jstack/architecture.md#station-leases)`. Link to existing commands, tests and guides instead of copying them.
 
+Use a `prototype` block for an HTML design at its real window sizes. Use a `terminal` block for a terminal pane. Give it a title and named `sizes`, each with `cols`, `rows` and `src`, the screen file beside the page. A screen file holds terminal text, colours, attributes and links. A pane with Chip also records her state and the bounds of her slot.
+
+Draw a proposed pane with the design kit. Capture a shipped pane from the real product in a private terminal. Once the chef approves a design, change its approved screen files only with the chef's approval. Each approved requirement names its lock test. The test runs the real product with the prototype's fixture at every named size and compares the cells and any recorded Chip state and slot. Keep the requirement `planned` until the product passes that lock.
+
 ## Front ==matter==
 
 Every page starts with these fields:

@@ -89,7 +89,7 @@ for s in .agents/skills/*/; do [ -e ".omp/skills/$(basename "$s")" ] || ln -s ".
 
 - `config.yml` publishes every session's to-do list to `.plans/todos/`. The spec lead's list is `coordinator.json`, which the display's Health tab reads.
 - `cook.yml` is for cooks only. It denies every dangerous command outright and turns off the `ask` tool, so a cook never waits on a question nobody is watching.
-- `extensions/house-rules.ts` blocks Python and Keychain reads in every session. `pass.ts` keeps a cook working until its check passes. `todos.ts` publishes to-do lists.
+- `extensions/house-rules.ts` blocks Python, Keychain reads, and the chef's key helper, owner-key, and its sealed files, in every session. It guards against accidents; the Secure Enclave is what keeps the key. `pass.ts` keeps a cook working until its check passes. `todos.ts` publishes to-do lists.
 - The skill links let omp find the skills in `.agents/skills/`.
 
 Check after: start `omp` in the repository and run `/skills`. It lists milestones, review-plan, review-work and unslop.
@@ -100,9 +100,8 @@ Check after: start `omp` in the repository and run `/skills`. It lists milestone
 2. Check Nodeterm's three kitchen agents with `node .agents/guides/nodeterm-agents.mts --check`. It prints each agent's ID and exits 1 when one is missing or differs. Then quit Nodeterm, run it without `--check`, and start Nodeterm again. It never edits a running Nodeterm, which keeps its own copy of the agents. It makes:
    - **jstack cook**: base agent opencode, launch command `'<home>/Library/Application Support/jstack/bin/jstack' launch cook`. Check that `kitchen.config`'s `[team] cook_agent` holds this Mac's ID for it, and fix it if not.
    - **omp cook**: base agent Grok, launch command `sh '<repo>/jstack/runtimes/omp/nodeterm-cook.sh'`. Grok's launch line is the one omp takes (`--model`, `--session-id`, `--resume`, the brief after `--`). The script drops the permission flag Nodeterm adds, which omp lacks, and names the slice after the station folder.
-   - **Chiperus**: base agent Codex, launch command `sh '<repo>/chipolata/chiperus-ghostty.sh'`. Start the node at the kitchen root. Chiperus runs in the node so her cooks open on the canvas. The launcher also opens Ghostty attached to the same session. Only Ghostty draws Chip, at full resolution. Closing that window leaves Chiperus running in Nodeterm.
-3. Check Ghostty 1.4.0 is installed with `sh chipolata/ghostty-install.sh`, which leaves a matching install alone.
-4. The canvas command line is `sh "$HOME/Library/Application Support/node-terminal/canvas-control/nodeterm.sh"`. Run it with `help` to list its verbs.
+   - **Chiperus**: no base agent or extra arguments, launch command `'<home>/.chipolata/bin/chipolata' --executive-chef`. [Install Chipolata](../../docs/chipolata/start.md#install-on-a-mac), then start the node at the kitchen root without an initial prompt. Chiperus and her cooks run on the Nodeterm canvas; Ghostty is not required.
+3. The canvas command line is `sh "$HOME/Library/Application Support/node-terminal/canvas-control/nodeterm.sh"`. Run it with `help` to list its verbs.
 
 Check after: `nodeterm.sh list` lists the open windows.
 

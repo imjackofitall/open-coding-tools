@@ -102,6 +102,8 @@ Parts 4 and 5 repeat for every slice, and part 6 for every milestone card, until
 
 Detective Chip's second job, a scheduled review of repeated faults, follows part 8's hand-offs too. Chiperus asks for it instead of an investigation.
 
+A card for anything the chef will look at reaches part 4 only once it is ready to build, as [Ready to build](../craft/README.md#ready-to-build) sets out. Its requirements are written in his words with their checks, reviewed by someone else, and checked against the standing rules before any cook starts. Chipwarden counts how often the chef sends work back, across every kitchen.
+
 ## Who owns each ==step==
 
 | Part | Owner | Detail |

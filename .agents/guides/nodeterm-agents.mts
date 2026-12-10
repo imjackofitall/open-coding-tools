@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-type Agent = { id: string; label: string; launchCmd: string; baseAgent: string; promptInjectionMode: string; [k: string]: unknown };
+type Agent = { id: string; label: string; launchCmd: string; baseAgent?: string; promptInjectionMode: string; [k: string]: unknown };
 type Want = Pick<Agent, "label" | "launchCmd" | "baseAgent">;
 
 const repo = path.resolve(import.meta.dirname, "../..");
@@ -16,7 +16,7 @@ const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 const wanted: Want[] = [
 	{ label: "jstack cook", baseAgent: "opencode", launchCmd: `${quote(path.join(os.homedir(), "Library/Application Support/jstack/bin/jstack"))} launch cook` },
 	{ label: "omp cook", baseAgent: "grok", launchCmd: `sh ${quote(path.join(repo, "jstack/runtimes/omp/nodeterm-cook.sh"))}` },
-	{ label: "Chiperus", baseAgent: "codex", launchCmd: `sh ${quote(path.join(repo, "chipolata/chiperus-ghostty.sh"))}` },
+	{ label: "Chiperus", baseAgent: undefined, launchCmd: `${quote(path.join(os.homedir(), ".chipolata/bin/chipolata"))} --executive-chef` },
 ];
 
 /** The agents after making each wanted one, and what changed. Pure: IDs for new agents come from `id`. */
@@ -28,7 +28,7 @@ export function reconcile(agents: readonly Agent[], want: readonly Want[], id: (
 		if (i < 0) {
 			next.push({ id: id(), ...w, promptInjectionMode: "argv" });
 			changes.push(`added ${w.label}`);
-		} else if (next[i].launchCmd.trim() !== w.launchCmd || next[i].baseAgent !== w.baseAgent) {
+		} else if (next[i].launchCmd.trim() !== w.launchCmd || next[i].baseAgent !== w.baseAgent || (w.baseAgent === undefined && next[i].args)) {
 			next[i] = { ...next[i], ...w, args: "" };
 			changes.push(`corrected ${w.label}`);
 		}

@@ -33,9 +33,8 @@ Check each step before you act. Skip what is already in place, fix only what is 
    GO=/path/to/go1.27.4/bin/go bash jstack/harness/go/install.sh
    bash jstack/harness/go/install-account.sh "$PWD/.scratch/jstack-bin/jstack" "$(command -v bun)"
    ```
-   Then install Ghostty and make Nodeterm's three kitchen agents ("jstack cook", "omp cook" and "Chiperus"). Chiperus runs in her Nodeterm node and opens an attached Ghostty window that draws Chip at full resolution. The agents script refuses while Nodeterm runs, because Nodeterm keeps its own copy of the agents: quit it first, then start it again after.
+   Then make Nodeterm's three kitchen agents ("jstack cook", "omp cook" and "Chiperus"). Chiperus runs directly in her Nodeterm node; she does not need Ghostty. The agents script refuses while Nodeterm runs, because Nodeterm keeps its own copy of the agents: quit it first, then start it again after.
    ```sh
-   sh chipolata/ghostty-install.sh
    node .agents/guides/nodeterm-agents.mts
    ```
 4. This checkout is its own kitchen. Its ID comes from this disk, so it never shares a binding with another machine. Make this Mac's own signing key and sign a fresh binding when a milestone needs one.
