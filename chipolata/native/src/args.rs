@@ -13,11 +13,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("/ls", "[PATH]", "List visible files and folders"),
     ("/search", "TEXT", "Find literal text with edit anchors"),
     ("/run", "COMMAND", "Run a confined command; ⌃C cancels it"),
-    (
-        "/job",
-        "TASK",
-        "Start an interactive task",
-    ),
+    ("/job", "TASK", "Start an interactive task"),
     ("/todo", "", "Show the latest task checklist"),
     (
         "/auth",

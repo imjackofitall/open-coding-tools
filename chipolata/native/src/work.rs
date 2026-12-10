@@ -9,7 +9,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, SyncSender},
+        mpsc::{self, Receiver, SyncSender, TrySendError},
     },
     thread::{self, JoinHandle},
     time::Instant,
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::{
     Result, args, chef,
     host::{self, Host},
-    managed::{Finished, Lease, Managed},
+    managed::{Finished, Lease, Managed, evidence::ChefNotice},
     poll,
     proposal::{Candidate, CheckOutput, Receipt, Review, ReviewStore},
     tools::{self, Grant, Reply, TurnTools},
@@ -73,10 +73,9 @@ pub enum Job {
     Stop {
         code: &'static str,
     },
-    /// Chiperus while its pane is open: count the cooks again.
+    /// Chiperus reads the kitchen and handles new events while its pane is open.
     Tick,
-    /// Chiperus, once its wake notice changed: read the kitchen's events on from the saved place.
-    Wake,
+    NoticesShown(Vec<String>),
 }
 pub enum Output {
     Ready(Option<Review>),
@@ -84,11 +83,11 @@ pub enum Output {
     Rules(Vec<Value>, Vec<FileCall>, Option<chef::Status>),
     /// The kitchen as jstack reported it on a tick, or why it could not.
     Status(std::result::Result<chef::Status, String>),
-    /// The events a wake read were handled, or why they could not be.
-    Woke(std::result::Result<(), String>),
     Tool(u64, Reply, bool),
     Text(Message, String),
     Chunk(Message, String),
+    ChefNotices(Vec<ChefNotice>),
+    NoticesShown,
     Review(Review),
     Receipt(Receipt),
     Finished(Finished),
@@ -129,14 +128,19 @@ impl Worker {
                 };
                 match Workspace::open(open, &cancelled) {
                     Ok((mut state, review)) => {
-                        if !emit(Ok(Output::Ready(review))) {
+                        let notices = |state: &mut Workspace,
+                                       emit: &mut dyn FnMut(Result<Output>) -> bool| {
+                            let notices = state.chef.as_mut().map(chef::Session::take_notices).unwrap_or_default();
+                            notices.is_empty() || emit(Ok(Output::ChefNotices(notices)))
+                        };
+                        if !emit(Ok(Output::Ready(review))) || !notices(&mut state, &mut emit) {
                             return;
                         }
                         while let Ok(job) = requests.recv() {
                             let result = state.run(job, &cancelled, &mut |kind, text| {
                                 emit(Ok(Output::Chunk(kind, text)));
                             });
-                            if !emit(result) {
+                            if !notices(&mut state, &mut emit) || !emit(result) {
                                 break;
                             }
                         }
@@ -160,6 +164,17 @@ impl Worker {
             .ok_or("Workspace is closed")?
             .try_send(job)
             .map_err(|_| "Workspace is still handling another operation".into())
+    }
+    pub fn notices_shown(&self, keys: &mut Vec<String>) -> Result<()> {
+        let send = self.send.as_ref().ok_or("Workspace is closed")?;
+        match send.try_send(Job::NoticesShown(std::mem::take(keys))) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(Job::NoticesShown(unsent))) => {
+                *keys = unsent;
+                Ok(())
+            }
+            Err(_) => Err("Workspace is closed".into()),
+        }
     }
     pub fn fd(&self) -> RawFd {
         self.awake.as_raw_fd()
@@ -479,18 +494,16 @@ impl Workspace {
                 self.chef
                     .as_mut()
                     .ok_or("Only an executive chef ticks")?
-                    .wake(false)
+                    .wake()
                     .map_err(|e| e.to_string()),
             )),
-            // A changed wake notice is a wake that always reads the log: from level 2 it ends with the line check.
-            Job::Wake => Ok(Output::Woke(
+            Job::NoticesShown(keys) => {
                 self.chef
                     .as_mut()
-                    .ok_or("Only an executive chef wakes")?
-                    .wake(true)
-                    .map(|_| ())
-                    .map_err(|e| e.to_string()),
-            )),
+                    .ok_or("Only an executive chef shows host notices")?
+                    .notices_shown(&keys)?;
+                Ok(Output::NoticesShown)
+            }
         }
     }
     fn tool_call(
@@ -504,10 +517,10 @@ impl Workspace {
             return Err("Turn cancelled; completed edits were not undone".into());
         }
         let host = self.host.as_mut().ok_or("Workspace unavailable")?;
-        if let Some(chef) = &mut self.chef {
-            if chef::Session::owns(name) {
-                return chef.call(name, arguments, cancelled);
-            }
+        if let Some(chef) = &mut self.chef
+            && let Some(reply) = chef.call(name, &arguments, cancelled)?
+        {
+            return Ok(reply);
         }
         if let Some(review) = &mut self.reviewing {
             if name == "verdict" {

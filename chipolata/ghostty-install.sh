@@ -1,6 +1,5 @@
 #!/bin/sh
-# Installs Ghostty, pinned and checked, where Chiperus runs (chipolata/chiperus-ghostty.sh). A matching install is left
-# as it is.
+# Installs the pinned Ghostty version for an optional attached display; leaves a matching install alone.
 set -eu
 version=1.4.0
 sha256=3a02075dbd24318d778426af41dee5507d53ecc4578ede96912ec9ce6d18d3e8

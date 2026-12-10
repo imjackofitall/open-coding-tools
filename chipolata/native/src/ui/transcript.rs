@@ -1,3 +1,4 @@
+use super::markdown;
 use super::style::*;
 use super::{FileCall, Message, Queue};
 use serde::{Deserialize, Serialize};
@@ -198,15 +199,20 @@ fn file_label(file: &FileCall) -> String {
     let action = file.action;
     let update = action.update();
     let path = one_line(&file.path);
-    let split = path.trim_end_matches('/').rfind('/').map_or(0, |n| n + 1);
+    // A command is one target: only a path dims its folders.
+    let split = if action == super::FileAction::Ran {
+        0
+    } else {
+        path.trim_end_matches('/').rfind('/').map_or(0, |n| n + 1)
+    };
     let colour = if update {
         MINT
-    } else if action == super::FileAction::Read {
+    } else if action.lilac() {
         LILAC
     } else {
         QUIET
     };
-    let name = if update || action == super::FileAction::Read {
+    let name = if update || action.lilac() {
         colour
     } else {
         TEXT
@@ -259,14 +265,13 @@ fn layout_block(rows: &mut Vec<String>, columns: usize, block: &Block, previous:
     let text = clean(block.text.trim_end_matches('\n'));
     if matches!(
         kind,
-        Message::Prompt
-            | Message::Question
-            | Message::Rule
-            | Message::Lint
-            | Message::Check
-            | Message::Refusal
+        Message::Question | Message::Rule | Message::Lint | Message::Check | Message::Refusal
     ) {
         bubble(rows, columns, kind, &text, None);
+        return;
+    }
+    if block.file.is_none() && matches!(kind, Message::Prompt | Message::Chef | Message::Reply) {
+        message(rows, columns, kind, &text);
         return;
     }
     if let Some(title) = kind.title() {
@@ -276,7 +281,6 @@ fn layout_block(rows: &mut Vec<String>, columns: usize, block: &Block, previous:
         file_label(file)
     } else {
         match kind {
-            Message::Reply | Message::Chef => markdown(&text),
             Message::Tool => format!("{}· {text}{RESET}", fg(QUIET)),
             Message::Diff | Message::Review => text
                 .split('\n')
@@ -334,6 +338,50 @@ pub(super) fn queued(queue: &Queue, columns: usize, max: usize) -> Vec<String> {
     rows
 }
 
+/// A message drawn from Markdown: the chef's blue bubble on the right, Chiperus's grey bubble on the left, or a
+/// Chipolata reply straight on the chat.
+fn message(rows: &mut Vec<String>, columns: usize, kind: Message, text: &str) {
+    let (palette, room) = match kind {
+        Message::Prompt => (markdown::YOURS, (columns * 72 / 100).saturating_sub(2)),
+        Message::Chef if columns < 60 => (markdown::HERS, columns.saturating_sub(4)),
+        Message::Chef => (markdown::HERS, (columns * 72 / 100).saturating_sub(2)),
+        _ => (markdown::PLAIN, columns.saturating_sub(3)),
+    };
+    let title = kind.title().unwrap();
+    let lines = markdown::render(text, room, palette);
+    let fill = markdown::fill(palette);
+    if kind != Message::Prompt {
+        rows.push(format!(" {}\x1b[1m{title}{RESET}", fg(TEXT)));
+    }
+    if kind == Message::Reply {
+        rows.extend(
+            lines
+                .into_iter()
+                .map(|(line, _)| format!(" {fill}{line}{RESET}")),
+        );
+        return;
+    }
+    let widest = lines.iter().map(|&(_, cells)| cells).max().unwrap_or(0);
+    let (inner, left) = if kind == Message::Prompt {
+        let inner = widest.max(width(title));
+        (inner, columns.saturating_sub(inner + 5))
+    } else if columns < 60 {
+        (room, 1)
+    } else {
+        (widest, 1)
+    };
+    let left = " ".repeat(left);
+    if kind == Message::Prompt {
+        rows.push(format!("{left} {}\x1b[1m{title}{RESET}", fg(SKY)));
+    }
+    for (line, cells) in lines {
+        let mut row = format!("{left}{fill} {line}");
+        spaces(&mut row, inner.saturating_sub(cells) + 1);
+        row.push_str(RESET);
+        rows.push(row);
+    }
+}
+
 fn bubble(
     rows: &mut Vec<String>,
     columns: usize,
@@ -347,22 +395,16 @@ fn bubble(
     });
     let colour = if let Some((_, _, error)) = queued {
         if error { ROSE } else { LILAC }
-    } else if prompt {
-        SKY
     } else if kind == Message::Question {
         LILAC
     } else {
         ROSE
     };
-    let fill = if prompt && queued.is_none() {
-        format!("{}{}", fg(ON_ACCENT), bg(SKY))
-    } else {
-        format!(
-            "{}{}",
-            fg(TEXT),
-            bg(if queued.is_some() { PAPER } else { RAISED })
-        )
-    };
+    let fill = format!(
+        "{}{}",
+        fg(TEXT),
+        bg(if queued.is_some() { PAPER } else { RAISED })
+    );
     let room = if kind == Message::Refusal {
         columns - 5
     } else {
@@ -482,472 +524,456 @@ fn bubble(
     }
 }
 
-fn inline(out: &mut String, text: &str) {
-    let mut rest = text;
-    while let Some(at) = rest.find(['`', '*', '_', '[', '\\']) {
-        out.push_str(&rest[..at]);
-        rest = &rest[at..];
-        if let Some(escaped) = rest
-            .strip_prefix('\\')
-            .and_then(|s| s.chars().next())
-            .filter(|c| c.is_ascii_punctuation())
-        {
-            out.push(escaped);
-            rest = &rest[1 + escaped.len_utf8()..];
-            continue;
-        }
-        if let Some((label, href)) = rest
-            .strip_prefix('[')
-            .and_then(|s| s.split_once("]("))
-            .and_then(|(label, after)| after.split_once(')').map(|(href, _)| (label, href)))
-        {
-            let _ = write!(out, "{}{label}", fg(SKY));
-            if label != href {
-                let _ = write!(out, " ({href})");
-            }
-            out.push_str(RESET);
-            rest = &rest[label.len() + href.len() + 4..];
-            continue;
-        }
-        let delimiter = if rest.starts_with("**") {
-            "**"
-        } else if rest.starts_with("__") {
-            "__"
-        } else {
-            &rest[..1]
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tools::file_call;
+    use crate::ui::FileAction;
+
+    /// Reads, commands and trail entries are one kind of row: one block, no blank rows, a bold lilac verb and no
+    /// closing full stop.
+    #[test]
+    fn every_chiperus_action_is_a_badged_row_in_one_block() {
+        let row = |action, path: &str, tail: &str| FileCall {
+            action,
+            path: path.into(),
+            tail: tail.into(),
+            delta: None,
         };
-        if matches!(delimiter.as_bytes()[0], b'`' | b'*' | b'_') {
-            if let Some((value, tail)) = rest[delimiter.len()..]
-                .split_once(delimiter)
-                .filter(|(value, _)| !value.is_empty() && !value.starts_with(char::is_whitespace))
-            {
-                let (start, end) = match delimiter {
-                    "`" => (fg(PINK), "\x1b[39m"),
-                    "**" | "__" => ("\x1b[1m".into(), "\x1b[22m"),
-                    _ => ("\x1b[3m".into(), "\x1b[23m"),
-                };
-                let _ = write!(out, "{start}{value}{end}");
-                rest = tail;
-                continue;
-            }
+        let mut transcript = Transcript::default();
+        for file in [
+            file_call(FileAction::Read, "notes/handbook.md", None),
+            row(FileAction::Ran, "git log -1 notes/handbook.md", " · exit 0"),
+            row(
+                FileAction::Planned,
+                "",
+                "a pointer to the guide so cooks can find it",
+            ),
+            row(
+                FileAction::Recorded,
+                "notes/handbook.md",
+                " so cooks can find it",
+            ),
+        ] {
+            transcript.append(Message::Tool, "", Some(file));
         }
-        out.push_str(&rest[..1]);
-        rest = &rest[1..];
+        let raw = transcript.layout(80);
+        for (row, verb) in raw.iter().zip(["Read", "Ran", "Planned", "Recorded"]) {
+            let badge = format!(" \x1b[1m{} {verb} ", fg(LILAC));
+            assert!(
+                row.starts_with(&badge),
+                "{verb} is not a bold lilac badge: {row:?}"
+            );
+        }
+        let rows: Vec<_> = raw
+            .iter()
+            .map(|r| printable(r).trim_end().to_owned())
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "  Read notes/handbook.md",
+                "  Ran git log -1 notes/handbook.md · exit 0",
+                "  Planned a pointer to the guide so cooks can find it",
+                "  Recorded notes/handbook.md so cooks can find it",
+            ]
+        );
     }
-    out.push_str(rest);
-}
 
-fn table_separator(text: &str) -> bool {
-    let text = text.trim().trim_matches('|');
-    text.contains('-')
-        && text.split('|').all(|col| {
-            let col = col.trim().trim_matches(':');
-            col.len() >= 3 && col.bytes().all(|c| c == b'-')
-        })
-}
+    #[derive(Clone, Debug, PartialEq)]
+    struct Cell {
+        text: String,
+        ink: String,
+        paper: String,
+        bold: bool,
+        italic: bool,
+        underline: bool,
+        link: String,
+    }
 
-fn markdown(text: &str) -> String {
-    let mut out = String::new();
-    let mut lines = text.split('\n').peekable();
-    let mut list = false;
-    while let Some(line) = lines.next() {
-        let trimmed = line.trim_start();
-        let fence = if trimmed.starts_with("```") {
-            Some('`')
-        } else if trimmed.starts_with("~~~") {
-            Some('~')
-        } else {
-            None
+    /// Reads terminal output into rows of cells, `columns` wide. A reset returns to the chat well, as the pane
+    /// paints it.
+    fn screen(source: &str, columns: usize) -> Vec<Vec<Cell>> {
+        use unicode_segmentation::UnicodeSegmentation;
+        let well = Cell {
+            text: " ".into(),
+            ink: QUIET.into(),
+            paper: CANVAS.into(),
+            bold: false,
+            italic: false,
+            underline: false,
+            link: String::new(),
         };
-        if let Some(fence) = fence {
-            let limit = trimmed.chars().take_while(|&c| c == fence).count();
-            let lang = trimmed[limit..].split_whitespace().next().unwrap_or("");
-            let pink = fg(PINK);
-            let code = fg(CODE_INK);
-            let paper = bg(CODE_PAPER);
-            let _ = writeln!(
-                out,
-                "{pink}┌─{}{lang}{RESET}",
-                if lang.is_empty() { "" } else { " " }
-            );
-            let mut quote = "";
-            for line in lines.by_ref() {
-                let tail = line.trim();
-                if tail.len() >= limit && tail.chars().all(|c| c == fence) {
-                    break;
-                }
-                let _ = write!(out, "{pink}│{RESET}{paper}{code} ");
-                syntax(&mut out, line, lang, &mut quote);
-                let _ = writeln!(out, "{RESET}");
-            }
-            out.push('\n');
-            continue;
-        }
-        let marks = trimmed.bytes().take_while(|&b| b == b'#').count();
-        if (1..=6).contains(&marks) && trimmed[marks..].starts_with(' ') {
-            let _ = write!(out, "\x1b[1m{}", fg(TEXT));
-            inline(
-                &mut out,
-                trimmed[marks..].trim().trim_end_matches('#').trim_end(),
-            );
-            let _ = write!(out, "{RESET}\n\n");
-            continue;
-        }
-        if lines.peek().is_some_and(|s| {
-            let s = s.trim();
-            s.len() >= 3 && (s.bytes().all(|b| b == b'=') || s.bytes().all(|b| b == b'-'))
-        }) && !trimmed.is_empty()
-        {
-            lines.next();
-            let _ = write!(out, "\x1b[1m{}", fg(TEXT));
-            inline(&mut out, trimmed);
-            let _ = write!(out, "{RESET}\n\n");
-            continue;
-        }
-        if line.contains('|') && lines.peek().is_some_and(|line| table_separator(line)) {
-            lines.next();
-            let mut row = Some(line);
-            let mut header = true;
-            while let Some(line) = row {
-                for cell in line.trim().trim_matches('|').split('|') {
-                    if header {
-                        out.push_str("\x1b[1m");
+        let mut pen = well.clone();
+        let mut rows = Vec::new();
+        for line in source.split('\n') {
+            let mut row = Vec::new();
+            let mut rest = line;
+            while !rest.is_empty() {
+                if let Some(code) = rest.strip_prefix("\x1b[") {
+                    let end = code.find(|c: char| c.is_ascii_alphabetic()).unwrap();
+                    assert_eq!(&code[end..=end], "m", "unexpected escape in {line:?}");
+                    let mut fields = code[..end].split(';');
+                    while let Some(field) = fields.next() {
+                        match field {
+                            "" | "0" => {
+                                pen = Cell {
+                                    link: pen.link,
+                                    ..well.clone()
+                                }
+                            }
+                            "1" | "22" => pen.bold = field == "1",
+                            "3" | "23" => pen.italic = field == "3",
+                            "4" | "24" => pen.underline = field == "4",
+                            "39" => pen.ink = well.ink.clone(),
+                            "49" => pen.paper = well.paper.clone(),
+                            "38" | "48" => {
+                                assert_eq!(fields.next(), Some("2"));
+                                let rgb: Vec<_> = fields.by_ref().take(3).collect();
+                                *if field == "38" {
+                                    &mut pen.ink
+                                } else {
+                                    &mut pen.paper
+                                } = rgb.join(";");
+                            }
+                            _ => panic!("unexpected SGR {field} in {line:?}"),
+                        }
                     }
-                    inline(&mut out, cell.trim());
-                    if header {
-                        out.push_str("\x1b[22m");
+                    rest = &code[end + 1..];
+                } else if let Some(osc) = rest.strip_prefix("\x1b]") {
+                    let end = osc.find(['\x07', '\x1b']).unwrap();
+                    if let Some(link) = osc[..end].strip_prefix("8;") {
+                        pen.link = link.split_once(';').unwrap().1.into();
                     }
-                    out.push_str("  │  ");
-                }
-                out.push('\n');
-                header = false;
-                row = lines.next_if(|line| line.contains('|'));
-            }
-            continue;
-        }
-        if let Some(line) = trimmed.strip_prefix('>') {
-            let _ = write!(out, "{}│ ", fg(QUIET));
-            inline(&mut out, line.strip_prefix(' ').unwrap_or(line));
-            let _ = writeln!(out, "{RESET}");
-            if !lines
-                .peek()
-                .is_some_and(|line| line.trim_start().starts_with('>'))
-            {
-                out.push('\n');
-            }
-            continue;
-        }
-        let marker = trimmed.bytes().take_while(u8::is_ascii_digit).count();
-        let ordered = marker != 0 && trimmed[marker..].starts_with(". ");
-        let bullet = ["- ", "* ", "+ "].iter().any(|s| trimmed.starts_with(s));
-        if ordered || bullet {
-            spaces(&mut out, (line.len() - trimmed.len()) / 2 * 2);
-            if ordered {
-                out.push_str(&trimmed[..marker + 2]);
-            } else {
-                out.push_str("• ");
-            }
-            inline(&mut out, &trimmed[if ordered { marker + 2 } else { 2 }..]);
-            out.push('\n');
-            list = true;
-            continue;
-        }
-        if list {
-            out.push('\n');
-            list = false;
-            if trimmed.is_empty() {
-                continue;
-            }
-        }
-        if let Some(status) = line.strip_prefix("Verification: ") {
-            if let Some(ink) = match status.trim_end_matches('.') {
-                "passed" => Some(MINT),
-                "failed" => Some(ROSE),
-                "not run" => Some(QUIET),
-                _ => None,
-            } {
-                let _ = writeln!(
-                    out,
-                    "{}\x1b[1mVerification: {}{status}{RESET}",
-                    fg(TEXT),
-                    fg(ink)
-                );
-                continue;
-            }
-        }
-        inline(&mut out, line);
-        out.push('\n');
-    }
-    out
-}
-
-fn token(out: &mut String, text: &str, ink: &str) {
-    let _ = write!(out, "\x1b[38;2;{ink}m{text}\x1b[38;2;{CODE_INK}m");
-}
-
-fn string_end(text: &str, quote: &str) -> Option<usize> {
-    let mut pos = 0;
-    while pos < text.len() {
-        if text[pos..].starts_with(quote) {
-            return Some(pos + quote.len());
-        }
-        if text.as_bytes()[pos] == b'\\' {
-            pos += 1;
-            if pos == text.len() {
-                break;
-            }
-        }
-        pos += text[pos..].chars().next().unwrap().len_utf8();
-    }
-    None
-}
-
-fn syntax(out: &mut String, line: &str, language: &str, quote: &mut &'static str) {
-    let lang = language.to_ascii_lowercase();
-    let python = matches!(lang.as_str(), "python" | "python3" | "py");
-    let shell = matches!(lang.as_str(), "bash" | "sh" | "shell");
-    let web = matches!(lang.as_str(), "html" | "xml" | "svg");
-    let js = matches!(
-        lang.as_str(),
-        "js" | "jsx" | "ts" | "tsx" | "javascript" | "typescript" | "json" | "css"
-    );
-    if !python && !shell && !web && !js {
-        if lang == "diff" {
-            out.push_str(&diff(line, false));
-        } else {
-            out.push_str(line);
-        }
-        return;
-    }
-    let mut rest = line;
-    let mut declaration = false;
-    let mut tag = false;
-    while !rest.is_empty() {
-        if !quote.is_empty() {
-            if let Some(end) = string_end(rest, quote) {
-                token(out, &rest[..end], STRING);
-                rest = &rest[end..];
-                *quote = "";
-            } else {
-                token(out, rest, STRING);
-                break;
-            }
-            continue;
-        }
-        let c = rest.chars().next().unwrap();
-        let boundary = rest.len() == line.len()
-            || line[..line.len() - rest.len()]
-                .ends_with(|c: char| c.is_whitespace() || ";|&()<>".contains(c));
-        if c == '#' && (python || shell && boundary) {
-            token(out, rest, COMMENT);
-            break;
-        }
-        if shell && c == '$' {
-            let size = if rest.starts_with("${") {
-                rest.find('}').map_or(1, |i| i + 1)
-            } else {
-                let word = rest[1..]
-                    .bytes()
-                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                    .count();
-                if word == 0
-                    && rest
-                        .as_bytes()
-                        .get(1)
-                        .is_some_and(|b| b"@*#?$!-".contains(b))
-                {
-                    2
+                    rest = &osc[end + if osc[end..].starts_with('\x07') { 1 } else { 2 }..];
                 } else {
-                    word + 1
+                    let grapheme = rest.graphemes(true).next().unwrap();
+                    row.push(Cell {
+                        text: grapheme.into(),
+                        ..pen.clone()
+                    });
+                    rest = &rest[grapheme.len()..];
                 }
-            };
-            token(out, &rest[..size], PINK);
-            rest = &rest[size..];
-            continue;
-        }
-        if web
-            && (c == '<'
-                && rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || "/!".contains(c)))
-        {
-            let size = if rest[1..].starts_with(['/', '!']) {
-                2
-            } else {
-                1
-            };
-            token(out, &rest[..size], BRACKET);
-            rest = &rest[size..];
-            tag = true;
-            declaration = true;
-            continue;
-        }
-        if web && tag && (c == '>' || rest.starts_with("/>")) {
-            let size = if c == '>' { 1 } else { 2 };
-            token(out, &rest[..size], BRACKET);
-            rest = &rest[size..];
-            tag = false;
-            continue;
-        }
-        let prefix = if python && "brfuBRFU".contains(c) {
-            let count = rest.bytes().take_while(|b| b"brfuBRFU".contains(b)).count();
-            if count <= 2 && rest[count..].starts_with(['\'', '"']) {
-                count
-            } else {
-                0
             }
-        } else {
-            0
-        };
-        if (!web || tag) && (rest[prefix..].starts_with(['\'', '"']) || js && c == '`') {
-            let opening = &rest[prefix..];
-            let delim = if python && opening.starts_with("\"\"\"") {
-                "\"\"\""
-            } else if python && opening.starts_with("'''") {
-                "'''"
-            } else {
-                match opening.as_bytes()[0] {
-                    b'"' => "\"",
-                    b'\'' => "'",
-                    _ => "`",
+            row.resize(
+                columns,
+                Cell {
+                    text: " ".into(),
+                    ..pen.clone()
+                },
+            );
+            rows.push(row);
+        }
+        rows
+    }
+
+    fn text(row: &[Cell]) -> String {
+        row.iter().map(|cell| cell.text.as_str()).collect()
+    }
+
+    /// Draws `reply` as Chiperus's and compares it, cell for cell and colours included, with the reply in an
+    /// approved prototype.
+    fn assert_reply_matches(reply: &str, prototype: &str, columns: usize) {
+        let expected = screen(prototype, columns);
+        let top = expected
+            .iter()
+            .position(|row| text(row).trim() == "Chiperus")
+            .expect("the prototype shows Chiperus's reply");
+        let mut transcript = Transcript::default();
+        transcript.append(Message::Chef, reply, None);
+        let rows = transcript.layout(columns);
+        // Every block ends with a blank row; the prototype puts the composer's rule there instead.
+        let (spacer, rows) = rows.split_last().unwrap();
+        assert!(spacer.is_empty());
+        assert!(
+            text(&expected[top + rows.len()]).starts_with("─"),
+            "{columns} columns: the reply should end where the prototype's does"
+        );
+        for (n, row) in rows.iter().enumerate() {
+            let actual = &screen(row, columns)[0];
+            let want = &expected[top + n];
+            if let Some(column) = (0..columns).find(|&c| actual[c] != want[c]) {
+                panic!(
+                    "{columns} columns, reply row {n}, column {}:\n  expected {:?}\n  actual   {:?}\n  expected |{}|\n  actual   |{}|",
+                    column + 1,
+                    want[column],
+                    actual[column],
+                    text(want),
+                    text(actual)
+                );
+            }
+        }
+    }
+
+    /// R-DISP-8, R-DISP-9 and R-DISP-10: the figure's reply, drawn at both sizes, matches the approved prototypes
+    /// cell for cell, colours included.
+    #[test]
+    fn every_markdown_form_matches_approved_prototype() {
+        let reply = include_str!("../../../../specifications/chipolata/prototypes/replies.txt");
+        let wide =
+            include_str!("../../../../specifications/chipolata/prototypes/markdown-wide.ansi");
+        let narrow =
+            include_str!("../../../../specifications/chipolata/prototypes/markdown-narrow.ansi");
+        assert_reply_matches(reply, wide, 100);
+        assert_reply_matches(reply, narrow, 56);
+    }
+
+    /// Blank rows follow the reply's blank lines: in the opening figure a heading sits directly on its paragraph.
+    /// Its `text` code block is shown as written, in the panel's plain ink.
+    #[test]
+    fn the_opening_reply_matches_approved_prototype() {
+        let reply =
+            include_str!("../../../../specifications/chipolata/prototypes/opening-reply.txt");
+        let wide =
+            include_str!("../../../../specifications/chipolata/prototypes/opening-wide.ansi");
+        let narrow =
+            include_str!("../../../../specifications/chipolata/prototypes/opening-narrow.ansi");
+        assert_reply_matches(reply, wide, 100);
+        assert_reply_matches(reply, narrow, 56);
+    }
+
+    fn printed(blocks: &[(Message, &str)], columns: usize) -> Vec<String> {
+        let mut transcript = Transcript::default();
+        for &(kind, text) in blocks {
+            transcript.append(kind, text, None);
+        }
+        transcript
+            .layout(columns)
+            .iter()
+            .map(|row| printable(row).trim_end().to_owned())
+            .collect()
+    }
+
+    fn shown(rows: &[String], line: &str) -> usize {
+        rows.iter().filter(|row| row.contains(line)).count()
+    }
+
+    /// B1: a list marker after a Unicode space is still a list, and the pane stays up.
+    #[test]
+    fn a_list_marker_after_a_unicode_space_draws_as_a_list() {
+        for kind in [Message::Chef, Message::Prompt, Message::Reply] {
+            for (source, drawn) in [
+                ("\u{3000}- 項目", "• 項目"),
+                ("\u{a0}1. item", "1. item"),
+                ("- a\n\u{3000}- b", "• b"),
+            ] {
+                let rows = printed(&[(kind, source)], 100);
+                assert_eq!(shown(&rows, drawn), 1, "{source:?}:\n{}", rows.join("\n"));
+            }
+        }
+    }
+
+    /// M1: nesting deeper than the pane can show still draws its text instead of exhausting the stack.
+    #[test]
+    fn deeply_nested_quotes_and_lists_still_draw_their_text() {
+        for source in [
+            format!("{} deep", ">".repeat(20_000)),
+            format!("{}deep", "- ".repeat(10_000)),
+        ] {
+            let rows = printed(&[(Message::Chef, &source)], 100);
+            assert_eq!(shown(&rows, "deep"), 1, "{}", &source[..20]);
+        }
+    }
+
+    /// M2: autowrap is off, so a row wider than the pane loses its end. Wide tables, deep code indents and deep
+    /// lists stay inside the pane.
+    #[test]
+    fn every_row_fits_the_pane() {
+        let table = format!(
+            "{}|\n{}|\n{}|\n",
+            "| head ".repeat(16),
+            "|---".repeat(16),
+            "| cell ".repeat(16)
+        );
+        let code = format!("```\n{}x = 1\n```\n", " ".repeat(60));
+        let lists: String = (0..15)
+            .map(|n| format!("{}- level {n}\n", "  ".repeat(n)))
+            .collect();
+        for columns in [56, 33] {
+            for source in [&table, &code, &lists] {
+                for kind in [Message::Chef, Message::Prompt, Message::Reply] {
+                    let mut transcript = Transcript::default();
+                    transcript.append(kind, source, None);
+                    for row in transcript.layout(columns) {
+                        assert!(
+                            cells(row) <= columns,
+                            "{columns} columns: {:?}",
+                            printable(row)
+                        );
+                    }
                 }
-            };
-            let start = prefix + delim.len();
-            let end = string_end(&rest[start..], delim);
-            let size = end.map_or(rest.len(), |end| start + end);
-            token(out, &rest[..size], STRING);
-            rest = &rest[size..];
-            if end.is_none() && (shell || delim.len() == 3) {
-                *quote = delim;
             }
-            continue;
         }
-        if python && c == '@' {
-            let size = 1 + rest[1..]
-                .bytes()
-                .take_while(|b| b.is_ascii_alphanumeric() || b"_.".contains(b))
-                .count();
-            token(out, &rest[..size], BRACKET);
-            rest = &rest[size..];
-            continue;
-        }
-        if c.is_alphanumeric()
-            || c == '_'
-            || ((python || js)
-                && c == '.'
-                && rest.as_bytes().get(1).is_some_and(u8::is_ascii_digit))
-        {
-            let number = c.is_ascii_digit() || c == '.';
-            let size = rest
-                .char_indices()
-                .skip(1)
-                .find(|&(_, c)| {
-                    !(c.is_alphanumeric()
-                        || c == '_'
-                        || number && c == '.'
-                        || web && tag && ":-".contains(c))
+    }
+
+    /// M3: a long line costs time in proportion to its length. Four times the text may take about four times as
+    /// long; quadratic work takes sixteen.
+    #[test]
+    fn long_lines_render_in_linear_time() {
+        let fastest = |source: &str| {
+            (0..5)
+                .map(|_| {
+                    let mut transcript = Transcript::default();
+                    transcript.append(Message::Chef, source, None);
+                    let start = std::time::Instant::now();
+                    transcript.layout(100);
+                    start.elapsed()
                 })
-                .map_or(rest.len(), |(at, _)| at);
-            let (word, tail) = rest.split_at(size);
-            let colour = if declaration {
-                Some(TAG)
-            } else if web && tag && tail.trim_start().starts_with('=') {
-                Some(KEYWORD)
-            } else if python && (number || matches!(word, "True" | "False" | "None"))
-                || js && (number || matches!(word, "true" | "false" | "null"))
-            {
-                Some(PINK)
-            } else if python
-                && matches!(
-                    word,
-                    "and"
-                        | "as"
-                        | "assert"
-                        | "async"
-                        | "await"
-                        | "break"
-                        | "class"
-                        | "continue"
-                        | "def"
-                        | "del"
-                        | "elif"
-                        | "else"
-                        | "except"
-                        | "finally"
-                        | "for"
-                        | "from"
-                        | "global"
-                        | "if"
-                        | "import"
-                        | "in"
-                        | "is"
-                        | "lambda"
-                        | "nonlocal"
-                        | "not"
-                        | "or"
-                        | "pass"
-                        | "raise"
-                        | "return"
-                        | "try"
-                        | "while"
-                        | "with"
-                        | "yield"
-                )
-                || js
-                    && matches!(
-                        word,
-                        "const"
-                            | "let"
-                            | "function"
-                            | "return"
-                            | "import"
-                            | "export"
-                            | "from"
-                            | "await"
-                            | "async"
-                            | "if"
-                            | "else"
-                            | "type"
-                            | "interface"
-                            | "class"
-                            | "new"
-                    )
-                || shell
-                    && boundary
-                    && (tail.is_empty()
-                        || tail.starts_with(|c: char| c.is_whitespace() || ";|&()<>".contains(c)))
-                    && matches!(
-                        word,
-                        "if" | "then"
-                            | "elif"
-                            | "else"
-                            | "fi"
-                            | "for"
-                            | "in"
-                            | "do"
-                            | "done"
-                            | "while"
-                            | "until"
-                            | "case"
-                            | "esac"
-                            | "select"
-                            | "function"
-                            | "time"
-                            | "coproc"
-                    )
-            {
-                Some(KEYWORD)
-            } else {
-                None
-            };
-            if let Some(colour) = colour {
-                token(out, word, colour);
-            } else {
-                out.push_str(word);
-            }
-            declaration = python && matches!(word, "def" | "class");
-            rest = tail;
-            continue;
+                .min()
+                .unwrap()
+        };
+        for unit in ["*x ", "_x ", "w", "[a "] {
+            let short = fastest(&unit.repeat(25_000 / unit.len()));
+            let long = fastest(&unit.repeat(100_000 / unit.len()));
+            assert!(
+                long < short * 8,
+                "{unit:?}: 25 KB took {short:?}, 100 KB took {long:?}"
+            );
         }
-        out.push(c);
-        rest = &rest[c.len_utf8()..];
+    }
+
+    /// M4: inline code can run over a line break and stays literal on both rows.
+    #[test]
+    fn inline_code_over_a_line_break_stays_literal() {
+        let rows = printed(&[(Message::Chef, "start `foo\n**bar** baz` end")], 100);
+        assert_eq!(shown(&rows, "**bar** baz end"), 1, "{}", rows.join("\n"));
+    }
+
+    /// M5: as in GitHub's tables, `\|` in a cell is a pipe, inside code too.
+    #[test]
+    fn an_escaped_pipe_in_a_table_cell_is_a_pipe() {
+        let rows = printed(&[(Message::Chef, "| Code |\n|---|\n| `a\\|b` |\n")], 100);
+        assert_eq!(shown(&rows, " a|b"), 1, "{}", rows.join("\n"));
+    }
+
+    /// M6: a code panel in a list is spaced alike above and below, and the spacing follows the source's blank
+    /// lines, as reply blocks do.
+    #[test]
+    fn a_panel_in_a_list_is_spaced_alike_above_and_below() {
+        for (reply, spaced) in [
+            (
+                "1. Run this:\n   ```sh\n   make\n   ```\n2. Then that.",
+                false,
+            ),
+            (
+                "1. Run this:\n\n   ```sh\n   make\n   ```\n\n2. Then that.",
+                true,
+            ),
+            ("1. Run this:\n```sh\nmake\n```\n2. Then that.", false),
+        ] {
+            let rows = printed(&[(Message::Chef, reply)], 100);
+            let panel = rows.iter().position(|row| row.contains("make")).unwrap();
+            let blank = (rows[panel - 1].is_empty(), rows[panel + 1].is_empty());
+            assert_eq!(blank, (spaced, spaced), "{reply:?}:\n{}", rows.join("\n"));
+        }
+    }
+
+    /// M7: three marks make text bold and italic at once, and the marks are not shown.
+    #[test]
+    fn three_marks_make_text_bold_and_italic() {
+        let mut transcript = Transcript::default();
+        transcript.append(Message::Chef, "A ***both*** word", None);
+        let row = &transcript.layout(100)[1];
+        let cells = &screen(row, 100)[0];
+        let start = text(cells).find("both").expect(&text(cells));
+        assert!(
+            text(cells).contains("A both word")
+                && cells[start..start + 4].iter().all(|c| c.bold && c.italic),
+            "{cells:?}"
+        );
+    }
+
+    #[test]
+    fn markdown_inside_a_fenced_block_is_left_as_written() {
+        let reply = "Run it:\n\n```md\n# Not a heading\n**not bold** and `not code`\n- not a list\n```\n\n> Quoted:\n> ```\n> **still not bold** and _not italic_\n> ```\n";
+        for kind in [Message::Chef, Message::Prompt, Message::Reply] {
+            let rows = printed(&[(kind, reply)], 100);
+            for line in [
+                "# Not a heading",
+                "**not bold** and `not code`",
+                "- not a list",
+                "**still not bold** and _not italic_",
+            ] {
+                assert_eq!(
+                    shown(&rows, line),
+                    1,
+                    "{line:?} was not drawn as written:\n{}",
+                    rows.join("\n")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_table_inside_a_code_block_stays_text() {
+        let reply = "Fenced:\n\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n```\n\nIndented:\n\n    | a | b |\n    |---|---|\n    | 1 | 2 |\n";
+        let rows = printed(&[(Message::Chef, reply)], 100);
+        for line in ["| a | b |", "|---|---|", "| 1 | 2 |"] {
+            assert_eq!(
+                shown(&rows, line),
+                2,
+                "{line:?} was not drawn as written:\n{}",
+                rows.join("\n")
+            );
+        }
+        assert_eq!(shown(&rows, "┼"), 0, "{}", rows.join("\n"));
+    }
+
+    #[test]
+    fn inline_code_stays_literal() {
+        let reply = "Use `` **x** `` or **see `a**b` here**.";
+        let rows = printed(&[(Message::Chef, reply)], 100);
+        assert_eq!(
+            shown(&rows, "Use **x** or see a**b here."),
+            1,
+            "{}",
+            rows.join("\n")
+        );
+    }
+
+    /// A guard, not a regression: these rows never went through Markdown, and must not start to.
+    #[test]
+    fn diffs_run_output_and_tool_rows_stay_as_written() {
+        let mut transcript = Transcript::default();
+        let ran = FileCall {
+            action: FileAction::Ran,
+            path: "rg '**x**' | head".into(),
+            tail: " · exit 0".into(),
+            delta: None,
+        };
+        transcript.append(Message::Tool, "", Some(ran));
+        transcript.append(
+            Message::Tool,
+            "",
+            Some(file_call(FileAction::Read, "notes/**draft**.md", None)),
+        );
+        transcript.append(
+            Message::Output,
+            "| c | d |\n|---|---|\n**x** and `y`\n",
+            None,
+        );
+        transcript.append(Message::Diff, "-| a | b |\n+**x** | `y`\n", None);
+        transcript.append(Message::Tool, "**x** | `y`\n", None);
+        let rows: Vec<_> = transcript
+            .layout(100)
+            .iter()
+            .map(|row| printable(row).trim_end().to_owned())
+            .collect();
+        for line in [
+            "Ran rg '**x**' | head · exit 0",
+            "Read notes/**draft**.md",
+            "| c | d |",
+            "|---|---|",
+            "**x** and `y`",
+            "-| a | b |",
+            "+**x** | `y`",
+            "· **x** | `y`",
+        ] {
+            assert!(
+                shown(&rows, line) > 0,
+                "{line:?} was not drawn as written:\n{}",
+                rows.join("\n")
+            );
+        }
     }
 }

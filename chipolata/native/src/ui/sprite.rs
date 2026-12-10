@@ -20,6 +20,8 @@ pub(super) struct Sprite {
     rows: Vec<&'static str>,
     uploaded: Vec<bool>,
     placed: Option<(usize, usize, usize)>,
+    /// True until the first paint, which first clears any Chip an earlier Chipolata left in this terminal.
+    fresh: bool,
     tmux: Option<Tmux>,
     enabled: bool,
     started: Instant,
@@ -34,6 +36,7 @@ impl Sprite {
             uploaded: vec![false; rows.len()],
             rows,
             placed: None,
+            fresh: true,
             tmux,
             enabled: std::env::var("REDUCE_MOTION").as_deref() != Ok("1"),
             started: now,
@@ -121,6 +124,13 @@ impl Sprite {
         let origin = self.origin();
         if self.tmux.is_some() && origin.is_none() {
             return;
+        }
+        if std::mem::take(&mut self.fresh) {
+            // A Chipolata that died without cleaning up, such as one whose pane was restarted in place, leaves its
+            // last pose on screen under the same image ids; without this it would sit beside this one's.
+            for pose in 0..self.rows.len() {
+                kitty(out, origin, None, format_args!("a=d,d=I,i={},q=2", ID + pose));
+            }
         }
         let (pose, _) = self.pose(now);
         if self.placed == Some((row, column, pose)) {
@@ -210,6 +220,22 @@ fn animation(now: Instant, start: Instant, step: Duration, frames: usize) -> (us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_paint_clears_a_chip_an_earlier_chipolata_left() {
+        let now = Instant::now();
+        let mut sprite = Sprite::new(now, None);
+        let mut out = String::new();
+        sprite.paint(&mut out, now, 10, 50);
+        let placed = out.find("\x1b_Ga=T,").unwrap();
+        for pose in 0..sprite.rows.len() {
+            let cleared = out.find(&format!("\x1b_Ga=d,d=I,i={},q=2", ID + pose)).unwrap();
+            assert!(cleared < placed, "pose {pose} is cleared after Chip is placed");
+        }
+        out.clear();
+        sprite.paint(&mut out, now + Duration::from_secs(40), 10, 50);
+        assert!(!out.contains("d=I"), "a later paint cleared every pose again: {out:?}");
+    }
 
     #[test]
     fn repainting_footer_text_leaves_the_ghostty_image_alone() {

@@ -15,7 +15,6 @@ pub(super) const MINT: &str = "180;226;197";
 pub(super) const SKY: &str = "166;211;239";
 pub(super) const LILAC: &str = "203;190;232";
 pub(super) const CODE_PAPER: &str = "38;35;53";
-pub(super) const CODE_INK: &str = "255;255;255";
 pub(super) const PINK: &str = "255;126;219";
 pub(super) const BRACKET: &str = "54;249;246";
 pub(super) const TAG: &str = "114;241;184";

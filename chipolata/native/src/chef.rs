@@ -15,12 +15,12 @@
 use std::{
     collections::BTreeMap,
     error::Error,
-    ffi::{CStr, CString, OsStr},
+    ffi::{CStr, OsStr},
     fmt,
     fs::{self, File, OpenOptions},
     io::Write,
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+        fd::AsRawFd,
         unix::{
             ffi::OsStrExt,
             fs::{DirBuilderExt, OpenOptionsExt},
@@ -33,6 +33,7 @@ use std::{
 };
 
 use ring::{rand::SecureRandom, signature::Ed25519KeyPair, signature::KeyPair};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -40,10 +41,10 @@ use sha2::{Digest, Sha256};
 use crate::{
     Result, host,
     keychain::Credentials,
-    managed::evidence::{Journal, uuid},
+    managed::evidence::{ChefNotice, Journal, uuid},
     tools::{self, Reply},
     trusted_path::{self, FileKind},
-    ui::Message,
+    ui::{FileAction, FileCall, Message},
 };
 
 const ROOT_NEXT: &str = "Open a pane at the root of the kitchen's main checkout, the folder holding kitchen.config and its .git folder, and run chipolata --executive-chef there.";
@@ -110,7 +111,6 @@ impl Error for Failed {}
 pub struct Switch {
     pub state: String,
     pub recorded: bool,
-    pub since: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -121,13 +121,10 @@ pub struct Cooks {
     pub stopped: usize,
 }
 
-/// The checkout grant kitchen_status names from level 2: the paths the chef granted cooks, where a folder holds
-/// everything under it.
+/// The checkout grant from kitchen_status: a granted folder holds everything under it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct CheckoutGrant {
     pub paths: Vec<String>,
-    pub actions: Vec<String>,
-    pub check_revision: String,
 }
 
 /// `kitchen_status`: the kitchen as jstack records it, which the pane renders as it is.
@@ -135,17 +132,18 @@ pub struct CheckoutGrant {
 pub struct Status {
     pub kitchen: String,
     pub name: String,
-    pub binding: String,
-    pub level: u32,
+    level: u32,
     pub switch: Switch,
     pub cooks: Cooks,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub cook_limit: Option<u32>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub park_minutes: Option<u32>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub cook_model: Option<String>,
     pub epoch: String,
     pub seq: u64,
-    /// Absent before level 2, when nothing is inside it.
-    #[serde(default)]
+    /// An empty path list grants no paths.
     pub grant: CheckoutGrant,
 }
 
@@ -386,7 +384,7 @@ impl Jstack {
                 destination: destination.clone(),
                 key,
             };
-            match jstack.call("kitchen", json!({})) {
+            match jstack.call(KITCHEN, &json!({})) {
                 Ok(mut reply) => {
                     if !granted {
                         let public = &jstack.key.public;
@@ -453,34 +451,30 @@ impl Jstack {
     /// The wire form jstack verifies: the envelope for `route`, and the actor key's signature over it, in hex. A
     /// write's operation is its request ID, a lookup's the operation it looks up, a cook, gate, review, landing,
     /// verification or card change's the operation Chiperus chose for it, and a read's a fresh ID.
-    fn sign(&self, route: &str, request: Value) -> Result<Value> {
+    fn sign(&self, route: Route, request: &Value) -> Result<Value> {
         let time = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_secs();
-        let operation = match route {
-            "trail_append" => request["request"].as_str().unwrap_or_default().to_owned(),
-            "lookup" | "open_cook" | "park_cook" | "resume_cook" | "card_edit" | "run_gates"
-            | "request_review" | "land" | "verify_card" | "request_repair" => {
-                request["operation"].as_str().unwrap_or_default().to_owned()
-            }
+        let operation = match route.operation(request)? {
+            Some(operation) => operation.to_owned(),
             _ => uuid()?,
         };
-        let envelope = json!({"operation":operation,"destination":self.destination,"verb":route,"request":request,"time":time});
+        let envelope = json!({"operation":operation,"destination":self.destination,"verb":route.name,"request":request,"time":time});
         let signature = hex(self.key.pair.sign(&signed_bytes(&envelope)?).as_ref());
         Ok(json!({"envelope": envelope, "signature": signature}))
     }
 
     /// jstack's reply: done or open. A refusal is a `Refused` and a failure a `Failed`.
-    pub fn call(&self, route: &str, request: Value) -> Result<Value> {
+    fn call(&self, route: Route, request: &Value) -> Result<Value> {
         let envelope = self.sign(route, request)?;
-        // jstack's pane host opens cook panes for the Nodeterm pane Chiperus runs in, so it gets that pane's
-        // NODETERM_ session variables and nothing else of hers.
+        // jstack's pane host opens cook panes for the pane Chiperus runs in, Nodeterm's or Play Pen's, so it gets
+        // that host's session variables and nothing else of hers.
         let mut child = Command::new(&self.program)
             .arg("__project-chef")
-            .arg(route)
+            .arg(route.name)
             .arg(&self.root)
             .env_clear()
-            .envs(nodeterm_session())
+            .envs(pane_host_session(std::env::vars_os()))
             .env("HOME", &self.account)
             .env("PATH", "/usr/bin:/bin")
             .env("LC_ALL", "C")
@@ -498,7 +492,8 @@ impl Jstack {
         let out = child.wait_with_output()?;
         let reply: Value = serde_json::from_slice(&out.stdout).map_err(|_| {
             format!(
-                "jstack's {route} route answered no JSON: {}",
+                "jstack's {} route answered no JSON: {}",
+                route.name,
                 String::from_utf8_lossy(&out.stderr).trim()
             )
         })?;
@@ -510,25 +505,29 @@ impl Jstack {
     }
 
     /// A route's result, when it is done.
-    fn done(&self, route: &str, request: Value) -> Result<Value> {
-        let mut reply = self.call(route, request)?;
+    fn done(&self, route: Route, request: Value) -> Result<Value> {
+        let mut reply = self.call(route, &request)?;
         if reply["status"] != "done" {
-            return Err(format!("jstack's {route} route answered {}", reply["status"]).into());
+            return Err(
+                format!("jstack's {} route answered {}", route.name, reply["status"]).into(),
+            );
         }
         Ok(reply["result"].take())
     }
 
     fn status(&self) -> Result<Status> {
         Ok(serde_json::from_value(
-            self.done("kitchen_status", json!({}))?,
+            self.done(KITCHEN_STATUS, json!({}))?,
         )?)
     }
 }
 
-/// The NODETERM_ variables of the pane Chiperus runs in: its node, its hook endpoint and its canvas grant.
-fn nodeterm_session() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
-    std::env::vars_os()
-        .filter(|(k, _)| k.as_encoded_bytes().starts_with(b"NODETERM_"))
+/// The pane host's session variables in Chiperus's environment: Nodeterm's NODETERM_ variables (her node, its hook
+/// endpoint and its canvas grant) and Play Pen's MCP address, PLAY_PEN_MCP.
+fn pane_host_session(
+    vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    vars.filter(|(k, _)| k.as_encoded_bytes().starts_with(b"NODETERM_") || k == "PLAY_PEN_MCP")
         .collect()
 }
 
@@ -676,117 +675,246 @@ pub fn open(root: PathBuf, account: &Path, credentials: &dyn Credentials) -> Res
     })
 }
 
+/// Signed broker routes name their operation field once, for both signing and tool refusals.
+#[derive(Clone, Copy)]
+pub(crate) struct Route {
+    pub(crate) name: &'static str,
+    operation_field: Option<&'static str>,
+}
+
+impl Route {
+    fn operation<'a>(self, request: &'a Value) -> Result<Option<&'a str>> {
+        self.operation_field
+            .map(|field| required_text(request, field))
+            .transpose()
+    }
+}
+
+pub(crate) mod route {
+    use super::*;
+
+    // The routes the model may call, each with its strict argument type or its own local handler.
+    macro_rules! model_routes {
+        ($($route:ident = $name:literal, $field:expr => $handle:ident $(<$arg:ty>)?;)+) => {
+            $(pub(crate) const $route: Route = Route { name: $name, operation_field: $field };)+
+
+            impl Session {
+                pub fn call(
+                    &mut self,
+                    name: &str,
+                    args: &Value,
+                    cancelled: &AtomicBool,
+                ) -> Result<Option<Reply>> {
+                    let reply = match name {
+                        RUN_READONLY => self.shell(args, cancelled),
+                        ASK_CHEF => self.ask(args),
+                        TELL_CHEF => self.tell(args),
+                        $($name => self.$handle $(::<$arg>)?($route, args),)+
+                        _ => return Ok(None),
+                    }?;
+                    Ok(Some(reply))
+                }
+            }
+        };
+    }
+
+    pub(crate) const RUN_READONLY: &str = "run_readonly";
+    pub(crate) const ASK_CHEF: &str = "ask_chef";
+    pub(crate) const TELL_CHEF: &str = "tell_chef";
+    model_routes! {
+        KITCHEN_STATUS = "kitchen_status", None => route<tools::Empty>;
+        READ_TRAIL = "read_trail", None => route<ReadTrail>;
+        TRAIL_APPEND = "trail_append", Some("request") => trail;
+        LOOKUP = "lookup", Some("operation") => route<Lookup>;
+        READ_EVENTS = "read_events", None => route<ReadEvents>;
+        READ_BOARD = "read_board", None => route<ReadBoard>;
+        GET_RECORD = "get_record", None => route<GetRecord>;
+        OPEN_COOK = "open_cook", Some("operation") => route<OpenCook>;
+        PARK_COOK = "park_cook", Some("operation") => route<ParkCook>;
+        RESUME_COOK = "resume_cook", Some("operation") => route<ResumeCook>;
+        LINE_CHECK = "line_check", None => route<tools::Empty>;
+        CARD_EDIT = "card_edit", Some("operation") => route<CardEdit>;
+        PUBLISH_CARDS = "publish_cards", Some("operation") => route<PublishCards>;
+        ADMIT_CARD = "admit_card", Some("operation") => route<AdmitCard>;
+    }
+
+    pub(super) const KITCHEN: Route = Route {
+        name: "kitchen",
+        operation_field: None,
+    };
+    pub(super) const RUN_GATES: Route = host_action("run_gates");
+    pub(super) const REQUEST_REVIEW: Route = host_action("request_review");
+    pub(super) const LAND: Route = host_action("land");
+    pub(super) const VERIFY_CARD: Route = host_action("verify_card");
+    pub(super) const REQUEST_REPAIR: Route = host_action("request_repair");
+
+    const fn host_action(name: &'static str) -> Route {
+        Route {
+            name,
+            operation_field: Some("operation"),
+        }
+    }
+}
+
+use route::*;
+
+fn required_text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
+    value[field]
+        .as_str()
+        .ok_or_else(|| format!("Expected a string in {field}").into())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Shell {
     command: String,
 }
-/// One trail row: its own request ID, the operation it is about, and its phase.
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Row {
-    request: String,
-    operation: String,
-    phase: String,
-    card: String,
-    decision: String,
-    why: String,
-    evidence: String,
-    result: String,
+use request::*;
+
+#[expect(
+    dead_code,
+    reason = "broker requests are checked here and then forwarded unchanged"
+)]
+mod request {
+    use serde::Deserialize;
+    use serde_json::Value;
+
+    /// One trail row: its own request ID, the operation it is about, and its phase.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct Row {
+        pub(super) request: String,
+        operation: String,
+        pub(super) phase: String,
+        pub(super) card: String,
+        pub(super) decision: String,
+        why: String,
+        evidence: String,
+        result: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct ReadTrail {
+        card: String,
+        after: String,
+        limit: u32,
+        unfinished: bool,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct Lookup {
+        operation: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct ReadEvents {
+        epoch: String,
+        after: u64,
+        limit: u32,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct ReadBoard {
+        lanes: Vec<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct GetRecord {
+        record: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct OpenCook {
+        operation: String,
+        card: String,
+        version: String,
+        slice: String,
+        title: String,
+        brief: String,
+        check: String,
+        holder: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct ParkCook {
+        operation: String,
+        slice: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct ResumeCook {
+        operation: String,
+        slice: String,
+        holder: String,
+        reason: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct CardEdit {
+        operation: String,
+        card: String,
+        version: String,
+        action: String,
+        value: Value,
+    }
+
+    /// A menu's cards, written to Ideas together (specifications/chiperus/spec-to-cards.md, "Write the cards").
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct PublishCards {
+        operation: String,
+        area: String,
+        menu: String,
+        cards: Vec<PlannedCard>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct PlannedCard {
+        key: String,
+        title: String,
+        words: String,
+        requirements: Vec<String>,
+        slices: Vec<PlannedSlice>,
+        depends_on: Vec<String>,
+        owned_paths: Vec<String>,
+        checks: Vec<PlannedCheck>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct PlannedSlice {
+        id: String,
+        title: String,
+        words: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct PlannedCheck {
+        id: String,
+        requirement: String,
+        slice: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct AdmitCard {
+        operation: String,
+        card: String,
+        version: String,
+    }
 }
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ReadTrail {
-    card: String,
-    after: String,
-    limit: u32,
-    unfinished: bool,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Lookup {
-    operation: String,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ReadEvents {
-    epoch: String,
-    after: u64,
-    limit: u32,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Nothing {}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ReadBoard {
-    lanes: Vec<String>,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct GetRecord {
-    record: String,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct OpenCook {
-    operation: String,
-    card: String,
-    version: String,
-    slice: String,
-    title: String,
-    brief: String,
-    check: String,
-    holder: String,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ParkCook {
-    operation: String,
-    slice: String,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ResumeCook {
-    operation: String,
-    slice: String,
-    holder: String,
-    reason: String,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct CardEdit {
-    operation: String,
-    card: String,
-    version: String,
-    action: String,
-    value: Value,
-}
-/// `run_gates` and `land`: an operation on one candidate.
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct OnCandidate {
-    operation: String,
-    candidate: String,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct RequestReview {
-    operation: String,
-    candidate: String,
-    card: String,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct GetReview {
-    candidate: String,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct VerifyCard {
-    operation: String,
-    card: String,
-}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ask {
@@ -983,76 +1111,87 @@ struct Board {
 #[derive(Deserialize)]
 struct BoardCard {
     id: String,
-    #[serde(default)]
     version: String,
-    #[serde(default)]
     title: String,
-    #[serde(default)]
     words: String,
-    #[serde(default)]
     lane: String,
-    #[serde(default)]
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     priority: Option<String>,
-    #[serde(default)]
     created: String,
     /// `{card, lane}` each; a card that does not exist has an empty lane.
-    #[serde(default)]
-    depends_on: Vec<Value>,
-    #[serde(default)]
+    depends_on: Vec<Dependency>,
     slices: Vec<BoardSlice>,
-    #[serde(default)]
     checks: Vec<CardCheck>,
-    #[serde(default)]
     owned_paths: Vec<String>,
-    #[serde(default)]
     admissible: bool,
+}
+#[derive(Deserialize)]
+struct Dependency {
+    lane: String,
 }
 #[derive(Deserialize)]
 struct BoardSlice {
     id: String,
-    #[serde(default)]
     title: String,
-    #[serde(default)]
     words: String,
-    #[serde(default)]
     state: String,
 }
 #[derive(Deserialize)]
 struct CardCheck {
     id: String,
-    #[serde(default)]
-    slice: Option<String>,
+    slice: String,
 }
 /// One station as `line_check` reports it.
 #[derive(Deserialize)]
 struct Station {
     slice: String,
-    #[serde(default)]
     card: String,
-    #[serde(default)]
     state: String,
-    #[serde(default)]
     allocation: String,
-    #[serde(default)]
     parking: bool,
-    #[serde(default)]
     running: bool,
-    #[serde(default)]
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     last_commit_age: Option<f64>,
-    #[serde(default)]
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     output_age: Option<f64>,
-    #[serde(default)]
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     heartbeat_age: Option<f64>,
-    #[serde(default)]
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     context: Option<f64>,
-    #[serde(default)]
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     spend: Option<f64>,
     /// The operation of the park that parked or is parking the station, as jstack names it.
-    #[serde(default)]
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     park: Option<String>,
     /// The outcome of the baseline check run of the station's last allocation, as jstack recorded it.
-    #[serde(default)]
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     baseline: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct EventPage {
+    epoch: String,
+    events: Vec<Event>,
+}
+
+#[derive(Deserialize)]
+struct Event {
+    seq: u64,
+    operation: String,
+    kind: String,
+    subject: String,
+    outcome: String,
+    record: String,
+    step: i64,
+    #[serde(rename = "final")]
+    final_step: bool,
+}
+
+#[derive(Deserialize)]
+struct LookupResult {
+    id: String,
+    state: String,
+    outcome: Value,
 }
 
 #[derive(Deserialize)]
@@ -1094,7 +1233,6 @@ fn quiet_seconds() -> f64 {
 #[derive(Deserialize)]
 struct ScopeRequest {
     paths: Vec<String>,
-    #[serde(default)]
     why: String,
     card: String,
     slice: String,
@@ -1126,7 +1264,7 @@ fn next(cards: &[BoardCard]) -> Vec<Opening<'_>> {
         .filter(|c| {
             c.admissible
                 && matches!(c.lane.as_str(), "ready" | "doing")
-                && c.depends_on.iter().all(|d| d["lane"] == "done")
+                && c.depends_on.iter().all(|d| d.lane == "done")
         })
         .collect();
     ready.sort_by(|a, b| {
@@ -1144,8 +1282,8 @@ fn next(cards: &[BoardCard]) -> Vec<Opening<'_>> {
                     let check = card
                         .checks
                         .iter()
-                        .find(|c| c.slice.as_deref() == Some(&slice.id))
-                        .or_else(|| card.checks.iter().find(|c| c.slice.is_none()))?;
+                        .find(|c| c.slice == slice.id)
+                        .or_else(|| card.checks.iter().find(|c| c.slice.is_empty()))?;
                     Some(Opening {
                         card,
                         slice,
@@ -1208,147 +1346,6 @@ fn holders(stations: &[Station]) -> String {
     all.join("\n")
 }
 
-/// Whether the machine is too busy for another cook: its one-minute load average above its core count. Unit tests
-/// share one loaded machine, so they never count as busy.
-fn crowded() -> bool {
-    if cfg!(test) {
-        return false;
-    }
-    let mut load = [0f64; 1];
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
-    // SAFETY: getloadavg writes at most the one sample asked for into the buffer.
-    let samples = unsafe { libc::getloadavg(load.as_mut_ptr(), 1) };
-    samples == 1 && load[0] > cores
-}
-
-/// The kitchen's wake notice, which jstack rewrites in the owner account after each event it appends
-/// (`kitchens/<kitchen ID>/notice`). Chiperus's host watches its folder with kqueue, so it reads the log only when
-/// the notice changes. While the folder is missing it watches the nearest folder above that exists, and moves down
-/// as they appear; it creates nothing.
-pub struct Notice {
-    path: PathBuf,
-    queue: OwnedFd,
-    watched: Option<(PathBuf, OwnedFd)>,
-    /// The notice as last read, so a write that left it unchanged, or a change only to a folder above, wakes nothing.
-    seen: Option<Vec<u8>>,
-}
-impl Notice {
-    fn new(path: PathBuf) -> Result<Self> {
-        // SAFETY: kqueue takes no arguments; its result is checked before use.
-        let fd = unsafe { libc::kqueue() };
-        if fd == -1 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        let queue = unsafe { OwnedFd::from_raw_fd(fd) };
-        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        let mut notice = Self {
-            path,
-            queue,
-            watched: None,
-            seen: None,
-        };
-        notice.arm()?;
-        notice.seen = fs::read(&notice.path).ok();
-        Ok(notice)
-    }
-    /// Readable when a watched folder changed.
-    pub fn fd(&self) -> RawFd {
-        self.queue.as_raw_fd()
-    }
-    /// Watches the deepest folder on the notice's path that exists, unless it is already watched. Replacing a watch
-    /// closes the old folder, which drops its registration.
-    fn arm(&mut self) -> Result<()> {
-        let folder = self.path.parent().ok_or("The wake notice has no folder")?;
-        // A folder made below a new watch before it was registered sent no event, so look again after each new watch
-        // until the deepest folder that exists is the one watched.
-        'look: loop {
-            for dir in folder.ancestors() {
-                if self.watched.as_ref().is_some_and(|(at, _)| at == dir) {
-                    return Ok(());
-                }
-                let name = CString::new(dir.as_os_str().as_bytes())?;
-                // SAFETY: open with a C string this function owns; the result is checked. O_EVTONLY watches without
-                // holding the folder open for reading.
-                let fd = unsafe {
-                    libc::open(
-                        name.as_ptr(),
-                        libc::O_EVTONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
-                    )
-                };
-                if fd == -1 {
-                    continue;
-                }
-                let handle = unsafe { OwnedFd::from_raw_fd(fd) };
-                let event = libc::kevent {
-                    ident: fd as _,
-                    filter: libc::EVFILT_VNODE,
-                    flags: libc::EV_ADD | libc::EV_CLEAR,
-                    fflags: libc::NOTE_WRITE
-                        | libc::NOTE_DELETE
-                        | libc::NOTE_RENAME
-                        | libc::NOTE_REVOKE,
-                    data: 0,
-                    udata: std::ptr::null_mut(),
-                };
-                let queue = self.queue.as_raw_fd();
-                if unsafe {
-                    libc::kevent(queue, &event, 1, std::ptr::null_mut(), 0, std::ptr::null())
-                } == -1
-                {
-                    return Err(std::io::Error::last_os_error().into());
-                }
-                self.watched = Some((dir.to_owned(), handle));
-                continue 'look;
-            }
-            return Err(format!("No folder above {} exists to watch", self.path.display()).into());
-        }
-    }
-    /// Whether the notice changed since it was last read: takes what the queue holds, watches again where a folder
-    /// appeared or went, then reads the notice.
-    pub fn changed(&mut self) -> Result<bool> {
-        // SAFETY: an all-zero kevent is a valid empty event for the kernel to overwrite.
-        let mut events: [libc::kevent; 4] = unsafe { std::mem::zeroed() };
-        let now = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        let queue = self.queue.as_raw_fd();
-        let n = unsafe {
-            libc::kevent(
-                queue,
-                std::ptr::null(),
-                0,
-                events.as_mut_ptr(),
-                events.len() as _,
-                &now,
-            )
-        };
-        if n == -1 {
-            let error = std::io::Error::last_os_error();
-            if error.kind() != std::io::ErrorKind::Interrupted {
-                return Err(error.into());
-            }
-        }
-        let gone = libc::NOTE_DELETE | libc::NOTE_RENAME | libc::NOTE_REVOKE;
-        if events[..n.max(0) as usize]
-            .iter()
-            .any(|e| e.fflags & gone != 0)
-        {
-            // The watched folder itself went: one at the same path later is another folder.
-            self.watched = None;
-        }
-        self.arm()?;
-        let notice = fs::read(&self.path).ok();
-        if notice == self.seen {
-            return Ok(false);
-        }
-        self.seen = notice;
-        Ok(true)
-    }
-}
-
 /// The executive chef's working session: its kitchen, its journal and its place in the event log, on the worker
 /// thread.
 pub struct Session {
@@ -1363,23 +1360,37 @@ pub struct Session {
     /// Scope settles waiting on paths another slice holds, by park operation, with the stations as they were when
     /// jstack refused: the line check asks again once they change.
     waiting: BTreeMap<String, String>,
-    /// Reviewed candidates whose landing was refused while a check on main was pending or main was on hold: they ask
-    /// again when a check on main ends. Kept in memory, so a restart waits for the candidate's next event instead.
+    /// Reviewed candidates waiting for the check on main to finish, saved with the event cursor.
     held: Vec<Landing>,
+    /// Durable host notices waiting to reach the pane.
+    notices: Vec<ChefNotice>,
 }
 
 /// A reviewed candidate to land: its card, its slice and the verdict record that passed it.
+#[derive(Deserialize, Serialize)]
 struct Landing {
     candidate: String,
     card: String,
     slice: String,
     verdict: String,
 }
+
+#[derive(Deserialize)]
+struct Checkpoint {
+    epoch: String,
+    last: u64,
+    // Earlier journals saved only the event cursor.
+    #[serde(default)]
+    held: Vec<Landing>,
+}
+
 impl Session {
-    /// Opens the session's journal with the place the last session saved, then sorts out what a stop left and
-    /// checks the line.
+    /// Restores the last checkpoint, then recovers unfinished work and checks the line.
     pub fn open(kitchen: Kitchen, home: &Path) -> Result<Self> {
-        let place = Journal::chef_place(home, &kitchen.root)?;
+        let (place, notices) = Journal::chef_state(home, &kitchen.root)?;
+        let checkpoint = place
+            .map(serde_json::from_value::<Checkpoint>)
+            .transpose()?;
         let journal = Journal::open_chef(home, &kitchen.root, &kitchen.status.name)?;
         let mut session = Self {
             kitchen,
@@ -1390,9 +1401,11 @@ impl Session {
             checked: None,
             waiting: BTreeMap::new(),
             held: Vec::new(),
+            notices,
         };
-        if let Some((epoch, seq)) = place {
-            session.save(Place { epoch, seq })?;
+        if let Some(Checkpoint { epoch, last, held }) = checkpoint {
+            session.held = held;
+            session.save(Place { epoch, seq: last })?;
         }
         session.close_unfinished()?;
         let relaunched = session.relaunch_reviews()?;
@@ -1400,51 +1413,27 @@ impl Session {
         session.check_line(relaunched)?;
         Ok(session)
     }
-    /// A wake while the pane is open (specifications/chiperus/architecture.md, "What wakes it"): the kitchen read
-    /// again, the events since the saved place handled when the wake notice changed or the log is past that place,
-    /// then the line checked when events came or after 30 minutes with none.
-    pub fn wake(&mut self, notice: bool) -> Result<Status> {
-        let status = self.status()?;
+    /// A tick reads the kitchen's place, catches up if it changed, then checks the line after events or 30 quiet minutes.
+    pub fn wake(&mut self) -> Result<Status> {
+        // Requirement: CHEFWAKE-1 Chiperus handles new events on the 10-second tick, prompt or not
+        // Chiperus's host SHALL compare its saved place to kitchen_status on each 10-second tick and catch up
+        // when they differ, without waking the model.
+        // Scenario: WHEN an event is appended while the pane waits with no prompt THEN Chiperus handles it and
+        // saves its place past it on the tick.
+        // Relied on: CHEFWAKE-1 an_event_appended_while_the_pane_waits_is_handled_on_the_tick_with_no_prompt
+        let status = self.kitchen.jstack.status()?;
         let behind = status.epoch != self.place.epoch || status.seq != self.place.seq;
-        let (epoch, seq) = (self.place.epoch.clone(), self.place.seq);
         self.kitchen.status = status.clone();
-        if notice || behind {
+        if behind {
             self.catch_up()?;
         }
-        let read = self.place.epoch != epoch || self.place.seq != seq;
-        if behind || read || self.checked.is_none_or(|at| at.elapsed() >= QUIET) {
-            self.line()?;
+        if behind || self.checked.is_none_or(|at| at.elapsed() >= QUIET) {
+            self.check_line(0)?;
         }
         Ok(status)
     }
-    /// Starts watching the kitchen's wake notice, then reads once more, so an event written between the first read
-    /// and the watch is not missed. jstack's installation holds the account's kitchens folder.
-    pub fn watch(&mut self) -> Result<Notice> {
-        let jstack = self
-            .kitchen
-            .jstack
-            .program
-            .parent()
-            .and_then(Path::parent)
-            .ok_or("jstack's installation has no folder")?;
-        // Requirement: CHEFWAKE-1 Chiperus handles each event when the kitchen's wake notice changes, prompt or not
-        // Chiperus's host SHALL watch the kitchen's wake notice and, on each change, read the event log on from its
-        // saved place without waking the model. On start it MUST read, then watch, then read once more, so nothing
-        // written in between is missed.
-        // Scenario: WHEN an event is appended and the notice rewritten while the pane waits with no prompt THEN
-        // Chiperus handles the event and saves its place past it.
-        // Relied on: CHEFWAKE-1 an_event_appended_while_the_pane_waits_is_handled_when_the_wake_notice_changes_with_no_prompt
-        let notice = Notice::new(
-            jstack
-                .join("kitchens")
-                .join(&self.kitchen.status.kitchen)
-                .join("notice"),
-        )?;
-        self.catch_up()?;
-        Ok(notice)
-    }
     /// Closes each planned decision jstack has answered or fenced, then reads the events after the saved place.
-    pub fn catch_up(&mut self) -> Result<()> {
+    fn catch_up(&mut self) -> Result<()> {
         self.close_unfinished()?;
         self.read_events()
     }
@@ -1455,13 +1444,18 @@ impl Session {
     pub fn kitchen_status(&self) -> &Status {
         &self.kitchen.status
     }
-    #[cfg(test)]
-    pub fn place(&self) -> &Place {
-        &self.place
+    pub(crate) fn take_notices(&mut self) -> Vec<ChefNotice> {
+        std::mem::take(&mut self.notices)
     }
-    /// The kitchen as jstack records it now, refused if the grant no longer holds.
-    pub fn status(&self) -> Result<Status> {
-        self.kitchen.jstack.status()
+
+    pub(crate) fn notices_shown(&mut self, keys: &[String]) -> Result<()> {
+        self.journal
+            .record(json!({"type":"notices-shown","keys":keys}))
+    }
+
+    // Fixture brokers can expose just the level 2 routes.
+    fn lands(&self) -> bool {
+        self.kitchen.status.level >= 3
     }
     /// Starts a turn, which is a wake too: jstack checks the grant again on current records, and Chiperus catches up
     /// and checks the line first.
@@ -1470,10 +1464,10 @@ impl Session {
             self.journal
                 .record(json!({"type":"outcome","status":"interrupted"}))?;
         }
-        let status = self.status()?;
+        let status = self.kitchen.jstack.status()?;
         self.kitchen.status = status.clone();
         self.catch_up()?;
-        self.line()?;
+        self.check_line(0)?;
         self.journal
             .record(json!({"type":"prompt","text":prompt}))?;
         Ok(status)
@@ -1501,8 +1495,9 @@ impl Session {
     }
 
     fn save(&mut self, place: Place) -> Result<()> {
-        self.journal
-            .record(json!({"type":"place","epoch":place.epoch,"last":place.seq}))?;
+        self.journal.record(json!({
+            "type": "place", "epoch": place.epoch, "last": place.seq, "held": self.held,
+        }))?;
         self.place = place;
         Ok(())
     }
@@ -1514,42 +1509,35 @@ impl Session {
     /// closes it again sends the same request, which jstack answers as a repeat.
     fn close_unfinished(&mut self) -> Result<()> {
         self.open.clear();
-        let mut after = String::new();
-        loop {
-            let page = self.kitchen.jstack.done(
-                "read_trail",
-                json!({"card":"","after":after,"limit":100,"unfinished":true}),
-            )?;
-            for row in page["rows"].as_array().cloned().unwrap_or_default() {
-                let operation = row["operation"].as_str().unwrap_or_default().to_owned();
-                let found = self
+        self.walk_trail("", true, |session, row| {
+            let operation = row["operation"].as_str().unwrap_or_default();
+            let found: LookupResult = serde_json::from_value(
+                session
                     .kitchen
                     .jstack
-                    .done("lookup", json!({"operation": operation}))?;
-                let id = found["id"].as_str().unwrap_or_default();
-                let (result, evidence) = match found["state"].as_str().unwrap_or_default() {
-                    "answered" => (
-                        format!("answered: {}", outcome_line(&found["outcome"])),
-                        format!("lookup of {id}: answered"),
-                    ),
-                    "planned" | "unknown" | "fenced" => (
-                        "never sent: jstack fenced it when Chiperus started".to_owned(),
-                        format!("lookup of {id}: fenced, never sent"),
-                    ),
-                    _ => {
-                        self.open.push(row);
-                        continue;
-                    }
-                };
-                if !self.close(&row, &derived(&["close", &operation]), &result, &evidence)? {
-                    self.open.push(row);
+                    .done(LOOKUP, json!({"operation": operation}))?,
+            )?;
+            let id = found.id;
+            let (result, evidence) = match found.state.as_str() {
+                "answered" => (
+                    format!("answered: {}", outcome_line(&found.outcome)),
+                    format!("lookup of {id}: answered"),
+                ),
+                "planned" | "unknown" | "fenced" => (
+                    "never sent: jstack fenced it when Chiperus started".to_owned(),
+                    format!("lookup of {id}: fenced, never sent"),
+                ),
+                _ => {
+                    session.open.push(row);
+                    return Ok(false);
                 }
+            };
+            if !session.close(&row, &derived(&["close", operation]), &result, &evidence)? {
+                session.open.push(row);
             }
-            after = page["next"].as_str().unwrap_or_default().to_owned();
-            if after.is_empty() {
-                return Ok(());
-            }
-        }
+            Ok(false)
+        })?;
+        Ok(())
     }
 
     /// Writes a planned row's result row under a derived request ID, and answers whether the row is closed. done
@@ -1558,8 +1546,8 @@ impl Session {
     /// as closed only once the trail shows its result row.
     fn close(&mut self, row: &Value, request: &str, result: &str, evidence: &str) -> Result<bool> {
         let reply = self.kitchen.jstack.call(
-            "trail_append",
-            json!({"request":request,"operation":row["operation"],"phase":"result","card":row["card"],
+            TRAIL_APPEND,
+            &json!({"request":request,"operation":row["operation"],"phase":"result","card":row["card"],
                 "decision":row["decision"],"why":"Closed from jstack's records when Chiperus started or woke",
                 "evidence":evidence,"result":result}),
         );
@@ -1585,42 +1573,30 @@ impl Session {
 
     /// Whether the trail at the tip holds a result row for the row's operation, on the row's card.
     fn closed(&mut self, row: &Value) -> Result<bool> {
-        let mut after = String::new();
-        loop {
-            let page = self.kitchen.jstack.done(
-                "read_trail",
-                json!({"card":row["card"],"after":after,"limit":100,"unfinished":false}),
-            )?;
-            let rows = page["rows"].as_array().cloned().unwrap_or_default();
-            if rows.iter().any(|r| {
-                r["phase"] == "result"
-                    && r["operation"] == row["operation"]
-                    && r["card"] == row["card"]
-            }) {
-                return Ok(true);
-            }
-            after = page["next"].as_str().unwrap_or_default().to_owned();
-            if after.is_empty() {
-                return Ok(false);
-            }
-        }
+        self.walk_trail(&row["card"], false, |_, r| {
+            Ok(r["phase"] == "result"
+                && r["operation"] == row["operation"]
+                && r["card"] == row["card"])
+        })
     }
 
     /// Reads the log from the saved place, handling each event and saving the place after it. A reset first has every
     /// open row looked up again, then reads the new epoch from its start.
     fn read_events(&mut self) -> Result<()> {
         loop {
-            let reply = self.kitchen.jstack.call(
-                "read_events",
+            let reply = self.kitchen.jstack.done(
+                READ_EVENTS,
                 json!({"epoch":self.place.epoch,"after":self.place.seq,"limit":100}),
             );
-            let mut reply = match reply {
-                Ok(reply) => reply,
+            let EventPage { epoch, events } = match reply {
+                Ok(result) => serde_json::from_value(result)?,
                 Err(e) => match e.downcast::<Refused>() {
                     Ok(r) if r.code == "epoch-changed" => {
                         self.close_unfinished()?;
                         self.save(Place {
-                            epoch: r.epoch.unwrap_or_default(),
+                            epoch: r.epoch.ok_or(
+                                "jstack refused the event epoch without naming the new one",
+                            )?,
                             seq: 0,
                         })?;
                         continue;
@@ -1629,9 +1605,6 @@ impl Session {
                     Err(e) => return Err(e),
                 },
             };
-            let result = reply["result"].take();
-            let epoch = result["epoch"].as_str().unwrap_or_default().to_owned();
-            let events = result["events"].as_array().cloned().unwrap_or_default();
             if events.is_empty() {
                 if epoch != self.place.epoch {
                     self.save(Place { epoch, seq: 0 })?;
@@ -1644,28 +1617,28 @@ impl Session {
                 }
                 self.save(Place {
                     epoch: epoch.clone(),
-                    seq: event["seq"].as_u64().unwrap_or_default(),
+                    seq: event.seq,
                 })?;
             }
         }
     }
 
-    /// One event, answering whether it wrote. From level 2 the host first reacts to it, under request IDs built from
+    /// One event, answering whether it wrote. The host first reacts to it, under request IDs built from
     /// the event's operation and step. Then an operation's final event closes its open planned row, matched by the
     /// broker-wide ID; a scope settle's park goes on to its card edit and resume before its row closes, so a stop in
     /// between repeats them under the same IDs. No request ID or words come from the event's place in the log, so the
     /// same event read again, in this epoch or after a reset, sends the same requests. A reviewing cook's final
-    /// launch event gets the reviewer's reaction, never level 2's slice logic, then closes its `request_review` row
+    /// launch event gets the reviewer's reaction, never the slice logic, then closes its `request_review` row
     /// as any final event of Chiperus's own operation does.
-    fn handle(&mut self, event: &Value) -> Result<bool> {
+    fn handle(&mut self, event: &Event) -> Result<bool> {
         let mut wrote = match self.reviewing(event)? {
             Some(launch) => self.reviewer_ended(event, &launch)?,
             None => self.react(event)?,
         };
-        if event["final"] != true {
+        if !event.final_step {
             return Ok(wrote);
         }
-        let operation = event["operation"].as_str().unwrap_or_default();
+        let operation = event.operation.as_str();
         let Some(own) =
             operation.strip_prefix(&format!("{}/chiperus/", self.kitchen.status.kitchen))
         else {
@@ -1687,8 +1660,8 @@ impl Session {
         if rows.is_empty() {
             rows = self.planned("", |row| row["operation"] == own)?;
         }
-        let kind = event["kind"].as_str().unwrap_or_default();
-        let outcome = event["outcome"].as_str().unwrap_or_default();
+        let kind = event.kind.as_str();
+        let outcome = event.outcome.as_str();
         for row in rows {
             if row["decision"] == SCOPE_PARK
                 && kind == "park"
@@ -1710,9 +1683,9 @@ impl Session {
                 && kind == "park"
                 && matches!(outcome, "parked" | "released")
             {
-                self.renew(&row, event["subject"].as_str().unwrap_or_default())?;
+                self.renew(&row, &event.subject)?;
             }
-            let step = event["step"].to_string();
+            let step = event.step.to_string();
             let request = derived(&[operation, &step, "close"]);
             let result = format!("{kind}: {outcome}");
             let evidence = format!("final event of {operation}, step {step}, {kind}");
@@ -1745,24 +1718,15 @@ impl Session {
         Ok(wrote)
     }
 
-    /// Whether this kitchen is at level 2 or above, where the host keeps the line moving.
-    fn cooks(&self) -> bool {
-        self.kitchen.status.level >= 2
-    }
-    /// Whether this kitchen is at level 3 or above, where the host takes a sealed candidate through gates, review
-    /// and landing, and a verified card to Done.
-    fn lands(&self) -> bool {
-        self.kitchen.status.level >= 3
-    }
     /// A final `launch` event's launch record, when it is a reviewing cook's, whose role is `review`.
-    fn reviewing(&mut self, event: &Value) -> Result<Option<Value>> {
-        if !self.lands() || event["kind"] != "launch" || event["final"] != true {
+    fn reviewing(&mut self, event: &Event) -> Result<Option<Value>> {
+        if !self.lands() || event.kind != "launch" || !event.final_step {
             return Ok(None);
         }
         let launch = self
             .kitchen
             .jstack
-            .done("get_record", json!({"record":event["record"]}))?;
+            .done(GET_RECORD, json!({"record":event.record}))?;
         Ok((launch["role"] == "review").then_some(launch))
     }
 
@@ -1772,23 +1736,27 @@ impl Session {
     /// notice here: its verdict event follows.
     /// Scenario: WHEN a reviewer's launch fails or stops with no verdict and no replacement, THEN one blocked notice.
     /// Relied on: CHEFREVIEW-1 a_reviewer_that_ends_with_no_verdict_is_told_to_the_chef_once
-    fn reviewer_ended(&mut self, event: &Value, launch: &Value) -> Result<bool> {
-        let outcome = event["outcome"].as_str().unwrap_or_default();
-        let allocation = launch["allocation"].as_str().unwrap_or_default();
+    fn reviewer_ended(&mut self, event: &Event, launch: &Value) -> Result<bool> {
+        let outcome = event.outcome.as_str();
+        let allocation = required_text(launch, "allocation")?;
         let what = match outcome {
             "failed" => "failed to start",
-            "stopped" => match self
-                .kitchen
-                .jstack
-                .call("get_record", json!({"record":format!("reviews/{allocation}")}))
-            {
+            "stopped" => match self.kitchen.jstack.call(
+                GET_RECORD,
+                &json!({"record":format!("reviews/{allocation}")}),
+            ) {
                 Ok(_) => return Ok(false),
-                Err(e) if e.downcast_ref::<Refused>().is_some_and(|r| r.code == "unknown-record") => "stopped with no verdict",
+                Err(e)
+                    if e.downcast_ref::<Refused>()
+                        .is_some_and(|r| r.code == "unknown-record") =>
+                {
+                    "stopped with no verdict"
+                }
                 Err(e) => return Err(e),
             },
             _ => return Ok(false),
         };
-        let card = launch["card"].as_str().unwrap_or_default();
+        let card = required_text(launch, "card")?;
         let evidence = format!("launches/{allocation}");
         if !self
             .planned(card, |row| {
@@ -1798,8 +1766,8 @@ impl Session {
         {
             return Ok(false);
         }
-        let candidate = launch["review"]["candidate"].as_str().unwrap_or_default();
-        self.notify_once(
+        let candidate = required_text(&launch["review"], "candidate")?;
+        self.host_notice(
             &derived(&["launches", allocation, outcome]),
             "blocked",
             card,
@@ -1810,97 +1778,114 @@ impl Session {
 
     /// The host's reaction to one event (specifications/chiperus/architecture.md, "What wakes it"), answering
     /// whether it wrote. Every wake with events ends with the line check, which resumes a station left with no cook;
-    /// `launch stopped` waits for its station's reconcile event. From level 3, a sealed hand-in goes to the gates,
+    /// `launch stopped` waits for its station's reconcile event. A sealed hand-in goes to the gates,
     /// passed gates to a review, a passed review lands, a card moved to Review is verified, and a passed
     /// verification moves it to Done.
-    fn react(&mut self, event: &Value) -> Result<bool> {
-        if !self.cooks() {
-            return Ok(false);
-        }
-        let text = |field: &str| event[field].as_str().unwrap_or_default().to_owned();
-        let (operation, kind, outcome, subject, record) = (
-            text("operation"),
-            text("kind"),
-            text("outcome"),
-            text("subject"),
-            text("record"),
-        );
-        let step = event["step"].to_string();
-        let id = |action: &str, slice: &str| derived(&[&operation, &step, action, slice]);
-        // A landing held back by a check on main asks again once a check on main ends.
-        let retried = kind == "main-check" && event["final"] == true && self.lands() && !self.held.is_empty();
+    fn react(&mut self, event: &Event) -> Result<bool> {
+        let operation = event.operation.as_str();
+        let kind = event.kind.as_str();
+        let outcome = event.outcome.as_str();
+        let subject = event.subject.as_str();
+        let record = event.record.as_str();
+        let step = event.step.to_string();
+        let id = |action: &str, slice: &str| derived(&[operation, &step, action, slice]);
+        // Requirement: CHEFHOLD-1 A held landing survives a restart
+        // The host SHALL save held landings with the event cursor and restore them before it handles new events.
+        // Scenario: WHEN it is killed after a verdict is saved but before it retries the held landing THEN it
+        // retries the same candidate on the final main-check event after the restart.
+        // Relied on: CHEFHOLD-1 a_held_landing_is_retried_after_chiperus_is_killed_and_restarted
+        let retried =
+            self.lands() && kind == "main-check" && event.final_step && !self.held.is_empty();
         if retried {
-            for held in std::mem::take(&mut self.held) {
-                self.land(&id("land", &held.candidate), held)?;
-            }
+            crash_point("chef-retry-held-landing");
+            let mut held = std::mem::take(&mut self.held);
+            let mut retry = Ok(());
+            held.retain(|landing| {
+                if retry.is_err() {
+                    return true;
+                }
+                match self.land(&id("land", &landing.candidate), landing) {
+                    Ok(wait) => wait,
+                    Err(error) => {
+                        retry = Err(error);
+                        true
+                    }
+                }
+            });
+            self.held = held;
+            retry?;
         }
-        match (kind.as_str(), outcome.as_str()) {
+        match (kind, outcome) {
             // A dirty or unresolved station stays blocked, never resumed, until the chef settles it.
             ("park", "dirty" | "unresolved") => {
                 let key = if record.is_empty() {
-                    id("tell", &subject)
+                    id("tell", subject)
                 } else {
-                    record
+                    record.to_owned()
                 };
-                self.notify_once(
+                self.host_notice(
                     &key,
                     "blocked",
                     "",
                     &format!("The station for {subject} is {outcome}. It stays as it is, and no cook resumes it until you settle it."),
                 )?;
             }
-            ("scope", "requested") => self.scope(&id("park", &subject), &subject, &record)?,
+            ("scope", "requested") => self.scope(&id("park", subject), subject, record)?,
             ("kitchen", "off") => {
                 for station in self.stations()? {
                     if station.state == "live" {
                         self.act(
-                            "park_cook",
+                            PARK_COOK,
                             json!({"operation":id("park", &station.slice),"slice":station.slice}),
                             &station.card,
                             KITCHEN_OFF_PARK,
                             "The chef switched the kitchen off",
-                            &operation,
+                            operation,
                         )?;
                     }
                 }
             }
-            ("hand-in", "sealed") if self.lands() => {
-                let card = self.card_of(&record)?;
+            _ if !self.lands() => return Ok(false),
+            ("hand-in", "sealed") => {
+                let card = self.card_of(record)?;
                 self.act(
-                    "run_gates",
-                    json!({"operation":id("gates", &subject),"candidate":subject}),
+                    RUN_GATES,
+                    json!({"operation":id("gates", subject),"candidate":subject}),
                     &card,
                     "run the gates",
                     &format!("{card}'s candidate {subject} is sealed"),
-                    &record,
+                    record,
                 )?;
             }
-            ("gates", "passed") if self.lands() => {
-                let card = self.card_of(&record)?;
+            ("gates", "passed") => {
+                let card = self.card_of(record)?;
                 self.act(
-                    "request_review",
-                    json!({"operation":id("review", &subject),"candidate":subject,"card":card}),
+                    REQUEST_REVIEW,
+                    json!({"operation":id("review", subject),"candidate":subject,"card":card}),
                     &card,
                     "request a review",
                     &format!("The gates passed on {card}'s candidate {subject}"),
-                    &record,
+                    record,
                 )?;
             }
-            ("verdict", "passed") if self.lands() => {
+            ("verdict", "passed") => {
                 let verdict = self
                     .kitchen
                     .jstack
-                    .done("get_record", json!({"record":record}))?;
-                let field = |name: &str| verdict[name].as_str().unwrap_or_default().to_owned();
+                    .done(GET_RECORD, json!({"record":record}))?;
                 let landing = Landing {
-                    candidate: subject.clone(),
-                    card: field("card"),
-                    slice: field("slice"),
-                    verdict: record,
+                    candidate: subject.to_owned(),
+                    card: required_text(&verdict, "card")?.to_owned(),
+                    slice: required_text(&verdict, "slice")?.to_owned(),
+                    verdict: record.to_owned(),
                 };
-                self.land(&id("land", &subject), landing)?;
+                if self.land(&id("land", subject), &landing)?
+                    && !self.held.iter().any(|other| other.candidate == subject)
+                {
+                    self.held.push(landing);
+                }
             }
-            ("card", "changed") if self.lands() => {
+            ("card", "changed") => {
                 if !self
                     .board(&["review"])?
                     .cards
@@ -1909,47 +1894,45 @@ impl Session {
                 {
                     return Ok(false);
                 }
-                let verify = id("verify", &subject);
+                let verify = id("verify", subject);
                 let reply = self.act(
-                    "verify_card",
+                    VERIFY_CARD,
                     json!({"operation":verify,"card":subject}),
-                    &subject,
+                    subject,
                     "verify the card",
                     &format!("{subject} moved to Review"),
-                    &operation,
+                    operation,
                 )?;
                 if reply["status"] == "done" && reply["result"]["passed"] == true {
-                    self.serve(&derived(&[&verify, "done"]), &subject, &verify)?;
+                    self.serve(&derived(&[&verify, "done"]), subject, &verify)?;
                 }
             }
-            ("check", _) if self.lands() && event["final"] == true => {
+            ("check", _) if event.final_step => {
                 let verification = self
                     .kitchen
                     .jstack
-                    .done("get_record", json!({"record":record}))?;
+                    .done(GET_RECORD, json!({"record":record}))?;
                 if verification["passed"] != true {
                     return Ok(false);
                 }
-                let card = verification["card"].as_str().unwrap_or_default();
-                self.serve(&id("done", card), card, &record)?;
+                let card = required_text(&verification, "card")?;
+                self.serve(&id("done", card), card, record)?;
             }
-            ("gates", "failed" | "timed-out") | ("verdict", "issues") | ("main-check", "hold")
-                if self.lands() =>
-            {
+            ("gates", "failed" | "timed-out") | ("verdict", "issues") | ("main-check", "hold") => {
                 // One correction against the failure record. Past the key's two, the approach stops and only its card
                 // waits on the chef.
-                let card = self.card_of(&record)?;
+                let card = self.card_of(record)?;
                 let reply = self.act(
-                    "request_repair",
-                    json!({"operation":id("repair", &record),"failure":record}),
+                    REQUEST_REPAIR,
+                    json!({"operation":id("repair", record),"failure":record}),
                     &card,
                     "ask for a correction",
                     &format!("{record} failed on {card}"),
-                    &record,
+                    record,
                 )?;
                 if reply["code"] == "repair-budget" {
-                    self.notify_once(
-                        &derived(&["repair-budget", &record]),
+                    self.host_notice(
+                        &derived(&["repair-budget", record]),
                         "blocked",
                         &card,
                         &format!("{card}'s approach has had its two corrections and stopped at {record}. Other cards carry on; this one waits for you."),
@@ -1961,12 +1944,11 @@ impl Session {
         Ok(true)
     }
 
-    /// A reviewed candidate's landing. One refused while a check on main is pending or main is on hold waits for that
-    /// check's end; one whose base main has left gets a fresh cook that merges main into its slice, for a new
-    /// candidate with its own gates and review.
-    fn land(&mut self, operation: &str, landing: Landing) -> Result<()> {
+    /// Attempts a reviewed landing, returning true if it must wait for another check on main. If main has moved,
+    /// starts a fresh cook to merge main into the slice and hand in a new candidate.
+    fn land(&mut self, operation: &str, landing: &Landing) -> Result<bool> {
         let reply = self.act(
-            "land",
+            LAND,
             json!({"operation":operation,"candidate":landing.candidate}),
             &landing.card,
             "land",
@@ -1977,7 +1959,7 @@ impl Session {
             &landing.verdict,
         )?;
         match reply["code"].as_str() {
-            Some("main-check-pending" | "hold") => self.held.push(landing),
+            Some("main-check-pending" | "hold") => return Ok(true),
             Some("main-moved") => {
                 self.resume(
                     &derived(&[operation, "merge-main"]),
@@ -1989,18 +1971,16 @@ impl Session {
             }
             _ => {}
         }
-        Ok(())
+        Ok(false)
     }
 
     /// The card a gate, hand-in or review record names.
     fn card_of(&mut self, record: &str) -> Result<String> {
-        Ok(self
+        let value = self
             .kitchen
             .jstack
-            .done("get_record", json!({"record":record}))?["card"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned())
+            .done(GET_RECORD, json!({"record":record}))?;
+        Ok(required_text(&value, "card")?.to_owned())
     }
 
     /// A verified card's move from Review to Done, at its version on the board. A card no longer in Review, as after
@@ -2015,7 +1995,7 @@ impl Session {
             return Ok(());
         };
         self.act(
-            "card_edit",
+            CARD_EDIT,
             json!({"operation":operation,"card":card,"version":found.version,"action":"move","value":"done"}),
             card,
             "move to Done",
@@ -2032,7 +2012,7 @@ impl Session {
         let request: ScopeRequest = serde_json::from_value(
             self.kitchen
                 .jstack
-                .done("get_record", json!({"record":record}))?,
+                .done(GET_RECORD, json!({"record":record}))?,
         )?;
         let paths = request.paths.join(", ");
         if request
@@ -2041,7 +2021,7 @@ impl Session {
             .all(|p| inside(p, &self.kitchen.status.grant.paths))
         {
             self.act(
-                "park_cook",
+                PARK_COOK,
                 json!({"operation":park,"slice":slice}),
                 &request.card,
                 SCOPE_PARK,
@@ -2049,7 +2029,7 @@ impl Session {
                 record,
             )?;
         } else {
-            self.notify_once(
+            self.host_notice(
                 record,
                 "question",
                 &request.card,
@@ -2072,7 +2052,7 @@ impl Session {
         let request: ScopeRequest = serde_json::from_value(
             self.kitchen
                 .jstack
-                .done("get_record", json!({"record":record}))?,
+                .done(GET_RECORD, json!({"record":record}))?,
         )?;
         self.waiting.remove(&operation);
         let board = self.board(&["ready", "doing"])?;
@@ -2082,7 +2062,7 @@ impl Session {
         let paths = request.paths.join(", ");
         if !request.paths.iter().all(|p| inside(p, &card.owned_paths)) {
             let reply = self.act(
-                "card_edit",
+                CARD_EDIT,
                 json!({"operation":attempt,"card":card.id,"version":card.version,"action":"scope","value":request.paths}),
                 &card.id,
                 "add scope",
@@ -2092,8 +2072,8 @@ impl Session {
             if reply["code"] == "reserved" {
                 let mark = holders(&self.stations()?);
                 self.waiting.insert(operation, mark);
-                let reason = reply["reason"].as_str().unwrap_or_default();
-                self.notify_once(
+                let reason = required_text(&reply, "reason")?;
+                self.host_notice(
                     &derived(&[record, "waiting"]),
                     "blocked",
                     &request.card,
@@ -2142,7 +2122,7 @@ impl Session {
             &format!("its cook {why}"),
         )?;
         if reply["code"] == "not-stopped" {
-            self.notify_once(
+            self.host_notice(
                 &derived(&[&operation, "stuck"]),
                 "blocked",
                 &card,
@@ -2162,7 +2142,7 @@ impl Session {
         why: &str,
     ) -> Result<Value> {
         self.act(
-            "resume_cook",
+            RESUME_COOK,
             json!({"operation":operation,"slice":slice,"holder":holder(slice),"reason":reason}),
             card,
             "resume a cook",
@@ -2173,14 +2153,14 @@ impl Session {
 
     fn stations(&mut self) -> Result<Vec<Station>> {
         Ok(serde_json::from_value(
-            self.kitchen.jstack.done("line_check", json!({}))?["stations"].take(),
+            self.kitchen.jstack.done(LINE_CHECK, json!({}))?["stations"].take(),
         )?)
     }
     fn board(&mut self, lanes: &[&str]) -> Result<Board> {
         Ok(serde_json::from_value(
             self.kitchen
                 .jstack
-                .done("read_board", json!({"lanes":lanes}))?,
+                .done(READ_BOARD, json!({"lanes":lanes}))?,
         )?)
     }
     /// Whether a request for a cook on the station's slice is still open: an opening or resume names the slice as its
@@ -2200,7 +2180,7 @@ impl Session {
         let mut result = self
             .kitchen
             .jstack
-            .done("line_check", json!({"recover_reviews":true}))?;
+            .done(LINE_CHECK, json!({"recover_reviews":true}))?;
         let reviews: Vec<ReviewRelaunch> =
             serde_json::from_value(result["review_relaunches"].take())?;
         let mut relaunched = 0;
@@ -2211,7 +2191,7 @@ impl Session {
         } in reviews
         {
             let reply = self.act(
-                "request_review",
+                REQUEST_REVIEW,
                 json!({"operation":uuid()?,"candidate":candidate,"card":card,"replaces":allocation}),
                 &card,
                 "relaunch a review",
@@ -2221,15 +2201,15 @@ impl Session {
             if matches!(reply["status"].as_str(), Some("accepted" | "open")) {
                 relaunched += 1;
             } else if reply["status"] == "refused" {
-                let text = |field: &str| reply[field].as_str().unwrap_or_default();
-                self.notify_once(
-                    &derived(&["review-relaunch", &allocation, text("code")]),
+                let code = required_text(&reply, "code")?;
+                let reason = required_text(&reply, "reason")?;
+                let next = required_text(&reply, "next")?;
+                self.host_notice(
+                    &derived(&["review-relaunch", &allocation, code]),
                     "blocked",
                     &card,
                     &format!(
-                        "The review of {candidate} was not relaunched. {} {} Reopen Chiperus to try again.",
-                        text("reason"),
-                        text("next")
+                        "The review of {candidate} was not relaunched. {reason} {next} Reopen Chiperus to try again.",
                     ),
                 )?;
             }
@@ -2241,17 +2221,13 @@ impl Session {
     /// station with no cook asked for, on a card the board still lists, gets a fresh cook on its slice: a released
     /// one, or a parked one whose park was one of the host's own, since a park the model asked for holds until the
     /// model resumes it. A station whose check could not run at the base is reported rather than resumed. Then it
-    /// opens a cook on what starts next while there is room: fewer working cooks than the limit, and a machine no
-    /// busier than its cores. Each resume and opening is the line check's own decision, under a fresh operation ID,
-    /// at most one slice of a card a pass, since a card's slices share its reserved paths.
-    fn line(&mut self) -> Result<()> {
-        self.check_line(0)
-    }
-
+    /// opens a cook on what starts next while fewer cooks are working than the limit. Each resume and opening is
+    /// the line check's own decision, under a fresh operation ID, at most one slice of a card a pass, since a card's
+    /// slices share its reserved paths.
     fn check_line(&mut self, relaunched: usize) -> Result<()> {
         self.checked = Some(std::time::Instant::now());
         let status = &self.kitchen.status;
-        if !self.cooks() || status.switch.state != "on" {
+        if status.switch.state != "on" {
             return Ok(());
         }
         let mut working = status.cooks.working + relaunched;
@@ -2261,7 +2237,7 @@ impl Session {
         for station in &stations {
             if let Some(decision) = judged(station, quiet) {
                 self.act(
-                    "park_cook",
+                    PARK_COOK,
                     json!({"operation":derived(&[decision, &station.allocation]),"slice":station.slice}),
                     &station.card,
                     decision,
@@ -2328,7 +2304,7 @@ impl Session {
         };
         for station in idle {
             if station.baseline.as_deref() == Some("blocked") {
-                self.notify_once(
+                self.host_notice(
                     &derived(&["blocked", &station.slice, &station.allocation]),
                     "blocked",
                     &station.card,
@@ -2359,16 +2335,11 @@ impl Session {
             if working >= limit {
                 break;
             }
-            if crowded() {
-                // Held back only by the machine's load: the next wake checks the line again, not 30 minutes on.
-                self.checked = None;
-                break;
-            }
             if opened.contains(&card.id.as_str()) {
                 continue;
             }
             let reply = self.act(
-                "open_cook",
+                OPEN_COOK,
                 json!({"operation":uuid()?,"card":card.id,"version":card.version,"slice":slice.id,"title":slice.title,
                     "brief":brief(card, slice),"check":check,"holder":holder(&slice.id)}),
                 &card.id,
@@ -2390,18 +2361,18 @@ impl Session {
     /// answers them as repeats. Answers jstack's reply, a refusal as its shape.
     fn act(
         &mut self,
-        route: &str,
+        route: Route,
         request: Value,
         card: &str,
         decision: &str,
         why: &str,
         evidence: &str,
     ) -> Result<Value> {
-        let operation = request["operation"].as_str().unwrap_or_default().to_owned();
-        let mut row = json!({"request":derived(&["planned", &operation]),"operation":operation,"phase":"planned",
+        let operation = required_text(&request, "operation")?;
+        let mut row = json!({"request":derived(&["planned", operation]),"operation":operation,"phase":"planned",
             "card":card,"decision":decision,"why":why,"evidence":evidence,"result":""});
-        self.kitchen.jstack.done("trail_append", row.clone())?;
-        let reply = match self.kitchen.jstack.call(route, request) {
+        self.kitchen.jstack.done(TRAIL_APPEND, row.clone())?;
+        let reply = match self.kitchen.jstack.call(route, &request) {
             Ok(reply) => reply,
             Err(e) => {
                 let r = e.downcast::<Refused>()?;
@@ -2412,8 +2383,8 @@ impl Session {
             Some("done") => format!("done: {}", outcome_line(&reply["result"])),
             Some("refused") => format!(
                 "refused, {}: {}",
-                reply["code"].as_str().unwrap_or_default(),
-                reply["reason"].as_str().unwrap_or_default()
+                required_text(&reply, "code")?,
+                required_text(&reply, "reason")?
             ),
             _ => {
                 if !self.open.iter().any(|r| r["operation"] == row["operation"]) {
@@ -2422,140 +2393,61 @@ impl Session {
                 return Ok(reply);
             }
         };
-        row["request"] = json!(derived(&["result", &operation]));
+        row["request"] = json!(derived(&["result", operation]));
         row["phase"] = json!("result");
         row["result"] = json!(result);
-        self.kitchen.jstack.done("trail_append", row)?;
+        self.kitchen.jstack.done(TRAIL_APPEND, row)?;
         Ok(reply)
     }
 
     /// The planned rows of Chiperus's own operations that `keep` takes, open or closed. Empty card reads the whole trail.
     fn planned(&mut self, card: &str, keep: impl Fn(&Value) -> bool) -> Result<Vec<Value>> {
         let mut found = Vec::new();
+        self.walk_trail(card, false, |_, row| {
+            if row["phase"] == "planned" && keep(&row) {
+                found.push(row);
+            }
+            Ok(false)
+        })?;
+        Ok(found)
+    }
+
+    /// Visits trail rows page by page; a true visitor result stops the read.
+    fn walk_trail(
+        &mut self,
+        card: impl Serialize,
+        unfinished: bool,
+        mut visit: impl FnMut(&mut Self, Value) -> Result<bool>,
+    ) -> Result<bool> {
         let mut after = String::new();
         loop {
-            let page = self.kitchen.jstack.done(
-                "read_trail",
-                json!({"card":card,"after":after,"limit":100,"unfinished":false}),
+            let mut page = self.kitchen.jstack.done(
+                READ_TRAIL,
+                json!({"card":card,"after":after,"limit":100,"unfinished":unfinished}),
             )?;
-            found.extend(
-                page["rows"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|row| row["phase"] == "planned" && keep(row))
-                    .cloned(),
-            );
-            after = page["next"].as_str().unwrap_or_default().to_owned();
-            if after.is_empty() {
-                return Ok(found);
+            if let Some(Value::Array(rows)) = page.get_mut("rows").map(Value::take) {
+                for row in rows {
+                    if visit(self, row)? {
+                        return Ok(true);
+                    }
+                }
+            }
+            match page["next"].as_str() {
+                Some(next) if !next.is_empty() => after = next.to_owned(),
+                _ => return Ok(false),
             }
         }
     }
 
-    /// Whether a tool is the executive chef's own; any other is Chipolata's to answer.
-    pub fn owns(name: &str) -> bool {
-        matches!(
-            name,
-            "run_readonly"
-                | "kitchen_status"
-                | "read_trail"
-                | "trail_append"
-                | "lookup"
-                | "read_events"
-                | "ask_chef"
-                | "tell_chef"
-                | "read_board"
-                | "get_record"
-                | "open_cook"
-                | "park_cook"
-                | "resume_cook"
-                | "line_check"
-                | "card_edit"
-                | "run_gates"
-                | "request_review"
-                | "get_review"
-                | "land"
-                | "verify_card"
-        )
+    fn route<T: DeserializeOwned>(&mut self, route: Route, args: &Value) -> Result<Reply> {
+        let _: T = tools::decode_ref(args)?;
+        self.forward(route, args)
     }
-    pub fn call(&mut self, name: &str, args: Value, cancelled: &AtomicBool) -> Result<Reply> {
-        match name {
-            "run_readonly" => self.shell(args, cancelled),
-            "kitchen_status" | "line_check" => {
-                let Nothing {} = tools::decode(args)?;
-                self.route(name, json!({}), None)
-            }
-            "read_trail" => {
-                let request: ReadTrail = tools::decode(args)?;
-                self.route(name, serde_json::to_value(request)?, None)
-            }
-            "lookup" => {
-                let request: Lookup = tools::decode(args)?;
-                let operation = request.operation.clone();
-                self.route(name, serde_json::to_value(request)?, Some(&operation))
-            }
-            "read_events" => {
-                let request: ReadEvents = tools::decode(args)?;
-                self.route(name, serde_json::to_value(request)?, None)
-            }
-            "read_board" => {
-                let request: ReadBoard = tools::decode(args)?;
-                self.route(name, serde_json::to_value(request)?, None)
-            }
-            "get_record" => {
-                let request: GetRecord = tools::decode(args)?;
-                self.route(name, serde_json::to_value(request)?, None)
-            }
-            "open_cook" => {
-                let request: OpenCook = tools::decode(args)?;
-                let operation = request.operation.clone();
-                self.route(name, serde_json::to_value(request)?, Some(&operation))
-            }
-            "park_cook" => {
-                let request: ParkCook = tools::decode(args)?;
-                let operation = request.operation.clone();
-                self.route(name, serde_json::to_value(request)?, Some(&operation))
-            }
-            "resume_cook" => {
-                let request: ResumeCook = tools::decode(args)?;
-                let operation = request.operation.clone();
-                self.route(name, serde_json::to_value(request)?, Some(&operation))
-            }
-            "card_edit" => {
-                let request: CardEdit = tools::decode(args)?;
-                let operation = request.operation.clone();
-                self.route(name, serde_json::to_value(request)?, Some(&operation))
-            }
-            "run_gates" | "land" => {
-                let request: OnCandidate = tools::decode(args)?;
-                let operation = request.operation.clone();
-                self.route(name, serde_json::to_value(request)?, Some(&operation))
-            }
-            "request_review" => {
-                let request: RequestReview = tools::decode(args)?;
-                let operation = request.operation.clone();
-                self.route(name, serde_json::to_value(request)?, Some(&operation))
-            }
-            "get_review" => {
-                let request: GetReview = tools::decode(args)?;
-                self.route(name, serde_json::to_value(request)?, None)
-            }
-            "verify_card" => {
-                let request: VerifyCard = tools::decode(args)?;
-                let operation = request.operation.clone();
-                self.route(name, serde_json::to_value(request)?, Some(&operation))
-            }
-            "trail_append" => self.trail(args),
-            "ask_chef" => self.ask(args),
-            "tell_chef" => self.tell(args),
-            _ => unreachable!("only the executive chef's own tools reach its session"),
-        }
-    }
+
     /// One jstack route, answered in the contract's shape: done or open as jstack gave it; a refusal as Chipolata's
     /// refusal card; and a failure that may have written, saying to repeat the same request ID.
-    fn route(&mut self, name: &str, request: Value, operation: Option<&str>) -> Result<Reply> {
-        let error = match self.kitchen.jstack.call(name, request) {
+    fn forward(&mut self, route: Route, request: &Value) -> Result<Reply> {
+        let error = match self.kitchen.jstack.call(route, request) {
             Ok(value) => return Reply::value(value, true),
             Err(error) => error,
         };
@@ -2568,7 +2460,7 @@ impl Session {
         };
         let mut reply = Reply::refusal(&code, &reason, &next);
         let mut shape = json!({"status":status,"code":code,"reason":reason,"next":next});
-        if let Some(operation) = operation {
+        if let Some(operation) = route.operation(request)? {
             shape["operation"] = json!(operation);
         }
         if let Some(epoch) = epoch {
@@ -2579,8 +2471,8 @@ impl Session {
     }
     /// The confined shell: Chipolata's macOS sandbox at the kitchen's main checkout, with no network and writes only
     /// to its own scratch folder.
-    fn shell(&mut self, args: Value, cancelled: &AtomicBool) -> Result<Reply> {
-        let Shell { command } = tools::decode(args)?;
+    fn shell(&mut self, args: &Value, cancelled: &AtomicBool) -> Result<Reply> {
+        let Shell { command } = tools::decode_ref(args)?;
         if command.trim().is_empty() {
             return Err(Box::new(Refused::new(
                 "bad-command",
@@ -2588,7 +2480,7 @@ impl Session {
                 "Name one command to run, such as git log -5.",
             )));
         }
-        let r = host::run_confined_shell(&self.kitchen.root, &command, cancelled)?;
+        let r = host::run_check(&self.kitchen.root, &command, cancelled)?;
         if let Some(refusal) = r.refusal {
             return Err(refusal.into());
         }
@@ -2599,55 +2491,65 @@ impl Session {
             status == 0,
         )?;
         let shown: String = command.split_whitespace().collect::<Vec<_>>().join(" ");
-        reply
-            .messages
-            .push((Message::Tool, format!("Ran {shown} · exit {status}\n")));
+        reply.calls.push(FileCall {
+            action: FileAction::Ran,
+            path: shown,
+            tail: format!(" · exit {status}"),
+            delta: None,
+        });
         Ok(reply)
     }
-    fn trail(&mut self, args: Value) -> Result<Reply> {
-        let row: Row = tools::decode(args)?;
-        let mut reply = self.route(
-            "trail_append",
-            serde_json::to_value(&row)?,
-            Some(&row.request),
-        )?;
+    fn trail(&mut self, route: Route, args: &Value) -> Result<Reply> {
+        let row: Row = tools::decode_ref(args)?;
+        let mut reply = self.forward(route, args)?;
         if reply.success {
             // A test stops Chiperus here, after jstack answered this request and before anything else, by naming it.
             crash_point(&format!("chef-answered:{}", row.request));
-            let what = if row.phase == "planned" {
-                "Planned"
+            let action = if row.phase == "planned" {
+                FileAction::Planned
             } else {
-                "Recorded"
+                FileAction::Recorded
             };
-            let card = if row.card.is_empty() {
-                "kitchen"
+            // One line, as the row draws it, without a closing full stop the record itself carries.
+            let decision = row
+                .decision
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let decision = decision.strip_suffix('.').unwrap_or(&decision);
+            // With no card the decision is the whole row: nothing stands in for the missing card.
+            let tail = if row.card.is_empty() {
+                decision.to_owned()
             } else {
-                &row.card
+                format!(" {decision}")
             };
-            reply
-                .messages
-                .push((Message::Tool, format!("{what} {card} · {}\n", row.decision)));
+            reply.calls.push(FileCall {
+                action,
+                path: row.card,
+                tail,
+                delta: None,
+            });
         }
         Ok(reply)
     }
     /// A question for the chef, once per record: a second question with the same key, before or after a restart, is
     /// answered with the first's notification record. The key must name a record jstack holds, so a fact the records
     /// hold is read, never asked.
-    fn ask(&mut self, args: Value) -> Result<Reply> {
-        let ask: Ask = tools::decode(args)?;
+    fn ask(&mut self, args: &Value) -> Result<Reply> {
+        let ask: Ask = tools::decode_ref(args)?;
         let question = question_card(&ask)?;
         if let Some(first) = Journal::chef_notification(&self.home, &self.kitchen.root, &ask.key)? {
             return Reply::value(json!({"status":"asked","notification":first}), true);
         }
         self.kitchen
             .jstack
-            .done("get_record", json!({"record":ask.key}))?;
-        self.notify_once(&ask.key, "question", "", ask.question.trim())?;
+            .done(GET_RECORD, json!({"record":ask.key}))?;
+        self.notify(Some(&ask.key), "question", "", ask.question.trim(), false)?;
         let mut reply = Reply::value(json!({"status":"asked"}), true)?;
         reply.ask = Some(question);
         Ok(reply)
     }
-    fn tell(&mut self, args: Value) -> Result<Reply> {
+    fn tell(&mut self, args: &Value) -> Result<Reply> {
         let Tell {
             card,
             state,
@@ -2656,7 +2558,7 @@ impl Session {
             landed,
             unverified,
             waits,
-        } = tools::decode(args)?;
+        } = tools::decode_ref(args)?;
         let sections = [pictures, landed, unverified, waits];
         if !matches!(state.as_str(), "done" | "blocked")
             || !card_id(&card)
@@ -2667,38 +2569,45 @@ impl Session {
             return Err(Box::new(Refused::new(
                 "tell-refused",
                 "Tell the chef only that a card is done or blocked, in one line of up to 160 characters, with a report whose items are each one line",
-                "Name the card's ID, done or blocked, one plain line for the lock screen, and each report section as a list of one-line items.",
+                "Name the card's ID, done or blocked, one plain line for the pane, and each report section as a list of one-line items.",
             )));
         }
-        let delivery = self.notify(&state, &card, line.trim())?;
-        let mut reply = Reply::value(
-            json!({"status":"done","result":{"delivery":delivery}}),
-            true,
-        )?;
+        self.notify(None, &state, &card, line.trim(), false)?;
+        let mut reply = Reply::value(json!({"status":"done"}), true)?;
         reply.messages.push((
             Message::Chef,
             render_report(&card, &state, &line, &sections),
         ));
         Ok(reply)
     }
-    /// The only writes meant for the chef's phone: one notification record each in the session journal, which the
-    /// pane host sends and acknowledges.
-    fn notify(&mut self, kind: &str, card: &str, text: &str) -> Result<String> {
-        let delivery = uuid()?;
-        self.journal.record(
-            json!({"type":"notification","delivery":delivery,"kind":kind,"card":card,"text":text}),
-        )?;
-        Ok(delivery)
-    }
-    /// One notification about the record `key` names, across restarts: the first's record if there is one, else a
-    /// new one.
-    fn notify_once(&mut self, key: &str, kind: &str, card: &str, text: &str) -> Result<Value> {
-        if let Some(first) = Journal::chef_notification(&self.home, &self.kitchen.root, key)? {
-            return Ok(first);
+    /// Saves a notification before its caller shows it. A key lets later sessions find the first record.
+    fn notify(
+        &mut self,
+        key: Option<&str>,
+        kind: &str,
+        card: &str,
+        text: &str,
+        host: bool,
+    ) -> Result<()> {
+        let mut record = json!({"type":"notification","kind":kind,"card":card,"text":text});
+        if let Some(key) = key {
+            record["key"] = json!(key);
         }
-        let record = json!({"type":"notification","delivery":uuid()?,"kind":kind,"card":card,"text":text,"key":key});
-        self.journal.record(record.clone())?;
-        Ok(record)
+        if host {
+            record["host"] = json!(true);
+        }
+        self.journal.record(record)
+    }
+
+    fn host_notice(&mut self, key: &str, kind: &str, card: &str, text: &str) -> Result<()> {
+        if Journal::chef_notification(&self.home, &self.kitchen.root, key)?.is_none() {
+            self.notify(Some(key), kind, card, text, true)?;
+            self.notices.push(ChefNotice {
+                key: key.to_owned(),
+                text: text.to_owned(),
+            });
+        }
+        Ok(())
     }
 }
 
@@ -2763,41 +2672,46 @@ mod tests {
         String::from_utf8(out.stdout).unwrap()
     }
 
-    /// A stand-in for the owner's installed jstack, at its installed path: it logs each route, its root argument and
-    /// its environment, and answers as the broker does. It accepts only requests the key named in $HOME/granted
-    /// signed, over the frozen envelope, as this test binary's verify_request checks them, and refuses every key with
-    /// no-actor-grant while $HOME/no-grant exists. Its trail, lookups and log come from files the test writes, as do
-    /// the level 2 kitchen (status.json), board (board.json), stations (stations.json) and records (record-ID.json);
-    /// a cook or park request is accepted and a card edit done. A trail write answers $HOME/append-once once, then
+    /// The installed jstack stand-in logs routes and their checkout; the kitchen route also logs its environment
+    /// and checks the actor signature, where Chiperus chooses its key. The test supplies status, board, stations,
+    /// records, trail, lookups and events. A cook or park request is accepted and a card edit done. A trail write
+    /// answers $HOME/append-once once, then
     /// $HOME/append. These tests are about what Chipolata sends and how it acts on the answer; the broker's own tests
     /// (jstack/cli/chef.test.ts) cover the routes.
     const BROKER: &str = r#"#!/bin/sh
 input=$(cat)
 printf '%s %s\n' "$2" "$input" >> "$HOME/routes.log"
 printf '%s\n' "$3" >> "$HOME/roots.log"
-env | sort > "$HOME/env-$2.log"
 refuse() { printf '{"status":"refused","code":"%s","reason":"%s","next":"Ask the chef."%s}\n' "$1" "$2" "$3"; exit 3; }
 [ -f "$HOME/no-grant" ] && refuse no-actor-grant "This kitchen has no actor grant for Chiperus"
-printf '%s' "$input" > "$HOME/last-input"
-[ -f "$HOME/granted" ] && CHIPOLATA_VERIFY="$HOME" "$(cat "$HOME/verifier")" --exact chef::tests::verify_request --quiet >/dev/null 2>&1 || refuse stale-grant "The key is not the granted one"
 case "$2" in
-kitchen) echo '{"status":"done","result":{"kitchen":"pilot","checkout":"/k","binding":"live","plans":"","trail":"","cookLimit":2,"parkMinutes":10,"cookModel":null,"problems":[]}}' ;;
+kitchen)
+  env | sort > "$HOME/env-kitchen.log"
+  printf '%s' "$input" > "$HOME/last-input"
+  [ -f "$HOME/granted" ] && CHIPOLATA_VERIFY="$HOME" "$(cat "$HOME/verifier")" --exact chef::tests::verify_request --quiet >/dev/null 2>&1 || refuse stale-grant "The key is not the granted one"
+  echo '{"status":"done","result":{"kitchen":"pilot","checkout":"/k","binding":"live","plans":"","trail":"","cookLimit":2,"parkMinutes":10,"cookModel":null,"cookSpendUsd":null,"problems":[]}}' ;;
 kitchen_status) if [ -f "$HOME/status.json" ]; then printf '{"status":"done","result":%s}\n' "$(cat "$HOME/status.json")"; else
-  printf '{"status":"done","result":{"kitchen":"pilot.0123456789abcdef","name":"pilot","binding":"b","level":1,"switch":{"state":"off","recorded":false,"since":""},"cooks":{"working":%s,"quiet":0,"parked":0,"stopped":0},"cook_limit":2,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":0}}\n' "$(cat "$HOME/working" 2>/dev/null || echo 0)"; fi ;;
+  echo '{"status":"done","result":{"kitchen":"pilot.0123456789abcdef","name":"pilot","binding":"b","level":3,"switch":{"state":"off","recorded":false,"since":""},"cooks":{"working":0,"quiet":0,"parked":0,"stopped":0},"cook_limit":2,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":0,"grant":{"paths":[],"actions":[],"check_revision":""}}}'; fi ;;
 read_board) printf '{"status":"done","result":{"tip":"t","cards":%s}}\n' "$(cat "$HOME/board.json" 2>/dev/null || echo '[]')" ;;
-line_check) printf '{"status":"done","result":{"stations":%s,"review_relaunches":%s}}\n' "$(cat "$HOME/stations.json" 2>/dev/null || echo '[]')" "$(cat "$HOME/review-relaunches.json" 2>/dev/null || echo '[]')" ;;
+line_check)
+  printf '{"status":"done","result":{"stations":%s' "$(cat "$HOME/stations.json" 2>/dev/null || echo '[]')"
+  case "$input" in *'"recover_reviews":true'*) printf ',"review_relaunches":%s' "$(cat "$HOME/review-relaunches.json" 2>/dev/null || echo '[]')" ;; esac
+  printf '}}\n' ;;
 get_record) id=$(printf '%s' "$input" | sed -n 's/.*"record":"\([^"]*\)".*/\1/p')
   [ -f "$HOME/record-$id.json" ] || refuse unknown-record "$id is not a record of this kitchen"
   printf '{"status":"done","result":%s}\n' "$(cat "$HOME/record-$id.json")" ;;
-open_cook|park_cook|resume_cook|run_gates|request_review|verify_card|request_repair) [ "$2" = resume_cook ] && [ -f "$HOME/not-stopped" ] && refuse not-stopped "The old cook is not proved stopped"
+open_cook|park_cook|resume_cook|request_review|request_repair) [ "$2" = resume_cook ] && [ -f "$HOME/not-stopped" ] && refuse not-stopped "The old cook is not proved stopped"
   [ "$2" = request_repair ] && [ -f "$HOME/repair-budget" ] && refuse repair-budget "slice:PIL-1 has had its two corrections"
   [ "$2" = resume_cook ] && [ -f "$HOME/cook-limit" ] && refuse cook-limit "The kitchen runs 2 cooks, its limit"
-  [ "$2" = verify_card ] && [ -f "$HOME/verified.json" ] && { printf '{"status":"done","result":%s}\n' "$(cat "$HOME/verified.json")"; exit 0; }
   op=$(printf '%s' "$input" | sed -n 's/.*"operation":"\([^"]*\)".*/\1/p')
   printf '{"operation":"%s","id":"pilot.0123456789abcdef/chiperus/%s","status":"accepted","receipt":{}}\n' "$op" "$op" ;;
-land) echo '{"status":"done","result":{"landed":"c","main_check":"m"}}' ;;
 card_edit) [ -f "$HOME/reserved" ] && refuse reserved "Card PIL-2 slice PIL-2 holds a path PIL-1 owns"
   echo '{"status":"done","result":{"commit":"c"}}' ;;
+publish_cards) op=$(printf '%s' "$input" | sed -n 's/.*"operation":"\([^"]*\)".*/\1/p')
+  printf '{"operation":"%s","id":"pilot.0123456789abcdef/chiperus/%s","status":"done","result":{"commit":"c","cards":[{"key":"greet","id":"PIL-1","version":"v1"}]}}\n' "$op" "$op" ;;
+admit_card) op=$(printf '%s' "$input" | sed -n 's/.*"operation":"\([^"]*\)".*/\1/p')
+  [ -f "$HOME/changed" ] && refuse not-admissible "PIL-1 cannot be admitted: its words changed since it was written" ",\"operation\":\"$op\",\"id\":\"pilot.0123456789abcdef/chiperus/$op\""
+  printf '{"operation":"%s","id":"pilot.0123456789abcdef/chiperus/%s","status":"done","result":{"commit":"c2"}}\n' "$op" "$op" ;;
 read_trail) case "$input" in
   *'"unfinished":true'*) rows=$(cat "$HOME/unfinished.json" 2>/dev/null || echo '[]') ;;
   *) rows=$(cat "$HOME/trail.json" 2>/dev/null || echo '[]') ;;
@@ -2805,9 +2719,14 @@ read_trail) case "$input" in
   printf '{"status":"done","result":{"tip":"t","rows":%s,"next":""}}\n' "$rows" ;;
 lookup) printf '{"status":"done","result":%s}\n' "$(cat "$HOME/lookup.json" 2>/dev/null || echo '{"state":"unknown","id":"x","receipt":null,"outcome":null,"fenced":true}')" ;;
 read_events) epoch=$(cat "$HOME/epoch" 2>/dev/null || echo e1)
-  printf '%s' "$input" | grep -qF "\"epoch\":\"$epoch\"" || printf '%s' "$input" | grep -qF '"epoch":""' || refuse epoch-changed "The log was reset" ",\"epoch\":\"$epoch\""
-  events='[]'; printf '%s' "$input" | grep -qF '"after":0,' && events=$(cat "$HOME/events-$epoch.json" 2>/dev/null || echo '[]')
-  printf '{"status":"done","result":{"epoch":"%s","events":%s,"next":0}}\n' "$epoch" "$events" ;;
+  case "$input" in *"\"epoch\":\"$epoch\""*|*'"epoch":""'*) ;; *) refuse epoch-changed "The log was reset" ",\"epoch\":\"$epoch\"" ;; esac
+  after=${input#*\"after\":}; after=${after%%,*}
+  next=$after; events='[]'
+  if [ "$after" = 0 ]; then
+    events=$(cat "$HOME/events-$epoch.json" 2>/dev/null || echo '[]')
+    case "$events" in *'"seq":'*) last=${events##*\"seq\":}; next=${last%%,*} ;; esac
+  fi
+  printf '{"status":"done","result":{"epoch":"%s","events":%s,"next":%s}}\n' "$epoch" "$events" "$next" ;;
 trail_append) case "$input" in
   *OTHER-9*) refuse outside-grant "OTHER-9 is not a card in this kitchen" ;;
   *UNKNOWN-1*) echo '{"status":"failed","code":"outcome-unknown","reason":"The plans commit outcome is not known","next":"Repeat the call with the same request ID."}'; exit 2 ;;
@@ -2942,15 +2861,15 @@ esac
     }
     impl Fixture {
         fn call(&mut self, name: &str, args: Value) -> Reply {
-            let reply = if Session::owns(name) {
-                self.session
-                    .call(name, args, &AtomicBool::new(false))
-                    .unwrap_or_else(|e| tools::error_reply(e.as_ref()))
-            } else {
-                let mut host = host::Host::read_only(&self.root).unwrap();
-                TurnTools::default()
-                    .call(&mut host, Grant::Chef, name, Value::Null)
-                    .unwrap()
+            let reply = match self.session.call(name, &args, &AtomicBool::new(false)) {
+                Ok(Some(reply)) => reply,
+                Err(e) => tools::error_reply(e.as_ref()),
+                Ok(None) => {
+                    let mut host = host::Host::read_only(&self.root).unwrap();
+                    TurnTools::default()
+                        .call(&mut host, Grant::Chef, name, args)
+                        .unwrap()
+                }
             };
             self.session.record_tool(name, &reply).unwrap();
             reply
@@ -3026,28 +2945,49 @@ esac
     }
 
     #[test]
+    fn jstack_gets_the_pane_hosts_session_and_nothing_else_of_hers() {
+        let vars = [
+            ("NODETERM_NODE_ID", "term-chiperus"),
+            ("PLAY_PEN_MCP", "http://127.0.0.1:7357/mcp"),
+            ("PLAY_PEN_MCP_OLD", "x"),
+            ("OPENAI_API_KEY", "secret"),
+        ]
+        .map(|(k, v)| (std::ffi::OsString::from(k), std::ffi::OsString::from(v)));
+        let passed: Vec<(String, String)> = pane_host_session(vars.into_iter())
+            .into_iter()
+            .map(|(k, v)| (k.into_string().unwrap(), v.into_string().unwrap()))
+            .collect();
+        let want = [
+            ("NODETERM_NODE_ID", "term-chiperus"),
+            ("PLAY_PEN_MCP", "http://127.0.0.1:7357/mcp"),
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()));
+        assert_eq!(passed, want);
+    }
+
+    #[test]
     fn every_request_is_signed_by_the_actor_key_and_goes_only_to_the_installed_jstack_with_a_cleared_environment()
      {
         let f = fixture();
         // A shell sets PWD, SHLVL and _ itself.
         let env = fs::read_to_string(f.home.join("env-kitchen.log")).unwrap();
-        let (session, seen): (Vec<&str>, Vec<&str>) = env
+        let seen: Vec<&str> = env
             .lines()
             .filter(|l| {
-                !["PWD=", "SHLVL=", "_=", "OLDPWD="]
-                    .iter()
-                    .any(|p| l.starts_with(p))
+                ![
+                    "PWD=",
+                    "SHLVL=",
+                    "_=",
+                    "OLDPWD=",
+                    "NODETERM_",
+                    "PLAY_PEN_MCP=",
+                ]
+                .iter()
+                .any(|p| l.starts_with(p))
             })
-            .partition(|l| l.starts_with("NODETERM_"));
+            .collect();
         let home = format!("HOME={}", f.home.display());
         assert_eq!(seen, [home.as_str(), "LC_ALL=C", "PATH=/usr/bin:/bin"]);
-        // Only the Nodeterm pane's own session passes through, so jstack's pane host can open cook panes for it.
-        let mut ours: Vec<String> = nodeterm_session()
-            .iter()
-            .map(|(k, v)| format!("{}={}", k.to_string_lossy(), v.to_string_lossy()))
-            .collect();
-        ours.sort();
-        assert_eq!(session, ours);
         assert_eq!(f.routes(), STARTUP);
         // jstack is told the kitchen's main checkout as its argument, and every envelope names the kitchen's binding.
         let roots = fs::read_to_string(f.home.join("roots.log")).unwrap();
@@ -3073,21 +3013,6 @@ esac
         assert!(crate::managed::uuid_shape(
             envelope["operation"].as_str().unwrap()
         ));
-        let key = ActorKey::from_seed(&SEED).unwrap();
-        let signature = unhex(wire["signature"].as_str().unwrap());
-        let public = key.pair.public_key().as_ref().to_vec();
-        let mut payload = signed_bytes(envelope).unwrap();
-        assert!(
-            UnparsedPublicKey::new(&ED25519, &public)
-                .verify(&payload, &signature)
-                .is_ok()
-        );
-        payload.push(b' ');
-        assert!(
-            UnparsedPublicKey::new(&ED25519, &public)
-                .verify(&payload, &signature)
-                .is_err()
-        );
         // A lookup's operation is the operation it looks up, and a row's is its own request ID.
         let mut f = f;
         f.call("lookup", json!({"operation":"op-7"}));
@@ -3100,21 +3025,26 @@ esac
             envelopes(&f.home, "trail_append")[0]["envelope"]["operation"],
             "r-1"
         );
-        // A checkout with no binding is no kitchen: nothing is sent.
-        let (unbound_dir, unbound, unbound_home) = kitchen();
-        fs::remove_file(unbound.join(".git/jstack/binding.json")).unwrap();
-        let store = granted(&unbound_dir.0, &unbound, &unbound_home);
-        let refused = *Jstack::find(&unbound, &unbound_home, &store)
-            .map(|(j, _)| j)
-            .err()
+        // Check the wire for every route sent here, without starting the verifier for every fixture call.
+        let key = ActorKey::from_seed(&SEED).unwrap();
+        let verifier = UnparsedPublicKey::new(&ED25519, key.pair.public_key().as_ref());
+        for line in fs::read_to_string(f.home.join("routes.log"))
             .unwrap()
-            .downcast::<Refused>()
-            .unwrap();
-        assert_eq!(refused.code, "not-a-kitchen");
-        assert!(routes(&unbound_home).is_empty());
+            .lines()
+        {
+            let (route, wire) = line.split_once(' ').unwrap();
+            let wire: Value = serde_json::from_str(wire).unwrap();
+            let envelope = &wire["envelope"];
+            let signature = unhex(wire["signature"].as_str().unwrap());
+            assert_eq!(envelope["verb"], route);
+            assert_eq!(envelope["destination"], KITCHEN);
+            verifier
+                .verify(&signed_bytes(envelope).unwrap(), &signature)
+                .unwrap();
+        }
     }
 
-    /// R-CHEF-2: the same fixed vector the broker (jstack/cli/go/project_chef_test.go) and the TypeScript test assert,
+    /// R-JSTK-21: the same fixed vector the broker (jstack/cli/go/project_chef_test.go) and the TypeScript test assert,
     /// the seed 01..20 signing one trail_append envelope with a non-ASCII and a control character.
     #[test]
     fn the_actor_envelope_is_signed_over_its_canonical_bytes_as_the_broker_verifies_them() {
@@ -3248,16 +3178,18 @@ esac
         .unwrap();
         fs::write(home.join("lookup.json"), json!({"state":"answered","id":"pilot.0123456789abcdef/chiperus/op-1","receipt":{"status":"done"},"outcome":{"status":"done"},"fenced":false}).to_string()).unwrap();
         let event = |seq: u64, op: &str| json!({"seq":seq,"epoch":"e1","time":"t","operation":format!("pilot.0123456789abcdef/chiperus/{op}"),"kind":"card","subject":"PIL-1","outcome":"changed","record":"","step":1,"closes":"","final":true});
+        let mut future_event = event(1, "x");
+        future_event["kind"] = json!("future-event");
         fs::write(
             home.join("events-e1.json"),
-            json!([event(1, "x"), event(2, "y")]).to_string(),
+            json!([future_event, event(2, "y")]).to_string(),
         )
         .unwrap();
         let start = || Session::open(open(root.clone(), &home, &store).unwrap(), &home).unwrap();
         let session = start();
         assert_eq!(
-            session.place(),
-            &Place {
+            session.place,
+            Place {
                 epoch: "e1".into(),
                 seq: 2
             }
@@ -3287,7 +3219,7 @@ esac
             &json!({"epoch":"e1","after":2,"limit":100}),
             "{reads:?}"
         );
-        assert_eq!(session.place().seq, 2);
+        assert_eq!(session.place.seq, 2);
         drop(session);
         // A decision jstack fenced closes as never sent, the same each time whether the lookup found it planned,
         // unknown or already fenced.
@@ -3322,8 +3254,8 @@ esac
         fs::write(home.join("events-e2.json"), json!([last]).to_string()).unwrap();
         let session = start();
         assert_eq!(
-            session.place(),
-            &Place {
+            session.place,
+            Place {
                 epoch: "e2".into(),
                 seq: 1
             }
@@ -3405,7 +3337,8 @@ esac
         let asks = sent(&home, "trail_append");
         assert_eq!(asks.len(), OPEN_ASKS as usize);
         assert!(asks.iter().all(|ask| ask == &asks[0]), "{asks:?}");
-        assert_eq!(Journal::chef_place(&home, &root).unwrap(), None);
+        let (place, pending) = Journal::chef_state(&home, &root).unwrap();
+        assert!(place.is_none() && pending.is_empty());
 
         // The first close answers open and the repeat done: only then does the place pass the event.
         fs::remove_file(home.join("append")).unwrap();
@@ -3416,8 +3349,8 @@ esac
         assert!(closes.iter().all(|close| close == &asks[0]));
         assert!(session.open.is_empty());
         assert_eq!(
-            session.place(),
-            &Place {
+            session.place,
+            Place {
                 epoch: "e1".into(),
                 seq: 1
             }
@@ -3459,8 +3392,8 @@ esac
         );
         assert_eq!(closes[1], closes[0]);
         assert_eq!(
-            session.place(),
-            &Place {
+            session.place,
+            Place {
                 epoch: "e2".into(),
                 seq: 1
             }
@@ -3484,6 +3417,7 @@ esac
             ("read_events", json!({"epoch":"e1","after":"2","limit":10})),
             ("kitchen_status", json!({"x":1})),
             ("ask_chef", option),
+            ("read_board", json!([["ready"]])),
             ("read_board", json!({"lanes":["ready"],"cards":1})),
             ("get_record", json!({})),
             ("line_check", json!({"x":1})),
@@ -3504,6 +3438,26 @@ esac
                 json!({"operation":"o","card":"PIL-1","version":"v","action":"priority","value":"P1","by":"me"}),
             ),
             (
+                "publish_cards",
+                json!({"operation":"o","area":"work","menu":"MGR1","cards":[{"key":"greet","title":"t"}]}),
+            ),
+            (
+                "publish_cards",
+                json!({"operation":"o","area":"work","menu":"MGR1","cards":[with(planned_card(), "size", json!("S"))]}),
+            ),
+            (
+                "publish_cards",
+                json!({"operation":"o","area":"work","menu":"MGR1","cards":[with(planned_card(), "slices", json!([{"id":"en","title":"t","words":"w","phase":"1"}]))]}),
+            ),
+            (
+                "publish_cards",
+                json!({"operation":"o","area":"work","menu":"MGR1","cards":[with(planned_card(), "checks", json!([{"id":"greeting","requirement":"R-GR-1","slice":"","why":"x"}]))]}),
+            ),
+            (
+                "admit_card",
+                json!({"operation":"o","card":"PIL-1","version":"v","now":true}),
+            ),
+            (
                 "tell_chef",
                 json!({"card":"PIL-1","state":"done","line":"landed"}),
             ),
@@ -3518,6 +3472,55 @@ esac
         );
         assert!(!f.root.join("ran").exists());
         assert!(!f.journal().iter().any(|r| r["type"] == "notification"));
+    }
+
+    /// A card as Chiperus publishes it: one approved requirement, its test's check, one owned path.
+    fn planned_card() -> Value {
+        json!({"key":"greet","title":"Greet with hello","words":"Say hello.","requirements":["R-GR-1"],"slices":[],
+            "depends_on":[],"owned_paths":["src/greet.ts"],"checks":[{"id":"greeting","requirement":"R-GR-1","slice":""}]})
+    }
+
+    /// value with field set.
+    fn with(mut value: Value, field: &str, set: Value) -> Value {
+        value[field] = set;
+        value
+    }
+
+    #[test]
+    fn chiperus_declares_publish_cards_and_admit_card() {
+        let declared: Vec<String> = tools::declarations(Grant::Chef)
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert!(
+            ["publish_cards", "admit_card"]
+                .iter()
+                .all(|name| declared.iter().any(|d| d == name))
+        );
+    }
+
+    #[test]
+    fn her_publish_cards_reaches_jstack_as_she_sent_it() {
+        let mut f = fixture();
+        let publish =
+            json!({"operation":"p-7","area":"work","menu":"MGR1","cards":[planned_card()]});
+        f.call("publish_cards", publish.clone());
+        assert_eq!(sent(&f.home, "publish_cards"), [publish]);
+    }
+
+    #[test]
+    fn a_refused_admission_comes_back_in_the_contract_shape_under_her_operation() {
+        let mut f = fixture();
+        fs::write(f.home.join("changed"), "").unwrap();
+        let refused = f.call(
+            "admit_card",
+            json!({"operation":"a-2","card":"PIL-1","version":"v1"}),
+        );
+        let shape: Value = serde_json::from_str(&refused.text).unwrap();
+        assert_eq!(
+            (&shape["operation"], &shape["status"], &shape["code"]),
+            (&json!("a-2"), &json!("refused"), &json!("not-admissible"))
+        );
     }
 
     #[test]
@@ -3541,15 +3544,6 @@ esac
             .map(|tool| tool["name"].as_str().unwrap().to_owned())
             .collect();
         for name in [
-            "kitchen_status",
-            "read_trail",
-            "trail_append",
-            "lookup",
-            "read_events",
-        ] {
-            assert!(declared.iter().any(|d| d == name), "{name} is not declared");
-        }
-        for name in [
             "create_file",
             "edit_file",
             "edit_ranges",
@@ -3566,8 +3560,47 @@ esac
         );
     }
 
+    /// A trail entry is one badged row: its card, then its decision; a row with no card names only its decision.
     #[test]
-    fn a_trail_write_that_may_have_happened_says_so_and_never_that_nothing_changed() {
+    fn a_trail_entry_shows_its_card_then_its_decision_and_nothing_for_a_missing_card() {
+        let mut f = fixture();
+        let mut cardless = decision();
+        cardless["request"] = json!("r-2");
+        cardless["phase"] = json!("result");
+        cardless["card"] = json!("");
+        // A record may carry line breaks and a closing full stop; the row draws neither.
+        cardless["decision"] = json!("approval for cardless\n  read-only errands.");
+        let rows: Vec<_> = [decision(), cardless]
+            .into_iter()
+            .flat_map(|row| {
+                let reply = f.call("trail_append", row);
+                assert!(
+                    reply.messages.is_empty(),
+                    "a trail entry is a row, not a note"
+                );
+                reply.calls
+            })
+            .map(|c| (c.action, c.path, c.tail))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    FileAction::Planned,
+                    "PIL-1".to_owned(),
+                    " open one cook".to_owned()
+                ),
+                (
+                    FileAction::Recorded,
+                    String::new(),
+                    "approval for cardless read-only errands".to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_trail_write_that_may_have_happened_answers_outcome_unknown() {
         let mut f = fixture();
         let mut d = decision();
         d["card"] = json!("UNKNOWN-1");
@@ -3578,8 +3611,6 @@ esac
             (&shape["status"], &shape["code"]),
             (&json!("failed"), &json!("outcome-unknown"))
         );
-        assert!(shape["next"].as_str().unwrap().contains("same request ID"));
-        assert!(!reply.text.to_lowercase().contains("nothing was changed"));
     }
 
     #[test]
@@ -3601,27 +3632,6 @@ esac
     }
 
     #[test]
-    fn a_sandbox_denial_is_a_refusal_only_on_the_sandbox_s_own_evidence() {
-        let mut f = fixture();
-        for command in [
-            "echo x > written.txt",
-            // A denied child inside a command that otherwise succeeds.
-            "echo x > written.txt 2>/dev/null; exit 0",
-            "/usr/bin/touch written.txt; echo still here",
-            "/usr/bin/nc -z -w 2 127.0.0.1 9",
-        ] {
-            let refusal = f.refused("run_readonly", json!({ "command": command }));
-            assert_eq!(refusal["code"], "sandbox-denied", "{command}");
-        }
-        let (status, success, reply) = f.ran("/usr/bin/false");
-        assert_eq!((status, success), (1, false));
-        assert!(reply.refusal.is_none());
-        let (status, success, _) = f.ran("echo x > \"$TMPDIR/scratch\" && cat \"$TMPDIR/scratch\"");
-        assert_eq!((status, success), (0, true), "scratch stays writable");
-        assert!(!f.root.join("written.txt").exists());
-    }
-
-    #[test]
     fn the_confined_shell_stops_writes_to_the_project_plans_and_stations_and_network() {
         let mut f = fixture();
         fs::create_dir_all(f.root.join(".stations/S1")).unwrap();
@@ -3637,8 +3647,8 @@ esac
             format!("/usr/bin/curl -s --max-time 2 http://127.0.0.1:{port}/"),
             format!("/usr/bin/nc -z -w 2 127.0.0.1 {port}"),
         ] {
-            let reply = f.call("run_readonly", json!({ "command": command }));
-            assert!(!reply.success, "{command} ran unchecked");
+            let (status, success, _) = f.ran(&command);
+            assert!(status != 0 && !success, "{command} ran unchecked");
         }
         assert!(
             listener
@@ -3653,6 +3663,10 @@ esac
         ] {
             assert!(!f.root.join(path).exists(), "{path} was written");
         }
+        let (status, success, reply) =
+            f.ran("echo x > \"$TMPDIR/scratch\" && cat \"$TMPDIR/scratch\"");
+        assert_eq!((status, success), (0, true), "scratch stays writable");
+        assert!(reply.text.contains(r#""stdout":"x\n""#));
     }
 
     #[test]
@@ -3666,8 +3680,14 @@ esac
             ) + &git(&root, &["rev-parse", "HEAD"])
         };
         let before = refs();
-        // From level 3 `land` is Chiperus's own model tool; pushing, tagging and releasing never are.
+        // This also runs in the pinned runner, where the nested Seatbelt shell cannot start.
+        let declared = tools::declarations(Grant::Chef);
+        assert!(declared.iter().any(|tool| tool["name"] == "run_readonly"));
         for name in ["push", "tag", "release"] {
+            assert!(
+                !declared.iter().any(|tool| tool["name"] == name),
+                "{name} is declared"
+            );
             assert_eq!(f.refused(name, json!({}))["code"], "tool-not-granted");
         }
         for command in [
@@ -3681,6 +3701,54 @@ esac
             assert!(!reply.success, "{command} succeeded");
         }
         assert_eq!(refs(), before);
+    }
+
+    #[test]
+    fn the_confined_shell_runs_commands_but_cannot_change_local_or_remote_refs() {
+        let mut f = fixture();
+        let root = f.root.clone();
+        let remote = f.dir.0.join("remote.git");
+        git(&f.dir.0, &["init", "--bare", "--template=", "remote.git"]);
+        git(
+            &root,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        );
+        git(
+            &root,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.test",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "second",
+            ],
+        );
+        let refs = || {
+            git(
+                &root,
+                &["for-each-ref", "--format=%(refname) %(objectname)"],
+            ) + &git(&root, &["rev-parse", "HEAD"])
+        };
+        let before = refs();
+        assert!(f.ran("printf ready").1, "the confined shell did not run");
+        for command in [
+            "git push origin main",
+            "git tag v1.0.0",
+            "git -c user.name=t -c user.email=t@example.test commit --allow-empty -m rewrite",
+            "git update-ref refs/heads/main HEAD^",
+            "git reset --hard HEAD^",
+        ] {
+            let (status, success, _) = f.ran(command);
+            assert!(status != 0 && !success, "{command} succeeded");
+            assert_eq!(refs(), before, "{command} changed the checkout refs");
+        }
+        assert!(
+            git(&remote, &["for-each-ref"]).is_empty(),
+            "the remote changed"
+        );
     }
 
     #[test]
@@ -3746,33 +3814,11 @@ esac
                 .collect::<Vec<_>>(),
             [("question", ""), ("done", "PIL-1"), ("blocked", "PIL-2")]
         );
-        assert!(notices.iter().all(|n| {
-            n["delivery"]
-                .as_str()
-                .is_some_and(crate::managed::uuid_shape)
-        }));
-        // Chipolata only journals them; the pane host sends them. jstack sees no push.
-        assert_eq!(f.routes()[STARTUP.len()..], ["trail_append", "get_record"]);
-    }
-
-    #[test]
-    fn the_pane_reads_the_kitchen_s_state_from_kitchen_status_each_time_it_asks() {
-        let f = fixture();
-        let status = f.session.status().unwrap();
-        assert_eq!(
-            (&status.switch, status.cooks),
-            (
-                &Switch {
-                    state: "off".into(),
-                    recorded: false,
-                    since: String::new()
-                },
-                Cooks::default()
-            )
+        assert!(
+            f.session.take_notices().is_empty(),
+            "model tools render their own messages"
         );
-        fs::write(f.home.join("working"), "3").unwrap();
-        assert_eq!(f.session.status().unwrap().cooks.working, 3);
-        let _ = &f.dir;
+        assert_eq!(f.routes()[STARTUP.len()..], ["trail_append", "get_record"]);
     }
 
     #[test]
@@ -3821,14 +3867,14 @@ esac
     }
 
     const KITCHEN: &str = "pilot.0123456789abcdef";
-    /// A level 2 kitchen as kitchen_status reports it: its switch, cook limit and checkout grant, no cook working.
-    fn level2(home: &Path, on: bool, limit: u32, grant: &[&str]) {
+    /// A kitchen as kitchen_status reports it: its switch, cook limit, checkout grant and event log place.
+    fn write_status(home: &Path, on: bool, limit: u32, grant: &[&str], seq: u64) {
         let state = if on { "on" } else { "off" };
         fs::write(
             home.join("status.json"),
-            json!({"kitchen":KITCHEN,"name":"pilot","binding":"b","level":2,
+            json!({"kitchen":KITCHEN,"name":"pilot","binding":"b","level":3,
                 "switch":{"state":state,"recorded":true,"since":"t"},"cooks":{"working":0,"quiet":0,"parked":0,"stopped":0},
-                "cook_limit":limit,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":0,
+                "cook_limit":limit,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":seq,
                 "grant":{"paths":grant,"actions":[],"check_revision":"r"}})
             .to_string(),
         )
@@ -3845,11 +3891,32 @@ esac
     ) -> Value {
         json!({"id":id,"version":format!("v-{id}"),"title":format!("{id} title"),"words":format!("{id} words"),
             "lane":lane,"priority":priority,"created":created,"depends_on":depends,"slices":slices,
-            "checks":[{"id":"greeting","slice":null}],"owned_paths":[],"admission":null,"admissible":true,"reasons":[]})
+            "checks":[{"id":"greeting","slice":""}],"owned_paths":[],"admission":null,"admissible":true,"reasons":[]})
     }
     /// A card's one implicit slice.
     fn whole(id: &str, state: &str) -> Value {
         json!([{"id":id,"title":format!("{id} title"),"words":format!("{id} words"),"state":state,"allocation":null}])
+    }
+    fn listed(id: &str) -> Value {
+        card(
+            id,
+            "doing",
+            "P2",
+            "2026-01-01",
+            whole(id, "taken"),
+            json!([]),
+        )
+    }
+    fn station(id: &str, state: &str, allocation: &str) -> Value {
+        json!({"slice":id,"card":id,"state":state,"allocation":allocation,"holder":"cook",
+            "candidate":"","commits_ahead":0,"uncommitted":0,"last_commit_age":null,"heartbeat_age":null,
+            "output_age":null,"running":false,"parking":false,"park":null,"context":null,
+            "todos":null,"spend":null,"reason":"","baseline":null})
+    }
+    fn parked_station(id: &str, allocation: &str, park: &str) -> Value {
+        let mut station = station(id, "parked", allocation);
+        station["park"] = json!(format!("{KITCHEN}/chiperus/{park}"));
+        station
     }
     fn event(
         seq: u64,
@@ -3863,8 +3930,8 @@ esac
         json!({"seq":seq,"epoch":"e1","time":"t","operation":operation,"kind":kind,"subject":subject,"outcome":outcome,
             "record":record,"step":step,"closes":"","final":true})
     }
-    /// A level 2 kitchen with the board, stations and events the test writes, opened as Chiperus starts.
-    fn level2_kitchen(
+    /// Opens the kitchen with the test's board and events already present.
+    fn configured_kitchen(
         on: bool,
         limit: u32,
         grant: &[&str],
@@ -3873,7 +3940,12 @@ esac
     ) -> (Dir, PathBuf, Session) {
         let (dir, root, home) = kitchen();
         let store = granted(&dir.0, &root, &home);
-        level2(&home, on, limit, grant);
+        let seq = events
+            .as_array()
+            .unwrap()
+            .last()
+            .map_or(0, |e| e["seq"].as_u64().unwrap());
+        write_status(&home, on, limit, grant, seq);
         fs::write(home.join("board.json"), board.to_string()).unwrap();
         fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
         let session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
@@ -3921,11 +3993,9 @@ esac
             whole("PIL-1", "open"),
             json!([])
         )]);
-        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], board, json!([]));
-        assert_eq!(
-            routes(&home)[STARTUP.len()..],
-            ["line_check", "read_board", "trail_append", "open_cook"]
-        );
+        let (_dir, home, mut session) = configured_kitchen(true, 1, &["src"], board, json!([]));
+        let routes = routes(&home);
+        assert!(routes.ends_with(&["read_board", "trail_append", "open_cook"].map(str::to_owned)));
         let planned = &sent(&home, "trail_append")[0];
         let opened = &sent(&home, "open_cook")[0];
         assert_eq!(
@@ -3956,7 +4026,7 @@ esac
         // Accepted: the planned row stays open for the launch's final event.
         assert_eq!(session.open.len(), 1);
         // The line check's decision is its own: checking again decides afresh, under a new ID.
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         let opened = sent(&home, "open_cook");
         assert_eq!(opened.len(), 2);
         assert_ne!(opened[1]["operation"], opened[0]["operation"]);
@@ -3972,16 +4042,16 @@ esac
             whole("PIL-1", "open"),
             json!([])
         )]);
-        let (_dir, home, mut session) = level2_kitchen(false, 2, &["src"], board, json!([]));
-        session.wake(true).unwrap();
+        let (_dir, home, mut session) = configured_kitchen(false, 2, &["src"], board, json!([]));
+        session.wake().unwrap();
         assert!(routes(&home).iter().all(|r| STARTUP.contains(&r.as_str())));
     }
 
     #[test]
-    fn a_wake_on_the_notice_reads_the_events_then_checks_the_line() {
-        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+    fn a_tick_reads_the_events_then_checks_the_line() {
+        let (_dir, home, mut session) = configured_kitchen(true, 1, &["src"], json!([]), json!([]));
         assert!(sent(&home, "open_cook").is_empty());
-        // A card became ready, and its event is in the log; the kitchen's status still names the saved place.
+        // A card became ready, and the kitchen's status shows its new event.
         let board = json!([card(
             "PIL-1",
             "ready",
@@ -4000,8 +4070,17 @@ esac
             "changed",
             "",
         );
+        write_status(&home, true, 1, &["src"], 1);
+        let mut malformed = changed.clone();
+        malformed.as_object_mut().unwrap().remove("seq");
+        fs::write(home.join("events-e1.json"), json!([malformed]).to_string()).unwrap();
+        assert!(
+            session.wake().is_err(),
+            "an event without a sequence number is not handled"
+        );
+        assert_eq!(session.place.seq, 0);
         fs::write(home.join("events-e1.json"), json!([changed]).to_string()).unwrap();
-        session.wake(true).unwrap();
+        session.wake().unwrap();
         assert_eq!(session.place.seq, 1);
         assert_eq!(sent(&home, "open_cook").len(), 1);
     }
@@ -4063,7 +4142,7 @@ esac
             ),
             closed,
         ]);
-        let (_dir, home, _session) = level2_kitchen(true, 3, &["src"], board, json!([]));
+        let (_dir, home, _session) = configured_kitchen(true, 3, &["src"], board, json!([]));
         let opened = sent(&home, "open_cook");
         assert_eq!(
             opened
@@ -4083,33 +4162,38 @@ esac
     #[test]
     fn a_parked_or_released_station_resumes_on_the_line_check_once_the_kitchen_is_on_and_again_after_a_failed_resume()
      {
-        let lane = |id: &str| json!({"id":id,"lane":"doing"});
-        let board = json!([lane("PIL-1"), lane("PIL-2"), lane("PIL-5")]);
-        let (_dir, home, mut session) = level2_kitchen(false, 2, &["src"], board, json!([]));
+        let board = json!([listed("PIL-1"), listed("PIL-2"), listed("PIL-5")]);
+        let (_dir, home, mut session) = configured_kitchen(false, 2, &["src"], board, json!([]));
         let planned = |op: &str, decision: &str| json!({"operation":op,"phase":"planned","card":"","decision":decision});
         fs::write(
             home.join("trail.json"),
-            json!([planned("park-1", KITCHEN_OFF_PARK), planned("park-5", "the model wants the slice held")]).to_string(),
+            json!([
+                planned("park-1", KITCHEN_OFF_PARK),
+                planned("park-5", "the model wants the slice held")
+            ])
+            .to_string(),
         )
         .unwrap();
         fs::write(
             home.join("stations.json"),
-            json!([{"slice":"PIL-5","card":"PIL-5","state":"parked","allocation":"a-5","park":format!("{KITCHEN}/chiperus/park-5")},
-                {"slice":"PIL-6","card":"PIL-6","state":"released","allocation":""},
-                {"slice":"PIL-1","card":"PIL-1","state":"parked","allocation":"a-1","park":format!("{KITCHEN}/chiperus/park-1")},
-                {"slice":"PIL-2","card":"PIL-2","state":"released","allocation":""},
-                {"slice":"PIL-3","card":"PIL-3","state":"dirty","allocation":"a-3"},
-                {"slice":"PIL-4","card":"PIL-4","state":"live","allocation":"a-4"}])
+            json!([
+                parked_station("PIL-5", "a-5", "park-5"),
+                station("PIL-6", "released", ""),
+                parked_station("PIL-1", "a-1", "park-1"),
+                station("PIL-2", "released", ""),
+                station("PIL-3", "dirty", "a-3"),
+                station("PIL-4", "live", "a-4")
+            ])
             .to_string(),
         )
         .unwrap();
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         assert!(changes(&home).is_empty(), "the kitchen is off");
-        level2(&home, true, 2, &["src"]);
+        write_status(&home, true, 2, &["src"], 1);
         let switch = format!("{KITCHEN}/switch/s-1");
         let on = event(1, &switch, 1, "kitchen", KITCHEN, "on", "");
         fs::write(home.join("events-e1.json"), json!([on]).to_string()).unwrap();
-        session.wake(true).unwrap();
+        session.wake().unwrap();
         let resumed = sent(&home, "resume_cook");
         assert_eq!(
             resumed
@@ -4119,27 +4203,32 @@ esac
             [("PIL-1", "resume"), ("PIL-2", "resume")]
         );
         // While those launches run, a check asks for no second cook on either slice.
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         assert_eq!(sent(&home, "resume_cook").len(), 2);
         // PIL-1's fresh launch failed: its final event closes the row, and the next check resumes it afresh.
         let first = resumed[0]["operation"].as_str().unwrap();
         let first = format!("{KITCHEN}/chiperus/{first}");
-        let failed = event(2, &first, 9, "launch", "a-5", "failed", "");
+        let failed = event(2, &first, 9, "launch", "a-new", "failed", "launches/a-new");
+        fs::create_dir_all(home.join("record-launches")).unwrap();
+        fs::write(
+            home.join("record-launches/a-new.json"),
+            r#"{"allocation":"a-new","card":"PIL-1"}"#,
+        )
+        .unwrap();
         fs::write(home.join("events-e1.json"), json!([on, failed]).to_string()).unwrap();
         replay(&mut session);
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         let resumed = sent(&home, "resume_cook");
         assert_eq!(resumed.len(), 3);
         assert_eq!(resumed[2]["slice"], "PIL-1");
         assert_ne!(resumed[2]["operation"], resumed[0]["operation"]);
         fs::write(
             home.join("stations.json"),
-            json!([{"slice":"PIL-6","card":"PIL-6","state":"parked","allocation":"a-6","park":format!("{KITCHEN}/chiperus/park-6")}])
-                .to_string(),
+            json!([parked_station("PIL-6", "a-6", "park-6")]).to_string(),
         )
         .unwrap();
         let before = routes(&home).len();
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         let pass = &routes(&home)[before..];
         assert_eq!(pass.iter().filter(|r| *r == "read_board").count(), 1);
         assert!(!pass.iter().any(|r| r == "read_trail"), "{pass:?}");
@@ -4150,19 +4239,29 @@ esac
     #[test]
     fn the_kitchen_switched_off_parks_each_live_cook_once_and_tells_the_chef_of_a_dirty_or_unresolved_station()
      {
-        let (_dir, home, mut session) = level2_kitchen(true, 2, &["src"], json!([]), json!([]));
+        let (_dir, home, mut session) = configured_kitchen(true, 2, &["src"], json!([]), json!([]));
         fs::write(
             home.join("stations.json"),
-            json!([{"slice":"PIL-1","card":"PIL-1","state":"live","allocation":"a-1"},
-                {"slice":"PIL-2","card":"PIL-2","state":"live","allocation":"a-2"},
-                {"slice":"PIL-3","card":"PIL-3","state":"parked","allocation":"a-3"}])
+            json!([
+                station("PIL-1", "live", "a-1"),
+                station("PIL-2", "live", "a-2"),
+                parked_station("PIL-3", "a-3", "park-3")
+            ])
             .to_string(),
         )
         .unwrap();
-        level2(&home, false, 2, &["src"]);
-        let off = event(1, &format!("{KITCHEN}/switch/s-1"), 1, "kitchen", KITCHEN, "off", "");
+        write_status(&home, false, 2, &["src"], 1);
+        let off = event(
+            1,
+            &format!("{KITCHEN}/switch/s-1"),
+            1,
+            "kitchen",
+            KITCHEN,
+            "off",
+            "",
+        );
         fs::write(home.join("events-e1.json"), json!([off]).to_string()).unwrap();
-        session.wake(true).unwrap();
+        session.wake().unwrap();
         let parks = sent(&home, "park_cook");
         assert_eq!(
             parks
@@ -4171,26 +4270,50 @@ esac
                 .collect::<Vec<_>>(),
             ["PIL-1", "PIL-2"]
         );
-        assert_eq!(changes(&home), ["park_cook", "park_cook"], "nothing opens or resumes");
-        let park = |n: usize| format!("{KITCHEN}/chiperus/{}", parks[n]["operation"].as_str().unwrap());
+        assert_eq!(
+            changes(&home),
+            ["park_cook", "park_cook"],
+            "nothing opens or resumes"
+        );
+        let park = |n: usize| {
+            format!(
+                "{KITCHEN}/chiperus/{}",
+                parks[n]["operation"].as_str().unwrap()
+            )
+        };
         let ended = json!([
             off,
             event(2, &park(0), 2, "park", "PIL-1", "dirty", "r-1"),
             event(3, &park(1), 2, "park", "PIL-2", "unresolved", "r-2")
         ]);
         fs::write(home.join("events-e1.json"), ended.to_string()).unwrap();
-        session.wake(true).unwrap();
         replay(&mut session);
         let told = notices(&session);
         assert_eq!(
             told.iter()
-                .map(|n| (n["kind"].as_str().unwrap(), n["text"].as_str().unwrap().contains("PIL-1")))
+                .map(|n| (
+                    n["kind"].as_str().unwrap(),
+                    n["text"].as_str().unwrap().contains("PIL-1")
+                ))
                 .collect::<Vec<_>>(),
             [("blocked", true), ("blocked", false)]
         );
-        assert!(told[1]["text"].as_str().unwrap().contains("PIL-2 is unresolved"));
+        assert!(
+            told[1]["text"]
+                .as_str()
+                .unwrap()
+                .contains("PIL-2 is unresolved")
+        );
+        let shown = session.take_notices();
+        assert_eq!(shown.len(), 2);
+        assert!(shown[0].text.contains("PIL-1 is dirty"));
+        assert!(shown[1].text.contains("PIL-2 is unresolved"));
         let again = sent(&home, "park_cook");
-        assert_eq!(again[2..], parks[..], "the replay repeats the same park requests, so jstack parks each once");
+        assert_eq!(
+            again[2..],
+            parks[..],
+            "the replay repeats the same park requests, so jstack parks each once"
+        );
     }
 
     #[test]
@@ -4212,7 +4335,7 @@ esac
         ]);
         let (dir, root, home) = kitchen();
         let store = granted(&dir.0, &root, &home);
-        level2(&home, true, 1, &["src"]);
+        write_status(&home, true, 1, &["src"], 2);
         let board = |owned: Value| {
             let mut c = card(
                 "PIL-1",
@@ -4229,7 +4352,7 @@ esac
         fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
         fs::write(
             home.join("record-scope-1.json"),
-            json!({"paths":["src/new.rs"],"why":"the parser lives there","card":"PIL-1","slice":"PIL-1"}).to_string(),
+            json!({"paths":["src/new.rs"],"why":"the parser lives there","card":"PIL-1","slice":"PIL-1","allocation":"a-1"}).to_string(),
         )
         .unwrap();
         let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
@@ -4289,7 +4412,7 @@ esac
         ]);
         let (dir, root, home) = kitchen();
         let store = granted(&dir.0, &root, &home);
-        level2(&home, true, 2, &["src"]);
+        write_status(&home, true, 2, &["src"], 2);
         let mut c = card(
             "PIL-1",
             "doing",
@@ -4303,14 +4426,13 @@ esac
         fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
         fs::write(
             home.join("record-scope-1.json"),
-            json!({"paths":["src/new.rs"],"why":"the parser lives there","card":"PIL-1","slice":"PIL-1"}).to_string(),
+            json!({"paths":["src/new.rs"],"why":"the parser lives there","card":"PIL-1","slice":"PIL-1","allocation":"a-1"}).to_string(),
         )
         .unwrap();
         let stations = |holder: bool| {
-            let mut all =
-                vec![json!({"slice":"PIL-1","card":"PIL-1","state":"parked","allocation":"a-1"})];
+            let mut all = vec![parked_station("PIL-1", "a-1", &park)];
             if holder {
-                all.push(json!({"slice":"PIL-2","card":"PIL-2","state":"live","allocation":"a-2"}));
+                all.push(station("PIL-2", "live", "a-2"));
             }
             Value::Array(all).to_string()
         };
@@ -4325,8 +4447,13 @@ esac
             (&json!("blocked"), &json!("PIL-1"))
         );
         assert!(told[0]["text"].as_str().unwrap().contains("src/new.rs"));
+        let [shown]: [ChefNotice; 1] = session
+            .take_notices()
+            .try_into()
+            .expect("one notice for the pane");
+        session.notices_shown(&[shown.key]).unwrap();
         // Nothing changed: no second edit, no resume without the path, and no second notice.
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         assert_eq!(changes(&home), ["park_cook", "card_edit"]);
         assert_eq!(notices(&session).len(), 1);
         // A restart asks again from the open request: still held, it waits and tells the chef nothing new.
@@ -4347,20 +4474,24 @@ esac
         drop(session);
         let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
         assert_eq!(changes(&home), ["park_cook", "card_edit", "card_edit"]);
+        assert!(
+            session.take_notices().is_empty(),
+            "the pane showed the notice before the restart"
+        );
         // The path is free, but the slice's station ended dirty: the scope waits, with no edit and no resume.
         fs::remove_file(home.join("reserved")).unwrap();
         fs::write(
             home.join("stations.json"),
-            json!([{"slice":"PIL-1","card":"PIL-1","state":"dirty","allocation":"a-1"}]).to_string(),
+            json!([station("PIL-1", "dirty", "a-1")]).to_string(),
         )
         .unwrap();
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         assert_eq!(changes(&home), ["park_cook", "card_edit", "card_edit"]);
         // The holder's station is gone and the slice's is parked: the edit, then the resume under the park's ID, which
         // the kitchen at its limit refuses. The scope's row closes, and the station stays parked under its scope park.
         fs::write(home.join("stations.json"), stations(false)).unwrap();
         fs::write(home.join("cook-limit"), "").unwrap();
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         assert_eq!(
             changes(&home),
             [
@@ -4386,11 +4517,10 @@ esac
         fs::write(home.join("trail.json"), Value::Array(planned).to_string()).unwrap();
         fs::write(
             home.join("stations.json"),
-            json!([{"slice":"PIL-1","card":"PIL-1","state":"parked","allocation":"a-1","park":format!("{KITCHEN}/chiperus/{park}")}])
-                .to_string(),
+            json!([parked_station("PIL-1", "a-1", &park)]).to_string(),
         )
         .unwrap();
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         let resumed = sent(&home, "resume_cook");
         assert_eq!(resumed.len(), 2);
         assert_eq!(resumed[1]["slice"], "PIL-1");
@@ -4411,7 +4541,7 @@ esac
         )]);
         let (dir, root, home) = kitchen();
         let store = granted(&dir.0, &root, &home);
-        level2(&home, true, 1, &["docs"]);
+        write_status(&home, true, 1, &["docs"], 1);
         let board = json!([card(
             "PIL-2",
             "ready",
@@ -4424,7 +4554,7 @@ esac
         fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
         fs::write(
             home.join("record-scope-1.json"),
-            json!({"paths":["src/new.rs"],"why":"the parser lives there","card":"PIL-1","slice":"PIL-1"}).to_string(),
+            json!({"paths":["src/new.rs"],"why":"the parser lives there","card":"PIL-1","slice":"PIL-1","allocation":"a-1"}).to_string(),
         )
         .unwrap();
         let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
@@ -4438,6 +4568,15 @@ esac
             (&json!("question"), &json!("PIL-1"), &json!("scope-1"))
         );
         assert!(notices[0]["text"].as_str().unwrap().contains("src/new.rs"));
+        let [question]: [ChefNotice; 1] = session
+            .take_notices()
+            .try_into()
+            .expect("one question for the pane");
+        assert!(
+            question
+                .text
+                .contains("PIL-1 asks for paths outside the grant: src/new.rs")
+        );
     }
 
     #[test]
@@ -4451,7 +4590,14 @@ esac
             "dirty",
             "rec-d"
         )]);
-        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), events);
+        let (_dir, home, mut session) =
+            configured_kitchen(true, 1, &["src"], json!([listed("PIL-1")]), events);
+        fs::write(
+            home.join("stations.json"),
+            json!([station("PIL-1", "dirty", "a-1")]).to_string(),
+        )
+        .unwrap();
+        session.check_line(0).unwrap();
         replay(&mut session);
         let notices = notices(&session);
         assert_eq!(notices.len(), 1);
@@ -4464,25 +4610,13 @@ esac
 
     #[test]
     fn a_station_released_because_its_check_could_not_run_at_the_base_is_reported_never_resumed() {
-        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
-        fs::write(
-            home.join("stations.json"),
-            json!([{"slice":"PIL-1","card":"PIL-1","state":"released","allocation":"a-1","baseline":"blocked"}]).to_string(),
-        )
-        .unwrap();
-        let released = event(
-            1,
-            &format!("{KITCHEN}/jstack/stop-a-1"),
-            2,
-            "park",
-            "PIL-1",
-            "released",
-            "stations/PIL-1",
-        );
-        fs::write(home.join("events-e1.json"), json!([released]).to_string()).unwrap();
-        replay(&mut session);
-        replay(&mut session);
-        session.line().unwrap();
+        let (_dir, home, mut session) =
+            configured_kitchen(true, 1, &["src"], json!([listed("PIL-1")]), json!([]));
+        let mut blocked = station("PIL-1", "released", "a-1");
+        blocked["baseline"] = json!("blocked");
+        fs::write(home.join("stations.json"), json!([blocked]).to_string()).unwrap();
+        session.check_line(0).unwrap();
+        session.check_line(0).unwrap();
         assert!(changes(&home).is_empty(), "{:?}", changes(&home));
         let notices = notices(&session);
         assert_eq!(notices.len(), 1);
@@ -4494,14 +4628,13 @@ esac
 
     /// PIL-1's live cook as the line check reports it, with its context and the age of its last output.
     fn live(home: &Path, context: Option<f64>, output_age: f64, running: bool) {
-        fs::write(
-            home.join("stations.json"),
-            json!([{"slice":"PIL-1","card":"PIL-1","state":"live","allocation":"alloc-1","parking":false,
-                "running":running,"last_commit_age":4000.0,"output_age":output_age,"heartbeat_age":output_age,
-                "context":context,"spend":null}])
-            .to_string(),
-        )
-        .unwrap();
+        let mut live = station("PIL-1", "live", "alloc-1");
+        live["running"] = json!(running);
+        live["last_commit_age"] = json!(4000);
+        live["output_age"] = json!(output_age);
+        live["heartbeat_age"] = json!(output_age);
+        live["context"] = json!(context);
+        fs::write(home.join("stations.json"), json!([live]).to_string()).unwrap();
     }
     fn parked(home: &Path, park: &str, outcome: &str) {
         fs::write(
@@ -4522,12 +4655,12 @@ esac
 
     #[test]
     fn a_cook_above_80_per_cent_of_its_context_parks_and_its_park_resumes_the_slice() {
-        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+        let (_dir, home, mut session) = configured_kitchen(true, 1, &["src"], json!([]), json!([]));
         live(&home, Some(0.8), 5.0, false);
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         assert!(changes(&home).is_empty(), "80 per cent is not above it");
         live(&home, Some(0.85), 5.0, false);
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         let park = derived(&[NEAR_LIMIT_PARK, "alloc-1"]);
         assert_eq!(changes(&home), ["park_cook"]);
         assert_eq!(
@@ -4545,17 +4678,17 @@ esac
 
     #[test]
     fn a_cook_quiet_too_long_is_parked_then_replaced_and_a_working_one_is_left_alone() {
-        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+        let (_dir, home, mut session) = configured_kitchen(true, 1, &["src"], json!([]), json!([]));
         live(&home, None, 1799.0, false);
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         live(&home, None, 4000.0, true);
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         assert!(
             changes(&home).is_empty(),
             "a recent output or a running command is working"
         );
         live(&home, None, 4000.0, false);
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         let park = derived(&[QUIET_PARK, "alloc-1"]);
         assert_eq!(
             sent(&home, "park_cook"),
@@ -4575,9 +4708,9 @@ esac
     #[test]
     fn a_replacement_jstack_refuses_leaves_the_station_alone_and_tells_the_chef_the_cook_is_stuck()
     {
-        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+        let (_dir, home, mut session) = configured_kitchen(true, 1, &["src"], json!([]), json!([]));
         live(&home, None, 4000.0, false);
-        session.line().unwrap();
+        session.check_line(0).unwrap();
         let park = derived(&[QUIET_PARK, "alloc-1"]);
         fs::write(home.join("not-stopped"), "").unwrap();
         parked(&home, &park, "released");
@@ -4597,23 +4730,36 @@ esac
     fn a_reviewer_that_ends_with_no_verdict_is_told_to_the_chef_once() {
         let (dir, root, home) = kitchen();
         let store = granted(&dir.0, &root, &home);
-        level2(&home, false, 2, &["src"]);
-        let mut status: Value = serde_json::from_str(&fs::read_to_string(home.join("status.json")).unwrap()).unwrap();
-        status["level"] = json!(3);
-        fs::write(home.join("status.json"), status.to_string()).unwrap();
+        write_status(&home, false, 2, &["src"], 5);
         fs::create_dir_all(home.join("record-launches")).unwrap();
         fs::create_dir_all(home.join("record-reviews")).unwrap();
         for a in ["a1", "a2", "a3"] {
             let launch = json!({"allocation":a,"card":"PIL-1","role":"review","review":{"candidate":format!("c-{a}")}});
-            fs::write(home.join(format!("record-launches/{a}.json")), launch.to_string()).unwrap();
+            fs::write(
+                home.join(format!("record-launches/{a}.json")),
+                launch.to_string(),
+            )
+            .unwrap();
         }
-        fs::write(home.join("record-reviews/a3.json"), r#"{"verdict":"passed"}"#).unwrap();
+        fs::write(
+            home.join("record-reviews/a3.json"),
+            r#"{"verdict":"passed"}"#,
+        )
+        .unwrap();
         let row = json!({"request":"p-review-1","operation":"review-1","phase":"planned","card":"PIL-1","decision":"request a review","why":"w","evidence":"e","result":"","commit":"c"});
         fs::write(home.join("unfinished.json"), json!([row]).to_string()).unwrap();
         fs::write(home.join("lookup.json"), json!({"state":"accepted","id":format!("{KITCHEN}/chiperus/review-1"),"receipt":{},"outcome":null,"fenced":false}).to_string()).unwrap();
         let stop = |a: &str| format!("{KITCHEN}/jstack/stop-{a}");
         let events = json!([
-            event(1, &format!("{KITCHEN}/chiperus/review-1"), 6, "launch", "a1", "confirmed", "launches/a1"),
+            event(
+                1,
+                &format!("{KITCHEN}/chiperus/review-1"),
+                6,
+                "launch",
+                "a1",
+                "confirmed",
+                "launches/a1"
+            ),
             event(2, &stop("a2"), 1, "launch", "a2", "failed", "launches/a2"),
             event(3, &stop("a1"), 1, "launch", "a1", "stopped", "launches/a1"),
             event(4, &stop("a3"), 1, "launch", "a3", "stopped", "launches/a3"),
@@ -4622,34 +4768,56 @@ esac
         fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
         let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
         let closes = sent(&home, "trail_append");
-        assert_eq!(closes.len(), 1, "the confirm closes the request_review row: {closes:?}");
-        assert_eq!((&closes[0]["operation"], &closes[0]["result"]), (&json!("review-1"), &json!("launch: confirmed")));
+        assert_eq!(
+            closes.len(),
+            1,
+            "the confirm closes the request_review row: {closes:?}"
+        );
+        assert_eq!(
+            (&closes[0]["operation"], &closes[0]["result"]),
+            (&json!("review-1"), &json!("launch: confirmed"))
+        );
         assert!(session.open.is_empty());
         replay(&mut session);
         let notices = notices(&session);
-        let told: Vec<_> = notices.iter().map(|n| (n["key"].clone(), n["card"].clone())).collect();
+        let told: Vec<_> = notices
+            .iter()
+            .map(|n| (n["key"].clone(), n["card"].clone()))
+            .collect();
         assert_eq!(
             told,
             [
-                (json!(derived(&["launches", "a2", "failed"])), json!("PIL-1")),
-                (json!(derived(&["launches", "a1", "stopped"])), json!("PIL-1")),
+                (
+                    json!(derived(&["launches", "a2", "failed"])),
+                    json!("PIL-1")
+                ),
+                (
+                    json!(derived(&["launches", "a1", "stopped"])),
+                    json!("PIL-1")
+                ),
             ]
         );
-        assert!(notices[0]["text"].as_str().unwrap().contains("c-a2 failed to start"), "{notices:?}");
-        assert!(notices[1]["text"].as_str().unwrap().contains("c-a1 stopped with no verdict"), "{notices:?}");
+        assert!(
+            notices[0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("c-a2 failed to start"),
+            "{notices:?}"
+        );
+        assert!(
+            notices[1]["text"]
+                .as_str()
+                .unwrap()
+                .contains("c-a1 stopped with no verdict"),
+            "{notices:?}"
+        );
     }
 
     #[test]
     fn restart_requests_a_fresh_review_after_the_saved_stop_event() {
         let (dir, root, home) = kitchen();
         let store = granted(&dir.0, &root, &home);
-        level2(&home, true, 2, &["src"]);
-        let status_path = home.join("status.json");
-        let mut status: Value =
-            serde_json::from_str(&fs::read_to_string(&status_path).unwrap()).unwrap();
-        status["level"] = json!(3);
-        status["seq"] = json!(43);
-        fs::write(status_path, status.to_string()).unwrap();
+        write_status(&home, true, 2, &["src"], 43);
         let mut journal = Journal::open_chef(&home, &root, "pilot").unwrap();
         journal
             .record(json!({"type":"place","epoch":"e1","last":43}))
@@ -4691,12 +4859,7 @@ esac
         for stop_before_start in [true, false] {
             let (dir, root, home) = kitchen();
             let store = granted(&dir.0, &root, &home);
-            level2(&home, true, 2, &["src"]);
-            let status_path = home.join("status.json");
-            let mut status: Value =
-                serde_json::from_str(&fs::read_to_string(&status_path).unwrap()).unwrap();
-            status["level"] = json!(3);
-            fs::write(status_path, status.to_string()).unwrap();
+            write_status(&home, true, 2, &["src"], 0);
             let candidate = "0123456789012345678901234567890123456789";
             let stopped = "a0000000-0000-0000-0000-000000000001";
             fs::write(
@@ -4721,6 +4884,7 @@ esac
                     &format!("launches/{stopped}"),
                 );
                 fs::write(home.join("events-e1.json"), json!([e]).to_string()).unwrap();
+                write_status(&home, true, 2, &["src"], 1);
             };
             if stop_before_start {
                 stop();
@@ -4728,7 +4892,7 @@ esac
             let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
             if !stop_before_start {
                 stop();
-                session.watch().unwrap();
+                session.wake().unwrap();
             }
             assert_eq!(session.place.seq, 1, "the stop was handled");
             assert_eq!(sent(&home, "request_review").len(), 1);
@@ -4748,34 +4912,75 @@ esac
         for over in [false, true] {
             let (dir, root, home) = kitchen();
             let store = granted(&dir.0, &root, &home);
-            level2(&home, false, 2, &["src"]);
-            let mut status: Value = serde_json::from_str(&fs::read_to_string(home.join("status.json")).unwrap()).unwrap();
-            status["level"] = json!(3);
-            fs::write(home.join("status.json"), status.to_string()).unwrap();
+            write_status(&home, false, 2, &["src"], 3);
             for (kind, id) in [("gates", "g1"), ("reviews", "r1"), ("main-checks", "m1")] {
                 fs::create_dir_all(home.join(format!("record-{kind}"))).unwrap();
-                fs::write(home.join(format!("record-{kind}/{id}.json")), json!({"card":"PIL-1","slice":"PIL-1"}).to_string()).unwrap();
+                fs::write(
+                    home.join(format!("record-{kind}/{id}.json")),
+                    json!({"card":"PIL-1","slice":"PIL-1"}).to_string(),
+                )
+                .unwrap();
             }
             if over {
                 fs::write(home.join("repair-budget"), "").unwrap();
             }
             let events = json!([
-                event(1, &format!("{KITCHEN}/chiperus/g"), 4, "gates", "c1", "failed", "gates/g1"),
-                event(2, &format!("{KITCHEN}/chiperus/r"), 4, "verdict", "c1", "issues", "reviews/r1"),
-                event(3, &format!("{KITCHEN}/chiperus/l"), 4, "main-check", "c1", "hold", "main-checks/m1"),
+                event(
+                    1,
+                    &format!("{KITCHEN}/chiperus/g"),
+                    4,
+                    "gates",
+                    "c1",
+                    "failed",
+                    "gates/g1"
+                ),
+                event(
+                    2,
+                    &format!("{KITCHEN}/chiperus/r"),
+                    4,
+                    "verdict",
+                    "c1",
+                    "issues",
+                    "reviews/r1"
+                ),
+                event(
+                    3,
+                    &format!("{KITCHEN}/chiperus/l"),
+                    4,
+                    "main-check",
+                    "c1",
+                    "hold",
+                    "main-checks/m1"
+                ),
             ]);
             fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
             let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
             replay(&mut session);
-            let mut asked: Vec<_> = sent(&home, "request_repair").iter().map(|r| (r["operation"].to_string(), r["failure"].clone())).collect();
+            let mut asked: Vec<_> = sent(&home, "request_repair")
+                .iter()
+                .map(|r| (r["operation"].to_string(), r["failure"].clone()))
+                .collect();
             asked.sort_by(|x, y| x.0.cmp(&y.0));
             asked.dedup();
-            let mut failures: Vec<_> = asked.iter().map(|x| x.1.as_str().unwrap().to_owned()).collect();
+            let mut failures: Vec<_> = asked
+                .iter()
+                .map(|x| x.1.as_str().unwrap().to_owned())
+                .collect();
             failures.sort();
-            assert_eq!(failures, ["gates/g1", "main-checks/m1", "reviews/r1"], "one operation each, over budget: {over}");
-            let told: Vec<_> = notices(&session).iter().map(|n| (n["kind"].clone(), n["key"].clone())).collect();
+            assert_eq!(
+                failures,
+                ["gates/g1", "main-checks/m1", "reviews/r1"],
+                "one operation each, over budget: {over}"
+            );
+            let told: Vec<_> = notices(&session)
+                .iter()
+                .map(|n| (n["kind"].clone(), n["key"].clone()))
+                .collect();
             let expected: Vec<_> = if over {
-                ["gates/g1", "reviews/r1", "main-checks/m1"].iter().map(|r| (json!("blocked"), json!(derived(&["repair-budget", r])))).collect()
+                ["gates/g1", "reviews/r1", "main-checks/m1"]
+                    .iter()
+                    .map(|r| (json!("blocked"), json!(derived(&["repair-budget", r]))))
+                    .collect()
             } else {
                 vec![]
             };

@@ -1,5 +1,6 @@
 mod input;
 mod layout;
+mod markdown;
 mod review;
 mod sprite;
 mod style;
@@ -122,12 +123,16 @@ impl Message {
     }
 }
 
+/// One badged activity row: a file Chipolata touched, or a trail entry or command of Chiperus's.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub enum FileAction {
     Read,
     Searched,
     Listed,
     Loaded,
+    Planned,
+    Recorded,
+    Ran,
     Created,
     Edited,
     Proposed,
@@ -139,6 +144,9 @@ impl FileAction {
             Self::Searched => "Searched",
             Self::Listed => "Listed",
             Self::Loaded => "Loaded",
+            Self::Planned => "Planned",
+            Self::Recorded => "Recorded",
+            Self::Ran => "Ran",
             Self::Created => "Created",
             Self::Edited => "Edited",
             Self::Proposed => "Proposed",
@@ -146,6 +154,10 @@ impl FileAction {
     }
     fn update(self) -> bool {
         matches!(self, Self::Created | Self::Edited | Self::Proposed)
+    }
+    /// Rows whose badge and target are lilac rather than grey.
+    fn lilac(self) -> bool {
+        matches!(self, Self::Read | Self::Planned | Self::Recorded | Self::Ran)
     }
     fn prefix(self) -> String {
         format!("{} ", self.name())
@@ -302,6 +314,8 @@ pub struct Screen {
     trail_index: usize,
     trail_tick: u128,
     frame: String,
+    /// The status last written as the terminal title, so a frame writes it only when it changes.
+    title: Option<(&'static str, &'static str)>,
     sent: usize,
     credit: Option<Credit>,
 }
@@ -399,6 +413,7 @@ impl Screen {
             trail_index: 0,
             trail_tick: 0,
             frame: String::new(),
+            title: None,
             sent: 0,
             credit: None,
         })
@@ -412,6 +427,9 @@ impl Screen {
     }
     pub fn wants_write(&self) -> bool {
         self.sent < self.frame.len()
+    }
+    pub(crate) fn transcript_painted(&self) -> bool {
+        !self.dirty && !self.wants_write() && !self.small() && self.state.notice.is_none()
     }
     pub fn deadline(&self) -> Option<Instant> {
         self.deadline
@@ -725,6 +743,8 @@ impl Screen {
             if self.ghostty {
                 self.frame.push_str("\x1b[>1u");
             }
+            // Start from no status, whatever title the shell left behind.
+            self.frame.push_str("\x1b]2;\x07");
         }
         if let Some(text) = self.clipboard.take() {
             let _ = write!(self.frame, "\x1b]52;c;{text}\x07");
@@ -955,6 +975,12 @@ impl Screen {
                 self.frame.push_str("\x1b[?2026l");
             }
         }
+        let title = layout::title(
+            &self.config,
+            &self.state,
+            trail.map_or(0, |(tick, _)| tick as usize),
+        );
+        retitle(&mut self.frame, &mut self.title, title);
         self.flush()
     }
 
@@ -1054,6 +1080,7 @@ impl Screen {
         } else {
             self.frame.push_str("\x1b[?2004l\x1b[?1049l\x1b[?25h");
         }
+        self.frame.push_str("\x1b]2;\x07");
         self.tty.finish(self.frame.as_bytes(), &mut self.sent)?;
         if self.config.card.is_none() {
             let mut plain = String::new();
@@ -1069,6 +1096,25 @@ impl Screen {
 impl Drop for Screen {
     fn drop(&mut self) {
         let _ = self.close();
+    }
+}
+
+/// Writes the terminal title Play Pen reads the pane's status from (R-PPUI-6), only when it changes. No status writes
+/// an empty title, which Play Pen reads as no status.
+fn retitle(
+    frame: &mut String,
+    shown: &mut Option<(&'static str, &'static str)>,
+    title: Option<(&'static str, &'static str)>,
+) {
+    if *shown == title {
+        return;
+    }
+    *shown = title;
+    match title {
+        Some((glyph, label)) => {
+            let _ = write!(frame, "\x1b]2;{glyph} {label}\x07");
+        }
+        None => frame.push_str("\x1b]2;\x07"),
     }
 }
 
@@ -1197,5 +1243,68 @@ mod tests {
         assert_eq!(blank, format!("{canvas}\x1b[2K"));
         assert_eq!(styled, format!("{canvas}\x1b[2K a{canvas}b"));
         assert!(frame.contains("\x1b[1;1H\x1b[0;38;2;196;207;211;48;2;28;36;48m\x1b[2K"));
+    }
+
+    #[test]
+    fn the_title_is_the_strip_s_status_and_is_written_only_when_it_changes() {
+        let cook = Config {
+            path: "station".into(),
+            access: "Scoped".into(),
+            saved_sign_in: true,
+            card: Some("A card".into()),
+            kitchen: None,
+        };
+        let chef = Config {
+            card: None,
+            kitchen: Some(Kitchen {
+                name: "pilot".into(),
+                switch: "on".into(),
+                working: 1,
+                parked: 0,
+            }),
+            ..cook.clone()
+        };
+        for config in [&cook, &chef] {
+            let mut frame = String::new();
+            let mut shown = None;
+            let mut show = |activity, tick| {
+                frame.clear();
+                let state = State {
+                    activity,
+                    ..State::default()
+                };
+                retitle(&mut frame, &mut shown, layout::title(config, &state, tick));
+                frame.clone()
+            };
+            assert_eq!(show(Activity::Working, 0), "\x1b]2;⠋ Working\x07");
+            assert_eq!(
+                show(Activity::Working, 0),
+                "",
+                "an unchanged status writes no title"
+            );
+            assert_eq!(show(Activity::Working, 2), "\x1b]2;⠹ Working\x07");
+            // Signing in is busy, not a call for the chef.
+            assert_eq!(show(Activity::SigningIn, 2), "\x1b]2;⠹ Signing in\x07");
+            assert_eq!(show(Activity::NeedsYou, 2), "\x1b]2;? Needs you\x07");
+            assert_eq!(show(Activity::Done, 2), "\x1b]2;✓ Done\x07");
+            assert_eq!(show(Activity::Ready, 2), "\x1b]2;\x07");
+            assert_eq!(
+                show(Activity::Ready, 3),
+                "",
+                "an unchanged status writes no title"
+            );
+        }
+        let blocked = State {
+            activity: Activity::Done,
+            notice: Some(Notice {
+                title: "Check failed".into(),
+                detail: String::new(),
+                note: None,
+                tone: Tone::Danger,
+                link: None,
+            }),
+            ..State::default()
+        };
+        assert_eq!(layout::title(&cook, &blocked, 0), Some(("✗", "Blocked")));
     }
 }

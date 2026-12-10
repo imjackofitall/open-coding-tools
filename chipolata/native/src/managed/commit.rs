@@ -779,7 +779,9 @@ pub(super) fn scoped_styles(
     let listed = files
         .split(|b| *b == 0)
         .filter_map(|name| std::str::from_utf8(name).ok());
-    Ok(crate::language_styles::for_paths(direct.into_iter().chain(listed)))
+    Ok(crate::language_styles::for_paths(
+        direct.into_iter().chain(listed),
+    ))
 }
 
 fn station_read_git<T>(
@@ -1670,7 +1672,13 @@ mod tests {
             .git(&temp.0, &git, &["init", "--quiet", "--template="], None)
             .unwrap();
         writer
-            .run(&temp.0, &git, &["config", "core.hooksPath", "child-hooks"], None, &[0])
+            .run(
+                &temp.0,
+                &git,
+                &["config", "core.hooksPath", "child-hooks"],
+                None,
+                &[0],
+            )
             .unwrap();
         let read = Runner {
             sandbox: Some(&read_profile),
@@ -1682,7 +1690,11 @@ mod tests {
         );
         writer
             .run(
-                &temp.0, &git, &["config", "core.fsmonitor", "untrusted-hook"], None, &[0],
+                &temp.0,
+                &git,
+                &["config", "core.fsmonitor", "untrusted-hook"],
+                None,
+                &[0],
             )
             .unwrap();
         assert!(

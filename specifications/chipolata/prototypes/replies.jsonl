@@ -1,0 +1,3 @@
+{"seq":3,"text":"hi","type":"prompt","version":1}
+{"seq":4,"text":"Hi, chef. What can I help with?","type":"text","version":1}
+{"apiPriceMicrousd":30642,"contextTokens":7622,"contextWindow":475000,"seq":5,"totalTokens":7622,"type":"usage","version":1}

@@ -31,6 +31,15 @@ It runs two ways.
 | Which checks it runs | The checks you name at launch. | The one check assigned to the slice. |
 | What it returns | A reviewed patch, published as a local Git bundle when you approve it. | A [hand-in](managed-hand-in.md), reviewed by another cook. |
 
+It runs models from two providers: OpenAI's, such as gpt-6.2-sol, through a ChatGPT sign-in, and Anthropic's, such as Sonnet 5.5 and Opus 5.5, through a Claude sign-in. Each cook's model is set by its brief, so one kitchen can run both. The pane's header names the provider the cook is signed in to, such as **ChatGPT: signed in** or **Claude: signed in**.
+
+```requirements
+story: As the chef, I want any cook to run the model its slice needs, from either provider, so that the model choice is never limited by the cook.
+items:
+  - { id: R-CHIP-1, when: "a cook's brief names an Anthropic model and a Claude sign-in is saved", then: "the cook runs that model, and its pane's header shows Claude: signed in once Anthropic confirms the connection", status: planned }
+  - { id: R-CHIP-2, when: "a cook's brief names a model from a provider with no saved sign-in", then: "the cook refuses to start, naming the provider to sign in to, and no model request is sent", status: planned }
+```
+
 ## Its part of the ==lifecycle==
 
 A Chipolata cook does parts 4 and 5 of [the lifecycle](../lifecycle/README.md): one cook builds a slice and a second cook reviews it. Each part starts and ends with the lifecycle's hand-off, and the steps between come from this spec and jstack's [allocations](../jstack/architecture.md#allocations).

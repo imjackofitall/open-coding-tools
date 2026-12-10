@@ -191,7 +191,13 @@ fn signing_key(seed: &str) -> Result<Ed25519KeyPair> {
     if bytes.len() != 64 || !bytes.iter().copied().all(hex) {
         return Err("The reviewer key is not a 64 hex Ed25519 seed".into());
     }
-    let nibble = |b: u8| if b.is_ascii_digit() { b - b'0' } else { b - b'a' + 10 };
+    let nibble = |b: u8| {
+        if b.is_ascii_digit() {
+            b - b'0'
+        } else {
+            b - b'a' + 10
+        }
+    };
     let seed: Vec<u8> = bytes
         .chunks(2)
         .map(|pair| nibble(pair[0]) << 4 | nibble(pair[1]))
@@ -221,7 +227,10 @@ mod tests {
         let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
         let key = signing_key(seed).unwrap();
         let public = key.public_key().as_ref().to_vec();
-        let (out, input) = (File::open("/dev/null").unwrap(), File::open("/dev/null").unwrap());
+        let (out, input) = (
+            File::open("/dev/null").unwrap(),
+            File::open("/dev/null").unwrap(),
+        );
         let review = Review {
             workspace: PathBuf::from("/private/tmp"),
             card: "C-1".into(),

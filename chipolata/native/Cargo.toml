@@ -19,3 +19,10 @@ tree-sitter = "0.25"
 tree-sitter-typescript = "0.23"
 unicode-segmentation = "1"
 unicode-width = "0.2"
+
+# The fast test switch: `cargo test --profile release-test` runs every test optimised, keeping the debug build's test
+# stores, so no test asks the real Keychain. It builds into target/release-test, never target/release, which the
+# installer copies, so an installed Chipolata never honours a test store.
+[profile.release-test]
+inherits = "release"
+debug-assertions = true

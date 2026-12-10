@@ -243,7 +243,13 @@ pub(crate) fn capture_command(
 ) -> Result<Vec<u8>> {
     cmd.stdin(Stdio::null());
     capture_to(
-        cmd, input, acceptable, limit, timeout, cancelled, Output::Text(Vec::new()),
+        cmd,
+        input,
+        acceptable,
+        limit,
+        timeout,
+        cancelled,
+        Output::Text(Vec::new()),
     )
 }
 
@@ -329,12 +335,21 @@ fn capture_to(
                     libc::kill(group, libc::SIGKILL);
                 }
                 reaped = true;
-                while capture(&mut stdout, &mut out, pack_limit.unwrap_or(limit - err.len()))? {
+                while capture(
+                    &mut stdout,
+                    &mut out,
+                    pack_limit.unwrap_or(limit - err.len()),
+                )? {
                     active(cancelled)?;
                 }
                 while capture(
-                    &mut stderr, &mut err,
-                    if pack_limit.is_some() { limit } else { limit - out.len() },
+                    &mut stderr,
+                    &mut err,
+                    if pack_limit.is_some() {
+                        limit
+                    } else {
+                        limit - out.len()
+                    },
                 )? {
                     active(cancelled)?;
                 }
@@ -382,12 +397,21 @@ fn capture_to(
                 return Err(error.into());
             }
             if events[0].revents != 0 {
-                capture(&mut stdout, &mut out, pack_limit.unwrap_or(limit - err.len()))?;
+                capture(
+                    &mut stdout,
+                    &mut out,
+                    pack_limit.unwrap_or(limit - err.len()),
+                )?;
             }
             if events[1].revents != 0 {
                 capture(
-                    &mut stderr, &mut err,
-                    if pack_limit.is_some() { limit } else { limit - out.len() },
+                    &mut stderr,
+                    &mut err,
+                    if pack_limit.is_some() {
+                        limit
+                    } else {
+                        limit - out.len()
+                    },
                 )?;
             }
             if events[2].revents != 0
@@ -439,7 +463,9 @@ fn capture(pipe: &mut Option<impl Read>, bytes: &mut Output<'_>, limit: usize) -
             bytes.append(&chunk[..count])?;
             Ok(true)
         }
-        Ok(_) if matches!(bytes, Output::Pack(..)) => Err("Trusted Git pack exceeded its limit".into()),
+        Ok(_) if matches!(bytes, Output::Pack(..)) => {
+            Err("Trusted Git pack exceeded its limit".into())
+        }
         Ok(_) => Err("Trusted command output exceeded its limit".into()),
         Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(false),
         Err(e) if e.kind() == io::ErrorKind::Interrupted => Ok(true),
@@ -455,7 +481,15 @@ fn full_tree_pack_streams_past_text_capture_limit() -> Result<()> {
     let cancelled = AtomicBool::new(false);
     let mut cmd = Command::new("/usr/bin/printf");
     cmd.arg("PACK payload");
-    capture_to(cmd, None, &[0], 4, Duration::from_secs(2), &cancelled, Output::Pack(&mut file, 0, 64))?;
+    capture_to(
+        cmd,
+        None,
+        &[0],
+        4,
+        Duration::from_secs(2),
+        &cancelled,
+        Output::Pack(&mut file, 0, 64),
+    )?;
     assert_eq!(fs::read(path)?, b"PACK payload");
     let mut cmd = Command::new("/usr/bin/printf");
     cmd.arg("PACK payload");
@@ -463,7 +497,16 @@ fn full_tree_pack_streams_past_text_capture_limit() -> Result<()> {
     assert_eq!(err.to_string(), "Trusted command output exceeded its limit");
     let mut cmd = Command::new("/usr/bin/printf");
     cmd.arg("PACK payload");
-    let err = capture_to(cmd, None, &[0], 4, Duration::from_secs(2), &cancelled, Output::Pack(&mut file, 0, 4)).unwrap_err();
+    let err = capture_to(
+        cmd,
+        None,
+        &[0],
+        4,
+        Duration::from_secs(2),
+        &cancelled,
+        Output::Pack(&mut file, 0, 4),
+    )
+    .unwrap_err();
     assert_eq!(err.to_string(), "Trusted Git pack exceeded its limit");
     Ok(())
 }
@@ -475,30 +518,70 @@ fn private_pack_feeds_strict_git_indexing_and_cleans_up_on_failure() -> Result<(
     let target = temp.0.join("target");
     fs::create_dir(&source)?;
     fs::create_dir(&target)?;
-    let located = Command::new("/usr/bin/xcrun").args(["--find", "git"]).output()?;
-    assert!(located.status.success(), "{}", String::from_utf8_lossy(&located.stderr));
+    let located = Command::new("/usr/bin/xcrun")
+        .args(["--find", "git"])
+        .output()?;
+    assert!(
+        located.status.success(),
+        "{}",
+        String::from_utf8_lossy(&located.stderr)
+    );
     let git = Path::new(std::str::from_utf8(&located.stdout)?.trim());
-    let developer = git.parent().and_then(Path::parent).ok_or("Git developer directory")?;
+    let developer = git
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("Git developer directory")?;
     let executable = [literal(git)?];
     let source_profile = profile(&[developer, &source], &[], &executable)?;
     let target_profile = profile(&[developer, &target], &[&target], &executable)?;
     let cancelled = AtomicBool::new(false);
     let vars = env(git, &temp.0, &temp.0, None)?;
-    let runner = Runner { sandbox: None, env: &vars, cancelled: &cancelled };
+    let runner = Runner {
+        sandbox: None,
+        env: &vars,
+        cancelled: &cancelled,
+    };
     for repo in [&source, &target] {
-        runner.git(repo, git, &["init", "--quiet", "--bare", "--template="], None)?;
+        runner.git(
+            repo,
+            git,
+            &["init", "--quiet", "--bare", "--template="],
+            None,
+        )?;
     }
-    let id = runner.git(&source, git, &["hash-object", "-w", "--stdin"], Some(b"binary\0object"))?;
+    let id = runner.git(
+        &source,
+        git,
+        &["hash-object", "-w", "--stdin"],
+        Some(b"binary\0object"),
+    )?;
     let args = ["pack-objects", "--stdout", "--revs"];
-    let producer = Runner { sandbox: Some(&source_profile), ..runner };
-    let consumer = Runner { sandbox: Some(&target_profile), ..runner };
+    let producer = Runner {
+        sandbox: Some(&source_profile),
+        ..runner
+    };
+    let consumer = Runner {
+        sandbox: Some(&target_profile),
+        ..runner
+    };
     let pack = producer.git_pack(&source, git, &args, &id, &temp.0)?;
     consumer.git_from_pack(&target, git, &["index-pack", "--stdin", "--strict"], pack)?;
     let id = std::str::from_utf8(&id)?.trim();
-    assert_eq!(runner.git(&target, git, &["cat-file", "blob", id], None)?, b"binary\0object");
-    assert!(producer.git_pack(&source, git, &args, b"not-an-object\n", &temp.0).is_err());
+    assert_eq!(
+        runner.git(&target, git, &["cat-file", "blob", id], None)?,
+        b"binary\0object"
+    );
+    assert!(
+        producer
+            .git_pack(&source, git, &args, b"not-an-object\n", &temp.0)
+            .is_err()
+    );
     cancelled.store(true, std::sync::atomic::Ordering::Release);
-    assert!(producer.git_pack(&source, git, &args, format!("{id}\n").as_bytes(), &temp.0).is_err());
+    assert!(
+        producer
+            .git_pack(&source, git, &args, format!("{id}\n").as_bytes(), &temp.0)
+            .is_err()
+    );
     assert_eq!(fs::read_dir(&temp.0)?.count(), 2);
     Ok(())
 }

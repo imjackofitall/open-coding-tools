@@ -2,8 +2,19 @@ use std::path::Path;
 
 const SPEC: &str = include_str!("../../../specifications/craft/languages.md");
 const LANGUAGES: [&str; 13] = [
-    "TypeScript", "JavaScript", "Go", "Rust", "Shell", "CSS", "HTML", "SVG", "Nunjucks",
-    "Markdown", "JSON", "TOML", "Bend",
+    "TypeScript",
+    "JavaScript",
+    "Go",
+    "Rust",
+    "Shell",
+    "CSS",
+    "HTML",
+    "SVG",
+    "Nunjucks",
+    "Markdown",
+    "JSON",
+    "TOML",
+    "Bend",
 ];
 
 fn language(path: &str) -> Option<usize> {
@@ -35,12 +46,18 @@ pub(crate) fn for_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> String 
     if !selected.contains(&true) {
         return String::new();
     }
-    let mut text = String::from("\n\nOCT language styles (only for the assigned paths; these do not grant access):\n");
+    let mut text = String::from(
+        "\n\nOCT language styles (only for the assigned paths; these do not grant access):\n",
+    );
     for section in SPEC.split("\n## ==").skip(1) {
         let Some((name, body)) = section.split_once("==\n") else {
             continue;
         };
-        if LANGUAGES.iter().zip(selected).any(|(&lang, include)| lang == name && include) {
+        if LANGUAGES
+            .iter()
+            .zip(selected)
+            .any(|(&lang, include)| lang == name && include)
+        {
             text.push_str("\n");
             text.push_str(name);
             text.push_str(":\n");
@@ -59,13 +76,22 @@ mod tests {
 
     #[test]
     fn every_owned_language_has_one_injectable_rule_set() {
-        for (ext, name) in ["tsx", "mjs", "go", "rs", "sh", "css", "html", "svg", "njk", "md", "json", "toml", "bend"]
-            .into_iter().zip(LANGUAGES) {
+        for (ext, name) in [
+            "tsx", "mjs", "go", "rs", "sh", "css", "html", "svg", "njk", "md", "json", "toml",
+            "bend",
+        ]
+        .into_iter()
+        .zip(LANGUAGES)
+        {
             let file = format!("example.{ext}");
             let text = for_paths([file.as_str(), file.as_str()]);
             assert_eq!(text.matches(&format!("\n{name}:\n")).count(), 1, "{ext}");
             assert!(text.contains("\n- "), "{ext} has no applicable rules");
-            assert_eq!(text.lines().filter(|line| line.ends_with(':')).count(), 2, "{ext}");
+            assert_eq!(
+                text.lines().filter(|line| line.ends_with(':')).count(),
+                2,
+                "{ext}"
+            );
             assert!(!text.contains("Source:"));
         }
     }

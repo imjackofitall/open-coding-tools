@@ -362,10 +362,7 @@ impl Session {
             } => {
                 if let Activity::Turn(turn) = &mut self.activity {
                     if turn.cancelled.is_none()
-                        && turn
-                            .tool
-                            .as_ref()
-                            .is_some_and(|tool| tool.call == call)
+                        && turn.tool.as_ref().is_some_and(|tool| tool.call == call)
                     {
                         let tool = turn.tool.take().expect("matching call");
                         if let Some(remaining) = tool.remaining {
@@ -1084,7 +1081,9 @@ impl Session {
                         let remaining = if (managed && name == "run_check") || name == "ask_chef" {
                             let Some(remaining) = self
                                 .clock
-                                .and_then(|deadline| deadline.checked_duration_since(Instant::now()))
+                                .and_then(|deadline| {
+                                    deadline.checked_duration_since(Instant::now())
+                                })
                                 .filter(|duration| !duration.is_zero())
                             else {
                                 return self.reject(id, -32602, "The turn deadline expired");

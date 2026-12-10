@@ -2,6 +2,7 @@ use super::{Assignment, NO_LINKS, Result, directory_id, regular, uuid_shape};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    collections::HashSet,
     fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Read, Write},
     os::{
@@ -14,6 +15,12 @@ use std::{
 const MAX_RECORD: usize = 64 << 10;
 const MAX_JOURNAL: usize = 32 << 20;
 const MAX_OUTPUT: usize = (1 << 20) + 3;
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ChefNotice {
+    pub key: String,
+    pub text: String,
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct LogRef {
@@ -132,13 +139,25 @@ impl Journal {
     ) -> Result<Self> {
         let directory = sessions(home, workspace)?;
         refuse_unresolved(&directory, workspace, assignment)?;
-        Self::start(directory, workspace, grant, serde_json::to_value(assignment)?, false)
+        Self::start(
+            directory,
+            workspace,
+            grant,
+            serde_json::to_value(assignment)?,
+            false,
+        )
     }
 
     /// Chiperus's session journal: the same version-1 records, in the same private folder, as a cook's.
     pub(crate) fn open_chef(home: &Path, kitchen: &Path, name: &str) -> Result<Self> {
         let directory = sessions(home, kitchen)?;
-        Self::start(directory, kitchen, "executive-chef", json!({"kitchen":name}), true)
+        Self::start(
+            directory,
+            kitchen,
+            "executive-chef",
+            json!({"kitchen":name}),
+            true,
+        )
     }
 
     /// The kitchen's executive chef session journals, newest first, each as its records after `ready`.
@@ -172,19 +191,32 @@ impl Journal {
         Ok(found)
     }
 
-    /// The event log place the kitchen's last executive chef session saved: the epoch and sequence number of the
-    /// last event it handled. Each session carries the place forward as its first record after `ready`, so the
-    /// newest session journal that holds a place has the current one.
-    pub(crate) fn chef_place(home: &Path, kitchen: &Path) -> Result<Option<(String, u64)>> {
-        for records in Self::chef_journals(home, kitchen)? {
-            if let Some(place) = records.iter().rev().find(|r| r["type"] == "place") {
-                return Ok(Some((
-                    place["epoch"].as_str().unwrap_or_default().to_owned(),
-                    place["last"].as_u64().unwrap_or_default(),
-                )));
-            }
-        }
-        Ok(None)
+    /// The latest checkpoint and host notices not acknowledged by a pane.
+    pub(crate) fn chef_state(
+        home: &Path,
+        kitchen: &Path,
+    ) -> Result<(Option<Value>, Vec<ChefNotice>)> {
+        let journals = Self::chef_journals(home, kitchen)?;
+        let shown: HashSet<_> = journals
+            .iter()
+            .flatten()
+            .filter(|r| r["type"] == "notices-shown")
+            .filter_map(|r| r["keys"].as_array())
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let pending = journals
+            .iter()
+            .rev()
+            .flatten()
+            .filter(|r| r["type"] == "notification" && r["host"] == true)
+            .filter(|r| !r["key"].as_str().is_some_and(|key| shown.contains(key)))
+            .map(ChefNotice::deserialize)
+            .collect::<std::result::Result<_, _>>()?;
+        let place = journals
+            .into_iter()
+            .find_map(|records| records.into_iter().rev().find(|r| r["type"] == "place"));
+        Ok((place, pending))
     }
 
     /// The notification any of the kitchen's executive chef sessions wrote under `key`, so a question or a report
@@ -264,47 +296,61 @@ impl Journal {
                 "prompt" if !self.turn => &["text"],
                 "text" if self.turn => &["text"],
                 "tool" if self.turn => &["name", "success", "code", "reason", "next"],
-                "usage" if self.turn => &["contextTokens", "totalTokens", "contextWindow", "apiPriceMicrousd"],
-                // jstack's push delivery sends each of these through the pane host by its delivery ID. The host
-                // writes them between turns too, keyed to the record they are about.
-                "notification" => &["delivery", "kind", "card", "text", "key"],
+                "usage" if self.turn => &[
+                    "contextTokens",
+                    "totalTokens",
+                    "contextWindow",
+                    "apiPriceMicrousd",
+                ],
+                "notification" => &["kind", "card", "text", "key", "host"],
+                "notices-shown" => &["keys"],
                 "outcome" if self.turn => &["status", "code"],
                 "termination" => &["status", "code"],
-                // The event log place Chiperus handled up to: the epoch and the last event's sequence number, saved
-                // after each event, in or out of a turn.
-                "place" => &["epoch", "last"],
-                _ => return Err(format!("Invalid executive chef journal transition: {kind}").into()),
+                // Commit the held landings and the event cursor together, before handling the next event.
+                "place" => &["epoch", "last", "held"],
+                _ => {
+                    return Err(format!("Invalid executive chef journal transition: {kind}").into());
+                }
             }
-        } else { match kind.as_str() {
-            "ready" if self.seq == 0 => &["workspace", "grant", "assignment"][..],
-            "prompt" if !self.turn => &["text"],
-            "text" if self.turn => &["text"],
-            "tool" if self.turn || self.pending.is_some() => &[
-                "name", "path", "success", "status", "code", "check", "log", "reason", "next",
-            ],
-            "usage" if self.turn => &["contextTokens", "totalTokens", "contextWindow", "apiPriceMicrousd"],
-            "command-start" if self.turn => &["name"],
-            "outcome" if self.turn && self.pending.is_none() => &["status", "code", "verification"],
-            "mutation-start" if self.pending.is_none() && (self.turn || self.verified) => {
-                &["id", "name", "path"]
+        } else {
+            match kind.as_str() {
+                "ready" if self.seq == 0 => &["workspace", "grant", "assignment"][..],
+                "prompt" if !self.turn => &["text"],
+                "text" if self.turn => &["text"],
+                "tool" if self.turn || self.pending.is_some() => &[
+                    "name", "path", "success", "status", "code", "check", "log", "reason", "next",
+                ],
+                "usage" if self.turn => &[
+                    "contextTokens",
+                    "totalTokens",
+                    "contextWindow",
+                    "apiPriceMicrousd",
+                ],
+                "command-start" if self.turn => &["name"],
+                "outcome" if self.turn && self.pending.is_none() => {
+                    &["status", "code", "verification"]
+                }
+                "mutation-start" if self.pending.is_none() && (self.turn || self.verified) => {
+                    &["id", "name", "path"]
+                }
+                "mutation-end"
+                    if self.pending.as_deref() == object.get("id").and_then(Value::as_str)
+                        && self.pending.is_some() =>
+                {
+                    &["id", "status"]
+                }
+                "plate_ready" if self.verified && self.pending.is_some() => {
+                    &["assignment", "commit", "evidence"]
+                }
+                "termination"
+                    if object.get("status").and_then(Value::as_str) != Some("completed")
+                        || self.verified() =>
+                {
+                    &["status", "code"]
+                }
+                _ => return Err(format!("Invalid managed journal transition: {kind}").into()),
             }
-            "mutation-end"
-                if self.pending.as_deref() == object.get("id").and_then(Value::as_str)
-                    && self.pending.is_some() =>
-            {
-                &["id", "status"]
-            }
-            "plate_ready" if self.verified && self.pending.is_some() => {
-                &["assignment", "commit", "evidence"]
-            }
-            "termination"
-                if object.get("status").and_then(Value::as_str) != Some("completed")
-                    || self.verified() =>
-            {
-                &["status", "code"]
-            }
-            _ => return Err(format!("Invalid managed journal transition: {kind}").into()),
-        } };
+        };
         if self.broken
             || self.terminated
             || object

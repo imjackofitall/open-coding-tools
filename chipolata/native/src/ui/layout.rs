@@ -89,7 +89,7 @@ fn header(rows: &mut [String], columns: usize, config: &Config, state: &State) {
             let rest = one_line(&format!(" · {} · {}", kitchen.name, config.path)).into_owned();
             let colour = if kitchen.switch == "on" { MINT } else { QUIET };
             format!(
-                " {}\x1b[1m{switch}{RESET}{}",
+                " {}\x1b[1m{switch}{BASE}{}",
                 fg(colour),
                 clip(&rest, columns.saturating_sub(2 + width(&switch)))
             )
@@ -404,6 +404,47 @@ fn checklist(rows: &mut [String], columns: usize, items: &[Todo], count: usize) 
     }
 }
 
+/// A managed cook stopped by a failed check reads Blocked rather than Done.
+fn blocked(config: &Config, state: &State) -> bool {
+    config.card.is_some()
+        && state.activity == Activity::Done
+        && state
+            .notice
+            .as_ref()
+            .is_some_and(|notice| notice.tone == Tone::Danger)
+}
+
+/// The strip's first segment in plain words.
+fn label(config: &Config, state: &State) -> &'static str {
+    if blocked(config, state) {
+        "Blocked"
+    } else {
+        state.activity.marked().split_once(' ').unwrap().1
+    }
+}
+
+/// The strip's first segment as Play Pen reads it from the terminal title (R-PPUI-6): the status glyph and the label.
+/// A busy pane leads with a braille spinner frame. Ready has no glyph, so it has no title.
+pub(super) fn title(
+    config: &Config,
+    state: &State,
+    tick: usize,
+) -> Option<(&'static str, &'static str)> {
+    const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+    let glyph = if blocked(config, state) {
+        "✗"
+    } else {
+        match state.activity {
+            Activity::Ready => return None,
+            // Signing in is busy, as the strip paints it; a person is needed only once the sign-in asks (NeedsYou).
+            Activity::Running | Activity::SigningIn | Activity::Working => SPINNER[tick % SPINNER.len()],
+            Activity::NeedsYou => "?",
+            Activity::Done => "✓",
+        }
+    };
+    Some((glyph, label(config, state)))
+}
+
 fn footer(
     config: &Config,
     state: &State,
@@ -413,15 +454,8 @@ fn footer(
 ) -> Vec<String> {
     let managed = config.card.is_some();
     let active = state.activity;
-    let blocked = managed
-        && active == Activity::Done
-        && state
-            .notice
-            .as_ref()
-            .is_some_and(|notice| notice.tone == Tone::Danger);
-    let (_, label) = active.marked().split_once(' ').unwrap();
-    let label = if blocked { "Blocked" } else { label };
-    let label = clip(label, columns);
+    let blocked = blocked(config, state);
+    let label = clip(label(config, state), columns);
     let label_width = width(label);
     let act = if blocked || active == Activity::NeedsYou {
         paint(ON_ACCENT, true, ROSE)
@@ -637,5 +671,7 @@ mod tests {
         config.kitchen.as_mut().unwrap().switch = "on".into();
         header(&mut rows, 100, &config, &state);
         assert!(rows[1].contains("Kitchen on"), "{}", rows[1]);
+        // The rest of the line keeps the header's background, never the terminal's own.
+        assert!(!rows[1].contains(RESET), "{:?}", rows[1]);
     }
 }

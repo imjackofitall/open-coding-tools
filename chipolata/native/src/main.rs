@@ -119,13 +119,33 @@ fn run(argv: Vec<String>) -> Result<i32> {
                         let fields = (m.workspace.clone(), m.card.clone(), m.task.clone());
                         let (model, scope, timeout) = (m.model.clone(), m.scope.clone(), m.timeout);
                         let open = work::Open::Managed(m);
-                        (open, tools::Grant::Managed, "Scoped", fields.0, fields.1, fields.2, model, scope, timeout)
+                        (
+                            open,
+                            tools::Grant::Managed,
+                            "Scoped",
+                            fields.0,
+                            fields.1,
+                            fields.2,
+                            model,
+                            scope,
+                            timeout,
+                        )
                     }
                     managed::Cook::Review(r) => {
                         let fields = (r.workspace.clone(), r.card.clone(), r.task.clone());
                         let (model, timeout) = (r.model.clone(), r.timeout);
                         let open = work::Open::Review(Box::new(r));
-                        (open, tools::Grant::Review, "Review", fields.0, fields.1, fields.2, model, Vec::new(), timeout)
+                        (
+                            open,
+                            tools::Grant::Review,
+                            "Review",
+                            fields.0,
+                            fields.1,
+                            fields.2,
+                            model,
+                            Vec::new(),
+                            timeout,
+                        )
                     }
                 };
             let screen = ui::Config {
@@ -136,7 +156,6 @@ fn run(argv: Vec<String>) -> Result<i32> {
                 kitchen: None,
             };
             return app::run(app::Start {
-                notice: None,
                 open,
                 screen,
                 grant,
@@ -176,7 +195,6 @@ fn run(argv: Vec<String>) -> Result<i32> {
     if let Some(id) = options.resume {
         tty(false)?;
         return app::run(app::Start {
-            notice: None,
             open: work::Open::Resume {
                 home: home.clone(),
                 id,
@@ -263,7 +281,6 @@ fn run(argv: Vec<String>) -> Result<i32> {
         tools::Grant::Proposal
     };
     app::run(app::Start {
-        notice: None,
         open: work::Open::Workspace {
             root: path.clone(),
             scope: scope.clone(),
@@ -341,15 +358,11 @@ fn executive_chef(rest: &[String]) -> Result<i32> {
         print!("{}", chef::describe(&report, status.as_ref()));
         return Ok(if report.problems.is_empty() { 0 } else { 2 });
     }
-    // What a stop left half done is sorted out before the pane opens or any model connects. Then the wake notice is
-    // watched, and the log read once more, so nothing appended in between waits for a prompt.
-    let (session, notice) = match chef::open(root, &account, credentials.as_ref())
+    // Recover before opening the pane or connecting a model. The first tick reads anything added during startup.
+    let session = match chef::open(root, &account, credentials.as_ref())
         .and_then(|kitchen| chef::Session::open(kitchen, &home))
-        .and_then(|mut session| {
-            let notice = session.watch()?;
-            Ok((session, notice))
-        }) {
-        Ok(opened) => opened,
+    {
+        Ok(session) => session,
         Err(error) => return refused(error),
     };
     tty(false)?;
@@ -364,7 +377,6 @@ fn executive_chef(rest: &[String]) -> Result<i32> {
     let workspace = Some(session.root().to_owned());
     app::run(app::Start {
         open: work::Open::Chef(Box::new(session)),
-        notice: Some(notice),
         screen,
         grant: tools::Grant::Chef,
         workspace,

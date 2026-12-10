@@ -43,7 +43,8 @@ pub fn instructions(grant: Grant, has_checks: bool, language_styles: &str) -> St
         Grant::Chef => {
             "The workspace is the kitchen's main checkout, read-only. You never change code, a station, a verdict, a push, a tag or a release. run_readonly runs one command in a confined shell with no network that writes only to scratch.\n\
     Record every decision with trail_append twice, each row under its own new request ID and both naming one new operation ID: first phase planned, with an empty result, before you act, then phase result, with the result. Name the card's ID, or leave card empty for the kitchen's own trail. A decision with no row did not happen. kitchen_status, read_trail, lookup and read_events read the kitchen, its trail, one of your operations and its event log.\n\
-    From level 2 your host opens, parks and resumes cooks and settles scope requests inside the grant on its own, from the events and the line check. read_board, get_record, line_check, open_cook, park_cook, resume_cook and card_edit are yours for what needs judgment; each change takes the card's version from read_board.\n\
+    Your host opens, parks and resumes cooks and settles scope requests inside the grant on its own, from the events and the line check. read_board, get_record, line_check, open_cook, park_cook, resume_cook and card_edit are yours for what needs judgment; each change takes the card's version from read_board.\n\
+    Once the chef has approved the outcome and granted the checkout, you write its cards with publish_cards, all of one menu in one call, each serving an approved requirement with checks from the kitchen's check list. Then admit_card moves each to Ready at the version publish_cards answered. A refusal names every reason, and nothing was written.\n\
     Ask the chef only what is the chef's to decide, with ask_chef: one question, its reason, the key of the record that needs the decision, at least three researched options, your preferred one named with its reason; the pane adds Something else. Every other choice is yours: pick the one that can be undone.\n\
     Use tell_chef only when a card is done or blocked. It carries your report: what the chef can look at in pictures, then what landed, what is unverified and what waits on the chef, each a list of one-line items, empty when there is none. Report outcomes, never activity alone."
         }
@@ -191,18 +192,19 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
         );
     }
     if grant == Grant::Chef {
+        use crate::chef::route::*;
         add(
-            "run_readonly",
+            RUN_READONLY,
             "Run one command in the confined shell at the kitchen's main checkout: no network, writes only to scratch.",
             &[("command", s())],
         );
         add(
-            "kitchen_status",
+            KITCHEN_STATUS.name,
             "The kitchen as jstack records it: its binding, level, switch, cooks, cook settings and the event log's place.",
             &[],
         );
         add(
-            "read_trail",
+            READ_TRAIL.name,
             "Read the decision trail at the plans branch's tip, newest first: one card's, or with card empty the whole kitchen's. after is empty or next from the last page. With unfinished, only planned decisions with no result, oldest first.",
             &[
                 ("card", s()),
@@ -212,7 +214,7 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
             ],
         );
         add(
-            "trail_append",
+            TRAIL_APPEND.name,
             "Add one row to the trail under its own request ID: phase planned with an empty result before acting, then phase result with the result, both naming the decision's operation ID. card is the card's ID, or empty for the kitchen's own trail.",
             &[
                 ("request", s()),
@@ -229,17 +231,17 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
             ],
         );
         add(
-            "lookup",
+            LOOKUP.name,
             "Ask jstack what became of one of your operations, without repeating it. A planned or unknown one comes back fenced: record it as never sent and decide afresh under a new ID.",
             &[("operation", s())],
         );
         add(
-            "read_events",
+            READ_EVENTS.name,
             "Read the kitchen's event log after an epoch and sequence number, at most limit events. An empty epoch reads from the start.",
             &[("epoch", s()), ("after", i()), ("limit", i())],
         );
         add(
-            "ask_chef",
+            ASK_CHEF,
             "Ask the chef one question only the chef can decide, with three to six researched options and your preferred option's label. reason names the chef's decision; key is the ID of the record that needs it, and a second question with the same key returns the first's notification. Returns the chef's answer.",
             &[
                 ("question", s()),
@@ -257,17 +259,17 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
         );
         let lane = || json!({"type":"string","enum":["ready","doing","review"]});
         add(
-            "read_board",
+            READ_BOARD.name,
             "Read the cards in the named lanes with their version, words, priority, age, dependencies, slices, checks, owned paths and whether each can be admitted.",
             &[("lanes", array(lane()))],
         );
         add(
-            "get_record",
+            GET_RECORD.name,
             "Read the full jstack record an event or another record names.",
             &[("record", s())],
         );
         add(
-            "open_cook",
+            OPEN_COOK.name,
             "Open a cook on one slice of a card at its version from read_board, with the brief, the check's ID from the kitchen's check list and the cook's holder name.",
             &[
                 ("operation", s()),
@@ -281,12 +283,12 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
             ],
         );
         add(
-            "park_cook",
+            PARK_COOK.name,
             "Park a slice's cook at its next safe point. One park event follows.",
             &[("operation", s()), ("slice", s())],
         );
         add(
-            "resume_cook",
+            RESUME_COOK.name,
             "Open a fresh cook on a stopped slice, with its brief and last commit. Refused unless the old cook's process is confirmed stopped.",
             &[
                 ("operation", s()),
@@ -299,12 +301,12 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
             ],
         );
         add(
-            "line_check",
+            LINE_CHECK.name,
             "Check the line: each station's cook, commits, ages, running command, context, to-dos, spend and reconcile state.",
             &[],
         );
         add(
-            "card_edit",
+            CARD_EDIT.name,
             "Edit a card at its version from read_board, signed as the executive chef: reword (new words, a card in Ideas only), priority (P0 to P3 or none), size ({range, confidence, why}), scope (paths to add) or archive (archive or back).",
             &[
                 ("operation", s()),
@@ -321,8 +323,41 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
             ],
         );
         add(
-            "tell_chef",
-            "Tell the chef a card is done or blocked: one line for their phone, and the report the pane shows, in its four sections.",
+            PUBLISH_CARDS.name,
+            "Write a menu's cards to Ideas in one commit, signed as the executive chef, or none of them. area is the card area of the plans every new card goes in; menu is the menu's ID, such as MGR1. Each card's key, lower-case words joined by hyphens, is yours and names the same card for good: sending it again keeps the chef's edits and records a new snapshot. Each check is an ID from the kitchen's check list with the approved requirement or Craft rule it proves, and its slice or empty. depends_on names cards or other keys of the menu. Returns each card's key, ID and version.",
+            &[
+                ("operation", s()),
+                ("area", s()),
+                ("menu", s()),
+                (
+                    "cards",
+                    array(object(&[
+                        ("key", s()),
+                        ("title", s()),
+                        ("words", s()),
+                        ("requirements", array(s())),
+                        (
+                            "slices",
+                            array(object(&[("id", s()), ("title", s()), ("words", s())])),
+                        ),
+                        ("depends_on", array(s())),
+                        ("owned_paths", array(s())),
+                        (
+                            "checks",
+                            array(object(&[("id", s()), ("requirement", s()), ("slice", s())])),
+                        ),
+                    ])),
+                ),
+            ],
+        );
+        add(
+            ADMIT_CARD.name,
+            "Move a card publish_cards wrote from Ideas to Ready at its version, signed as the executive chef. Refused, naming each part, when anything in its snapshot changed or, for a card the chef will look at, its ready-to-build record does not hold.",
+            &[("operation", s()), ("card", s()), ("version", s())],
+        );
+        add(
+            TELL_CHEF,
+            "Tell the chef a card is done or blocked: one summary line and the report the pane shows, in its four sections.",
             &[
                 ("card", s()),
                 ("state", json!({"type":"string","enum":["done","blocked"]})),
@@ -457,10 +492,23 @@ pub struct SuggestArgs {
 }
 
 pub fn decode<T: DeserializeOwned>(value: Value) -> Result<T> {
-    if serde_json::to_vec(&value)?.len() > PAYLOAD {
+    check_payload(&value)?;
+    Ok(serde_json::from_value(value)?)
+}
+
+pub(crate) fn decode_ref<T: DeserializeOwned>(value: &Value) -> Result<T> {
+    check_payload(value)?;
+    if !value.is_object() {
+        return Err("Tool arguments must be a JSON object".into());
+    }
+    Ok(T::deserialize(value)?)
+}
+
+fn check_payload(value: &Value) -> Result<()> {
+    if serde_json::to_vec(value)?.len() > PAYLOAD {
         return Err("Tool arguments exceed the payload limit".into());
     }
-    Ok(serde_json::from_value(value)?)
+    Ok(())
 }
 
 pub fn file_call(
@@ -471,11 +519,7 @@ pub fn file_call(
     FileCall {
         action,
         path: path.into(),
-        tail: if delta.is_some() {
-            String::new()
-        } else {
-            ".".into()
-        },
+        tail: String::new(),
         delta: delta.map(|d| LineDelta {
             added: d.added.lines().count(),
             removed: d.removed.lines().count(),
@@ -515,7 +559,7 @@ impl TurnTools {
                 action: FileAction::Loaded,
                 path: r.source,
                 delta: None,
-                tail: path.map_or_else(|| " for this workspace.".into(), |p| format!(" for {p}.")),
+                tail: path.map_or_else(|| " for this workspace".into(), |p| format!(" for {p}")),
             });
         }
         Ok((values, calls))

@@ -163,6 +163,10 @@ mkdir "$candidate/bin" "$candidate/libexec" "$candidate/share"
 private_dir "$candidate/bin" && private_dir "$candidate/libexec" && private_dir "$candidate/share" ||
   fail 'the staged installation directories are not private'
 install -m 700 "$chipolata" "$candidate/bin/chipolata"
+# Signed with the Mac's Apple Development identity when it has one, so macOS keeps Keychain and privacy answers for
+# Chipolata across rebuilds instead of asking again for each new build. Without one it stays ad hoc, as linked.
+/usr/bin/codesign --force --sign "${CHIPOLATA_SIGN_IDENTITY:-Apple Development}" "$candidate/bin/chipolata" 2>/dev/null ||
+  printf 'chipolata: no code-signing identity, so it stays ad hoc and macOS asks again after each upgrade\n' >&2
 install -m 700 "$codex" "$candidate/libexec/codex"
 if "$upgrade" && [ -z "$bun" ] && { [ -e "$prefix/libexec/bun" ] || [ -L "$prefix/libexec/bun" ]; }; then
   [ ! -L "$prefix/libexec/bun" ] || fail 'the installed Bun executable must not be a symlink'

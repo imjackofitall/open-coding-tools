@@ -1,0 +1,11 @@
+# One step left
+The [work guide](https://github.com/imjackofitall/open-coding-tools/blob/main/docs/chipolata/work.md) should name the open step.
+
+```text
+/todo
+```
+
+| Step | State |
+|---|---|
+| Pick a drink | Done |
+| Choose a time | Open |

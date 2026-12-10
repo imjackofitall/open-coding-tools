@@ -172,14 +172,20 @@ mod tests {
             ]
         );
         assert!(
-            lint("sample.cts", &format!("const template = `\n{ignored}\n`;\n"))
-                .unwrap()
-                .is_empty()
+            lint(
+                "sample.cts",
+                &format!("const template = `\n{ignored}\n`;\n")
+            )
+            .unwrap()
+            .is_empty()
         );
         assert!(
-            lint("sample.tsx", &format!("export const view = <p>{disabled}</p>;\n"))
-                .unwrap()
-                .is_empty()
+            lint(
+                "sample.tsx",
+                &format!("export const view = <p>{disabled}</p>;\n")
+            )
+            .unwrap()
+            .is_empty()
         );
     }
 }

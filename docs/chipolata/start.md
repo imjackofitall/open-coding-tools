@@ -7,7 +7,7 @@ order: 10
 
 ## Install on a Mac
 
-Use an Apple Silicon Mac, [Ghostty 1.4 or later](https://ghostty.org/download), and a trusted checkout of [Open Coding Tools](https://github.com/imjackofitall/open-coding-tools). Bring the native [Codex CLI 0.172.0](https://github.com/openai/codex/releases/tag/rust-v0.172.0) binary and put its matching `codex-code-mode-host` beside it. An npm launcher script is not the binary the installer needs. Standalone Chipolata does not require Bun; add `--bun /absolute/path/to/bun` with Bun 1.4.5 only for managed jstack checks and hooks.
+Use an Apple Silicon Mac and a trusted checkout of [Open Coding Tools](https://github.com/imjackofitall/open-coding-tools). Bring the native [Codex CLI 0.172.0](https://github.com/openai/codex/releases/tag/rust-v0.172.0) binary and put its matching `codex-code-mode-host` beside it. An npm launcher script is not the binary the installer needs. Standalone Chipolata does not require Bun; add `--bun /absolute/path/to/bun` with Bun 1.4.5 only for managed jstack checks and hooks.
 
 From the Open Coding Tools checkout, build and install:
 
@@ -22,7 +22,7 @@ This installs to `~/.chipolata`; it does not download anything or sign you in. U
 
 ## Open a project
 
-Ghostty draws Chip; Nodeterm leaves her slot empty. Neither needs a mascot font.
+[Ghostty 1.4 or later](https://ghostty.org/download) draws Chip; Nodeterm leaves her slot empty. Neither needs a mascot font.
 
 ```sh
 cd /path/to/your/project
@@ -60,7 +60,7 @@ Chiperus signs every request to jstack with its own key, which it makes and keep
 "$HOME/.chipolata/bin/chipolata" --executive-chef --validate-config
 ```
 
-It exits 2 and prints the command that grants the key. Run that command in the kitchen's main checkout, with the Keychain account that holds your jstack owner key:
+It exits 2 and prints the command that grants the key. Run that command in the kitchen's main checkout, with the account your jstack owner key is kept under, the kitchen's name:
 
 ```sh
 jstack actor grant --public-key KEY --owner ACCOUNT
@@ -75,9 +75,9 @@ Each grant raises the grant's generation, and jstack then refuses requests signe
 
 The first line reports the kitchen, its binding and paths, and from jstack whether the kitchen is on or off, its cook limit, park time and cooks' model, and names anything missing, without opening a pane or signing in. The second opens the pane. If the checkout has no binding or its binding is not yet live, its Chiperus has no granted key, or another executive chef already runs for the kitchen, it exits 2 with the reason and the next step.
 
-To keep Chiperus and her cooks on the Nodeterm canvas, start the **Chiperus** agent node at the kitchen root. Its launcher (`chipolata/chiperus-ghostty.sh`) starts Chiperus in the node and opens a Ghostty window at the node's terminal size, unless one is already attached. Use either view to talk to Chiperus. If you resize either view, the shared pane fits the smaller one. Ghostty draws Chip at full resolution in the pane's bottom-right slot. Closing Ghostty detaches that view without stopping Chiperus.
+To keep Chiperus and her cooks on the Nodeterm canvas, start the **Chiperus** agent node at the kitchen root with no base harness, extra args or initial prompt. Set its launch command to the second line above, using the quoted absolute path to the installed binary. No Ghostty window is needed.
 
-Before the pane opens, Chiperus sorts out anything a stop left half done, from jstack's records alone. It closes each decision it planned but never recorded a result for: with jstack's answer if jstack carried it out, or as never sent if jstack never received it, which jstack then refuses for good. Then it reads the kitchen's event log from where it last stopped, or from the start after the log was reset. Starting it again repeats nothing.
+Before the pane opens, Chiperus closes unfinished decisions using jstack's records. She records jstack's answer, or records that the decision was never sent and cannot be sent under the same ID. She restores held landings and starts reading events from the place saved in her session journal. If jstack reset the log, she reads the new log from the start. If a check on main finishes, she retries the held landings.
 
 Chiperus writes each trail row as one commit on the plans branch. jstack refuses a row while the branch holds a commit it didn't make, such as a direct commit to the plans checkout, and names that commit. Check it, then adopt the branch's tip as the writer's own, in the kitchen's main checkout:
 
@@ -87,4 +87,8 @@ jstack plans adopt COMMIT --operation ID --owner ACCOUNT
 
 A new kitchen's plans branch needs the same adoption before its first row.
 
-The header says whether the kitchen is on or off, and the status strip shows how many cooks are working and parked, both as jstack reports them. Until jstack can switch a kitchen on, it is off and no cooks run. The status refreshes every 10 seconds while the pane is open, once any tool call that is running finishes. Chiperus reads the checkout, its trail, its own operations and the kitchen's events, runs commands in a confined shell with no network, records each decision in the kitchen's trail before and after it acts, and asks you questions in a card you answer with a number or your own words. When the sandbox itself records a refused write to the project or a network connection, the command stops and Chiperus is told the sandbox refused it. A command that fails or is stopped for any other reason is reported as its own failure. While a question waits, `/status`, `/help`, `/grant`, `/todo` and `/quit` still work. When a card is done or blocked, Chiperus reports once: pictures first, then what landed, what is unverified and what waits on you. Questions and done or blocked cards are kept for your phone in the session journal, but nothing sends them yet. It doesn't open cooks yet.
+The header shows whether the kitchen is on or off. The status strip counts cooks as jstack reports them. Every 10 seconds while the pane is open, Chiperus reads the status and handles new events after any running tool call. She shows what needs your attention, including notices left unseen when the pane did not start.
+
+The confined shell can read the checkout and write to private scratch. A write outside scratch or a network connection does not happen. The shell reports the command's own exit status and output, even if it ignores a denied operation.
+
+Chiperus records decisions in the kitchen's trail before and after acting. She asks questions in a card you answer with a number or your own words. While a question waits, `/status`, `/help`, `/grant`, `/todo` and `/quit` still work. When a card is done or blocked, Chiperus reports once: pictures first, then what landed, what is unverified and what waits on you.

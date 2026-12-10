@@ -1,0 +1,26 @@
+# Every Markdown form
+
+A **bold phrase**, an *italic phrase*, `inline code` and a [link to CommonMark](https://spec.commonmark.org/).
+
+- Bullets mark items without an order.
+- A longer item wraps beneath its first word, not beneath the bullet.
+
+1. Numbers show the order.
+2. The next item starts on its own row.
+
+> A quote has a rule to its left and quieter text.
+
+```sh
+printf -- '%s\n' 'Long code lines' 'wrap inside the panel' 'and keep the language label.'
+```
+
+| Form | What it looks like |
+|---|---|
+| Code | A darker inset panel with a language label and a continuation arrow. |
+| Table | A darker inset panel with rules under the header and between columns. |
+
+An address wraps after a slash:
+https://github.com/ghostty-org/ghostty/blob/main/src/terminal/kitty/graphics_storage.zig
+
+This SHA-512 digest identifies Chip's saved status frames:
+069e888148fce617d7248e9e841927f850d5d4865177f845e41aa878c378bb62f25a3d4e0321db83facf2c4210645db6eaa0d04f8cfefc783c372b90ecaa744e

@@ -208,12 +208,8 @@ pub(super) fn exact(
             format!("{tree}\n").as_bytes(),
             &staging.0,
         )?;
-        let indexed = runner.git_from_pack(
-            &repo.0,
-            git,
-            &["index-pack", "--stdin", "--strict"],
-            pack,
-        )?;
+        let indexed =
+            runner.git_from_pack(&repo.0, git, &["index-pack", "--stdin", "--strict"], pack)?;
         if !oid(trim_text(&indexed)?
             .split_ascii_whitespace()
             .last()

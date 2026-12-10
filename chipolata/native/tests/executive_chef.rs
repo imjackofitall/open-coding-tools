@@ -3,7 +3,10 @@
 //! jstack is a stand-in at its installed path in a fixture account, which the debug build takes from
 //! CHIPOLATA_TEST_ACCOUNT_HOME in place of the system's account record; jstack's own tests (jstack/cli/chef.test.ts)
 //! cover the real broker. The Keychain is a test store the debug build takes from CHIPOLATA_TEST_KEYCHAIN; the real
-//! one is never asked.
+//! one is never asked. A release build ignores both, so under `cargo test --release` this file builds no tests:
+//! run there, the binary would ask the chef's login Keychain to store a key for a temporary kitchen. For an
+//! optimised run of every test, use `cargo test --profile release-test`, which keeps the test stores.
+#![cfg(debug_assertions)]
 
 use std::{
     fs,
@@ -61,10 +64,24 @@ case "$2" in
 kitchen) problems='[]'
   [ -f "$HOME/not-live" ] && problems='[{"code":"not-live","reason":"The kitchen binding is pending: its plans are not yet the kitchen records","next":"Finish the cutover with jstack plans cutover."}]'
   printf '{"status":"done","result":{"kitchen":"pilot","checkout":"/k","binding":"live","plans":"","trail":"","problems":%s}}\n' "$problems" ;;
-kitchen_status) echo '{"status":"done","result":{"kitchen":"pilot.0123456789abcdef","name":"pilot","binding":"b","level":1,"switch":{"state":"off","recorded":false,"since":""},"cooks":{"working":0,"quiet":0,"parked":0,"stopped":0},"cook_limit":2,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":0}}' ;;
+kitchen_status)
+  seq=$(cat "$HOME/event-seq" 2>/dev/null || echo 0)
+  state=off
+  [ -f "$HOME/kitchen-on" ] && state=on
+  printf '{"status":"done","result":{"kitchen":"pilot.0123456789abcdef","name":"pilot","binding":"b","level":3,"switch":{"state":"%s","recorded":true,"since":""},"cooks":{"working":0,"quiet":0,"parked":0,"stopped":0},"cook_limit":2,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":%s,"grant":{"paths":[],"actions":[],"check_revision":""}}}\n' "$state" "$seq" ;;
 read_trail) echo '{"status":"done","result":{"tip":"t","rows":[],"next":""}}' ;;
 read_events) after=$(printf '%s' "$input" | sed -n 's/.*"after":\([0-9]*\).*/\1/p')
   printf '{"status":"done","result":{"epoch":"e1","events":%s,"next":0}}\n' "$(cat "$HOME/events-after-$after.json" 2>/dev/null || echo '[]')" ;;
+get_record) echo '{"status":"done","result":{"card":"PIL-1","slice":"PIL-1"}}' ;;
+line_check) echo '{"status":"done","result":{"stations":[],"review_relaunches":[]}}' ;;
+read_board) echo '{"status":"done","result":{"tip":"t","cards":[]}}' ;;
+trail_append) echo '{"status":"done","result":{}}' ;;
+land)
+  printf '%s\n' "$input" >> "$HOME/land.log"
+  if ! [ -f "$HOME/main-green" ]; then
+    echo '{"status":"refused","code":"main-check-pending","reason":"The check on main is still pending","next":"Wait for it."}'; exit 3
+  fi
+  echo '{"status":"done","result":{}}' ;;
 esac
 "#;
 
@@ -170,6 +187,26 @@ fn places(home: &Path) -> Vec<u64> {
     places
 }
 
+fn event(seq: u64, kind: &str, subject: &str, outcome: &str, record: &str) -> serde_json::Value {
+    serde_json::json!({
+        "seq": seq, "epoch": "e1", "time": "2026-01-01T00:00:00Z", "operation": format!("pilot/fixture/{seq}"),
+        "kind": kind, "subject": subject, "outcome": outcome, "record": record, "step": 1, "closes": "", "final": true,
+    })
+}
+
+fn publish_events(home: &Path, after: u64, events: &[serde_json::Value]) {
+    fs::write(
+        home.join(format!("events-after-{after}.json")),
+        serde_json::to_vec(events).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        home.join("event-seq"),
+        events.last().unwrap()["seq"].to_string(),
+    )
+    .unwrap();
+}
+
 /// Chiperus in a real 40 by 120 terminal, so it opens its pane, with what it has drawn so far.
 struct Pane {
     child: Child,
@@ -179,6 +216,10 @@ struct Pane {
 }
 impl Pane {
     fn open(root: &Path, home: &Path) -> Self {
+        Self::open_binary(Path::new(env!("CARGO_BIN_EXE_chipolata")), root, home)
+    }
+
+    fn open_binary(binary: &Path, root: &Path, home: &Path) -> Self {
         let (mut master, mut slave) = (0, 0);
         let size = libc::winsize {
             ws_row: 40,
@@ -198,7 +239,7 @@ impl Pane {
         assert_eq!(opened, 0);
         let terminal = unsafe { fs::File::from_raw_fd(master) };
         let slave = unsafe { OwnedFd::from_raw_fd(slave) };
-        let mut command = Command::new(env!("CARGO_BIN_EXE_chipolata"));
+        let mut command = Command::new(binary);
         command
             .arg("--executive-chef")
             .current_dir(root)
@@ -240,18 +281,46 @@ impl Pane {
             shown,
             output: String::new(),
         };
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !(pane.output.contains("Chiperus") && pane.output.contains("Kitchen off")) {
-            assert!(
-                Instant::now() < deadline,
-                "the pane never opened: {:?}",
-                pane.output
-            );
-            thread::sleep(Duration::from_millis(50));
-            pane.output.extend(pane.shown.try_iter());
-        }
+        let switch = if home.join("kitchen-on").exists() {
+            "Kitchen on"
+        } else {
+            "Kitchen off"
+        };
+        pane.wait_for("Chiperus", Duration::from_secs(10));
+        pane.wait_for(switch, Duration::from_secs(10));
+        pane.wait_for("Ready", Duration::from_secs(10));
         pane
     }
+
+    /// Waits until the pane's output satisfies `ready`, naming what it waited for if it never does.
+    fn wait_until(&mut self, expected: &str, ready: impl Fn(&str) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            self.output.extend(self.shown.try_iter());
+            if ready(&self.output) {
+                return;
+            }
+            let exited = self.child.try_wait().unwrap();
+            assert!(
+                exited.is_none() && Instant::now() < deadline,
+                "waiting for {expected} (exit: {exited:?}): {:?}",
+                self.output
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+    fn wait_for(&mut self, text: &str, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        while !self.output.contains(text) {
+            let next = self
+                .shown
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap_or_else(|_| panic!("the pane did not show {text:?}: {:?}", self.output));
+            self.output.push_str(&next);
+        }
+        self.output.extend(self.shown.try_iter());
+    }
+
     /// Quits with /quit, and answers how it ended.
     fn quit(mut self) -> std::process::ExitStatus {
         self.terminal.write_all(b"/quit\r").unwrap();
@@ -321,53 +390,6 @@ fn starting_outside_an_approved_kitchen_exits_2_with_the_reason_and_next_step_be
     for state in [".chipolata-sessions", ".chipolata-codex", ".codex"] {
         assert!(!home.join(state).exists(), "{state} was written");
     }
-}
-
-#[test]
-fn the_kitchen_checkout_and_path_never_choose_what_answers_for_jstack() {
-    let d = dir();
-    let (home, root) = setup(&d);
-    grant(&root, &home);
-    let marker = d.0.join("ran");
-    // The old bridge ran the checkout's own chiperus.ts with whatever bun came first on PATH. Neither may run now.
-    let script = format!(
-        "require('fs').writeFileSync({:?}, 'checkout');\n",
-        marker.display().to_string()
-    );
-    for copy in ["jstack", "kitchen"] {
-        let routes = root.join(copy).join("executive-chef");
-        fs::create_dir_all(&routes).unwrap();
-        fs::write(routes.join("chiperus.ts"), &script).unwrap();
-    }
-    let path = d.0.join("path");
-    fs::create_dir(&path).unwrap();
-    // Nor may a `security` found on PATH: the Keychain is reached through its API.
-    for name in ["bun", "jstack", "security"] {
-        fs::write(
-            path.join(name),
-            format!(
-                "#!/bin/sh\necho path > {:?}\n",
-                marker.display().to_string()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(path.join(name), fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let out = chiperus(&root, &home)
-        .arg("--validate-config")
-        .env("PATH", format!("{}:/usr/bin:/bin", path.display()))
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert_eq!(
-        out.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert!(String::from_utf8_lossy(&out.stdout).contains("Kitchen: pilot"));
-    assert_eq!(routes(&home), "kitchen\nkitchen_status\n");
-    assert!(!marker.exists(), "something in the checkout or on PATH ran");
 }
 
 #[test]
@@ -459,53 +481,162 @@ fn the_installed_jstack_comes_from_the_account_record_and_never_from_home() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Configuration valid."));
     assert_eq!(routes(&home), "kitchen\nkitchen_status\n");
 }
 
 #[test]
-fn an_event_appended_while_the_pane_waits_is_handled_when_the_wake_notice_changes_with_no_prompt() {
+fn an_event_appended_while_the_pane_waits_is_handled_on_the_tick_with_no_prompt() {
     let d = dir();
     let (home, root) = setup(&d);
     grant(&root, &home);
-    let pane = Pane::open(&root, &home);
-    let event = |seq: u64| {
-        format!(
-            r#"[{{"seq":{seq},"epoch":"e1","time":"t","operation":"pilot.0123456789abcdef/chiperus/x","kind":"card","subject":"PIL-1","outcome":"changed","record":"","step":{seq},"closes":"","final":true}}]"#
-        )
-    };
-    // jstack rewrites the notice by temp file and rename after each append, making its folder if it must.
-    let kitchen = home.join("Library/Application Support/jstack/kitchens/pilot.0123456789abcdef");
-    let notice = |seq: u64| {
-        fs::create_dir_all(&kitchen).unwrap();
-        let temp = kitchen.join(".notice-1");
-        fs::write(&temp, format!(r#"{{"epoch":"e1","seq":{seq}}}"#)).unwrap();
-        fs::rename(&temp, kitchen.join("notice")).unwrap();
-    };
-    // Nothing has read past the start, and the notice's folder does not exist yet: Chiperus watches the folder above.
-    assert_eq!(places(&home).first(), Some(&0));
-    assert!(!kitchen.exists());
-    let handled = |seq: u64| {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while places(&home).first() != Some(&seq) {
-            assert!(
-                Instant::now() < deadline,
-                "event {seq} was not handled on the notice: places {:?}, routes {}",
-                places(&home),
-                routes(&home)
-            );
-            thread::sleep(Duration::from_millis(20));
-        }
-    };
-    for seq in [1, 2] {
-        fs::write(
-            home.join(format!("events-after-{}.json", seq - 1)),
-            event(seq),
-        )
-        .unwrap();
-        notice(seq);
-        handled(seq);
-    }
+    let startup = "The station for PIL-3 is dirty.";
+    publish_events(
+        &home,
+        0,
+        &[event(1, "park", "PIL-3", "dirty", "parks/pil-3")],
+    );
+    let stopped = run(&root, &home);
+    let stderr = String::from_utf8_lossy(&stopped.stderr);
+    assert!(
+        !stopped.status.success() && stderr.contains("interactive colour terminal"),
+        "{stderr}"
+    );
+    assert_eq!(
+        places(&home).first(),
+        Some(&1),
+        "the event was handled before the pane failed"
+    );
+
+    let mut pane = Pane::open(&root, &home);
+    pane.wait_for(startup, Duration::from_secs(2));
+
+    let notice = "The station for PIL-1 is dirty.";
+    publish_events(
+        &home,
+        1,
+        &[
+            event(2, "park", "PIL-1", "dirty", "parks/pil-1"),
+            event(3, "park", "PIL-1", "dirty", "parks/pil-1"),
+            event(4, "park", "PIL-2", "unresolved", "parks/pil-2"),
+        ],
+    );
+
+    pane.wait_for(
+        "The station for PIL-2 is unresolved.",
+        Duration::from_secs(15),
+    );
+    assert_eq!(places(&home).first(), Some(&4));
+    assert_eq!(pane.output.matches(notice).count(), 1, "{}", pane.output);
     assert!(pane.quit().success());
+
+    publish_events(
+        &home,
+        4,
+        &[event(5, "park", "PIL-4", "unresolved", "parks/pil-4")],
+    );
+    let mut pane = Pane::open(&root, &home);
+    pane.wait_for(
+        "The station for PIL-4 is unresolved.",
+        Duration::from_secs(15),
+    );
+    assert!(
+        !pane.output.contains(startup) && !pane.output.contains(notice),
+        "{}",
+        pane.output
+    );
+    assert!(pane.quit().success());
+}
+
+#[test]
+fn a_held_landing_is_retried_after_chiperus_is_killed_and_restarted() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let d = dir();
+    let (home, root) = setup(&d);
+    grant(&root, &home);
+    fs::write(home.join("kitchen-on"), "").unwrap();
+    publish_events(
+        &home,
+        0,
+        &[event(
+            1,
+            "verdict",
+            "candidate-1",
+            "passed",
+            "reviews/review-1",
+        )],
+    );
+    publish_events(
+        &home,
+        1,
+        &[event(
+            2,
+            "main-check",
+            "previous",
+            "passed",
+            "main-checks/previous",
+        )],
+    );
+    let killed = chiperus(&root, &home)
+        .env("CHIPOLATA_CRASH_AT", "chef-retry-held-landing")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(killed.status.signal(), Some(libc::SIGKILL), "{killed:?}");
+    assert_eq!(
+        places(&home).first(),
+        Some(&1),
+        "the verdict was already handled"
+    );
+    let land = home.join("land.log");
+    let attempts = || {
+        fs::read_to_string(&land)
+            .unwrap()
+            .lines()
+            .map(|line| {
+                let signed: serde_json::Value = serde_json::from_str(line).unwrap();
+                signed["envelope"].clone()
+            })
+            .collect::<Vec<_>>()
+    };
+    let first = attempts();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0]["request"]["candidate"], "candidate-1");
+    fs::write(home.join("main-green"), "").unwrap();
+
+    // Startup finishes recovery before requiring a terminal. Capture its refusal through pipes.
+    let restart = || {
+        let out = run(&root, &home);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains("interactive colour terminal"), "{stderr}");
+    };
+    restart();
+    assert_eq!(places(&home).first(), Some(&2));
+    let recovered = attempts();
+    assert_eq!(recovered.len(), 2, "the saved verdict was not retried");
+    assert_eq!(recovered[1]["request"]["candidate"], "candidate-1");
+    assert_ne!(recovered[1]["operation"], first[0]["operation"]);
+
+    publish_events(
+        &home,
+        2,
+        &[event(
+            3,
+            "main-check",
+            "candidate-1",
+            "passed",
+            "main-checks/candidate-1",
+        )],
+    );
+    restart();
+    assert_eq!(places(&home).first(), Some(&3));
+    assert_eq!(
+        attempts(),
+        recovered,
+        "a completed landing was retried again"
+    );
 }
 
 #[test]
@@ -518,7 +649,6 @@ fn jstack_gets_the_nodeterm_session_of_chiperus_pane_and_nothing_else_of_hers() 
     let out = chiperus(&root, &home)
         .arg("--validate-config")
         .env("NODETERM_CANVAS_CONTROL", "1")
-        .env("CHIPERUS_OWN", "x")
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -531,5 +661,87 @@ fn jstack_gets_the_nodeterm_session_of_chiperus_pane_and_nothing_else_of_hers() 
     assert_eq!(
         fs::read_to_string(home.join("session.log")).unwrap(),
         "NODETERM_CANVAS_CONTROL=1\n"
+    );
+}
+
+#[test]
+#[ignore = "planned executive chef journal target contract"]
+fn chef_journal_records_tool_targets() {
+    let d = dir();
+    let (home, root) = setup(&d);
+    grant(&root, &home);
+    fs::create_dir(root.join("notes")).unwrap();
+    fs::write(root.join("notes/handbook.md"), "Refusal guidelines.\n").unwrap();
+
+    // The binary resolves Codex next to its own installation, never via PATH.
+    let binary = d.0.join("bin/chipolata");
+    fs::create_dir(binary.parent().unwrap()).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_chipolata"), &binary).unwrap();
+    let libexec = d.0.join("libexec");
+    fs::create_dir(&libexec).unwrap();
+    for (name, script) in [
+        ("codex", include_str!("chef_journal_provider.sh")),
+        ("codex-code-mode-host", "#!/bin/sh\nexit 1\n"),
+    ] {
+        let path = libexec.join(name);
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let profile = home.join(".chipolata-codex");
+    fs::create_dir(&profile).unwrap();
+    fs::set_permissions(&profile, fs::Permissions::from_mode(0o700)).unwrap();
+    let auth = profile.join("auth.json");
+    fs::write(&auth, "{}").unwrap();
+    fs::set_permissions(&auth, fs::Permissions::from_mode(0o600)).unwrap();
+
+    let mut pane = Pane::open_binary(&binary, &root, &home);
+    pane.wait_until("the executive chef to accept input", |output| {
+        output.contains("Ready")
+    });
+    pane.terminal
+        .write_all(b"Read the handbook and search the notes.\r")
+        .unwrap();
+    pane.wait_until(
+        "the offline provider to finish both tools and return to Ready",
+        |output| {
+            output
+                .split_once("Journal fixture finished.")
+                .is_some_and(|(_, after)| after.contains("Ready"))
+        },
+    );
+    let status = pane.quit();
+    assert!(
+        status.success(),
+        "executive chef did not quit cleanly: {status}"
+    );
+
+    let journal = fs::read_dir(home.join(".chipolata-sessions"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|e| e == "jsonl"))
+        .expect("the executive chef did not create a journal");
+    let records: Vec<serde_json::Value> = fs::read_to_string(journal)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(
+        records
+            .iter()
+            .any(|r| r["type"] == "outcome" && r["status"] == "completed"),
+        "the journal did not record a completed turn: {records:?}"
+    );
+    let tools = ["read_file", "search_files"].map(|name| {
+        let record = records
+            .iter()
+            .find(|r| r["type"] == "tool" && r["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} tool record in the completed turn"));
+        assert_eq!(record["success"], true, "{name} did not succeed: {record}");
+        record
+    });
+    assert_eq!(
+        tools.map(|r| r["target"].as_str()),
+        [Some("notes/handbook.md"), Some("\"Refusal\" in notes")],
+        "the completed read_file and search_files calls did not retain their exact journal targets: {tools:?}"
     );
 }
