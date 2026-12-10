@@ -141,10 +141,8 @@ impl Journal {
         Self::start(directory, kitchen, "executive-chef", json!({"kitchen":name}), true)
     }
 
-    /// The event log place the kitchen's last executive chef session saved: the epoch and sequence number of the
-    /// last event it handled. Each session carries the place forward as its first record after `ready`, so the
-    /// newest session journal that holds a place has the current one.
-    pub(crate) fn chef_place(home: &Path, kitchen: &Path) -> Result<Option<(String, u64)>> {
+    /// The kitchen's executive chef session journals, newest first, each as its records after `ready`.
+    fn chef_journals(home: &Path, kitchen: &Path) -> Result<Vec<Vec<Value>>> {
         let directory = sessions(home, kitchen)?;
         let mut journals = Vec::new();
         for entry in directory.read_dir()? {
@@ -155,6 +153,7 @@ impl Journal {
             }
         }
         journals.sort_by(|a, b| b.cmp(a));
+        let mut found = Vec::new();
         for (_, path) in journals {
             let mut lines = BufReader::new(private_file(&path)?).lines();
             let Some(Ok(first)) = lines.next() else {
@@ -164,21 +163,41 @@ impl Journal {
             if ready["grant"] != "executive-chef" || ready["workspace"] != json!(kitchen) {
                 continue;
             }
-            let mut place = None;
+            let mut records = Vec::new();
             for line in lines {
-                let record: Value = serde_json::from_str(&line?).unwrap_or_default();
-                if record["type"] == "place" {
-                    place = Some((
-                        record["epoch"].as_str().unwrap_or_default().to_owned(),
-                        record["last"].as_u64().unwrap_or_default(),
-                    ));
-                }
+                records.push(serde_json::from_str(&line?).unwrap_or_default());
             }
-            if place.is_some() {
-                return Ok(place);
+            found.push(records);
+        }
+        Ok(found)
+    }
+
+    /// The event log place the kitchen's last executive chef session saved: the epoch and sequence number of the
+    /// last event it handled. Each session carries the place forward as its first record after `ready`, so the
+    /// newest session journal that holds a place has the current one.
+    pub(crate) fn chef_place(home: &Path, kitchen: &Path) -> Result<Option<(String, u64)>> {
+        for records in Self::chef_journals(home, kitchen)? {
+            if let Some(place) = records.iter().rev().find(|r| r["type"] == "place") {
+                return Ok(Some((
+                    place["epoch"].as_str().unwrap_or_default().to_owned(),
+                    place["last"].as_u64().unwrap_or_default(),
+                )));
             }
         }
         Ok(None)
+    }
+
+    /// The notification any of the kitchen's executive chef sessions wrote under `key`, so a question or a report
+    /// about one record reaches the chef once, across restarts.
+    pub(crate) fn chef_notification(
+        home: &Path,
+        kitchen: &Path,
+        key: &str,
+    ) -> Result<Option<Value>> {
+        Ok(Self::chef_journals(home, kitchen)?
+            .into_iter()
+            .flatten()
+            .find(|r| r["type"] == "notification" && r["key"] == key))
     }
 
     fn start(
@@ -245,9 +264,10 @@ impl Journal {
                 "prompt" if !self.turn => &["text"],
                 "text" if self.turn => &["text"],
                 "tool" if self.turn => &["name", "success", "code", "reason", "next"],
-                "usage" if self.turn => &["contextTokens", "totalTokens", "apiPriceMicrousd"],
-                // jstack's push delivery sends each of these through the pane host by its delivery ID.
-                "notification" if self.turn => &["delivery", "kind", "card", "text"],
+                "usage" if self.turn => &["contextTokens", "totalTokens", "contextWindow", "apiPriceMicrousd"],
+                // jstack's push delivery sends each of these through the pane host by its delivery ID. The host
+                // writes them between turns too, keyed to the record they are about.
+                "notification" => &["delivery", "kind", "card", "text", "key"],
                 "outcome" if self.turn => &["status", "code"],
                 "termination" => &["status", "code"],
                 // The event log place Chiperus handled up to: the epoch and the last event's sequence number, saved
@@ -262,7 +282,8 @@ impl Journal {
             "tool" if self.turn || self.pending.is_some() => &[
                 "name", "path", "success", "status", "code", "check", "log", "reason", "next",
             ],
-            "usage" if self.turn => &["contextTokens", "totalTokens", "apiPriceMicrousd"],
+            "usage" if self.turn => &["contextTokens", "totalTokens", "contextWindow", "apiPriceMicrousd"],
+            "command-start" if self.turn => &["name"],
             "outcome" if self.turn && self.pending.is_none() => &["status", "code", "verification"],
             "mutation-start" if self.pending.is_none() && (self.turn || self.verified) => {
                 &["id", "name", "path"]

@@ -122,7 +122,7 @@ fn run(argv: Vec<String>) -> Result<i32> {
                 kitchen: None,
             };
             let workspace = Some(managed.workspace.clone());
-            let task = Some(managed.brief.clone());
+            let task = Some(managed.task.clone());
             let model = Some(managed.model.clone());
             let scope = managed.scope.clone();
             let timeout = Some(managed.timeout);
@@ -142,6 +142,14 @@ fn run(argv: Vec<String>) -> Result<i32> {
             });
         }
         [role, values @ ..] if role == "--activate-install" => return activate_install(values),
+        // jstack's trust boundary check: print the profile a check run in ROOT gets, writing only SCRATCH.
+        [role, root, scratch] if role == "--managed-profile" => {
+            print!(
+                "{}",
+                host::check_profile(Path::new(root), Path::new(scratch))?
+            );
+            return Ok(0);
+        }
         [role, rest @ ..] if role == "--executive-chef" => return executive_chef(rest),
         _ => (),
     }

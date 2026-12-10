@@ -82,7 +82,7 @@ func chefLock(ctx context.Context, c chefCall, dest chefDestination) (*os.Root, 
 		return nil, nil, err
 	}
 	unlock := func() { events.Close(); journal.Close(); plans.Close() }
-	w := plansWriter{place: chefPlace{ctx, c.code, c.account}, host: c.host, apply: installedPlansApply(c.host)}
+	w := plansWriter{place: chefPlace{ctx, c.code, c.account, c.host}, host: c.host, apply: installedPlansApply(c.host)}
 	if err := w.recoverStranded(c.binding, dest.Plans, journal, events, c.now); err != nil {
 		unlock()
 		return nil, nil, err

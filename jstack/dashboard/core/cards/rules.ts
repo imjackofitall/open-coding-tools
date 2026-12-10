@@ -20,10 +20,28 @@
 // Relied on: CARD-5 an undo takes back only what its change made: later changes to other fields or suggestions stay
 // Relied on: CARD-5 a change still blocking an undo is named by its commit and words
 // Relied on: CARD-5 undoing an undo puts the change back, and every undo names the change itself, never an undo
-import type { Card, Confidence, Estimate, Item, Priority, Status } from "./card.ts";
+//
+// Requirement: CARD-11 The card library's commit-time modules load with no packages installed
+// jstack's installed commit gate loads cards/binding.ts and cards/proof.ts from its share folder, which has no
+// node_modules. They, and every module they import at run time, MUST use only Node's own modules, so rules.ts takes
+// only types from card.ts and `yaml` stays behind card.ts and store.ts.
+// Scenario: WHEN a copy of dashboard/core with no node_modules above it loads binding.ts and proof.ts THEN both load.
+// Relied on: CARD-11 binding.ts and proof.ts load from a copy of core with no packages
+import type { Card, Confidence, Estimate, Item, Priority, Slice, Status } from "./card.ts";
 
-/** `chef`: an agent acting as the executive chef, for the human (CARD-5). */
-export type Actor = { kind: "human" | "chef" | "agent"; name: string; agentModel?: string };
+/** Why `p` is not a repo-relative path a card may own, or null. A path out of the repo would let a cook's reservation
+ *  reach files no card can own. */
+export function pathFault(p: unknown): string | null {
+  if (typeof p !== "string" || !p) return "must be a path";
+  if (p.includes("\n")) return "must be one line";
+  if (p.startsWith("/")) return "must be relative to the repo, not absolute";
+  if (p.split("/").some((s) => !s || s === "." || s === "..")) return "must name a path inside the repo, with no empty, . or .. part";
+  return null;
+}
+
+/** `chef`: an agent acting as the executive chef, for the human (CARD-5). `jstack`: the broker, which only takes a
+ *  slice for a cook it launches. */
+export type Actor = { kind: "human" | "chef" | "agent" | "jstack"; name: string; agentModel?: string };
 
 /** A refusal, or a write that cannot land. `code` names it for a script; `first` is the commit to undo before
  *  this undo can land, and `what` its subject. */
@@ -62,7 +80,12 @@ export type Action =
   /** A merge: the other card is archived in the same write. */
   | { do: "absorb"; from: Pick<Card, "id" | "title" | "body" | "acceptance"> }
   /** Undo. `to` is null when the undone write made the card: a card is never deleted, so it is archived. */
-  | { do: "restore"; to: Card | null; said: string };
+  | { do: "restore"; to: Card | null; said: string }
+  /** jstack takes a slice for the cook it launches: `holder` the cook, `allocation` the launch. `was`: the launch a
+   *  resume or replacement takes over, so the slice it held stays its own. */
+  | { do: "take"; slice: string; holder: string; allocation: string; was?: string | null }
+  /** Paths the card owns, added. */
+  | { do: "scope"; paths: string[] };
 
 const AGENT_MAY: Action["do"][] = ["move", "claim", "suggest", "suggestChecks", "suggestWords", "estimate", "verify", "log"];
 const HUMAN_ONLY_MOVES: Status[] = ["idea", "ready", "done"];
@@ -237,7 +260,14 @@ export function humanOnly(was: Card | null, now: Card): string | null {
   for (const k of ["id", "title", "area", "kind", "owner", "priority", "created", "body"] as const) if (was[k] !== now[k]) return `it changes the ${k}`;
   if (was.archived !== now.archived) return now.archived ? "it archives the card" : "it brings the card back from the archive";
   if (!same(was.estimate, now.estimate) && !(was.status === "idea" && agents(now.estimate) && (!was.estimate || agents(was.estimate)))) return "it changes the size";
-  const took = was.status === "ready" && now.status === "doing" && !!now.agent;
+  if (!same(was.owns, now.owns)) return "it changes the paths the card owns";
+  if (!same(was.dependsOn, now.dependsOn)) return "it changes the cards it depends on";
+  // jstack's take marks one slice taken for a launch, a resume moving it to the new launch; any other change to the
+  // slices is the chef's.
+  const taken = (o: Slice, s: Slice | undefined) => same(o, s) || (same({ ...o, state: "taken", allocation: s?.allocation }, s) && !!s?.allocation);
+  if (!!was.slices !== !!now.slices || (was.slices && (was.slices.length !== now.slices!.length || !was.slices.every((o, n) => taken(o, now.slices![n]))))) return "it changes the card's slices";
+  const tookSlice = (was.status === "ready" || was.status === "doing") && now.status === "doing" && !!now.agent && !same(was.slices, now.slices);
+  const took = (was.status === "ready" && now.status === "doing" && !!now.agent) || tookSlice;
   if (was.status !== now.status && !took && !(was.status === "doing" && now.status === "review"))
     return `it moves ${now.id} from ${was.status} to ${now.status}`;
   if (!took && was.agent !== now.agent) return "it changes who has the card";
@@ -246,7 +276,7 @@ export function humanOnly(was: Card | null, now: Card): string | null {
   if (!same(was.acceptance.map((i) => i.id), now.acceptance.map((i) => i.id))) return "it adds or removes acceptance items";
   for (const [n, i] of now.acceptance.entries()) {
     const o = was.acceptance[n]!;
-    if (o.text !== i.text || o.how !== i.how || o.command !== i.command || o.why !== i.why) return `it changes the words of ${i.id}`;
+    if (o.text !== i.text || o.how !== i.how || o.command !== i.command || o.why !== i.why || o.check !== i.check || o.slice !== i.slice) return `it changes the words of ${i.id}`;
     // A new claim clears the verdict; nothing else an agent does touches it but a pass its command gave.
     if (!same(o.verified, i.verified) && !(i.verified === null && !same(o.claim, i.claim)) && !ran(o, i, now)) return `it gives the verdict on ${i.id}`;
   }
@@ -276,14 +306,16 @@ export function ownerOnly(was: Card | null, now: Card): string | null {
 
 /** The latest start of implementation, before any landing that can verify this round of work. */
 export function latestWork(card: Card): number {
-  const entry = card.log.findLast((line) => line.text === "took the card" || line.text === "moved to doing");
+  const entry = card.log.findLast((line) => line.text === "took the card" || line.text === "moved to doing" || line.text.startsWith("took slice "));
   return entry ? Date.parse(entry.at) : -Infinity;
 }
 
 /** The card after `action` by `who` at `at`, its log line added. Throws Refused. */
 export function apply(card: Card, action: Action, who: Actor, at: string): Card {
   if (who.kind === "agent" && !AGENT_MAY.includes(action.do))
-    no(`agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : action.do === "archive" ? "archive a card" : action.do === "approve" ? "approve a card" : "change acceptance items or priority"}`);
+    no(`agents may not ${action.do === "edit" ? "edit a card's words" : action.do === "decide" ? "decide a suggestion" : action.do === "archive" ? "archive a card" : action.do === "approve" ? "approve a card" : action.do === "take" ? "take a slice: jstack takes it for the cook it launches" : action.do === "scope" ? "change the paths a card owns" : "change acceptance items or priority"}`);
+  // A slice is taken only for a cook jstack launches, so its reservation and the card agree; jstack does nothing else.
+  if ((who.kind === "jstack") !== (action.do === "take")) no(who.kind === "jstack" ? `jstack only takes a slice; it may not ${action.do}` : "only jstack takes a slice, for the cook it launches", "actor");
   if (who.kind === "human" && action.do === "claim") no("claims are an agent's; a human verifies");
   if (who.kind === "chef" && (action.do === "verify" || action.do === "claim")) no("the executive chef never claims or gives a verdict: a cook claims, a human verifies");
   if (card.archived && !["archive", "log", "restore"].includes(action.do)) no(`${card.id} is archived; bring it back from the archive first`, "archived");
@@ -468,8 +500,44 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
         if (action.to.agentRuntime === undefined) delete c.agentRuntime;
         if (action.to.approvedAt === undefined) delete c.approvedAt;
         if (action.to.kind === undefined) delete c.kind;
+        for (const k of ["owns", "dependsOn", "slices"] as const) if (action.to[k] === undefined) delete c[k];
       } else c.archived = at;
       said = action.said;
+      break;
+    }
+    case "take": {
+      if (card.status !== "ready" && card.status !== "doing") no(`${card.id} is ${card.status}; a slice is taken from a ready or doing card`, "not-ready");
+      const holder = oneLine(action.holder, "The holder", 120);
+      if (card.slices) {
+        const s = card.slices.find((x) => x.id === action.slice) ?? no(`${card.id} has no slice ${action.slice}`, "no-slice");
+        if (s.state === "taken" && s.allocation !== action.allocation && (!action.was || s.allocation !== action.was)) no(`slice ${s.id} of ${card.id} is taken by ${s.allocation}`, "slice-taken");
+        c.slices = card.slices.map((x) => (x === s ? { ...x, state: "taken", allocation: action.allocation } : x));
+      } else {
+        // A card without slices is one slice, named by its ID; it is taken while a cook works the card in Doing, and
+        // records no allocation, so only a take naming the launch it replaces may take it again.
+        if (action.slice !== card.id) no(`${card.id} has no slice ${action.slice}; its one slice is ${card.id}`, "no-slice");
+        if (card.status === "doing" && card.agent && !action.was) no(`${card.id} is taken by ${card.agent}`, "slice-taken");
+      }
+      if (card.status === "ready") {
+        c.status = "doing";
+        for (const i of c.acceptance) i.verified = null;
+      }
+      c.agent = holder;
+      delete c.agentModel;
+      delete c.agentRuntime;
+      said = card.slices ? `took slice ${action.slice} for ${holder}` : "took the card";
+      break;
+    }
+    case "scope": {
+      if (!action.paths.length) no("Name a path to add", "bad-path");
+      for (const p of action.paths) {
+        const why = pathFault(p);
+        if (why) no(`${JSON.stringify(p)} ${why}`, "bad-path");
+      }
+      const owns = [...new Set([...(card.owns ?? []), ...action.paths])].sort();
+      if (same(owns, card.owns)) no(`${card.id} already owns ${action.paths.join(", ")}`, "nothing-to-change");
+      c.owns = owns;
+      said = `added ${action.paths.join(", ")} to the paths it owns`;
       break;
     }
     case "verify": {

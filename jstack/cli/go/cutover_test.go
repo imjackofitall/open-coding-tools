@@ -207,8 +207,9 @@ func TestCutoverLiveNeedsTheBoardRemoved(t *testing.T) {
 	}
 }
 
-// At jstack level 1 only a fixture binding goes live.
-func TestCutoverLiveOnlyForAFixture(t *testing.T) {
+// From jstack level 2 a real kitchen is bound: a planning-only binding goes live, and going live writes the kitchen's
+// first switch record, off, so nothing is admitted until the chef switches it on.
+func TestCutoverLiveBindsARealKitchenSwitchedOff(t *testing.T) {
 	f := newChefFixture(t)
 	rev := f.oldBoard()
 	f.bind("planning-only")
@@ -218,8 +219,11 @@ func TestCutoverLiveOnlyForAFixture(t *testing.T) {
 	f.must(w.cutover(f.sign("plans cutover", "fence-1", cutoverRequest{"fence", rev}), f.now))
 	chefTestGit(t, "-C", f.place.code.Root, "rm", "-rq", "--cached", ".plans")
 	chefTestGit(t, "-C", f.place.code.Root, "commit", "-qm", "untrack")
-	if r := f.must(w.cutover(f.sign("plans cutover", "live-1", cutoverRequest{"live", rev}), f.now)); r.Code != "level" {
-		t.Fatalf("live for a planning-only binding = %+v, want refused level", r)
+	if r := f.must(w.cutover(f.sign("plans cutover", "live-1", cutoverRequest{"live", rev}), f.now)); r.Status != "done" {
+		t.Fatalf("live for a planning-only binding = %+v, want done", r)
+	}
+	if s, recorded, err := switchRead(f.place.code); err != nil || !recorded || s.State != "off" {
+		t.Fatalf("switch after going live = %+v recorded %v (%v), want a recorded off", s, recorded, err)
 	}
 }
 

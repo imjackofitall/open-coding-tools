@@ -45,7 +45,7 @@ func newChefFixtureAt(t *testing.T, code, plans initCheckout, account string) *c
 	was := eventAccount
 	eventAccount = func() (string, error) { return account, nil }
 	t.Cleanup(func() { eventAccount = was })
-	return &chefFixture{t: t, place: chefPlace{context.Background(), code, account}, plans: plans,
+	return &chefFixture{t: t, place: chefPlace{context.Background(), code, account, initHost{}}, plans: plans,
 		key: ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)), now: time.Unix(1_800_000_000, 0), ns: "demo"}
 }
 

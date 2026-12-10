@@ -139,7 +139,7 @@ func (k ordersKitchen) parseCard(text, file string) (*ordersCard, string, error)
 		return nil, "", err
 	}
 	var why string
-	f := ordersFields(v, "", &why, "id", "title", "area", "status", "kind", "approvedAt", "owner", "agent", "agentModel", "agentRuntime", "estimate", "size", "priority", "created", "updated", "archived", "acceptance", "suggestions", "log")
+	f := ordersFields(v, "", &why, "id", "title", "area", "status", "kind", "approvedAt", "owner", "agent", "agentModel", "agentRuntime", "estimate", "size", "priority", "created", "updated", "archived", "owns", "dependsOn", "slices", "acceptance", "suggestions", "log")
 	c := &ordersCard{id: f.text("id", false)}
 	if !ordersCardID.MatchString(c.id) {
 		f.bad("id: must look like PS-12")
@@ -180,13 +180,37 @@ func (k ordersKitchen) parseCard(text, file string) (*ordersCard, string, error)
 	c.created = f.text("created", false)
 	c.updated = f.text("updated", false)
 	f.text("archived", true)
+	// A managed card's owned paths, the cards it depends on, and its slices (specifications/jstack/plans.md).
+	for _, key := range []string{"owns", "dependsOn"} {
+		for n, row := range f.rows(key) {
+			if t, ok := row.(string); !ok || t == "" || strings.ContainsRune(t, '\n') {
+				f.bad(fmt.Sprintf("%s.%d: must be text", key, n))
+			}
+		}
+	}
+	for n, row := range f.rows("slices") {
+		s := ordersFields(row, fmt.Sprintf("slices.%d", n), &why, "id", "title", "words", "state", "allocation")
+		s.text("id", false)
+		s.text("title", false)
+		if _, ok := s.obj.get("words").(string); !ok && s.obj.get("words") != nil {
+			s.bad(s.prefix() + "words: must be text")
+		}
+		s.one("state", "", "open", "taken")
+		s.text("allocation", true)
+	}
 	for n, row := range f.rows("acceptance") {
-		i := ordersFields(row, fmt.Sprintf("acceptance.%d", n), &why, "id", "text", "how", "command", "why", "claim", "verified")
+		i := ordersFields(row, fmt.Sprintf("acceptance.%d", n), &why, "id", "text", "how", "command", "check", "slice", "why", "claim", "verified")
 		a := ordersItem{id: i.text("id", false)}
 		i.text("text", false)
 		i.one("how", "", "command", "look")
 		i.text("command", true)
 		i.text("why", true)
+		if slices.Contains(i.obj.keys, "check") {
+			i.text("check", false)
+		}
+		if slices.Contains(i.obj.keys, "slice") {
+			i.text("slice", false)
+		}
 		if claim, ok := i.nested("claim", "result", "evidence", "by", "at", "note"); ok {
 			claim.one("result", "", "pass", "fail")
 			claim.text("evidence", false)

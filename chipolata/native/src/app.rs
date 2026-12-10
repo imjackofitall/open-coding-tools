@@ -79,6 +79,8 @@ struct App {
     scope: Vec<String>,
     checks: BTreeMap<String, String>,
     grant: Grant,
+    /// A version 2 cook: jstack's card channel carries its suggestions.
+    card_channel: bool,
     instructions: String,
     initial: Option<String>,
     review: Option<Review>,
@@ -112,6 +114,7 @@ pub fn run(start: Start) -> Result<i32> {
         }
     };
     let instructions = tools::instructions(start.grant, !start.checks.is_empty(), guidelines);
+    let card_channel = matches!(&start.open, Open::Managed(cook) if cook.card_channel());
     let mut signals = Signals::new()?;
     let mut screen = Screen::open(start.screen)?;
     screen.state.activity = Activity::Running;
@@ -125,6 +128,7 @@ pub fn run(start: Start) -> Result<i32> {
         libexec: start.libexec,
         model: start.model,
         grant: start.grant,
+        card_channel,
         instructions,
         scope: start.scope,
         checks: start.checks,
@@ -725,12 +729,16 @@ impl App {
                             .join(",")
                     )
                 });
+                let mut tools = tools::declarations(self.grant);
+                if self.card_channel {
+                    tools.push(tools::suggest());
+                }
                 let request = TurnRequest {
                     prompt,
                     instructions: self.instructions.clone(),
                     history,
                     project_rules,
-                    tools: tools::declarations(self.grant),
+                    tools,
                 };
                 self.current()?.turn(request)?;
                 self.activity(Phase::Turning, Activity::Working);
@@ -849,6 +857,18 @@ impl App {
                 self.completion = Some(finished);
                 self.closing = true;
             }
+            Output::Parked(commit) => {
+                self.refused = false;
+                self.notice(
+                    "Cook parked",
+                    format!("Commit: {commit}"),
+                    "jstack resumes the slice from this commit.",
+                    Tone::Success,
+                    None,
+                );
+                self.screen.state.activity = Activity::Done;
+                self.closing = true;
+            }
             Output::Done => self.ready(),
             Output::Stopped => self.closing = true,
         }
@@ -937,10 +957,14 @@ impl App {
                 ) {
                     task.verification_current = false;
                 }
+                let meter = (self.grant == Grant::Managed)
+                    .then(|| self.screen.state.meter.as_ref().map(usage_record))
+                    .flatten();
                 self.worker.submit(Job::Tool {
                     call,
                     name,
                     arguments,
+                    meter,
                 })?;
                 self.in_tool = true;
             }
@@ -1023,11 +1047,7 @@ impl App {
                 self.history.push_back(record);
             }
         }
-        let meter=self.screen.state.meter.as_ref().map(|m|{
-            let mut value=json!({"type":"usage","contextTokens":m.context_tokens,"totalTokens":m.total_tokens});
-            if let Some(price)=m.api_price_microusd{value["apiPriceMicrousd"]=json!(price);}
-            value
-        });
+        let meter = self.screen.state.meter.as_ref().map(usage_record);
         self.worker.submit(Job::Complete {
             text: task.response,
             meter,
@@ -1226,6 +1246,19 @@ impl App {
         self.append(Message::Tool, &text);
         Ok(())
     }
+}
+
+/// A journal usage record from the meter: context used, its window and spend so far, which jstack's line check reads.
+fn usage_record(m: &Meter) -> Value {
+    let mut value =
+        json!({"type":"usage","contextTokens":m.context_tokens,"totalTokens":m.total_tokens});
+    if let Some(window) = m.model_context_window {
+        value["contextWindow"] = json!(window);
+    }
+    if let Some(price) = m.api_price_microusd {
+        value["apiPriceMicrousd"] = json!(price);
+    }
+    value
 }
 
 fn check_status(status: Option<i32>, why: Option<&str>) -> String {

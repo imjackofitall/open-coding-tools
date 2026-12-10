@@ -120,6 +120,15 @@ pub struct Cooks {
     pub stopped: usize,
 }
 
+/// The checkout grant kitchen_status names from level 2: the paths the chef granted cooks, where a folder holds
+/// everything under it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct CheckoutGrant {
+    pub paths: Vec<String>,
+    pub actions: Vec<String>,
+    pub check_revision: String,
+}
+
 /// `kitchen_status`: the kitchen as jstack records it, which the pane renders as it is.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct Status {
@@ -134,6 +143,9 @@ pub struct Status {
     pub cook_model: Option<String>,
     pub epoch: String,
     pub seq: u64,
+    /// Absent before level 2, when nothing is inside it.
+    #[serde(default)]
+    pub grant: CheckoutGrant,
 }
 
 /// jstack's kitchen route: the kitchen, its binding's state and paths, and each problem that stops Chiperus
@@ -438,14 +450,17 @@ impl Jstack {
     }
 
     /// The wire form jstack verifies: the envelope for `route`, and the actor key's signature over it, in hex. A
-    /// write's operation is its request ID, a lookup's the operation it looks up, and a read's a fresh ID.
+    /// write's operation is its request ID, a lookup's the operation it looks up, a cook or card change's the
+    /// operation Chiperus chose for it, and a read's a fresh ID.
     fn sign(&self, route: &str, request: Value) -> Result<Value> {
         let time = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_secs();
         let operation = match route {
             "trail_append" => request["request"].as_str().unwrap_or_default().to_owned(),
-            "lookup" => request["operation"].as_str().unwrap_or_default().to_owned(),
+            "lookup" | "open_cook" | "park_cook" | "resume_cook" | "card_edit" => {
+                request["operation"].as_str().unwrap_or_default().to_owned()
+            }
             _ => uuid()?,
         };
         let envelope = json!({"operation":operation,"destination":self.destination,"verb":route,"request":request,"time":time});
@@ -690,13 +705,64 @@ struct ReadEvents {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Nothing {}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReadBoard {
+    lanes: Vec<String>,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct GetRecord {
+    record: String,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct OpenCook {
+    operation: String,
+    card: String,
+    version: String,
+    slice: String,
+    title: String,
+    brief: String,
+    check: String,
+    holder: String,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ParkCook {
+    operation: String,
+    slice: String,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ResumeCook {
+    operation: String,
+    slice: String,
+    holder: String,
+    reason: String,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CardEdit {
+    operation: String,
+    card: String,
+    version: String,
+    action: String,
+    value: Value,
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ask {
     question: String,
+    /// The decision only the chef holds.
+    reason: String,
+    /// The ID of the record that needs the decision: one question per record.
+    key: String,
     options: Vec<Choice>,
     preferred: String,
 }
+/// Why a question is the chef's to answer (specifications/chiperus/api-contract.md, ask_chef).
+const REASONS: [&str; 6] = ["outcome", "grant", "scope", "publish", "switch", "stuck"];
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Choice {
@@ -751,6 +817,11 @@ pub fn question_card(ask: &Ask) -> std::result::Result<Question, Refused> {
     };
     if !one_line(&ask.question) {
         return Err(refused("A question card holds one question, on one line"));
+    }
+    if !REASONS.contains(&ask.reason.as_str()) || !one_line(&ask.key) {
+        return Err(refused(
+            "A question names why only the chef can decide it, as outcome, grant, scope, publish, switch or stuck, and the key of the record that needs it",
+        ));
     }
     if !(3..=6).contains(&ask.options.len()) {
         return Err(refused(
@@ -854,6 +925,240 @@ fn outcome_line(outcome: &Value) -> String {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text,
     }
+}
+
+/// The decision a scope settle's park is planned under: its final `parked` event goes on to the card edit and the
+/// resume, and its row's evidence is the scope request's record ID.
+const SCOPE_PARK: &str = "park for scope";
+/// The decisions the line check parks a cook under. Each park's final event goes on to a fresh cook on the slice:
+/// a resume near the limit, a replacement for a cook quiet too long.
+const NEAR_LIMIT_PARK: &str = "park near its limit";
+const QUIET_PARK: &str = "park quiet too long";
+/// With no event, the line is checked this often (specifications/chiperus/architecture.md, "What wakes it").
+const QUIET: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// `read_board`'s answer, as the host reads it to choose what starts next.
+#[derive(Deserialize)]
+struct Board {
+    cards: Vec<BoardCard>,
+}
+#[derive(Deserialize)]
+struct BoardCard {
+    id: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    words: String,
+    #[serde(default)]
+    lane: String,
+    #[serde(default)]
+    priority: Option<String>,
+    #[serde(default)]
+    created: String,
+    /// `{card, lane}` each; a card that does not exist has an empty lane.
+    #[serde(default)]
+    depends_on: Vec<Value>,
+    #[serde(default)]
+    slices: Vec<BoardSlice>,
+    #[serde(default)]
+    checks: Vec<CardCheck>,
+    #[serde(default)]
+    owned_paths: Vec<String>,
+    #[serde(default)]
+    admissible: bool,
+}
+#[derive(Deserialize)]
+struct BoardSlice {
+    id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    words: String,
+    #[serde(default)]
+    state: String,
+}
+#[derive(Deserialize)]
+struct CardCheck {
+    id: String,
+    #[serde(default)]
+    slice: Option<String>,
+}
+/// One station as `line_check` reports it.
+#[derive(Deserialize)]
+struct Station {
+    slice: String,
+    #[serde(default)]
+    card: String,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    allocation: String,
+    #[serde(default)]
+    parking: bool,
+    #[serde(default)]
+    running: bool,
+    #[serde(default)]
+    last_commit_age: Option<f64>,
+    #[serde(default)]
+    output_age: Option<f64>,
+    #[serde(default)]
+    heartbeat_age: Option<f64>,
+    #[serde(default)]
+    context: Option<f64>,
+    #[serde(default)]
+    spend: Option<f64>,
+    /// The outcome of the baseline check run of the station's last allocation, as jstack recorded it.
+    #[serde(default)]
+    baseline: Option<String>,
+}
+
+/// Why the line check parks a live cook (specifications/chiperus/architecture.md, "Checking the line"), or None.
+/// Above 80 per cent of its context or spend, it parks and a fresh cook resumes its slice. Quiet too long, with no
+/// new commit, no new output and no command running for `quiet` seconds, it parks, so its launcher stops its group
+/// by the park's deadline, and is then replaced. A cook already parking, or with no output yet, is left as it is.
+fn judged(station: &Station, quiet: f64) -> Option<&'static str> {
+    if station.state != "live" || station.parking || station.allocation.is_empty() {
+        return None;
+    }
+    if station.context.is_some_and(|c| c > 0.8) || station.spend.is_some_and(|s| s > 0.8) {
+        return Some(NEAR_LIMIT_PARK);
+    }
+    let output = station.output_age.or(station.heartbeat_age)?;
+    let commit = station.last_commit_age.unwrap_or(f64::INFINITY);
+    (!station.running && output >= quiet && commit >= quiet).then_some(QUIET_PARK)
+}
+
+/// How long a cook may stay quiet: 30 minutes. A debug build reads CHIPOLATA_QUIET_SECONDS instead, so a test on
+/// real processes need not wait half an hour.
+fn quiet_seconds() -> f64 {
+    #[cfg(debug_assertions)]
+    if let Some(seconds) = std::env::var("CHIPOLATA_QUIET_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    {
+        return seconds;
+    }
+    QUIET.as_secs_f64()
+}
+/// A cook's scope request, as `get_record` gives it for a `scope requested` event.
+#[derive(Deserialize)]
+struct ScopeRequest {
+    paths: Vec<String>,
+    #[serde(default)]
+    why: String,
+    card: String,
+}
+
+/// A slice the host may open a cook on, with its card and the card's check for it.
+struct Opening<'a> {
+    card: &'a BoardCard,
+    slice: &'a BoardSlice,
+    check: &'a str,
+}
+
+/// What starts next (specifications/chiperus/architecture.md, "What starts next"): each untaken slice of an
+/// admissible card whose dependencies are all Done, a Doing card's first, then by priority, P0 first and none last,
+/// then the oldest card. A slice opens only with its card's check for it.
+fn next(cards: &[BoardCard]) -> Vec<Opening<'_>> {
+    let rank = |card: &BoardCard| {
+        let priority = match card.priority.as_deref() {
+            Some("P0") => 0,
+            Some("P1") => 1,
+            Some("P2") => 2,
+            Some("P3") => 3,
+            _ => 4,
+        };
+        (card.lane != "doing", priority)
+    };
+    let mut ready: Vec<&BoardCard> = cards
+        .iter()
+        .filter(|c| {
+            c.admissible
+                && matches!(c.lane.as_str(), "ready" | "doing")
+                && c.depends_on.iter().all(|d| d["lane"] == "done")
+        })
+        .collect();
+    ready.sort_by(|a, b| {
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| a.created.cmp(&b.created))
+    });
+    ready
+        .into_iter()
+        .flat_map(|card| {
+            card.slices
+                .iter()
+                .filter(|s| s.state == "open")
+                .filter_map(move |slice| {
+                    let check = card
+                        .checks
+                        .iter()
+                        .find(|c| c.slice.as_deref() == Some(&slice.id))
+                        .or_else(|| card.checks.iter().find(|c| c.slice.is_none()))?;
+                    Some(Opening {
+                        card,
+                        slice,
+                        check: &check.id,
+                    })
+                })
+        })
+        .collect()
+}
+
+/// A stock brief, from the card's and the slice's words as the plans hold them.
+fn brief(card: &BoardCard, slice: &BoardSlice) -> String {
+    let mut text = format!(
+        "# {}: {}\n\n{}\n",
+        card.id,
+        card.title.trim(),
+        card.words.trim()
+    );
+    if slice.id != card.id {
+        text.push_str(&format!(
+            "\n## Slice {}: {}\n\n{}\n",
+            slice.id,
+            slice.title.trim(),
+            slice.words.trim()
+        ));
+    }
+    text
+}
+
+/// The cook name a slice's cooks hold, the same for each cook, so a replay names the same holder.
+fn holder(slice: &str) -> String {
+    format!("cook-{slice}")
+}
+
+/// Whether a repo-relative path lies inside one of `held`: a held file holds itself, a held folder everything under
+/// it, and `.` the whole checkout. An absolute path or one climbing out is inside nothing.
+fn inside(path: &str, held: &[String]) -> bool {
+    let path = path.trim_end_matches('/');
+    if path.is_empty() || path.starts_with('/') || path.split('/').any(|p| p == ".." || p == ".") {
+        return false;
+    }
+    held.iter().any(|h| {
+        let h = h.trim_end_matches('/');
+        h == "."
+            || path == h
+            || path
+                .strip_prefix(h)
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+/// Whether the machine is too busy for another cook: its one-minute load average above its core count. Unit tests
+/// share one loaded machine, so they never count as busy.
+fn crowded() -> bool {
+    if cfg!(test) {
+        return false;
+    }
+    let mut load = [0f64; 1];
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+    // SAFETY: getloadavg writes at most the one sample asked for into the buffer.
+    let samples = unsafe { libc::getloadavg(load.as_mut_ptr(), 1) };
+    samples == 1 && load[0] > cores
 }
 
 /// The kitchen's wake notice, which jstack rewrites in the owner account after each event it appends
@@ -989,26 +1294,50 @@ impl Notice {
 pub struct Session {
     kitchen: Kitchen,
     journal: Journal,
+    home: PathBuf,
     place: Place,
     /// Planned rows jstack has accepted or is still admitting: their final events close them.
     open: Vec<Value>,
+    /// When the host last checked the line.
+    checked: Option<std::time::Instant>,
 }
 impl Session {
-    /// Opens the session's journal with the place the last session saved, then sorts out what a stop left.
+    /// Opens the session's journal with the place the last session saved, then sorts out what a stop left and
+    /// checks the line.
     pub fn open(kitchen: Kitchen, home: &Path) -> Result<Self> {
         let place = Journal::chef_place(home, &kitchen.root)?;
         let journal = Journal::open_chef(home, &kitchen.root, &kitchen.status.name)?;
         let mut session = Self {
             kitchen,
             journal,
+            home: home.to_owned(),
             place: Place::default(),
             open: Vec::new(),
+            checked: None,
         };
         if let Some((epoch, seq)) = place {
             session.save(Place { epoch, seq })?;
         }
         session.catch_up()?;
+        session.line()?;
         Ok(session)
+    }
+    /// A wake while the pane is open (specifications/chiperus/architecture.md, "What wakes it"): the kitchen read
+    /// again, the events since the saved place handled when the wake notice changed or the log is past that place,
+    /// then the line checked when events came or after 30 minutes with none.
+    pub fn wake(&mut self, notice: bool) -> Result<Status> {
+        let status = self.status()?;
+        let behind = status.epoch != self.place.epoch || status.seq != self.place.seq;
+        let (epoch, seq) = (self.place.epoch.clone(), self.place.seq);
+        self.kitchen.status = status.clone();
+        if notice || behind {
+            self.catch_up()?;
+        }
+        let read = self.place.epoch != epoch || self.place.seq != seq;
+        if behind || read || self.checked.is_none_or(|at| at.elapsed() >= QUIET) {
+            self.line()?;
+        }
+        Ok(status)
     }
     /// Starts watching the kitchen's wake notice, then reads once more, so an event written between the first read
     /// and the watch is not missed. jstack's installation holds the account's kitchens folder.
@@ -1044,7 +1373,7 @@ impl Session {
     pub fn root(&self) -> &Path {
         &self.kitchen.root
     }
-    /// The kitchen's state as jstack reported it when Chiperus opened it.
+    /// The kitchen's state as jstack last reported it.
     pub fn kitchen_status(&self) -> &Status {
         &self.kitchen.status
     }
@@ -1056,14 +1385,17 @@ impl Session {
     pub fn status(&self) -> Result<Status> {
         self.kitchen.jstack.status()
     }
-    /// Starts a turn: jstack checks the grant again on current records, and Chiperus catches up first.
+    /// Starts a turn, which is a wake too: jstack checks the grant again on current records, and Chiperus catches up
+    /// and checks the line first.
     pub fn start(&mut self, prompt: &str) -> Result<Status> {
         if self.journal.in_turn() {
             self.journal
                 .record(json!({"type":"outcome","status":"interrupted"}))?;
         }
         let status = self.status()?;
+        self.kitchen.status = status.clone();
         self.catch_up()?;
+        self.line()?;
         self.journal
             .record(json!({"type":"prompt","text":prompt}))?;
         Ok(status)
@@ -1240,19 +1572,21 @@ impl Session {
         }
     }
 
-    /// One event, answering whether it wrote. At level 1 Chiperus records and reports, and starts nothing: an
-    /// operation's final event closes its open planned row, matched by the broker-wide ID. The request ID and words
-    /// come from the event's operation, step, kind and outcome, never its place in the log, so the same event read
-    /// again, in this epoch or after a reset, sends the same request.
+    /// One event, answering whether it wrote. From level 2 the host first reacts to it, under request IDs built from
+    /// the event's operation and step. Then an operation's final event closes its open planned row, matched by the
+    /// broker-wide ID; a scope settle's park goes on to its card edit and resume before its row closes, so a stop in
+    /// between repeats them under the same IDs. No request ID or words come from the event's place in the log, so the
+    /// same event read again, in this epoch or after a reset, sends the same requests.
     fn handle(&mut self, event: &Value) -> Result<bool> {
+        let mut wrote = self.react(event)?;
         if event["final"] != true {
-            return Ok(false);
+            return Ok(wrote);
         }
         let operation = event["operation"].as_str().unwrap_or_default();
         let Some(own) =
             operation.strip_prefix(&format!("{}/chiperus/", self.kitchen.status.kitchen))
         else {
-            return Ok(false);
+            return Ok(wrote);
         };
         let mut rows: Vec<Value> = self
             .open
@@ -1270,12 +1604,24 @@ impl Session {
         if rows.is_empty() {
             rows = self.planned(own)?;
         }
-        let mut wrote = false;
+        let kind = event["kind"].as_str().unwrap_or_default();
+        let outcome = event["outcome"].as_str().unwrap_or_default();
         for row in rows {
+            if row["decision"] == SCOPE_PARK
+                && kind == "park"
+                && matches!(outcome, "parked" | "released")
+            {
+                self.settle(&row, event["subject"].as_str().unwrap_or_default())?;
+            }
+            if matches!(row["decision"].as_str(), Some(NEAR_LIMIT_PARK | QUIET_PARK))
+                && kind == "park"
+                && matches!(outcome, "parked" | "released")
+            {
+                self.renew(&row, event["subject"].as_str().unwrap_or_default())?;
+            }
             let step = event["step"].to_string();
             let request = derived(&[operation, &step, "close"]);
-            let kind = event["kind"].as_str().unwrap_or_default();
-            let result = format!("{kind}: {}", event["outcome"].as_str().unwrap_or_default());
+            let result = format!("{kind}: {outcome}");
             let evidence = format!("final event of {operation}, step {step}, {kind}");
             // Requirement: CHEFPLACE-1 Chiperus's saved place never passes the final event of a row still open
             // An `open` answer to a row's close on its final event SHALL be asked again, a bounded number of times,
@@ -1304,6 +1650,341 @@ impl Session {
                 .retain(|open| open["operation"] != row["operation"]);
         }
         Ok(wrote)
+    }
+
+    /// Whether this kitchen is at level 2 or above, where the host keeps the line moving.
+    fn cooks(&self) -> bool {
+        self.kitchen.status.level >= 2
+    }
+
+    /// The host's reaction to one event (specifications/chiperus/architecture.md, "What wakes it"), answering
+    /// whether it wrote. Every wake with events ends with the line check, which resumes a station left with no cook;
+    /// `launch stopped` waits for its station's reconcile event.
+    fn react(&mut self, event: &Value) -> Result<bool> {
+        if !self.cooks() {
+            return Ok(false);
+        }
+        let text = |field: &str| event[field].as_str().unwrap_or_default().to_owned();
+        let (operation, kind, outcome, subject, record) = (
+            text("operation"),
+            text("kind"),
+            text("outcome"),
+            text("subject"),
+            text("record"),
+        );
+        let step = event["step"].to_string();
+        let id = |action: &str, slice: &str| derived(&[&operation, &step, action, slice]);
+        match (kind.as_str(), outcome.as_str()) {
+            // A dirty or unresolved station stays blocked, never resumed, until the chef settles it.
+            ("park", "dirty" | "unresolved") => {
+                let key = if record.is_empty() {
+                    id("tell", &subject)
+                } else {
+                    record
+                };
+                self.notify_once(
+                    &key,
+                    "blocked",
+                    "",
+                    &format!("The station for {subject} is {outcome}. It stays as it is, and no cook resumes it until you settle it."),
+                )?;
+            }
+            ("scope", "requested") => self.scope(&id("park", &subject), &subject, &record)?,
+            ("kitchen", "off") => {
+                for station in self.stations()? {
+                    if station.state == "live" {
+                        self.act(
+                            "park_cook",
+                            json!({"operation":id("park", &station.slice),"slice":station.slice}),
+                            &station.card,
+                            "park for kitchen off",
+                            "The chef switched the kitchen off",
+                            &operation,
+                        )?;
+                    }
+                }
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// A cook's scope request (specifications/chiperus/architecture.md, "Scope"). Every path inside the checkout
+    /// grant: the slice is parked, and its park's `parked` event goes on to `settle`. A path outside: one notice for
+    /// the chef, keyed to the request, and other work goes on.
+    fn scope(&mut self, park: &str, slice: &str, record: &str) -> Result<()> {
+        let request: ScopeRequest = serde_json::from_value(
+            self.kitchen
+                .jstack
+                .done("get_record", json!({"record":record}))?,
+        )?;
+        let paths = request.paths.join(", ");
+        if request
+            .paths
+            .iter()
+            .all(|p| inside(p, &self.kitchen.status.grant.paths))
+        {
+            self.act(
+                "park_cook",
+                json!({"operation":park,"slice":slice}),
+                &request.card,
+                SCOPE_PARK,
+                &format!("{slice} asks for {paths}, inside the grant: park it, add them to {}, then resume it", request.card),
+                record,
+            )?;
+        } else {
+            self.notify_once(
+                record,
+                "question",
+                &request.card,
+                &format!(
+                    "{slice} asks for paths outside the grant: {paths}. Why: {}",
+                    request.why.trim()
+                ),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The rest of a scope settle, once its park ended `parked`: the card gains the paths in one card edit at its
+    /// current version, then the slice resumes. Each ID comes from the park's, itself from the scope event, and a
+    /// card that already owns every path is not edited again.
+    fn settle(&mut self, park: &Value, slice: &str) -> Result<()> {
+        let operation = park["operation"].as_str().unwrap_or_default();
+        let record = park["evidence"].as_str().unwrap_or_default();
+        let request: ScopeRequest = serde_json::from_value(
+            self.kitchen
+                .jstack
+                .done("get_record", json!({"record":record}))?,
+        )?;
+        let board = self.board()?;
+        let Some(card) = board.cards.iter().find(|c| c.id == request.card) else {
+            return Ok(());
+        };
+        if !request.paths.iter().all(|p| inside(p, &card.owned_paths)) {
+            let reply = self.act(
+                "card_edit",
+                json!({"operation":derived(&[operation, "scope"]),"card":card.id,"version":card.version,"action":"scope","value":request.paths}),
+                &card.id,
+                "add scope",
+                &format!("{slice} asked for {}, inside the grant", request.paths.join(", ")),
+                record,
+            )?;
+            if reply["status"] != "done" {
+                return Ok(());
+            }
+        }
+        // Killed here, a restart reads the parked event again, finds the paths owned and only resumes.
+        crash_point("chef-scope-edited");
+        let card = card.id.clone();
+        self.resume(
+            &derived(&[operation, "resume"]),
+            slice,
+            &card,
+            "resume",
+            "its scope was added",
+        )?;
+        Ok(())
+    }
+
+    /// The rest of a line check's park, once its final event says the old cook's group is gone: a fresh cook on the
+    /// slice with the same brief, a replacement for a cook quiet too long, else a resume. A replacement jstack refuses
+    /// because the old group is not proved gone leaves the station alone, and the chef hears the cook is stuck.
+    fn renew(&mut self, park: &Value, slice: &str) -> Result<()> {
+        let operation = park["operation"].as_str().unwrap_or_default().to_owned();
+        let card = park["card"].as_str().unwrap_or_default().to_owned();
+        let (reason, why) = if park["decision"] == QUIET_PARK {
+            ("replace", "was quiet too long")
+        } else {
+            ("resume", "neared its limit")
+        };
+        let reply = self.resume(
+            &derived(&[&operation, "resume"]),
+            slice,
+            &card,
+            reason,
+            &format!("its cook {why}"),
+        )?;
+        if reply["code"] == "not-stopped" {
+            self.notify_once(
+                &derived(&[&operation, "stuck"]),
+                "blocked",
+                &card,
+                &format!("The cook on {slice} {why}, but jstack has not proved its process gone, so its station is left as it is."),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// A fresh cook on a stopped slice, with the same brief and its last commit, answering jstack's reply.
+    fn resume(
+        &mut self,
+        operation: &str,
+        slice: &str,
+        card: &str,
+        reason: &str,
+        why: &str,
+    ) -> Result<Value> {
+        self.act(
+            "resume_cook",
+            json!({"operation":operation,"slice":slice,"holder":holder(slice),"reason":reason}),
+            card,
+            "resume a cook",
+            &format!("Resume {slice}: {why}"),
+            slice,
+        )
+    }
+
+    fn stations(&mut self) -> Result<Vec<Station>> {
+        Ok(serde_json::from_value(
+            self.kitchen.jstack.done("line_check", json!({}))?["stations"].take(),
+        )?)
+    }
+    fn board(&mut self) -> Result<Board> {
+        Ok(serde_json::from_value(
+            self.kitchen
+                .jstack
+                .done("read_board", json!({"lanes":["ready","doing"]}))?,
+        )?)
+    }
+    /// Whether a request for a cook on the station's slice is still open: an opening or resume names the slice as its
+    /// evidence, and a scope settle runs from its park's open row on the card, which has one live slice at most.
+    fn asked(&self, station: &Station) -> bool {
+        self.open.iter().any(|row| {
+            row["evidence"] == station.slice.as_str()
+                || (row["decision"] == SCOPE_PARK && row["card"] == station.card.as_str())
+        })
+    }
+
+    /// Checks the line (specifications/chiperus/architecture.md, "Checking the line") while the kitchen is on. A
+    /// station parked or released with no cook asked for gets a fresh cook on its slice, unless its check could not
+    /// run at the base, which Chiperus reports rather than resumes. Then it opens a cook on what starts next while
+    /// there is room: fewer working cooks than the limit, and a machine no busier than its cores. Each resume and
+    /// opening is the line check's own decision, under a fresh operation ID, at most one slice of a card a pass, since
+    /// a card's slices share its reserved paths.
+    fn line(&mut self) -> Result<()> {
+        self.checked = Some(std::time::Instant::now());
+        let status = &self.kitchen.status;
+        if !self.cooks() || status.switch.state != "on" {
+            return Ok(());
+        }
+        let mut working = status.cooks.working;
+        let limit = status.cook_limit.unwrap_or(0) as usize;
+        let quiet = quiet_seconds();
+        let stations = self.stations()?;
+        for station in &stations {
+            if let Some(decision) = judged(station, quiet) {
+                self.act(
+                    "park_cook",
+                    json!({"operation":derived(&[decision, &station.allocation]),"slice":station.slice}),
+                    &station.card,
+                    decision,
+                    &format!("{}: {decision}", station.slice),
+                    &station.allocation,
+                )?;
+            }
+        }
+        for station in &stations {
+            if !matches!(station.state.as_str(), "parked" | "released") || self.asked(station) {
+                continue;
+            }
+            if station.baseline.as_deref() == Some("blocked") {
+                self.notify_once(
+                    &derived(&["blocked", &station.slice, &station.allocation]),
+                    "blocked",
+                    &station.card,
+                    &format!("The check for {} could not run at the base, so its cook stopped before any edit. No cook resumes it until you fix the check and settle it.", station.slice),
+                )?;
+                continue;
+            }
+            if working >= limit {
+                continue;
+            }
+            let reply = self.resume(
+                &uuid()?,
+                &station.slice,
+                &station.card,
+                "resume",
+                &format!("its station is {} with no cook", station.state),
+            )?;
+            if matches!(reply["status"].as_str(), Some("accepted" | "open")) {
+                working += 1;
+            }
+        }
+        let board = self.board()?;
+        let mut opened: Vec<&str> = Vec::new();
+        for Opening { card, slice, check } in next(&board.cards) {
+            if working >= limit {
+                break;
+            }
+            if crowded() {
+                // Held back only by the machine's load: the next wake checks the line again, not 30 minutes on.
+                self.checked = None;
+                break;
+            }
+            if opened.contains(&card.id.as_str()) {
+                continue;
+            }
+            let reply = self.act(
+                "open_cook",
+                json!({"operation":uuid()?,"card":card.id,"version":card.version,"slice":slice.id,"title":slice.title,
+                    "brief":brief(card, slice),"check":check,"holder":holder(&slice.id)}),
+                &card.id,
+                "open a cook",
+                &format!("{} is admitted with no cook, and the kitchen has room", slice.id),
+                &slice.id,
+            )?;
+            if matches!(reply["status"].as_str(), Some("accepted" | "open")) {
+                working += 1;
+                opened.push(&card.id);
+            }
+        }
+        Ok(())
+    }
+
+    /// A routine request the host makes, never the model: its planned trail row first, then the request. done or
+    /// refused writes the result row; accepted or open leaves the row open for the operation's final event. Every
+    /// request ID and word comes from the operation and its reason, so a replay writes the same rows, and jstack
+    /// answers them as repeats. Answers jstack's reply, a refusal as its shape.
+    fn act(
+        &mut self,
+        route: &str,
+        request: Value,
+        card: &str,
+        decision: &str,
+        why: &str,
+        evidence: &str,
+    ) -> Result<Value> {
+        let operation = request["operation"].as_str().unwrap_or_default().to_owned();
+        let mut row = json!({"request":derived(&["planned", &operation]),"operation":operation,"phase":"planned",
+            "card":card,"decision":decision,"why":why,"evidence":evidence,"result":""});
+        self.kitchen.jstack.done("trail_append", row.clone())?;
+        let reply = match self.kitchen.jstack.call(route, request) {
+            Ok(reply) => reply,
+            Err(e) => {
+                let r = e.downcast::<Refused>()?;
+                json!({"operation":operation,"status":"refused","code":r.code,"reason":r.reason,"next":r.next})
+            }
+        };
+        let result = match reply["status"].as_str() {
+            Some("done") => format!("done: {}", outcome_line(&reply["result"])),
+            Some("refused") => format!(
+                "refused, {}: {}",
+                reply["code"].as_str().unwrap_or_default(),
+                reply["reason"].as_str().unwrap_or_default()
+            ),
+            _ => {
+                if !self.open.iter().any(|r| r["operation"] == row["operation"]) {
+                    self.open.push(row);
+                }
+                return Ok(reply);
+            }
+        };
+        row["request"] = json!(derived(&["result", &operation]));
+        row["phase"] = json!("result");
+        row["result"] = json!(result);
+        self.kitchen.jstack.done("trail_append", row)?;
+        Ok(reply)
     }
 
     /// The planned rows of one of Chiperus's operations, open or closed, read from the whole trail.
@@ -1342,12 +2023,19 @@ impl Session {
                 | "read_events"
                 | "ask_chef"
                 | "tell_chef"
+                | "read_board"
+                | "get_record"
+                | "open_cook"
+                | "park_cook"
+                | "resume_cook"
+                | "line_check"
+                | "card_edit"
         )
     }
     pub fn call(&mut self, name: &str, args: Value, cancelled: &AtomicBool) -> Result<Reply> {
         match name {
             "run_readonly" => self.shell(args, cancelled),
-            "kitchen_status" => {
+            "kitchen_status" | "line_check" => {
                 let Nothing {} = tools::decode(args)?;
                 self.route(name, json!({}), None)
             }
@@ -1363,6 +2051,34 @@ impl Session {
             "read_events" => {
                 let request: ReadEvents = tools::decode(args)?;
                 self.route(name, serde_json::to_value(request)?, None)
+            }
+            "read_board" => {
+                let request: ReadBoard = tools::decode(args)?;
+                self.route(name, serde_json::to_value(request)?, None)
+            }
+            "get_record" => {
+                let request: GetRecord = tools::decode(args)?;
+                self.route(name, serde_json::to_value(request)?, None)
+            }
+            "open_cook" => {
+                let request: OpenCook = tools::decode(args)?;
+                let operation = request.operation.clone();
+                self.route(name, serde_json::to_value(request)?, Some(&operation))
+            }
+            "park_cook" => {
+                let request: ParkCook = tools::decode(args)?;
+                let operation = request.operation.clone();
+                self.route(name, serde_json::to_value(request)?, Some(&operation))
+            }
+            "resume_cook" => {
+                let request: ResumeCook = tools::decode(args)?;
+                let operation = request.operation.clone();
+                self.route(name, serde_json::to_value(request)?, Some(&operation))
+            }
+            "card_edit" => {
+                let request: CardEdit = tools::decode(args)?;
+                let operation = request.operation.clone();
+                self.route(name, serde_json::to_value(request)?, Some(&operation))
             }
             "trail_append" => self.trail(args),
             "ask_chef" => self.ask(args),
@@ -1448,10 +2164,19 @@ impl Session {
         }
         Ok(reply)
     }
+    /// A question for the chef, once per record: a second question with the same key, before or after a restart, is
+    /// answered with the first's notification record. The key must name a record jstack holds, so a fact the records
+    /// hold is read, never asked.
     fn ask(&mut self, args: Value) -> Result<Reply> {
         let ask: Ask = tools::decode(args)?;
         let question = question_card(&ask)?;
-        self.notify("question", "", ask.question.trim())?;
+        if let Some(first) = Journal::chef_notification(&self.home, &self.kitchen.root, &ask.key)? {
+            return Reply::value(json!({"status":"asked","notification":first}), true);
+        }
+        self.kitchen
+            .jstack
+            .done("get_record", json!({"record":ask.key}))?;
+        self.notify_once(&ask.key, "question", "", ask.question.trim())?;
         let mut reply = Reply::value(json!({"status":"asked"}), true)?;
         reply.ask = Some(question);
         Ok(reply)
@@ -1498,6 +2223,16 @@ impl Session {
             json!({"type":"notification","delivery":delivery,"kind":kind,"card":card,"text":text}),
         )?;
         Ok(delivery)
+    }
+    /// One notification about the record `key` names, across restarts: the first's record if there is one, else a
+    /// new one.
+    fn notify_once(&mut self, key: &str, kind: &str, card: &str, text: &str) -> Result<Value> {
+        if let Some(first) = Journal::chef_notification(&self.home, &self.kitchen.root, key)? {
+            return Ok(first);
+        }
+        let record = json!({"type":"notification","delivery":uuid()?,"kind":kind,"card":card,"text":text,"key":key});
+        self.journal.record(record.clone())?;
+        Ok(record)
     }
 }
 
@@ -1565,9 +2300,11 @@ mod tests {
     /// A stand-in for the owner's installed jstack, at its installed path: it logs each route, its root argument and
     /// its environment, and answers as the broker does. It accepts only requests the key named in $HOME/granted
     /// signed, over the frozen envelope, as this test binary's verify_request checks them, and refuses every key with
-    /// no-actor-grant while $HOME/no-grant exists. Its trail, lookups and log come from files the test writes; a
-    /// trail write answers $HOME/append-once once, then $HOME/append. These tests are about what Chipolata sends and
-    /// how it acts on the answer; the broker's own tests (jstack/cli/chef.test.ts) cover the routes.
+    /// no-actor-grant while $HOME/no-grant exists. Its trail, lookups and log come from files the test writes, as do
+    /// the level 2 kitchen (status.json), board (board.json), stations (stations.json) and records (record-ID.json);
+    /// a cook or park request is accepted and a card edit done. A trail write answers $HOME/append-once once, then
+    /// $HOME/append. These tests are about what Chipolata sends and how it acts on the answer; the broker's own tests
+    /// (jstack/cli/chef.test.ts) cover the routes.
     const BROKER: &str = r#"#!/bin/sh
 input=$(cat)
 printf '%s %s\n' "$2" "$input" >> "$HOME/routes.log"
@@ -1579,7 +2316,17 @@ printf '%s' "$input" > "$HOME/last-input"
 [ -f "$HOME/granted" ] && CHIPOLATA_VERIFY="$HOME" "$(cat "$HOME/verifier")" --exact chef::tests::verify_request --quiet >/dev/null 2>&1 || refuse stale-grant "The key is not the granted one"
 case "$2" in
 kitchen) echo '{"status":"done","result":{"kitchen":"pilot","checkout":"/k","binding":"live","plans":"","trail":"","cookLimit":2,"parkMinutes":10,"cookModel":null,"problems":[]}}' ;;
-kitchen_status) printf '{"status":"done","result":{"kitchen":"pilot.0123456789abcdef","name":"pilot","binding":"b","level":1,"switch":{"state":"off","recorded":false,"since":""},"cooks":{"working":%s,"quiet":0,"parked":0,"stopped":0},"cook_limit":2,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":0}}\n' "$(cat "$HOME/working" 2>/dev/null || echo 0)" ;;
+kitchen_status) if [ -f "$HOME/status.json" ]; then printf '{"status":"done","result":%s}\n' "$(cat "$HOME/status.json")"; else
+  printf '{"status":"done","result":{"kitchen":"pilot.0123456789abcdef","name":"pilot","binding":"b","level":1,"switch":{"state":"off","recorded":false,"since":""},"cooks":{"working":%s,"quiet":0,"parked":0,"stopped":0},"cook_limit":2,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":0}}\n' "$(cat "$HOME/working" 2>/dev/null || echo 0)"; fi ;;
+read_board) printf '{"status":"done","result":{"tip":"t","cards":%s}}\n' "$(cat "$HOME/board.json" 2>/dev/null || echo '[]')" ;;
+line_check) printf '{"status":"done","result":{"stations":%s}}\n' "$(cat "$HOME/stations.json" 2>/dev/null || echo '[]')" ;;
+get_record) id=$(printf '%s' "$input" | sed -n 's/.*"record":"\([^"]*\)".*/\1/p')
+  [ -f "$HOME/record-$id.json" ] || refuse not-found "No record $id"
+  printf '{"status":"done","result":%s}\n' "$(cat "$HOME/record-$id.json")" ;;
+open_cook|park_cook|resume_cook) [ "$2" = resume_cook ] && [ -f "$HOME/not-stopped" ] && refuse not-stopped "The old cook is not proved stopped"
+  op=$(printf '%s' "$input" | sed -n 's/.*"operation":"\([^"]*\)".*/\1/p')
+  printf '{"operation":"%s","id":"pilot.0123456789abcdef/chiperus/%s","status":"accepted","receipt":{}}\n' "$op" "$op" ;;
+card_edit) echo '{"status":"done","result":{"commit":"c"}}' ;;
 read_trail) case "$input" in
   *'"unfinished":true'*) rows=$(cat "$HOME/unfinished.json" 2>/dev/null || echo '[]') ;;
   *) rows=$(cat "$HOME/trail.json" 2>/dev/null || echo '[]') ;;
@@ -1704,6 +2451,8 @@ esac
     }
     fn fixture() -> Fixture {
         let (dir, root, home) = kitchen();
+        // The record the test questions are about.
+        fs::write(home.join("record-rec-1.json"), r#"{"kind":"approval"}"#).unwrap();
         let store = granted(&dir.0, &root, &home);
         let kitchen = open(root.clone(), &home, &store).unwrap();
         let mut session = Session::open(kitchen, &home).unwrap();
@@ -1797,7 +2546,7 @@ esac
         json!({"request":"r-1","operation":"op-1","phase":"planned","card":"PIL-1","decision":"open one cook","why":"one slice","evidence":"the brief","result":""})
     }
     fn ask() -> Value {
-        json!({"question":"Split PIL-1 or land it whole?","options":[
+        json!({"question":"Split PIL-1 or land it whole?","reason":"outcome","key":"rec-1","options":[
             {"label":"Land it whole","why":"one review"},
             {"label":"Split it in two","why":"smaller reviews, each lands alone"},
             {"label":"Wait for PIL-2","why":"it changes the same page"}],"preferred":"Split it in two"})
@@ -2255,6 +3004,25 @@ esac
             ("read_events", json!({"epoch":"e1","after":"2","limit":10})),
             ("kitchen_status", json!({"x":1})),
             ("ask_chef", option),
+            ("read_board", json!({"lanes":["ready"],"cards":1})),
+            ("get_record", json!({})),
+            ("line_check", json!({"x":1})),
+            (
+                "open_cook",
+                json!({"operation":"o","card":"PIL-1","version":"v","slice":"PIL-1","title":"t","brief":"b","check":"c"}),
+            ),
+            (
+                "park_cook",
+                json!({"operation":"o","slice":"PIL-1","now":true}),
+            ),
+            (
+                "resume_cook",
+                json!({"operation":"o","slice":"PIL-1","holder":"h"}),
+            ),
+            (
+                "card_edit",
+                json!({"operation":"o","card":"PIL-1","version":"v","action":"priority","value":"P1","by":"me"}),
+            ),
             (
                 "tell_chef",
                 json!({"card":"PIL-1","state":"done","line":"landed"}),
@@ -2469,7 +3237,9 @@ esac
         own["options"][2]["label"] = json!("something else");
         let mut twice = ask();
         twice["question"] = json!("Split it?\nOr wait?");
-        for bad in [two, unnamed, own, twice] {
+        let mut idle = ask();
+        idle["reason"] = json!("curious");
+        for bad in [two, unnamed, own, twice, idle] {
             assert_eq!(f.refused("ask_chef", bad)["code"], "question-refused");
         }
     }
@@ -2501,7 +3271,7 @@ esac
                 .is_some_and(crate::managed::uuid_shape)
         }));
         // Chipolata only journals them; the pane host sends them. jstack sees no push.
-        assert_eq!(f.routes()[STARTUP.len()..], ["trail_append"]);
+        assert_eq!(f.routes()[STARTUP.len()..], ["trail_append", "get_record"]);
     }
 
     #[test]
@@ -2546,5 +3316,596 @@ esac
         let mut split = tell("PIL-1", "done", "landed");
         split["landed"] = json!(["two\nlines"]);
         assert_eq!(f.refused("tell_chef", split)["code"], "tell-refused");
+    }
+
+    /// One question per record: a second question with the same key, in this session or after a restart, is
+    /// answered with the first's notification, and a key naming no record is refused, asking nothing.
+    #[test]
+    fn a_question_is_asked_once_per_record_and_only_about_a_record_jstack_holds() {
+        let mut f = fixture();
+        assert!(f.call("ask_chef", ask()).ask.is_some());
+        let again = f.call("ask_chef", ask());
+        assert!(again.success && again.ask.is_none());
+        let first: Value = serde_json::from_str(&again.text).unwrap();
+        assert_eq!(first["notification"]["key"], "rec-1");
+        let mut unknown = ask();
+        unknown["key"] = json!("rec-404");
+        assert_eq!(f.refused("ask_chef", unknown)["code"], "not-found");
+        let notices: Vec<_> = f
+            .journal()
+            .into_iter()
+            .filter(|r| r["type"] == "notification")
+            .collect();
+        assert_eq!(notices, [first["notification"].clone()]);
+    }
+
+    const KITCHEN: &str = "pilot.0123456789abcdef";
+    /// A level 2 kitchen as kitchen_status reports it: its switch, cook limit and checkout grant, no cook working.
+    fn level2(home: &Path, on: bool, limit: u32, grant: &[&str]) {
+        let state = if on { "on" } else { "off" };
+        fs::write(
+            home.join("status.json"),
+            json!({"kitchen":KITCHEN,"name":"pilot","binding":"b","level":2,
+                "switch":{"state":state,"recorded":true,"since":"t"},"cooks":{"working":0,"quiet":0,"parked":0,"stopped":0},
+                "cook_limit":limit,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":0,
+                "grant":{"paths":grant,"actions":[],"check_revision":"r"}})
+            .to_string(),
+        )
+        .unwrap();
+    }
+    /// A board card, admissible, with the kitchen check `greeting` for every slice.
+    fn card(
+        id: &str,
+        lane: &str,
+        priority: &str,
+        created: &str,
+        slices: Value,
+        depends: Value,
+    ) -> Value {
+        json!({"id":id,"version":format!("v-{id}"),"title":format!("{id} title"),"words":format!("{id} words"),
+            "lane":lane,"priority":priority,"created":created,"depends_on":depends,"slices":slices,
+            "checks":[{"id":"greeting","slice":null}],"owned_paths":[],"admission":null,"admissible":true,"reasons":[]})
+    }
+    /// A card's one implicit slice.
+    fn whole(id: &str, state: &str) -> Value {
+        json!([{"id":id,"title":format!("{id} title"),"words":format!("{id} words"),"state":state,"allocation":null}])
+    }
+    fn event(
+        seq: u64,
+        operation: &str,
+        step: u64,
+        kind: &str,
+        subject: &str,
+        outcome: &str,
+        record: &str,
+    ) -> Value {
+        json!({"seq":seq,"epoch":"e1","time":"t","operation":operation,"kind":kind,"subject":subject,"outcome":outcome,
+            "record":record,"step":step,"closes":"","final":true})
+    }
+    /// A level 2 kitchen with the board, stations and events the test writes, opened as Chiperus starts.
+    fn level2_kitchen(
+        on: bool,
+        limit: u32,
+        grant: &[&str],
+        board: Value,
+        events: Value,
+    ) -> (Dir, PathBuf, Session) {
+        let (dir, root, home) = kitchen();
+        let store = granted(&dir.0, &root, &home);
+        level2(&home, on, limit, grant);
+        fs::write(home.join("board.json"), board.to_string()).unwrap();
+        fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
+        let session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
+        (dir, home, session)
+    }
+    /// Reads the whole log again, as a restart that lost its place would.
+    fn replay(session: &mut Session) {
+        session
+            .save(Place {
+                epoch: "e1".into(),
+                seq: 0,
+            })
+            .unwrap();
+        session.read_events().unwrap();
+    }
+    fn notices(session: &Session) -> Vec<Value> {
+        fs::read_to_string(
+            session
+                .journal
+                .directory()
+                .join(format!("{}.jsonl", session.journal.id)),
+        )
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|r| r["type"] == "notification")
+        .collect()
+    }
+    /// The cook and card requests sent, in order.
+    fn changes(home: &Path) -> Vec<String> {
+        routes(home)
+            .into_iter()
+            .filter(|r| r.ends_with("_cook") || r == "card_edit")
+            .collect()
+    }
+
+    #[test]
+    fn with_the_switch_on_the_host_checks_the_line_and_opens_a_cook_on_a_ready_card_with_its_plan_first()
+     {
+        let board = json!([card(
+            "PIL-1",
+            "ready",
+            "P2",
+            "2026-01-01",
+            whole("PIL-1", "open"),
+            json!([])
+        )]);
+        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], board, json!([]));
+        assert_eq!(
+            routes(&home)[STARTUP.len()..],
+            ["line_check", "read_board", "trail_append", "open_cook"]
+        );
+        let planned = &sent(&home, "trail_append")[0];
+        let opened = &sent(&home, "open_cook")[0];
+        assert_eq!(
+            (&planned["phase"], &planned["card"], &planned["operation"]),
+            (&json!("planned"), &json!("PIL-1"), &opened["operation"])
+        );
+        assert_eq!(
+            (
+                &opened["card"],
+                &opened["version"],
+                &opened["slice"],
+                &opened["check"],
+                &opened["holder"]
+            ),
+            (
+                &json!("PIL-1"),
+                &json!("v-PIL-1"),
+                &json!("PIL-1"),
+                &json!("greeting"),
+                &json!("cook-PIL-1")
+            )
+        );
+        assert!(opened["brief"].as_str().unwrap().contains("PIL-1 words"));
+        assert_eq!(
+            envelopes(&home, "open_cook")[0]["envelope"]["operation"],
+            opened["operation"]
+        );
+        // Accepted: the planned row stays open for the launch's final event.
+        assert_eq!(session.open.len(), 1);
+        // The line check's decision is its own: checking again decides afresh, under a new ID.
+        session.line().unwrap();
+        let opened = sent(&home, "open_cook");
+        assert_eq!(opened.len(), 2);
+        assert_ne!(opened[1]["operation"], opened[0]["operation"]);
+    }
+
+    #[test]
+    fn with_the_switch_off_nothing_opens() {
+        let board = json!([card(
+            "PIL-1",
+            "ready",
+            "P0",
+            "2026-01-01",
+            whole("PIL-1", "open"),
+            json!([])
+        )]);
+        let (_dir, home, mut session) = level2_kitchen(false, 2, &["src"], board, json!([]));
+        session.wake(true).unwrap();
+        assert!(routes(&home).iter().all(|r| STARTUP.contains(&r.as_str())));
+    }
+
+    #[test]
+    fn a_wake_on_the_notice_reads_the_events_then_checks_the_line() {
+        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+        assert!(sent(&home, "open_cook").is_empty());
+        // A card became ready, and its event is in the log; the kitchen's status still names the saved place.
+        let board = json!([card(
+            "PIL-1",
+            "ready",
+            "P2",
+            "2026-01-01",
+            whole("PIL-1", "open"),
+            json!([])
+        )]);
+        fs::write(home.join("board.json"), board.to_string()).unwrap();
+        let changed = event(
+            1,
+            "pilot.0123456789abcdef/x",
+            1,
+            "card",
+            "PIL-1",
+            "changed",
+            "",
+        );
+        fs::write(home.join("events-e1.json"), json!([changed]).to_string()).unwrap();
+        session.wake(true).unwrap();
+        assert_eq!(session.place.seq, 1);
+        assert_eq!(sent(&home, "open_cook").len(), 1);
+    }
+
+    #[test]
+    fn a_doing_card_s_slice_starts_first_then_priority_then_age_and_never_a_card_waiting_on_another()
+     {
+        let mut closed = card(
+            "PIL-7",
+            "ready",
+            "P0",
+            "2026-01-01",
+            whole("PIL-7", "open"),
+            json!([]),
+        );
+        closed["admissible"] = json!(false);
+        let board = json!([
+            card(
+                "PIL-2",
+                "doing",
+                "P3",
+                "2026-03-01",
+                json!([
+                {"id":"PIL-2a","title":"First","words":"one","state":"taken","allocation":"a"},
+                {"id":"PIL-2b","title":"Second","words":"two","state":"open","allocation":null}]),
+                json!([])
+            ),
+            card(
+                "PIL-3",
+                "ready",
+                "P0",
+                "2026-01-01",
+                whole("PIL-3", "open"),
+                json!([{"card":"PIL-9","lane":""}])
+            ),
+            card(
+                "PIL-4",
+                "ready",
+                "P0",
+                "2026-02-01",
+                whole("PIL-4", "open"),
+                json!([{"card":"PIL-8","lane":"done"}])
+            ),
+            card(
+                "PIL-5",
+                "ready",
+                "P1",
+                "2026-01-01",
+                whole("PIL-5", "open"),
+                json!([])
+            ),
+            card(
+                "PIL-6",
+                "ready",
+                "P0",
+                "2026-01-01",
+                whole("PIL-6", "open"),
+                json!([{"card":"PIL-2","lane":"doing"}])
+            ),
+            closed,
+        ]);
+        let (_dir, home, _session) = level2_kitchen(true, 3, &["src"], board, json!([]));
+        let opened = sent(&home, "open_cook");
+        assert_eq!(
+            opened
+                .iter()
+                .map(|o| o["slice"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["PIL-2b", "PIL-4", "PIL-5"]
+        );
+        let brief = opened[0]["brief"].as_str().unwrap();
+        assert!(brief.contains("PIL-2 words") && brief.contains("## Slice PIL-2b: Second\n\ntwo"));
+    }
+
+    // R-CHEF-7 and the line check's "No cook": a parked or released station with no live cook gets a fresh cook,
+    // once the kitchen is on, and again on a later check when that cook's launch fails.
+    #[test]
+    fn a_parked_or_released_station_resumes_on_the_line_check_once_the_kitchen_is_on_and_again_after_a_failed_resume()
+     {
+        let (_dir, home, mut session) = level2_kitchen(false, 2, &["src"], json!([]), json!([]));
+        fs::write(
+            home.join("stations.json"),
+            json!([{"slice":"PIL-1","card":"PIL-1","state":"parked","allocation":"a-1"},
+                {"slice":"PIL-2","card":"PIL-2","state":"released","allocation":""},
+                {"slice":"PIL-3","card":"PIL-3","state":"dirty","allocation":"a-3"},
+                {"slice":"PIL-4","card":"PIL-4","state":"live","allocation":"a-4"}])
+            .to_string(),
+        )
+        .unwrap();
+        session.line().unwrap();
+        assert!(changes(&home).is_empty(), "the kitchen is off");
+        level2(&home, true, 2, &["src"]);
+        let switch = format!("{KITCHEN}/switch/s-1");
+        let on = event(1, &switch, 1, "kitchen", KITCHEN, "on", "");
+        fs::write(home.join("events-e1.json"), json!([on]).to_string()).unwrap();
+        session.wake(true).unwrap();
+        let resumed = sent(&home, "resume_cook");
+        assert_eq!(
+            resumed
+                .iter()
+                .map(|r| (r["slice"].as_str().unwrap(), r["reason"].as_str().unwrap()))
+                .collect::<Vec<_>>(),
+            [("PIL-1", "resume"), ("PIL-2", "resume")]
+        );
+        // While those launches run, a check asks for no second cook on either slice.
+        session.line().unwrap();
+        assert_eq!(sent(&home, "resume_cook").len(), 2);
+        // PIL-1's fresh launch failed: its final event closes the row, and the next check resumes it afresh.
+        let first = resumed[0]["operation"].as_str().unwrap();
+        let first = format!("{KITCHEN}/chiperus/{first}");
+        let failed = event(2, &first, 9, "launch", "a-5", "failed", "");
+        fs::write(home.join("events-e1.json"), json!([on, failed]).to_string()).unwrap();
+        replay(&mut session);
+        session.line().unwrap();
+        let resumed = sent(&home, "resume_cook");
+        assert_eq!(resumed.len(), 3);
+        assert_eq!(resumed[2]["slice"], "PIL-1");
+        assert_ne!(resumed[2]["operation"], resumed[0]["operation"]);
+    }
+
+    #[test]
+    fn a_scope_request_inside_the_grant_parks_edits_once_and_resumes_and_a_replay_repeats_the_same_ids()
+     {
+        let scope = format!("{KITCHEN}/cook/a-1");
+        let park = derived(&[&scope, "3", "park", "PIL-1"]);
+        let events = json!([
+            event(1, &scope, 3, "scope", "PIL-1", "requested", "scope-1"),
+            event(
+                2,
+                &format!("{KITCHEN}/chiperus/{park}"),
+                4,
+                "park",
+                "PIL-1",
+                "parked",
+                ""
+            ),
+        ]);
+        let (dir, root, home) = kitchen();
+        let store = granted(&dir.0, &root, &home);
+        level2(&home, true, 1, &["src"]);
+        let board = |owned: Value| {
+            let mut c = card(
+                "PIL-1",
+                "doing",
+                "P1",
+                "2026-01-01",
+                whole("PIL-1", "taken"),
+                json!([]),
+            );
+            c["owned_paths"] = owned;
+            json!([c]).to_string()
+        };
+        fs::write(home.join("board.json"), board(json!(["lib/a.rs"]))).unwrap();
+        fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
+        fs::write(
+            home.join("record-scope-1.json"),
+            json!({"paths":["src/new.rs"],"why":"the parser lives there","card":"PIL-1","slice":"PIL-1"}).to_string(),
+        )
+        .unwrap();
+        let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
+        assert_eq!(changes(&home), ["park_cook", "card_edit", "resume_cook"]);
+        assert_eq!(
+            sent(&home, "park_cook")[0],
+            json!({"operation":park,"slice":"PIL-1"})
+        );
+        assert_eq!(
+            sent(&home, "card_edit")[0],
+            json!({"operation":derived(&[&park, "scope"]),"card":"PIL-1","version":"v-PIL-1","action":"scope","value":["src/new.rs"]})
+        );
+        assert_eq!(
+            sent(&home, "resume_cook")[0]["operation"],
+            derived(&[&park, "resume"])
+        );
+        // The replay finds the card owning the path: the same park and resume IDs, and no second edit.
+        fs::write(
+            home.join("board.json"),
+            board(json!(["lib/a.rs", "src/new.rs"])),
+        )
+        .unwrap();
+        replay(&mut session);
+        assert_eq!(
+            changes(&home),
+            [
+                "park_cook",
+                "card_edit",
+                "resume_cook",
+                "park_cook",
+                "resume_cook"
+            ]
+        );
+        assert_eq!(sent(&home, "park_cook")[1], sent(&home, "park_cook")[0]);
+        assert_eq!(sent(&home, "resume_cook")[1], sent(&home, "resume_cook")[0]);
+    }
+
+    #[test]
+    fn a_scope_request_outside_the_grant_is_one_question_for_the_chef_and_other_work_still_starts()
+    {
+        let events = json!([event(
+            1,
+            &format!("{KITCHEN}/cook/a-1"),
+            3,
+            "scope",
+            "PIL-1",
+            "requested",
+            "scope-1"
+        )]);
+        let (dir, root, home) = kitchen();
+        let store = granted(&dir.0, &root, &home);
+        level2(&home, true, 1, &["docs"]);
+        let board = json!([card(
+            "PIL-2",
+            "ready",
+            "P2",
+            "2026-01-01",
+            whole("PIL-2", "open"),
+            json!([])
+        )]);
+        fs::write(home.join("board.json"), board.to_string()).unwrap();
+        fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
+        fs::write(
+            home.join("record-scope-1.json"),
+            json!({"paths":["src/new.rs"],"why":"the parser lives there","card":"PIL-1","slice":"PIL-1"}).to_string(),
+        )
+        .unwrap();
+        let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
+        assert_eq!(changes(&home), ["open_cook"]);
+        assert_eq!(sent(&home, "open_cook")[0]["card"], "PIL-2");
+        replay(&mut session);
+        let notices = notices(&session);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(
+            (&notices[0]["kind"], &notices[0]["card"], &notices[0]["key"]),
+            (&json!("question"), &json!("PIL-1"), &json!("scope-1"))
+        );
+        assert!(notices[0]["text"].as_str().unwrap().contains("src/new.rs"));
+    }
+
+    #[test]
+    fn a_dirty_park_tells_the_chef_once_and_is_never_resumed() {
+        let events = json!([event(
+            1,
+            &format!("{KITCHEN}/reconcile/r-2"),
+            1,
+            "park",
+            "PIL-1",
+            "dirty",
+            "rec-d"
+        )]);
+        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), events);
+        replay(&mut session);
+        let notices = notices(&session);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(
+            (&notices[0]["kind"], &notices[0]["key"]),
+            (&json!("blocked"), &json!("rec-d"))
+        );
+        assert!(changes(&home).is_empty());
+    }
+
+    #[test]
+    fn a_station_released_because_its_check_could_not_run_at_the_base_is_reported_never_resumed() {
+        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+        fs::write(
+            home.join("stations.json"),
+            json!([{"slice":"PIL-1","card":"PIL-1","state":"released","allocation":"a-1","baseline":"blocked"}]).to_string(),
+        )
+        .unwrap();
+        let released = event(
+            1,
+            &format!("{KITCHEN}/jstack/stop-a-1"),
+            2,
+            "park",
+            "PIL-1",
+            "released",
+            "stations/PIL-1",
+        );
+        fs::write(home.join("events-e1.json"), json!([released]).to_string()).unwrap();
+        replay(&mut session);
+        replay(&mut session);
+        session.line().unwrap();
+        assert!(changes(&home).is_empty(), "{:?}", changes(&home));
+        let notices = notices(&session);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(
+            (&notices[0]["kind"], &notices[0]["card"]),
+            (&json!("blocked"), &json!("PIL-1"))
+        );
+    }
+
+    /// PIL-1's live cook as the line check reports it, with its context and the age of its last output.
+    fn live(home: &Path, context: Option<f64>, output_age: f64, running: bool) {
+        fs::write(
+            home.join("stations.json"),
+            json!([{"slice":"PIL-1","card":"PIL-1","state":"live","allocation":"alloc-1","parking":false,
+                "running":running,"last_commit_age":4000.0,"output_age":output_age,"heartbeat_age":output_age,
+                "context":context,"spend":null}])
+            .to_string(),
+        )
+        .unwrap();
+    }
+    fn parked(home: &Path, park: &str, outcome: &str) {
+        fs::write(
+            home.join("events-e1.json"),
+            json!([event(
+                1,
+                &format!("{KITCHEN}/chiperus/{park}"),
+                4,
+                "park",
+                "PIL-1",
+                outcome,
+                ""
+            )])
+            .to_string(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_cook_above_80_per_cent_of_its_context_parks_and_its_park_resumes_the_slice() {
+        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+        live(&home, Some(0.8), 5.0, false);
+        session.line().unwrap();
+        assert!(changes(&home).is_empty(), "80 per cent is not above it");
+        live(&home, Some(0.85), 5.0, false);
+        session.line().unwrap();
+        let park = derived(&[NEAR_LIMIT_PARK, "alloc-1"]);
+        assert_eq!(changes(&home), ["park_cook"]);
+        assert_eq!(
+            sent(&home, "park_cook")[0],
+            json!({"operation":park,"slice":"PIL-1"})
+        );
+        parked(&home, &park, "parked");
+        replay(&mut session);
+        assert_eq!(changes(&home), ["park_cook", "resume_cook"]);
+        assert_eq!(
+            sent(&home, "resume_cook")[0],
+            json!({"operation":derived(&[&park, "resume"]),"slice":"PIL-1","holder":"cook-PIL-1","reason":"resume"})
+        );
+    }
+
+    #[test]
+    fn a_cook_quiet_too_long_is_parked_then_replaced_and_a_working_one_is_left_alone() {
+        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+        live(&home, None, 1799.0, false);
+        session.line().unwrap();
+        live(&home, None, 4000.0, true);
+        session.line().unwrap();
+        assert!(
+            changes(&home).is_empty(),
+            "a recent output or a running command is working"
+        );
+        live(&home, None, 4000.0, false);
+        session.line().unwrap();
+        let park = derived(&[QUIET_PARK, "alloc-1"]);
+        assert_eq!(
+            sent(&home, "park_cook"),
+            [json!({"operation":park,"slice":"PIL-1"})]
+        );
+        // Its group stopped at the park's deadline and the station was released: one replacement, no plain resume.
+        parked(&home, &park, "released");
+        replay(&mut session);
+        assert_eq!(
+            sent(&home, "resume_cook"),
+            [
+                json!({"operation":derived(&[&park, "resume"]),"slice":"PIL-1","holder":"cook-PIL-1","reason":"replace"})
+            ]
+        );
+    }
+
+    #[test]
+    fn a_replacement_jstack_refuses_leaves_the_station_alone_and_tells_the_chef_the_cook_is_stuck()
+    {
+        let (_dir, home, mut session) = level2_kitchen(true, 1, &["src"], json!([]), json!([]));
+        live(&home, None, 4000.0, false);
+        session.line().unwrap();
+        let park = derived(&[QUIET_PARK, "alloc-1"]);
+        fs::write(home.join("not-stopped"), "").unwrap();
+        parked(&home, &park, "released");
+        replay(&mut session);
+        replay(&mut session);
+        let notices = notices(&session);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(
+            (&notices[0]["kind"], &notices[0]["key"]),
+            (&json!("blocked"), &json!(derived(&[&park, "stuck"])))
+        );
     }
 }

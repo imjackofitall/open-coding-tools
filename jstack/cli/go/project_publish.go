@@ -242,7 +242,7 @@ func (p projectPublisher) writeBound(ctx context.Context, code, plans initChecko
 		return err
 	}
 	defer journal.Close()
-	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(p.host.Grants)}, host: p.host, apply: installedPlansApply(p.host)}
+	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(p.host.Grants), p.host}, host: p.host, apply: installedPlansApply(p.host)}
 	log, err := eventLockOpen(code)
 	if err != nil {
 		return err

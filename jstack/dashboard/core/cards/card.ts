@@ -14,6 +14,7 @@
 // Relied on: CARD-6 any card, written, reads back and writes again byte for byte
 // Relied on: CARD-6 every card shape the store writes reads back byte for byte
 import { parse as parseYaml } from "yaml";
+import { pathFault } from "./rules.ts";
 
 export const STATUSES = ["idea", "ready", "doing", "review", "done"] as const;
 export type Status = (typeof STATUSES)[number];
@@ -26,8 +27,11 @@ export type Priority = (typeof PRIORITIES)[number];
 
 export type Claim = { result: "pass" | "fail"; evidence: string; by: string; at: string; note: string | null };
 export type Verdict = { result: "pass" | "fail"; by: string; at: string; note: string | null };
-/** `why`: on a look check, the reason no command can prove it (CARD-7); written only when there is one. */
-export type Item = { id: string; text: string; how: "command" | "look"; command: string | null; why?: string; claim: Claim | null; verified: Verdict | null };
+/** `why`: on a look check, the reason no command can prove it (CARD-7); written only when there is one. `check`: the
+ *  ID of the kitchen check-list entry that proves it, and `slice` the slice it belongs to; each written only when set. */
+export type Item = { id: string; text: string; how: "command" | "look"; command: string | null; why?: string; check?: string; slice?: string; claim: Claim | null; verified: Verdict | null };
+/** A part of a card one cook works. `allocation`: the launch that took it, or null while open. */
+export type Slice = { id: string; title: string; words: string; state: "open" | "taken"; allocation: string | null };
 /** `kind`: a change to the card; a check the agent suggests as an acceptance item (accepting it makes it one); or
  *  new `words` for the card's body, which replace them when the chef accepts (the one text that may span lines).
  *  A check carries its metric, set by the agent: `how` it is proved, the `command` that proves it, or the chef
@@ -77,6 +81,11 @@ export type Card = {
   suggestions: Suggestion[];
   log: Entry[];
   body: string;
+  /** The paths the card owns, repo-relative (a folder holds everything under it); the cards it waits on; and its
+   *  slices. Each written only when set, so a card from before cards had them reads back unchanged. */
+  owns?: string[];
+  dependsOn?: string[];
+  slices?: Slice[];
   file: string;
   /** In a bound kitchen, the blob the plans branch's tip holds it as: the version a write sends back. */
   version?: string;
@@ -84,12 +93,14 @@ export type Card = {
 
 /** A card's ID: the area's prefix, a hyphen and a number, e.g. PS-12. */
 export const ID = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/;
+/** A slice's ID; a card's ID is one too, naming the slice of a card with no slices. */
+export const SLICE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 // Checked by hand, not with zod: the page imports this file, and zod would add about 33 KB to it.
 class Bad extends Error {}
 type Obj = Record<string, unknown>;
 // `size` was the chef's S, M or L before cards carried an estimate: still read, never written.
-const KEYS = ["id", "title", "area", "status", "kind", "approvedAt", "owner", "agent", "agentModel", "agentRuntime", "estimate", "size", "priority", "created", "updated", "archived", "acceptance", "suggestions", "log"];
+const KEYS = ["id", "title", "area", "status", "kind", "approvedAt", "owner", "agent", "agentModel", "agentRuntime", "estimate", "size", "priority", "created", "updated", "archived", "owns", "dependsOn", "slices", "acceptance", "suggestions", "log"];
 
 function obj(v: unknown, at: string, keys: string[]): Obj {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Bad(`${at}: must be a map`);
@@ -135,9 +146,39 @@ function why(o: Obj, at: string): { why?: string } {
   return w === null ? {} : { why: w };
 }
 function item(v: unknown, at: string): Item {
-  const o = obj(v, at, ["id", "text", "how", "command", "why", "claim", "verified"]);
+  const o = obj(v, at, ["id", "text", "how", "command", "why", "check", "slice", "claim", "verified"]);
   const p = `${at}.`;
-  return { id: str(o, "id", p), text: str(o, "text", p), how: one(o, "how", p, ["command", "look"] as const), command: maybe(o, "command", p), ...why(o, p), claim: claim(o.claim, `${p}claim`), verified: verdict(o.verified, `${p}verified`) };
+  const of = o.slice === undefined ? {} : { slice: str(o, "slice", p) };
+  if (of.slice !== undefined && !SLICE_ID.test(of.slice)) throw new Bad(`${p}slice: must be a slice ID`);
+  return {
+    id: str(o, "id", p),
+    text: str(o, "text", p),
+    how: one(o, "how", p, ["command", "look"] as const),
+    command: maybe(o, "command", p),
+    ...why(o, p),
+    ...(o.check === undefined ? {} : { check: str(o, "check", p) }),
+    ...of,
+    claim: claim(o.claim, `${p}claim`),
+    verified: verdict(o.verified, `${p}verified`),
+  };
+}
+function owned(v: unknown, at: string): string {
+  const why = pathFault(v);
+  if (why) throw new Bad(`${at}: ${why}`);
+  return v as string;
+}
+function cardId(v: unknown, at: string): string {
+  if (typeof v !== "string" || !ID.test(v)) throw new Bad(`${at}: must be a card ID like PS-12`);
+  return v;
+}
+function slice(v: unknown, at: string): Slice {
+  const o = obj(v, at, ["id", "title", "words", "state", "allocation"]);
+  const p = `${at}.`;
+  const id = str(o, "id", p);
+  if (!SLICE_ID.test(id)) throw new Bad(`${p}id: must be a slice ID`);
+  // A slice's words are its brief, so like a card's body they may span lines.
+  if (typeof o.words !== "string" || !o.words.trim()) throw new Bad(`${p}words: must be text`);
+  return { id, title: str(o, "title", p), words: o.words, state: one(o, "state", p, ["open", "taken"] as const), allocation: maybe(o, "allocation", p) };
 }
 function suggestion(v: unknown, at: string): Suggestion {
   const o = obj(v, at, ["id", "by", "at", "kind", "text", "how", "command", "why", "state"]);
@@ -191,10 +232,18 @@ function front(v: unknown): Omit<Card, "body" | "file"> {
     updated: str(o, "updated", ""),
     // A card written before cards could be archived is not.
     archived: maybe(o, "archived", ""),
+    ...(o.owns === undefined ? {} : { owns: rows(o, "owns", owned) }),
+    ...(o.dependsOn === undefined ? {} : { dependsOn: rows(o, "dependsOn", cardId) }),
+    ...(o.slices === undefined ? {} : { slices: slices(rows(o, "slices", slice)) }),
     acceptance: rows(o, "acceptance", item),
     suggestions: rows(o, "suggestions", suggestion),
     log: rows(o, "log", entry),
   };
+}
+function slices(all: Slice[]): Slice[] {
+  const twice = all.find((s, n) => all.findIndex((t) => t.id === s.id) !== n);
+  if (twice) throw new Bad(`slices: ${twice.id} is named twice`);
+  return all;
 }
 
 export type Parsed = { ok: true; card: Card } | { ok: false; file: string; why: string };
@@ -220,6 +269,10 @@ export function parseCard(text: string, file: string): Parsed {
     throw e;
   }
   if (file.split("/").pop() !== `${card.id}.md`) return bad(`id ${card.id} does not match the file name`);
+  // A check names a slice the card has; a card with no slices has one, named by the card's ID.
+  const named = card.slices?.map((s) => s.id) ?? [card.id];
+  const stray = card.acceptance.find((i) => i.slice !== undefined && !named.includes(i.slice));
+  if (stray) return bad(`acceptance: ${stray.id} names slice ${stray.slice}, which ${card.id} does not have`);
   const rest = text.slice(end + 5);
   return { ok: true, card: { ...card, body: rest.startsWith("\n") ? rest.slice(1) : rest, file } };
 }
@@ -249,10 +302,13 @@ export function serialiseCard(c: Card): string {
     (c.agentModel === undefined ? "" : `agentModel: ${scalar(c.agentModel)}\n`) +
     (c.agentRuntime === undefined ? "" : `agentRuntime: ${scalar(c.agentRuntime)}\n`) +
     `estimate:${e ? `\n  ${block([["range", e.range], ["confidence", e.confidence], ["why", e.why], ["by", e.by], ["at", e.at]], 2)}` : " null\n"}` +
-    head(["priority", "created", "updated", "archived"]);
+    head(["priority", "created", "updated", "archived"]) +
+    (c.owns === undefined ? "" : list("owns", c.owns.map((p) => `${scalar(p)}\n`))) +
+    (c.dependsOn === undefined ? "" : list("dependsOn", c.dependsOn.map((d) => `${scalar(d)}\n`))) +
+    (c.slices === undefined ? "" : list("slices", c.slices.map((s) => block([["id", s.id], ["title", s.title], ["words", s.words], ["state", s.state], ["allocation", s.allocation]], 4))));
   const items = c.acceptance.map(
     (i) =>
-      block([["id", i.id], ["text", i.text], ["how", i.how], ["command", i.command], ...(i.why ? [["why", i.why] as [string, string]] : [])], 4) +
+      block([["id", i.id], ["text", i.text], ["how", i.how], ["command", i.command], ...(i.why ? [["why", i.why] as [string, string]] : []), ...(i.check ? [["check", i.check] as [string, string]] : []), ...(i.slice ? [["slice", i.slice] as [string, string]] : [])], 4) +
       nested("claim", i.claim && [["result", i.claim.result], ["evidence", i.claim.evidence], ["by", i.claim.by], ["at", i.claim.at], ["note", i.claim.note]]) +
       nested("verified", i.verified && [["result", i.verified.result], ["by", i.verified.by], ["at", i.verified.at], ["note", i.verified.note]]),
   );

@@ -162,7 +162,8 @@ const row = (request: string, operation: string, result = "") =>
   ({ request, operation, phase: result ? "result" : "planned", card: "PIL-1", decision: "open one cook for PIL-1", why: "the smoke", evidence: "PIL-1's brief", result });
 
 const status = route("kitchen_status", {});
-note("kitchen_status: level 1, switch off and unrecorded, no cooks", status.exit === 0 && status.json.result?.level === 1 && status.json.result?.switch?.state === "off" && status.json.result?.switch?.recorded === false && Object.values(status.json.result?.cooks ?? { x: 1 }).every((n) => n === 0), status.raw);
+// The level is the running jstack's own; level 1 holds on every later level too.
+note("kitchen_status: level 1 or later, switch off and unrecorded, no cooks", status.exit === 0 && status.json.result?.level >= 1 && status.json.result?.switch?.state === "off" && status.json.result?.switch?.recorded === false && Object.values(status.json.result?.cooks ?? { x: 1 }).every((n) => n === 0), status.raw);
 
 // A planned trail row while the chef makes a versioned board edit: each one plans commit.
 const plansBefore = commits();

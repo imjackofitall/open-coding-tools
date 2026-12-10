@@ -1144,6 +1144,14 @@ pub fn run_argv(
     run(cwd, argv, cargo, cancel, &mut |_, _| {}, false)
 }
 
+/// The Seatbelt profile a check run in `root` gets, with `scratch` as its writable folder. jstack probes it before a
+/// cook starts, so the profile the trust boundary checks is the one the cook applies.
+pub fn check_profile(root: &Path, scratch: &Path) -> crate::Result<String> {
+    let root = canonical_root(root)?;
+    let bun = installed_bun(&root);
+    Ok(command_profile(&root, scratch, bun.as_deref(), None, None)?)
+}
+
 #[cfg(test)]
 #[test]
 fn an_exited_leader_does_not_wait_for_inherited_pipes() -> crate::Result<()> {

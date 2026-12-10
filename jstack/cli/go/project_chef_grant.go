@@ -84,6 +84,13 @@ func chefSetActor(ctx context.Context, host initHost, root, public string, sign 
 	if err != nil {
 		return grant, err
 	}
+	// A grant change revokes the allocations admitted under the old one, so it is ordered under the cook slots lock
+	// against every launch's lease answer, card write and finalise decision.
+	unlock, err := cookSlotsLock(code)
+	if err != nil {
+		return grant, err
+	}
+	defer unlock()
 	events, err := eventLockOpen(code)
 	if err != nil {
 		return grant, err

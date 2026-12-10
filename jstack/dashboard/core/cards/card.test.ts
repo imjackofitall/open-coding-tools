@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -64,12 +64,16 @@ function anyCard(n: number, rand: () => number, text: () => string): Card {
     created: text(),
     updated: text(),
     archived: or(text),
+    ...(rand() < 0.3 ? { owns: some(3, (k) => `src/${k}/${text()}`) } : {}),
+    ...(rand() < 0.3 ? { dependsOn: some(2, (k) => `PS-${k + 1}`) } : {}),
+    ...(rand() < 0.3 ? { slices: some(2, (k) => ({ id: `x${k}`, title: text(), words: `Words${lines()}`, state: pick(["open", "taken"] as const), allocation: or(text) })) } : {}),
     acceptance: some(3, (k) => ({
       id: `a${k + 1}`,
       text: text(),
       how: pick(hows),
       command: or(text),
       ...(rand() < 0.5 ? { why: text() } : {}),
+      ...(rand() < 0.3 ? { check: text() } : {}),
       claim: or(() => ({ result: pick(results), evidence: text(), by: text(), at: text(), note: or(text) })),
       verified: or(() => ({ result: pick(results), by: text(), at: text(), note: or(text) })),
     })),
@@ -126,6 +130,33 @@ describe("card format", () => {
     expect(parseCard("no front matter", "x/PS-1.md")).toMatchObject({ ok: false });
   });
 
+  it("reads and writes a card's owned paths, the cards it waits on, its slices and its named checks", () => {
+    const sliced = card({
+      status: "ready",
+      owns: ["jstack/cli/plans-board.ts", "jstack/dashboard"],
+      dependsOn: ["PS-2"],
+      slices: [{ id: "board", title: "Read the board", words: "Read every card.\nKeep a bad one.\n", state: "open", allocation: null }],
+      acceptance: [{ id: "a1", text: "It reads", how: "command", command: "bun test", check: "plans-board", slice: "board", claim: null, verified: null }],
+    });
+    const text = serialiseCard(sliced);
+    expect(text).toContain("archived: null\nowns:\n  - jstack/cli/plans-board.ts\n  - jstack/dashboard\ndependsOn:\n  - PS-2\nslices:\n  - id: board\n");
+    expect(text).toContain("    check: plans-board\n    slice: board\n");
+    expect(parseCard(text, sliced.file)).toEqual({ ok: true, card: sliced });
+    // Absent fields stay absent: today's cards carry none of them.
+    expect(serialiseCard(card())).not.toMatch(/owns|dependsOn|slices|check:|slice:/);
+    const bad = (from: string, to: string) => parseCard(text.replace(from, to), sliced.file);
+    expect(bad("  - jstack/dashboard\n", "  - ../x\n")).toMatchObject({ ok: false, why: expect.stringContaining("owns.1") });
+    expect(bad("  - jstack/dashboard\n", "  - /etc\n")).toMatchObject({ ok: false });
+    expect(bad("  - jstack/dashboard\n", '  - ""\n')).toMatchObject({ ok: false });
+    expect(bad("  - PS-2\n", "  - two\n")).toMatchObject({ ok: false, why: expect.stringContaining("dependsOn.0") });
+    expect(bad("  - id: board\n", "  - id: -board\n")).toMatchObject({ ok: false });
+    expect(bad("    state: open\n", "    state: done\n")).toMatchObject({ ok: false });
+    expect(bad("    slice: board\n", "    slice: other\n")).toMatchObject({ ok: false, why: expect.stringContaining("a1 names slice other") });
+    // A card without slices has one, named by its ID.
+    const plain = card({ acceptance: [{ id: "a1", text: "It reads", how: "command", command: "bun test", slice: "PS-1", claim: null, verified: null }] });
+    expect(parseCard(serialiseCard(plain), plain.file)).toEqual({ ok: true, card: plain });
+  });
+
   it("reads a card from before estimates, sized S, M or L by the chef, as not estimated, and writes no size back", () => {
     const text = serialiseCard(card()).replace("estimate: null\n", "size: M\n");
     const parsed = parseCard(text, "x/PS-1.md");
@@ -170,5 +201,21 @@ describe("card format", () => {
     if (!deck.ok) throw new Error(deck.why);
     expect(deck.cards.map((c) => [c.id, c.body])).toEqual([["PS-1", "No last newline"], ["PS-2", "Two at the end\n\n"]]);
     for (const c of deck.cards) expect(serialiseCard(c)).toBe(texts[c.id as keyof typeof texts]);
+  });
+});
+
+describe("the card library in an installed jstack", () => {
+  it("CARD-11 binding.ts and proof.ts load from a copy of core with no packages", () => {
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "card-core-")));
+    try {
+      fs.cpSync(fileURLToPath(new URL("..", import.meta.url)), path.join(tmp, "core"), { recursive: true });
+      // The files are a temporary copy, named at run time, so the child loads them by path.
+      const load = "for (const f of process.argv.slice(1)) await import(f);";
+      const files = ["binding.ts", "proof.ts"].map((f) => path.join(tmp, "core/cards", f));
+      const r = spawnSync(process.execPath, ["--no-install", "--no-env-file", "-e", load, ...files], { cwd: tmp, env: { PATH: "/usr/bin:/bin", NODE_ENV: "test" }, encoding: "utf8" });
+      expect(r.status, r.stderr).toBe(0);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

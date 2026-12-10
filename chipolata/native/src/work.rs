@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::{
     Result, args, chef,
     host::{self, Host},
-    managed::{Finished, Managed},
+    managed::{Finished, Lease, Managed},
     poll,
     proposal::{Candidate, CheckOutput, Receipt, Review, ReviewStore},
     tools::{self, Grant, Reply, TurnTools},
@@ -57,6 +57,8 @@ pub enum Job {
         call: u64,
         name: String,
         arguments: Value,
+        /// A managed cook's usage so far, recorded in its journal before the tool runs.
+        meter: Option<Value>,
     },
     Complete {
         text: String,
@@ -88,6 +90,8 @@ pub enum Output {
     Review(Review),
     Receipt(Receipt),
     Finished(Finished),
+    /// A version 2 cook parked at jstack's request: the commit it named.
+    Parked(String),
     Done,
     Stopped,
 }
@@ -285,7 +289,25 @@ impl Workspace {
                 call,
                 name,
                 arguments,
+                meter,
             } => {
+                // A version 2 cook asks jstack before every write: a lost lease ends the cook unwritten, and a park
+                // stops it here, at a safe point between writes.
+                if let Some(managed) = &mut self.managed {
+                    // The model's usage so far, so jstack's line check reads context and spend from the journal.
+                    if let Some(meter) = meter {
+                        managed.record(meter)?;
+                    }
+                    if matches!(name.as_str(), "edit_file" | "edit_ranges" | "create_file") {
+                        match managed.lease(cancelled)? {
+                            Lease::Held => (),
+                            Lease::Lost => {
+                                return Err("jstack no longer holds this station's lease; the write was refused and the cook stops".into());
+                            }
+                            Lease::Park => return Ok(Output::Parked(managed.park(cancelled)?)),
+                        }
+                    }
+                }
                 let write_id = match (
                     &mut self.managed,
                     arguments.get("path").and_then(Value::as_str),
@@ -439,18 +461,21 @@ impl Workspace {
                 }
                 Ok(Output::Stopped)
             }
+            // Each tick is a wake: Chiperus reads the kitchen, handles new events and checks the line.
             Job::Tick => Ok(Output::Status(
                 self.chef
-                    .as_ref()
+                    .as_mut()
                     .ok_or("Only an executive chef ticks")?
-                    .status()
+                    .wake(false)
                     .map_err(|e| e.to_string()),
             )),
+            // A changed wake notice is a wake that always reads the log: from level 2 it ends with the line check.
             Job::Wake => Ok(Output::Woke(
                 self.chef
                     .as_mut()
                     .ok_or("Only an executive chef wakes")?
-                    .catch_up()
+                    .wake(true)
+                    .map(|_| ())
                     .map_err(|e| e.to_string()),
             )),
         }
@@ -479,12 +504,20 @@ impl Workspace {
                     true,
                 );
             }
+            if name == "suggest" {
+                let args: tools::SuggestArgs = tools::decode(arguments)?;
+                let answer = managed.suggest(&args.text, &args.paths, cancelled)?;
+                let done = answer["status"] == "done";
+                return Reply::value(answer, done);
+            }
             if name == "run_check" {
                 let tools::Empty {} = tools::decode(arguments)?;
                 self.verified = None;
                 let _lease = (managed.authorise())()?;
                 let before = host.check_snapshot_locked(&managed.check_inputs)?;
                 chunk(Message::Check, "Starting the assigned check.\n".into());
+                // jstack's line check reads a command as running until this check's tool record follows.
+                managed.record(json!({"type":"command-start","name":"run_check"}))?;
                 let began = Instant::now();
                 let r = host::run_argv(
                     &managed.workspace,

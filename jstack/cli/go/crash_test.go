@@ -1,7 +1,7 @@
 package main
 
-// The shared crash test for jstack level 1's write routes (specifications/jstack/api-contract.md, "Acceptance by
-// level", R-JSTK-40, R-JSTK-3, R-JSTK-10, R-JSTK-11). Each route runs in a child host process that kills itself with
+// The shared crash test for jstack's chef write routes at levels 1 and 2 (specifications/jstack/api-contract.md,
+// "Acceptance by level", R-JSTK-40, R-JSTK-3, R-JSTK-10, R-JSTK-11). Each route runs in a child host process that kills itself with
 // SIGKILL at one named point (crash.go): before each effect, between the pending marker, the effect, its events and
 // the marker's removal, at each route's own commit point, and before the receipt and the reply. Every point a route
 // names must be reached: a child that ends any other way fails the test.
@@ -424,6 +424,41 @@ func crashRoutes() []crashRoute {
 				}
 			},
 		},
+		{
+			// Level 2's switch, both ways, from a live kitchen whose first record is off.
+			name:    "kitchen on",
+			points:  crashEffects(1, true),
+			events:  []string{"kitchen KITCHEN on"},
+			prepare: func(f *chefFixture) { f.bind("fixture"); f.live() },
+			run: func(f *chefFixture, op string) (opReply, error) {
+				b, _ := bindingRead(f.place.code)
+				return f.runSigned(f.place.kitchenSwitch(b, "on"), "kitchen on", op, map[string]string{"state": "on"})
+			},
+			changed: func(f *chefFixture, op string) (opReply, error) {
+				b, _ := bindingRead(f.place.code)
+				return f.runSigned(f.place.kitchenSwitch(b, "on"), "kitchen on", op, map[string]string{"state": "on", "x": "1"})
+			},
+			check: func(t *testing.T, f *chefFixture, r opReply) { crashSwitch(t, f, "on") },
+		},
+		{
+			name:   "kitchen off",
+			points: crashEffects(1, true),
+			events: []string{"kitchen KITCHEN off"},
+			prepare: func(f *chefFixture) {
+				f.bind("fixture")
+				b := f.live()
+				f.must(f.runSigned(f.place.kitchenSwitch(b, "on"), "kitchen on", "on-1", map[string]string{"state": "on"}))
+			},
+			run: func(f *chefFixture, op string) (opReply, error) {
+				b, _ := bindingRead(f.place.code)
+				return f.runSigned(f.place.kitchenSwitch(b, "off"), "kitchen off", op, map[string]string{"state": "off"})
+			},
+			changed: func(f *chefFixture, op string) (opReply, error) {
+				b, _ := bindingRead(f.place.code)
+				return f.runSigned(f.place.kitchenSwitch(b, "off"), "kitchen off", op, map[string]string{"state": "off", "x": "1"})
+			},
+			check: func(t *testing.T, f *chefFixture, r opReply) { crashSwitch(t, f, "off") },
+		},
 	}
 }
 
@@ -431,6 +466,15 @@ func crashRoutes() []crashRoute {
 func crashFirstDigest(f *chefFixture) string {
 	data, _ := os.ReadFile(filepath.Join(f.place.code.Common, "jstack", "crash-first-binding"))
 	return strings.TrimSpace(string(data))
+}
+
+// The switch record holds state, written by the crash test's operation.
+func crashSwitch(t *testing.T, f *chefFixture, state string) {
+	t.Helper()
+	var s kitchenSwitch
+	if found, err := recordRead(switchFile(f.place.code), &s); err != nil || !found || s.State != state || !strings.HasSuffix(s.Operation, "crash-op") {
+		t.Fatalf("switch record %+v (%v), want %s by crash-op", s, err, state)
+	}
 }
 
 // A spec with one requirement, committed to the code checkout.

@@ -39,9 +39,16 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	home := filepath.Dir(filepath.Dir(exe))
-	host := initHost{Home: home, Executable: exe, Grants: filepath.Join(home, "grants"), Owner: uint32(os.Getuid())}
+	// The installation is <HOME>/Library/Application Support/jstack, so the owner's home is three folders up from it.
+	host := initHost{Home: filepath.Dir(filepath.Dir(filepath.Dir(home))), Executable: exe, Grants: filepath.Join(home, "grants"), Owner: uint32(os.Getuid())}
 	// The wake notice goes to the fixture's owner account, never the real one.
 	eventAccount = func() (string, error) { return home, nil }
+	// A level 2 test shortens the launch patience by writing it to its home, as a Go duration.
+	if text, err := os.ReadFile(filepath.Join(host.Home, "fixture-patience")); err == nil {
+		if d, err := time.ParseDuration(strings.TrimSpace(string(text))); err == nil {
+			launchPatience = d
+		}
+	}
 	// The login account is the one whose installation holds this executable, so initInstalled finds it here. No
 	// fixture run reads the real Keychain: every owner signature (ownerSignAll) reads it through this, which refuses.
 	initAccountHome = func() (string, error) { return filepath.Dir(filepath.Dir(filepath.Dir(home))), nil }
@@ -84,7 +91,13 @@ func TestMain(m *testing.M) {
 			fixtureRecordCall(home, os.Args[2], input, code)
 			os.Exit(code)
 		}
-	case "__fixture-actor-grant", "__fixture-actor-revoke", "__fixture-plans-adopt", "__fixture-plans-write", "__fixture-bind", "__fixture-binding-scope":
+	case "__launch-cook":
+		if len(os.Args) != 4 {
+			err = fmt.Errorf("usage: __launch-cook ROOT ALLOCATION")
+		} else {
+			os.Exit(runLaunchCook(host, os.Args[2], os.Args[3]))
+		}
+	case "__fixture-actor-grant", "__fixture-actor-revoke", "__fixture-plans-adopt", "__fixture-plans-write", "__fixture-bind", "__fixture-binding-scope", "__fixture-approve", "__fixture-kitchen", "__fixture-binding-revoke", "__fixture-admit":
 		// The chef's key is the fixture issuer on stdin; Chiperus's key is the public key the test names.
 		var key ed25519.PrivateKey
 		if key, err = fixtureOwnerKey(); err == nil {
@@ -97,7 +110,17 @@ func TestMain(m *testing.M) {
 			ctx, done := context.WithTimeout(context.Background(), projectChefTimeout)
 			switch {
 			case os.Args[1] == "__fixture-binding-scope" && len(os.Args) == 3:
-				err = fixtureRescope(ctx, host, os.Args[2], key)
+				err = fixtureRescope(ctx, host, os.Args[2], key, "", []string{"spec.md"})
+			case os.Args[1] == "__fixture-binding-scope" && len(os.Args) > 4:
+				err = fixtureRescope(ctx, host, os.Args[2], key, os.Args[3], os.Args[4:])
+			case os.Args[1] == "__fixture-approve" && len(os.Args) == 4:
+				err = fixtureChefVerb(ctx, host, os.Args[2], key, "approve", os.Args[3])
+			case os.Args[1] == "__fixture-kitchen" && len(os.Args) == 4:
+				err = fixtureChefVerb(ctx, host, os.Args[2], key, "kitchen", os.Args[3])
+			case os.Args[1] == "__fixture-admit" && len(os.Args) == 4:
+				err = fixtureChefVerb(ctx, host, os.Args[2], key, "admit", os.Args[3])
+			case os.Args[1] == "__fixture-binding-revoke" && len(os.Args) == 3:
+				err = fixtureChefVerb(ctx, host, os.Args[2], key, "revoke", "")
 			case os.Args[1] == "__fixture-bind" && (len(os.Args) == 5 || len(os.Args) == 6 && os.Args[5] == "pending"):
 				err = fixtureBind(ctx, host, os.Args[2], os.Args[3], os.Args[4], len(os.Args) == 5, key)
 			case os.Args[1] == "__fixture-plans-adopt" && len(os.Args) == 4:
@@ -224,7 +247,7 @@ func fixtureBind(ctx context.Context, host initHost, codeRoot, plansRoot, namesp
 	if err != nil {
 		return err
 	}
-	now, place := time.Now(), chefPlace{ctx, code, filepath.Dir(host.Grants)}
+	now, place := time.Now(), chefPlace{ctx, code, filepath.Dir(host.Grants), host}
 	run := func(route chefRoute, verb, op string, request any) error {
 		signed, e, err := fixtureSign(code, key, verb, op, route.Destination, request, now)
 		if err != nil {
@@ -286,7 +309,7 @@ func fixtureAdopt(ctx context.Context, host initHost, codeRoot, commit string, k
 	if err != nil {
 		return err
 	}
-	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants)}, host: host}
+	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants), host}, host: host}
 	reply, err := w.adopt(signed, now)
 	if err == nil && reply.Status != "done" {
 		err = refusal{reply.Code, reply.Reason, reply.Next}
@@ -310,7 +333,7 @@ func fixturePlansWrite(ctx context.Context, host initHost, codeRoot, request str
 	if err != nil {
 		return opReply{}, err
 	}
-	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants)}, host: host, apply: installedPlansApply(host)}
+	w := plansWriter{place: chefPlace{ctx, code, filepath.Dir(host.Grants), host}, host: host, apply: installedPlansApply(host)}
 	reply, err := w.write(signed, now)
 	if err == nil && reply.Status != "done" {
 		err = refusal{reply.Code, reply.Reason, reply.Next}
@@ -318,8 +341,9 @@ func fixturePlansWrite(ctx context.Context, host initHost, codeRoot, request str
 	return reply, err
 }
 
-// Signs a new managed scope for the binding, which raises its generation and leaves it live.
-func fixtureRescope(ctx context.Context, host initHost, codeRoot string, key ed25519.PrivateKey) error {
+// Signs a new managed scope for the binding, which raises its generation and leaves it live: open on paths at
+// revision, or at the integration ref's tip when revision is empty.
+func fixtureRescope(ctx context.Context, host initHost, codeRoot string, key ed25519.PrivateKey, revision string, paths []string) error {
 	code, err := initIdentity(codeRoot)
 	if err != nil {
 		return err
@@ -328,14 +352,83 @@ func fixtureRescope(ctx context.Context, host initHost, codeRoot string, key ed2
 	if err != nil || b == nil {
 		return fmt.Errorf("the fixture has no binding: %v", err)
 	}
-	head, err := initLandingRefRead(ctx, code, "rev-parse", b.Binding.IntegrationRef)
+	if revision == "" {
+		head, err := initLandingRefRead(ctx, code, "rev-parse", b.Binding.IntegrationRef)
+		if err != nil {
+			return err
+		}
+		revision = strings.TrimSpace(head)
+	}
+	now, place := time.Now(), chefPlace{ctx, code, filepath.Dir(host.Grants), host}
+	// As the chef's binding scope does, under the cook slots lock.
+	unlock, err := cookSlotsLock(code)
 	if err != nil {
 		return err
 	}
-	now, place := time.Now(), chefPlace{ctx, code, filepath.Dir(host.Grants)}
+	defer unlock()
 	route := place.bindingScope(b)
 	signed, e, err := fixtureSign(code, key, "binding scope", fmt.Sprintf("fixture-scope-%d", now.UnixNano()), route.Destination,
-		bindingScopeRequest{b.Digest, []string{"spec.md"}, []string{"open"}, strings.TrimSpace(head)}, now)
+		bindingScopeRequest{b.Digest, paths, []string{"open"}, revision}, now)
+	if err != nil {
+		return err
+	}
+	reply, err := chefRun(route, signed, e, now)
+	if err == nil && reply.Status != "done" {
+		err = refusal{reply.Code, reply.Reason, reply.Next}
+	}
+	return err
+}
+
+// One more of the chef's signed verbs on the fixture: approve spec SPEC at the integration ref's tip, kitchen on or
+// off under the cook slots lock, or binding revoke.
+func fixtureChefVerb(ctx context.Context, host initHost, codeRoot string, key ed25519.PrivateKey, verb, arg string) error {
+	code, err := initIdentity(codeRoot)
+	if err != nil {
+		return err
+	}
+	b, err := bindingRead(code)
+	if err != nil || b == nil {
+		return fmt.Errorf("the fixture has no binding: %v", err)
+	}
+	now, place := time.Now(), chefPlace{ctx, code, filepath.Dir(host.Grants), host}
+	op := fmt.Sprintf("fixture-%s-%d", verb, now.UnixNano())
+	var route chefRoute
+	var request any
+	switch verb {
+	case "approve":
+		head, err := initLandingRefRead(ctx, code, "rev-parse", b.Binding.IntegrationRef)
+		if err != nil {
+			return err
+		}
+		digest, err := specRequirements(ctx, code, b.Binding.IntegrationRef, arg, strings.TrimSpace(head))
+		if err != nil {
+			return err
+		}
+		route, request = place.approveSpec(b), approvalRequest{arg, strings.TrimSpace(head), digest}
+	case "kitchen":
+		unlock, err := cookSlotsLock(code)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		route, request = place.kitchenSwitch(b, arg), map[string]string{"state": arg}
+	case "admit":
+		unlock, err := cookSlotsLock(code)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		route, request = place.admitCard(b), map[string]string{"card": arg}
+	case "revoke":
+		unlock, err := cookSlotsLock(code)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		defer allocationsEnd(code, "the chef revoked the binding")
+		route, request = place.bindingRevoke(b), bindingRevokeRequest{b.Digest}
+	}
+	signed, e, err := fixtureSign(code, key, route.Verb, op, route.Destination, request, now)
 	if err != nil {
 		return err
 	}

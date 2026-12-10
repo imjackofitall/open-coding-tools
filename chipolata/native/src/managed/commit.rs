@@ -296,6 +296,7 @@ impl PlanResult {
 
 struct Committer<'a> {
     cook: &'a Managed,
+    kitchen: &'a super::Kitchen,
     tmp: &'a Path,
     mirror: PathBuf,
     work: PathBuf,
@@ -417,7 +418,7 @@ impl Committer<'_> {
         let env = overlay(self.replica.env, &config);
         let driver = format!(
             "import {{commit}} from {}; const out = await commit({verb:?}, {}); console.log(JSON.stringify(out)); process.exitCode = out.exit;",
-            serde_json::to_string(git_path(&self.cook.trusted.join("cli/commit.ts"))?)?,
+            serde_json::to_string(git_path(&self.kitchen.trusted.join("cli/commit.ts"))?)?,
             if plan.is_some() { "{plan:'-'}" } else { "{}" }
         );
         let runner = Runner {
@@ -454,7 +455,7 @@ impl Committer<'_> {
     }
 
     fn nested(&self, entry: &checkout::Entry<'_>, name: &str) -> Result<Option<Install>> {
-        let authority = &self.cook.authority;
+        let authority = &self.kitchen.authority;
         let path = entry.path;
         let before = entry.id;
         let live = authority.workspace.join(path);
@@ -525,8 +526,8 @@ impl Committer<'_> {
             shadow.as_path(),
             child_home.as_path(),
             child_scratch.as_path(),
-            self.cook.trusted.as_path(),
-            self.cook.native_dir.as_path(),
+            self.kitchen.trusted.as_path(),
+            self.kitchen.native_dir.as_path(),
             self.developer,
             self.bun,
         ];
@@ -744,7 +745,8 @@ impl Committer<'_> {
 }
 
 pub(super) fn scoped_styles(
-    authority: &super::Authority,
+    root: &Path,
+    workspace: &Path,
     git: &Path,
     head: &str,
     scope: &[String],
@@ -762,7 +764,7 @@ pub(super) fn scoped_styles(
     let prefix = args.len();
     let mut direct = Vec::new();
     for path in scope {
-        if path.ends_with('/') || authority.workspace.join(path).is_dir() {
+        if path.ends_with('/') || workspace.join(path).is_dir() {
             args.push(path.trim_end_matches('/'));
         } else {
             direct.push(path.as_str());
@@ -771,8 +773,8 @@ pub(super) fn scoped_styles(
     if args.len() == prefix {
         return Ok(crate::language_styles::for_paths(direct));
     }
-    let files = station_read_git(authority, git, &AtomicBool::new(false), |runner| {
-        runner.git(&authority.workspace, git, &args, None)
+    let files = station_read_git(root, git, &AtomicBool::new(false), |runner| {
+        runner.git(workspace, git, &args, None)
     })?;
     let listed = files
         .split(|b| *b == 0)
@@ -781,7 +783,7 @@ pub(super) fn scoped_styles(
 }
 
 fn station_read_git<T>(
-    authority: &super::Authority,
+    root: &Path,
     git: &Path,
     cancelled: &AtomicBool,
     run: impl FnOnce(Runner<'_>) -> Result<T>,
@@ -792,7 +794,7 @@ fn station_read_git<T>(
         .ok_or("Native Git has no developer directory")?;
     let empty = Path::new("/private/var/empty");
     let vars = env(git, empty, empty, None)?;
-    let profile = profile(&[&authority.root, developer], &[], &[literal(git)?])?;
+    let profile = profile(&[root, developer], &[], &[literal(git)?])?;
     run(Runner {
         sandbox: Some(&profile),
         env: &vars,
@@ -807,7 +809,7 @@ pub(super) fn verify_head(
     cancelled: &AtomicBool,
     new_commit: bool,
 ) -> Result<()> {
-    station_read_git(authority, git, cancelled, |git_run| {
+    station_read_git(&authority.root, git, cancelled, |git_run| {
         let branch = authority.branch();
         if trim_text(&plain(&authority.admin.join("HEAD"))?)? != format!("ref: {branch}")
             || trim_text(&git_run.git(
@@ -848,7 +850,10 @@ pub(super) fn station_commit(
     verify: impl FnOnce() -> Result<()>,
 ) -> Result<String> {
     active(cancelled)?;
-    let auth = &cook.authority;
+    let super::Hold::Kitchen(kitchen) = &cook.hold else {
+        return Err("A level-1 hand-in needs its kitchen authority".into());
+    };
+    let auth = &kitchen.authority;
     let root = &auth.root;
     let station = &auth.workspace;
     let common = &auth.common;
@@ -917,7 +922,7 @@ pub(super) fn station_commit(
     let mut vars = env(git, &home, &scratch, Some(bun))?;
     vars.insert(
         "JSTACK_NATIVE_DIR".into(),
-        cook.native_dir.as_os_str().into(),
+        kitchen.native_dir.as_os_str().into(),
     );
     let now = format!(
         "@{} +0000",
@@ -935,10 +940,16 @@ pub(super) fn station_commit(
         subtree(&mirror)?,
     ];
     for name in ["git-gate", "invariants", "jstack"] {
-        allowed.push(literal(&cook.native_dir.join(name))?);
+        allowed.push(literal(&kitchen.native_dir.join(name))?);
     }
     let replica_profile = profile(
-        &[&temp.0, &cook.trusted, &cook.native_dir, developer, bun],
+        &[
+            &temp.0,
+            &kitchen.trusted,
+            &kitchen.native_dir,
+            developer,
+            bun,
+        ],
         &[&temp.0],
         &allowed,
     )?;
@@ -997,7 +1008,7 @@ pub(super) fn station_commit(
     directory_id(&hooks)?;
     for name in WRAPPERS {
         let path = hooks.join(name);
-        if plain(&path)? != plain(&cook.trusted.join("git-hooks").join(name))?
+        if plain(&path)? != plain(&kitchen.trusted.join("git-hooks").join(name))?
             || (!name.starts_with('_')
                 && regular(&path)?.metadata()?.permissions().mode() & 0o111 == 0)
         {
@@ -1006,7 +1017,7 @@ pub(super) fn station_commit(
             );
         }
     }
-    if plain(&hook_top.join(LOADER))? != plain(&cook.trusted.join(LOADER))? {
+    if plain(&hook_top.join(LOADER))? != plain(&kitchen.trusted.join(LOADER))? {
         return Err("The configured jstack hook loader was changed".into());
     }
     for name in [
@@ -1046,6 +1057,7 @@ pub(super) fn station_commit(
     let chain_copy = mirror.join(chain.strip_prefix(root)?);
     let context = Committer {
         cook,
+        kitchen,
         tmp: &temp.0,
         mirror,
         work,
@@ -1253,7 +1265,7 @@ pub(super) fn station_commit(
             .create_new(true)
             .mode(0o700)
             .open(target)?
-            .write_all(&plain(&cook.trusted.join(&path))?)?;
+            .write_all(&plain(&kitchen.trusted.join(&path))?)?;
     }
     let disabled = Path::new("/dev/null");
     let mut proposal = context.run_plan("plan", &gate_copy, disabled, None)?;

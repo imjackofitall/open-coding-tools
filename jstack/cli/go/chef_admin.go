@@ -22,6 +22,8 @@ type chefPlace struct {
 	ctx     context.Context
 	code    initCheckout
 	account string
+	// The installation, for a verb that reads the board with the card library's reader.
+	host initHost
 }
 
 func (c chefPlace) kitchenRoute(verb, destination string) chefRoute {

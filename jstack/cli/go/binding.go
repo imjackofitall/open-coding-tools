@@ -183,9 +183,7 @@ func bindingApply(b *bindingFile, e chefEnvelopeSigned, raw json.RawMessage) (*b
 		case req.Step == "fence" && b.State == bindingPending:
 			next.State = bindingSwitching
 		case req.Step == "live" && b.State == bindingSwitching:
-			if b.Binding.Scope != "fixture" {
-				return nil, refuse("level", "At jstack level 1 only a fixture binding goes live", "A real kitchen goes live once jstack has level 2.")
-			}
+			// From jstack level 2 a real kitchen is bound too, since cooks run through the broker.
 			next.State = bindingLive
 		default:
 			return nil, refuse("cutover-state", "The cutover's "+req.Step+" step does not follow a "+b.State+" binding", "Run the cutover's steps in order: copy, fence, live.")
