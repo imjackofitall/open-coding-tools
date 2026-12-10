@@ -5,13 +5,13 @@
 // Needs: Go 1.27.4, Bun 1.4.5, /usr/bin/expect, `cargo build --offline` in chipolata/native (for Chiperus's key).
 // Run: bun jstack/harness/level2-cases.ts [case ...]
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { FAKE_COOK } from "./level2-fake-cook.ts";
-import { buildBroker, type CardSpec, debugChipolata, git, jsonLines, type Kitchen, launchRecords, readJSON, stageKitchen } from "./level2-kitchen.ts";
+import { buildBroker, type CardSpec, debugChipolata, git, jsonLines, type Kitchen, launchRecords, readJSON, show, stageKitchen } from "./level2-kitchen.ts";
 import { installChipolataCook } from "./level2-model.ts";
 
 const results: { step: string; ok: boolean }[] = [];
@@ -73,6 +73,19 @@ const processAlive = (pid: number) => {
 };
 const plansCommits = (k: Kitchen, grep: string) => git(k.plans, "log", "--format=%H", "-F", "--grep", grep).split("\n").filter(Boolean).length;
 const cardOnBranch = (k: Kitchen, card: string) => git(k.plans, "show", `HEAD:.plans/pilot/work/cards/${card}.md`);
+// A card's version, as read_board gives it, for a card in a lane read_board does not read.
+const blob = (k: Kitchen, card: string) => git(k.plans, "rev-parse", `HEAD:.plans/pilot/work/cards/${card}.md`);
+const commitOf = (k: Kitchen, grep: string) => git(k.plans, "log", "--format=%H", "-F", "--grep", grep).trim();
+const crashAt = (k: Kitchen, point?: string) => (point ? fs.writeFileSync(path.join(k.home, "crash-at"), point) : fs.rmSync(path.join(k.home, "crash-at")));
+// A card write's receipt, from its operation record in the kitchen's Git folder, keyed by allocation and request ID.
+const receipt = (k: Kitchen, alloc: string | undefined, request: string) =>
+  readJSON(path.join(k.code, ".git/jstack/operations", `${createHash("sha256").update(`${k.kitchenId}/alloc-${alloc}/${request}`).digest("hex")}.json`)).receipt;
+// A launch whose launcher was killed at its crash point, once the watcher has ended its group.
+async function waitKilled(k: Kitchen, alloc: string | undefined, what: string) {
+  await waitFor(`${what}: the launcher gone`, () => launch(k, alloc).identity && !processAlive(launch(k, alloc).identity.launcher_pid));
+  await waitFor(`${what}: the group gone`, () => groupGone(launch(k, alloc).identity.pgid), 10_000);
+  crashAt(k);
+}
 
 const cases: Record<string, () => Promise<void>> = {
   // R-JSTK-47: overlapping owned paths, a folder holding the other's file, race; two slices of one card; a parked
@@ -122,7 +135,9 @@ const cases: Record<string, () => Promise<void>> = {
     const l1 = launch(k, first), go = cookLog(k, first).find((x) => x.sent?.verb === "ready")?.got;
     const written = fs.statSync(path.join(l1.station, "docs/level2/greeting.md")).mtimeMs;
     note("R-JSTK-48 a check that fails at the base records a failed baseline, carried in go", l1.baseline?.outcome === "failed" && go?.verb === "go" && go?.baseline?.outcome === "failed", JSON.stringify({ baseline: l1.baseline, go }));
-    note("R-JSTK-48 the cook changed nothing before the baseline record", written >= Date.parse(l1.baseline?.at), `${written} vs ${l1.baseline?.at}`);
+    // The run's result is written as the baseline ends, just before the launch record takes it.
+    const recorded = fs.statSync(path.join(k.records, l1.baseline?.run ?? "-", "result.json")).mtimeMs;
+    note("R-JSTK-48 the cook changed nothing before the baseline record", written >= recorded, `${written} vs ${recorded}`);
     const second = allocationOf(open(k, "PIL-2"));
     // The station's reconcile result follows the stop.
     await waitFor("PIL-2 stopped and reconciled", () => k.events().find((e) => e.kind === "park" && e.subject === "PIL-2"));
@@ -146,12 +161,15 @@ const cases: Record<string, () => Promise<void>> = {
   },
 
   // R-JSTK-43: a card write repeated with the same request ID and body answers once; another body is a conflict; two
-  // allocations' same request ID are two writes.
+  // allocations' same request ID are two writes. Then a launcher killed by its own SIGKILL after a suggest's plans
+  // commit and before its reply: the launch's stop finishes the write from that commit, its scope request and receipt.
   async channel() {
-    const k = stage("channel", [{ id: "PIL-1", owns: ["docs/level2/a.md"], check: "always" }, { id: "PIL-2", owns: ["docs/level2/b.md"], check: "always" }]);
+    const k = stage("channel", [{ id: "PIL-1", owns: ["docs/level2/a.md"], check: "always" }, { id: "PIL-2", owns: ["docs/level2/b.md"], check: "always" }, { id: "PIL-3", owns: ["docs/level2/c.md"], check: "always" }]);
     const claim = (evidence: string) => ({ send: { request: "c1", verb: "claim", item: "a1", result: "pass", evidence, note: "checked" } });
     plan(k, "PIL-1", [{ ready: true }, claim("e1"), claim("e1"), claim("e2"), { exit: 0 }]);
     plan(k, "PIL-2", [{ ready: true }, claim("e1"), { exit: 0 }]);
+    const suggest = { request: "s1", verb: "suggest", text: "needs c2 as well", paths: ["docs/level2/c2.md"], why: "the change spans it" };
+    plan(k, "PIL-3", [{ ready: true }, { send: suggest }, { wait: "never" }]);
     on(k);
     const one = allocationOf(open(k, "PIL-1")), two = allocationOf(open(k, "PIL-2"));
     await waitFor("both stopped", () => event(k, "launch", "stopped", one) && event(k, "launch", "stopped", two));
@@ -160,6 +178,64 @@ const cases: Record<string, () => Promise<void>> = {
     note("R-JSTK-43 another body under the same request ID is refused as a conflict", answers[2]?.status === "refused" && answers[2]?.code === "conflict", JSON.stringify(answers[2]));
     const other = cookLog(k, two).find((x) => x.sent?.request === "c1")?.got;
     note("R-JSTK-43 two allocations' same request ID run as two writes", other?.status === "done" && other?.commit !== answers[0]?.commit && plansCommits(k, `alloc-${two}/c1`) === 1, JSON.stringify(other));
+
+    crashAt(k, "card-write-committed");
+    const three = allocationOf(open(k, "PIL-3"));
+    await waitKilled(k, three, "PIL-3 killed after its card write's commit");
+    k.route("line_check", {});
+    const events = k.events(), committed = commitOf(k, `alloc-${three}/s1`), finished = receipt(k, three, "s1");
+    const scope = events.findIndex((e) => e.kind === "scope" && e.outcome === "requested" && e.record === `scope/${three}-s1`);
+    const stopped = events.findIndex((e) => e.kind === "launch" && e.outcome === "stopped" && e.subject === three);
+    note("R-JSTK-43 killed after a suggest's commit, before the reply: the launch's stop finishes it, scope requested before launch stopped, its receipt done with that one commit", scope >= 0 && scope < stopped &&
+      finished?.status === "done" && finished?.commit === committed && plansCommits(k, `alloc-${three}/s1`) === 1 && !cookLog(k, three).some((x) => x.sent?.request === "s1" && x.got),
+      JSON.stringify({ scope, stopped, finished, events: events.slice(-6) }));
+  },
+
+  // R-JSTK-40, a closed channel: a cook sends a card write and closes its channel without reading the reply. The write
+  // commits once with its receipt, and the launch stops and its station is released.
+  async closedChannel() {
+    const k = stage("closed-channel", [{ id: "PIL-1", owns: ["docs/level2/cc.md"], check: "always" }]);
+    const body = { request: "c1", verb: "claim", item: "a1", result: "pass", evidence: "e1", note: "checked" };
+    plan(k, "PIL-1", [{ ready: true }, { close: body }, { exit: 0 }]);
+    on(k);
+    const a = allocationOf(open(k, "PIL-1"));
+    await waitFor("stopped and reconciled", () => event(k, "launch", "stopped", a) && station(k, "PIL-1").state !== "live");
+    note("R-JSTK-40 a channel closed after a card write: the write commits once, the launch stops and the station is released", plansCommits(k, `alloc-${a}/c1`) === 1 && station(k, "PIL-1").state === "released",
+      JSON.stringify({ st: station(k, "PIL-1"), log: cookLog(k, a) }));
+    const done = receipt(k, a, "c1");
+    note("R-JSTK-40 the write's receipt is recorded, done with that one commit", done?.status === "done" && done?.commit === commitOf(k, `alloc-${a}/c1`), JSON.stringify(done));
+  },
+
+  // R-JSTK-40, races against a commit point. The kitchen switched off as an admitted launch reaches its card commit,
+  // its launcher killed there: admitted work carries on, so recovery ends it confirmed, the card taken. An actor
+  // revoked after a card write's commit, its launcher killed before the reply: past the commit point nothing is
+  // checked again, so the launch's stop finishes the write with that one commit.
+  async commitRaces() {
+    const k = stage("commit-races", [{ id: "PIL-1", owns: ["docs/level2/cr1.md"], check: "always" }, { id: "PIL-2", owns: ["docs/level2/cr2.md"], check: "always" }]);
+    plan(k, "PIL-1", [{ wait: "switched" }, { ready: true }, { leaseLoop: true }]);
+    on(k);
+    crashAt(k, "launch-card-taken");
+    const one = allocationOf(open(k, "PIL-1"));
+    await waitFor("PIL-1's cook started", () => fs.existsSync(path.join(k.home, "cook-started")) && fs.readFileSync(path.join(k.home, "cook-started"), "utf8").includes(one ?? "-"));
+    k.must("kitchen off", k.chef("__fixture-kitchen", k.code, "off"));
+    touch(k, "switched");
+    await waitKilled(k, one, "PIL-1 killed at its card commit");
+    k.route("line_check", {});
+    const l1 = launch(k, one);
+    note("R-JSTK-40 the kitchen switched off as a launch reaches its card commit: admitted work carries on, confirmed then stopped, the card taken and the station released", l1.history?.some((h: { state: string }) => h.state === "confirmed") &&
+      event(k, "launch", "stopped", one) !== undefined && /status: doing/.test(cardOnBranch(k, "PIL-1")) && station(k, "PIL-1").state === "released", JSON.stringify({ history: l1.history, st: station(k, "PIL-1") }));
+
+    on(k);
+    const body = { request: "c1", verb: "claim", item: "a1", result: "pass", evidence: "e1", note: "checked" };
+    plan(k, "PIL-2", [{ ready: true }, { send: body }, { wait: "never" }]);
+    crashAt(k, "card-write-committed");
+    const two = allocationOf(open(k, "PIL-2"));
+    await waitKilled(k, two, "PIL-2 killed after its card write's commit");
+    k.must("actor revoke", k.chef("__fixture-actor-revoke", k.code));
+    k.must("actor grant", k.chef("__fixture-actor-grant", k.code, k.chiperusKey));
+    const line = k.route("line_check", {}), done = receipt(k, two, "c1");
+    note("R-JSTK-40 an actor revoked after a card write's commit, its launcher killed before the reply: the stop finishes it done with that one commit", line.exit === 0 && done?.status === "done" &&
+      done?.commit === commitOf(k, `alloc-${two}/c1`) && plansCommits(k, `alloc-${two}/c1`) === 1, `${line.raw}\n${JSON.stringify(done)}`);
   },
 
   // R-JSTK-4, R-JSTK-2 and R-CHEF-10: park at the lease answer, resume a fresh cook, a dirty station never resumes,
@@ -174,11 +250,13 @@ const cases: Record<string, () => Promise<void>> = {
     await sleep(600);
     const line = (k.route("line_check", {}).json.result?.stations ?? []).find((s: { slice: string }) => s.slice === "PIL-1");
     note("R-JSTK-2 the line check shows the heartbeat the cook's lease checks renewed", line?.state === "live" && line?.heartbeat_age !== null && line?.heartbeat_age < 5, JSON.stringify(line));
-    const park = k.route("park_cook", { operation: randomUUID(), slice: "PIL-1" });
+    const parkOp = randomUUID(), park = k.route("park_cook", { operation: parkOp, slice: "PIL-1" });
     await waitFor("parked", () => event(k, "park", "parked", "PIL-1"));
     const head = git(launch(k, first).station, "log", "-1", "--format=%s");
     const signalled = cookLog(k, first).some((x) => x.sent?.verb === "lease" && x.got?.park?.deadline);
     note("R-JSTK-4 the park signal and its deadline come in a lease answer, and the station ends parked with a wip: commit", park.json.status === "accepted" && signalled && /^wip: park/.test(head) && event(k, "launch", "stopped", first) !== undefined, head);
+    const parked = (k.route("line_check", {}).json.result?.stations ?? []).find((s: { slice: string }) => s.slice === "PIL-1");
+    note("line check: a parked station still names the park_cook operation that parked it", parked?.state === "parked" && String(parked?.park ?? "").endsWith(parkOp), JSON.stringify(parked));
     plan(k, "PIL-1", [{ ready: true }, { leaseLoop: true }]);
     const resumed = k.route("resume_cook", { operation: randomUUID(), slice: "PIL-1", holder: "cook-PIL-1b", reason: "resume" });
     const second = allocationOf(resumed);
@@ -224,9 +302,9 @@ const cases: Record<string, () => Promise<void>> = {
     on(k);
     const a = allocationOf(open(k, "PIL-1"));
     await waitFor("the decision", () => readJSON(path.join(k.records, `finalise/${a}.json`)).answer === "no");
-    await waitFor("the hand-in refused", () => event(k, "hand-in", "refused", a)).catch(() => {});
-    const refused = event(k, "hand-in", "refused", a);
-    note("R-JSTK-24 a finalise answered no appends a hand-in refused event with its decision record, and nothing seals", refused?.record === `finalise/${a}.json` &&
+    await waitFor("the hand-in refused", () => event(k, "hand-in", "refused", "PIL-1")).catch(() => {});
+    const refused = event(k, "hand-in", "refused", "PIL-1");
+    note("R-JSTK-24 a finalise answered no appends a hand-in refused event on the slice with its decision record, and nothing seals", refused?.record === `finalise/${a}.json` &&
       cookLog(k, a).some((x) => x.finalise === 0) && !event(k, "hand-in", "sealed"), JSON.stringify({ refused, log: cookLog(k, a) }));
   },
 
@@ -290,20 +368,43 @@ const cases: Record<string, () => Promise<void>> = {
     await waitFor("the stop", () => event(killed, "launch", "stopped", c));
     note("R-JSTK-24 killed after the decision: recovery seals nothing it cannot prove, and records the station unresolved", !fs.existsSync(path.join(killed.records, `review/${c}/handin.json`)) &&
       station(killed, "PIL-1").state === "unresolved" && event(killed, "park", "unresolved", "PIL-1") !== undefined, JSON.stringify(station(killed, "PIL-1")));
+
+    // R-JSTK-20 and R-JSTK-24, the recovery that can prove: killed after the cook's completion and before the seal,
+    // reconcile seals the hand-in from the cook's journal, its commit and the decision's snapshot.
+    const done = stage("seal-kill", [{ id: "PIL-1", owns: ["docs/level2/s.md"], check: "always" }]);
+    plan(done, "PIL-1", [{ ready: true }, { lease: true }, { write: "docs/level2/s.md", text: "s\n" }, { finalise: true }]);
+    on(done);
+    fs.writeFileSync(path.join(done.home, "crash-at"), "finalise-completed");
+    const s = allocationOf(open(done, "PIL-1"));
+    await waitFor("the completion and the launcher gone", () => cookLog(done, s).some((x) => x.completion) && !processAlive(launch(done, s).identity?.launcher_pid));
+    await waitFor("the group gone", () => groupGone(launch(done, s).identity?.pgid));
+    const unsealed = !fs.existsSync(path.join(done.records, `review/${s}/handin.json`));
+    done.route("line_check", {});
+    await waitFor("the hand-in sealed", () => event(done, "hand-in", "sealed"));
+    const sealed = readJSON(path.join(done.records, `review/${s}/handin.json`)), head = git(launch(done, s).station, "rev-parse", "HEAD").trim();
+    note("R-JSTK-20 and R-JSTK-24 killed after the completion, before the seal: reconcile seals the hand-in from evidence, once, eligible", unsealed && sealed.candidate === head &&
+      sealed.eligible === true && station(done, "PIL-1").state === "sealed" && done.events().filter((e) => e.kind === "hand-in" && e.outcome === "sealed").length === 1, JSON.stringify({ sealed, st: station(done, "PIL-1") }));
   },
 
-  // Revocation ends the allocation ("Allocations"): once the actor grant behind it is revoked, or the checkout grant
-  // rescoped, a live cook's card write is refused, its lease answers not held, and a cook that never asks again has its
-  // group stopped.
+  // Revocation ends the allocation ("Allocations"): once the actor grant behind it is revoked, the checkout grant
+  // rescoped, or the binding revoked, a live cook's card write is refused as ended, its lease answers not held, and a
+  // cook that never asks again has its group stopped. PIL-1's cook asks past a durable finalise yes, which the watcher
+  // leaves alone, so its answers come from the launcher and not a group kill. A binding revocation ends each live
+  // allocation on its launch record.
   async revokeLive() {
-    const revokes = { actor: (k: Kitchen) => k.chef("__fixture-actor-revoke", k.code), scope: (k: Kitchen) => k.chef("__fixture-binding-scope", k.code, k.checkRevision, "docs/level2") };
+    const revokes = {
+      actor: (k: Kitchen) => k.chef("__fixture-actor-revoke", k.code),
+      scope: (k: Kitchen) => k.chef("__fixture-binding-scope", k.code, k.checkRevision, "docs/level2"),
+      binding: (k: Kitchen) => k.chef("__fixture-binding-revoke", k.code),
+    };
     for (const [name, revoke] of Object.entries(revokes)) {
       const k = stage(`revoke-live-${name}`, [{ id: "PIL-1", owns: ["docs/level2/a.md"], check: "always" }, { id: "PIL-2", owns: ["docs/level2/b.md"], check: "always" }]);
-      plan(k, "PIL-1", [{ ready: true }, { lease: true }, { wait: "revoked" }, { send: { request: "c1", verb: "claim", item: "a1", result: "pass", evidence: "e", note: "n" } }, { lease: true }, { wait: "never" }]);
+      plan(k, "PIL-1", [{ ready: true }, { lease: true }, { write: "docs/level2/a.md", text: "a\n" }, { finalise: "later" }, { wait: "revoked" },
+        { send: { request: "c1", verb: "claim", item: "a1", result: "pass", evidence: "e", note: "n" } }, { send: { verb: "lease" } }, { complete: true }]);
       plan(k, "PIL-2", [{ ready: true }, { wait: "never" }]);
       on(k);
       const one = allocationOf(open(k, "PIL-1")), two = allocationOf(open(k, "PIL-2"));
-      await waitFor("both confirmed, PIL-1's lease held", () => event(k, "launch", "confirmed", two) && cookLog(k, one).some((x) => x.got?.verb === "lease" && x.got.held));
+      await waitFor("PIL-2 confirmed, PIL-1 past a durable yes", () => event(k, "launch", "confirmed", two) && readJSON(path.join(k.records, `finalise/${one}.json`)).answer === "yes" && cookLog(k, one).some((x) => x.finalise === 1));
       k.must(`${name} revoked`, revoke(k));
       touch(k, "revoked");
       const { claim, lease } = (await waitFor("the claim and the lease after it answered", () => {
@@ -311,17 +412,21 @@ const cases: Record<string, () => Promise<void>> = {
         const next = at >= 0 ? log.slice(at + 1).find((x) => x.sent?.verb === "lease") : undefined;
         return next ? { claim: log[at].got, lease: next.got } : null;
       }))!;
-      note(`revocation (${name}): a live cook's card write is refused and writes nothing, and its lease answers not held`, claim?.status === "refused" && plansCommits(k, `alloc-${one}/c1`) === 0 && lease?.held === false, JSON.stringify({ claim, lease }));
+      note(`revocation (${name}): a live cook's card write is refused as ended and writes nothing, and its lease answers not held`, claim?.status === "refused" && claim?.code === "ended" && plansCommits(k, `alloc-${one}/c1`) === 0 && lease?.held === false, JSON.stringify({ claim, lease }));
       const id = launch(k, two).identity;
       await waitFor(`${name}: PIL-2's group gone`, () => groupGone(id.pgid), 10_000).catch(() => false);
       note(`revocation (${name}): a live cook that never asks again has its group stopped`, groupGone(id.pgid), JSON.stringify(launch(k, two)));
+      if (name === "binding") {
+        note("revocation (binding): each live allocation is ended on its launch record", [one, two].every((a) => /revoked the binding/.test(launch(k, a).ended ?? "")), JSON.stringify({ one: launch(k, one).ended, two: launch(k, two).ended }));
+      }
     }
   },
 
   // R-JSTK-32 and R-JSTK-42: the watcher ends the group when the launcher dies, and a launcher killed before it opens
-  // the latch leaves no cook started.
+  // the latch leaves no cook started. The watcher killed by its own SIGKILL once the cook is in the group: the
+  // launcher ends the group, so no cook runs unwatched.
   async watcher() {
-    const k = stage("watcher", [{ id: "PIL-1", owns: ["docs/level2/j.md"], check: "always" }, { id: "PIL-2", owns: ["docs/level2/k.md"], check: "always" }]);
+    const k = stage("watcher", [{ id: "PIL-1", owns: ["docs/level2/j.md"], check: "always" }, { id: "PIL-2", owns: ["docs/level2/k.md"], check: "always" }, { id: "PIL-3", owns: ["docs/level2/w.md"], check: "always" }]);
     plan(k, "PIL-1", [{ ready: true }, { leaseLoop: true }]);
     plan(k, "PIL-2", [{ ready: true }, { leaseLoop: true }]);
     on(k);
@@ -343,13 +448,21 @@ const cases: Record<string, () => Promise<void>> = {
       !fs.readFileSync(path.join(k.home, "cook-started"), "utf8").includes(second ?? "-"));
     k.route("line_check", {});
     note("R-JSTK-13 that launch ends failed, with the card's lane unchanged", event(k, "launch", "failed", second) !== undefined && /status: ready/.test(cardOnBranch(k, "PIL-2")), cardOnBranch(k, "PIL-2").slice(0, 300));
+    plan(k, "PIL-3", [{ ready: true }, { leaseLoop: true }]);
+    crashAt(k, "watcher-started");
+    const third = allocationOf(open(k, "PIL-3"));
+    await waitFor("the third launch stopped", () => launch(k, third).state === "stopped", 10_000).catch(() => {});
+    crashAt(k);
+    const l3 = launch(k, third);
+    note("R-JSTK-32 the watcher killed with the cook in its group: the launcher ends the group, so no cook runs unwatched, and the launch stops", l3.state === "stopped" && groupGone(l3.identity?.pgid) &&
+      l3.chipolata > 0 && !processAlive(l3.chipolata), JSON.stringify({ state: l3.state, history: l3.history, chipolata: l3.chipolata }));
   },
 
   // R-JSTK-13: the launcher killed after each launch step it takes. Before the card's plans commit the card's lane
   // and the slot are as before; from that commit on the launch ends confirmed, then stopped, the card taken and the
   // station released and resumable.
   async crash() {
-    const points = ["launch-spawned", "launch-card-taken", "launch-confirmed", "launch-baseline"];
+    const points = ["launch-spawned", "launch-started", "launch-card-taken", "launch-confirmed", "launch-baseline"];
     const k = stage("crash", points.map((_, i) => ({ id: `PIL-${i + 1}`, owns: [`docs/level2/crash-${i + 1}.md`], check: "always" })));
     on(k);
     for (const [i, point] of points.entries()) {
@@ -363,7 +476,7 @@ const cases: Record<string, () => Promise<void>> = {
       k.route("line_check", {});
       const l = launch(k, alloc), lane = /status: (\w+)/.exec(cardOnBranch(k, card))?.[1];
       const slots = k.route("kitchen_status", {}).json.result?.cooks?.working;
-      if (point === "launch-spawned") {
+      if (point === "launch-spawned" || point === "launch-started") {
         note(`R-JSTK-13 killed at ${point}: launch failed, the card's lane and the slot as before`, l.state === "stopped" && event(k, "launch", "failed", alloc) !== undefined && lane === "ready" && slots === 0, JSON.stringify({ state: l.state, lane, slots }));
       } else {
         const released = station(k, card).state;
@@ -388,12 +501,14 @@ const cases: Record<string, () => Promise<void>> = {
   },
 
   // R-JSTK-5 and R-PLANS-26: an invalid check list entry and an imported card outside the grant are refused naming
-  // each reason, with nothing changed, yet stay readable and editable; a check is built from the grant's commit.
+  // each reason, with nothing changed, yet stay readable and the chef can edit them; a check is built from the grant's
+  // commit. Chiperus rewords only a card in Ideas.
   async admission() {
     const k = stage("admission", [
       { id: "PIL-1", owns: ["docs/level2/n.md"], check: "bad" },
       { id: "PIL-2", owns: ["src/outside.md"], check: "missing" },
       { id: "PIL-3", owns: ["docs/level2/o.md"], check: "always" },
+      { id: "PIL-4", status: "idea", owns: ["docs/level2/p.md"], check: "always" },
     ], { checks: [...CHECKS, { id: "bad", run: [] }] });
     plan(k, "PIL-3", [{ ready: true }, { leaseLoop: true }]);
     on(k);
@@ -404,8 +519,14 @@ const cases: Record<string, () => Promise<void>> = {
     note("R-JSTK-5 an invalid entry is refused naming it, with no slot, lease, card or station changed", bad.json.code === "not-admissible" && bad.json.reason.includes("bad") &&
       !fs.existsSync(path.join(k.records, "launches")) && !fs.existsSync(path.join(k.code, ".stations")), bad.raw);
     note("R-PLANS-26 a card naming a missing check and a path outside the grant is refused naming both", outside.json.code === "not-admissible" && outside.json.reason.includes("missing") && outside.json.reason.includes("src/outside.md"), outside.raw);
-    const edited = k.route("card_edit", { operation: randomUUID(), card: "PIL-2", version: two?.version, action: "reword", value: "New words." });
-    note("R-PLANS-26 the imported card is still edited, the rest left as imported", edited.json.status === "done" && /New words\./.test(cardOnBranch(k, "PIL-2")) && /src\/outside\.md/.test(cardOnBranch(k, "PIL-2")), edited.raw);
+    const reword = k.route("card_edit", { operation: randomUUID(), card: "PIL-2", version: two?.version, action: "reword", value: "New words." });
+    note("R-PLANS-26 Chiperus may not reword a card outside Ideas, and nothing is written", reword.json.code === "not-idea" && !/New words\./.test(cardOnBranch(k, "PIL-2")), reword.raw);
+    const write = { mutations: [{ kind: "card", card: "PIL-2", version: two?.version, by: "Ben", actions: [{ do: "edit", field: "body", was: two?.words, to: "New words." }] }] };
+    const edited = k.chef("__fixture-plans-write", k.code, JSON.stringify(write));
+    note("R-PLANS-26 the chef's plans write edits the imported card's words, the rest left as imported", edited.status === 0 && /"status":"done"/.test(edited.stdout) &&
+      /New words\./.test(cardOnBranch(k, "PIL-2")) && /src\/outside\.md/.test(cardOnBranch(k, "PIL-2")), show(edited));
+    const idea = k.route("card_edit", { operation: randomUUID(), card: "PIL-4", version: blob(k, "PIL-4"), action: "reword", value: "Idea words." });
+    note("R-PLANS-26 Chiperus rewords a card in Ideas", idea.json.status === "done" && /Idea words\./.test(cardOnBranch(k, "PIL-4")), idea.raw);
     const list = JSON.parse(fs.readFileSync(path.join(k.code, "jstack-card-checks.json"), "utf8"));
     list.checks[0].run = ["/usr/bin/false"];
     fs.writeFileSync(path.join(k.code, "jstack-card-checks.json"), JSON.stringify(list));
@@ -422,7 +543,7 @@ const cases: Record<string, () => Promise<void>> = {
     plan(k, "PIL-1", [{ ready: true }, { send: { verb: "suggest", text: "I need the extra page", paths: ["docs/level2/extra.md"], why: "the greeting links it" } },
       { send: { verb: "suggest", text: "and one elsewhere", paths: ["src/elsewhere.md"], why: "a shared helper" } }, { leaseLoop: true }]);
     on(k);
-    const first = allocationOf(open(k, "PIL-1"));
+    open(k, "PIL-1");
     const requested = await waitFor("two scope events", () => (k.events().filter((e) => e.kind === "scope" && e.outcome === "requested").length === 2 ? k.events().filter((e) => e.kind === "scope") : null));
     const record = k.route("get_record", { record: requested![0]!.record }).json.result;
     note("R-CHEF-12 a cook's suggest with paths appends a scope event whose record names the paths", record?.paths?.[0] === "docs/level2/extra.md" && record?.card === "PIL-1", JSON.stringify(record));
@@ -441,7 +562,6 @@ const cases: Record<string, () => Promise<void>> = {
     note("R-CHEF-13 a path outside the grant is refused and the card is unchanged", outside.json.code === "outside-grant" && !/src\/elsewhere/.test(cardOnBranch(k, "PIL-1")), outside.raw);
     const resumed = allocationOf(k.route("resume_cook", { operation: randomUUID(), slice: "PIL-1", holder: "cook-PIL-1", reason: "resume" }));
     note("R-CHEF-12 the fresh allocation's brief owns the new path", /Owns: docs\/level2\/extra\.md, docs\/level2\/greeting\.md/.test(launch(k, resumed).brief ?? ""), launch(k, resumed).brief);
-    void first;
   },
 
   // A station's Git gate: the cook commits with jstack's gate on, and the gate refuses a path the slice does not own,
@@ -498,11 +618,23 @@ const cases: Record<string, () => Promise<void>> = {
     const alloc = allocationOf(open(k, "PIL-1"));
     await waitFor("confirmed", () => event(k, "launch", "confirmed", alloc));
     const row = () => (k.route("line_check", {}).json.result?.stations ?? []).find((s: { slice: string }) => s.slice === "PIL-1");
+    const phases = [{ name: "Work", tasks: [{ content: "Write r.md", status: "in_progress" }] }];
+    fs.mkdirSync(path.join(k.code, ".scratch/todos"), { recursive: true });
+    fs.writeFileSync(path.join(k.code, ".scratch/todos/PIL-1.json"), JSON.stringify({ name: "PIL-1", at: new Date().toISOString(), phases }));
     const seen = await waitFor("the journal read", () => (row()?.context != null ? row() : null));
     note("line check: context and spend are the journal's last usage over the window and cook_spend_usd, the running check shows, and the output age is the journal's", Math.abs(seen.context - 0.9) < 1e-9 && Math.abs(seen.spend - 0.5) < 1e-9 &&
       seen.running === true && seen.output_age < 60 && seen.parking === false && seen.allocation === alloc, JSON.stringify(seen));
-    k.route("park_cook", { operation: randomUUID(), slice: "PIL-1" });
-    note("line check: a park asked shows as parking", row()?.parking === true, JSON.stringify(row()));
+    note("line check: each station carries its to-do list from [paths.shared] todos", JSON.stringify(seen.todos) === JSON.stringify(phases), JSON.stringify(seen.todos));
+    const parkOp = randomUUID();
+    k.route("park_cook", { operation: parkOp, slice: "PIL-1" });
+    const parking = row();
+    note("line check: a park asked shows as parking, naming the park_cook operation", parking?.parking === true && String(parking?.park ?? "").endsWith(parkOp), JSON.stringify(parking));
+    // R-PLANS-2: todos resolves as every [paths.shared] key does, so a bound kitchen's todos under .plans/ is refused.
+    const config = path.join(k.code, "kitchen.config"), kept = fs.readFileSync(config, "utf8");
+    fs.writeFileSync(config, kept.replace('todos = ".scratch/todos"', 'todos = ".plans/todos"'));
+    const refused = k.route("line_check", {});
+    fs.writeFileSync(config, kept);
+    note("R-PLANS-2 the line check refuses a bound kitchen's todos under .plans/, naming the key", refused.json.code === "bad-plans-path" && /todos/.test(refused.json.reason ?? ""), refused.raw);
   },
 
   // When level 2 ships, cards already in Doing or Review are checked once, in place: one that passes is admitted
@@ -655,7 +787,7 @@ const cases: Record<string, () => Promise<void>> = {
     note("R-PLANS-12 a cook naming another card than its allocation's is refused", answers[0]?.code === "wrong-card", JSON.stringify(answers[0]));
     note("R-PLANS-12 a write the writer table does not give a cook is refused", answers[1]?.status === "refused" && answers[1]?.code === "bad-verb", JSON.stringify(answers[1]));
     const reword = k.route("card_edit", { operation: randomUUID(), card: "PIL-1", version: board(k).find((c) => c.id === "PIL-1")?.version, action: "reword", value: "New words." });
-    note("R-PLANS-12 a change to a card's words under a live allocation is refused, and none of these wrote anything", reword.json.code === "allocation-live" && Number(git(k.plans, "rev-list", "--count", "HEAD")) === commits &&
+    note("R-PLANS-12 a change to the words of a card in Doing is refused, and none of these wrote anything", reword.json.code === "not-idea" && Number(git(k.plans, "rev-list", "--count", "HEAD")) === commits &&
       !/a note on another card/.test(cardOnBranch(k, "PIL-2")), reword.raw);
   },
 
@@ -714,7 +846,12 @@ const cases: Record<string, () => Promise<void>> = {
       const left = launchRecords(k.records).find((l) => l.card === card);
       note(`host killed at ${point}: the route process died there, leaving the launch ${state} with its station`, killed.exit === null && left?.state === state && fs.existsSync(path.join(k.code, ".stations", card)), killed.raw);
       await sleep(3500);
+      const undoKilled = k.route("line_check", {}, { env: { JSTACK_CRASH_AT: "undo-compensated" } }).exit === null;
+      const first = launch(k, left?.allocation).compensations;
       k.route("line_check", {});
+      note(`R-JSTK-13 host killed at ${point}, then the line check killed after the undo's first compensation: that compensation is on the record, and recovery records the rest`, undoKilled &&
+        JSON.stringify(first) === JSON.stringify(["station removed"]) && JSON.stringify(launch(k, left?.allocation).compensations) === JSON.stringify(["station removed", "reservation returned"]),
+        JSON.stringify({ first, after: launch(k, left?.allocation).compensations }));
       const after = launch(k, left?.allocation);
       note(`host killed at ${point}: after the patience the line check undoes it, its station removed, its paths given back, the card still Ready, no cook started`, after.state === "undone" && !fs.existsSync(path.join(k.code, ".stations", card)) &&
         !(card in readJSON(path.join(k.records, "reservations.json")).slices) && /status: ready/.test(cardOnBranch(k, card)) && !(fs.existsSync(path.join(k.home, "cook-started")) && fs.readFileSync(path.join(k.home, "cook-started"), "utf8").includes(after.allocation)), JSON.stringify(after));
@@ -728,9 +865,9 @@ const cases: Record<string, () => Promise<void>> = {
   // request is repeated under the same operation ID. The repeat answers what the last point passed says, a further
   // repeat answers the same bytes, other input under the ID is a conflict, and each effect happened once.
   async slotCrash() {
-    const k = stage("slot-crash", [1, 2, 3, 4].map((n) => ({ id: `PIL-${n}`, owns: [`docs/level2/c${n}.md`], check: "always" })));
+    const k = stage("slot-crash", [1, 2, 3, 4, 5].map((n) => ({ id: `PIL-${n}`, status: n === 4 ? "idea" : "ready", owns: [`docs/level2/c${n}.md`], check: "always" })));
     fs.writeFileSync(path.join(k.home, "fixture-patience"), "3s");
-    for (const n of [1, 2, 3, 4]) plan(k, `PIL-${n}`, [{ ready: true }, { leaseLoop: true }]);
+    for (const n of [1, 2, 3, 4, 5]) plan(k, `PIL-${n}`, [{ ready: true }, { leaseLoop: true }]);
     on(k);
     const crashed = (name: string, request: Record<string, unknown>, point: string) => k.route(name, request, { env: { JSTACK_CRASH_AT: point } }).exit === null;
     const replay = (name: string, request: Record<string, unknown>, changed: Record<string, unknown>) => {
@@ -749,9 +886,16 @@ const cases: Record<string, () => Promise<void>> = {
     const l2 = all().filter((l) => l.card === "PIL-2");
     note("R-JSTK-40 open_cook killed after admission, before its receipt: the repeat answers the one launch it admitted", k2 && r2.first.status === "accepted" && l2.length === 1 &&
       r2.first.receipt?.allocation === l2[0].allocation && r2.ok, r2.raw);
+    const o5 = openRequest(k, "PIL-5"), k5r = crashed("open_cook", o5, "slot-receipt"), r5r = replay("open_cook", o5, { holder: "cook-other" });
+    const l5 = all().filter((l) => l.card === "PIL-5");
+    note("R-JSTK-40 open_cook killed after its receipt, before its reply: the repeat answers that receipt, with the one launch it admitted", k5r && r5r.first.status === "accepted" &&
+      l5.length === 1 && r5r.first.receipt?.allocation === l5[0].allocation && r5r.ok, r5r.raw);
     await sleep(3500);
     k.route("line_check", {});
-    note("R-JSTK-40 that launch, never prepared, is undone once the launch patience passes", launch(k, l2[0]?.allocation).state === "undone");
+    note("R-JSTK-40 and R-JSTK-13 those launches, never prepared, are undone once the launch patience passes, each compensation recorded", [l2[0], l5[0]].every((l) => {
+      const u = launch(k, l?.allocation);
+      return u.state === "undone" && JSON.stringify(u.compensations) === JSON.stringify(["reservation returned"]) && !(l?.card && l.card in held());
+    }), JSON.stringify([l2[0], l5[0]].map((l) => launch(k, l?.allocation).compensations)));
 
     const live = allocationOf(open(k, "PIL-3"));
     await waitFor("PIL-3 confirmed", () => event(k, "launch", "confirmed", live));
@@ -774,10 +918,31 @@ const cases: Record<string, () => Promise<void>> = {
     note("R-JSTK-40 resume_cook killed after admission: the repeat answers the one fresh launch it admitted", k5 && r5.first.status === "accepted" && fresh.length === 1 &&
       r5.first.receipt?.allocation === fresh[0].allocation && r5.ok, r5.raw);
 
-    const e4 = { operation: randomUUID(), card: "PIL-4", version: version("PIL-4"), action: "reword", value: "Other words." };
+    const e4 = { operation: randomUUID(), card: "PIL-4", version: blob(k, "PIL-4"), action: "reword", value: "Other words." };
     const k6 = crashed("card_edit", e4, "slot-recorded"), r6 = replay("card_edit", e4, { value: "Third words." });
     note("R-JSTK-40 card_edit killed before its commit: the repeat answers interrupted and the card is unchanged", k6 && r6.first.code === "interrupted" &&
       plansCommits(k, `chiperus/${e4.operation}`) === 0 && !/Other words/.test(cardOnBranch(k, "PIL-4")) && r6.ok, r6.raw);
+  },
+
+  // R-JSTK-13 and the path reservations: open_cook killed between its launch record and its reservation never leaves
+  // a reservation that no launch holds. The repeat answers the launch, which is undone once the launch patience passes,
+  // and the card opens afresh.
+  async admitCrash() {
+    const k = stage("admit-crash", [{ id: "PIL-1", owns: ["docs/level2/ac.md"], check: "always" }]);
+    fs.writeFileSync(path.join(k.home, "fixture-patience"), "3s");
+    plan(k, "PIL-1", [{ ready: true }, { leaseLoop: true }]);
+    on(k);
+    const o = openRequest(k, "PIL-1");
+    const killed = k.route("open_cook", o, { env: { JSTACK_CRASH_AT: "launch-recorded" } }).exit === null;
+    const held = (readJSON(path.join(k.records, "reservations.json"))?.slices ?? {}) as Record<string, { allocation: string }>;
+    const launches = launchRecords(k.records);
+    const repeat = k.route("open_cook", o);
+    note("R-JSTK-13 killed between the launch record and the reservation: no reservation without a launch, and the repeat answers that launch", killed &&
+      Object.values(held).every((r) => launches.some((l) => l.allocation === r.allocation)) && repeat.json.receipt?.allocation === launches[0]?.allocation, JSON.stringify({ held, repeat: repeat.raw }));
+    await sleep(3500);
+    k.route("line_check", {});
+    const fresh = open(k, "PIL-1");
+    note("R-JSTK-13 once the patience passes the launch is undone, and the card opens afresh", launch(k, launches[0]?.allocation).state === "undone" && fresh.json.status === "accepted", fresh.raw);
   },
 };
 

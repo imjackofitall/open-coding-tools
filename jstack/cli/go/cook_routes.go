@@ -82,7 +82,9 @@ func chefResumeCook(ctx context.Context, c chefCall, input []byte) (json.RawMess
 	switch req.Reason {
 	case "resume", "replace":
 	case "merge-main":
-		return nil, chefRefusal{"level", "merge-main arrives with jstack level 3, with landing", "Resume with reason resume."}
+		if jstackLevel < 3 {
+			return nil, chefRefusal{"level", "merge-main arrives with jstack level 3, with landing", "Resume with reason resume."}
+		}
 	default:
 		return nil, chefRefusal{"bad-request", "reason is resume, replace or merge-main", "Name why the cook resumes."}
 	}
@@ -102,8 +104,29 @@ func chefResumeCook(ctx context.Context, c chefCall, input []byte) (json.RawMess
 		if err != nil {
 			return nil, nil, err
 		}
-		if st.State != "parked" && st.State != "released" {
-			return nil, nil, chefRefusal{"not-resumable", "Slice " + key + "'s station is " + st.State + ": only a parked or released station is resumed", "Tell the chef about it."}
+		// merge-main also resumes a sealed station, whose candidate's base is no longer main (R-CHEF-8).
+		if st.State != "parked" && st.State != "released" && (req.Reason != "merge-main" || st.State != "sealed") {
+			return nil, nil, chefRefusal{"not-resumable", "Slice " + key + "'s station is " + st.State + ": only a parked or released station is resumed, or a sealed one to merge main", "Tell the chef about it."}
+		}
+		merge := ""
+		if req.Reason == "merge-main" {
+			if merge, err = initLandingRefRead(ctx, c.code, "rev-parse", "--verify", "-q", c.binding.Binding.IntegrationRef+"^{commit}"); err != nil {
+				return nil, nil, err
+			}
+			merge = strings.TrimSpace(merge)
+			if merge == st.Base {
+				return nil, nil, chefRefusal{"main-not-moved", "Main is still at slice " + key + "'s base", "Resume with reason resume."}
+			}
+			// R-PLANS-22: refused before the cook can see any object of the merge.
+			commits, err := initLandingRefRead(ctx, c.code, "rev-list", st.Base+".."+merge)
+			if err == nil {
+				err = plansFree(commits, func(commit string) (string, error) {
+					return initLandingRefRead(ctx, c.code, "ls-tree", "-r", "-t", "--name-only", commit)
+				})
+			}
+			if err != nil {
+				return nil, nil, chefRefusal{"plans-in-range", "Main can't be merged into slice " + key + ": " + err.Error(), "Tell the chef: main has a commit holding .plans/."}
+			}
 		}
 		dest, err := chefPlans(ctx, c)
 		if err != nil {
@@ -117,7 +140,7 @@ func chefResumeCook(ctx context.Context, c chefCall, input []byte) (json.RawMess
 		if err != nil {
 			return nil, nil, err
 		}
-		l, err := launchAdmit(ctx, c, rec.ID, openRequest{req.Operation, last.Card, version, last.Slice, "", launchWords(last.Brief), last.Check.ID, req.Holder}, last.Allocation)
+		l, err := launchAdmit(ctx, c, rec.ID, openRequest{req.Operation, last.Card, version, last.Slice, "", launchWords(last.Brief), last.Check.ID, req.Holder}, last.Allocation, merge)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -135,7 +158,8 @@ func launchWords(brief string) string {
 // line_check {}: each station's heartbeat and its age as the host recorded them, its commits ahead of its base and
 // uncommitted files, and its state from the broker's last reconcile. For its live cook, from the allocation's journal:
 // the age of its last output, whether a command is running, and the context and spend its last usage record shows,
-// each a fraction of its limit; and whether a park is asked.
+// each a fraction of its limit; and whether a park is asked. A parked station names the park_cook operation that
+// parked it, and each station carries the phases of its to-do list from [paths.shared] todos, or nil with none.
 func chefLineCheck(ctx context.Context, c chefCall, input []byte) (json.RawMessage, error) {
 	if err := chefFields(input, nil); err != nil {
 		return nil, err
@@ -152,6 +176,11 @@ func chefLineCheck(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 	if err != nil {
 		return nil, err
 	}
+	where, err := plansWhere(ctx, c.code, c.account)
+	if err != nil {
+		return nil, err
+	}
+	todos := where.Shared["todos"]
 	age := func(at string) any {
 		t, err := time.Parse(time.RFC3339Nano, at)
 		if err != nil {
@@ -174,11 +203,14 @@ func chefLineCheck(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 				lastCommit = int(time.Since(time.Unix(sec, 0)).Seconds())
 			}
 		}
-		var output, used, spent, baseline any
+		var output, used, spent, baseline, park, todo any
 		running, parking := false, false
 		if l, found, _ := launchRead(c.code, st.Allocation); found {
 			if l.Baseline != nil {
 				baseline = l.Baseline.Outcome
+			}
+			if l.Park != nil {
+				park = l.Park.Operation
 			}
 			if l.live() {
 				parking = l.Park != nil
@@ -191,9 +223,17 @@ func chefLineCheck(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 				}
 			}
 		}
+		if todos != "" {
+			var list struct {
+				Phases json.RawMessage `json:"phases"`
+			}
+			if found, _ := recordRead(filepath.Join(todos, st.Slice+".json"), &list); found {
+				todo = list.Phases
+			}
+		}
 		out = append(out, map[string]any{"slice": st.Slice, "card": st.Card, "holder": st.Holder, "allocation": st.Allocation, "state": st.State, "candidate": st.Candidate,
 			"commits_ahead": ahead, "uncommitted": uncommitted, "last_commit_age": lastCommit, "heartbeat_age": age(st.Heartbeat),
-			"output_age": output, "running": running, "parking": parking, "context": used, "todos": []string{}, "spend": spent, "reason": st.Reason, "baseline": baseline})
+			"output_age": output, "running": running, "parking": parking, "park": park, "context": used, "todos": todo, "spend": spent, "reason": st.Reason, "baseline": baseline})
 	}
 	return chefDone("", "", map[string]any{"stations": out}), nil
 }
@@ -281,9 +321,9 @@ func chefCardEdit(ctx context.Context, c chefCall, input []byte) (json.RawMessag
 			if json.Unmarshal(req.Value, &words) != nil {
 				return nil, nil, bad
 			}
-			// A card's words never change under a live allocation, as its owned paths do not.
-			if err := cardIdle(c.code, card.ID); err != nil {
-				return nil, nil, err
+			// Chiperus rewords only a card still in Ideas: once admitted, its words are what its admission named.
+			if card.Lane != "idea" {
+				return nil, nil, chefRefusal{"not-idea", req.Card + " is in " + card.Lane + ", and only a card in Ideas is reworded", "Ask the chef to change its words."}
 			}
 			action = map[string]any{"do": "edit", "field": "body", "was": card.Words, "to": words}
 		case "priority":
@@ -319,8 +359,20 @@ func chefCardEdit(ctx context.Context, c chefCall, input []byte) (json.RawMessag
 				return nil, nil, err
 			}
 			action = map[string]any{"do": "scope", "paths": paths}
-		case "move", "split", "merge", "undo":
-			return nil, nil, chefRefusal{"level", req.Action + " arrives with a later jstack level", "Use reword, priority, size, scope or archive."}
+		case "move":
+			var to string
+			if jstackLevel < 3 {
+				return nil, nil, chefRefusal{"level", "move arrives with jstack level 3", "Use reword, priority, size, scope or archive."}
+			}
+			if json.Unmarshal(req.Value, &to) != nil {
+				return nil, nil, bad
+			}
+			if err := moveEvidence(c.code, c.binding.Managed.CheckRevision, card, to); err != nil {
+				return nil, nil, err
+			}
+			action = map[string]any{"do": "move", "to": to}
+		case "split", "merge", "undo":
+			return nil, nil, chefRefusal{"level", req.Action + " arrives with a later jstack level", "Use reword, priority, size, scope, archive or move."}
 		default:
 			return nil, nil, bad
 		}
@@ -429,7 +481,7 @@ func chefGetRecord(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 		return nil, err
 	}
 	top, _, _ := strings.Cut(req.Record, "/")
-	if !repoPath(req.Record) || !slices.Contains([]string{"launches", "stations", "scope", "review", "runs", "admissions", "finalise"}, top) {
+	if !repoPath(req.Record) || !slices.Contains([]string{"launches", "stations", "scope", "review", "runs", "admissions", "finalise", "gates", "reviews", "landings", "main-checks", "verifications"}, top) {
 		return nil, chefRefusal{"unknown-record", req.Record + " is not a record of this kitchen", "Name a record an event gives."}
 	}
 	file := filepath.Join(cookRecords(c.code), req.Record)

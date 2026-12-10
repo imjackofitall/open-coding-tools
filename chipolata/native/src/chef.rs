@@ -13,6 +13,7 @@
 //! new epoch, saving its place after each event it handled.
 
 use std::{
+    collections::BTreeMap,
     error::Error,
     ffi::{CStr, CString, OsStr},
     fmt,
@@ -450,15 +451,16 @@ impl Jstack {
     }
 
     /// The wire form jstack verifies: the envelope for `route`, and the actor key's signature over it, in hex. A
-    /// write's operation is its request ID, a lookup's the operation it looks up, a cook or card change's the
-    /// operation Chiperus chose for it, and a read's a fresh ID.
+    /// write's operation is its request ID, a lookup's the operation it looks up, a cook, gate, review, landing,
+    /// verification or card change's the operation Chiperus chose for it, and a read's a fresh ID.
     fn sign(&self, route: &str, request: Value) -> Result<Value> {
         let time = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_secs();
         let operation = match route {
             "trail_append" => request["request"].as_str().unwrap_or_default().to_owned(),
-            "lookup" | "open_cook" | "park_cook" | "resume_cook" | "card_edit" => {
+            "lookup" | "open_cook" | "park_cook" | "resume_cook" | "card_edit" | "run_gates"
+            | "request_review" | "land" | "verify_card" => {
                 request["operation"].as_str().unwrap_or_default().to_owned()
             }
             _ => uuid()?,
@@ -750,6 +752,31 @@ struct CardEdit {
     action: String,
     value: Value,
 }
+/// `run_gates` and `land`: an operation on one candidate.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct OnCandidate {
+    operation: String,
+    candidate: String,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RequestReview {
+    operation: String,
+    candidate: String,
+    card: String,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct GetReview {
+    candidate: String,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct VerifyCard {
+    operation: String,
+    card: String,
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ask {
@@ -934,6 +961,7 @@ const SCOPE_PARK: &str = "park for scope";
 /// a resume near the limit, a replacement for a cook quiet too long.
 const NEAR_LIMIT_PARK: &str = "park near its limit";
 const QUIET_PARK: &str = "park quiet too long";
+const KITCHEN_OFF_PARK: &str = "park for kitchen off";
 /// With no event, the line is checked this often (specifications/chiperus/architecture.md, "What wakes it").
 const QUIET: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
@@ -1009,6 +1037,9 @@ struct Station {
     context: Option<f64>,
     #[serde(default)]
     spend: Option<f64>,
+    /// The operation of the park that parked or is parking the station, as jstack names it.
+    #[serde(default)]
+    park: Option<String>,
     /// The outcome of the baseline check run of the station's last allocation, as jstack recorded it.
     #[serde(default)]
     baseline: Option<String>,
@@ -1049,6 +1080,7 @@ struct ScopeRequest {
     #[serde(default)]
     why: String,
     card: String,
+    slice: String,
 }
 
 /// A slice the host may open a cook on, with its card and the card's check for it.
@@ -1146,6 +1178,17 @@ fn inside(path: &str, held: &[String]) -> bool {
                 .strip_prefix(h)
                 .is_some_and(|rest| rest.starts_with('/'))
     })
+}
+
+/// The stations as a waiting scope edit sees them: each slice, its allocation and its state. A path another slice
+/// holds can come free only when this changes.
+fn holders(stations: &[Station]) -> String {
+    let mut all: Vec<String> = stations
+        .iter()
+        .map(|s| format!("{} {} {}", s.slice, s.allocation, s.state))
+        .collect();
+    all.sort();
+    all.join("\n")
 }
 
 /// Whether the machine is too busy for another cook: its one-minute load average above its core count. Unit tests
@@ -1300,6 +1343,9 @@ pub struct Session {
     open: Vec<Value>,
     /// When the host last checked the line.
     checked: Option<std::time::Instant>,
+    /// Scope settles waiting on paths another slice holds, by park operation, with the stations as they were when
+    /// jstack refused: the line check asks again once they change.
+    waiting: BTreeMap<String, String>,
 }
 impl Session {
     /// Opens the session's journal with the place the last session saved, then sorts out what a stop left and
@@ -1314,6 +1360,7 @@ impl Session {
             place: Place::default(),
             open: Vec::new(),
             checked: None,
+            waiting: BTreeMap::new(),
         };
         if let Some((epoch, seq)) = place {
             session.save(Place { epoch, seq })?;
@@ -1576,9 +1623,14 @@ impl Session {
     /// the event's operation and step. Then an operation's final event closes its open planned row, matched by the
     /// broker-wide ID; a scope settle's park goes on to its card edit and resume before its row closes, so a stop in
     /// between repeats them under the same IDs. No request ID or words come from the event's place in the log, so the
-    /// same event read again, in this epoch or after a reset, sends the same requests.
+    /// same event read again, in this epoch or after a reset, sends the same requests. A reviewing cook's final
+    /// launch event gets the reviewer's reaction, never level 2's slice logic, then closes its `request_review` row
+    /// as any final event of Chiperus's own operation does.
     fn handle(&mut self, event: &Value) -> Result<bool> {
-        let mut wrote = self.react(event)?;
+        let mut wrote = match self.reviewing(event)? {
+            Some(launch) => self.reviewer_ended(event, &launch)?,
+            None => self.react(event)?,
+        };
         if event["final"] != true {
             return Ok(wrote);
         }
@@ -1602,7 +1654,7 @@ impl Session {
         // Scenario: WHEN a final event is read again after its row was closed THEN the same close request is sent.
         // Relied on: CHEFREPLAY-1 a_final_event_read_again_sends_the_same_close_which_jstack_answers_as_a_repeat
         if rows.is_empty() {
-            rows = self.planned(own)?;
+            rows = self.planned(|row| row["operation"] == own)?;
         }
         let kind = event["kind"].as_str().unwrap_or_default();
         let outcome = event["outcome"].as_str().unwrap_or_default();
@@ -1610,8 +1662,18 @@ impl Session {
             if row["decision"] == SCOPE_PARK
                 && kind == "park"
                 && matches!(outcome, "parked" | "released")
+                && !self.settle(&row, &derived(&[own, "scope"]))?
             {
-                self.settle(&row, event["subject"].as_str().unwrap_or_default())?;
+                // Waiting on a path another slice holds: the row stays open, so no cook resumes the slice without it.
+                wrote = true;
+                if !self
+                    .open
+                    .iter()
+                    .any(|open| open["operation"] == row["operation"])
+                {
+                    self.open.push(row);
+                }
+                continue;
             }
             if matches!(row["decision"].as_str(), Some(NEAR_LIMIT_PARK | QUIET_PARK))
                 && kind == "park"
@@ -1656,10 +1718,63 @@ impl Session {
     fn cooks(&self) -> bool {
         self.kitchen.status.level >= 2
     }
+    /// Whether this kitchen is at level 3 or above, where the host takes a sealed candidate through gates, review
+    /// and landing, and a verified card to Done.
+    fn lands(&self) -> bool {
+        self.kitchen.status.level >= 3
+    }
+    /// A final `launch` event's launch record, when it is a reviewing cook's, whose role is `review`.
+    fn reviewing(&mut self, event: &Value) -> Result<Option<Value>> {
+        if !self.lands() || event["kind"] != "launch" || event["final"] != true {
+            return Ok(None);
+        }
+        let launch = self
+            .kitchen
+            .jstack
+            .done("get_record", json!({"record":event["record"]}))?;
+        Ok((launch["role"] == "review").then_some(launch))
+    }
+
+    /// Requirement: CHEFREVIEW-1 A reviewer that ends with no verdict is the chef's to hear about
+    /// A reviewing cook that failed to start, or stopped with no review record, leaves its candidate unreviewed, so
+    /// nothing lands. Chiperus SHALL tell the chef once, keyed to the launch and its outcome, so a restart or a
+    /// second failed event tells nothing more. A stopped reviewer with a verdict needs nothing here: its verdict
+    /// event follows.
+    /// Scenario: WHEN a reviewer's launch fails, or stops with no review record THEN one blocked notification names
+    /// its card and candidate; WHEN it stops with a verdict THEN none.
+    /// Relied on: CHEFREVIEW-1 a_reviewer_that_ends_with_no_verdict_is_told_to_the_chef_once
+    fn reviewer_ended(&mut self, event: &Value, launch: &Value) -> Result<bool> {
+        let outcome = event["outcome"].as_str().unwrap_or_default();
+        let allocation = launch["allocation"].as_str().unwrap_or_default();
+        let what = match outcome {
+            "failed" => "failed to start",
+            "stopped" => match self
+                .kitchen
+                .jstack
+                .call("get_record", json!({"record":format!("reviews/{allocation}")}))
+            {
+                Ok(_) => return Ok(false),
+                Err(e) if e.downcast_ref::<Refused>().is_some_and(|r| r.code == "unknown-record") => "stopped with no verdict",
+                Err(e) => return Err(e),
+            },
+            _ => return Ok(false),
+        };
+        let card = launch["card"].as_str().unwrap_or_default();
+        let candidate = launch["review"]["candidate"].as_str().unwrap_or_default();
+        self.notify_once(
+            &derived(&["launches", allocation, outcome]),
+            "blocked",
+            card,
+            &format!("The reviewing cook for {card}'s candidate {candidate} {what}, so nothing lands. Ask Chiperus to request the review again."),
+        )?;
+        Ok(true)
+    }
 
     /// The host's reaction to one event (specifications/chiperus/architecture.md, "What wakes it"), answering
     /// whether it wrote. Every wake with events ends with the line check, which resumes a station left with no cook;
-    /// `launch stopped` waits for its station's reconcile event.
+    /// `launch stopped` waits for its station's reconcile event. From level 3, a sealed hand-in goes to the gates,
+    /// passed gates to a review, a passed review lands, a card moved to Review is verified, and a passed
+    /// verification moves it to Done.
     fn react(&mut self, event: &Value) -> Result<bool> {
         if !self.cooks() {
             return Ok(false);
@@ -1697,16 +1812,115 @@ impl Session {
                             "park_cook",
                             json!({"operation":id("park", &station.slice),"slice":station.slice}),
                             &station.card,
-                            "park for kitchen off",
+                            KITCHEN_OFF_PARK,
                             "The chef switched the kitchen off",
                             &operation,
                         )?;
                     }
                 }
             }
+            ("hand-in", "sealed") if self.lands() => {
+                let card = self.card_of(&record)?;
+                self.act(
+                    "run_gates",
+                    json!({"operation":id("gates", &subject),"candidate":subject}),
+                    &card,
+                    "run the gates",
+                    &format!("{card}'s candidate {subject} is sealed"),
+                    &record,
+                )?;
+            }
+            ("gates", "passed") if self.lands() => {
+                let card = self.card_of(&record)?;
+                self.act(
+                    "request_review",
+                    json!({"operation":id("review", &subject),"candidate":subject,"card":card}),
+                    &card,
+                    "request a review",
+                    &format!("The gates passed on {card}'s candidate {subject}"),
+                    &record,
+                )?;
+            }
+            ("verdict", "passed") if self.lands() => {
+                let card = self.card_of(&record)?;
+                self.act(
+                    "land",
+                    json!({"operation":id("land", &subject),"candidate":subject}),
+                    &card,
+                    "land",
+                    &format!("The review passed {card}'s candidate {subject}"),
+                    &record,
+                )?;
+            }
+            ("card", "changed") if self.lands() => {
+                if !self
+                    .board(&["review"])?
+                    .cards
+                    .iter()
+                    .any(|c| c.id == subject && c.lane == "review")
+                {
+                    return Ok(false);
+                }
+                let verify = id("verify", &subject);
+                let reply = self.act(
+                    "verify_card",
+                    json!({"operation":verify,"card":subject}),
+                    &subject,
+                    "verify the card",
+                    &format!("{subject} moved to Review"),
+                    &operation,
+                )?;
+                if reply["status"] == "done" && reply["result"]["passed"] == true {
+                    self.serve(&derived(&[&verify, "done"]), &subject, &verify)?;
+                }
+            }
+            ("check", _) if self.lands() && event["final"] == true => {
+                let verification = self
+                    .kitchen
+                    .jstack
+                    .done("get_record", json!({"record":record}))?;
+                if verification["passed"] != true {
+                    return Ok(false);
+                }
+                let card = verification["card"].as_str().unwrap_or_default();
+                self.serve(&id("done", card), card, &record)?;
+            }
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    /// The card a gate, hand-in or review record names.
+    fn card_of(&mut self, record: &str) -> Result<String> {
+        Ok(self
+            .kitchen
+            .jstack
+            .done("get_record", json!({"record":record}))?["card"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned())
+    }
+
+    /// A verified card's move from Review to Done, at its version on the board. A card no longer in Review, as after
+    /// the move, is not moved again.
+    fn serve(&mut self, operation: &str, card: &str, evidence: &str) -> Result<()> {
+        let board = self.board(&["review"])?;
+        let Some(found) = board
+            .cards
+            .iter()
+            .find(|c| c.id == card && c.lane == "review")
+        else {
+            return Ok(());
+        };
+        self.act(
+            "card_edit",
+            json!({"operation":operation,"card":card,"version":found.version,"action":"move","value":"done"}),
+            card,
+            "move to Done",
+            &format!("{card} passed its verification"),
+            evidence,
+        )?;
+        Ok(())
     }
 
     /// A cook's scope request (specifications/chiperus/architecture.md, "Scope"). Every path inside the checkout
@@ -1747,44 +1961,64 @@ impl Session {
     }
 
     /// The rest of a scope settle, once its park ended `parked`: the card gains the paths in one card edit at its
-    /// current version, then the slice resumes. Each ID comes from the park's, itself from the scope event, and a
-    /// card that already owns every path is not edited again.
-    fn settle(&mut self, park: &Value, slice: &str) -> Result<()> {
-        let operation = park["operation"].as_str().unwrap_or_default();
+    /// current version, under `attempt`, then the slice resumes under an ID from the park's, itself from the scope
+    /// event. A card that already owns every path is not edited again. Answers whether it settled: a path another
+    /// slice holds leaves the card as it is, the request waiting and the chef told once.
+    fn settle(&mut self, park: &Value, attempt: &str) -> Result<bool> {
+        let operation = park["operation"].as_str().unwrap_or_default().to_owned();
         let record = park["evidence"].as_str().unwrap_or_default();
         let request: ScopeRequest = serde_json::from_value(
             self.kitchen
                 .jstack
                 .done("get_record", json!({"record":record}))?,
         )?;
-        let board = self.board()?;
+        self.waiting.remove(&operation);
+        let board = self.board(&["ready", "doing"])?;
         let Some(card) = board.cards.iter().find(|c| c.id == request.card) else {
-            return Ok(());
+            return Ok(true);
         };
+        let paths = request.paths.join(", ");
         if !request.paths.iter().all(|p| inside(p, &card.owned_paths)) {
             let reply = self.act(
                 "card_edit",
-                json!({"operation":derived(&[operation, "scope"]),"card":card.id,"version":card.version,"action":"scope","value":request.paths}),
+                json!({"operation":attempt,"card":card.id,"version":card.version,"action":"scope","value":request.paths}),
                 &card.id,
                 "add scope",
-                &format!("{slice} asked for {}, inside the grant", request.paths.join(", ")),
+                &format!("{} asked for {paths}, inside the grant", request.slice),
                 record,
             )?;
+            if reply["code"] == "reserved" {
+                let mark = holders(&self.stations()?);
+                self.waiting.insert(operation, mark);
+                let reason = reply["reason"].as_str().unwrap_or_default();
+                self.notify_once(
+                    &derived(&[record, "waiting"]),
+                    "blocked",
+                    &request.card,
+                    &format!(
+                        "{} waits for {paths}: {}. Chiperus adds them to {} and resumes it once they are free.",
+                        request.slice,
+                        reason.trim_end_matches('.'),
+                        request.card
+                    ),
+                )?;
+                return Ok(false);
+            }
             if reply["status"] != "done" {
-                return Ok(());
+                return Ok(true);
             }
         }
         // Killed here, a restart reads the parked event again, finds the paths owned and only resumes.
         crash_point("chef-scope-edited");
         let card = card.id.clone();
         self.resume(
-            &derived(&[operation, "resume"]),
-            slice,
+            &derived(&[&operation, "resume"]),
+            &request.slice,
             &card,
             "resume",
             "its scope was added",
         )?;
-        Ok(())
+        Ok(true)
     }
 
     /// The rest of a line check's park, once its final event says the old cook's group is gone: a fresh cook on the
@@ -1840,11 +2074,11 @@ impl Session {
             self.kitchen.jstack.done("line_check", json!({}))?["stations"].take(),
         )?)
     }
-    fn board(&mut self) -> Result<Board> {
+    fn board(&mut self, lanes: &[&str]) -> Result<Board> {
         Ok(serde_json::from_value(
             self.kitchen
                 .jstack
-                .done("read_board", json!({"lanes":["ready","doing"]}))?,
+                .done("read_board", json!({"lanes":lanes}))?,
         )?)
     }
     /// Whether a request for a cook on the station's slice is still open: an opening or resume names the slice as its
@@ -1857,11 +2091,12 @@ impl Session {
     }
 
     /// Checks the line (specifications/chiperus/architecture.md, "Checking the line") while the kitchen is on. A
-    /// station parked or released with no cook asked for gets a fresh cook on its slice, unless its check could not
-    /// run at the base, which Chiperus reports rather than resumes. Then it opens a cook on what starts next while
-    /// there is room: fewer working cooks than the limit, and a machine no busier than its cores. Each resume and
-    /// opening is the line check's own decision, under a fresh operation ID, at most one slice of a card a pass, since
-    /// a card's slices share its reserved paths.
+    /// station with no cook asked for, on a card the board still lists, gets a fresh cook on its slice: a released
+    /// one, or a parked one whose park was one of the host's own, since a park the model asked for holds until the
+    /// model resumes it. A station whose check could not run at the base is reported rather than resumed. Then it
+    /// opens a cook on what starts next while there is room: fewer working cooks than the limit, and a machine no
+    /// busier than its cores. Each resume and opening is the line check's own decision, under a fresh operation ID,
+    /// at most one slice of a card a pass, since a card's slices share its reserved paths.
     fn line(&mut self) -> Result<()> {
         self.checked = Some(std::time::Instant::now());
         let status = &self.kitchen.status;
@@ -1884,10 +2119,63 @@ impl Session {
                 )?;
             }
         }
-        for station in &stations {
-            if !matches!(station.state.as_str(), "parked" | "released") || self.asked(station) {
+        // Scope settles waiting on a held path, or left by a restart: asked again once the stations change, and only
+        // once the slice's park has ended.
+        let mark = holders(&stations);
+        let waiting: Vec<Value> = self
+            .open
+            .iter()
+            .filter(|row| row["decision"] == SCOPE_PARK)
+            .cloned()
+            .collect();
+        for row in waiting {
+            let operation = row["operation"].as_str().unwrap_or_default().to_owned();
+            let stopped = stations.iter().any(|s| {
+                row["card"] == s.card.as_str() && matches!(s.state.as_str(), "parked" | "released")
+            });
+            if !stopped || self.waiting.get(&operation) == Some(&mark) {
                 continue;
             }
+            if self.settle(&row, &uuid()?)?
+                && self.close(
+                    &row,
+                    &derived(&["close", &operation]),
+                    "scope: settled",
+                    "the line check added the scope and resumed the slice",
+                )?
+            {
+                self.open
+                    .retain(|open| open["operation"] != row["operation"]);
+            }
+        }
+        let idle: Vec<&Station> = stations
+            .iter()
+            .filter(|s| matches!(s.state.as_str(), "parked" | "released") && !self.asked(s))
+            .collect();
+        // One board read a pass, after the scope settles, whose card edits the openings must see.
+        let board = self.board(&["ready", "doing"])?;
+        let listed = |s: &Station| board.cards.iter().any(|c| c.id == s.card);
+        let prefix = format!("{}/chiperus/", self.kitchen.status.kitchen);
+        let own = |s: &Station| s.park.as_ref().is_some_and(|p| p.starts_with(&prefix));
+        // The trail is read only while a parked station on a listed card could resume under one of the host's parks.
+        let own_parks: Vec<String> = if working < limit
+            && idle
+                .iter()
+                .any(|s| s.state == "parked" && listed(s) && own(s))
+        {
+            self.planned(|row| {
+                matches!(
+                    row["decision"].as_str(),
+                    Some(NEAR_LIMIT_PARK | QUIET_PARK | KITCHEN_OFF_PARK | SCOPE_PARK)
+                )
+            })?
+            .into_iter()
+            .filter_map(|row| row["operation"].as_str().map(|op| format!("{prefix}{op}")))
+            .collect()
+        } else {
+            Vec::new()
+        };
+        for station in idle {
             if station.baseline.as_deref() == Some("blocked") {
                 self.notify_once(
                     &derived(&["blocked", &station.slice, &station.allocation]),
@@ -1897,7 +2185,11 @@ impl Session {
                 )?;
                 continue;
             }
-            if working >= limit {
+            if working >= limit
+                || !listed(station)
+                || (station.state == "parked"
+                    && !station.park.as_ref().is_some_and(|p| own_parks.contains(p)))
+            {
                 continue;
             }
             let reply = self.resume(
@@ -1911,7 +2203,6 @@ impl Session {
                 working += 1;
             }
         }
-        let board = self.board()?;
         let mut opened: Vec<&str> = Vec::new();
         for Opening { card, slice, check } in next(&board.cards) {
             if working >= limit {
@@ -1987,8 +2278,8 @@ impl Session {
         Ok(reply)
     }
 
-    /// The planned rows of one of Chiperus's operations, open or closed, read from the whole trail.
-    fn planned(&mut self, operation: &str) -> Result<Vec<Value>> {
+    /// The planned rows of Chiperus's own operations that `keep` takes, open or closed, read from the whole trail.
+    fn planned(&mut self, keep: impl Fn(&Value) -> bool) -> Result<Vec<Value>> {
         let mut found = Vec::new();
         let mut after = String::new();
         loop {
@@ -2001,7 +2292,7 @@ impl Session {
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .filter(|row| row["phase"] == "planned" && row["operation"] == operation)
+                    .filter(|row| row["phase"] == "planned" && keep(row))
                     .cloned(),
             );
             after = page["next"].as_str().unwrap_or_default().to_owned();
@@ -2030,6 +2321,11 @@ impl Session {
                 | "resume_cook"
                 | "line_check"
                 | "card_edit"
+                | "run_gates"
+                | "request_review"
+                | "get_review"
+                | "land"
+                | "verify_card"
         )
     }
     pub fn call(&mut self, name: &str, args: Value, cancelled: &AtomicBool) -> Result<Reply> {
@@ -2077,6 +2373,25 @@ impl Session {
             }
             "card_edit" => {
                 let request: CardEdit = tools::decode(args)?;
+                let operation = request.operation.clone();
+                self.route(name, serde_json::to_value(request)?, Some(&operation))
+            }
+            "run_gates" | "land" => {
+                let request: OnCandidate = tools::decode(args)?;
+                let operation = request.operation.clone();
+                self.route(name, serde_json::to_value(request)?, Some(&operation))
+            }
+            "request_review" => {
+                let request: RequestReview = tools::decode(args)?;
+                let operation = request.operation.clone();
+                self.route(name, serde_json::to_value(request)?, Some(&operation))
+            }
+            "get_review" => {
+                let request: GetReview = tools::decode(args)?;
+                self.route(name, serde_json::to_value(request)?, None)
+            }
+            "verify_card" => {
+                let request: VerifyCard = tools::decode(args)?;
                 let operation = request.operation.clone();
                 self.route(name, serde_json::to_value(request)?, Some(&operation))
             }
@@ -2321,12 +2636,16 @@ kitchen_status) if [ -f "$HOME/status.json" ]; then printf '{"status":"done","re
 read_board) printf '{"status":"done","result":{"tip":"t","cards":%s}}\n' "$(cat "$HOME/board.json" 2>/dev/null || echo '[]')" ;;
 line_check) printf '{"status":"done","result":{"stations":%s}}\n' "$(cat "$HOME/stations.json" 2>/dev/null || echo '[]')" ;;
 get_record) id=$(printf '%s' "$input" | sed -n 's/.*"record":"\([^"]*\)".*/\1/p')
-  [ -f "$HOME/record-$id.json" ] || refuse not-found "No record $id"
+  [ -f "$HOME/record-$id.json" ] || refuse unknown-record "$id is not a record of this kitchen"
   printf '{"status":"done","result":%s}\n' "$(cat "$HOME/record-$id.json")" ;;
-open_cook|park_cook|resume_cook) [ "$2" = resume_cook ] && [ -f "$HOME/not-stopped" ] && refuse not-stopped "The old cook is not proved stopped"
+open_cook|park_cook|resume_cook|run_gates|request_review|verify_card) [ "$2" = resume_cook ] && [ -f "$HOME/not-stopped" ] && refuse not-stopped "The old cook is not proved stopped"
+  [ "$2" = resume_cook ] && [ -f "$HOME/cook-limit" ] && refuse cook-limit "The kitchen runs 2 cooks, its limit"
+  [ "$2" = verify_card ] && [ -f "$HOME/verified.json" ] && { printf '{"status":"done","result":%s}\n' "$(cat "$HOME/verified.json")"; exit 0; }
   op=$(printf '%s' "$input" | sed -n 's/.*"operation":"\([^"]*\)".*/\1/p')
   printf '{"operation":"%s","id":"pilot.0123456789abcdef/chiperus/%s","status":"accepted","receipt":{}}\n' "$op" "$op" ;;
-card_edit) echo '{"status":"done","result":{"commit":"c"}}' ;;
+land) echo '{"status":"done","result":{"landed":"c","main_check":"m"}}' ;;
+card_edit) [ -f "$HOME/reserved" ] && refuse reserved "Card PIL-2 slice PIL-2 holds a path PIL-1 owns"
+  echo '{"status":"done","result":{"commit":"c"}}' ;;
 read_trail) case "$input" in
   *'"unfinished":true'*) rows=$(cat "$HOME/unfinished.json" 2>/dev/null || echo '[]') ;;
   *) rows=$(cat "$HOME/trail.json" 2>/dev/null || echo '[]') ;;
@@ -3186,7 +3505,8 @@ esac
             ) + &git(&root, &["rev-parse", "HEAD"])
         };
         let before = refs();
-        for name in ["push", "tag", "release", "land"] {
+        // From level 3 `land` is Chiperus's own model tool; pushing, tagging and releasing never are.
+        for name in ["push", "tag", "release"] {
             assert_eq!(f.refused(name, json!({}))["code"], "tool-not-granted");
         }
         for command in [
@@ -3330,7 +3650,7 @@ esac
         assert_eq!(first["notification"]["key"], "rec-1");
         let mut unknown = ask();
         unknown["key"] = json!("rec-404");
-        assert_eq!(f.refused("ask_chef", unknown)["code"], "not-found");
+        assert_eq!(f.refused("ask_chef", unknown)["code"], "unknown-record");
         let notices: Vec<_> = f
             .journal()
             .into_iter()
@@ -3595,15 +3915,27 @@ esac
         assert!(brief.contains("PIL-2 words") && brief.contains("## Slice PIL-2b: Second\n\ntwo"));
     }
 
-    // R-CHEF-7 and the line check's "No cook": a parked or released station with no live cook gets a fresh cook,
-    // once the kitchen is on, and again on a later check when that cook's launch fails.
+    // R-CHEF-7 and the line check's "No cook": a station with no live cook gets a fresh cook once the kitchen is on, and
+    // again on a later check when that cook's launch fails: a released one, or one the host parked itself. A park the
+    // model asked for holds, and a station on a card the board no longer lists is left alone. A pass reads the board
+    // once, and the trail only for a parked station on a listed card.
     #[test]
     fn a_parked_or_released_station_resumes_on_the_line_check_once_the_kitchen_is_on_and_again_after_a_failed_resume()
      {
-        let (_dir, home, mut session) = level2_kitchen(false, 2, &["src"], json!([]), json!([]));
+        let lane = |id: &str| json!({"id":id,"lane":"doing"});
+        let board = json!([lane("PIL-1"), lane("PIL-2"), lane("PIL-5")]);
+        let (_dir, home, mut session) = level2_kitchen(false, 2, &["src"], board, json!([]));
+        let planned = |op: &str, decision: &str| json!({"operation":op,"phase":"planned","card":"","decision":decision});
+        fs::write(
+            home.join("trail.json"),
+            json!([planned("park-1", KITCHEN_OFF_PARK), planned("park-5", "the model wants the slice held")]).to_string(),
+        )
+        .unwrap();
         fs::write(
             home.join("stations.json"),
-            json!([{"slice":"PIL-1","card":"PIL-1","state":"parked","allocation":"a-1"},
+            json!([{"slice":"PIL-5","card":"PIL-5","state":"parked","allocation":"a-5","park":format!("{KITCHEN}/chiperus/park-5")},
+                {"slice":"PIL-6","card":"PIL-6","state":"released","allocation":""},
+                {"slice":"PIL-1","card":"PIL-1","state":"parked","allocation":"a-1","park":format!("{KITCHEN}/chiperus/park-1")},
                 {"slice":"PIL-2","card":"PIL-2","state":"released","allocation":""},
                 {"slice":"PIL-3","card":"PIL-3","state":"dirty","allocation":"a-3"},
                 {"slice":"PIL-4","card":"PIL-4","state":"live","allocation":"a-4"}])
@@ -3639,6 +3971,65 @@ esac
         assert_eq!(resumed.len(), 3);
         assert_eq!(resumed[2]["slice"], "PIL-1");
         assert_ne!(resumed[2]["operation"], resumed[0]["operation"]);
+        fs::write(
+            home.join("stations.json"),
+            json!([{"slice":"PIL-6","card":"PIL-6","state":"parked","allocation":"a-6","park":format!("{KITCHEN}/chiperus/park-6")}])
+                .to_string(),
+        )
+        .unwrap();
+        let before = routes(&home).len();
+        session.line().unwrap();
+        let pass = &routes(&home)[before..];
+        assert_eq!(pass.iter().filter(|r| *r == "read_board").count(), 1);
+        assert!(!pass.iter().any(|r| r == "read_trail"), "{pass:?}");
+    }
+
+    // R-CHEF-7: the kitchen switched off parks each live cook once, opens and resumes nothing, and tells the chef
+    // once of each station that ends dirty or unresolved.
+    #[test]
+    fn the_kitchen_switched_off_parks_each_live_cook_once_and_tells_the_chef_of_a_dirty_or_unresolved_station()
+     {
+        let (_dir, home, mut session) = level2_kitchen(true, 2, &["src"], json!([]), json!([]));
+        fs::write(
+            home.join("stations.json"),
+            json!([{"slice":"PIL-1","card":"PIL-1","state":"live","allocation":"a-1"},
+                {"slice":"PIL-2","card":"PIL-2","state":"live","allocation":"a-2"},
+                {"slice":"PIL-3","card":"PIL-3","state":"parked","allocation":"a-3"}])
+            .to_string(),
+        )
+        .unwrap();
+        level2(&home, false, 2, &["src"]);
+        let off = event(1, &format!("{KITCHEN}/switch/s-1"), 1, "kitchen", KITCHEN, "off", "");
+        fs::write(home.join("events-e1.json"), json!([off]).to_string()).unwrap();
+        session.wake(true).unwrap();
+        let parks = sent(&home, "park_cook");
+        assert_eq!(
+            parks
+                .iter()
+                .map(|p| p["slice"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["PIL-1", "PIL-2"]
+        );
+        assert_eq!(changes(&home), ["park_cook", "park_cook"], "nothing opens or resumes");
+        let park = |n: usize| format!("{KITCHEN}/chiperus/{}", parks[n]["operation"].as_str().unwrap());
+        let ended = json!([
+            off,
+            event(2, &park(0), 2, "park", "PIL-1", "dirty", "r-1"),
+            event(3, &park(1), 2, "park", "PIL-2", "unresolved", "r-2")
+        ]);
+        fs::write(home.join("events-e1.json"), ended.to_string()).unwrap();
+        session.wake(true).unwrap();
+        replay(&mut session);
+        let told = notices(&session);
+        assert_eq!(
+            told.iter()
+                .map(|n| (n["kind"].as_str().unwrap(), n["text"].as_str().unwrap().contains("PIL-1")))
+                .collect::<Vec<_>>(),
+            [("blocked", true), ("blocked", false)]
+        );
+        assert!(told[1]["text"].as_str().unwrap().contains("PIL-2 is unresolved"));
+        let again = sent(&home, "park_cook");
+        assert_eq!(again[2..], parks[..], "the replay repeats the same park requests, so jstack parks each once");
     }
 
     #[test]
@@ -3713,6 +4104,136 @@ esac
         );
         assert_eq!(sent(&home, "park_cook")[1], sent(&home, "park_cook")[0]);
         assert_eq!(sent(&home, "resume_cook")[1], sent(&home, "resume_cook")[0]);
+    }
+
+    // Scope step 2: a path another slice holds leaves the card as it is. The request waits, named, with one notice,
+    // and the slice is not resumed without it. The host asks again once the stations change, and after a restart
+    // from the open request.
+    #[test]
+    fn a_scope_edit_refused_reserved_waits_tells_the_chef_once_and_settles_when_the_path_is_free_or_after_a_restart()
+     {
+        let scope = format!("{KITCHEN}/cook/a-1");
+        let park = derived(&[&scope, "3", "park", "PIL-1"]);
+        let events = json!([
+            event(1, &scope, 3, "scope", "PIL-1", "requested", "scope-1"),
+            event(
+                2,
+                &format!("{KITCHEN}/chiperus/{park}"),
+                4,
+                "park",
+                "PIL-1",
+                "parked",
+                ""
+            ),
+        ]);
+        let (dir, root, home) = kitchen();
+        let store = granted(&dir.0, &root, &home);
+        level2(&home, true, 2, &["src"]);
+        let mut c = card(
+            "PIL-1",
+            "doing",
+            "P1",
+            "2026-01-01",
+            whole("PIL-1", "taken"),
+            json!([]),
+        );
+        c["owned_paths"] = json!(["lib/a.rs"]);
+        fs::write(home.join("board.json"), json!([c]).to_string()).unwrap();
+        fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
+        fs::write(
+            home.join("record-scope-1.json"),
+            json!({"paths":["src/new.rs"],"why":"the parser lives there","card":"PIL-1","slice":"PIL-1"}).to_string(),
+        )
+        .unwrap();
+        let stations = |holder: bool| {
+            let mut all =
+                vec![json!({"slice":"PIL-1","card":"PIL-1","state":"parked","allocation":"a-1"})];
+            if holder {
+                all.push(json!({"slice":"PIL-2","card":"PIL-2","state":"live","allocation":"a-2"}));
+            }
+            Value::Array(all).to_string()
+        };
+        fs::write(home.join("stations.json"), stations(true)).unwrap();
+        fs::write(home.join("reserved"), "").unwrap();
+        let mut session = Session::open(open(root.clone(), &home, &store).unwrap(), &home).unwrap();
+        assert_eq!(changes(&home), ["park_cook", "card_edit"]);
+        let told = notices(&session);
+        assert_eq!(told.len(), 1);
+        assert_eq!(
+            (&told[0]["kind"], &told[0]["card"]),
+            (&json!("blocked"), &json!("PIL-1"))
+        );
+        assert!(told[0]["text"].as_str().unwrap().contains("src/new.rs"));
+        // Nothing changed: no second edit, no resume without the path, and no second notice.
+        session.line().unwrap();
+        assert_eq!(changes(&home), ["park_cook", "card_edit"]);
+        assert_eq!(notices(&session).len(), 1);
+        // A restart asks again from the open request: still held, it waits and tells the chef nothing new.
+        let planned: Vec<Value> = sent(&home, "trail_append")
+            .into_iter()
+            .filter(|r| r["phase"] == "planned" && r["decision"] == SCOPE_PARK)
+            .collect();
+        fs::write(
+            home.join("unfinished.json"),
+            Value::Array(planned).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            home.join("lookup.json"),
+            json!({"state":"accepted","id":"x","receipt":{"slice":"PIL-1"},"outcome":null,"fenced":false}).to_string(),
+        )
+        .unwrap();
+        drop(session);
+        let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
+        assert_eq!(changes(&home), ["park_cook", "card_edit", "card_edit"]);
+        // The path is free, but the slice's station ended dirty: the scope waits, with no edit and no resume.
+        fs::remove_file(home.join("reserved")).unwrap();
+        fs::write(
+            home.join("stations.json"),
+            json!([{"slice":"PIL-1","card":"PIL-1","state":"dirty","allocation":"a-1"}]).to_string(),
+        )
+        .unwrap();
+        session.line().unwrap();
+        assert_eq!(changes(&home), ["park_cook", "card_edit", "card_edit"]);
+        // The holder's station is gone and the slice's is parked: the edit, then the resume under the park's ID, which
+        // the kitchen at its limit refuses. The scope's row closes, and the station stays parked under its scope park.
+        fs::write(home.join("stations.json"), stations(false)).unwrap();
+        fs::write(home.join("cook-limit"), "").unwrap();
+        session.line().unwrap();
+        assert_eq!(
+            changes(&home),
+            [
+                "park_cook",
+                "card_edit",
+                "card_edit",
+                "card_edit",
+                "resume_cook"
+            ]
+        );
+        assert_eq!(
+            sent(&home, "resume_cook")[0]["operation"],
+            derived(&[&park, "resume"])
+        );
+        let edits = sent(&home, "card_edit");
+        assert_ne!(edits[2]["operation"], edits[0]["operation"]);
+        // A scope park is one of the host's own, so a later check with room resumes the station under a fresh ID.
+        fs::remove_file(home.join("cook-limit")).unwrap();
+        let planned: Vec<Value> = sent(&home, "trail_append")
+            .into_iter()
+            .filter(|r| r["phase"] == "planned")
+            .collect();
+        fs::write(home.join("trail.json"), Value::Array(planned).to_string()).unwrap();
+        fs::write(
+            home.join("stations.json"),
+            json!([{"slice":"PIL-1","card":"PIL-1","state":"parked","allocation":"a-1","park":format!("{KITCHEN}/chiperus/{park}")}])
+                .to_string(),
+        )
+        .unwrap();
+        session.line().unwrap();
+        let resumed = sent(&home, "resume_cook");
+        assert_eq!(resumed.len(), 2);
+        assert_eq!(resumed[1]["slice"], "PIL-1");
+        assert_ne!(resumed[1]["operation"], resumed[0]["operation"]);
     }
 
     #[test]
@@ -3907,5 +4428,53 @@ esac
             (&notices[0]["kind"], &notices[0]["key"]),
             (&json!("blocked"), &json!(derived(&[&park, "stuck"])))
         );
+    }
+
+    /// A reviewing cook's confirm closes its request_review row. A failed start, or a stop with no review record,
+    /// tells the chef once however often it is read; a stop with a verdict tells nothing.
+    #[test]
+    fn a_reviewer_that_ends_with_no_verdict_is_told_to_the_chef_once() {
+        let (dir, root, home) = kitchen();
+        let store = granted(&dir.0, &root, &home);
+        level2(&home, false, 2, &["src"]);
+        let mut status: Value = serde_json::from_str(&fs::read_to_string(home.join("status.json")).unwrap()).unwrap();
+        status["level"] = json!(3);
+        fs::write(home.join("status.json"), status.to_string()).unwrap();
+        fs::create_dir_all(home.join("record-launches")).unwrap();
+        fs::create_dir_all(home.join("record-reviews")).unwrap();
+        for a in ["a1", "a2", "a3"] {
+            let launch = json!({"allocation":a,"card":"PIL-1","role":"review","review":{"candidate":format!("c-{a}")}});
+            fs::write(home.join(format!("record-launches/{a}.json")), launch.to_string()).unwrap();
+        }
+        fs::write(home.join("record-reviews/a3.json"), r#"{"verdict":"passed"}"#).unwrap();
+        let row = json!({"request":"p-review-1","operation":"review-1","phase":"planned","card":"PIL-1","decision":"request a review","why":"w","evidence":"e","result":"","commit":"c"});
+        fs::write(home.join("unfinished.json"), json!([row]).to_string()).unwrap();
+        fs::write(home.join("lookup.json"), json!({"state":"accepted","id":format!("{KITCHEN}/chiperus/review-1"),"receipt":{},"outcome":null,"fenced":false}).to_string()).unwrap();
+        let stop = |a: &str| format!("{KITCHEN}/jstack/stop-{a}");
+        let events = json!([
+            event(1, &format!("{KITCHEN}/chiperus/review-1"), 6, "launch", "a1", "confirmed", "launches/a1"),
+            event(2, &stop("a2"), 1, "launch", "a2", "failed", "launches/a2"),
+            event(3, &stop("a1"), 1, "launch", "a1", "stopped", "launches/a1"),
+            event(4, &stop("a3"), 1, "launch", "a3", "stopped", "launches/a3"),
+            event(5, &stop("a2"), 9, "launch", "a2", "failed", "launches/a2"),
+        ]);
+        fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
+        let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
+        let closes = sent(&home, "trail_append");
+        assert_eq!(closes.len(), 1, "the confirm closes the request_review row: {closes:?}");
+        assert_eq!((&closes[0]["operation"], &closes[0]["result"]), (&json!("review-1"), &json!("launch: confirmed")));
+        assert!(session.open.is_empty());
+        replay(&mut session);
+        let notices = notices(&session);
+        let told: Vec<_> = notices.iter().map(|n| (n["key"].clone(), n["card"].clone())).collect();
+        assert_eq!(
+            told,
+            [
+                (json!(derived(&["launches", "a2", "failed"])), json!("PIL-1")),
+                (json!(derived(&["launches", "a1", "stopped"])), json!("PIL-1")),
+            ]
+        );
+        assert!(notices[0]["text"].as_str().unwrap().contains("c-a2 failed to start"), "{notices:?}");
+        assert!(notices[1]["text"].as_str().unwrap().contains("c-a1 stopped with no verdict"), "{notices:?}");
     }
 }

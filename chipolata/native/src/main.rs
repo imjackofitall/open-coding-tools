@@ -112,33 +112,42 @@ fn run(argv: Vec<String>) -> Result<i32> {
         }
         [role] if role == "--managed-cook" => {
             tty(true)?;
-            let managed = managed::Managed::load()?;
             let home = home_dir()?;
+            let (open, grant, access, workspace, card, task, model, scope, timeout) =
+                match managed::Managed::load()? {
+                    managed::Cook::Write(m) => {
+                        let fields = (m.workspace.clone(), m.card.clone(), m.task.clone());
+                        let (model, scope, timeout) = (m.model.clone(), m.scope.clone(), m.timeout);
+                        let open = work::Open::Managed(m);
+                        (open, tools::Grant::Managed, "Scoped", fields.0, fields.1, fields.2, model, scope, timeout)
+                    }
+                    managed::Cook::Review(r) => {
+                        let fields = (r.workspace.clone(), r.card.clone(), r.task.clone());
+                        let (model, timeout) = (r.model.clone(), r.timeout);
+                        let open = work::Open::Review(Box::new(r));
+                        (open, tools::Grant::Review, "Review", fields.0, fields.1, fields.2, model, Vec::new(), timeout)
+                    }
+                };
             let screen = ui::Config {
-                path: display_path(&managed.workspace, &home),
-                access: "Scoped".into(),
+                path: display_path(&workspace, &home),
+                access: access.into(),
                 saved_sign_in: provider::has_saved_subscription(&home),
-                card: Some(managed.card.clone()),
+                card: Some(card),
                 kitchen: None,
             };
-            let workspace = Some(managed.workspace.clone());
-            let task = Some(managed.task.clone());
-            let model = Some(managed.model.clone());
-            let scope = managed.scope.clone();
-            let timeout = Some(managed.timeout);
             return app::run(app::Start {
                 notice: None,
-                open: work::Open::Managed(managed),
+                open,
                 screen,
-                grant: tools::Grant::Managed,
-                workspace,
+                grant,
+                workspace: Some(workspace),
                 home,
                 libexec: local_libexec()?,
-                task,
-                model,
+                task: Some(task),
+                model: Some(model),
                 scope,
                 checks: BTreeMap::new(),
-                timeout,
+                timeout: Some(timeout),
             });
         }
         [role, values @ ..] if role == "--activate-install" => return activate_install(values),

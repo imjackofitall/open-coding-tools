@@ -1,6 +1,7 @@
 mod checkout;
 mod commit;
 mod station;
+pub(crate) mod review;
 pub(crate) mod evidence;
 pub(crate) mod process;
 
@@ -61,6 +62,19 @@ struct Request {
 struct Version {
     #[serde(rename = "Version")]
     version: u32,
+}
+
+/// A version 2 request's role: a writing cook's request has none.
+#[derive(Deserialize)]
+struct Role {
+    #[serde(rename = "Role", default)]
+    role: String,
+}
+
+/// What `--managed-cook` runs: a writing cook, or from level 3 a reviewing one.
+pub enum Cook {
+    Write(Managed),
+    Review(review::Review),
 }
 
 /// Version 2: a standalone station repository. The brief and check come here; the lease goes over the card channel.
@@ -256,7 +270,7 @@ pub struct Finished {
 }
 
 impl Managed {
-    pub fn load() -> Result<Self> {
+    pub fn load() -> Result<Cook> {
         if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !io::stdout().is_terminal() {
             return Err("Launch a managed cook through jstack in an Apple Silicon terminal".into());
         }
@@ -270,7 +284,10 @@ impl Managed {
             return Err("Managed launch request exceeds 1 MiB".into());
         }
         if serde_json::from_slice::<Version>(&input)?.version == 2 {
-            return Self::load_station(&input, request, ack);
+            if serde_json::from_slice::<Role>(&input)?.role == "review" {
+                return Ok(Cook::Review(review::Review::load(&input, request, ack)?));
+            }
+            return Ok(Cook::Write(Self::load_station(&input, request, ack)?));
         }
         let req: Request = serde_json::from_slice(&input)?;
         if req.version != 1
@@ -347,7 +364,7 @@ impl Managed {
         )?);
         let journal = evidence::Journal::open(&home, &workspace, &authority.assignment, &grant)?;
         let session_id = journal.id.clone();
-        Ok(Self {
+        Ok(Cook::Write(Self {
             workspace,
             scope,
             check,
@@ -371,7 +388,7 @@ impl Managed {
             journal,
             request,
             ack,
-        })
+        }))
     }
 
     /// Version 2: a standalone station repository whose `.git` is a directory, launched by jstack's level-2 launcher

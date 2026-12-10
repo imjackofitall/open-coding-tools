@@ -94,6 +94,11 @@ export type StageOptions = {
   team?: string;
   /** Writes the cook under home/.chipolata: its bin/chipolata and libexec. */
   installCook: (home: string) => void;
+  /** The level the fixture broker runs at, 2 unless a later level's test asks for its own. */
+  level?: number;
+  /** The kitchen's gate policy, jstack-checks.json, and its bundle folder's files (each executable), committed at the
+   *  check revision. */
+  gates?: { bundle: string; checks: string[][]; files: Record<string, string> };
 };
 
 export type Kitchen = ReturnType<typeof stageKitchen>;
@@ -125,6 +130,7 @@ exit 2
   fs.copyFileSync(process.execPath, path.join(home, ".chipolata/libexec/bun"));
   fs.chmodSync(path.join(home, ".chipolata/libexec/bun"), 0o700);
   o.installCook(home);
+  fs.writeFileSync(path.join(home, "fixture-level"), `${o.level ?? 2}\n`);
 
   // Nodeterm's pane opener, as jstack calls it: the command runs in a pseudo-terminal of its own, in the background.
   // A test asks the launcher to stop at a crash point by writing its name to home/crash-at.
@@ -154,12 +160,19 @@ echo "{\\"id\\":\\"pane-$id\\"}"
   git(code, "config", "user.email", "chef@example.test");
   git(code, "config", "commit.gpgSign", "false");
   writeOwnerPublic(code, publicOf(issuer)!);
-  fs.writeFileSync(path.join(code, "kitchen.config"), `[paths.shared]\ntrail = ".plans/trail"\n\n[team]\ncook_limit = ${o.cookLimit ?? 4}\npark_minutes = 1\ncook_model = "gpt-6.2-sol"\n${o.team ?? ""}`);
+  fs.writeFileSync(path.join(code, "kitchen.config"), `[paths.shared]\ntrail = ".plans/trail"\ntodos = ".scratch/todos"\n\n[team]\ncook_limit = ${o.cookLimit ?? 4}\npark_minutes = 1\ncook_model = "gpt-6.2-sol"\n${o.team ?? ""}`);
   const checks = typeof o.checks === "function" ? o.checks({ code, plans }) : o.checks;
   fs.writeFileSync(path.join(code, "jstack-card-checks.json"), JSON.stringify({ checks }, null, 2) + "\n");
   fs.mkdirSync(path.join(code, "docs/level2"), { recursive: true });
   fs.writeFileSync(path.join(code, "docs/level2/spec.md"), "# Greeting\n\n```requirements\n  - { id: R-L2-1, when: \"a cook greets\", then: \"the greeting says hello\" }\n```\n");
-  git(code, "add", "jstack-card-checks.json", "docs/level2/spec.md");
+  const gated: string[] = [];
+  if (o.gates) {
+    fs.writeFileSync(path.join(code, "jstack-checks.json"), JSON.stringify({ bundle: o.gates.bundle, checks: o.gates.checks, frozen: "none" }, null, 2) + "\n");
+    fs.mkdirSync(path.join(code, o.gates.bundle), { recursive: true });
+    for (const [name, text] of Object.entries(o.gates.files)) fs.writeFileSync(path.join(code, o.gates.bundle, name), text, { mode: 0o755 });
+    gated.push("jstack-checks.json", o.gates.bundle);
+  }
+  git(code, "add", "jstack-card-checks.json", "docs/level2/spec.md", ...gated);
   git(code, "commit", "-qm", "the card check list and the greeting spec");
   const checkRevision = git(code, "rev-parse", "HEAD");
   fs.mkdirSync(plans);
@@ -237,5 +250,5 @@ echo "{\\"id\\":\\"pane-$id\\"}"
   };
   const records = path.join(code, ".git/jstack");
   const events = (): Event[] => jsonLines(path.join(records, "events/log.jsonl"));
-  return { S, home, bin, launcher, keychain, code, plans, issuer, checkRevision, kitchenId, records, panes, chiperusEnv, chef, must, route, routeLater, events };
+  return { S, home, bin, launcher, keychain, code, plans, issuer, checkRevision, kitchenId, chiperusKey: named, records, panes, chiperusEnv, chef, must, route, routeLater, events };
 }

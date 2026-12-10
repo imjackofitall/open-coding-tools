@@ -506,7 +506,7 @@ Each kitchen's `kitchen.config` holds the settings that jstack, Chiperus, Chipwa
 | File | Holds |
 |---|---|
 | `jstack-checks.json` | The gate policy, in today's format. Its `checks` are the gates and the [check on main](#the-check-on-main), and its `bundle` folder holds their trusted inputs. jstack reads both at the grant's check revision, never at the commit under test. |
-| `jstack-card-checks.json` | The [card check list](../chiperus/api-contract.md#the-check-list). Each entry has an `id` and exactly one of `run`, a non-empty list of arguments, or `look`. `proves` needs `report`, a path inside the worktree. `inputs`, optional, lists the paths the check reads. `open_cook` takes only an entry with `run`. |
+| `jstack-card-checks.json` | The [card check list](../chiperus/api-contract.md#the-check-list). Each entry has an `id` and exactly one of `run`, a non-empty list of arguments, or `look`. `proves` needs `report`, a path the check writes under its own temporary folder, `$TMPDIR`. `inputs`, optional, lists the paths the check reads. `open_cook` takes only an entry with `run`. |
 | `kitchen/jstack.lock` | jstack's version and the hash of each file `sync` copied in |
 
 ## What ==exists== today

@@ -94,7 +94,13 @@ func chefSlotWrite(ctx context.Context, c chefCall, route string, input []byte, 
 		return chefRefused(c.op, key, chefRefusal{"conflict", "Operation " + c.op + " already ran with other input", "Use a new operation ID for a different request."}), nil
 	case opRecover:
 		// Stopped before its receipt: what its effects show it did answers it, and with no effect nothing happened.
-		reply, err := slotRecovered(ctx, c, route, key, rec)
+		var reply json.RawMessage
+		var after func()
+		if route == "land" {
+			reply, after, err = landRecovered(ctx, c, key, rec)
+		} else {
+			reply, err = slotRecovered(ctx, c, route, key, rec)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -103,7 +109,13 @@ func chefSlotWrite(ctx context.Context, c chefCall, route string, input []byte, 
 			rec.Outcome = reply
 		}
 		rec.Receipt, rec.Claim = reply, nil
-		return reply, opReplace(dir, *rec)
+		if err := opReplace(dir, *rec); err != nil {
+			return nil, err
+		}
+		if after != nil {
+			after()
+		}
+		return reply, nil
 	}
 	if err := chefGranted(ctx, c, c.actor); err != nil {
 		return nil, err
@@ -248,7 +260,7 @@ func chefOpenCook(ctx context.Context, c chefCall, input []byte) (json.RawMessag
 		return nil, chefRefusal{"bad-request", "open_cook names its operation as the envelope does, a card, a slice, a holder name and a brief", "Send the card and slice as read_board gives them."}
 	}
 	return chefSlotWrite(ctx, c, "open_cook", input, func(rec *opRecord) (json.RawMessage, func(), error) {
-		l, err := launchAdmit(ctx, c, rec.ID, req, "")
+		l, err := launchAdmit(ctx, c, rec.ID, req, "", "")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -258,9 +270,10 @@ func chefOpenCook(ctx context.Context, c chefCall, input []byte) (json.RawMessag
 }
 
 // Step 1, under the cook slots lock: the signer, grant and binding (checked by the caller), the switch, the limit, the
-// card's admission at the version named, the check, and the slice's reservation. It writes the reservation and the
-// launch record, and appends launch started. resumeOf names the allocation a resume carries on from.
-func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, resumeOf string) (launchRecord, error) {
+// card's admission at the version named, the check, and the slice's reservation. It writes the launch record, with
+// launch started, then the reservation. resumeOf names the allocation a resume carries on from, and merge the main
+// commit a resume with merge-main merges, its new base.
+func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, resumeOf, merge string) (launchRecord, error) {
 	report, err := chefReadReport(ctx, c)
 	if err != nil {
 		return launchRecord{}, err
@@ -363,6 +376,15 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 		st, _, _ := stationRead(c.code, key)
 		l.Base = st.Base
 	}
+	if merge != "" {
+		l.Merge = merge
+	}
+	// The launch record first: a kill after it leaves a launch that the patience undoes, releasing its reservation,
+	// never a reservation that no launch holds.
+	if err := launchMove(c.code, &l, "admitted", 1, event{Kind: "launch", Subject: l.Allocation, Outcome: "started", Record: "launches/" + l.Allocation}); err != nil {
+		return launchRecord{}, err
+	}
+	crashPoint("launch-recorded")
 	res.Slices[key] = reservation{req.Card, card.OwnedPaths, l.Allocation}
 	if err := recordCommit(c.code, op, 0, reservationsFile(c.code), res); err != nil {
 		return launchRecord{}, err
@@ -373,7 +395,7 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 			return launchRecord{}, err
 		}
 	}
-	return l, launchMove(c.code, &l, "admitted", 1, event{Kind: "launch", Subject: l.Allocation, Outcome: "started", Record: "launches/" + l.Allocation})
+	return l, nil
 }
 
 func sliceIDs(card boardCard) []string {
@@ -446,6 +468,9 @@ func launchPrepare(ctx context.Context, host initHost, code initCheckout, b *bin
 	fail := func(why string) { launchUndo(ctx, code, &l, why) }
 	made, err := stationMake(ctx, code, l, b.Binding.IntegrationRef)
 	l.Made = made
+	if err == nil && l.Merge != "" {
+		err = stationMerge(ctx, code, &l, b.Binding.IntegrationRef)
+	}
 	if err != nil {
 		fail("the station could not be prepared: " + err.Error())
 		return
@@ -474,13 +499,21 @@ func launchPrepare(ctx context.Context, host initHost, code initCheckout, b *bin
 	}
 	// The host killed here leaves a prepared launch whose pane never opened, which the line check undoes.
 	crashPoint("prepare-prepared")
+	if err := launchPane(ctx, host, code, l); err != nil {
+		fail(err.Error())
+	}
+}
+
+// The cook's pane, opened by the pane host with the launcher as its command, in the station.
+func launchPane(ctx context.Context, host initHost, code initCheckout, l launchRecord) error {
 	shim := filepath.Join(host.Home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh")
 	command := shellQuote(host.Executable) + " __launch-cook " + shellQuote(code.Root) + " " + l.Allocation
 	cmd := exec.CommandContext(ctx, "/bin/sh", shim, "open-terminal", "--cmd="+command, "--cwd="+l.Station, "--request-id="+l.Allocation, "--run-now")
 	cmd.Env = []string{"HOME=" + host.Home, "PATH=/usr/bin:/bin", "LC_ALL=C"}
 	if out, err := cmd.CombinedOutput(); err != nil {
-		fail(fmt.Sprintf("the pane host could not open the cook's pane: %v %s", err, strings.TrimSpace(string(out))))
+		return fmt.Errorf("the pane host could not open the cook's pane: %v %s", err, strings.TrimSpace(string(out)))
 	}
+	return nil
 }
 
 // The station git, run in the station repository with a fixed environment.
@@ -577,8 +610,15 @@ func stationBoundary(ctx context.Context, station string) error {
 	if err != nil {
 		return err
 	}
+	return plansFree(commits, func(commit string) (string, error) {
+		return stationRun(ctx, station, "ls-tree", "-r", "-t", "--name-only", commit)
+	})
+}
+
+// R-PLANS-22: none of these commits holds a tree with a .plans/ path, each listed by lsTree.
+func plansFree(commits string, lsTree func(commit string) (string, error)) error {
 	for _, commit := range strings.Fields(commits) {
-		names, err := stationRun(ctx, station, "ls-tree", "-r", "-t", "--name-only", commit)
+		names, err := lsTree(commit)
 		if err != nil {
 			return err
 		}
@@ -588,6 +628,43 @@ func stationBoundary(ctx context.Context, station string) error {
 			}
 		}
 	}
+	return nil
+}
+
+// A resume with merge-main: main's commit, fetched alone at depth one, merged into the clean slice branch with the
+// station's old base as the merge base, before the cook starts. That commit is the launch's new base. Main moved
+// again, or a conflict, undoes the launch.
+func stationMerge(ctx context.Context, code initCheckout, l *launchRecord, integration string) error {
+	key := sliceKey(l.Card, l.Slice)
+	if status, err := stationRun(ctx, l.Station, "status", "--porcelain"); err != nil || status != "" {
+		return fmt.Errorf("the station has changes not committed: %v %s", err, status)
+	}
+	if _, err := stationRun(ctx, l.Station, "fetch", "-q", "--no-tags", "--no-recurse-submodules", "--depth=1", "file://"+code.Common, integration); err != nil {
+		return err
+	}
+	fetched, err := stationRun(ctx, l.Station, "rev-parse", "FETCH_HEAD")
+	os.Remove(filepath.Join(l.Station, ".git", "FETCH_HEAD"))
+	if err != nil || fetched != l.Merge {
+		return fmt.Errorf("main moved from %s while the station merged it", l.Merge)
+	}
+	head, err := stationRun(ctx, l.Station, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	tree, err := stationRun(ctx, l.Station, "merge-tree", "--write-tree", "--merge-base="+l.Base, head, l.Merge)
+	if err != nil {
+		return fmt.Errorf("main does not merge cleanly into slice/%s: %v %s", key, err, tree)
+	}
+	merged, err := stationRun(ctx, l.Station, "-c", "user.name=jstack", "-c", "user.email=jstack@jstack.invalid", "commit-tree", strings.Fields(tree)[0], "-p", head, "-p", l.Merge, "-m", "Merge main into slice/"+key)
+	if err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"update-ref", "refs/heads/slice/" + key, merged, head}, {"reset", "-q", "--hard", merged}} {
+		if _, err := stationRun(ctx, l.Station, args...); err != nil {
+			return err
+		}
+	}
+	l.Base = l.Merge
 	return nil
 }
 
@@ -696,9 +773,14 @@ func stationGate(station, allocation string, owns []string) error {
 }
 
 // Runs the compensations of a launch that failed before it was spawned, in reverse, each only while its precondition
-// holds, then records it undone with a final launch failed.
+// holds, and records each on the launch record as it is made, so a host killed between two still shows the first.
+// Then it records the launch undone with a final launch failed.
 func launchUndo(ctx context.Context, code initCheckout, l *launchRecord, why string) {
 	key := sliceKey(l.Card, l.Slice)
+	compensated := func(what string) {
+		l.Compensations = append(l.Compensations, what)
+		recordCommit(code, l.Operation, 0, launchFile(code, l.Allocation), l)
+	}
 	if st, found, _ := stationRead(code, key); found && st.Allocation == l.Allocation {
 		// A fresh launch is admitted only where no station exists, so its station is its own to remove, even when the
 		// host died before recording that it made it.
@@ -712,16 +794,23 @@ func launchUndo(ctx context.Context, code initCheckout, l *launchRecord, why str
 		if clean || (made && !stationExists(l.Station)) {
 			os.RemoveAll(l.Station)
 			chefWriteFile(stationFile(code, key), nil)
+			compensated("station removed")
 		} else {
 			st.Holder, st.Allocation, st.State = "", "", "released"
 			recordCommit(code, l.Operation, 0, stationFile(code, key), st)
+			compensated("station released")
 		}
+		crashPoint("undo-compensated")
 	}
 	if l.ResumeOf == "" {
 		if res, err := reservationsRead(code); err == nil && res.Slices[key].Allocation == l.Allocation {
 			delete(res.Slices, key)
 			recordCommit(code, l.Operation, 0, reservationsFile(code), res)
+			compensated("reservation returned")
 		}
+	}
+	if l.Role == "review" {
+		os.RemoveAll(l.Station)
 	}
 	l.Reason = why
 	launchMove(code, l, "undone", 9, event{Kind: "launch", Subject: l.Allocation, Outcome: "failed", Record: "launches/" + l.Allocation, Final: true})
@@ -739,13 +828,18 @@ func bootSession() string {
 	return s
 }
 
-// A process's start time, which tells a reused process ID apart.
+// A process's start time, which tells a reused process ID apart. The locale and time zone are fixed, so a start read
+// under one environment matches the same start read under another.
 func procStart(pid int) string {
-	out, _ := exec.Command("/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid)).Output()
+	cmd := exec.Command("/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
+	cmd.Env = []string{"LC_ALL=C", "TZ=UTC"}
+	out, _ := cmd.Output()
 	return strings.TrimSpace(string(out))
 }
 
-// Whether a launch's group is proved gone: another boot, or no live process in it.
+// Whether a launch's group is proved gone: another boot, no live process in it, or its ID now held by a process that
+// started at another time than the watcher. A live group's ID is never given to a new process, so that reuse proves
+// every member of the watcher's group gone. A watcher start never read proves nothing.
 func groupGone(id *launchIdentity) bool {
 	if id == nil || id.PGID <= 1 {
 		return true
@@ -753,7 +847,11 @@ func groupGone(id *launchIdentity) bool {
 	if id.Boot != bootSession() {
 		return true
 	}
-	return errors.Is(syscall.Kill(-id.PGID, 0), syscall.ESRCH)
+	if errors.Is(syscall.Kill(-id.PGID, 0), syscall.ESRCH) {
+		return true
+	}
+	start := procStart(id.PGID)
+	return id.WatcherStart != "" && start != "" && start != id.WatcherStart
 }
 
 // Whether the launcher that carries a launch still runs.
@@ -797,7 +895,9 @@ func cookSettle(ctx context.Context, host initHost, code initCheckout) error {
 			}
 		}
 		if groupGone(l.Identity) {
-			launchStopped(ctx, host, code, l)
+			if err := launchStopped(ctx, host, code, l); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -818,8 +918,12 @@ func launchCardCommitted(ctx context.Context, code initCheckout, l launchRecord)
 }
 
 // Records a launch whose group is proved gone as stopped, with launch stopped once it was confirmed and launch failed
-// otherwise, then reconciles its station and gives back the slot. The stop is jstack's own operation.
-func launchStopped(ctx context.Context, host initHost, code initCheckout, l *launchRecord) {
+// otherwise, then reconciles its station and gives back the slot. Its card writes killed past their commit finish
+// first, so their events come before the stop. The stop is jstack's own operation.
+func launchStopped(ctx context.Context, host initHost, code initCheckout, l *launchRecord) error {
+	if err := cardWritesFinish(ctx, code, *l); err != nil {
+		return err
+	}
 	outcome := "failed"
 	if slices.ContainsFunc(l.History, func(s launchStep) bool { return s.State == "confirmed" }) {
 		outcome = "stopped"
@@ -827,9 +931,28 @@ func launchStopped(ctx context.Context, host initHost, code initCheckout, l *lau
 	stop := operationKey(l.Kitchen, "jstack", "stop-"+l.Allocation)
 	l.State = "stopped"
 	l.History = append(l.History, launchStep{"stopped", nowText()})
-	recordCommit(code, stop, 1, launchFile(code, l.Allocation), l, event{Kind: "launch", Subject: l.Allocation, Outcome: outcome, Record: "launches/" + l.Allocation, Final: true})
+	events := []event{{Kind: "launch", Subject: l.Allocation, Outcome: outcome, Record: "launches/" + l.Allocation, Final: true}}
+	if l.Review != nil {
+		// The reviewer identity dies with its allocation: no decision signed with it counts after this. Its verdict is
+		// announced only now, so nothing lands on a review whose reviewer still holds a station.
+		l.Review.Retired = nowText()
+		var v struct {
+			Verdict string `json:"verdict"`
+		}
+		if data, err := os.ReadFile(filepath.Join(cookRecords(code), "reviews", l.Allocation+".json")); err == nil && json.Unmarshal(data, &v) == nil {
+			events = append(events, event{Kind: "verdict", Subject: l.Review.Candidate, Outcome: v.Verdict, Record: "reviews/" + l.Allocation, Final: true})
+		}
+	}
+	if err := recordCommit(code, stop, 1, launchFile(code, l.Allocation), l, events...); err != nil {
+		return err
+	}
 	if outcome == "failed" {
 		launchOutcome(code, *l, "failed")
 	}
+	if l.Role == "review" {
+		os.RemoveAll(l.Station)
+		return nil
+	}
 	stationReconcile(ctx, host, code, *l, stop)
+	return nil
 }

@@ -18,7 +18,8 @@ import (
 	"time"
 )
 
-const jstackLevel = 2
+// The level this broker provides. A fixture kitchen raises it for a later level's test, as its home's fixture-level says.
+var jstackLevel = 2
 
 func cookRecords(code initCheckout) string { return filepath.Join(code.Common, "jstack") }
 
@@ -191,6 +192,8 @@ type launchRecord struct {
 	Baseline   *launchBaseline `json:"baseline"`
 	Reason     string          `json:"reason"`
 	ResumeOf   string          `json:"resume_of"`
+	// A resume with merge-main: the main commit its station merges before the cook starts, which is its new base.
+	Merge string `json:"merge,omitempty"`
 	// A resume's take names the allocation the board held the slice under at Version, which a failed resume between
 	// them never changed: the slice's allocation on a sliced card, else the launch it resumes.
 	Was   string      `json:"was"`
@@ -199,6 +202,24 @@ type launchRecord struct {
 	Made  bool        `json:"made_station"`
 	// The allocation's spend limit in US dollars, from [team] cook_spend_usd when the kitchen sets one.
 	SpendLimit *float64 `json:"spend_limit_usd"`
+	// Each compensation an undo made, in order: what a launch killed before its card commit gave back.
+	Compensations []string `json:"compensations"`
+	// A reviewing cook's launch: role review, with its candidate and the reviewer identity's public half.
+	Role   string        `json:"role,omitempty"`
+	Review *launchReview `json:"review,omitempty"`
+}
+
+// What a reviewing allocation reviews, and the reviewer identity its launcher made for it. The private half goes only
+// to the cook, on its standard input, and is retired when the allocation is proved stopped.
+type launchReview struct {
+	Candidate     string   `json:"candidate"`
+	Base          string   `json:"base"`
+	Receipt       string   `json:"receipt"`
+	CheckRevision string   `json:"check_revision"`
+	Slice         string   `json:"slice"`
+	Lineage       []string `json:"lineage"`
+	PublicKey     string   `json:"public_key"`
+	Retired       string   `json:"retired,omitempty"`
 }
 
 func launchFile(code initCheckout, allocation string) string {

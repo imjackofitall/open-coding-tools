@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,12 @@ func TestMain(m *testing.M) {
 	if text, err := os.ReadFile(filepath.Join(host.Home, "fixture-patience")); err == nil {
 		if d, err := time.ParseDuration(strings.TrimSpace(string(text))); err == nil {
 			launchPatience = d
+		}
+	}
+	// A later level's test raises the broker's level by writing it to its home.
+	if text, err := os.ReadFile(filepath.Join(host.Home, "fixture-level")); err == nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(string(text))); err == nil {
+			jstackLevel = n
 		}
 	}
 	// The login account is the one whose installation holds this executable, so initInstalled finds it here. No

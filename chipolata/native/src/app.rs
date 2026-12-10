@@ -191,7 +191,7 @@ pub fn run(start: Start) -> Result<i32> {
         }
         if flags & (poll::INTERRUPT | poll::TERMINATE) != 0 {
             app.cancel()?;
-            if app.grant == Grant::Managed {
+            if app.cook() {
                 app.failure_code(
                     "turn-cancelled",
                     "Cook cancelled",
@@ -232,7 +232,7 @@ pub fn run(start: Start) -> Result<i32> {
             for output in app.worker.drain() {
                 match output.and_then(|output| app.output(output)) {
                     Ok(()) => (),
-                    Err(e) if app.phase == Phase::Opening && app.grant != Grant::Managed => {
+                    Err(e) if app.phase == Phase::Opening && !app.cook() => {
                         return Err(e);
                     }
                     Err(e) => app.failure(&e.to_string(), "Review the refusal before continuing."),
@@ -286,7 +286,7 @@ pub fn run(start: Start) -> Result<i32> {
     } else {
         app.screen.close()?;
     }
-    Ok(if app.grant == Grant::Managed && app.refused {
+    Ok(if app.cook() && app.refused {
         3
     } else {
         0
@@ -330,6 +330,10 @@ pub fn idle(view: crate::ui::FinalView) -> Result<i32> {
 }
 
 impl App {
+    /// A cook jstack launched, writing or reviewing: no person at its prompt, and admitted before its turn.
+    fn cook(&self) -> bool {
+        matches!(self.grant, Grant::Managed | Grant::Review)
+    }
     fn activity(&mut self, phase: Phase, activity: Activity) {
         self.phase = phase;
         self.screen.state.activity = activity;
@@ -369,7 +373,7 @@ impl App {
             }
             .into();
         }
-        if self.grant == Grant::Managed {
+        if self.cook() {
             if self.phase == Phase::Stopping {
                 self.closing = true;
                 return;
@@ -688,7 +692,7 @@ impl App {
                     }
                 }
                 if let Some(task) = self.initial.take() {
-                    if self.grant != Grant::Managed {
+                    if !self.cook() {
                         self.append(Message::Prompt, &format!("{task}\n"));
                     }
                     self.begin(task)?;
@@ -907,7 +911,7 @@ impl App {
             Event::SignedIn => {
                 self.screen.state.sign_in = "signed in".into();
                 self.screen.state.notice = None;
-                if self.grant == Grant::Managed {
+                if self.cook() {
                     self.phase = Phase::Admitting;
                     self.current()?.admit_cook()?;
                 } else if self.task.is_some() {
@@ -1031,7 +1035,7 @@ impl App {
             return Err(format!("{open} checklist items are still open. Review the remaining work.").into());
         }
         let task = self.task.take().ok_or("No active task")?;
-        if self.grant != Grant::Managed {
+        if !self.cook() {
             let record =
                 json!({"prompt":task.prompt,"steering":task.steering,"reply":task.response})
                     .to_string();
@@ -1067,6 +1071,7 @@ impl App {
                     },
                 Grant::Proposal => "Proposal scope",
                 Grant::Managed => "Scoped",
+                Grant::Review => "Review station",
                 Grant::Chef => "Executive chef",
             }
         );

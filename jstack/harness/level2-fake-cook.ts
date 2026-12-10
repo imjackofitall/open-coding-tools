@@ -7,8 +7,11 @@
 //   {"leaseLoop": true}                 check the lease every 200 ms until a park or a lost lease
 //   {"write": PATH, "text": T}          write a file in the station
 //   {"send": {...}}                     send one card channel request
+//   {"close": {...}}                    send one card channel request, then close the channel without reading
 //   {"wait": FILE}                      wait until FILE exists under home
 //   {"finalise": true}                  ask to finalise; on yes commit everything, write the journal, hand in
+//   {"finalise": "hold"}                the same, holding the hand-in until home/release-completion exists
+//   {"finalise": "later"}               the same, leaving the hand-in to a later {"complete": true}
 //   {"exit": N}                         exit with N
 //   {"journal": [RECORD, ...]}          start its journal with the ready record and these records
 // Every request and answer goes to home/cook-log/<allocation>.jsonl, the cook's start to home/cook-started, and its
@@ -32,7 +35,7 @@ fs.writeFileSync(home + "/cook-env/" + req.AllocationID + ".json", JSON.stringif
 const plan = JSON.parse(fs.readFileSync(home + "/cook-plans/" + req.Card + ".json", "utf8"));
 fs.mkdirSync(home + "/cook-log", { recursive: true });
 const log = (m) => fs.appendFileSync(home + "/cook-log/" + req.AllocationID + ".jsonl", JSON.stringify(m) + "\\n");
-let n = 0, pending = "";
+let n = 0, pending = "", held = null;
 const readLine = () => {
   for (;;) {
     const at = pending.indexOf("\\n");
@@ -69,6 +72,13 @@ for (const step of plan) {
   if (step.leaseLoop) for (;;) { lease(); spawnSync("/bin/sleep", ["0.2"]); }
   if (step.write) { fs.mkdirSync(require("node:path").dirname(req.Station + "/" + step.write), { recursive: true }); fs.writeFileSync(req.Station + "/" + step.write, step.text); }
   if (step.send) ask(step.send);
+  if (step.close) {
+    const m = { request: "r" + ++n, ...step.close };
+    fs.writeSync(5, JSON.stringify(m) + "\\n");
+    fs.closeSync(5);
+    fs.closeSync(6);
+    log({ sent: m, closed: true });
+  }
   if (step.wait) while (!fs.existsSync(home + "/" + step.wait)) spawnSync("/bin/sleep", ["0.1"]);
   if (step.journal) {
     const dir = home + "/.chipolata-sessions";
@@ -104,9 +114,12 @@ for (const step of plan) {
     ].map((r, i) => JSON.stringify({ version: 1, seq: i + 1, sessionId: session, ...r }) + "\\n").join("");
     fs.writeFileSync(dir + "/" + session + ".jsonl", records, { mode: 0o600 });
     if (step.finalise === "hold") while (!fs.existsSync(home + "/release-completion")) spawnSync("/bin/sleep", ["0.1"]);
-    fs.writeSync(3, JSON.stringify({ sessionId: session, commit }));
+    held = { sessionId: session, commit };
+  }
+  if (step.complete || (step.finalise && step.finalise !== "later")) {
+    fs.writeSync(3, JSON.stringify(held));
     fs.closeSync(3);
-    log({ completion: commit });
+    log({ completion: held.commit });
   }
 }
 `;

@@ -29,8 +29,9 @@ import (
 )
 
 // The watcher: it waits at its latch, a pipe from the launcher, and exits with nothing started when the launcher dies
-// first. Past the latch it holds the pipe until the launcher closes it or dies, then ends the whole group.
-const watcherScript = `IFS= read -r latch || exit 0; while IFS= read -r line; do :; done; kill -KILL 0`
+// first. Past the latch it holds the pipe until the launcher closes it or dies, then ends the whole group. The
+// launcher writes started once the cook is in the group; the crash test kills the watcher there by its own SIGKILL.
+const watcherScript = `IFS= read -r latch || exit 0; while IFS= read -r line; do [ "$line" != started ] || [ "$JSTACK_CRASH_AT" != watcher-started ] || kill -KILL $$; done; kill -KILL 0`
 
 // The baseline check's time limit.
 const baselineLimit = 2 * time.Minute
@@ -136,7 +137,7 @@ func runLaunchCook(host initHost, root, allocation string) int {
 			return err
 		}
 		watcher = exec.Command("/bin/sh", "-c", watcherScript)
-		watcher.Stdin, watcher.Env = latchR, []string{"PATH=/usr/bin:/bin"}
+		watcher.Stdin, watcher.Env = latchR, []string{"PATH=/usr/bin:/bin", "JSTACK_CRASH_AT=" + os.Getenv("JSTACK_CRASH_AT")}
 		watcher.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		if err := watcher.Start(); err != nil {
 			launchUndo(r.ctx, code, l, "the watcher could not start: "+err.Error())
@@ -151,12 +152,18 @@ func runLaunchCook(host initHost, root, allocation string) int {
 		say("%v", err)
 		return 3
 	}
-	go watcher.Wait()
+	// No cook runs without its watcher: once the watcher is gone, by its own end or any other, the launcher ends the
+	// group itself, and a latch that cannot open starts no cook.
+	go func() {
+		watcher.Wait()
+		syscall.Kill(-r.pgid, syscall.SIGKILL)
+	}()
 	// The cook sets its terminal's modes, which only the terminal's foreground group may do.
 	terminalForeground(r.pgid)
 	crashPoint("launch-spawned")
 	if _, err := latchW.Write([]byte("open\n")); err != nil {
 		say("the latch could not open: %v", err)
+		return r.finish(latchW)
 	}
 
 	// Step 4, started: Chipolata in the group, with only descriptors 0 to 6. It builds on the station's head: the base,
@@ -168,6 +175,9 @@ func runLaunchCook(host initHost, root, allocation string) int {
 	if err != nil {
 		say("the station's head does not carry on from its base %s: %v", l.Base, err)
 		return r.finish(latchW)
+	}
+	if l.Role == "review" {
+		return r.review(host, l, latchW)
 	}
 	request, _ := json.Marshal(map[string]any{"Version": 2, "Station": l.Station, "Slice": sliceKey(l.Card, l.Slice), "Holder": l.Holder, "Card": l.Card,
 		"AllocationID": l.Allocation, "Brief": l.Brief, "Check": l.Check.Source, "Model": l.Model, "Base": head, "Git": r.git})
@@ -201,6 +211,8 @@ func runLaunchCook(host initHost, root, allocation string) int {
 	}); err != nil {
 		say("%v", err)
 	}
+	latchW.Write([]byte("started\n"))
+	crashPoint("launch-started")
 
 	var work sync.WaitGroup
 	work.Add(2)
@@ -280,7 +292,7 @@ func (r *launcher) finish(latch *os.File) int {
 	}
 	r.update(func(l *launchRecord) error {
 		if l.live() {
-			launchStopped(r.ctx, r.host, r.code, l)
+			return launchStopped(r.ctx, r.host, r.code, l)
 		}
 		return nil
 	})
@@ -488,7 +500,9 @@ func (r *launcher) lease(req cardRequest) map[string]any {
 
 // A claim, suggest or log: one card write on the allocation's own card, keyed by the allocation and the request ID,
 // so a repeat answers the first reply and another body under the same ID is refused as a conflict. A suggest that
-// names paths also appends a scope event, requested.
+// names paths also appends a scope event, requested. The plans commit is the write's commit point: a write killed
+// after it and before its receipt finishes from that commit on the repeat, or at the launch's stop, whatever happened
+// to the allocation since.
 func (r *launcher) cardWrite(req cardRequest) map[string]any {
 	answer := map[string]any{"request": req.Request, "verb": req.Verb}
 	refused := func(code, why string) map[string]any {
@@ -505,32 +519,52 @@ func (r *launcher) cardWrite(req cardRequest) map[string]any {
 		if err != nil {
 			return err
 		}
+		done := func(commit string) (err error) {
+			reply, err = cardWriteDone(r.code, *l, rec, req, commit)
+			return err
+		}
+		b, bindingErr := bindingRead(r.code)
 		if rec != nil {
 			if rec.Digest != digest {
 				reply = refused("conflict", "request "+req.Request+" already ran with another body")
-			} else if rec.Receipt != nil {
-				json.Unmarshal(rec.Receipt, &reply)
-			}
-			if reply != nil {
 				return nil
 			}
+			if rec.Receipt != nil {
+				return json.Unmarshal(rec.Receipt, &reply)
+			}
+			if bindingErr == nil && b != nil {
+				plans, err := initIdentity(b.Binding.PlansRoot)
+				if err != nil {
+					return err
+				}
+				commit, err := plansFindCommit(r.ctx, plans, b.Binding.PlansBranch, key, 1)
+				if err != nil {
+					return err
+				}
+				if commit != "" {
+					return done(commit)
+				}
+			}
 		}
+		// Every request after the allocation ends is refused, and a revocation ends it.
 		if l.State != "confirmed" {
 			reply = refused("ended", "the allocation has ended")
 			return nil
 		}
-		// A revocation ends the allocation, so every later request on its channels is refused.
 		if err := r.granted(*l); err != nil {
 			rf, ok := err.(refusal)
 			if !ok {
 				return err
 			}
-			reply = refused(rf.Code, rf.Message)
+			reply = refused("ended", rf.Message)
 			return nil
 		}
 		if req.Card != "" && req.Card != l.Card {
 			reply = refused("wrong-card", "this allocation writes only "+l.Card+", not "+req.Card)
 			return nil
+		}
+		if bindingErr != nil || b == nil {
+			return errors.New("the binding is unreadable")
 		}
 		if rec == nil {
 			rec = &opRecord{ID: key, Caller: "alloc-" + l.Allocation, Destination: l.Kitchen, Route: "card " + req.Verb, Parent: l.Operation, Request: body, Digest: digest}
@@ -547,34 +581,82 @@ func (r *launcher) cardWrite(req cardRequest) map[string]any {
 		case "suggest":
 			action = map[string]any{"do": "suggest", "text": req.Text}
 		}
-		b, err := bindingRead(r.code)
-		if err != nil || b == nil {
-			return errors.New("the binding is unreadable")
-		}
 		commit, err := plansBrokerWrite(r.ctx, r.host, r.code, b, key, 1, "agent", l.Holder, l.Card, "", []any{action}, time.Now())
 		if rf, ok := err.(refusal); ok {
 			reply = refused(rf.Code, rf.Message)
+			return cardReceipt(r.code, rec, reply)
 		} else if err != nil {
 			return err
-		} else {
-			reply = map[string]any{"request": req.Request, "verb": req.Verb, "status": "done", "commit": commit}
-			if req.Verb == "suggest" && len(req.Paths) > 0 {
-				id := "scope/" + l.Allocation + "-" + req.Request
-				scope := map[string]any{"paths": req.Paths, "why": cmpOr(req.Why, req.Text), "card": l.Card, "slice": sliceKey(l.Card, l.Slice), "allocation": l.Allocation}
-				if err := recordCommit(r.code, key, 2, filepath.Join(cookRecords(r.code), id+".json"), scope,
-					event{Kind: "scope", Subject: sliceKey(l.Card, l.Slice), Outcome: "requested", Record: id, Final: true}); err != nil {
-					return err
-				}
-			}
 		}
-		rec.Receipt, _ = json.Marshal(reply)
-		rec.Outcome = rec.Receipt
-		return opReplace(dir, *rec)
+		crashPoint("card-write-committed")
+		return done(commit)
 	})
 	if err != nil {
 		return refused("could-not-run", err.Error())
 	}
 	return reply
+}
+
+// Finishes a card write from its plans commit: a suggest that names paths records its scope request, then the receipt
+// answers every repeat.
+func cardWriteDone(code initCheckout, l launchRecord, rec *opRecord, req cardRequest, commit string) (map[string]any, error) {
+	reply := map[string]any{"request": req.Request, "verb": req.Verb, "status": "done", "commit": commit}
+	if req.Verb == "suggest" && len(req.Paths) > 0 {
+		id := "scope/" + l.Allocation + "-" + req.Request
+		scope := map[string]any{"paths": req.Paths, "why": cmpOr(req.Why, req.Text), "card": l.Card, "slice": sliceKey(l.Card, l.Slice), "allocation": l.Allocation}
+		if err := recordCommit(code, rec.ID, 2, filepath.Join(cookRecords(code), id+".json"), scope,
+			event{Kind: "scope", Subject: sliceKey(l.Card, l.Slice), Outcome: "requested", Record: id, Final: true}); err != nil {
+			return nil, err
+		}
+	}
+	return reply, cardReceipt(code, rec, reply)
+}
+
+// Writes a card write's reply as its receipt and outcome.
+func cardReceipt(code initCheckout, rec *opRecord, reply map[string]any) error {
+	rec.Receipt, _ = json.Marshal(reply)
+	rec.Outcome = rec.Receipt
+	return opReplace(opKitchenDir(code), *rec)
+}
+
+// Finishes each of the allocation's card writes killed past its plans commit and before its receipt, so a stopped
+// launch leaves none half done, whether or not its cook ever repeats the request. One plans log finds them all.
+func cardWritesFinish(ctx context.Context, code initCheckout, l launchRecord) error {
+	b, err := bindingRead(code)
+	if err != nil || b == nil {
+		return err
+	}
+	plans, err := initIdentity(b.Binding.PlansRoot)
+	if err != nil {
+		return err
+	}
+	prefix := operationKey(l.Kitchen, "alloc-"+l.Allocation, "")
+	out, err := initLandingRefRead(ctx, plans, "log", "-F", "--grep", "Plans-Operation: "+prefix,
+		"--format=%H%x00%(trailers:key=Plans-Operation,valueonly,separator=%x2C)%x00%(trailers:key=Plans-Step,valueonly,separator=%x2C)%x1e", b.Binding.PlansBranch)
+	if err != nil {
+		return err
+	}
+	for _, entry := range strings.Split(out, "\x1e") {
+		parts := strings.Split(strings.TrimSpace(entry), "\x00")
+		if len(parts) != 3 || !strings.HasPrefix(strings.TrimSpace(parts[1]), prefix) || strings.TrimSpace(parts[2]) != "1" {
+			continue
+		}
+		rec, err := opRead(opKitchenDir(code), strings.TrimSpace(parts[1]))
+		if err != nil {
+			return err
+		}
+		if rec == nil || rec.Receipt != nil || !strings.HasPrefix(rec.Route, "card ") {
+			continue
+		}
+		var req cardRequest
+		if err := json.Unmarshal(rec.Request, &req); err != nil {
+			return err
+		}
+		if _, err := cardWriteDone(code, l, rec, req, parts[0]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // The hand-in pair: the cook's one finalise byte, decided under the cook slots lock and made durable before the
@@ -603,7 +685,7 @@ func (r *launcher) finalise(in, answer *os.File) {
 		// A no is its own finalise operation's end, as a seal is: the launch's operation ends at its stop.
 		if d.Answer != "yes" {
 			return recordCommit(r.code, operationKey(l.Kitchen, "alloc-"+l.Allocation, "finalise"), 0, finaliseFile(r.code, l.Allocation), d,
-				event{Kind: "hand-in", Subject: l.Allocation, Outcome: "refused", Record: "finalise/" + l.Allocation + ".json", Final: true})
+				event{Kind: "hand-in", Subject: sliceKey(l.Card, l.Slice), Outcome: "refused", Record: "finalise/" + l.Allocation + ".json", Final: true})
 		}
 		return recordCommit(r.code, l.Operation, 0, finaliseFile(r.code, l.Allocation), d)
 	})
@@ -619,6 +701,7 @@ func (r *launcher) finalise(in, answer *os.File) {
 	data, _ := io.ReadAll(io.LimitReader(in, 256<<10))
 	var completion initChipolataCompletion
 	json.Unmarshal(bytes.TrimSpace(data), &completion)
+	crashPoint("finalise-completed")
 	r.update(func(l *launchRecord) error {
 		return stationSeal(r.ctx, r.host, r.code, *l, d, completion.SessionID, completion.Commit)
 	})

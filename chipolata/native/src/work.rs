@@ -39,6 +39,8 @@ pub enum Open {
         id: String,
     },
     Managed(Managed),
+    /// A reviewing cook, from level 3: read-only at the candidate, with one signed verdict.
+    Review(Box<crate::managed::review::Review>),
     /// Chiperus: its session, opened and caught up before the pane.
     Chef(Box<chef::Session>),
 }
@@ -193,6 +195,7 @@ struct Workspace {
     checks: BTreeMap<String, String>,
     grant: Grant,
     managed: Option<Managed>,
+    reviewing: Option<Box<crate::managed::review::Review>>,
     chef: Option<chef::Session>,
     tools: TurnTools,
     verified: Option<String>,
@@ -207,6 +210,7 @@ impl Workspace {
             checks: BTreeMap::new(),
             grant: Grant::Read,
             managed: None,
+            reviewing: None,
             chef: None,
             tools: TurnTools::default(),
             verified: None,
@@ -247,6 +251,12 @@ impl Workspace {
                 state.workspace = Some(managed.workspace.clone());
                 state.managed = Some(managed);
                 state.grant = Grant::Managed;
+            }
+            Open::Review(review) => {
+                state.host = Some(Host::read_only(&review.workspace)?);
+                state.workspace = Some(review.workspace.clone());
+                state.reviewing = Some(review);
+                state.grant = Grant::Review;
             }
             Open::Chef(session) => {
                 state.host = Some(Host::read_only(session.root())?);
@@ -392,6 +402,9 @@ impl Workspace {
                     self.tools.abort_turn();
                     return Err("Turn cancelled".into());
                 }
+                if self.reviewing.is_some() {
+                    return Ok(Output::Stopped);
+                }
                 if let Some(chef) = &mut self.chef {
                     chef.finish(&text, meter)?;
                     return Ok(Output::Done);
@@ -494,6 +507,14 @@ impl Workspace {
         if let Some(chef) = &mut self.chef {
             if chef::Session::owns(name) {
                 return chef.call(name, arguments, cancelled);
+            }
+        }
+        if let Some(review) = &mut self.reviewing {
+            if name == "verdict" {
+                let args: crate::managed::review::VerdictArgs = tools::decode(arguments)?;
+                let answer = review.verdict(&args, cancelled)?;
+                let done = answer["status"] != "refused";
+                return Reply::value(answer, done);
             }
         }
         if let Some(managed) = &mut self.managed {

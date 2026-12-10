@@ -41,15 +41,21 @@ impl Channel {
         }
     }
 
-    /// jstack's answer, or None once jstack has closed the channel.
-    fn ask(
+    /// jstack's answer, or None once jstack has closed the channel. A request ID in `fields` is kept; otherwise the
+    /// channel numbers the request.
+    pub(super) fn ask(
         &mut self,
         verb: &str,
         mut fields: Value,
         cancelled: &AtomicBool,
     ) -> Result<Option<Value>> {
-        self.sent += 1;
-        let request = format!("r{}", self.sent);
+        let request = match fields["request"].as_str() {
+            Some(id) => id.to_owned(),
+            None => {
+                self.sent += 1;
+                format!("r{}", self.sent)
+            }
+        };
         fields["request"] = json!(request);
         fields["verb"] = json!(verb);
         let mut line = serde_json::to_vec(&fields)?;
@@ -282,6 +288,37 @@ pub(super) fn verify_head(
     };
     if head(&runner, git, station)? != expected {
         return Err("The station HEAD is not the approved commit".into());
+    }
+    Ok(())
+}
+
+/// A review station: HEAD is the candidate and its worktree, untracked files included, matches it.
+pub(super) fn candidate(
+    git: &Path,
+    station: &Path,
+    candidate: &str,
+    cancelled: &AtomicBool,
+) -> Result<()> {
+    let scratch = Temp::new(Path::new("/private/tmp"), "chipolata-station-")?;
+    let (mut vars, profile) = confined(git, station, &scratch.0, &[], &[])?;
+    // The station is read-only: status must not try to refresh its index.
+    vars.insert("GIT_OPTIONAL_LOCKS".into(), "0".into());
+    let runner = Runner {
+        sandbox: Some(&profile),
+        env: &vars,
+        cancelled,
+    };
+    if head(&runner, git, station)? != candidate {
+        return Err("The review station HEAD is not the candidate".into());
+    }
+    let status = runner.git(
+        station,
+        git,
+        &["status", "--porcelain", "--untracked-files=all"],
+        None,
+    )?;
+    if !status.is_empty() {
+        return Err("The review station's worktree is not clean".into());
     }
     Ok(())
 }

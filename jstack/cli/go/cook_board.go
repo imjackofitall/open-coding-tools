@@ -319,10 +319,10 @@ func chefReadBoard(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 		return nil, err
 	}
 	for _, lane := range req.Lanes {
-		if lane == "review" {
+		if lane == "review" && jstackLevel < 3 {
 			return nil, chefRefusal{"level", "The review lane arrives with jstack level 3", "Read ready and doing."}
 		}
-		if lane != "ready" && lane != "doing" {
+		if lane != "ready" && lane != "doing" && lane != "review" {
 			return nil, chefRefusal{"bad-request", lane + " is not a lane read_board reads", "Read ready and doing."}
 		}
 	}

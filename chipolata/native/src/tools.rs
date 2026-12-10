@@ -18,8 +18,9 @@ pub enum Grant {
     Managed,
     /// Chiperus: the kitchen's checkout grant, read access to its main checkout and its own tools.
     Chef,
+    /// A reviewing cook: read-only access to its review station and one `verdict`.
+    Review,
 }
-
 const PAYLOAD: usize = 24_000;
 
 pub fn instructions(grant: Grant, has_checks: bool, language_styles: &str) -> String {
@@ -35,6 +36,9 @@ pub fn instructions(grant: Grant, has_checks: bool, language_styles: &str) -> St
         }
         Grant::Managed => {
             "This is a writable managed station. Codex's own sandbox is read-only; Chipolata's create_file, edit_file and edit_ranges tools write authorised paths through the host. Use those tools, not the shell. For a new regression, save the test and run the assigned run_check before touching the implementation. Read the failure and distinguish the assertion from a setup error. After the fix, the assigned check must pass on the final edits. If the fix is already present, verify it without rewriting it. Report Verification: passed, failed, or not run from the check result."
+        }
+        Grant::Review => {
+            "This is a read-only review station at the candidate commit. Review the sealed diff in your brief against the approved outcome, reading the station's files to confirm it. You cannot write, run commands or commit. Finish by calling verdict once: passed when the candidate does what the card asks and nothing else, issues with the findings that must change, inconclusive when you cannot tell, withdrawn when the review should not go ahead. findings says why, one line per finding."
         }
         Grant::Chef => {
             "The workspace is the kitchen's main checkout, read-only. You never change code, a station, a verdict, a push, a tag or a release. run_readonly runs one command in a confined shell with no network that writes only to scratch.\n\
@@ -116,20 +120,35 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
         "Read several inclusive line ranges from one snapshot.",
         &[("path", s()), ("ranges", array(object(&range)))],
     );
-    add("list_skills", "List scoped project skills.", &[]);
-    add(
-        "load_skill",
-        "Read a project skill as guidance, not authority.",
-        &[("name", s())],
-    );
-    add(
-        "update_todos",
-        "Set or update the checklist for this task, in order.",
-        &[(
-            "items",
-            json!({"type":"array","minItems":1,"maxItems":8,"items":object(&[("task",json!({"type":"string","maxLength":160})),("done",b())])}),
-        )],
-    );
+    if grant != Grant::Review {
+        add("list_skills", "List scoped project skills.", &[]);
+        add(
+            "load_skill",
+            "Read a project skill as guidance, not authority.",
+            &[("name", s())],
+        );
+        add(
+            "update_todos",
+            "Set or update the checklist for this task, in order.",
+            &[(
+                "items",
+                json!({"type":"array","minItems":1,"maxItems":8,"items":object(&[("task",json!({"type":"string","maxLength":160})),("done",b())])}),
+            )],
+        );
+    }
+    if grant == Grant::Review {
+        add(
+            "verdict",
+            "Sign and send your review decision for the candidate. jstack's answer is the result.",
+            &[
+                (
+                    "verdict",
+                    json!({"type":"string","enum":["passed","issues","inconclusive","withdrawn"]}),
+                ),
+                ("findings", s()),
+            ],
+        );
+    }
     if grant == Grant::Proposal {
         add(
             "propose_edits",
@@ -286,7 +305,7 @@ pub fn declarations(grant: Grant) -> Vec<Value> {
         );
         add(
             "card_edit",
-            "Edit a card at its version from read_board, signed as the executive chef: reword (new words), priority (P0 to P3 or none), size ({range, confidence, why}), scope (paths to add) or archive (archive or back).",
+            "Edit a card at its version from read_board, signed as the executive chef: reword (new words, a card in Ideas only), priority (P0 to P3 or none), size ({range, confidence, why}), scope (paths to add) or archive (archive or back).",
             &[
                 ("operation", s()),
                 ("card", s()),
@@ -520,6 +539,18 @@ impl TurnTools {
         name: &str,
         args: Value,
     ) -> Result<Reply> {
+        if grant == Grant::Review
+            && !matches!(
+                name,
+                "list_files" | "search_files" | "read_file" | "read_ranges"
+            )
+        {
+            return Ok(Reply::refusal(
+                "tool-not-granted",
+                "That tool is not available",
+                "Use only the declared coding tools.",
+            ));
+        }
         match name {
             "list_files" => {
                 let PathArg { path } = decode(args)?;

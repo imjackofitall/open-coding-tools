@@ -50,9 +50,6 @@ const projectChefTimeout = 30 * time.Second
 // How far a request's signed time may be from the broker's clock.
 const chefClockSkew = time.Minute
 
-// The jstack level this broker provides.
-const chefLevel = jstackLevel
-
 // The domain tag Chiperus's actor signatures carry, so no other signer's bytes verify as its request.
 const chefActorDomain = "jstack-chiperus-request-v1\x00"
 
@@ -230,8 +227,11 @@ func execProjectChef(ctx context.Context, host initHost, route, root string, inp
 		"line_check":     chefLineCheck,
 		"card_edit":      chefCardEdit,
 	}[route]
+	if !ok && jstackLevel >= 3 {
+		handle, ok = chefLevel3Routes[route]
+	}
 	if !ok {
-		return nil, chefRefusal{"bad-route", "No route " + route, "Use a route of jstack's level 2 manifest."}
+		return nil, chefRefusal{"bad-route", "No route " + route, fmt.Sprintf("Use a route of jstack's level %d manifest.", jstackLevel)}
 	}
 	var wire chefSignedWire
 	if strictDecode(input, &wire) != nil || wire.Signature == "" || wire.Envelope.Operation == "" || len(wire.Envelope.Request) == 0 || wire.Envelope.Verb != route {
@@ -549,7 +549,7 @@ func chefKitchenStatus(ctx context.Context, c chefCall, input []byte) (json.RawM
 		grant = chefGrant{m.Paths, m.Actions, m.CheckRevision}
 	}
 	return chefDone("", "", chefStatus{
-		Kitchen: c.kitchen(), Name: c.binding.Binding.Namespace, Binding: c.binding.Digest, Level: chefLevel,
+		Kitchen: c.kitchen(), Name: c.binding.Binding.Namespace, Binding: c.binding.Digest, Level: jstackLevel,
 		Switch: chefSwitch{State: s.State, Recorded: recorded, Since: s.Since}, Cooks: cooks, CookLimit: report.CookLimit,
 		ParkMinutes: report.ParkMinutes, CookModel: report.CookModel, Epoch: epoch, Seq: seq, Grant: grant,
 	}), nil

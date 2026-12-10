@@ -33,7 +33,7 @@ const forTurn = (input) => {
   steps = (plan.steps[card] ?? [])[n] ?? null;
 };
 const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
-const log = (m) => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(m) + "\\n");
+const log = (m) => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ ...m, at: new Date().toISOString() }) + "\\n");
 const turn = (status) => ({ id: "turn-1", status, items: [], itemsView: "notLoaded", rootTurnId: null, error: null, startedAt: null, completedAt: null, durationMs: null });
 const tokens = (n) => ({ totalTokens: 12 * n, inputTokens: 10 * n, outputTokens: 2 * n, cachedInputTokens: 0, cacheWriteInputTokens: 0, reasoningOutputTokens: 0 });
 // Each response's usage, then the thread's running total, as Codex reports a priced turn. A response's total tokens
