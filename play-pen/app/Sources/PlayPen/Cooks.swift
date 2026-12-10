@@ -7,8 +7,10 @@ enum Cooks {
         .appendingPathComponent("Library/Application Support/jstack/bin/jstack")
 
     private struct Launch: Decodable {
+        struct Review: Decodable { let slice: String }
         let allocation, station, card, slice, state: String
         let park: [String: String]?
+        let review: Review?
     }
 
     static func read(_ pane: Pane) -> Pane {
@@ -20,7 +22,10 @@ enum Cooks {
                 .appendingPathComponent(".git/jstack/launches/\(pane.id).json")),
               let launch = try? JSONDecoder().decode(Launch.self, from: data),
               launch.allocation == pane.id, launch.station == pane.cwd else { return pane }
-        pane.work = CookWork(card: launch.card, slice: launch.slice)
+        let slice = launch.review?.slice ?? launch.slice
+        let cardPrefix = launch.card + "."
+        pane.work = CookWork(card: launch.card,
+                             slice: slice.hasPrefix(cardPrefix) ? String(slice.dropFirst(cardPrefix.count)) : slice)
         if pane.exited {
             pane.stopping = launch.state != "stopped" && launch.state != "undone"
         } else {
