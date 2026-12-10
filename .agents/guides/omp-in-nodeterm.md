@@ -97,8 +97,12 @@ Check after: start `omp` in the repository and run `/skills`. It lists milestone
 ## 6. Set Nodeterm up
 
 1. Check the repository is open as a Nodeterm project, and open it if not.
-2. Check Nodeterm's Settings, Agents, for a custom agent named "jstack cook" that runs the installed launcher, `'<home>/Library/Application Support/jstack/bin/jstack' launch cook`. Only if it is missing, ask the chef to add it. Check that `kitchen.config`'s `[team] cook_agent` holds this Mac's ID for it, not the old Mac's, and fix it if not.
-3. The canvas command line is `sh "$HOME/Library/Application Support/Nodeterm Ghostty/canvas-control/nodeterm.sh"`. Run it with `help` to list its verbs.
+2. Check Nodeterm's three kitchen agents with `node .agents/guides/nodeterm-agents.mts --check`. It prints each agent's ID and exits 1 when one is missing or differs. Then quit Nodeterm, run it without `--check`, and start Nodeterm again. It never edits a running Nodeterm, which keeps its own copy of the agents. It makes:
+   - **jstack cook**: base agent opencode, launch command `'<home>/Library/Application Support/jstack/bin/jstack' launch cook`. Check that `kitchen.config`'s `[team] cook_agent` holds this Mac's ID for it, and fix it if not.
+   - **omp cook**: base agent Grok, launch command `sh '<repo>/jstack/runtimes/omp/nodeterm-cook.sh'`. Grok's launch line is the one omp takes (`--model`, `--session-id`, `--resume`, the brief after `--`). The script drops the permission flag Nodeterm adds, which omp lacks, and names the slice after the station folder.
+   - **Chiperus**: base agent Codex, launch command `sh '<repo>/chipolata/chiperus-ghostty.sh'`. Start the node at the kitchen root. Chiperus runs in the node so her cooks open on the canvas. The launcher also opens Ghostty attached to the same session. Only Ghostty draws Chip, at full resolution. Closing that window leaves Chiperus running in Nodeterm.
+3. Check Ghostty 1.4.0 is installed with `sh chipolata/ghostty-install.sh`, which leaves a matching install alone.
+4. The canvas command line is `sh "$HOME/Library/Application Support/node-terminal/canvas-control/nodeterm.sh"`. Run it with `help` to list its verbs.
 
 Check after: `nodeterm.sh list` lists the open windows.
 
@@ -106,22 +110,20 @@ Check after: `nodeterm.sh list` lists the open windows.
 
 Open a terminal window on the canvas at the repository root, name it "Spec lead (omp)" and put it in its own group, then start `omp` there with this first message:
 
-> You are the spec lead and executive chef for this kitchen. Read AGENTS.md, jstack/craft.md, specifications/lifecycle/README.md and .agents/skills/milestones/SKILL.md. Your to-do list holds the milestones: the next one is Milestone MVP: one card to Done in a clone (UD-14), on the menu From approved spec to landed software (MUD001). Report progress as milestones passed. Ask the chef only for a decision or authority the tools cannot supply.
+> You are the spec lead and executive chef for this kitchen. Read AGENTS.md and jstack/craft.md, then work by the spec-lead skill in .agents/skills/spec-lead. Your to-do list holds the milestones of the menu From approved spec to landed software (MUD001), starting with the first one not yet passed. Report progress as milestones passed.
 
 Then pick up the level 2 cook as in `AGENTS.md`, step 5.
 
-## How the spec lead works
+## Running the kitchen
 
-These are the habits that made the work move. Each comes from a mistake on the first Mac.
+How cooks and the canvas work in Nodeterm, and the traps that cost time.
 
-1. **Run first.** Build the smallest thing that runs end to end, run it, and fix the first failure. Specs and reviews follow the run, never come before it.
-2. **One cook per area of files.** Two cooks building halves that share files gave a merge of 32 conflicts. Give one cook the whole area, or make the shared code its own card first.
-3. **Brief by file.** Write each brief to a file and start the cook with `omp @<brief file>`. A long prompt typed into a terminal gets cut off.
-4. **Watch by state, not by screen.** Read each window's state from `nodeterm.sh list`, which the `nodeterm-status.ts` extension feeds, and the session log in `~/.omp/agent/sessions/`. Screen reading misses questions and finishes.
-5. **Review once, by another model.** Send finished work to Codex once, read-only, with the goal and the hard requirements. Fix what it finds, then land. Stop review rounds once no code defect is left.
-6. **Never simulate a crash.** Every crash test follows Never simulate a crash (C-CODE-6).
-7. **IDs with titles.** Write every ID after its short title, as `specifications/craft/stable-ids.md` sets out.
-8. **Stations and Owns.** A cook's station gate only lets it commit inside the `Owns:` lines of its sent brief in `.scratch/orchestration/sent/`. Widening those lines is the chef's decision.
+- **One cook per area of files.** Two cooks building halves that shared files gave a merge of 32 conflicts. Give one cook the whole area, or make the shared code its own card first.
+- **Open a cook as an agent node, with its brief in a file:** `nodeterm.sh open-agent --agent <omp cook id> --cwd <station> --model <model> --group <the "Cooks" frame> --prompt-file <brief>`. With no "Cooks" frame, leave out `--group`, then `nodeterm.sh group --nodes <node> --label Cooks`; `--title` is ignored. A plain `open-terminal` with typed commands reports no state, and a fresh cook takes no message until its first turn ends.
+- **Rename a cook only while it is IDLE.** On an agent node, Nodeterm types `/rename <title>` into the session, and a busy omp queues it as a message for the cook's next turn. To take one back: Alt+Up in its pane, then Ctrl+E, Ctrl+U.
+- **Watch by state.** `nodeterm.sh list` shows each cook QUEUED, WORKING, NEEDS YOU, IDLE or DROPPED. A failed turn is IDLE with "Turn failed: <error>". Read a cook through `agent://peers?all`, `agent://<pid>` and `history://<pid>`, and message it with a write to `agent://<pid>`.
+- **A cook's station gate** lets it commit only inside the `Owns:` lines of its sent brief in `.scratch/orchestration/sent/`. Widening those is the chef's decision. Close a cook's node and remove its worktree once its slice lands.
+- **The canvas is laid out for a person, as close to 16:9 as it packs.** `node .agents/guides/canvas-tidy.mts --watch` waits for 10 seconds with the same nodes, then packs the Spec Lead, "Cooks", "Chiperus and her cooks", other frames, then loose nodes. It pulls nested frames out, preserves every node, and logs each change. Gaps are 48 px except for the 38 px inset below each frame title. Keep Nodeterm's 24 px snap grid enabled. Run `node .agents/guides/canvas-tidy.mts --check` to name any unequal gaps or overlaps without moving anything.
 
 ## Better than the first Mac
 

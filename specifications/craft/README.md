@@ -68,6 +68,7 @@ Source: [Go: `context.WithoutCancel`](https://pkg.go.dev/context#WithoutCancel),
 - `C-PROVE-5` Assert the exact refusal code and that nothing changed, not just that some refusal happened. Tie evidence to the commit it covers.
 - `C-PROVE-6` Test through the product's own route. A test-only route that skips the product's path proves the test, not the product.
 - `C-PROVE-7` Give each test its own temporary folder, port and stage. Two runs at once must not see each other.
+  Use a fixture repository when a test finds its kitchen through Git. Use a fixture account when it looks up an installation or host inventory. Tests must not read or write the real kitchen's binding, records or plans, or the real account's installation or inventory.
 - `C-PROVE-8` When a test fails, read the product's own records (trail, events, the stage's pane logs) before changing anything. The test may be the one that is wrong.
 
 ## Rules from ==review==

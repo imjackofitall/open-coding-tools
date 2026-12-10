@@ -6,7 +6,7 @@ Read these before any work here:
 - `jstack/worker.md`: how a cook works a slice.
 - `specifications/`: what each part must do. Start with `specifications/lifecycle/README.md` for how work moves from spec to outcome met.
 
-Skills live in `.agents/skills/`, one folder each: milestones, review-plan, review-work, unslop, changes, fast-checks, testing, carmack-mode and speak-clearly. To set up omp in Nodeterm on a new Mac, follow `.agents/guides/omp-in-nodeterm.md`.
+Skills live in `.agents/skills/`, one folder each: spec-lead, milestones, review-plan, review-work, unslop, changes, fast-checks, testing, carmack-mode and speak-clearly. To set up omp in Nodeterm on a new Mac, follow `.agents/guides/omp-in-nodeterm.md`.
 
 Two rules that are easy to miss:
 
@@ -32,6 +32,11 @@ Check each step before you act. Skip what is already in place, fix only what is 
    ```sh
    GO=/path/to/go1.27.4/bin/go bash jstack/harness/go/install.sh
    bash jstack/harness/go/install-account.sh "$PWD/.scratch/jstack-bin/jstack" "$(command -v bun)"
+   ```
+   Then install Ghostty and make Nodeterm's three kitchen agents ("jstack cook", "omp cook" and "Chiperus"). Chiperus runs in her Nodeterm node and opens an attached Ghostty window that draws Chip at full resolution. The agents script refuses while Nodeterm runs, because Nodeterm keeps its own copy of the agents: quit it first, then start it again after.
+   ```sh
+   sh chipolata/ghostty-install.sh
+   node .agents/guides/nodeterm-agents.mts
    ```
 4. This checkout is its own kitchen. Its ID comes from this disk, so it never shares a binding with another machine. Make this Mac's own signing key and sign a fresh binding when a milestone needs one.
 5. To pick up work in progress on a branch such as `slice/level-2`, check `git worktree list` and `.scratch/orchestration/sent/` first. Make the station and restore its sent brief only if they are missing, then open a cook from the brief:

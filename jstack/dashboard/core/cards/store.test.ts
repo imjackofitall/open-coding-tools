@@ -1,7 +1,10 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
-import { beforeEach, describe, expect, it } from "vitest";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { nativeTool } from "../../../cli/entry.ts";
+import { q } from "../../../cli/quote.ts";
 import type { ModuleDef } from "../contract.ts";
 import { handleWrite, OWNER_HEADER } from "../writes.ts";
 import { type Action, type Actor, parseCard, type Refused, serialiseCard } from "./index.ts";
@@ -12,7 +15,11 @@ import { cardWrites } from "./writes.ts";
 import { historyCommand, pressOf, readHistory } from "../../modules/board/history.ts";
 import { bind, fence } from "./binding.testkit.ts";
 
-const root = fileURLToPath(new URL("../../../../.scratch/test/k1/", import.meta.url));
+const jstack = path.resolve(import.meta.dirname, "../../..");
+const binaries = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "card-store-bin-")));
+const gate = path.join(binaries, "fixture-gate");
+let kitchen: string;
+let root: string;
 const ben: Actor = { kind: "human", name: "Ben" };
 const cook: Actor = { kind: "agent", name: "cook-1" };
 const other: Actor = { kind: "agent", name: "cook-2" };
@@ -30,27 +37,50 @@ async function ready() {
   return id;
 }
 
+beforeAll(() => {
+  const result = spawnSync(process.env.GO || "go", ["test", "-c", "-o", gate, "./jstack/git-hooks/go"], {
+    cwd: path.dirname(jstack), encoding: "utf8",
+    env: { ...process.env, GO111MODULE: "off", GOTOOLCHAIN: "local", GOENV: "off", GOPROXY: "off", GOSUMDB: "off", CGO_ENABLED: "0" },
+  });
+  expect(result.status, result.stderr || String(result.error)).toBe(0);
+  fs.symlinkSync(nativeTool("jstack", path.join(jstack, "cli/jstack.ts")), path.join(binaries, "jstack"));
+}, 300_000);
+afterAll(() => fs.rmSync(binaries, { recursive: true, force: true }));
+
 beforeEach(() => {
-  fs.rmSync(root, { recursive: true, force: true });
+  vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
+  vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+  kitchen = `${fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "card-store-")))}/`;
+  const repo = spawnSync("git", ["init", "-q", "--template=", kitchen], { encoding: "utf8" });
+  expect(repo.status, repo.stderr).toBe(0);
+  // These cases edit files directly, so the board is not at the Git root.
+  root = `${kitchen}board/`;
   fs.mkdirSync(`${root}.plans/studio`, { recursive: true });
   fs.writeFileSync(`${root}.plans/studio/README.md`, "---\ntitle: Studio\nprefix: PS\n---\n");
 });
+afterEach(() => {
+  vi.unstubAllEnvs();
+  fs.rmSync(kitchen, { recursive: true, force: true });
+});
 
-/** A kitchen of its own: a git repo with jstack's commit gate as its hooks path and an owner key, and the
- *  display's write route into it. */
-function gated(name: string, ignored = false) {
-  const k = fileURLToPath(new URL(`../../../../.scratch/test/${name}/`, import.meta.url));
-  fs.rmSync(k, { recursive: true, force: true });
-  fs.mkdirSync(`${k}.plans/studio`, { recursive: true });
+/** The display writes through the real commit gate with a disposable, uninstalled account. */
+function gated(ignored = false) {
+  const k = kitchen;
+  fs.renameSync(`${root}.plans`, `${k}.plans`);
   fs.writeFileSync(`${k}.plans/studio/README.md`, "---\ntitle: Studio\nprefix: PS\nstatus: active\n---\n");
   const git = (...a: string[]) => spawnSync("git", ["-C", k, ...a], { encoding: "utf8" });
-  git("init", "-q");
   git("config", "user.name", "Test");
   git("config", "user.email", "test@example.com");
   if (ignored) fs.writeFileSync(`${k}.gitignore`, ".plans/\n");
   git("add", "-A");
   git("commit", "-q", "-m", "the kitchen");
-  git("config", "core.hooksPath", fileURLToPath(new URL("../../../git-hooks", import.meta.url)));
+  const hooks = `${k}.git/card-test-hooks`;
+  const account = `${k}.git/account`;
+  fs.mkdirSync(hooks);
+  fs.mkdirSync(account, { mode: 0o700 });
+  fs.writeFileSync(`${hooks}/pre-commit`, `#!/bin/sh\nunset COOK_SLICE\nexport JSTACK_GATE_DIR=${q(jstack)}\nexec ${q(gate)} __fixture-pre-commit ${q(account)}\n`, { mode: 0o700 });
+  fs.writeFileSync(`${hooks}/commit-msg`, `#!/bin/sh\nexec ${q(path.join(jstack, "git-hooks/commit-msg"))} "$@"\n`, { mode: 0o700 });
+  git("config", "core.hooksPath", hooks);
   const seed = newSeed();
   writeOwnerPublic(k, publicOf(seed)!);
   const mod = { id: "board", writes: cardWrites({ chef: "Ben" }) } as unknown as ModuleDef;
@@ -104,7 +134,7 @@ describe("card rules", () => {
   });
 
   it("creates Bug and Security cards through the signed Board write", async () => {
-    const { k, post } = gated("k1-reports");
+    const { k, post } = gated();
     const common = { area: "studio", title: "Saved settings disappear", issue: "The theme resets.", fix: "Keep the selected theme.", screenshots: [] };
     expect((await post("create", { ...common, kind: "bug", issue: " " })).status).toBe(400);
     expect((await post("create", { ...common, kind: "security", screenshots: ["file:///etc/hosts"] })).status).toBe(400);
@@ -120,7 +150,7 @@ describe("card rules", () => {
   });
 
   it("creates and reads a Feature idea without requiring a bug report", async () => {
-    const { k, post } = gated("k1-feature");
+    const { k, post } = gated();
     const body = "Let authors connect one visual to different inputs.";
     const feature = { area: "studio", title: "Connect reusable visuals", kind: "feature", body };
     const result = await (await post("create", feature)).json();
@@ -149,7 +179,7 @@ describe("card rules", () => {
   });
 
   it("BOARD-11 private card changes appear in History and the chef can undo and put them back", async () => {
-    const { k, git, post } = gated("k1-private", true);
+    const { k, git, post } = gated(true);
     const outer = git("rev-parse", "HEAD").stdout;
     const chef: Actor = { kind: "chef", name: "executive chef" };
     const { id } = await create(k, { area: "studio", title: "Robots" }, cook);
@@ -173,7 +203,7 @@ describe("card rules", () => {
   });
 
   it("CARD-5 a split is one signed commit, and its undo puts the card back and archives the new one", async () => {
-    const { k, git, post } = gated("k1-split");
+    const { k, git, post } = gated();
     const chef: Actor = { kind: "chef", name: "executive chef" };
     const words = "The board.\n\nThe cooks.\n";
     await create(k, { area: "studio", title: "Board and cooks", body: words }, chef);
@@ -204,7 +234,7 @@ describe("card rules", () => {
   }, 60_000);
 
   it("CARD-5 an undone change or an undo never blocks undoing an earlier change, and a put back one undoes again", async () => {
-    const { k, git } = gated("k1-undo");
+    const { k, git } = gated();
     const chef: Actor = { kind: "chef", name: "executive chef" };
     const head = () => git("rev-parse", "HEAD").stdout.trim();
     await create(k, { area: "studio", title: "Robots" }, chef);
@@ -224,7 +254,7 @@ describe("card rules", () => {
   }, 60_000);
 
   it("CARD-5 an undo takes back only what its change made: later changes to other fields or suggestions stay", async () => {
-    const { k, git } = gated("k1-undo-any");
+    const { k, git } = gated();
     const chef: Actor = { kind: "chef", name: "executive chef" };
     const head = () => git("rev-parse", "HEAD").stdout.trim();
     await create(k, { area: "studio", title: "Robots" }, chef);
@@ -245,7 +275,7 @@ describe("card rules", () => {
   }, 60_000);
 
   it("undoing an assignment reset restores its model, and putting it back clears it again", async () => {
-    const { k, git } = gated("k1-undo-assignment");
+    const { k, git } = gated();
     const chef: Actor = { kind: "chef", name: "executive chef" };
     const model = "anthropic/claude-sonnet-4-6";
     await create(k, { area: "studio", title: "Robots" }, chef);
@@ -262,7 +292,7 @@ describe("card rules", () => {
   }, 60_000);
 
   it("CARD-5 a change still blocking an undo is named by its commit and words", async () => {
-    const { k, git, post } = gated("k1-undo-blocked");
+    const { k, git, post } = gated();
     const chef: Actor = { kind: "chef", name: "executive chef" };
     const head = () => git("rev-parse", "HEAD").stdout.trim();
     await create(k, { area: "studio", title: "Robots" }, chef);
@@ -284,7 +314,7 @@ describe("card rules", () => {
   }, 60_000);
 
   it("CARD-5 undoing an undo puts the change back, and every undo names the change itself, never an undo", async () => {
-    const { k, git, post } = gated("k1-undo-undo");
+    const { k, git, post } = gated();
     const chef: Actor = { kind: "chef", name: "executive chef" };
     const head = () => git("rev-parse", "HEAD").stdout.trim();
     expect(await (await post("create", { area: "studio", title: "Board and cooks", body: "The board.\n\nThe cooks.\n" })).json()).toMatchObject({ ok: true });
@@ -322,7 +352,7 @@ describe("card rules", () => {
   });
 
   it("CARD-7 the executive chef changes a check's metric in one signed commit, and its undo puts it back", async () => {
-    const { k, git } = gated("k1-metric");
+    const { k, git } = gated();
     const chef: Actor = { kind: "chef", name: "executive chef" };
     await create(k, { area: "studio", title: "Robots" }, chef);
     await change(k, "PS-1", { do: "addItem", text: "It works", how: "look", why: "Only Ben can tell" }, chef);
@@ -508,7 +538,7 @@ describe("card writes", () => {
   });
 
   it("runs through the display's write route only with the owner key, each write one commit past git's gate", async () => {
-    const { k, git, post } = gated("k1-git");
+    const { k, git, post } = gated();
     expect((await post("create", { area: "studio", title: "From the page" }, "")).status).toBe(403);
     // The reply carries the card as written, so the page shows it at once.
     expect(await (await post("create", { area: "studio", title: "From the page" })).json()).toMatchObject({ ok: true, text: "PS-1", value: [{ id: "PS-1", title: "From the page", status: "idea" }] });
@@ -534,7 +564,7 @@ describe("a bound kitchen's in-repo board", () => {
   const tracked = (k: string, git: (...a: string[]) => { stdout: string }) => ({ head: git("rev-parse", "HEAD").stdout, status: git("status", "--porcelain", "--untracked-files=all").stdout, card: fs.readFileSync(`${k}.plans/studio/cards/PS-1.md`, "utf8") });
 
   it("R-JSTK-18 refuses every card write in a live kitchen before any effect, naming the display", async () => {
-    const { k, git } = gated("k1-bound");
+    const { k, git } = gated();
     await create(k, { area: "studio", title: "Before the binding" }, cook);
     bind(k, "live");
     const before = tracked(k, git);
@@ -550,7 +580,7 @@ describe("a bound kitchen's in-repo board", () => {
   });
 
   it("R-PLANS-19 refuses a card write while the board is cut over", async () => {
-    const { k, git } = gated("k1-switching");
+    const { k, git } = gated();
     await create(k, { area: "studio", title: "Before the cutover" }, cook);
     bind(k, "switching");
     const before = tracked(k, git);
@@ -560,7 +590,7 @@ describe("a bound kitchen's in-repo board", () => {
   });
 
   it("R-PLANS-20 a card write waits for the cutover's fence, then refuses", async () => {
-    const { k, git } = gated("k1-fence");
+    const { k, git } = gated();
     await create(k, { area: "studio", title: "Before the fence" }, cook);
     const before = tracked(k, git);
     await fence(k, "switching");
@@ -569,7 +599,7 @@ describe("a bound kitchen's in-repo board", () => {
   });
 
   it("a pending binding leaves card writes as they were", async () => {
-    const { k } = gated("k1-pending");
+    const { k } = gated();
     bind(k, "pending");
     const { id } = await create(k, { area: "studio", title: "Still writes" }, cook);
     expect((await change(k, id, { do: "log", text: "still here" }, cook)).log.at(-1)?.text).toBe("still here");
