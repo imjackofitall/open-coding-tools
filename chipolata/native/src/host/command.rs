@@ -1028,8 +1028,21 @@ fn check_profile_with_tools(
     go: Option<&Path>,
 ) -> Result<String> {
     let developer = developer_tools(root).ok();
-    let tools: Vec<&Path> = [developer.as_deref(), go].into_iter().flatten().collect();
+    let xcode = Path::new("/Applications/Xcode.app");
+    let xcode_developer = directory(&xcode.join("Contents/Developer"), xcode, root, false).ok();
+    let tools: Vec<&Path> = [developer.as_deref(), xcode_developer.as_deref(), go]
+        .into_iter()
+        .flatten()
+        .collect();
     let mut profile = command_profile(root, scratch, bun, cargo, &tools)?;
+    if xcode_developer.is_some() {
+        // xcrun checks the installed licence and loads frameworks beside the developer directory.
+        profile.push_str(concat!(
+            "(allow file-read* (subpath \"/Applications/Xcode.app\")\n",
+            "  (literal \"/Library/Preferences/com.apple.dt.Xcode.plist\"))\n",
+            "(allow file-read-metadata (literal \"/Library\") (literal \"/Library/Preferences\"))\n",
+        ));
+    }
     // Git refuses a system config it may not read, even one that does not exist; /etc is the link to it. Without
     // DEVELOPER_DIR, the /usr/bin shims read the xcode-select link under /var, and fall back to the Command Line Tools.
     profile.push_str(concat!(
