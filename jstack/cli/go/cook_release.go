@@ -8,11 +8,16 @@ import (
 	"strings"
 )
 
+// A stopped allocation's station, as the chef's release and keep name it.
+type stationStop struct {
+	Slice      string `json:"slice"`
+	Allocation string `json:"allocation"`
+	Head       string `json:"head"`
+}
+
 type stationReleaseRequest struct {
-	Slice      string           `json:"slice"`
-	Allocation string           `json:"allocation"`
-	Head       string           `json:"head"`
-	Identity   *stationAdoption `json:"identity,omitempty"`
+	stationStop
+	Identity *stationAdoption `json:"identity,omitempty"`
 }
 
 // Decimal strings preserve full filesystem IDs in the signed JSON envelope.
@@ -66,8 +71,16 @@ func (c chefPlace) releaseStation(b *bindingFile) chefRoute {
 			if current.State != bindingLive {
 				return chefPrepared{}, refuse("not-live", "The kitchen's binding is not live.", "Finish the kitchen's binding before releasing a station.")
 			}
-			if err := c.checkStationRelease(current.Binding.Kitchen, req); err != nil {
+			_, st, err := c.checkStoppedStation(current.Binding.Kitchen, "release", "unresolved", req.stationStop, req.Identity)
+			if err != nil {
 				return chefPrepared{}, err
+			}
+			status, err := stationRun(c.ctx, st.Path, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+			if err != nil {
+				return chefPrepared{}, refuse("unreadable-station", "Could not verify the station's cleanliness: "+err.Error(), "Restore a readable station before signing a release.")
+			}
+			if status != "" {
+				return chefPrepared{}, refuse("dirty", "The station has uncommitted files.", "Keep its work with jstack station keep before recovering the station.")
 			}
 		}
 		data, err := json.Marshal(stationReleaseRecord{req, operationKey(e.Destination, "chef", e.Operation)})
@@ -82,87 +95,83 @@ func (c chefPlace) releaseStation(b *bindingFile) chefRoute {
 	return r
 }
 
-// The cook-slots lock serialises the proof with launch admission, reconcile and finalise.
-func (c chefPlace) checkStationRelease(kitchen string, req stationReleaseRequest) error {
+// The proof a release and a keep share. The cook-slots lock serialises it with launch admission, reconcile and
+// finalise. The allocation is this kitchen's writing allocation and the station's, its cook's process group is proved
+// stopped, it has no seal, the station is recorded in state, and its directories, gate, branch and HEAD are the
+// allocation's. Only a release may adopt the current directory identities, for an allocation with none recorded.
+func (c chefPlace) checkStoppedStation(kitchen, verb, state string, req stationStop, adopt *stationAdoption) (launchRecord, stationRecord, error) {
 	l, found, err := launchRead(c.code, req.Allocation)
 	if err != nil {
-		return err
+		return l, stationRecord{}, err
 	}
 	if !found || l.Allocation != req.Allocation || l.Kitchen != kitchen || l.Role == "review" || sliceKey(l.Card, l.Slice) != req.Slice {
-		return refuse("wrong-allocation", "The allocation does not name this kitchen's writing station.", "Read the station and launch records, then sign for the current allocation.")
+		return l, stationRecord{}, refuse("wrong-allocation", "The allocation does not name this kitchen's writing station.", "Read the station and launch records, then sign for the current allocation.")
 	}
 	st, found, err := stationRead(c.code, req.Slice)
 	if err != nil {
-		return err
+		return l, st, err
 	}
 	branch := "refs/heads/slice/" + req.Slice
 	if !found || st.Allocation != l.Allocation {
-		return refuse("wrong-allocation", "The station does not hold this allocation.", "Read the station record and sign for its current allocation.")
+		return l, st, refuse("wrong-allocation", "The station does not hold this allocation.", "Read the station record and sign for its current allocation.")
 	}
 	identity := l.Identity
 	if l.State != "stopped" || identity == nil || identity.Boot == "" || identity.PGID <= 1 || bootSession() == "" || !groupGone(identity) {
-		return refuse("not-stopped", "The allocation's cook process group is not proved stopped.", "Wait for jstack to prove it stopped before signing a release.")
+		return l, st, refuse("not-stopped", "The allocation's cook process group is not proved stopped.", "Wait for jstack to prove it stopped before signing a "+verb+".")
 	}
 	// Candidate can name an earlier allocation's seal, so check this allocation's own hand-in file.
 	_, err = os.Lstat(filepath.Join(cookRecords(c.code), "review", l.Allocation, "handin.json"))
 	if st.State == "sealed" || err == nil {
-		return refuse("sealed", "This allocation has a sealed hand-in.", "Use the sealed candidate's review, landing or merge-main route.")
+		return l, st, refuse("sealed", "This allocation has a sealed hand-in.", "Use the sealed candidate's review, landing or merge-main route.")
 	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return l, st, err
 	}
-	if st.State == "dirty" {
-		return refuse("dirty", "The station is recorded dirty.", "Preserve its uncommitted work before recovering the station.")
-	}
-	if st.State != "unresolved" {
-		return refuse("not-unresolved", "The station is "+st.State+".", "Use the recovery route for its recorded state.")
+	if st.State != state {
+		if st.State == "dirty" {
+			return l, st, refuse("dirty", "The station is recorded dirty.", "Keep its work with jstack station keep before recovering the station.")
+		}
+		return l, st, refuse("not-"+state, "The station is "+st.State+".", "Use the recovery route for its recorded state.")
 	}
 
-	wrongStation := refuse("wrong-station", "The station or its Git directory does not match the allocation.", "Restore the allocated standalone station before signing a release.")
+	wrongStation := refuse("wrong-station", "The station or its Git directory does not match the allocation.", "Restore the allocated standalone station before signing a "+verb+".")
 	if st.Slice != req.Slice || st.Card != l.Card || st.Base != l.Base ||
 		st.Branch != branch || st.Path != l.Station || st.Path != stationPath(c.code, req.Slice) {
-		return wrongStation
+		return l, st, wrongStation
 	}
 	expected := l.StationIdentity
-	if req.Identity != nil {
+	if adopt != nil {
 		if expected != nil {
-			return refuse("identity-already-recorded", "The allocation already has a recorded station identity.", "Sign the release without adopting a station identity.")
+			return l, st, refuse("identity-already-recorded", "The allocation already has a recorded station identity.", "Sign the release without adopting a station identity.")
 		}
-		adopted := req.Identity.repoIdentity()
+		adopted := adopt.repoIdentity()
 		expected = &adopted
 	}
 	if expected == nil {
-		return refuse("wrong-station", "The allocation has no recorded station identity.", "Inspect the station before signing a release with --adopt-identity current.")
+		return l, st, refuse("wrong-station", "The allocation has no recorded station identity.", "Inspect the station before signing a release with --adopt-identity current.")
 	}
 	actual, err := stationIdentityAt(st.Path)
 	if err != nil || actual != *expected {
-		return wrongStation
+		return l, st, wrongStation
 	}
 	repo, err := initIdentity(st.Path)
 	if err != nil || repo.Root != st.Path || repo.Common != filepath.Join(st.Path, ".git") {
-		return wrongStation
+		return l, st, wrongStation
 	}
 	git, err := os.OpenRoot(repo.Common)
 	if err != nil {
-		return wrongStation
+		return l, st, wrongStation
 	}
 	defer git.Close()
 	gate, err := initReadSmall(git, "hooks/pre-commit")
 	if err != nil || !strings.HasPrefix(string(gate), "#!/bin/sh\n"+stationGateStamp(req.Allocation)+"\n") {
-		return wrongStation
+		return l, st, wrongStation
 	}
 	if actual, err := stationRun(c.ctx, st.Path, "symbolic-ref", "HEAD"); err != nil || actual != branch {
-		return refuse("wrong-branch", "The station is not on its allocated slice branch.", "Restore "+branch+" and check its HEAD before signing a release.")
+		return l, st, refuse("wrong-branch", "The station is not on its allocated slice branch.", "Restore "+branch+" and check its HEAD before signing a "+verb+".")
 	}
 	if head, err := stationRun(c.ctx, st.Path, "rev-parse", "--verify", "HEAD^{commit}"); err != nil || head != req.Head {
-		return refuse("wrong-head", "The station HEAD does not match the signed commit.", "Read the station's current HEAD before signing a release.")
+		return l, st, refuse("wrong-head", "The station HEAD does not match the signed commit.", "Read the station's current HEAD before signing a "+verb+".")
 	}
-	status, err := stationRun(c.ctx, st.Path, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
-	if err != nil {
-		return refuse("unreadable-station", "Could not verify the station's cleanliness: "+err.Error(), "Restore a readable station before signing a release.")
-	}
-	if status != "" {
-		return refuse("dirty", "The station has uncommitted files.", "Preserve its uncommitted work before recovering the station.")
-	}
-	return nil
+	return l, st, nil
 }

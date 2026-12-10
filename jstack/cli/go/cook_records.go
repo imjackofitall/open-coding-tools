@@ -326,21 +326,31 @@ func stationFile(code initCheckout, slice string) string {
 	return filepath.Join(cookRecords(code), "stations", slice+".json")
 }
 
+// A station as its record holds it, and as the chef's durable release or keep of its stopped allocation leaves it:
+// an unresolved station released, or a dirty one parked.
 func stationRead(code initCheckout, slice string) (stationRecord, bool, error) {
 	var s stationRecord
 	found, err := recordRead(stationFile(code, slice), &s)
-	if err != nil || !found || s.State != "unresolved" || !initAllocationID.MatchString(s.Allocation) {
+	if err != nil || !found || !initAllocationID.MatchString(s.Allocation) {
 		return s, found, err
 	}
-	var release stationReleaseRecord
-	released, err := recordRead(stationReleaseFile(code, s.Allocation), &release)
-	if err != nil || !released {
+	file, state, reason := stationReleaseFile(code, s.Allocation), "released", "The chef released the stopped allocation."
+	switch s.State {
+	case "unresolved":
+	case "dirty":
+		file, state, reason = stationKeepFile(code, s.Allocation), "parked", "The chef kept the stopped allocation's work."
+	default:
+		return s, found, nil
+	}
+	var rec struct{ Slice, Allocation, Head, Operation string }
+	settled, err := recordRead(file, &rec)
+	if err != nil || !settled {
 		return s, found, err
 	}
-	if release.Allocation != s.Allocation || release.Slice != slice || !initCommitID.MatchString(release.Head) || release.Operation == "" {
-		return s, found, fmt.Errorf("station %s's release does not name its allocation and HEAD", slice)
+	if rec.Allocation != s.Allocation || rec.Slice != slice || !initCommitID.MatchString(rec.Head) || rec.Operation == "" {
+		return s, found, fmt.Errorf("%s does not name station %s's allocation and HEAD", file, slice)
 	}
-	s.State, s.Holder, s.Reason = "released", "", "The chef released the stopped allocation."
+	s.State, s.Holder, s.Reason = state, "", reason
 	return s, found, nil
 }
 

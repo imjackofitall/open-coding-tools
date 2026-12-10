@@ -720,24 +720,13 @@ func (r *launcher) finalise(in, answer *os.File) {
 }
 
 // The digest of a station's check inputs: the tree listing of those paths, from rev, or from the working tree with
-// every change staged in a throwaway index when rev is empty.
+// every change staged when rev is empty.
 func stationSnapshot(ctx context.Context, station string, inputs []string, rev string) (string, error) {
 	tree := rev + "^{tree}"
 	if rev == "" {
-		index, err := os.CreateTemp("", "jstack-snapshot-*")
-		if err != nil {
+		var err error
+		if tree, err = stationTree(ctx, station); err != nil {
 			return "", err
-		}
-		index.Close()
-		defer os.Remove(index.Name())
-		for _, args := range [][]string{{"read-tree", "HEAD"}, {"add", "-A"}, {"write-tree"}} {
-			cmd := stationGit(ctx, station, args...)
-			cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index.Name())
-			out, err := cmd.Output()
-			if err != nil {
-				return "", fmt.Errorf("git %s: %w", args[0], err)
-			}
-			tree = strings.TrimSpace(string(out))
 		}
 	}
 	listing, err := stationRun(ctx, station, append([]string{"ls-tree", "-r", tree, "--"}, inputs...)...)
@@ -746,6 +735,28 @@ func stationSnapshot(ctx context.Context, station string, inputs []string, rev s
 	}
 	sum := sha256.Sum256([]byte(listing))
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// The tree of a station's working tree with every change staged, ignored files excepted, written from a throwaway
+// index so the station's own index is left as it is.
+func stationTree(ctx context.Context, station string) (string, error) {
+	index, err := os.CreateTemp("", "jstack-index-*")
+	if err != nil {
+		return "", err
+	}
+	index.Close()
+	defer os.Remove(index.Name())
+	var tree string
+	for _, args := range [][]string{{"read-tree", "HEAD"}, {"add", "-A"}, {"write-tree"}} {
+		cmd := stationGit(ctx, station, args...)
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index.Name())
+		out, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("git %s: %w", args[0], err)
+		}
+		tree = strings.TrimSpace(string(out))
+	}
+	return tree, nil
 }
 
 // Seals one candidate from durable evidence: the cook's journal and check log, the station's HEAD on its slice branch

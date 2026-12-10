@@ -13,6 +13,8 @@
 //   {"finalise": "hold"}                the same, holding the hand-in until home/release-completion exists
 //   {"finalise": "later"}               the same, leaving the hand-in to a later {"complete": true}
 //   {"exit": N}                         exit with N
+//   {"crash": POINT}                    kill itself with SIGKILL when home/crash-at names POINT
+//   {"look": PATH}                      log the station's HEAD and PATH's text, or null when it is missing
 //   {"journal": [RECORD, ...]}          start its journal with the ready record and these records
 // Every request and answer goes to home/cook-log/<allocation>.jsonl, the cook's start to home/cook-started, and its
 // environment to home/cook-env/<allocation>.json.
@@ -88,6 +90,11 @@ for (const step of plan) {
     fs.writeFileSync(dir + "/" + randomUUID() + ".jsonl", records.map((r, i) => JSON.stringify({ version: 1, seq: i + 1, ...r }) + "\\n").join(""), { mode: 0o600 });
   }
   if (step.exit !== undefined) process.exit(step.exit);
+  if (step.crash && fs.existsSync(home + "/crash-at") && fs.readFileSync(home + "/crash-at", "utf8").trim() === step.crash) process.kill(process.pid, "SIGKILL");
+  if (step.look) {
+    const file = req.Station + "/" + step.look;
+    log({ look: step.look, head: git("rev-parse", "HEAD").stdout.trim(), text: fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null });
+  }
   if (step.finalise) {
     fs.writeSync(3, Buffer.from([1]));
     const answer = Buffer.alloc(1);

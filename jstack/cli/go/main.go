@@ -142,7 +142,7 @@ func dispatch(args []string) int {
 	case "sign":
 		return runSignCLI(args[1:])
 	case "station":
-		if len(args) > 1 && args[1] == "release" {
+		if len(args) > 1 && (args[1] == "release" || args[1] == "keep") {
 			return runChefVerbCLI(args)
 		}
 		return runBunCLI(args)

@@ -76,6 +76,8 @@ If a stopped cook's station is **unresolved**, the chef can release it once the 
 
 If the allocation predates identity recording, inspect the station before adding `--adopt-identity current`. This signs the identities of the current station and its Git directory for this release only. It cannot override identities already recorded for the allocation. Keep the repository and journal if release refuses.
 
+If a stopped cook left uncommitted files, its station is **dirty**, and nothing resumes it until the chef keeps that work. From the kitchen's main checkout run `jstack station keep --slice SLICE --allocation ID --head SHA --operation OP --owner ACCOUNT`, with the same checks as a release. jstack commits every changed and untracked file, ignored files excepted, on the slice branch as `wip: kept after <allocation> stopped`. The station is then parked, and Chiperus resumes it from that commit. If any changed file is outside the slice's owned paths, jstack commits nothing, names those files, and the station stays dirty.
+
 ## When things go wrong
 
 When the gates or a review fail, the executive chef tries up to two corrections, each a different approach. If both fail, a read-only cook reproduces the failure and looks for what both missed. With new evidence it tries one new approach, with a check that tells it apart; otherwise the slice stays blocked and it tells you.

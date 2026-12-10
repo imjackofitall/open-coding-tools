@@ -508,7 +508,7 @@ func chefGetRecord(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 		return nil, err
 	}
 	top, _, _ := strings.Cut(req.Record, "/")
-	if !repoPath(req.Record) || !slices.Contains([]string{"launches", "stations", "station-releases", "scope", "review", "runs", "admissions", "finalise", "gates", "reviews", "landings", "main-checks", "verifications"}, top) {
+	if !repoPath(req.Record) || !slices.Contains([]string{"launches", "stations", "station-releases", "station-keeps", "scope", "review", "runs", "admissions", "finalise", "gates", "reviews", "landings", "main-checks", "verifications"}, top) {
 		return nil, chefRefusal{"unknown-record", req.Record + " is not a record of this kitchen", "Name a record an event gives."}
 	}
 	file := filepath.Join(cookRecords(c.code), req.Record)

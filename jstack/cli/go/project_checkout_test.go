@@ -18,7 +18,7 @@ import (
 
 // The verbs bin/jstack answers: the broker's routes Chipolata and the display call, and the chef's CLI verbs.
 var fixtureInstalledVerbs = map[string]bool{"__project-chef": true, "__project-read": true, "__project-publish": true,
-	"__project-destination": true, "init": true, "hooks": true, "plans": true}
+	"__project-destination": true, "init": true, "hooks": true, "plans": true, "station": true}
 
 // The test executable is copied into a disposable login installation. Only
 // locating that login is replaced; request handling uses the shipped functions.
@@ -76,7 +76,7 @@ func TestMain(m *testing.M) {
 		return nil, errors.New("fixture: the Keychain is never read")
 	}
 	switch os.Args[1] {
-	case "init", "hooks", "plans":
+	case "init", "hooks", "plans", "station":
 		// The CLI verbs, through the shipped dispatcher, as the chef runs them from the installed launcher.
 		os.Exit(dispatch(os.Args[1:]))
 	case "__fixture-register":
