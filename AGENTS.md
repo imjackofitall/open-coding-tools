@@ -6,7 +6,7 @@ Read these before any work here:
 - `jstack/worker.md`: how a cook works a slice.
 - `specifications/`: what each part must do. Start with `specifications/lifecycle/README.md` for how work moves from spec to outcome met.
 
-Skills live in `.agents/skills/`, one folder each: spec-lead, milestones, review-plan, review-work, unslop, changes, fast-checks, testing, carmack-mode and speak-clearly. To set up omp in Nodeterm on a new Mac, follow `.agents/guides/omp-in-nodeterm.md`.
+Skills live in `.agents/skills/`, one folder each: spec-lead, milestones, review-plan, review-work, unslop, changes, fast-checks, testing, carmack-mode, speak-clearly and delete-comment. To set up omp in Nodeterm on a new Mac, follow `.agents/guides/omp-in-nodeterm.md`.
 
 Two rules that are easy to miss:
 
