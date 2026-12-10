@@ -1,22 +1,22 @@
 // A requirements block: a user story, then its requirements folded behind short IDs with their status.
 //
 //   ```requirements
+//   title: Launch and layout rules
 //   story: As the owner, I want a spec change to become cards, so that I never write cards by hand.
 //   items:
 //     - { id: R-STC-1, when: a spec change is committed, then: Chiperus reports the gaps, test: reports the gaps }
 //     - { id: R-STC-2, when: …, then: …, status: planned }
 //   ```
 //
-// An item is held by a `test`, named exactly as it is in the repository, or says it is `planned` (a test comes
-// later) or `stated` (no test can fail it). A named test that cannot be found is `missing`, so a status is never
-// written by hand. IDs start with `R-`, so they can never be mistaken for a card's ID.
+// A named test is held or missing. A planned requirement can name its test without claiming the
+// behaviour ships. A stated requirement describes a rule no test can fail.
 
 import fs from "node:fs";
 import path from "node:path";
 import { escapeHtml } from "./header.ts";
 
 type Item = { id: string; when: string; then: string; test?: string; status?: string };
-type Block = { story?: string; items?: Item[] };
+type Block = { title?: string; story?: string; items?: Item[] };
 const ORDER = ["held", "missing", "planned", "stated"] as const;
 const LABEL: Record<string, string> = { held: "Held", missing: "Missing", planned: "Planned", stated: "Stated" };
 
@@ -65,13 +65,16 @@ export function requirements(source: Block, base: string): string {
     if (!it.test && !["planned", "stated"].includes(String(it.status))) throw new Error(`requirement ${it.id} needs a \`test\`, or \`status: planned\` or \`status: stated\``);
   }
   const names = items.some((it) => it.test) ? testNames(rootOf(base)) : new Set<string>();
-  const status = (it: Item) => (it.test ? (names.has(it.test) ? "held" : "missing") : String(it.status));
-  const counts = ORDER.map((s) => [s, items.filter((it) => status(it) === s).length] as const).filter(([, n]) => n);
-  const dots = items.map((it) => `<span class="req-id" data-status="${status(it)}"><i aria-hidden="true"></i>${escapeHtml(it.id)}</span>`).join("");
+  const status = (it: Item) => (it.test && !names.has(it.test) ? "missing" : it.status === "planned" ? "planned" : it.test ? "held" : "stated");
+  const title = `<span class="reqs-title">${escapeHtml(source.title ?? "Requirements")}</span>`;
+  const summary = source.title === undefined ? title +
+    `<span class="reqs-ids">${items.map((it) => `<span class="req-id" data-status="${status(it)}"><i aria-hidden="true"></i>${escapeHtml(it.id)}</span>`).join("")}</span>` +
+    `<span class="reqs-count">${ORDER.map((s) => [s, items.filter((it) => status(it) === s).length] as const)
+      .filter(([, n]) => n).map(([s, n]) => `${n} ${s}`).join(" · ")}</span>` : title;
   const rows = items.map((it) => {
     const s = status(it);
     const proof = it.test ? `<span class="req-proof">Test: ${escapeHtml(it.test)}</span>` : "";
     return `<tr id="${it.id.toLowerCase()}" data-status="${s}"><td><span class="req-id" data-status="${s}"><i aria-hidden="true"></i>${escapeHtml(it.id)}</span></td><td>When ${escapeHtml(it.when)}, ${escapeHtml(it.then)}.</td><td>${LABEL[s]}</td><td>${proof}</td></tr>`;
   }).join("");
-  return `<div class="reqs-block">${source.story ? `<p class="req-story">${escapeHtml(source.story)}</p>` : ""}<details class="reqs"><summary><span class="reqs-title">Requirements</span><span class="reqs-ids">${dots}</span><span class="reqs-count">${counts.map(([s, n]) => `${n} ${s}`).join(" · ")}</span></summary><table class="reqs-table"><thead><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Proof</th></tr></thead><tbody>${rows}</tbody></table></details></div>`;
+  return `<div class="reqs-block">${source.story ? `<p class="req-story">${escapeHtml(source.story)}</p>` : ""}<details class="reqs"><summary>${summary}</summary><table class="reqs-table"><thead><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Proof</th></tr></thead><tbody>${rows}</tbody></table></details></div>`;
 }

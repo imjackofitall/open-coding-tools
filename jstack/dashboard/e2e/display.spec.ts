@@ -90,3 +90,9 @@ test("a request from another site is refused before any route runs", async ({ re
   expect(r.status()).toBe(403);
   expect(await r.json()).toEqual({ ok: false, why: "not from the display" });
 });
+
+test("R-PPUI-11 shows a module the kitchen shows alone, and answers 404 for any other", async ({ request }) => {
+  expect((await request.get("/embed/board")).status()).toBe(200);
+  expect((await request.get("/embed/nope")).status()).toBe(404);
+  expect((await request.head("/embed/nope")).status()).toBe(404);
+});

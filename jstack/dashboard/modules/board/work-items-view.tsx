@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowLeft, Copy, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { ArrowLeft, Copy } from "lucide-react";
 import type { Card, Status } from "../../core/cards";
-import { CardAssignee } from "./card-assignee";
-import { CardBrief } from "./card-reading";
-import { cardIdOf, COOK_WORD, LANE_NAMES, matches, VERDICT_WORD, wordsOf } from "./face";
+import { CardAssignee, Mascot } from "./card-assignee";
+import { CardMore, CheckProgress, ColumnPicker, type More, type Move, PriorityBadge } from "./card-face";
+import { CardDescription, readingOf } from "./card-reading";
+import { blockedBy, cardIdOf, COOK_WORD, LANE_NAMES, matches, STATE_NAMES, VERDICT_WORD, verificationOf, type VerificationRuns, wordsOf } from "./face";
 import type { Line } from "./line";
-import { menuLane, menuNeedsApproval } from "./menu-lane";
+import { menuLane } from "./menu-lane";
 import { Progress, type Segment } from "./progress";
 import type { WorkCard, WorkMenu, WorkSlice } from "./work-items";
 import "./work-items.css";
 
 type MenuItem = Omit<WorkMenu, "cards"> & { kind: "Menu"; lane: Status; cards: CardItem[] };
-type CardItem = WorkCard & { kind: "Card"; menu: WorkMenu; live?: Card; deferred: boolean };
+export type CardItem = WorkCard & { kind: "Card"; menu: WorkMenu; live?: Card; deferred: boolean };
 type SliceItem = WorkSlice & { kind: "Slice"; parent: CardItem };
 export type WorkItem = MenuItem | CardItem | SliceItem;
 type IndexedWork = { items: MenuItem[]; byId: Map<string, WorkItem>; cardsById: Map<string, Card>; ids: string[] };
@@ -67,15 +68,14 @@ export function findWorkItems(text: string, work: IndexedWork) {
   return found;
 }
 
-const menuState = (menu: MenuItem) => menu.approved ? "Approved" : menuNeedsApproval(menu) ? "Awaiting approval" : "Idea";
 const cardState = (card: CardItem) => card.live?.archived ? "Archived" : card.deferred ? "Blocked" : card.live ? LANE_NAMES[card.live.status] : card.menu.approved ? "Upcoming" : "Proposed";
 const slicesCount = (n: number) => `${n} ${n === 1 ? "slice" : "slices"}`;
 const cardsCount = (n: number) => `${n} ${n === 1 ? "card" : "cards"}`;
 
-// Requirement: BOARD-12 Menu, Card and Slice each have a distinct Sketchbook top bar
-// Scenario: WHEN the List shows all three kinds THEN every kind has its own pastel bar.
-// Relied on: BOARD-12 each work item kind renders its own Sketchbook top bar
-const topBarColour = { Menu: "var(--apricot)", Card: "var(--board-card-top-bar)", Slice: "var(--lilac)" };
+// Requirement: BOARD-12 Menu, Card and Slice each have a distinct Sketchbook colour
+// Scenario: WHEN the List shows all three kinds THEN every kind has its own pastel edge, as the prototypes draw them.
+// Relied on: BOARD-12 each work item kind marks its List row with its own Sketchbook colour
+const topBarColour = { Menu: "var(--apricot)", Card: "var(--board-card-top-bar)", Slice: "var(--sky)" };
 
 function WorkTopBar({ kind }: { kind: WorkItem["kind"] }) {
   return <span className="board-work-top-bar" aria-hidden="true" style={{ backgroundColor: topBarColour[kind] }} />;
@@ -83,10 +83,10 @@ function WorkTopBar({ kind }: { kind: WorkItem["kind"] }) {
 
 type OpenItem = (id: string, opener: HTMLElement) => void;
 
-function ItemLink({ item, current, children, onOpen }: {
-  item: { id: string; title: string }; current?: string | null; children?: ReactNode; onOpen?: OpenItem;
+function ItemLink({ item, current, label, children, onOpen }: {
+  item: { id: string; title: string }; current?: string | null; label?: string; children?: ReactNode; onOpen?: OpenItem;
 }) {
-  return <a href={itemHref(item.id)} data-work-link={item.id} aria-current={item.id === current ? "true" : undefined}
+  return <a href={itemHref(item.id)} data-work-link={item.id} aria-current={item.id === current ? "true" : undefined} aria-label={label}
     onClick={onOpen && ((e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       e.preventDefault();
@@ -114,7 +114,7 @@ export function MenuTile({ item, tab, current, decision, onOpen }: {
           onOpen(item.id, event.currentTarget);
         }}>
         <WorkTopBar kind={item.kind} />
-        <span className="board-head"><code className="board-id">{item.id}</code></span>
+        <span className="board-head"><code className="board-id">{item.id}</code><span className="board-state">{STATE_NAMES[item.lane]}</span></span>
         <span className="board-title">{item.title}</span>
         {decision && <span className="board-decision-word">{decision}</span>}
         {!decision && !segments && item.described && item.implementation && <span className="board-about">Implementation {item.approved ? "approved" : "awaiting approval"}</span>}
@@ -125,61 +125,116 @@ export function MenuTile({ item, tab, current, decision, onOpen }: {
   );
 }
 
-function Branch({ item, kind, status, current, initiallyOpen, card, onOpen, children }: {
-  item: { id: string; title: string }; kind: WorkItem["kind"]; status: string; current: string | null;
-  initiallyOpen?: boolean; card?: Card; onOpen?: OpenItem; children?: ReactNode;
+type Rows = {
+  current: string | null; cards: ReadonlyMap<string, Card>; line: Line | null; runs?: VerificationRuns; readOnly: boolean;
+  compact?: boolean; onOpen?: OpenItem; onMove?: Move; onMenu?: (card: Card, what: More) => void;
+};
+
+const edge = (kind: WorkItem["kind"]) => ({ borderLeftColor: topBarColour[kind] });
+
+/** A card's row: its priority, id, title, any unfinished prerequisites, what it is for, its checks, its column and
+ *  More, as its Kanban face has them (R-PPUI-15). */
+function CardRow({ id, title, live, state, deferred, dependsOn, slices, rows }: {
+  id: string; title: string; live?: Card; state: string; deferred?: boolean; dependsOn?: readonly string[]; slices: readonly WorkSlice[]; rows: Rows;
 }) {
-  const [choice, setChoice] = useState<{ current: string | null; open: boolean }>();
-  const open = choice?.current === current ? choice.open : initiallyOpen ?? false;
+  const { cards, current, runs, readOnly, compact, onOpen, onMove, onMenu } = rows;
+  const waiting = blockedBy(live, dependsOn, cards);
+  const body = live?.body;
+  const about = useMemo(() => body ? readingOf(body).about : null, [body]);
   return (
     <li>
-      <div className="board-tree-row" data-card-kind={card?.kind}>
-        <WorkTopBar kind={kind} />
-        {children && (
-          <button type="button" className="board-tree-toggle" aria-label={`Toggle children of ${item.id}`} aria-expanded={open} aria-controls={`board-children-${item.id}`} onClick={() => setChoice({ current, open: !open })}>›</button>
-        )}
-        <ItemLink item={item} current={current} onOpen={onOpen}>
-          <code title={item.id}>{item.id}</code>{" "}<b title={item.title}>{item.title}</b>
-        </ItemLink>
-        <span className="board-tree-state" title={status}>{status}</span>
-        {card?.agent && <span className="board-tree-assignee" title={card.agent}>{card.agent}</span>}
+      <div className="blist-row card-item" data-card-kind={live?.kind} style={edge("Card")}>
+        <code className="board-id">{id}</code>
+        <span className="blist-title">
+          {live && <PriorityBadge c={live} />}
+          <ItemLink item={{ id, title }} current={current} onOpen={onOpen}>
+            {live?.archived && <><span className="board-archived">Archived</span>{" "}</>}{title}
+          </ItemLink>
+          {waiting.length > 0 && <small>Blocked by {waiting.join(", ")}</small>}
+        </span>
+        {about && <p className={`blist-about${compact ? " one-line" : ""}`}>{about}</p>}
+        {live && <CheckProgress c={live} runs={runs} verification={verificationOf(live, runs)} />}
+        <span className="blist-end">
+          {live && onMove && !deferred ? <ColumnPicker card={live} runs={runs} move={onMove} readOnly={readOnly} />
+            : <span className="board-state">{state}</span>}
+          {live && onMenu && <CardMore c={live} readOnly={readOnly} onMenu={onMenu} />}
+        </span>
       </div>
-      {children && <ul id={`board-children-${item.id}`} hidden={!open}>{open && children}</ul>}
+      {slices.length > 0 && <ul>{slices.map((slice) => <SliceRow key={slice.id} slice={slice} live={live} rows={rows} />)}</ul>}
     </li>
   );
 }
 
-export function WorkTree({ items, current, searching, visibleCards, ordinary = [], onOpen }: {
-  items: MenuItem[]; current: string | null; searching: boolean; visibleCards?: ReadonlyMap<string, Card>;
-  ordinary?: readonly Card[]; onOpen?: OpenItem;
-}) {
+/** What the slice's cook or its independent check last said; the prototype shows nothing else on a slice's row. */
+function sliceWords(id: string, line: Line | null) {
+  const { cook, plate } = sliceActivity(id, line);
+  if (plate) return `Independent check ${VERDICT_WORD[plate.verdict]}`;
+  if (!cook) return "Not started";
+  if (cook.state === "working" && cook.doing) return cook.doing;
+  return COOK_WORD[cook.state].charAt(0).toUpperCase() + COOK_WORD[cook.state].slice(1);
+}
+
+function SliceRow({ slice, live, rows }: { slice: WorkSlice; live?: Card; rows: Rows }) {
+  const { cook, plate } = sliceActivity(slice.id, rows.line);
   return (
-    <>
-    <div className="board-tree-row board-tree-heading" aria-hidden="true"><span>Work</span><span className="board-tree-state">Status</span><span className="board-tree-assignee">Assignee</span></div>
-    <ul className="board-tree" aria-label="Menus, cards and slices">
-      {items.map((menu) => {
-        const children = menu.cards.filter((card) => !visibleCards || !card.live || card.deferred || visibleCards.has(card.id));
-        return <Branch key={menu.id} item={menu} kind="Menu" status={menuState(menu)} current={current} initiallyOpen onOpen={onOpen}>
-          {children.length ? children.map((card) => (
-            <Branch key={card.id} item={card} kind="Card" status={cardState(card)} current={current} card={card.live} onOpen={onOpen}
-              initiallyOpen={searching || current === card.id || card.slices.some((slice) => slice.id === current)}>
-              {card.slices.length ? card.slices.map((slice) => (
-                <Branch key={slice.id} item={slice} kind="Slice" status={slice.phase} current={current} onOpen={onOpen} />
-              )) : null}
-            </Branch>
-          )) : null}
-        </Branch>;
-      })}
-      {ordinary.map((card) => (
-        <Branch key={card.id} item={card} kind="Card" status={card.archived ? "Archived" : LANE_NAMES[card.status]}
-          current={current} card={card} onOpen={onOpen} />
-      ))}
-    </ul>
-    </>
+    <li>
+      <div className="blist-row slice-item" style={edge("Slice")}>
+        <ItemLink item={slice} current={rows.current} label={`${slice.id} ${slice.title}`} onOpen={rows.onOpen}>
+          <code className="board-id" title={slice.title}>{slice.id}</code>
+        </ItemLink>
+        <span className="blist-title">
+          {live && (cook || plate) && <Mascot card={live} />}
+          <small className="blist-cook" data-state={cook?.state}>{sliceWords(slice.id, rows.line)}</small>
+        </span>
+      </div>
+    </li>
   );
 }
 
-function WorkRow({ item, kind, meta }: { item: { id: string; title: string }; kind: WorkItem["kind"]; meta: string }) {
+/** The List: each menu a well holding its row, every card's row and every slice's row; cards on no menu last. */
+export function WorkTree({ items, visibleCards, ordinary = [], ...rows }: Omit<Rows, "readOnly" | "line"> & {
+  items: MenuItem[]; visibleCards?: ReadonlyMap<string, Card>; ordinary?: readonly Card[]; line?: Line | null; readOnly?: boolean;
+}) {
+  const shared: Rows = { ...rows, line: rows.line ?? null, readOnly: rows.readOnly ?? true };
+  return (
+    <ul className="blist-groups" aria-label="Menus, cards and slices">
+      {items.map((menu) => {
+        const children = menu.cards.filter((card) => !visibleCards || !card.live || card.deferred || visibleCards.has(card.id));
+        return (
+          <li key={menu.id} className="blist">
+            <div className="blist-row menu-item" style={edge("Menu")}>
+              <code className="board-id">{menu.id}</code>
+              <span className="blist-title">
+                <ItemLink item={menu} current={shared.current} onOpen={shared.onOpen} />
+                <small>{cardsCount(menu.cards.length)} · {slicesCount(menu.cards.reduce((n, card) => n + card.slices.length, 0))}</small>
+              </span>
+              {/* A menu's lane follows its cards, so it is shown, not picked. */}
+              <span className="blist-end"><span className="board-state">{STATE_NAMES[menu.lane]}</span></span>
+            </div>
+            {children.length > 0 && <ul>{children.map((card) => (
+              <CardRow key={card.id} id={card.id} title={card.title} live={card.live} state={cardState(card)} deferred={card.deferred}
+                dependsOn={card.dependsOn} slices={card.slices} rows={shared} />
+            ))}</ul>}
+          </li>
+        );
+      })}
+      {ordinary.length > 0 && (
+        <li className="blist">
+          <div className="blist-row none-item">
+            <code className="board-id">None</code>
+            <span className="blist-title"><b>On no menu</b><small>{cardsCount(ordinary.length)}</small></span>
+          </div>
+          <ul>{ordinary.map((card) => (
+            <CardRow key={card.id} id={card.id} title={card.title} live={card}
+              state={card.archived ? "Archived" : LANE_NAMES[card.status]} slices={[]} rows={shared} />
+          ))}</ul>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+function WorkRow({ item, kind, meta }: { item: { id: string; title: string }; kind: WorkItem["kind"]; meta: ReactNode }) {
   return <li><ItemLink item={item}><WorkTopBar kind={kind} /><b>{item.title}</b><span className="board-work-meta"><code>{item.id}</code> · {meta}</span></ItemLink></li>;
 }
 
@@ -221,7 +276,7 @@ export function WorkItemHeader({ item, titleRef, onBack, onClose, menuCards, tog
         <div className="board-work-controls">
           {item.kind === "Menu" && item.cards.length > 0 && <button type="button" className="board-tool" onClick={toggleMenuCards}>{menuCards ? "Plan" : `Cards (${item.cards.length})`}</button>}
           {onBack && <button type="button" className="board-tool" onClick={onBack}><ArrowLeft aria-hidden size={14} /> Back</button>}
-          <button type="button" className="board-tool" aria-label="Close details" onClick={onClose}><X aria-hidden size={16} /></button>
+          <button type="button" className="btn small ghost board-close" onClick={onClose}><span>Close</span></button>
         </div>
       </div>
       <h2 id="board-card-title" tabIndex={-1} ref={titleRef} hidden={item.kind === "Menu" && !menuCards}>{item.title}</h2>
@@ -233,7 +288,8 @@ export function WorkItemHeader({ item, titleRef, onBack, onClose, menuCards, tog
   );
 }
 
-export function WorkItemSlices({ item, line }: { item: CardItem; line: Line | null }) {
+/** A card's slices by phase, each with who works it, by name, and what it is doing (R-PPUI-16). */
+export function WorkItemSlices({ item, line, card }: { item: CardItem; line: Line | null; card?: Card }) {
   if (!item.slices.length) return null;
   const phases = new Map<string, WorkSlice[]>();
   for (const slice of item.slices) {
@@ -241,13 +297,14 @@ export function WorkItemSlices({ item, line }: { item: CardItem; line: Line | nu
     if (group) group.push(slice);
     else phases.set(slice.phase, [slice]);
   }
+  const who = card?.agent ?? "No one yet";
   return (
-    <section className="board-work-section">
+    <section className="board-work-section" aria-label="Slices">
       <h3>Slices</h3>
       {[...phases].map(([phase, entries]) => (
         <section key={phase} className="board-work-phase">
           <h4>{phase}</h4>
-          <ul className="board-work-rows">{entries.map((entry) => <WorkRow key={entry.id} item={entry} kind="Slice" meta={sliceActivity(entry.id, line).status} />)}</ul>
+          <ul className="board-work-rows">{entries.map((entry) => <WorkRow key={entry.id} item={entry} kind="Slice" meta={<><b className="board-slice-who">{who}</b> · {sliceWords(entry.id, line)}</>} />)}</ul>
         </section>
       ))}
     </section>
@@ -292,9 +349,10 @@ export function WorkItemsPanel({ item, line, menuCards = false, implementation =
   if (item.kind === "Card") {
     return (
       <>
-        {item.live && <><CardAssignee card={item.live} /><CardBrief body={item.live.body} /></>}
+        {item.live && <CardAssignee card={item.live} prefix="" />}
         <p className="board-none">{item.deferred ? "This card has not moved to Ready." : "This card has not been published."}</p>
-        <WorkItemSlices item={item} line={line} />
+        {item.live && <CardDescription parts={readingOf(item.live.body).parts} />}
+        <WorkItemSlices item={item} line={line} card={item.live} />
       </>
     );
   }

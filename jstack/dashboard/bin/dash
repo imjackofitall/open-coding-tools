@@ -5,10 +5,10 @@
 //                                   these values in place of the guesses; --dry-run prints it and writes nothing
 //   dash config [--json]            the loaded config's kitchen, chef, port, modules and repo root
 //   dash install                    frozen Bun install, the design files, Next build, and the owner key (dash key)
-//   dash key                        make the owner key if there is none
+//   dash key                        make the owner key if there is none, with jstack's owner-key helper
 //   dash start | stop | status      start never asks for the owner key, as a rebuild runs it unattended: a board on
 //                                   the canvas keeps its size and place, and says Read only until dash open --canvas
-//   dash open [--canvas]            open the page holding the owner key (macOS asks you for it); --canvas opens it
+//   dash open [--canvas]            open the page holding the owner key (Touch ID asks you); --canvas opens it
 //                                   in the chef's canvas, in the Your view frame after Results, in place of a display
 //                                   window there, beside the Executive chef frame (each made when missing), the
 //                                   chef's own sizes kept, the cooks tidied below
@@ -29,8 +29,7 @@ const SELF = fileURLToPath(import.meta.url);
 const DIR = path.resolve(path.dirname(SELF), "..");
 const CONFIG = path.join(DIR, "dash.config.ts");
 const DASH = path.relative(process.cwd(), SELF) || SELF;
-// The owner key's Keychain item. "jstack dash" was the old token's, which any process could read without asking.
-const KEYCHAIN = "jstack dash owner";
+// The old owner token's Keychain item, which any process could read without asking; dash key deletes it.
 const OLD_KEYCHAIN = "jstack dash";
 
 // Requirement: DASH-56 A config naming a removed module is told which lines to change
@@ -326,27 +325,30 @@ async function answers(url) {
 
 const proof = () => import(pathToFileURL(path.join(DIR, "core/cards/proof.ts")).href);
 const security = (...args) => spawnSync("security", args, { encoding: "utf8" });
+/** jstack's account module, and the owner-key helper beside the account's launcher. DASH_OWNER_KEY names a stand-in, for tests. */
+const account = () => import(pathToFileURL(path.join(DIR, "core/account.ts")).href);
+const helper = async () => process.env.DASH_OWNER_KEY ?? (await account()).ownerKeyHelper();
+const NO_HELPER = "install jstack with bash jstack/harness/go/install-account.sh, which builds its owner-key helper";
 
-/** The owner key, made once: its seed in the login Keychain with an empty trust list (-T ""), so every read asks
- *  the human, and its public half in <git common dir>/jstack/owner.pub, which the server and git's commit gate
- *  check against. Looking the item up without -w reads only its name, which asks nobody. */
+/** The owner key, made once by jstack's owner-key helper: its seed sealed to a Secure Enclave key that opens only with
+ *  the chef's fingerprint (R-JSTK-51), and its public half in <git common dir>/jstack/owner.pub, which the server and
+ *  git's commit gate check against. The helper refuses, exit 3, an account that has a key. */
 async function key(c) {
   const root = path.resolve(DIR, c.repo.root);
   const p = await proof();
-  if (security("find-generic-password", "-s", KEYCHAIN, "-a", c.kitchen).status === 0) {
-    if (p.ownerPublic(root)) return console.log(`owner key: in the Keychain (${KEYCHAIN}, ${c.kitchen})`);
-    return console.log(`owner key: in the Keychain, but this clone has no owner.pub yet; ${DASH} open writes it`);
+  const made = spawnSync(await helper(), ["make", "--account", c.kitchen], { encoding: "utf8" });
+  if (made.status === 3) {
+    if (p.ownerPublic(root)) return console.log(`owner key: kept for ${c.kitchen} (${made.stderr.trim().replace(/^owner-key: /, "")})`);
+    return console.log(`owner key: kept for ${c.kitchen}, but this clone has no owner.pub yet; ${DASH} open writes it`);
   }
+  const pub = made.stdout?.trim();
+  if (made.status !== 0 || !/^[0-9a-f]{64}$/.test(pub)) fail(`cannot make the owner key: ${made.stderr?.trim() || made.error?.message}`, made.error ? NO_HELPER : `${DASH} key`);
+  p.writeOwnerPublic(root, pub);
   if (security("find-generic-password", "-s", OLD_KEYCHAIN, "-a", c.kitchen).status === 0) {
     const gone = security("delete-generic-password", "-s", OLD_KEYCHAIN, "-a", c.kitchen);
     if (gone.status !== 0) fail(`cannot remove the old owner token: ${gone.stderr.trim()}`, `security delete-generic-password -s "${OLD_KEYCHAIN}" -a ${c.kitchen}`);
   }
-  const seed = p.newSeed();
-  // ponytail: the seed is on security's argv for an instant; `-w` with no value reads only from a terminal.
-  const added = security("add-generic-password", "-s", KEYCHAIN, "-a", c.kitchen, "-l", KEYCHAIN, "-T", "", "-w", seed);
-  if (added.status !== 0) fail(`cannot save the owner key in the Keychain: ${added.stderr.trim()}`, `security unlock-keychain`);
-  p.writeOwnerPublic(root, p.publicOf(seed));
-  console.log(`owner key: made and kept in the Keychain (${KEYCHAIN}, ${c.kitchen}); ${DASH} open hands it to the page`);
+  console.log(`owner key: made for ${c.kitchen}, sealed to this Mac's Secure Enclave; ${DASH} open hands it to the page`);
 }
 
 // The nodeterm canvas's CLI. DASH_NODETERM names a stand-in, for tests.
@@ -413,19 +415,23 @@ async function openInCanvas(c, at) {
   console.log(`opened the display in ${VIEW}, ${now.w} by ${now.h}, holding the owner key${replaced}${had ? "" : "; opened Results"}${framed}`);
 }
 
-/** Opens the page holding the owner key: in the default browser, or with --canvas in the chef's canvas. macOS asks
- *  the human before it hands the seed over. The seed goes to the display in a request body, and the page's address
- *  carries only a one-time code for it (core/owner-code.ts): browsers and the canvas keep addresses. */
+/** Opens the page holding the owner key: in the default browser, or with --canvas in the chef's canvas. The owner-key
+ *  helper asks the chef to approve with Touch ID before it hands the seed over. The seed goes to the display in a
+ *  request body, and the page's address carries only a one-time code for it (core/owner-code.ts): browsers and the
+ *  canvas keep addresses. */
 async function open(c, args = []) {
   const v = flags(args, { canvas: { type: "boolean" } }, `${DASH} open --canvas`);
   const { url } = where(c);
   if (!(await answers(url))) fail(`nothing answers on ${url}`, `${DASH} start`);
-  const r = security("find-generic-password", "-s", KEYCHAIN, "-a", c.kitchen, "-w");
-  const seed = r.stdout.trim();
+  let seed;
+  try {
+    seed = (await account()).ownerSeed(c.kitchen, await helper());
+  } catch (e) {
+    fail(`no owner key, so the display was not opened with it: ${e.message}`, e.code === "ENOENT" ? NO_HELPER : `${DASH} open`);
+  }
   const p = await proof();
-  const pub = r.status === 0 ? p.publicOf(seed) : null;
-  if (!pub) fail(`no owner key from the Keychain (${r.stderr.trim() || "not a key"})`, `${DASH} key`);
-  // The Keychain is the truth: this also puts back an owner.pub that is missing or was swapped.
+  const pub = p.publicOf(seed);
+  // The sealed key is the truth: this also puts back an owner.pub that is missing or was swapped.
   p.writeOwnerPublic(path.resolve(DIR, c.repo.root), pub);
   const res = await fetch(new URL("api/owner", url), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seed }) });
   const { code } = res.ok ? await res.json() : {};
@@ -547,7 +553,7 @@ async function config(args) {
   const c = await load();
   const data = {
     kitchen: c.kitchen, chef: c.chef, port: c.port, modules: c.modules, root: path.resolve(DIR, c.repo.root),
-    label: label(c), keychain: { service: KEYCHAIN, account: c.kitchen },
+    label: label(c), ownerKey: { account: c.kitchen },
   };
   if (v.json) return console.log(JSON.stringify(envelope("config", 0, data, [], [{ source: CONFIG, readAt }]), null, 2));
   console.log(`${data.kitchen}, chef ${data.chef}, port ${data.port}: ${data.modules.join(", ")}\nroot: ${data.root}\nservice: ${data.label}`);

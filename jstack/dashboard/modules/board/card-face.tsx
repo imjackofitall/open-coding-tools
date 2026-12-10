@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronDown, Ellipsis } from "lucide-react";
-import { type CSSProperties, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { type Card, canMove, sizeOf, STATUSES, type Status, suggestedChecks } from "../../core/cards";
-import { CardAssignee } from "./card-assignee";
-import { CHECK_WORD, checkState, doneBlocked, LANE_NAMES, priorityOf, publishedCheck, verificationOf, type VerificationRuns } from "./face";
+import { ChevronDown, CircleAlert, Ellipsis, type LucideIcon, SignalHigh, SignalLow, SignalMedium } from "lucide-react";
+import { type CSSProperties, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type Card, canMove, type Priority, PRIORITIES, sizeOf, STATUSES, type Status, suggestedChecks } from "../../core/cards";
+import { CardAssignee, SliceCook } from "./card-assignee";
+import { readingOf } from "./card-reading";
+import { CHECK_WORD, checkState, doneBlocked, LANE_NAMES, priorityOf, publishedCheck, STATE_NAMES, type Verification, verificationOf, type VerificationRuns } from "./face";
 import { Progress, type Segment } from "./progress";
 import { itemHref } from "./work-items-view";
 import "./board.css";
@@ -18,8 +19,11 @@ export function ColumnPicker({ card, runs, move, readOnly }: { card: Card; runs?
       : canMove(card, status, { kind: "human", name: card.owner })) ?? (readOnly ? "Read only" : null);
   return <Menu<Status> label="Move to column" className="board-column" value={card.status}
     options={STATUSES.map((status) => ({ value: status, label: LANE_NAMES[status], reason: reason(status) ?? undefined }))}
-    onChange={(status) => void move(card, status)} />;
+    onChange={(status) => void move(card, status)} trigger={<StatePill status={card.status} />} />;
 }
+
+/** A work item's state as the prototypes' pill says it: "Idea", "Ready", "Doing", with the mark that it opens. */
+export const StatePill = ({ status }: { status: Status }) => <><span className="board-menu-value">{STATE_NAMES[status]}</span><span aria-hidden="true">▾</span></>;
 
 export function DecisionQueue<T extends { id: string }>({ items, children, initialId }: { items: readonly T[]; children: (item: T) => ReactNode; initialId?: string }) {
   const [cursor, setCursor] = useState(initialId);
@@ -37,44 +41,110 @@ export function DecisionQueue<T extends { id: string }>({ items, children, initi
 }
 
 export type CardFaceProps = {
-  c: Card; runs?: VerificationRuns; parent?: string; current?: boolean; tab?: boolean; compact?: boolean; live?: string | null;
-  decision?: string; readOnly?: boolean; onOpen?: (id: string, opener: HTMLElement) => void; onMove?: Move; onMenu?: (card: Card, what: More) => void;
+  c: Card; runs?: VerificationRuns; parent?: string; blockedBy?: readonly string[]; cooks?: readonly string[]; current?: boolean; tab?: boolean;
+  compact?: boolean; live?: string | null; decision?: string; readOnly?: boolean; onOpen?: (id: string, opener: HTMLElement) => void;
+  onMove?: Move; onMenu?: (card: Card, what: More) => void; onPriority?: SetPriority;
 };
 
-export function CardFace({ c, runs, parent, current, tab, compact, live, decision, readOnly = true, onOpen, onMove, onMenu }: CardFaceProps) {
+/** A card's More menu: copy its id or path, and for the owner, archive it or bring it back. */
+export function CardMore({ c, readOnly, onMenu }: { c: Card; readOnly: boolean; onMenu: (card: Card, what: More) => void }) {
+  return <Menu<More> label={`${c.id} more`} className="board-more"
+    options={[
+      { value: "id", label: "Copy id" }, { value: "path", label: "Copy path" },
+      ...(!readOnly ? [{ value: c.archived ? "unarchive" as const : "archive" as const, label: c.archived ? "Bring back from the archive" : "Archive" }] : []),
+    ]} onChange={(value) => onMenu(c, value)} trigger={<Ellipsis aria-hidden size={16} />} />;
+}
+
+// Requirement: R-PPUI-14 A card's priority is a coloured badge wherever it is shown, and the badge sets it
+// The Kanban face, the List row, the Dependency map and the open card SHALL show a card's priority as one badge, an
+// icon and a word (P0 Urgent, P1 High, P2 Medium, P3 Low) on Sketchbook's colour for it. A priority only proposed in
+// the card's words SHALL show the same badge, outlined. With none, the open card SHALL show a faint No priority
+// badge and a face a faint dashed mark. On a face and the open card, the badge SHALL open a menu of Urgent, High,
+// Medium, Low and No priority that sets it, for the owner only.
+// Relied on: R-PPUI-14 a card's priority shows as a coloured badge with its word
+// Relied on: R-PPUI-14 a proposed priority shows the same badge, outlined
+// Relied on: R-PPUI-14 the opened card's header badge has its colour and its word
+// Relied on: R-PPUI-14 the badge opens the priorities, on a face and in the open card, and only the owner may choose
+// Relied on: R-PPUI-14 a card with no priority shows a faint mark that opens the priorities
+export const PRIORITY_MARKS: Record<Priority, { word: string; Icon: LucideIcon }> = {
+  P0: { word: "Urgent", Icon: CircleAlert }, P1: { word: "High", Icon: SignalHigh },
+  P2: { word: "Medium", Icon: SignalMedium }, P3: { word: "Low", Icon: SignalLow },
+};
+
+/** A card's priority as Linear and Jira show it; its colour is the design's `.priority-badge`. Proposed, not yet the
+ *  chef's: outlined, and its name and tip say so. No priority, no badge. */
+export function PriorityBadge({ c }: { c: Card }) {
   const pri = priorityOf(c);
+  if (!pri) return null;
+  const { word, Icon } = PRIORITY_MARKS[pri.p];
+  const label = `${pri.proposed ? "Proposed priority" : "Priority"} ${pri.p}: ${word}`;
+  return <span className={`priority-badge${pri.proposed ? " proposed" : ""}`} role="img" data-priority={pri.p} aria-label={label} title={label}>
+    <Icon aria-hidden />{word}
+  </span>;
+}
+
+export type SetPriority = (card: Card, priority: Priority | null) => void;
+const NONE = "none";
+
+/** The priority badge as Linear has it, a button: it opens Urgent, High, Medium, Low and No priority, each with its
+ *  icon, and sets the one chosen. With no priority, a faint dashed badge, with its words where there is room. Read
+ *  only, the menu says why each is refused. */
+export function PriorityMenu({ c, readOnly, onSet, words = true }: { c: Card; readOnly: boolean; onSet: SetPriority; words?: boolean }) {
+  const reason = readOnly ? "Read only" : undefined;
+  return <Menu<Priority | typeof NONE> label="Priority" className="board-priority" value={c.priority ?? NONE}
+    options={[...PRIORITIES.map((p) => {
+      const { word, Icon } = PRIORITY_MARKS[p];
+      return { value: p, label: word, icon: <Icon aria-hidden size={14} />, reason };
+    }), { value: NONE, label: "No priority", icon: <Ellipsis aria-hidden size={14} />, reason }]}
+    onChange={(p) => { const to = p === NONE ? null : p; if (to !== (c.priority ?? null)) onSet(c, to); }}
+    trigger={priorityOf(c) ? <PriorityBadge c={c} />
+      : <span className="priority-badge none" title="No priority"><Ellipsis aria-hidden />{words && "No priority"}</span>} />;
+}
+
+// Requirement: R-PPUI-15 A card face says what the card is for
+// Under its title, a Kanban face and a List row SHALL show the first prose paragraph of the card's description, at
+// most two lines (one in Compact) and never its menu link, a heading, its slices or a line that only proposes a
+// priority, before its menu, blockers and checks. Its foot names who has the card, never its area.
+// Relied on: R-PPUI-15 a face leads with its first prose paragraph, before its menu, blockers and checks
+// Relied on: R-PPUI-15 a face skips a line that only proposes a priority
+// Relied on: R-PPUI-15 a face names who has the card and never its area
+export function CardFace({ c, runs, parent, blockedBy, cooks, current, tab, compact, live, decision, readOnly = true, onOpen, onMove, onMenu, onPriority }: CardFaceProps) {
   const verification = verificationOf(c, runs);
+  const about = useMemo(() => readingOf(c.body).about, [c.body]);
   const open = (event: MouseEvent<HTMLElement>) => {
     if (!onOpen || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     onOpen(c.id, event.currentTarget);
   };
-  return <li className={`board-card sk${decision ? " needs" : ""}${compact ? "" : " full"}`} data-card data-id={c.id} data-card-kind={c.kind}
+  return <li className={`board-card sk${decision ? " needs" : ""}`} data-card data-id={c.id} data-card-kind={c.kind}
     aria-current={current ? "true" : undefined} tabIndex={tab ? 0 : -1} draggable={!readOnly && !c.archived}
     onDragStart={(event) => { event.dataTransfer.setData("text/plain", c.id); event.dataTransfer.effectAllowed = "move"; }}
     onClick={(event) => { if (!(event.target as Element).closest("button, a, .board-menu")) open(event); }}>
+    {/* The id, priority and state on one line at Play Pen's pane size; More sits beside the title to leave them room. */}
     <div className="board-head">
       <code className="board-id" title={c.kind ? `${c.kind.charAt(0).toUpperCase()}${c.kind.slice(1)} card` : undefined}>{c.id}</code>
-      {pri && <span className={`board-pri${pri.proposed ? " proposed" : ""}`} aria-label={pri.proposed ? `${pri.p}, proposed` : `Priority ${pri.p}`}>{pri.p}</span>}
+      {onPriority ? <PriorityMenu c={c} readOnly={readOnly} onSet={onPriority} words={false} /> : <PriorityBadge c={c} />}
       {onMove ? <ColumnPicker card={c} runs={runs} move={onMove} readOnly={readOnly} /> : <span className="board-lane-name board-column">{LANE_NAMES[c.status]}</span>}
-      {onMenu && <Menu<More> label={`${c.id} more`} className="board-more"
-        options={[
-          { value: "id", label: "Copy id" }, { value: "path", label: "Copy path" },
-          ...(!readOnly ? [{ value: c.archived ? "unarchive" as const : "archive" as const, label: c.archived ? "Bring back from the archive" : "Archive" }] : []),
-        ]} onChange={(value) => onMenu(c, value)} trigger={<Ellipsis aria-hidden size={16} />} />}
     </div>
-    <a className="board-title" href={itemHref(c.id)} onClick={open}>
-      {c.archived && <><span className="board-archived">Archived</span>{" "}</>}{c.title}
-    </a>
+    <div className="board-title-row">
+      <a className="board-title" href={itemHref(c.id)} onClick={open}>
+        {c.archived && <><span className="board-archived">Archived</span>{" "}</>}{c.title}
+      </a>
+      {onMenu && <CardMore c={c} readOnly={readOnly} onMenu={onMenu} />}
+    </div>
+    {about && <p className={`board-about${compact ? " one-line" : ""}`}>{about}</p>}
     {decision && <p className="board-decision-word">{decision}</p>}
     {c.status === "idea" && c.approvedAt && <p className="board-approved">Approved idea</p>}
     {parent && <p className="board-foot board-parent">Menu <a href={itemHref(parent)}>{parent}</a></p>}
+    {blockedBy?.length ? <p className="board-blocked">Blocked by {blockedBy.join(", ")}</p> : null}
     {live && verification.tone !== "failed" && <p className="board-live" title={live}>{live}</p>}
-    {!compact && c.body.trim() && <p className="board-about">{(c.kind ? c.body.replace(/^## Issue\r?\n+/, "") : c.body).trim().split(/\n\s*\n/)[0]}</p>}
     <CheckProgress c={c} runs={runs} verification={verification} />
-    <p className="board-foot"><CardAssignee card={c} /><span className="board-area">{c.area}</span>
-      {c.estimate && <span className="board-size" title={`${c.estimate.confidence ? "Estimated" : "Sized"} ${sizeOf(c.estimate)}`}>{c.estimate.range.replace("-", "–")}%</span>}
-    </p>
+    {/* Each slice's cook, as the prototypes draw it; with none on the line, whoever holds the card, by name. Never
+        the area: it tells the chef nothing about the card. */}
+    {cooks?.map((slice) => <p key={slice} className="board-foot board-cook"><SliceCook card={c} slice={slice} /></p>)}
+    {(!cooks?.length && c.agent) || (!compact && c.estimate) ? <p className="board-foot">{!cooks?.length && <CardAssignee card={c} />}
+      {!compact && c.estimate && <span className="board-size" title={`${c.estimate.confidence ? "Estimated" : "Sized"} ${sizeOf(c.estimate)}`}>{c.estimate.range.replace("-", "–")}%</span>}
+    </p> : null}
   </li>;
 }
 /** A menu button: its list of choices opens under it. Escape, a choice, a click elsewhere or a scroll closes it.
@@ -86,7 +156,7 @@ export function Menu<T extends string>({
   onChange,
   trigger,
   className = "",
-}: { label: string; value?: T; options: { value: T; label: string; reason?: string }[]; onChange: (v: T) => void; trigger?: ReactNode; className?: string }) {
+}: { label: string; value?: T; options: { value: T; label: string; icon?: ReactNode; reason?: string }[]; onChange: (v: T) => void; trigger?: ReactNode; className?: string }) {
   const [at, setAt] = useState<CSSProperties | null>(null);
   const open = at !== null;
   const box = useRef<HTMLSpanElement>(null);
@@ -155,7 +225,7 @@ export function Menu<T extends string>({
               box.current?.querySelector("button")?.focus();
               onChange(o.value);
             }}>
-              {o.label}{o.reason && <small>{o.reason}</small>}
+              {o.icon}{o.label}{o.reason && <small>{o.reason}</small>}
             </button>
           ))}
         </span>
@@ -163,7 +233,7 @@ export function Menu<T extends string>({
     </span>
   );
 }
-function CheckProgress({ c, runs, verification }: { c: Card; runs?: VerificationRuns; verification: ReturnType<typeof verificationOf> }) {
+export function CheckProgress({ c, runs, verification }: { c: Card; runs?: VerificationRuns; verification: Verification }) {
   const total = c.acceptance.length;
   if (!total) return suggestedChecks(c).length ? null : <p className="board-progress">No checks yet</p>;
   const { looks, outcome, passed: count, tone } = verification;

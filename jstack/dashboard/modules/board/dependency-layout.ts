@@ -1,127 +1,74 @@
-export const NODE_WIDTH = 212;
-export const NODE_HEIGHT = 102;
-
-const MARGIN = 28;
-const COLUMN_GAP = 96;
-const ROW_GAP = 34;
-const COMPONENT_GAP = 52;
-const EXIT = 22;
-const RAIL_GAP = 10;
-
 type Link = { from: string; to: string };
-type Node = { id: string; x: number; y: number; cycle: boolean };
-type Edge = Link & { path: string };
-type Layout = { nodes: Node[]; edges: Edge[]; width: number; height: number };
-type Vertex = {
-  id: string;
-  next: Set<Vertex>;
-  previous: Vertex[];
-  remaining: number;
-  rank: number;
-  x: number;
-  y: number;
-};
+type Band = { id: string; cards: readonly string[] };
+export type MapBand = { id: string; cells: string[][] };
+export type MapLayout = { bands: MapBand[]; missing: string[][]; cycle: ReadonlySet<string>; columns: number };
 
-const byId = (a: Vertex, b: Vertex) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+/** Rows are menus and a card sits one column right of the last card it depends on, ranked across every menu.
+ *  A card listed by several menus sits in the first. A prerequisite no menu lists is `missing`, at the start of its
+ *  own row. A cycle has no order, so its cards share one column, and they and everything after them are `cycle`. */
+export function dependencyLayout(input: readonly Band[], links: readonly Link[]): MapLayout {
+  const next = new Map<string, string[]>();
+  const vertex = (id: string) => next.get(id) ?? (next.set(id, []), next.get(id)!);
+  for (const band of input) for (const id of band.cards) vertex(id);
+  const listed = new Set(next.keys());
+  for (const { from, to } of links) (vertex(to), vertex(from).push(to));
 
-function ranks(group: readonly Vertex[]) {
-  const ready = group.filter((v) => v.remaining === 0);
-  let last = -1;
-  for (let i = 0; i < ready.length; i++) {
-    const v = ready[i]!;
-    last = Math.max(last, v.rank);
-    for (const next of v.next) {
-      next.rank = Math.max(next.rank, v.rank + 1);
-      if (--next.remaining === 0) ready.push(next);
+  // Tarjan's strongly connected components come out successors first, so walking them backwards is topological.
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const component = new Map<string, number>();
+  const groups: string[][] = [];
+  const stack: string[] = [];
+  const visit = (v: string) => {
+    index.set(v, index.size);
+    low.set(v, index.get(v)!);
+    stack.push(v);
+    for (const w of next.get(v)!) {
+      if (!index.has(w)) (visit(w), low.set(v, Math.min(low.get(v)!, low.get(w)!)));
+      else if (!component.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
     }
+    if (low.get(v) !== index.get(v)) return;
+    const group: string[] = [];
+    for (let w = ""; w !== v;) (w = stack.pop()!, component.set(w, groups.length), group.push(w));
+    groups.push(group);
+  };
+  for (const v of next.keys()) if (!index.has(v)) visit(v);
+
+  const depth = groups.map(() => 0);
+  const looped = groups.map((group) => group.length > 1 || next.get(group[0]!)!.includes(group[0]!));
+  for (let c = groups.length - 1; c >= 0; c--) for (const v of groups[c]!) for (const w of next.get(v)!) {
+    const to = component.get(w)!;
+    if (to === c) continue;
+    depth[to] = Math.max(depth[to]!, depth[c]! + 1);
+    looped[to] ||= looped[c]!;
   }
-  // A cycle and everything waiting on it have no proven topological rank.
-  const columns: Vertex[][] = [];
-  for (const v of group) {
-    if (v.remaining) v.rank = last + 1;
-    (columns[v.rank] ??= []).push(v);
-  }
-  return columns;
+  const rank = new Map([...next.keys()].map((id) => [id, depth[component.get(id)!]!]));
+  const cycle = new Set([...next.keys()].filter((id) => looped[component.get(id)!]));
+  const columns = Math.max(0, ...rank.values()) + 1;
+
+  const placed = new Set<string>();
+  const cells = (ids: Iterable<string>) => {
+    const row: string[][] = Array.from({ length: columns }, () => []);
+    for (const id of ids) if (!placed.has(id)) (placed.add(id), row[rank.get(id)!]!.push(id));
+    return row;
+  };
+  const bands = input.map((band) => ({ id: band.id, cells: cells(band.cards) })).filter((band) => band.cells.some((cell) => cell.length));
+  const missing = cells([...next.keys()].filter((id) => !listed.has(id)).sort());
+  return { bands, missing, cycle, columns };
 }
 
-export function dependencyLayout(input: readonly Link[]): Layout {
-  const nodes: Node[] = [];
-  const edges: Edge[] = [];
-  const graph = new Map<string, Vertex>();
-  const vertex = (id: string) => {
-    let v = graph.get(id);
-    if (!v) graph.set(id, v = { id, next: new Set(), previous: [], remaining: 0, rank: 0, x: 0, y: 0 });
-    return v;
-  };
-  for (const { from, to } of input) {
-    const a = vertex(from);
-    const b = vertex(to);
-    if (a.next.has(b)) continue;
-    a.next.add(b);
-    b.previous.push(a);
-    b.remaining++;
-  }
-  if (!graph.size) return { nodes, edges, width: 0, height: 0 };
+type Side = { x: number; y: number };
 
-  const seen = new Set<Vertex>();
-  let width = 0;
-  let top = MARGIN;
-  for (const root of [...graph.values()].sort(byId)) {
-    if (seen.has(root)) continue;
-    const group: Vertex[] = [];
-    const visit = (v: Vertex) => {
-      if (!seen.has(v)) {
-        seen.add(v);
-        group.push(v);
-      }
-    };
-    visit(root);
-    for (let i = 0; i < group.length; i++) {
-      const v = group[i]!;
-      for (const next of v.next) visit(next);
-      for (const previous of v.previous) visit(previous);
-    }
-    group.sort(byId);
-    const columns = ranks(group);
-    let outside = 0;
-    const links: [Vertex, Vertex][] = [];
-    for (const from of group) {
-      for (const to of [...from.next].sort(byId)) {
-        links.push([from, to]);
-        if (to.rank !== from.rank + 1) outside++;
-      }
-    }
-    const tallest = columns.reduce((n, c) => Math.max(n, c.length), 0);
-    const rowPitch = NODE_HEIGHT + ROW_GAP;
-    const bodyTop = top + (outside ? outside * RAIL_GAP + 12 : 0);
-    const left = MARGIN + EXIT;
-    for (const [rank, column] of columns.entries()) {
-      const x = left + rank * (NODE_WIDTH + COLUMN_GAP);
-      const start = bodyTop + (tallest - column.length) * rowPitch / 2;
-      for (const [i, v] of column.entries()) {
-        v.x = x;
-        v.y = start + i * rowPitch;
-        nodes.push({ id: v.id, x, y: v.y, cycle: v.remaining > 0 });
-      }
-      width = Math.max(width, x + NODE_WIDTH + EXIT + MARGIN);
-    }
-    let rail = top;
-    for (const [from, to] of links) {
-      const x = from.x + NODE_WIDTH;
-      const y = from.y + NODE_HEIGHT / 2;
-      const end = to.y + NODE_HEIGHT / 2;
-      let path: string;
-      if (to.rank === from.rank + 1) {
-        const middle = (x + to.x) / 2;
-        path = `M ${x} ${y} C ${middle} ${y} ${middle} ${end} ${to.x} ${end}`;
-      } else {
-        // Leave each column in its clear aisle and cross above all cards in this component.
-        path = `M ${x} ${y} H ${x + EXIT} V ${rail} H ${to.x - EXIT} V ${end} H ${to.x}`;
-        rail += RAIL_GAP;
-      }
-      edges.push({ from: from.id, to: to.id, path });
-    }
-    top = bodyTop + tallest * rowPitch - ROW_GAP + COMPONENT_GAP;
-  }
-  return { nodes, edges, width, height: top - COMPONENT_GAP + MARGIN };
+/** The prototype's connector: out of the prerequisite's right edge, a rounded right angle, into the successor's left
+ *  edge, so the arrowhead always points straight in. A successor that is not to the right (a cycle) gets a loop. */
+export function arrowPath(from: Side, to: Side) {
+  const { x: x1, y: y1 } = from;
+  const { x: x2, y: y2 } = to;
+  if (x2 - x1 < 8) return `M${x1} ${y1}C${x1 + 48} ${y1} ${x2 - 48} ${y2} ${x2} ${y2}`;
+  const dy = y2 - y1;
+  if (Math.abs(dy) < 1) return `M${x1} ${y1}H${x2}`;
+  const mx = x1 + Math.min(14, (x2 - x1) / 2);
+  const s = Math.sign(dy);
+  const r = Math.min(6, Math.abs(dy) / 2, (mx - x1) / 2);
+  return `M${x1} ${y1}H${mx - r}Q${mx} ${y1} ${mx} ${y1 + s * r}V${y2 - s * r}Q${mx} ${y2} ${mx + r} ${y2}H${x2}`;
 }

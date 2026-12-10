@@ -48,18 +48,18 @@ test("a kitchen without menus keeps its normal Board", () => kitchen((root) => {
   expect(read(root)).toEqual({ menus: [], menuProblems: [] });
 }));
 
-test("BOARD-12 each work item kind renders its own Sketchbook top bar", () => {
+test("BOARD-12 each work item kind marks its List row with its own Sketchbook colour", () => {
   const work = indexWork([{
     id: "MP001", title: "Menu to try", summary: "", file: ".plans/menus/MP001-try.md",
     described: false, implementation: false, approved: false,
     cards: [{ id: "TK-1", title: "Card to try", slices: [{ id: "TK-1-S1", title: "Slice to try", phase: "Bun" }] }],
   }], []);
-  const page = renderToStaticMarkup(createElement(WorkTree, { items: work.items, current: "TK-1-S1", searching: false }));
-  const bars = [...page.matchAll(/<span class="board-work-top-bar" aria-hidden="true" style="background-color:(var\(--[\w-]+\))"><\/span>[^]*?data-work-link="([^"]+)"/g)];
-  expect(bars.map(([, colour, id]) => [id, colour])).toEqual([
+  const page = renderToStaticMarkup(createElement(WorkTree, { items: work.items, current: "TK-1-S1", cards: work.cardsById }));
+  const edges = [...page.matchAll(/style="border-left-color:(var\(--[\w-]+\))">[^]*?data-work-link="([^"]+)"/g)];
+  expect(edges.map(([, colour, id]) => [id, colour])).toEqual([
     ["MP001", "var(--apricot)"],
     ["TK-1", "var(--board-card-top-bar)"],
-    ["TK-1-S1", "var(--lilac)"],
+    ["TK-1-S1", "var(--sky)"],
   ]);
 });
 

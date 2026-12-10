@@ -39,3 +39,36 @@ export const synthwave84 = {
   comment: "167;154;198",
   add: "9;247;160", remove: "254;68;80",
 } as const;
+
+export type TerminalRole =
+  | "PAPER" | "CANVAS" | "RAISED" | "SHADOW" | "TEXT" | "QUIET" | "EDGE" | "ON_ACCENT"
+  | "ROSE" | "MINT" | "SKY" | "LILAC"
+  | "CODE_PAPER" | "CODE_INK" | "PINK" | "BRACKET" | "TAG" | "KEYWORD" | "STRING" | "COMMENT" | "ADD" | "REMOVE";
+
+export function terminalRoles(): Record<TerminalRole, string> {
+  const dark = sketchbookDark();
+  return {
+    PAPER: dark.paper,
+    CANVAS: dark.paperDeep,
+    RAISED: dark.paperShade,
+    SHADOW: dark.paperDeep,
+    TEXT: dark.strongInk,
+    QUIET: dark.ink,
+    EDGE: dark.rail,
+    ON_ACCENT: dark.inkOnPastel,
+    ROSE: dark.rose,
+    MINT: dark.mint,
+    SKY: dark.sky,
+    LILAC: dark.lilac,
+    CODE_PAPER: synthwave84.paper,
+    CODE_INK: synthwave84.text,
+    PINK: synthwave84.pink,
+    BRACKET: synthwave84.bracket,
+    TAG: synthwave84.tag,
+    KEYWORD: synthwave84.keyword,
+    STRING: synthwave84.string,
+    COMMENT: synthwave84.comment,
+    ADD: synthwave84.add,
+    REMOVE: synthwave84.remove,
+  };
+}

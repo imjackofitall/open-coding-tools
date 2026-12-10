@@ -1,0 +1,71 @@
+/* The opened card, laid out as Jira's and Linear's issue views are (specifications/play-pen/prototypes/card.html):
+   the description, checks, slices and history in the main column, the context fields beside them. Under 900 px the
+   fields stack under the title, and nothing is wider than the pane. */
+.dash .board-issue { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; grid-template-areas: "main side"; align-items: start; gap: 0 1.75rem; }
+.dash .board-issue-main { grid-area: main; min-width: 0; }
+.dash .board-issue > .board-properties { grid-area: side; position: sticky; top: .5rem; margin-top: .9rem; }
+@media (max-width: 900px) {
+  .dash .board-issue { grid-template-columns: minmax(0, 1fr); grid-template-areas: "side" "main"; }
+  .dash .board-issue > .board-properties { position: static; }
+}
+
+/* One label style and one rhythm for every section: Description, Done when, Slices, History and Details. */
+.dash .board-paper .board-issue h3 { margin: 1.75rem 0 .6rem; }
+.dash .board-paper .board-issue-main > :first-child > h3, .dash .board-paper .board-properties > h3 { margin-top: .9rem; }
+/* Body text reads at 16 px, 1.5 apart, no wider than a comfortable line. */
+.dash .board-issue-main :is(.board-description, .board-check-head, .board-check-line, .board-check-evidence, .board-card-history) { max-width: 70ch; }
+.dash .board-issue-main .board-description { margin: 0; }
+.dash .board-issue-main .board-body { font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
+.dash .board-issue-main .board-body p { margin: 0 0 .5rem; }
+.dash .board-description-part + .board-description-part { margin-top: .9rem; }
+.dash .board-paper .board-description-part > h4 { margin: 0 0 .15rem; font: 700 .95rem/1.3 var(--font); }
+:root[data-scheme="sketchbook"] .dash .board-paper .board-description-part > h4 { font: 700 15px/1.3 var(--display); color: var(--ink); }
+
+/* The context fields: short label and value rows on the paper's shade, like an issue tracker's sidebar. */
+.dash .board-properties { padding: 0 .9rem .6rem; border: 1px solid var(--hairline); border-radius: .65rem; background: var(--inset); }
+:root[data-scheme="sketchbook"] .dash .board-properties { background: var(--paper-shade); }
+.dash .board-properties dl { margin: 0; }
+.dash .board-properties dl > div { display: grid; grid-template-columns: 5.75rem minmax(0, 1fr); align-items: baseline; gap: .5rem; padding: .45rem 0; border-bottom: 1px dashed var(--hairline); font-size: .875rem; }
+.dash .board-properties dl > div:last-child { border-bottom: 0; }
+.dash .board-properties dl[hidden] { display: none; }
+.dash .board-properties dt { color: var(--secondary); font-size: .8rem; }
+:root[data-scheme="sketchbook"] .dash .board-properties dt { color: var(--ink-soft); }
+.dash .board-properties dd { display: grid; justify-items: start; gap: .3rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.dash .board-properties .board-who { font-weight: 700; }
+.dash .board-properties .board-verification-meter { width: 100%; margin: 0; }
+.dash .board-properties .board-more { margin: .1rem 0 .2rem; font-size: .82rem; }
+.dash .board-prop-list { display: grid; gap: .45rem; margin: 0; padding: 0; list-style: none; }
+.dash .board-prop-list > li { min-width: 0; margin: 0; }
+/* A linked card: its ID chip and its state as a small pill, then its title under them, up to two lines. */
+.dash .board-prop-item { display: grid; grid-template-columns: auto auto minmax(0, 1fr); justify-items: start; align-items: baseline; gap: .1rem .35rem; min-width: 0; color: inherit; text-decoration: none; }
+.dash .board-prop-item > .board-state { grid-row: 1; grid-column: 2; padding: 0 .35rem; border: 1px solid var(--hairline); border-radius: 999px; font-size: .7rem; white-space: nowrap; }
+.dash .board-prop-title { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.dash .board-prop-item:is(:hover, :focus-visible) > .board-prop-title { text-decoration: underline; }
+.dash .board-prop-size { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; }
+
+/* The header's badge is the header's size, so its colour and word read at a glance. */
+.dash .board-sheet-meta .priority-badge { gap: .2rem; padding: .05rem .5rem .05rem .35rem; font-size: .8rem; }
+.dash .board-sheet-meta .priority-badge svg { width: .85rem; height: .85rem; }
+
+/* Each check on one line: its number, its words, a requirement chip and its state; under it how it is checked and
+   its evidence in words, and the named control that opens the evidence and the command in place. */
+.dash .board-issue .board-verification { margin: 0 0 .4rem; }
+.dash .board-verification-checks { grid-template-columns: minmax(0, 1fr); }
+.dash .board-verification-checks > .board-check { padding: .55rem 0; }
+.dash .board-check-head { display: flex; align-items: baseline; gap: .55rem; }
+.dash .board-check-head > strong { flex: 1; min-width: 0; font-size: 1rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.dash .board-check-head > :is(.board-check-number, .board-check-state) { flex: none; }
+/* Sketchbook draws inline code in main with a heavy edge; these are quieter than the words they follow. */
+:root .dash code.board-check-requirement { margin-inline-start: .15rem; padding: 0 .3rem; border: 1px solid var(--hairline); border-radius: .3rem; box-shadow: none; background: none; color: var(--secondary); font: 600 .68rem/1.5 var(--mono); white-space: nowrap; vertical-align: .1em; }
+.dash .board-check-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .75rem; margin: .1rem 0 0 2.1rem; color: var(--secondary); font-size: .875rem; }
+:root[data-scheme="sketchbook"] .dash .board-check-line { color: var(--ink-soft); }
+.dash .board-check-evidence { margin: .3rem 0 0 2.1rem; padding: .45rem .65rem; overflow: hidden; border-radius: var(--radius-s); background: var(--inset); color: var(--secondary); font-size: .85rem; overflow-wrap: anywhere; }
+:root[data-scheme="sketchbook"] .dash .board-check-evidence { background: var(--paper-shade); color: var(--ink-soft); }
+.dash .board-check-evidence[hidden] { display: none; }
+.dash .board-check-evidence > p { margin: 0 0 .2rem; }
+:root .dash code.board-check-command { display: block; max-width: 100%; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: none; color: inherit; font: .75rem/1.5 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash .board-check-evidence pre { max-height: 12rem; margin: .35rem 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: .76rem/1.4 var(--mono); }
+
+/* A slice says who works it, by name. */
+.dash .board-slice-who { color: var(--primary); }
+:root[data-scheme="sketchbook"] .dash .board-slice-who { color: var(--ink); }

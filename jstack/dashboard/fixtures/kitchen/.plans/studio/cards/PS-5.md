@@ -11,6 +11,7 @@ estimate:
   why: One finding and its test
   by: codex
   at: "2026-11-25T09:00:00Z"
+priority: P2
 created: "2026-11-25T09:00:00Z"
 updated: "2026-11-30T11:00:00Z"
 acceptance:

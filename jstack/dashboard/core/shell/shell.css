@@ -12,8 +12,10 @@
 :root[data-scheme="sketchbook"] .dash { background: color-mix(in srgb, var(--paper) 55%, var(--paper-shade)); }
 :root .dash > .top { flex: none; padding: .45rem 1rem; background: var(--panel); border-bottom: 1px solid var(--dash-seam); }
 .dash > .wrap { position: relative; display: grid; flex: 1; min-height: 0; width: 100%; grid-template-columns: 12rem minmax(0, 1fr); max-width: none; padding: 0; gap: 0; }
-.dash > .wrap > main { min-width: 0; min-height: 0; max-width: none; padding: .9rem 1rem; display: flex; flex-direction: column; }
-.dash > .wrap > main[data-module="board"] { padding: 0; }
+.dash > .wrap > main, .dash.embed > main { flex: 1; min-width: 0; min-height: 0; max-width: none; padding: .9rem 1rem; display: flex; flex-direction: column; }
+.dash > .wrap > main[data-module="board"], .dash.embed > main[data-module="board"] { padding: 0; }
+/* Embedded: the stream's state and Read only, on a line of their own only while they have something to say. */
+.dash.embed > .embed-state { flex: none; display: flex; justify-content: flex-end; align-items: center; max-width: none; margin: 0; padding: .35rem 1rem; }
 .dash .side.tabs { display: block; position: static; align-self: stretch; min-height: 0; max-height: none; overflow: auto; overscroll-behavior: contain; padding: .75rem .55rem; border-inline-end: 1px solid var(--dash-seam); background: var(--panel); }
 .dash .tabs-title { margin: 0 .55rem .5rem; font: 750 1.15rem/1.3 var(--display, var(--font)); }
 .dash .top .drawer-toggle { display: none; align-items: center; gap: .35rem; padding: .35rem .55rem; background: var(--panel); color: var(--primary); border: 1px solid var(--dash-seam); border-radius: .5rem; cursor: pointer; font: 600 .84rem var(--body, var(--font)); }

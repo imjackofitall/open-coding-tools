@@ -28,9 +28,10 @@
     --ink-faint: #5A6672;
   }
 }
-/* Ink on a pastel fill, in either mode. Sand is the docs' own pastel beside the system's six: a
-   statechart's "Tan" group, drawn like the other pastels (dark ink) on light and dark paper. */
-:root[data-scheme="sketchbook"] { --ink-on-pastel: #26313D; --sand: #E8D9BC; }
+/* Ink on a pastel fill, in either mode. Sand and Fog are the docs' own pastels beside the system's six:
+   Sand is a statechart's "Tan" group, Fog a low priority's grey. Both are drawn like the other pastels
+   (dark ink) on light and dark paper. */
+:root[data-scheme="sketchbook"] { --ink-on-pastel: #26313D; --sand: #E8D9BC; --fog: #DCE1E6; }
 
 /* The wobble (#w1, #w2) moves an edge by whole device pixels, and the browser draws a border as
    whole device pixels too. So at 1x a 1.6px edge is one pixel wide, and where the wobble moves it

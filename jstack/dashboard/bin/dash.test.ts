@@ -32,7 +32,9 @@ beforeEach(async () => {
     // The display: a page on its port.
     "repo/dashboard/node_modules/next/dist/bin/next": `const port = +process.argv[process.argv.indexOf("-p") + 1];
 require("node:http").createServer((req, res) => res.end("ok")).listen(port, "127.0.0.1");\n`,
-    "bin/security": `#!/bin/sh\necho "$*" >> "$STUB/security-calls"\n[ "$1" = find-generic-password ] && printf %s ${SEED}\n`,
+    "bin/security": '#!/bin/sh\necho "$*" >> "$STUB/security-calls"\n',
+    // jstack's owner-key helper, which gives the seed once the chef approves with Touch ID.
+    "bin/owner-key": `#!/bin/sh\necho "$*" >> "$STUB/owner-key-calls"\n[ "$1" = read ] && echo ${SEED}\n`,
     "bin/launchctl": '#!/bin/sh\necho "$*" >> "$STUB/launchctl-calls"\n',
     "bin/open": '#!/bin/sh\necho "$*" >> "$STUB/open-calls"\nexit 99\n',
     nodeterm: '#!/bin/sh\necho "$*" >> "$STUB/calls"\n',
@@ -41,7 +43,7 @@ require("node:http").createServer((req, res) => res.end("ok")).listen(port, "127
     fs.mkdirSync(path.dirname(path.join(t, f)), { recursive: true });
     fs.writeFileSync(path.join(t, f), text);
   }
-  for (const name of ["security", "launchctl", "open"]) fs.chmodSync(path.join(t, "bin", name), 0o755);
+  for (const name of ["security", "owner-key", "launchctl", "open"]) fs.chmodSync(path.join(t, "bin", name), 0o755);
   if (process.versions.bun) fs.symlinkSync(process.execPath, path.join(t, "bin/bun"));
   // A copy, as dash finds its config and build beside itself; what it imports stays jstack's own.
   fs.mkdirSync(path.join(d, "bin"));
@@ -55,7 +57,7 @@ require("node:http").createServer((req, res) => res.end("ok")).listen(port, "127
   await once(s, "listening");
   const { port } = s.address() as net.AddressInfo;
   s.close();
-  env = { ...process.env, HOME: path.join(t, "home"), PATH: `${path.join(t, "bin")}:${process.env.PATH}`, STUB: t, DASH_NODETERM: path.join(t, "nodeterm"), DASH_PORT: String(port), NODETERM_NODE_ID: "term-chef" };
+  env = { ...process.env, HOME: path.join(t, "home"), PATH: `${path.join(t, "bin")}:${process.env.PATH}`, STUB: t, DASH_NODETERM: path.join(t, "nodeterm"), DASH_OWNER_KEY: path.join(t, "bin/owner-key"), DASH_PORT: String(port), NODETERM_NODE_ID: "term-chef" };
   delete env.DASH_ROOT;
 });
 
@@ -76,7 +78,7 @@ test("DASH-59 dash start leaves the board on the canvas as it is and never reads
   fs.writeFileSync(path.join(t, "list"), CANVAS);
   const r = dash("start");
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual([calls(), fs.existsSync(path.join(t, "security-calls"))], [[], false]);
+  assert.deepEqual([calls(), fs.existsSync(path.join(t, "security-calls")), fs.existsSync(path.join(t, "owner-key-calls"))], [[], false, false]);
 });
 
 test("dash open leaves a board the chef dragged above the CLI height limit in place", async (test) => {
@@ -95,6 +97,39 @@ test("dash open leaves a board the chef dragged above the CLI height limit in pl
   assert.deepEqual(calls(), ["list --geometry=on"]);
 });
 
+/** dash open against a stand-in display that counts the owner-key POSTs it is given; resolves its exit and stderr. */
+async function opened(test: { after: (fn: () => void) => void }, args: string[]) {
+  const display = { posts: 0 };
+  const server = http.createServer((req, res) => (req.url === "/api/owner" && display.posts++, res.end(JSON.stringify({ code: "proof" }))));
+  test.after(() => server.close());
+  server.listen(Number(env.DASH_PORT), "127.0.0.1");
+  await once(server, "listening");
+  const child = spawn(executable(), ["open", ...args], { env });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+  const [code] = await once(child, "close");
+  return { code, stderr, display };
+}
+
+const REFUSES = '#!/bin/sh\necho "owner-key: your key for $3 was not unlocked: Canceled by user." >&2\nexit 1\n';
+
+test("dash open reads the kitchen's own key from owner-key", async (test) => {
+  await opened(test, []);
+  assert.equal(fs.readFileSync(path.join(t, "owner-key-calls"), "utf8"), "read --account plate\n");
+});
+
+test("R-JSTK-51 dash open the chef refuses gives the display no key", async (test) => {
+  fs.writeFileSync(path.join(t, "bin/owner-key"), REFUSES);
+  const { display } = await opened(test, ["--canvas"]);
+  assert.deepEqual([display.posts, calls(), fs.existsSync(path.join(t, "open-calls"))], [0, [], false]);
+});
+
+test("R-JSTK-51 dash open the chef refuses says why", async (test) => {
+  fs.writeFileSync(path.join(t, "bin/owner-key"), REFUSES);
+  const { stderr } = await opened(test, ["--canvas"]);
+  assert.match(stderr, /^no owner key, so the display was not opened with it: owner-key: your key for plate was not unlocked: Canceled by user\.\n  fix: .*dash open\n$/);
+});
+
 test("a launch agent starts the built loopback display and removing the agent leaves it running", { skip: process.platform !== "darwin" }, () => {
   const install = dash("service", "install");
   assert.equal(install.status, 0, install.stdout + install.stderr);
@@ -109,5 +144,5 @@ test("a launch agent starts the built loopback display and removing the agent le
   assert(!fs.existsSync(file));
   assert.match(fs.readFileSync(path.join(t, "launchctl-calls"), "utf8"), /bootout gui\/\d+\/com\.jstack\.dash\.plate\nbootstrap gui\/\d+ .*\.plist\nbootout gui\/\d+\/com\.jstack\.dash\.plate\n/);
   assert.equal(dash("status").status, 0);
-  assert(!fs.existsSync(path.join(t, "security-calls")));
+  assert(!fs.existsSync(path.join(t, "security-calls")) && !fs.existsSync(path.join(t, "owner-key-calls")));
 });

@@ -11,6 +11,7 @@ estimate:
   why: Like the Save slice measured last week
   by: claude
   at: "2026-11-27T14:00:00Z"
+priority: P1
 created: "2026-11-27T14:00:00Z"
 updated: "2026-11-30T09:00:00Z"
 acceptance:

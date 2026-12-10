@@ -5,10 +5,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { inflateSync } from "node:zlib";
+import { chromium } from "playwright";
 import { crossings, layers } from "./layers.ts";
 import { problems as sequenceProblems, sequence } from "./sequence.ts";
 import { frontMatter, publishableMarkdown } from "./header.ts";
 import { body, handDrawn, renderPage, unswiped } from "./page.ts";
+import { components } from "../eleventy/index.js";
+import { MAX_SCREEN_BYTES, readTerminalScreen, withChip } from "./terminal-screen.ts";
+import { terminalRoles } from "./terminal.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "kit-"));
@@ -135,7 +140,7 @@ test("REQS-1 a requirements block shows a user story and folds its requirements 
   const html = body(["```requirements", "story: As the owner, I want cards made for me, so that I never write them by hand.",
     "items:", "  - { id: R-T-1, when: a spec change is committed, then: the gaps are reported, test: reports the gaps in a spec change }",
     "  - { id: R-T-2, when: a card is written, then: it is written once, test: a test nobody wrote }",
-    "  - { id: R-T-3, when: a change arrives twice, then: one card is written, status: planned }",
+    "  - { id: R-T-3, when: a change arrives twice, then: one card is written, test: reports the gaps in a spec change, status: planned }",
     "  - { id: R-T-4, when: a spec describes a check, then: it cannot authorise a command, status: stated }", "```"].join("\n"), path.join(repo, "docs"));
   const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   assert.match(text(html), /^As the owner, I want cards made for me, so that I never write them by hand\./);
@@ -144,6 +149,7 @@ test("REQS-1 a requirements block shows a user story and folds its requirements 
   assert.match(html, /<details class="reqs">/, "folded by default");
   const rows = [...html.matchAll(/<tr id="[^"]+" data-status="([a-z]+)">/g)].map((m) => m[1]);
   assert.deepEqual(rows, ["held", "missing", "planned", "stated"]);
+  assert.match(html, /id="r-t-3" data-status="planned".*Test: reports the gaps in a spec change/);
   assert.match(text(html), /When a spec change is committed, the gaps are reported\./);
   assert.throws(() => body("```requirements\nitems:\n  - { id: STC-1, when: x, then: y, status: planned }\n```", repo), /R-/, "an ID that could be a card ID is refused");
 });
@@ -152,6 +158,14 @@ test("REQS-3 each requirement row is a link target named by its ID", () => {
   const html = body(["```requirements", "story: As the chef, I want links to land on a requirement, so that I can read it at once.", "items:",
     "  - { id: R-T-12, when: a link names it, then: the row is its target, status: planned }", "```"].join("\n"), root);
   assert.match(html, /<tr id="r-t-12" data-status="planned">/);
+});
+
+test("a named requirements disclosure puts its subject before its identifiers", () => {
+  const html = body(["```requirements", 'title: "Launch & layout rules"', "items:",
+    "  - { id: R-T-12, when: the chat scrolls, then: the header stays put, status: stated }", "```"].join("\n"), root);
+  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(html)?.[1].replace(/<[^>]+>/g, "");
+  assert.equal(summary, "Launch &amp; layout rules");
+  assert.match(html, /<tr id="r-t-12" data-status="stated">/);
 });
 
 test("REQS-2 a Rust test function holds a requirement by its name", () => {
@@ -250,6 +264,254 @@ test("DOC-PROTO-2 only a page with a prototype carries the prototype's controls"
   const withOne = renderPage("# A\n\n```prototype\nsrc: p.html\ntitle: P\n```\n", { base: dir });
   const without = renderPage("# B\n\nNo prototype here.\n", { base: dir });
   assert.deepEqual([withOne.includes('querySelectorAll("figure[data-prototype]")'), without.includes('querySelectorAll("figure[data-prototype]")')], [true, false]);
+});
+
+test("terminal blocks draw named sizes as selectable ANSI cells and safe links", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.writeFileSync(path.join(dir, "wide.ansi"),
+    "\x1b[1;3;4;38;2;255;126;219;48;2;50;62;65mA界\x1b[22;23;24m " +
+    "\x1b]8;id=one;https://example.com/?a=1&b=2\x1b\\<&\x1b]8;;\x07\n" +
+    "\x1b[0m\x1b]8;;javascript:bad()\x07X\x1b]8;;\x07\n");
+  fs.writeFileSync(path.join(dir, "narrow.ansi"), "ok\n");
+  const source = `title: A pane\nsizes:
+  - { name: Wide, cols: 6, rows: 2, src: wide.ansi }
+  - { name: Narrow, cols: 2, rows: 1, src: narrow.ansi }`;
+  const html = body(`\`\`\`terminal\n${source}\n\`\`\``, dir);
+  assert.equal(components.terminal(source, { page: { inputPath: path.join(dir, "page.md") } }), html.trim());
+  assert.match(html, /Wide <small>6×2<\/small>/);
+  assert.match(html, /Narrow <small>2×1<\/small>/);
+  assert.match(html, /<svg class="terminal-background"[^>]+viewBox="0 0 6 2"[^>]+><path fill="#323e41" d="M0 0H6v1H0Z"\/>/);
+  assert.match(html, /<span class="terminal-row"><span style="--cells:1;color:#ff7edb;font-weight:700;font-style:italic;text-decoration:underline">A<\/span><span style="--cells:2;[^"]+">界<\/span><span style="--cells:1;color:#ff7edb"> <\/span><a href="https:\/\/example\.com\/\?a=1&amp;b=2" style="--cells:2;[^"]+">&lt;&amp;<\/a><\/span>\n/);
+  const lastWideRow = html.slice(html.indexOf("\n<span class=\"terminal-row\">") + 1, html.indexOf("</pre>"));
+  assert.equal(lastWideRow.replace(/<[^>]+>/g, ""), "X     ");
+  assert.doesNotMatch(html, /javascript:|<iframe|<img/);
+});
+
+test("terminal backgrounds meet without seams at fractional cell sizes", async (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.writeFileSync(path.join(dir, "fills.ansi"),
+    "\x1b[48;2;255;0;0m \x1b[48;2;0;255;0m  \n\x1b[48;2;0;0;255m   \n");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ deviceScaleFactor: 1.25 });
+  await page.setContent(renderPage("```terminal\ntitle: Fills\nsizes:\n  - { name: Pane, cols: 3, rows: 2, src: fills.ansi }\n```", { base: dir }));
+  const paint = await page.evaluate(async () => {
+    const svg = document.querySelector(".terminal-background")!;
+    const img = new Image();
+    img.src = "data:image/svg+xml," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 25;
+    canvas.height = 39;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const bytes = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const colours = new Set();
+    for (let i = 0; i < bytes.length; i += 4) colours.add([...bytes.subarray(i, i + 4)].join(","));
+    return [...colours].sort();
+  });
+  assert.deepEqual(paint, ["0,0,255,255", "0,255,0,255", "255,0,0,255"]);
+});
+
+test("terminal rules reach the boundaries of their cells without replacing selectable text", async (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.writeFileSync(path.join(dir, "rules.ansi"), " │▏\n─┼─\n │▏\n");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(renderPage("```terminal\ntitle: Rules\nsizes:\n  - { name: Pane, cols: 3, rows: 3, src: rules.ansi }\n```", { base: dir }));
+  const bounds = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const [upright, rule] = document.querySelectorAll(".terminal-row");
+    const vertical = upright.getBoundingClientRect();
+    const edges = [...rule.querySelectorAll("svg path")].map((path) => path.getBoundingClientRect());
+    const row = rule.getBoundingClientRect();
+    const starts = [row.left, ...edges.map((ink) => ink.right)];
+    const ends = [...edges.map((ink) => ink.left), row.right];
+    const range = document.createRange();
+    range.selectNodeContents(rule);
+    const selection = window.getSelection()!;
+    selection.addRange(range);
+    return {
+      vertical: [...upright.querySelectorAll(".terminal-glyph")].map((cell) => {
+        const ink = cell.querySelector("svg path")?.getBoundingClientRect();
+        return { text: cell.textContent, top: ink ? ink.top - vertical.top : null, bottom: ink ? ink.bottom - vertical.bottom : null };
+      }),
+      gaps: ends.map((end, i) => Math.abs(end - starts[i]) <= 1 / 64),
+      copied: selection.toString().trim(),
+    };
+  });
+  assert.deepEqual(bounds, {
+    vertical: [
+      { text: "│", top: 0, bottom: 0 },
+      { text: "▏", top: 0, bottom: 0 },
+    ],
+    gaps: [true, true, true, true],
+    copied: "─┼─",
+  });
+});
+
+test("terminal rows match the proportions of the Ghostty reference grid", async (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.writeFileSync(path.join(dir, "grid.ansi"), "Ready\n");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(renderPage("```terminal\ntitle: Grid\nsizes:\n  - { name: Pane, cols: 100, rows: 32, src: grid.ansi }\n```", { base: dir }));
+  const ratio = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const pane = document.querySelector(".terminal-grid")!.getBoundingClientRect();
+    const row = document.querySelector(".terminal-row")!.getBoundingClientRect();
+    return row.height / (pane.width / 100);
+  });
+  // Ghostty's JetBrains Mono grid in the 2× reference: 16 px wide and 34 px tall.
+  assert.ok(Math.abs(ratio - 34 / 16) < 0.005, `row height / cell width: ${ratio}`);
+});
+
+test("terminal screen files record Chip without changing the text cells", () => {
+  const slot = { state: "working", row: 2, column: 3, cols: 12, rows: 2 } as const;
+  const source = "\x1b]777;chip;working;2;3;12;2\x07Ready\n";
+  assert.equal(withChip("Ready\n", slot), source);
+  assert.deepEqual(readTerminalScreen(source, 20, 4), {
+    cells: readTerminalScreen("Ready\n", 20, 4).cells, chip: slot,
+  });
+  assert.throws(() => readTerminalScreen(source, 13, 4), /Chip placement exceeds the screen/);
+});
+
+test("terminal previews replay Chip’s native pixels, slot and timing", async (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  for (const state of ["working", "idle"] as const) {
+    fs.writeFileSync(path.join(dir, `${state}.ansi`), withChip("", { state, row: 2, column: 3, cols: 12, rows: 2 }));
+  }
+  const markdown = ["working", "idle"].map((state) =>
+    `\`\`\`terminal\ntitle: Chip ${state}\nsizes:\n  - { name: Pane, cols: 20, rows: 4, src: ${state}.ansi }\n\`\`\``).join("\n\n");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setContent(renderPage(markdown, { base: dir }));
+  const motion = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const working = document.querySelector('.terminal-chip[data-state="working"]')!;
+    const idle = document.querySelector('.terminal-chip[data-state="idle"]')!;
+    const frame = (node: Element, time: number) => {
+      const animation = node.getAnimations()[0];
+      animation.pause();
+      animation.currentTime = time;
+      return Math.round(parseFloat(getComputedStyle(node).backgroundPositionY) * 14 / 100);
+    };
+    const pane = working.parentElement!.getBoundingClientRect();
+    const slot = working.getBoundingClientRect();
+    return {
+      slot: [20 * (slot.left - pane.left) / pane.width, 4 * (slot.top - pane.top) / pane.height,
+        20 * slot.width / pane.width, 4 * slot.height / pane.height].map(Math.round),
+      aspect: slot.width / slot.height,
+      walking: [0, 124, 125, 250, 375, 500, 625, 750, 875, 1000].map((time) => frame(working, time)),
+      idle: [0, 29999, 30001, 30849, 30851, 31699, 31701, 32549, 32551, 33401].map((time) => frame(idle, time)),
+      sheet: getComputedStyle(working).backgroundImage,
+    };
+  });
+  assert.deepEqual(motion.slot, [2, 1, 12, 2]);
+  assert.ok(Math.abs(motion.aspect - 192 / 68) < 0.01, `12×2-cell Chip aspect: ${motion.aspect}`);
+  assert.deepEqual(motion.walking, [1, 1, 2, 3, 4, 5, 6, 7, 8, 1]);
+  assert.deepEqual(motion.idle, [0, 0, 12, 12, 13, 13, 9, 9, 14, 12]);
+
+  const png = Buffer.from(/data:image\/png;base64,([A-Za-z0-9+/=]+)/.exec(motion.sheet)?.[1] ?? "", "base64");
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+  const frames = fs.readFileSync(path.join(root, "jstack/mascot/term/status-pixels.kitty"), "utf8").trimEnd().split("\n")
+    .map((packet) => inflateSync(Buffer.from(packet, "base64")));
+  assert.deepEqual([width, height], [256, 144 * frames.length]);
+  const imageData: Buffer[] = [];
+  for (let at = 8; at < png.length;) {
+    const size = png.readUInt32BE(at);
+    if (png.toString("ascii", at + 4, at + 8) === "IDAT") imageData.push(png.subarray(at + 8, at + 8 + size));
+    at += size + 12;
+  }
+  const rows = inflateSync(Buffer.concat(imageData));
+  const pixels = Buffer.alloc(width * height * 4);
+  const stride = width * 4;
+  for (let y = 0; y < height; y++) {
+    const start = y * (stride + 1);
+    assert.equal(rows[start], 0);
+    rows.copy(pixels, y * stride, start + 1, start + 1 + stride);
+  }
+  assert.deepEqual(pixels, Buffer.concat(frames));
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const reduced = await page.evaluate(() => {
+    const working = document.querySelector('.terminal-chip[data-state="working"]')!;
+    const idle = document.querySelector('.terminal-chip[data-state="idle"]')!;
+    const sleep = idle.getAnimations()[0];
+    sleep.pause();
+    sleep.currentTime = 29999;
+    const before = getComputedStyle(idle).backgroundPositionY;
+    sleep.currentTime = 30000;
+    return { working: working.getAnimations().length, before, after: getComputedStyle(idle).backgroundPositionY,
+      delay: sleep.effect!.getTiming().delay, duration: sleep.effect!.getTiming().duration };
+  });
+  assert.deepEqual({ ...reduced, after: Math.round(parseFloat(reduced.after) * 14 / 100) },
+    { working: 0, before: "0%", after: 9, delay: 30000, duration: 0 });
+});
+
+test("terminal blocks refuse unreadable files, byte overflow and cell overflow", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const file = path.join(dir, "screen.ansi");
+  const fence = "\`\`\`terminal\ntitle: A pane\nsizes:\n  - { name: Wide, cols: 2, rows: 1, src: screen.ansi }\n\`\`\`";
+  assert.throws(() => body(fence, dir), /Terminal screen screen\.ansi .*ENOENT/);
+  fs.writeFileSync(file, "abc\n");
+  assert.throws(() => body(fence, dir), /Terminal screen screen\.ansi .*2 columns/);
+  fs.truncateSync(file, MAX_SCREEN_BYTES + 1);
+  assert.throws(() => body(fence, dir), /Terminal screen screen\.ansi .*exceeds .* bytes/);
+});
+
+test("terminal screen rejects cursor movement and non-link OSC commands", () => {
+  for (const input of ["A\x1b[2;1HB", "A\x1b]0;Title\x07B"])
+    assert.throws(() => readTerminalScreen(input, 20, 2), /Unsupported control sequence in screen row 1/);
+});
+
+test("terminal screen rejects transcript rows beyond its declared height", () => {
+  assert.throws(() => readTerminalScreen("A\nB\n", 1, 1), /Screen exceeds 1 rows/);
+});
+
+test("terminal screen rejects both dimension caps", () => {
+  for (const [cols, rows] of [[321, 1], [1, 121]])
+    assert.throws(() => readTerminalScreen("A", cols, rows), /Screen dimensions must be 1–320 columns by 1–120 rows/);
+});
+
+test("terminal figure rejects absolute screen paths", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const file = path.join(dir, "screen.ansi");
+  fs.writeFileSync(file, "A\n");
+  const fence = `\`\`\`terminal\ntitle: Pane\nsizes:\n  - { name: Wide, cols: 2, rows: 1, src: ${JSON.stringify(file)} }\n\`\`\``;
+  assert.throws(() => body(fence, dir), /screen file beside the page \(src\)/);
+});
+
+test("terminal figure rejects parent paths and symlinks outside its page directory", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const page = path.join(dir, "page");
+  const outside = path.join(dir, "private.ansi");
+  fs.mkdirSync(page);
+  fs.writeFileSync(outside, "A\n");
+  fs.symlinkSync(outside, path.join(page, "linked.ansi"));
+  for (const src of ["../private.ansi", "linked.ansi"]) {
+    const fence = `\`\`\`terminal\ntitle: Pane\nsizes:\n  - { name: Wide, cols: 2, rows: 1, src: ${src} }\n\`\`\``;
+    assert.throws(() => body(fence, page), /screen file must be beside the page/);
+  }
+});
+
+test("Chipolata's native and prototype colour roles agree", () => {
+  const style = fs.readFileSync(path.join(root, "chipolata/native/src/ui/style.rs"), "utf8");
+  const roles = Object.fromEntries([...style.matchAll(/const ([A-Z_]+): &str = "(\d+;\d+;\d+)";/g)].map(([, name, rgb]) => [name, rgb]));
+  const shadow = /const SHADOW: &str = ([A-Z_]+);/.exec(style)?.[1];
+  assert.deepEqual(terminalRoles(), { ...roles, SHADOW: shadow && roles[shadow] });
 });
 
 test("DOC-RENDER-2 a page's Sketchbook styles sit in a block the appearance switch turns off in the other schemes", () => {

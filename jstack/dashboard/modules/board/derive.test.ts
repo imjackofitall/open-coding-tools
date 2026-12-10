@@ -185,6 +185,7 @@ describe("board derive", () => {
       ["PS-3", "ready"],
       ["PS-2", "idea"],
       ["LN-1", "idea"],
+      ["PS-8", "doing"],
       ["PS-1", "idea"],
       ["PS-6", "done"],
     ]);
@@ -304,10 +305,10 @@ test("BOARD-5 Kanban starts with Done visible and respects an explicit saved pre
   expect(own.modules.slice(0, 2)).toEqual(["overview", "board"]);
   expect(ownModules.some((module) => module.id === "board")).toBe(true);
   expect(sampleModules.some((module) => module.id === "board") && sampleConfig.modules.includes("board")).toBe(true);
-  expect(DEFAULT_PREFS).toEqual({ view: "board", sort: "priority", area: "", needs: false, compact: false, done: true, archived: false });
+  expect(DEFAULT_PREFS).toEqual({ view: "board", sort: "priority", area: "", needs: false, compact: true, done: true, archived: false });
   expect(readPrefs(null)).toEqual(DEFAULT_PREFS);
   expect(readPrefs("not json")).toEqual(DEFAULT_PREFS);
-  const all = { view: "list", sort: "title", area: "studio", needs: true, compact: true, done: false, archived: true };
+  const all = { view: "list", sort: "title", area: "studio", needs: true, compact: false, done: false, archived: true };
   expect(readPrefs(JSON.stringify(all))).toEqual(all);
   // A saved value the board doesn't know falls back, never to the list.
   expect(readPrefs(JSON.stringify({ view: "table", sort: "urgency" }))).toEqual(DEFAULT_PREFS);

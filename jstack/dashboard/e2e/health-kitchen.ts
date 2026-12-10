@@ -55,10 +55,12 @@ for (const [n, ready, updated] of [[1, ts(4, 2), ts(4, 14)], [2, ts(2, 1), ts(2,
     created: ready, updated, archived: null, priority: null, estimate: null, suggestions: [],
     ...(n === 1 ? {
       kind: "feature",
-      body: "Select a sound without changing its saved program ID.\n\nThe host uses the existing choice order.",
+      // As most real cards do, the words open with the menu link line: the open card must lead with the prose after it.
+      body: "[MX001 delivery menu](../../menus/MX001-delivery.md)\n\nSelect a sound without changing its saved program ID.\n\nThe host uses the existing choice order.",
     } : {
       kind: n === 2 ? "security" : "bug",
-      body: `## Issue\n\n${"The report explains the expected behaviour. ".repeat(35)}\n\n## Proposed fix\n\nRestore the original settings.\n\n![Report screenshot](/favicon.ico)`,
+      // X-2's issue is long enough to be cut short; X-3's is one short paragraph under its heading.
+      body: `## Issue\n\n${n === 2 ? "The report explains the expected behaviour. ".repeat(35) : "Saving drops the last note."}\n\n## Proposed fix\n\nRestore the original settings.\n\n![Report screenshot](/favicon.ico)`,
     }),
     log: [{ at: ready, by: "Ben", text: "moved to ready" }],
     acceptance: n === 3 ? [] : [{

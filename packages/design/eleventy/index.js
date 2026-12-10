@@ -18,6 +18,8 @@ import { layers } from "../kit/layers.ts";
 import { prototype } from "../kit/prototype.ts";
 import { requirements } from "../kit/requirements.ts";
 import { sequence } from "../kit/sequence.ts";
+import { terminalChipCss } from "../kit/terminal-chip.ts";
+import { terminalFigure } from "../kit/terminal-figure.ts";
 
 const here = import.meta.dirname;
 // The real path: under --preserve-symlinks `here` runs through node_modules, which Eleventy's watcher ignores.
@@ -121,6 +123,7 @@ export const components = {
   "doc-meta": (source) => details(parseYaml(source) ?? {}),
   prototype: (source, env) => prototype(parseYaml(source), env?.base ?? process.cwd()),
   requirements: (source, env) => requirements(parseYaml(source), env?.base ?? process.cwd()),
+  terminal: (source, env) => terminalFigure(parseYaml(source), env?.base ?? path.dirname(env?.page?.inputPath ?? ".")),
 };
 
 /** `==word==`: Sketchbook's highlighter swipe on the one word a heading turns on, lemon by default.
@@ -250,7 +253,13 @@ export default function design(config, options = {}) {
   // The pose, if given, is the dog beside the line a search that matches nothing shows.
   config.addShortcode("glossary", (file, pose) => glossaryHtml(parseGlossary(fs.readFileSync(path.join(settings.base, file), "utf8")), inline, dog(pose)));
 
-  config.addTransform("design-shape", (content, out) => (out && out.endsWith(".html") ? shape(content) : content));
+  config.addTransform("design-shape", (content, out) => {
+    if (!out?.endsWith(".html")) return content;
+    const html = content.includes('class="terminal-chip"')
+      ? content.replace("</head>", () => `<style>${terminalChipCss()}</style>\n</head>`)
+      : content;
+    return shape(html);
+  });
   // `--serve` rebuilds when the package itself changes, not only the site. Relative, not absolute: once any
   // watch target starts with `../` (docs copies ../jstack/mascot), Eleventy 3 rebases every target onto `../`
   // and turns an absolute path into `docs/Users/...`, which matches nothing.
@@ -262,6 +271,7 @@ export default function design(config, options = {}) {
     const out = path.resolve(directories?.output ?? dir?.output ?? "_site");
     const assets = path.join(out, "assets", "design");
     for (const folder of ["css", "fonts", "js"]) fs.cpSync(path.join(pkg, folder), path.join(assets, folder), { recursive: true });
+    fs.copyFileSync(path.join(pkg, "kit", "terminal.css"), path.join(assets, "css", "terminal.css"));
     if (!settings.twins) return;
     for (const page of results) {
       if (!page.inputPath.endsWith(".md") || !page.outputPath) continue;

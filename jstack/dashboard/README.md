@@ -16,7 +16,8 @@ chef's name come from the kitchen's `dash.config.ts`, never from this code.
 - `modules/<id>/`: one folder per generic module, such as `machine` (load and swap from sysctl, DASH-26).
 - `app/`: the Next.js app. `app/kitchen.ts` reads the kitchen's `dash.config.ts` beside it: the config, `modules`
   (each module's code) and `commands`. It names no kitchen. `app/server.ts` holds the one sampler and stream.
-  `proxy.ts` puts `core/guard.ts` in front of every route.
+  `proxy.ts` puts `core/guard.ts` in front of every route. `/embed/<module>` shows one module alone, with no top bar
+  or sidebar: Play Pen shows the Board at `/embed/board`. A module the kitchen does not show is not found there.
 - `bin/dash`: installs and runs the display in a kitchen: `init`, `install`, `start`, `stop`, `status`, `open`
   (`open --canvas` opens it in the chef's canvas, in his Your view frame, holding the chef's key), `service install`
   and `service remove`. `dash --help` lists them.

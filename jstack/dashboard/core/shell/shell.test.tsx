@@ -118,6 +118,15 @@ describe("shell", () => {
     expect(html).toMatch(/href="#pool" aria-keyshortcuts="7"[^>]*><span[^>]*>7<\/span>/);
   });
 
+  it("R-PPUI-11 shows one module alone for Play Pen: no top bar, sidebar or other module, and stale data never as live", () => {
+    const only = renderToStaticMarkup(<Shell config={{ kitchen: "testkitchen", chef: "Sam", modules: ["ci", "pool"], navigation: { ci: "5", pool: "7" } }}
+      modules={{ ci: { id: "ci", title: "Tests and builds", icon, View } }} only="pool" />);
+    expect(only).not.toMatch(/<header|<nav|class="skip/);
+    expect(only).not.toContain('href="#ci"');
+    expect(only).toMatch(/<main id="main" tabindex="-1" data-module="pool"><h1>Pool<\/h1>/);
+    expect(only).toContain("Connecting…");
+  });
+
   it("keeps Stack tools behind their own opener instead of making them top-level rows", () => {
     const stack = renderToStaticMarkup(<Shell config={{
       kitchen: "testkitchen", chef: "Sam", modules: ["ci", "films", "audio"], stackTools: ["films", "audio"],

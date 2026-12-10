@@ -38,6 +38,8 @@ log:
     text: suggested s1
 ---
 
+Proposed priority: P0.
+
 The board is the first thing I open in the morning. It should be there before I've finished reaching for the coffee.
 
 - Measure it the way `baseline/measure.mjs` does.

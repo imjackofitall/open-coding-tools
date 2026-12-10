@@ -11,6 +11,7 @@ estimate:
   why: An app feature slice with its UI tests
   by: claude
   at: "2026-11-26T09:00:00Z"
+priority: P0
 created: "2026-11-26T09:00:00Z"
 updated: "2026-11-30T10:00:00Z"
 acceptance:

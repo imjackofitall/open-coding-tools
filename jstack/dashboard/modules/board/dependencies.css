@@ -1,6 +1,4 @@
 .dash .board-dependencies {
-  --map-wire: var(--secondary);
-  --map-done: var(--success);
   --map-missing: var(--warning);
   flex: 1;
   display: flex;
@@ -9,84 +7,49 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: clamp(.75rem, 2vw, 1.5rem);
+  padding: .9rem clamp(1rem, 2.2vw, 2rem) clamp(1rem, 2.2vw, 2rem);
+  container: board-map / inline-size;
 }
-.dash .board-map-heading { display: flex; justify-content: space-between; align-items: end; gap: .75rem 1.5rem; flex-wrap: wrap; }
-:root .dash main .board-map-heading h2 { margin: 0; font-size: clamp(1.45rem, 2.5vw, 2rem); }
-:root .dash main :is(.board-map-heading p, .board-map-caption) { margin: .2rem 0 0; color: var(--secondary); font-size: .87rem; }
-.dash .board-map-heading label { display: grid; gap: .25rem; min-width: 0; max-width: min(100%, 20rem); font-size: .8rem; font-weight: 650; }
-.dash .board-map-heading select { min-height: 2.4rem; width: 100%; padding: .3rem .65rem; border: 1px solid var(--dash-seam); border-radius: .5rem; background: var(--panel); color: var(--primary); font: inherit; }
-.dash .board-map-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
-.dash .board-map-legend, .dash .board-map-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .75rem; }
-.dash .board-map-legend { font-size: .79rem; color: var(--secondary); }
-.dash .board-map-legend span { display: inline-flex; align-items: center; gap: .38rem; }
-.dash .board-map-legend span::before { content: ""; width: .48rem; height: .48rem; border-radius: 999px; background: var(--map-state); }
-.dash .board-dependencies [data-phase="done"] { --map-state: var(--map-done); }
-.dash .board-dependencies [data-phase="active"] { --map-state: var(--accent); }
-.dash .board-dependencies [data-phase="planned"] { --map-state: var(--map-wire); }
-.dash .board-dependencies [data-phase="missing"] { --map-state: var(--map-missing); }
-.dash .board-map-controls { gap: .25rem; }
-.dash .board-map-controls .board-tool { min-width: 2.25rem; min-height: 2.25rem; justify-content: center; padding: .25rem .45rem; }
-.dash .board-map-controls output { min-width: 3.1rem; text-align: center; font: 650 .76rem var(--mono); color: var(--secondary); }
-.dash .board-map-viewport {
-  flex: 1;
-  min-height: min(20rem, 44vh);
-  min-width: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--dash-seam);
-  border-radius: .75rem;
-  background: radial-gradient(circle, var(--dash-seam) .75px, transparent 1px) 0 0 / 19px 19px, var(--inset);
-}
-.dash .board-map-scale { position: relative; overflow: clip; }
-.dash .board-map-plane { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; }
-.dash .board-map-wires { position: absolute; inset: 0; pointer-events: none; }
-.dash .board-map-wires > path { fill: none; stroke: var(--map-state); stroke-width: 1.65; }
-.dash .board-map-wires > path[data-phase="done"] { opacity: .72; }
-.dash .board-map-wires > path[data-phase="missing"] { stroke-dasharray: 4 4; }
-.dash .board-map-tip { fill: var(--map-state); }
-.dash .board-map-card {
-  position: absolute;
+:root[data-scheme="sketchbook"] .dash .board-dependencies { --map-missing: #a52b47; }
+
+/* One well; a row per menu, its name then the columns, a dashed rule between rows. Columns keep a face readable, its
+ * id, priority and state on one line, so a long chain widens the well and the pane scrolls sideways. */
+.dash .board-map { position: relative; display: grid; align-content: start; gap: .4rem; min-width: calc(5.6rem + var(--columns) * 14.1rem); padding: .8rem; border-radius: .7rem; background: var(--inset); }
+:root[data-scheme="sketchbook"] .dash .board-map { background: var(--paper-deep); }
+.dash .board-map-band {
   display: grid;
-  align-content: start;
-  gap: .2rem;
-  padding: .56rem .65rem;
-  border: 1px solid var(--dash-seam);
-  border-inline-start: 3px solid var(--map-state);
-  border-radius: .55rem;
-  background: var(--panel);
-  color: var(--primary);
-  box-shadow: var(--dash-lift);
+  grid-template-columns: 4rem repeat(var(--columns), minmax(12.5rem, 1fr));
+  align-items: center;
+  gap: 1.6rem;
+  padding: .5rem 0;
+  border-bottom: 1px dashed var(--dash-seam);
 }
-.dash .board-map-card[data-phase="missing"] { border-style: dashed; }
-.dash .board-map-card:has(.board-map-title:hover) { border-color: var(--primary); }
-.dash .board-map-id, .dash .board-map-foot { display: flex; align-items: center; gap: .35rem; min-width: 0; font-size: .72rem; }
-.dash .board-map-id { justify-content: space-between; }
-.dash .board-map-id code { font: 700 .72rem var(--mono); color: var(--secondary); }
-.dash .board-map-id span { padding: .12rem .35rem; border-radius: .25rem; background: var(--inset); color: var(--primary); white-space: nowrap; }
-.dash .board-map-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  min-height: 2.5em;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  font: 690 .88rem/1.25 var(--body, var(--font));
-  text-decoration: none;
-  color: var(--primary);
-}
-.dash .board-map-title:hover { text-decoration: underline; }
-.dash a.board-map-title::after { content: ""; position: absolute; inset: 0; }
-.dash .board-map-foot a { position: relative; color: var(--secondary); text-underline-offset: .12em; }
-.dash .board-map-warning { color: var(--warning); font-weight: 700; white-space: nowrap; }
-.dash .board-map-foot { flex-wrap: wrap; }
+.dash .board-map-band:last-of-type { border-bottom: 0; }
+.dash .board-map-band-name { color: var(--secondary); font: 700 .72rem var(--mono); overflow-wrap: anywhere; }
+.dash .board-map-cell { display: grid; gap: .5rem; }
+.dash .board-map-node { position: relative; z-index: 1; display: grid; gap: .25rem; }
+.dash .board-map-node > ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.dash .board-map-node[data-lit="on"] .board-card { outline: 2px solid var(--lilac, var(--accent)); outline-offset: 2px; }
+/* The row already names the menu. */
+.dash .board-map-node .board-card .board-parent { display: none; }
+.dash .board-map-node[data-lit="off"] { opacity: .35; }
+.dash .board-map-missing { --board-card-top-bar: var(--map-missing); border: 1px dashed var(--map-missing); background: color-mix(in srgb, var(--rose, var(--warning)) 35%, var(--panel)); cursor: default; }
+.dash .board-map-missing small { color: var(--secondary); font-size: .72rem; }
+.dash .board-map-warning { margin: 0; color: var(--map-missing); font-size: .72rem; font-weight: 700; }
 .dash .board-map-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.dash .board-map-card:focus-within, .dash .board-map-viewport:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.dash .board-map-caption span { margin-inline-end: .25rem; font-weight: 800; }
+
+.dash .board-map-lines { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; overflow: visible; color: var(--secondary); pointer-events: none; }
+.dash .board-map-lines > path { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.dash .board-map-lines path[data-lit="on"] { color: var(--primary); stroke-width: 2.5; }
+.dash .board-map-lines path[data-lit="off"] { opacity: .25; }
+
+/* Narrow, as the prototype below 1180px: the menu's name takes its own line above its columns. */
+@container board-map (max-width: 70rem) {
+  .dash .board-map { min-width: calc(.1rem + var(--columns) * 14rem); }
+  .dash .board-map-band { grid-template-columns: repeat(var(--columns), minmax(12.5rem, 1fr)); gap: 1.5rem; }
+  .dash .board-map-band-name { grid-column: 1 / -1; }
+}
+
 .dash .board-map-progress { padding: .65rem 0 .1rem; border-top: 1px solid var(--dash-seam); }
 .dash .board-map-progress summary { width: fit-content; color: var(--primary); cursor: pointer; font-size: .83rem; font-weight: 650; }
 .dash .board-map-empty { display: grid; place-items: center; min-height: 12rem; padding: 1rem; margin: 0; text-align: center; color: var(--secondary); background: var(--panel); border: 1px solid var(--dash-seam); border-radius: .75rem; }
-@media (pointer: coarse) {
-  .dash .board-map-controls .board-tool, .dash .board-map-heading select { min-height: 2.75rem; }
-  .dash .board-map-controls .board-tool { min-width: 2.75rem; }
-}

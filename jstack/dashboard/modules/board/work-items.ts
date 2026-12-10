@@ -1,9 +1,8 @@
-import remarkParse from "remark-parse";
-import { unified } from "unified";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { ID as CARD_ID } from "../../core/cards/index.ts";
 import type { CommandSpec, Ran } from "../../core/contract.ts";
+import { markdown, type MarkdownNode, plain } from "./markdown.ts";
 
 export type WorkSlice = { id: string; title: string; phase: string };
 export type WorkCard = { id: string; title: string; slices: WorkSlice[]; dependsOn?: string[] };
@@ -63,9 +62,6 @@ const front = z.object({
     dependsOn: z.array(z.string().regex(CARD_ID)).optional(),
   })).default([]),
 });
-const markdown = unified().use(remarkParse);
-type MarkdownNode = { type: string; value?: string; alt?: string | null; children?: readonly MarkdownNode[] };
-const plain = (node: MarkdownNode): string => node.value ?? node.alt ?? node.children?.map(plain).join("") ?? "";
 function content(node: MarkdownNode): boolean {
   if (node.type === "heading" || node.type === "thematicBreak") return false;
   if (node.type === "image" || node.type === "imageReference") return true;

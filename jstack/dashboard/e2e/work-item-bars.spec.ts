@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 
 const apricot = "rgb(251, 209, 162)";
 const mint = "rgb(180, 226, 197)";
-const lilac = "rgb(203, 190, 232)";
+const sky = "rgb(166, 211, 239)";
 
 async function expectBar(bar: Locator, colour: string, options?: { pseudo: "before" }) {
   await expect(bar).toBeVisible();
@@ -17,7 +17,7 @@ async function expectBar(bar: Locator, colour: string, options?: { pseudo: "befo
 test("BOARD-12 menus, cards and slices keep their distinct Sketchbook bars in Board and List", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#board");
-  await expect(page.getByRole("link", { name: /^Overview decisions/ })).toBeInViewport({ timeout: 30_000 });
+  await expect(page.locator('.board-lanes [data-id="PS-3"]')).toBeInViewport({ timeout: 30_000 });
 
   await test.step("Board shows the menu and card in the lanes and the slice in the card details", async () => {
     const lanes = page.locator(".board-lanes");
@@ -26,34 +26,32 @@ test("BOARD-12 menus, cards and slices keep their distinct Sketchbook bars in Bo
     await expectBar(card.locator(".board-head"), mint, { pseudo: "before" });
     await card.locator(".board-title").click();
     const detail = page.getByRole("dialog", { name: "Export a patch as a file" });
-    await expectBar(detail.locator('[data-work-link="PS-3-S1"] > .board-work-top-bar'), lilac);
+    await expectBar(detail.locator('[data-work-link="PS-3-S1"] > .board-work-top-bar'), sky);
     await page.screenshot({ path: test.info().outputPath("board-bars.png") });
     await page.keyboard.press("Escape");
     await expect(detail).toBeHidden();
   });
 
-  await test.step("List shows all three bars in the tree and keeps mint on cards without a menu", async () => {
+  await test.step("List shows all three edges in the tree and keeps mint on cards without a menu", async () => {
+    await page.getByText("View", { exact: true }).click();
     await page.getByRole("group", { name: "Board layout" }).getByRole("button", { name: "List", exact: true }).click();
     const tree = page.getByRole("list", { name: "Menus, cards and slices" });
-    await tree.getByRole("button", { name: "Toggle children of PS-3" }).click();
-    const idea = tree.getByRole("link", { name: /^LN-1 / });
-    const menu = tree.getByRole("link", { name: /^PEX001 / });
+    const row = (id: string) => tree.locator(`.blist-row:has([data-work-link="${id}"])`);
+    const idea = row("LN-1").locator('[data-work-link="LN-1"]');
     await expect(idea).toBeVisible();
-    await expect(menu).toBeVisible();
-    expect((await idea.boundingBox())!.width).toBe((await menu.boundingBox())!.width);
     await idea.press("Enter");
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(idea).toBeFocused();
-    const bar = (id: string) => tree.locator(`.board-tree-row:has(> [data-work-link="${id}"]) > .board-work-top-bar`);
-    await expectBar(bar("PEX001"), apricot);
-    for (const id of ["PS-3", "PS-2", "LN-1"]) await expectBar(bar(id), mint);
-    await expectBar(bar("PS-3-S1"), lilac);
+    const edge = (id: string, colour: string) => expect(row(id)).toHaveCSS("border-left-color", colour);
+    await edge("PEX001", apricot);
+    for (const id of ["PS-3", "PS-2", "LN-1"]) await edge(id, mint);
+    await edge("PS-3-S1", sky);
     await page.screenshot({ path: test.info().outputPath("list-bars.png"), fullPage: true });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(idea).toBeVisible();
-    await expect(idea.locator("..").getByText("Ideas", { exact: true })).toBeVisible();
+    await expect(row("LN-1").getByText("Idea", { exact: true })).toBeVisible();
     expect(await tree.evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
   });
 });
@@ -75,14 +73,14 @@ test("Menu and Slice use one work dialog, even when the Menu document is missing
   await expect(menu).toBeFocused();
   await menu.click();
 
-  await dialog.getByRole("button", { name: "Cards (1)", exact: true }).click();
+  await dialog.getByRole("button", { name: "Cards (2)", exact: true }).click();
   const card = dialog.getByRole("link", { name: /Export a patch as a file/ });
   await card.click();
   await expect(dialog).toHaveAccessibleName("Export a patch as a file");
   const slice = dialog.getByRole("link", { name: /Write the patch as SysEx/ });
   await slice.click();
   await expect(dialog).toHaveAccessibleName("Write the patch as SysEx");
-  await expectBar(dialog.locator(".board-work-header > .board-work-top-bar"), lilac);
+  await expectBar(dialog.locator(".board-work-header > .board-work-top-bar"), sky);
   await expect(page.locator("dialog[open]")).toHaveCount(1);
 
   await page.keyboard.press("Escape");

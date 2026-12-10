@@ -1,8 +1,5 @@
-.dash .board-brief { margin: .65rem 0; line-height: 1.5; overflow-wrap: anywhere; }
-.dash .board-brief.trimmed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-.dash .board-reading-disclosure > summary { width: fit-content; cursor: pointer; color: var(--secondary); font-size: .82rem; }
 .dash .board-description { margin: .85rem 0; }
-.dash .board-description > .board-body { margin-top: .6rem; overflow-wrap: anywhere; }
+.dash .board-description > .board-body { overflow-wrap: anywhere; }
 .dash .board-card-history h4 { margin: 1rem 0 .4rem; color: var(--secondary); font-size: .8rem; font-weight: 600; }
 .dash .board-timeline { list-style: none; margin: 0; padding: 0; }
 .dash .board-card-history .board-timeline > li { display: grid; grid-template-columns: 1.65rem minmax(0, 1fr); gap: .6rem; margin: 0; padding: .6rem 0; border-bottom: 1px solid var(--hairline); font-size: .86rem; overflow-wrap: anywhere; }
@@ -18,6 +15,3 @@
 .dash .board-history-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .1rem .6rem; }
 .dash .board-history-head time { color: var(--secondary); font-size: .78rem; white-space: nowrap; }
 .dash .board-history-event { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.dash .board-event-detail { margin-top: .25rem; }
-.dash .board-event-detail > p { margin: .25rem 0 0; white-space: pre-wrap; }
-.dash .board-history-toggle { margin-top: .65rem; }

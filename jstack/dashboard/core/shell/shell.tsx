@@ -6,6 +6,8 @@
 // Number keys open configured modules, `/` searches the sidebar, and focused Views take precedence.
 // The open module is in the hash (#ci), so a reload or a link keeps it.
 // Every write carries the owner key (owner.ts): `dash open` hands the page a one-time code for it, never the key.
+// `only` (app/embed/<module>) shows that one module without the frame, for Play Pen: no top bar, sidebar or module
+// keys, but the stream's state while it is not live, and Read only while the page holds no key.
 import { ChevronRight, Layers, Menu, Puzzle } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DashConfig, ModuleDef, Sources, Written } from "../contract";
@@ -13,7 +15,7 @@ import { Age, Badge, Empty, Missing } from "../ui/ui";
 import Appearance from "./appearance";
 import { fromHash, inField, keyAction, moduleKey } from "./keys";
 import { reading, useLive, type Phase } from "./live";
-import { ownerKey, takeOwnerCode, useOwner } from "./owner";
+import { ownerKey, useOwner, watchOwnerCode } from "./owner";
 import { ScrollPane } from "./scroll-pane";
 import "./shell.css";
 
@@ -27,6 +29,8 @@ export type ShellProps = {
   config: Pick<DashConfig, "kitchen" | "chef" | "modules" | "navigation" | "stackTools">;
   /** By id. An id in config.modules with no entry here shows as Missing. */
   modules: Record<string, ShellModule>;
+  /** Show only this module, without the top bar or sidebar. */
+  only?: string;
 };
 
 /** What a badge means, for a screen reader and the tooltip. */
@@ -53,12 +57,14 @@ function Status({ phase, at }: { phase: Phase; at: number }) {
 const noTools: readonly string[] = [];
 const phone = "(max-width: 900px)";
 
-export function Shell({ config, modules }: ShellProps) {
-  const { modules: ids, navigation, stackTools = noTools } = config;
+export function Shell({ config, modules, only }: ShellProps) {
+  const { navigation, stackTools = noTools } = config;
+  const ids = useMemo(() => (only ? [only] : config.modules), [only, config.modules]);
   const rail = useMemo(() => {
+    if (only) return ids;
     const hideHealth = ids.includes("overview");
     return ids.filter((m) => !stackTools.includes(m) && !(hideHealth && m === "health"));
-  }, [ids, stackTools]);
+  }, [only, ids, stackTools]);
   const [id, setId] = useState(rail[0]);
   const [drawer, setDrawer] = useState(false);
   const [stack, setStack] = useState(false);
@@ -114,7 +120,7 @@ export function Shell({ config, modules }: ShellProps) {
     return () => narrow.removeEventListener("change", reset);
   }, []);
 
-  useEffect(() => { void takeOwnerCode(); }, []);
+  useEffect(() => watchOwnerCode(), []);
 
   useEffect(() => {
     const read = () => {
@@ -133,7 +139,7 @@ export function Shell({ config, modules }: ShellProps) {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || document.querySelector("dialog[open], [role='dialog'][aria-modal='true']")) return;
+      if (only || e.defaultPrevented || e.isComposing || document.querySelector("dialog[open], [role='dialog'][aria-modal='true']")) return;
       if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
         if (stack) {
           setStack(false);
@@ -162,7 +168,7 @@ export function Shell({ config, modules }: ShellProps) {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [rail, navigation, stackTools, stack, drawer, go, open]);
+  }, [only, rail, navigation, stackTools, stack, drawer, go, open]);
 
   useEffect(() => {
     if (id) document.title = `${titleOf(modules, id)} · ${config.kitchen}`;
@@ -206,6 +212,46 @@ export function Shell({ config, modules }: ShellProps) {
       </a>
     );
   };
+
+  const page = (
+    <main ref={main} id="main" tabIndex={-1} data-module={id}>
+      {/* The shell draws each module's h1, so it is always the first heading read. Views start at h2. */}
+      <h1>{id ? titleOf(modules, id) : config.kitchen}</h1>
+      {/* The module's sheet of paper, filling the rest of the page. Busy while its sources are still being read. */}
+      <ScrollPane key={id} label="Module content">
+        <div className="sheet sk" aria-busy={!!mod && (section === undefined ? phase !== "live" : reading(section))}>
+          {!id ? (
+            <Missing file="dash.config.ts" why="lists no modules." />
+          ) : !mod ? (
+            <Missing file={`modules/${id}/`} why={`dash.config.ts lists ${id}, but no module has that id.`} />
+          ) : section === undefined ? (
+            <Empty>{phase === "live" ? `The server sent no section for ${id}.` : "Reading the sources…"}</Empty>
+          ) : (
+            <Suspense fallback={<div aria-busy><Empty>Loading {mod.title}…</Empty></div>}>
+              <mod.View section={section} write={write} />
+            </Suspense>
+          )}
+        </div>
+      </ScrollPane>
+    </main>
+  );
+
+  if (only) {
+    return (
+      <div className="dash embed">
+        <Suspense>
+          <Tooltips />
+        </Suspense>
+        {(phase !== "live" || readOnly) && (
+          <p className="embed-state">
+            {phase !== "live" && <Status phase={phase} at={at} />}
+            {readOnly && <span className="dash-read-only" role="status">Read only</span>}
+          </p>
+        )}
+        {page}
+      </div>
+    );
+  }
 
   return (
     <div className="dash">
@@ -280,26 +326,7 @@ export function Shell({ config, modules }: ShellProps) {
           )}
           {q && !shown.length && <p className="keys hand">No module matches “{query}”.</p>}
         </nav>
-        <main ref={main} id="main" tabIndex={-1} data-module={id}>
-          {/* The shell draws each module's h1, so it is always the first heading read. Views start at h2. */}
-          <h1>{id ? titleOf(modules, id) : config.kitchen}</h1>
-          {/* The module's sheet of paper, filling the rest of the page. Busy while its sources are still being read. */}
-          <ScrollPane key={id} label="Module content">
-            <div className="sheet sk" aria-busy={!!mod && (section === undefined ? phase !== "live" : reading(section))}>
-              {!id ? (
-                <Missing file="dash.config.ts" why="lists no modules." />
-              ) : !mod ? (
-                <Missing file={`modules/${id}/`} why={`dash.config.ts lists ${id}, but no module has that id.`} />
-              ) : section === undefined ? (
-                <Empty>{phase === "live" ? `The server sent no section for ${id}.` : "Reading the sources…"}</Empty>
-              ) : (
-                <Suspense fallback={<div aria-busy><Empty>Loading {mod.title}…</Empty></div>}>
-                  <mod.View section={section} write={write} />
-                </Suspense>
-              )}
-            </div>
-          </ScrollPane>
-        </main>
+        {page}
       </div>
     </div>
   );

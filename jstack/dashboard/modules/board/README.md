@@ -13,23 +13,54 @@ is for cards whose development is complete and whose checks remain. Approve the 
 
 ## What it shows
 
-- **Command bar:** Search (`/`), Kanban, List, the **Dependency map** link, Filters, View, Done, History and New card.
+It is drawn as Play Pen's Board prototypes draw it (`specifications/play-pen/prototypes/kanban.html`, `list.html`
+and `dependency-map.html`), and Play Pen shows this Board itself, alone at `/embed/board`.
+
+- **Command bar:** Search (`/`), Filters, View, Done, History and New card, on every layout. View holds Kanban,
+  List and Dependency map, then Sort and Compact. On the map, Plan focuses on one menu.
   Done is visible on a first visit. Search can open a completed Card without turning its column back on.
   Display choices are saved per browser.
-- **Overview decisions:** A count and link to the decision queue on Overview.
-- **Layouts:** Kanban shows lanes. List shows menus, cards and slices in full-width rows. On a phone, Kanban has a column selector.
-- **Dependency map:** A separate canvas joins prerequisites to their successors across menus. Completed and archived work stays visible when it is connected to the plan. Focus on one plan to keep its entire connected set. Open a node for the original work item.
-- **Card face:** ID, priority, column and actions at the top. The column selector lists every destination and
-  says why a move is blocked. The check count and coloured meter stay on one line. Work item types have coloured
-  top bars, not type badges. Compact hides the brief.
+- **Layouts:** Kanban shows each lane as a well of cards. List shows each menu as a well of rows: the menu, its cards
+  and every card's slices, each with its kind's colour down its left edge (orange menu, green card, blue slice). A card
+  row has the face's priority badge, what the card is for under its title, its checks, column selector and More, and
+  names prerequisites not yet Done; a slice row says what its cook is doing. Cards on no menu sit in a last well. On a
+  phone, Kanban has a column selector.
+- **Dependency map:** One well with a row per menu. Every card a menu lists sits in that menu's row, as its Kanban
+  face, one column to the right of the last card it depends on, ranked across menus; arrows join prerequisites to
+  their successors. A dependency no menu lists sits in an On no menu row, or under Not found as a dashed red card when it has no card file; a cycle shares one column
+  and is marked. Select a card to highlight what it depends on and what depends on it. Completed and archived work
+  stays until Done is off: then finished cards and their arrows leave the map and the rest keep their places. Plan
+  keeps one menu and every card linked to it. Open a card for the original work item. Filters, Sort and Compact
+  choose cards for the lanes and the list, so the map does not offer them.
+- **Card face:** ID, priority and state (such as Idea ▾) share the top line, and More sits at the end of the title.
+  The priority is a coloured badge with an icon and a word, as Linear and Jira show it: P0 Urgent in red, P1 High in
+  orange, P2 Medium in yellow, P3 Low in grey. While it is only proposed in the card's words, the same badge is
+  outlined: its colour on the edge and icon, on the card's paper. A card with no priority shows a faint dashed mark
+  where the badge goes. The same badge heads the List row, the map's face and the open card, where no priority reads
+  as a faint No priority. On a face and in the open card the badge is a button, as in Linear: it opens Urgent, High,
+  Medium, Low and No priority, each with its icon, and the one you choose is set; read only, each says so. At Play
+  Pen's pane size the top line holds for every priority; the map's columns are wide enough for it too. The state
+  opens a list of every destination and says why
+  a move is blocked. Under the title comes what the card is for (the first prose paragraph of its words, as the open
+  card leads with it, never a line that only proposes a priority), in two lines, or one in Compact; then its menu,
+  the cards it is still blocked by, its checks (the count and a dot per check on one line), and each slice's cook as
+  the model's mascot and the slice. A card with no cook on the line names who holds it, by name, and a card no one
+  holds says nothing there; a face never shows its area. Work item types have coloured top bars, not type badges.
+  A menu's state is a plain label, since its cards decide it. Compact, on until you turn it off, hides the size.
 - **Work details:** Menu, Card and Slice open in a large modal with the same frame. A Menu shows the rendered
   document read from disk. Open its cards and slices in that modal and use Back or Escape to return.
 - **Kitchen activity:** Overview keeps cook activity, independent check history and today’s numbers. Verify shows detailed card checks and evidence.
-- **An open card.** Its title, lane and compact metadata stay at the top and its actions at the foot. The
-  first description paragraph leads into **Done when**, with numbered checks, the outcome, how many checks passed, and a segment
-  for each check. Open a row for the command, its reported output, or the reason it needs your eyes, plus any
-  claim, evidence or signed verdict. Proposed checks have Approve, Edit and Reject, and you can add your own
-  check here. The full description, Card properties, other suggestions and Card history are below.
+- **An open card** is laid out as Jira's and Linear's issue views are (`specifications/play-pen/prototypes/card.html`).
+  Its ID, priority badge, state and title stay at the top and its actions at the foot. The description is shown, not
+  folded: what the card is for first, then its Problem, Outcome and Scope, each under its own small heading, then the
+  rest as written. It never repeats a line that only proposes a priority, which the badge says, or its own list of
+  slices. Then **Done when**: each check on one line, its requirement a chip after its words, its state, and how it
+  is checked with its evidence in words. **Show evidence and command** opens the full evidence, any reported output
+  and the command in place. Proposed checks have Approve, Edit and Reject, and you can add your own check here.
+  Then the slices, each naming who works it and what it is doing, other suggestions, and **Show history**, which
+  opens every event in place. Beside it, or under the title in a pane under 900 px, **Details**: state, priority,
+  who has it, what blocks it and how many checks passed are always there, and Menu, Size, Owner, Area, Created and
+  Updated under **Show more**. A field with no value is left out. Nothing is more than one click deep.
   The tile counts the automatic checks as they pass, even before landing. **Awaiting landing** means no
   one needs to sign off those checks; the display records their verdicts automatically when the candidate lands.
 
@@ -53,7 +84,7 @@ A source the board cannot read shows as Missing in its part, naming the file, ne
 
 Or drag a card to any lane, or choose **Move to** in its More menu. A typed id takes its keys from the display, so a
 digit in it never opens another module; an id starting with N is reached from the search. In an open card: edit
-your words, add a check, set the priority and size under **Card properties**, or split the card in two. A split
+your words, add a check, set the priority and size under **Details**, or split the card in two. A split
 divides your words between this card and a new one in the same area. The new card starts in Ideas and both card
 histories show the split. The checks stay with this card. Undoing a split from History puts this card's words
 back and archives the new card, since a card is never deleted.

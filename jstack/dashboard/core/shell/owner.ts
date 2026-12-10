@@ -23,6 +23,15 @@ export async function takeOwnerCode(): Promise<void> {
   dispatchEvent(new Event(TAKEN));
 }
 
+/** Trades a code now, and each time one arrives later in the address: Play Pen hands a page it already shows its
+ *  code by changing only the fragment, which reloads nothing. Returns the stop. */
+export function watchOwnerCode(): () => void {
+  const take = () => void takeOwnerCode();
+  take();
+  addEventListener("hashchange", take);
+  return () => removeEventListener("hashchange", take);
+}
+
 const subscribe = (on: () => void) => (addEventListener(TAKEN, on), () => removeEventListener(TAKEN, on));
 /** Whether this tab holds the owner key, kept current when a code is traded. Rendered on the server, it is assumed
  *  held, so nothing flashes read only. */

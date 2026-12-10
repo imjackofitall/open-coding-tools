@@ -50,14 +50,14 @@ test("counts are in plain words and the commit range explains why it has no tren
   await expect(page.getByText("No comparison: some commits can’t be attributed.", { exact: true })).toBeVisible();
 });
 
-test("Board expands the selected card's look evidence without leaving the card", async ({ page }) => {
+test("Board opens the selected card's look evidence in place, from its named control", async ({ page }) => {
   await page.goto("/#board/X-1");
   const card = page.getByRole("dialog", { name: "Task 1" });
   await expect(card.getByRole("heading", { name: "Done when" })).toBeVisible();
   await expect(card.getByText("0 of 1 checks passed")).toBeVisible();
   const evidence = card.getByText(".plans/faults.tsv", { exact: true });
   await expect(evidence).toBeHidden();
-  await card.getByText("The same check", { exact: true }).click();
+  await card.getByRole("button", { name: "Show evidence" }).click();
   await expect(evidence).toBeVisible();
   await card.getByRole("button", { name: /Move to column/ }).click();
   await expect(card.getByRole("menuitemradio", { name: /^Done/ })).toBeDisabled();
@@ -108,30 +108,33 @@ test("tile column choices receive pointer input on a short phone", async ({ page
   await expect(column).toBeFocused();
 });
 
-test("Feature cards show the outcome before any description is expanded", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test("R-PPUI-13 an opened card leads with its first prose paragraph, not its menu link", async ({ page }) => {
   await page.goto("/#board/X-1");
   const card = page.getByRole("dialog", { name: "Task 1" });
-  await expect(card.getByText("Select a sound without changing its saved program ID.", { exact: true }).filter({ visible: true })).toBeInViewport();
-  await expect(card.getByRole("heading", { name: "Done when" })).toBeInViewport();
-  const detail = card.getByText("The host uses the existing choice order.", { exact: true });
-  await expect(detail).toBeHidden();
-  await card.getByText("Read full description", { exact: true }).click();
-  await expect(detail).toBeVisible();
+  await expect(card.locator(".board-brief")).toHaveText("Select a sound without changing its saved program ID.");
 });
 
-test("Bug and Security reports leave the checks visible before the full description", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 568 });
-  for (const id of ["X-2", "X-3"]) {
-    await page.goto(`/#board/${id}`);
-    const card = page.getByRole("dialog");
-    await expect(card.getByRole("heading", { name: "Done when" })).toBeInViewport();
-    await expect(card.getByRole("heading", { name: "Issue", exact: true })).toBeHidden();
-    await card.getByText("Read full description", { exact: true }).click();
-    await expect(card.getByRole("heading", { name: "Issue", exact: true })).toBeVisible();
-    await expect(card.getByRole("heading", { name: "Proposed fix", exact: true })).toBeVisible();
-    await expect(card.getByRole("img", { name: "Report screenshot" })).toBeVisible();
-  }
+test("R-PPUI-13 an opened card shows the rest of its description without a click", async ({ page }) => {
+  await page.goto("/#board/X-1");
+  const description = page.getByRole("dialog", { name: "Task 1" }).getByRole("region", { name: "Description" });
+  await expect(description.getByText("The host uses the existing choice order.")).toBeVisible();
+});
+
+test("a feature card's checks are in view on a phone, under its first paragraph", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#board/X-1");
+  await expect(page.getByRole("dialog", { name: "Task 1" }).getByRole("heading", { name: "Done when" })).toBeInViewport();
+});
+
+test("a report's issue stays under its heading in the open description, however short", async ({ page }) => {
+  await page.goto("/#board/X-3");
+  const description = page.getByRole("dialog").getByRole("region", { name: "Description" });
+  await expect(description).toContainText(/Issue\s*Saving drops the last note\.\s*Proposed fix\s*Restore the original settings\./);
+});
+
+test("a report's screenshot shows in the open description", async ({ page }) => {
+  await page.goto("/#board/X-2");
+  await expect(page.getByRole("dialog").getByRole("region", { name: "Description" }).getByRole("img", { name: "Report screenshot" })).toBeVisible();
 });
 
 test("the rail and phone drawer share configured shortcuts and old Health links open Overview", async ({ page }) => {
@@ -238,13 +241,13 @@ test("the Menu shows one title and copies its ID without leaving the modal", asy
   await expect(document.getByText("Write the patch as a SysEx file.")).toBeVisible();
 });
 
-test("Board links to the Overview decision that opens the pending Implementation", async ({ page }) => {
+test("An Overview decision opens the pending Implementation, and the Board asks for none", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Choose how to route audio" });
   const frame = dialog.getByTitle("MEX002 Menu document").contentFrame();
   const implementation = frame.getByRole("tab", { name: "Implementation, not approved" });
   await page.goto("/#board");
   await expect(page.getByRole("region", { name: "Needs executive chef" })).toHaveCount(0);
-  await page.getByRole("link", { name: /^Overview decisions/ }).click();
+  await page.goto("/#overview");
   const decision = page.getByRole("link", { name: /Choose how to route audio.*Approve implementation plan/ });
   await decision.click();
   await expect(implementation).toHaveAttribute("aria-selected", "true");
@@ -279,8 +282,6 @@ test("phone command bar keeps the search between actions and board controls", as
   const positions = await Promise.all([
     toolbar.getByRole("button", { name: "New card" }),
     toolbar.getByRole("searchbox"),
-    toolbar.getByRole("group", { name: "Board layout" }),
-    toolbar.getByRole("link", { name: "Dependency map" }),
     toolbar.getByText("Filters", { exact: true }),
     toolbar.getByText("View", { exact: true }),
     toolbar.getByRole("button", { name: /^Done/ }),
@@ -288,10 +289,10 @@ test("phone command bar keeps the search between actions and board controls", as
   ].map(async (control) => { await expect(control).toBeVisible(); return (await control.boundingBox())!.y; }));
   expect(positions[0]).toBeLessThan(positions[1]!);
   expect(positions[1]).toBeLessThan(positions[2]!);
-  expect(positions[2]).toBe(positions[3]);
-  expect(positions[3]).toBeLessThan(positions[4]!);
-  expect(positions.slice(4, 7)).toEqual(Array(3).fill(positions[4]));
-  expect(positions[6]).toBeLessThan(positions[7]!);
+  expect(positions.slice(2, 5)).toEqual(Array(3).fill(positions[2]));
+  expect(positions[4]).toBeLessThan(positions[5]!);
+  // The Board's own bar runs edge to edge: the shell's phone padding is for other modules.
+  await expect(page.locator('main[data-module="board"]')).toHaveCSS("padding-top", "0px");
   const search = toolbar.getByRole("searchbox");
   await search.fill("X-1");
   const results = page.getByRole("list", { name: "Search results" });
@@ -310,29 +311,37 @@ test("BOARD-13 View choices apply without closing the options on an inside click
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#board");
   const toolbar = page.getByRole("toolbar", { name: "Find, filter and view the board" });
-  const switcher = toolbar.getByRole("group", { name: "Board layout" });
-  const list = switcher.getByRole("button", { name: "List", exact: true });
+  const view = toolbar.getByText("View", { exact: true });
+  const layouts = toolbar.getByRole("group", { name: "Board layout" });
+  const list = layouts.getByRole("button", { name: "List", exact: true });
+  const steps = () => page.evaluate(() => history.length);
+  const before = await steps();
+  await view.click();
   await list.press("Enter");
   await expect(list).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("list", { name: "Menus, cards and slices" })).toBeVisible();
-  const view = toolbar.getByText("View", { exact: true });
-  await view.click();
-  await expect(toolbar.getByRole("button", { name: /^Layout:/ })).toHaveCount(0);
+  expect(await steps(), "Kanban and List add nothing to Back").toBe(before);
   const compact = toolbar.getByRole("button", { name: "Compact" });
   await compact.click();
-  await expect(compact).toHaveAttribute("aria-pressed", "true");
+  await expect(compact).toHaveAttribute("aria-pressed", "false");
   await compact.press("Escape");
   await expect(view).toBeFocused();
-  await toolbar.getByRole("link", { name: "Dependency map", exact: true }).click();
+  await view.click();
+  await layouts.getByRole("button", { name: "Dependency map", exact: true }).click();
   await expect(page).toHaveURL(/#board\/dependencies$/);
-  await expect(page.getByRole("heading", { name: "Dependency map", exact: true })).toBeVisible();
-  await expect(toolbar).toBeHidden();
-  await page.getByRole("link", { name: "Back to Board" }).click();
+  await expect(page.getByRole("region", { name: "Dependency map", exact: true })).toBeVisible();
+  await expect(toolbar).toBeVisible();
+  // The map draws every connected card: Filters, Sort and Compact are for the lanes and the list.
+  await expect(toolbar.getByText("Filters", { exact: true })).toHaveCount(0);
+  await expect(compact).toHaveCount(0);
+  expect(await steps(), "the map is a place Back leaves").toBe(before + 1);
+  await list.click();
   await expect(page).toHaveURL(/#board$/);
   await expect(list).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("list", { name: "Menus, cards and slices" })).toBeVisible();
-  const kanban = switcher.getByRole("button", { name: "Kanban", exact: true });
+  const kanban = layouts.getByRole("button", { name: "Kanban", exact: true });
   await kanban.click();
   await expect(kanban).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("group", { name: "Kanban columns" })).toBeVisible();
+  expect(await steps()).toBe(before + 1);
 });

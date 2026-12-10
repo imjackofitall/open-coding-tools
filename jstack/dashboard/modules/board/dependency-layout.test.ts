@@ -1,62 +1,66 @@
-import { expect, test } from "vitest";
-import { dependencyLayout, NODE_HEIGHT, NODE_WIDTH } from "./dependency-layout";
+import { describe, expect, it } from "vitest";
+import { arrowPath, dependencyLayout } from "./dependency-layout";
 
-function orthogonalPoints(path: string) {
-  const points: [number, number][] = [];
-  let x = 0;
-  let y = 0;
-  for (const [, command, first, second] of path.matchAll(/([MHV]) (\d+)(?: (\d+))?/g)) {
-    if (command === "M" || command === "H") x = Number(first);
-    if (command === "M" || command === "V") y = Number(second ?? first);
-    points.push([x, y]);
-  }
-  return points;
-}
+const columnOf = (cells: string[][], id: string) => cells.findIndex(cell => cell.includes(id));
 
-test("a dependency branch merges once and a shortcut reaches the left intake without covering cards", () => {
-  const input = [
-    { from: "A", to: "B" }, { from: "A", to: "C" }, { from: "B", to: "D" },
-    { from: "C", to: "D" }, { from: "A", to: "D" }, { from: "A", to: "D" },
-  ];
-  const layout = dependencyLayout(input);
-  expect(dependencyLayout([...input].reverse())).toEqual(layout);
-  const [a, b, c, d] = layout.nodes;
-  expect(layout.nodes.map(node => node.id)).toEqual(["A", "B", "C", "D"]);
-  expect(a!.x + NODE_WIDTH).toBeLessThan(b!.x);
-  expect(c!.x).toBe(b!.x);
-  expect(b!.y + NODE_HEIGHT).toBeLessThan(c!.y);
-  expect(b!.x + NODE_WIDTH).toBeLessThan(d!.x);
-  expect(layout.edges.map(({ from, to }) => from + to)).toEqual(["AB", "AC", "AD", "BD", "CD"]);
-  const points = orthogonalPoints(layout.edges.find(e => e.from === "A" && e.to === "D")!.path);
-  expect(points[0]).toEqual([a!.x + NODE_WIDTH, a!.y + NODE_HEIGHT / 2]);
-  expect(points.at(-1)).toEqual([d!.x, d!.y + NODE_HEIGHT / 2]);
-  for (let i = 1; i < points.length; i++) {
-    const [x1, y1] = points[i - 1]!;
-    const [x2, y2] = points[i]!;
-    expect(layout.nodes.some(n =>
-      Math.min(x1, x2) < n.x + NODE_WIDTH && Math.max(x1, x2) > n.x &&
-      Math.min(y1, y2) < n.y + NODE_HEIGHT && Math.max(y1, y2) > n.y,
-    )).toBe(false);
-  }
+describe("rows and columns", () => {
+  const bands = [{ id: "M1", cards: ["A", "C", "E"] }, { id: "M2", cards: ["B", "D", "C"] }, { id: "M3", cards: [] }];
+  const links = [{ from: "A", to: "B" }, { from: "B", to: "C" }, { from: "A", to: "C" }, { from: "C", to: "D" }, { from: "A", to: "D" }];
+  const layout = dependencyLayout(bands, links);
+
+  it("puts a card one column right of the last card it depends on, across menus", () => {
+    expect(layout.bands.map(band => band.cells)).toEqual([[["A", "E"], [], ["C"], []], [[], ["B"], [], ["D"]]]);
+  });
+
+  it("places a card two menus list in the first of them only", () => {
+    expect(layout.bands[1]!.cells.flat()).toEqual(["B", "D"]);
+  });
+
+  it("lays out the same whatever order the links come in", () => {
+    expect(dependencyLayout(bands, [...links].reverse())).toEqual(layout);
+  });
+
+  it("leaves out a menu that lists no card", () => {
+    expect(layout.bands.map(band => band.id)).toEqual(["M1", "M2"]);
+  });
 });
 
-test("cycles and dependent cards are flagged without blocking or overlapping an independent group", () => {
-  const layout = dependencyLayout([
-    { from: "B", to: "A" }, { from: "A", to: "B" }, { from: "B", to: "C" },
+describe("a prerequisite no menu lists", () => {
+  const layout = dependencyLayout([{ id: "M1", cards: ["A", "B"] }], [{ from: "Z", to: "B" }, { from: "Y", to: "B" }]);
+
+  it("sits at the start of its own row", () => {
+    expect(layout.missing).toEqual([["Y", "Z"], []]);
+  });
+
+  it("still moves its successor one column right", () => {
+    expect(columnOf(layout.bands[0]!.cells, "B")).toBe(1);
+  });
+});
+
+describe("a cycle", () => {
+  const layout = dependencyLayout([{ id: "M1", cards: ["A", "B", "C", "D", "E", "F", "G"] }], [
+    { from: "G", to: "A" }, { from: "B", to: "A" }, { from: "A", to: "B" }, { from: "B", to: "C" },
     { from: "D", to: "D" }, { from: "E", to: "F" },
   ]);
-  const blocked = layout.nodes.filter(node => node.cycle);
-  const active = layout.nodes.filter(node => !node.cycle);
-  expect(blocked.map(node => node.id)).toEqual(["A", "B", "C", "D"]);
-  expect(active.map(node => node.id)).toEqual(["E", "F"]);
-  expect(Math.max(...blocked.map(node => node.y + NODE_HEIGHT))).toBeLessThan(Math.min(...active.map(node => node.y)));
-  const self = blocked.find(node => node.id === "D")!;
-  for (const [x, y] of orthogonalPoints(layout.edges.find(edge => edge.from === "D")!.path)) {
-    expect(x).toBeGreaterThan(0);
-    expect(x).toBeLessThan(layout.width);
-    expect(y).toBeGreaterThan(0);
-    expect(y).toBeLessThan(layout.height);
-  }
-  expect(orthogonalPoints(layout.edges.find(edge => edge.from === "D")!.path).at(-1))
-    .toEqual([self.x, self.y + NODE_HEIGHT / 2]);
+  const cells = layout.bands[0]!.cells;
+
+  it("puts the cards in it in one column", () => {
+    expect([columnOf(cells, "A"), columnOf(cells, "B")]).toEqual([1, 1]);
+  });
+
+  it("marks the cards in it and every card after it", () => {
+    expect([...layout.cycle].sort()).toEqual(["A", "B", "C", "D"]);
+  });
+
+  it("leaves a chain it does not touch in its usual columns", () => {
+    expect([columnOf(cells, "E"), columnOf(cells, "F")]).toEqual([0, 1]);
+  });
+});
+
+it.each([
+  ["a rounded right angle to a successor lower down", { x: 160, y: 200 }, "M100 40H108Q114 40 114 46V194Q114 200 120 200H160"],
+  ["a straight line to a successor level with it", { x: 160, y: 40 }, "M100 40H160"],
+  ["a curve back to a successor that is not to its right", { x: 60, y: 20 }, "M100 40C148 40 12 20 60 20"],
+])("an arrow from the prerequisite's right edge is %s", (_, to, path) => {
+  expect(arrowPath({ x: 100, y: 40 }, to)).toBe(path);
 });

@@ -9,6 +9,7 @@ import path from "node:path";
 import { drawing, extend, shape } from "../eleventy/index.js";
 import { asAgent } from "./agents.ts";
 import { escapeHtml, frontMatter, header } from "./header.ts";
+import { terminalChipCss } from "./terminal-chip.ts";
 
 // markdown-it ships no type declarations: these are the parts used here.
 type Token = { type: string; tag: string; level: number; content: string };
@@ -23,9 +24,8 @@ type Markdown = {
 const MarkdownIt = createRequire(import.meta.url)("markdown-it") as new (options: { html: boolean; linkify: boolean }) => Markdown;
 
 const pkg = path.resolve(import.meta.dirname, "..");
-// In the docs site's order. Sketchbook styles bare elements, so as in layout.njk its two sheets apply only in
-// that scheme: they get their own <style class="sketchbook-only">, which the appearance scripts switch.
-const CSS = { before: ["themes.css", "docs.css"], sketchbook: ["fonts.css", "sketchbook.css"], after: ["sketchbook-docs.css", "components.css"] };
+// Sketchbook's element styles can be switched off. The terminal uses the fonts in every scheme.
+const CSS = { before: ["themes.css", "docs.css", "fonts.css"], sketchbook: ["sketchbook.css"], after: ["sketchbook-docs.css", "components.css"] };
 const PAGE_CSS = [
   "body > main { margin: 24px auto 80px; padding: 0 36px; box-sizing: content-box; }",
   "main :is(h1, h2, h3) { text-wrap: pretty; }",
@@ -130,7 +130,10 @@ export function renderPage(markdown: string, opts: {
   const oldHeading = plan && !data.title ? /^\s*# +([^\r\n]+)(?:\r?\n|$)/.exec(rest) : null;
   const book = opts.book;
   const main = book ? "" : renderMarkdown(oldHeading ? rest.slice(oldHeading[0].length) : rest, opts.base, plan);
-  const hasPrototype = book ? book.pages.some(({ html }) => html.includes("data-prototype")) : main.includes("data-prototype");
+  const includes = (marker: string) => book ? book.pages.some(({ html }) => html.includes(marker)) : main.includes(marker);
+  const hasPrototype = includes("data-prototype");
+  const hasTerminal = includes('class="terminal-preview"');
+  const hasChip = includes('class="terminal-chip"');
   const contents = data.sidebar === "contents" && /<h[23]>/.test(main);
   const side = book ? `<nav class="side" id="sections" aria-label="Specifications"><h2>Specifications</h2>${book.pages.map(({ id, title, subpage }) =>
     `<a href="#${escapeHtml(id)}"${subpage ? ' class="sub"' : ""}${id === book.start ? ' aria-current="page"' : ""}>${escapeHtml(title)}</a>`).join("")}</nav>` : "";
@@ -146,6 +149,8 @@ export function renderPage(markdown: string, opts: {
 <style class="sketchbook-only">${css(CSS.sketchbook)}</style>
 <style>${css(CSS.after)}
 ${PAGE_CSS}</style>
+${hasTerminal ? `<style>${fs.readFileSync(path.join(import.meta.dirname, "terminal.css"), "utf8")}</style>` : ""}
+${hasChip ? `<style>${terminalChipCss()}</style>` : ""}
 ${switchable ? `<script>${js("appearance-early.js")}</script>` : ""}
 </head>
 <body class="dots">

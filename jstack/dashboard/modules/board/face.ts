@@ -40,6 +40,8 @@ import type { VerificationRun } from "../../core/cards/verification.ts";
 
 /** The lanes' names, in STATUSES order. */
 export const LANE_NAMES: Record<Status, string> = { idea: "Ideas", ready: "Ready", doing: "Doing", review: "Review", done: "Done" };
+/** A work item's state in the singular, as its pill says it. */
+export const STATE_NAMES: Record<Status, string> = { ...LANE_NAMES, idea: "Idea" };
 
 /** Real passes on the current run, or the verdict on a check without a newer result. */
 export const passed = (c: Card, runs?: VerificationRuns) =>
@@ -86,7 +88,10 @@ export function checkState(i: Item, state: VerificationRun["checks"][string]["st
   return state ?? (i.how === "look" && looks ? "look" : "waiting");
 }
 
-export function verificationOf(c: Card, runs?: VerificationRuns) {
+/** Where a card's checks stand: looks due, how many passed, the outcome in words and the tone that colours it. */
+export type Verification = { looks: number; passed: number; outcome: string | null; tone: "failed" | "running" | "passed" | "queued" | undefined };
+
+export function verificationOf(c: Card, runs?: VerificationRuns): Verification {
   const looks = looksDue(c, runs);
   let failed = false, running = false, pending = false, unsigned = false, count = 0;
   for (const i of c.acceptance) {
@@ -250,6 +255,13 @@ export function liveOf(c: Card, cooks: readonly Cook[], plates: readonly Plate[]
   return failed ? `${failed} ${failed === 1 ? "check" : "checks"} reported failing` : null;
 }
 
+/** The cards a card still waits on: each its menu or its own file says it depends on that is not Done, a missing one
+ *  included. A Done card waits on nothing. Pure. */
+export function blockedBy(c: Card | undefined, declared: readonly string[] | undefined, cards: ReadonlyMap<string, Card>) {
+  if (c?.status === "done") return [];
+  return [...new Set([...declared ?? [], ...c?.dependsOn ?? []])].filter((id) => cards.get(id)?.status !== "done");
+}
+
 /** An estimate's high end, for the Size sort: the largest first, unestimated cards last. */
 const high = (c: Card) => (c.estimate ? Number(c.estimate.range.split("-").pop()) : -1);
 /** P0 first, then P1 to P3, then cards with no priority. */
@@ -301,7 +313,7 @@ export function typedId(keys: string, ids: readonly string[]): { id: string | nu
 export type Prefs = { view: "board" | "list"; sort: SortKey; area: string; needs: boolean; compact: boolean; done: boolean; archived: boolean };
 export const PREFS_KEY = "dash.board.3";
 export const LEGACY_PREFS_KEY = "dash.board.2";
-export const DEFAULT_PREFS: Prefs = { view: "board", sort: "priority", area: "", needs: false, compact: false, done: true, archived: false };
+export const DEFAULT_PREFS: Prefs = { view: "board", sort: "priority", area: "", needs: false, compact: true, done: true, archived: false };
 
 /** The saved choices, each checked; anything unreadable falls back to the default. */
 export function readPrefs(raw: string | null): Prefs {

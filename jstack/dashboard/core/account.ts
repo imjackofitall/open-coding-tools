@@ -15,6 +15,7 @@
 // Relied on: DEST-1 the display's broker is the login account's installed launcher, whatever HOME says
 // Relied on: DEST-1 the installer installs into the login account's folder, whatever HOME says
 // Relied on: DEST-1 the_installed_jstack_comes_from_the_account_record_and_never_from_home
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -49,3 +50,17 @@ export const installationDir = () => path.join(accountHome(), "Library", "Applic
 
 /** The installed launcher. */
 export const installedLauncher = () => path.join(installationDir(), "bin", "jstack");
+
+/** The helper that keeps the chef's key sealed to the Secure Enclave (jstack/keychain), installed beside the launcher. */
+export const ownerKeyHelper = () => path.join(installationDir(), "bin", "owner-key");
+
+/** The seed (hex) of the chef's key for `account`, from `helper` once the chef approves with his fingerprint or login
+ *  password, in a prompt naming the program asking (R-JSTK-51). Throws the helper's own words when he refuses or
+ *  there is no key, and the spawn error (code ENOENT) when the helper is not installed. */
+export function ownerSeed(account: string, helper = ownerKeyHelper()): string {
+  const r = spawnSync(helper, ["read", "--account", account], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 });
+  if (r.error) throw r.error;
+  const seed = r.stdout.trim();
+  if (r.status !== 0 || !/^[0-9a-f]{64}$/.test(seed)) throw new Error(r.stderr.trim() || `${helper} gave no key`);
+  return seed;
+}

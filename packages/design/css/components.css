@@ -396,6 +396,23 @@ main ol:not([class]) ol:not([class]) > li::before { content: counter(step) count
 :root[data-scheme="sketchbook"] .agent-seg:first-child { background: var(--paper); }
 :root[data-scheme="sketchbook"] .agent-effort { background: var(--lilac); color: var(--ink-on-pastel, var(--ink)); }
 
+/* A priority badge, as Linear and Jira show one: an icon and a word, Urgent in red, High in orange, Medium in
+   yellow and Low in grey. A priority only proposed, not yet set by the chef, is the same badge outlined: its colour
+   on the edge and icon, on the card's own paper. */
+.priority-badge { --tone: var(--secondary); display: inline-flex; align-items: center; gap: .12rem; padding: 0 .3rem 0 .2rem; border: 1px solid color-mix(in srgb, var(--tone) 50%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--tone) 14%, var(--panel)); color: var(--primary); font: 700 .66rem/1.5 var(--body, var(--font, inherit)); white-space: nowrap; }
+.priority-badge svg { flex: none; width: .7rem; height: .7rem; color: var(--tone); stroke-width: 3; }
+.priority-badge[data-priority="P0"] { --tone: var(--destructive); }
+.priority-badge[data-priority="P1"] { --tone: var(--warning); }
+.priority-badge[data-priority="P2"] { --tone: var(--caution); }
+.priority-badge.proposed { border-color: var(--tone); background: var(--panel); }
+:root[data-scheme="sketchbook"] .priority-badge { --paint: var(--fog); border-color: transparent; background: var(--paint); color: var(--ink-on-pastel); }
+:root[data-scheme="sketchbook"] .priority-badge svg { color: inherit; }
+:root[data-scheme="sketchbook"] .priority-badge[data-priority="P0"] { --paint: var(--rose); }
+:root[data-scheme="sketchbook"] .priority-badge[data-priority="P1"] { --paint: var(--apricot); }
+:root[data-scheme="sketchbook"] .priority-badge[data-priority="P2"] { --paint: var(--lemon); }
+:root[data-scheme="sketchbook"] .priority-badge.proposed { border-color: var(--tone); background: var(--paper); color: var(--primary); }
+:root[data-scheme="sketchbook"] .priority-badge.proposed svg { color: var(--tone); }
+
 /* A prototype block (kit/prototype.ts, js/prototype.js): a working page at real window sizes, with its
    code in tabs. Wider than the text column, since a prototype needs the room. */
 figure.prototype {
@@ -518,6 +535,14 @@ figure.prototype {
   .kitchen-plan .cook-side .agent { transform: scale(.85); transform-origin: right center; }
   :is(.kitchen-plan .cooks li, .kitchen-plan .menus) i.doing, .kitchen-plan .cooks li > i.doing { background: var(--apricot); }
   :is(.kitchen-plan .cooks li) > i.done { background: var(--mint); }
+  /* A cook's status: a glyph for its state, then what it is doing now. A bare state word never stands alone. */
+  .status { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
+  .status > i { flex: none; width: .7rem; height: .7rem; border-radius: 50%; box-sizing: border-box; display: grid; place-items: center; font: 700 .5rem/1 sans-serif; font-style: normal; color: #fff; }
+  .status.working > i { border: 2px solid color-mix(in srgb, var(--lilac) 70%, transparent); border-top-color: var(--ink); }
+  .status.parked > i { background: var(--ink-faint); }
+  .status.parked > i::before { content: "॥"; font-size: .45rem; }
+  @media (prefers-reduced-motion: no-preference) { .status.working > i { animation: status-spin .9s linear infinite; } }
+  @keyframes status-spin { to { transform: rotate(360deg); } }
   :is(.kitchen-plan .cooks li) > i.review { background: var(--lilac); }
   :is(.kitchen-plan .cooks li) > i.ready { background: var(--sky); }
   :is(.kitchen-plan .card-strip, .dp-shot-main .legend) i.held { box-shadow: inset 0 0 0 1.5px var(--ink); }
