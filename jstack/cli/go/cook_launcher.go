@@ -876,8 +876,8 @@ func stationSession(host initHost, allocation string) string {
 }
 
 // station reconcile: settles a station once its launch is proved stopped, from its finalise decision and evidence,
-// as station recovery's table sets out, and appends its result as a park or hand-in event. It lands nothing and never
-// drops unsaved work.
+// as station recovery's table sets out, and appends its result as a park or hand-in event under op. It lands nothing
+// and never drops unsaved work. A repeat that finds the station as it left it writes and announces nothing.
 func stationReconcile(ctx context.Context, host initHost, code initCheckout, l launchRecord, op string) {
 	key := sliceKey(l.Card, l.Slice)
 	st, found, err := stationRead(code, key)
@@ -892,22 +892,21 @@ func stationReconcile(ctx context.Context, host initHost, code initCheckout, l l
 		return
 	}
 	status, err := stationRun(ctx, l.Station, "status", "--porcelain", "--untracked-files=all")
-	state := "released"
+	state, reason := "released", ""
 	switch {
 	case err != nil:
-		state, st.Reason = "unresolved", err.Error()
+		state, reason = "unresolved", err.Error()
 	case status != "":
-		state, st.Reason = "dirty", "uncommitted files: "+strings.ReplaceAll(status, "\n", "; ")
+		state, reason = "dirty", "uncommitted files: "+strings.ReplaceAll(status, "\n", "; ")
 	case l.Park != nil:
 		state = "parked"
 	}
 	if l.Reason != "" && state == "released" {
-		st.Reason = l.Reason
+		reason = l.Reason
 	}
-	st.State, st.Holder = state, ""
-	if l.Park != nil {
-		// A park's final event belongs to the park_cook operation that asked for it.
-		op = l.Park.Operation
+	if st.State == state && st.Reason == reason && st.Holder == "" {
+		return
 	}
+	st.State, st.Reason, st.Holder = state, reason, ""
 	recordCommit(code, op, 2, stationFile(code, key), st, event{Kind: "park", Subject: key, Outcome: state, Record: "stations/" + key, Final: true})
 }

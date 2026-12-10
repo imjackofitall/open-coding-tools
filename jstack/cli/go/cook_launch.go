@@ -406,11 +406,10 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 	if err != nil {
 		return launchRecord{}, err
 	}
-	held := reservations{Slices: res.Slices}
+	held := reservations{Slices: maps.Clone(res.Slices)}
 	if strings.HasPrefix(repair, "hold:") && mainNow(c.code, "")["state"] == "hold" {
 		// While main is on hold, its fix is admitted over a reservation held only by another slice's sealed, unlanded
 		// candidate. That candidate is refused main-moved once the fix lands, and merges main (R-CHEF-8).
-		held.Slices = maps.Clone(res.Slices)
 		for name := range held.Slices {
 			st, found, _ := stationRead(c.code, name)
 			if found && st.State == "sealed" && !slices.ContainsFunc(all, func(l launchRecord) bool { return l.live() && sliceKey(l.Card, l.Slice) == name }) {
@@ -418,8 +417,18 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 			}
 		}
 	}
-	if other, r := held.holder(key, card.OwnedPaths); other != "" {
-		return launchRecord{}, chefRefusal{"reserved", "Card " + r.Card + " slice " + other + " holds a path " + req.Card + " owns", "Wait for " + r.Card + " to land or be archived."}
+	// A slice of an archived card whose cook is proved stopped gives its paths back, once nothing else refuses.
+	var retire []string
+	for {
+		other, r := held.holder(key, card.OwnedPaths)
+		if other == "" {
+			break
+		}
+		if err := archivedHolder(ctx, c.code, cards, all, other, r, req.Card); err != nil {
+			return launchRecord{}, err
+		}
+		retire = append(retire, other)
+		delete(held.Slices, other)
 	}
 	for _, l := range all {
 		if l.live() && sliceKey(l.Card, l.Slice) == key {
@@ -453,6 +462,16 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 		l.Base = st.Base
 	}
 	l.Merge, l.Repair = merge, repair
+	// The archived slices' stations go, then their reservations, and only then is this launch admitted.
+	for _, other := range retire {
+		if err := stationRetire(ctx, c.code, other); err != nil {
+			return launchRecord{}, err
+		}
+		delete(res.Slices, other)
+		if err := recordCommit(c.code, op, 0, reservationsFile(c.code), res); err != nil {
+			return launchRecord{}, err
+		}
+	}
 	// The launch record first: a kill after it leaves a launch that the patience undoes, releasing its reservation,
 	// never a reservation that no launch holds.
 	if err := launchMove(c.code, &l, "admitted", 1, event{Kind: "launch", Subject: l.Allocation, Outcome: "started", Record: "launches/" + l.Allocation}); err != nil {
@@ -470,6 +489,65 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 		}
 	}
 	return l, nil
+}
+
+// Refuses a launch over slice other's reservation r unless other gives its paths back (architecture.md, "Path
+// reservations"): its card archived, every cook it had proved stopped, and no uncommitted file in its station, which
+// removing the station would lose.
+func archivedHolder(ctx context.Context, code initCheckout, cards []boardCard, all []launchRecord, other string, r reservation, owner string) error {
+	i := slices.IndexFunc(cards, func(x boardCard) bool { return x.ID == r.Card })
+	running := slices.ContainsFunc(all, func(l launchRecord) bool { return sliceKey(l.Card, l.Slice) == other && (l.live() || !groupGone(l.Identity)) })
+	if i < 0 || cards[i].Archived == nil || running {
+		return chefRefusal{"reserved", "Card " + r.Card + " slice " + other + " holds a path " + owner + " owns", "Wait for " + r.Card + " to land or be archived."}
+	}
+	st, found, err := stationRead(code, other)
+	if err != nil || !found || !stationExists(st.Path) {
+		return err
+	}
+	status, err := stationRun(ctx, st.Path, "status", "--porcelain", "--untracked-files=all")
+	if err != nil {
+		return err
+	}
+	if status != "" {
+		return chefRefusal{"reserved", "Archived card " + r.Card + " slice " + other + " holds a path " + owner + " owns, and its station has uncommitted files: " + strings.ReplaceAll(status, "\n", "; "),
+			"Ask the chef to keep them with station keep or remove them, then open the cook again."}
+	}
+	return nil
+}
+
+// Removes slice key's station once its card is archived, keeping its slice branch and every commit on it in the main
+// checkout, then its record. The caller holds the cook slots lock. A repeat after a kill finishes what the first left.
+func stationRetire(ctx context.Context, code initCheckout, key string) error {
+	st, found, err := stationRead(code, key)
+	if err != nil || !found {
+		return err
+	}
+	branch := "refs/heads/slice/" + key
+	if stationExists(st.Path) {
+		head, err := stationRun(ctx, st.Path, "rev-parse", branch)
+		if err != nil {
+			return err
+		}
+		// A branch still at its base holds nothing main lacks.
+		if head != st.Base {
+			dir, err := os.MkdirTemp("", "jstack-retire-*")
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(dir)
+			bundle := filepath.Join(dir, "slice.bundle")
+			if _, err := stationRun(ctx, st.Path, "bundle", "create", bundle, branch, "^"+st.Base); err != nil {
+				return err
+			}
+			if _, err := initLandingRefRead(ctx, code, "fetch", "--no-tags", "-q", bundle, branch+":"+branch); err != nil {
+				return fmt.Errorf("slice %s's branch could not be kept in the main checkout: %w", key, err)
+			}
+		}
+	}
+	if err := os.RemoveAll(st.Path); err != nil {
+		return err
+	}
+	return chefWriteFile(stationFile(code, key), nil)
 }
 
 func sliceIDs(card boardCard) []string {
@@ -1102,6 +1180,10 @@ func launchStopped(ctx context.Context, host initHost, code initCheckout, l *lau
 	if l.Role == "review" {
 		os.RemoveAll(l.Station)
 		return nil
+	}
+	// A park's final event belongs to the park_cook operation that asked for it.
+	if l.Park != nil {
+		stop = l.Park.Operation
 	}
 	stationReconcile(ctx, host, code, *l, stop)
 	return nil

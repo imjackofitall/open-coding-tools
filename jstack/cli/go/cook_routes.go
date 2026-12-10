@@ -104,6 +104,14 @@ func chefResumeCook(ctx context.Context, c chefCall, input []byte) (json.RawMess
 		if err != nil {
 			return nil, nil, err
 		}
+		// Files cleaned since the cook stopped settle a dirty station anew. The repeat's event goes under the stop that
+		// settled it first, never this operation, whose final event is its launch's.
+		if st.State == "dirty" {
+			stationReconcile(ctx, c.host, c.code, *last, operationKey(last.Kitchen, "jstack", "stop-"+last.Allocation))
+			if st, _, err = stationRead(c.code, key); err != nil {
+				return nil, nil, err
+			}
+		}
 		// merge-main also resumes a sealed station, whose candidate's base is no longer main (R-CHEF-8).
 		if st.State != "parked" && st.State != "released" && (req.Reason != "merge-main" || st.State != "sealed") {
 			return nil, nil, chefRefusal{"not-resumable", "Slice " + key + "'s station is " + st.State + ": only a parked or released station is resumed, or a sealed one to merge main", "Tell the chef about it."}
@@ -528,7 +536,7 @@ func chefGetRecord(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 
 // Once a card is archived, each of its stations that holds nothing but its base, with no live cook, is removed and
 // its slice gives its paths back, as one record write under the cook slots lock the caller holds. A station with work
-// keeps its reservation, since that work can come back.
+// keeps its reservation until a launch needs its paths (archivedHolder), since that work can come back until then.
 func archiveRelease(ctx context.Context, code initCheckout, card, op string) {
 	stations, _ := stationAll(code)
 	launches, _ := launchAll(code)
