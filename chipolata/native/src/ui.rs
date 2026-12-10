@@ -1081,7 +1081,9 @@ impl Screen {
         } else {
             self.frame.push_str("\x1b[?2004l\x1b[?1049l\x1b[?25h");
         }
-        self.frame.push_str("\x1b]2;\x07");
+        if self.config.card.is_none() || self.state.activity != Activity::Done {
+            self.frame.push_str("\x1b]2;\x07");
+        }
         self.tty.finish(self.frame.as_bytes(), &mut self.sent)?;
         if self.config.card.is_none() {
             let mut plain = String::new();
@@ -1329,6 +1331,14 @@ mod tests {
         assert_eq!(
             layout::title(&cook, &blocked, 0, Some("Loading AGENTS.md")),
             Some(("✗", "Blocked"))
+        );
+        let mut checked = blocked;
+        let notice = checked.notice.as_mut().unwrap();
+        notice.title = "Checks passed".into();
+        notice.tone = Tone::Success;
+        assert_eq!(
+            layout::title(&cook, &checked, 0, None),
+            Some(("✓", "Checks passed"))
         );
     }
 }

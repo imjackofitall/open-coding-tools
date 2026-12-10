@@ -44,7 +44,7 @@ For a Rust check, write `Check toolchain: cargo` in the brief. Install Rust 1.99
 
 A cook can hand in changes in a registered direct submodule. List the nested file paths in `Owns:`, including any generated files its Git hooks must update. At hand-in the clean check sees the exact child commit the parent names, not files from the live checkout.
 
-After a hand-in, the cook's pane keeps the checked result in view. In Ghostty, Chip falls asleep at the bottom right after 30 seconds. The footer shows the API estimate from reported tokens. A cook stops at the first reported usage worth at least US$5 at Standard API rates. That isn't a charge or a hard cap: usage can pass the estimate before it's reported. A stopped cook keeps any saved changes in its station and doesn't hand in.
+After a hand-in, the cook's pane keeps the checked result in view. In Ghostty, Chip falls asleep at the bottom right after 30 seconds. The footer shows the API estimate from reported tokens. A cook stops at the first reported usage worth at least its spending stop at Standard API rates: US$25 unless you set another amount in Play Pen's Settings. That isn't a charge or a hard cap: usage can pass the estimate before it's reported. A stopped cook keeps any saved changes in its station and doesn't hand in.
 
 ## Your go-ahead
 

@@ -428,9 +428,14 @@ fn blocked(config: &Config, state: &State) -> bool {
 }
 
 /// The strip's first segment in plain words. A working cook has no hint row, so it names its step here.
-fn label<'a>(config: &Config, state: &State, step: Option<&'a str>) -> &'a str {
+fn label<'a>(config: &Config, state: &'a State, step: Option<&'a str>) -> &'a str {
     if blocked(config, state) {
         return "Blocked";
+    }
+    if config.card.is_some() && state.activity == Activity::Done {
+        if let Some(notice) = &state.notice {
+            return &notice.title;
+        }
     }
     match step {
         Some(step)
@@ -446,7 +451,7 @@ fn label<'a>(config: &Config, state: &State, step: Option<&'a str>) -> &'a str {
 /// A busy pane leads with a braille spinner frame. Ready has no glyph, so it has no title.
 pub(super) fn title<'a>(
     config: &Config,
-    state: &State,
+    state: &'a State,
     tick: usize,
     step: Option<&'a str>,
 ) -> Option<(&'static str, &'a str)> {

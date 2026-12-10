@@ -11,7 +11,7 @@ related:
   - ../jstack/README.md
   - managed-hand-in.md
 mascot: chipolata.svg
-updated: "2026-12-07"
+updated: "2026-12-10"
 author:
   by: Claude
   model: anthropic/claude-opus-5-5
@@ -71,4 +71,5 @@ What jstack accepts as a hand-in is defined in [managed hand-in](managed-hand-in
 - Keep the request's exact wire keys: `Version: 1` and string fields `Root`, `Slice`, `Holder`, `Card`, `AllocationID`, `Brief`, `Check`, `Model`, `Head`, `Git`, `NativeDir`. The brief still defines owned paths and declared check inputs. `Check` is the trusted check source supplied by the parent. Provider text is never treated as a check. Refuse missing, mismatched or unauthorised launch inputs before opening a writable session.
 - Send byte `1` on descriptor 3 once the work is verified and ask the parent to revalidate authority. Proceed only on byte `1` from descriptor 4 while jstack holds its checkout lock. Revalidate the checked snapshot before commit. No acknowledgement, changed checked inputs or cancellation means no verified hand-in. A commit or publication that may already have happened is recorded as unresolved, not replayed.
 - A hand-in is a `plate_ready` record in the existing version-1 journal, with the same session and sequence envelope, assignment, commit and evidence `{check, status: 0, log: {id, bytes}}`. An exit status or the screen's **Handed in** card is not proof by itself. Keep clean exit `0` and refused managed launch or run `3`. There is no human-facing non-TTY cook.
-- Feed accepted provider usage into the existing integer-microusd meter. Keep the existing pricing and model admission rules. Show `Scoped · US$…` without an extra estimate paragraph. At reported usage priced at or above `5,000,000` microusd, or when usage cannot be priced, stop the cook and block hand-in. Rendering may lag but must not delay that decision. Do not present the estimate as a charge or hard cap.
+- Feed accepted provider usage into the existing integer-microusd meter. Keep the existing pricing and model admission rules. Show `Scoped · US$…` without an extra estimate paragraph. At reported usage priced at or above the cook spending stop, or when usage cannot be priced, stop the cook and block hand-in, and name the stop and where it is set. Rendering may lag but must not delay that decision. Do not present the estimate as a charge or hard cap.
+- The cook spending stop is `cookSpendStopUsd`, in US dollars, in `~/Library/Application Support/Chipolata/settings.json`, which Play Pen's Settings writes. Chipolata reads it as each cook is admitted. A missing file or key means US$25. A value that is not a positive number, or a file that is not a JSON object, refuses the cook with the file's path and the fix; it never falls back.

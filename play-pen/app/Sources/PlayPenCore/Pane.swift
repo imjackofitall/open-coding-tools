@@ -13,6 +13,7 @@ public struct Pane: Equatable, Sendable {
     public var model: String
     public var effort: String
     public var status: Status
+    public internal(set) var exited = false
 
     public init(id: String, kind: Kind, title: String, cwd: String, command: String, model: String = "", effort: String = "", status: Status = .ready) {
         self.id = id; self.kind = kind; self.title = title; self.cwd = cwd; self.command = command

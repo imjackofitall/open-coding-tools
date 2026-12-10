@@ -1,10 +1,15 @@
 use super::{Failure, WireResult};
 use serde_json::Value;
 use std::collections::HashSet;
+use std::path::Path;
+use std::{fs, io};
 
 pub(super) const MODEL: &str = "gpt-6.2-sol";
 const MAX_SAFE: u64 = (1 << 53) - 1;
-const CUTOFF: u64 = 5_000_000;
+/// Chipolata's settings, in the chef's home. Play Pen's Settings window writes them.
+const SETTINGS: &str = "Library/Application Support/Chipolata/settings.json";
+const STOP_KEY: &str = "cookSpendStopUsd";
+const DEFAULT_STOP: u64 = 25_000_000;
 
 #[derive(Clone, Debug, Default)]
 pub struct Meter {
@@ -92,8 +97,49 @@ pub(super) fn unpriced() -> Failure {
     )
 }
 
-pub(super) fn cutoff(meter: &Meter) -> Option<Failure> {
-    (meter.api_price_microusd.is_some_and(|price| price >= CUTOFF)).then(|| Failure::new("codex-cook-cutoff", "The cook reached the US$5 reported API-equivalent usage stop", "Review completed edits before starting another cook. This is not a ChatGPT charge or a hard cost cap."))
+/// The cook's spending stop in microusd: the settings file's `cookSpendStopUsd`, or US$25 when the file or the key is
+/// missing. Anything else the file says refuses the cook, so a typo never runs a cook with a stop the chef didn't set.
+pub(super) fn stop(home: &Path) -> WireResult<u64> {
+    let path = home.join(SETTINGS);
+    let refuse = |why: String| {
+        Failure::new(
+            "chipolata-settings",
+            format!("{} {why}", path.display()),
+            "Set Cook spending stop in Play Pen's Settings to a positive number of US dollars, or remove cookSpendStopUsd from the file to use US$25.",
+        )
+    };
+    let text = match fs::read(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(DEFAULT_STOP),
+        Err(e) => return Err(refuse(format!("could not be read: {e}"))),
+    };
+    let settings: Value =
+        serde_json::from_slice(&text).map_err(|e| refuse(format!("is not valid JSON: {e}")))?;
+    let Some(settings) = settings.as_object() else {
+        return Err(refuse("is not a JSON object".into()));
+    };
+    let Some(value) = settings.get(STOP_KEY) else {
+        return Ok(DEFAULT_STOP);
+    };
+    value
+        .as_f64()
+        .map(|usd| (usd * 1e6).round())
+        .filter(|&micro| micro >= 1.0)
+        .map(|micro| micro as u64)
+        .ok_or_else(|| refuse(format!("sets {STOP_KEY} to {value}, which is not a positive number")))
+}
+
+pub(super) fn cutoff(meter: &Meter, stop: u64) -> Option<Failure> {
+    meter.api_price_microusd.is_some_and(|price| price >= stop).then(|| {
+        Failure::new(
+            "codex-cook-cutoff",
+            format!(
+                "The cook reached the US${} API-equivalent usage stop set in Play Pen's Settings",
+                stop as f64 / 1e6
+            ),
+            "Review completed edits before starting another cook. This is not a ChatGPT charge or a hard cost cap.",
+        )
+    })
 }
 
 fn count(value: &Value) -> Option<u64> {

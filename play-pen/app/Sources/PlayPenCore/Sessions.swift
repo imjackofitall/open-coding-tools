@@ -5,7 +5,7 @@ import Foundation
 /// runs them.
 public enum Sessions {
     public static let socket = "play-pen"
-    static let fields = ["session_name", "@kind", "@title", "@cwd", "@command", "@model", "@effort", "session_created", "pane_dead", "pane_dead_status"]
+    static let fields = ["session_name", "@kind", "@title", "@cwd", "@command", "@model", "@effort", "session_created", "pane_dead", "pane_title"]
 
     /// The tmux config Play Pen's server starts with: no status bar, keys straight through, passthrough on so
     /// Chipolata can draw Chip with Kitty graphics in Ghostty, and the agent's own title passed up as the pane status.
@@ -20,6 +20,7 @@ public enum Sessions {
         set -g default-terminal tmux-256color
         set -ga terminal-features xterm-ghostty:RGB
         set -g remain-on-exit on
+        set -g remain-on-exit-format ''
         set -g exit-empty off
         set -g set-titles on
         set -g set-titles-string "#{?#{==:#{pane_title},#{host}},,#{pane_title}}"
@@ -57,20 +58,24 @@ public enum Sessions {
         let rows = output.split(separator: "\n").compactMap { line -> (Pane, Int)? in
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             guard f.count == fields.count, let kind = Pane.Kind(rawValue: f[1]) else { return nil }
-            // A pane whose process ended stays on the server with its last words; it reads as stopped.
-            let status = f[8] == "1" ? Status(kind: .stopped, step: "Exited with status \(f[9])") : .ready
-            return (Pane(id: f[0], kind: kind, title: f[2], cwd: f[3], command: f[4], model: f[5], effort: f[6], status: status), Int(f[7]) ?? 0)
+            var status = Status(title: f[9]) ?? .ready
+            let exited = f[8] == "1"
+            if exited && (kind == .chat || status.kind == .ready || status.kind == .working || status.kind == .needsYou) {
+                status = Status(kind: .stopped, step: "Stopped")
+            }
+            var pane = Pane(id: f[0], kind: kind, title: f[2], cwd: f[3], command: f[4], model: f[5], effort: f[6], status: status)
+            pane.exited = exited
+            return (pane, Int(f[7]) ?? 0)
         }
         func key(_ row: (Pane, Int)) -> (Int, Int, String) { (row.0.kind == .chat ? 0 : 1, row.1, row.0.id) }
         return rows.sorted { key($0) < key($1) }.map(\.0)
     }
 
-    /// Stopped cook panes a later cook in the same station has replaced, in `parse`'s order. Their last words
-    /// answered "why did it stop?" only until the station got its next cook, so the app closes them.
+    /// Exited cook panes a later cook in the same station has replaced, in `parse`'s order.
     public static func superseded(_ panes: [Pane]) -> [String] {
         let cooks = panes.filter { $0.kind == .cook }
         return cooks.enumerated().compactMap { i, p in
-            p.status.kind == .stopped && cooks[(i + 1)...].contains { $0.cwd == p.cwd } ? p.id : nil
+            p.exited && cooks[(i + 1)...].contains { $0.cwd == p.cwd } ? p.id : nil
         }
     }
 

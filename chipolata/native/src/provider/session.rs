@@ -142,6 +142,8 @@ struct Session {
     thread: Option<Thread>,
     steer_target: Option<String>,
     usage: Usage,
+    /// The cook's spending stop in microusd, read from the chef's settings as the cook is admitted.
+    stop: Option<u64>,
 }
 
 pub(super) fn run(config: Config, wake: UnixStream, rx: Receiver<Action>, shared: Arc<Shared>) {
@@ -161,6 +163,7 @@ pub(super) fn run(config: Config, wake: UnixStream, rx: Receiver<Action>, shared
         thread: None,
         steer_target: None,
         usage: Usage::default(),
+        stop: None,
     };
     loop {
         match session.step(&rx) {
@@ -444,6 +447,10 @@ impl Session {
                         }
                         if self.config.model.as_deref() != Some(MODEL) {
                             return self.emit(Event::Failed(usage::unpriced()), 0);
+                        }
+                        match usage::stop(&self.config.home) {
+                            Ok(stop) => self.stop = Some(stop),
+                            Err(failure) => return self.emit(Event::Failed(failure), 0),
                         }
                         self.admitted = false;
                         self.activity = Activity::Admit(HashSet::new());
@@ -1051,7 +1058,7 @@ impl Session {
     }
 
     fn meter(&self, meter: super::Meter) -> WireResult<()> {
-        let cutoff = self.managed().then(|| usage::cutoff(&meter)).flatten();
+        let cutoff = self.stop.and_then(|stop| usage::cutoff(&meter, stop));
         self.emit(Event::Usage(meter), 0)?;
         if let Some(failure) = cutoff {
             Err(failure)

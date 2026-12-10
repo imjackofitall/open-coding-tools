@@ -813,9 +813,9 @@ impl App {
             Output::Finished(finished) => {
                 self.refused = false;
                 self.notice(
-                    "Final check passed",
+                    "Checks passed",
                     format!("Commit: {}", finished.commit),
-                    "jstack checks the receipt before releasing the station.",
+                    "Chiperus checks the hand-in before landing. No action needed here.",
                     Tone::Success,
                     None,
                 );

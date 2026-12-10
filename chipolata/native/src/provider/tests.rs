@@ -74,7 +74,16 @@ fn receive(provider: &mut Provider, mut check: impl FnMut(Event) -> bool) {
     }
 }
 
-fn start(provider: &mut Provider) {
+/// Writes the chef's settings file into the fixture's home, as Play Pen's Settings does.
+fn settings(fixture: &Fixture, text: &str) -> PathBuf {
+    let dir = fixture.0.join("Library/Application Support/Chipolata");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.json");
+    fs::write(&file, text).unwrap();
+    file
+}
+
+fn sign_in(provider: &mut Provider) {
     provider.login(false).unwrap();
     receive(provider, |event| match event {
         Event::SignedIn => true,
@@ -82,6 +91,10 @@ fn start(provider: &mut Provider) {
         _ => false,
     });
     provider.admit_cook().unwrap();
+}
+
+fn start(provider: &mut Provider) {
+    sign_in(provider);
     receive(provider, |event| match event {
         Event::Admitted => true,
         Event::Failed(f) => panic!("{f}"),
@@ -97,6 +110,7 @@ fn start(provider: &mut Provider) {
 #[test]
 fn cutoff_revokes_work_before_an_inflight_check_replies() {
     let (fixture, mut provider) = fixture("cutoff");
+    settings(&fixture, r#"{"cookSpendStopUsd": 5, "other": true}"#);
     start(&mut provider);
     receive(&mut provider, |event| match event {
         Event::Tool { name, .. } => {
@@ -122,10 +136,33 @@ fn cutoff_revokes_work_before_an_inflight_check_replies() {
         Event::Tool { .. } | Event::Completed => panic!("admitted work after the cutoff"),
         Event::Failed(f) => {
             assert_eq!((f.code, price), ("codex-cook-cutoff", Some(5_000_000)));
+            assert_eq!(f.reason, "The cook reached the US$5 API-equivalent usage stop set in Play Pen's Settings");
             true
         }
         _ => false,
     });
+}
+
+#[test]
+fn a_spending_stop_that_is_not_a_positive_number_refuses_the_cook() {
+    for value in ["0", r#""25""#] {
+        let (fixture, mut provider) = fixture("complete");
+        let file = settings(&fixture, &format!(r#"{{"cookSpendStopUsd": {value}}}"#));
+        sign_in(&mut provider);
+        receive(&mut provider, |event| match event {
+            Event::Failed(f) => {
+                assert_eq!(f.code, "chipolata-settings");
+                assert_eq!(
+                    f.reason,
+                    format!("{} sets cookSpendStopUsd to {value}, which is not a positive number", file.display())
+                );
+                assert!(f.next.starts_with("Set Cook spending stop in Play Pen's Settings"));
+                true
+            }
+            Event::Admitted => panic!("admitted a cook with cookSpendStopUsd {value}"),
+            _ => false,
+        });
+    }
 }
 
 #[test]

@@ -12,6 +12,8 @@ final class PlayPen: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var surfaces: [String: TerminalView] = [:]
     /// Made the first time the Board is opened (R-PPUI-11), so launch never pays for it (R-PPUI-1).
     var board: BoardView?
+    /// Made the first time Settings is opened.
+    var settings: SettingsWindow?
 
     let window: NSWindow
     let sidebar = Sidebar()
@@ -70,17 +72,13 @@ final class PlayPen: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return Pane(id: "chiperus", kind: .chat, title: "Chat", cwd: root, command: Sessions.shell([chipolata, "--executive-chef"]))
     }
 
-    /// Reads the panes back from tmux. A live pane keeps the status its agent last set; tmux says which have exited,
-    /// and a session that is gone takes its surface with it.
+    /// Reads the panes and their titles back from tmux. A session that is gone takes its surface with it.
     func refresh(_ read: [Pane] = Tmux.panes()) {
-        let status = Dictionary(panes.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
-        panes = read.map { p in
-            var p = p
-            if p.status.kind != .stopped, let last = status[p.id], last.kind != .stopped { p.status = last }
-            return p
-        }
+        panes = read
         for id in surfaces.keys where !panes.contains(where: { $0.id == id }) { surfaces.removeValue(forKey: id).map { $0.free(); $0.removeFromSuperview() } }
         sidebar.show(kitchen: kitchen, panes: panes, selected: selected)
+        if let pane = panes.first(where: { $0.id == selected }) { showStatus(pane) }
+        updateBell()
         if let selected, selected != Sidebar.board, !panes.contains(where: { $0.id == selected }) { self.selected = nil; select(panes.first?.id) }
     }
 
@@ -149,7 +147,7 @@ final class PlayPen: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func titled(_ id: String, _ title: String) {
-        guard let i = panes.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = panes.firstIndex(where: { $0.id == id && !$0.exited }) else { return }
         guard let status = Status(title: title), panes[i].status != status else { return }
         panes[i].status = status
         sidebar.setStatus(panes[i])
@@ -179,6 +177,12 @@ final class PlayPen: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func bellClicked() { if let first = panes.first(where: { $0.status.kind == .needsYou }) { select(first.id) } }
+
+    @objc func settingsClicked() {
+        let shown = settings ?? SettingsWindow()
+        settings = shown
+        shown.show()
+    }
 
     // MARK: Window
 
@@ -305,12 +309,12 @@ extension PlayPen: NSToolbarDelegate {
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         if id == Self.bellItem { return bell }
-        // Settings has no screen yet in the spec, so its button is shown but does nothing.
         let item = NSToolbarItem(itemIdentifier: id)
         item.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "Settings")
         item.label = "Settings"
         item.toolTip = "Settings"
-        item.isEnabled = false
+        item.target = self
+        item.action = #selector(settingsClicked)
         return item
     }
 }

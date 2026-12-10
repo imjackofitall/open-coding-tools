@@ -81,7 +81,7 @@ enum Tmux {
     /// options were changed, still gets them.
     private static let configured: Void = { _ = try? run(["source-file", configPath]) }()
 
-    /// The panes on the server now. Stopped cooks a later cook in their station replaced are closed first.
+    /// The panes on the server now. Exited cooks a later cook in their station replaced are closed first.
     static func panes() -> [Pane] {
         ensureServer()
         let panes = (try? run(Sessions.list())).map(Sessions.parse) ?? []

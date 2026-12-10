@@ -15,7 +15,7 @@ related:
   - ../jstack/README.md
   - ../prep/README.md
   - ../dashboard/README.md
-updated: "2026-12-09"
+updated: "2026-12-10"
 author:
   by: Claude
   model: anthropic/claude-opus-5-5
@@ -77,7 +77,7 @@ You switch a kitchen on or off from its card on the Overview. [Play Pen screens]
 
 Each Chat is a live [Ghostty](https://ghostty.org) surface, drawn by Ghostty itself, so Chip and every colour look as they do in Ghostty. Each pane's agent runs in a session on Play Pen's own tmux server, which keeps the pane's record (its kind, title, folder, command, model and effort). Quitting Play Pen leaves every agent running, and opening it again shows them all.
 
-An agent shows its status by setting its terminal title to a status glyph and the step in plain words, such as `⠹ Editing examples/edited.txt`. The sidebar and the pane bar show that title. A title without a status glyph is not a status. A pane whose agent has exited shows that, and a kitchen's dot is green only while its Chiperus runs.
+An agent shows its status by setting its terminal title to a status glyph and the step in plain words, such as `⠹ Editing examples/edited.txt`. The sidebar and the pane bar show that title. A title without a status glyph is not a status. When a cook exits, its final result stays visible. An exit without a reported result reads **Stopped**. A kitchen's dot is green only while its Chiperus runs.
 
 Agents drive Play Pen through MCP, on `http://127.0.0.1:7357/mcp`:
 
@@ -96,7 +96,7 @@ items:
   - { id: R-PPUI-1, when: "Play Pen opens", then: "the window shows its sidebar first, and the first pane's terminal follows on the next frame; launch steps are measured with PLAY_PEN_TRACE", status: stated }
   - { id: R-PPUI-2, when: "you switch panes", then: "the pane shows at once: every pane keeps its Ghostty surface, and hidden panes stop drawing", status: stated }
   - { id: R-PPUI-3, when: "an agent sets its title to a status glyph and a step", then: "the sidebar and pane bar show that glyph and step; an empty title reads as Ready, and any other title changes nothing", status: built, test: readsEachGlyph }
-  - { id: R-PPUI-4, when: "Play Pen reads its tmux server", then: "the kitchen's Chat comes first, then cooks in the order they opened, and an exited pane reads as stopped", status: built, test: readsPanesBackChatFirstThenCooksInOpeningOrder }
+  - { id: R-PPUI-4, when: "Play Pen reads its tmux server", then: "the kitchen's Chat comes first, then cooks in the order they opened; an exited cook keeps its reported outcome and reads as Stopped only if it reported none", status: built, test: readsPanesBackChatFirstThenCooksInOpeningOrder }
   - { id: R-PPUI-5, when: "an agent calls open_pane for a pane that isn't open", then: "Play Pen starts it only when given a command, and refuses otherwise", status: built, test: opensANewCookOnlyWithACommand }
   - { id: R-PPUI-6, when: "Chipolata runs a task", then: "it sets its terminal title to its status strip's first segment, glyph and step, so Play Pen's sidebar matches the pane", status: built, test: the_title_is_the_strip_s_status_and_is_written_only_when_it_changes }
   - { id: R-PPUI-7, when: "a pane runs an agent other than Chipolata", then: "its row shows that agent's own face, such as omp's icon, and never Chip; a program with no face shows an empty ring", status: built, test: namesTheAgentFromItsProgramSoOnlyChipolataShowsChip }
@@ -110,10 +110,15 @@ items:
   - { id: R-PPUI-15, when: "a card face is drawn on the Kanban or the List", then: "under the title comes what the card is for, the first prose paragraph of its description, never a line that only proposes a priority, in at most two lines, or one in Compact, before its menu, blockers and checks", status: built, test: "R-PPUI-15 a face skips a line that only proposes a priority" }
   - { id: R-PPUI-16, when: "you open a card on the Board", then: "it is laid out as Jira's and Linear's issue views are: the title with its ID, state and priority badge; then the description, shown, not folded; context fields to the right, or below in a narrow pane: state, priority, who has it, blockers and Done when are always visible, any field with no value is hidden, and the rest sit under one 'Show more'; checks' evidence and commands, and history, are a second level opened in place by a clearly named control; never more than two levels", status: built, test: "R-PPUI-16 an opened card at Play Pen's pane size shows its description, checks and context fields, with evidence and history one named click away" }
   - { id: R-PPUI-17, when: "Chiperus writes or rewords a card", then: "its title states the task in plain words, short enough to scan on the board, and its description opens with one or two plain sentences of what the card changes and why, before any detail; jstack's card rules refuse a title or opening that is a label, a level or code name alone, a priority proposal or a link", status: planned }
+  - { id: R-PPUI-18, when: "you click Settings in the title bar", then: "a small Settings window shows the cook spending stop in US dollars, US$25 unless set, as API-equivalent usage and not a charge with a ChatGPT sign-in; a changed positive amount is written to Chipolata's settings file, keeping every other key in it, and anything else is refused in the window", status: built, test: theStopRoundTripsAndKeepsTheFilesOtherKeys }
 ```
 
 
 Sources for the card layout: Jira splits a work item into description fields and context fields, shows important fields always and the rest under "Show more", and hides empty ones ([Atlassian](https://support.atlassian.com/jira-software-cloud/docs/update-a-work-items-details/)). Linear asks for short titles that state the task in plain words and short, optional descriptions ([Linear Method](https://linear.app/method/write-issues-not-user-stories)). Progressive disclosure shows the few most important things first, with a clearly named way to the rest, and rarely more than two levels ([NN/G](https://www.nngroup.com/articles/progressive-disclosure/)).
+
+## ==Settings==
+
+The Settings button in the title bar opens a small window with one field: the cook spending stop. A Chipolata cook stops once its reported usage, priced at Standard API rates, reaches that amount. It is an estimate, not a charge or a hard cap. Play Pen keeps it as `cookSpendStopUsd` in Chipolata's own settings file, `~/Library/Application Support/Chipolata/settings.json`, and Chipolata reads it as each cook starts ([contract](../chipolata/api-contract.md)).
 
 ## What it ==does not== do
 

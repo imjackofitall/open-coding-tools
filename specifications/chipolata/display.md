@@ -372,6 +372,7 @@ The first segment tells you what is happening now or what you need to do. The ac
 | **⠹ Choosing a time** in lilac | A turn is running. Name the step and its target, if it has one. **⠹ Thinking** is for reasoning before a step is known. |
 | **? Choose a guide** on amber | The turn is waiting for you. Name the action it needs. |
 | **✓ Done** in green | The task finished. |
+| **✓ Checks passed** in green | A managed cook passed its checks. Chiperus takes the hand-in from here. The card has not landed. |
 | **✗ Stopped: check failed** on light red | The task stopped. Give the reason. |
 
 Chiperus's own strip also counts the cooks: **2 working · 1 needs you · 0 parked**. These counts describe the cooks, not Chiperus's turn.
@@ -396,7 +397,7 @@ sizes:
 ```requirements
 title: Completion and failure rules
 items:
-  - { id: R-DISP-43, when: "the task finishes", then: "the strip says ✓ Done in green", status: planned, test: done_matches_tmux_capture }
+  - { id: R-DISP-43, when: "the task finishes", then: "the strip says ✓ Done in green, or ✓ Checks passed for a managed cook whose work still needs to land", status: planned, test: done_matches_tmux_capture }
   - { id: R-DISP-44, when: "the task stops before completion", then: "the strip shows ✗ Stopped and names the reason on a light red background", status: planned, test: stopped_matches_tmux_capture }
 ```
 

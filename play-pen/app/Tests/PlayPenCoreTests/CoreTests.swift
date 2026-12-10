@@ -44,27 +44,33 @@ import Testing
     @Test func readsPanesBackChatFirstThenCooksInOpeningOrder() {
         let out = """
             stu-2\tcook\tSecond\t/s2\tomp\topenai-codex/gpt-6.2-sol\tmedium\t200\t0\t
-            stu-1\tcook\tFirst\t/s1\tomp\t\t\t100\t1\t2
+            stu-1\tcook\tFirst\t/s1\tomp\t\t\t100\t1\t⠹ Editing
             chiperus\tchat\tChat\t/k\tchipolata --executive-chef\t\t\t300\t0\t
+            stu-3\tcook\tThird\t/s3\tchipolata\t\t\t201\t1\t✗ Blocked
+            stu-4\tcook\tFourth\t/s4\tchipolata\t\t\t202\t1\t✓ Checks passed
             stray\t\t\t\t\t\t\t50\t0\t
             """
         let panes = Sessions.parse(out)
-        #expect(panes.map(\.id) == ["chiperus", "stu-1", "stu-2"])
+        #expect(panes.map(\.id) == ["chiperus", "stu-1", "stu-2", "stu-3", "stu-4"])
         #expect(panes[2].model == "openai-codex/gpt-6.2-sol")
         #expect(panes[2].title == "Second")
-        #expect(panes[1].status == Status(kind: .stopped, step: "Exited with status 2"))
+        #expect(panes[1].status == Status(kind: .stopped, step: "Stopped"))
+        #expect(panes[3].status == Status(kind: .stopped, step: "Blocked"))
+        #expect(panes[4].status == Status(kind: .done, step: "Checks passed"))
         #expect(panes[0].status == .ready)
     }
 
-    @Test func closesOnlyStoppedCooksALaterCookInTheSameStationReplaced() {
-        func cook(_ id: String, _ cwd: String, stopped: Bool) -> Pane {
-            Pane(id: id, kind: .cook, title: "", cwd: cwd, command: "", status: stopped ? Status(kind: .stopped, step: "Exited with status 0") : .ready)
+    @Test func closesOnlyExitedCooksALaterCookInTheSameStationReplaced() {
+        func cook(_ id: String, _ cwd: String, exited: Bool, title: String = "✗ Blocked") -> Pane {
+            Sessions.parse("\(id)\tcook\tTitle\t\(cwd)\tchipolata\t\t\t100\t\(exited ? 1 : 0)\t\(title)")[0]
         }
-        let panes = [cook("old", "/s/UD-24", stopped: true), cook("other", "/s/UD-25", stopped: true),
-                     cook("older", "/s/UD-24", stopped: true), cook("now", "/s/UD-24", stopped: false)]
+        let panes = [cook("old", "/s/UD-24", exited: true), cook("other", "/s/UD-25", exited: true),
+                     cook("older", "/s/UD-24", exited: true, title: "✓ Cook parked"),
+                     cook("still-closing", "/s/UD-24", exited: false),
+                     cook("now", "/s/UD-24", exited: false)]
         // UD-25's last cook keeps its last words; UD-24's replaced cooks go, its live one stays.
         #expect(Sessions.superseded(panes) == ["old", "older"])
-        #expect(Sessions.superseded([cook("last", "/s/UD-24", stopped: true)]).isEmpty)
+        #expect(Sessions.superseded([cook("last", "/s/UD-24", exited: true)]).isEmpty)
     }
 
     @Test func opensTheRunningChatsKitchenWhenGivenNoFolder() {
@@ -305,5 +311,23 @@ final class FakeDisplay: @unchecked Sendable {
     @Test func stepsThroughTheSidebarsRowsWithTheBoardAfterChat() {
         let panes = [Pane(id: "chiperus", kind: .chat, title: "Chat", cwd: "", command: ""), Pane(id: "ud-1", kind: .cook, title: "One", cwd: "", command: "")]
         #expect(Sessions.rows(panes, board: ":board") == ["chiperus", ":board", "ud-1"])
+    }
+}
+
+@Suite struct ChipolataSettingsTests {
+    @Test func theStopRoundTripsAndKeepsTheFilesOtherKeys() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("play-pen-settings-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let settings = ChipolataSettings(home: home)
+        #expect(try settings.stop() == 25)
+        try FileManager.default.createDirectory(at: settings.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"cookSpendStopUsd": 5, "theme": {"dark": true}}"#.utf8).write(to: settings.url)
+        #expect(try settings.stop() == 5)
+        try settings.setStop(12.5)
+        #expect(try settings.stop() == 12.5)
+        let all = try JSONSerialization.jsonObject(with: Data(contentsOf: settings.url)) as? [String: Any]
+        #expect((all?["theme"] as? [String: Bool]) == ["dark": true])
+        #expect(throws: PaneError.self) { try settings.setStop(0) }
+        #expect(try settings.stop() == 12.5)
     }
 }

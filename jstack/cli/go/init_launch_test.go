@@ -395,6 +395,11 @@ exit [lindex [wait] 3]
 		b, _ := json.Marshal(chipCheck)
 		write(checkPath, string(b))
 		pass := filepath.Join(root, passPath)
+		// The fixture's usage reaches US$5, so the chef's settings set the stop there.
+		settings := initIdentityTestDir(t, filepath.Join(host.Home, "Library", "Application Support", "Chipolata"))
+		if err := os.WriteFile(filepath.Join(settings, "settings.json"), []byte(`{"cookSpendStopUsd": 5}`), 0600); err != nil {
+			t.Fatal(err)
+		}
 		if err := run("cutoff"); err == nil {
 			t.Fatal("the cook continued after the US$5 reported usage stop")
 		}
