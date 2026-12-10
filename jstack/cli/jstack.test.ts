@@ -68,7 +68,7 @@ test("CLI-1 jstack's scripts run through a symlinked path", () => {
 test("CARD-10 after the cutover took the old board away, card move names the binding, not a missing card", () => {
   const k = path.join(TMP, "card-10");
   fs.mkdirSync(k, { recursive: true });
-  spawnSync("git", ["-C", k, "init", "-q"]);
+  assert.equal(spawnSync("git", ["-C", k, "init", "-q"]).status, 0);
   bind(k, "live");
   const { code, env } = run("card", "move", "PS-1", "doing", "--chef", "Ben", "--kitchen", k);
   assert.deepEqual([code, env.errors[0]?.code], [3, "bound"]);

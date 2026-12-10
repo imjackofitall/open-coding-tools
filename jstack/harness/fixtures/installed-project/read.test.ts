@@ -17,13 +17,14 @@ import { admitManaged, managedProject, prepareSpecCard } from "../../../executiv
 // with the Go the gate pins.
 const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const staged = process.env.JSTACK_PROJECT_FIXTURES;
-const binaries = staged ?? realpathSync(mkdtempSync(path.join(tmpdir(), "installed-project-bin-")));
+const binaries = staged || realpathSync(mkdtempSync(path.join(tmpdir(), "installed-project-bin-")));
 after(() => {
   if (!staged) rmSync(binaries, { recursive: true, force: true });
 });
 
 before(() => {
   if (staged) return;
+  assert.ok(path.isAbsolute(binaries), "self-built installed-project fixtures must use a temporary directory, not the checkout");
   const orch = process.env.COOK_ORCH;
   const go = process.env.GO || (orch ? `${orch.replace(/\/orchestration$/, "")}/toolchains/go1.27.4/bin/go` : "go");
   const env = { ...process.env, GO111MODULE: "off", GOTOOLCHAIN: "local", GOENV: "off", GOPROXY: "off", GOSUMDB: "off", CGO_ENABLED: "0" };

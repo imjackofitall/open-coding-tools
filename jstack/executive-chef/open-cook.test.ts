@@ -209,8 +209,12 @@ test("reads the opened terminal and the made frame from nodeterm's replies", () 
   assert.equal(groupId("grouped 1 node(s) into group-mx314k0g-2f76437f\n"), "group-mx314k0g-2f76437f");
 });
 
-test("the usage prints only for an argument the command line got wrong", () => {
-  const openCook = (...a: string[]) => spawnSync(process.execPath, [fileURLToPath(new URL("open-cook.ts", import.meta.url)), ...a], { encoding: "utf8" });
+test("the usage prints only for an argument the command line got wrong", (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "open-cook-usage-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const repo = spawnSync("git", ["init", "-q", "--template=", cwd], { encoding: "utf8" });
+  assert.equal(repo.status, 0, repo.stderr);
+  const openCook = (...a: string[]) => spawnSync(process.execPath, [fileURLToPath(new URL("open-cook.ts", import.meta.url)), ...a], { cwd, encoding: "utf8" });
   const bad = openCook("ZZ9", "--check", "c.ts", "--area", "Probe", "--title", "x", "--dry-run");
   assert.deepEqual([bad.status, bad.stderr.includes("usage:")], [2, true]);
   assert.match(bad.stderr, /missing --brief/);

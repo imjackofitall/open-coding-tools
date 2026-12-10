@@ -179,8 +179,6 @@ func runLaunchCook(host initHost, root, allocation string) int {
 	if l.Role == "review" {
 		return r.review(host, l, latchW)
 	}
-	request, _ := json.Marshal(map[string]any{"Version": 2, "Station": l.Station, "Slice": sliceKey(l.Card, l.Slice), "Holder": l.Holder, "Card": l.Card,
-		"AllocationID": l.Allocation, "Brief": l.Brief, "Check": l.Check.Source, "Model": l.Model, "Base": head, "Git": r.git})
 	pipes := [4][2]*os.File{}
 	for i := range pipes {
 		if pipes[i][0], pipes[i][1], err = os.Pipe(); err != nil {
@@ -195,7 +193,7 @@ func runLaunchCook(host initHost, root, allocation string) int {
 	cook := exec.Command(filepath.Join(r.base, "bin/chipolata"), "--managed-cook")
 	cook.Dir = l.Station
 	cook.Env = initChipolataEnv(host, filepath.Join(r.base, "libexec"))
-	cook.Stdin, cook.Stdout, cook.Stderr = bytes.NewReader(request), os.Stdout, os.Stderr
+	cook.Stdin, cook.Stdout, cook.Stderr = bytes.NewReader(managedWriterRequest(l, head, r.git)), os.Stdout, os.Stderr
 	cook.ExtraFiles = []*os.File{handInW, answerR, cardInW, cardOutR}
 	cook.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: r.pgid}
 	if err := cook.Start(); err != nil {
@@ -223,6 +221,12 @@ func runLaunchCook(host initHost, root, allocation string) int {
 	cook.Wait()
 	work.Wait()
 	return r.finish(latchW)
+}
+
+func managedWriterRequest(l launchRecord, head, git string) []byte {
+	request, _ := json.Marshal(map[string]any{"Version": 2, "Station": l.Station, "Slice": sliceKey(l.Card, l.Slice), "Holder": l.Holder, "Card": l.Card,
+		"AllocationID": l.Allocation, "Brief": l.Brief, "Check": l.Check.Source, "Model": l.Model, "Base": head, "AllocationBase": l.Base, "Git": git})
+	return request
 }
 
 func cmpOr(a, b string) string {
@@ -680,11 +684,13 @@ func (r *launcher) finalise(in, answer *os.File) {
 			return err
 		}
 		d = finaliseDecision{Allocation: l.Allocation, Answer: "yes", Base: l.Base, CheckRevision: l.Check.Revision}
-		if err := r.granted(*l); err != nil || l.State != "confirmed" {
-			d.Answer, d.Reason = "no", fmt.Sprint(err)
+		if err := r.granted(*l); err != nil {
+			d.Answer, d.Reason = "no", err.Error()
+		} else if l.State != "confirmed" {
+			d.Answer, d.Reason = "no", fmt.Sprintf("the launch is %s, not confirmed", l.State)
 		}
 		snapshot, err := stationSnapshot(r.ctx, l.Station, l.Check.Inputs, "")
-		if err != nil {
+		if err != nil && d.Answer == "yes" {
 			d.Answer, d.Reason = "no", err.Error()
 		}
 		d.Snapshot = snapshot

@@ -76,6 +76,7 @@ var chefCLIVerbs = map[string]chefCLIVerb{
 	"kitchen on":       {},
 	"kitchen off":      {},
 	"admit card":       {single: []string{"card"}, required: []string{"card"}, usage: "--card ID"},
+	"station release":  {single: []string{"slice", "allocation", "head", "adopt-identity"}, required: []string{"slice", "allocation", "head"}, usage: "--slice SLICE --allocation ID --head SHA [--adopt-identity current]"},
 	"lookup":           {single: []string{"in"}, usage: "[--in kitchen|account]"},
 }
 
@@ -371,6 +372,13 @@ func chefCLIAnswer(code initCheckout, a chefCLIArgs, route chefRoute, wire []byt
 		return chefCLIFailed(a.verb, refuse("wrong-operation", "The envelope is signed for operation "+e.Operation+", not "+a.operation,
 			"Give the operation ID the envelope was signed for."))
 	}
+	if a.verb == "station release" {
+		unlock, err := cookSlotsLock(code)
+		if err != nil {
+			return chefCLIFailed(a.verb, err)
+		}
+		defer unlock()
+	}
 	reply, err := chefRun(route, wire, e, now)
 	if err != nil {
 		return chefCLIFailed(a.verb, err)
@@ -457,6 +465,8 @@ func chefCLIRoute(place chefPlace, verb, namespace string) (chefRoute, *bindingF
 		return place.kitchenSwitch(b, "off"), b, nil
 	case "admit card":
 		return place.admitCard(b), b, nil
+	case "station release":
+		return place.releaseStation(b), b, nil
 	}
 	return chefRoute{}, nil, fmt.Errorf("no route for %s", verb)
 }
@@ -504,6 +514,19 @@ func chefCLIRequest(place chefPlace, a chefCLIArgs, b *bindingFile) (any, error)
 		return map[string]string{"state": strings.TrimPrefix(a.verb, "kitchen ")}, nil
 	case "admit card":
 		return map[string]string{"card": a.get("card")}, nil
+	case "station release":
+		req := stationReleaseRequest{Slice: a.get("slice"), Allocation: a.get("allocation"), Head: a.get("head")}
+		if adopt := a.get("adopt-identity"); adopt != "" {
+			if adopt != "current" || !initStationName.MatchString(req.Slice) {
+				return nil, refuse("bad-request", "Identity adoption needs --adopt-identity current and a valid station key.", "Name the station with --slice.")
+			}
+			id, err := stationIdentityAt(stationPath(code, req.Slice))
+			if err != nil {
+				return nil, refuse("wrong-station", "Could not read both station directories: "+err.Error(), "Restore the standalone station before signing a release.")
+			}
+			req.Identity = &stationAdoption{Worktree: adoptedDirectory(id.Worktree), Git: adoptedDirectory(id.Git)}
+		}
+		return req, nil
 	}
 	return nil, fmt.Errorf("no request for %s", a.verb)
 }

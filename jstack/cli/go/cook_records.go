@@ -141,6 +141,32 @@ type launchIdentity struct {
 	WatcherStart  string `json:"watcher_start"`
 }
 
+type stationDirIdentity struct {
+	Device uint64 `json:"device"`
+	Inode  uint64 `json:"inode"`
+}
+
+type stationRepoIdentity struct {
+	Worktree stationDirIdentity `json:"worktree"`
+	Git      stationDirIdentity `json:"git"`
+}
+
+func stationIdentityAt(path string) (stationRepoIdentity, error) {
+	var id stationRepoIdentity
+	for _, part := range []struct {
+		path string
+		id   *stationDirIdentity
+	}{{path, &id.Worktree}, {filepath.Join(path, ".git"), &id.Git}} {
+		info, err := initRealGitDir(part.path)
+		if err != nil {
+			return stationRepoIdentity{}, err
+		}
+		stat := info.Sys().(*syscall.Stat_t)
+		*part.id = stationDirIdentity{Device: uint64(stat.Dev), Inode: uint64(stat.Ino)}
+	}
+	return id, nil
+}
+
 // The check a writing cook runs, built from its check list entry at the grant's check revision.
 type launchCheck struct {
 	ID       string   `json:"id"`
@@ -195,6 +221,8 @@ type launchRecord struct {
 	ResumeOf   string          `json:"resume_of"`
 	// A resume with merge-main: the main commit its station merges before the cook starts, which is its new base.
 	Merge string `json:"merge,omitempty"`
+	// The prepared writing allocation pins both directories before the pane can start.
+	StationIdentity *stationRepoIdentity `json:"station_identity,omitempty"`
 	// A resume's take names the allocation the board held the slice under at Version, which a failed resume between
 	// them never changed: the slice's allocation on a sliced card, else the launch it resumes.
 	Was   string      `json:"was"`
@@ -223,6 +251,7 @@ type launchReview struct {
 	Lineage       []string `json:"lineage"`
 	PublicKey     string   `json:"public_key"`
 	Retired       string   `json:"retired,omitempty"`
+	Follows       string   `json:"follows,omitempty"`
 }
 
 func launchFile(code initCheckout, allocation string) string {
@@ -299,7 +328,19 @@ func stationFile(code initCheckout, slice string) string {
 func stationRead(code initCheckout, slice string) (stationRecord, bool, error) {
 	var s stationRecord
 	found, err := recordRead(stationFile(code, slice), &s)
-	return s, found, err
+	if err != nil || !found || s.State != "unresolved" || !initAllocationID.MatchString(s.Allocation) {
+		return s, found, err
+	}
+	var release stationReleaseRecord
+	released, err := recordRead(stationReleaseFile(code, s.Allocation), &release)
+	if err != nil || !released {
+		return s, found, err
+	}
+	if release.Allocation != s.Allocation || release.Slice != slice || !initCommitID.MatchString(release.Head) || release.Operation == "" {
+		return s, found, fmt.Errorf("station %s's release does not name its allocation and HEAD", slice)
+	}
+	s.State, s.Holder, s.Reason = "released", "", "The chef released the stopped allocation."
+	return s, found, nil
 }
 
 func stationAll(code initCheckout) ([]stationRecord, error) {

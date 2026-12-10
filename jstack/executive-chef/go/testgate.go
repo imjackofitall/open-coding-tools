@@ -51,11 +51,25 @@ func testGate(args []string) int {
 	}
 	must(os.MkdirAll(gateLogs, 0755))
 	defer gateLock(gateLogs + ".lock")()
-	// The slots live in the user's temporary folder, so gates in other checkouts share the core count with this one.
-	if runSuites(gateSuites(root, invariants), runtime.NumCPU(), filepath.Join(os.TempDir(), "jstack-gate-slots"), os.Stdout) {
+	// The slots live in the account's own temporary folder, which no run's private TMPDIR moves, so every gate this
+	// account starts, in any checkout or run folder, shares the core count with this one.
+	if runSuites(gateSuites(root, invariants), runtime.NumCPU(), filepath.Join(accountTemp(), "jstack-gate-slots"), os.Stdout) {
 		return 1
 	}
 	return 0
+}
+
+// accountTemp is the account's temporary folder, fixed for the account whatever TMPDIR says: confstr's
+// DARWIN_USER_TEMP_DIR on macOS, else a folder named for the user under /tmp.
+func accountTemp() string {
+	if runtime.GOOS != "darwin" {
+		return filepath.Join("/tmp", "jstack-"+strconv.Itoa(os.Getuid()))
+	}
+	out, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
+	must(err)
+	dir, err := filepath.EvalSymlinks(strings.TrimSpace(string(out)))
+	must(err)
+	return dir
 }
 
 // A gate suite runs as one or more parts. The suite's log is its parts' logs joined in order, then its summary, if it

@@ -1,7 +1,6 @@
 // Tests for stations in a kitchen whose code sits in a submodule, with submodule.recurse=true as plugin-studio has
 // it: the main checkout's submodule keeps working whatever a station does, land takes a submodule detached at its
-// main, and station new links the kitchen's private setup. Run: bun test jstack/cli/
-// The kitchen lives in its own .scratch/test/submodule-*/, made fresh for each test and removed after.
+// main, and station new links the kitchen's private setup.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -10,22 +9,31 @@ import { after, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { integrate } from "../executive-chef/integrate.ts";
 import { lineCheck } from "../executive-chef/line-check.ts";
-import { station as stationVerb } from "./jstack.ts";
+import { station as runStation, type StationArgs } from "./jstack.ts";
+import { legacyLandingRefusal, provisionManagedDestinations } from "./legacy-destination.ts";
 import { keepWorktrees } from "./submodule.ts";
 
 const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
+const ACCOUNT = fileURLToPath(new URL("../dashboard/core/account.testkit.ts", import.meta.url));
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 fs.mkdirSync(path.join(ROOT, ".scratch", "test"), { recursive: true });
 const HOME = fs.mkdtempSync(path.join(ROOT, ".scratch", "test", "submodule-"));
 after(() => fs.rmSync(HOME, { recursive: true, force: true }));
+const ACCOUNT_HOME = path.join(HOME, "account");
+const INSTALLATION = path.join(ACCOUNT_HOME, "Library", "Application Support", "jstack");
 const REPO = path.join(HOME, "repo");
 const SUB = path.join(REPO, "core", "sub");
 const A = path.join(REPO, ".stations", "A");
 const ASUB = path.join(A, "core", "sub");
 const CONFIG = path.join(REPO, ".git", "modules", "core", "sub", "config");
 
+const stationVerb = (verb: string, args: StationArgs) =>
+  runStation(verb, args, (root, slice) => legacyLandingRefusal(root, slice, INSTALLATION));
+
 function station(cwd: string, ...args: string[]) {
-  const p = spawnSync(process.execPath, ["--no-install", "--no-env-file", JSTACK, "station", ...args, "--json"], { cwd, encoding: "utf8", timeout: 30_000 });
+  const p = spawnSync(process.execPath, ["--no-install", "--no-env-file", "--preload", ACCOUNT, JSTACK, "station", ...args, "--json"], {
+    cwd, env: { ...process.env, JSTACK_ACCOUNT_STAND_IN: ACCOUNT_HOME }, encoding: "utf8", timeout: 30_000,
+  });
   const env = JSON.parse(p.stdout);
   assert.equal(env.exit, p.status, JSON.stringify(env));
   return { code: p.status, env, stderr: p.stderr };
@@ -48,6 +56,8 @@ const worktree = () => run(REPO, "config", "-f", CONFIG, "--get", "core.worktree
 // A kitchen with core/sub, each with a bare remote, the submodule on main, and submodule.recurse=true.
 beforeEach(() => {
   fs.rmSync(HOME, { recursive: true, force: true });
+  fs.mkdirSync(INSTALLATION, { recursive: true, mode: 0o700 });
+  provisionManagedDestinations(INSTALLATION, "initialise", []);
   const sub = path.join(HOME, "sub.git");
   const seed = path.join(HOME, "seed");
   fs.mkdirSync(REPO, { recursive: true });

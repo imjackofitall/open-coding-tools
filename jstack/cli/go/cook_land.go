@@ -542,23 +542,94 @@ func chefGetReview(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 	return chefDone("", "", map[string]any{"candidate": req.Candidate, "diff": string(diff), "findings": findings, "receipts": receipts, "verdict": verdict}), nil
 }
 
-// request_review {operation, candidate, card}: a reviewing cook through the one launch, in a read-only station at the
-// candidate, under a reviewer identity its launcher makes. Its brief holds the sealed diff, the gate receipt and the
-// writer's brief.
+// The latest review attempt of a candidate can be replaced only if no reviewer is live and none recorded a verdict.
+// Both discovery and admission read this under the cook slots lock.
+func reviewToRelaunch(code initCheckout, all []launchRecord, candidate string) (*launchRecord, error) {
+	var latest *launchRecord
+	for i := len(all) - 1; i >= 0; i-- {
+		l := &all[i]
+		if l.Review == nil || l.Review.Candidate != candidate {
+			continue
+		}
+		var verdict json.RawMessage
+		found, err := recordRead(filepath.Join(cookRecords(code), "reviews", l.Allocation+".json"), &verdict)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			return nil, chefRefusal{"review-has-verdict", candidate + " already has a verdict", "Read the verdict, not a replacement review."}
+		}
+		if l.live() {
+			return nil, chefRefusal{"review-active", candidate + " still has a reviewing cook", "Wait for that review to end."}
+		}
+		if latest == nil {
+			latest = l
+		}
+	}
+	return latest, nil
+}
+
+// The station still holds the seal and the slice has not given back its paths on landing.
+func currentReviewStation(st stationRecord, res reservations) bool {
+	return st.State == "sealed" && st.Candidate != "" && res.Slices[st.Slice].Allocation == st.Allocation && st.Allocation != ""
+}
+
+func reviewRelaunches(c chefCall, stations []stationRecord) ([]map[string]string, error) {
+	out := []map[string]string{}
+	res, err := reservationsRead(c.code)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(stations, func(st stationRecord) bool { return currentReviewStation(st, res) }) {
+		return out, nil
+	}
+	all, err := launchAll(c.code)
+	if err != nil {
+		return nil, err
+	}
+	for _, st := range stations {
+		if !currentReviewStation(st, res) {
+			continue
+		}
+		last, err := reviewToRelaunch(c.code, all, st.Candidate)
+		if _, blocked := chefAsRefusal(err); blocked {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if last == nil || last.Review.Slice != st.Slice || last.Card != st.Card {
+			continue
+		}
+		if gate := gateOf(c, st.Candidate); gate != nil && gate["receipt"] == last.Review.Receipt {
+			out = append(out, map[string]string{"allocation": last.Allocation, "candidate": st.Candidate, "card": st.Card})
+		}
+	}
+	return out, nil
+}
+
+// request_review {operation, candidate, card}, with replaces naming the last allocation for a relaunch.
+// Each attempt uses the one launch path, with a new reviewer identity in a read-only station at the candidate.
 func chefRequestReview(ctx context.Context, c chefCall, input []byte) (json.RawMessage, error) {
 	var req struct {
 		Operation string `json:"operation"`
 		Candidate string `json:"candidate"`
 		Card      string `json:"card"`
+		Replaces  string `json:"replaces"`
 	}
 	if err := chefFields(input, &req, "operation", "candidate", "card"); err != nil {
-		return nil, err
+		if err := chefFields(input, &req, "operation", "candidate", "card", "replaces"); err != nil {
+			return nil, err
+		}
+		if !initAllocationID.MatchString(req.Replaces) {
+			return nil, chefRefusal{"bad-request", "replaces must name a reviewing allocation", "Use the stopped allocation from line_check."}
+		}
 	}
 	if req.Operation != c.op || !initCommitID.MatchString(req.Candidate) || !chefCard.MatchString(req.Card) {
 		return nil, chefRefusal{"bad-request", "request_review names its operation as the envelope does, a full candidate commit and its card", "Send the candidate a gates passed event gives."}
 	}
 	return chefSlotWrite(ctx, c, "request_review", input, func(rec *opRecord) (json.RawMessage, func(), error) {
-		l, err := reviewAdmit(ctx, c, rec.ID, req.Candidate, req.Card)
+		l, err := reviewAdmit(ctx, c, rec.ID, req.Candidate, req.Card, req.Replaces)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -567,7 +638,7 @@ func chefRequestReview(ctx context.Context, c chefCall, input []byte) (json.RawM
 	})
 }
 
-func reviewAdmit(ctx context.Context, c chefCall, op, candidate, card string) (launchRecord, error) {
+func reviewAdmit(ctx context.Context, c chefCall, op, candidate, card, replaces string) (launchRecord, error) {
 	if err := kitchenOn(c.code); err != nil {
 		return launchRecord{}, err
 	}
@@ -592,6 +663,26 @@ func reviewAdmit(ctx context.Context, c chefCall, op, candidate, card string) (l
 	all, err := launchAll(c.code)
 	if err != nil {
 		return launchRecord{}, err
+	}
+	if replaces != "" {
+		st, found, err := stationRead(c.code, fmt.Sprint(h["slice"]))
+		if err != nil {
+			return launchRecord{}, err
+		}
+		res, err := reservationsRead(c.code)
+		if err != nil {
+			return launchRecord{}, err
+		}
+		if !found || !currentReviewStation(st, res) || st.Candidate != candidate || st.Allocation != h["allocation"] {
+			return launchRecord{}, chefRefusal{"stale-candidate", candidate + " is no longer the slice's sealed, unlanded candidate", "Use the current hand-in."}
+		}
+		last, err := reviewToRelaunch(c.code, all, candidate)
+		if err != nil {
+			return launchRecord{}, err
+		}
+		if last == nil || last.Allocation != replaces || last.Review.Slice != st.Slice || last.Card != card || last.Review.Receipt != gate["receipt"] {
+			return launchRecord{}, chefRefusal{"stale-review", replaces + " is not the last review attempt on the candidate's current gate receipt", "Read line_check again."}
+		}
 	}
 	live, lineage := 0, []string{}
 	for _, l := range all {
@@ -625,7 +716,7 @@ func reviewAdmit(ctx context.Context, c chefCall, op, candidate, card string) (l
 	l := launchRecord{Allocation: allocation, Operation: op, Kitchen: c.kitchen(), Card: card, Holder: "reviewer-" + strings.ToLower(card),
 		Station: stationPath(c.code, "review-"+allocation), Base: candidate, Brief: brief, Actor: c.actor, Model: model, Role: "review",
 		Review: &launchReview{Candidate: candidate, Base: fmt.Sprint(h["base"]), Receipt: fmt.Sprint(gate["receipt"]), CheckRevision: fmt.Sprint(gate["check_revision"]),
-			Slice: fmt.Sprint(h["slice"]), Lineage: lineage}}
+			Slice: fmt.Sprint(h["slice"]), Lineage: lineage, Follows: replaces}}
 	if err := launchMove(c.code, &l, "admitted", 1, event{Kind: "launch", Subject: l.Allocation, Outcome: "started", Record: "launches/" + l.Allocation}); err != nil {
 		return launchRecord{}, err
 	}

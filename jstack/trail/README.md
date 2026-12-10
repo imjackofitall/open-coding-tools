@@ -38,4 +38,4 @@ Bun 1.4.5: no build, no dependencies.
 bun test jstack/trail/
 ```
 
-They write only under `.scratch/test/j5-trail/`.
+Each run writes only in its own temporary folder, outside any checkout, and removes it when done.

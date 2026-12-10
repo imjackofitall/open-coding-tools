@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -168,5 +169,19 @@ func TestGateLockIgnoresAFolderLeftByAnEndedGate(t *testing.T) {
 		release()
 	case <-time.After(5 * time.Second):
 		t.Fatal("the gate waits on a lock no gate holds")
+	}
+}
+
+// A run's private TMPDIR must not split the core count: every gate this account starts meets on the same slots.
+func TestGateSlotsIgnoreTMPDIR(t *testing.T) {
+	plain := accountTemp()
+	private := t.TempDir()
+	t.Setenv("TMPDIR", private)
+	moved := accountTemp()
+	if moved != plain {
+		t.Fatalf("the slots moved with TMPDIR: %s, then %s", plain, moved)
+	}
+	if rel, err := filepath.Rel(private, moved); err == nil && !strings.HasPrefix(rel, "..") {
+		t.Fatalf("the slots are under the run's private TMPDIR %s", private)
 	}
 }

@@ -3,7 +3,7 @@
 //
 // nodeterm turns hook events into a node's canvas state, and every move into "done" or "needs you" into a phone
 // push. Its switches for that are machine-wide, so the sorting happens here, by who the session is:
-//   cook     a kitchen session with COOK_SLICE: shows working on the canvas, never pushes.
+//   cook     a kitchen session with COOK_SLICE: shows every state, so its opener sees it work, wait, finish or fail.
 //   chef     any other session in a kitchen's own checkout or station: pushes only when
 //            it asks, needs an approval, or says with tell_chef that an order is done or blocked.
 //   plain    anything else: exactly as nodeterm's own omp bridge did.
@@ -11,7 +11,7 @@
 //
 // Plain sessions speak nodeterm's opencode dialect, as before. Cooks and the chef speak its copilot dialect,
 // because only that one has a turn end that is not "done" (SessionEnd clears the state and pushes nothing) and
-// carries a message into the push (the question, or which order is done).
+// carries a message into the push (the question, which order is done, or why a cook's turn failed).
 //
 // Phone status needs Nodeterm. Card feedback does not.
 
@@ -35,8 +35,10 @@ export type Event =
 	| { kind: "approval-end" }
 	| { kind: "plan" }
 	| { kind: "plan-end" }
-	| { kind: "turn-end"; told: readonly Told[] }
+	| { kind: "turn-end"; told: readonly Told[]; end: TurnEnd }
 	| { kind: "shutdown"; slice?: string; pass?: CookEvent | null };
+/** How a run ended: done with its last reply, failed with the provider's error, or stopped with nothing new. */
+export type TurnEnd = { reason: "done" | "error" | "aborted"; text: string };
 export type Post = {
 	agent: "opencode" | "copilot";
 	payload: Record<string, unknown>;
@@ -74,11 +76,13 @@ const decode = (s: string) =>
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const toldLine = (t: Told) => oneLine(`${t.order} ${t.outcome}: ${t.note}`);
 
-// Requirement: PUSH-1 A cook never pushes to the chef's phone
-// A session with COOK_SLICE MUST post nothing that nodeterm turns into a push: no "done", no question, no
-// approval. It MAY show working on the canvas, and its turn end clears that without a push.
-// Scenario: WHEN a cook asks, needs an approval or ends a turn THEN nothing it posts makes a push.
-// Relied on: PUSH-1 a cook run sends no push
+// Requirement: PUSH-1 A cook shows every state on its node
+// A session with COOK_SLICE MUST post its real state: working, needs you when it asks or waits for an approval, and
+// idle at each main turn end, carrying its last reply, "Turn failed: <the provider's error>" or "Turn stopped".
+// nodeterm, not this bridge, decides which of those reach the chef's phone. A cook MUST NOT offer tell_chef.
+// Scenario: WHEN a cook's turn fails THEN its node goes idle with the error, and its opener can see it.
+// Relied on: PUSH-1 a cook's turn end goes idle with its reply, its error or that it stopped
+// Relied on: PUSH-1 a cook's question and approval show as needs you
 //
 // Requirement: PUSH-2 The executive chef pushes only when it needs the chef
 // An executive chef's ordinary turn end MUST NOT post "done". It MUST push when it asks the chef, when a tool or a
@@ -127,24 +131,27 @@ export function policy(who: Role, main: boolean, sid: string | undefined, e: Eve
 		case "turn":
 			return main ? copilot("UserPromptSubmit") : null;
 		case "tool":
-			if (e.ask && who === "chef") return needsYou(e.question ?? "The executive chef has a question for you");
+			if (e.ask) return needsYou(e.question ?? (who === "chef" ? "The executive chef has a question for you" : "A cook has a question"));
 			return main ? copilot("PreToolUse") : null;
 		case "tool-end":
-			return e.ask && who === "chef" ? copilot("PostToolUse") : null;
+			return e.ask ? copilot("PostToolUse") : null;
 		case "approval":
-			if (who === "cook") return null;
 			return copilot("Notification", { notification_type: "permission_prompt", message: `Approve ${e.tool}?` });
 		case "plan":
-			return who === "chef" ? needsYou("A plan waits for your review") : null;
+			return needsYou("A plan waits for your review");
 		case "approval-end":
 		case "plan-end":
-			return who === "chef" ? copilot("PostToolUse") : null;
+			return copilot("PostToolUse");
 		case "turn-end": {
 			if (!main) return null;
-			const told = who === "chef" ? e.told : [];
-			if (told.length === 0) return copilot("SessionEnd");
-			const blocked = told.filter((t) => t.outcome === "blocked");
-			const lines = [...blocked, ...told.filter((t) => t.outcome === "done")].map(toldLine).join("; ");
+			if (who === "cook") {
+				const { reason, text } = e.end;
+				const line = reason === "done" ? text : reason === "error" ? `Turn failed: ${text}` : "Turn stopped";
+				return copilot("Stop", { last_assistant_message: line });
+			}
+			if (e.told.length === 0) return copilot("SessionEnd");
+			const blocked = e.told.filter((t) => t.outcome === "blocked");
+			const lines = [...blocked, ...e.told.filter((t) => t.outcome === "done")].map(toldLine).join("; ");
 			return blocked.length > 0 ? needsYou(lines) : copilot("Stop", { last_assistant_message: lines });
 		}
 		case "shutdown": {
@@ -263,6 +270,9 @@ function makePoster(timeout: Timeout): Poster | null {
 				"content-type": "application/x-www-form-urlencoded",
 				"x-nodeterm-hook-token": token,
 				"x-nodeterm-node-token": nodeToken(tokenDir),
+				// The hook-script revision nodeterm reads to trust a node's state for `send`. Without 3 or more, which
+				// says the post carries its per-node token as above, every message to the node is targetHookScriptStale.
+				"x-nodeterm-hook-client": "3",
 			};
 			const body =
 				"nodeId=" + encodeURIComponent(nodeId) +
@@ -307,6 +317,7 @@ function readPass(dir: string | undefined, slice: string): CookEvent | null | un
 type Ctx = { cwd?: string; agent?: { kind?: string }; sessionManager?: { getSessionId?(): string } };
 type ResultContent = { type: "text"; text: string } | { type: "image"; mimeType: string; data: string };
 type EditedFile = { path?: string; op?: "create" | "update" | "delete"; isError?: boolean };
+type OmpMessage = { role?: string; stopReason?: string; errorMessage?: string; content?: { type?: string; text?: string }[] };
 type OmpEvent = {
 	toolName?: string;
 	args?: unknown;
@@ -314,7 +325,18 @@ type OmpEvent = {
 	isError?: boolean;
 	content?: ResultContent[];
 	details?: EditedFile & { resolvedPath?: string; errorKind?: string; perFileResults?: EditedFile[] };
+	messages?: OmpMessage[];
 };
+
+/** How a run ended, read from its agent_end messages as omp's own run status does: an error on the last reply is
+ *  a failed turn, no reply or an aborted one is a stopped turn, anything else is done with the reply's text. */
+export function turnEnd(messages: readonly OmpMessage[] = []): TurnEnd {
+	const last = messages.findLast((m) => m.role === "assistant");
+	if (last?.stopReason === "error") return { reason: "error", text: last.errorMessage ?? "" };
+	if (!last || last.stopReason === "aborted") return { reason: "aborted", text: "" };
+	return { reason: "done", text: (last.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("\n") };
+}
+
 type Schema = unknown;
 type Omp = {
 	on(event: string, handler: (e: OmpEvent, ctx: Ctx) => unknown): void;
@@ -459,11 +481,11 @@ export function bridge(pi: Omp, timeout: Timeout, run: Run, approved = ownerAppr
 	});
 	on("session_switch", () => ({ kind: "session" }));
 	on("agent_start", () => ({ kind: "turn" }));
-	pi.on("agent_end", (_e, ctx) => {
+	pi.on("agent_end", (e, ctx) => {
 		const main = isMain(ctx);
-		const e: Event = { kind: "turn-end", told: main ? told : [] };
+		const end: Event = { kind: "turn-end", told: main ? told : [], end: turnEnd(e.messages) };
 		if (main) told = [];
-		post(main, sid(ctx), e);
+		post(main, sid(ctx), end);
 	});
 	// Clear and report in parallel so the hook and shim timeouts don't add up.
 	pi.on("session_shutdown", async (e, ctx) => {

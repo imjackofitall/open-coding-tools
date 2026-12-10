@@ -172,8 +172,16 @@ func launchWords(brief string) string {
 // each a fraction of its limit; and whether a park is asked. A parked station names the park_cook operation that
 // parked it, and each station carries the phases of its to-do list from [paths.shared] todos, or nil with none.
 func chefLineCheck(ctx context.Context, c chefCall, input []byte) (json.RawMessage, error) {
+	var req struct {
+		RecoverReviews bool `json:"recover_reviews"`
+	}
 	if err := chefFields(input, nil); err != nil {
-		return nil, err
+		if jstackLevel < 3 {
+			return nil, err
+		}
+		if err := chefFields(input, &req, "recover_reviews"); err != nil {
+			return nil, err
+		}
 	}
 	unlock, err := cookSlotsLock(c.code)
 	if err != nil {
@@ -246,7 +254,15 @@ func chefLineCheck(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 			"commits_ahead": ahead, "uncommitted": uncommitted, "last_commit_age": lastCommit, "heartbeat_age": age(st.Heartbeat),
 			"output_age": output, "running": running, "parking": parking, "park": park, "context": used, "todos": todo, "spend": spent, "reason": st.Reason, "baseline": baseline})
 	}
-	return chefDone("", "", map[string]any{"stations": out}), nil
+	result := map[string]any{"stations": out}
+	if req.RecoverReviews {
+		relaunches, err := reviewRelaunches(c, stations)
+		if err != nil {
+			return nil, err
+		}
+		result["review_relaunches"] = relaunches
+	}
+	return chefDone("", "", result), nil
 }
 
 // What a cook's journal shows: the context and spend of its last usage record, each a fraction of its limit or nil
@@ -492,7 +508,7 @@ func chefGetRecord(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 		return nil, err
 	}
 	top, _, _ := strings.Cut(req.Record, "/")
-	if !repoPath(req.Record) || !slices.Contains([]string{"launches", "stations", "scope", "review", "runs", "admissions", "finalise", "gates", "reviews", "landings", "main-checks", "verifications"}, top) {
+	if !repoPath(req.Record) || !slices.Contains([]string{"launches", "stations", "station-releases", "scope", "review", "runs", "admissions", "finalise", "gates", "reviews", "landings", "main-checks", "verifications"}, top) {
 		return nil, chefRefusal{"unknown-record", req.Record + " is not a record of this kitchen", "Name a record an event gives."}
 	}
 	file := filepath.Join(cookRecords(c.code), req.Record)

@@ -368,7 +368,7 @@ exit 2
   fs.writeFileSync(path.join(S, "manual-steps.log"), show(clean));
   note("--manual-steps passes: Chiperus or jstack made every move", clean.status === 0 && !/PERSON/.test(clean.stdout) && /to done at .* by Chiperus/.test(clean.stdout), show(clean));
   note("--manual-steps lists the chef's signatures, the cutover's three steps among them",
-    ["binding sign", "plans adopt: 1", "plans cutover: 3 (copy, fence, live)", "binding scope", "approve spec", "kitchen on", "actor grant"].every((s) => clean.stdout.includes(s)), clean.stdout);
+    ["binding sign: 1", "plans adopt: 1", "plans cutover: 3 (copy, fence, live)", "binding scope", "approve spec", "kitchen on", "Chiperus acted under generation 1"].every((s) => clean.stdout.includes(s)), clean.stdout);
 
   const tip = git(plans, "rev-parse", "HEAD");
   // Replay the Review snapshot now that the landing exists and Chiperus has stopped.

@@ -4,14 +4,14 @@
 // check, each naming its requirement, and exits 1 on any failure.
 // Needs: Go 1.27.4, Bun 1.4.5, the Nodeterm canvas (run from a Nodeterm terminal), `cargo build --offline` in chipolata/native (for Chiperus's key).
 // Run: bun jstack/harness/level2-cases.ts [case ...]
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { FAKE_COOK } from "./level2-fake-cook.ts";
-import { buildBroker, type CardSpec, debugChipolata, git, jsonLines, type Kitchen, launchRecords, readJSON, show, stageKitchen } from "./level2-kitchen.ts";
+import { buildBroker, canvas, canvasRun, closeRun, type CardSpec, debugChipolata, git, jsonLines, type Kitchen, launchRecords, openPane, readJSON, show, stageKitchen, stopCooks } from "./level2-kitchen.ts";
 import { installChipolataCook } from "./level2-model.ts";
 
 const results: { step: string; ok: boolean }[] = [];
@@ -58,7 +58,7 @@ const launch = (k: Kitchen, alloc?: string) => readJSON(path.join(k.records, `la
 const station = (k: Kitchen, key: string) => readJSON(path.join(k.records, `stations/${key}.json`));
 const cookLog = (k: Kitchen, alloc?: string) => jsonLines(path.join(k.home, "cook-log", `${alloc}.jsonl`));
 const event = (k: Kitchen, kind: string, outcome: string, subject?: string) => k.events().find((e) => e.kind === kind && e.outcome === outcome && (!subject || e.subject === subject));
-async function waitFor<T>(what: string, check: () => T, ms = 30_000): Promise<T> {
+async function waitFor<T>(what: string, check: () => T, ms = 30_000): Promise<NonNullable<T>> {
   for (const end = Date.now() + ms; ; await sleep(150)) {
     const got = check();
     if (got) return got;
@@ -88,6 +88,47 @@ async function waitKilled(k: Kitchen, alloc: string | undefined, what: string) {
 }
 
 const cases: Record<string, () => Promise<void>> = {
+  async canvas() {
+    const at = canvasRun(), frame = () => fs.readFileSync(path.join(at, "frame"), "utf8");
+    const pane = () => openPane(at, at, at, ["open-terminal", `--cwd=${at}`, "--cmd=/bin/sleep 60"]);
+    const listed = (id: string) => canvas(at, "list").split("\n").some((line) => line.startsWith(`${id} `));
+    const gone = pane(), live = pane(), firstFrame = frame();
+    canvas(at, "close", "--node", gone);
+    closeRun(at);
+    note("canvas cleanup closes the remaining pane and frame after a pane has already gone", !listed(live) && !listed(firstFrame));
+    const again = pane(), secondFrame = frame();
+    note("the next pane opens on a new frame after the old frame is gone", secondFrame !== firstFrame && listed(again) && listed(secondFrame));
+  },
+
+  async cleanupOwnership() {
+    const k = stage("cleanup-ownership", []);
+    const outsider = spawn("/bin/sleep", ["30"], { detached: true, stdio: "ignore" });
+    const pid = outsider.pid;
+    if (!pid) throw new Error("Could not start the unrelated process");
+    try {
+      const start = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
+        env: { LC_ALL: "C", TZ: "UTC" }, encoding: "utf8",
+      }).stdout.trim();
+      const boot = spawnSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"], { encoding: "utf8" }).stdout.trim();
+      if (!start || !boot) throw new Error("Could not identify the unrelated process");
+      const dir = path.join(k.records, "launches");
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, "unrelated.json");
+      fs.writeFileSync(file, JSON.stringify({
+        allocation: "unrelated", state: "started",
+        identity: { boot, launcher_pid: pid, launcher_start: start, pgid: pid, watcher_start: start },
+      }));
+      try {
+        await stopCooks(k);
+        note("cleanup leaves a process from outside the fixture launch alive even when its recorded identity matches", processAlive(pid));
+      } finally {
+        fs.unlinkSync(file);
+      }
+    } finally {
+      outsider.kill();
+    }
+  },
+
   // R-JSTK-47: overlapping owned paths, a folder holding the other's file, race; two slices of one card; a parked
   // slice keeps its paths; archiving the card and removing its station gives them back.
   async reservations() {
@@ -261,7 +302,9 @@ const cases: Record<string, () => Promise<void>> = {
     const resumed = k.route("resume_cook", { operation: randomUUID(), slice: "PIL-1", holder: "cook-PIL-1b", reason: "resume" });
     const second = allocationOf(resumed);
     await waitFor("the resumed cook confirmed", () => event(k, "launch", "confirmed", second));
-    note("R-JSTK-4 the resume starts a fresh cook in the same station on the same base", second !== first && launch(k, second).station === launch(k, first).station && launch(k, second).base === launch(k, first).base, resumed.raw);
+    const previous = launch(k, first), current = launch(k, second);
+    note("R-JSTK-4 the resume starts a fresh cook in the same station on the same base with the same brief", second !== first &&
+      current.station === previous.station && current.base === previous.base && current.brief === previous.brief, resumed.raw);
     const replace = k.route("resume_cook", { operation: randomUUID(), slice: "PIL-1", holder: "cook-PIL-1c", reason: "replace" });
     note("R-CHEF-10 a replacement while the old group lives is refused, with a replace refused event, and no cook opens", replace.json.code === "not-stopped" && event(k, "replace", "refused", "PIL-1") !== undefined &&
       launchRecords(k.records).length === 2, replace.raw);
@@ -295,17 +338,23 @@ const cases: Record<string, () => Promise<void>> = {
   },
 
   // The hand-in channel's row of the route table: a finalise asked before the launch is confirmed is answered no,
-  // nothing seals, and a hand-in refused event names the durable decision.
+  // nothing seals, and a hand-in refused event names the durable decision and its reason.
   async finaliseNo() {
     const k = stage("finalise-no", [{ id: "PIL-1", owns: ["docs/level2/fn.md"], check: "always" }]);
     plan(k, "PIL-1", [{ finalise: true }, { exit: 0 }]);
     on(k);
     const a = allocationOf(open(k, "PIL-1"));
-    await waitFor("the decision", () => readJSON(path.join(k.records, `finalise/${a}.json`)).answer === "no");
-    await waitFor("the hand-in refused", () => event(k, "hand-in", "refused", "PIL-1")).catch(() => {});
-    const refused = event(k, "hand-in", "refused", "PIL-1");
-    note("R-JSTK-24 a finalise answered no appends a hand-in refused event on the slice with its decision record, and nothing seals", refused?.record === `finalise/${a}.json` &&
-      cookLog(k, a).some((x) => x.finalise === 0) && !event(k, "hand-in", "sealed"), JSON.stringify({ refused, log: cookLog(k, a) }));
+    const decision = await waitFor("the decision", () => {
+      const d = readJSON(path.join(k.records, `finalise/${a}.json`));
+      return d.answer === "no" && d;
+    });
+    const refused = await waitFor("the hand-in refused", () => event(k, "hand-in", "refused", "PIL-1"));
+    const log = await waitFor("the cook's refusal byte", () => {
+      const rows = cookLog(k, a);
+      return rows.some((x) => x.finalise === 0) && rows;
+    });
+    note("R-JSTK-24 a finalise answered no records why the launch cannot finalise, and nothing seals", refused.record === `finalise/${a}.json` &&
+      decision.reason === "the launch is started, not confirmed" && !event(k, "hand-in", "sealed"), JSON.stringify({ decision, refused, log }));
   },
 
   // R-JSTK-6 and R-JSTK-24 (switch): with the kitchen off a launch is refused and no process starts, while a hand-in
@@ -922,6 +971,12 @@ const cases: Record<string, () => Promise<void>> = {
     const k6 = crashed("card_edit", e4, "slot-recorded"), r6 = replay("card_edit", e4, { value: "Third words." });
     note("R-JSTK-40 card_edit killed before its commit: the repeat answers interrupted and the card is unchanged", k6 && r6.first.code === "interrupted" &&
       plansCommits(k, `chiperus/${e4.operation}`) === 0 && !/Other words/.test(cardOnBranch(k, "PIL-4")) && r6.ok, r6.raw);
+
+    // That resume lost its host before it could prepare. The line check, not fixture cleanup, undoes it.
+    await waitFor("the interrupted resume to be undone", () => {
+      k.route("line_check", {});
+      return launch(k, fresh[0]?.allocation).state === "undone";
+    });
   },
 
   // R-JSTK-13 and the path reservations: open_cook killed between its launch record and its reservation never leaves
@@ -941,8 +996,12 @@ const cases: Record<string, () => Promise<void>> = {
       Object.values(held).every((r) => launches.some((l) => l.allocation === r.allocation)) && repeat.json.receipt?.allocation === launches[0]?.allocation, JSON.stringify({ held, repeat: repeat.raw }));
     await sleep(3500);
     k.route("line_check", {});
+    fs.unlinkSync(path.join(k.home, "fixture-patience"));
     const fresh = open(k, "PIL-1");
     note("R-JSTK-13 once the patience passes the launch is undone, and the card opens afresh", launch(k, launches[0]?.allocation).state === "undone" && fresh.json.status === "accepted", fresh.raw);
+    await stopCooks(k);
+    const id = await waitFor("the fresh launch's identity", () => launch(k, allocationOf(fresh)).identity);
+    note("cleanup stops the fresh launch and its cook group even if open returned before recording identity", !processAlive(id.launcher_pid) && groupGone(id.pgid), JSON.stringify(id));
   },
 };
 
@@ -955,12 +1014,11 @@ for (const name of chosen) {
     note(`${name} ran to its end`, false, String((e as Error).stack ?? e));
   }
 }
-// Every launch the cases left running: its launcher and its group, each killed by its own recorded process ID.
 for (const k of stages) {
-  for (const l of launchRecords(k.records)) {
-    for (const target of l.identity && !["stopped", "undone"].includes(l.state) ? [l.identity.launcher_pid, -l.identity.pgid] : []) {
-      try { process.kill(target, "SIGKILL"); } catch {}
-    }
+  try {
+    await stopCooks(k);
+  } catch (e) {
+    note(`cleanup stopped cooks in ${k.S}`, false, String((e as Error).stack ?? e));
   }
 }
 const failed = results.filter((x) => !x.ok);

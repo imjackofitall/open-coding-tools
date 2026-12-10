@@ -3,11 +3,15 @@
 # to the agent (exit 2, the breaches and their fixes on stderr); an edit
 # elsewhere, a read, or a clean check passes.
 set -uo pipefail
-cd "$(dirname "$0")/../../.."
+cd "$(dirname "$0")/../../.." || exit 1
 hook=jstack/hooks/orders-check.sh
 mkdir -p .scratch/test/j4
-k=$(mktemp -d "$PWD/.scratch/test/j4/orders-check-XXXXXX")
+k=$(mktemp -d "$PWD/.scratch/test/j4/orders-check-XXXXXX") || exit 1
 trap 'rm -rf "$k" "$k.err"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+git init -q --template= "$k" &&
+  git -C "$k" config user.name Test &&
+  git -C "$k" config user.email test@example.com || exit 1
 mkdir -p "$k/.plans/studio/cards"
 printf -- '---\ntitle: Studio\nprefix: PS\nstatus: active\n---\n# Studio\n' >"$k/.plans/studio/README.md"
 unset CLAUDE_PROJECT_DIR

@@ -2,13 +2,108 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
+	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
+
+// Chipolata's integration fixture supplies allocation data, not its own version of the wire request.
+func TestManagedWriterRequestFixture(t *testing.T) {
+	payload := os.Getenv("JSTACK_MANAGED_WRITER_FIXTURE")
+	if payload == "" {
+		t.Skip("run by the managed_v2 integration test")
+	}
+	var in struct {
+		Launch       launchRecord
+		Git, Request string
+	}
+	if err := json.Unmarshal([]byte(payload), &in); err != nil {
+		t.Fatal(err)
+	}
+	head, err := stationRun(t.Context(), in.Launch.Station, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(in.Request, managedWriterRequest(in.Launch, head, in.Git), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStationMergePreservesIgnoredFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name, local, incoming string
+		block                 bool
+	}{
+		{"same path", "local.txt", "local.txt", true},
+		{"directory replaced by file", "cache/data", "cache", true},
+		{"file replaced by directory", "output", "output/data", true},
+		{"unrelated path", "local.txt.bak", "local.txt", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			chefTestGit(t, "init", "-q", "--initial-branch=main", root)
+			chefTestGit(t, "-C", root, "commit", "-qm", "base", "--allow-empty")
+			base := strings.TrimSpace(chefTestGit(t, "-C", root, "rev-parse", "HEAD"))
+			code, err := initIdentity(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const slice = "PIL-1"
+			const branch = "refs/heads/slice/" + slice
+			l := launchRecord{Card: slice, Slice: slice, Station: stationPath(code, slice), Base: base}
+			const main = "refs/heads/main"
+			if _, err := stationMake(t.Context(), code, l, main); err != nil {
+				t.Fatal(err)
+			}
+			incoming := filepath.Join(root, tc.incoming)
+			if err := os.MkdirAll(filepath.Dir(incoming), 0700); err != nil {
+				t.Fatal(err)
+			}
+			writeReleaseFixture(t, incoming, []byte("from main\n"))
+			chefTestGit(t, "-C", root, "add", "--", tc.incoming)
+			chefTestGit(t, "-C", root, "commit", "-qm", "main moves")
+			l.Merge = strings.TrimSpace(chefTestGit(t, "-C", root, "rev-parse", main))
+
+			local := filepath.Join(l.Station, tc.local)
+			if err := os.MkdirAll(filepath.Dir(local), 0700); err != nil {
+				t.Fatal(err)
+			}
+			writeReleaseFixture(t, local, []byte("keep locally\n"))
+			if err := os.MkdirAll(filepath.Join(l.Station, ".git/info"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			writeReleaseFixture(t, filepath.Join(l.Station, ".git/info/exclude"), []byte("/"+tc.local+"\n"))
+			err = stationMerge(t.Context(), code, &l, main)
+			if tc.block {
+				if err == nil || !strings.Contains(err.Error(), "cannot safely update the station") {
+					t.Errorf("merge error = %v, want an overwrite refusal", err)
+				}
+				if head := strings.TrimSpace(chefTestGit(t, "-C", l.Station, "rev-parse", branch)); head != base || l.Base != base {
+					t.Errorf("refused merge moved the branch or base: HEAD %s, base %s, want %s", head, l.Base, base)
+				}
+			} else if err != nil || l.Base != l.Merge {
+				t.Errorf("merge with an unrelated ignored file: %v, base %s, want %s", err, l.Base, l.Merge)
+			} else if parents := strings.TrimSpace(chefTestGit(t, "-C", l.Station, "show", "-s", "--format=%P", branch)); parents != base+" "+l.Merge {
+				t.Errorf("merge parents = %q, want %s %s", parents, base, l.Merge)
+			}
+			if status := chefTestGit(t, "-C", l.Station, "status", "--porcelain"); status != "" {
+				t.Errorf("station status = %q, want clean", status)
+			}
+			if data, err := os.ReadFile(local); err != nil || string(data) != "keep locally\n" {
+				t.Errorf("local file = %q, err %v", data, err)
+			}
+		})
+	}
+}
 
 // R-JSTK-13 and "Allocations": a launch's group is proved gone after a restart, by another boot session, and when its
 // ID is held by a process that started at another time than its watcher. A live group with its own watcher is not.
@@ -60,6 +155,69 @@ func TestGroupGoneAcrossEnvironments(t *testing.T) {
 	t.Setenv("LC_ALL", "C")
 	if groupGone(&id) {
 		t.Fatalf("a live group whose start was read under another time zone reads as gone: %q against %q", id.WatcherStart, procStart(id.PGID))
+	}
+}
+
+func TestFinaliseRefusalReason(t *testing.T) {
+	f := newChefFixture(t)
+	f.bind("fixture")
+	b := f.live()
+	code, ctx := f.place.code, f.place.ctx
+	home, err := filepath.EvalSymlinks(f.place.account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := initHost{Home: home, Grants: filepath.Join(home, "grants"), Executable: filepath.Join(home, "bin", "jstack"), Owner: uint32(os.Getuid())}
+	writeSkillFixture(t, host.Executable, "fixture launcher")
+	program, err := initProgramID(host.Executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if installed := chefInitImageExec(f.place, host.Grants, host.Owner, program, chefTestImageArgs("img-1"), f.now, chefTestSigner(f.key), io.Discard); installed.Exit != 0 {
+		t.Fatalf("install fixture: %+v", installed)
+	}
+	grant, err := chefSetActor(ctx, host, code.Root, hex.EncodeToString(f.key.Public().(ed25519.PublicKey)), func(_ ed25519.PublicKey, data []byte) ([]byte, error) {
+		return ed25519.Sign(f.key, data), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, state, ended, reason string }{
+		{"unconfirmed", "started", "", "the launch is started, not confirmed"},
+		{"ended", "confirmed", "checkout revoked", "The allocation has ended: checkout revoked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := launchRecord{Allocation: tc.name, Kitchen: b.Binding.Kitchen, Card: "PIL-1", Station: code.Root, State: tc.state, Ended: tc.ended,
+				Actor: chefActor{Generation: grant.Generation, Key: grant.PublicKey, Binding: b.Digest, BindingGeneration: b.Generation}}
+			if err := recordCommit(code, "fixture", 0, launchFile(code, l.Allocation), l); err != nil {
+				t.Fatal(err)
+			}
+			ask, send, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer send.Close()
+			reply, answer, err := os.Pipe()
+			if err != nil {
+				ask.Close()
+				t.Fatal(err)
+			}
+			defer reply.Close()
+			if _, err := send.Write([]byte{1}); err != nil {
+				t.Fatal(err)
+			}
+			send.Close()
+			(&launcher{ctx: ctx, host: host, code: code, id: l.Allocation}).finalise(ask, answer)
+			got, err := io.ReadAll(reply)
+			if err != nil || len(got) != 1 || got[0] != 0 {
+				t.Fatalf("finalise reply %v: %v, want [0]", got, err)
+			}
+			var d finaliseDecision
+			found, err := recordRead(finaliseFile(code, l.Allocation), &d)
+			if err != nil || !found || d.Answer != "no" || d.Reason != tc.reason {
+				t.Fatalf("finalise decision %+v: %v, want no with reason %q", d, err, tc.reason)
+			}
+		})
 	}
 }
 

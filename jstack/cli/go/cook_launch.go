@@ -537,6 +537,12 @@ func launchPrepare(ctx context.Context, host initHost, code initCheckout, b *bin
 		fail(err.Error())
 		return
 	}
+	identity, err := stationIdentityAt(l.Station)
+	if err != nil {
+		fail("the station identity could not be recorded: " + err.Error())
+		return
+	}
+	l.StationIdentity = &identity
 	if err := stationGate(l.Station, l.Allocation, l.Paths); err != nil {
 		fail("the station gate could not be written: " + err.Error())
 		return
@@ -554,16 +560,28 @@ func launchPrepare(ctx context.Context, host initHost, code initCheckout, b *bin
 	}
 }
 
-// The cook's pane, opened by the pane host with the launcher as its command, in the station.
+// The cook's pane, opened by the pane host with the launcher as its command, in the station. The shim acts for the
+// Nodeterm pane Chiperus runs in, so it gets that pane's NODETERM_ session variables and nothing else of the caller's.
 func launchPane(ctx context.Context, host initHost, code initCheckout, l launchRecord) error {
 	shim := filepath.Join(host.Home, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh")
 	command := shellQuote(host.Executable) + " __launch-cook " + shellQuote(code.Root) + " " + l.Allocation
 	cmd := exec.CommandContext(ctx, "/bin/sh", shim, "open-terminal", "--cmd="+command, "--cwd="+l.Station, "--request-id="+l.Allocation, "--run-now")
-	cmd.Env = []string{"HOME=" + host.Home, "PATH=/usr/bin:/bin", "LC_ALL=C"}
+	cmd.Env = append([]string{"HOME=" + host.Home, "PATH=/usr/bin:/bin", "LC_ALL=C"}, nodetermSession()...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("the pane host could not open the cook's pane: %v %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// The NODETERM_ variables of the pane this process runs in: its node, its hook endpoint and its canvas grant.
+func nodetermSession() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "NODETERM_") {
+			env = append(env, kv)
+		}
+	}
+	return env
 }
 
 // The station git, run in the station repository with a fixed environment.
@@ -709,10 +727,9 @@ func stationMerge(ctx context.Context, code initCheckout, l *launchRecord, integ
 	if err != nil {
 		return err
 	}
-	for _, args := range [][]string{{"update-ref", "refs/heads/slice/" + key, merged, head}, {"reset", "-q", "--hard", merged}} {
-		if _, err := stationRun(ctx, l.Station, args...); err != nil {
-			return err
-		}
+	// Git checks for ignored path collisions before moving the branch to the prepared merge commit.
+	if _, err := stationRun(ctx, l.Station, "merge", "-q", "--ff-only", "--no-overwrite-ignore", "--no-autostash", merged); err != nil {
+		return fmt.Errorf("cannot safely update the station; preserve any conflicting local files and retry: %w", err)
 	}
 	l.Base = l.Merge
 	return nil
@@ -801,7 +818,7 @@ func stationGate(station, allocation string, owns []string) error {
 		allowed = strings.Join(patterns, "|") + ")"
 	}
 	script := "#!/bin/sh\n" +
-		"# jstack's station gate for allocation " + allocation + ". jstack writes it; do not edit.\n" +
+		stationGateStamp(allocation) + "\n" +
 		"set -o pipefail\n" +
 		"git diff --cached --name-only --no-renames | while IFS= read -r p; do\n" +
 		"  case $p in\n" +
@@ -820,6 +837,10 @@ func stationGate(station, allocation string, owns []string) error {
 		return err
 	}
 	return os.Rename(tmp, filepath.Join(hooks, "pre-commit"))
+}
+
+func stationGateStamp(allocation string) string {
+	return "# jstack's station gate for allocation " + allocation + ". jstack writes it; do not edit."
 }
 
 // Runs the compensations of a launch that failed before it was spawned, in reverse, each only while its precondition

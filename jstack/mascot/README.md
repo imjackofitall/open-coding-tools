@@ -45,11 +45,10 @@ Draw new shapes inside the `ink` group and give a lone line `filter="url(#pen)"`
 
 - `*.ans`: truecolor half-blocks (`▀▄`). `cat` one to see it. Needs a terminal with 24-bit colour; where colour is off, show no dog.
 - `trotting-1` and `trotting-2` are a two-frame trot. Swap them every 200 ms or so while a cook works.
-- `ChipolataPixels.otf` and `status-pixels.ans` give Nodeterm the full-resolution two-row poses. Ghostty uses the same colour pixels in `status-pixels.kitty`. Both use eight walking frames; Ghostty also animates the Zs while Chip sleeps.
+- `status-pixels.kitty` gives Ghostty the full-resolution footer poses: eight walking frames and Zs while Chip sleeps. Nodeterm reserves the slot but does not draw Chip. There is no mascot font.
 
 The terminal art and both favicons come from the pixel maps in `make.ts`. Edit a map and run
 `./jstack/mascot/make.ts`.
-To regenerate the colour font, pass the absolute path to `package/dist/opentype.mjs` from `npm pack opentype.js@2.0.0` as the first argument to `make.ts`. The encoder is only needed to build the font, not to run Chipolata.
 
 ## Rules
 

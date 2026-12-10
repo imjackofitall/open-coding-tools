@@ -141,7 +141,12 @@ func dispatch(args []string) int {
 		return runChefVerbCLI(args)
 	case "sign":
 		return runSignCLI(args[1:])
-	case "card", "station", "canvas", "commit", "doc", "line-check":
+	case "station":
+		if len(args) > 1 && args[1] == "release" {
+			return runChefVerbCLI(args)
+		}
+		return runBunCLI(args)
+	case "card", "canvas", "commit", "doc", "line-check":
 		return runBunCLI(args)
 	default:
 		fmt.Fprintf(os.Stderr, "%s\njstack: error: no verb %s\n", usage, args[0])

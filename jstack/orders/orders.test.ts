@@ -1,16 +1,19 @@
 // Tests for orders.ts check, list, stale and new. Run: bun test jstack/orders/
-// Each test builds a small kitchen under .scratch/test/orders/ and runs the real CLI on it.
+// Each test builds a small kitchen in its own temporary folder, outside any checkout, and runs the real CLI on it.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { beforeEach, test } from "node:test";
+import { after, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { bind, fence } from "../dashboard/core/cards/binding.testkit.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ORDERS = path.join(HERE, "orders.ts");
-const K = path.join(HERE, "../../.scratch/test/orders");
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "jstack-orders-"));
+after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+const K = path.join(ROOT, "kitchen");
 
 type Envelope = { verb: string; exit: number; ok: boolean; data: Record<string, never> | null; errors: { code: string; message: string; fix: string }[] };
 

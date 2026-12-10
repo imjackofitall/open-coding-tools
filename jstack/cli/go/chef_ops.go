@@ -60,6 +60,8 @@ type chefRoute struct {
 	// Redo lets a recovery that finds nothing done prepare the effects again at what it reads now, as the Plans
 	// writer does at a moved tip, instead of ending refused because they changed.
 	Redo bool
+	// NoRefusalRecord leaves a request that fails preparation unrecorded.
+	NoRefusalRecord bool
 	// Stranded builds the route of another operation found in Records with no receipt and no live claim, when its
 	// effects pass under this route's lock, so chefRun recovers it first.
 	Stranded func(rec opRecord) (chefRoute, bool)
@@ -143,7 +145,11 @@ func chefRun(r chefRoute, signed []byte, e chefEnvelopeSigned, now time.Time) (o
 	p, err := r.Prepare(e, authority, false)
 	var refused refusal
 	if errors.As(err, &refused) {
-		return chefFinish(r, rec, chefRefusedReply(e.Operation, id, refused), true)
+		reply := chefRefusedReply(e.Operation, id, refused)
+		if r.NoRefusalRecord {
+			return reply, nil
+		}
+		return chefFinish(r, rec, reply, true)
 	}
 	if err != nil {
 		return opReply{}, err

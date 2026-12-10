@@ -1,16 +1,19 @@
 // Tests for the decision trail. Run from the repo root: bun test jstack/trail/
-// They write only under .scratch/test/j5-trail/.
+// They write only in their own temporary folder, outside any checkout.
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { beforeEach, test } from "node:test";
+import { after, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { bind, fence } from "../dashboard/core/cards/binding.testkit.ts";
 
 const SCRIPT = fileURLToPath(new URL("trail.ts", import.meta.url));
-const SCRATCH = fileURLToPath(new URL("../../.scratch/test/j5-trail/", import.meta.url));
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "jstack-trail-"));
+after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+const SCRATCH = path.join(ROOT, "trail");
 const file = path.join(SCRATCH, "order.tsv");
 
 const args = (decision: string, kw: Record<string, string> = {}) =>

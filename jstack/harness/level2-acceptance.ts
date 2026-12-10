@@ -21,7 +21,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { buildBroker, git, jsonLines, type Kitchen, launchRecords, type Pane, readJSON, repo, stageKitchen } from "./level2-kitchen.ts";
+import { buildBroker, git, jsonLines, type Kitchen, launchRecords, type Pane, readJSON, repo, stageKitchen, stopCooks } from "./level2-kitchen.ts";
 import { installChipolataCook } from "./level2-model.ts";
 
 const results: { step: string; ok: boolean }[] = [];
@@ -34,7 +34,6 @@ const greeting = "docs/level2/greeting.md", extra = "docs/level2/extra.md", near
 // A fresh cook's steps: one owned write, then the check.
 const handIn = (file: string) => [{ tool: "create_file", arguments: { path: file, text: "done\n" } }, { tool: "run_check", arguments: {} }];
 const outsideParent = git(repo, "rev-parse", "HEAD");
-let modelLog = "";
 const k: Kitchen = stageKitchen({
   name: "level2-acceptance", built: buildBroker(fs.mkdtempSync(path.join(os.tmpdir(), "level2-broker-"))),
   cards: [
@@ -57,7 +56,7 @@ const k: Kitchen = stageKitchen({
     ].join(" && ")] },
   ],
   grant: ["docs/level2", "docs/other"],
-  installCook: (home) => installChipolataCook(home, (modelLog = path.join(home, "model.log")), {
+  installCook: (home) => installChipolataCook(home, path.join(home, "model.log"), {
     "PIL-1": [
       [{ tool: "suggest", arguments: { text: "The greeting links an extra page I do not own", paths: [extra] } },
         { tool: "suggest", arguments: { text: "A shared helper outside my folder", paths: ["src/elsewhere.md"] } },
@@ -93,13 +92,7 @@ async function waitFor<T>(what: string, check: () => T, ms = 180_000): Promise<N
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
   }
 }
-// Chiperus opens no cook while the one-minute load average is above the core count (specifications/chiperus/
-// architecture.md, the load rule), and says nothing while it holds. So each run starts only once the load is under
-// it, and a busy machine's hold is not counted against the steps' waits.
-async function chiperus(env: Record<string, string> = {}): Promise<Pane> {
-  await waitFor("the load average under the core count", () => os.loadavg()[0] < os.cpus().length, 1_800_000);
-  return k.chiperus(env);
-}
+let chef: Pane | undefined;
 
 try {
   k.must("kitchen on", k.chef("__fixture-kitchen", k.code, "on"));
@@ -110,17 +103,19 @@ try {
     /saying hello/.test(board.find((c: { id: string }) => c.id === "PIL-1")?.words));
 
   // First run: Chiperus is killed at its named point, once it has added the inside path and before it resumes.
-  const first = await chiperus({ CHIPOLATA_CRASH_AT: "chef-scope-edited" });
+  await waitFor("load at or below the core count before opening cooks", () => os.loadavg()[0] <= os.cpus().length, 1_800_000);
+  const first = chef = await k.chiperus({ CHIPOLATA_CRASH_AT: "chef-scope-edited" });
   await waitFor("Chiperus killed at chef-scope-edited", () => first.exited());
+  chef = undefined;
   note("Chiperus ran until its crash point and was killed there", /extra\.md/.test(cardOnBranch("PIL-1")) && event("park", "parked", "PIL-1") !== undefined, first.out().slice(-1500));
   const pil2 = trail("PIL-2");
   note("the overlapping card's launch is refused naming the first card", pil2.some((r) => r.phase === "result" && /reserved/.test(r.result) && /PIL-1/.test(r.result)), JSON.stringify(pil2));
   note("another eligible card starts while the question waits", ofCard("PIL-3").length >= 1);
   const chefEdits = () => git(k.plans, "log", "--format=%H", "-F", "--grep", "Plans-Actor: chef Chiperus", "--", ".plans/pilot/work/cards/PIL-1.md").split("\n").filter(Boolean).length;
 
-  // Restarted, it finishes the settle without a second edit, and the rest runs from events alone. A cook quiet for 20
-  // seconds is quiet too long here, so the run need not wait half an hour.
-  const second = await chiperus({ CHIPOLATA_QUIET_SECONDS: "20" });
+  // A load wait here would consume the time the running cooks have left before they can be parked.
+  // Use a 20-second quiet threshold rather than waiting half an hour.
+  chef = await k.chiperus({ CHIPOLATA_QUIET_SECONDS: "20" });
   const sealed = { subject: (await waitFor("PIL-1's hand-in sealed", () => handInOf(ofCard("PIL-1")[1])))!.candidate as string };
   const resumed3 = await waitFor("PIL-3 resumed", () => ofCard("PIL-3").find((l, i) => i > 0 && l.history.some((h: { state: string }) => h.state === "confirmed")));
   note("after the restart the card gained the inside path in one card edit, never a second", chefEdits() === 1 &&
@@ -135,13 +130,6 @@ try {
   note("R-PLANS-13: the cook's check passed in its sandbox, so the plans root, the main .git, the records, the review store, the owner account folder, another station and an outside Git object were unreadable", readJSON(path.join(k.records, `review/${cook2?.allocation}/handin.json`)).candidate === sealed.subject);
   note("the real hand-in sealed once, its baseline recorded before the cook's first commit", k.events().filter((e) => e.kind === "hand-in" && e.outcome === "sealed" && e.subject === sealed.subject).length === 1 &&
     Number(git(cook2.station, "log", "--reverse", "--format=%ct", `${cook2.base}..HEAD`).split("\n")[0]) * 1000 >= Math.floor(Date.parse(cook1.baseline?.at ?? "") / 1000) * 1000);
-  const notes = fs.readdirSync(path.join(k.home, ".chipolata-sessions")).filter((f) => f.endsWith(".jsonl")).flatMap((f) => jsonLines(path.join(k.home, ".chipolata-sessions", f))).filter((r) => r.type === "notification");
-  const outside = k.events().find((e) => e.kind === "scope" && readJSON(path.join(k.records, `${e.record}.json`)).paths?.includes("src/elsewhere.md"));
-  note("the outside path became one question for the chef, keyed to its request, and the card does not own it", notes.filter((n) => n.key === outside?.record).length === 1 && !/src\/elsewhere/.test(cardOnBranch("PIL-1")), JSON.stringify(notes));
-  const [first3] = ofCard("PIL-3");
-  note("the cook whose model went away exited with no word, and the host alone reconciled and resumed it", event("launch", "stopped", first3?.allocation) !== undefined && event("park", "released", "PIL-3") !== undefined &&
-    resumed3.allocation !== first3?.allocation && !jsonLines(modelLog).some((m) => m.method === "turn/start" && /Chiperus/.test(JSON.stringify(m))));
-
   // Checking the line: a cook near its limit parks and resumes; a quiet one is stopped and replaced.
   const near4 = await waitFor("PIL-4's fresh cook handed in", () => handInOf(ofCard("PIL-4")[1]), 300_000);
   const [cook4] = ofCard("PIL-4");
@@ -153,14 +141,32 @@ try {
   note("a cook quiet too long is parked, its group stopped at the park's deadline, then replaced by a cook that hands in", trail("PIL-5").some((r) => r.decision === "park quiet too long") &&
     event("launch", "stopped", cook5.allocation) !== undefined && fresh5.history[0].at > cook5.history[cook5.history.length - 1].at &&
     trail("PIL-5").some((r) => r.decision === "resume a cook" && /was quiet too long/.test(r.why)), JSON.stringify(trail("PIL-5")));
-  await second.stop("SIGTERM");
+  await chef.stop("SIGTERM");
+  chef = undefined;
+  const journals = path.join(k.home, ".chipolata-sessions");
+  const sessions = fs.readdirSync(journals).filter((f) => f.endsWith(".jsonl"))
+    .map((f) => jsonLines(path.join(journals, f)))
+    .filter(([ready]) => ready?.grant === "executive-chef" && ready.workspace === k.code);
+  const records = sessions.flat();
+  const notes = records.filter((r) => r.type === "notification");
+  const outside = k.events().find((e) => e.kind === "scope" && readJSON(path.join(k.records, `${e.record}.json`)).paths?.includes("src/elsewhere.md"));
+  note("the outside path became one question for the chef, keyed to its request, and the card does not own it", notes.filter((n) => n.key === outside?.record).length === 1 && !/src\/elsewhere/.test(cardOnBranch("PIL-1")), JSON.stringify(notes));
+  const [first3] = ofCard("PIL-3");
+  note("the cook whose model went away exited with no word, and the host alone reconciled and resumed it", event("launch", "stopped", first3?.allocation) !== undefined && event("park", "released", "PIL-3") !== undefined &&
+    resumed3.allocation !== first3?.allocation);
+  note("both executive-chef session journals record no model prompt", sessions.length === 2 && !records.some((r) => r.type === "prompt"));
 } catch (e) {
   note("the acceptance run ran to its end", false, String((e as Error).stack ?? e));
 }
-for (const l of launches()) {
-  for (const target of l.identity && !["stopped", "undone"].includes(l.state) ? [l.identity.launcher_pid, -l.identity.pgid] : []) {
-    try { process.kill(target, "SIGKILL"); } catch {}
-  }
+try {
+  await chef?.stop("SIGTERM");
+} catch (e) {
+  note("the acceptance run stopped Chiperus", false, String((e as Error).stack ?? e));
+}
+try {
+  await stopCooks(k);
+} catch (e) {
+  note("the acceptance run stopped its cooks", false, String((e as Error).stack ?? e));
 }
 
 // The rest of R-JSTK-38, each on its own kitchen.

@@ -72,6 +72,10 @@ In red, the shortest way to break it: cook A goes quiet, loses the lease, then w
 
 The guard is rule 7 of `worker.md`: check the lease before each edit. Whichever comes first, A waking or the fresh cook B handing in, A finds the lease gone and stops.
 
+If a stopped cook's station is **unresolved**, the chef can release it once the repository is clean and the allocation has no sealed hand-in. From the kitchen's main checkout run `jstack station release --slice SLICE --allocation ID --head SHA --operation OP --owner ACCOUNT`. Use the current allocation and full station HEAD. Chiperus can then resume the station. Repeat the same command to retrieve its receipt.
+
+If the allocation predates identity recording, inspect the station before adding `--adopt-identity current`. This signs the identities of the current station and its Git directory for this release only. It cannot override identities already recorded for the allocation. Keep the repository and journal if release refuses.
+
 ## When things go wrong
 
 When the gates or a review fail, the executive chef tries up to two corrections, each a different approach. If both fail, a read-only cook reproduces the failure and looks for what both missed. With new evidence it tries one new approach, with a check that tells it apart; otherwise the slice stays blocked and it tells you.

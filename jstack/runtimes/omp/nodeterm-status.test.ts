@@ -29,7 +29,7 @@ const every: Event[] = [
 	{ kind: "approval-end" },
 	{ kind: "plan" },
 	{ kind: "plan-end" },
-	{ kind: "turn-end", told: [{ order: "NT1", outcome: "done", note: "landed" }] },
+	{ kind: "turn-end", told: [{ order: "NT1", outcome: "done", note: "landed" }], end: { reason: "done", text: "" } },
 	{ kind: "shutdown" },
 ];
 
@@ -67,9 +67,7 @@ test("a subagent shutdown does not report the cook's outcome", () => {
 	assert.equal(policy("cook", false, "s", { kind: "shutdown", slice: "KT4", pass: ownPass }), null);
 });
 
-test("a cook's turn end clears status without reporting an outcome", () => {
-	assert.deepEqual(policy("cook", true, "s", { kind: "turn-end", told: [] }), clear);
-});
+const replied = { reason: "done", text: "" } as const;
 
 test("a chef shutdown clears status without reporting an outcome", () => {
 	assert.deepEqual(policy("chef", true, "s", { kind: "shutdown" }), clear);
@@ -83,7 +81,7 @@ test("PUSH-2 an ask, an approval and tell_chef each push with their message", ()
 	assert.equal(pushes(approval), true);
 	assert.equal(approval?.payload.message, "Approve bash?");
 
-	const done = policy("chef", true, "s", { kind: "turn-end", told: [{ order: "NT1", outcome: "done", note: "pushes\nsorted" }] });
+	const done = policy("chef", true, "s", { kind: "turn-end", told: [{ order: "NT1", outcome: "done", note: "pushes\nsorted" }], end: replied });
 	assert.deepEqual(done?.payload, { hook_event_name: "Stop", session_id: "s", last_assistant_message: "NT1 done: pushes sorted" });
 	// One blocked order makes the whole turn a needs-you, blocked first.
 	const both = policy("chef", true, "s", {
@@ -92,6 +90,7 @@ test("PUSH-2 an ask, an approval and tell_chef each push with their message", ()
 			{ order: "A", outcome: "done", note: "landed" },
 			{ order: "B", outcome: "blocked", note: "needs your key" },
 		],
+		end: replied,
 	});
 	assert.equal(both?.payload.notification_type, "elicitation_dialog");
 	assert.equal(both?.payload.message, "B blocked: needs your key; A done: landed");
@@ -319,15 +318,59 @@ test("revoking a cook's approval while attached sends no shutdown status or outc
 		assert.deepEqual(reports, []);
 	}));
 
-test("PUSH-1 a cook run sends no push", () =>
+// A reply as omp's agent_end carries it: its thinking is not what the chef reads.
+const reply = (stopReason: string, text = "", errorMessage?: string) =>
+	({ role: "assistant", stopReason, errorMessage, content: [{ type: "thinking", thinking: "…" }, { type: "text", text }] });
+
+test("PUSH-1 a cook's turn end goes idle with its reply, its error or that it stopped", () =>
 	inKitchen({ COOK_SLICE: "KT4" }, async (posts) => {
 		const omp = fakeOmp();
 		approvedBridge(omp.pi);
-		for (const ctx of [subCtx, mainCtx]) for (const [event, e] of run) await omp.fire(event, ctx, e);
-		// It posted (the canvas shows the cook working), and nodeterm pushes none of it. Nor can it tell_chef.
-		assert.ok(posts.length > 0, "the bridge posted nothing");
-		assert.deepEqual(posts.filter(pushes), []);
+		const end = async (ctx: object, messages: object[]) => {
+			const from = posts.length;
+			await omp.fire("agent_end", ctx, { messages });
+			return posts.slice(from);
+		};
+		const idle = (line: string) => [{ agent: "copilot", payload: { hook_event_name: "Stop", last_assistant_message: line } }];
+		assert.deepEqual(await end(mainCtx, [{ role: "user" }, reply("stop", "Fixed.")]), idle("Fixed."));
+		// Only the last reply counts: a retry that recovered is a finished turn.
+		assert.deepEqual(await end(mainCtx, [reply("error", "", "429"), reply("stop", "Recovered.")]), idle("Recovered."));
+		assert.deepEqual(await end(mainCtx, [reply("toolUse"), reply("error", "", "429 usage limit")]), idle("Turn failed: 429 usage limit"));
+		assert.deepEqual(await end(mainCtx, [reply("aborted")]), idle("Turn stopped"));
+		assert.deepEqual(await end(mainCtx, [{ role: "user" }]), idle("Turn stopped"));
+		// A subagent's run is not the node's.
+		assert.deepEqual(await end(subCtx, [reply("error", "", "429")]), []);
 		assert.deepEqual(omp.tools, []);
+	}));
+
+test("PUSH-1 a cook's question and approval show as needs you", () =>
+	inKitchen({ COOK_SLICE: "KT4" }, async (posts) => {
+		const omp = fakeOmp();
+		approvedBridge(omp.pi);
+		await omp.fire("tool_execution_start", subCtx, { toolName: "ask", args: { html: "<form><p>Which table?</p></form>" } });
+		await omp.fire("tool_approval_requested", mainCtx, { toolName: "bash" });
+		assert.deepEqual(posts.filter(pushes).map((p) => [p.payload.notification_type, p.payload.message]), [
+			["elicitation_dialog", "Which table?"],
+			["permission_prompt", "Approve bash?"],
+		]);
+	}));
+
+test("every post says it carries the node's own token, which nodeterm needs before it lets anyone message the node", () =>
+	inKitchen({ COOK_SLICE: "KT4" }, async () => {
+		const fake = globalThis.fetch;
+		const seen: (string | null)[] = [];
+		globalThis.fetch = (async (_url: string, init: RequestInit) => {
+			seen.push(new Headers(init.headers).get("x-nodeterm-hook-client"));
+			return new Response();
+		}) as typeof fetch;
+		try {
+			const omp = fakeOmp();
+			approvedBridge(omp.pi);
+			await omp.fire("session_start");
+		} finally {
+			globalThis.fetch = fake;
+		}
+		assert.deepEqual(seen, ["3"]);
 	}));
 
 test("a cook outside Nodeterm sends no status", () =>

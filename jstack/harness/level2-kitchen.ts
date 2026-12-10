@@ -19,7 +19,7 @@ const gitEnv = { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLO
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 // The Nodeterm canvas every test kitchen's panes open on. One frame per run, titled for the script, holds every pane
-// the run opens, and the run's end closes them and the frame in one call.
+// the run opens, and the run's end closes them and the frame.
 let run = "";
 
 /** The run's folder, holding its canvas identity, frame and pane ids. Made once; without the canvas, the run stops. */
@@ -32,13 +32,20 @@ export function canvasRun(): string {
   run = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "test-kitchen-")));
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("NODETERM_") || k === "HOME" || k === "PATH"));
   fs.writeFileSync(path.join(run, "canvas.json"), JSON.stringify({ env, title: `Test kitchen: ${path.basename(process.argv[1] ?? "")}` }));
-  process.on("exit", () => closeRun(run));
+  process.on("exit", () => {
+    try {
+      closeRun(run);
+    } catch (e) {
+      console.error(`Could not close the run's panes: ${(e as Error).message}`);
+      process.exitCode = 1;
+    }
+  });
   return run;
 }
 
 /** Nodeterm's own nodeterm.sh, as the run's node, from the run's real home: the pane opener runs under a stage's
  *  home, whose nodeterm.sh is the pass-through, without the canvas's environment. */
-function canvas(at: string, ...args: string[]): string {
+export function canvas(at: string, ...args: string[]): string {
   const { env } = readJSON(path.join(at, "canvas.json"));
   const nodeterm = path.join(env.HOME, "Library/Application Support/node-terminal/canvas-control/nodeterm.sh");
   const r = spawnSync("/bin/sh", [nodeterm, ...args], { env, encoding: "utf8", timeout: 180_000 });
@@ -46,16 +53,26 @@ function canvas(at: string, ...args: string[]): string {
   return r.stdout + r.stderr;
 }
 
-/** Closes the run's panes still on the canvas, and its frame, in one call. A failure is reported, not the run's result. */
-function closeRun(at: string) {
+/** Closes the run's panes and its frame. Nodeterm's close names at most 50 ids, is all or nothing, and refuses an id
+ *  already gone, such as a pane that closed itself: so each batch drops the ids it names and closes the rest again. */
+export function closeRun(at: string): void {
   const frame = path.join(at, "frame"), nodes = path.join(at, "nodes");
-  const ids = [...(fs.existsSync(nodes) ? fs.readFileSync(nodes, "utf8").split("\n") : []), fs.existsSync(frame) ? fs.readFileSync(frame, "utf8") : ""].filter(Boolean);
-  try {
-    const live = ids.length ? canvas(at, "list") : "";
-    const open = ids.filter((id) => live.includes(id));
-    if (open.length) canvas(at, "close", "--node", open.join(","));
-  } catch (e) {
-    console.error(`The run's panes stay open: ${(e as Error).message}`);
+  const ids = [...(fs.existsSync(nodes) ? fs.readFileSync(nodes, "utf8").trim().split("\n") : []), fs.existsSync(frame) ? fs.readFileSync(frame, "utf8") : ""].filter(Boolean);
+  for (let i = 0; i < ids.length; i += 50) {
+    let open = ids.slice(i, i + 50);
+    while (open.length) {
+      try {
+        canvas(at, "close", "--node", open.join(","));
+        break;
+      } catch (e) {
+        const missing = /close: no node on this canvas with id (.+) — nothing was closed/.exec((e as Error).message);
+        if (!missing) throw e;
+        const gone = new Set(missing[1].split(", "));
+        const remaining = open.filter((id) => !gone.has(id));
+        if (remaining.length === open.length) throw e;
+        open = remaining;
+      }
+    }
   }
 }
 
@@ -85,24 +102,38 @@ export function openPane(at: string, panes: string, home: string, args: string[]
   };
   const frameFile = path.join(at, "frame"), lock = path.join(at, "frame.lock");
   const frame = () => (fs.existsSync(frameFile) ? fs.readFileSync(frameFile, "utf8") : "");
-  if (frame()) return open("--group", frame());
-  // The run's first pane makes its frame; a pane opened meanwhile waits for it.
+  // The frame can be removed under the run, by the canvas tidy or the chef: then the next pane makes it again.
+  const inFrame = (group: string) => {
+    try {
+      return open("--group", group);
+    } catch (e) {
+      if (!(e as Error).message.includes("open-terminal: --group must name an existing group frame")) throw e;
+      return "";
+    }
+  };
+  const known = frame();
+  const node = known && inFrame(known);
+  if (node) return node;
+  // Making the frame takes the lock; a pane opened meanwhile waits for it.
   for (;;) {
     try {
       fs.mkdirSync(lock);
       break;
-    } catch {
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     }
   }
   try {
-    if (frame()) return open("--group", frame());
-    const node = open();
-    const reply = canvas(at, "group", "--nodes", node, "--label", readJSON(path.join(at, "canvas.json")).title);
+    const current = frame();
+    const joined = current !== known && current && inFrame(current);
+    if (joined) return joined;
+    const first = open();
+    const reply = canvas(at, "group", "--nodes", first, "--label", readJSON(path.join(at, "canvas.json")).title);
     const group = /into (group-\S+)/.exec(reply)?.[1];
     if (!group) throw new Error(`nodeterm.sh group made no frame: ${reply}`);
     fs.writeFileSync(frameFile, group);
-    return node;
+    return first;
   } finally {
     fs.rmdirSync(lock);
   }
@@ -133,7 +164,7 @@ export type LaunchRecord = {
   state: string; resume_of: string; role?: string; repair?: string;
   review?: { candidate: string; base: string; lineage: string[]; public_key: string; retired?: string };
   history: { state: string; at: string }[];
-  identity: { launcher_pid: number; pgid: number } | null;
+  identity: { boot: string; launcher_pid: number; launcher_start: string; pgid: number; watcher_start: string } | null;
   baseline: { outcome: string; at: string; run: string } | null;
 };
 /** The launch records under records/launches, leaving out a write still in progress. */
@@ -141,6 +172,62 @@ export const launchRecords = (records: string): LaunchRecord[] => {
   const dir = path.join(records, "launches");
   return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => readJSON(path.join(dir, f))) : [];
 };
+
+export async function stopCooks(k: Kitchen): Promise<void> {
+  const patience = path.join(k.home, "fixture-patience");
+  const deadline = Date.now() + (fs.existsSync(patience) ? 1000 * Number(fs.readFileSync(patience, "utf8").trim().slice(0, -1)) : 120_000);
+  const active = () => launchRecords(k.records).filter((l) => l.state !== "stopped" && l.state !== "undone");
+  let launches = active();
+  while (launches.some((l) => !l.identity) && Date.now() < deadline) {
+    await sleep(100);
+    launches = active();
+  }
+  if (!launches.length) return;
+  const targets: NonNullable<LaunchRecord["identity"]>[] = [];
+  for (const { allocation, identity: id } of launches) {
+    if (!id) continue;
+    const command = `${k.launcher} __launch-cook ${k.code} ${allocation}`;
+    if (matchesProcess(id.launcher_pid, id.launcher_start, command) && signalCook(id.launcher_pid, "SIGKILL")) {
+      // The launcher's latch closes on exit. Its watcher owns the group and stops it.
+      targets.push(id);
+    }
+  }
+  const stoppedBy = Date.now() + 5_000;
+  while (targets.some(({ launcher_pid, pgid }) => signalCook(launcher_pid, 0) || signalCook(-pgid, 0))) {
+    if (Date.now() >= stoppedBy) throw new Error(`Cook processes did not stop in ${k.S}: ${targets.map((id) => id.launcher_pid).join(", ")}`);
+    await sleep(100);
+  }
+  const missing = launches.filter((l) => !l.identity).map((l) => l.allocation);
+  if (missing.length) throw new Error(`No launch identity within the launch patience in ${k.S}: ${missing.join(", ")}`);
+}
+
+const validPID = (pid: number) => Number.isSafeInteger(pid) && pid > 1;
+
+function processDetails(pid: number, ...columns: string[]): string {
+  if (!validPID(pid)) return "";
+  return spawnSync("/bin/ps", ["-ww", ...columns.flatMap((column) => ["-o", `${column}=`]), "-p", String(pid)], {
+    env: { LC_ALL: "C", TZ: "UTC" }, encoding: "utf8",
+  }).stdout.trim();
+}
+
+function matchesProcess(pid: number, start: string, command: string): boolean {
+  if (!start) return false;
+  const details = processDetails(pid, "lstart", "command");
+  return details.startsWith(start) && details.slice(start.length).trimStart() === command;
+}
+
+function signalCook(pid: number, signal: 0 | NodeJS.Signals): boolean {
+  if (!validPID(signal === 0 ? Math.abs(pid) : pid)) return false;
+  try {
+    process.kill(pid, signal);
+    return true;
+  } catch (e) {
+    // A group whose members are killed but not yet reaped answers a probe with EPERM.
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ESRCH" || (signal === 0 && code === "EPERM")) return false;
+    throw e;
+  }
+}
 
 /** Builds the broker and the reader bundle once, for every kitchen a run stages. */
 export function buildBroker(dir: string): string {
@@ -361,14 +448,8 @@ export async function startChiperus(at: string, panes: string, home: string, cod
     if (Date.now() > end) throw new Error(`Chiperus's pane ${id} did not start within 120 seconds`);
   }
   const pid = Number(fs.readFileSync(pidFile, "utf8"));
-  const alive = () => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  const start = processDetails(pid, "lstart");
+  const alive = () => signalCook(pid, 0);
   const log = path.join(panes, `${id}.log`);
   return {
     pid,
@@ -376,7 +457,8 @@ export async function startChiperus(at: string, panes: string, home: string, cod
     exited: () => !alive(),
     /** Sends the signal to Chiperus and waits for her to be gone. */
     stop: async (signal: NodeJS.Signals) => {
-      if (alive()) process.kill(pid, signal);
+      if (!matchesProcess(pid, start, `${debugChipolata} --executive-chef`)) return;
+      signalCook(pid, signal);
       while (alive()) await sleep(100);
     },
   };

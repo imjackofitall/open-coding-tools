@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
-import { statusFont } from "./status-font.ts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const W = 30; // a pose's pixel map; the keyline adds one pixel round it, so 32 columns by 9 lines
@@ -250,21 +249,18 @@ function walking(phase: number) {
   return [...upper, ...legs.map(row => row.join(""))];
 }
 
-const badgeWidth = 12;
 const startled = POSES["ears-flat"]!;
 const blink = POSES.sniffing!.map(row => row.replace("kkwkk", "qqqqk"));
 const poses = [POSES.sitting!, ...Array.from({ length: 8 }, (_, phase) => walking(phase / 2)), POSES.asleep!, startled, blink];
-const inward = poses.map(pose => keyline(pose).map(row => [...row].reverse().join("")));
-// Append raster-only frames, keeping the atlas unchanged. In the top six rows
-// of this pose, the quiet pixels are the two Zs; the dog and basket stay still.
+// In the top six rows, the quiet pixels are the Zs. Keep the dog and basket still.
 const snore = [0, 1, 2].map(mask => POSES.asleep!.map((row, y) => y > 5 ? row
   : row.replace(/q/g, (ink, x: number) => (mask & (x < 25 ? 1 : 2)) ? ink : ".")));
 
-// Ghostty rasterises this font's colour outlines as monochrome. Use the same pixels as a sprite.
 const scale = 8, rasterWidth = (W + 2) * scale, rasterHeight = (H + 2) * scale;
 const rgba = new Map(Object.entries(COLOURS).map(([ink, hex]) => [ink, parseInt(hex.slice(1) + "ff", 16)]));
 const raster = Buffer.alloc(rasterWidth * rasterHeight * 4);
-const packets = [...inward, ...snore.map(pose => keyline(pose).map(row => [...row].reverse().join("")))].map(pose => {
+const packets = [...poses, ...snore].map(frame => {
+  const pose = keyline(frame).map(row => [...row].reverse().join(""));
   for (let y = 0; y < rasterHeight; y++)
     for (let x = 0; x < rasterWidth; x++)
       raster.writeUInt32BE(rgba.get(pose[Math.floor(y / scale)]![Math.floor(x / scale)]!) ?? 0, 4 * (y * rasterWidth + x));
@@ -273,8 +269,3 @@ const packets = [...inward, ...snore.map(pose => keyline(pose).map(row => [...ro
   return packet;
 });
 fs.writeFileSync(`${HERE}term/status-pixels.kitty`, `${packets.join("\n")}\n`);
-if (process.argv[2]) {
-  const { font, rows } = statusFont(await import(process.argv[2]), inward, COLOURS, badgeWidth);
-  fs.writeFileSync(`${HERE}term/ChipolataPixels.otf`, font);
-  fs.writeFileSync(`${HERE}term/status-pixels.ans`, rows);
-}

@@ -2,12 +2,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TMP = path.join(HERE, "../../.scratch/test/invariants");
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "jstack-invariants-"));
+after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 type Row = { id: string; status: string; tests: { name: string }[]; proved: { file: string; law: string; result: string }[] };
 type Envelope = { verb: string; exit: number; ok: boolean; data: { requirements: Row[]; counts: Record<string, number> } | null; errors: { code: string; message: string; fix: string }[]; sources: unknown[] };
