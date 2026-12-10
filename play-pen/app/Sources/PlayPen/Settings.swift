@@ -5,9 +5,9 @@ import PlayPenCore
 /// Chipolata's own settings file, which Chipolata reads as each cook starts. Saving changes only that key.
 @MainActor
 final class SettingsWindow: NSObject {
-    static let footnote = "A cook stops when its usage, priced at OpenAI API rates, reaches this amount. With a ChatGPT sign-in it's an estimate, not a charge."
+    static let footnote = "Applies to new cooks. The amount is an API usage estimate, not a ChatGPT charge."
 
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 128), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 154), styleMask: [.titled, .closable], backing: .buffered, defer: false)
     let settings = ChipolataSettings(home: FileManager.default.homeDirectoryForCurrentUser)
     let field = NSTextField()
     let note = NSTextField(wrappingLabelWithString: SettingsWindow.footnote)
@@ -50,9 +50,9 @@ final class SettingsWindow: NSObject {
         field.bezelStyle = .roundedBezel
         field.frame = NSRect(x: 440 - 14 - 80, y: 11, width: 80, height: 22)
         field.placeholderString = "25"
+        field.setAccessibilityLabel(label.stringValue)
         field.target = self
         field.action = #selector(save)
-        field.cell?.sendsActionOnEndEditing = true
 
         let unit = NSTextField(labelWithString: "US$")
         unit.font = .systemFont(ofSize: 13)
@@ -63,36 +63,39 @@ final class SettingsWindow: NSObject {
 
         note.font = .systemFont(ofSize: 11)
         note.frame = NSRect(x: 34, y: 68, width: 412, height: 30)
-        [group, note].forEach(content.addSubview)
+        let save = NSButton(title: "Save", target: self, action: #selector(save))
+        save.bezelStyle = .push
+        save.keyEquivalent = "\r"
+        save.frame = NSRect(x: 380, y: 108, width: 80, height: 30)
+        [group, note, save].forEach(content.addSubview)
     }
 
     func show() {
         do {
             field.stringValue = number.string(from: try settings.stop() as NSNumber) ?? ""
-            say(nil)
+            say(Self.footnote)
         } catch {
             field.stringValue = ""
-            say("\(error)")
+            say("\(error)", color: .systemRed)
         }
         window.center()
         window.makeKeyAndOrderFront(nil)
     }
 
     @objc private func save() {
-        let usd = number.number(from: field.stringValue.trimmingCharacters(in: .whitespaces))?.doubleValue ?? .nan
-        if usd == (try? settings.stop()) { return say(nil) }
+        let input = field.currentEditor()?.string ?? field.stringValue
+        let usd = Double(input.trimmingCharacters(in: .whitespaces)) ?? .nan
         do {
             try settings.setStop(usd)
-            field.stringValue = number.string(from: usd as NSNumber) ?? field.stringValue
-            say(nil)
+            window.makeFirstResponder(nil)
+            window.close()
         } catch {
-            say("\(error)")
+            say("\(error)", color: .systemRed)
         }
     }
 
-    /// The footnote, or what went wrong in its place, in red.
-    private func say(_ problem: String?) {
-        note.stringValue = problem ?? Self.footnote
-        note.textColor = problem == nil ? .secondaryLabelColor : .systemRed
+    private func say(_ text: String, color: NSColor = .secondaryLabelColor) {
+        note.stringValue = text
+        note.textColor = color
     }
 }

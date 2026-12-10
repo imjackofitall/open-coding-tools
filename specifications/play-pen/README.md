@@ -110,7 +110,7 @@ items:
   - { id: R-PPUI-15, when: "a card face is drawn on the Kanban or the List", then: "under the title comes what the card is for, the first prose paragraph of its description, never a line that only proposes a priority, in at most two lines, or one in Compact, before its menu, blockers and checks", status: built, test: "R-PPUI-15 a face skips a line that only proposes a priority" }
   - { id: R-PPUI-16, when: "you open a card on the Board", then: "it is laid out as Jira's and Linear's issue views are: the title with its ID, state and priority badge; then the description, shown, not folded; context fields to the right, or below in a narrow pane: state, priority, who has it, blockers and Done when are always visible, any field with no value is hidden, and the rest sit under one 'Show more'; checks' evidence and commands, and history, are a second level opened in place by a clearly named control; never more than two levels", status: built, test: "R-PPUI-16 an opened card at Play Pen's pane size shows its description, checks and context fields, with evidence and history one named click away" }
   - { id: R-PPUI-17, when: "Chiperus writes or rewords a card", then: "its title states the task in plain words, short enough to scan on the board, and its description opens with one or two plain sentences of what the card changes and why, before any detail; jstack's card rules refuse a title or opening that is a label, a level or code name alone, a priority proposal or a link", status: planned }
-  - { id: R-PPUI-18, when: "you click Settings in the title bar", then: "a small Settings window shows the cook spending stop in US dollars, US$25 unless set, as API-equivalent usage and not a charge with a ChatGPT sign-in; a changed positive amount is written to Chipolata's settings file, keeping every other key in it, and anything else is refused in the window", status: built, test: theStopRoundTripsAndKeepsTheFilesOtherKeys }
+  - { id: R-PPUI-18, when: "you click Settings in the title bar", then: "the window shows the cook spending stop in US dollars, US$25 unless set. Save writes a positive amount for new cooks, keeps every other key in Chipolata's settings and closes the window. An invalid amount leaves the saved amount alone and shows an error", status: built, test: theStopRoundTripsAndKeepsTheFilesOtherKeys }
 ```
 
 
@@ -118,7 +118,7 @@ Sources for the card layout: Jira splits a work item into description fields and
 
 ## ==Settings==
 
-The Settings button in the title bar opens a small window with one field: the cook spending stop. A Chipolata cook stops once its reported usage, priced at Standard API rates, reaches that amount. It is an estimate, not a charge or a hard cap. Play Pen keeps it as `cookSpendStopUsd` in Chipolata's own settings file, `~/Library/Application Support/Chipolata/settings.json`, and Chipolata reads it as each cook starts ([contract](../chipolata/api-contract.md)).
+The Settings button in the title bar opens the cook spending stop. Enter an amount in US dollars and click **Save**. It applies to new cooks. A Chipolata cook stops once its reported usage, priced at Standard API rates, reaches that amount. It is an estimate, not a charge or a hard cap. Chipolata reads the stop as each cook starts ([contract](../chipolata/api-contract.md)).
 
 ## What it ==does not== do
 
