@@ -159,8 +159,9 @@ private_dir "$stage" && private_dir "$candidate" && private_dir "$stage_home" ||
   fail 'the staging directories are not private'
 chipolata=$(native_tool "$chipolata" Chipolata)
 codex=$(native_tool "$codex" Codex)
-mkdir "$candidate/bin" "$candidate/libexec"
-private_dir "$candidate/bin" && private_dir "$candidate/libexec" || fail 'the staged executable directories are not private'
+mkdir "$candidate/bin" "$candidate/libexec" "$candidate/share"
+private_dir "$candidate/bin" && private_dir "$candidate/libexec" && private_dir "$candidate/share" ||
+  fail 'the staged installation directories are not private'
 install -m 700 "$chipolata" "$candidate/bin/chipolata"
 install -m 700 "$codex" "$candidate/libexec/codex"
 if "$upgrade" && [ -z "$bun" ] && { [ -e "$prefix/libexec/bun" ] || [ -L "$prefix/libexec/bun" ]; }; then
@@ -181,6 +182,7 @@ if "$upgrade"; then
   # The owner provisions these offline inputs independently of the app.
   node="$prefix/libexec/node"
   vendor="$prefix/libexec/cargo-vendor"
+  cache="$prefix/libexec/bun-cache"
   if [ -e "$node" ] || [ -L "$node" ]; then
     [ ! -L "$node" ] || fail 'the provisioned Node executable must not be a symlink'
     node=$(native_tool "$node" Node)
@@ -190,33 +192,32 @@ if "$upgrade"; then
     [ ! -L "$vendor" ] && [ -d "$vendor" ] || fail 'the provisioned Cargo vendor must be a real directory'
     cp -cRPp "$vendor" "$candidate/libexec/cargo-vendor"
   fi
+  # The checks install packages offline from this cache, so an upgrade that drops it fails every card check.
+  if [ -e "$cache" ] || [ -L "$cache" ]; then
+    [ ! -L "$cache" ] && [ -d "$cache" ] || fail 'the provisioned Bun cache must be a real directory'
+    cp -cRPp "$cache" "$candidate/libexec/bun-cache"
+  fi
 fi
 
-source_jstack=$(CDPATH= cd -- "$source_root/jstack" && pwd -P) || fail 'the source jstack assets are missing'
-trusted_dirs "$source_jstack"
-for dir in mascot mascot/term; do
-  trusted_dir "$source_jstack/$dir" || fail "untrusted asset directory: $dir"
-done
 if [ -n "$bun" ]; then
+  source_jstack=$(CDPATH= cd -- "$source_root/jstack" && pwd -P) || fail 'the source jstack assets are missing'
+  trusted_dirs "$source_jstack"
   for dir in cli dashboard dashboard/core dashboard/core/cards git-hooks hooks executive-chef; do
     trusted_dir "$source_jstack/$dir" || fail "untrusted asset directory: $dir"
   done
+  for asset in \
+    jstack/cli/{commit.ts,quote.ts,station-lock.ts} \
+    jstack/dashboard/core/{config.ts,cards/proof.ts} \
+    jstack/git-hooks/{_chain,_gate,commit-msg,post-commit,pre-commit,pre-push,prepare-commit-msg} \
+    jstack/hooks/_native \
+    jstack/executive-chef/kitchen.ts; do
+    dest=$candidate/share/$asset
+    mkdir -p "$(dirname -- "$dest")"
+    source=$source_jstack/${asset#jstack/}
+    trusted_file "$source" || fail "missing or untrusted source asset: $asset"
+    install -m 600 "$source" "$dest"
+  done
 fi
-
-for asset in \
-  jstack/mascot/term/ChipolataPixels.otf \
-  jstack/cli/{commit.ts,quote.ts,station-lock.ts} \
-  jstack/dashboard/core/{config.ts,cards/proof.ts} \
-  jstack/git-hooks/{_chain,_gate,commit-msg,post-commit,pre-commit,pre-push,prepare-commit-msg} \
-  jstack/hooks/_native \
-  jstack/executive-chef/kitchen.ts; do
-  if [ "$asset" != jstack/mascot/term/ChipolataPixels.otf ] && [ -z "$bun" ]; then continue; fi
-  dest=$candidate/share/$asset
-  mkdir -p "$(dirname -- "$dest")"
-  source=$source_jstack/${asset#jstack/}
-  trusted_file "$source" || fail "missing or untrusted source asset: $asset"
-  install -m 600 "$source" "$dest"
-done
 
 for tool in chipolata codex codex-code-mode-host ${bun:+bun}; do
   case "$tool" in chipolata) path=$candidate/bin/$tool ;; *) path=$candidate/libexec/$tool ;; esac

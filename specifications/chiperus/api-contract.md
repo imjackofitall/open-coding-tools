@@ -135,7 +135,7 @@ items:
 | 2 | `line_check {}` | done: `{stations}`. Each is `{slice, card, holder, state, candidate, commits_ahead, uncommitted, last_commit_age, heartbeat_age, output_age, running, context, todos, spend}`, where `state` is `live`, `sealed`, `released`, `dirty` or `unresolved`, as in the [architecture](architecture.md#checking-the-line). |
 | 2 | `card_edit {operation, card, version, action, value}`, below | done: `{commit}`, the `card:` commit |
 | 3 | `run_gates {operation, candidate}` | accepted, then one `gates` event with the check receipt |
-| 3 | `request_review {operation, candidate, card}` | accepted: `{allocation}`. Then `launch` events and one `verdict` event. |
+| 3 | `request_review {operation, candidate, card}` | accepted: `{allocation, station}`. Then `launch` events and, if the reviewer recorded a decision, one `verdict` event. |
 | 3 | `get_review {candidate}` | done: the pinned diff, findings, receipts and verdict |
 | 3 | `land {operation, candidate}` | done: `{landed, main_check}`, the landed commit and the check on main's operation ID. Refused when main has moved, the check on main is pending, a hold is on, or the kitchen is off. |
 | 3 | `request_repair {operation, failure}`, where `failure` is a failure record's ID from an event | accepted. Then `launch` events and `repair` events. |
@@ -149,6 +149,8 @@ items:
 `open_cook` takes the brief as text. For a routine launch, Chiperus's host builds it from the card's and slice's pinned words, as [what wakes it](architecture.md#what-wakes-it) sets out. It takes `check` as an ID from the kitchen's check list, set out below. jstack writes the brief into the station. It builds the cook's check from that entry at the commit the grant names, and admits the cook's allocation. The card moves to Doing only when the cook confirms its start. Chiperus never writes a check or a file in a station. Each cook's model comes from `kitchen.config`.
 
 `resume_cook` with `merge-main` opens a fresh cook in the station of a slice whose landing was refused because main moved. The cook merges main into the slice branch, resolves any conflicts and hands in again. jstack marks the old candidate superseded once the new one is sealed. A superseded candidate can never land.
+
+On startup at level 3, Chiperus's host adds `recover_reviews: true` to `line_check`. The result also contains `review_relaunches`, a list of `{allocation, candidate, card}`. For each entry the host uses `request_review {operation, candidate, card, replaces}`, where `replaces` is that allocation and `operation` is new. This is [startup recovery](architecture.md#starting-and-restarting), not a model decision.
 
 No tool edits code, writes inside a station, records a verdict, pushes, tags or releases.
 

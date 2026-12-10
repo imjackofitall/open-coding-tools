@@ -3,8 +3,9 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 pub(super) const PAPER: &str = "28;36;48";
+pub(super) const CANVAS: &str = "10;14;20";
 pub(super) const RAISED: &str = "50;62;65";
-pub(super) const SHADOW: &str = "10;14;20";
+pub(super) const SHADOW: &str = CANVAS;
 pub(super) const TEXT: &str = "251;249;241";
 pub(super) const QUIET: &str = "196;207;211";
 pub(super) const EDGE: &str = "90;102;114";
@@ -27,6 +28,10 @@ pub(super) const REMOVE: &str = "254;68;80";
 pub(super) const RESET: &str = "\x1b[0m";
 pub(super) const BASE: &str = "\x1b[0;38;2;196;207;211;48;2;28;36;48m";
 pub(super) const CLEAR: &str = "\x1b[2K";
+
+pub(super) fn canvas_base(out: &mut String) {
+    let _ = write!(out, "\x1b[0;38;2;{QUIET};48;2;{CANVAS}m");
+}
 
 pub(super) fn at(out: &mut String, row: usize, column: usize) {
     let _ = write!(out, "\x1b[{row};{column}H");

@@ -23,7 +23,7 @@ author:
   <figcaption>A new session that may propose changes to README.md.</figcaption>
 </figure>
 
-A new session shows Chip, the guidance it always applies (`dev-guidance`), the sign-in state and the `/help` hint. Nothing is sent to the model until you type.
+A new session shows the guidance it always applies (`dev-guidance`), the sign-in state and the `/help` hint. Ghostty also shows Chip. Nothing is sent to the model until you type.
 
 ## The ==pane== at work
 
@@ -35,11 +35,11 @@ A new session shows Chip, the guidance it always applies (`dev-guidance`), the s
 | Part | What it shows |
 |---|---|
 | **Header** | [Chipolata](README.md), the workspace path, and the sign-in state. **Sign-in saved** means a saved sign-in exists; **signed in**, in mint, means the provider confirmed it for this connection. |
-| **Chat** | Your messages on the right in a blue bubble labelled **You**. On the left: file activity such as **Listed** and **Read**, changes with their line counts (**Proposed** on your own; **Created** or **Edited** for a cook, meaning saved in its [station](../jstack/architecture.md#station-leases)), Chipolata's replies, notices and refusals. Only the chat scrolls. |
+| **Chat** | Set on a darker canvas than the header and status strip, so the chat reads as the pane's well. Your messages on the right in a blue bubble labelled **You**. On the left: file activity such as **Listed** and **Read**, changes with their line counts (**Proposed** on your own; **Created** or **Edited** for a cook, meaning saved in its [station](../jstack/architecture.md#station-leases)), Chipolata's replies, notices and refusals. Only the chat scrolls. |
 | **Tasks** | The task's steps and how many are done, just above the composer. The next step is bold with `›`; done steps have `✓`. `/todo` shows the full list. |
 | **Composer** | Where you type. Finishing a turn never moves it. |
 | **Status strip** | First row: what Chipolata is doing (**Ready**, **Working**, **Needs you**) and its access (**Read-only**, **Proposals**, or **Scoped** for a cook), with tokens and the usage estimate on the right. Second row: context used and the model. While working, a third row says what it is doing and that Ctrl+C cancels. |
-| **Chip** | The mascot, bottom right beyond a divider. She walks while Chipolata works, sits when it is ready, and sleeps after 30 seconds idle. Typing wakes her. |
+| **Chip** | In Ghostty, the mascot sits bottom right beyond a divider. She walks while Chipolata works and sleeps after 30 seconds idle. Typing wakes her. Chiperus runs in her Nodeterm node. A Ghostty window attached to that same session draws Chip; the Nodeterm view leaves her slot empty. |
 
 ## When something is ==refused==
 
@@ -52,7 +52,7 @@ A refusal card says why the action stopped and what to try next. When an edit is
 
 ## A cook's ==pane==
 
-A cook has no composer. Its footer has two rows: what it is doing, and its scope with the usage estimate, such as `Scoped · US$0.27`. Chip stays bottom right through sign-in, work and [hand-in](managed-hand-in.md). A pane kept open after hand-in shows the final screen, and Chip falls asleep after 30 seconds.
+A cook has no composer. Its footer has two rows: what it is doing, and its scope with the usage estimate, such as `Scoped · US$0.27`. A pane kept open after [hand-in](managed-hand-in.md) shows the final screen. In Ghostty, Chip stays bottom right and falls asleep after 30 seconds idle.
 
 ## ==Keys==
 
@@ -87,8 +87,11 @@ A cook has no composer. Its footer has two rows: what it is doing, and its scope
 story: As the chef, I want the pane to stay put and readable while a cook works, so that I can watch it without losing my place.
 items:
   - { id: R-DISP-1, when: "the usage estimate updates", then: "Chip does not flicker", test: repainting_footer_text_leaves_the_ghostty_image_alone }
-  - { id: R-DISP-2, when: "the pane resizes or a turn finishes", then: "Chip keeps her bottom-right slot at full resolution and the composer does not move", status: stated }
-  - { id: R-DISP-3, when: "REDUCE_MOTION=1 is set and Chipolata has been idle for 30 seconds", then: "Chip changes to her still sleep pose and nothing animates after it", test: reduced_motion_still_switches_to_a_static_sleep_pose }
+  - { id: R-DISP-2, when: "the pane resizes or a turn finishes", then: "the bottom-right slot stays reserved, Ghostty draws Chip at full resolution, and the composer does not move", status: stated }
+  - { id: R-DISP-3, when: "REDUCE_MOTION=1 is set and Chipolata has been idle in Ghostty for 30 seconds", then: "Chip changes to her still sleep pose and nothing animates after it", test: reduced_motion_still_switches_to_a_static_sleep_pose }
+  - { id: R-DISP-4, when: "the pane is drawn, in Ghostty or Nodeterm", then: "every chat row, blank or not, is painted on canvas (paper deep), darker than the header, composer and status strip on surface (dark paper)", test: blank_chat_rows_are_darker_than_the_header }
+  - { id: R-DISP-5, when: "Chipolata runs in a Nodeterm pane", then: "the Nodeterm view leaves the bottom-right mascot slot empty and draws no mascot font glyphs; with no Ghostty client attached to that session, Chipolata emits no mascot images", test: nodeterm_frame_reserves_an_empty_mascot_slot }
+  - { id: R-DISP-6, when: "Chiperus runs in her Nodeterm node with Ghostty attached to the same tmux session", then: "a new Ghostty view starts at the node's terminal size, the shared pane fits the smaller view after a resize, and Ghostty draws Chip at full resolution in the pane's bottom-right slot with the same frames and timing as plain Ghostty", test: attached_ghostty_gets_tmux_wrapped_chip_frames }
 ```
 
 The [terminal design reference](../../docs/chipolata/terminal-design.md) defines the colour roles and components.

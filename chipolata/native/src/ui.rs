@@ -3,6 +3,7 @@ mod layout;
 mod review;
 mod sprite;
 mod style;
+mod tmux;
 mod transcript;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -10,6 +11,7 @@ use input::{Composer, Decoder, Key, Mouse, Terminal};
 use serde::{Deserialize, Serialize};
 use std::{
     fmt::Write,
+    ops::Range,
     os::fd::RawFd,
     time::{Duration, Instant},
 };
@@ -236,7 +238,6 @@ pub struct FinalView {
     state: State,
     blocks: Vec<Block>,
     dimensions: (usize, usize),
-    sprite: Option<(usize, usize, usize)>,
 }
 
 struct Review {
@@ -295,7 +296,7 @@ pub struct Screen {
     desired: Vec<String>,
     scene: Option<layout::Layout>,
     cursor: Option<(usize, usize)>,
-    sprite: sprite::Sprite,
+    sprite: Option<sprite::Sprite>,
     deadline: Option<Instant>,
     trail_start: Option<Instant>,
     trail_index: usize,
@@ -310,11 +311,13 @@ fn nodeterm_host() -> bool {
 }
 
 pub fn ghostty_host() -> crate::Result<bool> {
-    let ghostty = std::env::var("TERM_PROGRAM").is_ok_and(|p| p.eq_ignore_ascii_case("ghostty"))
-        || std::env::var("TERM").as_deref() == Ok("xterm-ghostty");
+    let tmux = std::env::var_os("TMUX").is_some_and(|value| !value.is_empty());
+    let ghostty = !tmux
+        && (std::env::var("TERM_PROGRAM").is_ok_and(|p| p.eq_ignore_ascii_case("ghostty"))
+            || std::env::var("TERM").as_deref() == Ok("xterm-ghostty"));
     if std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty())
         || std::env::var("TERM").as_deref() == Ok("dumb")
-        || !(ghostty || nodeterm_host())
+        || !(ghostty || tmux || nodeterm_host())
     {
         return Err("Chipolata needs an interactive colour terminal. Open Chipolata in Ghostty or Nodeterm.".into());
     }
@@ -338,27 +341,13 @@ impl Screen {
         let tty = Terminal::open(managed)?;
         let dimensions = tty.size()?;
         let now = Instant::now();
-        let mut sprite = sprite::Sprite::new(ghostty, now);
-        let (state, transcript, scene, preserve) = if let Some(view) = idle {
-            let preserve = !ghostty && view.dimensions == dimensions;
-            let scene = if preserve {
-                view.sprite.map(|(row, column, pose)| {
-                    sprite.inherit(row, column, pose);
-                    layout::Layout {
-                        top: 4,
-                        bottom: 0,
-                        sprite: (row, column),
-                        cursor: None,
-                    }
-                })
-            } else {
-                None
-            };
+        let tmux = tmux::Tmux::detect();
+        let sprite = (ghostty || tmux.is_some()).then(|| sprite::Sprite::new(now, tmux));
+        let (state, transcript, preserve) = if let Some(view) = idle {
             (
                 view.state,
                 Transcript::restore(view.blocks),
-                scene,
-                preserve,
+                !ghostty && view.dimensions == dimensions,
             )
         } else {
             (
@@ -372,11 +361,9 @@ impl Screen {
                     ..State::default()
                 },
                 Transcript::default(),
-                None,
                 false,
             )
         };
-        let deadline = scene.as_ref().and_then(|_| sprite.deadline(now));
         Ok(Self {
             tty,
             decoder: Decoder::default(),
@@ -404,10 +391,10 @@ impl Screen {
             view: Vec::new(),
             rows: Vec::new(),
             desired: Vec::new(),
-            scene,
+            scene: None,
             cursor: None,
             sprite,
-            deadline,
+            deadline: None,
             trail_start: None,
             trail_index: 0,
             trail_tick: 0,
@@ -458,6 +445,9 @@ impl Screen {
         self.history_end = None;
         self.dirty = true;
         self.reset = true;
+        if let Some(sprite) = &mut self.sprite {
+            sprite.resize();
+        }
         Ok(())
     }
 
@@ -746,12 +736,15 @@ impl Screen {
         let paint_start = self.frame.len();
         let changed = self.state != self.last_state;
         let activity_changed = self.state.activity != self.last_state.activity;
-        self.sprite.activity(
-            now,
-            self.state.activity,
-            self.wake || activity_changed,
-            self.refusal,
-        );
+        if let Some(sprite) = &mut self.sprite {
+            self.dirty |= sprite.refresh(&mut self.frame, now);
+            sprite.activity(
+                now,
+                self.state.activity,
+                self.wake || activity_changed,
+                self.refusal,
+            );
+        }
         self.wake = false;
         self.refusal = false;
         if activity_changed {
@@ -787,10 +780,13 @@ impl Screen {
             self.dirty = true;
         }
         let reset = self.reset;
-        if self.dirty || changed {
+        let repaint = self.dirty || changed;
+        if repaint {
             let (columns, height) = self.dimensions;
             if reset {
-                self.sprite.forget(&mut self.frame);
+                if let Some(sprite) = &mut self.sprite {
+                    sprite.forget(&mut self.frame);
+                }
                 self.frame.push_str("\x1b[r");
                 self.frame.push_str(BASE);
                 self.frame.push_str("\x1b[2J");
@@ -800,9 +796,9 @@ impl Screen {
             for row in &mut self.desired {
                 row.clear();
             }
+            let before = self.scene.take();
             let mut force = None;
             if self.small() {
-                self.scene = None;
                 self.view.clear();
                 if columns > 0 && height > 0 {
                     self.desired[0].push_str(clip("Resize to at least 33 × 9", columns));
@@ -837,8 +833,7 @@ impl Screen {
                     self.composer.cursor,
                     progress.or((!default.is_empty()).then_some(default.as_str())),
                 );
-                if self
-                    .scene
+                if before
                     .as_ref()
                     .is_some_and(|before| (before.top, before.bottom) != (scene.top, scene.bottom))
                 {
@@ -852,7 +847,7 @@ impl Screen {
                 } else if self.transcript.is_empty() {
                     self.view.clear();
                     if self.config.card.is_none() {
-                        layout::welcome(body, columns, self.config.saved_sign_in);
+                        layout::welcome(body, columns, self.config.saved_sign_in, self.ghostty);
                     }
                 } else {
                     let count = self.transcript.layout(columns).len();
@@ -924,53 +919,32 @@ impl Screen {
                 }
                 self.scene = Some(scene);
             }
-            self.rows.resize_with(height, String::new);
-            let mut badge_rows_changed = reset;
-            for (i, (previous, next)) in self.rows.iter_mut().zip(&mut self.desired).enumerate() {
-                if reset
-                    || previous != next
-                    || force.as_ref().is_some_and(|rows| rows.contains(&(i + 1)))
-                {
-                    if self
-                        .scene
-                        .as_ref()
-                        .is_some_and(|scene| i + 1 == scene.sprite.0 || i == scene.sprite.0)
-                    {
-                        badge_rows_changed = true;
-                    }
-                    at(&mut self.frame, i + 1, 1);
-                    self.frame.push_str(BASE);
-                    self.frame.push_str(CLEAR);
-                    self.frame.push_str(next);
-                    std::mem::swap(previous, next);
-                }
-            }
+            paint_rows(
+                &mut self.frame,
+                &mut self.rows,
+                &mut self.desired,
+                before.as_ref(),
+                self.scene.as_ref(),
+                force,
+                reset,
+            );
             self.dirty = false;
             self.reset = false;
             if changed {
                 self.last_state.clone_from(&self.state);
             }
-            if let Some(scene) = &self.scene {
-                self.sprite.paint(
-                    &mut self.frame,
-                    now,
-                    scene.sprite.0,
-                    scene.sprite.1,
-                    badge_rows_changed,
-                );
-            }
-            self.paint_cursor(self.frame.len() != paint_start);
-        } else if let Some(scene) = &self.scene {
-            self.sprite
-                .paint(&mut self.frame, now, scene.sprite.0, scene.sprite.1, false);
-            if self.frame.len() != paint_start {
-                self.paint_cursor(true);
-            }
+        }
+        if let (Some(scene), Some(sprite)) = (&self.scene, &mut self.sprite) {
+            sprite.paint(&mut self.frame, now, scene.sprite.0, scene.sprite.1);
+        }
+        let moved = self.frame.len() != paint_start;
+        if repaint || moved {
+            self.paint_cursor(moved);
         }
         self.deadline = self
-            .scene
+            .sprite
             .as_ref()
-            .and_then(|_| self.sprite.deadline(now))
+            .and_then(|sprite| sprite.deadline(now, self.scene.is_some()))
             .into_iter()
             .chain(trail.and_then(|(_, due)| due))
             .min();
@@ -1043,7 +1017,6 @@ impl Screen {
             state,
             blocks,
             dimensions: self.dimensions,
-            sprite: self.sprite.displayed(),
         }
     }
 
@@ -1053,6 +1026,7 @@ impl Screen {
         }
         self.closed = true;
         let result = self.close_screen();
+        drop(self.sprite.take());
         let restored = self.tty.restore();
         result?;
         restored?;
@@ -1066,8 +1040,10 @@ impl Screen {
         let pending = self.tty.finish(self.frame.as_bytes(), &mut self.sent);
         self.frame.clear();
         self.sent = 0;
+        if let Some(sprite) = &mut self.sprite {
+            sprite.forget(&mut self.frame);
+        }
         if self.ghostty {
-            self.sprite.forget(&mut self.frame);
             self.frame.push_str("\x1b[?2026l\x1b[<u");
         }
         self.frame
@@ -1093,6 +1069,46 @@ impl Screen {
 impl Drop for Screen {
     fn drop(&mut self) {
         let _ = self.close();
+    }
+}
+
+fn paint_rows(
+    frame: &mut String,
+    rows: &mut Vec<String>,
+    desired: &mut [String],
+    before: Option<&layout::Layout>,
+    scene: Option<&layout::Layout>,
+    force: Option<Range<usize>>,
+    reset: bool,
+) {
+    rows.resize_with(desired.len(), String::new);
+    for (i, (previous, next)) in rows.iter_mut().zip(desired).enumerate() {
+        let row = i + 1;
+        let chat = scene.is_some_and(|scene| (scene.top..=scene.bottom).contains(&row));
+        let was_chat = before.is_some_and(|scene| (scene.top..=scene.bottom).contains(&row));
+        if reset
+            || chat != was_chat
+            || previous != next
+            || force.as_ref().is_some_and(|rows| rows.contains(&row))
+        {
+            at(frame, row, 1);
+            if chat {
+                canvas_base(frame);
+                frame.push_str(CLEAR);
+                // Component resets return to the chat well, not the terminal's default.
+                let mut spans = next.split(RESET);
+                frame.push_str(spans.next().unwrap_or_default());
+                for span in spans {
+                    canvas_base(frame);
+                    frame.push_str(span);
+                }
+            } else {
+                frame.push_str(BASE);
+                frame.push_str(CLEAR);
+                frame.push_str(next);
+            }
+            std::mem::swap(previous, next);
+        }
     }
 }
 
@@ -1145,4 +1161,41 @@ fn bound(text: &mut String, bytes: usize) {
         end -= 1;
     }
     text.truncate(end);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blank_chat_rows_are_darker_than_the_header() {
+        let config = Config {
+            path: "workspace".into(),
+            access: "Read-only".into(),
+            saved_sign_in: false,
+            card: None,
+            kitchen: None,
+        };
+        let mut desired = vec![String::new(); 18];
+        let scene = layout::chrome(&mut desired, 80, &config, &State::default(), "", 0, None);
+        desired[3] = format!(" a{RESET}b");
+        let mut frame = String::new();
+        paint_rows(
+            &mut frame,
+            &mut Vec::new(),
+            &mut desired,
+            None,
+            Some(&scene),
+            None,
+            true,
+        );
+
+        let (_, chat) = frame.split_once("\x1b[3;1H").unwrap();
+        let (blank, styled) = chat.split_once("\x1b[4;1H").unwrap();
+        let (styled, _) = styled.split_once("\x1b[5;1H").unwrap();
+        let canvas = "\x1b[0;38;2;196;207;211;48;2;10;14;20m";
+        assert_eq!(blank, format!("{canvas}\x1b[2K"));
+        assert_eq!(styled, format!("{canvas}\x1b[2K a{canvas}b"));
+        assert!(frame.contains("\x1b[1;1H\x1b[0;38;2;196;207;211;48;2;28;36;48m\x1b[2K"));
+    }
 }

@@ -22,10 +22,10 @@ use std::{
 };
 
 const ALLOCATION: &str = "0b7d5a8e-3c1f-4e2a-9d6b-1f2e3d4c5b6a";
-const SLICE: &str = "slice-a";
+const SLICE: &str = "CARD-1";
 const MODEL: &str = "gpt-6.2-sol";
 const BRIEF: &str = "Write the greeting.\nOwns: notes/\nCheck inputs: notes\n";
-const CHECK: &str = "const fs = require('node:fs'); if (fs.readFileSync('notes/hello.txt', 'utf8') !== 'hello\\n') process.exit(1);";
+const CHECK: &str = "const fs = require('node:fs'); if (fs.readFileSync('notes/hello.txt', 'utf8') !== 'hello\\n') process.exit(1); console.log(process.cwd());";
 const HELLO: &str = r#"create_file|{"path":"notes/hello.txt","text":"hello\n"}"#;
 const CHECKED: &str = "run_check|{}";
 
@@ -121,7 +121,7 @@ struct Kitchen {
     base: String,
 }
 
-/// The staged install, private home and shallow standalone station on `slice/slice-a`, with the model's calls.
+/// The staged install, private home and shallow standalone station on its slice branch, with the model's calls.
 fn kitchen(calls: &[&str]) -> Kitchen {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let path = std::env::temp_dir().join(format!(
@@ -227,15 +227,46 @@ fn pipe() -> (OwnedFd, OwnedFd) {
     (high(fds[0]), high(fds[1]))
 }
 
+fn broker_request(k: &Kitchen) -> fs::File {
+    let git_path = run(Path::new("/usr/bin/xcrun"), &k.station, &["--find", "git"]);
+    let request = k.dir.0.join("writer-request.json");
+    let fixture = json!({
+        "Launch": {
+            "station": k.station, "slice": SLICE, "card": "CARD-1", "holder": "cook-a",
+            "allocation": ALLOCATION, "brief": BRIEF, "check": {"source": CHECK},
+            "model": MODEL, "base": k.base,
+        },
+        "Git": Path::new(&git_path).canonicalize().unwrap(),
+        "Request": request,
+    });
+    let out = Command::new("go")
+        .args([
+            "test",
+            "-count=1",
+            "-run",
+            "^TestManagedWriterRequestFixture$",
+        ])
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../jstack/cli/go"))
+        .env("GO111MODULE", "off")
+        .env("GOENV", "off")
+        .env("GOTOOLCHAIN", "local")
+        .env("CGO_ENABLED", "0")
+        .env("JSTACK_MANAGED_WRITER_FIXTURE", fixture.to_string())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "jstack launch request: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    fs::File::open(request).unwrap()
+}
+
 /// Launches the cook as jstack's launcher does, with `answer` playing jstack on the card channel: it answers each
 /// request, or closes the channel when it returns None.
 fn launch(k: &Kitchen, answer: impl Fn(&Value) -> Option<Value> + Send + 'static) -> Ran {
-    let git_path = run(Path::new("/usr/bin/xcrun"), &k.station, &["--find", "git"]);
-    let request = json!({
-        "Version": 2, "Station": k.station, "Slice": SLICE, "Holder": "cook-a", "Card": "CARD-1",
-        "AllocationID": ALLOCATION, "Brief": BRIEF, "Check": CHECK, "Model": MODEL, "Base": k.base,
-        "Git": Path::new(&git_path).canonicalize().unwrap(),
-    });
+    let request = broker_request(k);
     let (finalise_read, finalise_write) = pipe();
     let (ack_read, ack_write) = pipe();
     let (cards_read, cards_write) = pipe();
@@ -267,7 +298,7 @@ fn launch(k: &Kitchen, answer: impl Fn(&Value) -> Option<Value> + Send + 'static
         .env("HOME", &k.home)
         .env("PATH", "/usr/bin:/bin")
         .env("TERM", "xterm-ghostty")
-        .stdin(Stdio::piped())
+        .stdin(Stdio::from(request))
         .stdout(Stdio::from(slave))
         .stderr(Stdio::piped());
     let moves = [
@@ -345,12 +376,6 @@ fn launch(k: &Kitchen, answer: impl Fn(&Value) -> Option<Value> + Send + 'static
         finalise.read_to_end(&mut rest).unwrap();
         Some(rest)
     });
-    let mut stdin = child.stdin.take().unwrap();
-    stdin
-        .write_all(&serde_json::to_vec(&request).unwrap())
-        .unwrap();
-    drop(stdin);
-
     let deadline = Instant::now() + Duration::from_secs(90);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -462,7 +487,7 @@ fn go_then_a_suggestion_one_owned_write_and_a_passing_check_hands_in_one_commit_
             &k.station,
             &["log", "-1", "--format=%an <%ae>|%cn <%ce>|%s", commit]
         ),
-        "Chipolata cook <cook@jstack.invalid>|Chipolata cook <cook@jstack.invalid>|CARD-1 slice-a: hand-in"
+        "Chipolata cook <cook@jstack.invalid>|Chipolata cook <cook@jstack.invalid>|CARD-1 CARD-1: hand-in"
     );
     assert_eq!(git(&k.station, &["status", "--porcelain"]), "");
     // The hand-in went through the station's own gate, which judged exactly the committed path.
@@ -497,6 +522,193 @@ fn go_then_a_suggestion_one_owned_write_and_a_passing_check_hands_in_one_commit_
     assert_eq!(tail[1]["type"], "termination");
     assert_eq!(tail[1]["status"], "completed");
     assert!(records.iter().all(|r| r["version"] == 1));
+}
+
+#[test]
+fn clean_station_hands_in_launch_head_only_above_allocation_base() {
+    for ahead in [false, true] {
+        let mut k = kitchen(&[CHECKED]);
+        fs::write(k.station.join("notes/hello.txt"), "hello\n").unwrap();
+        git(&k.station, &["add", "notes/hello.txt"]);
+        git(
+            &k.station,
+            &[
+                "-c",
+                "user.name=Cook",
+                "-c",
+                "user.email=cook@example.invalid",
+                "commit",
+                "--quiet",
+                "-m",
+                "Earlier work",
+            ],
+        );
+        let head = git(&k.station, &["rev-parse", "HEAD"]);
+        if !ahead {
+            k.base = head.clone();
+        }
+
+        let ran = launch(&k, |request| Some(go(request)));
+        assert_eq!(git(&k.station, &["rev-parse", "HEAD"]), head);
+        assert_eq!(git(&k.station, &["status", "--porcelain"]), "");
+        if !ahead {
+            assert_eq!(ran.code, Some(3), "{}", ran.stderr);
+            assert!(
+                ran.stderr.contains("The station has no changes"),
+                "{}",
+                ran.stderr
+            );
+            assert_eq!(ran.completion.as_deref(), Some(&b""[..]));
+            continue;
+        }
+        assert_eq!(ran.code, Some(0), "{}", ran.stderr);
+        let completion: Value = serde_json::from_slice(&ran.completion.unwrap()).unwrap();
+        assert_eq!(completion["commit"], head);
+        let session = completion["sessionId"].as_str().unwrap();
+        let records = journal(&k, session);
+        let plate = records.iter().find(|r| r["type"] == "plate_ready").unwrap();
+        assert_eq!(plate["commit"], head);
+        assert_eq!(plate["evidence"]["status"], 0);
+        let log_cwd = |reference: &Value| {
+            let id = reference["id"].as_str().unwrap();
+            let log: Value = serde_json::from_slice(
+                &fs::read(
+                    k.home
+                        .join(".chipolata-sessions")
+                        .join(format!("{session}.logs"))
+                        .join(format!("{id}.json")),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            PathBuf::from(log["stdout"].as_str().unwrap().trim_end())
+        };
+        let live = records
+            .iter()
+            .find(|r| r["type"] == "tool" && r["name"] == "run_check" && r["status"] == 0)
+            .unwrap();
+        assert_eq!(log_cwd(&live["log"]), k.station);
+        let cwd = log_cwd(&plate["evidence"]["log"]);
+        assert!(
+            cwd.parent() == Some(Path::new("/private/tmp"))
+                && cwd
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("chipolata-plate-")),
+            "retained hand-in check ran in {}, not a fresh checkout",
+            cwd.display()
+        );
+        assert_eq!(records.last().unwrap()["status"], "completed");
+    }
+}
+
+#[test]
+fn clean_merge_with_the_allocation_base_tree_cannot_hand_in() {
+    let mut k = kitchen(&[CHECKED]);
+    git(&k.station, &["checkout", "-qb", "fixture-main"]);
+    fs::write(k.station.join("notes/hello.txt"), "hello\n").unwrap();
+    git(&k.station, &["add", "notes/hello.txt"]);
+    git(
+        &k.station,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "Main adds the greeting",
+        ],
+    );
+    k.base = git(&k.station, &["rev-parse", "HEAD"]);
+    git(&k.station, &["checkout", "-q", &format!("slice/{SLICE}")]);
+    git(
+        &k.station,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "merge",
+            "-q",
+            "--no-ff",
+            "--no-edit",
+            "fixture-main",
+        ],
+    );
+    let head = git(&k.station, &["rev-parse", "HEAD"]);
+    assert_ne!(head, k.base);
+    assert_eq!(
+        git(&k.station, &["diff", "--name-only", &k.base, &head]),
+        ""
+    );
+
+    let ran = launch(&k, |request| Some(go(request)));
+    assert_eq!(ran.code, Some(3), "{}", ran.stderr);
+    assert!(
+        ran.stderr.contains("The station has no changes"),
+        "{}",
+        ran.stderr
+    );
+    assert_eq!(ran.completion.as_deref(), Some(&b""[..]));
+    assert_eq!(git(&k.station, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&k.station, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn clean_merge_cannot_hand_in_an_edit_main_moved_outside_scope() {
+    let mut k = kitchen(&[CHECKED]);
+    let commit = |message| {
+        git(
+            &k.station,
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "-qam",
+                message,
+            ],
+        )
+    };
+    fs::write(k.station.join("notes/hello.txt"), "hello\n").unwrap();
+    git(&k.station, &["add", "notes/hello.txt"]);
+    commit("Common base");
+    git(&k.station, &["checkout", "-qb", "fixture-main"]);
+    git(&k.station, &["mv", "notes/.keep", "outside.txt"]);
+    commit("Main moves the file outside the slice");
+    k.base = git(&k.station, &["rev-parse", "HEAD"]);
+
+    git(&k.station, &["checkout", "-q", &format!("slice/{SLICE}")]);
+    fs::write(k.station.join("notes/.keep"), "second\nSlice edit\n").unwrap();
+    commit("The slice edits the owned file");
+    git(
+        &k.station,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "merge",
+            "-q",
+            "--no-edit",
+            "fixture-main",
+        ],
+    );
+    let head = git(&k.station, &["rev-parse", "HEAD"]);
+    assert_eq!(
+        git(&k.station, &["diff", "--name-only", &k.base, &head]),
+        "outside.txt"
+    );
+
+    let ran = launch(&k, |request| Some(go(request)));
+    assert_eq!(ran.code, Some(3), "a clean merge handed in outside scope");
+    assert!(ran.stderr.contains("does not own"));
+    assert!(ran.stderr.contains("outside.txt"));
+    assert_eq!(ran.completion.as_deref(), Some(&b""[..]));
+    assert_eq!(git(&k.station, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&k.station, &["status", "--porcelain"]), "");
 }
 
 #[test]

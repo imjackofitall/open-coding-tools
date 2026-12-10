@@ -19,7 +19,7 @@ author:
 
 ## The ==pane==
 
-[Detective Chip](README.md) uses [Chipolata's pane](../chipolata/display.md) as a cook does: no composer, the same keys and colours, and Chip at the bottom right in her deerstalker. Only the parts below differ.
+[Detective Chip](README.md) uses [Chipolata's pane](../chipolata/display.md) as a cook does: no composer and the same keys and colours. In Ghostty, Chip appears at the bottom right in her deerstalker. Only the parts below differ.
 
 | Part | What it shows |
 |---|---|

@@ -1,9 +1,9 @@
 mod checkout;
 mod commit;
-mod station;
-pub(crate) mod review;
 pub(crate) mod evidence;
 pub(crate) mod process;
+pub(crate) mod review;
+mod station;
 
 use crate::Result;
 use crate::host::{self, CargoToolchain, Host};
@@ -28,6 +28,9 @@ use std::{
 };
 
 const ORCH: &str = ".scratch/orchestration";
+/// How long a level-2 writing cook may run before it is stopped. A real card's cook reads, edits and runs the card's checks,
+/// which build and test in a copy of the repository; Chiperus parks a quiet cook long before this.
+pub(crate) const COOK_TIME: Duration = Duration::from_secs(60 * 60);
 const NO_LINKS: i32 = libc::O_NOFOLLOW_ANY | libc::O_NONBLOCK;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -91,7 +94,9 @@ struct StationRequest {
     brief: String,
     check: String,
     model: String,
-    base: String,
+    #[serde(rename = "Base")]
+    head: String,
+    allocation_base: String,
     git: PathBuf,
 }
 
@@ -406,9 +411,10 @@ impl Managed {
                 &req.card,
                 &req.model,
                 &req.allocation_id,
-                &req.base,
+                &req.head,
                 &req.check,
             )
+            || !oid(&req.allocation_base)
         {
             return Err("Invalid jstack managed launch request".into());
         }
@@ -425,12 +431,13 @@ impl Managed {
         let cargo = host::check_uses_cargo(&req.brief)?
             .then(|| CargoToolchain::discover(&path))
             .transpose()?;
-        let timeout = Duration::from_secs(if cargo.is_some() { 420 } else { 60 });
+        let timeout = COOK_TIME;
         let check = check_argv(&bun, req.check)?;
         host::verify_argv(&check, cargo.as_ref())?;
         let mut station = station::Station {
             path: path.clone(),
             identity,
+            allocation_base: req.allocation_base,
             assignment: Assignment {
                 slice: req.slice,
                 holder: req.holder,
@@ -445,11 +452,11 @@ impl Managed {
             &git,
             &path,
             &station.branch(),
-            &req.base,
+            &req.head,
             &AtomicBool::new(false),
         )?;
         station::gated(&path)?;
-        let language_styles = commit::scoped_styles(&path, &path, &git, &req.base, &scope)?;
+        let language_styles = commit::scoped_styles(&path, &path, &git, &req.head, &scope)?;
         let grant = digest(&serde_json::to_vec(
             &json!([{"root": path, "mode":"station-write", "assignment": station.assignment, "brief":req.brief, "paths":scope, "check":check, "checkInputs":check_inputs}, identity[0].0, identity[0].1]),
         )?);
@@ -471,7 +478,7 @@ impl Managed {
             hold: Hold::Station(station),
             home,
             git,
-            head: req.base,
+            head: req.head,
             journal,
             request,
             ack,
@@ -617,7 +624,9 @@ impl Managed {
         active(cancelled)?;
         let id = evidence::uuid()?;
         let slice = self.assignment().slice.clone();
-        self.journal.record(json!({"type":"mutation-start", "id":id, "name":"station-finalize", "path":slice}))?;
+        self.journal.record(
+            json!({"type":"mutation-start", "id":id, "name":"station-finalize", "path":slice}),
+        )?;
         let result = if lock.is_some() {
             self.finish_locked(cancelled, &id, host, snapshot)
         } else {
@@ -688,7 +697,7 @@ impl Managed {
         };
         let (branch, assignment) = (station.branch(), station.assignment.clone());
         let message = format!("{} {}: hand-in", self.card, assignment.slice);
-        let commit = station::commit(
+        let commit = match station::commit(
             &self.git,
             &self.workspace,
             &branch,
@@ -696,9 +705,21 @@ impl Managed {
             Some(&self.scope),
             &message,
             cancelled,
-        )?
-        .ok_or("The station has no changes to hand in")?;
+        )? {
+            Some(commit) => commit,
+            // The broker proved the allocation base is an ancestor of the launch HEAD.
+            None if self.head != station.allocation_base => self.head.clone(),
+            None => return Err("The station has no changes to hand in".into()),
+        };
         station::verify_head(&self.git, &self.workspace, &branch, &commit, cancelled)?;
+        station::verify_scope(
+            &self.git,
+            &self.workspace,
+            &station.allocation_base,
+            &commit,
+            &self.scope,
+            cancelled,
+        )?;
         let checkout = station::exact(&self.git, &self.workspace, &commit, cancelled)?;
         let log = self.check_exact(checkout, cancelled)?;
         station::verify_head(&self.git, &self.workspace, &branch, &commit, cancelled)?;

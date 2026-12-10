@@ -22,7 +22,7 @@ This installs to `~/.chipolata`; it does not download anything or sign you in. U
 
 ## Open a project
 
-Ghostty draws full-resolution Chip without a font install. For Nodeterm, install `ChipolataPixels.otf` from `~/.chipolata/share/jstack/mascot/term/` and add **Chipolata Native** to the terminal font stack. Remove any project override that omits it, then use **View → Reload** to pick up the change without closing terminal sessions.
+Ghostty draws Chip; Nodeterm leaves her slot empty. Neither needs a mascot font.
 
 ```sh
 cd /path/to/your/project
@@ -74,6 +74,8 @@ Each grant raises the grant's generation, and jstack then refuses requests signe
 ```
 
 The first line reports the kitchen, its binding and paths, and from jstack whether the kitchen is on or off, its cook limit, park time and cooks' model, and names anything missing, without opening a pane or signing in. The second opens the pane. If the checkout has no binding or its binding is not yet live, its Chiperus has no granted key, or another executive chef already runs for the kitchen, it exits 2 with the reason and the next step.
+
+To keep Chiperus and her cooks on the Nodeterm canvas, start the **Chiperus** agent node at the kitchen root. Its launcher (`chipolata/chiperus-ghostty.sh`) starts Chiperus in the node and opens a Ghostty window at the node's terminal size, unless one is already attached. Use either view to talk to Chiperus. If you resize either view, the shared pane fits the smaller one. Ghostty draws Chip at full resolution in the pane's bottom-right slot. Closing Ghostty detaches that view without stopping Chiperus.
 
 Before the pane opens, Chiperus sorts out anything a stop left half done, from jstack's records alone. It closes each decision it planned but never recorded a result for: with jstack's answer if jstack carried it out, or as never sent if jstack never received it, which jstack then refuses for good. Then it reads the kitchen's event log from where it last stopped, or from the start after the log was reset. Starting it again repeats nothing.
 

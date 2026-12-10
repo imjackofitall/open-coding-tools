@@ -41,11 +41,9 @@ impl Transcript {
             return false;
         }
         let count = self.blocks.len();
-        if let Some(block) = self
-            .blocks
-            .last_mut()
-            .filter(|b| b.kind == kind && matches!(kind, Message::Reply | Message::Chef | Message::Output))
-        {
+        if let Some(block) = self.blocks.last_mut().filter(|b| {
+            b.kind == kind && matches!(kind, Message::Reply | Message::Chef | Message::Output)
+        }) {
             block.text.push_str(text);
             if self.rendered == count {
                 self.rendered -= 1;
@@ -465,21 +463,23 @@ fn bubble(
         1
     });
     rows.push(format!("{left} {}\x1b[1m{title}{RESET}", fg(colour)));
-    let shade = fg(if kind == Message::Refusal {
-        ROSE
-    } else {
-        SHADOW
-    });
+    let shade = queued.map(|_| paint(SHADOW, false, PAPER));
     for (i, line) in lines.iter().enumerate() {
         let mut row = format!(
             "{left}{fill}{} ",
             if !prompt && i == 0 { "\x1b[1m" } else { "" }
         );
         pad(&mut row, line, inner);
-        let _ = write!(row, " {RESET}{shade}▌{RESET}");
+        row.push(' ');
+        if let Some(shade) = &shade {
+            let _ = write!(row, "{shade}▌");
+        }
+        row.push_str(RESET);
         rows.push(row);
     }
-    rows.push(format!("{left} {shade}{}{RESET}", "▀".repeat(inner + 2)));
+    if let Some(shade) = shade {
+        rows.push(format!("{left} {shade}{}{RESET}", "▀".repeat(inner + 2)));
+    }
 }
 
 fn inline(out: &mut String, text: &str) {

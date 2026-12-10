@@ -473,11 +473,14 @@ impl Jstack {
     /// jstack's reply: done or open. A refusal is a `Refused` and a failure a `Failed`.
     pub fn call(&self, route: &str, request: Value) -> Result<Value> {
         let envelope = self.sign(route, request)?;
+        // jstack's pane host opens cook panes for the Nodeterm pane Chiperus runs in, so it gets that pane's
+        // NODETERM_ session variables and nothing else of hers.
         let mut child = Command::new(&self.program)
             .arg("__project-chef")
             .arg(route)
             .arg(&self.root)
             .env_clear()
+            .envs(nodeterm_session())
             .env("HOME", &self.account)
             .env("PATH", "/usr/bin:/bin")
             .env("LC_ALL", "C")
@@ -520,6 +523,13 @@ impl Jstack {
             self.done("kitchen_status", json!({}))?,
         )?)
     }
+}
+
+/// The NODETERM_ variables of the pane Chiperus runs in: its node, its hook endpoint and its canvas grant.
+fn nodeterm_session() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    std::env::vars_os()
+        .filter(|(k, _)| k.as_encoded_bytes().starts_with(b"NODETERM_"))
+        .collect()
 }
 
 /// A program this user installed: an executable only they can change, in folders only they or the system can
@@ -1045,6 +1055,13 @@ struct Station {
     baseline: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct ReviewRelaunch {
+    allocation: String,
+    candidate: String,
+    card: String,
+}
+
 /// Why the line check parks a live cook (specifications/chiperus/architecture.md, "Checking the line"), or None.
 /// Above 80 per cent of its context or spend, it parks and a fresh cook resumes its slice. Quiet too long, with no
 /// new commit, no new output and no command running for `quiet` seconds, it parks, so its launcher stops its group
@@ -1377,8 +1394,10 @@ impl Session {
         if let Some((epoch, seq)) = place {
             session.save(Place { epoch, seq })?;
         }
-        session.catch_up()?;
-        session.line()?;
+        session.close_unfinished()?;
+        let relaunched = session.relaunch_reviews()?;
+        session.read_events()?;
+        session.check_line(relaunched)?;
         Ok(session)
     }
     /// A wake while the pane is open (specifications/chiperus/architecture.md, "What wakes it"): the kitchen read
@@ -1666,7 +1685,7 @@ impl Session {
         // Scenario: WHEN a final event is read again after its row was closed THEN the same close request is sent.
         // Relied on: CHEFREPLAY-1 a_final_event_read_again_sends_the_same_close_which_jstack_answers_as_a_repeat
         if rows.is_empty() {
-            rows = self.planned(|row| row["operation"] == own)?;
+            rows = self.planned("", |row| row["operation"] == own)?;
         }
         let kind = event["kind"].as_str().unwrap_or_default();
         let outcome = event["outcome"].as_str().unwrap_or_default();
@@ -1747,13 +1766,11 @@ impl Session {
         Ok((launch["role"] == "review").then_some(launch))
     }
 
-    /// Requirement: CHEFREVIEW-1 A reviewer that ends with no verdict is the chef's to hear about
-    /// A reviewing cook that failed to start, or stopped with no review record, leaves its candidate unreviewed, so
-    /// nothing lands. Chiperus SHALL tell the chef once, keyed to the launch and its outcome, so a restart or a
-    /// second failed event tells nothing more. A stopped reviewer with a verdict needs nothing here: its verdict
-    /// event follows.
-    /// Scenario: WHEN a reviewer's launch fails, or stops with no review record THEN one blocked notification names
-    /// its card and candidate; WHEN it stops with a verdict THEN none.
+    /// Requirement: CHEFREVIEW-1 A reviewer that ends without a verdict gets a next step
+    /// Chiperus SHALL tell the chef once unless the trail already records a replacement decision for that allocation.
+    /// The replacement reports its own outcome. A stopped reviewer with a verdict needs neither a replacement nor a
+    /// notice here: its verdict event follows.
+    /// Scenario: WHEN a reviewer's launch fails or stops with no verdict and no replacement, THEN one blocked notice.
     /// Relied on: CHEFREVIEW-1 a_reviewer_that_ends_with_no_verdict_is_told_to_the_chef_once
     fn reviewer_ended(&mut self, event: &Value, launch: &Value) -> Result<bool> {
         let outcome = event["outcome"].as_str().unwrap_or_default();
@@ -1772,12 +1789,21 @@ impl Session {
             _ => return Ok(false),
         };
         let card = launch["card"].as_str().unwrap_or_default();
+        let evidence = format!("launches/{allocation}");
+        if !self
+            .planned(card, |row| {
+                row["decision"] == "relaunch a review" && row["evidence"] == evidence
+            })?
+            .is_empty()
+        {
+            return Ok(false);
+        }
         let candidate = launch["review"]["candidate"].as_str().unwrap_or_default();
         self.notify_once(
             &derived(&["launches", allocation, outcome]),
             "blocked",
             card,
-            &format!("The reviewing cook for {card}'s candidate {candidate} {what}, so nothing lands. Ask Chiperus to request the review again."),
+            &format!("The reviewing cook for {card}'s candidate {candidate} {what}, so nothing lands. Reopen Chiperus with the kitchen on to request a fresh review if the candidate is still current."),
         )?;
         Ok(true)
     }
@@ -2166,6 +2192,51 @@ impl Session {
         })
     }
 
+    /// Record replacement decisions before reading stop events, including stops settled by this line check.
+    fn relaunch_reviews(&mut self) -> Result<usize> {
+        if !self.lands() || self.kitchen.status.switch.state != "on" {
+            return Ok(0);
+        }
+        let mut result = self
+            .kitchen
+            .jstack
+            .done("line_check", json!({"recover_reviews":true}))?;
+        let reviews: Vec<ReviewRelaunch> =
+            serde_json::from_value(result["review_relaunches"].take())?;
+        let mut relaunched = 0;
+        for ReviewRelaunch {
+            allocation,
+            candidate,
+            card,
+        } in reviews
+        {
+            let reply = self.act(
+                "request_review",
+                json!({"operation":uuid()?,"candidate":candidate,"card":card,"replaces":allocation}),
+                &card,
+                "relaunch a review",
+                &format!("The previous review of {candidate} ended without a verdict"),
+                &format!("launches/{allocation}"),
+            )?;
+            if matches!(reply["status"].as_str(), Some("accepted" | "open")) {
+                relaunched += 1;
+            } else if reply["status"] == "refused" {
+                let text = |field: &str| reply[field].as_str().unwrap_or_default();
+                self.notify_once(
+                    &derived(&["review-relaunch", &allocation, text("code")]),
+                    "blocked",
+                    &card,
+                    &format!(
+                        "The review of {candidate} was not relaunched. {} {} Reopen Chiperus to try again.",
+                        text("reason"),
+                        text("next")
+                    ),
+                )?;
+            }
+        }
+        Ok(relaunched)
+    }
+
     /// Checks the line (specifications/chiperus/architecture.md, "Checking the line") while the kitchen is on. A
     /// station with no cook asked for, on a card the board still lists, gets a fresh cook on its slice: a released
     /// one, or a parked one whose park was one of the host's own, since a park the model asked for holds until the
@@ -2174,12 +2245,16 @@ impl Session {
     /// busier than its cores. Each resume and opening is the line check's own decision, under a fresh operation ID,
     /// at most one slice of a card a pass, since a card's slices share its reserved paths.
     fn line(&mut self) -> Result<()> {
+        self.check_line(0)
+    }
+
+    fn check_line(&mut self, relaunched: usize) -> Result<()> {
         self.checked = Some(std::time::Instant::now());
         let status = &self.kitchen.status;
         if !self.cooks() || status.switch.state != "on" {
             return Ok(());
         }
-        let mut working = status.cooks.working;
+        let mut working = status.cooks.working + relaunched;
         let limit = status.cook_limit.unwrap_or(0) as usize;
         let quiet = quiet_seconds();
         let stations = self.stations()?;
@@ -2239,7 +2314,7 @@ impl Session {
                 .iter()
                 .any(|s| s.state == "parked" && listed(s) && own(s))
         {
-            self.planned(|row| {
+            self.planned("", |row| {
                 matches!(
                     row["decision"].as_str(),
                     Some(NEAR_LIMIT_PARK | QUIET_PARK | KITCHEN_OFF_PARK | SCOPE_PARK)
@@ -2354,14 +2429,14 @@ impl Session {
         Ok(reply)
     }
 
-    /// The planned rows of Chiperus's own operations that `keep` takes, open or closed, read from the whole trail.
-    fn planned(&mut self, keep: impl Fn(&Value) -> bool) -> Result<Vec<Value>> {
+    /// The planned rows of Chiperus's own operations that `keep` takes, open or closed. Empty card reads the whole trail.
+    fn planned(&mut self, card: &str, keep: impl Fn(&Value) -> bool) -> Result<Vec<Value>> {
         let mut found = Vec::new();
         let mut after = String::new();
         loop {
             let page = self.kitchen.jstack.done(
                 "read_trail",
-                json!({"card":"","after":after,"limit":100,"unfinished":false}),
+                json!({"card":card,"after":after,"limit":100,"unfinished":false}),
             )?;
             found.extend(
                 page["rows"]
@@ -2710,7 +2785,7 @@ kitchen) echo '{"status":"done","result":{"kitchen":"pilot","checkout":"/k","bin
 kitchen_status) if [ -f "$HOME/status.json" ]; then printf '{"status":"done","result":%s}\n' "$(cat "$HOME/status.json")"; else
   printf '{"status":"done","result":{"kitchen":"pilot.0123456789abcdef","name":"pilot","binding":"b","level":1,"switch":{"state":"off","recorded":false,"since":""},"cooks":{"working":%s,"quiet":0,"parked":0,"stopped":0},"cook_limit":2,"park_minutes":10,"cook_model":null,"epoch":"e1","seq":0}}\n' "$(cat "$HOME/working" 2>/dev/null || echo 0)"; fi ;;
 read_board) printf '{"status":"done","result":{"tip":"t","cards":%s}}\n' "$(cat "$HOME/board.json" 2>/dev/null || echo '[]')" ;;
-line_check) printf '{"status":"done","result":{"stations":%s}}\n' "$(cat "$HOME/stations.json" 2>/dev/null || echo '[]')" ;;
+line_check) printf '{"status":"done","result":{"stations":%s,"review_relaunches":%s}}\n' "$(cat "$HOME/stations.json" 2>/dev/null || echo '[]')" "$(cat "$HOME/review-relaunches.json" 2>/dev/null || echo '[]')" ;;
 get_record) id=$(printf '%s' "$input" | sed -n 's/.*"record":"\([^"]*\)".*/\1/p')
   [ -f "$HOME/record-$id.json" ] || refuse unknown-record "$id is not a record of this kitchen"
   printf '{"status":"done","result":%s}\n' "$(cat "$HOME/record-$id.json")" ;;
@@ -2736,6 +2811,8 @@ read_events) epoch=$(cat "$HOME/epoch" 2>/dev/null || echo e1)
 trail_append) case "$input" in
   *OTHER-9*) refuse outside-grant "OTHER-9 is not a card in this kitchen" ;;
   *UNKNOWN-1*) echo '{"status":"failed","code":"outcome-unknown","reason":"The plans commit outcome is not known","next":"Repeat the call with the same request ID."}'; exit 2 ;;
+  *'"decision":"relaunch a review"'*'"phase":"planned"'*)
+    printf '%s' "$input" | sed -n 's/.*"request":\({.*}\),"time":.*/[\1]/p' > "$HOME/trail.json" ;;
   esac
   if [ -f "$HOME/append-once" ]; then cat "$HOME/append-once"; rm "$HOME/append-once"; exit 0; fi
   if [ -f "$HOME/append" ]; then
@@ -2954,16 +3031,23 @@ esac
         let f = fixture();
         // A shell sets PWD, SHLVL and _ itself.
         let env = fs::read_to_string(f.home.join("env-kitchen.log")).unwrap();
-        let seen: Vec<&str> = env
+        let (session, seen): (Vec<&str>, Vec<&str>) = env
             .lines()
             .filter(|l| {
                 !["PWD=", "SHLVL=", "_=", "OLDPWD="]
                     .iter()
                     .any(|p| l.starts_with(p))
             })
-            .collect();
+            .partition(|l| l.starts_with("NODETERM_"));
         let home = format!("HOME={}", f.home.display());
         assert_eq!(seen, [home.as_str(), "LC_ALL=C", "PATH=/usr/bin:/bin"]);
+        // Only the Nodeterm pane's own session passes through, so jstack's pane host can open cook panes for it.
+        let mut ours: Vec<String> = nodeterm_session()
+            .iter()
+            .map(|(k, v)| format!("{}={}", k.to_string_lossy(), v.to_string_lossy()))
+            .collect();
+        ours.sort();
+        assert_eq!(session, ours);
         assert_eq!(f.routes(), STARTUP);
         // jstack is told the kitchen's main checkout as its argument, and every envelope names the kitchen's binding.
         let roots = fs::read_to_string(f.home.join("roots.log")).unwrap();
@@ -4553,6 +4637,107 @@ esac
         );
         assert!(notices[0]["text"].as_str().unwrap().contains("c-a2 failed to start"), "{notices:?}");
         assert!(notices[1]["text"].as_str().unwrap().contains("c-a1 stopped with no verdict"), "{notices:?}");
+    }
+
+    #[test]
+    fn restart_requests_a_fresh_review_after_the_saved_stop_event() {
+        let (dir, root, home) = kitchen();
+        let store = granted(&dir.0, &root, &home);
+        level2(&home, true, 2, &["src"]);
+        let status_path = home.join("status.json");
+        let mut status: Value =
+            serde_json::from_str(&fs::read_to_string(&status_path).unwrap()).unwrap();
+        status["level"] = json!(3);
+        status["seq"] = json!(43);
+        fs::write(status_path, status.to_string()).unwrap();
+        let mut journal = Journal::open_chef(&home, &root, "pilot").unwrap();
+        journal
+            .record(json!({"type":"place","epoch":"e1","last":43}))
+            .unwrap();
+        drop(journal);
+        let candidate = "0123456789012345678901234567890123456789";
+        let stopped = "a0000000-0000-0000-0000-000000000001";
+        fs::write(
+            home.join("review-relaunches.json"),
+            json!([{"candidate":candidate,"card":"PIL-1","allocation":stopped}]).to_string(),
+        )
+        .unwrap();
+
+        let session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
+
+        let requests = sent(&home, "request_review");
+        let [request] = requests.as_slice() else {
+            panic!("expected one replacement review, got {requests:?}");
+        };
+        assert_eq!(
+            request,
+            &json!({"operation":request["operation"],"candidate":candidate,"card":"PIL-1","replaces":stopped})
+        );
+        assert_ne!(request["operation"], stopped);
+        let planned = sent(&home, "trail_append");
+        assert_eq!(planned[0]["operation"], request["operation"]);
+        assert_eq!(planned[0]["phase"], "planned");
+        assert_eq!(planned[0]["evidence"], format!("launches/{stopped}"));
+        let routes = routes(&home);
+        assert!(
+            routes.iter().position(|r| r == "trail_append").unwrap()
+                < routes.iter().position(|r| r == "request_review").unwrap()
+        );
+        assert_eq!(session.place.seq, 43);
+    }
+
+    #[test]
+    fn startup_relaunch_does_not_report_the_replaced_review_as_blocked() {
+        for stop_before_start in [true, false] {
+            let (dir, root, home) = kitchen();
+            let store = granted(&dir.0, &root, &home);
+            level2(&home, true, 2, &["src"]);
+            let status_path = home.join("status.json");
+            let mut status: Value =
+                serde_json::from_str(&fs::read_to_string(&status_path).unwrap()).unwrap();
+            status["level"] = json!(3);
+            fs::write(status_path, status.to_string()).unwrap();
+            let candidate = "0123456789012345678901234567890123456789";
+            let stopped = "a0000000-0000-0000-0000-000000000001";
+            fs::write(
+                home.join("review-relaunches.json"),
+                json!([{"candidate":candidate,"card":"PIL-1","allocation":stopped}]).to_string(),
+            )
+            .unwrap();
+            fs::create_dir_all(home.join("record-launches")).unwrap();
+            fs::write(
+                home.join(format!("record-launches/{stopped}.json")),
+                json!({"allocation":stopped,"card":"PIL-1","role":"review","review":{"candidate":candidate}}).to_string(),
+            )
+            .unwrap();
+            let stop = || {
+                let e = event(
+                    1,
+                    &format!("{KITCHEN}/jstack/stop-{stopped}"),
+                    1,
+                    "launch",
+                    stopped,
+                    "stopped",
+                    &format!("launches/{stopped}"),
+                );
+                fs::write(home.join("events-e1.json"), json!([e]).to_string()).unwrap();
+            };
+            if stop_before_start {
+                stop();
+            }
+            let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
+            if !stop_before_start {
+                stop();
+                session.watch().unwrap();
+            }
+            assert_eq!(session.place.seq, 1, "the stop was handled");
+            assert_eq!(sent(&home, "request_review").len(), 1);
+            let told = notices(&session);
+            assert!(
+                told.is_empty(),
+                "the replacement was already requested: {told:?}"
+            );
+        }
     }
 
     /// A failed gate run, a verdict with issues and a hold each ask for a correction against their failure record,

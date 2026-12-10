@@ -58,7 +58,7 @@ Use `/job <objective>` to start a supervised task. It behaves the same as enteri
 
 For multi-step tasks, Chipolata pins a checklist just above the composer and updates it as work finishes. The next item is highlighted. Short panes show a compact preview; `/todo` prints the full list. Chipolata is reminded once if she tries to finish with items open. If any remain open, the task stops without a proposal or managed hand-in. A checklist does not grant access or replace verification. A new task starts a new list.
 
-When there is room, a two-row Chipolata walks at the right of the status bar while Codex works, sits when Ready, and sleeps after 30 seconds idle. Typing wakes her. `REDUCE_MOTION=1` keeps the artwork and the working dots still.
+When there is room in Ghostty, full-resolution Chip walks at the right of the status bar while Codex works, sits when Ready, and sleeps after 30 seconds idle. Typing wakes her. `REDUCE_MOTION=1` keeps the artwork and the working dots still.
 
 The footer shows current activity and cancellation. It switches to **Needs you** when sign-in is waiting for your browser. Once a turn starts, the footer shows the model Codex reported, context tokens, and the percentage used when the model window is known.
 
@@ -66,7 +66,7 @@ While Chipolata is working, type a steering message and press **⌘Enter** to se
 
 The wheel and Page Up or Page Down scroll only the chat. The header, composer and status stay put. Drag over visible chat to select text; releasing copies it to the clipboard in terminals that allow OSC 52.
 
-Ghostty draws full-resolution Chip directly. For Nodeterm, install [`ChipolataPixels.otf`](../jstack/mascot/term/ChipolataPixels.otf) and include its **Chipolata Native** face in the terminal font stack. A project font override must include that face or inherit the global stack. Reload Nodeterm’s view after changing the stack. There is no low-resolution sprite.
+Nodeterm keeps the bottom-right slot empty and does not draw Chip. No mascot font is needed.
 
 Python, JavaScript, TypeScript, shell and markup code fences use SynthWave ’84 colours without glow, and wrapped lines retain their colour. Python docstrings and comments stay distinct, and diffs keep separate colours for additions and removals. In managed cook panes, each Created or Edited card shows one file’s added and removed lines.
 

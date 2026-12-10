@@ -25,6 +25,8 @@ The assigned check must pass after the last edit, with the checked inputs unchan
 
 The assigned check keeps its own deadline and can be cancelled. Waiting for the check does not use up model turn time or suspend the cook's overall limits.
 
+A version 2 launch names its HEAD and the allocation base separately. If a clean station's verified launch HEAD is strictly ahead of that base, Chipolata checks and hands in that exact commit. A clean station at its base still refuses an empty hand-in.
+
 ## When jstack ==accepts the receipt==
 
 A completion must match a durable station pass and a completed private session journal for the same allocation, commit and approved check. Both must point to the same retained check log, which jstack checks exists and matches the recorded size. A process exit, a terminal message or a pass file alone is not a receipt.

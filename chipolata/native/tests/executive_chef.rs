@@ -49,6 +49,7 @@ const CONFIG: &str =
 const BROKER: &str = r#"#!/bin/sh
 input=$(cat)
 printf '%s\n' "$2" >> "$HOME/routes.log"
+env | grep "^NODETERM_" > "$HOME/session.log"
 if ! [ -f "$HOME/granted" ]; then
   echo '{"status":"refused","code":"no-actor-grant","reason":"This kitchen has no actor grant for this key","next":"Ask the chef."}'; exit 3
 fi
@@ -505,4 +506,30 @@ fn an_event_appended_while_the_pane_waits_is_handled_when_the_wake_notice_change
         handled(seq);
     }
     assert!(pane.quit().success());
+}
+
+#[test]
+fn jstack_gets_the_nodeterm_session_of_chiperus_pane_and_nothing_else_of_hers() {
+    let d = dir();
+    let (home, root) = setup(&d);
+    grant(&root, &home);
+    // jstack's pane host opens cook panes through Nodeterm for the pane Chiperus runs in, so it needs that pane's
+    // canvas grant; any other variable of hers stays behind.
+    let out = chiperus(&root, &home)
+        .arg("--validate-config")
+        .env("NODETERM_CANVAS_CONTROL", "1")
+        .env("CHIPERUS_OWN", "x")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(home.join("session.log")).unwrap(),
+        "NODETERM_CANVAS_CONTROL=1\n"
+    );
 }

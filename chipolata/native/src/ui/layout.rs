@@ -241,16 +241,15 @@ pub(super) fn chrome(
     }
 }
 
-pub(super) fn welcome(rows: &mut [String], columns: usize, saved: bool) {
-    let dog_fits = columns > 32 && rows.len() >= 10;
+pub(super) fn welcome(rows: &mut [String], columns: usize, saved: bool, show_chip: bool) {
+    let dog_fits = show_chip && columns > 32 && rows.len() >= 10;
     if dog_fits {
         for (row, art) in rows.iter_mut().zip(WELCOME.lines()) {
-            row.push_str(BASE);
             let mut spans = art.split("\x1b[0");
             row.push_str(spans.next().unwrap());
-            // Keep the legacy art's pixels; its resets should return to our paper.
+            // Keep the legacy art's pixels while returning to the chat background between runs.
             for span in spans {
-                row.push_str(BASE);
+                row.push_str(RESET);
                 if let Some(colour) = span.strip_prefix(';') {
                     row.push_str("\x1b[");
                     row.push_str(colour);
@@ -266,24 +265,24 @@ pub(super) fn welcome(rows: &mut [String], columns: usize, saved: bool) {
         let start = if side { 2 } else { 0 };
         let col = if side { 37 } else { 3 };
         let hint = if saved {
-            format!("{BASE}{}", clip("ChatGPT sign-in saved", columns - col))
+            format!("{RESET}{}", clip("ChatGPT sign-in saved", columns - col))
         } else {
             format!(
-                "{}/auth{BASE}  {}",
-                paint(LILAC, true, PAPER),
+                "{}/auth{RESET}  {}",
+                paint(LILAC, true, CANVAS),
                 clip("Connect ChatGPT", columns - col - 7)
             )
         };
         let _ = write!(
             rows[start],
             "\x1b[{col}G{}dev-guidance{RESET}",
-            paint(TEXT, true, PAPER)
+            paint(TEXT, true, CANVAS)
         );
         let _ = write!(rows[start + 2], "\x1b[{col}G{hint}{RESET}");
         let _ = write!(
             rows[start + 3],
-            "\x1b[{col}G{}/help{BASE}  {}{RESET}",
-            paint(LILAC, true, PAPER),
+            "\x1b[{col}G{}/help{RESET}  {}{RESET}",
+            paint(LILAC, true, CANVAS),
             clip("See commands", columns - col - 7)
         );
     }
@@ -590,6 +589,16 @@ fn price(micros: u64) -> String {
 mod tests {
     use super::*;
     use crate::ui::Kitchen;
+
+    #[test]
+    fn welcome_draws_chip_only_for_ghostty() {
+        for show_chip in [false, true] {
+            let mut rows = vec![String::new(); 12];
+            welcome(&mut rows, 80, false, show_chip);
+            let drew_chip = rows.iter().any(|row| row.contains(['▀', '▄']));
+            assert_eq!(drew_chip, show_chip);
+        }
+    }
 
     fn chef() -> Config {
         Config {

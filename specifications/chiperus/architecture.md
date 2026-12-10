@@ -61,6 +61,7 @@ Each slice lands on its own, one at a time. Each step is one jstack operation wi
 1. **Hand-in.** The cook's check passes and Chipolata seals a candidate: one commit, its base and its check evidence.
 2. **Gates.** Chiperus asks jstack to run the gates on a clean copy of the candidate: the kitchen's own check and its invariants. jstack reports passed, failed or refused.
 3. **Review.** When the gates pass, Chiperus asks jstack for a reviewing cook. jstack opens a Chipolata in an allocation outside the candidate's contributor lineage. The cook works under a reviewer identity that jstack issues for that review. jstack records the signed verdict against the exact candidate and check revision, as pass, issues or inconclusive. Chiperus reads the verdict, and never writes one.
+   A reviewer that ends without a verdict does not pass or fail the candidate. On startup with the kitchen on, Chiperus can request a fresh reviewer for the same current candidate and gate receipt. If no replacement decision is recorded, Chiperus reports the stop once. See [starting and restarting](#starting-and-restarting).
 4. **Land.** For a pass, Chiperus asks jstack to land that exact candidate on local main. If another slice landed first and main has moved, jstack refuses. Chiperus then resumes the slice's station with a fresh cook. The cook merges main into the slice branch, resolves any conflicts and hands in again. The new candidate starts again from step 2. jstack marks the old one superseded, so it can never land. After a landing, jstack runs the check on main itself. It admits no other landing until that check ends.
 5. **Issues.** For issues, the slice goes to a repair, below. A fresh reviewing cook reviews an inconclusive candidate once more. A second inconclusive verdict counts as issues.
 
@@ -69,6 +70,7 @@ story: As the chef, I want every review done by a cook that did not do the work,
 items:
   - { id: R-CHEF-4, when: "a verdict is recorded for a candidate", then: "jstack refuses it if the reviewing cook's actor appears anywhere in the candidate's contributor history", status: planned }
   - { id: R-CHEF-8, when: "Chiperus asks to land a candidate whose base is no longer main", then: "jstack refuses and main does not move. The slice, resumed to merge main, hands in a new candidate that must pass the gates and review. The old candidate can never land", status: planned }
+  - { id: R-CHEF-15, when: "Chiperus starts with the kitchen on and the last reviewing allocation of a current sealed candidate ended without a verdict", then: "even if it already handled the stop, Chiperus records a planned decision before requesting a new review of that same candidate. The new review never reuses the stopped allocation or its key", status: planned }
 ```
 
 ## When a card is ==done==
@@ -142,6 +144,8 @@ When Chiperus starts, or the kitchen is switched back on, it sorts out what was 
 
 Then it reads the event log from its saved epoch and sequence number, or from the start of a new epoch, as [what wakes it](#what-wakes-it) sets out.
 
+Before reading events on startup, at level 3 Chiperus asks `line_check {recover_reviews: true}` for stopped reviews it can replace. It calls `request_review` with a new operation ID and `replaces` naming the stopped allocation, with a planned trail row before each request. It tries each reported candidate once per startup, not on each stop event. A recorded replacement decision supersedes the old stop notice, even if the stop event arrives later. If a replacement ends without a verdict, or cannot be admitted, Chiperus reports why; reopen Chiperus once the cause is clear to ask again.
+
 ## Checking the ==line==
 
 From level 2, Chiperus checks the line on every wake. For each station, the line check reports:
@@ -195,7 +199,7 @@ items:
   - { id: R-CHEF-14, when: "the model is unavailable after a slice's plan is recorded, while jstack and the reviewing cook run", then: "the host still takes a passing hand-in through gates, review, landing and verification, and resumes a stopped cook, from events alone. Only work that needs judgment, such as a correction's words, waits for the model. R-JSTK-39 proves it end to end", status: planned }
 ```
 
-No cook opens while the machine's one-minute load average is above its core count.
+When the machine's one-minute load average is above its core count, the line check delays new openings. It still settles scope requests, parks cooks and resumes existing slices.
 
 ## Replacing a ==cook==
 

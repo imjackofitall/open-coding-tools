@@ -118,6 +118,7 @@ pub(super) struct Station {
     pub path: PathBuf,
     /// The station directory and its `.git` directory, as launched.
     pub identity: [(u64, u64); 2],
+    pub allocation_base: String,
     pub assignment: Assignment,
     pub channel: Channel,
 }
@@ -292,6 +293,69 @@ pub(super) fn verify_head(
     Ok(())
 }
 
+pub(super) fn verify_scope(
+    git: &Path,
+    station: &Path,
+    base: &str,
+    commit: &str,
+    owns: &[String],
+    cancelled: &AtomicBool,
+) -> Result<()> {
+    let scratch = Temp::new(Path::new("/private/tmp"), "chipolata-station-")?;
+    let (vars, profile) = confined(git, station, &scratch.0, &[], &[])?;
+    let runner = Runner {
+        sandbox: Some(&profile),
+        env: &vars,
+        cancelled,
+    };
+    let changed = runner.git(
+        station,
+        git,
+        &[
+            "diff-tree",
+            "--no-commit-id",
+            "-r",
+            "--no-renames",
+            "--ignore-submodules=none",
+            "--name-only",
+            "-z",
+            base,
+            commit,
+            "--",
+        ],
+        None,
+    )?;
+    let paths = changed_paths(&changed)?;
+    if paths.is_empty() {
+        return Err("The station has no changes to hand in".into());
+    }
+    require_owned_paths(&paths, owns)
+}
+
+fn changed_paths(diff: &[u8]) -> Result<Vec<&str>> {
+    Ok(diff
+        .split(|b| *b == 0)
+        .filter(|path| !path.is_empty())
+        .map(std::str::from_utf8)
+        .collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+fn require_owned_paths(paths: &[&str], owns: &[String]) -> Result<()> {
+    let outside: Vec<_> = paths
+        .iter()
+        .filter(|path| !owns.iter().any(|own| Path::new(path).starts_with(own)))
+        .copied()
+        .collect();
+    if !outside.is_empty() {
+        return Err(format!(
+            "The hand-in changes paths its brief does not own: {}",
+            outside.join(", ")
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// A review station: HEAD is the candidate and its worktree, untracked files included, matches it.
 pub(super) fn candidate(
     git: &Path,
@@ -401,27 +465,12 @@ pub(super) fn commit(
         ],
         None,
     )?;
-    let paths = changed
-        .split(|b| *b == 0)
-        .filter(|path| !path.is_empty())
-        .map(std::str::from_utf8)
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let paths = changed_paths(&changed)?;
     if paths.is_empty() {
         return Ok(None);
     }
     if let Some(owns) = owns {
-        let outside: Vec<_> = paths
-            .iter()
-            .filter(|path| !owns.iter().any(|own| Path::new(path).starts_with(own)))
-            .copied()
-            .collect();
-        if !outside.is_empty() {
-            return Err(format!(
-                "The hand-in changes paths its brief does not own: {}",
-                outside.join(", ")
-            )
-            .into());
-        }
+        require_owned_paths(&paths, owns)?;
     }
     // Every other Git call here runs with hooks off; this one turns them on at the station's gate, the later setting.
     let hooks = format!("core.hooksPath={}", git_path(&admin.join("hooks"))?);
