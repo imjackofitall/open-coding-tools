@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 
-const base = "http://127.0.0.1:39147";
+const relayPath = new URL("provider.ts", import.meta.url).pathname;
 const models = "/v1/pi/models";
 const stream = "/v1/pi/stream";
 
@@ -12,10 +12,12 @@ interface HostPipe {
   next: () => Promise<{ id: number; method: string; path: string; body?: unknown }>;
   send: (line: string) => void;
   disconnect: () => void;
+  request: (path: string, options?: RequestInit) => Promise<Response>;
 }
 
+// Port 0: each relay takes a free port, so relays in tests running at once never share one.
 async function withRelay(check: (relay: HostPipe) => Promise<void>) {
-  const child = spawn(process.execPath, ["--no-env-file", new URL("provider.ts", import.meta.url).pathname], {
+  const child = spawn(process.execPath, ["--no-env-file", relayPath, "0"], {
     env: {}, stdio: ["pipe", "pipe", "ignore"],
   });
   const exited = once(child, "close");
@@ -26,20 +28,21 @@ async function withRelay(check: (relay: HostPipe) => Promise<void>) {
     return JSON.parse(line.value);
   };
   try {
-    assert.deepEqual(await next(), { ready: true });
-    await check({ next, send: line => child.stdin.write(line), disconnect: () => child.stdin.end() });
+    const { ready, port } = await next();
+    assert.equal(ready, true);
+    assert.ok(Number.isInteger(port) && port > 0);
+    const request = (path: string, options?: RequestInit) => fetch(`http://127.0.0.1:${port}${path}`, {
+      signal: AbortSignal.timeout(2000), ...options,
+    });
+    await check({ next, send: line => child.stdin.write(line), disconnect: () => child.stdin.end(), request });
   } finally {
     child.kill();
     await exited;
   }
 }
 
-const request = (path: string, options?: RequestInit) => fetch(base + path, {
-  signal: AbortSignal.timeout(2000), ...options,
-});
-
 test("native discovery and streaming return JSON and buffered SSE to the right caller", async () => {
-  await withRelay(async ({ next, send }) => {
+  await withRelay(async ({ next, send, request }) => {
     const catalog = request(models);
     const { id: discoveryID, ...discovery } = await next();
     assert.ok(Number.isSafeInteger(discoveryID));
@@ -60,8 +63,28 @@ test("native discovery and streaming return JSON and buffered SSE to the right c
   });
 });
 
+test("two relays at once each answer their own caller", async () => {
+  await withRelay(first => withRelay(async second => {
+    const answers = [first.request(models), second.request(models)];
+    for (const [relay, name] of [[first, "first"], [second, "second"]] as const) {
+      const { id } = await relay.next();
+      relay.send(JSON.stringify({ id, status: 200, body: { models: [name] } }) + "\n");
+    }
+    assert.deepEqual(await Promise.all(answers.map(async answer => (await answer).json())), [{ models: ["first"] }, { models: ["second"] }]);
+  }));
+});
+
+test("the relay refuses a port that is not a whole number from 0 to 65535", () => {
+  for (const port of ["", "-1", "65536", "39147x"]) {
+    const run = spawnSync(process.execPath, ["--no-env-file", relayPath, port], { env: {}, encoding: "utf8", timeout: 10_000 });
+    assert.equal(run.status, 2, port);
+    assert.equal(run.stdout, "", port);
+    assert.match(run.stderr, /port must be a whole number from 0 to 65535/, port);
+  }
+});
+
 test("non-native routes, bad requests and overload do not cross the pipe", async () => {
-  await withRelay(async ({ next, send }) => {
+  await withRelay(async ({ next, send, request }) => {
     assert.equal((await request("/api/elsewhere")).status, 404);
     assert.equal((await request(stream)).status, 405);
     assert.equal((await request(stream, { method: "POST", body: "{" })).status, 400);
@@ -87,7 +110,7 @@ const brokenReplies: [string, (relay: HostPipe) => void][] = [
 for (const [name, breakPipe] of brokenReplies) {
   test(`the relay fails an in-flight request on ${name}`, async () => {
     await withRelay(async relay => {
-      const response = request(models);
+      const response = relay.request(models);
       await relay.next();
       breakPipe(relay);
       assert.equal((await response).status, 502);

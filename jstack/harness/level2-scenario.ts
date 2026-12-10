@@ -3,14 +3,13 @@
 // card with a command check and opens one native Chipolata cook through jstack's launcher. The launcher records the
 // baseline run of the check before go, the cook makes one lease-checked edit, and its hand-in seals once. The cook's
 // model is the scripted Codex app-server of level2-model.ts, which makes the cook's two tool calls.
-// Needs: Go 1.27.4, Bun 1.4.5, /usr/bin/expect, `cargo build --offline` in chipolata/native.
+// Needs: Go 1.27.4, Bun 1.4.5, the Nodeterm canvas (run from a Nodeterm terminal), `cargo build --offline` in chipolata/native.
 // Run: bun jstack/harness/level2-scenario.ts
-import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { buildBroker, debugChipolata, git, jsonLines, launchRecords, readJSON, stageKitchen } from "./level2-kitchen.ts";
+import { buildBroker, git, jsonLines, launchRecords, readJSON, stageKitchen } from "./level2-kitchen.ts";
 import { installChipolataCook } from "./level2-model.ts";
 
 const results: { step: string; ok: boolean }[] = [];
@@ -37,23 +36,17 @@ k.must("kitchen on", k.chef("__fixture-kitchen", k.code, "on"));
 const status = k.route("kitchen_status", {});
 note("kitchen_status: level 2, the switch on and recorded", status.json.result?.level === 2 && status.json.result?.switch?.state === "on" && status.json.result?.switch?.recorded === true, status.raw);
 
-// Chiperus runs: its host, not its model, opens a cook on the admissible Ready card.
-const pane = spawn("/usr/bin/expect", ["-c", `set timeout -1; spawn -noecho ${debugChipolata} --executive-chef; stty rows 40 columns 120 < $spawn_out(slave,name); expect eof`], { cwd: k.code, env: k.chiperusEnv, stdio: ["ignore", "pipe", "pipe"] });
-let paneOut = "";
-pane.stdout.on("data", (d: Buffer) => (paneOut += d));
-pane.stderr.on("data", (d: Buffer) => (paneOut += d));
-let paneExited = false;
-pane.on("exit", () => (paneExited = true));
+// Chiperus runs in a pane on the canvas: its host, not its model, opens a cook on the admissible Ready card.
+const pane = await k.chiperus();
 const stopped = () => k.events().find((e) => e.kind === "launch" && e.outcome === "stopped");
-for (const deadline = Date.now() + 240_000; Date.now() < deadline && !paneExited && !stopped(); ) await sleep(1000);
-note("Chiperus kept its pane up while the cook ran", !paneExited, paneOut.slice(-800));
-// Chiperus is the pane's one child: stop exactly that process.
-for (const pid of spawnSync("/usr/bin/pgrep", ["-P", String(pane.pid)], { encoding: "utf8" }).stdout.split("\n").filter(Boolean)) process.kill(Number(pid), "SIGTERM");
+for (const deadline = Date.now() + 240_000; Date.now() < deadline && !pane.exited() && !stopped(); ) await sleep(1000);
+note("Chiperus kept its pane up while the cook ran", !pane.exited(), pane.out().slice(-800));
+await pane.stop("SIGTERM");
 const events = k.events();
 const kinds = events.map((e) => `${e.kind} ${e.outcome}`);
 note("the launch's events, in order: started, card changed, confirmed, hand-in sealed, stopped",
   ["launch started", "card changed", "launch confirmed", "hand-in sealed", "launch stopped"].every((x, i, all) => kinds.indexOf(x) >= 0 && (i === 0 || kinds.indexOf(x) > kinds.indexOf(all[i - 1]!))),
-  `${kinds.join("\n")}\n--- pane\n${paneOut.slice(-1500)}\n--- cook panes\n${fs.readdirSync(k.panes).map((f) => `${f}:\n${fs.readFileSync(path.join(k.panes, f), "utf8").slice(-1500)}`).join("\n")}`);
+  `${kinds.join("\n")}\n--- pane\n${pane.out().slice(-1500)}\n--- cook panes\n${fs.readdirSync(k.panes).map((f) => `${f}:\n${fs.readFileSync(path.join(k.panes, f), "utf8").slice(-1500)}`).join("\n")}`);
 
 const launches = launchRecords(k.records);
 note("one launch, on PIL-1's slice, by Chiperus's host", launches.length === 1 && launches[0]?.card === "PIL-1" && launches[0]?.slice === "PIL-1", JSON.stringify(launches, null, 1).slice(0, 2000));
@@ -67,15 +60,15 @@ const plansCard = git(k.plans, "show", "HEAD:.plans/pilot/work/cards/PIL-1.md");
 note("the launch took the card: one plans commit moved PIL-1 to Doing for its holder", !!taken && /status: doing/.test(plansCard) && plansCard.includes(`agent: ${launch.holder}`), `${taken}\n${plansCard.slice(0, 600)}`);
 
 // The baseline: the real check ran once at the base before go, and failed there since the greeting is not yet written.
-const baseline = launch.baseline ?? {};
-note("the launcher recorded the baseline check run, failed at the base, before go", baseline.outcome === "failed" && Date.parse(baseline.at) >= stateAt("confirmed") && !!baseline.run && fs.existsSync(path.join(k.records, baseline.run ?? "-", "result.json")), JSON.stringify(baseline));
+const baseline = launch.baseline;
+note("the launcher recorded the baseline check run, failed at the base, before go", baseline?.outcome === "failed" && Date.parse(baseline.at) >= stateAt("confirmed") && !!baseline.run && fs.existsSync(path.join(k.records, baseline.run, "result.json")), JSON.stringify(baseline));
 
 // The station: a standalone repository, not a linked worktree, with the base and the cook's one commit.
 const stationGit = fs.existsSync(path.join(station, ".git")) && fs.statSync(path.join(station, ".git")).isDirectory();
 note("the station is a standalone repository, not a linked worktree", stationGit, station);
 const head = stationGit ? git(station, "rev-parse", "HEAD") : "";
 const firstCommitTime = stationGit ? Number(git(station, "log", "-1", "--format=%ct", `${launch.base}..HEAD`, "--reverse") || 0) * 1000 : 0;
-note("the cook's first commit comes after the baseline record", firstCommitTime >= Math.floor(Date.parse(baseline.at) / 1000) * 1000, `${firstCommitTime} vs ${baseline.at}`);
+note("the cook's first commit comes after the baseline record", firstCommitTime >= Math.floor(Date.parse(baseline?.at ?? "") / 1000) * 1000, `${firstCommitTime} vs ${baseline?.at}`);
 const changed = stationGit ? git(station, "diff", "--name-only", launch.base, "HEAD").split("\n").filter(Boolean) : [];
 note("the candidate changes only the card's owned path, one commit on the base", stationGit && git(station, "rev-list", "--count", `${launch.base}..HEAD`) === "1" && changed.join() === edited, changed.join("\n"));
 

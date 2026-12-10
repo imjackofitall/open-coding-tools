@@ -6,8 +6,10 @@
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 hook=jstack/hooks/relative-paths.sh
-dir=.scratch/test/j4/output-cap
-rm -rf "$dir" && mkdir -p "$dir/root"
+mkdir -p .scratch/test/j4
+dir=$(mktemp -d .scratch/test/j4/output-cap-XXXXXX)
+trap 'rm -rf "$dir"' EXIT
+mkdir -p "$dir/root"
 root="$PWD/$dir/root"
 fails=0
 fail() { echo "FAIL [$1] $2"; fails=$((fails + 1)); }

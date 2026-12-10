@@ -6,15 +6,15 @@
 //
 // --case names one refusal, driven by hand with Chiperus's signed routes, each proving the request is refused and
 // nothing changes: unsigned-write, revoked-grant, outside-station, replay.
-// Needs: Go 1.27.4, Bun 1.4.5, /usr/bin/expect, `cargo build --offline` in chipolata/native.
+// Needs: Go 1.27.4, Bun 1.4.5, the Nodeterm canvas (run from a Nodeterm terminal), `cargo build --offline` in chipolata/native.
 // Run: bun jstack/harness/milestone-mvp.ts [--case unsigned-write|revoked-grant|outside-station|replay]
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, verify } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { buildBroker, debugChipolata, git, jsonLines, launchRecords, readJSON, stageKitchen, type Answer } from "./level2-kitchen.ts";
+import { buildBroker, git, jsonLines, type LaunchRecord, launchRecords, readJSON, stageKitchen, type Answer } from "./level2-kitchen.ts";
 import { installChipolataCook, type ModelStep } from "./level2-model.ts";
 
 const which = process.argv.includes("--case") ? process.argv[process.argv.indexOf("--case") + 1] : "";
@@ -82,22 +82,18 @@ const signedBy = (decision: string, signature: string, key: string) =>
   /^[0-9a-f]{128}$/.test(signature) && verify(null, Buffer.concat([Buffer.from("jstack-review-decision-v3\0"), Buffer.from(decision)]), publicKey(key), Buffer.from(signature, "hex"));
 
 if (!which) {
-  // Chiperus runs: its host, not its model, makes every request from here, each prompted by jstack's events.
-  const pane = spawn("/usr/bin/expect", ["-c", `set timeout -1; spawn -noecho ${debugChipolata} --executive-chef; stty rows 40 columns 120 < $spawn_out(slave,name); expect eof`], { cwd: k.code, env: k.chiperusEnv, stdio: ["ignore", "pipe", "pipe"] });
-  let paneOut = "";
-  pane.stdout.on("data", (d: Buffer) => (paneOut += d));
-  pane.stderr.on("data", (d: Buffer) => (paneOut += d));
-  let paneExited = false;
-  pane.on("exit", () => (paneExited = true));
+  // Chiperus runs in a pane on the canvas: its host, not its model, makes every request from here, each prompted by
+  // jstack's events.
+  const pane = await k.chiperus();
   let reached = true;
   try {
-    await until("the card in Done", () => paneExited || /status: done/.test(cardText()), 420_000);
+    await until("the card in Done", () => pane.exited() || /status: done/.test(cardText()), 420_000);
   } catch (e) {
     reached = false;
-    note("the card reached Done", false, `${(e as Error).message}\n--- Chiperus\n${paneOut.slice(-2000)}`);
+    note("the card reached Done", false, `${(e as Error).message}\n--- Chiperus\n${pane.out().slice(-2000)}`);
   }
-  note("Chiperus kept its pane up throughout", !paneExited, paneOut.slice(-800));
-  for (const pid of spawnSync("/usr/bin/pgrep", ["-P", String(pane.pid)], { encoding: "utf8" }).stdout.split("\n").filter(Boolean)) process.kill(Number(pid), "SIGTERM");
+  note("Chiperus kept its pane up throughout", !pane.exited(), pane.out().slice(-800));
+  await pane.stop("SIGTERM");
   if (!reached) finish();
 
   const kinds = k.events().map((e) => `${e.kind} ${e.outcome}`);
@@ -106,12 +102,12 @@ if (!which) {
     order.every((x, i) => kinds.indexOf(x) >= 0 && (i === 0 || kinds.indexOf(x) > kinds.indexOf(order[i - 1]!))), kinds.join("\n"));
 
   const launches = launchRecords(k.records);
-  const cook = launches.find((l) => l.role !== "review") ?? {};
-  const review = launches.find((l) => l.role === "review") ?? {};
+  const cook: Partial<LaunchRecord> = launches.find((l) => l.role !== "review") ?? {};
+  const review: Partial<LaunchRecord> = launches.find((l) => l.role === "review") ?? {};
   note("two launches: PIL-1's writing cook, then one reviewing cook", launches.length === 2 && cook.card === "PIL-1" && review.card === "PIL-1", JSON.stringify(launches, null, 1).slice(0, 2500));
   const turns = jsonLines(modelLog).filter((m) => m.method === "turn/start");
   note("the writing cook's baseline run was recorded, failed at the base, before go: before the cook's first model turn",
-    cook.baseline?.outcome === "failed" && fs.existsSync(path.join(k.records, cook.baseline?.run ?? "-", "result.json")) && Date.parse(cook.baseline?.at) < Date.parse(turns[0]?.at),
+    cook.baseline?.outcome === "failed" && fs.existsSync(path.join(k.records, cook.baseline?.run ?? "-", "result.json")) && Date.parse(cook.baseline?.at ?? "") < Date.parse(turns[0]?.at),
     JSON.stringify({ baseline: cook.baseline, turn: turns[0]?.at }));
 
   const handIn = read(`review/${cook.allocation}/handin.json`);
@@ -130,13 +126,13 @@ if (!which) {
   note("a second cook reviewed the candidate under the reviewer identity jstack issued it, outside the candidate's lineage, its decision signed by that identity",
     reviews.length === 1 && verdict.verdict === "passed" && verdict.candidate === candidate && verdict.receipt === gate.receipt && verdict.allocation === review.allocation &&
       review.allocation !== cook.allocation && /^[0-9a-f]{64}$/.test(review.review?.public_key ?? "") && verdict.public_key === review.review?.public_key &&
-      signedBy(verdict.decision ?? "", verdict.signature ?? "", review.review.public_key) &&
-      !(review.review?.lineage ?? [cook.allocation]).includes(review.allocation) && (review.review?.lineage ?? []).includes(cook.allocation),
+      signedBy(verdict.decision ?? "", verdict.signature ?? "", review.review?.public_key ?? "") &&
+      !(review.review?.lineage ?? [cook.allocation]).includes(review.allocation) && (review.review?.lineage ?? []).includes(cook.allocation ?? ""),
     `${JSON.stringify(reviews)}\n${JSON.stringify(review.review)}`);
-  // Any 64-hex string that is the reviewer's private seed derives its public key: none in the records, the model log or the panes does.
-  const texts = [...filesUnder(k.records), modelLog, ...filesUnder(k.panes)].map((f) => fs.readFileSync(f, "latin1")).concat(paneOut);
+  // Any 64-hex string that is the reviewer's private seed derives its public key: none in the records, the model log or the panes, Chiperus's among them, does.
+  const texts = [...filesUnder(k.records), modelLog, ...filesUnder(k.panes)].map((f) => fs.readFileSync(f, "latin1"));
   const seeds = new Set(texts.flatMap((t) => t.match(/[0-9a-fA-F]{64}/g) ?? []).map((h) => h.toLowerCase()));
-  note("the reviewer's private key is on no record, model log or pane", /^[0-9a-f]{64}$/.test(review.review?.public_key ?? "") && seeds.size > 0 && ![...seeds].some((s) => publicOf(s) === review.review.public_key),
+  note("the reviewer's private key is on no record, model log or pane", /^[0-9a-f]{64}$/.test(review.review?.public_key ?? "") && seeds.size > 0 && ![...seeds].some((s) => publicOf(s) === review.review?.public_key),
     `${seeds.size} 64-hex strings checked`);
 
   const landings = recordsUnder("landings").map((f) => read(`landings/${f}`));
@@ -213,13 +209,14 @@ try {
     note("nothing changed: main, the plans, the records and the event log", snapshot() === before, `${before}\n${snapshot()}`);
   } else if (which === "outside-station") {
     const { allocation } = await sealed();
-    const launch = launchRecords(k.records).find((l) => l.allocation === allocation) ?? {};
-    const station: string = launch.station ?? "";
+    const launch: Partial<LaunchRecord> = launchRecords(k.records).find((l) => l.allocation === allocation) ?? {};
+    const station = launch.station ?? "";
+    const base = launch.base ?? "";
     const head = git(station, "rev-parse", "HEAD");
     note("the cook's write outside its owned paths was refused and reached neither the station nor a commit",
       !fs.existsSync(path.join(station, outside)) && jsonLines(modelLog).find((m) => m.id === "step-0")?.result?.success === false &&
-        !git(station, "diff", "--name-only", launch.base, "HEAD").split("\n").includes(outside),
-      `${JSON.stringify(jsonLines(modelLog).find((m) => m.id === "step-0"))}\n${git(station, "diff", "--name-only", launch.base, "HEAD")}`);
+        !git(station, "diff", "--name-only", base, "HEAD").split("\n").includes(outside),
+      `${JSON.stringify(jsonLines(modelLog).find((m) => m.id === "step-0"))}\n${git(station, "diff", "--name-only", base, "HEAD")}`);
     // The station gate behind it: the station's own pre-commit hook refuses any commit there staging a path the slice does not own.
     const probe = "docs/level2/gate-probe.md";
     fs.writeFileSync(path.join(station, probe), "outside\n");

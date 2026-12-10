@@ -1,4 +1,5 @@
 // Start at /opt/jstack/provider.ts with a dedicated docker exec -i pipe (no TTY).
+// An optional port argument replaces 39147; 0 takes a free port, which the ready line reports.
 declare const Bun: {
   serve(options: {
     hostname: string;
@@ -6,13 +7,19 @@ declare const Bun: {
     idleTimeout: number;
     maxRequestBodySize: number;
     fetch(request: Request): Promise<Response>;
-  }): { stop(): Promise<void> };
+  }): { port: number; stop(): Promise<void> };
 };
 
 const maxBodyBytes = 8 * 1024 * 1024;
 const maxFrameBytes = 16 * 1024 * 1024;
 const maxPending = 8;
 const replyTimeoutMs = 180_000;
+const portArg = process.argv[2] ?? "39147";
+const port = Number(portArg);
+if (!/^[0-9]{1,5}$/.test(portArg) || port > 65535) {
+  console.error(`jstack provider: port must be a whole number from 0 to 65535, not ${portArg}`);
+  process.exit(2);
+}
 
 interface Pending {
   stream: boolean;
@@ -66,7 +73,7 @@ function accept(line: string) {
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
-  port: 39147,
+  port,
   idleTimeout: 185,
   maxRequestBodySize: maxBodyBytes,
   async fetch(req) {
@@ -104,7 +111,7 @@ const server = Bun.serve({
 });
 
 process.stdout.on("error", () => close("could not write to host pipe"));
-process.stdout.write('{"ready":true}\n');
+process.stdout.write(`${JSON.stringify({ ready: true, port: server.port })}\n`);
 const decoder = new TextDecoder("utf-8", { fatal: true });
 let parts: Buffer[] = [];
 let size = 0;

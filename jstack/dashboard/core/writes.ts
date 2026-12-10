@@ -19,9 +19,9 @@
 // target changed while saving (it throws Conflict) runs again, at most twice more.
 // Relied on: DASH-11 answers 409 and keeps the newer text when the file is not what the write saw
 // Relied on: DASH-11 retries a conflict twice, then gives up with 409
-import { changed } from "./changed";
-import { isOwner } from "./cards/proof";
-import type { DashConfig, ModuleDef, Written } from "./contract";
+import { changed } from "./changed.ts";
+import { isOwner } from "./cards/proof.ts";
+import type { DashConfig, ModuleDef, Written } from "./contract.ts";
 
 export const OWNER_HEADER = "x-dashboard-owner";
 

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -67,15 +69,26 @@ func nowText() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 // Runs one of Chiperus's writes that the cook slots lock admits. A repeat of its operation ID answers the first
 // receipt, open while a live process carries it, or refused as a conflict or a fence. A new request is recorded,
 // exclusively, before any effect; admit then decides it, and after, when it is not nil, runs once its receipt is
-// durable, still under the lock.
-func chefSlotWrite(ctx context.Context, c chefCall, route string, input []byte, admit func(rec *opRecord) (json.RawMessage, func(), error)) (json.RawMessage, error) {
+// durable. It runs still under the lock, but for a gate run, which runs for its own limits while other writes go on.
+// A landing's after only starts the check on main in its own host, so a land refused as main-check-pending
+// (R-JSTK-41) never waits on it.
+func chefSlotWrite(ctx context.Context, c chefCall, route string, input []byte, admit func(rec *opRecord) (json.RawMessage, func(), error), preflight ...func() error) (json.RawMessage, error) {
 	key, dir := c.key(c.op), opKitchenDir(c.code)
 	digest := opDigest(input)
-	unlock, err := cookSlotsLock(c.code)
+	locked, err := cookSlotsLock(c.code)
 	if err != nil {
 		return nil, err
 	}
+	unlock := sync.OnceFunc(locked)
 	defer unlock()
+	finish := func(after func()) {
+		if route == "run_gates" {
+			unlock()
+		}
+		if after != nil {
+			after()
+		}
+	}
 	if err := cookSettle(ctx, c.host, c.code); err != nil {
 		return nil, err
 	}
@@ -112,13 +125,19 @@ func chefSlotWrite(ctx context.Context, c chefCall, route string, input []byte, 
 		if err := opReplace(dir, *rec); err != nil {
 			return nil, err
 		}
-		if after != nil {
-			after()
-		}
+		finish(after)
 		return reply, nil
 	}
 	if err := chefGranted(ctx, c, c.actor); err != nil {
 		return nil, err
+	}
+	for _, check := range preflight {
+		if err := check(); err != nil {
+			if r, ok := chefAsRefusal(err); ok {
+				return chefRefused(c.op, key, r), nil
+			}
+			return nil, err
+		}
 	}
 	authority, _ := json.Marshal(c.actor)
 	rec = &opRecord{ID: key, Caller: "chiperus", Destination: c.kitchen(), Route: route, Request: input, Digest: digest, Authority: authority, Claim: opClaimNow(c.now)}
@@ -148,9 +167,7 @@ func chefSlotWrite(ctx context.Context, c chefCall, route string, input []byte, 
 		return nil, chefUnknown{err}
 	}
 	crashPoint("slot-receipt")
-	if after != nil {
-		after()
-	}
+	finish(after)
 	return reply, nil
 }
 
@@ -170,9 +187,31 @@ func launchOfOperation(code initCheckout, key string) *launchRecord {
 // then finishes. Nil when it did nothing.
 func slotRecovered(ctx context.Context, c chefCall, route, key string, rec *opRecord) (json.RawMessage, error) {
 	switch route {
-	case "open_cook", "resume_cook":
+	case "open_cook", "resume_cook", "request_review", "request_repair":
 		if l := launchOfOperation(c.code, key); l != nil {
-			return chefReply(c.op, key, "accepted", map[string]any{"receipt": map[string]string{"allocation": l.Allocation, "station": l.Station, "holder": l.Holder}}), nil
+			receipt := map[string]string{"allocation": l.Allocation, "station": l.Station, "holder": l.Holder}
+			switch route {
+			case "request_review":
+				delete(receipt, "holder")
+			case "request_repair":
+				receipt["budget"] = l.Repair
+			}
+			return chefReply(c.op, key, "accepted", map[string]any{"receipt": receipt}), nil
+		}
+	case "run_gates":
+		// The run started before the receipt; once settled its record says how it ended.
+		for _, g := range recordsOf(c.code, "gates") {
+			if g["operation"] == key {
+				rec.Outcome, _ = json.Marshal(map[string]any{"outcome": g["outcome"], "record": "gates/" + fmt.Sprint(g["gate"]), "run": g["run"]})
+				return chefReply(c.op, key, "accepted", map[string]any{"receipt": map[string]string{"gate": "gates/" + fmt.Sprint(g["gate"])}}), nil
+			}
+		}
+	case "verify_card":
+		var v map[string]any
+		if found, err := recordRead(filepath.Join(cookRecords(c.code), "verifications", sumOf(key)[:24]+".json"), &v); found && err == nil {
+			reply := chefDone(c.op, key, v)
+			rec.Outcome = reply
+			return reply, nil
 		}
 	case "park_cook":
 		all, err := launchAll(c.code)
@@ -260,7 +299,7 @@ func chefOpenCook(ctx context.Context, c chefCall, input []byte) (json.RawMessag
 		return nil, chefRefusal{"bad-request", "open_cook names its operation as the envelope does, a card, a slice, a holder name and a brief", "Send the card and slice as read_board gives them."}
 	}
 	return chefSlotWrite(ctx, c, "open_cook", input, func(rec *opRecord) (json.RawMessage, func(), error) {
-		l, err := launchAdmit(ctx, c, rec.ID, req, "", "")
+		l, err := launchAdmit(ctx, c, rec.ID, req, "", "", "")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -271,9 +310,9 @@ func chefOpenCook(ctx context.Context, c chefCall, input []byte) (json.RawMessag
 
 // Step 1, under the cook slots lock: the signer, grant and binding (checked by the caller), the switch, the limit, the
 // card's admission at the version named, the check, and the slice's reservation. It writes the launch record, with
-// launch started, then the reservation. resumeOf names the allocation a resume carries on from, and merge the main
-// commit a resume with merge-main merges, its new base.
-func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, resumeOf, merge string) (launchRecord, error) {
+// launch started, then the reservation. resumeOf names the allocation a resume carries on from, merge the main
+// commit a resume with merge-main merges, its new base, and repair a correction's budget key.
+func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, resumeOf, merge, repair string) (launchRecord, error) {
 	report, err := chefReadReport(ctx, c)
 	if err != nil {
 		return launchRecord{}, err
@@ -323,9 +362,10 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 	if err := admitInPlace(c, cards, basis); err != nil {
 		return launchRecord{}, err
 	}
-	if resumeOf != "" && card.Lane == "doing" {
-		// A resume carries on its own admission.
+	if resumeOf != "" && (card.Lane == "doing" || repair != "" && card.Lane == "review") {
+		// A resume carries on its own admission, and a correction on a card whose slices have landed carries it too.
 		basis.admitted[card.ID] = admission{ExecutiveChef: basis.chef}
+		card.Lane = "doing"
 	}
 	if why := basis.reasons(card, req.Slice); len(why) > 0 {
 		return launchRecord{}, chefRefusal{"not-admissible", req.Card + " cannot be admitted: " + strings.Join(why, "; "), "Fix what each reason names, then read the board again."}
@@ -342,8 +382,20 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 	if err != nil {
 		return launchRecord{}, err
 	}
-	if other, held := res.holder(key, card.OwnedPaths); other != "" {
-		return launchRecord{}, chefRefusal{"reserved", "Card " + held.Card + " slice " + other + " holds a path " + req.Card + " owns", "Wait for " + held.Card + " to land or be archived."}
+	held := reservations{Slices: res.Slices}
+	if strings.HasPrefix(repair, "hold:") && mainNow(c.code, "")["state"] == "hold" {
+		// While main is on hold, its fix is admitted over a reservation held only by another slice's sealed, unlanded
+		// candidate. That candidate is refused main-moved once the fix lands, and merges main (R-CHEF-8).
+		held.Slices = maps.Clone(res.Slices)
+		for name := range held.Slices {
+			st, found, _ := stationRead(c.code, name)
+			if found && st.State == "sealed" && !slices.ContainsFunc(all, func(l launchRecord) bool { return l.live() && sliceKey(l.Card, l.Slice) == name }) {
+				delete(held.Slices, name)
+			}
+		}
+	}
+	if other, r := held.holder(key, card.OwnedPaths); other != "" {
+		return launchRecord{}, chefRefusal{"reserved", "Card " + r.Card + " slice " + other + " holds a path " + req.Card + " owns", "Wait for " + r.Card + " to land or be archived."}
 	}
 	for _, l := range all {
 		if l.live() && sliceKey(l.Card, l.Slice) == key {
@@ -376,9 +428,7 @@ func launchAdmit(ctx context.Context, c chefCall, op string, req openRequest, re
 		st, _, _ := stationRead(c.code, key)
 		l.Base = st.Base
 	}
-	if merge != "" {
-		l.Merge = merge
-	}
+	l.Merge, l.Repair = merge, repair
 	// The launch record first: a kill after it leaves a launch that the patience undoes, releasing its reservation,
 	// never a reservation that no launch holds.
 	if err := launchMove(c.code, &l, "admitted", 1, event{Kind: "launch", Subject: l.Allocation, Outcome: "started", Record: "launches/" + l.Allocation}); err != nil {

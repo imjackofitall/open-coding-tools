@@ -1,10 +1,10 @@
 // Tests for measure.ts. Run from the repo root: bun test jstack/executive-chef/measure.test.ts
-// The end-to-end test writes only under .scratch/test/ms1-measure/.
+// The end-to-end test writes only under its own .scratch/test/ms1-measure-*/, removed after.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { kitchenConfig, type Records, type Row, measure, parseFaults, parseLog, render } from "./measure.ts";
 
@@ -12,7 +12,10 @@ import { kitchenConfig, type Records, type Row, measure, parseFaults, parseLog, 
 const { CAUSES }: { CAUSES: Record<string, string> } = await import(new URL("../dashboard/modules/faults/index.ts", import.meta.url).href);
 
 const SCRIPT = fileURLToPath(new URL("measure.ts", import.meta.url));
-const SCRATCH = fileURLToPath(new URL("../../.scratch/test/ms1-measure/", import.meta.url));
+const TEST = fileURLToPath(new URL("../../.scratch/test/", import.meta.url));
+fs.mkdirSync(TEST, { recursive: true });
+const SCRATCH = fs.mkdtempSync(path.join(TEST, "ms1-measure-"));
+after(() => fs.rmSync(SCRATCH, { recursive: true, force: true }));
 
 const at = (hhmm: string) => Date.parse(`2026-01-01T${hhmm}:00Z`);
 // Every wave in these records is over a day old by now, so each verdict judges its numbers.

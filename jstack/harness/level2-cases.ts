@@ -2,7 +2,7 @@
 // its own bound fixture kitchen (level2-kitchen.ts) and drives jstack's routes as Chiperus signs them, with a stand-in
 // cook (level2-fake-cook.ts) that speaks the launch protocol and does what its plan says. It prints PASS or FAIL per
 // check, each naming its requirement, and exits 1 on any failure.
-// Needs: Go 1.27.4, Bun 1.4.5, /usr/bin/expect, `cargo build --offline` in chipolata/native (for Chiperus's key).
+// Needs: Go 1.27.4, Bun 1.4.5, the Nodeterm canvas (run from a Nodeterm terminal), `cargo build --offline` in chipolata/native (for Chiperus's key).
 // Run: bun jstack/harness/level2-cases.ts [case ...]
 import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";

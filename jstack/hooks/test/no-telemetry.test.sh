@@ -6,8 +6,9 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 gate="$here/../no-telemetry.sh"
-work="$(cd "$here/../../.." && pwd)/.scratch/test/j3/no-telemetry"
-rm -rf "$work" && mkdir -p "$work"
+mkdir -p "$here/../../../.scratch/test/j3"
+work="$(mktemp -d "$(cd "$here/../../.." && pwd)/.scratch/test/j3/no-telemetry-XXXXXX")"
+trap 'rm -rf "$work"' EXIT
 
 n=0 fails=0
 # check WANT TOOL TOOL_INPUT_JSON

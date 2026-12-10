@@ -62,7 +62,8 @@ From the repo root:
 jstack/test.sh
 ```
 
-It runs the shell checks, Bun tests, TypeScript checks and invariants. Install the native tools with
+It runs the shell checks, Bun tests, TypeScript checks and invariants at once, up to one per core, with one Bun
+per test file, and reports each in a fixed order. Install the native tools with
 `bash jstack/harness/go/install.sh` using Go 1.27.4, and the workspace dependencies with `bun run install:frozen`
 using Bun 1.4.5. Failing suite logs go to `.scratch/test/jstack/`.
 

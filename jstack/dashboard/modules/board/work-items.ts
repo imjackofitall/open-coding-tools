@@ -2,8 +2,8 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import { ID as CARD_ID } from "../../core/cards";
-import type { CommandSpec, Ran } from "../../core/contract";
+import { ID as CARD_ID } from "../../core/cards/index.ts";
+import type { CommandSpec, Ran } from "../../core/contract.ts";
 
 export type WorkSlice = { id: string; title: string; phase: string };
 export type WorkCard = { id: string; title: string; slices: WorkSlice[]; dependsOn?: string[] };

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os/exec"
 	"slices"
 	"syscall"
@@ -110,5 +111,67 @@ func TestCookSettleStopsALaunchFromAnotherBoot(t *testing.T) {
 	}
 	if syscall.Kill(held.Process.Pid, 0) != nil {
 		t.Error("the settle signalled a group it proved belongs to another boot")
+	}
+}
+
+// What a card write's finish is handed in its own process: the kitchen it writes in.
+type cardWriteKillInput struct{ Code initCheckout }
+
+var (
+	cardWriteKillLaunch  = launchRecord{Allocation: "a1", Operation: "k/chiperus/open-1", Kitchen: "k", Card: "PIL-1", Slice: "PIL-1"}
+	cardWriteKillRequest = cardRequest{Request: "s1", Verb: "suggest", Text: "needs c2 as well", Paths: []string{"docs/c2.md"}}
+	cardWriteKillKey     = operationKey("k", "alloc-a1", "s1")
+)
+
+// A suggest's finish in a process of its own, killed by SIGKILL at JSTACK_CRASH_AT.
+func TestCardWriteDoneProcess(t *testing.T) {
+	var in cardWriteKillInput
+	if !crashInput(t, &in) {
+		t.Skip("run by the card write kill test")
+	}
+	rec, err := opRead(opKitchenDir(in.Code), cardWriteKillKey)
+	if err != nil || rec == nil {
+		t.Fatalf("no operation record: %v", err)
+	}
+	_, err = cardWriteDone(in.Code, cardWriteKillLaunch, rec, cardWriteKillRequest, "c0ffee")
+	t.Fatalf("the card write outlived its crash point: %v", err)
+}
+
+// R-JSTK-40: a suggest's finish killed by SIGKILL once its scope record is written, before its receipt, then finished
+// again by the launch's stop, leaves scope requested in the log exactly once, before launch stopped, and its receipt.
+func TestCardWriteDoneKilledPastItsScopeRecord(t *testing.T) {
+	for _, point := range []string{"event-effect", "event-append"} {
+		t.Run(point, func(t *testing.T) {
+			code := eventFixture(t)
+			dir := opKitchenDir(code)
+			body, _ := json.Marshal(cardWriteKillRequest)
+			if _, err := opCreate(dir, opRecord{ID: cardWriteKillKey, Caller: "alloc-a1", Destination: "k", Route: "card suggest", Request: body, Digest: opDigest(body)}); err != nil {
+				t.Fatal(err)
+			}
+			crashProcess(t, "TestCardWriteDoneProcess", point, cardWriteKillInput{code}, nil)
+			rec, err := opRead(dir, cardWriteKillKey)
+			if err != nil || rec == nil || rec.Receipt != nil {
+				t.Fatalf("the killed write left %+v, %v, not a record without its receipt", rec, err)
+			}
+			if _, err := cardWriteDone(code, cardWriteKillLaunch, rec, cardWriteKillRequest, "c0ffee"); err != nil {
+				t.Fatal(err)
+			}
+			if err := recordEvents(code, cardWriteKillLaunch.Operation, 9, event{Kind: "launch", Subject: "a1", Outcome: "stopped", Final: true}); err != nil {
+				t.Fatal(err)
+			}
+			events := eventTestAll(t, code)
+			var scope []int
+			for i, e := range events {
+				if e.Kind == "scope" && e.Outcome == "requested" && e.Record == "scope/a1-s1" {
+					scope = append(scope, i)
+				}
+			}
+			if len(scope) != 1 || events[len(events)-1].Kind != "launch" {
+				t.Errorf("the log holds scope requested at %v, not once before launch stopped: %+v", scope, events)
+			}
+			if rec, _ := opRead(dir, cardWriteKillKey); rec == nil || rec.Receipt == nil {
+				t.Error("the finished write has no receipt")
+			}
+		})
 	}
 }

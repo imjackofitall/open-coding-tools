@@ -185,6 +185,10 @@ func (r *launcher) decide(request, decision, signature string, public ed25519.Pu
 		record := map[string]any{"review": l.Allocation, "verdict": d.Verdict, "findings": d.Findings, "candidate": rv.Candidate, "base": rv.Base,
 			"receipt": rv.Receipt, "check_revision": rv.CheckRevision, "allocation": l.Allocation, "public_key": rv.PublicKey, "card": l.Card,
 			"slice": rv.Slice, "decision": decision, "signature": signature, "at": nowText()}
+		if d.Verdict == "issues" {
+			// The failure record: the review itself, charged to the card and slice.
+			record["budget"] = "slice:" + rv.Slice
+		}
 		if err := recordCommit(r.code, l.Operation, 8, filepath.Join(cookRecords(r.code), "reviews", l.Allocation+".json"), record); err != nil {
 			return err
 		}

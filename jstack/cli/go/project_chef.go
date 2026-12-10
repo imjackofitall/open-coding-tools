@@ -256,7 +256,12 @@ func execProjectChef(ctx context.Context, host initHost, route, root string, inp
 	if err != nil {
 		return nil, err
 	}
-	return handle(ctx, chefCall{host, code, account, b, actor, e.Operation, now}, request)
+	// R-JSTK-33: no host call reads a run as running whose host is gone. R-JSTK-41: a pending check on main whose
+	// run was lost then starts again.
+	runsSettle(code)
+	c := chefCall{host, code, account, b, actor, e.Operation, now}
+	mainCheckResume(c)
+	return handle(ctx, c, request)
 }
 
 // The kitchen is the installation whose signed record names this exact main checkout. The path only finds it.

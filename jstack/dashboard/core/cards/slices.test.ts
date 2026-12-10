@@ -56,6 +56,12 @@ describe("taking a slice", () => {
     expect(apply(now, { do: "take", slice: "PS-1", holder: "cook-2", allocation: "alloc-2", was: "alloc-1" }, jstack, at)).toMatchObject({ status: "doing", agent: "cook-2" });
   });
 
+  it("takes a card in review back to doing only for a correction naming the launch it replaces", () => {
+    const landed = card({ status: "review", agent: "cook-1" });
+    expect(() => apply(landed, { do: "take", slice: "PS-1", holder: "cook-2", allocation: "alloc-2" }, jstack, at)).toThrow(expect.objectContaining({ code: "not-ready" }));
+    expect(apply(landed, { do: "take", slice: "PS-1", holder: "cook-2", allocation: "alloc-2", was: "alloc-1" }, jstack, at)).toMatchObject({ status: "doing", agent: "cook-2" });
+  });
+
   it("takes a taken slice again only for a launch that replaces the one holding it", () => {
     const take = { do: "take", slice: "two", holder: "cook-2", allocation: "alloc-3" } as const;
     const was = sliced({ status: "doing", agent: "cook-1" });

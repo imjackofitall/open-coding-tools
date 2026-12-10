@@ -1,12 +1,12 @@
 // Tests for stations in a kitchen whose code sits in a submodule, with submodule.recurse=true as plugin-studio has
 // it: the main checkout's submodule keeps working whatever a station does, land takes a submodule detached at its
 // main, and station new links the kitchen's private setup. Run: bun test jstack/cli/
-// The kitchen lives in .scratch/test/submodule/ and is made fresh for each test.
+// The kitchen lives in its own .scratch/test/submodule-*/, made fresh for each test and removed after.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { beforeEach, test } from "node:test";
+import { after, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { integrate } from "../executive-chef/integrate.ts";
 import { lineCheck } from "../executive-chef/line-check.ts";
@@ -15,7 +15,9 @@ import { keepWorktrees } from "./submodule.ts";
 
 const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
-const HOME = path.join(ROOT, ".scratch", "test", "submodule");
+fs.mkdirSync(path.join(ROOT, ".scratch", "test"), { recursive: true });
+const HOME = fs.mkdtempSync(path.join(ROOT, ".scratch", "test", "submodule-"));
+after(() => fs.rmSync(HOME, { recursive: true, force: true }));
 const REPO = path.join(HOME, "repo");
 const SUB = path.join(REPO, "core", "sub");
 const A = path.join(REPO, ".stations", "A");

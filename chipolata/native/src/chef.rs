@@ -460,7 +460,7 @@ impl Jstack {
         let operation = match route {
             "trail_append" => request["request"].as_str().unwrap_or_default().to_owned(),
             "lookup" | "open_cook" | "park_cook" | "resume_cook" | "card_edit" | "run_gates"
-            | "request_review" | "land" | "verify_card" => {
+            | "request_review" | "land" | "verify_card" | "request_repair" => {
                 request["operation"].as_str().unwrap_or_default().to_owned()
             }
             _ => uuid()?,
@@ -1346,6 +1346,17 @@ pub struct Session {
     /// Scope settles waiting on paths another slice holds, by park operation, with the stations as they were when
     /// jstack refused: the line check asks again once they change.
     waiting: BTreeMap<String, String>,
+    /// Reviewed candidates whose landing was refused while a check on main was pending or main was on hold: they ask
+    /// again when a check on main ends. Kept in memory, so a restart waits for the candidate's next event instead.
+    held: Vec<Landing>,
+}
+
+/// A reviewed candidate to land: its card, its slice and the verdict record that passed it.
+struct Landing {
+    candidate: String,
+    card: String,
+    slice: String,
+    verdict: String,
 }
 impl Session {
     /// Opens the session's journal with the place the last session saved, then sorts out what a stop left and
@@ -1361,6 +1372,7 @@ impl Session {
             open: Vec::new(),
             checked: None,
             waiting: BTreeMap::new(),
+            held: Vec::new(),
         };
         if let Some((epoch, seq)) = place {
             session.save(Place { epoch, seq })?;
@@ -1789,6 +1801,13 @@ impl Session {
         );
         let step = event["step"].to_string();
         let id = |action: &str, slice: &str| derived(&[&operation, &step, action, slice]);
+        // A landing held back by a check on main asks again once a check on main ends.
+        let retried = kind == "main-check" && event["final"] == true && self.lands() && !self.held.is_empty();
+        if retried {
+            for held in std::mem::take(&mut self.held) {
+                self.land(&id("land", &held.candidate), held)?;
+            }
+        }
         match (kind.as_str(), outcome.as_str()) {
             // A dirty or unresolved station stays blocked, never resumed, until the chef settles it.
             ("park", "dirty" | "unresolved") => {
@@ -1842,15 +1861,18 @@ impl Session {
                 )?;
             }
             ("verdict", "passed") if self.lands() => {
-                let card = self.card_of(&record)?;
-                self.act(
-                    "land",
-                    json!({"operation":id("land", &subject),"candidate":subject}),
-                    &card,
-                    "land",
-                    &format!("The review passed {card}'s candidate {subject}"),
-                    &record,
-                )?;
+                let verdict = self
+                    .kitchen
+                    .jstack
+                    .done("get_record", json!({"record":record}))?;
+                let field = |name: &str| verdict[name].as_str().unwrap_or_default().to_owned();
+                let landing = Landing {
+                    candidate: subject.clone(),
+                    card: field("card"),
+                    slice: field("slice"),
+                    verdict: record,
+                };
+                self.land(&id("land", &subject), landing)?;
             }
             ("card", "changed") if self.lands() => {
                 if !self
@@ -1885,9 +1907,63 @@ impl Session {
                 let card = verification["card"].as_str().unwrap_or_default();
                 self.serve(&id("done", card), card, &record)?;
             }
-            _ => return Ok(false),
+            ("gates", "failed" | "timed-out") | ("verdict", "issues") | ("main-check", "hold")
+                if self.lands() =>
+            {
+                // One correction against the failure record. Past the key's two, the approach stops and only its card
+                // waits on the chef.
+                let card = self.card_of(&record)?;
+                let reply = self.act(
+                    "request_repair",
+                    json!({"operation":id("repair", &record),"failure":record}),
+                    &card,
+                    "ask for a correction",
+                    &format!("{record} failed on {card}"),
+                    &record,
+                )?;
+                if reply["code"] == "repair-budget" {
+                    self.notify_once(
+                        &derived(&["repair-budget", &record]),
+                        "blocked",
+                        &card,
+                        &format!("{card}'s approach has had its two corrections and stopped at {record}. Other cards carry on; this one waits for you."),
+                    )?;
+                }
+            }
+            _ => return Ok(retried),
         }
         Ok(true)
+    }
+
+    /// A reviewed candidate's landing. One refused while a check on main is pending or main is on hold waits for that
+    /// check's end; one whose base main has left gets a fresh cook that merges main into its slice, for a new
+    /// candidate with its own gates and review.
+    fn land(&mut self, operation: &str, landing: Landing) -> Result<()> {
+        let reply = self.act(
+            "land",
+            json!({"operation":operation,"candidate":landing.candidate}),
+            &landing.card,
+            "land",
+            &format!(
+                "The review passed {}'s candidate {}",
+                landing.card, landing.candidate
+            ),
+            &landing.verdict,
+        )?;
+        match reply["code"].as_str() {
+            Some("main-check-pending" | "hold") => self.held.push(landing),
+            Some("main-moved") => {
+                self.resume(
+                    &derived(&[operation, "merge-main"]),
+                    &landing.slice,
+                    &landing.card,
+                    "merge-main",
+                    &format!("main moved past its candidate {}", landing.candidate),
+                )?;
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     /// The card a gate, hand-in or review record names.
@@ -2638,7 +2714,8 @@ line_check) printf '{"status":"done","result":{"stations":%s}}\n' "$(cat "$HOME/
 get_record) id=$(printf '%s' "$input" | sed -n 's/.*"record":"\([^"]*\)".*/\1/p')
   [ -f "$HOME/record-$id.json" ] || refuse unknown-record "$id is not a record of this kitchen"
   printf '{"status":"done","result":%s}\n' "$(cat "$HOME/record-$id.json")" ;;
-open_cook|park_cook|resume_cook|run_gates|request_review|verify_card) [ "$2" = resume_cook ] && [ -f "$HOME/not-stopped" ] && refuse not-stopped "The old cook is not proved stopped"
+open_cook|park_cook|resume_cook|run_gates|request_review|verify_card|request_repair) [ "$2" = resume_cook ] && [ -f "$HOME/not-stopped" ] && refuse not-stopped "The old cook is not proved stopped"
+  [ "$2" = request_repair ] && [ -f "$HOME/repair-budget" ] && refuse repair-budget "slice:PIL-1 has had its two corrections"
   [ "$2" = resume_cook ] && [ -f "$HOME/cook-limit" ] && refuse cook-limit "The kitchen runs 2 cooks, its limit"
   [ "$2" = verify_card ] && [ -f "$HOME/verified.json" ] && { printf '{"status":"done","result":%s}\n' "$(cat "$HOME/verified.json")"; exit 0; }
   op=$(printf '%s' "$input" | sed -n 's/.*"operation":"\([^"]*\)".*/\1/p')
@@ -4476,5 +4553,48 @@ esac
         );
         assert!(notices[0]["text"].as_str().unwrap().contains("c-a2 failed to start"), "{notices:?}");
         assert!(notices[1]["text"].as_str().unwrap().contains("c-a1 stopped with no verdict"), "{notices:?}");
+    }
+
+    /// A failed gate run, a verdict with issues and a hold each ask for a correction against their failure record,
+    /// from events alone, under one operation however often they are read. Past the budget, the refusal tells the
+    /// chef once.
+    #[test]
+    fn each_failure_asks_once_for_a_correction_and_past_the_budget_tells_the_chef() {
+        for over in [false, true] {
+            let (dir, root, home) = kitchen();
+            let store = granted(&dir.0, &root, &home);
+            level2(&home, false, 2, &["src"]);
+            let mut status: Value = serde_json::from_str(&fs::read_to_string(home.join("status.json")).unwrap()).unwrap();
+            status["level"] = json!(3);
+            fs::write(home.join("status.json"), status.to_string()).unwrap();
+            for (kind, id) in [("gates", "g1"), ("reviews", "r1"), ("main-checks", "m1")] {
+                fs::create_dir_all(home.join(format!("record-{kind}"))).unwrap();
+                fs::write(home.join(format!("record-{kind}/{id}.json")), json!({"card":"PIL-1","slice":"PIL-1"}).to_string()).unwrap();
+            }
+            if over {
+                fs::write(home.join("repair-budget"), "").unwrap();
+            }
+            let events = json!([
+                event(1, &format!("{KITCHEN}/chiperus/g"), 4, "gates", "c1", "failed", "gates/g1"),
+                event(2, &format!("{KITCHEN}/chiperus/r"), 4, "verdict", "c1", "issues", "reviews/r1"),
+                event(3, &format!("{KITCHEN}/chiperus/l"), 4, "main-check", "c1", "hold", "main-checks/m1"),
+            ]);
+            fs::write(home.join("events-e1.json"), events.to_string()).unwrap();
+            let mut session = Session::open(open(root, &home, &store).unwrap(), &home).unwrap();
+            replay(&mut session);
+            let mut asked: Vec<_> = sent(&home, "request_repair").iter().map(|r| (r["operation"].to_string(), r["failure"].clone())).collect();
+            asked.sort_by(|x, y| x.0.cmp(&y.0));
+            asked.dedup();
+            let mut failures: Vec<_> = asked.iter().map(|x| x.1.as_str().unwrap().to_owned()).collect();
+            failures.sort();
+            assert_eq!(failures, ["gates/g1", "main-checks/m1", "reviews/r1"], "one operation each, over budget: {over}");
+            let told: Vec<_> = notices(&session).iter().map(|n| (n["kind"].clone(), n["key"].clone())).collect();
+            let expected: Vec<_> = if over {
+                ["gates/g1", "reviews/r1", "main-checks/m1"].iter().map(|r| (json!("blocked"), json!(derived(&["repair-budget", r])))).collect()
+            } else {
+                vec![]
+            };
+            assert_eq!(told, expected);
+        }
     }
 }

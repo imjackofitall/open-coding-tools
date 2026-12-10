@@ -287,7 +287,10 @@ Put the ID in the message, e.g. "fix(cli): restores SYNC-1, an edited copy is ne
 }
 
 func main() {
-	os.Exit(gateMain(os.Args[1:], installedDestinationHook))
+	if len(os.Args) == 4 && os.Args[1] == "__destination" {
+		os.Exit(printDestination(os.Args[2], os.Args[3]))
+	}
+	os.Exit(gateMain(os.Args[1:], destinationClassifier(installedDestinationHook)))
 }
 
 func gateMain(args []string, classify func(string) (destinationState, error)) int {

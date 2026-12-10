@@ -47,7 +47,7 @@ const read = (f: string) => fs.readFileSync(f, "utf8");
 
 test("CLI-1 jstack's scripts run through a symlinked path", () => {
   // As /tmp is on macOS, or a symlinked checkout: every path to the scripts goes through a link.
-  const link = path.join(ROOT, ".scratch", "test", "linked-jstack");
+  const link = path.join(FIXTURE, "linked-jstack");
   fs.rmSync(link, { force: true });
   fs.mkdirSync(path.dirname(link), { recursive: true });
   fs.symlinkSync(J, link);
@@ -76,7 +76,7 @@ test("CARD-10 after the cutover took the old board away, card move names the bin
 });
 
 test("FIX-1 every refusal's fix line is a command that would succeed, never the refused one", () => {
-  const k = path.join(ROOT, ".scratch", "test", "fix-1");
+  const k = path.join(FIXTURE, "fix-1");
   fs.rmSync(k, { recursive: true, force: true });
   fs.cpSync(fileURLToPath(new URL("fixtures/kitchen/", import.meta.url)), k, { recursive: true });
   const git = (...args: string[]) => {
@@ -488,8 +488,8 @@ describe("bin/dash init and config, in a throwaway repo with the real display sy
 
   test("key makes the owner key once, readable only with the human's say-so, and drops the old token", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {
     // A stand-in for security(1) first on PATH: an item is a file named <service>.<account>, and each call is logged.
-    const bin = path.join(ROOT, ".scratch/h1/bin");
-    const items = path.join(ROOT, ".scratch/h1/keychain");
+    const bin = path.join(FIXTURE, "h1/bin");
+    const items = path.join(FIXTURE, "h1/keychain");
     fs.rmSync(path.dirname(bin), { recursive: true, force: true });
     write(bin, {
       security: `#!/bin/sh
@@ -540,7 +540,7 @@ esac
     // Stand-ins first on PATH and in DASH_NODETERM: the Keychain is never read, and no canvas is touched. HOME holds
     // the kitchen's LaunchAgent, which alone names the display's port: the config's own (9) answers nothing. Another
     // kitchen's Your view is listed first (CANVAS-5): it is left alone.
-    const scratch = path.join(ROOT, ".scratch/kb2-canvas");
+    const scratch = path.join(FIXTURE, "kb2-canvas");
     fs.rmSync(scratch, { recursive: true, force: true });
     const seed = "ab".repeat(32);
     write(scratch, {
@@ -615,7 +615,7 @@ esac
 
   test("DASH-57 a clone takes the kitchen's service only when it runs this repo's display", { skip: !npmInstalled("lucide-react") && "needs npm install at the repo root" }, () => {
     // The kitchen's agent, named after the kitchen as every clone of it names it, in a stand-in HOME.
-    const scratch = path.join(ROOT, ".scratch/dash-57");
+    const scratch = path.join(FIXTURE, "dash-57");
     const plist = path.join(scratch, "home/Library/LaunchAgents/com.jstack.dash.plate.plist");
     fs.rmSync(scratch, { recursive: true, force: true });
     dash(k, "init", ...FLAGS);

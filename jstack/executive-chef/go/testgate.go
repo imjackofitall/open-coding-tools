@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -14,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 )
 
 const gateLogs = ".scratch/test/jstack"
@@ -51,29 +51,47 @@ func testGate(args []string) int {
 	}
 	must(os.MkdirAll(gateLogs, 0755))
 	defer gateLock(gateLogs + ".lock")()
-	failed := false
-	report := func(name string, code int, log string) {
-		last := ""
-		for line := range strings.SplitSeq(read(log), "\n") {
-			if strings.TrimSpace(line) != "" {
-				last = line
-			}
-		}
-		if code == 0 {
-			fmt.Printf("PASS %s: %s\n", name, last)
-			must(os.Remove(log))
-		} else {
-			fmt.Printf("FAIL %s (exit %d): %s [log: %s]\n", name, code, last, log)
-			failed = true
-		}
+	// The slots live in the user's temporary folder, so gates in other checkouts share the core count with this one.
+	if runSuites(gateSuites(root, invariants), runtime.NumCPU(), filepath.Join(os.TempDir(), "jstack-gate-slots"), os.Stdout) {
+		return 1
+	}
+	return 0
+}
+
+// A gate suite runs as one or more parts. The suite's log is its parts' logs joined in order, then its summary, if it
+// has one; the log's last line sums it up.
+type gateSuite struct {
+	name, log string
+	parts     []gatePart
+	summary   func(log string)
+}
+
+// A gate part writes all its output to its own log and returns its exit code. A named part's output follows its name
+// in the suite's log, as one Bun run names each test file.
+type gatePart struct {
+	name string
+	run  func(log string) int
+}
+
+func (s gateSuite) partLog(i int) string {
+	if len(s.parts) == 1 {
+		return s.log
+	}
+	return fmt.Sprintf("%s.%d", s.log, i)
+}
+
+// gateSuites lists the suites in report order. No suite or part shares state with another, so any may run at once.
+func gateSuites(root, invariants string) []gateSuite {
+	var suites []gateSuite
+	add := func(name, file string, summary func(string), parts ...gatePart) {
+		suites = append(suites, gateSuite{name, filepath.Join(gateLogs, file+".log"), parts, summary})
 	}
 	for _, script := range mustGlob("jstack/hooks/test/*.test.sh") {
 		if !exists(script) {
 			continue
 		}
 		name := strings.TrimPrefix(script, "jstack/")
-		log := filepath.Join(gateLogs, strings.ReplaceAll(name, "/", "_")+".log")
-		report(name, runLogged(log, "bash", script), log)
+		add(name, strings.ReplaceAll(name, "/", "_"), nil, gatePart{run: func(log string) int { return runLogged(log, "bash", script) }})
 	}
 	for _, dir := range append(mustGlob("jstack/*"), ".omp/tests") {
 		st, err := os.Stat(dir)
@@ -88,53 +106,167 @@ func testGate(args []string) int {
 		if len(tests) == 0 {
 			continue
 		}
+		// One Bun per test file, so a folder's files run at once and the longest file, not the folder, sets the time.
+		// The largest timer, not 0, means no per-test limit: with --timeout 0, Bun 1.4.5 arms its 5 s default once a
+		// node:test test sets its own timeout, then SIGTERMs a later test's children (chef.test.ts R-JSTK-45 under load).
+		parts := make([]gatePart, len(tests))
+		for i, test := range tests {
+			parts[i] = gatePart{test, func(log string) int {
+				return runLogged(log, bunExecutable(), "test", "--timeout", "2147483647", "./"+test)
+			}}
+		}
 		name := strings.TrimPrefix(dir, "jstack/")
-		log := filepath.Join(gateLogs, strings.ReplaceAll(name, "/", "_")+".log")
-		for i := range tests {
-			tests[i] = "./" + tests[i]
-		}
-		code := runLogged(log, bunExecutable(), append([]string{"test", "--timeout", "0"}, tests...)...)
-		counts := bunCounts.FindAllString(read(log), -1)
-		line := ""
-		if len(counts) != 0 {
-			line = strings.Join(counts, " ") + " "
-		}
-		appendLog(log, line)
-		report(name+"/*.test.ts", code, log)
+		add(name+"/*.test.ts", strings.ReplaceAll(name, "/", "_"), bunSummary, parts...)
 	}
-
 	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" && exists("chipolata/native/Cargo.toml") {
-		log := filepath.Join(gateLogs, "chipolata-native.log")
-		report("Chipolata", runLogged(log, "cargo", "test", "--locked", "--manifest-path", "chipolata/native/Cargo.toml"), log)
+		add("Chipolata", "chipolata-native", nil, gatePart{run: func(log string) int {
+			return runLogged(log, "cargo", "test", "--locked", "--manifest-path", "chipolata/native/Cargo.toml")
+		}})
 	}
-	files := gateFiles("jstack", ".ts", true)
-	log := filepath.Join(gateLogs, "tsc.log")
-	ts := run(root, bunExecutable(), "-e", "console.log(require.resolve(\"typescript/package.json\", { paths: [`${process.cwd()}/jstack/dashboard`] }))")
-	code := 2
-	if ts.code == 0 {
+	add("tsc --erasableSyntaxOnly", "tsc", nil, gatePart{run: func(log string) int {
+		files := gateFiles("jstack", ".ts", true)
+		ts := run(root, bunExecutable(), "-e", "console.log(require.resolve(\"typescript/package.json\", { paths: [`${process.cwd()}/jstack/dashboard`] }))")
+		if ts.code != 0 {
+			must(os.WriteFile(log, []byte(ts.stderr+"no TypeScript for jstack/dashboard: run bun run install:frozen at the repo root\n"), 0644))
+			return 2
+		}
 		bin := filepath.Join(filepath.Dir(strings.TrimRight(ts.stdout, "\n")), "bin/tsc")
-		code = runLogged(log, bunExecutable(), append([]string{bin, "--noEmit", "--erasableSyntaxOnly", "--allowImportingTsExtensions", "--module", "nodenext", "--target", "esnext", "--types", "node"}, files...)...)
+		code := runLogged(log, bunExecutable(), append([]string{bin, "--noEmit", "--erasableSyntaxOnly", "--allowImportingTsExtensions", "--module", "nodenext", "--target", "esnext", "--types", "node"}, files...)...)
 		if code == 0 {
 			appendLog(log, fmt.Sprintf("%d TypeScript files checked", len(files)))
 		}
-	} else {
-		must(os.WriteFile(log, []byte(ts.stderr+"no TypeScript for jstack/dashboard: run bun run install:frozen at the repo root\n"), 0644))
-	}
-	report("tsc --erasableSyntaxOnly", code, log)
-
-	log = filepath.Join(gateLogs, "invariants-check.log")
-	code = runLogged(log, invariants, "--root", root, "--check")
-	if code == 0 {
-		appendLog(log, "every requirement held, no source count over its baseline")
-	}
-	report("invariants --check", code, log)
-	if failed {
-		return 1
-	}
-	return 0
+		return code
+	}})
+	add("invariants --check", "invariants-check", nil, gatePart{run: func(log string) int {
+		code := runLogged(log, invariants, "--root", root, "--check")
+		if code == 0 {
+			appendLog(log, "every requirement held, no source count over its baseline")
+		}
+		return code
+	}})
+	return suites
 }
 
-var bunCounts = regexp.MustCompile(`(?m)^[\t ]*[0-9]+ (pass|fail)$`)
+// bunSummary ends a folder's log with its pass and fail counts summed over its files, as one Bun run prints them.
+func bunSummary(log string) {
+	pass, fail, found := 0, 0, false
+	for _, m := range bunCounts.FindAllStringSubmatch(read(log), -1) {
+		n, err := strconv.Atoi(m[1])
+		must(err)
+		if m[2] == "pass" {
+			pass += n
+		} else {
+			fail += n
+		}
+		found = true
+	}
+	line := ""
+	if found {
+		line = fmt.Sprintf(" %d pass  %d fail ", pass, fail)
+	}
+	appendLog(log, line)
+}
+
+type partResult struct {
+	code  int
+	fault any
+}
+
+// runSuites starts the suites' parts in list order, at most jobs at once, and reports each suite in list order as
+// soon as it and every suite before it have finished, so the report reads the same however the parts interleave. A
+// suite's exit code is its first failing part's. It returns whether any suite failed. A part's panic is raised again
+// here, on the caller's goroutine, where dispatch reports it.
+//
+// Each of the jobs workers also holds an flock on its own file in slotDir while its part runs. Every gate sharing
+// slotDir takes the same files, so all of them together run at most jobs parts, and a killed gate's locks go with it.
+func runSuites(suites []gateSuite, jobs int, slotDir string, out io.Writer) (failed bool) {
+	must(os.MkdirAll(slotDir, 0700))
+	done := make([][]chan partResult, len(suites))
+	for i, s := range suites {
+		done[i] = make([]chan partResult, len(s.parts))
+		for j := range done[i] {
+			done[i][j] = make(chan partResult, 1)
+		}
+	}
+	slots := make(chan int, jobs)
+	for w := range jobs {
+		slots <- w
+	}
+	go func() {
+		for i, s := range suites {
+			for j, part := range s.parts {
+				w := <-slots
+				go func() {
+					defer func() { slots <- w }()
+					done[i][j] <- runPart(func(log string) int {
+						slot, err := os.OpenFile(filepath.Join(slotDir, strconv.Itoa(w)), os.O_CREATE|os.O_RDWR, 0600)
+						must(err)
+						defer slot.Close()
+						must(syscall.Flock(int(slot.Fd()), syscall.LOCK_EX))
+						return part.run(log)
+					}, s.partLog(j))
+				}()
+			}
+		}
+	}()
+	for i, s := range suites {
+		code := 0
+		for j := range s.parts {
+			r := <-done[i][j]
+			if r.fault != nil {
+				panic(r.fault)
+			}
+			if code == 0 {
+				code = r.code
+			}
+		}
+		if len(s.parts) > 1 {
+			joinLogs(s)
+		}
+		if s.summary != nil {
+			s.summary(s.log)
+		}
+		last := ""
+		for line := range strings.SplitSeq(read(s.log), "\n") {
+			if strings.TrimSpace(line) != "" {
+				last = line
+			}
+		}
+		if code == 0 {
+			fmt.Fprintf(out, "PASS %s: %s\n", s.name, last)
+			must(os.Remove(s.log))
+		} else {
+			fmt.Fprintf(out, "FAIL %s (exit %d): %s [log: %s]\n", s.name, code, last, s.log)
+			failed = true
+		}
+	}
+	return failed
+}
+
+func runPart(part func(string) int, log string) (r partResult) {
+	defer func() { r.fault = recover() }()
+	return partResult{code: part(log)}
+}
+
+func joinLogs(s gateSuite) {
+	file, err := os.Create(s.log)
+	must(err)
+	defer func() { must(file.Close()) }()
+	for i, p := range s.parts {
+		if p.name != "" {
+			_, err = fmt.Fprintf(file, "%s:\n", p.name)
+			must(err)
+		}
+		part, err := os.Open(s.partLog(i))
+		must(err)
+		_, err = io.Copy(file, part)
+		must(err)
+		must(part.Close())
+		must(os.Remove(s.partLog(i)))
+	}
+}
+
+var bunCounts = regexp.MustCompile(`(?m)^[\t ]*([0-9]+) (pass|fail)$`)
 
 func runLogged(log, program string, args ...string) int {
 	file, err := os.Create(log)
@@ -180,23 +312,15 @@ func gateFiles(dir, suffix string, pruneDashboard bool) []string {
 	return out
 }
 
+// gateLock holds an flock on the folder lock until the returned release runs. The kernel drops it however the gate
+// ends, so no process ID is trusted and no gate waits on one that has gone. The folder stays, because a gate that
+// removed it could let the next gate lock a new folder while a third still waits on the old one.
 func gateLock(lock string) func() {
-	for {
-		err := os.Mkdir(lock, 0755)
-		if err == nil {
-			must(os.WriteFile(filepath.Join(lock, "pid"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0644))
-			return func() { must(os.RemoveAll(lock)) }
-		}
-		if !os.IsExist(err) {
-			must(err)
-		}
-		pid, err := strconv.Atoi(strings.TrimSpace(read(filepath.Join(lock, "pid"))))
-		if err == nil && pid > 0 && syscall.Kill(pid, 0) == syscall.ESRCH {
-			must(os.RemoveAll(lock))
-			continue
-		}
-		time.Sleep(time.Second)
-	}
+	must(os.MkdirAll(lock, 0755))
+	held, err := os.Open(lock)
+	must(err)
+	must(syscall.Flock(int(held.Fd()), syscall.LOCK_EX))
+	return func() { must(held.Close()) }
 }
 
 func nativeDir() string {

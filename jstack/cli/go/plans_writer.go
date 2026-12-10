@@ -188,6 +188,9 @@ func (w plansWriter) writeRoute(b *bindingFile, plans initCheckout, journal *os.
 			return nil, refuse("not-live", "The binding is "+current.State+": only its cutover's copy writes the plans until it is live",
 				"Finish the cutover with jstack plans cutover.")
 		}
+		if err := displayDone(w, e, plans, current, tip); err != nil {
+			return nil, err
+		}
 		return w.cards(e, plans, current, tip)
 	})
 }
@@ -531,6 +534,9 @@ func (w plansWriter) cards(e chefEnvelopeSigned, plans initCheckout, b *bindingF
 				return nil, err
 			}
 			records[byID[id]] = text
+			if err := inlineEvidence(m.Actions); err != nil {
+				return nil, err
+			}
 			mutation := map[string]any{"kind": "card", "card": id, "version": m.Version, "by": m.By, "actions": m.Actions}
 			if w.actor != "" {
 				mutation["actor"] = w.actor

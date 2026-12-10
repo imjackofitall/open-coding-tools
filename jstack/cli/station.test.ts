@@ -1,10 +1,10 @@
 // Tests for jstack station: new, list, lease, reclaim, land and done, with and without a submodule, in a throwaway repo. Run: bun test jstack/cli/
-// The repo lives in .scratch/test/station/ and is made fresh for each test.
+// The repo lives in its own .scratch/test/station-*/, made fresh for each test and removed after.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { beforeEach, test } from "node:test";
+import { after, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type IntegrateArgs, integrate, type Shell } from "../executive-chef/integrate.ts";
 import { station as stationVerb } from "./jstack.ts";
@@ -12,7 +12,9 @@ import { bind } from "../dashboard/core/cards/binding.testkit.ts";
 
 const JSTACK = fileURLToPath(new URL("jstack.ts", import.meta.url));
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
-const REPO = path.join(ROOT, ".scratch", "test", "station", "repo");
+fs.mkdirSync(path.join(ROOT, ".scratch", "test"), { recursive: true });
+const REPO = path.join(fs.mkdtempSync(path.join(ROOT, ".scratch", "test", "station-")), "repo");
+after(() => fs.rmSync(path.dirname(REPO), { recursive: true, force: true }));
 const A = path.join(REPO, ".stations", "A");
 
 function station(cwd: string, ...args: string[]) {

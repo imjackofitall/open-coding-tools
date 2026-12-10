@@ -6,8 +6,9 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 gate="$here/../no-paid-route.sh"
-work="$(cd "$here/../../.." && pwd)/.scratch/test/j3/no-paid-route"
-rm -rf "$work" && mkdir -p "$work"
+mkdir -p "$here/../../../.scratch/test/j3"
+work="$(mktemp -d "$(cd "$here/../../.." && pwd)/.scratch/test/j3/no-paid-route-XXXXXX")"
+trap 'rm -rf "$work"' EXIT
 # Its own repo, so the gate finds this dir as the main checkout, not the real one.
 git init -q "$work"
 git -C "$work" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m init

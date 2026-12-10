@@ -38,11 +38,12 @@
 // and show each hypothesis number before and after (measure.ts's first and last wave). With one wave the
 // hypotheses MUST read not measured; a source it cannot read MUST show as Missing, never as zero.
 // Relied on: BOARD-4 counts today's decisions and changed faults, and hypotheses before and after
-import type { SharedPaths } from "../../core/config";
-import type { CommandSpec, Ran, Read, SourceSpec } from "../../core/contract";
-import { age, findJson, found, parseTodos, type TodoList } from "../agents";
-import { faults, type Faults } from "../faults";
-import { trail, type Trail } from "../trail";
+import type { SharedPaths } from "../../core/config.ts";
+import type { CommandSpec, Ran, Read, SourceSpec } from "../../core/contract.ts";
+import { age, findJson, found, parseTodos, type TodoList } from "../agents/index.ts";
+import { faults, type Faults } from "../faults/index.ts";
+import { trail, type Trail } from "../trail/index.ts";
+import type { Cook, CookState, Plate, Verdict } from "./face.ts";
 
 export type LineOptions = {
   /** kitchen.config's [paths.shared]: trail, faults and todos. */
@@ -61,13 +62,6 @@ export type LineOptions = {
 export type Gap = { ok: false; pending: boolean; file: string; why: string };
 export type Part<T> = { ok: true; value: T } | Gap;
 
-export type CookState = "working" | "idle" | "stuck" | "done" | "ended" | "failed";
-/** `since`: the list's or event's last change, ms; `doing`: the task in progress; `title`: its brief's, in words. */
-export type Cook = { name: string; title: string | null; state: CookState; since: number | null; doing: string | null; done: number; total: number; note?: string };
-export type Verdict = "PASS" | "ISSUES" | "BLOCKED";
-/** `at`: the trail row's time, null for a verdict file with no row. `from`: the file it came from. `title`: what the
- *  plate is, in words. */
-export type Plate = { slice: string; title: string | null; verdict: Verdict; commit: string | null; at: string | null; from: string };
 export type Measure = { label: string; before: string; after: string };
 export type Hypotheses = { measured: boolean; from: string; to: string; rows: Measure[] };
 

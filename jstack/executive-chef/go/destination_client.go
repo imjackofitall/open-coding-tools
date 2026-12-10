@@ -26,8 +26,8 @@ const (
 	destinationProtectedPlans destinationState = "plans"
 )
 
-// Production resolves the account from the OS. Tests can supply a disposable
-// login installation without replacing the real one or adding an env override.
+// Production resolves the account from the OS, or Chipolata names its owner's home outside the cook's sandbox.
+// Tests supply a disposable login installation the same way, never by an env override a cook could set.
 type destinationAccount struct {
 	Home string
 	UID  uint32

@@ -50,11 +50,21 @@ func TestMain(m *testing.M) {
 			launchPatience = d
 		}
 	}
-	// A later level's test raises the broker's level by writing it to its home.
+	// A level 3 test shortens how long one check may run, the same way.
+	if text, err := os.ReadFile(filepath.Join(host.Home, "fixture-run-limit")); err == nil {
+		if d, err := time.ParseDuration(strings.TrimSpace(string(text))); err == nil {
+			runLimit = d
+		}
+	}
+	// A test of another level's rules sets the broker's level by writing it to its home.
 	if text, err := os.ReadFile(filepath.Join(host.Home, "fixture-level")); err == nil {
 		if n, err := strconv.Atoi(strings.TrimSpace(string(text))); err == nil {
 			jstackLevel = n
 		}
+	}
+	// A test stops a broker it does not start itself, such as Chiperus's, at a named crash point the same way.
+	if text, err := os.ReadFile(filepath.Join(host.Home, "fixture-crash-at")); err == nil {
+		os.Setenv("JSTACK_CRASH_AT", strings.TrimSpace(string(text)))
 	}
 	// The login account is the one whose installation holds this executable, so initInstalled finds it here. No
 	// fixture run reads the real Keychain: every owner signature (ownerSignAll) reads it through this, which refuses.
@@ -103,6 +113,12 @@ func TestMain(m *testing.M) {
 			err = fmt.Errorf("usage: __launch-cook ROOT ALLOCATION")
 		} else {
 			os.Exit(runLaunchCook(host, os.Args[2], os.Args[3]))
+		}
+	case "__main-check":
+		if len(os.Args) != 7 {
+			err = fmt.Errorf("usage: __main-check ROOT OPERATION LANDING COMMIT AUTHORITY")
+		} else {
+			os.Exit(runMainCheck(host, os.Args[2], os.Args[3], os.Args[4], os.Args[5], os.Args[6]))
 		}
 	case "__fixture-actor-grant", "__fixture-actor-revoke", "__fixture-plans-adopt", "__fixture-plans-write", "__fixture-bind", "__fixture-binding-scope", "__fixture-approve", "__fixture-kitchen", "__fixture-binding-revoke", "__fixture-admit":
 		// The chef's key is the fixture issuer on stdin; Chiperus's key is the public key the test names.

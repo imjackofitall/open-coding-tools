@@ -35,9 +35,8 @@
 // A card in Review SHALL ask for a look only once its commands are signed as passed and no matching command
 // is running or failed. Once every item passes, the executive chef closes it unless they worked on it.
 // Relied on: VERIFY-5 the human only closes the executive chef's own fully verified cards
-import { canMove, type Card, type Item, type Priority, PRIORITIES, STATUSES, type Status, suggestedChecks, waiting } from "../../core/cards";
-import type { VerificationRun } from "../../core/cards/verification";
-import type { Cook, CookState, Plate, Verdict } from "./line";
+import { canMove, type Card, type Item, type Priority, PRIORITIES, STATUSES, type Status, suggestedChecks, waiting } from "../../core/cards/index.ts";
+import type { VerificationRun } from "../../core/cards/verification.ts";
 
 /** The lanes' names, in STATUSES order. */
 export const LANE_NAMES: Record<Status, string> = { idea: "Ideas", ready: "Ready", doing: "Doing", review: "Review", done: "Done" };
@@ -203,6 +202,14 @@ export function agentLine(c: Card): string | null {
   if (c.status === "idea" && c.agent && !tail) return `Proposed by ${c.agent}. Nobody is on it yet.`;
   return tail ? `${c.agent ?? "An agent"}: ${tail}.` : null;
 }
+
+export type CookState = "working" | "idle" | "stuck" | "done" | "ended" | "failed";
+/** `since`: the list's or event's last change, ms; `doing`: the task in progress; `title`: its brief's, in words. */
+export type Cook = { name: string; title: string | null; state: CookState; since: number | null; doing: string | null; done: number; total: number; note?: string };
+export type Verdict = "PASS" | "ISSUES" | "BLOCKED";
+/** `at`: the trail row's time, null for a verdict file with no row. `from`: the file it came from. `title`: what the
+ *  plate is, in words. */
+export type Plate = { slice: string; title: string | null; verdict: Verdict; commit: string | null; at: string | null; from: string };
 
 /** A cook's state and a verdict, in plain words. */
 export const COOK_WORD: Record<CookState, string> = { working: "working", idle: "idle", stuck: "stuck", done: "done", ended: "ended", failed: "can't read its list" };

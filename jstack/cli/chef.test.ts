@@ -234,9 +234,9 @@ test("only the signed binding makes a kitchen: none refuses every route, and a p
   assert.equal(commits(p), before);
 });
 
-test("kitchen_status at level 1 reports the switch off and unrecorded, no cooks, the settings, the binding's ID and the log's place", (t) => {
+test("kitchen_status at level 3 reports the switch off and unrecorded, no cooks, the settings, no grant without a managed scope, the binding's ID and the log's place", (t) => {
   const k = kitchen(t);
-  // A held, fresh station lease is not a cook: level 1 admits nothing.
+  // A held, fresh station lease is not a cook: only a launch is.
   const admin = path.join(k.code, ".git/worktrees/PIL-1-S1");
   fs.mkdirSync(admin, { recursive: true });
   fs.writeFileSync(path.join(admin, "gitdir"), path.join(k.code, ".stations/PIL-1-S1/.git") + "\n");
@@ -249,8 +249,9 @@ test("kitchen_status at level 1 reports the switch off and unrecorded, no cooks,
   assert.match(binding(k).digest, /^[0-9a-f]{64}$/);
   assert.equal(out.result.seq >= 1, true);
   assert.deepEqual({ ...out.result, seq: 0 }, {
-    kitchen: k.id, name: "pilot", binding: binding(k).digest, level: 1, switch: { state: "off", recorded: false, since: "" },
+    kitchen: k.id, name: "pilot", binding: binding(k).digest, level: 3, switch: { state: "off", recorded: false, since: "" },
     cooks: { working: 0, quiet: 0, parked: 0, stopped: 0 }, cook_limit: 2, park_minutes: 10, cook_model: null, epoch, seq: 0,
+    grant: { paths: [], actions: [], check_revision: "" },
   });
 });
 
@@ -328,8 +329,8 @@ test("R-CAPI-5 a repeated request returns its first reply byte for byte and writ
   assert.equal(chef(k, "trail_append", row("r-1", "op-1")).raw, first.raw);
 });
 
-// It runs a dozen broker processes, past the runner's default 5 s.
-test("read_trail reads the whole kitchen or one card at the tip, newest first by page, and refuses a cursor it did not give", { timeout: 30_000 }, (t) => {
+// It runs a dozen broker processes: about 7 s alone, past the runner's default 5 s, and past 30 s when two gates share the cores.
+test("read_trail reads the whole kitchen or one card at the tip, newest first by page, and refuses a cursor it did not give", { timeout: 90_000 }, (t) => {
   const k = kitchen(t);
   assert.equal(chef(k, "trail_append", row("r-1", "op-1")).exit, 0);
   assert.equal(chef(k, "trail_append", row("r-2", "op-2", "", { card: "" })).exit, 0);
@@ -694,8 +695,8 @@ function chipolata(k: Kitchen, home: string, keychain: string, env: Record<strin
   });
 }
 
-// It restarts Chiperus several times against the real broker, past the runner's default 5 s.
-test("R-CHEF-6 a restarted Chiperus closes what jstack carried out and what it fenced, does neither again, and reads on from its saved place or a new epoch", { timeout: 60_000 }, (t) => {
+// It restarts Chiperus several times against the real broker: about 14 s alone, past the runner's default 5 s.
+test("R-CHEF-6 a restarted Chiperus closes what jstack carried out and what it fenced, does neither again, and reads on from its saved place or a new epoch", { timeout: 180_000 }, (t) => {
   const cargo = spawnSync("cargo", ["build", "--offline", "--quiet"], { cwd: path.join(repoRoot, "chipolata/native"), encoding: "utf8", timeout: 600_000 });
   assert.equal(cargo.status, 0, cargo.stderr);
   const k = kitchen(t);

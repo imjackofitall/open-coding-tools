@@ -43,11 +43,42 @@ If one unknown could change the plan, test it first, in the smallest way, agains
 
 Each language has its own [style rules](languages.md). Every rule has an ID, such as `C-CODE-1` or `C-TS-2`, that never changes, so a finding can name the rule it breaks. A rule that is removed keeps its ID retired, never reused. Every ID in prose comes with its short title, as [stable IDs](stable-ids.md) sets out.
 
+## Durable ==operations==
+
+Every defect the independent reviews found in jstack levels 2 and 3 broke one of these. Check a diff against them before it is handed in.
+
+- `C-DUR-1` Record before effect. Write the operation's record, durably, before the effect it names, and make the effect safe to repeat. A repeat of the same request returns the first receipt and changes nothing; a different request under the same ID is refused `conflict`.
+- `C-DUR-2` Check before the point of no return. Prove every step after it can succeed (a dry run, a lock, a branch check) before the step that cannot be undone, such as moving a ref.
+- `C-DUR-3` Recovery finishes from the record. After a kill at any point, the next caller finishes or undoes the operation from what was written, records each compensation as it is made, and appends each event once.
+- `C-DUR-4` No decision lives only in memory. Anything a restart must remember, a held landing, a waiting scope, a park, is in a record the restart reads.
+- `C-DUR-5` Every outcome has a next step. Each way a run can end leads to an action or a notice to the chef, said once. Nothing ends silently or repeats forever.
+- `C-DUR-6` Long work runs on its own clock. A job that outlives its request runs on a context that request's deadline cannot cancel (`context.WithoutCancel` in Go), holds no lock another caller waits on, and is answered before it starts.
+- `C-DUR-7` Authority is checked on every route. A revocation, a rescope or a kitchen switch-off is read by every write, not one. Missing evidence refuses; it never passes by default.
+- `C-DUR-8` Untrusted input stays outside. Code from a candidate runs only in the runner's sandbox, and nothing it controls, such as `.gitattributes` or an environment variable, decides what is checked or where it lands.
+- `C-DUR-9` A process is named by more than its ID. Kill or trust a process only when its ID, start time and boot session all match the record, read under a fixed locale and time zone.
+
+Source: [Go: `context.WithoutCancel`](https://pkg.go.dev/context#WithoutCancel), jstack levels 2 and 3 reviews (`.plans/briefs/reviews/`).
+
 ## Prove the ==result==
 
 - `C-PROVE-1` After the last change, run the smallest check that shows the behaviour works.
 - `C-PROVE-2` A check names its input, expected result and any tolerance, and is shown failing on a known wrong result, not just on a missing fixture.
 - `C-PROVE-3` A look is for a judgement no command can make, never a stand-in for a missing or failed command.
+- `C-PROVE-4` Run the test with the fix taken out and see it fail before you commit, every time. Judging that it would fail is not enough.
+- `C-PROVE-5` Assert the exact refusal code and that nothing changed, not just that some refusal happened. Tie evidence to the commit it covers.
+- `C-PROVE-6` Test through the product's own route. A test-only route that skips the product's path proves the test, not the product.
+- `C-PROVE-7` Give each test its own temporary folder, port and stage. Two runs at once must not see each other.
+- `C-PROVE-8` When a test fails, read the product's own records (trail, events, the stage's pane logs) before changing anything. The test may be the one that is wrong.
+
+## Rules from ==review==
+
+These rules grow from the work. Each time an independent review finds a defect:
+
+1. The reviewer names the rule it breaks by ID, such as Record before effect (C-DUR-1).
+2. A defect that breaks no rule here adds one, with a new ID, in the same change that fixes it, and its source names the review.
+3. Before a cook hands in, it reads its own diff against Code style, Durable operations and Prove the result, and lists in its report each rule the diff touches and where the diff keeps it.
+
+So a kind of defect is caught once by a reviewer, and after that by the cook before review.
 
 A cook's own check is not independent review. The [candidate review contract](../jstack/architecture.md#review-and-land) ties checks and landing to the exact candidate, so a changed candidate needs new evidence.
 

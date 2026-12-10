@@ -18,8 +18,9 @@ import (
 	"time"
 )
 
-// The level this broker provides. A fixture kitchen raises it for a later level's test, as its home's fixture-level says.
-var jstackLevel = 2
+// The level this broker provides. A fixture kitchen sets another for that level's own test, as its home's
+// fixture-level says.
+var jstackLevel = 3
 
 func cookRecords(code initCheckout) string { return filepath.Join(code.Common, "jstack") }
 
@@ -207,6 +208,8 @@ type launchRecord struct {
 	// A reviewing cook's launch: role review, with its candidate and the reviewer identity's public half.
 	Role   string        `json:"role,omitempty"`
 	Review *launchReview `json:"review,omitempty"`
+	// A correction's budget key, from the failure record request_repair names. It is charged once the launch is confirmed.
+	Repair string `json:"repair,omitempty"`
 }
 
 // What a reviewing allocation reviews, and the reviewer identity its launcher made for it. The private half goes only

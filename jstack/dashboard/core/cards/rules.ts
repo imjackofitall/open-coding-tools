@@ -506,7 +506,8 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
       break;
     }
     case "take": {
-      if (card.status !== "ready" && card.status !== "doing") no(`${card.id} is ${card.status}; a slice is taken from a ready or doing card`, "not-ready");
+      // A correction, naming the launch it replaces, takes its slice back from a card in Review (R-JSTK-41).
+      if (card.status !== "ready" && card.status !== "doing" && !(card.status === "review" && action.was)) no(`${card.id} is ${card.status}; a slice is taken from a ready or doing card, or by a correction from a card in review`, "not-ready");
       const holder = oneLine(action.holder, "The holder", 120);
       if (card.slices) {
         const s = card.slices.find((x) => x.id === action.slice) ?? no(`${card.id} has no slice ${action.slice}`, "no-slice");
@@ -518,7 +519,7 @@ export function apply(card: Card, action: Action, who: Actor, at: string): Card 
         if (action.slice !== card.id) no(`${card.id} has no slice ${action.slice}; its one slice is ${card.id}`, "no-slice");
         if (card.status === "doing" && card.agent && !action.was) no(`${card.id} is taken by ${card.agent}`, "slice-taken");
       }
-      if (card.status === "ready") {
+      if (card.status === "ready" || card.status === "review") {
         c.status = "doing";
         for (const i of c.acceptance) i.verified = null;
       }

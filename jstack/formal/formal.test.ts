@@ -1,15 +1,17 @@
 // Tests for formal.ts. Run: bun test jstack/formal/
-// Each test builds a small kitchen under .scratch/test/formal/ with formal.ts copied into kitchen/formal/, as jstack
+// Each test builds a small kitchen under its own .scratch/test/formal-*/ with formal.ts copied into kitchen/formal/, as jstack
 // sync puts it, and runs the real CLI there with a stand-in for Bend, so the tests need no Bend installed.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TMP = path.join(HERE, "../../.scratch/test/formal");
+fs.mkdirSync(path.join(HERE, "../../.scratch/test"), { recursive: true });
+const TMP = fs.mkdtempSync(path.join(HERE, "../../.scratch/test/formal-"));
+after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const RESULTS = ".scratch/formal/results.json";
 // Bend's two verdicts: a file fails when it holds the word BROKEN. The tests empty the PATH, so grep is named whole.
 const FAKE_BEND = '#!/bin/sh\nif /usr/bin/grep -q BROKEN "$1"; then echo "SOME PROOFS FAIL"; echo "Location: c"; exit 1; fi\necho "ALL PROOFS CHECK"\n';

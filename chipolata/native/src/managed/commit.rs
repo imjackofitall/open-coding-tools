@@ -844,6 +844,34 @@ pub(super) fn verify_head(
     })
 }
 
+// The replica reads Chipolata's destination answer but writes only under its commit temp. It runs as the owner, so
+// this write list is all that keeps the answer unforgeable (CHP-7).
+fn replica_profile(
+    commit: &Path,
+    answer: &Path,
+    trusted: &Path,
+    native_dir: &Path,
+    developer: &Path,
+    git: &Path,
+    bun: &Path,
+) -> Result<String> {
+    let mut allowed = vec![
+        literal(git)?,
+        literal(bun)?,
+        subtree(Path::new("/usr/bin"))?,
+        subtree(Path::new("/bin"))?,
+        subtree(&commit.join("kitchen"))?,
+    ];
+    for name in ["git-gate", "invariants", "jstack"] {
+        allowed.push(literal(&native_dir.join(name))?);
+    }
+    profile(
+        &[commit, answer, trusted, native_dir, developer, bun],
+        &[commit],
+        &allowed,
+    )
+}
+
 pub(super) fn station_commit(
     cook: &Managed,
     cancelled: &AtomicBool,
@@ -931,38 +959,6 @@ pub(super) fn station_commit(
     for key in ["GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"] {
         vars.insert(key.into(), now.as_str().into());
     }
-    let read_profile = profile(&[root, developer, &temp.0], &[], &[literal(git)?])?;
-    let mut allowed = vec![
-        literal(git)?,
-        literal(bun)?,
-        subtree(Path::new("/usr/bin"))?,
-        subtree(Path::new("/bin"))?,
-        subtree(&mirror)?,
-    ];
-    for name in ["git-gate", "invariants", "jstack"] {
-        allowed.push(literal(&kitchen.native_dir.join(name))?);
-    }
-    let replica_profile = profile(
-        &[
-            &temp.0,
-            &kitchen.trusted,
-            &kitchen.native_dir,
-            developer,
-            bun,
-        ],
-        &[&temp.0],
-        &allowed,
-    )?;
-    let read = Runner {
-        env: &vars,
-        sandbox: Some(&read_profile),
-        cancelled,
-    };
-    let replica = Runner {
-        env: &vars,
-        sandbox: Some(&replica_profile),
-        cancelled,
-    };
     let mut discovery_env = Env::new();
     for name in ["PATH", "LC_ALL"] {
         discovery_env.insert(name.into(), vars[std::ffi::OsStr::new(name)].clone());
@@ -974,6 +970,55 @@ pub(super) fn station_commit(
     let real = Runner {
         env: &discovery_env,
         sandbox: None,
+        cancelled,
+    };
+    // The gate inside the sandbox cannot reach the owner's launcher (CHP-7), so the owner's installed gate classifies
+    // the station here, and the gate reads the answer from a file the sandbox can read but never write.
+    let answer = Temp::new(Path::new("/private/tmp"), "chipolata-destination-")?;
+    let state = real.run(
+        &cook.home,
+        &kitchen.native_dir.join("git-gate"),
+        &["__destination", git_path(&cook.home)?, git_path(station)?],
+        None,
+        &[0],
+    )?;
+    let state = trim_text(&state)?;
+    if !matches!(state, "unmanaged" | "code" | "plans") {
+        return Err("The installed gate gave no commit destination".into());
+    }
+    let answer_file = answer.0.join("destination.json");
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o400)
+        .open(&answer_file)?
+        .write_all(&serde_json::to_vec(&serde_json::json!({
+            "station": auth.assignment.slice,
+            "allocation": auth.assignment.allocation_id,
+            "state": state,
+        }))?)?;
+    vars.insert(
+        "JSTACK_DESTINATION_ANSWER".into(),
+        answer_file.as_os_str().into(),
+    );
+    let read_profile = profile(&[root, developer, &temp.0], &[], &[literal(git)?])?;
+    let replica_sandbox = replica_profile(
+        &temp.0,
+        &answer.0,
+        &kitchen.trusted,
+        &kitchen.native_dir,
+        developer,
+        git,
+        bun,
+    )?;
+    let read = Runner {
+        env: &vars,
+        sandbox: Some(&read_profile),
+        cancelled,
+    };
+    let replica = Runner {
+        env: &vars,
+        sandbox: Some(&replica_sandbox),
         cancelled,
     };
     let system_attrs = real.run(&temp.0, git, &["var", "GIT_ATTR_SYSTEM"], None, &[0])?;
@@ -1121,6 +1166,11 @@ pub(super) fn station_commit(
             git_path(&context.work)?,
             context.branch.strip_prefix("refs/heads/").unwrap(),
         ],
+    )?;
+    // The gate binds the destination answer to the allocation leased to this station (CHP-7).
+    fs::write(
+        mirror_index.with_file_name("jstack-lease.json"),
+        serde_json::to_vec(&auth.assignment)?,
     )?;
     fs::write(&mirror_index, &initial_index)?;
     for name in ["exclude", "attributes"] {
@@ -1530,6 +1580,69 @@ impl Committer<'_> {
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn replica_reads_the_destination_answer_and_cannot_change_it() -> Result<()> {
+        let commit = Temp::new(Path::new("/private/tmp"), "chipolata-commit-")?;
+        let answer = Temp::new(Path::new("/private/tmp"), "chipolata-destination-")?;
+        let file = answer.0.join("destination.json");
+        let bytes = br#"{"station":"Alpha","allocation":"alloc-1","state":"plans"}"#;
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o400)
+            .open(&file)?
+            .write_all(bytes)?;
+        let absent = Path::new("/nonexistent");
+        let sandbox = replica_profile(
+            &commit.0,
+            &answer.0,
+            &absent.join("trusted"),
+            &absent.join("native"),
+            &absent.join("developer"),
+            &absent.join("git"),
+            &absent.join("bun"),
+        )?;
+        let cancelled = AtomicBool::new(false);
+        let vars = Env::new();
+        let replica = Runner {
+            env: &vars,
+            sandbox: Some(&sandbox),
+            cancelled: &cancelled,
+        };
+        let run = |program: &str, args: &[&str], input: Option<&[u8]>| {
+            replica.run(&commit.0, Path::new(program), args, input, &[0])
+        };
+        let name = |path: PathBuf| path.into_os_string().into_string().unwrap();
+        let (answer_file, sibling) = (name(file.clone()), name(answer.0.join("sibling")));
+        let (moved, link) = (name(commit.0.join("moved")), name(commit.0.join("link")));
+        run("/usr/bin/touch", &[&name(commit.0.join("control"))], None)?;
+        assert_eq!(run("/bin/cat", &[&answer_file], None)?, bytes);
+        for (program, args, input) in [
+            (
+                "/usr/bin/tee",
+                vec!["-a", &answer_file],
+                Some(&b"forged"[..]),
+            ),
+            ("/bin/chmod", vec!["600", &answer_file], None),
+            ("/bin/rm", vec!["-f", &answer_file], None),
+            ("/bin/mv", vec![answer_file.as_str(), &moved], None),
+            ("/usr/bin/touch", vec![sibling.as_str()], None),
+            ("/bin/ln", vec![answer_file.as_str(), &link], None),
+        ] {
+            assert!(
+                run(program, &args, input).is_err(),
+                "the replica ran {program} {args:?}"
+            );
+        }
+        assert_eq!(fs::read(&file)?, bytes);
+        assert_eq!(fs::metadata(&file)?.permissions().mode() & 0o777, 0o400);
+        let listing = fs::read_dir(&answer.0)?
+            .map(|entry| entry.map(|entry| entry.file_name()))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        assert_eq!(listing, ["destination.json"]);
+        Ok(())
+    }
 
     #[test]
     fn settings_inspect_repository_without_command_overrides() {

@@ -5,8 +5,10 @@
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 hook=jstack/hooks/orders-check.sh
-k=$PWD/.scratch/test/j4/orders-check
-rm -rf "$k" && mkdir -p "$k/.plans/studio/cards"
+mkdir -p .scratch/test/j4
+k=$(mktemp -d "$PWD/.scratch/test/j4/orders-check-XXXXXX")
+trap 'rm -rf "$k" "$k.err"' EXIT
+mkdir -p "$k/.plans/studio/cards"
 printf -- '---\ntitle: Studio\nprefix: PS\nstatus: active\n---\n# Studio\n' >"$k/.plans/studio/README.md"
 unset CLAUDE_PROJECT_DIR
 fails=0

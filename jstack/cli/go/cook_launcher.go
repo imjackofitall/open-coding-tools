@@ -438,14 +438,14 @@ func (r *launcher) baseline(l launchRecord) launchBaseline {
 	ctx, stop := context.WithTimeout(r.ctx, baselineLimit)
 	defer stop()
 	var stdout, stderr bytes.Buffer
-	scratch, err := os.MkdirTemp("/private/tmp", "jstack-baseline-")
+	scratch, err := runFolder()
 	if err == nil {
 		defer os.RemoveAll(scratch)
 		var profile string
 		if profile, err = cookProfile(ctx, r.host, r.base, l.Station, scratch); err == nil {
 			cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", "-p", profile, filepath.Join(r.base, "libexec/bun"), "--config=/dev/null", "--no-install", "--no-env-file", "-e", l.Check.Source)
 			cmd.Dir = l.Station
-			cmd.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "HOME=" + scratch, "TMPDIR=" + scratch}
+			cmd.Env = runnerEnv(r.host.Home, scratch)
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: r.pgid}
 			cmd.WaitDelay = 5 * time.Second
@@ -598,14 +598,20 @@ func (r *launcher) cardWrite(req cardRequest) map[string]any {
 }
 
 // Finishes a card write from its plans commit: a suggest that names paths records its scope request, then the receipt
-// answers every repeat.
+// answers every repeat. A scope record that exists already has its event in the log, or in the pending marker the next
+// holder of the log settles, so a repeat never writes it again and the log holds scope requested once (R-JSTK-40).
 func cardWriteDone(code initCheckout, l launchRecord, rec *opRecord, req cardRequest, commit string) (map[string]any, error) {
 	reply := map[string]any{"request": req.Request, "verb": req.Verb, "status": "done", "commit": commit}
 	if req.Verb == "suggest" && len(req.Paths) > 0 {
 		id := "scope/" + l.Allocation + "-" + req.Request
-		scope := map[string]any{"paths": req.Paths, "why": cmpOr(req.Why, req.Text), "card": l.Card, "slice": sliceKey(l.Card, l.Slice), "allocation": l.Allocation}
-		if err := recordCommit(code, rec.ID, 2, filepath.Join(cookRecords(code), id+".json"), scope,
-			event{Kind: "scope", Subject: sliceKey(l.Card, l.Slice), Outcome: "requested", Record: id, Final: true}); err != nil {
+		file := filepath.Join(cookRecords(code), id+".json")
+		if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
+			scope := map[string]any{"paths": req.Paths, "why": cmpOr(req.Why, req.Text), "card": l.Card, "slice": sliceKey(l.Card, l.Slice), "allocation": l.Allocation}
+			if err := recordCommit(code, rec.ID, 2, file, scope,
+				event{Kind: "scope", Subject: sliceKey(l.Card, l.Slice), Outcome: "requested", Record: id, Final: true}); err != nil {
+				return nil, err
+			}
+		} else if err != nil {
 			return nil, err
 		}
 	}

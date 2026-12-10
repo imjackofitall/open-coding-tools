@@ -74,7 +74,8 @@ async function kitchen(t: TestContext) {
   return { root, plans, menu, html, source, landings, input, run, head, deck, revision };
 }
 
-test("draft validates without writing; publish makes searchable Ideas and a private evidenced menu; replay adds nothing", { timeout: 12_000 }, async t => {
+// About 5 s alone, past the runner's default; two gates sharing the cores took it past 12 s.
+test("draft validates without writing; publish makes searchable Ideas and a private evidenced menu; replay adds nothing", { timeout: 60_000 }, async t => {
   const k = await kitchen(t);
   const before = k.head();
   fs.writeFileSync(k.source, "uncommitted working tree text\n");

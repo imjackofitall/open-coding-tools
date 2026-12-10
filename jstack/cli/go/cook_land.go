@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -26,6 +28,7 @@ var chefLevel3Routes = map[string]func(context.Context, chefCall, []byte) (json.
 	"get_review":     chefGetReview,
 	"land":           chefLand,
 	"verify_card":    chefVerifyCard,
+	"request_repair": chefRequestRepair,
 }
 
 // The protected runner: the installed cook's own Seatbelt profile, the one its launch probes (cookSandbox), for a
@@ -50,8 +53,8 @@ func runnerProfile(ctx context.Context, host initHost, code initCheckout, work, 
 }
 
 // How long one check may run. A protected run is bounded by this alone, never by the request that started it: gates,
-// the check on main and verification each run under context.WithoutCancel.
-const runLimit = 5 * time.Minute
+// the check on main and verification each run under context.WithoutCancel. Only the fixture binary changes it.
+var runLimit = 5 * time.Minute
 
 func sumOf(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
@@ -71,20 +74,58 @@ type runResult struct {
 	Output  string `json:"output"`
 }
 
-// One protected run: a clean copy of commit from the kitchen's objects, each check run in it in order under the
-// runner's profile, and the run kept in its own folder under runs/<job>. A check whose first word is not a path runs
-// from tools. It answers the run's folder under the records, its outcome, its results and the runner's digest.
-func protectedRun(ctx context.Context, c chefCall, job, commit, tools string, checks []runCheck) (string, string, []runResult, string) {
-	code := c.code
-	at := time.Now().UTC()
-	run := filepath.Join("runs", job, at.Format("20060102T150405Z")+"_"+newAllocation())
-	results := []runResult{}
-	outcome, runner := "passed", ""
-	fail := func(why string) {
-		outcome = "blocked"
-		results = append(results, runResult{runCheck{ID: "copy"}, -1, "blocked", why})
+// A protected run's end: its folder under the records, its outcome, its results, the runner's digest, the digest of
+// each file in its folder, and the handle that writes its job's record.
+type runOut struct {
+	Run, Outcome, Runner string
+	Results              []runResult
+	Files                map[string]string
+	h                    *runHandle
+}
+
+// Writes the job's record and final event and ends the run. A run that never started writes the record alone.
+func (o runOut) end(code initCheckout, job runJob, record map[string]any, outcome string) {
+	if o.h != nil {
+		o.h.end(record, outcome)
+		return
 	}
-	if dir, err := os.MkdirTemp("/private/tmp", "jstack-run-"); err != nil {
+	if job.Record != "" {
+		ev := job.Event
+		ev.Outcome = outcome
+		recordCommit(code, job.Op, job.Step, filepath.Join(cookRecords(code), job.Record+".json"), record, ev)
+	}
+}
+
+// One protected run (runs.go): a clean copy of commit from the kitchen's objects, each check run in it in order under
+// the runner's profile, in a process group of its own, with its stdout, stderr and result in the run's folder. A
+// check that passes runLimit ends the run timed-out, and one running when the actor grant is revoked ends it stopped.
+// A check whose first word is not a path runs from tools.
+func protectedRun(ctx context.Context, c chefCall, job runJob, commit, tools, follows string, checks []runCheck) runOut {
+	h, err := runStart(c.code, job, commit, follows)
+	return runChecks(ctx, c, h, err, commit, tools, checks)
+}
+
+// The checks of a run started already, or a failed run when it could not start.
+func runChecks(ctx context.Context, c chefCall, h *runHandle, started error, commit, tools string, checks []runCheck) runOut {
+	code := c.code
+	out := runOut{Outcome: "passed", Results: []runResult{}}
+	broken := false
+	fail := func(why string) {
+		out.Outcome, broken = "failed", true
+		out.Results = append(out.Results, runResult{runCheck{ID: "copy"}, -1, "failed", why})
+	}
+	if started != nil {
+		fail("the run's folder could not be made: " + started.Error())
+		return out
+	}
+	out.Run, out.h = h.idx.Run, h
+	folder := filepath.Join(cookRecords(code), out.Run)
+	revoked := func() bool {
+		g, err := chefCurrentGrant(c.host, code)
+		_, refused := chefAsRefusal(err)
+		return refused || err == nil && (g.Generation != c.actor.Generation || g.PublicKey != c.actor.Key)
+	}
+	if dir, err := runFolder(); err != nil {
 		fail(err.Error())
 	} else {
 		defer os.RemoveAll(dir)
@@ -95,47 +136,157 @@ func protectedRun(ctx context.Context, c chefCall, job, commit, tools string, ch
 			fail(err.Error())
 		}
 		profile := ""
-		if outcome == "passed" {
-			if profile, runner, err = runnerProfile(ctx, c.host, code, work, scratch, tools); err != nil {
+		if out.Outcome == "passed" {
+			if profile, out.Runner, err = runnerProfile(ctx, c.host, code, work, scratch, tools); err != nil {
 				fail(err.Error())
 			}
 		}
-		for _, ch := range checks {
-			if outcome == "blocked" {
+		for i, ch := range checks {
+			if broken || out.Outcome == "timed-out" || out.Outcome == "stopped" {
 				break
 			}
 			argv := slices.Clone(ch.Run)
 			if !filepath.IsAbs(argv[0]) && tools != "" {
 				argv[0] = filepath.Join(tools, argv[0])
 			}
-			runCtx, stop := context.WithTimeout(ctx, runLimit)
-			cmd := exec.CommandContext(runCtx, "/usr/bin/sandbox-exec", append([]string{"-p", profile}, argv...)...)
-			cmd.Dir = work
-			cmd.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "HOME=" + scratch, "TMPDIR=" + scratch}
-			cmd.WaitDelay = 5 * time.Second
-			out, err := cmd.CombinedOutput()
-			timedOut := runCtx.Err() != nil
-			stop()
-			r := runResult{ch, 0, "passed", tail(string(out))}
-			var exit *exec.ExitError
-			switch {
-			case timedOut:
-				r.Status, r.Outcome, r.Output = -1, "blocked", "timed out after "+runLimit.String()
-			case errors.As(err, &exit):
-				r.Status, r.Outcome = exit.ExitCode(), "failed"
-			case err != nil:
-				r.Status, r.Outcome, r.Output = -1, "blocked", err.Error()
+			step := filepath.Join(folder, fmt.Sprintf("step-%d", i+1))
+			r := runStep(h, exec.Command("/usr/bin/sandbox-exec", append([]string{"-p", profile}, argv...)...), work, scratch, c.host.Home, step, revoked)
+			r.runCheck = ch
+			data, _ := json.Marshal(r)
+			chefWriteFile(step+".json", data)
+			if r.Outcome != "passed" && out.Outcome == "passed" {
+				out.Outcome = r.Outcome
 			}
-			if r.Outcome != "passed" && outcome == "passed" {
-				outcome = r.Outcome
-			}
-			results = append(results, r)
+			out.Results = append(out.Results, r)
 		}
 	}
-	data, _ := json.Marshal(map[string]any{"outcome": outcome, "commit": commit, "at": at.Format(time.RFC3339Nano), "runner": runner, "results": results})
-	os.MkdirAll(filepath.Join(cookRecords(code), run), 0700)
-	chefWriteFile(filepath.Join(cookRecords(code), run, "result.json"), data)
-	return run, outcome, results, runner
+	data, _ := json.Marshal(map[string]any{"outcome": out.Outcome, "commit": commit, "at": nowText(), "runner": out.Runner, "results": out.Results})
+	chefWriteFile(filepath.Join(folder, "result.json"), data)
+	out.Files = runFiles(code, out.Run)
+	return out
+}
+
+// A run's folder, in the account's own temporary folder. Its scratch is each check's home and TMPDIR, and as on a
+// runner machine no folder above that home may be written by others, as world-writable /private/tmp may: tests that
+// prove an installation's folders are the owner's alone refuse such a home.
+func runFolder() (string, error) {
+	out, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
+	if err != nil {
+		return "", fmt.Errorf("the account's temporary folder: %w", err)
+	}
+	root, err := filepath.EvalSymlinks(strings.TrimSpace(string(out)))
+	if err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(root, "jstack-run-")
+}
+
+//go:embed runner-env.json
+var runnerEnvJSON []byte
+
+type runnerToolchain struct {
+	Path         []string `json:"path"`
+	DeveloperDir string   `json:"developer_dir"`
+	Locale       string   `json:"locale"`
+}
+
+// The milestone replay reads the same toolchain paths as the baseline and protected runner.
+var runnerTools = func() runnerToolchain {
+	var tools runnerToolchain
+	if err := json.Unmarshal(runnerEnvJSON, &tools); err != nil {
+		panic(err)
+	}
+	return tools
+}()
+
+func runnerEnv(home, scratch string) []string {
+	paths := make([]string, 0, len(runnerTools.Path))
+	for _, dir := range runnerTools.Path {
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(home, dir)
+		}
+		paths = append(paths, dir)
+	}
+	return []string{
+		"PATH=" + strings.Join(paths, string(os.PathListSeparator)),
+		"DEVELOPER_DIR=" + runnerTools.DeveloperDir, "LC_ALL=" + runnerTools.Locale, "HOME=" + scratch, "TMPDIR=" + scratch,
+	}
+}
+
+// One check of a run, its stdout and stderr in step's files, in a process group of its own that ends with it.
+func runStep(h *runHandle, cmd *exec.Cmd, work, scratch, home, step string, revoked func() bool) runResult {
+	r := runResult{Status: -1, Outcome: "failed"}
+	if revoked() {
+		r.Outcome, r.Output = "stopped", "the actor grant was revoked"
+		return r
+	}
+	stdout, err := os.OpenFile(step+".stdout", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		r.Output = err.Error()
+		return r
+	}
+	defer stdout.Close()
+	stderr, err := os.OpenFile(step+".stderr", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		r.Output = err.Error()
+		return r
+	}
+	defer stderr.Close()
+	cmd.Dir, cmd.Stdout, cmd.Stderr = work, stdout, stderr
+	cmd.Env = runnerEnv(home, scratch)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		r.Output = err.Error()
+		return r
+	}
+	group := cmd.Process.Pid
+	h.idx.Check = group
+	h.save()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	limit, tick := time.NewTimer(runLimit), time.NewTicker(500*time.Millisecond)
+	defer limit.Stop()
+	defer tick.Stop()
+	ended := ""
+wait:
+	for {
+		select {
+		case err = <-done:
+			break wait
+		case <-limit.C:
+			ended = "timed-out"
+			break wait
+		case <-tick.C:
+			if revoked() {
+				ended = "stopped"
+				break wait
+			}
+		}
+	}
+	if ended != "" {
+		// The group is ended before its leader is reaped, so its ID is still its own.
+		syscall.Kill(-group, syscall.SIGKILL)
+		err = <-done
+	}
+	h.idx.Check = 0
+	h.save()
+	o, _ := os.ReadFile(step + ".stdout")
+	e, _ := os.ReadFile(step + ".stderr")
+	r.Output = tail(string(o) + string(e))
+	var exit *exec.ExitError
+	switch {
+	case ended == "timed-out":
+		r.Outcome, r.Output = ended, "timed out after "+runLimit.String()+"\n"+r.Output
+	case ended == "stopped":
+		r.Outcome, r.Output = ended, "stopped: the actor grant was revoked\n"+r.Output
+	case err == nil:
+		r.Status, r.Outcome = 0, "passed"
+	case errors.As(err, &exit):
+		r.Status = exit.ExitCode()
+	default:
+		r.Output = err.Error()
+	}
+	return r
 }
 
 func tail(s string) string {
@@ -291,16 +442,29 @@ func chefRunGates(ctx context.Context, c chefCall, input []byte) (json.RawMessag
 			return nil, nil, err
 		}
 		id := sumOf(rec.ID)[:24]
+		record := map[string]any{"gate": id, "operation": rec.ID, "candidate": candidate, "base": fmt.Sprint(h["base"]), "check_revision": c.binding.Managed.CheckRevision,
+			"kitchen": c.kitchen(), "card": h["card"], "slice": h["slice"], "allocation": h["allocation"], "runner_digest": "", "at": nowText()}
+		follows := ""
+		if was := latestFor(c.code, "gates", candidate, func(g map[string]any) bool { return g["outcome"] == "interrupted" }); was != nil {
+			follows = fmt.Sprint(was["run"])
+			record["follows"] = follows
+		}
+		// The run starts before the receipt, so a host lost before or after it leaves a run the next call ends interrupted.
+		job := runJob{Job: "gates", Op: rec.ID, Step: 1, Record: "gates/" + id, Fields: record, Event: event{Kind: "gates", Subject: candidate, Record: "gates/" + id, Final: true}}
+		run, err := runStart(c.code, job, candidate, follows)
+		if err != nil {
+			return nil, nil, err
+		}
+		record["run"] = run.idx.Run
 		reply := chefReply(c.op, rec.ID, "accepted", map[string]any{"receipt": map[string]string{"gate": "gates/" + id}})
-		return reply, func() { gatesRun(context.WithoutCancel(ctx), c, rec.ID, id, h) }, nil
+		return reply, func() { gatesRun(context.WithoutCancel(ctx), c, job, run, h) }, nil
 	})
 }
 
-func gatesRun(ctx context.Context, c chefCall, op, id string, h map[string]any) {
-	candidate, base := h["candidate"].(string), fmt.Sprint(h["base"])
-	revision := c.binding.Managed.CheckRevision
-	record := map[string]any{"gate": id, "operation": op, "candidate": candidate, "base": base, "check_revision": revision, "kitchen": c.kitchen(),
-		"card": h["card"], "slice": h["slice"], "allocation": h["allocation"], "runner_digest": "", "at": nowText()}
+// A gate run's record and its final gate event.
+func gatesRun(ctx context.Context, c chefCall, job runJob, run *runHandle, h map[string]any) {
+	candidate, record := h["candidate"].(string), job.Fields
+	out := runOut{Run: run.idx.Run, h: run}
 	outcome, why := func() (string, string) {
 		// jstack keeps its own copy of the candidate's objects, from the bundle the seal kept.
 		bundle := filepath.Join(cookRecords(c.code), "review", fmt.Sprint(h["allocation"]), "candidate.bundle")
@@ -312,20 +476,23 @@ func gatesRun(ctx context.Context, c chefCall, op, id string, h map[string]any) 
 			return "blocked", err.Error()
 		}
 		defer os.RemoveAll(dir)
-		checks, tools, policy, err := gatePolicy(ctx, c.code, revision, dir)
+		checks, tools, policy, err := gatePolicy(ctx, c.code, fmt.Sprint(record["check_revision"]), dir)
 		if err != nil {
 			return "blocked", err.Error()
 		}
 		record["policy_digest"] = policy
-		run, outcome, _, runner := protectedRun(ctx, c, "gates", candidate, tools, checks)
-		record["run"], record["runner_digest"] = run, runner
-		return outcome, ""
+		out = runChecks(ctx, c, run, nil, candidate, tools, checks)
+		record["runner_digest"], record["files"] = out.Runner, out.Files
+		return out.Outcome, ""
 	}()
 	record["outcome"], record["reason"] = outcome, why
-	record["receipt"] = sumOf(c.kitchen(), candidate, base, revision, fmt.Sprint(record["policy_digest"]), fmt.Sprint(record["runner_digest"]), outcome, id)
+	if outcome == "failed" || outcome == "timed-out" {
+		// The failure record: the gate record itself, charged to the card and slice.
+		record["budget"] = "slice:" + fmt.Sprint(h["slice"])
+	}
+	sealRecord(record)
 	crashPoint("gates-ran")
-	recordCommit(c.code, op, 1, filepath.Join(cookRecords(c.code), "gates", id+".json"), record,
-		event{Kind: "gates", Subject: candidate, Outcome: outcome, Record: "gates/" + id, Final: true})
+	out.end(c.code, job, record, outcome)
 }
 
 // get_review {candidate} reads only: the sealed candidate's pinned diff, every review's findings, its gate receipts
@@ -344,7 +511,9 @@ func chefGetReview(ctx context.Context, c chefCall, input []byte) (json.RawMessa
 	for _, f := range files {
 		var h map[string]any
 		if found, err := recordRead(f, &h); found && err == nil && h["candidate"] == req.Candidate {
-			diff, _ = os.ReadFile(filepath.Join(filepath.Dir(f), "candidate.patch"))
+			if diff, err = storedDiff(h, f); err != nil {
+				return nil, err
+			}
 			sealed = true
 			break
 		}
@@ -438,7 +607,10 @@ func reviewAdmit(ctx context.Context, c chefCall, op, candidate, card string) (l
 	}
 	allocation := newAllocation()
 	writer, _, _ := launchRead(c.code, fmt.Sprint(h["allocation"]))
-	patch, _ := os.ReadFile(filepath.Join(cookRecords(c.code), "review", fmt.Sprint(h["allocation"]), "candidate.patch"))
+	patch, err := storedDiff(h, filepath.Join(cookRecords(c.code), "review", fmt.Sprint(h["allocation"]), "handin.json"))
+	if err != nil {
+		return launchRecord{}, err
+	}
 	if len(patch) > 64<<10 {
 		patch = append(patch[:64<<10], "\n[the diff goes on; read the files in the station]\n"...)
 	}
@@ -506,13 +678,11 @@ func chefLand(ctx context.Context, c chefCall, input []byte) (json.RawMessage, e
 		if review == nil || review["verdict"] != "passed" {
 			return nil, nil, chefRefusal{"no-review", candidate + " has no passed review on its current gate receipt", "Request a review."}
 		}
-		for _, m := range recordsOf(c.code, "main-checks") {
-			if m["state"] == "pending" {
-				return nil, nil, chefRefusal{"main-check-pending", "The check on main for " + fmt.Sprint(m["commit"]) + " is still pending", "Wait for its main-check event."}
-			}
-			if m["state"] == "hold" {
-				return nil, nil, chefRefusal{"hold", "Main is on hold after its check failed at " + fmt.Sprint(m["commit"]), "Land the hold's fix first."}
-			}
+		// R-JSTK-41: nothing lands while the check on main is pending, and while it holds only the hold's fix slice.
+		if now := mainNow(c.code, ""); now["state"] == "pending" {
+			return nil, nil, chefRefusal{"main-check-pending", "The check on main for " + fmt.Sprint(now["commit"]) + " is still pending", "Wait for its main-check event."}
+		} else if now["state"] == "hold" && now["slice"] != h["slice"] {
+			return nil, nil, chefRefusal{"hold", "Main is on hold after its check failed at " + fmt.Sprint(now["commit"]) + ", and only slice " + fmt.Sprint(now["slice"]) + "'s fix lands", "Land the hold's fix first."}
 		}
 		ref := c.binding.Binding.IntegrationRef
 		base := fmt.Sprint(h["base"])
@@ -523,8 +693,11 @@ func chefLand(ctx context.Context, c chefCall, input []byte) (json.RawMessage, e
 		if strings.TrimSpace(main) != base {
 			return nil, nil, chefRefusal{"main-moved", "Main is at " + strings.TrimSpace(main) + ", not the candidate's base " + base, "Open a new cook for the slice on today's main."}
 		}
-		// The checkout must be able to follow before main moves: the dry run fails when a touched path has unsaved or
-		// untracked changes, and changes nothing.
+		// The checkout must be on main to follow it, and able to follow before main moves: the dry run fails when a
+		// touched path has unsaved or untracked changes, and changes nothing.
+		if err := initCheckLandingCheckoutBranch(ctx, c.code, ref); err != nil {
+			return nil, nil, chefRefusal{"not-on-main", "The main checkout is not on " + ref + ": " + err.Error(), "Check out " + ref + " in the main checkout, then land again."}
+		}
 		if _, err := initLandingRefRead(ctx, c.code, "read-tree", "-n", "-m", "-u", base, candidate); err != nil {
 			return nil, nil, chefRefusal{"unsaved-changes", "A path this landing touches has unsaved changes in the main checkout: " + err.Error(), "Commit, move or remove those changes, then land again."}
 		}
@@ -540,8 +713,8 @@ func chefLand(ctx context.Context, c chefCall, input []byte) (json.RawMessage, e
 }
 
 // A landing past its compare-and-swap, written once whether it ran straight through or is recovered: the landing
-// record naming any touched path left edited, the pending check on main, and the card's move. After the answer, the
-// check on main runs.
+// record naming any touched path left edited, the slice's paths given back, the pending check on main, and the card's
+// move. After the answer, the check on main runs in a host of its own, so the landing's caller does not wait on it.
 func landed(ctx context.Context, c chefCall, op string, h, gate, review map[string]any, candidate, base string, edited []string) (json.RawMessage, func(), error) {
 	id := sumOf(op)[:24]
 	landing := map[string]any{"landing": id, "operation": op, "before": base, "after": candidate, "candidate": candidate, "review": review["review"],
@@ -552,9 +725,19 @@ func landed(ctx context.Context, c chefCall, op string, h, gate, review map[stri
 		return nil, nil, err
 	} else if found {
 		landing = was
-	}
-	if err := recordCommit(c.code, op, 1, file, landing, event{Kind: "landing", Subject: candidate, Outcome: "landed", Record: "landings/" + id, Final: true}); err != nil {
+	} else if err := recordCommit(c.code, op, 1, file, landing, event{Kind: "landing", Subject: candidate, Outcome: "landed", Record: "landings/" + id, Final: true}); err != nil {
 		return nil, nil, err
+	}
+	// The landed slice gives its paths back; a correction after landing takes them again like any launch (R-JSTK-47).
+	res, err := reservationsRead(c.code)
+	if err != nil {
+		return nil, nil, err
+	}
+	if key := fmt.Sprint(h["slice"]); res.Slices[key].Allocation != "" {
+		delete(res.Slices, key)
+		if err := recordCommit(c.code, op, 1, reservationsFile(c.code), res); err != nil {
+			return nil, nil, err
+		}
 	}
 	if found, err := recordRead(mainCheckFile(c.code, id), &was); err != nil {
 		return nil, nil, err
@@ -569,7 +752,7 @@ func landed(ctx context.Context, c chefCall, op string, h, gate, review map[stri
 		return nil, nil, err
 	}
 	reply := chefDone(c.op, op, map[string]any{"landed": candidate, "main_check": id, "edited": landing["edited"]})
-	return reply, func() { mainCheck(context.WithoutCancel(ctx), c, op, id, candidate) }, nil
+	return reply, func() { mainCheckStart(c, op, id, candidate) }, nil
 }
 
 // A landing that stopped before its receipt (R-JSTK-26, R-CAPI-6). Only its reflog entry proves its compare-and-swap
@@ -699,24 +882,277 @@ func cardCommit(code initCheckout, card string) string {
 	return commit
 }
 
-// The check on main: the gate policy at the landed commit, its state green or hold.
+// The check on main now: the latest landing's but except's, pending, hold or green, or nil before any landing.
+func mainNow(code initCheckout, except string) map[string]any {
+	var now map[string]any
+	var at time.Time
+	for _, m := range recordsOf(code, "main-checks") {
+		if t, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(m["since"])); m["landing"] != except && (now == nil || t.After(at)) {
+			now, at = m, t
+		}
+	}
+	return now
+}
+
+// The check on main: the gate policy at the landed commit, its state green or hold. A hold is a failure record naming
+// the failing run, the landed commit, the last green commit and the landing's slice. A hold already on keeps its
+// budget key with the new failure, so its fix's corrections share it. A run that ends interrupted or stopped leaves
+// the state pending for the next host call to start again (mainCheckResume), and three such runs make a hold naming
+// them (R-JSTK-41). One host runs a landing's check at a time, and only while it is pending.
 func mainCheck(ctx context.Context, c chefCall, op, landing, commit string) {
+	lock := mainCheckLock(c.code, landing)
+	if lock == nil {
+		return
+	}
+	defer lock.Close()
+	check := map[string]any{}
+	if _, err := recordRead(mainCheckFile(c.code, landing), &check); err != nil || check["state"] != "pending" {
+		return
+	}
+	before := mainNow(c.code, landing)
+	runs := mainCheckRuns(c.code, commit)
 	state, run, why := "hold", "", ""
-	if dir, err := os.MkdirTemp("/private/tmp", "jstack-policy-"); err != nil {
+	// The check on main writes its own record, which landing made pending: a lost run of it ends with a run event.
+	job := runJob{Job: "main-check", Op: op, Step: 4}
+	var out runOut
+	if len(runs) >= 3 {
+		run, why = runs[len(runs)-1], "three runs of the check on main did not finish"
+	} else if dir, err := os.MkdirTemp("/private/tmp", "jstack-policy-"); err != nil {
 		why = err.Error()
 	} else {
 		defer os.RemoveAll(dir)
 		if checks, tools, _, err := gatePolicy(ctx, c.code, c.binding.Managed.CheckRevision, dir); err != nil {
 			why = err.Error()
-		} else if r, outcome, _, _ := protectedRun(ctx, c, "main-check", commit, tools, checks); outcome == "passed" {
-			state, run = "green", r
 		} else {
-			run, why = r, "the gate policy "+outcome+" on main"
+			follows := ""
+			if len(runs) > 0 {
+				follows = runs[len(runs)-1]
+			}
+			h, err := runStart(c.code, job, commit, follows)
+			crashPoint("main-check-started")
+			out = runChecks(ctx, c, h, err, commit, tools, checks)
+			if out.Run != "" {
+				runs = append(runs, out.Run)
+			}
+			switch {
+			case out.Outcome == "passed":
+				state, run = "green", out.Run
+			case out.Outcome != "stopped":
+				run, why = out.Run, "the gate policy "+out.Outcome+" on main"
+			case len(runs) < 3:
+				state = "pending"
+			default:
+				run, why = out.Run, "three runs of the check on main did not finish"
+			}
 		}
 	}
-	check := map[string]any{"landing": landing, "commit": commit, "state": state, "run": run, "reason": why, "at": nowText()}
+	defer out.end(c.code, job, nil, state)
+	if state == "pending" {
+		return
+	}
+	check["state"], check["run"], check["runs"], check["reason"], check["at"] = state, run, runs, why, nowText()
+	if state == "hold" {
+		var l map[string]any
+		recordRead(filepath.Join(cookRecords(c.code), "landings", landing+".json"), &l)
+		check["card"], check["slice"], check["budget"], check["last_green"] = l["card"], l["slice"], "hold:"+landing, ""
+		switch before["state"] {
+		case "green":
+			check["last_green"] = before["commit"]
+		case "hold":
+			// Only the hold's fix landed since, so the hold carries on, with its last green and its budget key.
+			check["last_green"], check["budget"] = before["last_green"], before["budget"]
+		}
+	}
 	recordCommit(c.code, op, 4, mainCheckFile(c.code, landing), check,
 		event{Kind: "main-check", Subject: commit, Outcome: state, Record: "main-checks/" + landing, Final: true})
+}
+
+// The lock in running/ a host holds while it runs a landing's check on main, taken without waiting, or nil when
+// another host holds it.
+func mainCheckLock(code initCheckout, landing string) *os.File {
+	if os.MkdirAll(runningDir(code), 0700) != nil {
+		return nil
+	}
+	f, err := os.OpenFile(filepath.Join(runningDir(code), "main-check-"+landing+".lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil
+	}
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		f.Close()
+		return nil
+	}
+	return f
+}
+
+// The runs of the check on main on commit, oldest first. While its state is pending, none of them finished.
+func mainCheckRuns(code initCheckout, commit string) []string {
+	type run struct {
+		name string
+		at   time.Time
+	}
+	var runs []run
+	files, _ := filepath.Glob(filepath.Join(cookRecords(code), "runs", "main-check", "*", "run.json"))
+	for _, f := range files {
+		var r map[string]any
+		if found, err := recordRead(f, &r); found && err == nil && r["commit"] == commit {
+			at, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(r["started"]))
+			runs = append(runs, run{fmt.Sprint(r["run"]), at})
+		}
+	}
+	slices.SortFunc(runs, func(a, b run) int { return a.at.Compare(b.at) })
+	names := make([]string, len(runs))
+	for i, r := range runs {
+		names[i] = r.name
+	}
+	return names
+}
+
+// Starts the check on main in its own host and process group, which outlives the landing's reply: a pending check
+// cannot wait for a request (R-JSTK-41). It runs under the caller's authority.
+func mainCheckStart(c chefCall, op, landing, commit string) {
+	authority, _ := json.Marshal(c.actor)
+	cmd := exec.Command(c.host.Executable, "__main-check", c.code.Root, op, landing, commit, string(authority))
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if cmd.Start() == nil {
+		cmd.Process.Release()
+	}
+}
+
+// R-JSTK-41: a pending check on main that no host is running starts again at the next host call, as its landing's
+// operation. Its host's own lock keeps a second start from running it twice.
+func mainCheckResume(c chefCall) {
+	now := mainNow(c.code, "")
+	if now == nil || now["state"] != "pending" {
+		return
+	}
+	landing := fmt.Sprint(now["landing"])
+	lock := mainCheckLock(c.code, landing)
+	if lock == nil {
+		return
+	}
+	lock.Close()
+	var l map[string]any
+	if found, err := recordRead(filepath.Join(cookRecords(c.code), "landings", landing+".json"), &l); found && err == nil {
+		mainCheckStart(c, fmt.Sprint(l["operation"]), landing, fmt.Sprint(now["commit"]))
+	}
+}
+
+// `jstack __main-check ROOT OPERATION LANDING COMMIT AUTHORITY`: the check on main a landing, or a later host call,
+// started under the actor authority that call was admitted with.
+func runMainCheck(host initHost, root, op, landing, commit, authority string) int {
+	ctx := context.Background()
+	account := filepath.Dir(host.Grants)
+	code, err := chefInstallation(host, root)
+	var b *bindingFile
+	var rec *opRecord
+	if err == nil {
+		b, err = kitchenResolve(ctx, code, account)
+	}
+	if err == nil {
+		rec, err = opRead(opKitchenDir(code), op)
+	}
+	if err == nil && rec == nil {
+		err = errors.New("no landing operation " + op)
+	}
+	c := chefCall{host: host, code: code, account: account, binding: b}
+	if err == nil {
+		err = json.Unmarshal([]byte(authority), &c.actor)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "jstack __main-check:", err)
+		return 2
+	}
+	mainCheck(ctx, c, op, landing, commit)
+	return 0
+}
+
+// request_repair {operation, failure}: one correction against a failure record jstack wrote, a fresh writing cook on
+// the failed slice's sealed station. Its brief is the slice's own, with what failed. jstack charges at most two
+// corrections per budget key, each once its launch is confirmed. A station whose base is no longer main merges main
+// first, so a hold's fix is a candidate on the main the hold is on.
+func chefRequestRepair(ctx context.Context, c chefCall, input []byte) (json.RawMessage, error) {
+	var req struct {
+		Operation string `json:"operation"`
+		Failure   string `json:"failure"`
+	}
+	if err := chefFields(input, &req, "operation", "failure"); err != nil {
+		return nil, err
+	}
+	top, name, _ := strings.Cut(req.Failure, "/")
+	if req.Operation != c.op || !slices.Contains([]string{"gates", "reviews", "main-checks"}, top) || !initStationName.MatchString(name) {
+		return nil, chefRefusal{"bad-request", "request_repair names its operation as the envelope does, and a failure record an event names", "Name the record of a failed gates, verdict or main-check event."}
+	}
+	return chefSlotWrite(ctx, c, "request_repair", input, func(rec *opRecord) (json.RawMessage, func(), error) {
+		if err := kitchenOn(c.code); err != nil {
+			return nil, nil, err
+		}
+		var failure map[string]any
+		if found, err := recordRead(filepath.Join(cookRecords(c.code), top, name+".json"), &failure); err != nil {
+			return nil, nil, err
+		} else if !found || failure["budget"] == nil {
+			return nil, nil, chefRefusal{"not-a-failure", req.Failure + " is not a failure record of this kitchen", "Name the record of a failed gates, verdict or main-check event."}
+		}
+		budget, key := fmt.Sprint(failure["budget"]), fmt.Sprint(failure["slice"])
+		all, err := launchAll(c.code)
+		if err != nil {
+			return nil, nil, err
+		}
+		var last *launchRecord
+		charged := 0
+		for i := range all {
+			if all[i].Repair == budget && slices.ContainsFunc(all[i].History, func(s launchStep) bool { return s.State == "confirmed" }) {
+				charged++
+			}
+			if all[i].Role == "" && sliceKey(all[i].Card, all[i].Slice) == key {
+				last = &all[i]
+			}
+		}
+		if charged >= 2 {
+			return nil, nil, chefRefusal{"repair-budget", "Budget key " + budget + " has had its two corrections", "Tell the chef: this approach has stopped."}
+		}
+		if last == nil {
+			return nil, nil, chefRefusal{"no-station", "Slice " + key + " has no station", "Tell the chef about it."}
+		}
+		if last.live() || !groupGone(last.Identity) {
+			return nil, nil, chefRefusal{"not-stopped", "Slice " + key + "'s cook is not proved stopped", "Wait for its launch stopped event."}
+		}
+		st, _, err := stationRead(c.code, key)
+		if err != nil {
+			return nil, nil, err
+		}
+		if st.State != "sealed" {
+			return nil, nil, chefRefusal{"not-resumable", "Slice " + key + "'s station is " + st.State + ", not sealed", "Tell the chef about it."}
+		}
+		merge, err := mainToMerge(ctx, c, key, st.Base)
+		if err != nil {
+			return nil, nil, err
+		}
+		dest, err := chefPlans(ctx, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		tip, err := chefTip(ctx, dest)
+		if err != nil {
+			return nil, nil, err
+		}
+		_, version, err := plansCardAt(ctx, dest.Plans, c.binding.Binding.Namespace, tip, last.Card)
+		if err != nil {
+			return nil, nil, err
+		}
+		what := fmt.Sprint(failure["reason"])
+		if top == "reviews" {
+			findings, _ := json.Marshal(failure["findings"])
+			what = "the review found issues: " + string(findings)
+		}
+		words, _, _ := strings.Cut(launchWords(last.Brief), "\n\n## Correction\n\n")
+		words += "\n\n## Correction\n\nKeep the slice's approach and fix only what failed. " + req.Failure + " failed: " + what
+		l, err := launchAdmit(ctx, c, rec.ID, openRequest{req.Operation, last.Card, version, last.Slice, "", words, last.Check.ID, last.Holder}, last.Allocation, merge, budget)
+		if err != nil {
+			return nil, nil, err
+		}
+		reply := chefReply(c.op, rec.ID, "accepted", map[string]any{"receipt": map[string]string{"allocation": l.Allocation, "station": l.Station, "holder": l.Holder, "budget": budget}})
+		return reply, func() { launchPrepare(ctx, c.host, c.code, c.binding, l) }, nil
+	})
 }
 
 // verify_card {operation, card}: every command check on a card in Review, through the protected runner, on a clean
@@ -732,6 +1168,25 @@ func chefVerifyCard(ctx context.Context, c chefCall, input []byte) (json.RawMess
 	if req.Operation != c.op || !chefCard.MatchString(req.Card) {
 		return nil, chefRefusal{"bad-request", "verify_card names its operation as the envelope does, and a card", "Send the card a card event names."}
 	}
+	var commit, revision string
+	pinBundle := func() error {
+		if c.binding.Managed == nil {
+			return chefRefusal{"no-scope", "The binding names no check revision", "Ask the chef for a grant that names the approved check revision."}
+		}
+		revision = c.binding.Managed.CheckRevision
+		commit = cardCommit(c.code, req.Card)
+		if commit == "" {
+			return nil
+		}
+		// Card commands run from the landed checkout. Its wrapper must be the one the grant approved.
+		approved, approveErr := initLandingRefRead(ctx, c.code, "ls-tree", revision, "--", "jstack-checks")
+		candidate, candidateErr := initLandingRefRead(ctx, c.code, "ls-tree", commit, "--", "jstack-checks")
+		if approveErr != nil || candidateErr != nil || candidate != approved {
+			return chefRefusal{"check-bundle-changed", "Cannot prove jstack-checks at " + commit + " matches check revision " + revision,
+				"Restore the approved jstack-checks tree or ask the chef to approve the new check revision."}
+		}
+		return nil
+	}
 	return chefSlotWrite(ctx, c, "verify_card", input, func(rec *opRecord) (json.RawMessage, func(), error) {
 		ctx := context.WithoutCancel(ctx)
 		card, err := cardNow(ctx, c, req.Card)
@@ -741,8 +1196,7 @@ func chefVerifyCard(ctx context.Context, c chefCall, input []byte) (json.RawMess
 		if card.Lane != "review" || !allLanded(c.code, card) {
 			return nil, nil, chefRefusal{"not-in-review", req.Card + " is in " + card.Lane + " or has a slice not landed", "Verify a card once its landing moves it to Review."}
 		}
-		commit := cardCommit(c.code, req.Card)
-		list, err := checkListAt(ctx, c.code, c.binding.Managed.CheckRevision)
+		list, err := checkListAt(ctx, c.code, revision)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -760,16 +1214,18 @@ func chefVerifyCard(ctx context.Context, c chefCall, input []byte) (json.RawMess
 			unrun = append(unrun, runResult{runCheck{ID: item}, -1, "failed", "command check " + item + " names no entry in the check list"})
 		}
 		id := sumOf(rec.ID)[:24]
-		revision := c.binding.Managed.CheckRevision
 		verification := map[string]any{"verification": id, "card": req.Card, "commit": commit, "check_revision": revision, "passed": true, "results": []runResult{}, "at": nowText()}
 		if len(checks) == 0 && len(unrun) == 0 {
 			return chefDone(c.op, rec.ID, verification), nil, nil
 		}
 		outcome, results := "passed", []runResult{}
 		if len(checks) > 0 {
-			var run string
-			run, outcome, results, _ = protectedRun(ctx, c, "verify", commit, "", checks)
-			verification["run"] = run
+			// Verification writes its own record, with an event per check: a lost run of it ends with a run event.
+			job := runJob{Job: "verify", Op: rec.ID, Step: 2}
+			out := protectedRun(ctx, c, job, commit, "", "", checks)
+			defer out.end(c.code, job, nil, out.Outcome)
+			outcome, results = out.Outcome, out.Results
+			verification["run"], verification["files"] = out.Run, out.Files
 		}
 		if len(unrun) > 0 {
 			results = append(results, unrun...)
@@ -797,7 +1253,7 @@ func chefVerifyCard(ctx context.Context, c chefCall, input []byte) (json.RawMess
 			return nil, nil, err
 		}
 		return chefDone(c.op, rec.ID, verification), nil, nil
-	})
+	}, pinBundle)
 }
 
 // A move at level 3 needs its evidence: to Review, a landing for every slice; to Done, every slice landed and a
@@ -821,6 +1277,44 @@ func moveEvidence(code initCheckout, revision string, card boardCard, to string)
 		return chefRefusal{"no-verification", card.ID + " has no passed verification at the commit that holds its slices", "Verify the card with verify_card."}
 	default:
 		return chefRefusal{"bad-request", "Chiperus moves a card only to review or done", "Name review or done."}
+	}
+	return nil
+}
+
+// From level 3 the chef's own plans write, the display's, moves a card to Done only with a current card verification
+// key (R-JSTK-15), as Chiperus's card_edit does: otherwise it is refused naming the missing evidence, and nothing is written.
+func displayDone(w plansWriter, e chefEnvelopeSigned, plans initCheckout, b *bindingFile, tip string) error {
+	var req plansWriteRequest
+	if jstackLevel < 3 || json.Unmarshal(e.Request, &req) != nil {
+		return nil
+	}
+	revision := ""
+	if b.Managed != nil {
+		revision = b.Managed.CheckRevision
+	}
+	var cards []boardCard
+	for _, m := range req.Mutations {
+		var id string
+		if m.Kind != "card" || json.Unmarshal(m.Card, &id) != nil {
+			continue
+		}
+		for _, a := range m.Actions {
+			var move struct{ Do, To string }
+			if json.Unmarshal(a, &move) != nil || move.Do != "move" || move.To != "done" {
+				continue
+			}
+			if cards == nil {
+				var err error
+				if cards, err = boardCards(w.place.ctx, w.place.host, plans, b.Binding.Namespace, tip); err != nil {
+					return err
+				}
+			}
+			if i := slices.IndexFunc(cards, func(c boardCard) bool { return c.ID == id }); i >= 0 {
+				if err := moveEvidence(w.place.code, revision, cards[i], "done"); err != nil {
+					return asRefusal(err)
+				}
+			}
+		}
 	}
 	return nil
 }

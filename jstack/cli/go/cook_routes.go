@@ -110,22 +110,11 @@ func chefResumeCook(ctx context.Context, c chefCall, input []byte) (json.RawMess
 		}
 		merge := ""
 		if req.Reason == "merge-main" {
-			if merge, err = initLandingRefRead(ctx, c.code, "rev-parse", "--verify", "-q", c.binding.Binding.IntegrationRef+"^{commit}"); err != nil {
+			if merge, err = mainToMerge(ctx, c, key, st.Base); err != nil {
 				return nil, nil, err
 			}
-			merge = strings.TrimSpace(merge)
-			if merge == st.Base {
+			if merge == "" {
 				return nil, nil, chefRefusal{"main-not-moved", "Main is still at slice " + key + "'s base", "Resume with reason resume."}
-			}
-			// R-PLANS-22: refused before the cook can see any object of the merge.
-			commits, err := initLandingRefRead(ctx, c.code, "rev-list", st.Base+".."+merge)
-			if err == nil {
-				err = plansFree(commits, func(commit string) (string, error) {
-					return initLandingRefRead(ctx, c.code, "ls-tree", "-r", "-t", "--name-only", commit)
-				})
-			}
-			if err != nil {
-				return nil, nil, chefRefusal{"plans-in-range", "Main can't be merged into slice " + key + ": " + err.Error(), "Tell the chef: main has a commit holding .plans/."}
 			}
 		}
 		dest, err := chefPlans(ctx, c)
@@ -140,13 +129,35 @@ func chefResumeCook(ctx context.Context, c chefCall, input []byte) (json.RawMess
 		if err != nil {
 			return nil, nil, err
 		}
-		l, err := launchAdmit(ctx, c, rec.ID, openRequest{req.Operation, last.Card, version, last.Slice, "", launchWords(last.Brief), last.Check.ID, req.Holder}, last.Allocation, merge)
+		l, err := launchAdmit(ctx, c, rec.ID, openRequest{req.Operation, last.Card, version, last.Slice, "", launchWords(last.Brief), last.Check.ID, req.Holder}, last.Allocation, merge, "")
 		if err != nil {
 			return nil, nil, err
 		}
 		reply := chefReply(c.op, rec.ID, "accepted", map[string]any{"receipt": map[string]string{"allocation": l.Allocation, "station": l.Station, "holder": l.Holder}})
 		return reply, func() { launchPrepare(ctx, c.host, c.code, c.binding, l) }, nil
 	})
+}
+
+// Main's commit for slice key's station at base to merge, or "" while main is still at base. A range holding a
+// .plans/ tree is refused before the station sees any object of it (R-PLANS-22).
+func mainToMerge(ctx context.Context, c chefCall, key, base string) (string, error) {
+	main, err := initLandingRefRead(ctx, c.code, "rev-parse", "--verify", "-q", c.binding.Binding.IntegrationRef+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	if main = strings.TrimSpace(main); main == base {
+		return "", nil
+	}
+	commits, err := initLandingRefRead(ctx, c.code, "rev-list", base+".."+main)
+	if err == nil {
+		err = plansFree(commits, func(commit string) (string, error) {
+			return initLandingRefRead(ctx, c.code, "ls-tree", "-r", "-t", "--name-only", commit)
+		})
+	}
+	if err != nil {
+		return "", chefRefusal{"plans-in-range", "Main can't be merged into slice " + key + ": " + err.Error(), "Tell the chef: main has a commit holding .plans/."}
+	}
+	return main, nil
 }
 
 // Chiperus's words of a brief, without the lines jstack wrote.

@@ -9,7 +9,8 @@
 //   {"decide": {...}, "key": NAME}        sign one decision, its fields the review's own overridden by decide, with
 //                                         the seed in home/NAME or its own; a value "@NAME" is home/NAME's text
 //   {"exit": N}                           exit with N
-// Every request and answer goes to home/cook-log/<allocation>.jsonl.
+// Every request and answer goes to home/cook-log/<allocation>.jsonl. A writing cook's plan is its slice's,
+// home/cook-plans/<card>.<slice>.json, when there is one, else its card's.
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -60,7 +61,8 @@ export function installStandIns(home: string) {
   const real = path.join(home, ".chipolata/libexec/chipolata");
   fs.copyFileSync(debugChipolata, real);
   fs.chmodSync(real, 0o700);
-  const writer = FAKE_COOK.replace("__REAL_CHIPOLATA__", real).replace(`JSON.parse(fs.readFileSync(0, "utf8"))`, "JSON.parse(__input)");
+  const writer = FAKE_COOK.replace("__REAL_CHIPOLATA__", real).replace(`JSON.parse(fs.readFileSync(0, "utf8"))`, "JSON.parse(__input)")
+    .replace(`home + "/cook-plans/" + req.Card + ".json"`, `home + "/cook-plans/" + (fs.existsSync(home + "/cook-plans/" + req.Slice + ".json") ? req.Slice : req.Card) + ".json"`);
   const script = `#!${path.join(home, ".chipolata/libexec/bun")}
 const __input = process.argv[2] === "--managed-profile" ? "" : require("node:fs").readFileSync(0, "utf8");
 if (__input && JSON.parse(__input).Role === "review") {${FAKE_REVIEWER}} else {${writer}}

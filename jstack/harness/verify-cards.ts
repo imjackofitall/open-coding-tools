@@ -136,6 +136,8 @@ async function verifyBuilds(repo: string, card: Card) {
         const out = path.join(root, "tool");
         fs.mkdirSync(source, { recursive: true });
         for (const file of i ? files.toReversed() : files) fs.copyFileSync(path.join(repo, folder, file), path.join(source, file));
+        // The package's go:embed files go with its sources.
+        for (const file of fs.readdirSync(path.join(repo, folder)).filter(file => file.endsWith(".json"))) fs.copyFileSync(path.join(repo, folder, file), path.join(source, file));
         const env = i ? { ...process.env, HOME: root, TMPDIR: root, LC_ALL: "C", TZ: "Pacific/Auckland",
           GOOS: "plan9", GOARCH: "386", GOFLAGS: "--wrong", GOTOOLCHAIN: "wrong", CGO_ENABLED: "1" } : process.env;
         let args = [builder, source, out, ...files];

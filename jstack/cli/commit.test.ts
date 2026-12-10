@@ -1,5 +1,5 @@
 // Tests for jstack commit: the pure parts (patterns, [commit], the message check, plan, learn) on data, and plan
-// and apply on a throwaway repo in .scratch/test/commit/, removed after. Run: bun test jstack/cli/
+// and apply on a throwaway repo in its own .scratch/test/commit-*/, removed after. Run: bun test jstack/cli/
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -10,7 +10,8 @@ import { bind } from "../dashboard/core/cards/binding.testkit.ts";
 import { commit, type CommitConfig, type Entry, fits, fromText, learn, matches, plan, toToml } from "./commit.ts";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
-const REPO = path.join(ROOT, ".scratch", "test", "commit", "repo");
+fs.mkdirSync(path.join(ROOT, ".scratch", "test"), { recursive: true });
+const REPO = path.join(fs.mkdtempSync(path.join(ROOT, ".scratch", "test", "commit-")), "repo");
 
 const CONFIG = `[commit]
 form = "{type}({scope}): {subject}"

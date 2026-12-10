@@ -100,6 +100,13 @@ func dispatch(args []string) int {
 			return 2
 		}
 		return runLaunchCook(host, args[1], args[2])
+	case "__main-check":
+		host, err := initInstalled()
+		if err != nil || len(args) != 6 {
+			fmt.Fprintln(os.Stderr, "usage: jstack __main-check ROOT OPERATION LANDING COMMIT AUTHORITY, from a host call:", err)
+			return 2
+		}
+		return runMainCheck(host, args[1], args[2], args[3], args[4], args[5])
 	case "__project-destination":
 		return runProjectDestination(args[1:])
 	case "__legacy-landing-destination":

@@ -5,8 +5,8 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd -P)
 gate="$here/../archive-not-delete.sh"
 repo=$(git -C "$here" rev-parse --show-toplevel)
-tmp="$repo/.scratch/test/j2/archive-not-delete"
-rm -rf "$tmp"
+mkdir -p "$repo/.scratch/test/j2"
+tmp=$(mktemp -d "$repo/.scratch/test/j2/archive-not-delete-XXXXXX")
 mkdir -p "$tmp/src/full" "$tmp/src/empty" "$tmp/build/out"
 touch "$tmp/src/full/a.txt"
 

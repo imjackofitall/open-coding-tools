@@ -156,8 +156,15 @@ func TestChipolataCookApprovedLaunch(t *testing.T) {
 		native = filepath.Join(source, ".scratch/jstack-bin")
 	}
 	bin := initIdentityTestDir(t, filepath.Dir(host.Executable))
-	if out, err := exec.Command("/bin/cp", "-c", filepath.Join(native, "jstack"), host.Executable).CombinedOutput(); err != nil {
-		t.Fatalf("provision fixture launcher: %v: %s", err, out)
+	// The disposable owner installation's launcher classifies only this kitchen's stations, run outside the cook's
+	// sandbox from the owner's home (CHP-7). Any other call fails the hand-in.
+	classifier := "#!/bin/sh\n" +
+		`test "$#" = 2 && test "$1" = __project-destination && test "$HOME" = ` + shellQuote(host.Home) +
+		` && test "$PWD" = ` + shellQuote(host.Home) + " || exit 2\n" +
+		`case "$2" in ` + shellQuote(filepath.Join(root, ".stations")) + "/*) ;; *) exit 2 ;; esac\n" +
+		`echo '{"State":"unmanaged","Destination":null}'` + "\n"
+	if err := os.WriteFile(host.Executable, []byte(classifier), 0700); err != nil {
+		t.Fatalf("provision fixture launcher: %v", err)
 	}
 	program, err := initProgramID(host.Executable)
 	if err != nil {
@@ -167,7 +174,8 @@ func TestChipolataCookApprovedLaunch(t *testing.T) {
 	write(".git/jstack/owner.pub", hex.EncodeToString(key.Public().(ed25519.PublicKey)))
 	const model = "openai-codex/gpt-6.2-sol"
 	main = initIdentityTestGet(t, root)
-	if err := initApprove(main, host.Grants, strings.Repeat("e", 64), "sha256:"+strings.Repeat("a", 64), "fixture", model, "chipolata", host.Owner, program,
+	// The toolchain proof forges "e" * 64 as another installation, so this fixture's own ID differs.
+	if err := initApprove(main, host.Grants, strings.Repeat("7", 64), "sha256:"+strings.Repeat("a", 64), "fixture", model, "chipolata", host.Owner, program,
 		func(_ ed25519.PublicKey, payload []byte) ([]byte, error) { return ed25519.Sign(key, payload), nil }); err != nil {
 		t.Fatal(err)
 	}

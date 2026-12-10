@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Missing } from "../../core/ui/ui";
-import { clockTime, COOK_WORD, VERDICT_WORD } from "../board/face";
-import type { Cook, Line, Part } from "../board/line";
+import { clockTime, COOK_WORD, VERDICT_WORD, type Cook } from "../board/face";
+import type { Line, Part } from "../board/line";
 import { itemHref } from "../board/work-items-view";
 
 export type KitchenActivityData = Pick<Line, "cooks" | "plates" | "decisions" | "faults" | "hypotheses"> & {

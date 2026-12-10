@@ -5,8 +5,9 @@
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 hook=jstack/hooks/status-claim.sh
-dir=.scratch/test/j4/status-claim
-rm -rf "$dir" && mkdir -p "$dir"
+mkdir -p .scratch/test/j4
+dir=$(mktemp -d .scratch/test/j4/status-claim-XXXXXX)
+trap 'rm -rf "$dir"' EXIT
 fails=0
 
 # One transcript line per argument: u:<prompt>, r:<tool result>, b:<bash command>, t:<assistant text>.

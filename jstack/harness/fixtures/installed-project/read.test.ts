@@ -6,23 +6,49 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test, { type TestContext } from "node:test";
+import test, { after, before, type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
 import { q } from "../../../cli/quote.ts";
 import { newSeed, publicOf, signOwner, writeOwnerPublic } from "../../../dashboard/core/cards/proof.ts";
 import { admitManaged, managedProject, prepareSpecCard } from "../../../executive-chef/spec-card-admission.ts";
 
-const gitEnv = { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", NODE_ENV: "test" as const };
-function git(root: string, ...args: string[]) {
-  const result = spawnSync("/usr/bin/git", ["-C", root, ...args], { env: gitEnv, encoding: "utf8", timeout: 5_000 });
-  assert.equal(result.status, 0, result.stderr || String(result.error));
-  return result.stdout.trim();
-}
+// The real installed fixture: jstack, the broker and the gate as Go test executables, the Bun adapter from
+// project-read.ts, and this Bun. verify-installed-project.sh hands in its stage; without one this file builds its own
+// with the Go the gate pins.
+const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
+const staged = process.env.JSTACK_PROJECT_FIXTURES;
+const binaries = staged ?? realpathSync(mkdtempSync(path.join(tmpdir(), "installed-project-bin-")));
+after(() => {
+  if (!staged) rmSync(binaries, { recursive: true, force: true });
+});
 
-const binaries = process.env.JSTACK_PROJECT_FIXTURES;
+before(() => {
+  if (staged) return;
+  const orch = process.env.COOK_ORCH;
+  const go = process.env.GO || (orch ? `${orch.replace(/\/orchestration$/, "")}/toolchains/go1.27.4/bin/go` : "go");
+  const env = { ...process.env, GO111MODULE: "off", GOTOOLCHAIN: "local", GOENV: "off", GOPROXY: "off", GOSUMDB: "off", CGO_ENABLED: "0" };
+  const version = spawnSync(go, ["version"], { encoding: "utf8", env });
+  assert.match(version.stdout ?? "", /^go version go1\.27\.4 /, `need Go 1.27.4 from ${go}: ${version.stderr || String(version.error)}`);
+  const builds = [
+    ["build", "-trimpath", "-buildvcs=false", "-o", path.join(binaries, "jstack"), "./jstack/cli/go"],
+    ["test", "-c", "-o", path.join(binaries, "fixture-jstack"), "./jstack/cli/go"],
+    ["test", "-c", "-o", path.join(binaries, "fixture-gate"), "./jstack/git-hooks/go"],
+  ];
+  for (const args of builds) {
+    const built = spawnSync(go, args, { cwd: repoRoot, encoding: "utf8", timeout: 300_000, env });
+    assert.equal(built.status, 0, built.stderr || String(built.error));
+  }
+  const bundle = spawnSync(process.execPath, ["build", "jstack/cli/project-read.ts", "--target=bun", "--outfile", path.join(binaries, "jstack-project-read.js")], {
+    cwd: repoRoot, encoding: "utf8", timeout: 120_000,
+  });
+  assert.equal(bundle.status, 0, bundle.stderr || String(bundle.error));
+  copyFileSync(process.execPath, path.join(binaries, "bun"), constants.COPYFILE_FICLONE);
+});
+
 function installedFixture(t: TestContext) {
-  assert.ok(binaries, "run jstack/harness/go/verify-installed-project.sh to build the real installed fixture");
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "ud1-installed-project-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  const env = { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", NODE_ENV: "test" as const, TMPDIR: root };
   const issuer = newSeed(), reader = newSeed();
   const installed = path.join(root, "installed"), bin = path.join(installed, "bin");
   mkdirSync(installed, { mode: 0o700 });
@@ -35,6 +61,12 @@ function installedFixture(t: TestContext) {
   chmodSync(launcher, 0o700);
   chmodSync(path.join(bin, "bun"), 0o700);
 
+  function git(repo: string, ...args: string[]) {
+    const result = spawnSync("/usr/bin/git", ["-C", repo, ...args], { env, encoding: "utf8", timeout: 5_000 });
+    assert.equal(result.status, 0, result.stderr || String(result.error));
+    return result.stdout.trim();
+  }
+
   function repo(name: string) {
     const dir = path.join(root, name);
     mkdirSync(dir);
@@ -44,11 +76,11 @@ function installedFixture(t: TestContext) {
     writeOwnerPublic(dir, publicOf(issuer)!);
     return dir;
   }
-  return { root, bin, issuer, reader, launcher, repo };
+  return { root, bin, issuer, reader, launcher, repo, git, env };
 }
 
 test("the real pre-commit uses only the installed Plans classifier, even after Git replacement", (t) => {
-  const { root, repo } = installedFixture(t);
+  const { root, repo, git, env } = installedFixture(t);
   const plans = repo("plans");
   const home = path.join(root, "account");
   mkdirSync(home, { mode: 0o700 });
@@ -63,9 +95,9 @@ test("the real pre-commit uses only the installed Plans classifier, even after G
   const good = "---\ntitle: Alpha\nprefix: PS\nstatus: active\n---\n";
   const hook = () => {
     mkdirSync(path.join(common, "hooks"));
-    writeFileSync(path.join(common, "hooks/pre-commit"), `#!/bin/sh\nexec ${q(path.join(binaries!, "fixture-gate"))} __fixture-pre-commit ${q(home)}\n`, { mode: 0o700 });
+    writeFileSync(path.join(common, "hooks/pre-commit"), `#!/bin/sh\nexec ${q(path.join(binaries, "fixture-gate"))} __fixture-pre-commit ${q(home)}\n`, { mode: 0o700 });
   };
-  const attempt = () => spawnSync("/usr/bin/git", ["-C", plans, "commit", "-qm", "Write plans"], { env: gitEnv, encoding: "utf8", timeout: 8_000 });
+  const attempt = () => spawnSync("/usr/bin/git", ["-C", plans, "commit", "-qm", "Write plans"], { env, encoding: "utf8", timeout: 8_000 });
   const stage = (body: string) => {
     writeFileSync(readme, body);
     git(plans, "add", "--", ".plans");
@@ -78,27 +110,31 @@ test("the real pre-commit uses only the installed Plans classifier, even after G
     assert.equal(git(plans, "rev-parse", "HEAD"), head);
     assert.equal(git(plans, "write-tree"), staged);
   };
+  const passes = () => {
+    const result = attempt();
+    assert.equal(result.status, 0, result.stderr || String(result.error));
+  };
   stage(good);
   git(plans, "commit", "-qm", "Seed tracked plans");
   hook();
   stage(good.replace("prefix: PS\n", ""));
   refuses(/orders check.*fails|has no prefix/s);
   stage(good.replace("Alpha", "Uninstalled legacy"));
-  assert.equal(attempt().status, 0);
+  passes();
 
   for (const dir of [path.join(home, "Library"), path.join(home, "Library/Application Support"), host, path.join(host, "bin")]) {
     mkdirSync(dir, { mode: 0o700 });
   }
   const bin = path.join(host, "bin");
   for (const [from, to] of [["fixture-jstack", "jstack"], ["bun", "bun"], ["jstack-project-read.js", "jstack-project-read.js"]]) {
-    copyFileSync(path.join(binaries!, from), path.join(bin, to), constants.COPYFILE_FICLONE);
+    copyFileSync(path.join(binaries, from), path.join(bin, to), constants.COPYFILE_FICLONE);
   }
   stage(good.replace("Alpha", "Installed legacy"));
   refuses(/installed destination classifier did not prove a destination/);
   writeFileSync(inventory, "malformed\n", { mode: 0o600 });
   refuses(/installed destination classifier did not prove a destination/);
   writeFileSync(inventory, JSON.stringify({ version: 1, destinations: [] }));
-  assert.equal(attempt().status, 0);
+  passes();
 
   const identity = statSync(common, { bigint: true });
   writeFileSync(inventory, JSON.stringify({ version: 1, destinations: [
@@ -117,7 +153,7 @@ test("the real pre-commit uses only the installed Plans classifier, even after G
 });
 
 test("installed project reads require the plans key and expose only the private deck", async (t) => {
-  const { root, bin, issuer, reader, launcher, repo } = installedFixture(t);
+  const { root, bin, issuer, reader, launcher, repo, git, env } = installedFixture(t);
   const installed = path.dirname(bin);
   const plans = repo("plans");
   writeOwnerPublic(plans, publicOf(reader)!);
@@ -159,7 +195,7 @@ test("installed project reads require the plans key and expose only the private 
       assert.throws(() => admitManaged(code, project, "publish"), /changed.*fresh outcome approval/i);
       assert.throws(() => managedProject(code, project, publicOf(reader)!), /installed checkout issuer/);
     }
-    const created = spawnSync(launcher, ["__fixture-register", code], { input: issuer, env: gitEnv, encoding: "utf8", timeout: 5_000 });
+    const created = spawnSync(launcher, ["__fixture-register", code], { input: issuer, env, encoding: "utf8", timeout: 5_000 });
     assert.equal(created.status, 0, created.stderr);
     return created.stdout.trim();
   }
@@ -172,7 +208,7 @@ test("installed project reads require the plans key and expose only the private 
   writeFileSync(preload, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'untrusted'); process.exit(99);\n`);
   const opts = {
     cwd: spoofed,
-    env: { PATH: spoofed, JSTACK_ROOT: spoofed, JSTACK_NATIVE_DIR: spoofed, GIT_DIR: spoofed, NODE_OPTIONS: `--require ${preload}`, BUN_OPTIONS: `--preload ${preload}`, NODE_ENV: "test" as const },
+    env: { PATH: spoofed, JSTACK_ROOT: spoofed, JSTACK_NATIVE_DIR: spoofed, GIT_DIR: spoofed, NODE_OPTIONS: `--require ${preload}`, BUN_OPTIONS: `--preload ${preload}`, NODE_ENV: "test" as const, TMPDIR: env.TMPDIR },
   };
   const cli = (id: string, project: string, seed = reader) => spawnSync(launcher, ["__project-read", id, project], {
     ...opts, input: seed, encoding: "utf8", timeout: 10_000,
@@ -270,7 +306,7 @@ test("installed project reads require the plans key and expose only the private 
 });
 
 test("PLANS-4 managed publication requires current approval, resumes the scoped menu after abrupt exit, and is one Plans writer call once live", async (t) => {
-  const { root, bin, issuer, launcher, repo } = installedFixture(t);
+  const { root, bin, issuer, launcher, repo, git, env } = installedFixture(t);
   const code = repo("code"), plans = repo("plans");
   const area = (project: string) => path.join(plans, ".plans", project);
   const card = ".plans/alpha/cards/FIX-1.md";
@@ -316,11 +352,11 @@ test("PLANS-4 managed publication requires current approval, resumes the scoped 
     return checkRevision;
   }
   approvals(["publish"], false);
-  const registered = spawnSync(launcher, ["__fixture-register", code], { input: issuer, env: gitEnv, encoding: "utf8", timeout: 5_000 });
+  const registered = spawnSync(launcher, ["__fixture-register", code], { input: issuer, env, encoding: "utf8", timeout: 5_000 });
   assert.equal(registered.status, 0, registered.stderr);
   const argv = ["__project-publish", registered.stdout.trim(), project];
   const proposal = { menu: "PUB001", item: "outline", title: "Show the next section", words: "Update the outline.", checkText: "The signed check covers the outline." };
-  const call = (input: object = proposal) => spawnSync(launcher, argv, { input: JSON.stringify(input), env: gitEnv, encoding: "utf8", timeout: 12_000 });
+  const call = (input: object = proposal) => spawnSync(launcher, argv, { input: JSON.stringify(input), env, encoding: "utf8", timeout: 12_000 });
   const refused = (reason: RegExp, input?: object) => {
     const result = call(input);
     assert.equal(result.status, 3, result.stderr || result.stdout);
@@ -368,7 +404,7 @@ test("PLANS-4 managed publication requires current approval, resumes the scoped 
   }\n${bundle}`);
   const report = createInterface({ input: createReadStream(reached) });
   t.after(() => report.close());
-  const child = spawn(launcher, argv, { env: gitEnv, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(launcher, argv, { env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
   t.after(() => { if (child.exitCode === null && child.signalCode === null && child.pid) process.kill(-child.pid, "SIGKILL"); });
   const closed = once(child, "close", { signal: AbortSignal.timeout(12_000) });
   let diagnostic = "";
@@ -462,7 +498,7 @@ test("PLANS-4 managed publication requires current approval, resumes the scoped 
 
   // Once the chef binds the kitchen, the writer's guard applies: a commit it did not make is refused by name and
   // writes nothing, until the chef adopts the tip through jstack plans adopt, which records the first trusted tip.
-  const bound = spawnSync(launcher, ["__fixture-bind", code, plans, project], { input: issuer, env: gitEnv, encoding: "utf8", timeout: 30_000 });
+  const bound = spawnSync(launcher, ["__fixture-bind", code, plans, project], { input: issuer, env, encoding: "utf8", timeout: 30_000 });
   assert.equal(bound.status, 0, bound.stdout + bound.stderr);
   writeFileSync(path.join(area("beta"), "README.md"), "---\ntitle: beta\nprefix: FIX\n---\nEdited outside the writer again.\n");
   git(plans, "add", ".plans");
@@ -470,7 +506,7 @@ test("PLANS-4 managed publication requires current approval, resumes the scoped 
   const foreign = git(plans, "rev-parse", "HEAD");
   refused(new RegExp(`did not make: ${foreign}`), { ...proposal, menu: "PUB005" });
   assert.equal(git(plans, "rev-parse", "HEAD"), foreign);
-  const adopted = spawnSync(launcher, ["__fixture-plans-adopt", code, foreign], { input: issuer, env: gitEnv, encoding: "utf8", timeout: 30_000 });
+  const adopted = spawnSync(launcher, ["__fixture-plans-adopt", code, foreign], { input: issuer, env, encoding: "utf8", timeout: 30_000 });
   assert.equal(adopted.status, 0, adopted.stdout + adopted.stderr);
   const trusted = call({ ...proposal, menu: "PUB005" });
   assert.equal(trusted.status, 0, trusted.stderr);
@@ -485,7 +521,7 @@ test("PLANS-4 managed publication requires current approval, resumes the scoped 
 });
 
 test("PLANS-4 a live kitchen publishes a new card and its menu as one Plans writer commit, operation and event pair", (t) => {
-  const { bin, issuer, launcher, repo } = installedFixture(t);
+  const { bin, issuer, launcher, repo, git, env } = installedFixture(t);
   const code = repo("code"), plans = repo("plans");
   const project = "alpha", ref = "refs/heads/main", spec = "spec.md", requirement = "REQ-PUB-02";
   const card = ".plans/alpha/cards/FIX-1.md", menu = ".plans/alpha/menus/PUB001-spec-card.md";
@@ -511,7 +547,7 @@ test("PLANS-4 a live kitchen publishes a new card and its menu as one Plans writ
     writeFileSync(path.join(directory, `${name}.json`), JSON.stringify({ payload, signature: signOwner(issuer, name, "", digest) }));
   }
   const fixture = (...args: string[]) => {
-    const result = spawnSync(launcher, args, { input: issuer, env: gitEnv, encoding: "utf8", timeout: 30_000 });
+    const result = spawnSync(launcher, args, { input: issuer, env, encoding: "utf8", timeout: 30_000 });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     return result.stdout.trim();
   };
@@ -527,7 +563,7 @@ test("PLANS-4 a live kitchen publishes a new card and its menu as one Plans writ
   assert.deepEqual(publications(), []);
 
   const proposal = { menu: "PUB001", item: "outline", title: "Show the next section", words: "Update the outline.", checkText: "The signed check covers the outline." };
-  const published = spawnSync(launcher, ["__project-publish", registration, project], { input: JSON.stringify(proposal), env: gitEnv, encoding: "utf8", timeout: 12_000 });
+  const published = spawnSync(launcher, ["__project-publish", registration, project], { input: JSON.stringify(proposal), env, encoding: "utf8", timeout: 12_000 });
   assert.equal(published.status, 0, published.stderr);
   assert.deepEqual(JSON.parse(published.stdout), { card: "FIX-1", menu, created: true });
 

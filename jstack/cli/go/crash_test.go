@@ -13,6 +13,10 @@ package main
 // exactly the route's events, once each, in this epoch or one a reset set aside; a second repeat answers the first
 // receipt; a repeat with changed input is refused as a conflict; and the route's own state is as its check says. To
 // add a route, add a crashRoute.
+//
+// Chiperus's slot routes run on a real kitchen, so their kills live in the harness: the level 2 launch routes in
+// jstack/harness/level2-cases.ts (crash), and level 3's run_gates, request_review, request_repair, verify_card and
+// card_edit's move to Done in jstack/harness/level3-cases.ts (crashes), with land's in landRecovery there.
 
 import (
 	"bytes"

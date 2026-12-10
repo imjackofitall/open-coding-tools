@@ -6,8 +6,8 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd -P)
 gate="$here/../no-in-place-edits.sh"
 repo=$(git -C "$here" rev-parse --show-toplevel)
-tmp="$repo/.scratch/test/j2/no-in-place-edits"
-rm -rf "$tmp"
+mkdir -p "$repo/.scratch/test/j2"
+tmp=$(mktemp -d "$repo/.scratch/test/j2/no-in-place-edits-XXXXXX")
 mkdir -p "$tmp/sub"
 git -C "$tmp" init -q
 echo a >"$tmp/tracked.txt"

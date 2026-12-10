@@ -46,6 +46,8 @@ export function copyFixture(parent) {
   const files = fs.readdirSync(native).filter((f) => f.endsWith(".go") && !f.endsWith("_test.go"));
   try {
     for (const f of files) fs.symlinkSync(path.join(native, f), path.join(cwd, f));
+    // go:embed refuses a symlink, so the package's embedded files are copied.
+    for (const f of fs.readdirSync(native).filter((f) => f.endsWith(".json"))) fs.copyFileSync(path.join(native, f), path.join(cwd, f));
     fs.copyFileSync(path.join(import.meta.dirname, source), path.join(cwd, source));
     execFileSync(process.env.GO ?? "go", ["test", "-c", "-o", exe, ...files, source], {
       cwd,

@@ -154,6 +154,7 @@ fn command_profile(
     scratch: &Path,
     bun: Option<&Path>,
     cargo: Option<&CargoToolchain>,
+    tools: &[&Path],
     witness: Option<&str>,
 ) -> Result<String> {
     let mut profile = base_profile(root)?;
@@ -166,6 +167,11 @@ fn command_profile(
         "(subpath \"/usr/bin\")".to_string(),
     ];
     let mut read = Vec::new();
+    for tool in tools {
+        let item = filter("subpath", tool)?;
+        exec.push(item.clone());
+        read.push(item);
+    }
     if let Some(bun) = bun {
         let bun = filter("literal", bun)?;
         exec.push(bun.clone());
@@ -187,12 +193,14 @@ fn command_profile(
             "(literal \"/private/etc/ssl/openssl.cnf\")".into(),
             "(literal \"/private/var/select/sh\")".into(),
         ]);
+    }
+    if cargo.is_some() || !tools.is_empty() {
         profile.push_str("(allow file-read-metadata");
         let mut parents = std::collections::BTreeSet::new();
         for path in std::iter::once(root)
             .chain(std::iter::once(scratch))
-            .chain(cargo.read.iter().map(PathBuf::as_path))
-            .chain(cargo.executables.iter().map(PathBuf::as_path))
+            .chain(cargo.into_iter().flat_map(|c| c.read.iter().chain(&c.executables)).map(PathBuf::as_path))
+            .chain(tools.iter().copied())
         {
             for parent in path
                 .ancestors()
@@ -492,8 +500,22 @@ fn capture_until(
     })
 }
 
-fn scratch() -> Result<PathBuf> {
-    let mut template = b"/private/tmp/chipolata-XXXXXXXX\0".to_vec();
+fn scratch(managed: bool) -> Result<PathBuf> {
+    // Installed-project checks require a scratch home whose ancestors are not writable by other users.
+    let root = if managed {
+        let mut path = [0u8; libc::PATH_MAX as usize];
+        let len = unsafe {
+            libc::confstr(libc::_CS_DARWIN_USER_TEMP_DIR, path.as_mut_ptr().cast(), path.len())
+        };
+        if len == 0 || len > path.len() {
+            return Err(refused("No private account temporary folder"));
+        }
+        fs::canonicalize(OsStr::from_bytes(&path[..len - 1])).map_err(refused)?
+    } else {
+        PathBuf::from("/private/tmp")
+    };
+    let mut template = root.join("chipolata-XXXXXXXX").into_os_string().into_vec();
+    template.push(0);
     if unsafe { libc::mkdtemp(template.as_mut_ptr().cast()) }.is_null() {
         return Err(refused(io::Error::last_os_error()));
     }
@@ -736,12 +758,12 @@ fn path_entries<'a>(
 
 fn env(
     scratch: &Path,
-    bun: Option<&Path>,
+    path_entries: impl IntoIterator<Item = impl AsRef<OsStr>>,
     cargo: Option<&CargoToolchain>,
 ) -> crate::Result<Vec<(OsString, OsString)>> {
     let mut vars = vec![(
         "PATH".into(),
-        std::env::join_paths(path_entries(bun, cargo))?,
+        std::env::join_paths(path_entries)?,
     )];
     let mut path = |key: &str, value: &Path| vars.push((key.into(), value.as_os_str().to_owned()));
     if let Some(cargo) = cargo {
@@ -982,13 +1004,20 @@ impl Drop for Witness {
     }
 }
 
+#[derive(PartialEq)]
+enum CommandMode {
+    Check,
+    ManagedCheck,
+    ConfinedShell,
+}
+
 fn run(
     cwd: &Path,
     argv: &[String],
     cargo: Option<&CargoToolchain>,
     cancel: &AtomicBool,
     on_output: &mut dyn FnMut(OutputStream, &[u8]),
-    stop_on_denial: bool,
+    mode: CommandMode,
 ) -> crate::Result<CommandOutput> {
     if cancel.load(Ordering::Acquire) {
         return Err(cancelled().into());
@@ -997,8 +1026,14 @@ fn run(
     reject_hard_links(&cwd, &cwd.join(".stations"), cancel)?;
     let bun = installed_bun(&cwd);
     let executable = resolve(argv, bun.as_deref(), cargo)?;
-    let scratch = scratch()?;
-    let witness = match stop_on_denial.then(Witness::start).transpose() {
+    let managed = mode == CommandMode::ManagedCheck;
+    let go = managed.then(|| pinned_go(&cwd).ok()).flatten();
+    let extra_cargo = (managed && cargo.is_none())
+        .then(|| CargoToolchain::find(&cwd).ok())
+        .flatten();
+    let check_cargo = cargo.or(extra_cargo.as_ref());
+    let scratch = scratch(managed)?;
+    let witness = match (mode == CommandMode::ConfinedShell).then(Witness::start).transpose() {
         Ok(witness) => witness,
         Err(err) => {
             fs::remove_dir(&scratch)?;
@@ -1006,7 +1041,12 @@ fn run(
         }
     };
     let marker = witness.as_ref().map(|w| w.marker.as_str());
-    let profile = match command_profile(&cwd, &scratch, bun.as_deref(), cargo, marker) {
+    let profile = if managed {
+        check_profile_with_tools(&cwd, &scratch, bun.as_deref(), check_cargo, go.as_deref())
+    } else {
+        command_profile(&cwd, &scratch, bun.as_deref(), cargo, &[], marker)
+    };
+    let profile = match profile {
         Ok(profile) => profile,
         Err(err) => {
             fs::remove_dir(&scratch)?;
@@ -1014,7 +1054,27 @@ fn run(
         }
     };
     let turn = (|| -> crate::Result<CommandOutput> {
-        let env = env(&scratch, bun.as_deref(), cargo)?;
+        let env = if managed {
+            let go_bin = go.as_ref().map(|go| go.join("bin"));
+            let path = bun
+                .as_deref()
+                .and_then(Path::parent)
+                .into_iter()
+                .chain(go_bin.as_deref())
+                .chain(check_cargo.map(|cargo| cargo.bin.as_path()))
+                .chain([Path::new("/usr/bin"), Path::new("/bin")]);
+            let mut env = env(&scratch, path, cargo)?;
+            env.push(("LC_ALL".into(), "C".into()));
+            if cargo.is_none() {
+                env.push((
+                    "DEVELOPER_DIR".into(),
+                    "/Library/Developer/CommandLineTools".into(),
+                ));
+            }
+            env
+        } else {
+            env(&scratch, path_entries(bun.as_deref(), cargo), cargo)?
+        };
         if cancel.load(Ordering::Acquire) {
             return Err(cancelled().into());
         }
@@ -1022,7 +1082,7 @@ fn run(
             witness.ready(&cwd, &profile)?;
         }
         let mut child = launch(&cwd, &profile, &executable, &argv[1..], Some(&env))?;
-        let timeout = if cargo.is_some() { 180 } else { 30 };
+        let timeout = if managed { 300 } else { 30 };
         Ok(capture_until(
             &mut child,
             &[],
@@ -1105,7 +1165,7 @@ pub fn run_confined_shell(
         None,
         cancel,
         &mut |_, _| {},
-        true,
+        CommandMode::ConfinedShell,
     )
 }
 
@@ -1131,7 +1191,7 @@ pub fn run_check_stream(
         None,
         cancel,
         on_output,
-        false,
+        CommandMode::Check,
     )
 }
 
@@ -1141,15 +1201,151 @@ pub fn run_argv(
     cargo: Option<&CargoToolchain>,
     cancel: &AtomicBool,
 ) -> crate::Result<CommandOutput> {
-    run(cwd, argv, cargo, cancel, &mut |_, _| {}, false)
+    run(
+        cwd,
+        argv,
+        cargo,
+        cancel,
+        &mut |_, _| {},
+        CommandMode::ManagedCheck,
+    )
 }
 
-/// The Seatbelt profile a check run in `root` gets, with `scratch` as its writable folder. jstack probes it before a
-/// cook starts, so the profile the trust boundary checks is the one the cook applies.
+/// The Seatbelt rules shared by the cook's managed check and jstack's probe, baseline and protected runner.
+/// jstack's profile command supplies their own root and writable scratch folder. Like a disposable runner
+/// machine, a check may also run the system's Git and developer tools and the pinned Go and Rust toolchains,
+/// read-only, read the offline Bun cache and Cargo vendor installed beside Bun, write /dev/null, signal its own
+/// processes, and do anything in its own scratch: make Git repositories there and run what it builds there, still in
+/// this sandbox. A toolchain that is not installed is left out, and a check that needs it fails.
 pub fn check_profile(root: &Path, scratch: &Path) -> crate::Result<String> {
     let root = canonical_root(root)?;
     let bun = installed_bun(&root);
-    Ok(command_profile(&root, scratch, bun.as_deref(), None, None)?)
+    let cargo = CargoToolchain::find(&root).ok();
+    let go = pinned_go(&root).ok();
+    Ok(check_profile_with_tools(
+        &root,
+        scratch,
+        bun.as_deref(),
+        cargo.as_ref(),
+        go.as_deref(),
+    )?)
+}
+
+fn check_profile_with_tools(
+    root: &Path,
+    scratch: &Path,
+    bun: Option<&Path>,
+    cargo: Option<&CargoToolchain>,
+    go: Option<&Path>,
+) -> Result<String> {
+    let developer = developer_tools(root).ok();
+    let tools: Vec<&Path> = [developer.as_deref(), go].into_iter().flatten().collect();
+    let mut profile = command_profile(root, scratch, bun, cargo, &tools, None)?;
+    // Git refuses a system config it may not read, even one that does not exist; /etc is the link to it. Without
+    // DEVELOPER_DIR, the /usr/bin shims read the xcode-select link under /var, and fall back to the Command Line Tools.
+    profile.push_str(concat!(
+        "(allow file-read* (literal \"/etc\") (literal \"/private/etc/gitconfig\")\n",
+        "  (literal \"/var\") (literal \"/private/var/select/developer_dir\") (literal \"/private/var/select/sh\"))\n",
+        "(allow file-write* (literal \"/dev/null\"))\n",
+        "(allow signal (target same-sandbox))\n",
+    ));
+    // Last, so the check's own .git folders are not refused as the protected ones elsewhere are, and Cargo and Bun may
+    // read the offline packages installed beside Bun even where a file looks like a key.
+    profile.push_str(&format!("(allow file-read* file-write* process-exec {})\n", filter("subpath", scratch)?));
+    let libexec = bun.and_then(Path::parent);
+    let bun_cache = libexec.and_then(|dir| directory(&dir.join("bun-cache"), dir, root, false).ok());
+    let vendor = cargo.and_then(|cargo| cargo.vendor.clone());
+    for packages in [bun_cache, vendor].into_iter().flatten() {
+        profile.push_str(&format!("(allow file-read* {})\n", filter("subpath", &packages)?));
+    }
+    Ok(profile)
+}
+
+/// The Command Line Tools, which /usr/bin/git and the other developer shims run when DEVELOPER_DIR names them.
+fn developer_tools(root: &Path) -> io::Result<PathBuf> {
+    let clt = Path::new("/Library/Developer/CommandLineTools");
+    directory(clt, clt, root, false)
+}
+
+/// The pinned Go, where golang.org/dl's `go1.27.4 download` puts it in the owner's home.
+fn pinned_go(root: &Path) -> io::Result<PathBuf> {
+    let home = home()?;
+    let go = directory(&home.join("sdk/go1.27.4"), &home, root, false)?;
+    let bin = directory(&go.join("bin"), &go, root, false)?;
+    executable(&bin.join("go"), &bin, root)?;
+    Ok(go)
+}
+
+/// What a check may and may not do under check_profile, run as jstack's protected runner runs it: in a station it
+/// cannot write, with its own scratch as HOME and TMPDIR, and the pinned toolchains on PATH.
+#[cfg(test)]
+#[test]
+fn a_check_runs_git_go_cargo_and_dev_null_but_cannot_write_the_station_read_secrets_or_connect()
+-> crate::Result<()> {
+    let base = fs::canonicalize(std::env::temp_dir())?
+        .join(format!("chipolata-check-{}", std::process::id()));
+    let (root, scratch) = (base.join("station"), base.join("scratch"));
+    fs::create_dir_all(&root)?;
+    fs::create_dir_all(&scratch)?;
+    let home = home()?.display().to_string();
+    let path = format!(
+        "{home}/sdk/go1.27.4/bin:{home}/.rustup/toolchains/1.99.1-aarch64-apple-darwin/bin:/usr/bin:/bin"
+    );
+    let profile = check_profile(&root, &scratch);
+    let mut results = Vec::new();
+    if let Ok(profile) = &profile {
+        for (script, allowed) in [
+            ("/usr/bin/git --version".to_string(), true),
+            ("/usr/bin/env -u DEVELOPER_DIR /usr/bin/git --version".into(), true),
+            ("go version".into(), true),
+            ("cargo --version".into(), true),
+            ("echo > /dev/null".into(), true),
+            ("/bin/sleep 5 & kill $!".into(), true),
+            ("git init -q \"$HOME/repo\" && printf '#!/bin/sh\\n' > \"$HOME/built\" && chmod +x \"$HOME/built\" && \"$HOME/built\"".into(), true),
+            ("echo > written".into(), false),
+            (format!("/bin/ls '{home}/.ssh'"), false),
+            ("/usr/bin/curl -sSv --max-time 5 http://1.1.1.1".into(), false),
+        ] {
+            let out = Command::new(SANDBOX)
+                .args(["-p", profile, "/bin/sh", "-c", &script])
+                .current_dir(&root)
+                .env_clear()
+                .env("PATH", &path)
+                .env("HOME", &scratch)
+                .env("TMPDIR", &scratch)
+                .env("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
+                .output();
+            results.push((script, allowed, out));
+        }
+    }
+    let written = root.join("written").exists();
+    let managed = run_argv(
+        &root,
+        &["/bin/sh", "-c", "git --version && go version"].map(String::from),
+        None,
+        &NEVER_CANCEL,
+    );
+    fs::remove_dir_all(&base)?;
+    let managed = managed?;
+    assert_eq!(
+        managed.status,
+        Some(0),
+        "managed check: {}",
+        String::from_utf8_lossy(&managed.stderr)
+    );
+    let stdout = String::from_utf8(managed.stdout)?;
+    assert!(stdout.contains("git version "), "{stdout}");
+    assert!(stdout.contains("go version go1.27.4 "), "{stdout}");
+    profile?;
+    for (script, allowed, out) in results {
+        let out = out?;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), allowed, "{script}: {stderr}");
+        // Refused by the sandbox, not by a missing file or an offline machine.
+        assert!(allowed || stderr.contains("Operation not permitted"), "{script}: {stderr}");
+    }
+    assert!(!written);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1204,7 +1400,7 @@ fn a_leader_killed_by_another_process_is_stopped_by_its_signal_not_denied() -> c
                 killed = Some(pid);
             }
         },
-        true,
+        CommandMode::ConfinedShell,
     );
     fs::remove_dir_all(&root)?;
     let result = result?;

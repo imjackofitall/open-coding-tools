@@ -3,7 +3,7 @@
 // and from docs/jstack/dashboard.md "Module contract". No IO here: types and two identity helpers.
 import type { ComponentType, LazyExoticComponent } from "react";
 import type { z } from "zod";
-import type { Point } from "./history";
+import type { Point } from "./history.ts";
 
 /** A source as the page gets it: its value, or why it is missing, with the file named. */
 export type Read<T> = { ok: true; file: string; value: T } | { ok: false; file: string; why: string };

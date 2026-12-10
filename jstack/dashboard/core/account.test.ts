@@ -31,7 +31,7 @@ int flock(int fd, int op) { return -1; }
       `const { accountHome } = await import(${JSON.stringify(account)});
 const { holdOldSource } = await import(${JSON.stringify(binding)});
 holdOldSource(${JSON.stringify(repo)}, "LIBC-1")();
-console.log(accountHome());`], { cwd, env: { PATH: "/usr/bin:/bin", HOME: tmp }, encoding: "utf8" });
+console.log(accountHome());`], { cwd, env: { PATH: "/usr/bin:/bin", HOME: tmp, NODE_ENV: "test" }, encoding: "utf8" });
     const system = lookup(clean), here = lookup(planted);
     expect(system.status, system.stderr).toBe(0);
     expect(here.status, here.stderr).toBe(0);

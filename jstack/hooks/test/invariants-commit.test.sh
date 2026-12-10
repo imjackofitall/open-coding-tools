@@ -5,8 +5,10 @@
 # Run: bash jstack/hooks/test/invariants-commit.test.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-k="$(cd "$here/../../.." && pwd)/.scratch/test/j8/invariants-commit"
-rm -rf "$k" && mkdir -p "$k/src"
+mkdir -p "$here/../../../.scratch/test/j8"
+k="$(mktemp -d "$(cd "$here/../../.." && pwd)/.scratch/test/j8/invariants-commit-XXXXXX")"
+trap 'rm -rf "$k"' EXIT
+mkdir -p "$k/src"
 printf '# Requirement: AB-1 The thing holds\n# Stated\n' >"$k/src/a.py"
 g() { git -C "$k" -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }
 g init -q && g add -A && g commit -qm base

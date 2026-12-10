@@ -106,7 +106,7 @@ func checkListAt(ctx context.Context, code initCheckout, revision string) (check
 
 // A repository-relative path that stays inside the worktree.
 func repoPath(p string) bool {
-	return p != "" && !filepath.IsAbs(p) && filepath.Clean(p) == p && p != ".." && !strings.HasPrefix(p, "../") && !strings.HasPrefix(p, ".git")
+	return p != "" && !filepath.IsAbs(p) && filepath.Clean(p) == p && p != ".." && !strings.HasPrefix(p, "../") && p != ".git" && !strings.HasPrefix(p, ".git/")
 }
 
 // One card as plans-board reads it from the plans branch.

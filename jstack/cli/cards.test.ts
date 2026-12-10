@@ -7,7 +7,7 @@ import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, test } from "node:test";
+import { after, afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type Card, parseCard, serialiseCard } from "../dashboard/core/cards/card.ts";
 import { apply, humanOnly, Refused } from "../dashboard/core/cards/rules.ts";
@@ -676,7 +676,10 @@ describe("writes", () => {
 });
 
 describe("card list in a bound kitchen", () => {
-  const base = fileURLToPath(new URL("../../.scratch/test/cards-bound/", import.meta.url));
+  const scratch = fileURLToPath(new URL("../../.scratch/test/", import.meta.url));
+  fs.mkdirSync(scratch, { recursive: true });
+  const base = `${fs.mkdtempSync(path.join(scratch, "cards-bound-"))}/`;
+  after(() => fs.rmSync(base, { recursive: true, force: true }));
   const keychain = ownerKeychain.read;
   afterEach(() => (ownerKeychain.read = keychain));
   type Listed = { cards: { id: string; version: string }[] };
