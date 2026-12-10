@@ -73,5 +73,7 @@ test("the installer signs owner-key with the hardened runtime, so no other code 
 });
 
 test("the installed owner-key runs, answering a bad command with its usage", { timeout: 180_000 }, () => {
-  assert.equal(spawnSync(ownerKey(), ["read"], { encoding: "utf8" }).status, 2);
+  const result = spawnSync(ownerKey(), ["read"], { encoding: "utf8" });
+  assert.equal(result.status, 2, result.error?.message ?? result.signal ?? result.stderr);
+  assert.match(result.stderr, /^owner-key: usage: owner-key /);
 });

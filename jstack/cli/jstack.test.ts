@@ -521,7 +521,7 @@ echo ${PUB}
     fs.chmodSync(path.join(bin, "security"), 0o755);
     fs.chmodSync(path.join(bin, "owner-key"), 0o755);
     dash(k, "init", ...FLAGS);
-    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, STUB_KEYCHAIN: items, DASH_OWNER_KEY: path.join(bin, "owner-key") };
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}`, STUB_KEYCHAIN: items, DASH_OWNER_KEY: path.join(bin, "owner-key") };
     delete env.DASH_PORT;
     delete env.DASH_ROOT;
     return { items, key: () => spawnSync(path.join(k, "dashboard/bin/dash"), ["key"], { encoding: "utf8", timeout: 60_000, env }) };

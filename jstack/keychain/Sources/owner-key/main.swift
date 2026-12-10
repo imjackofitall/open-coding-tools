@@ -59,9 +59,14 @@ struct KeychainItem: OldItem {
 }
 
 /// The account's jstack folder, from its user record, never $HOME.
-let home = String(cString: getpwuid(getuid()).pointee.pw_dir)
-let kit = Kit(
-    keys: SecureEnclaveKeys(), old: KeychainItem(),
-    store: Store(dir: URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/jstack/owner-key")),
-    program: parentProgram())
-exit(run(Array(CommandLine.arguments.dropFirst()), kit, out: { print($0) }, err: { FileHandle.standardError.write(Data("\($0)\n".utf8)) }))
+func loginKit() throws -> Kit {
+    guard let directory = getpwuid(getuid())?.pointee.pw_dir else {
+        throw Failure("could not read the login account's home directory")
+    }
+    let home = URL(fileURLWithPath: String(cString: directory))
+    return Kit(
+        keys: SecureEnclaveKeys(), old: KeychainItem(),
+        store: Store(dir: home.appendingPathComponent("Library/Application Support/jstack/owner-key")),
+        program: parentProgram())
+}
+exit(run(Array(CommandLine.arguments.dropFirst()), try loginKit(), out: { print($0) }, err: { FileHandle.standardError.write(Data("\($0)\n".utf8)) }))

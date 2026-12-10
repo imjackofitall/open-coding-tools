@@ -21,7 +21,10 @@ test("DEST-1 a HOME of the caller's choosing never supplies the destinations a l
   fs.mkdirSync(installation, { recursive: true, mode: 0o700 });
   const repo = path.join(tmp, "repo");
   const git = (...args: string[]) => {
-    const r = spawnSync("/usr/bin/git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: { PATH: "/usr/bin:/bin", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }, encoding: "utf8" });
+    const r = spawnSync("/usr/bin/git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+      env: { PATH: "/usr/bin:/bin", NODE_ENV: "test", DEVELOPER_DIR: process.env.DEVELOPER_DIR, TMPDIR: tmp, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+      encoding: "utf8",
+    });
     assert.equal(r.status, 0, r.stderr);
   };
   fs.mkdirSync(repo);
@@ -34,7 +37,7 @@ test("DEST-1 a HOME of the caller's choosing never supplies the destinations a l
   // Under that HOME, the check reads the login account's installation, here a stand-in account with none.
   const r = spawnSync(process.execPath, ["--no-install", "--no-env-file", "--preload", ACCOUNT, "-e",
     "const m = await import(process.argv[1]); console.log(JSON.stringify([m.managedDestinationStatus(process.argv[2]).state, m.legacyLandingRefusal(process.argv[2], 'S1')]))",
-    MODULE, repo], { env: { HOME: home, JSTACK_ACCOUNT_STAND_IN: path.join(tmp, "account"), PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+    MODULE, repo], { env: { HOME: home, JSTACK_ACCOUNT_STAND_IN: path.join(tmp, "account"), PATH: "/usr/bin:/bin", NODE_ENV: "test" }, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), ["unmanaged", ""]);
 });
