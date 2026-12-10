@@ -29,7 +29,7 @@ cargo --version
 omp --version     # omp/19.4.8
 ```
 
-Install or upgrade only a tool that is missing or at another version. Install by downloading a pinned release and running it, never by piping a download into a shell. omp also ships through Homebrew as `can1357/tap/omp`. Check Nodeterm is installed: `ls "$HOME/Library/Application Support/Nodeterm Ghostty/canvas-control/nodeterm.sh"`.
+Install or upgrade only a tool that is missing or at another version. Install by downloading a pinned release and running it, never by piping a download into a shell. omp also ships through Homebrew as `can1357/tap/omp`. Check Nodeterm is installed: `ls "$HOME/Library/Application Support/node-terminal/canvas-control/nodeterm.sh"`.
 
 ## 2. Clone the code and the plans
 

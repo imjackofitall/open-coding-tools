@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play Pen: every coding agent in one window</title>
+<link rel="stylesheet" href="../assets/fonts.css">
+<style>
+  :root {
+    --paper: #FBF9F2;
+    --ink: #26313D;
+    --char: #131316;
+    --night: #0A0E13;
+    --strip: #1C2430;
+    --lav: #C9BEE5;
+    --tan: #F6C38A;
+    --orange: #F5A35B;
+    --green: #6FBF8A;
+    --cream: #F3EEE2;
+    --maroon: #2E1F27;
+    --steel: #1D3A5C;
+    --teal: #0F302E;
+    --plum: #241B36;
+    --display: "Bricolage Grotesque", system-ui, sans-serif;
+    --sans: "Karla", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+    --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+  }
+  /* A rem is 1/144 of the spread's width, so each spread keeps its layout at any window width. */
+  html { font-size: calc(100vw / 144); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #08080A; color: var(--cream); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  img { display: block; }
+  figure { margin: 0; }
+
+  .spread { position: relative; width: 144rem; height: 90rem; overflow: hidden; isolation: isolate; }
+  .spread + .spread { border-top: 1px solid #000; }
+  .spread::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 50; opacity: .07; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* Shared type */
+  .kicker { font: 700 1.15rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+  .display { font-family: var(--display); font-weight: 800; letter-spacing: -.045em; line-height: .9; margin: 0; }
+  .ghost { color: transparent; -webkit-text-stroke: .16rem var(--stroke, var(--cream)); }
+  .folio { position: absolute; bottom: 2.6rem; font: 500 1.05rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; opacity: .6; }
+  .folio.fl { left: 5rem; } .folio.fr { right: 5rem; }
+  .caption { font: 400 1.25rem/1.45 var(--sans); }
+  .caption b { font-family: var(--mono); font-weight: 700; font-size: 1.05rem; letter-spacing: .1em; text-transform: uppercase; margin-right: .6rem; }
+  .shot { border-radius: 1.4rem; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 3rem 8rem -2rem rgba(0,0,0,.7); }
+  .pixel { image-rendering: pixelated; }
+  .coming { display: inline-block; font: 700 .95rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; padding: .45rem .8rem; border-radius: 99rem; background: var(--ink); color: var(--paper); vertical-align: .2rem; }
+
+  /* 1. Cover */
+  .cover { background: radial-gradient(70rem 50rem at 92rem 62rem, rgba(201,190,229,.30), transparent 70%), radial-gradient(50rem 40rem at 40rem 95rem, rgba(245,163,91,.22), transparent 70%), #111114; }
+  .cover .topline { position: absolute; top: 3.6rem; left: 5rem; right: 5rem; display: flex; justify-content: space-between; color: var(--cream); opacity: .75; }
+  .cover .mast { position: absolute; top: 5.4rem; left: 4.2rem; font-size: 21rem; color: var(--cream); letter-spacing: -.06em; line-height: .82; white-space: nowrap; }
+  .cover .mast i { font-style: normal; color: var(--orange); }
+  .cover .window { position: absolute; left: 60rem; top: 30rem; width: 96rem; transform: perspective(220rem) rotateY(-16deg) rotateX(7deg) rotateZ(1.5deg); transform-origin: left center; }
+  .cover .window img { width: 100%; border-radius: 1.6rem; box-shadow: 0 0 0 1px rgba(255,255,255,.1), 0 4rem 12rem rgba(0,0,0,.65), 0 0 14rem rgba(201,190,229,.25); }
+  .cover .story { position: absolute; left: 5rem; top: 29rem; width: 52rem; }
+  .cover .story .kicker { color: var(--orange); }
+  .cover h1 { font-size: 8.4rem; margin-top: 1.8rem; color: var(--cream); }
+  .cover .dek { font: 400 2rem/1.38 var(--serif); margin: 2.4rem 0 0; color: #E8E2D4; width: 48rem; }
+  .cover .lines { position: absolute; left: 5rem; top: 70rem; width: 52rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2rem; }
+  .cover .lines div { border-top: 1px solid rgba(243,238,226,.25); padding-top: 1.2rem; }
+  .cover .lines strong { display: block; font: 800 3.4rem/1 var(--display); letter-spacing: -.04em; color: var(--cream); white-space: nowrap; }
+  .cover .lines span { display: block; margin-top: .7rem; font: 400 1.25rem/1.35 var(--sans); color: #CFC9BC; }
+  .cover .sticker { position: absolute; left: 121rem; top: 14rem; width: 16rem; height: 16rem; border-radius: 50%; background: var(--orange); color: var(--char); display: grid; place-items: center; text-align: center; transform: rotate(-12deg); z-index: 3; font: 800 1.9rem/1.02 var(--display); letter-spacing: -.02em; box-shadow: 0 1.5rem 4rem rgba(0,0,0,.45); }
+
+  /* 2. Opener */
+  .opener { background: var(--paper); color: var(--ink); --stroke: var(--ink); }
+  .opener .dark { position: absolute; left: 68rem; top: 0; right: 0; bottom: 0; background: var(--night); }
+  .opener .head { position: absolute; left: 5rem; top: 5rem; width: 58rem; }
+  .opener .kicker { color: #8A6F4E; }
+  .opener h2 { font-size: 10rem; margin: 2rem 0 0; color: var(--ink); }
+  .opener .stand { font: italic 400 2.1rem/1.38 var(--serif); margin: 2.4rem 0 0; color: #3B4652; }
+  .opener .by { font: 500 1.1rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #7A8490; margin-top: 2rem; }
+  .opener .body { position: absolute; left: 5rem; top: 44rem; width: 58rem; columns: 2; column-gap: 3.2rem; font: 400 1.42rem/1.58 var(--serif); color: #2E3843; }
+  .opener .body p { margin: 0 0 1rem; text-wrap: pretty; }
+  .opener .body p:first-child::first-letter { float: left; font: 800 6.4rem/.8 var(--display); margin: .35rem .8rem 0 0; color: var(--ink); }
+  .opener .fig { position: absolute; left: 72rem; top: 16rem; width: 67rem; }
+  .opener .fig img { width: 100%; }
+  .opener .fig .caption { color: #AEB6C0; margin-top: 2rem; width: 52rem; }
+
+  /* 3. Kitchen */
+  .kitchen { background: var(--lav); color: var(--ink); --stroke: var(--ink); }
+  .kitchen .paper { position: absolute; left: 72rem; top: 0; right: 0; bottom: 0; background: var(--paper); }
+  .kitchen .l-kicker { position: absolute; left: 5rem; top: 5.4rem; color: #4A3F6B; }
+  .kitchen .side { position: absolute; left: 5rem; top: 13rem; width: 28rem; }
+  .kitchen .side img { width: 100%; border-radius: 1.2rem; box-shadow: 0 0 0 1px rgba(38,49,61,.15), 0 3rem 6rem -1rem rgba(38,49,61,.35); }
+  .kitchen .note { position: absolute; left: 28rem; transform: translateY(-50%); display: flex; align-items: center; gap: 1rem; font: 600 2.4rem/1 "Caveat", cursive; color: var(--ink); white-space: nowrap; }
+  .kitchen .note::before { content: ""; width: 5.4rem; border-top: .2rem solid var(--ink); }
+  .kitchen .note::after { content: ""; position: absolute; left: -.5rem; top: 50%; margin-top: -.5rem; width: 1rem; height: 1rem; border-radius: 50%; background: var(--ink); }
+  .kitchen .col-r { position: absolute; left: 77rem; top: 5rem; width: 62rem; }
+  .kitchen h2 { font-size: 8.4rem; margin-top: 2rem; }
+  .kitchen .copy { font: 400 1.55rem/1.6 var(--serif); color: #2E3843; margin: 2.6rem 0 0; width: 58rem; }
+  .kitchen .copy p { margin: 0 0 1.1rem; }
+  .kitchen .badges { position: absolute; left: 77rem; top: 56rem; width: 33rem; display: grid; gap: 1.4rem; justify-items: start; }
+  .kitchen .badges img { height: 4.2rem; border-radius: 1rem; box-shadow: 0 1.2rem 2.4rem -1rem rgba(38,49,61,.4); }
+  .kitchen .badges .caption { margin-top: 1rem; color: #4B5662; }
+  .kitchen .roles { position: absolute; left: 114rem; top: 56rem; width: 25rem; display: grid; gap: 1.8rem; }
+  .kitchen .roles div { border-top: 2px solid var(--ink); padding-top: 1rem; }
+  .kitchen .roles strong { display: block; font: 800 2.4rem/1 var(--display); letter-spacing: -.03em; }
+  .kitchen .roles span { display: block; font: 400 1.3rem/1.45 var(--sans); margin-top: .6rem; color: #3B4652; }
+
+  /* 4. Speed */
+  .speed { background: #141414; }
+  .speed .head { position: absolute; left: 5rem; top: 5rem; width: 90rem; }
+  .speed .head .kicker { color: var(--orange); }
+  .speed h2 { font-size: 8.4rem; margin-top: 2rem; color: var(--cream); }
+  .speed .dek { position: absolute; right: 5rem; top: 5rem; width: 36rem; font: 400 1.7rem/1.45 var(--sans); color: #C9C3B6; margin: 0; }
+  .speed .grid { position: absolute; left: 5rem; right: 5rem; top: 31rem; height: 52rem; display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 1.6rem; }
+  .card { border-radius: 2rem; padding: 2.6rem 2.8rem; position: relative; overflow: hidden; }
+  .card .n { font: 800 8rem/.9 var(--display); letter-spacing: -.05em; color: var(--cream); white-space: nowrap; }
+  .card .n small { font-size: .42em; letter-spacing: -.02em; margin: 0 .4rem; }
+  .card .what { font: 700 1.1rem/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: rgba(243,238,226,.7); margin-top: 1.6rem; }
+  .card p { font: 400 1.4rem/1.45 var(--sans); color: rgba(243,238,226,.82); margin: 1rem 0 0; }
+  .card.launch { grid-column: 1 / 3; grid-row: 1; background: var(--maroon); display: flex; flex-direction: column; }
+  .card.launch .pair { display: flex; gap: 5rem; }
+  .card.launch .n { font-size: 8.4rem; }
+  .card.native { grid-column: 3 / 5; background: #3A2614; }
+  .card.native .n { color: var(--orange); }
+  .timeline { margin-top: auto; position: relative; height: 7rem; }
+  .timeline .track { position: absolute; left: 0; right: 0; top: 1.6rem; height: .3rem; background: rgba(243,238,226,.18); }
+  .timeline .bar { position: absolute; top: .9rem; height: 1.7rem; border-radius: 99rem; }
+  .timeline .bar.win { left: 0; width: 66.25%; background: var(--orange); }
+  .timeline .bar.t2 { left: 66.25%; width: 13.75%; background: var(--lav); }
+  .timeline .tick { position: absolute; top: 4.2rem; font: 500 1.05rem/1 var(--mono); color: rgba(243,238,226,.6); transform: translateX(-50%); white-space: nowrap; }
+  .card.switch { grid-column: 3 / 5; grid-row: 1; background: var(--steel); display: grid; grid-template-columns: auto 1fr; gap: 4rem; align-items: center; }
+  .cmp { display: grid; gap: 2rem; }
+  .cmp span { display: block; width: max-content; font: 700 1.05rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: rgba(243,238,226,.7); margin-bottom: .8rem; }
+  .cmp div { position: relative; }
+  .cmp i { display: block; height: 1.6rem; border-radius: 99rem; background: rgba(243,238,226,.25); }
+  .cmp i.fast { background: var(--orange); }
+  .cmp em { position: absolute; right: 0; top: 0; font: 500 1.05rem/1 var(--mono); font-style: normal; color: rgba(243,238,226,.7); }
+  .card.cpu { background: var(--teal); }
+  .card.mem { background: var(--plum); }
+  .speed .foot { position: absolute; left: 5rem; right: 5rem; bottom: 2.6rem; display: flex; justify-content: space-between; font: 500 1.05rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: rgba(243,238,226,.55); }
+
+  /* 5. Terminal. The background matches the status bar the Chip crops come from. */
+  .term-spread { background: var(--strip); }
+  .term-spread .head { position: absolute; left: 5rem; top: 5rem; width: 60rem; }
+  .term-spread .head .kicker { color: var(--tan); }
+  .term-spread h2 { font-size: 8.4rem; margin-top: 2rem; color: var(--cream); }
+  .term-spread .copy { font: 400 1.6rem/1.6 var(--serif); color: #C7CDD6; margin-top: 2.6rem; width: 58rem; }
+  .term-spread .copy p { margin: 0 0 1.1rem; }
+  .term-spread .pane { position: absolute; left: 70rem; top: 9rem; width: 69rem; }
+  .term-spread .pane img { width: 100%; border-radius: 1.2rem; box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 3rem 7rem rgba(0,0,0,.45); }
+  .term-spread .caption { color: #9AA4B2; margin-top: 1.4rem; }
+  .term-spread .states { position: absolute; left: 5rem; top: 47rem; width: 58rem; display: grid; grid-template-columns: 1fr 1fr; gap: 2.2rem 2rem; }
+  .term-spread .states img { width: 100%; border-radius: 1rem; box-shadow: 0 0 0 1px rgba(255,255,255,.14); }
+  .term-spread .states figcaption { font: 400 1.3rem/1.3 var(--sans); color: #C7CDD6; margin-top: 1rem; }
+  .term-spread .states figcaption b { font: 700 1.05rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--tan); margin-right: .6rem; }
+  .term-spread .states-cap { position: absolute; left: 5rem; top: 76rem; width: 58rem; }
+
+  /* 6. Quit and MCP */
+  .quit { background: #141414; }
+  .quit .orange { position: absolute; left: 0; top: 0; width: 72rem; bottom: 0; background: var(--orange); color: var(--char); }
+  .quit .cmdq { position: absolute; left: 24rem; top: 33rem; font: 800 30rem/.8 var(--display); letter-spacing: -.07em; color: transparent; -webkit-text-stroke: .25rem rgba(19,19,22,.4); white-space: nowrap; }
+  .quit .col-l { position: absolute; left: 5rem; top: 5rem; width: 62rem; }
+  .quit h2 { font-size: 8.4rem; margin-top: 2rem; }
+  .quit .copy { position: absolute; left: 5rem; top: 64rem; width: 60rem; font: 400 1.6rem/1.58 var(--serif); }
+  .quit .copy p { margin: 0 0 1rem; }
+  .quit .col-r { position: absolute; left: 77rem; top: 5rem; width: 62rem; }
+  .quit .col-r .kicker { color: var(--orange); }
+  .quit h3 { font-size: 6.8rem; margin-top: 2rem; color: var(--cream); }
+  .quit .endpoint { display: inline-block; margin-top: 2.4rem; font: 600 1.5rem/1 var(--mono); padding: 1rem 1.4rem; border-radius: 99rem; background: rgba(245,163,91,.14); color: var(--orange); box-shadow: inset 0 0 0 1px rgba(245,163,91,.4); }
+  .tools { list-style: none; padding: 0; margin: 2.6rem 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem 2.4rem; }
+  .tools li { border-top: 1px solid rgba(243,238,226,.2); padding-top: 1rem; }
+  .tools code { font: 700 1.45rem/1 var(--mono); color: var(--cream); }
+  .tools span { display: block; font: 400 1.3rem/1.4 var(--sans); color: #B9B3A6; margin-top: .6rem; }
+  .log { margin: 2.6rem 0 0; background: var(--night); border-radius: 1.4rem; padding: 1.8rem 2.4rem; font: 400 1.25rem/1.65 var(--mono); color: #C7CDD6; box-shadow: 0 0 0 1px rgba(255,255,255,.08); white-space: pre; }
+  .log .k { color: var(--orange); }
+  .log .dim { color: #7C8694; }
+
+  /* 7. Back page */
+  .back { background: var(--paper); color: var(--ink); --stroke: var(--ink); }
+  .back .brand { position: absolute; left: 5rem; top: 5rem; }
+  .back .brand img { height: 8rem; }
+  .back h2 { position: absolute; left: 5rem; top: 18rem; width: 70rem; font-size: 13rem; }
+  .back .specs { position: absolute; left: 80rem; top: 5rem; width: 59rem; border-collapse: collapse; font-family: var(--sans); }
+  .back .specs caption { text-align: left; padding-bottom: 1.6rem; color: #8A6F4E; }
+  .back .specs th, .back .specs td { text-align: left; vertical-align: top; padding: 1.25rem 0; border-top: 1px solid rgba(38,49,61,.2); }
+  .back .specs th { width: 22rem; font: 700 1.1rem/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #5D6874; padding-top: 1.5rem; }
+  .back .specs td { font: 400 1.6rem/1.4 var(--sans); }
+  .back .specs td strong { font: 800 2.2rem/1 var(--display); letter-spacing: -.03em; }
+  .back .soon { position: absolute; left: 5rem; top: 56rem; width: 64rem; background: var(--ink); color: var(--paper); border-radius: 2rem; padding: 2.8rem 3.2rem; }
+  .back .soon .kicker { color: var(--tan); }
+  .back .soon ul { margin: 1.6rem 0 0; padding: 0; list-style: none; display: grid; gap: 1.2rem; }
+  .back .soon li { font: 700 2.4rem/1.15 var(--display); letter-spacing: -.02em; }
+  .back .soon li span { display: block; font: 400 1.35rem/1.4 var(--sans); letter-spacing: 0; color: #C9CFD6; margin-top: .4rem; }
+  .back .colophon { position: absolute; left: 80rem; top: 66rem; width: 59rem; font: 400 1.25rem/1.55 var(--sans); color: #4B5662; }
+  .back .colophon p { margin: 0 0 .8rem; }
+
+  @page { size: 1440px 900px; margin: 0; }
+  @media print {
+    html { font-size: 10px; }
+    body { background: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .spread { break-after: page; border: 0 !important; }
+    .spread:last-child { break-after: auto; }
+    /* Chrome prints blurred shadows and blended grain as grey boxes, and rasterises 3D transforms at low resolution. Print gets flat edges and a 2D tilt. */
+    .spread::after { display: none; }
+    * { box-shadow: none !important; }
+    .cover .window { transform: rotate(-4deg); transform-origin: left top; top: 33rem; }
+    .shot, .cover .window img, .term-spread .pane img, .term-spread .states img { outline: 1px solid rgba(255,255,255,.14); }
+    .kitchen .side img, .kitchen .badges img { outline: 1px solid rgba(38,49,61,.18); }
+  }
+</style>
+</head>
+<body>
+
+<!-- 1. Cover -->
+<section class="spread cover" aria-label="Cover">
+  <div class="topline kicker"><span>Open Coding Tools</span><span>A feature on Play Pen</span><span>December 2026</span></div>
+  <div class="display mast">Play Pen<i>.</i></div>
+  <div class="story">
+    <div class="kicker">The Mac app for coding agents</div>
+    <h1 class="display">Every coding agent, <span class="ghost">in one window.</span></h1>
+    <p class="dek">Play Pen is a native Mac app. It shows a project's executive chef and every cook working for it, each in a live terminal.</p>
+  </div>
+  <div class="lines">
+    <div><strong>265 ms</strong><span>From launch to a window on screen.</span></div>
+    <div><strong>0.4%</strong><span>CPU use while idle.</span></div>
+    <div><strong>6 tools</strong><span>In its MCP server, so agents can control it.</span></div>
+    <div><strong>Chip</strong><span>The pixel dachshund in each status bar.</span></div>
+  </div>
+  <div class="sticker" data-overlap-ok><div>Every picture<br>is a real<br>screenshot</div></div>
+  <div class="window" data-bleed><img src="img/window-cook.png" alt="Play Pen's window: the Open Coding Tools kitchen in the sidebar, with three cooks, and a cook building a sausage timer in its Chat"></div>
+  <div class="folio fl">Play Pen · A feature</div>
+</section>
+
+<!-- 2. Opener -->
+<section class="spread opener" aria-label="Meet Play Pen">
+  <div class="dark"></div>
+  <div class="head">
+    <div class="kicker">Feature</div>
+    <h2 class="display">Meet<br><span class="ghost">Play Pen.</span></h2>
+    <p class="stand">Play Pen is a native Mac app for running coding agents. An executive chef plans the work, cooks do it, and you watch all of them live in one window.</p>
+    <div class="by">Every picture here is a screenshot taken by Play Pen itself</div>
+  </div>
+  <div class="body">
+    <p>Each coding agent runs in its own terminal. With five agents running, you have five terminals to keep track of. Play Pen puts them all in one window. It is a native Mac app, written in Swift with AppKit.</p>
+    <p>Play Pen calls a project a kitchen. The sidebar lists each kitchen, with a green dot while its executive chef is running. Under the kitchen is Chat, where you talk to Chiperus, the executive chef. Chiperus plans the work and reports back.</p>
+    <p>Below Chat are the cooks. Each cook is a Chipolata agent working one slice of the plan. Its row shows the slice's name, the model it runs and its effort.</p>
+    <p>Click a row to see that agent's terminal. Each Chat is a real Ghostty terminal, drawn by libghostty. Switching panes takes 1 to 4 ms, including the round trip when an agent asks for the switch over MCP.</p>
+    <p>The agents run in Play Pen's own tmux, not in the app. Quit Play Pen during a task and every agent keeps working. Open it again and they are all there.</p>
+  </div>
+  <figure class="fig">
+    <img class="shot" src="img/window-chiperus.png" alt="Play Pen showing the Open Coding Tools kitchen's Chat with Chiperus, the executive chef, and three cooks in the sidebar">
+    <figcaption class="caption"><b>Figure 1</b>The Open Coding Tools kitchen. Chiperus, the executive chef, is in the Chat. Three cooks are listed below it, each with its model and effort.</figcaption>
+  </figure>
+  <div class="folio fl">Play Pen · A feature</div>
+  <div class="folio fr" style="color:var(--cream)">2</div>
+</section>
+
+<!-- 3. Kitchen -->
+<section class="spread kitchen" aria-label="How a kitchen works">
+  <div class="paper"></div>
+  <div class="kicker l-kicker">The sidebar, enlarged</div>
+  <div class="side">
+    <img src="img/sidebar.png" alt="Play Pen's sidebar: the Play Pen logo, Kitchens, the Open Coding Tools kitchen with a green dot, its Chat, and three cooks with model badges">
+    <span class="note" style="top:27.5%">Green means Chiperus is running</span>
+    <span class="note" style="top:34%">Talk to Chiperus here</span>
+    <span class="note" style="top:53%">Each cook, named for its slice</span>
+    <span class="note" style="top:90.5%">Its model and effort</span>
+  </div>
+  <div class="col-r">
+    <div class="kicker" style="color:#8A6F4E">How a kitchen works</div>
+    <h2 class="display">Chiperus plans.<br><span class="ghost">Cooks build.</span></h2>
+    <div class="copy">
+      <p>A kitchen is a project. Chiperus, its executive chef, keeps the plan and hands out the work. Each Chipolata cook takes one slice of that work and does it in its own station.</p>
+      <p>Each cook is listed under its kitchen, named for its slice, with a badge for its model and effort.</p>
+      <p><span class="coming">Coming</span> The sidebar will show each cook's current step, so you can follow it without opening its Chat.</p>
+    </div>
+  </div>
+  <figure class="badges">
+    <img src="img/badge-a.png" alt="Model badge: Opus 5.5, High effort">
+    <img src="img/badge-b.png" alt="Model badge: 6.2 Sol, Medium effort">
+    <img src="img/badge-c.png" alt="Model badge: 6.2 Sol, High effort">
+    <figcaption class="caption"><b>Figure 2</b>Model badges, enlarged. Claude Opus 5.5 and GPT 6.2 Sol in the same kitchen.</figcaption>
+  </figure>
+  <div class="roles">
+    <div><strong>Kitchen</strong><span>A project, with its own Chat and its own cooks.</span></div>
+    <div><strong>Chiperus</strong><span>The executive chef. You talk to it in the kitchen's Chat.</span></div>
+    <div><strong>Chipolata</strong><span>A cook. It works one slice in its own station.</span></div>
+  </div>
+  <div class="folio fl">3</div>
+  <div class="folio fr">Play Pen · A feature</div>
+</section>
+
+<!-- 4. Speed -->
+<section class="spread speed" aria-label="Speed">
+  <div class="head">
+    <div class="kicker">Speed</div>
+    <h2 class="display">Opens in 265 ms.<br><span class="ghost">Switches in 1 to 4 ms.</span></h2>
+  </div>
+  <p class="dek">These times were measured warm on an M-series Mac. A pane switch includes the MCP round trip, and it is shorter than one frame on a 60 Hz screen.</p>
+  <div class="grid">
+    <div class="card launch">
+      <div class="pair">
+        <div><div class="n">265<small>ms</small></div><div class="what">Window on screen</div></div>
+        <div><div class="n" style="color:var(--lav)">320<small>ms</small></div><div class="what">Terminal live</div></div>
+      </div>
+      <div class="timeline" aria-label="Launch timeline: window at 265 ms, terminal live at 320 ms">
+        <div class="track"></div>
+        <div class="bar win"></div><div class="bar t2"></div>
+        <span class="tick" style="left:0;transform:none">Launch</span>
+        <span class="tick" style="left:66.25%">265</span>
+        <span class="tick" style="left:80%">320</span>
+        <span class="tick" style="left:100%;transform:translateX(-100%)">400 ms</span>
+      </div>
+    </div>
+    <div class="card switch">
+      <div>
+        <div class="n">1<small>to</small>4<small>ms</small></div>
+        <div class="what">Pane switch</div>
+        <p>Including the MCP round trip.</p>
+      </div>
+      <div class="cmp" aria-label="One frame at 60 Hz takes 16.7 ms. A pane switch takes at most 4 ms.">
+        <div><span>One frame at 60 Hz</span><i></i><em>16.7 ms</em></div>
+        <div><span>A pane switch, at most</span><i class="fast" style="width:24%"></i><em>4 ms</em></div>
+      </div>
+    </div>
+    <div class="card cpu">
+      <div class="n">0.4<small>%</small></div>
+      <div class="what">CPU when idle</div>
+    </div>
+    <div class="card mem">
+      <div class="n">156<small>MB</small></div>
+      <div class="what">Memory</div>
+    </div>
+    <div class="card native">
+      <div class="n">AppKit</div>
+      <div class="what">Native Mac app</div>
+      <p>Written in Swift.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Measured warm on an M-series Mac</span><span>4</span></div>
+</section>
+
+<!-- 5. Terminal -->
+<section class="spread term-spread" aria-label="The terminal">
+  <div class="head">
+    <div class="kicker">The terminal</div>
+    <h2 class="display">Every Chat is<br><span class="ghost">a real terminal.</span></h2>
+    <div class="copy">
+      <p>Play Pen draws each Chat with libghostty, the library behind the Ghostty terminal. Colours, diffs and emoji look exactly as they do in Ghostty, at your screen's full resolution.</p>
+      <p>That includes Chip, the pixel dachshund at the end of each cook's status bar. Chip has a pose for each state the cook is in.</p>
+    </div>
+  </div>
+  <figure class="pane">
+    <img src="img/pane-asleep.png" alt="A Chipolata cook's whole Chat: its task, the change it proposed to welcome.md, and its status bar reading Ready, with Chip asleep in a basket">
+    <figcaption class="caption"><b>Figure 3</b>A cook's whole Chat after it finished its task. Its status bar reads Ready, and Chip is asleep in the corner.</figcaption>
+  </figure>
+  <div class="states">
+    <figure><img class="pixel" src="img/chip-trotting.png" alt="Chip trotting"><figcaption><b>Trotting</b>The cook is working.</figcaption></figure>
+    <figure><img class="pixel" src="img/chip-ears-flat.png" alt="Chip with ears flat"><figcaption><b>Ears flat</b>The cook stopped with a task still open.</figcaption></figure>
+    <figure><img class="pixel" src="img/chip-sitting.png" alt="Chip sitting"><figcaption><b>Sitting</b>The cook is ready.</figcaption></figure>
+    <figure><img class="pixel" src="img/chip-asleep.png" alt="Chip asleep in a basket"><figcaption><b>Asleep</b>The cook has had nothing to do for 30 seconds.</figcaption></figure>
+  </div>
+  <div class="caption states-cap" style="color:#9AA4B2"><b>Figure 4</b>One frame of each pose, from the same cook's status bar.</div>
+  <div class="folio fl" style="color:#C7CDD6">5</div>
+  <div class="folio fr" style="color:#C7CDD6">Play Pen · A feature</div>
+</section>
+
+<!-- 6. Quit and MCP -->
+<section class="spread quit" aria-label="Agents keep running, and the MCP server">
+  <div class="orange">
+    <div class="cmdq" aria-hidden="true">⌘Q</div>
+    <div class="col-l">
+      <div class="kicker">Agents keep running</div>
+      <h2 class="display">Quit Play Pen.<br>Your agents keep working.</h2>
+    </div>
+    <div class="copy">
+      <p>Agents run in Play Pen's own tmux, not in the app window. Press ⌘Q during a task and every agent carries on.</p>
+      <p>Open Play Pen again and every pane is back, with its title, folder, model and effort.</p>
+    </div>
+  </div>
+  <div class="col-r">
+    <div class="kicker">MCP server</div>
+    <h3 class="display">Agents can control <span class="ghost">Play Pen too.</span></h3>
+    <div class="endpoint">http://127.0.0.1:7357/mcp</div>
+    <ul class="tools">
+      <li><code>list_panes</code><span>Lists each open pane and its state.</span></li>
+      <li><code>open_pane</code><span>Shows a pane, or starts a new cook.</span></li>
+      <li><code>read_screen</code><span>Returns a pane's screen as text.</span></li>
+      <li><code>screenshot</code><span>Returns a pane, or the whole window, as an image.</span></li>
+      <li><code>send_text</code><span>Types into a pane.</span></li>
+      <li><code>send_keys</code><span>Sends keys such as Enter or Ctrl+C.</span></li>
+    </ul>
+<div class="log"><span class="k">Request</span>  list_panes
+<span class="k">Reply</span>    chiperus   Chiperus                    ready  Ready
+         magazine   Play Pen magazine feature   ready  Ready
+<span class="k">Request</span>  screenshot, window true
+<span class="k">Reply</span>    A 2560 × 1720 PNG of the whole window
+<span class="dim">Real calls, made while this feature was put together.</span></div>
+  </div>
+  <div class="folio fl" style="color:var(--char)">6</div>
+  <div class="folio fr" style="color:var(--cream)">Play Pen · A feature</div>
+</section>
+
+<!-- 7. Back page -->
+<section class="spread back" aria-label="Spec sheet">
+  <div class="brand"><img src="img/logo.png" alt="Play Pen logo: Chip's round badge beside the words Play Pen"></div>
+  <h2 class="display">Play Pen<br><span class="ghost">for Mac.</span></h2>
+  <table class="specs">
+    <caption class="kicker">Spec sheet</caption>
+    <tr><th>Window on screen</th><td><strong>about 265 ms</strong></td></tr>
+    <tr><th>Terminal live</th><td><strong>about 320 ms</strong></td></tr>
+    <tr><th>Pane switch</th><td><strong>1 to 4 ms</strong>, including the MCP round trip</td></tr>
+    <tr><th>CPU when idle</th><td><strong>0.4%</strong></td></tr>
+    <tr><th>Memory</th><td><strong>about 156 MB</strong></td></tr>
+    <tr><th>Terminal</th><td>A Ghostty terminal in every Chat, drawn by libghostty</td></tr>
+    <tr><th>Agents</th><td>Run in Play Pen's own tmux and keep working after you quit</td></tr>
+    <tr><th>MCP server</th><td>Six tools, built in</td></tr>
+    <tr><th>Built with</th><td>Swift and AppKit</td></tr>
+  </table>
+  <div class="soon">
+    <div class="kicker">Coming</div>
+    <ul>
+      <li>Live status in the sidebar<span>Each cook's row will show the step it is on.</span></li>
+      <li>A Settings screen<span>Not built yet.</span></li>
+    </ul>
+  </div>
+  <div class="colophon">
+    <p>Every picture in this feature is a screenshot taken by Play Pen's own screenshot tool, over its MCP server, while two demo cooks worked. Close-ups are crops of those screenshots.</p>
+    <p>Times measured warm on an M-series Mac. Set in Bricolage Grotesque, Karla and JetBrains Mono, with a system serif.</p>
+  </div>
+  <div class="folio fl">7</div>
+  <div class="folio fr">Play Pen · A feature</div>
+</section>
+
+</body>
+</html>

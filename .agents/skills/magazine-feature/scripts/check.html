@@ -1,0 +1,48 @@
+<!doctype html>
+<!--
+  Layout check for a magazine feature. Loads the page in a 1440 x 900 frame and reports:
+  horizontal scroll, images that failed, fonts that did not load, boxes clipped by their spread,
+  boxes that overflow themselves, and boxes that overlap.
+  Mark an element that is meant to bleed off its spread with data-bleed,
+  and one that is meant to sit over another with data-overlap-ok.
+
+  Run:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu \
+    --allow-file-access-from-files --window-size=1440,900 --virtual-time-budget=6000 \
+    --dump-dom "file://$SKILL/scripts/check.html?$PWD/<folder>/index.html" 2>/dev/null \
+    | sed -n '/<pre id="out">/,/<\/pre>/p'
+-->
+<body style="margin:0"><iframe id="f" style="width:1440px;height:900px;border:0"></iframe><pre id="out">running</pre>
+<script>
+const f = document.getElementById('f');
+f.src = 'file://' + location.search.slice(1);
+f.onload = () => setTimeout(() => {
+  const d = f.contentDocument, out = [];
+  const root = d.documentElement;
+  if (root.scrollWidth > root.clientWidth) out.push(`horizontal scroll: ${root.scrollWidth} > ${root.clientWidth}`);
+  for (const i of d.images) if (!i.complete || !i.naturalWidth) out.push(`image failed: ${i.getAttribute('src')}`);
+  const families = new Set([...d.fonts].map(x => `${x.weight.split(' ')[0]} 16px "${x.family.replace(/"/g, '')}"`));
+  for (const fam of families) if (!d.fonts.check(fam)) out.push(`font not loaded: ${fam}`);
+  const sel = 'h1,h2,h3,p,figcaption,li,td,th,img,.kicker,.caption,.folio,.card,.note,[data-overlap-ok]';
+  let n = 0;
+  for (const s of d.querySelectorAll('.spread')) {
+    const sr = s.getBoundingClientRect(), name = s.getAttribute('aria-label') || 'spread';
+    const els = [...s.querySelectorAll(sel)].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.height; });
+    const text = el => (el.textContent || el.alt || '').trim().replace(/\s+/g, ' ').slice(0, 36);
+    for (const el of els) {
+      n++;
+      const r = el.getBoundingClientRect();
+      if (!el.closest('[data-bleed]') && (r.left < sr.left - .5 || r.right > sr.right + .5 || r.top < sr.top - .5 || r.bottom > sr.bottom + .5)) out.push(`clipped [${name}]: ${el.tagName} "${text(el)}"`);
+      if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow !== 'visible') out.push(`overflows itself [${name}]: ${el.tagName} "${text(el)}"`);
+    }
+    for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
+      const a = els[i], b = els[j];
+      if (a.contains(b) || b.contains(a) || a.closest('[data-overlap-ok]') || b.closest('[data-overlap-ok]')) continue;
+      const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+      const ix = Math.min(p.right, q.right) - Math.max(p.left, q.left), iy = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
+      if (ix > 1 && iy > 1) out.push(`overlap [${name}]: ${a.tagName} "${text(a)}" and ${b.tagName} "${text(b)}"`);
+    }
+  }
+  document.getElementById('out').textContent = `checked ${n} boxes in ${d.querySelectorAll('.spread').length} spreads\n` + (out.length ? out.join('\n') : 'no problems found');
+}, 1500);
+</script>
