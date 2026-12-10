@@ -3,6 +3,7 @@ use crate::trusted_path::{self, FileKind};
 use std::ffi::CString;
 use std::fs::{self, DirBuilder};
 use std::io::{self, Read, Write};
+use std::ops::Range;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::DirBuilderExt;
@@ -19,6 +20,8 @@ pub(super) struct Config {
     pub home: PathBuf,
     pub model: Option<String>,
     pub turn_budget: Duration,
+    /// Where a protocol failure names its check and the frame it refused: ~/Library/Logs/Chipolata/codex-protocol.log outside tests.
+    pub log: Box<dyn Write + Send>,
 }
 
 fn context(code: &'static str, operation: &str, next: &'static str, error: io::Error) -> Failure {
@@ -372,6 +375,8 @@ pub(super) struct Frames {
     first: usize,
     written: usize,
     end: usize,
+    /// The frame read last: the one a protocol failure names.
+    last: Range<usize>,
 }
 
 impl Frames {
@@ -380,9 +385,13 @@ impl Frames {
         self.end -= self.first;
         self.input.truncate(self.input.len() - self.first);
         self.first = 0;
+        self.last = 0..0;
         let mut bytes = [0; 16384];
         match stdout.read(&mut bytes) {
-            Ok(0) if !self.input.is_empty() => Err(Failure::protocol()),
+            Ok(0) if !self.input.is_empty() => {
+                self.last = 0..self.input.len();
+                Err(Failure::protocol())
+            }
             Ok(0) => Err(Failure::new(
                 "codex-closed",
                 "The Codex app-server closed its output",
@@ -405,6 +414,7 @@ impl Frames {
             self.end += offset;
             let start = self.first;
             self.first = self.end + 1;
+            self.last = start..self.end;
             if self.end - start > LINE {
                 return Err(Failure::protocol());
             }
@@ -414,10 +424,15 @@ impl Frames {
         } else {
             self.end = self.input.len();
             if self.end - self.first > LINE {
+                self.last = self.first..self.end;
                 return Err(Failure::protocol());
             }
             Ok(None)
         }
+    }
+
+    pub fn last(&self) -> &[u8] {
+        &self.input[self.last.clone()]
     }
 
     pub fn queue(&mut self, value: &serde_json::Value) -> WireResult<()> {

@@ -6,6 +6,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -165,7 +166,18 @@ pub(super) fn run(config: Config, wake: UnixStream, rx: Receiver<Action>, shared
         match session.step(&rx) {
             Ok(true) => (),
             Ok(false) => break,
-            Err(failure) => session.disconnect(Some(failure)),
+            Err(failure) => {
+                if let Some(at) = failure.at {
+                    let frame = session.wire.last();
+                    let frame = String::from_utf8_lossy(&frame[..frame.len().min(500)]);
+                    // Best effort: a log that cannot be written must not stop the disconnect that reports the failure.
+                    let _ = writeln!(
+                        session.config.log,
+                        "Codex protocol check failed at {at}; frame: {frame:?}"
+                    );
+                }
+                session.disconnect(Some(failure));
+            }
         }
     }
     session.disconnect(None);
@@ -526,7 +538,7 @@ impl Session {
         else {
             return Err(Failure::protocol());
         };
-        let thread = self.thread.as_mut().ok_or_else(Failure::protocol)?;
+        let thread = self.thread.as_mut().ok_or_else(|| Failure::protocol())?;
         let mut input = vec![text_input(&request.prompt)];
         if thread.fresh {
             if let Some(history) = request.history {
@@ -562,7 +574,7 @@ impl Session {
             return Err(Failure::protocol());
         }
         if let Some(method) = msg.get("method") {
-            let method = identifier(method).ok_or_else(Failure::protocol)?;
+            let method = identifier(method).ok_or_else(|| Failure::protocol())?;
             if msg.get("result").is_some() || msg.get("error").is_some() {
                 return Err(Failure::protocol());
             }
@@ -612,8 +624,11 @@ impl Session {
                 bytes,
             });
         }
-        let id = msg["id"].as_u64().ok_or_else(Failure::protocol)?;
-        let (rpc, _) = self.pending.remove(&id).ok_or_else(Failure::protocol)?;
+        let id = msg["id"].as_u64().ok_or_else(|| Failure::protocol())?;
+        let (rpc, _) = self
+            .pending
+            .remove(&id)
+            .ok_or_else(|| Failure::protocol())?;
         match (msg.get("result"), msg.get("error")) {
             (Some(result), None) if result.is_object() => self.response(rpc, msg["result"].take()),
             (None, Some(error)) if error["code"].is_number() && error["message"].is_string() => {
@@ -736,7 +751,7 @@ impl Session {
                 };
                 turn.id = Some(
                     identifier(&result["turn"]["id"])
-                        .ok_or_else(Failure::protocol)?
+                        .ok_or_else(|| Failure::protocol())?
                         .into(),
                 );
                 let mut early = std::mem::take(&mut turn.early);
@@ -750,7 +765,10 @@ impl Session {
                 Ok(())
             }
             Rpc::Steer => {
-                let expected = self.steer_target.take().ok_or_else(Failure::protocol)?;
+                let expected = self
+                    .steer_target
+                    .take()
+                    .ok_or_else(|| Failure::protocol())?;
                 if result["turnId"] != expected {
                     self.emit(Event::SteerFailed(Failure::protocol()), 0)?;
                     return Err(Failure::protocol());
@@ -774,7 +792,7 @@ impl Session {
         let Activity::Login { interactive, .. } = self.activity else {
             return Err(Failure::protocol());
         };
-        let account = result.get("account").ok_or_else(Failure::protocol)?;
+        let account = result.get("account").ok_or_else(|| Failure::protocol())?;
         if result["requiresOpenaiAuth"] != true
             || (!account.is_null() && account["type"] != "chatgpt")
         {
@@ -836,7 +854,11 @@ impl Session {
     }
 
     fn thread_started(&mut self, result: &Value) -> WireResult<()> {
-        let home = &self.transport.as_ref().ok_or_else(Failure::protocol)?.home;
+        let home = &self
+            .transport
+            .as_ref()
+            .ok_or_else(|| Failure::protocol())?
+            .home;
         let info = &result["thread"];
         let id = identifier(&info["id"]).ok_or_else(isolation)?;
         if info["ephemeral"] != true
@@ -849,7 +871,7 @@ impl Session {
         {
             return Err(isolation());
         }
-        let model = identifier(&result["model"]).ok_or_else(Failure::protocol)?;
+        let model = identifier(&result["model"]).ok_or_else(|| Failure::protocol())?;
         nullable_id(result.get("reasoningEffort"))?;
         let service_tier = nullable_id(result.get("serviceTier"))?;
         let standard = model == MODEL && matches!(service_tier.as_deref(), None | Some("default"));
@@ -899,7 +921,11 @@ impl Session {
         }
         if notice.method == "thread/settings/updated" {
             let settings = &notice.params["threadSettings"];
-            let home = &self.transport.as_ref().ok_or_else(Failure::protocol)?.home;
+            let home = &self
+                .transport
+                .as_ref()
+                .ok_or_else(|| Failure::protocol())?
+                .home;
             if !read_only(&settings["approvalPolicy"], &settings["sandboxPolicy"])
                 || (!settings["environments"].is_null() && !empty(&settings["environments"]))
                 || settings["cwd"].as_str().map(Path::new) != Some(home.as_path())
@@ -907,7 +933,7 @@ impl Session {
             {
                 return Err(isolation());
             }
-            let model = identifier(&settings["model"]).ok_or_else(Failure::protocol)?;
+            let model = identifier(&settings["model"]).ok_or_else(|| Failure::protocol())?;
             let service_tier = nullable_id(settings.get("serviceTier"))?;
             let standard =
                 model == MODEL && matches!(service_tier.as_deref(), None | Some("default"));
@@ -916,7 +942,7 @@ impl Session {
             }
             self.thread
                 .as_mut()
-                .ok_or_else(Failure::protocol)?
+                .ok_or_else(|| Failure::protocol())?
                 .usage
                 .standard = standard;
             return Ok(());
@@ -938,7 +964,7 @@ impl Session {
         let Activity::Turn(turn) = &mut self.activity else {
             return Err(Failure::protocol());
         };
-        let id = turn.id.as_deref().ok_or_else(Failure::protocol)?;
+        let id = turn.id.as_deref().ok_or_else(|| Failure::protocol())?;
         let params = &notice.params;
         let actual = if notice.method == "turn/completed" {
             &params["turn"]["id"]
@@ -984,7 +1010,7 @@ impl Session {
                 });
             }
         }
-        let thread = self.thread.as_mut().ok_or_else(Failure::protocol)?;
+        let thread = self.thread.as_mut().ok_or_else(|| Failure::protocol())?;
         match notice.method.as_str() {
             "model/rerouted" => {
                 if managed {
@@ -1061,7 +1087,7 @@ impl Session {
                     return Err(Failure::protocol());
                 }
                 turn.calls.insert(call.into());
-                let thread = self.thread.as_ref().ok_or_else(Failure::protocol)?;
+                let thread = self.thread.as_ref().ok_or_else(|| Failure::protocol())?;
                 let name = identifier(&params["tool"])
                     .filter(|name| thread.tools.iter().any(|spec| spec["name"] == *name));
                 if let (Some(name), Some(arguments)) = (name, params.get("arguments")) {
@@ -1118,7 +1144,7 @@ impl Session {
             } else if turn.cancelled.is_none() {
                 let mut params = notice.params;
                 let item = identifier(&params["itemId"])
-                    .ok_or_else(Failure::protocol)?
+                    .ok_or_else(|| Failure::protocol())?
                     .to_owned();
                 let Value::String(delta) = params["delta"].take() else {
                     return Err(Failure::protocol());
@@ -1137,7 +1163,9 @@ impl Session {
 
     fn completed(&mut self, result: &Value) -> WireResult<()> {
         let managed = self.managed();
-        let status = result["status"].as_str().ok_or_else(Failure::protocol)?;
+        let status = result["status"]
+            .as_str()
+            .ok_or_else(|| Failure::protocol())?;
         if !matches!(status, "completed" | "failed" | "interrupted") {
             return Err(Failure::protocol());
         }
@@ -1233,7 +1261,7 @@ impl Session {
         let Activity::Turn(Turn { id: Some(id), .. }) = &self.activity else {
             return Err(Failure::protocol());
         };
-        let thread = self.thread.as_ref().ok_or_else(Failure::protocol)?;
+        let thread = self.thread.as_ref().ok_or_else(|| Failure::protocol())?;
         let params = json!({"threadId":thread.id,"turnId":id});
         self.clock = Some(Instant::now() + Duration::from_secs(2));
         self.request(Rpc::Interrupt, params)
@@ -1250,7 +1278,7 @@ impl Session {
             self.revoked = Some(usage::unmetered());
         }
         self.finish(Event::Failed(
-            turn.cancelled.clone().ok_or_else(Failure::protocol)?,
+            turn.cancelled.clone().ok_or_else(|| Failure::protocol())?,
         ))
     }
 }
@@ -1266,7 +1294,7 @@ fn nullable_id(value: Option<&Value>) -> WireResult<Option<String>> {
         Some(Value::Null) => Ok(None),
         Some(id) => identifier(id)
             .map(|v| Some(v.into()))
-            .ok_or_else(Failure::protocol),
+            .ok_or_else(|| Failure::protocol()),
         None => Err(Failure::protocol()),
     }
 }

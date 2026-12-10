@@ -129,7 +129,12 @@ impl Sprite {
             // A Chipolata that died without cleaning up, such as one whose pane was restarted in place, leaves its
             // last pose on screen under the same image ids; without this it would sit beside this one's.
             for pose in 0..self.rows.len() {
-                kitty(out, origin, None, format_args!("a=d,d=I,i={},q=2", ID + pose));
+                kitty(
+                    out,
+                    origin,
+                    None,
+                    format_args!("a=d,d=I,i={},q=2", ID + pose),
+                );
             }
         }
         let (pose, _) = self.pose(now);
@@ -229,12 +234,20 @@ mod tests {
         sprite.paint(&mut out, now, 10, 50);
         let placed = out.find("\x1b_Ga=T,").unwrap();
         for pose in 0..sprite.rows.len() {
-            let cleared = out.find(&format!("\x1b_Ga=d,d=I,i={},q=2", ID + pose)).unwrap();
-            assert!(cleared < placed, "pose {pose} is cleared after Chip is placed");
+            let cleared = out
+                .find(&format!("\x1b_Ga=d,d=I,i={},q=2", ID + pose))
+                .unwrap();
+            assert!(
+                cleared < placed,
+                "pose {pose} is cleared after Chip is placed"
+            );
         }
         out.clear();
         sprite.paint(&mut out, now + Duration::from_secs(40), 10, 50);
-        assert!(!out.contains("d=I"), "a later paint cleared every pose again: {out:?}");
+        assert!(
+            !out.contains("d=I"),
+            "a later paint cleared every pose again: {out:?}"
+        );
     }
 
     #[test]

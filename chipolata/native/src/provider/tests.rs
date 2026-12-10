@@ -52,6 +52,7 @@ fn fixture_with_budget(mode: &str, turn_budget: Duration) -> (Fixture, Provider)
         home: root.0.clone(),
         model: Some("gpt-6.2-sol".into()),
         turn_budget,
+        log: Box::new(fs::File::create(root.0.join("stderr")).unwrap()),
     })
     .unwrap();
     (root, provider)
@@ -212,6 +213,20 @@ fn a_late_check_reply_does_not_revive_an_interrupted_turn() {
     });
 }
 
+#[test]
+fn a_refused_frame_is_logged_with_its_check() {
+    let (fixture, mut provider) = fixture("malformed");
+    provider.login(false).unwrap();
+    receive(&mut provider, |event| matches!(event, Event::Failed(_)));
+    let log = fs::read_to_string(fixture.0.join("stderr")).unwrap();
+    let frame = r#"; frame: "{\"id\":1,\"result\":\"bad\"}""#;
+    assert!(
+        log.starts_with("Codex protocol check failed at src/provider/session.rs:")
+            && log.ends_with(&format!("{frame}\n")),
+        "{log}"
+    );
+}
+
 fn finish_check(provider: &mut Provider) {
     let call = await_check(provider);
     provider.reply(call, "Check result", true).unwrap();
@@ -244,7 +259,7 @@ call() { printf '{"id":"%s","method":"item/tool/call","params":{"threadId":"thre
 while IFS= read -r line; do
     id=${line#*'"id":'}; id=${id%%,*}
     case "$line" in
-        *'"method":"initialize"'*) reply '{"userAgent":"fixture","codexHome":"fixture","platformFamily":"unix","platformOs":"macos"}' ;;
+        *'"method":"initialize"'*) if [ "$mode" = malformed ]; then reply '"bad"'; else reply '{"userAgent":"fixture","codexHome":"fixture","platformFamily":"unix","platformOs":"macos"}'; fi ;;
         *'"method":"initialized"'*) : ;;
         *'"method":"account/read"'*) reply '{"requiresOpenaiAuth":true,"userId":null,"workspaceRouting":null,"account":{"type":"chatgpt","email":null,"planType":"plus","workspaceName":null}}' ;;
         *'"method":"account/rateLimits/read"'*) reply '{"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"codex","rateLimitReachedType":null},"rateLimitsByLimitId":null,"accountId":null,"rateLimitResetCredits":null,"rateLimitUpsell":null}' ;;

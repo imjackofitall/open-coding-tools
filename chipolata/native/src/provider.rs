@@ -11,6 +11,7 @@ use std::io::{Read, Write};
 use std::net::Shutdown;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
+use std::panic::Location;
 use std::path::Path;
 use std::sync::{
     Arc, Mutex,
@@ -31,6 +32,8 @@ pub struct Failure {
     pub code: &'static str,
     pub reason: String,
     pub next: &'static str,
+    /// The check that refused a Codex message, for the log line a protocol failure writes.
+    at: Option<&'static Location<'static>>,
 }
 impl Failure {
     fn new(code: &'static str, reason: impl Into<String>, next: &'static str) -> Self {
@@ -38,14 +41,19 @@ impl Failure {
             code,
             reason: reason.into(),
             next,
+            at: None,
         }
     }
+    #[track_caller]
     fn protocol() -> Self {
-        Self::new(
-            "codex-protocol",
-            "Codex returned an invalid app-server message",
-            RECONNECT,
-        )
+        Self {
+            at: Some(Location::caller()),
+            ..Self::new(
+                "codex-protocol",
+                "Codex returned an invalid app-server message",
+                RECONNECT,
+            )
+        }
     }
 }
 impl fmt::Display for Failure {
@@ -134,6 +142,7 @@ impl Provider {
             home: home.into(),
             model: model.map(|m| m.strip_prefix("openai-codex/").unwrap_or(m).to_owned()),
             turn_budget: Duration::from_secs(if model.is_some() { 240 } else { 120 }),
+            log: protocol_log(home),
         })
     }
 
@@ -272,4 +281,20 @@ fn drain(mut wake: &UnixStream) -> bool {
 }
 fn identifier(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| !s.is_empty() && s.len() <= 128)
+}
+
+/// Where a protocol failure is recorded: a file, because a full-screen pane draws over stderr. Appends, so every
+/// pane on the Mac shares one log the chef can read after the pane is gone.
+fn protocol_log(home: &Path) -> Box<dyn std::io::Write + Send> {
+    let dir = home.join("Library/Logs/Chipolata");
+    let file = std::fs::create_dir_all(&dir).and_then(|()| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("codex-protocol.log"))
+    });
+    match file {
+        Ok(file) => Box::new(file),
+        Err(_) => Box::new(std::io::sink()),
+    }
 }

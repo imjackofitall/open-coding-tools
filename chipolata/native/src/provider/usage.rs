@@ -102,7 +102,7 @@ fn count(value: &Value) -> Option<u64> {
 fn optional(value: &Value, key: &str) -> WireResult<Option<u64>> {
     value
         .get(key)
-        .map(|n| count(n).ok_or_else(Failure::protocol))
+        .map(|n| count(n).ok_or_else(|| Failure::protocol()))
         .transpose()
 }
 
@@ -125,20 +125,24 @@ impl Usage {
     ) -> WireResult<Meter> {
         let last = &value["last"];
         let cumulative = &value["total"];
-        let context_tokens = count(&last["totalTokens"]).ok_or_else(Failure::protocol)?;
-        let total = count(&cumulative["totalTokens"]).ok_or_else(Failure::protocol)?;
+        let context_tokens = count(&last["totalTokens"]).ok_or_else(|| Failure::protocol())?;
+        let total = count(&cumulative["totalTokens"]).ok_or_else(|| Failure::protocol())?;
         let increment = total
             .checked_sub(thread.total)
-            .ok_or_else(Failure::protocol)?;
+            .ok_or_else(|| Failure::protocol())?;
         let total_tokens = self
             .current
             .total_tokens
             .checked_add(increment)
             .filter(|&n| n <= MAX_SAFE)
-            .ok_or_else(Failure::protocol)?;
+            .ok_or_else(|| Failure::protocol())?;
         let model_context_window = match value.get("modelContextWindow") {
             None | Some(Value::Null) => None,
-            Some(n) => Some(count(n).filter(|&n| n > 0).ok_or_else(Failure::protocol)?),
+            Some(n) => Some(
+                count(n)
+                    .filter(|&n| n > 0)
+                    .ok_or_else(|| Failure::protocol())?,
+            ),
         };
         let context_budget_tokens = model_context_window.map(|n| n - n / 5);
         for key in [
